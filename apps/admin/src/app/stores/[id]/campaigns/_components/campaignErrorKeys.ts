@@ -20,3 +20,16 @@ export const CAMPAIGN_ERROR_KEYS: Record<string, string> = {
   CAMPAIGN_NOT_CANCELLABLE: 'notCancellable',
   NO_ADMIN_EMAIL: 'noAdminEmail',
 };
+
+/**
+ * Why a campaign stopped: the `lastError` codes the send job and its sweep leave behind (same `campaigns.errors` texts),
+ * for the list and the campaign page. An unknown code is shown as it is, so a new one is still visible.
+ */
+export const CAMPAIGN_LAST_ERROR_KEYS: Record<string, string> = {
+  DAILY_CAP_EXCEEDED: 'dailyCapExceeded',
+  EMPTY_AUDIENCE: 'emptyAudience',
+  SEND_JOB_FAILED: 'sendJobFailed',
+  ALL_RECIPIENTS_FAILED: 'allRecipientsFailed',
+  SEND_STALLED: 'sendStalled',
+  STORE_NOT_OPERATIONAL: 'storePaused',
+};

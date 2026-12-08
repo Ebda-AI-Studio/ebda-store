@@ -35,7 +35,7 @@ import { AdminLayout } from '../../../../../components/AdminLayout';
 import { OrderStatusBadge } from '../../../../../components/OrderStatusBadge';
 import { apiDelete, apiGet, apiPost, apiPut } from '../../../../../lib/api';
 import { useRequireFeature } from '../../../../../hooks/useRequireFeature';
-import { CAMPAIGN_ERROR_KEYS } from '../_components/campaignErrorKeys';
+import { CAMPAIGN_ERROR_KEYS, CAMPAIGN_LAST_ERROR_KEYS } from '../_components/campaignErrorKeys';
 import { ConfirmDialog } from '../_components/ConfirmDialog';
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
@@ -434,6 +434,8 @@ export default function CampaignDetailPage() {
     );
   }
 
+  const lastErrorText = (code: string) =>
+    CAMPAIGN_LAST_ERROR_KEYS[code] ? tErr(CAMPAIGN_LAST_ERROR_KEYS[code]) : code;
   const isDraft = campaign.status === 'draft';
 
   return (
@@ -460,6 +462,14 @@ export default function CampaignDetailPage() {
 
         {isDraft ? (
           <div className="space-y-5">
+            {campaign.lastError && (
+              <p
+                role="status"
+                className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground"
+              >
+                {lastErrorText(campaign.lastError)}
+              </p>
+            )}
             <label className="block">
               <span className="mb-1 block text-sm font-medium">{t('name')}</span>
               <input
@@ -759,7 +769,7 @@ export default function CampaignDetailPage() {
               {campaign.lastError && (
                 <p className="text-destructive-ink">
                   <span className="font-medium">{tD('lastError')}: </span>
-                  {campaign.lastError}
+                  {lastErrorText(campaign.lastError)}
                 </p>
               )}
             </div>

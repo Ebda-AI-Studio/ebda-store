@@ -468,12 +468,17 @@ export async function requestCampaignSend(
     throw new AppError(422, 'EMPTY_AUDIENCE', 'No subscribers have opted in yet');
   }
   const remaining = Math.max(0, dailyCap - sent24h);
+  // A campaign that stopped half-way continues with the rest: those who already got it do not need room in the limit again.
+  const alreadyReached = await (
+    await storeDb(storeId)
+  ).campaignRecipient.count({ where: { campaignId, storeId, status: 'sent' } });
+  const need = Math.max(0, audienceSize - alreadyReached);
   // Checked here for immediate feedback on a send-now; the job re-checks at send time, which governs a scheduled campaign.
-  if (!scheduledAtIso && audienceSize > remaining) {
+  if (!scheduledAtIso && need > remaining) {
     throw new AppError(
       422,
       'DAILY_CAP_EXCEEDED',
-      `This campaign would reach ${audienceSize} people but only ${remaining} more can be sent in the next 24 hours`
+      `This campaign would reach ${need} people but only ${remaining} more can be sent in the next 24 hours`
     );
   }
 
@@ -481,7 +486,7 @@ export async function requestCampaignSend(
     await storeWriter(storeId)
   ).campaign.updateMany({
     where: { id: campaignId, storeId, status: 'draft' },
-    data: { status: 'scheduled', scheduledAt, recipientCount: audienceSize },
+    data: { status: 'scheduled', scheduledAt, recipientCount: audienceSize, lastError: null },
   });
   if (flipped.count === 0) {
     throw new AppError(409, 'CAMPAIGN_NOT_DRAFT', 'This campaign has already been sent');

@@ -42,8 +42,10 @@ import {
  *  - One email per recipient, one address per email.
  *  - Idempotent under retry: materialize is `createMany … skipDuplicates` on
  *    UNIQUE(campaign_id, email); a batch skips any recipient that is no longer
- *    `queued`; the Resend call carries `idempotencyKey = campaign-recipient/<id>`
- *    for the crash-between-send-and-mark window.
+ *    `queued`; a row is marked SEND_STARTED before its mail, so a crash between
+ *    the mail and its record is never mailed a second time.
+ *  - A run that dies without `onFailure` (the platform lost it) is stopped by
+ *    campaign-stuck-sweep.ts: back to `draft`, Send continues with the rest.
  *  - Throttled by sleeping CAMPAIGN_SEND_THROTTLE_MS after each SUCCESSFUL
  *    send (per store), and by waiting for a platform-wide send slot before
  *    every send (lib/campaign-send-pacer.ts, #1955) so concurrent stores'
@@ -73,8 +75,16 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 type SendEventData = { campaignId?: string; storeId?: string; scheduledAt?: string };
 
+/**
+ * Written to a recipient's `error` right BEFORE the mail goes out and replaced by the outcome right after. The mail
+ * provider has no idempotency key, so a run that dies in between leaves a row nobody can judge: it may have been mailed.
+ * Such a row is closed as `SEND_OUTCOME_UNKNOWN` and never mailed again (one missed mail is better than two).
+ */
+const SEND_STARTED = 'SEND_STARTED';
+
 interface CampaignForSend {
   status: string;
+  scheduledAt: Date | string | null;
   subject: string;
   subjectAr: string | null;
   bodyHtml: string;
@@ -92,6 +102,7 @@ async function loadSendContext(
         where: { id: campaignId, storeId },
         select: {
           status: true,
+          scheduledAt: true,
           subject: true,
           subjectAr: true,
           bodyHtml: true,
@@ -124,7 +135,7 @@ async function failQueuedRecipients(storeId: string, campaignId: string, reason:
  * it is already scoped to, so `finalize` can fold it into its existing atomic
  * status write and `onFailure` (#1952) can persist it on its own.
  */
-async function computeRecipientCounts(
+export async function computeRecipientCounts(
   db: StoreReads,
   storeId: string,
   campaignId: string
@@ -144,6 +155,8 @@ interface BatchResult {
   cancelled: boolean;
   /** The store stopped being operational: the campaign is paused (recipients stay `queued`), not failed. */
   paused?: boolean;
+  /** The campaign no longer belongs to this run (the stuck-campaign sweep stopped it, or it was sent again since). */
+  superseded?: boolean;
   /**
    * The step stopped early to stay inside its wall-clock budget (issue 2115);
    * its unsent recipients are still `queued` and are picked up by the
@@ -392,6 +405,14 @@ const campaignSendFn = inngest.createFunction(
     /** Send to `recipientIds` (a batch), inside ONE step's wall-clock budget. */
     const sendBatch = async (recipientIds: string[]): Promise<BatchResult> => {
       const { campaign, store } = await loadSendContext(storeId, campaignId);
+      // Back in draft, or sent again under a newer request: its rows are not this run's to mail or to fail.
+      if (
+        campaign &&
+        campaign.status !== 'cancelled' &&
+        new Date(campaign.scheduledAt ?? 0).getTime() !== nonce.getTime()
+      ) {
+        return { sent: 0, failed: 0, skipped: 0, cancelled: false, superseded: true };
+      }
       if (!campaign || !store || campaign.status !== 'sending') {
         await failQueuedRecipients(storeId, campaignId, 'CANCELLED');
         return { sent: 0, failed: 0, skipped: 0, cancelled: true };
@@ -401,6 +422,13 @@ const campaignSendFn = inngest.createFunction(
       if (!(await storeOperational(storeId))) {
         return { sent: 0, failed: 0, skipped: 0, cancelled: false, paused: true };
       }
+      // Sign of life: moves `updatedAt`, which is what the stuck-campaign sweep reads (campaign-stuck-sweep.ts).
+      await inCampaignStore(storeId, (_db, w) =>
+        w.campaign.updateMany({
+          where: { id: campaignId, storeId, status: 'sending', scheduledAt: nonce },
+          data: { status: 'sending' },
+        })
+      );
       const base = storefrontBaseUrl(store);
       let sent = 0;
       let failed = 0;
@@ -426,6 +454,7 @@ const campaignSendFn = inngest.createFunction(
               email: true,
               locale: true,
               status: true,
+              error: true,
               subscriberId: true,
             },
           });
@@ -442,6 +471,17 @@ const campaignSendFn = inngest.createFunction(
         // (or erased since) is never mailed again.
         if (!r || r.status !== 'queued') {
           skipped++;
+          continue;
+        }
+        // An earlier run died between the mail and its record (see SEND_STARTED): close it, never mail it again.
+        if (r.error === SEND_STARTED) {
+          await inCampaignStore(storeId, (_db, w) =>
+            w.campaignRecipient.updateMany({
+              where: { id: r.id, storeId, status: 'queued', error: SEND_STARTED },
+              data: { status: 'failed', error: 'SEND_OUTCOME_UNKNOWN' },
+            })
+          );
+          failed++;
           continue;
         }
         // Consent is re-checked at send time, not only at materialize: a
@@ -489,6 +529,17 @@ const campaignSendFn = inngest.createFunction(
           deferred = true;
           break;
         }
+        const started = await inCampaignStore(storeId, (_db, w) =>
+          w.campaignRecipient.updateMany({
+            where: { id: r.id, storeId, status: 'queued', error: null },
+            data: { error: SEND_STARTED },
+          })
+        );
+        // Another run took this recipient since the read above.
+        if (started.count !== 1) {
+          skipped++;
+          continue;
+        }
         let messageId: string;
         try {
           ({ id: messageId } = await StoreMailer.sendMarketingEmail(store, {
@@ -503,7 +554,16 @@ const campaignSendFn = inngest.createFunction(
           // A throttle is transient: rethrow so the step retries with
           // backoff. Everything already sent in this batch is `sent` and is
           // skipped on the retry.
-          if (err instanceof EmailSendError && err.isRateLimit) throw err;
+          if (err instanceof EmailSendError && err.isRateLimit) {
+            // The provider refused it, so it was certainly not mailed: free the row for the retry.
+            await inCampaignStore(storeId, (_db, w) =>
+              w.campaignRecipient.updateMany({
+                where: { id: r.id, storeId, status: 'queued', error: SEND_STARTED },
+                data: { error: null },
+              })
+            );
+            throw err;
+          }
           const message = (err instanceof Error ? err.message : 'send failed').slice(0, ERROR_MAX);
           await inCampaignStore(storeId, (_db, w) =>
             w.campaignRecipient.updateMany({
@@ -524,8 +584,8 @@ const campaignSendFn = inngest.createFunction(
           continue;
         }
 
-        // Not inside the try: if this write fails the step retries, the row
-        // is still `queued`, and the idempotency key makes the resend a no-op.
+        // Not inside the try: if this write fails the step retries, the row still
+        // says SEND_STARTED, and the retry closes it instead of mailing it twice.
         await inCampaignStore(storeId, (_db, w) =>
           w.campaignRecipient.updateMany({
             where: { id: r.id, storeId, status: 'queued' },
@@ -549,6 +609,7 @@ const campaignSendFn = inngest.createFunction(
     for (let i = 0; i < batches.length; i++) {
       const result: BatchResult = await step.run(`batch-${i}`, () => sendBatch(batches[i]));
       logger.info({ campaignId, storeId, batch: i, ...result }, '[CAMPAIGN] batch done');
+      if (result.superseded) return { skipped: 'superseded' };
       if (result.deferred) anyDeferred = true;
       if (result.paused) {
         paused = true;
@@ -599,6 +660,7 @@ const campaignSendFn = inngest.createFunction(
           { campaignId, storeId, pass, batch: j, ...result },
           '[CAMPAIGN] leftover batch done'
         );
+        if (result.superseded) return { skipped: 'superseded' };
         if (result.deferred) anyDeferred = true;
         if (result.paused) {
           paused = true;
@@ -618,7 +680,7 @@ const campaignSendFn = inngest.createFunction(
         inCampaignStore(storeId, async (db, w) => {
           const counts = await computeRecipientCounts(db, storeId, campaignId);
           await w.campaign.updateMany({
-            where: { id: campaignId, storeId, status: 'sending' },
+            where: { id: campaignId, storeId, status: 'sending', scheduledAt: nonce },
             data: {
               ...counts,
               status: 'draft',
@@ -643,7 +705,7 @@ const campaignSendFn = inngest.createFunction(
     const finalized = await step.run('finalize', () =>
       inCampaignStore(storeId, async (db, w) => {
         const live = await db.campaign.findFirst({
-          where: { id: campaignId, storeId, status: 'sending' },
+          where: { id: campaignId, storeId, status: 'sending', scheduledAt: nonce },
           select: { id: true },
         });
         const stranded = live
@@ -654,7 +716,7 @@ const campaignSendFn = inngest.createFunction(
           : { count: 0 };
         const counts = await computeRecipientCounts(db, storeId, campaignId);
         const done = await w.campaign.updateMany({
-          where: { id: campaignId, storeId, status: 'sending' },
+          where: { id: campaignId, storeId, status: 'sending', scheduledAt: nonce },
           data: {
             ...counts,
             status: counts.sentCount > 0 ? 'sent' : 'failed',
