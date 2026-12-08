@@ -612,11 +612,11 @@ describe.skipIf(!hasDb)('self-serve merchant onboarding', () => {
         'test_order',
         'share',
       ]);
-      // A new store always starts on a look (#111), and a look IS a brand palette (LOOKS-14), so
-      // "brand" is done from the start and nothing else is.
-      expect(done(g, 'brand')).toBe(true);
-      expect(g.doneCount).toBe(1);
-      // The rest of this flow proves the LEGACY brand signals (logo / colour), so take the look off.
+      // A new store always starts on a look (#111), but the step is "add your logo": a look alone does not
+      // tick it (Ahmad 2026-12-09), so nothing is done from the start.
+      expect(done(g, 'brand')).toBe(false);
+      expect(g.doneCount).toBe(0);
+      // The rest of this flow proves the logo signal on a store with no look, so take the look off.
       await prisma.store.update({ where: { id: storeId }, data: { look: null } });
       g = await guide();
       expect(done(g, 'brand')).toBe(false);
@@ -633,7 +633,7 @@ describe.skipIf(!hasDb)('self-serve merchant onboarding', () => {
       expect(done(g, 'add_product')).toBe(true);
       expect(g.items.find((i: { key: string }) => i.key === 'add_product').fromData).toBe(true);
 
-      // brand: logo or colour.
+      // brand: the logo.
       await prisma.store.update({
         where: { id: storeId },
         data: { logo: 'https://cdn.test/logo.png' },

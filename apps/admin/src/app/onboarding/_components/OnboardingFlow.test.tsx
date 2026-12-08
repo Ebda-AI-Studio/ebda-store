@@ -483,6 +483,34 @@ describe('onboarding stepper', () => {
     expect(apiPut).not.toHaveBeenCalled();
   });
 
+  it('every step opens at the top with focus on its heading, also after Back', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    try {
+      mockState({ ...verifiedNoStore, store: inactiveStore, codEnabled: true });
+      render(<OnboardingFlow />);
+      const heading = async (key: string) => {
+        const h = (await screen.findByText(`onboarding.flow.${key}.title`)) as HTMLElement;
+        await waitFor(() => expect(document.activeElement).toBe(h));
+        expect(h.tagName).toBe('H2');
+        expect(h.getAttribute('tabindex')).toBe('-1');
+        return h;
+      };
+      await heading('template');
+      expect(scrollTo).toHaveBeenCalled();
+      scrollTo.mockClear();
+      // the page had been scrolled down by the long look list: the next step must not keep that position
+      fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
+      await heading('product');
+      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+      scrollTo.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.back' }));
+      await heading('template');
+      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    } finally {
+      scrollTo.mockRestore();
+    }
+  });
+
   it('blocks Continue when COD is switched off (a store needs one payment method)', async () => {
     mockState({ ...verifiedNoStore, store: inactiveStore, codEnabled: true });
     render(<OnboardingFlow />);

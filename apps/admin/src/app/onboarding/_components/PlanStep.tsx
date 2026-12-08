@@ -171,7 +171,8 @@ export function PlanStep({
                 className="peer sr-only"
               />
               <span
-                className={`flex h-full flex-col rounded-lg border p-6 text-start transition-colors duration-150 motion-reduce:transition-none peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background ${
+                data-testid="plan-face"
+                className={`flex h-full flex-col rounded-lg border p-5 text-start md:p-4 transition-colors duration-150 motion-reduce:transition-none peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background ${
                   chosen
                     ? 'border-primary bg-primary/5 ring-1 ring-primary'
                     : 'border-border bg-card hover:bg-accent/50'
@@ -187,14 +188,19 @@ export function PlanStep({
                     aria-hidden="true"
                   />
                 </span>
-                <span className="mt-2 text-2xl font-semibold tabular-nums text-foreground">
+                <span
+                  data-testid="plan-price"
+                  className="mt-2 text-2xl font-semibold tabular-nums text-foreground md:text-xl"
+                >
                   {price === null ? (
                     <span className="text-base font-normal text-muted-foreground">
                       {t('priceTbd')}
                     </span>
                   ) : (
                     <>
-                      {formatMoney(price, locale, { fixedDecimals: true })}{' '}
+                      <span data-testid="plan-amount" className="whitespace-nowrap">
+                        {formatMoney(price, locale)}
+                      </span>{' '}
                       <span className="text-sm font-normal text-muted-foreground">
                         {selection.interval === 'yearly' ? t('perYear') : t('perMonth')}
                       </span>
