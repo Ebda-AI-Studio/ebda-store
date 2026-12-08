@@ -159,6 +159,14 @@ function clearSessionCookies(res: Response): void {
 }
 
 // Validation schemas
+/** The language of the page the request was made on: it picks the language of the mail, never a target. */
+const pageLanguageSchema = z.enum(['ar', 'en']);
+/** For the two lookup routes and the passkey sign-in: any other value is ignored, never a 400 (their answer must not vary). */
+export const pageLanguage = (value: unknown): 'ar' | 'en' | undefined => {
+  const parsed = pageLanguageSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+};
+
 const registerSchema = z
   .object({
     email: z.string().email('Invalid email address'),
@@ -175,6 +183,7 @@ const registerSchema = z
     // Storefront sends the current tenant's storeId so registrations
     // are isolated per store. Admin app omits it.
     storeId: z.string().uuid().optional(),
+    language: pageLanguageSchema.optional(),
   })
   .refine(data => data.name || data.firstName, {
     message: 'Name or firstName is required',
@@ -187,6 +196,7 @@ const loginSchema = z.object({
   // Same as registerSchema — storefront passes storeId so login finds
   // the right tenant's account.
   storeId: z.string().uuid().optional(),
+  language: pageLanguageSchema.optional(),
 });
 
 /**
@@ -347,7 +357,13 @@ router.post('/login', authLimiters, async (req: Request, res: Response, next: Ne
     // The storefront names its store by header / host as well as in the body; a login with neither is the admin namespace, which
     // signs in at the identity service (no Postgres lookup to find out).
     const loginStore = data.storeId ?? (await resolvePublicStoreId(req)) ?? null;
-    const result = await AuthService.login(data.email, data.password, req.ip, loginStore);
+    const result = await AuthService.login(
+      data.email,
+      data.password,
+      req.ip,
+      loginStore,
+      data.language
+    );
 
     // MFA challenge: return the challenge token without issuing a real session.
     // The client must POST /auth/mfa/verify with the challengeToken + TOTP code.
@@ -1398,7 +1414,12 @@ router.post(
             userAgent: req.headers['user-agent'],
           });
         // DO store: the service answers null at once and runs the audit itself (`auditIssued`) after the response.
-        const found = await AuthService.requestPasswordReset(parsed.data.email, scope, auditIssued);
+        const found = await AuthService.requestPasswordReset(
+          parsed.data.email,
+          scope,
+          auditIssued,
+          pageLanguage(req.body?.language)
+        );
         // Audit only when a link was actually issued: the row is internal (the
         // response below is identical either way), and logging every probe for
         // an unknown address would turn the audit trail into a spray log. The
@@ -1587,7 +1608,8 @@ router.post(
       const result = parsed.success
         ? await AuthService.resendVerificationEmail(
             parsed.data.email,
-            typeof storeId === 'string' ? storeId : ((await resolvePublicStoreId(req)) ?? null)
+            typeof storeId === 'string' ? storeId : ((await resolvePublicStoreId(req)) ?? null),
+            pageLanguage(req.body?.language)
           )
         : { ...GENERIC_RESEND_VERIFICATION_RESULT };
 

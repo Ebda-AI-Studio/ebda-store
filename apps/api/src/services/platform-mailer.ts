@@ -18,7 +18,7 @@ import { config } from '../config';
 import logger from '../lib/logger';
 import { maskEmail } from '../lib/pii-mask';
 import { isMailTransportConfigured } from './mail-transport';
-import { EmailService, renderBrandedShell } from './email.service';
+import { EmailService, byLang, renderBrandedShell } from './email.service';
 import { emailVerificationTemplate } from './email-templates/email-verification';
 import { passwordResetTemplate } from './email-templates/password-reset';
 import { staffInviteTemplate, type StaffInviteData } from './email-templates/staff-invite';
@@ -160,7 +160,7 @@ export async function sendMerchantVerificationEmail(
   studio = false
 ): Promise<void> {
   const lang: Lang = language ?? resolveDefaultLanguage(undefined);
-  const content = emailVerificationTemplate[lang](
+  const content = byLang(emailVerificationTemplate, lang)(
     data,
     studio ? (lang === 'ar' ? BRAND.nameAr : BRAND.name) : productName(lang)
   );
@@ -178,7 +178,7 @@ export async function sendMerchantVerificationEmail(
   });
   await deliver({
     to: data.email,
-    subject: emailVerificationTemplate.subject[lang](data, ''),
+    subject: byLang(emailVerificationTemplate.subject, lang)(data, ''),
     html,
     ...(studio ? { fromName: BRAND.name } : {}),
   });

@@ -140,6 +140,27 @@ describe('the shipping page', () => {
     expect(document.body.textContent).toContain('If your governorate is not listed');
   });
 
+  it('a zone with a stored "free over" of 0 charges its price and shows no free-over line', async () => {
+    h.zones = [
+      {
+        id: 'z1',
+        name: 'Cairo',
+        nameAr: null,
+        areas: ['Maadi'],
+        areasAr: [],
+        deliveryFee: 4500,
+        freeShippingThreshold: 0,
+        estimatedDaysMin: null,
+        estimatedDaysMax: null,
+      },
+    ];
+    answer({ ...base, governorates: undefined });
+    render(<ShippingClient />);
+    const list = await screen.findByTestId('delivery-zones');
+    expect(list.textContent).toContain('EGP 45');
+    expect(list.textContent).not.toMatch(/free|مجاني/i);
+  });
+
   it('keeps the text below the prices hidden until the prices have their height (no jump)', async () => {
     let reply: (v: unknown) => void = () => {};
     h.get.mockReturnValue(new Promise(r => (reply = r)));

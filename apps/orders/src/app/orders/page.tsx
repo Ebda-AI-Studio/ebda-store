@@ -692,7 +692,7 @@ export default function OrdersListPage() {
                 <label htmlFor="select-all" className="text-xs text-muted-foreground select-none">
                   {allSelectableChecked
                     ? t.bulk.clearSelection
-                    : interpolate(t.bulk.selected, { count: selectableIds.size })}
+                    : interpolate(t.bulk.selectAll, { count: selectableIds.size })}
                 </label>
               </div>
             )}

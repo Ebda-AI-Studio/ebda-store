@@ -19,7 +19,7 @@ import { affiliateService } from '../../../services/affiliate.service';
 import logger from '../../logger';
 import { inngest } from '../client';
 import { resolveOrderInvoiceRecipient } from '../../order-notification-address';
-import { orderContact } from '../../order-contact';
+import { orderContact, orderMailLanguage } from '../../order-contact';
 
 /**
  * Fans out the post-purchase side effects of an order STATUS transition
@@ -115,7 +115,7 @@ export async function handleOrderStatusChanged(
     return { skipped: 'order-not-found', ran: [] };
   }
 
-  const orderLocale = (order.locale ?? undefined) as 'en' | 'ar' | undefined;
+  const orderLocale = orderMailLanguage(order, order.customer);
   // A guest order has no customer row: the checkout address carries the email and the name (see order-contact.ts).
   const { email: customerEmail, name: customerName } = orderContact(order);
   const shippingAddrFull = order.shippingAddress as {

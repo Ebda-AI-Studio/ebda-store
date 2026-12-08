@@ -69,6 +69,7 @@ export interface Messages {
   };
   bulk: {
     selected: string;
+    selectAll: string;
     markPaid: string;
     markPaidConfirm: string;
     processing: string;
@@ -340,6 +341,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     bulk: {
       selected: '{count} selected',
+      selectAll: 'Select all unpaid cash orders ({count})',
       markPaid: 'Mark paid',
       markPaidConfirm: 'Mark {count} order(s) as paid?',
       processing: 'Processing…',
@@ -389,7 +391,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       disputed: 'Disputed',
     },
     instapay: {
-      confirm: 'Payment received',
+      confirm: 'Confirm the money arrived',
       sheetTitle: 'Did the transfer arrive?',
       sheetBody:
         'Confirm only if you can see {amount} in your InstaPay account. The order then becomes confirmed and can ship.',
@@ -642,6 +644,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     bulk: {
       selected: '{count} محدّد',
+      selectAll: 'اختار كل طلبات الكاش اللي لسه ما اتدفعتش ({count})',
       markPaid: 'تعليم كمدفوع',
       markPaidConfirm: 'تعليم {count} طلب/طلبات كمدفوعة؟',
       processing: 'جارٍ المعالجة…',
@@ -690,7 +693,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       refunded: 'مُسترد',
     },
     instapay: {
-      confirm: 'تم استلام المبلغ',
+      confirm: 'أكّد إن الفلوس وصلت',
       sheetTitle: 'هل وصل التحويل؟',
       sheetBody:
         'أكّد فقط إذا رأيت {amount} في حساب إنستاباي الخاص بك. سيصبح الطلب مؤكداً وجاهزاً للشحن.',

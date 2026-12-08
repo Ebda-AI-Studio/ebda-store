@@ -1,8 +1,8 @@
 import { withStore } from '@ebda/database';
 import { config } from '../config';
 import { EmailService } from '../services/email.service';
-import { auditLogExists } from './definer';
 import { getAccountState } from './identity-client';
+import { orderNoNews } from './order-news';
 import { resolveOrderInvoiceRecipient } from './order-notification-address';
 import { storeDb } from './repo-factory';
 import { storeOperational } from './store-operational';
@@ -72,16 +72,14 @@ export async function sendOwnerNewOrderMail(args: {
   if (!order) throw new Error(`Order ${orderId} not found`);
   if (order.status === 'cancelled') return { sent: false };
   const placedAt = new Date(order.createdAt).getTime();
-  if (Date.now() - placedAt > MAX_AGE_MS) return { sent: false };
   // Only orders placed since the switch was turned on (clientSettingsPatch). No moment = on since the shop was made, so there is
   // no older order. Without this, switching on would mail the orders of the hours before (the hourly check, a late "paid").
   const since = settings.emailMeNewOrdersSince;
   if (typeof since === 'string' && placedAt < Date.parse(since)) return { sent: false };
 
-  // An order typed in by the shop itself is no news, also when it is paid later (`order/created` fires then). This record is the
-  // only mark such an order has. If it cannot be read the mail goes out: one too many is better than a shopper's order missed.
-  if (await auditLogExists('order.admin_created', 'order', orderId).catch(() => false))
-    return { sent: false };
+  // If the look-up fails the mail goes out: one too many is better than a shopper's order missed.
+  const placed = { id: orderId, createdAt: order.createdAt };
+  if (await orderNoNews(placed, MAX_AGE_MS).catch(() => null)) return { sent: false };
 
   // The address lives only in the identity service. The store record's `owner` relation carries the name and the address but
   // not `status` / `emailVerified` on a Durable Object store, so the account itself is asked.

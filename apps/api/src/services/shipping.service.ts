@@ -5,6 +5,7 @@ import {
   EGYPT_GOVERNORATES,
   matchAreaPrice,
   ONE_DELIVERY_PRICE_MAX,
+  reachesFreeOver,
   REGION,
   zoneForAddress,
 } from '@ebda/shared';
@@ -71,8 +72,7 @@ export function resolveShippingFee(
     };
   }
   const price = 'rate' in hit ? hit.rate : hit.zone;
-  const freeShipping =
-    price.freeShippingThreshold != null && orderTotal >= price.freeShippingThreshold;
+  const freeShipping = reachesFreeOver(price.freeShippingThreshold, orderTotal);
   return {
     shippingCost: freeShipping ? 0 : price.deliveryFee,
     freeShipping,
@@ -134,6 +134,27 @@ const deliveryChanged = (current: DeliveryChoice) =>
           messageAr: 'سعر التوصيل اتغيّر بعد ما فتحت الصفحة، فاللي كتبته متحفظش.',
         }
       );
+
+const refuse = (code: string, messageEn: string, messageAr: string) =>
+  new AppError(400, code, messageEn, { messageEn, messageAr });
+
+/** Every write of a "free over" amount: above 0, or none (`freeOverAmount` says why 0 is not an amount). */
+function checkFreeOver(threshold: number | null | undefined): void {
+  if (threshold == null || (Number.isSafeInteger(threshold) && threshold > 0)) return;
+  throw refuse(
+    'INVALID_FREE_OVER',
+    'The free delivery amount must be above 0. Leave it empty for none, or set the delivery price to 0 for free delivery.',
+    'مبلغ الشحن المجاني لازم يكون أكبر من 0. سيبه فاضي لو مش عايزه، أو خلّي سعر التوصيل 0 لو التوصيل مجاني.'
+  );
+}
+
+/** An area that is off with a price of 0 was never priced: switching it on needs a price, or a 0 sent on purpose. */
+export const areaNeedsPrice = () =>
+  refuse(
+    'DELIVERY_FEE_REQUIRED',
+    'This area has no delivery price. Send the price too, or 0 if delivery there is free.',
+    'المنطقة دي من غير سعر توصيل. اكتب السعر كمان، أو 0 لو التوصيل هناك مجاني.'
+  );
 
 interface AreaRateInput {
   country: string;
@@ -246,6 +267,7 @@ export class ShippingService {
    * The save of area rates in shipping settings: "Save" and the "one price" card (`PUT .../area-rates/bulk`). Upserts on the unique key in one transaction; a rate that is not sent stays as it is. Fees are integer piasters.
    */
   static async saveAreaRates(storeId: string, rates: AreaRateInput[]): Promise<void> {
+    for (const rate of rates) checkFreeOver(rate.freeShippingThreshold);
     const w = await storeWriter(storeId);
     await w.$transaction(
       rates.map(rate => {
@@ -306,11 +328,22 @@ export class ShippingService {
       [k: string]: unknown;
     }
   ) {
+    checkFreeOver(data.freeShippingThreshold);
     const db = await storeDb(storeId);
     const w = await storeWriter(storeId);
-    const rate = await w.shippingAreaRate.updateMany({ where: { id, storeId }, data });
-    if (rate.count === 0) return null;
-    return db.shippingAreaRate.findFirst({ where: { id, storeId } });
+    const needsPrice = data.isActive === true && data.deliveryFee === undefined;
+    const { count } = await w.shippingAreaRate.updateMany({
+      where: {
+        id,
+        storeId,
+        ...(needsPrice ? { OR: [{ isActive: true }, { deliveryFee: { gt: 0 } }] } : {}),
+      },
+      data,
+    });
+    const rate = await db.shippingAreaRate.findFirst({ where: { id, storeId } });
+    if (count > 0) return rate;
+    if (rate && needsPrice) throw areaNeedsPrice();
+    return null;
   }
 
   static async list(storeId: string, options: ListShippingZonesOptions = {}) {
@@ -359,6 +392,7 @@ export class ShippingService {
   }
 
   static async create(storeId: string, data: CreateShippingZoneData) {
+    checkFreeOver(data.freeShippingThreshold);
     const db = await storeDb(storeId);
     const w = await storeWriter(storeId);
     // Get the highest position for this store
@@ -388,6 +422,7 @@ export class ShippingService {
   }
 
   static async update(storeId: string, zoneId: string, data: UpdateShippingZoneData) {
+    checkFreeOver(data.freeShippingThreshold);
     const w = await storeWriter(storeId);
     await this.getById(storeId, zoneId);
 
@@ -537,9 +572,7 @@ export class ShippingService {
     // (preserves existing behaviour for stores with zones only).
     if (areaRates.length === 0 && zones.length > 0) {
       const fallbackZone = zones[0];
-      const freeShipping =
-        fallbackZone.freeShippingThreshold != null &&
-        orderTotal >= fallbackZone.freeShippingThreshold;
+      const freeShipping = reachesFreeOver(fallbackZone.freeShippingThreshold, orderTotal);
       return {
         matched: true,
         storeHasAreaRates: false,
