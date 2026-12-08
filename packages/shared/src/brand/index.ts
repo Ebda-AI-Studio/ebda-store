@@ -752,6 +752,7 @@ export function chatStart(
  * The line on top of every Ebda Chat guide while a new merchant cannot connect a number alone (same setting as `chatStart`).
  * `guide` is the page's title, so the message says where the question comes from. null = the guide stands without the line.
  */
+// pq-allow(unused-export): imported by .mjs builders (packages/site-kit/src/build/shell.mjs, apps/api/scripts/build-help-corpus.mjs)
 export function chatGuideStart(
   lang: 'ar' | 'en',
   guide: string,
