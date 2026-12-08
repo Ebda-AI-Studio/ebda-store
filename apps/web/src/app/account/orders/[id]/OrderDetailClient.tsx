@@ -26,7 +26,6 @@ import {
 } from '@ebda/shared';
 import {
   orderStatusLabel,
-  orderPaymentStatusLabel,
   paymentStatusLabel,
   paymentProviderLabel,
   paymentMethodLabel,
@@ -35,6 +34,7 @@ import { WaMeOrderQuestionButton } from '../../../../templates/shared/WaMeButton
 import { CartLineNote } from '../../../../components/commerce/CartLineNote';
 import { goldSnapshotLine } from '@/lib/gold-display';
 import { ReorderOrderButton } from '../../../../components/commerce/ReorderOrderButton';
+import { OrderRefundLine, shopperPaymentLabel } from './OrderRefund';
 
 interface OrderDetail {
   id: string;
@@ -65,6 +65,8 @@ interface OrderDetail {
   loyaltyPointsRedeemed?: number | null;
   /** Part of `total` paid from the customer wallet (D1), in piastres. */
   walletAmount?: number;
+  /** Piastres that went back to the shopper, over every channel, computed by the API. */
+  refundedTotal?: number | null;
   notes?: string;
   customerNotes?: string;
   /** Carrier tracking number, populated when the order is shipped */
@@ -132,6 +134,7 @@ interface OrderDetail {
     method?: string;
     status: string;
     amount: number;
+    refundedAmount?: number | null;
     transactionId?: string;
     invoiceId?: string;
     paidAt?: string;
@@ -455,7 +458,7 @@ export default function OrderDetailClient() {
           <span
             className={`inline-flex rounded-full px-3 py-1 text-sm font-medium ${paymentStatusColors[order.paymentStatus] || 'bg-muted text-foreground'}`}
           >
-            {orderPaymentStatusLabel(order.paymentStatus, language)}
+            {shopperPaymentLabel(order, language === 'ar' ? 'ar' : 'en')}
           </span>
         </div>
       </div>
@@ -820,6 +823,7 @@ export default function OrderDetailClient() {
                 </div>
               </>
             )}
+            <OrderRefundLine order={order} />
           </div>
         </div>
 

@@ -1,4 +1,4 @@
-import { roundToMinor } from '@ebda/shared';
+import { minorToDecimalString, roundToMinor } from '@ebda/shared';
 // Pure helpers shared by AreaRateEditor. Kept in a plain .ts module (no JSX)
 // so they can be unit tested directly, without pulling in the client
 // component's React/next-intl/@ebda/ui dependency graph.
@@ -7,6 +7,24 @@ export function majorToMinor(major: string): number {
   const n = parseFloat(major);
   if (isNaN(n) || n < 0) return 0;
   return roundToMinor(n);
+}
+
+/**
+ * The price field of a stored rate. An area that is on with a price of 0 has FREE delivery and shows 0.00; an empty field
+ * means "no price". An area that is off with 0 was never priced, so its field stays empty.
+ */
+export function feeFieldOf(rate: { deliveryFee: number; isActive: boolean }): string {
+  return rate.deliveryFee > 0 || rate.isActive ? minorToDecimalString(rate.deliveryFee) : '';
+}
+
+/** A written price of 0 (free delivery); an empty field is not free. */
+export function isFreeFee(feeMajor: string): boolean {
+  return feeMajor.trim() !== '' && Number(feeMajor) === 0;
+}
+
+/** An area that is on but has an empty price: saving it would store 0, so the shop would deliver there for free. */
+export function isActiveWithoutFee(row: { isActive: boolean; feeMajor: string }): boolean {
+  return row.isActive && row.feeMajor.trim() === '';
 }
 
 export interface IncompleteRowCheckInput {

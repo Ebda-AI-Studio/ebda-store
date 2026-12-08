@@ -397,11 +397,14 @@ router.get(
       if (!parsedRange) return;
       const dateRange = parsedRange.range;
 
-      const paymentStats = await AnalyticsService.getRevenueByPaymentStatus(storeId, dateRange);
+      const [paymentStats, waiting] = await Promise.all([
+        AnalyticsService.getRevenueByPaymentStatus(storeId, dateRange),
+        AnalyticsService.getWaitingForPayment(storeId, dateRange),
+      ]);
 
       res.json({
         success: true,
-        data: { payments: paymentStats },
+        data: { payments: paymentStats, waiting },
       });
     } catch (error) {
       next(error);

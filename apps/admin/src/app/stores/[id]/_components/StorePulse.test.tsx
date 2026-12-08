@@ -109,9 +109,7 @@ describe('KpiRow', () => {
     expect(screen.getByTestId('kpi-conversion').textContent).toContain('notSet');
     expect(screen.getByTestId('kpi-conversion').textContent).not.toContain('—');
     expect(screen.getByTestId('kpi-conversion').textContent).not.toContain('0%');
-    expect(screen.getByTestId('kpi-unpaid').getAttribute('href')).toBe(
-      '/stores/s1/orders?paymentStatus=pending'
-    );
+    expect(screen.getByTestId('kpi-unpaid').getAttribute('href')).toBe('/stores/s1/orders');
   });
   it('a failed unpaid read is a dash with a note, not zero', () => {
     render(<KpiRow stats={stats} unpaid="error" storeId="s1" />);

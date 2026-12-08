@@ -65,13 +65,18 @@ const money = {
           { productId: 'p1', quantity: 4, total: 4000 },
           { productId: 'p2', quantity: 1, total: 1000 },
         ],
-  analyticsOrdersBy: async (a: { by: string }) =>
+  analyticsOrdersBy: async (a: { by: string; nonRevenue: string[] }) =>
     a.by === 'status'
       ? [
           { key: 'delivered', count: 3, total: 0 },
           { key: 'cancelled', count: 1, total: 0 },
         ]
-      : [{ key: 'paid', count: 2, total: 800 }],
+      : a.nonRevenue.includes('awaiting_payment_confirmation')
+        ? [{ key: 'paid', count: 2, total: 800 }]
+        : [
+            { key: 'paid', count: 2, total: 800 },
+            { key: 'unpaid', count: 2, total: 344000 },
+          ],
   analyticsCustomers: async () => ({
     newCustomers: 1,
     returningCustomers: 2,
@@ -174,6 +179,13 @@ describe('AnalyticsService on a DO store (Postgres throws)', () => {
     expect(await AnalyticsService.getRevenueByPaymentStatus(STORE, range)).toEqual([
       { status: 'paid', revenue: 800, orders: 2, percentage: 100 },
     ]);
+  });
+
+  it('waiting for payment counts every unpaid order, transfers the shop has not confirmed included', async () => {
+    expect(await AnalyticsService.getWaitingForPayment(STORE, range)).toEqual({
+      orders: 2,
+      amount: 344000,
+    });
   });
 
   it('customer stats: counts from the DO, names from the customer directory, unknown buyers dropped', async () => {

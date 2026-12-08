@@ -33,6 +33,7 @@ export function FiscalDocumentsTable({
 }: FiscalDocumentsTableProps) {
   const t = useT('invoices');
   const locale = useLocale();
+  const moneyDir = locale === 'ar' ? 'rtl' : 'ltr';
 
   const columns: DataTableColumn<FiscalDocument>[] = [
     {
@@ -98,18 +99,18 @@ export function FiscalDocumentsTable({
     {
       header: t('columns.net'),
       hideOnMobile: true,
-      cell: d => <span dir="ltr">{formatFiscalMoney(d.netAmount, d.currency)}</span>,
+      cell: d => <span dir={moneyDir}>{formatFiscalMoney(d.netAmount, d.currency, locale)}</span>,
     },
     {
       header: t('columns.vat'),
       hideOnMobile: true,
-      cell: d => <span dir="ltr">{formatFiscalMoney(d.vatAmount, d.currency)}</span>,
+      cell: d => <span dir={moneyDir}>{formatFiscalMoney(d.vatAmount, d.currency, locale)}</span>,
     },
     {
       header: t('columns.total'),
       cell: d => (
-        <span dir="ltr" className="font-semibold text-foreground">
-          {formatFiscalMoney(d.totalAmount, d.currency)}
+        <span dir={moneyDir} className="font-semibold text-foreground">
+          {formatFiscalMoney(d.totalAmount, d.currency, locale)}
         </span>
       ),
     },

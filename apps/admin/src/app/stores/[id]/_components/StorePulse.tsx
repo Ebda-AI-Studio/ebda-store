@@ -342,8 +342,12 @@ export function KpiRow({
           testId="kpi-unpaid"
           label={t('unpaid')}
           value={count(unpaid.orders)}
-          hint={unpaid.orders > 0 ? formatPrice(unpaid.revenue) : t('unpaidNone')}
-          href={`/stores/${storeId}/orders?paymentStatus=pending`}
+          hint={
+            unpaid.orders > 0
+              ? t('unpaidHint', { amount: formatPrice(unpaid.revenue) })
+              : t('unpaidNone')
+          }
+          href={`/stores/${storeId}/orders`}
         />
       )}
     </div>

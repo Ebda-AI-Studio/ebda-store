@@ -15,7 +15,13 @@ import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPut, apiDelete, apiFetch } from '../../../../../lib/api';
 import { RowActions } from '../../../../../components/RowActions';
-import { majorToMinor, getIncompleteNewRows } from './areaRateValidation';
+import {
+  feeFieldOf,
+  getIncompleteNewRows,
+  isActiveWithoutFee,
+  isFreeFee,
+  majorToMinor,
+} from './areaRateValidation';
 
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
@@ -139,6 +145,10 @@ interface FeeInputsProps {
   feeLabel: string;
   freeOverLabel: string;
   currencyLabel: string;
+  /** Shown in the empty field: an empty price is not 0. */
+  noPriceLabel: string;
+  /** Shown beside a written 0. */
+  freeLabel: string;
   optionalLabel: string;
   freeOverHint: string;
 }
@@ -150,6 +160,8 @@ function FeeInputs({
   feeLabel,
   freeOverLabel,
   currencyLabel,
+  noPriceLabel,
+  freeLabel,
   optionalLabel,
   freeOverHint,
 }: FeeInputsProps) {
@@ -160,13 +172,15 @@ function FeeInputs({
           type="number"
           min="0"
           step="0.01"
-          placeholder="0.00"
+          placeholder={noPriceLabel}
           value={feeMajor}
           onChange={e => onFeeChange(e.target.value)}
           aria-label={feeLabel}
           className={`${FIELD_CLASSES} w-24 text-end`}
         />
-        <span className="text-xs text-muted-foreground">{currencyLabel}</span>
+        <span className="text-xs text-muted-foreground">
+          {isFreeFee(feeMajor) ? `${currencyLabel} · ${freeLabel}` : currencyLabel}
+        </span>
       </div>
       <div className="flex items-center gap-1">
         <span className="text-xs text-muted-foreground whitespace-nowrap hidden sm:inline">
@@ -281,7 +295,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
             const k = rowKey(rate.governorate, rate.area);
             map[k] = {
               isActive: rate.isActive,
-              feeMajor: rate.deliveryFee > 0 ? minorToMajor(rate.deliveryFee) : '',
+              feeMajor: feeFieldOf(rate),
               thresholdMajor:
                 rate.freeShippingThreshold != null ? minorToMajor(rate.freeShippingThreshold) : '',
             };
@@ -296,7 +310,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
               area: rate.area,
               areaAr: rate.areaAr,
               isActive: rate.isActive,
-              feeMajor: rate.deliveryFee > 0 ? minorToMajor(rate.deliveryFee) : '',
+              feeMajor: feeFieldOf(rate),
               thresholdMajor:
                 rate.freeShippingThreshold != null ? minorToMajor(rate.freeShippingThreshold) : '',
             });
@@ -443,8 +457,8 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
       area: form.area.trim(),
       areaAr: form.areaAr.trim(),
       // A zone the merchant explicitly adds is meant to be USED — default it
-      // active so it saves + applies at checkout, even with a 0 / blank fee
-      // (a legitimate FREE-delivery zone). Defaulting to `feeMajor !== ''` made
+      // active so it saves + applies at checkout, also with a written 0
+      // (a legitimate FREE-delivery zone; a blank fee is asked for on save). Defaulting to `feeMajor !== ''` made
       // free zones inactive → silently dropped / blocked on save.
       isActive: true,
       feeMajor: form.feeMajor,
@@ -507,6 +521,28 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
     if (incompleteNewRows.length > 0) {
       const names = incompleteNewRows.map(r => r.area).join(', ');
       toastError(t('errorTitle'), t('incompleteRowsError', { areas: names }));
+      return false;
+    }
+    // An empty price is not 0: without this an area switched on with an empty field was stored as free delivery.
+    const withoutFee = [
+      ...EGYPT_GOVERNORATES.flatMap(gov =>
+        gov.areas
+          .filter(area => {
+            const row = stateNow[rowKey(gov.en, area.en)];
+            return row && isActiveWithoutFee(row);
+          })
+          .map(area => (isAr ? area.ar : area.en))
+      ),
+      ...rowsNow.filter(isActiveWithoutFee).map(r => (isAr && r.areaAr) || r.area),
+    ];
+    if (withoutFee.length > 0) {
+      toastError(
+        t('errorTitle'),
+        t('activeWithoutFee', {
+          count: withoutFee.length,
+          areas: withoutFee.slice(0, 3).join(isAr ? '، ' : ', '),
+        })
+      );
       return false;
     }
 
@@ -1145,6 +1181,8 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                             feeLabel={`${t('feeLabel')} – ${isAr ? area.ar : area.en}`}
                             freeOverLabel={`${t('freeOverLabel')} – ${isAr ? area.ar : area.en}`}
                             currencyLabel={t('currency')}
+                            noPriceLabel={t('noPrice')}
+                            freeLabel={t('freeDelivery')}
                             optionalLabel={t('optional')}
                             freeOverHint={t('freeOver')}
                           />
@@ -1190,6 +1228,8 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                               feeLabel={`${t('feeLabel')} – ${row.area}`}
                               freeOverLabel={`${t('freeOverLabel')} – ${row.area}`}
                               currencyLabel={t('currency')}
+                              noPriceLabel={t('noPrice')}
+                              freeLabel={t('freeDelivery')}
                               optionalLabel={t('optional')}
                               freeOverHint={t('freeOver')}
                             />
@@ -1409,6 +1449,8 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                 feeLabel={`${t('feeLabel')} – ${row.area}`}
                                 freeOverLabel={`${t('freeOverLabel')} – ${row.area}`}
                                 currencyLabel={t('currency')}
+                                noPriceLabel={t('noPrice')}
+                                freeLabel={t('freeDelivery')}
                                 optionalLabel={t('optional')}
                                 freeOverHint={t('freeOver')}
                               />

@@ -209,6 +209,25 @@ describe('analyticsItems, analyticsOrdersBy', () => {
       failed: [1, 300],
     });
   });
+
+  it('unpaid orders: cash to collect and unconfirmed transfers count, a cancelled order owes nothing', () => {
+    const { op, order } = rig();
+    order('cod', T0, 'confirmed', 'unpaid', 326000, 'a');
+    order('transfer', T0, 'awaiting_payment_confirmation', 'unpaid', 18000, 'b');
+    order('gone', T0, 'cancelled', 'unpaid', 500, 'c');
+    order('paid', T0, 'delivered', 'paid', 900, 'd');
+    const rows = op('analyticsOrdersBy', {
+      startMs: T0 - D,
+      endMs: T0 + D,
+      by: 'paymentStatus',
+      nonRevenue: ['cancelled', 'refunded'],
+    });
+    expect(rows.find((r: any) => r.key === 'unpaid')).toEqual({
+      key: 'unpaid',
+      count: 2,
+      total: 344000,
+    });
+  });
 });
 
 describe('analyticsCustomers', () => {
