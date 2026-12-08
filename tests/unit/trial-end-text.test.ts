@@ -114,6 +114,26 @@ describe('end of the trial', () => {
 });
 
 describe('InstaPay receipt and the other free-plan texts', () => {
+  it.each([
+    [
+      'ar',
+      'هيقف مؤقتًا، ومنتجاتك وطلباتك هتفضل محفوظة. لو بعت إيصال إنستاباي ولسه بنراجعه، متجرك بيفضل مفتوح لحد ما نرد عليك. لو رفضنا إيصالين لنفس ميعاد الدفع، الإيصال اللي بعدهم مش هيأجل وقف المتجر.',
+    ],
+    [
+      'en',
+      'your store is paused. Your products and orders are kept. If you sent an InstaPay receipt and we are still checking it, your store stays open until we answer. After two rejected receipts for the same due date, another receipt does not delay the pause.',
+    ],
+  ] as const)(
+    '%s: a receipt we still check keeps the store open, said after the pause',
+    (lang, s) => {
+      expect(trialEndText({ method: 'instapay', trialEndsAt: end }, lang)).toContain(s);
+      expect(unpaidRenewalText(end, lang)).toContain(s);
+      expect(email('instapay', lang)).toContain(s);
+      for (const method of ['card', 'none', 'cancelled'] as const)
+        expect(trialEndText({ method, trialEndsAt: end }, lang)).not.toMatch(/receipt|إيصال/);
+    }
+  );
+
   it('InstaPay texts say: upload the receipt early; card and no-method texts do not', () => {
     expect(trialEndText({ method: 'instapay', trialEndsAt: end }, 'en')).toContain(
       'Upload your InstaPay receipt early'
