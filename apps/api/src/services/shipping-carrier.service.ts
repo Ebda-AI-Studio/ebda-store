@@ -38,6 +38,7 @@ import logger from '../lib/logger';
 
 import { CARRIER_REGISTRY } from './carriers/registry';
 import { readDestination } from './carriers/destination';
+import { cashForBooking, egp, type CashDecision } from './carriers/booking-cash';
 import { withAramexEmails } from './carriers/aramex.carrier';
 import {
   activeCredentials,
@@ -83,21 +84,6 @@ export function getCarrierProvider(code: string): ShippingCarrierProvider | unde
 
 /** A shipment still `creating` after this long lost its worker; it can be claimed again. */
 const CLAIM_STALE_MS = 5 * 60_000;
-
-/**
- * The COD the carrier must collect for an order, in piastres: the unpaid `cod` payment's
- * amount (which already carries any COD fee and net of any wallet credit), else 0.
- */
-export function codAmountForOrder(order: {
-  payments?: Array<{ provider: string; status: string; amount: number; createdAt?: Date }>;
-}): number {
-  const open = (order.payments ?? [])
-    .filter(
-      p => p.provider === 'cod' && ['pending', 'cod_pending', 'processing'].includes(p.status)
-    )
-    .sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0));
-  return open[0]?.amount ?? 0;
-}
 
 /** The public callback URL a carrier is given for a store, secret path token included. */
 export function carrierCallbackUrl(carrier: string, storeId: string, secret: string): string {
@@ -247,6 +233,24 @@ class ShippingCarrierService {
   }
 
   /**
+   * The courier the booking job may book with by itself, or null (COURIER-BOOK-BY-HAND-1): the DEFAULT, ENABLED courier whose
+   * settings say `autoBook: true`, read from the store's own rows right now (never the cached rows). Off by default, existing
+   * shops too; there is no "first enabled courier" fallback here.
+   */
+  async autoBookCarrier(storeId: string): Promise<CarrierCode | null> {
+    const rows = await (
+      await storeDb(storeId)
+    ).shippingCarrierConfig.findMany({
+      where: { storeId, isDefault: true, enabled: true },
+      select: { carrier: true, settings: true },
+    });
+    const row = rows[0];
+    if (!row) return null;
+    const s = (row.settings as Record<string, unknown> | null) ?? {};
+    return s.autoBook === true ? (row.carrier as CarrierCode) : null;
+  }
+
+  /**
    * Switch a carrier off (and out of the default slot) with one unconditional write: no merge, no gate, no compare-and-swap, so
    * it cannot answer 409 or be reverted by a concurrent save. The compensation of a refused enable and the admin deactivate use it.
    */
@@ -318,6 +322,12 @@ class ShippingCarrierService {
       }
       const settings: Record<string, unknown> = { ...(input.settings ?? {}) };
       delete settings.sandbox; // the mode is the row's testMode, never a stored setting
+      // COURIER-BOOK-BY-HAND-1: no save can ever TURN automatic booking on. A value sent in a save is dropped; a switch that
+      // is already on (set outside the screen) is kept, so a settings save does not flip it either way.
+      delete settings.autoBook;
+      if ((existing?.settings as Record<string, unknown> | null)?.autoBook === true) {
+        settings.autoBook = true;
+      }
       const nextSettings = input.settings ? settings : ((existing?.settings as object) ?? {});
 
       if (nextEnabled) {
@@ -617,6 +627,8 @@ class ShippingCarrierService {
     opts: {
       manual?: { carrierName: string; trackingNumber: string };
       place?: CarrierPlaceChoice;
+      /** The cash (piastres) the merchant SAW on the card; the booking refuses (409) when it is no longer that. */
+      expectedCod?: number;
     } = {}
   ) {
     logger.info(
@@ -728,7 +740,25 @@ class ShippingCarrierService {
       sku: item.sku ?? undefined,
       value: item.price,
     }));
-    const codAmount = codAmountForOrder(order);
+    // ONE rule for the cash, on every booking path (press, job, assistant): 0 only on proof, the open cash row only when it
+    // equals what is still owed, anything else is refused. Manual delivery books nothing with a courier, so it never refuses.
+    const cash = cashForBooking(order);
+    if (!cash.ok && resolvedCarrierCode !== 'manual') {
+      throw new AppError(409, cash.code, cash.message);
+    }
+    const codAmount = cash.ok ? cash.amount : 0;
+    if (
+      opts.expectedCod !== undefined &&
+      resolvedCarrierCode !== 'manual' &&
+      opts.expectedCod !== codAmount
+    ) {
+      throw new AppError(
+        409,
+        'COD_CHANGED',
+        `The cash to collect changed to ${egp(codAmount)} EGP (you saw ${egp(opts.expectedCod)} EGP). Check the order and press again.`,
+        { expected: opts.expectedCod, actual: codAmount }
+      );
+    }
     if (codAmount > 0 && carrierImpl.capabilities.cod === false) {
       throw new CarrierError(
         'COD_NOT_SUPPORTED',
@@ -743,6 +773,14 @@ class ShippingCarrierService {
       : [];
     const cancelCount = history0.filter(h => h?.status === 'cancelled').length;
     const merchantReference = cancelCount > 0 ? `${order.id}-r${cancelCount}` : order.id;
+
+    // An earlier attempt whose answer was lost or failed may have left a parcel at its courier: look it up BEFORE any new booking.
+    if (existing && existing.status !== 'cancelled' && resolvedCarrierCode !== 'manual') {
+      await this.assertNoEarlierParcel(storeId, existing, merchantReference, {
+        carrier: resolvedCarrierCode,
+        codAmount,
+      });
+    }
 
     // ---- claim the row (committed on its own, before the carrier is called)
     const claimedId = await this.claimShipmentRow({
@@ -885,6 +923,72 @@ class ShippingCarrierService {
     return shipment;
   }
 
+  /**
+   * A booking that follows an attempt whose answer was lost or failed (the row is `creation_failed`, or stuck `creating`): ask the
+   * OLD courier whether it holds a parcel for the old reference before anything new is booked. None = go on; one with the same
+   * courier and the same cash = it is taken, not booked again; any other parcel, a lookup that cannot be done (401/403, outage,
+   * unreadable cash) or a courier without a lookup whose courier or cash changes = refuse, and the merchant looks in the courier's
+   * dashboard (Manual is the way out). Never a guess, never a second parcel.
+   */
+  private async assertNoEarlierParcel(
+    storeId: string,
+    attempt: { carrier: string; codAmount?: number | null },
+    reference: string,
+    next: { carrier: string; codAmount: number }
+  ) {
+    const oldCode = attempt.carrier as CarrierCode;
+    if (oldCode === 'manual' || !CARRIER_REGISTRY[oldCode]) return;
+    const name = CARRIER_REGISTRY[oldCode].name;
+    const look = await this.findEarlierParcel(storeId, oldCode, reference);
+    if (!look.canLook) {
+      // this courier dedupes on its own reference; only another courier or other cash could make a second parcel
+      if (oldCode !== next.carrier || (attempt.codAmount ?? 0) !== next.codAmount) {
+        throw this.parcelMayExist(name);
+      }
+      return;
+    }
+    if (!look.found) return;
+    if (oldCode === next.carrier && look.found.cod === next.codAmount) return; // the same parcel: the booking takes it
+    throw this.parcelMayExist(name, look.found);
+  }
+
+  private parcelMayExist(name: string, found?: { trackingNumber: string; cod: number | null }) {
+    return new AppError(
+      409,
+      'PARCEL_MAY_EXIST',
+      found
+        ? `${name} already holds a parcel for this order (tracking ${found.trackingNumber}) ${
+            found.cod === null ? 'with cash we could not read' : `with ${egp(found.cod)} EGP cash`
+          }, and this booking would be different. Open ${name}'s dashboard and deal with that parcel, then use Manual delivery.`
+        : `An earlier booking for this order with ${name} may have left a parcel there. Look in ${name}'s dashboard, then use Manual delivery.`
+    );
+  }
+
+  /** Ask the courier of an earlier attempt for its parcel of this reference. Throws PARCEL_LOOKUP_FAILED when it cannot be answered. */
+  private async findEarlierParcel(storeId: string, oldCode: CarrierCode, reference: string) {
+    const impl = CARRIER_REGISTRY[oldCode];
+    if (!impl.lookupByReference) return { canLook: false as const };
+    const name = impl.name;
+    const lookupFailed = () =>
+      new AppError(
+        409,
+        'PARCEL_LOOKUP_FAILED',
+        `We could not check with ${name} whether a parcel for this order already exists. Look in ${name}'s dashboard first. If there is none, try again later; otherwise use Manual delivery.`
+      );
+    const cfg = await this.getCarrierConfig(storeId, oldCode);
+    if (!cfg) throw lookupFailed();
+    try {
+      const found = await impl.lookupByReference(
+        cfg.credentials,
+        reference,
+        this.callContext({ ...cfg, storeId })
+      );
+      return { canLook: true as const, found };
+    } catch {
+      throw lookupFailed();
+    }
+  }
+
   /** Insert or re-claim the shipment row as `creating`; null when someone else holds it. */
   private async claimShipmentRow(input: {
     storeId: string;
@@ -988,7 +1092,26 @@ class ShippingCarrierService {
 
     let carrierNote = 'Cancelled with carrier';
     let carrierCancelled = false;
-    if (shipment.carrierShipmentId && shipment.status !== CREATION_FAILED) {
+    // A failed booking may still have left a parcel at the courier: ask the courier first (never "nothing was booked" on a guess).
+    let cancelId = shipment.carrierShipmentId;
+    let foundParcel = false;
+    if (shipment.status === CREATION_FAILED && carrierCode !== 'manual') {
+      const history = Array.isArray(shipment.statusHistory)
+        ? (shipment.statusHistory as any[])
+        : [];
+      const n = history.filter(h => h?.status === 'cancelled').length;
+      const reference = n > 0 ? `${shipment.orderId}-r${n}` : shipment.orderId;
+      const look = await this.findEarlierParcel(shipment.storeId, carrierCode, reference);
+      if (!look.canLook) throw this.parcelMayExist(impl.name);
+      if (look.found) {
+        // found with the cash we booked: it is the same parcel, cancel it at the courier; other cash: refuse
+        if (look.found.cod !== (shipment.codAmount ?? 0))
+          throw this.parcelMayExist(impl.name, look.found);
+        cancelId = look.found.trackingNumber;
+        foundParcel = true;
+      }
+    }
+    if (cancelId && (shipment.status !== CREATION_FAILED || foundParcel)) {
       const carrierConfig =
         carrierCode === 'manual'
           ? null
@@ -1005,7 +1128,7 @@ class ShippingCarrierService {
         result = normalizeCancel(
           await impl.cancelShipment(
             carrierConfig?.credentials ?? {},
-            shipment.carrierShipmentId,
+            cancelId,
             this.callContext(
               carrierConfig ? { ...carrierConfig, storeId: shipment.storeId } : undefined
             )
@@ -1124,6 +1247,9 @@ class ShippingCarrierService {
           where: { id: orderId, storeId },
           select: {
             status: true,
+            total: true,
+            walletAmount: true,
+            paymentStatus: true,
             payments: { select: { provider: true, status: true, amount: true, createdAt: true } },
           },
         })
@@ -1137,10 +1263,26 @@ class ShippingCarrierService {
       }
     );
     const orderStatus = order?.status ?? null;
+    // the SAME function the booking uses: what the card shows is what the press would send, or the reason it would refuse
+    const cash: CashDecision | null = order ? cashForBooking(order) : null;
+    // paid (or part-paid) after the booking while the parcel is still moving: the courier would still ask for the old amount
+    const bookedCod = shipment?.codAmount ?? 0;
+    const stillMoving =
+      !!shipment &&
+      shipment.carrier !== 'manual' &&
+      !(TERMINAL_SHIPMENT_STATUSES as readonly string[]).includes(shipment.status) &&
+      shipment.status !== CREATION_FAILED &&
+      shipment.status !== 'cancelled';
+    const cashWarning =
+      stillMoving && cash?.ok && bookedCod > 0 && cash.amount !== bookedCod
+        ? { booked: bookedCod, now: cash.amount }
+        : null;
     return {
       shipment,
       carriers,
-      codAmount: order ? codAmountForOrder(order) : 0,
+      cash,
+      cashWarning,
+      codAmount: cash?.ok ? cash.amount : 0,
       // the same gate the booking applies, so the page does not offer what would be refused
       canBook:
         !!order &&

@@ -268,6 +268,17 @@ export interface ShippingCarrierProvider {
   ): Promise<CarrierShipmentResponse>;
 
   /**
+   * Whether the courier already holds a parcel for this reference, and the cash (piastres) it will collect; null cash = unreadable.
+   * Only a clear "none" returns null: a refusal, an outage or an unreadable answer THROWS. Used before a booking that follows
+   * an attempt whose answer was lost or failed, so a second parcel is never booked on a guess. Optional capability.
+   */
+  lookupByReference?(
+    credentials: any,
+    reference: string,
+    ctx?: CarrierCallContext
+  ): Promise<{ trackingNumber: string; cod: number | null } | null>;
+
+  /**
    * Track a shipment by tracking number (the poll path; also the admin "refresh" button).
    */
   trackShipment(

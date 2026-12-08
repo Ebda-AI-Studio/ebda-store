@@ -48,6 +48,8 @@ describe('create delivery payload (api.yaml example field names)', () => {
     const b = call.body;
     expect(b.type).toBe(10);
     expect(b.cod).toBe(50);
+    // no deposit: `cod` carries the full cash that is owed, escrowInfo is never sent
+    expect(b).not.toHaveProperty('escrowInfo');
     expect(b.notes).toBe('Welcome Note');
     expect(b.specs).toEqual({
       packageType: 'Parcel',

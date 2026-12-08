@@ -41,6 +41,7 @@ import {
 } from './types';
 import {
   carrierRequest,
+  egpToPiastres,
   piastresToEgp,
   resolveCarrierBaseUrl,
   type CarrierHttpOptions,
@@ -526,13 +527,64 @@ export class BostaCarrier implements ShippingCarrierProvider {
       throw err;
     }
     if (res.status === 404) return null;
-    const list = listOf(res.body, ['deliveries', 'list', 'results']);
+    return this.hitOf(res.body, reference);
+  }
+
+  /**
+   * The search answer, read for ONE reference. The documented answer is a single object in `data`;
+   * a list (`data` itself, or `data.deliveries | list | results`) is read too. A delivery of another
+   * reference is not a hit.
+   */
+  private hitOf(body: Body, reference: string): { id?: string; trackingNumber: string } | null {
+    const data = body?.data;
+    const list =
+      data && typeof data === 'object' && !Array.isArray(data) && 'trackingNumber' in data
+        ? [data as Body]
+        : listOf(body, ['deliveries', 'list', 'results']);
     const hit = list.find(d => d && String(d.businessReference ?? '') === reference);
     if (!hit || hit.trackingNumber === undefined || hit.trackingNumber === null) return null;
     return {
       id: hit._id ? String(hit._id) : undefined,
       trackingNumber: String(hit.trackingNumber),
     };
+  }
+
+  /**
+   * Whether Bosta already holds a parcel for this reference, and the cash it will collect (piastres).
+   * STRICT, unlike the duplicate check inside `createShipment`: the answer is only "none" when Bosta
+   * answered 2xx and the reference is not in it. A refusal (401/403: this key may not search), a 404,
+   * an outage or a cash value that cannot be read all THROW, so the caller never books a second
+   * parcel on a guess.
+   */
+  async lookupByReference(
+    credentials: BostaCredentials,
+    reference: string,
+    ctx?: CarrierCallContext
+  ): Promise<{ trackingNumber: string; cod: number | null } | null> {
+    const res = await this.call<Body>('bosta.search', credentials, ctx, '/deliveries/search', {
+      method: 'POST',
+      body: JSON.stringify({ businessReference: reference }),
+    });
+    if (res.body?.success === false) {
+      throw new CarrierError('CARRIER_UNAVAILABLE', 'bosta.search: the answer was not a success');
+    }
+    const hit = this.hitOf(res.body, reference);
+    if (!hit) return null;
+    // the search answer carries no cash; the delivery itself does (`cod`, EGP)
+    const one = await this.call<Body>(
+      'bosta.lookup',
+      credentials,
+      ctx,
+      `/deliveries/business/${encodeURIComponent(hit.trackingNumber)}`
+    );
+    const raw = one.body?.data?.cod;
+    let cod: number | null = null;
+    try {
+      cod = typeof raw === 'number' || typeof raw === 'string' ? egpToPiastres(raw) : null;
+    } catch {
+      cod = null; // unreadable: the caller refuses
+    }
+    return { trackingNumber: hit.trackingNumber, cod };
   }
 
   private shipmentOf(tracking: string, id?: string): CarrierShipmentResponse {
@@ -561,7 +613,7 @@ export class BostaCarrier implements ShippingCarrierProvider {
     if (cod > BOSTA_MAX_COD_EGP) {
       throw new CarrierError(
         'CARRIER_REJECTED',
-        `Bosta cannot collect more than ${BOSTA_MAX_COD_EGP} EGP cash on delivery (this order: ${cod} EGP)`
+        `Bosta cannot collect more than ${BOSTA_MAX_COD_EGP} EGP cash on delivery (this order: ${cod} EGP). Use Manual delivery for this order.`
       );
     }
 
@@ -649,6 +701,13 @@ export class BostaCarrier implements ShippingCarrierProvider {
     } catch (err) {
       // UNVERIFIED: the error code / text of a duplicate `uniqueBusinessReference` (docs silent).
       // On a refusal that reads like one, look the reference up once more and reuse the hit.
+      // 1073 (documented): no business location. Say it plainly instead of Bosta's English line.
+      if (err instanceof CarrierError && /\b1073\b|business location/i.test(err.message)) {
+        throw new CarrierError(
+          'CARRIER_REJECTED',
+          'Bosta has no pickup location for your account. Add one in the Bosta dashboard (Settings, Pickup locations), then try again.'
+        );
+      }
       if (
         err instanceof CarrierError &&
         err.code === 'CARRIER_REJECTED' &&

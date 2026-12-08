@@ -67,6 +67,8 @@ const shipOrderSchema = z
         trackingNumber: z.string().trim().min(1).max(80),
       })
       .optional(),
+    // The cash (piastres) the card showed before the press; a changed amount answers 409.
+    expectedCod: z.number().int().min(0).max(100_000_000).optional(),
     // The place the merchant chose from the courier's own list (checked against that list).
     place: z
       .object({
@@ -78,6 +80,10 @@ const shipOrderSchema = z
   .refine(v => !v.place || !!v.carrier, {
     message: 'a chosen place belongs to one carrier',
     path: ['carrier'],
+  })
+  .refine(v => v.carrier === 'manual' || v.expectedCod !== undefined, {
+    message: 'say the cash you saw on the card',
+    path: ['expectedCod'],
   })
   .refine(v => v.carrier !== 'manual' || !!v.manual, {
     message: 'manual shipments need a carrier name and a tracking number',
@@ -128,7 +134,7 @@ function carrierErrorToHttp(err: unknown): unknown {
       return new AppError(
         502,
         'CARRIER_UNAVAILABLE',
-        'The carrier is not answering. The order is unchanged; booking is retried automatically, or try again shortly.'
+        'The carrier is not answering. The order is unchanged; try again shortly.'
       );
     case 'CARRIER_MISCONFIGURED':
       return new AppError(
@@ -452,13 +458,13 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, orderId } = req.params;
-      const { carrier, manual, place } = shipOrderSchema.parse(req.body);
+      const { carrier, manual, place, expectedCod } = shipOrderSchema.parse(req.body);
 
       const shipment = await shippingCarrierService.createShipmentForOrder(
         storeId,
         orderId,
         carrier,
-        { manual, place: place && carrier ? { carrier, ...place } : undefined }
+        { manual, expectedCod, place: place && carrier ? { carrier, ...place } : undefined }
       );
 
       res.status(201).json({ success: true, data: { shipment } });
