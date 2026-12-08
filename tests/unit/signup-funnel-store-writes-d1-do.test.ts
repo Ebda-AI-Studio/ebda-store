@@ -325,7 +325,12 @@ describe('signup funnel: store writes (platform D1 + one StoreDO per store)', ()
         storeId,
         expect.objectContaining({
           kind: 'payment_due',
-          trial: { method: 'instapay', trialEndsAt: due },
+          // no receipt was sent: the sentence "stays open while we check" stays in the text
+          trial: {
+            method: 'instapay',
+            trialEndsAt: due,
+            receipt: { waiting: false, keepsOpen: false },
+          },
           method: 'instapay',
           instapayHandle: 'ebda@instapay',
           paymentReference: chosen.paymentReference,
