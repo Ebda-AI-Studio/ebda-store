@@ -15,17 +15,25 @@ export interface CustomerPatterns {
  *  - email:  a Latin/@ term with no whitespace, 3+ characters, ILIKE-matched against the email (E18-E20).
  * A token with no letter (digits, '+20') is a phone/order-number term, never a name, so it adds no name pattern.
  */
-export function buildCustomerPatterns(q: string): CustomerPatterns {
+export function buildCustomerTerms(q: string): CustomerPatterns {
   const raw = (q ?? '').trim().slice(0, 100);
   // A phone term holds only digits and phone punctuation: "a3f09b1c4e" is not a number just
   // because 4+ of its characters are digits (that would add a broad digits arm to every id search).
   const digits = /^[+\d\s\-().]+$/.test(normalizeArabicSearch(raw)) ? phoneSearchDigits(raw) : null;
   const tokens = searchTokens(raw);
-  const names = tokens.filter(t => /\p{L}/u.test(t));
   return {
-    names: names.map(t => `%${escapeLike(t)}%`),
-    digits: digits ? `%${digits}%` : null,
-    email:
-      raw.length >= 3 && !/\s/.test(raw) && /[A-Za-z@]/.test(raw) ? `%${escapeLike(raw)}%` : null,
+    names: tokens.filter(t => /\p{L}/u.test(t)),
+    digits: digits || null,
+    email: raw.length >= 3 && !/\s/.test(raw) && /[A-Za-z@]/.test(raw) ? raw : null,
+  };
+}
+
+/** The same arms as `%x%` patterns (Postgres). On SQLite use `buildCustomerTerms` + `likeTerm`: 50-byte pattern limit. */
+export function buildCustomerPatterns(q: string): CustomerPatterns {
+  const t = buildCustomerTerms(q);
+  return {
+    names: t.names.map(n => `%${escapeLike(n)}%`),
+    digits: t.digits ? `%${t.digits}%` : null,
+    email: t.email ? `%${escapeLike(t.email)}%` : null,
   };
 }
