@@ -113,7 +113,7 @@ Generated from `apps/api/src/lib/jobs/jobs-map.ts` (the code is the source of tr
 | `invoice-email`                            | 6-comms         | workflow | event   |             |
 | `legal-notice-send`                        | 6-comms         | workflow | event   |             |
 | `lifecycle-emails`                         | 6-comms         | workflow | event   |             |
-| `lifecycle-first-order`                    | 6-comms         | queue    | event   |             |
+| `lifecycle-first-order`                    | 6-comms         | workflow | event   |             |
 | `order-created-fanout`                     | 6-comms         | workflow | event   |             |
 | `order-status-changed-fanout`              | 6-comms         | workflow | event   |             |
 | `review-moderation`                        | 6-comms         | workflow | event   |             |

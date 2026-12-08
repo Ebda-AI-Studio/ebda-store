@@ -5,7 +5,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
 import { encodeRpc } from '@ebda-src/repo';
-import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
+import { DEFAULT_PLAN_SEEDS, trialEndText } from '@ebda/shared';
 
 const out = vi.hoisted(() => ({
   outcome: 'sent',
@@ -316,6 +316,35 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
         ['payment_due', 3],
         ['payment_due', 1],
       ]);
+    } finally {
+      configureIdentityClient();
+      mail.mockRestore();
+    }
+  });
+
+  it('a trial reminder never says "your store stays open" to a shop whose waiting receipt cannot keep it open', async () => {
+    const mail = vi
+      .spyOn(EmailService, 'sendSubscriptionBillingNotice')
+      .mockResolvedValue(undefined as never);
+    configureIdentityClient({
+      getAccountState: async (id: string) => ({ id, email: 'owner@example.test' }),
+    } as never);
+    try {
+      const s = await shop(-3, 'trialing');
+      await run(
+        'UPDATE store_subscriptions SET trial_ends_at = ?2 WHERE id = ?1',
+        s.subId,
+        ahead(3).getTime()
+      );
+      await receipt(s.id, { flags: ['DATE_TOO_OLD'] }); // waits, but the transfer is too old to keep the store open
+      expect(await sendDueReminder(s.subId, NOW)).toEqual({ sent: true, kind: 'd3' });
+      const trial = (mail.mock.calls[0]![1] as { trial?: Parameters<typeof trialEndText>[0] })
+        .trial!;
+      for (const lang of ['en', 'ar'] as const) {
+        const text = trialEndText(trial, lang);
+        expect(text).toContain(lang === 'en' ? 'is paused' : 'هيقف مؤقتًا');
+        expect(text).not.toContain(lang === 'en' ? 'stays open' : 'بيفضل مفتوح');
+      }
     } finally {
       configureIdentityClient();
       mail.mockRestore();
