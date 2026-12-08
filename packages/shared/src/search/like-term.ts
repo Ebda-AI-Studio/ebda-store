@@ -35,10 +35,8 @@ export function likeTerm(
   const exact = opts.caseSensitive === true && term !== '';
   if (bytes(pat) <= LIKE_PATTERN_MAX_BYTES) {
     if (!exact) return { sql: `${col} LIKE ? ESCAPE '\\'`, params: [pat] };
-    return {
-      sql: `${col} LIKE ? ESCAPE '\\' AND ${substringTest(col, op, term, false).sql}`,
-      params: [pat, ...substringTest(col, op, term, false).params],
-    };
+    const same = substringTest(col, op, term, false);
+    return { sql: `${col} LIKE ? ESCAPE '\\' AND ${same.sql}`, params: [pat, ...same.params] };
   }
   return substringTest(col, op, term, !exact);
 }

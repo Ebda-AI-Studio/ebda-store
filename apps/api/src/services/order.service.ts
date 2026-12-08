@@ -379,10 +379,14 @@ const GUEST_CONTACT_FIELDS = ['firstName', 'lastName', 'email', 'phone'] as cons
  * (Ruling BARCODE-4). Returns the real order number, or null for anything that is
  * not a scan code or a complete number (typed searches, phones, `EBD-` payment numbers).
  */
+const ORD_COMPLETE = /^ORD-(?:[0-9A-Z]{6,7}-[0-9A-Z]{5}|\d{13}-[0-9A-Fa-f]{8})$/;
+
 export function orderNumberFromScan(input: string): string | null {
   const n = orderNumberFromScanCode(input.trim());
   // Only a COMPLETE number is a scan; "ORD-" or "ORD-TPQ30Y" is a merchant typing half a number and goes to the normal search.
-  return /^ORD-[0-9A-Z]{6}-[0-9A-Z]{5}$/.test(n) ? n : null;
+  // Every shape the code ever generated: `ORD-<6-7 base36 seconds>-<5 base36>` (utils/order-number.ts, do/order-number.ts; 7
+  // seconds-chars from 2038) and the old `ORD-<13-digit ms>-<8 hex>` that existing orders keep.
+  return ORD_COMPLETE.test(n) ? n : null;
 }
 
 /**

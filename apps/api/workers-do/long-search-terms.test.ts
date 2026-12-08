@@ -290,6 +290,42 @@ describe('platform database (D1) has the same limit', () => {
     const mixed = await hubStorePage({ skip: 0, take: 10, search: `${AIN(30)}%_\\` });
     expect(mixed.rows).toEqual([]);
   });
+
+  it('a long search combined with owner, status, an id list and paging returns the right stores (values bind in order)', async () => {
+    setCfBindings(e as unknown as CfBindings);
+    await applyD1Migrations(e.PLATFORM_DB, e.TEST_PLATFORM_MIGRATIONS as never).catch(
+      () => undefined
+    );
+    const hit = `متجر ${AIN(30)}`;
+    // id, name, owner, status, created_at
+    const rows: Array<[string, string, string, string, number]> = [
+      ['m1', hit, 'o-a', 'active', 1000],
+      ['m2', hit, 'o-a', 'active', 2000],
+      ['m3', hit, 'o-a', 'active', 3000],
+      ['m4', hit, 'o-a', 'suspended', 4000],
+      ['m5', hit, 'o-b', 'active', 5000],
+      ['m6', `متجر ${AIN(29)}`, 'o-a', 'active', 6000],
+      ['m7', hit, 'o-a', 'active', 7000], // matches everything but is not in the id list
+    ];
+    for (const [id, name, owner, status, at] of rows)
+      await e.PLATFORM_DB.prepare(
+        'INSERT INTO stores (id, name, slug, owner_id, status, created_at, updated_at) VALUES (?1, ?2, ?1, ?3, ?4, ?5, ?5)'
+      )
+        .bind(`hubx-${id}`, name, owner, status, at)
+        .run();
+    const f = {
+      search: AIN(30),
+      ownerId: 'o-a',
+      status: 'active',
+      ids: ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'].map(x => `hubx-${x}`),
+    };
+    const all = await hubStorePage({ ...f, skip: 0, take: 10 });
+    expect(all.rows.map(x => x.id)).toEqual(['hubx-m3', 'hubx-m2', 'hubx-m1']); // newest first
+    expect(all.total).toBe(3);
+    const page2 = await hubStorePage({ ...f, skip: 1, take: 1 });
+    expect(page2.rows.map(x => x.id)).toEqual(['hubx-m2']);
+    expect(page2.total).toBe(3);
+  });
 });
 
 describe('half an order number', () => {
@@ -319,6 +355,8 @@ describe('half an order number', () => {
     await addOrder('hn-a', 'oa', NUM);
     await addOrder('hn-a', 'oa2', 'ORD-ZZZZZZ-11111');
     await addOrder('hn-b', 'ob', NUM);
+    await addOrder('hn-a', 'old', 'ORD-1700000000000-abcdef12'); // the old 24-char shape keeps opening directly
+    await addOrder('hn-a', 'old2', 'ORD-1700000000001-abcdef12');
     for (const q of [
       'ORD-',
       'ORD-TPQ',
@@ -336,6 +374,8 @@ describe('half an order number', () => {
     expect(await find('hn-a', 'ORD-')).toEqual(expect.arrayContaining(['oa', 'oa2']));
     expect(await find('hn-a', 'ORD-TPQ')).toEqual(['oa']);
     expect(await find('hn-a', NUM)).toEqual(['oa']);
+    expect(await find('hn-a', 'ORD-1700000000000-abcdef12')).toEqual(['old']);
+    expect(await find('hn-a', 'ORD-17000000000')).toEqual(['old', 'old2']);
     expect(await find('hn-a', scanCodeFor(NUM))).toEqual(['oa']);
     expect(scanCodeFor(NUM)).toMatch(/^\d{18}$/);
     expect(await find('hn-a', 'ORD-NOPE00-00000')).toEqual([]);

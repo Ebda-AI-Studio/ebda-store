@@ -38,8 +38,9 @@ const ref = (op: LikeOp, term: string, caseSensitive: boolean) => {
 };
 const run = (op: LikeOp, term: string, caseSensitive: boolean) => {
   const t = likeTerm('v', op, term, { caseSensitive });
-  for (const p of t.params)
-    if (/\bLIKE\b/.test(t.sql)) expect(Buffer.byteLength(String(p))).toBeLessThanOrEqual(1000);
+  // the real rule: no LIKE pattern over 50 bytes ever reaches SQLite (workerd throws), whatever the term
+  if (/\bLIKE\b/.test(t.sql))
+    expect(Buffer.byteLength(String(t.params[0]))).toBeLessThanOrEqual(50);
   return (
     db
       .prepare(`SELECT id FROM t WHERE ${t.sql} AND id < 100 ORDER BY id`)
