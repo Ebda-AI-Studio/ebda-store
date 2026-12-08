@@ -272,7 +272,7 @@ describe('a shop whose data was moved in and whose accounts were not', () => {
     expect(list.text).toContain(orderId);
     const detail = await merchant(`/orders/${orderId}`);
     expect(detail.status, detail.text).toBe(200);
-    const returns = await merchant('/returns');
+    const returns = await merchant('/returns/admin/list'); // `/returns` is the shopper's own list
     expect(returns.status, returns.text).toBe(200);
     const page = await call(`/public/products/${productId}`, {
       headers: { 'x-store-id': moved.storeId },
@@ -280,7 +280,7 @@ describe('a shop whose data was moved in and whose accounts were not', () => {
     expect(page.status, page.text).toBe(200);
   });
 
-  it('sign-up, sign-in and password reset answer a clear 503; no account and no marker appear', async () => {
+  it('sign-up, sign-in and setting a new password answer a clear 503; no account and no marker appear', async () => {
     for (const r of [
       await post('/auth/register', {
         email,
@@ -289,11 +289,19 @@ describe('a shop whose data was moved in and whose accounts were not', () => {
         storeId: moved.storeId,
       }),
       await signIn(moved.storeId, email, PW),
-      await post('/auth/forgot-password', { email, storeId: moved.storeId }),
+      await post('/auth/reset-password', {
+        token: `${moved.storeId}~${'e'.repeat(64)}`,
+        password: PW2,
+      }),
     ]) {
       expect(r.status, r.text).toBe(503);
       expect(r.json.error.code).toBe('CUSTOMER_ACCOUNTS_NOT_MOVED');
     }
+    // asking for a reset link answers the same words whatever happens behind it (no address can be probed): unchanged here
+    const asked = await post('/auth/forgot-password', { email, storeId: moved.storeId });
+    const elsewhere = await post('/auth/forgot-password', { email: 'nobody@exit-test.invalid' });
+    expect(asked.status, asked.text).toBe(200);
+    expect(asked.text).toBe(elsewhere.text);
     expect(await accounts(moved.storeId, email)).toEqual([]);
     expect(await markers()).not.toContain(`customer_auth_cutover.${moved.storeId}`);
   });
@@ -311,7 +319,7 @@ describe('a shop whose data was moved in and whose accounts were not', () => {
       '/analytics/sales',
     ]) {
       const r = await call(`/stores/${moved.storeId}${path}`, { token: moved.token });
-      if (r.json?.error?.code === 'CUSTOMER_ACCOUNTS_NOT_MOVED') refused.push(path);
+      if (r.status !== 200) refused.push(`${path} ${r.status}`);
     }
     expect(refused).toEqual([]);
     // The customers list itself needs the accounts: it fails, it is never shown as an empty list.
