@@ -358,7 +358,7 @@ async function handle(incoming: Request, env: CfBindings, ctx: Ctx): Promise<Res
       operator?: boolean;
     };
     const res = await withWorkerContext(env, ctx, async () => {
-      const { StoreService } = await import('./services/store.service.js');
+      const { StoreService, bustStoreCachesById } = await import('./services/store.service.js');
       const store = await StoreService.create(
         body.ownerId,
         { name: body.name, slug: body.slug },
@@ -373,6 +373,7 @@ async function handle(incoming: Request, env: CfBindings, ctx: Ctx): Promise<Res
           where: { id: (store as { id: string }).id },
           data: { status: 'active' },
         });
+        await bustStoreCachesById((store as { id: string }).id); // like every status write (RESOLVE-SWR-2)
       }
       return Response.json({ id: (store as { id: string }).id });
     });
