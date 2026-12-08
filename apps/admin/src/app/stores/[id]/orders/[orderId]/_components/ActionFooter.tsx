@@ -204,8 +204,10 @@ export function ActionFooter({
             <span className="min-w-0">{t('markPaid')}</span>
           </Button>
         )}
-        {/* The menu opens over the bar's first row on a phone: it needs a solid ground (`popover` is no colour of this app). */}
-        <div className="relative ms-auto [&>[role=menu]]:bg-card" ref={menuRef}>
+        {/* The menu opens over the bar's first row on a phone: it needs a solid ground. `bg-card` is solid in both themes;
+            `popover` is no colour of this app, so a popover background class painted nothing and the page showed through
+            (tests/unit/no-missing-theme-colours.test.ts). */}
+        <div className="relative ms-auto" ref={menuRef}>
           <Button
             type="button"
             onClick={() => setMenuOpen(o => !o)}
@@ -228,7 +230,7 @@ export function ActionFooter({
           <div
             role="menu"
             hidden={!menuOpen}
-            className="absolute end-0 bottom-full mb-2 w-64 overflow-hidden rounded-md border border-border bg-popover py-1 shadow-md"
+            className="absolute end-0 bottom-full mb-2 w-64 overflow-hidden rounded-md border border-border bg-card py-1 shadow-md"
           >
             {menuOpen && (
               <button

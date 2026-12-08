@@ -13,14 +13,7 @@ import { useT } from '@/i18n/useT';
  * («English» on the Arabic UI, «العربية» on the English UI). Saves the choice
  * (cookie + localStorage) and reloads so the server re-renders `lang` + `dir`.
  */
-export default function AdminLanguageSwitcher({
-  className = '',
-  compact = false,
-}: {
-  className?: string;
-  /** Icon only on a phone (the name stays in the label): the page's top bar needs the room for its title. */
-  compact?: boolean;
-}) {
+export default function AdminLanguageSwitcher({ className = '' }: { className?: string }) {
   const active = useLocale();
   const [isPending, startTransition] = useTransition();
   const t = useT('components.languageSwitcher');
@@ -71,9 +64,7 @@ export default function AdminLanguageSwitcher({
           d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9S14.5 18.3 12 21c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"
         />
       </svg>
-      <span className={compact ? 'hidden sm:inline' : undefined}>
-        {next === 'ar' ? t('nativeAr') : t('nativeEn')}
-      </span>
+      <span>{next === 'ar' ? t('nativeAr') : t('nativeEn')}</span>
     </Button>
   );
 }

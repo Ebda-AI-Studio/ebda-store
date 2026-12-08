@@ -16,7 +16,7 @@ const PRODUCT = '0a0b0c0d-0000-4000-8000-0000000000b1';
 const order = {
   id: ORDER,
   storeId: STORE,
-  orderNumber: 'ORD-TEST-1',
+  orderNumber: 'ORD-TPQ30Y-9V0L8', // a full, realistic number
   status: 'pending',
   paymentStatus: 'unpaid',
   source: 'web',
@@ -205,6 +205,22 @@ for (const p of PAGES) {
           .click({ timeout: 3000 })
           .catch(() => found.push(`${width}px: "..." not clickable`));
         await check(`${width}px, menu open`);
+        // the open menu has a solid ground in both themes (it was see-through: `bg-popover` is no colour of this app)
+        const ground = await page.evaluate(() => {
+          const menu = document.querySelector<HTMLElement>('[role="toolbar"] [role="menu"]');
+          if (!menu) return null;
+          const root = document.documentElement;
+          const was = root.classList.contains('dark');
+          const alpha = (dark: boolean) => {
+            root.classList.toggle('dark', dark);
+            const m = getComputedStyle(menu).backgroundColor.match(/[\d.]+/g) ?? [];
+            return m.length < 4 ? 1 : Number(m[3]);
+          };
+          const result = { light: alpha(false), dark: alpha(true) };
+          root.classList.toggle('dark', was);
+          return result;
+        });
+        expect(ground, `${width}px: menu ground`).toEqual({ light: 1, dark: 1 });
         await shot(page, `assistant-order-menu-${lang}-${width}`);
         await page.mouse.click(5, 300);
       }
@@ -214,5 +230,103 @@ for (const p of PAGES) {
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.locator('#assistant-launcher').click();
     await expect(page.locator('#assistant-panel')).toBeVisible();
+  });
+}
+
+/** Phone bar (below 640 px): the Assistant sits where the language switch was, the switch is in the menu, and a whole order
+ *  number is readable, never cut. Runs in the 390 project (ar and en), at 360, 390 and 430. */
+test('phone header: whole order number, switch in the menu, 44 px targets', async ({
+  page,
+  baseURL,
+}, info) => {
+  const [lang, size] = info.project.name.split('-');
+  test.skip(size !== '390', 'phone widths only');
+  await page.setViewportSize({ width: 390, height: 713 });
+  await open(page, `${S}/orders/${ORDER}`, lang, baseURL!);
+  await page.waitForLoadState('networkidle');
+  const NUMBER = 'ORD-TPQ30Y-9V0L8';
+  const other = lang === 'ar' ? 'English' : 'العربية';
+  for (const width of [360, 390, 430]) {
+    await page.setViewportSize({ width, height: 713 });
+    const title = page.locator('[data-header-title-block] :is(h1, p)').first();
+    await expect(title).toHaveText(NUMBER);
+    const box = await title.evaluate(el => {
+      // the text's own box against the title's box: a clipped line would reach below it
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const text = range.getBoundingClientRect();
+      const frame = el.getBoundingClientRect();
+      return {
+        wide: text.right > frame.right + 1 || text.left < frame.left - 1,
+        tall: text.bottom > frame.bottom + 2,
+        bdi: !!el.querySelector('bdi'),
+      };
+    });
+    expect(box, `${width}px: number cut`).toEqual({ wide: false, tall: false, bdi: true });
+    // the switch is not in the bar; the Assistant is, with a name and a 44 px target
+    await expect(page.locator('header [data-testid="language-toggle"]')).toBeHidden();
+    const assistant = page.locator('header #assistant-launcher');
+    await expect(assistant).toBeVisible();
+    await expect(assistant).toHaveAttribute('aria-label', /.+/);
+    for (const control of await page.locator('header :is(button, a[href])').all()) {
+      if (!(await control.isVisible())) continue;
+      const b = (await control.boundingBox())!;
+      expect(b.height, `${width}px bar control height`).toBeGreaterThanOrEqual(43.5);
+      expect(b.width, `${width}px bar control width`).toBeGreaterThanOrEqual(43.5);
+    }
+    await shot(page, `phone-header-${lang}-${width}`);
+    // the menu: opens from the bar, holds the switch named in its own language
+    await page.locator('header [aria-controls="admin-mobile-sidebar"]').click();
+    const toggle = page
+      .locator('#admin-mobile-sidebar [data-testid="language-toggle"]')
+      .filter({ visible: true });
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toContainText(other);
+    expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+    await shot(page, `phone-menu-${lang}-${width}`);
+    await page
+      .getByRole('button', { name: /^(Close|اقفل|إغلاق)/ })
+      .first()
+      .click()
+      .catch(() => {});
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.reload();
+    await expect(page.locator('#assistant-launcher')).toBeVisible({ timeout: 30_000 });
+  }
+});
+
+/** No sideways scroll at 360 px on the pages above (the product edit page was wider than the screen). */
+for (const p of PAGES) {
+  test(`no sideways scroll at 360 px: ${p.id}`, async ({ page, baseURL }, info) => {
+    const [lang, size] = info.project.name.split('-');
+    test.skip(size !== '390', 'phone widths only');
+    await page.setViewportSize({ width: 360, height: 713 });
+    await open(page, p.path, lang, baseURL!);
+    await page.waitForLoadState('networkidle');
+    if (p.has)
+      await expect(page.getByText(p.has).filter({ visible: true }).first()).toBeVisible({
+        timeout: 30_000,
+      });
+    const wide = await page.evaluate(() => {
+      const doc = document.documentElement;
+      const out: string[] = [];
+      if (doc.scrollWidth > innerWidth) {
+        for (const el of document.body.querySelectorAll<HTMLElement>('*')) {
+          const r = el.getBoundingClientRect();
+          if (el.closest('#admin-mobile-sidebar')) continue; // closed menu, off screen by design
+          // the element that pushes: wider than the box it sits in (its parent clips or scrolls nothing here)
+          // (a box inside its own scroll or clip container, such as the tab strip, pushes nothing)
+          let clipped = false;
+          for (let a = el.parentElement; a && a !== document.body; a = a.parentElement)
+            if (/(auto|scroll|hidden|clip)/.test(getComputedStyle(a).overflowX)) clipped = true;
+          if (r.width > 0 && (r.right > innerWidth + 1 || r.left < -1) && !clipped)
+            out.push(
+              `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 90)} ${Math.round(r.left)}..${Math.round(r.right)} "${(el.textContent ?? '').trim().slice(0, 30)}"`
+            );
+        }
+      }
+      return { scrollWidth: doc.scrollWidth, innerWidth, offenders: out.slice(0, 8) };
+    });
+    expect(wide.scrollWidth, JSON.stringify(wide)).toBeLessThanOrEqual(wide.innerWidth);
   });
 }

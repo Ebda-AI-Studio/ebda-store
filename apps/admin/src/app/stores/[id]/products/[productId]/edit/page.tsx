@@ -1019,7 +1019,9 @@ export default function EditProductPage() {
           </div>
         )}
 
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        {/* The one column below `lg` is minmax(0,1fr): an automatic column grows to its widest child (a 377 px box on a
+            360 px phone) and the whole page scrolled sideways. */}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="space-y-4">
             {section(
               'basic',
