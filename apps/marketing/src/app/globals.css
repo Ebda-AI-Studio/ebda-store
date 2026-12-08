@@ -261,30 +261,137 @@ html[lang='en'] .wm-name {
   font-size: 0.8125rem;
   font-weight: 600;
 }
-.np-soon {
+.nav-menu {
+  position: static;
+}
+.nav-menu > summary {
+  cursor: pointer;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  margin-inline-end: -12px;
+  padding: 0 12px;
+  color: var(--fg);
+  white-space: nowrap;
+}
+.nav-menu .nm-x,
+.nav-menu[open] .nm-bars {
+  display: none;
+}
+.nav-menu[open] .nm-x {
+  display: inline;
+}
+.nav-menu > ul {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  z-index: 60;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  box-sizing: border-box;
+  height: calc(100dvh - 64px - var(--ebda-consent-h, 0px));
+  margin: 0;
+  padding: 0 16px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  background: var(--canvas);
+  border-top: 1px solid var(--line);
+}
+.nav-menu:not([open]) > ul {
+  display: none;
+}
+.nav-menu > ul > li {
+  grid-column: 1/-1;
+  margin: 0;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.nav-menu > ul > li:last-child {
+  border-bottom: 0;
+}
+.nav-menu > ul > .menu-group + .menu-group {
+  grid-column: auto;
+}
+.nav-menu > ul > .menu-group + .menu-group + .menu-group + .menu-group {
+  grid-column: 1/-1;
+}
+.nav-menu .menu-group > p {
+  padding: 4px 0;
+}
+.nav-menu .menu-group > ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.nav-menu .menu-group a {
   display: flex;
   align-items: center;
-  padding: 10px;
   min-height: 44px;
-  color: var(--muted);
+  padding: 0;
+  color: var(--fg);
+  text-decoration: none;
 }
-.np-soon b,
-.np-soon > span {
+.nav-menu .menu-group a:hover,
+.nav-menu .menu-group a[aria-current] {
+  color: var(--accent-text);
+}
+.nav-menu .menu-group:not(.menu-group ~ .menu-group) a {
+  min-height: 48px;
+  font-size: 1.25rem;
   font-weight: 600;
-  color: var(--muted);
 }
-.np-badge {
-  font-style: normal;
-  margin-inline-start: 6px;
-  padding: 1px 8px;
-  border: 1px solid var(--line-strong, var(--line));
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--accent-text, var(--fg));
+.nav-menu > ul :focus-visible {
+  outline-offset: -3px;
 }
-.menu-group .np-soon {
-  padding: 8px 0;
+@media (min-width: 640px) {
+  .nav-menu > ul {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 32px;
+    height: auto;
+    max-height: calc(100dvh - 64px - var(--ebda-consent-h, 0px));
+    padding-block: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .nav-menu > ul > li {
+    flex: 1 0 100%;
+  }
+  .nav-menu > ul > .menu-group {
+    flex: 1 0 auto;
+    border-bottom: 0;
+  }
+}
+@media (max-width: 1199px) {
+  html:has(.nav-menu[open]) {
+    overflow: hidden;
+    scrollbar-gutter: stable;
+  }
+  .site-header:has(.nav-menu[open])::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    top: 64px;
+    z-index: 55;
+    height: 100vh;
+    background: rgb(10 11 12/0.64);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nav-menu[open] > ul {
+    animation: nav-menu-in 0.2s cubic-bezier(0.2, 0, 0, 1);
+  }
+  @keyframes nav-menu-in {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+  }
 }
 /* nav-products:end */
 .nav-links {
@@ -296,81 +403,21 @@ html[lang='en'] .wm-name {
   padding-inline-start: 20px;
   gap: 22px;
 }
-.nav-links a,
-.nav-menu a {
+.nav-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--fg);
   text-decoration: none;
   padding: 6px 2px;
 }
 .nav-links a:hover,
-.nav-menu a:hover {
+.nav-links a[aria-current] {
   color: var(--accent-text);
-}
-.nav-menu {
-  /* phones: the panel anchors to the header row, so it stays inside the viewport at 360px in RTL and LTR */
-  position: static;
-  --np-inset: 2px;
-}
-@media (min-width: 521px) {
-  /* wider: it opens right under its own button */
-  .nav-menu {
-    position: relative;
-  }
-}
-.nav-menu summary {
-  cursor: pointer;
-  list-style: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
 }
 .nav-menu summary::-webkit-details-marker {
   display: none;
 }
-.nav-menu > ul {
-  position: absolute;
-  inset-inline-start: 16px;
-  top: calc(100% + 4px);
-  list-style: none;
-  margin: 0;
-  padding: 8px 14px;
-  background: var(--panel);
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  width: min(260px, calc(100vw - 32px));
-}
-@media (min-width: 521px) {
-  .nav-menu > ul {
-    inset-inline-start: 0;
-  }
-}
-.nav-menu li {
-  padding: 6px 0;
-}
-.nav-menu .menu-group ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.nav-menu .menu-group li {
-  padding: 0;
-}
-.nav-menu .menu-group a {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  padding-inline: 2px;
-}
-.nav-menu .menu-login,
-.nav-menu .menu-lang {
-  display: none;
-}
-/* The Menu's start button (an <a> in the pinned pair) is hidden only where the bar shows its own: chrome.css shows it
-   (display:flex) up to 799px. The two ranges never overlap, so neither rule depends on which stylesheet loads last. */
 .header-actions {
   display: flex;
   align-items: center;
@@ -435,8 +482,7 @@ html[lang='en'] .wm-name {
 .header-actions .btn,
 .wa-link,
 .lang-toggle,
-.link-login,
-.nav-menu summary {
+.link-login {
   white-space: nowrap;
 }
 @media (min-width: 1200px) {
@@ -469,24 +515,8 @@ html[lang='en'] .wm-name {
   .header-actions .wa-compact {
     display: none;
   }
-  .nav-menu a {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-  }
-  .link-login,
-  .header-actions .lang-toggle {
-    display: none;
-  }
-  .nav-menu .menu-login,
-  .nav-menu .menu-lang {
-    display: list-item;
-  }
   .header-row {
     gap: 8px;
-  }
-  .nav {
-    flex: none;
   }
   .header-actions {
     gap: 4px;
@@ -494,9 +524,6 @@ html[lang='en'] .wm-name {
   .header-actions .btn {
     padding: 0 14px;
     white-space: nowrap;
-  }
-  .nav-menu summary {
-    padding: 0 12px;
   }
   .menu-label {
     position: absolute;
@@ -507,23 +534,9 @@ html[lang='en'] .wm-name {
   }
 }
 
-/* The open mobile menu hangs from the 46px menu button, so its 220px panel ran off the left edge in Arabic (x -40)
-   and off the right in English: on a phone it spans the viewport instead. */
-@media (max-width: 520px) {
-  .nav-menu > ul {
-    position: fixed;
-    inset-inline: 16px;
-    top: 72px;
-    width: auto;
-    min-width: 0;
-    max-height: calc(100dvh - 88px - var(--ebda-consent-h, 0px));
-    overflow-y: auto;
-  }
-}
-
 @media (max-width: 440px) {
-  /* The gold CTA stays in the bar on a phone (brief v2.1 C2): the WhatsApp icon already left the bar, search steps into the Menu's
-     place by going away here (the page has its own search in the Menu), and the button is compact. */
+  /* The gold CTA stays in the bar on a phone (brief v2.1 C2): the WhatsApp icon already left the bar, search is the first
+     row of the Menu instead (chrome.css), and the button is compact. */
   .header-actions .header-start {
     padding: 0 12px;
     font-size: 0.875rem;
@@ -2105,15 +2118,6 @@ html[data-nf='en'] .nf-body[data-l='en'] {
   list-style: none;
   display: grid;
   gap: 8px;
-}
-.nf-soon {
-  color: var(--muted);
-}
-.nf-soon b {
-  margin-inline-start: 6px;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--accent-text);
 }
 .nf-phone {
   display: grid;

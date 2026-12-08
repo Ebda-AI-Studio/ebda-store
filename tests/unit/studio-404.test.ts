@@ -22,28 +22,22 @@ describe('studio pages on hosts nobody serves', () => {
     }
   );
 
-  // Coming-soon PRODUCTS: one template (SUBDOMAIN-SOON-2): name, line, label, notify-me CTA, back to ebda.app; no search box
-  it.each([
-    ['crm.ebda.app', 'Ebda CRM is coming soon.'],
-    ['erp.ebda.app', 'Ebda ERP is coming soon.'],
-  ])('%s: 200 coming soon, noindex, notify-me CTA, live links', async (host, line) => {
-    const res = hit(host, '/', { 'accept-language': 'en-US,en;q=0.9' });
-    expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toContain('text/html');
-    expect(res.headers.get('x-robots-tag')).toContain('noindex');
-    const html = await res.text();
-    expect(html).toContain(`<title>${line}`);
-    expect(html).toContain('<meta name="robots" content="noindex, nofollow">');
-    expect(html).toContain('href="https://ebda.app/en/contact/?topic=products#form"');
-    expect(html).not.toContain('type="search"');
-    for (const href of [
-      'https://ebda.app/',
-      'https://wa.ebda.app/',
-      'https://status.ebda.app/',
-      'https://docs.ebda.app/',
-    ]) {
-      expect(html).toContain(`href="${href}"`);
+  // CRM-ERP-FORWARD-1 (Ahmad 2026-12-08): crm and erp are not announced; they forward to the platform home, temporarily (302).
+  it.each(['crm.ebda.app', 'erp.ebda.app'])(
+    '%s: 302 to https://ebda.app/, no page, no cache',
+    host => {
+      const res = hit(host, '/some/path?x=1', { 'accept-language': 'en-US,en;q=0.9' });
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe('https://ebda.app/');
+      expect(res.headers.get('cache-control')).toBe('no-store');
     }
+  );
+
+  it('a different reserved name keeps its reserved page (only crm and erp forward)', async () => {
+    const res = hit('hub.ebda.app', '/', { 'accept-language': 'en-US,en;q=0.9' });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('location')).toBeNull();
+    expect(await res.text()).toContain('This address is reserved by Ebda AI Studio.');
   });
 
   // Reserved addresses keep the sentence and the search box
@@ -102,10 +96,9 @@ describe('studio pages on hosts nobody serves', () => {
     expect(forced).toContain('dir="rtl"');
   });
 
-  it('coming-soon product pages carry no script and no orange', async () => {
-    const html = await hit('crm.ebda.app').text();
+  it('reserved pages carry no orange', async () => {
+    const html = await hit('invite.ebda.app').text();
     expect(html.toLowerCase()).not.toMatch(/orange|#ff6e01|#f60|#ff8c00/);
-    expect(html).not.toContain('<script');
   });
 
   it('is calm: no orange anywhere, one script (the help typeahead), locked-down CSP', async () => {
