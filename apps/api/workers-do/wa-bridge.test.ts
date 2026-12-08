@@ -411,7 +411,7 @@ const cod = (key: string, id = 'shop-c-p1', qty = 1, phone = buyer.phoneE164) =>
 describe('the delivery fee of a chat order in a shop with area prices', () => {
   const D = '0d0d0d0d-0d0d-4d0d-8d0d-0d0d0d0d0d0d';
   const E = '0e0e0e0e-0e0e-4e0e-8e0e-0e0e0e0e0e0e';
-  const price = (id: string, fee: (governorate: string) => number) =>
+  const price = (id: string, fee: (governorate: string, area: string) => number) =>
     runInDurableObject(stub(id), (_i, s) => {
       s.storage.sql.exec('DELETE FROM shipping_area_rates');
       for (const g of EGYPT_GOVERNORATES)
@@ -424,18 +424,18 @@ describe('the delivery fee of a chat order in a shop with area prices', () => {
             g.ar,
             a.en,
             a.ar,
-            fee(g.en)
+            fee(g.en, a.en)
           );
     });
   let n = 0;
   /** The stored fee and the total told to the shopper, or the refusal. A new phone each time: open orders per phone are limited. */
-  const order = async (id: string, slug: string, area: string) => {
+  const order = async (id: string, slug: string, area: string, street = '1 Test St') => {
     const phoneE164 = `+2010${String(20_000_000 + ++n)}`;
     const buyerKey = (await buyerKeyFor('ebda-suite-buyer-key-test-v1', phoneE164))!;
     const r = await bridge().createOrderFromChat(id, {
       items: [{ variantId: `${slug}-p1`, quantity: 1 }],
       buyer: { ...buyer, phoneE164, buyerKey },
-      address: { area, street: '1 Test St' },
+      address: { area, street },
       paymentMethod: 'cod',
       idempotencyKey: `example-idem-area-${n}`,
     });
@@ -482,6 +482,38 @@ describe('the delivery fee of a chat order in a shop with area prices', () => {
     for (const area of ['المعادي', 'Maadi', UNKNOWN])
       expect(await order(E, 'shop-e', area), area).toBe('AREA_NOT_DELIVERABLE');
     expect(await order(E, 'shop-e', 'مدينة نصر')).toBe(6000);
+  });
+
+  // «المنيا» is a governorate and its capital, and a chat order does not say which
+  const capitals = EGYPT_GOVERNORATES.filter(g => g.areas.some(a => a.en === g.en));
+  const F = '0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f';
+  it('fixture: a shop for the names of 13 governorates and their capitals', async () => {
+    expect(capitals).toHaveLength(13);
+    await seedStore(F, 'shop-f', 100);
+  });
+
+  it.each(capitals.map(g => [g.en, g.ar]))(
+    '%s / %s: refused when the capital costs less than the rest, one price when all of it has one',
+    async (en, ar) => {
+      await price(F, (g, a) => (g !== en ? 3000 : a === en ? 6000 : 9000));
+      for (const area of [en, ar])
+        expect(await order(F, 'shop-f', area), area).toBe('AREA_NOT_DELIVERABLE');
+      await price(F, g => (g === en ? 7000 : 3000));
+      for (const area of [en, ar]) expect(await order(F, 'shop-f', area), area).toBe(7000);
+    }
+  );
+
+  it('«المنيا، ملوي» arrives as area and street: not the price of Minya city; «ملوي» alone has its own', async () => {
+    await price(F, (g, a) => (g !== 'Minya' ? 3000 : a === 'Minya' ? 6000 : 9000));
+    expect(await order(F, 'shop-f', 'المنيا', 'ملوي، شارع الجمهورية')).toBe('AREA_NOT_DELIVERABLE');
+    expect(await order(F, 'shop-f', 'المنيا، ملوي')).toBe('AREA_NOT_DELIVERABLE');
+    expect(await order(F, 'shop-f', 'ملوي')).toBe(9000);
+  });
+
+  it('short names of one city keep its price', async () => {
+    await price(F, (_g, a) => (a === '6th of October City' ? 4000 : 8000));
+    for (const area of ['6 أكتوبر', '6th of October'])
+      expect(await order(F, 'shop-f', area), area).toBe(4000);
   });
 });
 

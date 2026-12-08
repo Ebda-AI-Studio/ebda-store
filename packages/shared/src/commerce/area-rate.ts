@@ -37,8 +37,8 @@ const ALSO_WRITTEN: Readonly<Record<string, readonly string[]>> = {
 
 /**
  * One key for the ways people type the same place name: `foldPlaceName`, plus digits (٦ = 6), hamza on waw and yeh, punctuation,
- * the article («ال» on any word, El / Al) and spaces. The WHOLE name still has to match: «القاهرة الجديدة» is not «القاهرة».
- * Not used for zones: `zoneForAddress` keeps its own, stricter fold.
+ * the article («ال» on any word, El / Al) and spaces, except between two numbers. The WHOLE name still has to match:
+ * «القاهرة الجديدة» is not «القاهرة». Not used for zones: `zoneForAddress` keeps its own, stricter fold.
  */
 // pq-allow(unused-export): test seam, imported by packages/shared/src/__tests__/area-rate.test.ts
 export function placeKey(name: string | null | undefined): string {
@@ -51,7 +51,7 @@ export function placeKey(name: string | null | undefined): string {
   return words
     .filter(w => words.length === 1 || (w !== 'el' && w !== 'al'))
     .map(w => (w.length >= 4 && w.startsWith('ال') ? w.slice(2) : w))
-    .join('');
+    .reduce((key, w) => key + (/\p{N}$/u.test(key) && /^\p{N}/u.test(w) ? ' ' : '') + w, ''); // "Block 1-2" is not "Block 12"
 }
 
 interface Place<R> {
@@ -117,7 +117,8 @@ function sharedRate<R extends AreaRateLike>(places: ReadonlyArray<Place<R>>): R 
  *
  *  1. Governorate and area as the website sends them (our English names): that row.
  *  2. The area by `placeKey`, English or Arabic; Ebda Chat sends what the shopper typed and no governorate. Two places of that
- *     name count only when they cost the same; with different prices the answer is null, also when a zone has the name.
+ *     name count only when they cost the same; with different prices the answer is null, also when a zone has the name. 13
+ *     governorates share their name with their capital («المنيا»): without a governorate such a name means all of it.
  *  3. A zone (`zoneOfAddress`), as before.
  *  4. A governorate typed as the area, when all of it has one price.
  *  5. Any other name, when ALL of Egypt has one price and there is no zone: there is only one price the owner could mean.
@@ -146,7 +147,12 @@ export function matchAreaPrice<R extends AreaRateLike, Z>(
   const inGov = places.filter(p => !typedGov || p.governorate.includes(typedGov));
   if (typed) {
     const named = inGov.filter(p => p.names.includes(typed));
-    const rate = sharedRate(named);
+    // the capital or the whole governorate of that name: without a governorate the address does not say which
+    const meant =
+      typedGov || named.length === 0
+        ? named
+        : places.filter(p => named.includes(p) || p.governorate.includes(typed));
+    const rate = sharedRate(meant);
     if (rate) return { rate };
     if (named.some(p => p.rate)) return null;
   }

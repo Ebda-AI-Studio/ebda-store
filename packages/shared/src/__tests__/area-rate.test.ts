@@ -41,6 +41,8 @@ describe('placeKey', () => {
     ['Cairo', 'New Cairo'],
     ['شبرا', 'شبرا الخيمة'],
     ['دمياط', 'دمياط الجديدة'],
+    ['Block 1-2', 'Block 12'],
+    ['بلوك ١ - ٢', 'بلوك ١٢'],
   ])('%s is not %s', (a, b) => expect(placeKey(a)).not.toBe(placeKey(b)));
 
   it('gives every area of our list its own key, in both languages', () => {
@@ -56,13 +58,30 @@ describe('placeKey', () => {
 });
 
 describe('matchAreaPrice', () => {
-  it('finds every area of the list by either name, with and without its governorate', () => {
+  it('finds every area of the list by either name; without a governorate not the 13 that are also one', () => {
     let n = 0;
     const rates = egypt(() => ++n);
+    const unclear = new Set<string>();
     for (const r of rates)
-      for (const area of [r.area, r.areaAr!])
-        for (const governorate of ['', r.governorate, r.governorateAr!])
+      for (const area of [r.area, r.areaAr!]) {
+        for (const governorate of [r.governorate, r.governorateAr!])
           expect(fee(rates, area, governorate), `${area} / ${governorate}`).toBe(r.deliveryFee);
+        const alsoGovernorate = r.area === r.governorate;
+        if (alsoGovernorate) unclear.add(r.area);
+        expect(fee(rates, area), area).toBe(alsoGovernorate ? null : r.deliveryFee);
+      }
+    expect(unclear.size).toBe(13);
+  });
+
+  it('a zone does not step in for such a name when its capital has a price of its own', () => {
+    const rates = egypt((_, a) => (a === 'Minya' ? 6000 : 9000));
+    const zone = { id: 'z' };
+    const of = (r: AreaRateLike[], governorate = '') =>
+      matchAreaPrice(r, [zone], { area: 'المنيا', governorate }, () => zone);
+    expect(of(rates)).toBeNull();
+    expect(of(rates, 'المنيا')).toMatchObject({ rate: { area: 'Minya', deliveryFee: 6000 } });
+    // no price for the capital itself: the zone, as for every other governorate name
+    expect(of(rates.filter(r => r.area !== 'Minya'))).toEqual({ zone });
   });
 
   it('knows the usual short names', () => {

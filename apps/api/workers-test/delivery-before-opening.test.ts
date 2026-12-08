@@ -460,7 +460,10 @@ describe.skipIf(e.E2E_DB === '1')('delivery price before the shop opens', () => 
     for (const loaded of [undefined, { mode: 'none' }, price(6000), { mode: 'free' }]) {
       const r = await delivery(m, { ...price(6500), loaded });
       expect([r.status, r.json?.error?.code], r.text).toEqual([409, 'DELIVERY_PRICE_CHANGED']);
-      expect(r.json.error.details.current).toEqual(price(7000));
+      expect(r.json.error.details).toMatchObject({
+        current: price(7000),
+        messageAr: 'سعر التوصيل اتغيّر بعد ما فتحت الصفحة، فاللي كتبته ما اتحفظش.',
+      });
       expect(await fees()).toEqual([7000]);
     }
     // the page that shows 70 may change it, twice the same answer is fine, and free is a change like any other
