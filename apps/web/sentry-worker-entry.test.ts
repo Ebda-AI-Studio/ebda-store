@@ -3,6 +3,7 @@
  * Drives the entry itself (OpenNext and the Sentry wrapper are stubs), so it is red when the call is removed or moved down.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BRAND } from '@ebda/shared';
 
 const next = vi.hoisted(() => ({ seen: [] as string[] }));
 vi.mock('./.open-next/worker.js', () => ({
@@ -79,10 +80,11 @@ async function walk(url: string): Promise<string[]> {
 
 const KEEP = 'utm_source=ig&fbclid=f1&q=linen&lang=en&token=t1&returnTo=%2Fcart';
 
+const ZONE = BRAND.hosts.storeZone;
 // [host, where a normal visit to /products/x goes]
 const HOSTS: [string, string[]][] = [
-  ['one.ebda.app', ['https://one.myebda.com/products/x', 'https://one.myebda.com/ar/products/x']],
-  ['two.myebda.com', ['https://two.myebda.com/ar/products/x']],
+  ['one.ebda.app', [`https://one.${ZONE}/products/x`, `https://one.${ZONE}/ar/products/x`]],
+  [`two.${ZONE}`, [`https://two.${ZONE}/ar/products/x`]],
   ['shop-three.example', ['https://shop-three.example/ar/products/x']],
   ['www.shop-four.example', ['https://shop-four.example/ar/products/x']],
 ];
