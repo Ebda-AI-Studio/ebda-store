@@ -11,10 +11,13 @@ import { getEnrollment, processLifecycleEmail } from '../../../services/lifecycl
 
 /**
  * Self-serve lifecycle emails (growth strategy 3.4). EVENT-DRIVEN, no cron (Ruling INNGEST-BUDGET-1:
- * the cron budget is full): one run per self-serve store, started by `store/self-serve-provisioned`,
+ * the cron budget is full): one run per self-serve store, started by `store/went-live`,
  * that SLEEPS (`step.sleepUntil`, durable across deploys) to each due time, then re-reads the real
  * state in `processLifecycleEmail` and sends only if the step is still undone. Cost per store is about
  * 12 executions once, not a tick a day for every store.
+ *
+ * Days count from the moment the owner opens the shop, not from its creation: these mails speak about an open shop, and a
+ * shop that was still closed on day 1 used to lose the whole series.
  *
  *   day 1  no product yet           -> add_products
  *   day 3  payment or shipping unset -> payment_shipping
@@ -29,12 +32,35 @@ import { getEnrollment, processLifecycleEmail } from '../../../services/lifecycl
  */
 const DAY = 86_400_000;
 
-const TIMED: Array<{ kind: LifecycleEmailKind & keyof typeof LIFECYCLE_DELAY_DAYS }> = [
-  { kind: 'add_products' },
-  { kind: 'payment_shipping' },
-  { kind: 'test_order' },
-  { kind: 'share_link' },
-];
+const SETUP = ['add_products', 'payment_shipping', 'test_order', 'share_link'] as const;
+
+/** No two timed mails are due closer together than this, so one that runs late never shares a day with the next. */
+const GAP = 2 * DAY;
+
+/**
+ * Every timed mail in the order it is due. The trial mail has a fixed date, the setup mails count from the opening: a setup mail
+ * that would come too close to the trial mail moves to after it, and the ones behind it move along.
+ */
+function schedule(
+  start: number,
+  trialEndsAt: string | null
+): Array<{ kind: LifecycleEmailKind; at: number }> {
+  const recap = trialEndsAt
+    ? new Date(trialEndsAt).getTime() - TRIAL_RECAP_DAYS_BEFORE_END * DAY
+    : null;
+  const out: Array<{ kind: LifecycleEmailKind; at: number }> = [];
+  let moved = 0;
+  for (const kind of SETUP) {
+    let at = start + LIFECYCLE_DELAY_DAYS[kind] * DAY + moved;
+    if (recap !== null && Math.abs(at - recap) < GAP) {
+      moved += recap + GAP - at;
+      at = recap + GAP;
+    }
+    out.push({ kind, at });
+  }
+  if (recap !== null) out.push({ kind: 'trial_recap', at: recap });
+  return out.sort((a, b) => a.at - b.at);
+}
 
 /** Reasons that mean "stop the whole sequence for this store". */
 const STOP = new Set(['opted_out', 'store_not_active', 'store_missing', 'not_self_serve']);
@@ -44,20 +70,21 @@ const lifecycleEmailsFn = inngest.createFunction(
     id: 'lifecycle-emails',
     name: 'Lifecycle emails: setup nudges + trial recap (sleeps between steps)',
     retries: 3,
-    triggers: [{ event: 'store/self-serve-provisioned' }],
+    triggers: [{ event: 'store/went-live' }],
   },
   async ({ event, step }) => {
-    const { storeId } = (event.data ?? {}) as { storeId?: string };
+    const { storeId, liveAt } = (event.data ?? {}) as { storeId?: string; liveAt?: string };
     if (!storeId) {
       logger.warn('[lifecycle-emails] fired without storeId - skipping');
       return { skipped: 'missing-id' };
     }
     const enrollment = await step.run('load-enrollment', () => getEnrollment(storeId));
     if (!enrollment) return { skipped: 'not-self-serve' };
-    const created = new Date(enrollment.createdAt).getTime();
+    // A run that started before the series began at go-live has no `liveAt` and keeps its dates.
+    const start = new Date(liveAt ?? enrollment.createdAt).getTime();
 
-    for (const { kind } of TIMED) {
-      const dueAt = new Date(created + LIFECYCLE_DELAY_DAYS[kind] * DAY);
+    for (const { kind, at } of schedule(start, enrollment.trialEndsAt)) {
+      const dueAt = new Date(at);
       await step.sleepUntil(`wait-${kind}`, dueAt);
       if (
         !(await step.run(`check-store-${kind}`, () =>
@@ -71,22 +98,6 @@ const lifecycleEmailsFn = inngest.createFunction(
       if (r.status === 'skipped' && STOP.has(r.reason))
         return { stoppedAt: kind, reason: r.reason };
       if (r.status === 'ignored') return { stoppedAt: kind, reason: r.reason };
-    }
-
-    if (enrollment.trialEndsAt) {
-      const dueAt = new Date(
-        new Date(enrollment.trialEndsAt).getTime() - TRIAL_RECAP_DAYS_BEFORE_END * DAY
-      );
-      await step.sleepUntil('wait-trial_recap', dueAt);
-      if (
-        !(await step.run('check-store-trial_recap', () =>
-          storeActiveForJob(storeId, 'lifecycle-emails')
-        ))
-      )
-        return { stoppedAt: 'trial_recap', reason: 'store_not_active' };
-      await step.run('send-trial_recap', () =>
-        processLifecycleEmail(storeId, 'trial_recap', { dueAt })
-      );
     }
     return { done: true };
   }

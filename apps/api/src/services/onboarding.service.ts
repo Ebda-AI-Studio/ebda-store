@@ -16,6 +16,7 @@ import { storeDb, storeRepo, storeUpdate, storeWriter, storeWritesToDo } from '.
 import { requirePlatformDb } from '../lib/platform-db';
 import { onAccessD1, ownedStoreIdsD1 } from './platform/access-d1';
 import { sendOnboardingStepToCi } from '../lib/ci/emit';
+import { sendEventAfterCommit } from '../lib/inngest/send-after-commit';
 import { prisma, Prisma, withUser, withStore, runInStoreScope } from '@ebda/database';
 import {
   getLook,
@@ -485,6 +486,16 @@ export class OnboardingService {
       else await withStore(storeId, tx => storeUpdate(tx, statusArgs));
       await bustStoreCaches(store.id, store.slug, store.domain);
       await sendOnboardingStepToCi(store.id, 'went_live');
+      // Starts the setup and trial mails to the owner (lifecycle-emails job). The fixed id makes a double click one run.
+      await sendEventAfterCommit(
+        'store-went-live',
+        {
+          id: `went-live-${store.id}`,
+          name: 'store/went-live',
+          data: { storeId: store.id, liveAt: new Date().toISOString() },
+        },
+        { ifUnhookable: 'send' }
+      );
     }
     return {
       id: store.id,

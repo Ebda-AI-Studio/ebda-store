@@ -117,6 +117,7 @@ import { sendDueReminder } from '../../apps/api/src/services/billing/reminders.s
 import { assertStoreMayGoLive } from '../../apps/api/src/services/billing/go-live-gate';
 import { addDays } from '../../apps/api/src/services/billing/period';
 import { OnboardingService } from '../../apps/api/src/services/onboarding.service';
+import { inngest } from '../../apps/api/src/lib/inngest/client';
 import { planService } from '../../apps/api/src/services/plan.service';
 import { StoreService } from '../../apps/api/src/services/store.service';
 import express from 'express';
@@ -502,6 +503,27 @@ describe('store allowance: downgrade/lapse suspends extra stores oldest-first-ke
         billingSuspendedReason: null,
       });
     }
+  });
+
+  it('opening a store starts the mails to its owner: not when it is made, once when it opens, not again after a pause', async () => {
+    const send = vi.spyOn(inngest, 'send').mockResolvedValue({ ids: [] });
+    const started = () =>
+      send.mock.calls.flatMap(([e]) => e).filter(e => e.name === 'store/went-live');
+    const { storeId } = await trialStore('wentlive');
+    await chooseInstapay(storeId);
+    expect(started()).toEqual([]);
+    await goLive(storeId);
+    await goLive(storeId); // already open
+    await suspendForBilling(storeId, 'unpaid');
+    await restoreFromBilling(storeId, 'unpaid');
+    expect(started()).toEqual([
+      {
+        id: `went-live-${storeId}`,
+        name: 'store/went-live',
+        data: { storeId, liveAt: expect.any(String) },
+      },
+    ]);
+    send.mockRestore();
   });
 
   it('a billing suspension is written to the D1 directory row AND to the store DO (the single writer, in order)', async () => {

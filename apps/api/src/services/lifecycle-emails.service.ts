@@ -43,7 +43,7 @@ export type LifecycleResult =
   /** Nothing recorded (the trigger does not apply to this store/order); the next trigger may retry. */
   | { status: 'ignored'; reason: string };
 
-/** A timed mail more than a day late is not sent; the due days are at least two apart, so never two of them on one day. */
+/** A timed mail more than a day late is not sent; the job keeps the due days at least two apart, so never two of them on one day. */
 const LATE_MS = 86_400_000;
 
 /** Facts the skip rules read. Plain data so the rules are unit-testable without a database. */

@@ -29,7 +29,7 @@ export function isLifecycleKind(v: unknown): v is LifecycleEmailKind {
   return typeof v === 'string' && (LIFECYCLE_EMAIL_KINDS as readonly string[]).includes(v);
 }
 
-/** Days after the store was created at which each time-based nudge is due. */
+/** Days after the owner opened the store at which each time-based nudge is due. */
 export const LIFECYCLE_DELAY_DAYS = {
   add_products: 1,
   payment_shipping: 3,

@@ -24,7 +24,6 @@ import { EmailService } from './email.service';
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import { resolveDomainService } from './domain-provider';
 import logger from '../lib/logger';
-import { inngest } from '../lib/inngest/client';
 import { maskEmail } from '../lib/pii-mask';
 import {
   isValidTimeZone,
@@ -460,19 +459,6 @@ export class ProvisioningService {
     // Hotfix N-22: lookups read D1, so the committed store must be mirrored there or it 404s. A failure is loud (the store
     // exists in Postgres; the retry of the idempotent mirror converges).
     if (!onDo) await syncStoreDirectoryFromPg(result.store.id);
-
-    // Self-serve (signup trial): start the lifecycle-emails run (setup nudges, trial recap). The
-    // transaction has committed; an enqueue failure is logged, never fails the provisioning.
-    if (input.growthTrial) {
-      void inngest
-        .send({ name: 'store/self-serve-provisioned', data: { storeId: result.store.id } })
-        .catch((err: unknown) =>
-          logger.warn(
-            { err, storeId: result.store.id },
-            '[PROVISIONING] lifecycle-emails event not sent'
-          )
-        );
-    }
 
     // Store is provisioned — fire-and-forget the welcome email so SMTP latency
     // can't stall the provisioning API response. Post-response work goes through

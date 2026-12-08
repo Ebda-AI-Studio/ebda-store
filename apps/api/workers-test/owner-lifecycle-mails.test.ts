@@ -90,6 +90,18 @@ const created = (m: Merchant, orderId: string) =>
     'lifecycle-first-order'
   );
 
+/** Runs the series with the event that the go-live route of this shop really sent (exactly one). */
+async function wentLive(m: Merchant): Promise<void> {
+  await new Promise(r => setTimeout(r, 1500)); // it is sent after the answer
+  const res = await e.API.fetch('https://api.ebda.app/__dev/dispatched');
+  const { events } = (await res.json()) as {
+    events: Array<{ name: string; data: { storeId?: string } | null }>;
+  };
+  const mine = events.filter(x => x.name === 'store/went-live' && x.data?.storeId === m.storeId);
+  expect(mine).toHaveLength(1);
+  await runEvent('store/went-live', mine[0]!.data!, 'lifecycle-emails');
+}
+
 describe('the owner mails of a shop on its Durable Object', () => {
   beforeAll(async () => {
     await seedPlatform();
@@ -107,7 +119,7 @@ describe('the owner mails of a shop on its Durable Object', () => {
 
   it('a live shop with nothing set up gets the setup mails and the trial mail', async () => {
     const m = await bootstrapMerchant('lifeseries');
-    await runEvent('store/self-serve-provisioned', { storeId: m.storeId }, 'lifecycle-emails');
+    await wentLive(m);
     expect(await log(m)).toEqual({
       add_products: 'sent',
       payment_shipping: 'sent',
@@ -137,7 +149,7 @@ describe('the owner mails of a shop on its Durable Object', () => {
       .run();
     await order(m, p, 'first@example.com'); // its job never ran
     await created(m, await order(m, p, 'second@example.com'));
-    await runEvent('store/self-serve-provisioned', { storeId: m.storeId }, 'lifecycle-emails');
+    await wentLive(m);
     const after = await log(m);
     expect(after.add_products).toBe('skipped store_not_active');
     expect(after.first_order).toBeUndefined();

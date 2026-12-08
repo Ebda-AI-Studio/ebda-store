@@ -425,11 +425,11 @@ type WebhookInventoryLowEvent = EventPayload & {
   };
 };
 
-// A self-serve store was provisioned with its signup trial: starts the sleeping lifecycle-emails run
-// (setup nudges + trial recap). Emitted once, after the provisioning transaction committed.
-type StoreSelfServeProvisionedEvent = EventPayload & {
-  name: 'store/self-serve-provisioned';
-  data: { storeId: string };
+// The owner opened the store (OnboardingService.goLive, inactive -> active): starts the sleeping lifecycle-emails run
+// (setup nudges + trial recap; it ends at once for a store without a signup trial). One fixed event id per store.
+type StoreWentLiveEvent = EventPayload & {
+  name: 'store/went-live';
+  data: { storeId: string; liveAt: string };
 };
 
 export type AppEvent =
@@ -477,7 +477,7 @@ export type AppEvent =
   | StorefrontOrderPurgeRequestedEvent
   | WebhookDeliveryRequestedEvent
   | WebhookInventoryLowEvent
-  | StoreSelfServeProvisionedEvent;
+  | StoreWentLiveEvent;
 
 /**
  * The background-job client. `createFunction` registers a handler in the job registry (the

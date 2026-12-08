@@ -461,10 +461,11 @@ describe('Inngest wiring (Ruling INNGEST-BUDGET-1: event-driven, no cron)', () =
   it('sleeps between steps and registers no cron', () => {
     expect(src).toContain('step.sleepUntil');
     expect(src).not.toMatch(/cron:/);
-    expect(src).toContain("event: 'store/self-serve-provisioned'");
+    expect(src).toContain("event: 'store/went-live'");
     expect(src).toContain("event: 'order/created'");
   });
-  it('is registered, and the provisioning service emits the event only for the signup trial', () => {
+  // That opening a shop sends it once: signup-funnel-store-writes-d1-do.test.ts. The dates: lifecycle-series-dates.test.ts.
+  it('is registered, and creating a shop does not start the series', () => {
     const idx = readFileSync(
       path.resolve(__dirname, '../../apps/api/src/lib/inngest/functions/index.ts'),
       'utf8'
@@ -474,7 +475,7 @@ describe('Inngest wiring (Ruling INNGEST-BUDGET-1: event-driven, no cron)', () =
       path.resolve(__dirname, '../../apps/api/src/services/provisioning.service.ts'),
       'utf8'
     );
-    expect(prov).toMatch(/if \(input\.growthTrial\) \{\s*void inngest/);
+    expect(prov).not.toMatch(/store\/(went-live|self-serve-provisioned)/);
   });
   it('the delays match the strategy (days 1, 3, 5, 7)', () => {
     expect(LIFECYCLE_DELAY_DAYS).toEqual({
