@@ -206,7 +206,11 @@ export default function UsersPage() {
     {
       header: t('colStatus'),
       mobileBadge: true,
-      cell: user => <Badge variant={statusColors[user.status]}>{t(`status.${user.status}`)}</Badge>,
+      cell: user => (
+        <Badge variant={statusColors[user.status]}>
+          <span className="capitalize">{t(`status.${user.status}`)}</span>
+        </Badge>
+      ),
     },
     {
       header: t('colStores'),
@@ -298,7 +302,7 @@ export default function UsersPage() {
               placeholder={t('searchPlaceholder')}
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className={FIELD_CLASSES}
+              className={`${FIELD_CLASSES} ps-10`}
             />
           </div>
           <Button type="submit" variant="outline" size="sm">

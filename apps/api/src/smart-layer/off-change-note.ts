@@ -4,6 +4,7 @@
  */
 import {
   asksForChange,
+  foldArabic,
   selectTools,
   type RegistryView,
   type Segment,
@@ -24,6 +25,42 @@ const FIRST = '0 ';
 
 type Reply = { status: string; segments: Segment[]; previews: unknown[] };
 
+/** "Check my stock now" starts something, but "check", "scan" and "run" are no change verbs of the engine. A question about a check, or about one product, is not a start. */
+const STOCK_CHECK = 'stock_scan_start';
+const START_EN = [
+  /(?:^|(?:please|now|you|to|and|then)\s+)(?:re-?)?scan\s.*(?:stock|inventory)/,
+  /(?:^|(?:please|now|you|to|and|then)\s+)(?:re-?)?check\s.*(?:stock|inventory).*\s(?:now|again)(?![a-z])/,
+  /(?:^|(?:please|now|you|to|and|then)\s+)(?:re-?run|run|start|repeat)\s.*(?:stock|inventory|reorder).*(?:scan|check)/,
+];
+const START_AR = [
+  /(?<![ء-ي])[اهت]فحص(?:لي)?\s.*(?:المخزون|مخزوني|البضاعه|بضاعتي|الراكد)/,
+  /(?<![ء-ي])(?:[اهت]?شغل|ابدا|اعمل|كرر)(?:لي)?\s.*فحص.*(?:مخزون|بضاعه|راكد|الطلب)/,
+];
+function asksForStockCheck(text: string): boolean {
+  const plain = text.replace(/[ً-ٰٟـ]/g, '').trim();
+  if (!asksForChange(`set ${plain}`)) return false; // with a change verb in front, only a how-to question is still "no"
+  const en = plain.toLowerCase();
+  const ar = foldArabic(plain);
+  return START_EN.some(r => r.test(en)) || START_AR.some(r => r.test(ar));
+}
+const SAY_CHECK = {
+  ar: 'أنا مبشغّلش فحص المخزون من الشات، ومفيش فحص اشتغل. تقدر تشغّله بنفسك بالزرار اللي في شاشة الفحص اللي عايزه: ',
+  en: 'I do not start stock checks from the chat, and no check was started. Start it yourself with the button on the screen of the check you want: ',
+} as const;
+/** The screens with the buttons, by the names the admin gives them. */
+const CHECK_SCREENS = [
+  ['/stores/[id]/stock/reorder', 'اقتراحات إعادة الطلب', 'Reorder Suggestions'],
+  ['/stores/[id]/stock/deadstock', 'البضاعة الراكدة', 'Dead Stock'],
+  ['/stores/[id]/stock/dashboard', 'نظرة عامة على المخزون', 'Inventory Overview'],
+] as const;
+const stockCheckNote = (capabilityId: string, locale: 'ar' | 'en'): Segment[] => [
+  { kind: 'text', text: SAY_CHECK[locale] },
+  ...CHECK_SCREENS.flatMap(([appPath, ar, en], i): Segment[] => [
+    ...(i ? [{ kind: 'text' as const, text: locale === 'ar' ? '، ' : ', ' }] : []),
+    { kind: 'cap', capabilityId, label: locale === 'ar' ? ar : en, appPath },
+  ]),
+];
+
 /** `every`: all change tools; `isOn`: the ones this store's assistant may use. */
 export function withOffChangeNote<R extends Reply>(
   r: R,
@@ -34,9 +71,14 @@ export function withOffChangeNote<R extends Reply>(
   registry: RegistryView
 ): R {
   if (r.previews.length || !['answered', 'limited', 'not_covered'].includes(r.status)) return r;
+  const check = every.find(t => t.name === STOCK_CHECK);
+  // replaces the model's words: nothing it wrote may read as if a check is running
+  if (check && !isOn(STOCK_CHECK) && asksForStockCheck(text))
+    return { ...r, status: 'answered', segments: stockCheckNote(check.capabilityId, locale) };
   if (!asksForChange(text)) return r;
   // the choice the engine makes for a turn, over every change tool: the note is for a request whose best match is one that is off
-  const changes = every.filter(t => t.policy !== 'free');
+  // (the stock check has its own rule above: "change the stock of the ring" is never answered with its screen)
+  const changes = every.filter(t => t.policy !== 'free' && t.name !== STOCK_CHECK);
   const best = (tools: ToolSpec[]): ToolSpec | undefined =>
     selectTools(text, tools, registry, {
       mode: 'act',

@@ -1,6 +1,4 @@
-import { readStorePlan } from '../../store-plan';
 import type { JobDef } from '../../jobs/types';
-import { withStoreDb } from '../../jobs/store-db';
 import { storeDirectory } from '@ebda/database';
 import { storeFilter } from '../../jobs/store-scope';
 import logger from '../../logger';
@@ -9,6 +7,7 @@ import { runReorderScan } from '../../../services/accounting/reorder-scan.servic
 import { isAiEligiblePlan } from '../../ai-plan-eligibility';
 import type { StorePlan } from '@ebda/shared';
 import { featureService } from '../../../services/feature.service';
+import { stockScanGate } from '../../../services/inventory/stock-scan-gate';
 
 import { REGION } from '@ebda/shared';
 /**
@@ -109,26 +108,13 @@ export const stockReorderScanOnDemand: JobDef = inngest.createFunction(
 
     logger.info({ storeId, requestedBy }, 'stock-reorder-scan-on-demand: starting');
 
-    // Feature gate — inventory.basic (see the cron handler above for why this
-    // is not inventory.purchase_orders).
-    // One step for both gates: on a Workflow only step bodies hold a database connection.
-    const { enabled, store } = await step.run('gates', async () => ({
-      enabled: await featureService.isFeatureEnabled(storeId, 'inventory.basic'),
-      store: await withStoreDb(storeId, db => readStorePlan(db as never, storeId)),
-    }));
-    if (!enabled) {
-      logger.info({ storeId }, 'stock-reorder-scan-on-demand: inventory.basic disabled, skipping');
-      return { skipped: true, reason: 'feature_disabled', feature: 'inventory.basic' };
-    }
-
-    // Plan gate: inventory.basic is in the `free` baseline so a lapsed merchant can still see their
-    // stock; it must not buy them AI spend.
-    if (!store || !isAiEligiblePlan(store.plan)) {
-      logger.info(
-        { storeId, plan: store?.plan },
-        'stock-reorder-scan-on-demand: plan ineligible for AI, skipping'
-      );
-      return { skipped: true, reason: 'plan_ineligible', plan: store?.plan ?? null };
+    // The rule the "scan now" route asked, asked again: the plan can change between the press and the run.
+    // In a step: on a Workflow only step bodies hold a database connection.
+    const gate = await step.run('gates', () => stockScanGate(storeId, 'reorder'));
+    if (!gate.allowed) {
+      const { reason, feature, plan } = gate;
+      logger.info({ storeId, reason, feature, plan }, 'stock-reorder-scan-on-demand: skipping');
+      return { skipped: true, reason, feature, plan };
     }
 
     const result = await step.run(`scan-${storeId}`, () => runReorderScan(storeId));

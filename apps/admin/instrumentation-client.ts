@@ -19,6 +19,10 @@
  */
 import * as Sentry from '@sentry/nextjs';
 import { isHostInjectedScriptEvent, scrubSentryBreadcrumb, scrubSentryEvent } from '@ebda/shared';
+import { installSilentHistoryBack } from './src/hooks/silent-history-back';
+
+// Not Sentry: this file is the one place that runs before the router adds its own popstate listener.
+installSilentHistoryBack();
 
 const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN_ADMIN;
 

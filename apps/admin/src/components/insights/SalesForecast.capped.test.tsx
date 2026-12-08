@@ -5,8 +5,9 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import ar from '../../i18n/fragments/sales-forecast.ar.json';
-import en from '../../i18n/fragments/sales-forecast.en.json';
+// The files the app loads, not the fragments: the sentence was once only in a fragment and merchants saw its key.
+import ar from '../../i18n/messages/ar.json';
+import en from '../../i18n/messages/en.json';
 
 const { apiGet } = vi.hoisted(() => ({ apiGet: vi.fn() }));
 vi.mock('@/lib/api', () => ({ apiGet }));
