@@ -149,6 +149,22 @@ const userById = (db: SyncSql, id: string): Row | undefined =>
 const str = (v: unknown, max = 256): string | null =>
   typeof v === 'string' && v.length > 0 && v.length <= max ? v : null;
 
+/**
+ * Remember the language of the page the person is using, when the request named one, and return the language that now counts.
+ * Anything but 'ar' / 'en' changes nothing: the stored language stands.
+ */
+function rememberLanguage(
+  db: SyncSql,
+  userId: unknown,
+  stored: unknown,
+  page: unknown,
+  now: number
+): string {
+  if ((page !== 'ar' && page !== 'en') || page === stored) return stored as string;
+  db.run(`UPDATE _cauth_users SET language = ?, updated_at = ? WHERE id = ?`, [page, now, userId]);
+  return page;
+}
+
 /** Revoke every live refresh row of a user. Returns the count. */
 function revokeLive(db: SyncSql, userId: string, reason: string, now: number): number {
   return db.run(
@@ -281,7 +297,7 @@ export function verifyEmail(
 /** Resend: one atomic decision (none / verified / too soon / issued). Unknown email is `none`, never an error. */
 export function resendVerification(
   db: SyncSql,
-  a: { email: string; tokenHash: string; expiresAt: number; rowId: string },
+  a: { email: string; tokenHash: string; expiresAt: number; rowId: string; language?: string },
   now = Date.now()
 ): Res<
   | { kind: 'none' }
@@ -314,7 +330,7 @@ export function resendVerification(
         email: u.email as string,
         firstName: u.first_name as string,
         lastName: u.last_name as string,
-        language: u.language as string,
+        language: rememberLanguage(db, u.id, u.language, a.language, now),
       },
     });
   });
@@ -363,13 +379,13 @@ export function credentialById(
  */
 export function loginSucceeded(
   db: SyncSql,
-  a: { id: string; hash: string; tokenVersion: number },
+  a: { id: string; hash: string; tokenVersion: number; language?: string },
   now = Date.now()
 ): Res<{ user: CustomerPublic; mfa: boolean }> {
   return db.transactionSync(() => {
     const r = one(
       db,
-      `SELECT password_hash, token_version, deleted_at, mfa_enabled, mfa_secret FROM _cauth_users WHERE id = ?`,
+      `SELECT password_hash, token_version, deleted_at, mfa_enabled, mfa_secret, language FROM _cauth_users WHERE id = ?`,
       [a.id]
     );
     if (
@@ -380,6 +396,7 @@ export function loginSucceeded(
     )
       return no('INVALID_CREDENTIALS', 401, 'Invalid email or password');
     db.run(`UPDATE _cauth_users SET last_login_at = ? WHERE id = ?`, [now, a.id]);
+    rememberLanguage(db, a.id, r.language, a.language, now);
     return ok({ user: toPublic(userById(db, a.id)!), mfa: bool(r.mfa_enabled) && !!r.mfa_secret });
   });
 }
@@ -841,7 +858,7 @@ export function hashOf(db: SyncSql, userId: string): string | null {
 /** Issue a password-reset link for the account with this email. Unknown email -> null (the caller answers identically). */
 export function requestReset(
   db: SyncSql,
-  a: { email: string; tokenHash: string; rowId: string; expiresAt: number },
+  a: { email: string; tokenHash: string; rowId: string; expiresAt: number; language?: string },
   now = Date.now()
 ): Res<{
   user: Pick<CustomerPublic, 'id' | 'email' | 'firstName' | 'lastName' | 'language'>;
@@ -868,7 +885,7 @@ export function requestReset(
         email: u.email as string,
         firstName: u.first_name as string,
         lastName: u.last_name as string,
-        language: u.language as string,
+        language: rememberLanguage(db, u.id, u.language, a.language, now),
       },
     });
   });
