@@ -41,7 +41,7 @@ jobs:
       - name: 2 library missing and apt ended early, the step is red and no apt-get stays behind
         run: |
           cd "$RUNNER_TEMP/pw"
-          sudo dpkg --purge --force-depends libasound2t64
+          sudo apt-get remove -y libasound2t64 | tail -3
           if APT_SECONDS=1 bash "$GITHUB_WORKSPACE/scripts/ci/install-chromium.sh"; then echo "::error::passed without the library"; exit 1; fi
           if pgrep -a apt-get; then echo "::error::orphan"; exit 1; fi
           sudo flock -n /var/lib/dpkg/lock-frontend true && echo "no orphan, lock free"
@@ -49,3 +49,8 @@ jobs:
         run: cd "$RUNNER_TEMP/pw" && time bash "$GITHUB_WORKSPACE/scripts/ci/install-chromium.sh"
       - name: 4 text sizes before and after the apt fonts
         run: cd "$RUNNER_TEMP/pw" && node measure.cjs > after.txt; diff before.txt after.txt && echo same || true
+      - name: 5 packages half installed, the repair before attempt 2 helps
+        run: |
+          cd "$RUNNER_TEMP/pw"
+          sudo dpkg --purge --force-depends libxfixes3 | tail -3
+          time bash "$GITHUB_WORKSPACE/scripts/ci/install-chromium.sh"
