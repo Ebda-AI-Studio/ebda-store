@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button, Input, Textarea, useToast } from '@ebda/ui';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { ShopChrome } from '../../components';
 import { useStore } from '../../contexts/StoreContext';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
@@ -95,7 +96,7 @@ export default function ContactClient() {
         </div>
 
         <div className="mt-12 rounded-xl border bg-card p-6 shadow-sm sm:p-8">
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <ReadyForm onSubmit={handleSubmit} className="space-y-6">
             <div
               aria-hidden="true"
               style={{
@@ -151,7 +152,7 @@ export default function ContactClient() {
             <Button type="submit" className="w-full" isLoading={isSubmitting}>
               {t('Send Message', 'إرسال رسالة')}
             </Button>
-          </form>
+          </ReadyForm>
         </div>
 
         <div className="mt-12 grid gap-8 sm:grid-cols-3">

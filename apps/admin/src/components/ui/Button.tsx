@@ -23,6 +23,7 @@
 import { forwardRef, type ButtonHTMLAttributes } from 'react';
 // Subpath, not the barrel: admin tests vi.mock('@ebda/ui') wholesale and would drop `cn`.
 import { cn } from '@ebda/ui/cn';
+import { useSubmitDisabled } from '@ebda/ui/ready-form';
 
 export type ButtonVariant =
   | 'default'
@@ -80,9 +81,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     <button
       ref={ref}
       className={buttonVariants({ variant, size, className })}
-      disabled={disabled || isLoading}
       aria-busy={isLoading || undefined}
       {...props}
+      {...useSubmitDisabled({
+        type: props.type,
+        form: props.form,
+        disabled: disabled || isLoading,
+      })}
     >
       {/* aria-busy announces the wait; the spinner is decoration. */}
       {isLoading ? (

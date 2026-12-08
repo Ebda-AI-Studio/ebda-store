@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  formFieldRedirect,
   newCspNonce,
   legacyStoreRedirectStatus,
   legacyStoreRedirectTarget,
@@ -625,6 +626,10 @@ export const MIDDLEWARE_ASSERTED_HEADERS = [
  * redirect or 404). Any client-sent `x-nonce` / CSP request header is overwritten here, never trusted.
  */
 export function middleware(request: NextRequest) {
+  // First, before any redirect below copies the query into its own Location.
+  const cleaned = formFieldRedirect(request);
+  if (cleaned) return cleaned;
+
   const nonce = newCspNonce();
   const csp = buildStorefrontCsp(nonce);
   const headers = new Headers(request.headers);

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Input } from '@ebda/ui';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { Button } from '@/components/ui/Button';
 import { PublicShell } from '../../components/onboarding/PublicShell';
 import { apiPost } from '../../lib/api';
@@ -94,7 +95,7 @@ export default function VerifyEmailPage() {
   if (phase.kind === 'form') {
     return (
       <PublicShell title={t('passwordTitle')} subtitle={t('passwordBody')}>
-        <form className="space-y-4" onSubmit={handleVerify}>
+        <ReadyForm className="space-y-4" onSubmit={handleVerify}>
           <Input
             id="verify-password"
             type="password"
@@ -120,7 +121,7 @@ export default function VerifyEmailPage() {
           >
             {t('passwordHint')}
           </p>
-        </form>
+        </ReadyForm>
       </PublicShell>
     );
   }
@@ -147,7 +148,7 @@ export default function VerifyEmailPage() {
 
   return (
     <PublicShell title={t('failedTitle')} subtitle={t(phase.reason)}>
-      <form className="space-y-4" onSubmit={handleResend}>
+      <ReadyForm className="space-y-4" onSubmit={handleResend}>
         <h2 className="text-sm font-medium text-foreground">{t('resendTitle')}</h2>
         <Input
           id="verify-email-address"
@@ -176,7 +177,7 @@ export default function VerifyEmailPage() {
             {t('backToLogin')}
           </Link>
         </p>
-      </form>
+      </ReadyForm>
     </PublicShell>
   );
 }

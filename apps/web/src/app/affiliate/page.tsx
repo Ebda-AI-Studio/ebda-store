@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, Suspense } from 'react';
+import { ReadyForm, ReadySubmit } from '@ebda/ui/ready-form';
 import { useStore } from '../../contexts/StoreContext';
 import { ShopChrome } from '../../components';
 import { useFeatures } from '../../contexts/FeatureContext';
@@ -209,7 +210,7 @@ function AffiliatePageContent() {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-4">
+              <ReadyForm onSubmit={handleSubmit} className="space-y-4">
                 <div>
                   <label htmlFor="name" className="block text-sm font-medium text-foreground mb-1">
                     {t('Full Name', 'الاسم الكامل')} <span className="text-destructive-ink">*</span>
@@ -306,8 +307,7 @@ function AffiliatePageContent() {
                   </div>
                 </div>
 
-                <button
-                  type="submit"
+                <ReadySubmit
                   disabled={submitting}
                   className="w-full py-3 px-6 bg-primary text-primary-foreground font-semibold rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-2 mt-2"
                 >
@@ -315,8 +315,8 @@ function AffiliatePageContent() {
                     <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current" />
                   )}
                   {submitting ? t('Submitting...', 'بنبعت...') : t('Apply Now', 'قدّم الآن')}
-                </button>
-              </form>
+                </ReadySubmit>
+              </ReadyForm>
             </div>
           )}
         </div>
