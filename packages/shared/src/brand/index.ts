@@ -853,7 +853,7 @@ const studioName = (lang: NavLang) =>
   lang === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn;
 
 /** The studio security mailbox (security.txt, the footer, the contact page). */
-export const BRAND_SECURITY_EMAIL = `security@${BRAND.domains.marketing}`;
+const BRAND_SECURITY_EMAIL = `security@${BRAND.domains.marketing}`;
 
 /** The studio home of a language (the wordmark target everywhere). */
 export function studioHomeLink(lang: NavLang): NavLink {

@@ -25,7 +25,7 @@ export const LEGAL_UPDATED = LEGAL_DOC_KEYS.map(
 
 export type { ContactFormCopy };
 
-export interface StoryStep {
+interface StoryStep {
   t: string;
   d: string;
 }

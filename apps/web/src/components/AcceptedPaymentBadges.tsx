@@ -17,7 +17,7 @@ import { PaymentMark } from './PaymentIcons';
  * `/en`, then looks at the FIRST segment only (a shop called "cart" or a `/blog/checkout` post is not
  * the cart).
  */
-export function pageShowsOwnPaymentRow(pathname: string | null | undefined, prefix = ''): boolean {
+function pageShowsOwnPaymentRow(pathname: string | null | undefined, prefix = ''): boolean {
   let path = (pathname ?? '').toLowerCase();
   const p = prefix.toLowerCase().replace(/\/$/, '');
   if (p && (path === p || path.startsWith(`${p}/`))) path = path.slice(p.length);
