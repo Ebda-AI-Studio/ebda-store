@@ -26,6 +26,8 @@ vi.mock('next/link', () => ({
     <a href={href}>{children}</a>
   ),
 }));
+const router = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@/lib/api', () => api);
 vi.mock('@/hooks/useFeatures', () => ({
   useFeatures: () => ({ isEnabled: () => true, isLoading: false, refresh: features.refresh }),
@@ -105,5 +107,42 @@ describe('FeatureMatrix → hidden-from-merchants features (WHATSAPP-OFF-1)', ()
     fireEvent.click(row!.querySelector('[role="switch"]')!);
     await waitFor(() => expect(api.apiPut).toHaveBeenCalledTimes(1));
     expect(String(api.apiPut.mock.calls[0][0])).toContain('/features/whatsapp');
+  });
+});
+
+describe('FeatureMatrix → lifting a suspension', () => {
+  const reactivate = async (error: { code: string; message: string }) => {
+    api.apiGet.mockImplementation((url: string) =>
+      Promise.resolve(
+        url.endsWith('/features')
+          ? { data: { features: {}, metadata: [], registry: {} }, error: null }
+          : {
+              data: { store: { id: 's1', name: 'S', plan: 'starter', status: 'suspended' } },
+              error: null,
+            }
+      )
+    );
+    api.apiPatch.mockResolvedValue({ data: null, error });
+    render(
+      <ToastProvider>
+        <FeatureMatrix storeId="s1" />
+      </ToastProvider>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'dangerZone.reactivateTitle' }));
+    const dialog = await screen.findByRole('dialog');
+    const buttons = [...dialog.querySelectorAll('button')];
+    fireEvent.click(buttons[buttons.length - 1]!);
+    await screen.findByText(error.message);
+  };
+
+  it('a missing delivery price shows the reason and the way to the prices', async () => {
+    await reactivate({ code: 'DELIVERY_PRICE_REQUIRED', message: 'Set a delivery price' });
+    fireEvent.click(screen.getByRole('button', { name: 'openDelivery' }));
+    expect(router.push).toHaveBeenCalledWith('/stores/s1/shipping');
+  });
+
+  it('any other refusal shows its reason only', async () => {
+    await reactivate({ code: 'FORBIDDEN', message: 'Not allowed' });
+    expect(screen.queryByRole('button', { name: 'openDelivery' })).toBeNull();
   });
 });

@@ -509,6 +509,19 @@ describe.skipIf(!hasDb)('self-serve merchant onboarding', () => {
       expect(refused.body.error.code).toBe('PAYMENT_METHOD_REQUIRED');
       await saveCard(jwt, storeId);
 
+      // DELIVERY-PRICE-BEFORE-OPEN-1: no delivery price and no free delivery chosen -> still closed.
+      const noDelivery = await api()
+        .post(`/api/v1/onboarding/stores/${storeId}/go-live`)
+        .set(bearer(jwt));
+      expect(noDelivery.status).toBe(400);
+      expect(noDelivery.body.error.code).toBe('DELIVERY_PRICE_REQUIRED');
+      const delivery = await api()
+        .put(`/api/v1/onboarding/stores/${storeId}/delivery`)
+        .set(bearer(jwt))
+        .send({ mode: 'one_price', feeMinor: 6050 });
+      expect(delivery.status).toBe(200);
+      expect(delivery.body.data).toEqual({ mode: 'one_price', feeMinor: 6050 });
+
       const live = await api()
         .post(`/api/v1/onboarding/stores/${storeId}/go-live`)
         .set(bearer(jwt));
@@ -549,6 +562,7 @@ describe.skipIf(!hasDb)('self-serve merchant onboarding', () => {
         .post(`/api/v1/onboarding/stores/${storeId}/go-live`)
         .set(bearer(jwt));
       expect(live.status).toBe(400);
+      expect(live.body.error.code).toBe('NO_PAYMENT_METHOD');
       expect((await prisma.store.findUniqueOrThrow({ where: { id: storeId } })).status).toBe(
         'inactive'
       );

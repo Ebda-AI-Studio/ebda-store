@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:workers';
 import { EGYPT_GOVERNORATES } from '@ebda/shared';
 import { bootstrapMerchant, call, type Merchant } from './merchant-fixture';
-import { doDeleteMany, doRead, doSetStoreFields } from './do-read';
+import { doCreate, doDeleteMany, doRead, doSetStoreFields } from './do-read';
 import { identityAccessToken } from './helpers';
 
 const e = env as unknown as {
@@ -214,6 +214,38 @@ describe.skipIf(e.E2E_DB === '1')('delivery price before the shop opens', () => 
     su = await identityAccessToken({ sub: 'super-delivery', stores: [], pa: 'super_admin' });
   });
 
+  /** A store that is open and has no delivery price, as the ones opened before the rule. The super admin acts for it. */
+  async function openBeforeTheRule(label: string): Promise<Merchant> {
+    const owner = await readyButDelivery(label);
+    const made = await e.API.fetch('https://api.ebda.app/__dev/create-store', {
+      method: 'POST',
+      body: JSON.stringify({
+        ownerId: owner.sub,
+        name: 'Old Shop',
+        slug: `${label}-open`,
+        operator: true,
+      }),
+    });
+    const storeId = ((await made.json()) as { id: string }).id;
+    const cod = await call(`/onboarding/stores/${storeId}/payment-methods`, {
+      method: 'PUT',
+      token: su,
+      body: { cod: true },
+    });
+    expect(cod.status, cod.text).toBe(200);
+    return { ...owner, storeId, token: su };
+  }
+  const zones = (m: Merchant) =>
+    doRead<{ id: string; name: string; deliveryFee: number }>(m.storeId, 'ShippingZone', {
+      where: { storeId: m.storeId },
+    });
+  /** The dashboard warning "No delivery rates set". */
+  const warned = async (m: Merchant) => {
+    const r = await call(`/stores/${m.storeId}/attention`, { token: m.token });
+    expect(r.status, r.text).toBe(200);
+    return r.text.includes('no_delivery_rates');
+  };
+
   it('every way to publish a closed store is refused without a delivery answer and works with one', async () => {
     const m = await readyButDelivery('dlv-gate');
     const ways: Array<[string, () => ReturnType<typeof call>]> = [
@@ -289,8 +321,8 @@ describe.skipIf(e.E2E_DB === '1')('delivery price before the shop opens', () => 
     const b = await readyButDelivery('dlv-b');
     // a double submit leaves one row per area
     const twice = await Promise.all([
-      delivery(a, { mode: 'one_price', feeMinor: 5500 }),
-      delivery(a, { mode: 'one_price', feeMinor: 5500 }),
+      delivery(a, { mode: 'one_price', feeMinor: 5550 }),
+      delivery(a, { mode: 'one_price', feeMinor: 5550 }),
     ]);
     expect(twice.map(r => r.status)).toEqual([200, 200]);
     expect(await rates(a)).toHaveLength(AREAS);
@@ -335,8 +367,8 @@ describe.skipIf(e.E2E_DB === '1')('delivery price before the shop opens', () => 
       expect(s.receipt.totalAmount).toBe(total);
       expect([s.deliveryIncome, s.moneyIn]).toEqual([fee, total]);
     };
-    await expectFee(a, await buy(a, pa, CAIRO), 5500);
-    await expectFee(a, await buy(a, pa, CAIRO, { method: 'instapay' }), 5500, {
+    await expectFee(a, await buy(a, pa, CAIRO), 5550);
+    await expectFee(a, await buy(a, pa, CAIRO, { method: 'instapay' }), 5550, {
       method: 'instapay',
     });
     await expectFee(b, await buy(b, pb, CAIRO), 0);
@@ -347,7 +379,7 @@ describe.skipIf(e.E2E_DB === '1')('delivery price before the shop opens', () => 
       body: { code: 'FREEDLV', name: 'Free delivery', type: 'free_shipping', value: 0 },
     });
     expect(coupon.status, coupon.text).toBeLessThan(300);
-    await expectFee(a, await buy(a, pa, CAIRO, { couponCode: 'FREEDLV' }), 0, { area: 5500 });
+    await expectFee(a, await buy(a, pa, CAIRO, { couponCode: 'FREEDLV' }), 0, { area: 5550 });
 
     // the owner prices Alexandria in settings: only Alexandria changes, the rest of Egypt keeps the setup price
     const alex = await call(`/stores/${a.storeId}/shipping/area-rates/bulk`, {
@@ -365,7 +397,7 @@ describe.skipIf(e.E2E_DB === '1')('delivery price before the shop opens', () => 
     });
     expect(alex.status, alex.text).toBe(200);
     await expectFee(a, await buy(a, pa, ALEX), 8000);
-    await expectFee(a, await buy(a, pa, CAIRO), 5500);
+    await expectFee(a, await buy(a, pa, CAIRO), 5550);
     const state = await call('/onboarding/state', { token: a.token });
     expect(state.json?.data?.delivery).toEqual({ mode: 'custom' });
   }, 240_000);
@@ -431,30 +463,61 @@ describe.skipIf(e.E2E_DB === '1')('delivery price before the shop opens', () => 
   }, 120_000);
 
   it('a store that was open before the rule and has no price sells exactly as before', async () => {
-    const owner = await readyButDelivery('dlv-old');
-    const made = await e.API.fetch('https://api.ebda.app/__dev/create-store', {
-      method: 'POST',
-      body: JSON.stringify({
-        ownerId: owner.sub,
-        name: 'Old Shop',
-        slug: 'dlv-old-open',
-        operator: true,
-      }),
-    });
-    const storeId = ((await made.json()) as { id: string }).id;
-    const old: Merchant = { ...owner, storeId, token: su };
-    const cod = await call(`/onboarding/stores/${storeId}/payment-methods`, {
-      method: 'PUT',
-      token: su,
-      body: { cod: true },
-    });
-    expect(cod.status, cod.text).toBe(200);
+    const old = await openBeforeTheRule('dlv-old');
     const o = await buy(old, await addProduct(old), CAIRO);
     expect(o.quote).toMatchObject({ noRatesConfigured: true, shippingCost: 0 });
     for (const seen of [o.checkout, o.stored, o.page, o.merchant])
       expect([seen.shipping, seen.total]).toEqual([0, PRICE]);
     expect(await rates(old)).toHaveLength(0);
+    expect(await warned(old)).toBe(true);
     expect(await statusOf(old)).toBe('active');
+  }, 60_000);
+
+  it('an open store with its own prices keeps them, can save them again, and setup never writes over them', async () => {
+    const old = await openBeforeTheRule('dlv-priced');
+    const zone = {
+      name: 'Cairo',
+      areas: ['Cairo'],
+      deliveryFee: 4575,
+      freeShippingThreshold: 90050,
+    };
+    const path = `/stores/${old.storeId}/shipping`;
+    const made = await call(path, { method: 'POST', token: su, body: zone });
+    expect(made.status, made.text).toBe(201);
+    const productId = await addProduct(old);
+    const before = await buy(old, productId, CAIRO);
+    for (const seen of [before.checkout, before.stored, before.page, before.merchant])
+      expect([seen.shipping, seen.total]).toEqual([4575, PRICE + 4575]);
+    expect(await warned(old)).toBe(false);
+    const setup = await delivery(old, { mode: 'free' });
+    expect(setup.json?.error?.code, setup.text).toBe('DELIVERY_SET_IN_SETTINGS');
+    const [stored] = await zones(old);
+    const again = await call(`${path}/${stored!.id}`, { method: 'PUT', token: su, body: zone });
+    expect(again.status, again.text).toBe(200);
+    expect((await buy(old, productId, CAIRO)).stored.shipping).toBe(4575);
+    expect(await statusOf(old)).toBe('active');
+  }, 60_000);
+
+  it('a fraction of a piaster could never be stored, so refusing it at the API changes no existing price', async () => {
+    const old = await openBeforeTheRule('dlv-fraction');
+    const path = `/stores/${old.storeId}/shipping`;
+    const zone = { name: 'Cairo', areas: ['Cairo'], deliveryFee: 4550 };
+    for (const bad of [{ deliveryFee: 45.5 }, { freeShippingThreshold: 900.5 }]) {
+      const r = await call(path, { method: 'POST', token: su, body: { ...zone, ...bad } });
+      expect(r.status, r.text).toBe(400);
+    }
+    expect(await zones(old)).toHaveLength(0);
+    // below the API: the store's own database takes no fraction either, so no existing shop can hold one
+    for (const bad of [{ deliveryFee: 4550.5 }, { freeShippingThreshold: 900.5 }])
+      await expect(
+        doCreate(old.storeId, 'ShippingZone', {
+          storeId: old.storeId,
+          ...zone,
+          areasAr: [],
+          ...bad,
+        })
+      ).rejects.toThrow(/needs an integer/);
+    expect(await zones(old)).toHaveLength(0);
   }, 60_000);
 
   it('an open store without rates stays open, and comes back after a suspension', async () => {

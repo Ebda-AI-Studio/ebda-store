@@ -18,6 +18,7 @@ import {
 import { ToggleSwitch } from './_components/ToggleSwitch';
 import { useT } from '@/i18n/useT';
 import { useFeatures } from '@/hooks/useFeatures';
+import { useStatusRefusedToast } from '@/hooks/useStatusRefusedToast';
 import { SubscriptionPlanRow, useStorePlan } from '@/components/billing/SubscriptionPlanRow';
 import { featureTriState, type TriState } from '@/lib/feature-state';
 
@@ -217,6 +218,7 @@ interface FeatureMatrixProps {
 
 export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
   const { success: toastSuccess, error: toastError } = useToast();
+  const statusRefused = useStatusRefusedToast(storeId);
   // The store-wide feature context (sidebar, page gates, Settings cards) —
   // refreshed after every write below so a toggle shows up without a reload.
   const { refresh: refreshFeatureContext } = useFeatures();
@@ -314,7 +316,7 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
       status: newStatus,
     });
     if (apiErr) {
-      toastError(t('toasts.statusChangeFailed'), apiErr.message);
+      statusRefused(t('toasts.statusChangeFailed'), apiErr);
     } else {
       invalidateSuspension(storeId);
       toastSuccess(
@@ -329,7 +331,7 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
     }
     setStatusChanging(false);
     setSuspendModalOpen(false);
-  }, [storeInfo, storeId, fetchStore, toastSuccess, toastError, t]);
+  }, [storeInfo, storeId, fetchStore, toastSuccess, statusRefused, t]);
 
   // ── Reset overrides ────────────────────────────────────────────────────────
   const handleReset = useCallback(async () => {

@@ -8,6 +8,7 @@ import { Modal, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { useFeatures } from '../../../../hooks/useFeatures';
+import { useStatusRefusedToast } from '../../../../hooks/useStatusRefusedToast';
 import { useAuth } from '../../../../lib/auth';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPatch } from '../../../../lib/api';
@@ -124,7 +125,8 @@ export default function StoreSettingsPage() {
   const t = useT('settings');
   const tCards = useT('settings.cards');
   const tCommon = useT('common');
-  const { success: toastSuccess, error: toastError } = useToast();
+  const { success: toastSuccess } = useToast();
+  const statusRefused = useStatusRefusedToast(storeId);
 
   // Store info (plan + status) — needed for super_admin danger zone
   const [storeInfo, setStoreInfo] = useState<StoreBasicInfo | null>(null);
@@ -151,7 +153,7 @@ export default function StoreSettingsPage() {
       status: newStatus,
     });
     if (apiErr) {
-      toastError(t('superadmin.statusChangeFailed'), apiErr.message);
+      statusRefused(t('superadmin.statusChangeFailed'), apiErr);
     } else {
       invalidateSuspension(storeId);
       toastSuccess(
@@ -164,7 +166,7 @@ export default function StoreSettingsPage() {
     }
     setStatusChanging(false);
     setSuspendModalOpen(false);
-  }, [storeInfo, storeId, fetchStore, toastSuccess, toastError, t]);
+  }, [storeInfo, storeId, fetchStore, toastSuccess, statusRefused, t]);
 
   const cards: SettingsCard[] = [
     {
