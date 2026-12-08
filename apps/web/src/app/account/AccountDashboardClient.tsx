@@ -40,6 +40,13 @@ export default function AccountDashboardClient() {
         if (r.success && Array.isArray(r.data?.items)) setWishlistCount(r.data.items.length);
       })
       .catch(() => undefined);
+    // Saved addresses: the same list the addresses page shows, not the addresses of past orders.
+    api
+      .get<{ addresses: unknown[] }>('/addresses')
+      .then(r => {
+        if (r.success && Array.isArray(r.data?.addresses)) setAddressCount(r.data.addresses.length);
+      })
+      .catch(() => undefined);
   }, [authLoading, isAuthenticated]);
 
   async function fetchOrders() {
@@ -49,16 +56,6 @@ export default function AccountDashboardClient() {
       if (result.success && result.data) {
         setRecentOrders(result.data.orders.slice(0, 3));
         setOrderCount(result.data.meta?.total ?? result.data.orders.length);
-        // "Saved Addresses" has no dedicated store yet — derive a real count
-        // from the distinct shipping addresses the customer has actually used
-        // (was hardcoded 0).
-        const seen = new Set(
-          result.data.orders
-            .map(o => o.shippingAddress)
-            .filter(Boolean)
-            .map(a => JSON.stringify(a))
-        );
-        setAddressCount(seen.size);
       } else {
         setError(loadFailure(result.error?.code));
       }

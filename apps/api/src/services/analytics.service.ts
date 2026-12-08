@@ -12,6 +12,7 @@ import { getCached } from '../lib/public-cache';
 import { analyticsDashboardPrefix } from '../lib/revenue-cache';
 import { netRevenue } from './revenue.service';
 import { topCustomersNet } from '../lib/order-refunds';
+import { waitingForPayment } from '../lib/waiting-for-payment';
 import {
   netLinesInnerSql,
   netLinesWrapSql,
@@ -1235,6 +1236,18 @@ export class AnalyticsService {
       images: r.image_url ? [{ url: r.image_url }] : [],
       totalMatches: Number(r.total_matches),
     }));
+  }
+
+  /** The dashboard's "waiting for payment" figure (lib/waiting-for-payment.ts). Not a revenue figure. */
+  static async getWaitingForPayment(
+    storeId: string,
+    dateRange?: DateRange
+  ): Promise<{ orders: number; amount: number }> {
+    const now = new Date();
+    return waitingForPayment(await storeDb(storeId), storeId, {
+      from: dateRange?.startDate || currentMonthStart(now),
+      to: dateRange?.endDate || now,
+    });
   }
 
   /**

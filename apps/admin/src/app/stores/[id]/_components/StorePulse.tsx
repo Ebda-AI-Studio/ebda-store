@@ -269,10 +269,12 @@ function Kpi({
 export function KpiRow({
   stats,
   unpaid,
+  period,
   storeId,
 }: {
   stats: Slice<PulseStats>;
   unpaid: Slice<PulseUnpaid>;
+  period: PulsePeriod;
   storeId: string;
 }) {
   const t = useT('stores.dashboard.pulse');
@@ -341,8 +343,12 @@ export function KpiRow({
           testId="kpi-unpaid"
           label={t('unpaid')}
           value={count(unpaid.orders)}
-          hint={unpaid.orders > 0 ? formatPrice(unpaid.revenue) : t('unpaidNone')}
-          href={`/stores/${storeId}/orders?paymentStatus=pending`}
+          hint={
+            unpaid.orders > 0
+              ? t('unpaidHint', { amount: formatPrice(unpaid.revenue) })
+              : t('unpaidNone')
+          }
+          href={`/stores/${storeId}/orders?status=waiting_payment&period=${period}`}
         />
       )}
     </div>
@@ -452,7 +458,7 @@ export function StorePulseBlock({
         onRetry={onRetry}
         onShare={() => void share()}
       />
-      <KpiRow stats={pulse.stats} unpaid={pulse.unpaid} storeId={storeId} />
+      <KpiRow stats={pulse.stats} unpaid={pulse.unpaid} period={period} storeId={storeId} />
     </section>
   );
 }

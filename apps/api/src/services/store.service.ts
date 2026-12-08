@@ -577,14 +577,15 @@ export class StoreService {
    * path does.
    */
   static async setStatus(storeId: string, status: StoreStatus) {
-    const next = await guardStatusChange(storeId, status);
+    const change = await guardStatusChange(storeId, status);
     const store = await updateStoreThrough(storeId, tx =>
       tx.store.update({
         where: { id: storeId },
-        data: { status: next },
+        data: { status: change.status },
       })
     );
     await bustStoreCaches(store.id, store.slug, store.domain);
+    await change.written();
     return store;
   }
 
@@ -592,7 +593,9 @@ export class StoreService {
     // Inside the store's own scope: the payload names the owner, whose `users` row is visible from
     // there (owner of the current store) and from nowhere else under strict RLS.
     // `includeAcquisition` (super-admin only, set by the route): how the owner found Ebda
-    // (utm / fbclid / landing). Never part of a merchant's own view of their store.
+    // (utm / fbclid / landing). Never part of a merchant's own view of their store. Not asked on a Durable Object store: the
+    // identity service has no such field, so the super admin sees none there (as before, when it came back empty).
+    const acquisition = opts.includeAcquisition === true && !(await storeWritesToDo(storeId));
     const store = await withStore(storeId, tx =>
       tx.store.findUnique({
         where: { id: storeId },
@@ -605,7 +608,7 @@ export class StoreService {
               lastName: true,
               // the dashboard says so while the owner cannot be mailed about orders
               emailVerified: true,
-              ...(opts.includeAcquisition ? { acquisition: true } : {}),
+              ...(acquisition ? { acquisition: true } : {}),
             },
           },
         },

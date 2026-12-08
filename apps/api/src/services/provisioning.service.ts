@@ -25,7 +25,6 @@ import { EmailService } from './email.service';
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import { resolveDomainService } from './domain-provider';
 import logger from '../lib/logger';
-import { inngest } from '../lib/inngest/client';
 import { maskEmail } from '../lib/pii-mask';
 import {
   isValidTimeZone,
@@ -462,19 +461,6 @@ export class ProvisioningService {
     // exists in Postgres; the retry of the idempotent mirror converges).
     if (!onDo) await syncStoreDirectoryFromPg(result.store.id);
 
-    // Self-serve (signup trial): start the lifecycle-emails run (setup nudges, trial recap). The
-    // transaction has committed; an enqueue failure is logged, never fails the provisioning.
-    if (input.growthTrial) {
-      void inngest
-        .send({ name: 'store/self-serve-provisioned', data: { storeId: result.store.id } })
-        .catch((err: unknown) =>
-          logger.warn(
-            { err, storeId: result.store.id },
-            '[PROVISIONING] lifecycle-emails event not sent'
-          )
-        );
-    }
-
     // Store is provisioned — fire-and-forget the welcome email so SMTP latency
     // can't stall the provisioning API response. Post-response work goes through
     // deferAfterTenantCommit: a bare `void` inherits the request's database lease and dies
@@ -653,11 +639,11 @@ export class ProvisioningService {
    * Update store status
    */
   static async updateStoreStatus(storeId: string, status: 'active' | 'inactive' | 'suspended') {
-    const next = await guardStatusChange(storeId, status);
+    const change = await guardStatusChange(storeId, status);
     const store = await withStore(storeId, tx =>
       storeUpdate(tx, {
         where: { id: storeId },
-        data: { status: next },
+        data: { status: change.status },
       })
     );
     // Account status is NEVER-stale (adversarial audit P1-7) — bust the
@@ -665,6 +651,7 @@ export class ProvisioningService {
     // on EVERY status writer, or a suspended store keeps serving the cached
     // active storefront for up to the TTL.
     await bustStoreCaches(store.id, store.slug, store.domain);
+    await change.written();
     return store;
   }
 

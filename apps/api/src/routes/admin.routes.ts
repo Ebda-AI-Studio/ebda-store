@@ -1143,7 +1143,8 @@ router.put(
       if (slug !== undefined && slug !== before?.slug && isReservedSlug(slug)) {
         throw new AppError(400, 'SLUG_RESERVED', 'This slug is reserved for a platform host');
       }
-      const nextStatus = status === undefined ? undefined : await guardStatusChange(id, status);
+      const change = status === undefined ? undefined : await guardStatusChange(id, status);
+      const nextStatus = change?.status;
       // Only after the refusals: a refused grant must close no claim.
       await closeClaimsOnSlugGrant(req.user!.userId, slug);
 
@@ -1180,6 +1181,7 @@ router.put(
       if (before?.slug && before.slug !== store.slug) {
         await invalidateCached(`public:store:${before.slug}`);
       }
+      await change?.written();
 
       await auditLog({
         action: 'store.updated',

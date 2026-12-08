@@ -24,6 +24,7 @@ import { AppError } from '../middleware/error-handler';
 import { priceLineLabel, struckListPrice } from '../lib/order-pricing';
 import { goldLineNote } from './gold-rate/public';
 import { storeBrandTheme } from '../lib/store-brand-theme';
+import { invoiceFontCss } from '../lib/invoice-font';
 
 /**
  * Escape special HTML characters to prevent stored XSS attacks.
@@ -508,13 +509,8 @@ export class InvoiceService {
       })
       .join('');
 
-    // Arabic font stack: Noto Sans Arabic via Google Fonts (print-safe),
-    // with system Arabic fallbacks for offline/intranet use.
-    const arabicFontLink = ar
-      ? `<link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">`
-      : '';
+    // Noto Sans Arabic from our own files, inside the document (lib/invoice-font.ts); system Arabic fonts behind it.
+    const arabicFontFaces = ar ? await invoiceFontCss() : '';
 
     const arabicFontFamily = ar
       ? `"Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif`
@@ -543,8 +539,8 @@ export class InvoiceService {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${escapeHtml(docTitle)} ${escapeHtml(heading.number)} &middot; ${escapeHtml(order.store.name)}</title>
-  ${arabicFontLink}
   <style>
+    ${arabicFontFaces}
     :root {
       --brand: ${brand};
       --ink: #0f172a;

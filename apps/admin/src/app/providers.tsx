@@ -7,7 +7,6 @@ import { StoreProvider } from '../contexts/StoreContext';
 import { NotificationProvider } from '../contexts/NotificationContext';
 import { FocusModeProvider } from '../contexts/FocusModeContext';
 import { AuthGate } from '../components/AuthGate';
-import { PwaInstallHint } from '../components/PwaInstallHint';
 import { PostHogProvider } from '../components/PostHogProvider';
 import { StoreNotOperationalNotice } from '@/components/StoreNotOperationalNotice';
 import { StepUpDialog } from '../components/auth/StepUpDialog';
@@ -31,7 +30,6 @@ function AuthenticatedProviders({ children }: { children: ReactNode }) {
         <Suspense>
           <FocusModeProvider>
             <ToastProvider>
-              <PwaInstallHint />
               <UpsellDialog />
               <StepUpDialog />
               <StoreNotOperationalNotice />
