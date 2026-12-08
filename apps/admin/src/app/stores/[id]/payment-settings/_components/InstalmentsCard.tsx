@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { instalmentsSchema, minorToDecimalString } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { apiGet, apiPut } from '../../../../../lib/api';
 import { buildInstalmentsPayload } from '../../../../../lib/instalments-payload';
 
@@ -22,6 +23,20 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
   const [minPrice, setMinPrice] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // Protected only after the saved values have loaded; markClean after a save (the card stays on screen).
+  const [loaded, setLoaded] = useState(false);
+  const [cleanTick, setCleanTick] = useState(0);
+  const { markClean } = useInlineFormGuard(loaded, {
+    enabled,
+    months,
+    markup,
+    providerEn,
+    providerAr,
+    minPrice,
+  });
+  useEffect(() => {
+    if (cleanTick > 0) markClean();
+  }, [cleanTick, markClean]);
 
   const load = useCallback(async () => {
     const { data, error } = await apiGet<{ settings?: Record<string, unknown> }>(
@@ -29,10 +44,14 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
     );
     if (error) {
       setMsg({ ok: false, text: t('loadFailed') });
+      setLoaded(true);
       return;
     }
     const parsed = instalmentsSchema.safeParse(data?.settings?.instalments);
-    if (!parsed.success) return;
+    if (!parsed.success) {
+      setLoaded(true);
+      return;
+    }
     const s = parsed.data;
     setEnabled(s.enabled);
     setMonths(String(s.months));
@@ -40,6 +59,7 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
     setProviderEn(s.providerEn ?? '');
     setProviderAr(s.providerAr ?? '');
     setMinPrice(s.minPrice ? minorToDecimalString(s.minPrice) : '');
+    setLoaded(true);
   }, [storeId, t]);
 
   useEffect(() => {
@@ -69,6 +89,7 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
       setProviderAr('');
       setMinPrice('');
     }
+    if (!error) setCleanTick(n => n + 1);
     setBusy(false);
   };
 
