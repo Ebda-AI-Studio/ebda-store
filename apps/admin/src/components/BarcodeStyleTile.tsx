@@ -11,14 +11,15 @@ import { renderBarcodeSvg } from '@ebda/shared';
  * grid uses minmax(0,1fr) columns so no child can widen a track.
  */
 const TILE_LAYOUT =
-  'relative flex min-w-0 flex-col items-center gap-1 rounded-lg border p-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50';
+  'relative flex min-w-0 flex-col items-center gap-1 overflow-hidden rounded-lg border p-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50';
 const TILE_STATE = {
   on: 'border-primary bg-primary/10 text-foreground ring-2 ring-primary/40',
   off: 'border-border bg-background text-muted-foreground hover:bg-muted',
   blocked: 'cursor-not-allowed border-border bg-muted/40 text-muted-foreground',
 } as const;
 const ART_BOX = 'flex h-14 w-full min-w-0 items-center justify-center overflow-hidden';
-const ART_SVG = 'block h-full w-full text-foreground [&>svg]:h-full [&>svg]:w-full';
+const ART_SVG =
+  'block h-full w-full text-foreground [&>svg]:h-full [&>svg]:w-full [&>svg]:max-w-full';
 
 export function BarcodeStyleGrid({
   label,
