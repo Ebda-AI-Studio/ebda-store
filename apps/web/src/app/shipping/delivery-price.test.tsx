@@ -84,6 +84,15 @@ describe('the words', () => {
     expect(missingForFreeText(base, 'en', fmt)).toBeNull();
   });
 
+  it('VAT on top: the cart row is what delivery adds to the order, and says that VAT is in it', () => {
+    const vat = { ...base, withVat: { min: 5700, max: 5700 } };
+    expect(cartDeliveryText(vat, 'en', fmt)).toBe('EGP 57 incl. VAT');
+    expect(cartDeliveryText(vat, 'ar', fmt)).toBe('EGP 57 شامل الضريبة');
+    const far = { ...range, withVat: { min: 5700, max: 10_300 } };
+    expect(cartDeliveryText(far, 'en', fmt)).toBe('EGP 57 to EGP 103 incl. VAT');
+    expect(cartDeliveryText(base, 'en', fmt)).toBe('EGP 50');
+  });
+
   it('free only for some areas says so', () => {
     const some = { ...base, state: 'free' as const, minFee: 0, maxFee: 0, everywhere: false };
     expect(productDeliveryText(some, 'en', fmt)).toContain('areas this store serves');

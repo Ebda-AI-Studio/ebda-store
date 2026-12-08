@@ -1,7 +1,7 @@
 /// <reference types="@cloudflare/vitest-pool-workers/types" />
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { EGYPT_GOVERNORATES, orderSumLines } from '@ebda/shared';
+import { computeOrderAmounts, EGYPT_GOVERNORATES, orderSumLines } from '@ebda/shared';
 import { doAuthOp } from './do-read';
 import { accessToken, authState } from './helpers';
 import { bootstrapMerchant, call, type Merchant } from './merchant-fixture';
@@ -451,5 +451,104 @@ describe('the delivery price before the checkout', () => {
     expect(lines.reduce((sum, l) => sum + l.amount, 0)).toBe(order.total);
     // The receipt prints "From wallet" and "Amount due" (total - wallet) below the total.
     expect(order).toMatchObject({ total: 38_190, walletAmount: 2000 });
+  });
+
+  // After the test above: VAT of 14% is on.
+  describe('the cart with VAT: "total before delivery" + the delivery row = what the order charges', () => {
+    const PLACE = { governorate: 'Cairo', area: 'Maadi' };
+    /** The two figures of the cart page, made as CartClient makes them, and the order that follows. */
+    const cartAndOrder = async (goods: number, quantity = 1, couponCode?: string, discount = 0) => {
+      const s = await summary(shop.storeId, {
+        ...PLACE,
+        orderTotal: String(goods),
+        discount: String(discount),
+      });
+      const { total: beforeDelivery } = computeOrderAmounts({
+        subtotal: goods,
+        discount,
+        shipping: 0,
+        ...s.vat,
+      });
+      const id = await placeOrder(
+        PLACE.governorate,
+        PLACE.area,
+        quantity,
+        couponCode ? { couponCode } : {}
+      );
+      const order = await receiptOrder(id);
+      expect(order).toMatchObject({ subtotal: goods, discount, codFee: 0 });
+      return {
+        beforeDelivery,
+        delivery: s.withVat?.max ?? s.maxFee,
+        summary: s,
+        order: order.total,
+      };
+    };
+    const vatInPrices = async (taxIncludedInPrice: boolean) => {
+      const res = await call(`/stores/${shop.storeId}/tax/settings`, {
+        method: 'PUT',
+        token: shop.token,
+        body: { taxEnabled: true, taxIncludedInPrice },
+      });
+      expect(res.status, res.text).toBe(200);
+    };
+    beforeAll(async () => {
+      const cod = await call(`/payment-settings/store/${shop.storeId}/cod`, {
+        method: 'PUT',
+        token: shop.token,
+        body: { isEnabled: true, fixedFee: 0 },
+      });
+      expect(cod.status, cod.text).toBe(200);
+      await setPrices(() => ({ fee: 5000, freeOver: 60_000 }));
+    });
+
+    it('goods 300 + delivery 50, VAT on top: 342 + 57 = 399, never 392', async () => {
+      expect(await cartAndOrder(PRICE)).toMatchObject({
+        beforeDelivery: 34_200,
+        delivery: 5700,
+        order: 39_900,
+      });
+    });
+
+    it('with a coupon of 10%: 307.80 + 57 = 364.80', async () => {
+      expect(await cartAndOrder(PRICE, 1, 'TENOFF', 3000)).toMatchObject({
+        beforeDelivery: 30_780,
+        delivery: 5700,
+        order: 36_480,
+      });
+    });
+
+    it('free delivery over an amount: nothing is added', async () => {
+      const free = await cartAndOrder(2 * PRICE, 2);
+      expect(free).toMatchObject({ beforeDelivery: 68_400, delivery: 0, order: 68_400 });
+      expect(free.summary.state).toBe('free');
+    });
+
+    it('VAT is rounded once on the whole order: the row is not a piaster off', async () => {
+      const price = (value: number) =>
+        call(`/stores/${shop.storeId}/products/${productId}`, {
+          method: 'PUT',
+          token: shop.token,
+          body: { price: value },
+        });
+      expect((await price(29_004)).status).toBe(200);
+      await setPrices(() => ({ fee: 5004 }));
+      // 4060.56 and 700.56 both round up alone (4761 + 701); the order rounds 4761.12 to 4761
+      expect(await cartAndOrder(29_004)).toMatchObject({
+        beforeDelivery: 33_065,
+        delivery: 5704,
+        order: 38_769,
+      });
+      expect((await price(PRICE)).status).toBe(200);
+      await setPrices(() => ({ fee: 5000, freeOver: 60_000 }));
+    });
+
+    it('prices that include VAT, right after the owner switched: 300 + 50 = 350, the row is the plain price', async () => {
+      await vatInPrices(true);
+      const included = await cartAndOrder(PRICE);
+      expect(included).toMatchObject({ beforeDelivery: PRICE, delivery: 5000, order: 35_000 });
+      expect(included.summary.withVat).toBeUndefined();
+      await vatInPrices(false);
+    });
   });
 });

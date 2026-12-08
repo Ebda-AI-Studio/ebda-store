@@ -39,7 +39,7 @@ function ask(url: string) {
  */
 export function useDeliverySummary(
   storeId: string,
-  { orderTotal = 0, detail = false, skip = false } = {}
+  { orderTotal = 0, discount = 0, detail = false, skip = false } = {}
 ): { summary: DeliverySummary | null; failed: boolean } {
   const [state, setState] = useState<{ summary: DeliverySummary | null; failed: boolean }>({
     summary: null,
@@ -50,6 +50,7 @@ export function useDeliverySummary(
     if (!storeId || storeId === 'demo' || skip) return;
     let live = true;
     const query = new URLSearchParams({ orderTotal: String(orderTotal) });
+    if (discount > 0) query.set('discount', String(discount));
     // The shipping page lists every place, so it does not narrow to the shopper's own.
     const place = detail ? null : knownPlace(storeId);
     if (place) {
@@ -68,7 +69,7 @@ export function useDeliverySummary(
     return () => {
       live = false;
     };
-  }, [storeId, orderTotal, detail, skip]);
+  }, [storeId, orderTotal, discount, detail, skip]);
 
   return state;
 }

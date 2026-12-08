@@ -5,7 +5,8 @@
  * offers. Nothing here prices on its own, so the cart cannot promise a price the order does not charge
  * (apps/api/workers-test/delivery-summary.test.ts compares the three through a real order). Fees are integer piasters.
  */
-import { EGYPT_GOVERNORATES } from '@ebda/shared';
+import { computeOrderAmounts, EGYPT_GOVERNORATES } from '@ebda/shared';
+import { resolveActiveTaxRate } from '../lib/order-tax';
 import { storeDb } from '../lib/repo-factory';
 import { resolveShippingFee } from './shipping.service';
 
@@ -56,6 +57,10 @@ export interface DeliverySummary extends Figures {
   everywhere: boolean;
   /** The governorate these figures are for, when the shopper's is known; null = all places. */
   governorate: { en: string; ar: string } | null;
+  /** Only for a cart: the VAT the order charges now. The shop's stored page can be minutes behind a change of the owner. */
+  vat?: { ratePercent: number; includedInPrice: boolean };
+  /** Only for a cart of a shop that adds VAT on top: what delivery adds to the order total, its VAT included. */
+  withVat?: { min: number; max: number };
   /** Per governorate, only when asked for (the shipping page) and only for a store with area prices; zones have their own list. */
   governorates?: Array<{ en: string; ar: string; allAreas: boolean } & Figures>;
 }
@@ -196,14 +201,36 @@ function summarizeDelivery(
 
 export async function getDeliverySummary(
   storeId: string,
-  opts: { orderTotal: number; governorate?: string; area?: string; detail?: boolean }
+  opts: {
+    orderTotal: number;
+    discount?: number;
+    governorate?: string;
+    area?: string;
+    detail?: boolean;
+  }
 ): Promise<DeliverySummary> {
   const db = await storeDb(storeId);
-  const [zones, rates] = await Promise.all([
+  const [zones, rates, vat] = await Promise.all([
     db.shippingZone.findMany({ where: { storeId, isActive: true }, orderBy: { position: 'asc' } }),
     db.shippingAreaRate.findMany({ where: { storeId }, orderBy: { position: 'asc' } }),
+    opts.orderTotal > 0 ? resolveActiveTaxRate(storeId) : null,
   ]);
-  return summarizeDelivery(rates, zones, opts);
+  const summary = summarizeDelivery(rates, zones, opts);
+  if (!vat) return summary;
+  summary.vat = { ratePercent: vat.ratePercent, includedInPrice: vat.includedInPrice };
+  if (vat.ratePercent <= 0 || vat.includedInPrice || summary.maxFee === 0) return summary;
+  // The order's own total with this delivery minus the one without it: VAT is rounded once on the whole order, so the VAT of the fee
+  // alone could be a piaster off.
+  const totalWith = (shipping: number) =>
+    computeOrderAmounts({
+      subtotal: opts.orderTotal,
+      discount: opts.discount ?? 0,
+      shipping,
+      ratePercent: vat.ratePercent,
+      includedInPrice: false,
+    }).total;
+  const adds = (fee: number) => totalWith(fee) - totalWith(0);
+  return { ...summary, withVat: { min: adds(summary.minFee), max: adds(summary.maxFee) } };
 }
 
 /**

@@ -12,6 +12,10 @@ export interface DeliverySummary extends Figures {
   state: 'unset' | 'unavailable' | 'free' | 'one' | 'range';
   everywhere: boolean;
   governorate: { en: string; ar: string } | null;
+  /** For a cart: the VAT the order charges now. */
+  vat?: { ratePercent: number; includedInPrice: boolean };
+  /** Prices without VAT: what delivery adds to the order total, its VAT included. */
+  withVat?: { min: number; max: number };
   governorates?: Array<{ en: string; ar: string; allAreas: boolean } & Figures>;
 }
 
@@ -67,6 +71,12 @@ export function cartDeliveryText(
   if (s.state === 'unset') return lang === 'ar' ? 'بيتحدد مع المتجر' : 'Set by the store';
   if (s.state === 'unavailable')
     return lang === 'ar' ? 'المتجر مش بيوصّل لمنطقتك' : 'Not delivered to your area';
+  // The total below already holds the VAT of the goods: this row brings its own VAT, so the two add up to the order.
+  if (s.withVat) {
+    const { min, max } = s.withVat;
+    const fee = feeText({ minFee: min, maxFee: max, freeOver: null }, lang, fmt);
+    return lang === 'ar' ? `${fee} شامل الضريبة` : `${fee} incl. VAT`;
+  }
   return feeText(s, lang, fmt);
 }
 

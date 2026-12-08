@@ -972,7 +972,7 @@ router.post(
 );
 
 // Public endpoint: what delivery costs, before the checkout (product page, cart, shipping page)
-// GET /public/:storeId/shipping/summary?orderTotal=&governorate=&area=&detail=1
+// GET /public/:storeId/shipping/summary?orderTotal=&discount=&governorate=&area=&detail=1
 router.get(
   '/public/:storeId/shipping/summary',
   publicLimiter,
@@ -982,6 +982,8 @@ router.get(
       const parsed = z
         .object({
           orderTotal: z.coerce.number().int().min(0).max(2_000_000_000).optional().default(0),
+          // Only for the VAT on delivery (rounded with the goods); the fee itself depends on the goods before the discount.
+          discount: z.coerce.number().int().min(0).max(2_000_000_000).optional(),
           governorate: z.string().trim().max(60).optional(),
           area: z.string().trim().max(150).optional(),
           detail: z.literal('1').optional(),

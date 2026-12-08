@@ -395,6 +395,7 @@ export default function CartClient() {
   const deliveryLang = language === 'ar' ? 'ar' : 'en';
   const { summary: deliverySummary } = useDeliverySummary(store.id, {
     orderTotal: subtotal,
+    discount,
     skip: !cartIsReady || subtotal <= 0,
   });
   const delivery = promoApplied && promoType === 'free_shipping' ? null : deliverySummary;
@@ -411,13 +412,12 @@ export default function CartClient() {
   // store, so `tax = 0` and the summary renders byte-identically to before.
   // `includedInPrice` selects the same extraction branch order creation
   // uses, and that amount is informational only — NOT added to `total`.
-  const taxRatePercent = store.taxRatePercent ?? 0;
-  const taxIncludedInPrice = !!store.taxIncludedInPrice;
-  // Shipping is in the VAT base (ruling MONEYB-2) — the order's own formula. On the cart the
-  // summary always reads shipping as "Calculated at checkout" (the per-area fee is only known
-  // once the shopper picks an area), so the cart's total must NOT already include a zone fee
-  // (F1: the summary said "calculated at checkout" while its total and the sticky bar added
-  // 50 EGP). Checkout recomputes with the real fee.
+  // The server's live answer first: the stored shop data can be minutes behind a change of the owner.
+  const taxRatePercent = deliverySummary?.vat?.ratePercent ?? store.taxRatePercent ?? 0;
+  const taxIncludedInPrice = deliverySummary?.vat?.includedInPrice ?? !!store.taxIncludedInPrice;
+  // Shipping is in the VAT base (ruling MONEYB-2) — the order's own formula. The cart's total never holds a delivery fee (F1): it is
+  // named "before delivery", and the delivery row says what the server answered, with the VAT of the delivery when this shop adds VAT
+  // on top. Total before delivery + that row = the order. A cash fee is added at checkout, where the way to pay is chosen.
   const CART_SHIPPING_PENDING = 0;
   const { tax, total } = computeOrderAmounts({
     subtotal,
