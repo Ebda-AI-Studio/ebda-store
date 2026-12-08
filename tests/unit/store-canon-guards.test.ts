@@ -13,6 +13,8 @@ import path from 'node:path';
 // @ts-expect-error - plain .mjs script, no type declarations
 import * as tenant from '../../scripts/foundation/tenant-isolation.mjs';
 // @ts-expect-error - plain .mjs script, no type declarations
+import * as rawSql from '../../scripts/ci/raw-sql-baseline.mjs';
+// @ts-expect-error - plain .mjs script, no type declarations
 import * as runtime from '../../scripts/foundation/runtime-tests-guard.mjs';
 // @ts-expect-error - plain .mjs script, no type declarations
 import * as cron from '../../scripts/foundation/cron-lint.mjs';
@@ -22,32 +24,11 @@ const ROOT = path.resolve(__dirname, '../..');
 type Entry = { sites: number; reason: string };
 const RAW_SQL = baseline.rawSql as Record<string, Entry>;
 
+const { perFile, grown, sitesOf, listOnMain } = rawSql;
 const CONFIG = {
-  layerDirs: ['packages/repo/src'],
-  // apps/accounts and apps/status have their own databases without shop tables
-  sourceDirs: [
-    'apps/api/src',
-    'apps/web/src',
-    'apps/admin/src',
-    'apps/orders/src',
-    'packages/shared/src',
-    'packages/database/src',
-  ],
-  // only the shared database: in the store schema each shop has its own Durable Object
-  migrationDirs: ['packages/cf-schema/migrations/platform'],
-  tenantKey: 'store_id',
+  ...rawSql.CONFIG,
   exemptTables: Object.keys(baseline.sharedTablesWithoutStoreId),
 };
-
-function perFile(root: string, cfg: object): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const s of tenant.lintTree(root, cfg)) out[s.file] = (out[s.file] ?? 0) + 1;
-  return out;
-}
-const grown = (now: Record<string, number>, allowed: Record<string, Entry>) =>
-  Object.entries(now)
-    .filter(([f, n]) => n > (allowed[f]?.sites ?? 0))
-    .map(([f, n]) => `${f}: ${n} raw SQL places, allowed ${allowed[f]?.sites ?? 0}`);
 
 const tmp = mkdtempSync(path.join(tmpdir(), 'store-canon-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -66,12 +47,27 @@ describe('tenant isolation', () => {
     const reasons = baseline.reasons as Record<string, string>;
     for (const [f, e] of Object.entries(RAW_SQL))
       expect(reasons[e.reason]?.length ?? 0, f).toBeGreaterThan(20);
-    // a ceiling on the whole list: raising one entry or adding a file fails here too, so the list itself cannot quietly grow
-    const total = Object.values(RAW_SQL).reduce((n, e) => n + e.sites, 0);
-    expect(Object.keys(RAW_SQL).length).toBeLessThanOrEqual(48);
-    expect(total).toBeLessThanOrEqual(239);
     for (const [t, why] of Object.entries(baseline.sharedTablesWithoutStoreId))
       expect(why.length, t).toBeGreaterThan(10);
+  });
+  it('no number in the list is higher than on main, and no file is new', () => {
+    const before = listOnMain();
+    // a pull request job fetches main, so there the comparison always happens
+    if (process.env.GITHUB_EVENT_NAME === 'pull_request') expect(before).not.toBeUndefined();
+    if (before) expect(grown(sitesOf(RAW_SQL), before)).toEqual([]);
+    // the list starts with 240 places (main on 2026-12-08, written by raw-sql-baseline.mjs --write)
+    const total = Object.values(RAW_SQL).reduce((n, e) => n + e.sites, 0);
+    expect(total).toBeLessThanOrEqual(240);
+  });
+  it('a number raised by hand and a new file are both refused', () => {
+    const [file, entry] = Object.entries(RAW_SQL)[0]!;
+    const raised = {
+      ...RAW_SQL,
+      [file]: { ...entry, sites: entry.sites + 1 },
+      'apps/api/src/new.ts': { sites: 1, reason: 'older' },
+    };
+    expect(grown(sitesOf(raised), RAW_SQL)).toHaveLength(2);
+    expect(grown(sitesOf(RAW_SQL), RAW_SQL)).toEqual([]);
   });
   it('every table of the shared database carries store_id or a written reason', () => {
     const r = tenant.coverageTree(ROOT, CONFIG);
