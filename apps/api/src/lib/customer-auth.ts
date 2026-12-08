@@ -206,7 +206,11 @@ async function unmarkedOnWorker(storeId: string): Promise<CustomerAuthRoute> {
         `Store ${storeId} was moved onto its Durable Object, but system_settings has no ${markerKey(storeId)} row and this Worker ` +
         'has no Postgres. Sign-up and sign-in answer 503 there. See docs/runbooks/customer-auth-cutover.md.',
       context: { storeId, marker: markerKey(storeId) },
-    }).catch(() => undefined);
+    })
+      .catch(() => 'failed')
+      .then(outcome => {
+        if (outcome === 'failed') notMovedAlerted.delete(storeId); // not delivered: the next refusal tries again
+      });
   }
   throw new AppError(
     503,
