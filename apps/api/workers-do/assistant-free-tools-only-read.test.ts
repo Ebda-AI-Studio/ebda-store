@@ -51,6 +51,8 @@ const KNOWN: Record<string, unknown> = {
   asOf: '2026-11-30',
   documentId: idOf('fiscal_documents'),
   customerId: idOf('_cauth_users'),
+  // the account of the seeded orders: its id is the reference list_customers gives
+  'get_customer.customerId': idOf('customers'),
 };
 let n = 0;
 const fill = (tool: string, s: Js, path = ''): unknown =>
@@ -63,7 +65,7 @@ const fill = (tool: string, s: Js, path = ''): unknown =>
       )
     : s.type === 'array'
       ? [fill(tool, s.items!, `${path}[]`)]
-      : (KNOWN[path] ?? valueFor(tool, path, s as never, ++n, 1).value);
+      : (KNOWN[`${tool}.${path}`] ?? KNOWN[path] ?? valueFor(tool, path, s as never, ++n, 1).value);
 
 const STORAGE = 's3-stub.test'; // STORAGE_ENDPOINT of vitest.workers-do.config.mts
 // search_dirty: the search index catches up with changes made BEFORE the question (packages/repo/src/do/search.ts); it holds ids, no shop data
