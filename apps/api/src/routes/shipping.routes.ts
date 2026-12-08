@@ -11,6 +11,7 @@ import { storeDb, storeWriter } from '../lib/repo-factory';
 import { EGYPT_GOVERNORATES, minorToDecimalString, REGION, BRAND } from '@ebda/shared';
 import { parsePriceCell } from '../services/price-cell';
 import { tenantContext } from '../middleware/tenant-context';
+import { exportLimiter } from '../middleware/security';
 
 const router = Router();
 
@@ -113,6 +114,7 @@ router.get(
   authenticate,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
+  exportLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;

@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { isVariantProduct } from '../../../../../lib/variant-product';
 import { useState, useEffect } from 'react';
 import { Modal, useToast } from '@ebda/ui';
@@ -134,6 +135,26 @@ export function MassEditModal({
   const [variantEdits, setVariantEdits] = useState<
     Record<string, { inventory: string; price: string }>
   >({});
+  // The open-effect below resets every field AFTER the first open render: arm the guard only once that reset landed,
+  // so the snapshot is the clean form and not what the last session left behind.
+  const [armed, setArmed] = useState(false);
+  useInlineFormGuard(isOpen && armed, {
+    changeStatus,
+    status,
+    changeCat,
+    addCategoryId,
+    isFeatured,
+    isNew,
+    isBestSeller,
+    changePrice,
+    priceMode,
+    priceValue,
+    goldSwitch,
+    changeInventory,
+    inventoryMode,
+    inventoryValue,
+    variantEdits,
+  });
   const [loadingVariants, setLoadingVariants] = useState(false);
   const [savingVariants, setSavingVariants] = useState(false);
 
@@ -149,7 +170,10 @@ export function MassEditModal({
   // ── effects ─────────────────────────────────────────────────────────────
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setArmed(false);
+      return;
+    }
 
     // Reset tab A form
     setActiveTab('fields');
@@ -166,6 +190,7 @@ export function MassEditModal({
     setChangeInventory(false);
     setInventoryMode('set');
     setInventoryValue('');
+    setArmed(true);
 
     // Fetch categories
     apiGet<{ categories: Category[] }>(`/api/v1/stores/${storeId}/categories`).then(({ data }) => {

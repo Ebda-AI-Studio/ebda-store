@@ -28,7 +28,6 @@ import { inngest } from '../client';
 import { auditLogExists } from '../../definer';
 import { STOCK_NOT_TAKEN_EVENT, addStockNotTaken } from '../../stock-not-taken';
 
-import { fromMinor } from '@ebda/shared';
 interface FanoutStep {
   run<T>(id: string, fn: () => Promise<T>): Promise<T>;
 }
@@ -246,6 +245,8 @@ export async function handleOrderRefunded(
           amount,
           reason,
         });
+        if (r.refundWithoutDocument)
+          await FiscalDocumentService.alertRefundWithoutDocument(storeId, r.refundWithoutDocument);
         return { issued: r.document?.number ?? null };
       }
       const moneyTaken =
@@ -264,9 +265,12 @@ export async function handleOrderRefunded(
       const r = await money.fiscalRefund({
         orderId,
         refundRef: `order:${orderId}:full`,
-        amount: 'remaining',
+        // order-aware: a return of every line that kept the shipping credits only the refunded money (DO fiscal.ts)
+        amount: 'refunded',
         reason,
       });
+      if (r.refundWithoutDocument)
+        await FiscalDocumentService.alertRefundWithoutDocument(storeId, r.refundWithoutDocument);
       return { issued: r.document?.number ?? null };
     }
     return runInTenantContext(storeId, () =>
@@ -1079,7 +1083,7 @@ export async function handleOrderRefunded(
               customerPhone: guestPhone || undefined,
               customerId: order.customerId ?? undefined,
               orderNumber: order.orderNumber,
-              amount: fromMinor(refundAmount),
+              amount: { minor: refundAmount, currency: order.currency },
               storeId,
               storeName: store?.name ?? storeId,
               locale: orderLocale,

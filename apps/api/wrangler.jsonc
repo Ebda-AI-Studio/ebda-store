@@ -31,7 +31,12 @@
   "keep_names": false,
   "upload_source_maps": true,
   // Launch traffic: Workers Logs head-sample 10% (cost). Logpush below is the full archive; Sentry catches 100% of errors.
-  "observability": { "enabled": true, "head_sampling_rate": 0.1 },
+  // TRACES-WINDOW-1: Workers traces at 1% (docs/rulings/TRACES-WINDOW-1.md), free until 2026-12-01; keep-or-revert decided by 2026-11-28.
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.1,
+    "traces": { "enabled": true, "head_sampling_rate": 0.01 },
+  },
   // Workers Trace Events Logpush (G7); the job to R2 is created by scripts/ops/cf-logs-setup.sh
   "logpush": true,
   // Queue-run background jobs (src/lib/jobs) hold one database context for a whole sweep; the default
@@ -40,6 +45,7 @@
   // NO Smart Placement (tried 2026-10-22, PR #136, reverted): it placed the Worker at EWR
   // (`cf-placement: remote-EWR`) and API KV-hit calls got slower (median 1.2 s -> 2.3 s, n=6).
   // The serial Frankfurt/DO hops are the cost; fix them by removing hops, not by moving the Worker.
+  // 2026-11-11 (Ruling PERF-PLACEMENT-1): still off; the "on" arm of the post-Neon A/B is unmeasured (no preview API), harness: loadtests/scenarios/placement-ab.js.
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
 
   // No Postgres binding (NEON-ZERO N-17, Ruling NZ-D23): the Worker's Prisma client throws POSTGRES_REMOVED.
@@ -303,6 +309,7 @@
     "@ebda/shared/observe": "../../packages/shared/src/observe-kit.ts",
     "@ebda/shared/wa-v1": "../../packages/shared/src/foundation/contracts/wa-v1.ts",
     "@ebda/shared/request-guard": "../../packages/shared/src/foundation/request-guard.ts",
+    "@ebda/shared/search-franco": "../../packages/shared/src/search/franco-query.ts",
     "@ebda/shared": "../../packages/shared/src/index.ts",
     "@ebda/database": "../../packages/database/src/index.ts",
     // StoreDO sources (apps/api/src/cf/repo-modules.d.ts explains why these names are not the package names).

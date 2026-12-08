@@ -147,6 +147,20 @@ describe('customers tools', () => {
       expect(effectivePolicy(tool(name), d).reasons).toContain('bulk');
     });
 
+    it('every customer that moves is on the card with the group they leave and join', async () => {
+      m.customers = Array.from({ length: 25 }, (_, i) => ({
+        id: `C${i}`,
+        groupId: null,
+        firstName: `Name${i}`,
+        lastName: 'Buyer',
+      }));
+      const args = parse(name, { groupId: 'G1', customerIds: m.customers.map(c => c.id) });
+      const d = await tool(name).preview!(ctx(), args);
+      const moved = d.rows.filter(r => r.label.en.endsWith(' Buyer'));
+      expect(moved).toHaveLength(25);
+      expect(moved[3]).toMatchObject({ label: { en: 'Name3 Buyer' }, before: '—' });
+    });
+
     it('a hand edit in between changes the etag', async () => {
       const args = parse(name, { groupId: 'G1', customerIds: ['C2'] });
       const a = await tool(name).preview!(ctx(), args);

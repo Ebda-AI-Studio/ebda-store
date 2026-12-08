@@ -265,7 +265,7 @@ export default function BackordersPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('description')}>
-      <div className="max-w-5xl space-y-4">
+      <div className="page-full space-y-4">
         <DataTable<BackorderLine>
           ariaLabel={t('title')}
           columns={columns}

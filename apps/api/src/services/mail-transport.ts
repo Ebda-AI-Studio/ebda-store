@@ -12,6 +12,7 @@
  */
 import { cfBindings } from '../cf/bindings';
 import { deliverableOnly } from '../lib/undeliverable-email';
+import logger from '../lib/logger';
 
 export interface OutboundMail {
   /** `Name <addr@host>` or a bare address. */
@@ -114,5 +115,41 @@ export async function sendMail(msg: OutboundMail): Promise<{ id: string }> {
   } catch (err) {
     const e = err as { code?: string; message?: string };
     throw new EmailSendError(e.code ?? 'E_UNKNOWN', e.message ?? 'unknown');
+  }
+}
+
+/** The provider refused the recipient because it is on the account suppression list (bounce, complaint). */
+function isSuppressedRecipientError(err: unknown): boolean {
+  return err instanceof EmailSendError && err.code === 'E_RECIPIENT_SUPPRESSED';
+}
+
+/**
+ * For BACKGROUND jobs that send mail directly (no durable queue): a suppressed recipient is routine, not
+ * a failure. Runs `send`; returns `true` when it went out, `false` when the recipient is suppressed
+ * (logged once at warn WITHOUT the address or the provider message, which can echo it). Every other
+ * error, permanent or temporary, is rethrown untouched, so retries and pages stay as they were.
+ * Never wrap a mail a person is waiting for in the UI (sign-in, verification, reset): those must
+ * keep throwing so the caller never reports a send that did not happen.
+ */
+export async function sendUnlessSuppressed(
+  send: () => Promise<unknown>,
+  ctx: { job: string; storeId?: string; orderId?: string; kind?: string }
+): Promise<boolean> {
+  try {
+    await send();
+    return true;
+  } catch (err) {
+    if (!isSuppressedRecipientError(err)) throw err;
+    logger.warn(
+      {
+        job: ctx.job,
+        storeId: ctx.storeId,
+        orderId: ctx.orderId,
+        kind: ctx.kind,
+        code: 'E_RECIPIENT_SUPPRESSED',
+      },
+      '[mail] recipient suppressed, send skipped'
+    );
+    return false;
   }
 }

@@ -1,0 +1,139 @@
+/* The home, made technical in OUR brand (Rulings AI-NATIVE-POSITIONING-1, HOME-MORE-TECH-1, AGENTS-SELLING-POINT-1). Loaded by the home only, so the shared CSS
+   budget is untouched. Night ground = `.band-dark` (shared tokens, AA measured on #0A0B0C: --muted #A9B1AF 8.5:1, gold lift #CBA873 9.1:1). One easing (--ease), short
+   durations, elements snap into place; CSS only; nothing animates under reduced motion and everything is complete without JavaScript.
+   The hero, notifications, strip and admin screen are ebda-foundation pieces (tech.css); what stays here is local to the home and says why. */
+
+/* ---------- hero on night ---------- */
+/* the hero section also carries .ebda-tech: the foundation defines its night tokens (--ebda-tech-line, ...) on .ebda-tech, not on .ebda-hero-night or .ebda-strip, so the hairlines below need it */
+.ebda-hero-night .hero-inner {
+  padding-bottom: clamp(32px, 4vw, 56px);
+  gap: clamp(32px, 4vw, 48px);
+}
+/* local: the shared .hero h1 keeps its 20px bottom margin here (the foundation heading has margin 0, which would move the paragraph under it) */
+.ebda-hero-night h1 {
+  margin: 0 0 20px;
+}
+.ebda-hero-night .facts dt {
+  white-space: nowrap;
+}
+@media (max-width: 899px) {
+  .ebda-hero-night .facts dt {
+    font-size: 1.25rem;
+  }
+}
+.ebda-hero-night .hero-sub {
+  max-width: 44ch;
+}
+.ebda-hero-night .facts {
+  border-top-color: var(--line);
+}
+.ebda-hero-night .facts > div + div {
+  border-inline-start-color: var(--line);
+}
+.ebda-hero-night .facts > div:first-child dt {
+  color: var(--accent-text);
+}
+.hero-agent {
+  margin: var(--space-4) 0 0;
+  font-size: 0.9375rem;
+}
+.hero-agent a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  color: var(--accent-text);
+}
+.hero-agent a:hover {
+  color: var(--fg);
+}
+/* the payment and shipping strap (MKT-PROVIDER-STRIP-2) is the foundation .ebda-strip; local: its label is the site's own .strip-label, and a logo is display:block so it adds no line gap under it */
+.ebda-strip-row .strip-label {
+  margin: 0;
+  font-weight: 600;
+  color: var(--fg);
+}
+.ebda-strip-logos img {
+  display: block;
+}
+.ebda-strip-chip {
+  font-family: inherit; /* the site's own stack, not the foundation UI stack */
+}
+
+/* the phone sits in the foundation hero visual (.ebda-hero-visual: grid, one soft brass light, --ebda-pw); local: its width follows that variable */
+.ebda-hero-night .hero-phone {
+  --w: var(--ebda-pw);
+}
+
+/* the product's own push notifications are the foundation .ebda-events; local: the phone's inner grid on desktop and the font family (this site's own stack, not the foundation UI stack) */
+.ebda-events li {
+  font-family: inherit;
+}
+@media (min-width: 900px) {
+  .ebda-hero-night .hero-inner {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  }
+}
+
+/* ---------- the AI section: the product's own screen, rebuilt (AiProductScreen.tsx) ----------
+   The admin is a LIGHT product, so it sits on the night band as a light, sharp surface: its own tokens (white card, 8px radius controls, 14px text, 12px counters),
+   one hairline border per card, no shadow, no glow. Nothing in it is a control. */
+/* the product screen is the foundation .ebda-screen; local: the site's own font stack (not the foundation UI stack) */
+.ebda-screen {
+  font-family: inherit;
+}
+.ai-grid {
+  display: grid;
+  gap: var(--space-5);
+  align-items: start;
+}
+@media (min-width: 1000px) {
+  .ai-grid {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    gap: var(--space-7, 64px);
+  }
+  .ai-grid .ebda-screen {
+    margin-top: 0;
+  }
+}
+.ai-text h2 {
+  margin-bottom: var(--space-4);
+}
+.ai-foot {
+  margin: var(--space-5) 0 var(--space-3);
+  max-width: 62ch;
+  color: var(--muted);
+}
+.ai-foot a {
+  display: inline-block;
+  padding-block: var(--space-3);
+  color: var(--accent-text);
+}
+
+/* ---------- the header over the night hero ----------
+   LOCAL on purpose: foundation's .ebda-header uses the home easing and does not re-point the shared neutrals (--canvas, --fg, ...) the way this header must.
+   Night while it sits over the hero (and without JavaScript, on this page), cream once the hero has scrolled under it (HeroHeaderTone.tsx writes
+   data-hero-over="false"). The header and its sub-menu re-point the shared neutrals exactly like `.band-dark`, so every control keeps using --fg / --line. */
+:root:has(.ebda-hero-night):not([data-hero-over='false']) .site-header {
+  --canvas: #0a0b0c;
+  --panel: #121415;
+  --raise: #181b1c;
+  --line: #2f3435;
+  --line-strong: #6f7775;
+  --fg: #f3f5f4;
+  --muted: #a9b1af;
+  --accent-text: #cba873;
+  background: #0a0b0c;
+  color: #f3f5f4;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .site-header {
+    transition:
+      background-color 0.25s var(--ease),
+      border-color 0.25s var(--ease);
+  }
+}
+.adm-note {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}

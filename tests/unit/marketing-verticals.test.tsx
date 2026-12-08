@@ -70,4 +70,19 @@ describe('per-vertical ad landing pages (/for/<vertical>/)', () => {
         expect(t, `${s} ${l}`).not.toMatch(/\d/); // no numbers: nothing to substantiate
       }
   });
+
+  it('design v2.1: the hero is the system journey (4-5 steps), never a raster of a demo store, Arabic copy in Western digits', () => {
+    for (const s of FOR_SLUGS)
+      for (const l of LOCALES) {
+        const html = renderToStaticMarkup(<VerticalPage locale={l} slug={s} />);
+        const steps = html.match(/<li style="--i:\d+/g) ?? [];
+        expect(steps.length, `${s} ${l}`).toBeGreaterThanOrEqual(4);
+        expect(steps.length).toBeLessThanOrEqual(5);
+        expect(html).not.toMatch(/<img[^>]+(dahab|qamar|souq|jasmine|lamma|shots?\/|demo)/i);
+        expect((html.match(/<(img|source)[^>]*>/g) ?? []).join(' ')).not.toMatch(
+          /\.(webp|avif|jpe?g)/i
+        );
+        expect(html).not.toMatch(/[\u0660-\u0669]/);
+      }
+  });
 });

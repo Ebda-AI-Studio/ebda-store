@@ -4,7 +4,11 @@
  * has an inverse, and no tool takes a store id from the model.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { checkAdapterContract, type SmartLayerAdapter } from '@ebda/shared/smart-layer';
+import {
+  checkAdapterContract,
+  selectTools,
+  type SmartLayerAdapter,
+} from '@ebda/shared/smart-layer';
 
 vi.mock('@api/lib/repo-factory', () => ({
   storeDb: vi.fn(),
@@ -16,8 +20,9 @@ vi.mock('@api/lib/search/embedding-provider', () => ({ getEmbeddingProvider: () 
 
 import { changeTools } from '@api/smart-layer/tools/change-tools';
 import { readTools } from '@api/smart-layer/tools/read.tools';
-import { storeRegistry } from '@api/smart-layer/registry';
+import { loadStoreRegistry, storeRegistry } from '@api/smart-layer/registry';
 
+await loadStoreRegistry();
 const registry = storeRegistry();
 const tools = [
   ...readTools({
@@ -57,5 +62,32 @@ describe('assistant tools vs the capability registry', () => {
       )
       .map(t => t.name);
     expect(bad).toEqual([]);
+  });
+});
+
+describe('answer-only stores get the real shipping rates tool (live 2026-12-02, Amelia)', () => {
+  const offered = (q: string, mode: 'answer-only' | 'suggest' | 'act') =>
+    selectTools(q, tools, registry, { mode, untrustedInContext: false }).map(t => t.name);
+
+  it('delivery_rates is a free read tool on a live capability, so the answer-only mode keeps it', () => {
+    const t = tools.find(x => x.name === 'delivery_rates');
+    expect(t?.policy).toBe('free');
+    expect(registry.caps.get(t!.capabilityId)).toMatchObject({ status: 'live', policy: 'free' });
+  });
+
+  it.each([
+    'إزاي أغيّر سعر الشحن؟',
+    'سعر الشحن كام؟',
+    'رسوم التوصيل للقاهرة كام؟',
+    'How do I change my shipping price?',
+    'How much is shipping to Cairo?',
+  ])('a shipping price question offers delivery_rates in answer-only mode: %s', q => {
+    expect(offered(q, 'answer-only')).toContain('delivery_rates');
+  });
+
+  it('the editable rates tool is NOT offered in answer-only (so the read tool is the only way to a price there)', () => {
+    expect(offered('How do I change my shipping price?', 'answer-only')).not.toContain(
+      'shipping_rate_set'
+    );
   });
 });

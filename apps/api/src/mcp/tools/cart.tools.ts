@@ -4,6 +4,14 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { McpStore } from '../resolve-store';
 import { CartService, type CartBundleView } from '../../services/cart.service';
 import { retailUnitPrice } from '../../lib/cart-pricing';
+import { storefrontOrigin } from '@ebda/shared';
+import { AGENT_LINK_MAX_LINES, AGENT_LINK_MAX_QTY } from '../../lib/agent-checkout/token';
+import {
+  mintAgentCheckoutLink,
+  refusalText,
+  takeAgentLinkQuota,
+} from '../../lib/agent-checkout/link';
+import { AppError } from '../../middleware/error-handler';
 import {
   agentContextFrom,
   assertAgentWrite,
@@ -179,6 +187,43 @@ export function registerCartTools(server: McpServer, store: McpStore): void {
     async ({ cartId }) => {
       const cart = await CartService.view(store.id, cartId);
       return ok(cartView(cartId, cart, store.currency));
+    }
+  );
+
+  // AGENT-CHECKOUT-LINK-1: NO store key. The assistant prepares, the shopper confirms: this tool places no order, reserves no
+  // stock and stores nothing. It returns a link; the shopper opens it, sees the total with delivery and confirms.
+  server.registerTool(
+    'create_checkout_link',
+    {
+      description:
+        'Prepare a checkout for the shopper and get a link to give them. No store key needed. You do NOT place the order: the shopper opens the link, sees the total with delivery, chooses cash or InstaPay and confirms. Nothing is reserved; the link works for 6 hours; prices are set by the store when the shopper opens it. Never put personal details in the arguments.',
+      inputSchema: {
+        items: z
+          .array(
+            z.object({
+              productId: z.string().min(1).max(MCP_ID_MAX_CHARS),
+              variantId: z.string().min(1).max(MCP_ID_MAX_CHARS).optional(),
+              quantity: z.number().int().min(1).max(AGENT_LINK_MAX_QTY),
+            })
+          )
+          .min(1)
+          .max(AGENT_LINK_MAX_LINES),
+      },
+    },
+    async ({ items }, extra) => {
+      await takeAgentLinkQuota(store.id, agentContextFrom(extra).ip);
+      const r = await mintAgentCheckoutLink(store.id, items);
+      if (!r.ok)
+        throw new AppError(400, 'ITEM_NOT_AVAILABLE', `No link was made. ${refusalText(r)}`, {
+          items: r.bad,
+        });
+      const base = storefrontOrigin(store).replace(/\/+$/, '');
+      return ok({
+        checkoutUrl: `${base}/cart/from-wa?t=${encodeURIComponent(r.token)}`,
+        expiresInMinutes: 360,
+        items: r.preview,
+        note: 'Give this link to the shopper. The store sets prices and adds delivery, and checks stock, when the shopper opens it. The shopper must confirm the order.',
+      });
     }
   );
 }

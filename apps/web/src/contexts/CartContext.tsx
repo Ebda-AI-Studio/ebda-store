@@ -130,6 +130,10 @@ function cartStorageKeyFor(storeId: string | undefined): string {
   return storeId && storeId !== 'demo' ? `force-store-cart:${storeId}` : LEGACY_CART_STORAGE_KEY;
 }
 
+/** This browser holds cart lines that the start-up of the cart may still have to send to the server. */
+export const hasLocalCart = (storeId: string): boolean =>
+  readLocalCart(cartStorageKeyFor(storeId)).length > 0;
+
 function mapServerBundle(bundle: ServerCartBundle): CartBundle {
   return {
     id: bundle.id,

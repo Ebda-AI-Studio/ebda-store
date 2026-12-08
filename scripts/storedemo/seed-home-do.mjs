@@ -14,15 +14,28 @@
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { TEMPLATE_SPECS, assetBase, videoUrl } from './seed.mjs';
-import { httpClient, seedOne } from './seed-home-do-lib.mjs';
+import { httpClient, seedOne, seedImages } from './seed-home-do-lib.mjs';
+import { loadManifest, resolveAsset, logicalName } from './demo-assets-manifest.mjs';
 
 /** The only slugs this script may write: the five showroom stores. */
 export const DEMO_SLUGS = new Set(Object.values(TEMPLATE_SPECS).map(s => s.slug));
 
-export function assetsFor(spec, env = process.env) {
+/**
+ * The prod asset base serves content-hashed files (Ruling DEMO-REGEN-1, immutable cache): every logical name goes through the
+ * manifest. A `<TPL>_DEMO_ASSET_BASE` override (a local server) keeps the plain names.
+ */
+export function assetsFor(spec, env = process.env, manifest = loadManifest()) {
   const a = assetBase([], env, spec);
   if (!a.ok) throw new Error(a.why);
-  return { img: f => `${a.base}/${f}`, video: videoUrl(a.base) };
+  if (a.base !== spec.prodAssetBase) return { img: f => `${a.base}/${f}`, video: videoUrl(a.base) };
+  const hashed = f => `${a.base}/${resolveAsset(manifest, spec.template, f)}`;
+  const hasVideo = !!videoUrl(a.base) && !!manifest.assets[`${spec.template}/hero-1080.mp4`];
+  return {
+    img: hashed,
+    video: hasVideo ? hashed('hero-1080.mp4') : null,
+    videoMobile:
+      hasVideo && manifest.assets[`${spec.template}/hero-540.mp4`] ? hashed('hero-540.mp4') : null,
+  };
 }
 
 async function main() {
@@ -31,6 +44,7 @@ async function main() {
       'api-url': { type: 'string' },
       template: { type: 'string', default: 'all' },
       apply: { type: 'boolean', default: false },
+      'no-images': { type: 'boolean', default: false },
     },
   });
   if (!a['api-url'])
@@ -58,6 +72,19 @@ async function main() {
         demoSlugs: DEMO_SLUGS,
       });
       console.log(r.line);
+      if (!process.env[spec.assetEnv] && !a['no-images']) {
+        const base = spec.prodAssetBase;
+        const m = loadManifest();
+        const ri = await seedImages(spec, {
+          http,
+          apply: a.apply,
+          base,
+          resolve: n => resolveAsset(m, spec.template, n),
+          logicalName,
+          demoSlugs: DEMO_SLUGS,
+        });
+        console.log(ri.line);
+      }
     } catch (e) {
       failed++;
       console.error(`${spec.slug}: FAILED ${e.message}`);

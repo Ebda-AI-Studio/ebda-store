@@ -25,7 +25,8 @@ export function DeleteProductModal({
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={t('title')}>
       <p className="text-sm text-muted-foreground">
-        {t('messageBefore')} <strong>{product?.name ?? ''}</strong> {t('messageAfter')}
+        {t('messageBefore')} <strong>{product?.name ?? ''}</strong>
+        {t('messageAfter')}
       </p>
       <div className="mt-6 flex justify-end gap-3">
         <Button variant="outline" onClick={onClose} disabled={deleting}>

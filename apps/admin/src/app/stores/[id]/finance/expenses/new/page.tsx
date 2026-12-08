@@ -318,7 +318,8 @@ export default function NewExpensePage() {
         currency,
         notes: notes || undefined,
         notesAr: notesAr || undefined,
-        receiptUrl: receiptUrl || undefined,
+        // the API field is receiptImageUrl (the old `receiptUrl` key was silently dropped by the schema)
+        receiptImageUrl: receiptUrl.trim() || undefined,
       };
 
       // Include FX fields only for non-EGP currencies
@@ -349,7 +350,7 @@ export default function NewExpensePage() {
       title={t('title')}
       parent={{ label: tList('title'), href: `/stores/${storeId}/finance/expenses` }}
     >
-      <div className="max-w-2xl space-y-5">
+      <div className="page-reading space-y-5">
         {/* ── OCR Upload Section ──────────────────────────────────────────── */}
         <div className="rounded-md border border-border bg-muted/20 p-4 space-y-3">
           <p className="text-sm font-semibold">{t('ocr.title')}</p>

@@ -92,6 +92,8 @@ interface BillingData {
 
 /** `POST /billing/instapay-plan`: what to transfer for the plan just picked. */
 interface InstapayQuote {
+  notDue?: boolean;
+  mobile?: string | null;
   handle: string | null;
   qrUrl?: string | null;
   reference: string | null;
@@ -328,10 +330,45 @@ export default function StoreBillingPage() {
   async function switchPlan(planCode: string) {
     setBusy(planCode);
     try {
+      // Ruling G35-PRORATE-1: show what the change costs (the prorated difference) before anything is charged.
+      const { data: q, error: qe } = await apiGet<{
+        kind: 'upgrade' | 'downgrade' | 'same';
+        basis?: 'prorated' | 'full';
+        amountMinor: number;
+        remainingDays: number;
+        effectiveAt: string;
+      }>(
+        `/api/v1/stores/${storeId}/billing/change-plan/quote?planCode=${encodeURIComponent(planCode)}`
+      );
+      if (qe || !q) {
+        toastError(t('changeError'), qe?.message);
+        return;
+      }
+      const target = data?.availablePlans.find(p => p.code === planCode);
+      const chargesNow = q.kind === 'upgrade' && q.amountMinor > 0;
+      const ok = await askConfirm({
+        object: t('changePlanObject', { plan: target ? planName(target) : planCode }),
+        consequence: chargesNow
+          ? q.basis === 'full'
+            ? t('confirmUpgradeFull', {
+                amount: formatMoney(q.amountMinor, locale, { fixedDecimals: true }),
+              })
+            : t('confirmUpgradeProrated', {
+                amount: formatMoney(q.amountMinor, locale, { fixedDecimals: true }),
+                days: q.remainingDays,
+              })
+          : t('confirmChangeAtPeriodEnd', { date: fmtDate(q.effectiveAt) ?? '' }),
+        confirmLabel: chargesNow ? t('confirmUpgradeAction') : t('confirmChangeAction'),
+        tone: 'default',
+      });
+      if (!ok) return;
       const { data: d, error: e } = await apiPost<{
         mode: 'upgraded' | 'scheduled';
         status?: 'succeeded' | 'failed' | 'pending';
-      }>(`/api/v1/stores/${storeId}/billing/change-plan`, { planCode });
+      }>(`/api/v1/stores/${storeId}/billing/change-plan`, {
+        planCode,
+        expectedAmountMinor: chargesNow ? q.amountMinor : 0,
+      });
       if (e || !d) {
         toastError(t('changeError'), e?.message);
         return;
@@ -528,17 +565,26 @@ export default function StoreBillingPage() {
   const renewalOnly =
     isRenewalOnly(data?.subscription.status, info, !!quote) &&
     (nextChargeAhead || !info?.nextCharge);
-  const instapayDue = !renewalOnly && (info?.cardBilling === false || instapayChosen);
+  const instapayLike = info?.cardBilling === false || instapayChosen;
+  const instapayDue = !renewalOnly && instapayLike;
+  // B2: "payment due" + "returns to free" only inside the reminder window; a long term says "renews on" until then.
+  const dueNow = instapayDue && info?.inRenewalWindow !== false;
+  // Instapay store whose term is outside the reminder window: "renews on", nothing due.
+  const renewsOnState = instapayLike && info?.inRenewalWindow === false;
   // QA-88: a payment is due and nothing is paid yet -> say so instead of "active".
   const displayStatus = data
-    ? billingDisplayStatus(data.subscription.status, !!info?.nextCharge && instapayDue)
+    ? billingDisplayStatus(data.subscription.status, !!info?.nextCharge && dueNow)
     : 'none';
   // What the merchant is shown to transfer: the plan just picked, else the stored quote.
   const payDetails = instapay && quote ? { ...instapay, ...quote } : instapay;
   const showCardControls =
     !cardUnavailable && (info?.trialCardMode === 'card_on_file' || !!info?.hasPaymentMethod);
   // Card payments exist only when the card mode is on or a card is already saved.
-  const cardPayments = info?.trialCardMode === 'card_on_file' || !!info?.hasPaymentMethod;
+  // With card billing switched off for the platform a saved card cannot be charged or switched (the API answers
+  // CARD_BILLING_DISABLED): no card plan buttons, the transfer route is the one offered.
+  const cardBillingOff = info?.cardBilling === false;
+  const cardPayments =
+    !cardBillingOff && (info?.trialCardMode === 'card_on_file' || !!info?.hasPaymentMethod);
   // InstaPay merchants: chose it, or have no card route. Plans are paid by transfer.
   const instapayPlans =
     !!instapay && (instapay.available || instapayChosen) && (instapayChosen || !cardPayments);
@@ -558,6 +604,15 @@ export default function StoreBillingPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')}>
+      <p className="mb-4 text-sm">
+        <Link
+          href={`/stores/${storeId}/billing/addons`}
+          className="font-medium underline"
+          data-testid="billing-addons-link"
+        >
+          {t('addonsLink')}
+        </Link>
+      </p>
       {error && (
         <div className="rounded-md border bg-card p-6 text-center">
           <p className="text-sm text-destructive-ink">{t('loadError')}</p>
@@ -836,21 +891,25 @@ export default function StoreBillingPage() {
                   <div className="flex justify-between gap-2 sm:col-span-2">
                     <dt className="text-muted-foreground">
                       {t(
-                        instapayDue
+                        dueNow
                           ? 'trial.instapayDue'
-                          : renewalOnly
-                            ? 'trial.nextRenewal'
-                            : 'trial.nextCharge'
+                          : renewsOnState
+                            ? 'trial.renewsOn'
+                            : renewalOnly
+                              ? 'trial.nextRenewal'
+                              : 'trial.nextCharge'
                       )}
                     </dt>
                     <dd className="text-end tabular-nums">
                       {info.nextCharge.amountMinor !== null
                         ? t(
-                            instapayDue
+                            dueNow
                               ? 'trial.instapayDueLine'
-                              : renewalOnly
-                                ? 'trial.renewalLine'
-                                : 'trial.nextChargeLine',
+                              : renewsOnState
+                                ? 'trial.renewsOnLine'
+                                : renewalOnly
+                                  ? 'trial.renewalLine'
+                                  : 'trial.nextChargeLine',
                             {
                               amount: formatMoney(info.nextCharge.amountMinor, locale, {
                                 fixedDecimals: true,
@@ -865,11 +924,13 @@ export default function StoreBillingPage() {
                             }
                           )
                         : t(
-                            instapayDue
+                            dueNow
                               ? 'trial.instapayDueNoAmount'
-                              : renewalOnly
-                                ? 'trial.renewalNoAmount'
-                                : 'trial.nextChargeNoAmount',
+                              : renewsOnState
+                                ? 'trial.renewsOnNoAmount'
+                                : renewalOnly
+                                  ? 'trial.renewalNoAmount'
+                                  : 'trial.nextChargeNoAmount',
                             {
                               plan: planLabel(chargePlan, info.nextCharge.planCode, locale),
                               date: fmtBillingDate(info.nextCharge.at, locale),
@@ -890,10 +951,19 @@ export default function StoreBillingPage() {
                     })}
                   </p>
                 )}
-                {info.nextCharge && instapayDue && (
+                {info.nextCharge && dueNow && (
                   <p className="text-xs text-muted-foreground sm:col-span-2">
                     {t('trial.returnsToFree')}
                   </p>
+                )}
+                {info.termBasis && (
+                  <div
+                    className="flex justify-between gap-2 sm:col-span-2"
+                    data-testid="term-basis"
+                  >
+                    <dt className="text-muted-foreground">{t('trial.termBasis')}</dt>
+                    <dd>{t(`trial.basis.${info.termBasis}`)}</dd>
+                  </div>
                 )}
               </dl>
             </section>
@@ -1131,6 +1201,7 @@ export default function StoreBillingPage() {
                 const samePlan = p.code === data.plan.subscribedPlanCode;
                 const isCurrent = samePlan && (!paid || interval === currentInterval);
                 const hasCard =
+                  !cardBillingOff &&
                   !!data.billing?.hasPaymentMethod &&
                   data.subscription.status === 'active' &&
                   !instapayChosen;
@@ -1151,7 +1222,10 @@ export default function StoreBillingPage() {
                     {isCurrent && data.subscription.status !== 'canceled' && (
                       <Badge variant="info">{t('currentBadge')}</Badge>
                     )}
-                    {(!isCurrent || data.subscription.status === 'canceled') &&
+                    {(!isCurrent ||
+                      data.subscription.status === 'canceled' ||
+                      // QA-123: the current plan card can switch the billing interval (Business yearly -> monthly and back)
+                      (data.billing?.billingInterval ?? interval) !== interval) &&
                       paid &&
                       data.subscription.status !== 'comped' &&
                       !payOnOtherStore &&

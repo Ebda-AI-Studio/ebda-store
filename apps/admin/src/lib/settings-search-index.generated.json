@@ -312,7 +312,7 @@
     "route": "/payment-abandonments",
     "access": "staff",
     "en": "Payment Abandonments",
-    "ar": "التخلي عن بوابة الدفع",
+    "ar": "اللي سابوا بوابة الدفع",
     "synEn": "failed payment abandoned checkout",
     "synAr": "دفع فاشل تخلي",
     "feature": "payment_abandonment"
@@ -546,6 +546,16 @@
     "ar": "مطابقة كشف البنك",
     "synEn": "bank statement match",
     "synAr": "كشف بنك مطابقة"
+  },
+  {
+    "id": "page:/finance/payouts/new",
+    "kind": "page",
+    "route": "/finance/payouts/new",
+    "access": "owner",
+    "en": "Record a payout",
+    "ar": "تسجيل تحويل مستحقات",
+    "synEn": "payout gateway fee cod remittance transfer",
+    "synAr": "تحويل مستحقات رسوم البوابة تحصيل"
   },
   {
     "id": "page:/finance/bank-reconciliation/import",
@@ -972,6 +982,16 @@
     "ar": "الفوترة",
     "synEn": "plan subscription upgrade invoice usage limits",
     "synAr": "باقة اشتراك ترقية فاتورة استخدام حدود"
+  },
+  {
+    "id": "page:/billing/addons",
+    "kind": "page",
+    "route": "/billing/addons",
+    "access": "owner",
+    "en": "Add-ons",
+    "ar": "الإضافات",
+    "synEn": "add-on addons buy feature widget wallet ai requests pack top up quota",
+    "synAr": "اضافة اضافات شراء ميزة زر عائم محفظة طلبات ذكاء اصطناعي باقة زيادة"
   },
   {
     "id": "page:/staff",

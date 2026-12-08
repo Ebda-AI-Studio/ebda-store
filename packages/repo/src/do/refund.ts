@@ -407,7 +407,8 @@ function reverseWholeOrder(
   o: OrderRow,
   now: number,
   into: RefundResult,
-  restoreInventory = true
+  restoreInventory = true,
+  settleFiscal = true
 ): void {
   // arm the completion claim (applyRefundEffects), then run every reversal, then claim (claim-reversed step).
   // restoreInventory:false (a cancel whose goods are NOT going back on the shelf, MONEYB-5) is never armed, like Postgres.
@@ -421,9 +422,6 @@ function reverseWholeOrder(
       'UPDATE orders SET refund_reversed_at = NULL, updated_at = ?1 WHERE id = ?2 AND store_id = ?3',
       [now, o.id, storeId]
     );
-
-  // the fiscal document of the reversal (credit note, or the cancelled sale), in the same section
-  settleFiscalOnReversal(db, { storeId, orderId: o.id, now });
 
   const legacy = db.all(
     `SELECT id FROM inventory_history WHERE store_id = ? AND reference = ? AND type = 'adjustment' AND reason = ?`,
@@ -480,6 +478,10 @@ function reverseWholeOrder(
   // reverse-wallet-payment
   const w = reverseOrderPayment(db, { storeId, orderId: o.id, now });
   if (w && !w.replayed) into.walletReversed = w.amount;
+
+  // the fiscal document of the reversal (credit note, or the cancelled sale), in the same section and after the wallet
+  // give-back it has to state. A full return settles it itself, after its own money legs (`reverseOrderEffects`).
+  if (settleFiscal) settleFiscalOnReversal(db, { storeId, orderId: o.id, now });
 
   // cancel-backorders (whole order)
   into.backorderLinesCancelled = db.run(
@@ -587,6 +589,8 @@ export interface PartialLine {
 /**
  * The whole-order effects of a FULL return completed by a manual method (stock back, coupon, loyalty, wallet spend, backorders),
  * with the order status UNTOUCHED, like the `order/refunded` fanout the Postgres path sends (Ruling CF-RETURNS-1). Idempotent.
+ * The refund document is NOT issued here: the caller calls `settleFiscalOnReversal` in the same section once the store credit
+ * is written, so the document states what really went back.
  */
 export function reverseOrderEffects(
   db: SyncSql,
@@ -596,7 +600,7 @@ export function reverseOrderEffects(
   return db.transactionSync(() => {
     const o = loadOrder(db, a.storeId, a.orderId);
     const out = emptyResult(o, 'refund', false);
-    reverseWholeOrder(db, a.storeId, o, now, out);
+    reverseWholeOrder(db, a.storeId, o, now, out, true, false);
     return out;
   });
 }

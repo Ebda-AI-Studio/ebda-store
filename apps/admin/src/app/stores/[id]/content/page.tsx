@@ -146,7 +146,7 @@ export default function ContentListPage() {
           </div>
         </form>
       </Modal>
-      <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
+      <div className="mx-auto page-reading px-4 py-6 sm:px-6">
         <p className="mb-6 rounded-md bg-muted/40 p-4 text-sm text-muted-foreground">
           {t('emptyHint')}{' '}
           <Link

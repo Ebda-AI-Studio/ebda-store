@@ -3,7 +3,7 @@
  * a document's current version is noticeable only when it is MATERIAL and SENT. Imported from
  * `@ebda/shared/legal` (the SOURCE, not the built dist) so `npm run test:defence-mutations`
  * sees a mutation of it (entry consent-legal-ack-material-only). The HTTP twin is the I3 case
- * in tests/integration/legal-notices.test.ts.
+ * in tests/unit/legal-notices-on-d1.test.ts.
  */
 import { describe, it, expect } from 'vitest';
 import {
@@ -34,6 +34,33 @@ describe('legal notice eligibility (material AND sent)', () => {
       { docKey: 'privacy', version: '1.0' },
     ]);
     expect(noticeableVersions(material, [])).toEqual([]);
+  });
+});
+
+describe('a minor correction after a sent material version (LEGAL-NOTICE-MATERIAL-1)', () => {
+  const entry = (version: string, material: boolean) => ({
+    version,
+    publishedAt: '2026-12-07',
+    effectiveAt: '2026-12-07',
+    material,
+    feeChange: false,
+    summary: { ar: version, en: version },
+  });
+  const pol = (...h: ReturnType<typeof entry>[]): LegalPolicies => ({
+    ...LEGAL_POLICIES,
+    terms: { history: h },
+  });
+  const ref = (...vs: string[]) => vs.map(version => ({ docKey: 'terms', version }));
+  it('material 1.1 then minor 1.2: still owed until 1.1 (or later) is accepted', () => {
+    const p = pol(entry('1.0', false), entry('1.1', true), entry('1.2', false));
+    expect(noticeableVersions(p, ref('1.1'))).toEqual([{ docKey: 'terms', version: '1.1' }]);
+    expect(computePendingNotices(p, ref('1.1'), ref('1.0')).map(n => n.version)).toEqual(['1.1']);
+    expect(computePendingNotices(p, ref('1.1'), ref('1.1'))).toEqual([]);
+    expect(computePendingNotices(p, ref('1.1'), ref('1.2'))).toEqual([]); // signed up on the minor one
+  });
+  it('minor 1.1 then material 1.2: owed to someone who accepted only 1.1', () => {
+    const p = pol(entry('1.0', false), entry('1.1', false), entry('1.2', true));
+    expect(computePendingNotices(p, ref('1.2'), ref('1.1')).map(n => n.version)).toEqual(['1.2']);
   });
 });
 

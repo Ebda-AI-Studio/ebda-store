@@ -292,7 +292,10 @@ describe('AuthProvider wiring (admin + orders)', async () => {
     '%s: logout goes through performLogout, not a swallowed fetch',
     app => {
       const s = src(app);
-      const logout = s.slice(s.indexOf('async function logout()'));
+      // Any parameter list (admin takes `opts`); it must be found, or slice(-1) would test one character.
+      const start = s.indexOf('async function logout(');
+      expect(start).toBeGreaterThan(-1);
+      const logout = s.slice(start);
       expect(logout).toContain('await performLogout(API_URL, refreshTokenValue);');
       expect(logout).not.toContain('/auth/logout`');
     }

@@ -1,0 +1,5 @@
+# MKT-1130-SERVICES-1 - ebda.app sells software only (Ahmad 2026-11-30)
+
+Ruling MKT-1130-SERVICES-1 - the marketing, design and events service lines and the `/services` index are removed from ebda.app (pages, nav item, footer, sitemap, llms.txt, JSON-LD, contact-form topics, the `EBDA_SERVICE_LINES` flag and its build/workflow wiring). AI, software and consulting stay only as the `ServicesGrid` block on the home and About pages. The pages move to the company site (Ruling DOMAINS-1130): `/services`, `/services/{marketing,design,events}` and the `/en` and old `/ar` forms answer a 301 to the matching page on `BRAND.domains.company` (`https://ebdaaistudio.com`). Coming-soon CRM and ERP cards are now always shown (they were tied to the flag). Evidence: `tests/unit/marketing-services-removed.test.ts` (redirect targets, no files, no mentions). Cost if wrong: one revert restores the pages from git history (commit before this PR, paths in the PR body).
+
+Supersedes where affected: SERVICES-IA-1 (service lines), SERVICES-COPY-APPROVED-1 (their copy), STUDIO-CORE-1 addendum (lines under `/services`), NAV-CTA-2 ("Talk to us" on service pages).

@@ -28,6 +28,7 @@ export interface LegalPages {
   merchant: LegalDoc;
   dataDeletion: LegalDoc;
   refund: LegalDoc;
+  cookies: LegalDoc;
   waTerms: LegalDoc;
   waPrivacy: LegalDoc;
   waDpa: LegalDoc;

@@ -23,6 +23,7 @@ import analyticsRoutes from './analytics.routes';
 import answerEngineRoutes from './answer-engine.routes';
 import productFeedsRoutes from './product-feeds.routes';
 import returnRoutes from './return.routes';
+import customerOrderRoutes from './customer-order.routes';
 import publicRoutes from './public.routes';
 import paymentRoutes from './payment.routes';
 import paymentSettingsRoutes from './payment-settings.routes';
@@ -54,6 +55,7 @@ import barcodeLabelRoutes from './barcode-labels.routes';
 import inventoryRoutes from './inventory.routes';
 import bulkRoutes from './bulk.routes';
 import catalogImportRoutes from './catalog-import.routes';
+import shopifyImportRoutes from './shopify-import.routes';
 import supportRoutes from './support.routes';
 import variantRoutes from './variant.routes';
 import productModelRoutes from './product-model.routes';
@@ -337,6 +339,8 @@ router.use('/stores/:storeId/analytics', tenantContext, analyticsRoutes);
 router.use('/stores/:storeId/answer-engine', tenantContext, answerEngineRoutes);
 router.use('/stores/:storeId/product-feeds', tenantContext, productFeedsRoutes);
 router.use('/stores/:storeId/returns', tenantContext, returnRoutes);
+// The shopper's own order actions (cancel): a shopper write, so under /stores/:storeId like returns and reviews, never /public (Ruling T01-CANCEL-1).
+router.use('/stores/:storeId/my-orders', tenantContext, customerOrderRoutes);
 
 // Store-scoped routes mounted under /stores (storeId in sub-route params).
 //
@@ -388,6 +392,7 @@ router.use('/stores', tenantContext, barcodeLabelRoutes);
 router.use('/stores', tenantContext, inventoryRoutes);
 router.use('/stores', tenantContext, bulkRoutes);
 router.use('/stores', tenantContext, catalogImportRoutes);
+router.use('/stores', tenantContext, shopifyImportRoutes);
 // Merchant to Ebda staff: support request, suspension reason + appeal (SELF-SERVICE A13/A14)
 router.use('/stores', tenantContext, supportRoutes);
 router.use('/stores', tenantContext, variantRoutes);

@@ -60,7 +60,7 @@ const cart = {
   storeId: 's1',
   storeName: 'متجر',
   cartUrl: 'https://s1.ebda.app/cart',
-  cartTotal: '4.850',
+  cartTotal: { minor: 485_000 },
   cartItemCount: 1,
 };
 

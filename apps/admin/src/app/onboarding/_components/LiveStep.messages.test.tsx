@@ -47,7 +47,14 @@ function renderIn(locale: 'ar' | 'en', s = store) {
       onError={onError}
       timeZone="Africa/Cairo"
     >
-      <LiveStep store={s} productCount={1} onBack={() => {}} onGoToBilling={() => {}} />
+      <LiveStep
+        store={s}
+        productCount={1}
+        paymentDone
+        onBack={() => {}}
+        onEdit={() => {}}
+        onGoToBilling={() => {}}
+      />
     </NextIntlClientProvider>
   );
   return missing;

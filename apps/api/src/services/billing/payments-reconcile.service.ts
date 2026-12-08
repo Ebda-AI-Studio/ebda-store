@@ -112,14 +112,25 @@ export async function reconcilePayments(
   );
   for (const c of claims) {
     try {
+      // An add-on claim settles as an `upgrade` row keyed `addon-instapay:<claimId>` (never a `manual_payment`). Approval owns
+      // a pending one; a confirmed one must point at that row (succeeded, or refunded after a reversal).
+      const isAddon = c.planCode.startsWith('addon:');
+      if (isAddon && c.status === 'pending') continue;
       const event = await inScope(c.storeId, () =>
         prisma.billingEvent.findFirst({
-          where: {
-            storeId: c.storeId,
-            type: 'manual_payment',
-            status: 'succeeded',
-            idempotencyKey: manualPaymentKey('instapay', c.payerReference),
-          },
+          where: isAddon
+            ? {
+                storeId: c.storeId,
+                type: 'upgrade',
+                status: { in: ['succeeded', 'refunded'] },
+                idempotencyKey: `addon-instapay:${c.id}`,
+              }
+            : {
+                storeId: c.storeId,
+                type: 'manual_payment',
+                status: 'succeeded',
+                idempotencyKey: manualPaymentKey('instapay', c.payerReference),
+              },
           select: { id: true },
         })
       );

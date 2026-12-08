@@ -5,11 +5,13 @@ import { bulkImportProducts } from './bulk-import';
 import { catalogImportRun } from './catalog-import-run';
 import { catalogImportCreateDrafts } from './catalog-import-create-drafts';
 import { catalogImportUploadsSweep } from './catalog-import-uploads-sweep';
+import { shopifyImportRun } from './shopify-import-run';
 import { bulkImportOrphanCleanup } from './bulk-import-orphan-cleanup';
 import { invoiceEmail } from './invoice-email';
 import { heartbeat } from './heartbeat';
 import { storefrontPurgeRetry, storefrontBundleBoundary } from './storefront-purge';
 import { auditLogArchive } from './audit-log-archive';
+import { storefrontOrderPurge } from './storefront-order-purge';
 import { bulkAiTranslate } from './bulk-ai-translate';
 import { bulkAiSeo } from './bulk-ai-seo';
 import { bulkAiFaqAeo, bulkAiHowtoAeo, bulkAiMetaAeo } from './bulk-ai-aeo';
@@ -23,6 +25,7 @@ import {
   searchLogPurge,
   instapayReceiptRetention,
   softDeletedUserAnonymize,
+  pendingErasureSweep,
   orderAnonymizeAtFiveYears,
 } from './data-retention';
 import { alertsFailureWatch } from './alerts-failure-watch';
@@ -61,6 +64,7 @@ import { orderAutoCancelUnpaid } from './order-auto-cancel-unpaid';
 import { instapayExpiry } from './instapay-expiry';
 import { shipmentCreate } from './shipment-create';
 import { storeUsageSnapshot } from './store-usage-snapshot';
+import { addonOverlapReconcile } from './addon-overlap-reconcile';
 import { billingRenewalDaily } from './billing-renewal';
 import { domainClaimSweep } from './domain-claim-sweep';
 import { r2OrphanSweep } from './r2-orphan-sweep';
@@ -112,12 +116,14 @@ const allInngestFunctions: JobDef[] = [
   catalogImportRun,
   catalogImportCreateDrafts,
   catalogImportUploadsSweep,
+  shopifyImportRun,
   bulkImportOrphanCleanup,
   invoiceEmail,
   heartbeat,
   storefrontPurgeRetry,
   storefrontBundleBoundary,
   auditLogArchive,
+  storefrontOrderPurge,
   bulkAiTranslate,
   bulkAiSeo,
   bulkAiFaqAeo,
@@ -134,6 +140,7 @@ const allInngestFunctions: JobDef[] = [
   searchLogPurge,
   instapayReceiptRetention,
   softDeletedUserAnonymize,
+  pendingErasureSweep,
   orderAnonymizeAtFiveYears,
   alertsFailureWatch,
   gmailAlertPoller,
@@ -185,6 +192,7 @@ const allInngestFunctions: JobDef[] = [
   // SP7: carrier booking off the order path, retried, merchant notified when it gives up.
   shipmentCreate,
   storeUsageSnapshot,
+  addonOverlapReconcile,
   billingRenewalDaily,
   domainClaimSweep,
   // Weekly R2 orphan sweep: lists bucket vs DB references and reports

@@ -60,6 +60,8 @@ const apiVars = {
   DEMO_SEED_TOKEN: 'workers-test-demo-seed-token-0123456789',
   // Ruling NZ-MONEY-2: the index-retry alarm floor (30 s in production), short so money-path.test.ts watches a retry drain.
   STORE_DO_INDEX_RETRY_MS: '500',
+  // Ruling DO-BUDGET-2: the storefront HMAC secret (workers-test/public-do-calls.test.ts signs a render with it).
+  REVALIDATE_SECRET: 'workers-test-revalidate-secret',
   // The alerts webhook bridge fails closed without a token; a sweep request carries none, so it answers 401, not 503.
   ALERTS_WEBHOOK_TOKEN: 'workers-test-alerts-token',
 };
@@ -101,13 +103,14 @@ export default defineConfig(async () => {
             E2E_DB: '0',
             TEST_PLATFORM_MIGRATIONS: platformMigrations,
             // route-sweep.test.ts: the host env does not reach workerd's process.env, so the switches travel as bindings
-            SWEEP_STRICT: process.env.SWEEP_STRICT ?? '',
+            // strict by default (CI never set it, so a 5xx or a Postgres reach never failed a build); SWEEP_STRICT=0 measures without failing
+            SWEEP_STRICT: process.env.SWEEP_STRICT ?? '1',
             SWEEP_FILTER: process.env.SWEEP_FILTER ?? '',
             ...apiVars,
             TEST_ACCOUNTS_PRIVATE_JWK: JSON.stringify(ACCOUNTS_PRIVATE_JWK),
           },
           d1Databases: { PLATFORM_DB: 'platform-db' },
-          serviceBindings: { API: 'api', S3_STUB: 'gateway-stub' },
+          serviceBindings: { API: 'api', API_ZONE: 'api-zone', S3_STUB: 'gateway-stub' },
           durableObjects: {
             // Defined in the test worker itself (workers-test/entry.ts): runDurableObjectAlarm needs that.
             TEST_SCHEDULE: { className: 'TestSchedule', useSQLite: true },
@@ -135,20 +138,24 @@ export default defineConfig(async () => {
               compatibilityDate: '2026-08-01',
               script: `
                 import { WorkerEntrypoint } from 'cloudflare:workers';
+                // Sessions ended through revokeSession, for sids carrying 'revocable-' only (workers-test/identity-revoke-instant.test.ts),
+                // so no other test's shared sid can ever be revoked by accident.
+                const revoked = new Set();
                 export default class extends WorkerEntrypoint {
                   async getAccountState(id) {
                     return { id, email: id + '@exit-test.invalid', emailVerified: true, mfaEnabled: id.startsWith('super-'),
-                      mfaEnrolledAt: null, status: 'active', role: id.startsWith('super-') ? 'super_admin' : 'store_admin',
-                      firstName: 'T', lastName: 'T', phone: null, language: 'en' };
+                      mfaEnrolledAt: null, status: 'active', role: id.startsWith('super-') ? 'super_admin' : id.startsWith('role-staff-') ? 'staff' : 'store_admin',
+                      firstName: 'T', lastName: 'T', phone: id.startsWith('phoned-') ? '+201001234567' : null, language: 'en' };
                   }
                   async getAccountsBrief(ids) {
-                    return ids.map(id => ({ id, email: id + '@exit-test.invalid', firstName: 'T', lastName: 'T', status: 'active',
-                      role: id.startsWith('super-') || id.startsWith('00000000-0000-4000-8000-0000000000aa') ? 'super_admin' : 'store_admin', lastLoginAt: null, createdAt: new Date(0).toISOString() }));
+                    // 'role-staff-' ids are staff members and 'nouser-' ids have no account (workers-test/admin-user-edit-role.test.ts)
+                    return ids.filter(id => !id.startsWith('nouser-')).map(id => ({ id, email: id + '@exit-test.invalid', firstName: 'T', lastName: 'T', status: 'active',
+                      role: id.startsWith('super-') || id.startsWith('00000000-0000-4000-8000-0000000000aa') ? 'super_admin' : id.startsWith('role-staff-') ? 'staff' : 'store_admin', lastLoginAt: null, createdAt: new Date(0).toISOString() }));
                   }
-                  async isRevoked() { return false; }
-                  async revokeSession() {}
-                  async revokeUser() {}
-                  async setStatus() {}
+                  async isRevoked(sid) { return revoked.has(String(sid)); }
+                  async revokeSession(sid) { if (String(sid).includes('revocable-')) revoked.add(String(sid)); }
+                  async revokeUser(id) { if (String(id).startsWith('revokefail-')) throw new Error('identity unavailable'); }
+                  async setStatus(id) { if (String(id).startsWith('statusfail-')) throw new Error('identity unavailable'); }
                   async setRole() { return true; }
                   async createUser(i) { return { id: i.id }; }
                   // as the real inviteFor: an address that already has an account answers THAT account (created: false). Here an
@@ -160,6 +167,7 @@ export default defineConfig(async () => {
                   async updateProfile(id, _i, _r, actor) {
                     // an id with this prefix is a super_admin: only that user may edit it (security tests of the admin user edit)
                     if (id.startsWith('00000000-0000-4000-8000-0000000000aa') && actor !== id) return { ok: false, code: 'FORBIDDEN_TARGET' };
+                    if (id.startsWith('nouser-')) return { ok: false, code: 'NOT_FOUND' };
                     return { ok: true };
                   }
                   async deleteStoreClients() { return { clients: 0 }; }
@@ -204,12 +212,56 @@ export default defineConfig(async () => {
                   async fetch(request) {
                     const u = new URL(request.url);
                     if (u.hostname === 's3-stub.test') return s3(request, u);
+                    // Shopify cloner (workers-test/shopify-import-routes.test.ts): DoH answers a public address for a reserved
+                    // .test name only, and fake-shop.test is a made-up Shopify storefront (one EGP product, no real data).
+                    if (u.hostname === 'cloudflare-dns.com') {
+                      const n = u.searchParams.get('name') || '';
+                      if (n.endsWith('.test'))
+                        return Response.json({ Status: 0, Answer: u.searchParams.get('type') === 'A' ? [{ name: n, type: 1, TTL: 60, data: '93.184.216.34' }] : [] });
+                    }
+                    // A second made-up shop for the Workflow test: its first products.json answers 500 (the job pauses and the real
+                    // Workflow resumes it), then one product with one image; images are a 1x1 PNG.
+                    if (u.hostname === 'flow-shop.test') {
+                      if (u.pathname === '/meta.json') return Response.json({ id: 777002, name: 'Flow Shop', currency: 'EGP', published_products_count: 1 });
+                      if (u.pathname === '/products.json') {
+                        if (!globalThis.flowShopFailed) { globalThis.flowShopFailed = true; return Response.json({ error: 'boom' }, { status: 500 }); }
+                        const page = Number(u.searchParams.get('page'));
+                        return Response.json({ products: page === 1 ? [{ id: 5001, title: 'Flow Item', handle: 'flow-item', body_html: '<p>x</p>', product_type: '', tags: [], options: [{ name: 'Title', position: 1, values: ['Default Title'] }], variants: [{ id: 50011, option1: 'Default Title', sku: '', price: '10.00', compare_at_price: null, grams: 0, available: true }], images: [{ id: 50012, src: 'https://cdn.flow-shop.test/a.png', position: 1, variant_ids: [] }] }] : [] });
+                      }
+                      return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
+                    }
+                    // A third made-up shop: 61 products without images, so one import needs more steps than one Workflow instance runs.
+                    if (u.hostname === 'big-shop.test') {
+                      if (u.pathname === '/meta.json') return Response.json({ id: 777003, name: 'Big Shop', currency: 'EGP', published_products_count: 61 });
+                      if (u.pathname === '/products.json') {
+                        const items = [];
+                        if (Number(u.searchParams.get('page')) === 1)
+                          for (let i = 0; i < 61; i++) items.push({ id: 6000 + i, title: 'Big Item ' + i, handle: 'big-item-' + i, body_html: '<p>x</p>', product_type: '', tags: [], options: [{ name: 'Title', position: 1, values: ['Default Title'] }], variants: [{ id: 60000 + i, option1: 'Default Title', sku: '', price: '10.00', compare_at_price: null, grams: 0, available: true }], images: [] });
+                        return Response.json({ products: items });
+                      }
+                      return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
+                    }
+                    if (u.hostname === 'cdn.flow-shop.test') {
+                      const b = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+                      return new Response(b, { headers: { 'content-type': 'image/png' } });
+                    }
+                    if (u.hostname === 'fake-shop.test') {
+                      if (u.pathname === '/meta.json') return Response.json({ id: 777001, name: 'Made Up Shop', currency: 'EGP', published_products_count: 1 });
+                      if (u.pathname === '/products.json') return Response.json({ products: [] });
+                      return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
+                    }
                     if (!GATEWAYS.test(u.hostname)) return fetch(request);
                     const m = u.pathname.match(/\\/v2\\/aggregator\\/transactions\\/([^/]+)$/);
                     if (m && u.hostname.endsWith('kashier.io')) {
                       const id = decodeURIComponent(m[1]);
                       return Response.json({ status: 'SUCCESS', body: { transactionId: id, status: 'SUCCESS', trxType: 'pay',
                         transactions: [{ transactionId: id, operation: 'pay', status: 'SUCCESS' }] } });
+                    }
+                    // Kashier Test connection (workers-test/provider-activation-d1.test.ts): a Secret key that starts with
+                    // "reject" is refused, any other pair is accepted
+                    if (u.pathname.endsWith('/v2/merchants/validate-credentials') && request.method === 'POST') {
+                      const sent = await request.text();
+                      return Response.json(sent.includes('"key":"reject') ? { valid: false } : { valid: true });
                     }
                     // Fawry PayAtFawry charge: a fresh reference number per call (a second call = a second live reference)
                     if (u.pathname.endsWith('/ECommerceWeb/Fawry/payments/charge') && request.method === 'POST')
@@ -219,8 +271,10 @@ export default defineConfig(async () => {
                   }
                 }`,
             },
-            {
-              name: 'api',
+            // `api` is the production default (store zone flag OFF). `api-zone` is the SAME bundle with EBDA_STORE_ZONE_ENABLED=true: the
+            // post-cutover Worker (Ruling DOMAINS-1130-B), used only by workers-test/store-zone-myebda.test.ts (own DO namespaces, no queue consumers).
+            ...['api', 'api-zone'].map(name => ({
+              name,
               outboundService: 'gateway-stub',
               modulesRoot: here('./dist-cf'),
               modules: [
@@ -249,6 +303,11 @@ export default defineConfig(async () => {
               compatibilityFlags: ['nodejs_compat'],
               bindings: {
                 ...apiVars,
+                // api-zone is the post-cutover Worker, which in production runs BILLING_PROVIDER=none (wrangler.jsonc: InstaPay
+                // only), so workers-test/change-plan-card-disabled.test.ts reaches the card-off answer through it.
+                ...(name === 'api-zone'
+                  ? { EBDA_STORE_ZONE_ENABLED: 'true', BILLING_PROVIDER: 'none' }
+                  : {}),
                 // an S3-compatible endpoint answered by gateway-stub (workers-test/s3-xml.test.ts)
                 STORAGE_ENDPOINT: 'https://s3-stub.test',
                 STORAGE_ACCESS_KEY: 'k',
@@ -268,7 +327,10 @@ export default defineConfig(async () => {
                 STORE_SCHEDULE: { className: 'StoreSchedule', useSQLite: true },
               },
               workflows: {
-                JOBS_WORKFLOW: { name: 'ebda-jobs', className: 'JobWorkflow' },
+                JOBS_WORKFLOW: {
+                  name: name === 'api' ? 'ebda-jobs' : `ebda-jobs-${name}`,
+                  className: 'JobWorkflow',
+                },
               },
               // The identity service (Service Binding ACCOUNTS): the route sweep needs the account facts (MFA enrolled, active)
               // that the real one answers from D1 `ebda-identity`. A user named `super-*` is an enrolled platform admin.
@@ -282,17 +344,21 @@ export default defineConfig(async () => {
               },
               // The consumers of wrangler.jsonc, with the retry delay shortened so a test can watch a
               // message travel main queue -> retry -> dead-letter queue -> the replay list in seconds.
-              queueConsumers: {
-                'ebda-email': {
-                  maxBatchSize: 1,
-                  maxBatchTimeout: 0,
-                  maxRetries: 1,
-                  retryDelay: 1,
-                  deadLetterQueue: 'ebda-email-dlq',
-                },
-                'ebda-email-dlq': { maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 1 },
-              },
-            },
+              ...(name === 'api'
+                ? {
+                    queueConsumers: {
+                      'ebda-email': {
+                        maxBatchSize: 1,
+                        maxBatchTimeout: 0,
+                        maxRetries: 1,
+                        retryDelay: 1,
+                        deadLetterQueue: 'ebda-email-dlq',
+                      },
+                      'ebda-email-dlq': { maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 1 },
+                    },
+                  }
+                : {}),
+            })),
           ],
         },
       }),
@@ -301,9 +367,22 @@ export default defineConfig(async () => {
       // The test worker bundles workspace packages from source (as wrangler.jsonc's alias block does for the API
       // Worker); without it `@ebda/shared` resolves to ./dist/index.js, which exists only after a build.
       alias: [
-        { find: '@ebda/shared/observe', replacement: here('../../packages/shared/src/observe-kit.ts') },
-        { find: '@ebda/shared/wa-v1', replacement: here('../../packages/shared/src/foundation/contracts/wa-v1.ts') },
-        { find: '@ebda/shared/request-guard', replacement: here('../../packages/shared/src/foundation/request-guard.ts') },
+        {
+          find: '@ebda/shared/observe',
+          replacement: here('../../packages/shared/src/observe-kit.ts'),
+        },
+        {
+          find: '@ebda/shared/wa-v1',
+          replacement: here('../../packages/shared/src/foundation/contracts/wa-v1.ts'),
+        },
+        {
+          find: '@ebda/shared/request-guard',
+          replacement: here('../../packages/shared/src/foundation/request-guard.ts'),
+        },
+        {
+          find: '@ebda/shared/search-franco',
+          replacement: here('../../packages/shared/src/search/franco-query.ts'),
+        },
         { find: '@ebda/shared', replacement: here('../../packages/shared/src/index.ts') },
         // the same swap as wrangler.jsonc's alias block: the SDK's DOM-free XML parser (a Worker has no DOMParser).
         // Exact match only: the stub itself imports @aws-sdk/xml-builder/dist-es/* subpaths.

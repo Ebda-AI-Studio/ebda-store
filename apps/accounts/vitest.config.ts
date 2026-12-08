@@ -26,15 +26,6 @@ export default defineConfig(async () => {
                 export class IdentityMailer extends WorkerEntrypoint { async sendCode() {} }
                 export default { fetch() { return new Response('stub'); } };`,
             },
-            {
-              // wrangler.jsonc binds WHATSAPP_OTP to ebda-wa; workerd refuses to start with a binding to a missing service. Tests inject their own fake (test/helpers.ts).
-              name: 'ebda-wa',
-              compatibilityDate: '2026-08-01',
-              modules: true,
-              script: `import { WorkerEntrypoint } from 'cloudflare:workers';
-                export class PlatformOtp extends WorkerEntrypoint { async sendCode() { return { ok: false, reason: 'disabled' }; } }
-                export default { fetch() { return new Response('stub'); } };`,
-            },
           ],
           bindings: {
             TEST_MIGRATIONS: migrations,
@@ -44,9 +35,9 @@ export default defineConfig(async () => {
               'base64'
             ),
             ORIGIN_PRODUCTS:
-              'https://store.ebda.app=store,https://orders.ebda.app=store,https://wa.ebda.app=whatsapp,https://accounts.ebda.app=store',
+              'https://store.ebda.app=store,https://orders.ebda.app=store,https://wa.ebda.app=whatsapp,https://chat.ebda.app=whatsapp,https://accounts.ebda.app=store',
             ALLOWED_ORIGINS:
-              'https://store.ebda.app,https://orders.ebda.app,https://wa.ebda.app,https://accounts.ebda.app',
+              'https://store.ebda.app,https://orders.ebda.app,https://wa.ebda.app,https://chat.ebda.app,https://accounts.ebda.app',
           },
         },
       }),

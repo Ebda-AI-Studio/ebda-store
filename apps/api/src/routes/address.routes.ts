@@ -3,7 +3,8 @@ import { z } from 'zod/v3';
 import { prisma } from '@ebda/database';
 import { storeWriter } from '../lib/repo-factory';
 import { AppError } from '../middleware/error-handler';
-import { egyptAddressSchema } from '@ebda/shared';
+import { egyptAddressSchema, isBlankPhone } from '@ebda/shared';
+import { omitUnchangedLegacyPhones } from '../lib/legacy-phone';
 import { authenticate } from '../middleware/auth';
 import { userContext } from '../middleware/tenant-context';
 
@@ -232,7 +233,9 @@ router.put('/:id', async (req: Request, res: Response, next: NextFunction) => {
     }
 
     // Allow partial updates (isDefault-only update from handleSetDefault)
-    const parsed = addressSchema.partial().safeParse(req.body);
+    // A saved address whose old phone no longer meets the rule, sent back unchanged, is not a phone change.
+    const body = await omitUnchangedLegacyPhones(req.body, ['phone'], async () => existing);
+    const parsed = addressSchema.partial().safeParse(body);
     if (!parsed.success) {
       res.status(400).json({
         success: false,
@@ -278,7 +281,11 @@ router.put('/:id', async (req: Request, res: Response, next: NextFunction) => {
         ...(data.apartment !== undefined && { apartment: data.apartment }),
         ...(data.postalCode !== undefined && { postalCode: data.postalCode }),
         ...(data.country !== undefined && { country: data.country }),
+        // Blank means "remove the number" on an edit (null); a number is stored normalised. Never ''.
         ...(data.phone !== undefined && { phone: data.phone }),
+        ...(data.phone === undefined &&
+          typeof body?.phone === 'string' &&
+          isBlankPhone(body.phone) && { phone: null }),
         ...(data.isDefault !== undefined && { isDefault: data.isDefault }),
       },
     });
