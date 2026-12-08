@@ -161,8 +161,8 @@ function clearSessionCookies(res: Response): void {
 // Validation schemas
 /** The language of the page the request was made on: it picks the language of the mail, never a target. */
 const pageLanguageSchema = z.enum(['ar', 'en']);
-/** For the two lookup routes: any other value is ignored, never a 400 (their answer must not vary). */
-const pageLanguage = (value: unknown): 'ar' | 'en' | undefined => {
+/** For the two lookup routes and the passkey sign-in: any other value is ignored, never a 400 (their answer must not vary). */
+export const pageLanguage = (value: unknown): 'ar' | 'en' | undefined => {
   const parsed = pageLanguageSchema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
 };

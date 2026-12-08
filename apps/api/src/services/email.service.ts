@@ -23,6 +23,7 @@ import {
   type GoldRateNoticeKind,
 } from './email-templates/gold-rate-notices';
 import { passwordResetTemplate } from './email-templates/password-reset';
+import { invoiceEmailSubject } from './email-templates/invoice-subject';
 import { passkeyNoticeTemplate, type PasskeyNoticeData } from './email-templates/passkey-notice';
 import { emailVerificationTemplate } from './email-templates/email-verification';
 import { resendVerificationTemplate } from './email-templates/resend-verification';
@@ -1184,11 +1185,11 @@ export class EmailService {
   static async sendInvoice(
     storeId: string,
     data: { to: string | string[]; orderNumber: string; html: string },
-    language?: 'en' | 'ar'
+    language: 'en' | 'ar'
   ): Promise<void> {
     await this.sendForStore(storeId, {
       to: data.to,
-      subject: `Invoice ${data.orderNumber}`,
+      subject: invoiceEmailSubject(data.orderNumber, language),
       content: data.html,
       language,
     });

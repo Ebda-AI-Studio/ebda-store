@@ -218,15 +218,18 @@ export const CustomerAuthFlows = {
         }
     >('resendVerification', {
       email,
-      language,
       tokenHash: t.hash,
       rowId: rid(),
       expiresAt: Date.now() + EMAIL_VERIFICATION_EXPIRY_HOURS * 60 * 60 * 1000,
     });
     // after the response, as register does: an awaited send made the one state that mails measurably slower
+    // the page's language counts for this mail only: whoever asked did not prove to be the person, so nothing is stored
     if (r.kind === 'issued')
       cfWaitUntil(
-        sendVerification(c, t.token, r.user).catch(err =>
+        sendVerification(c, t.token, {
+          ...r.user,
+          language: language ?? r.user.language,
+        }).catch(err =>
           logger.error({ err, userId: r.user.id }, 'Failed to send verification email on resend')
         )
       );
@@ -402,7 +405,6 @@ export const CustomerAuthFlows = {
           };
         } | null>('requestReset', {
           email,
-          language,
           tokenHash: t.hash,
           rowId: rid(),
           expiresAt: Date.now() + PASSWORD_RESET_TTL_MINUTES * 60 * 1000,
@@ -417,7 +419,8 @@ export const CustomerAuthFlows = {
             resetPath: `/auth/reset-password?token=${t.token}`,
             expiresInMinutes: PASSWORD_RESET_TTL_MINUTES,
           },
-          lang(u.language)
+          // this mail only, never stored (see `resend`)
+          language ?? lang(u.language)
         ).catch(err => logger.error({ err, userId: u.id }, 'password-reset mail failed'));
         await onIssued?.({ userId: u.id });
       })().catch(err => logger.error({ err }, 'password-reset request failed'))

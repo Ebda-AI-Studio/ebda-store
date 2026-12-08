@@ -21,3 +21,15 @@ export function orderContact(order: {
     'Customer';
   return { email, name };
 }
+
+/**
+ * The language of a mail about an order: the one the order was placed in, else the stored language of the shopper (an order the
+ * merchant typed in has none), else undefined: the mail then takes the shop's default.
+ */
+export function orderMailLanguage(
+  order: { locale?: string | null } | null | undefined,
+  customer?: { language?: string | null } | null
+): 'en' | 'ar' | undefined {
+  for (const l of [order?.locale, customer?.language]) if (l === 'ar' || l === 'en') return l;
+  return undefined;
+}
