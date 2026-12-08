@@ -11,6 +11,27 @@ import { ToastProvider, useToast } from './index';
 
 afterEach(cleanup);
 
+it('the same plain message is shown once, however often it is said; another message still shows', () => {
+  function Limit() {
+    const { info } = useToast();
+    return (
+      <>
+        <button onClick={() => info('Limit reached', 'Up to 10')}>more</button>
+        <button onClick={() => info('Limit reached', 'Sold out')}>other</button>
+      </>
+    );
+  }
+  render(
+    <ToastProvider>
+      <Limit />
+    </ToastProvider>
+  );
+  for (let i = 0; i < 6; i++) fireEvent.click(screen.getByText('more'));
+  expect(screen.getAllByText('Up to 10')).toHaveLength(1);
+  fireEvent.click(screen.getByText('other'));
+  expect(screen.getAllByText('Limit reached')).toHaveLength(2);
+});
+
 function Fire({ onUndo }: { onUndo?: () => void }) {
   const toast = useToast();
   useEffect(() => {

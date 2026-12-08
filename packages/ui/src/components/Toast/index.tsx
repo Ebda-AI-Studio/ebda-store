@@ -97,33 +97,35 @@ export function ToastProvider({
     return next.id;
   }, []);
 
-  const success = useCallback(
-    (title: string, message?: string) => {
-      addToast({ type: 'success', title, message });
+  // A plain message that is already on screen is not stacked again: ten taps at a limit are one message, not ten.
+  const say = useCallback(
+    (type: Toast['type'], title: string, message?: string, duration = 5000) => {
+      const toast: Toast = { id: newToastId(), type, title, message, duration };
+      setToasts(prev =>
+        prev.some(t => t.type === type && t.title === title && t.message === message)
+          ? prev
+          : [...prev, toast]
+      );
     },
-    [addToast]
+    []
+  );
+
+  const success = useCallback(
+    (title: string, message?: string) => say('success', title, message),
+    [say]
   );
 
   const error = useCallback(
-    (title: string, message?: string) => {
-      addToast({ type: 'error', title, message, duration: 8000 });
-    },
-    [addToast]
+    (title: string, message?: string) => say('error', title, message, 8000),
+    [say]
   );
 
   const warning = useCallback(
-    (title: string, message?: string) => {
-      addToast({ type: 'warning', title, message });
-    },
-    [addToast]
+    (title: string, message?: string) => say('warning', title, message),
+    [say]
   );
 
-  const info = useCallback(
-    (title: string, message?: string) => {
-      addToast({ type: 'info', title, message });
-    },
-    [addToast]
-  );
+  const info = useCallback((title: string, message?: string) => say('info', title, message), [say]);
 
   return (
     <ToastContext.Provider

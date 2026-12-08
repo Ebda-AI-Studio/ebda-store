@@ -234,6 +234,12 @@ const ALLOW: Record<string, AllowEntry> = {
     reason: 'provider payload from persisted order lines',
     reads: { createPayment: 3 },
   },
+  'services/delivery-summary.service.ts': {
+    category: 'unrelated',
+    reason:
+      'DELIVERY prices only (what the checkout resolver answers for a place), shown before the checkout; no product price is read and nothing is charged from here',
+    reads: { summarizeDelivery: 6 },
+  },
   'services/shipping-carrier.service.ts': {
     category: 'persisted',
     reason: 'declared value from persisted lines',

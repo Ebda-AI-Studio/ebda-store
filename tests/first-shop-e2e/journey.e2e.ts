@@ -1,7 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import { ADMIN, ar, mailTo, person, refusedCalls, sql } from './helpers';
-import { redUntilFixed } from './known-red';
 import receipt from './receipt.json';
 
 /** One new shop, walked in order by one merchant and one shopper. A step needs the one before it, so the file is serial. */
@@ -312,7 +311,7 @@ test('the shopper orders with cash on delivery and is asked for 300 + 45', async
   await expect(shopper).toHaveURL(/\/checkout\/success/);
   const slip = shopper.getByRole('region', { name: 'فاتورة الطلب' });
   await expect(slip.getByRole('status')).toContainText('الدفع عند الاستلام');
-  await expect(slip).toContainText(egp(45, 'الشحن'));
+  await expect(slip).toContainText(egp(45, 'التوصيل'));
   await expect(slip).toContainText(egp(345, 'الإجمالي'));
 });
 
@@ -487,7 +486,7 @@ test('a cash order with a coupon: 300 - 30 + 45 = 315 on shop, mail, order, invo
   await page.getByRole('button', { name: /^تأكيد الطلب · 315(\.00)? / }).click();
   await expect(page).toHaveURL(/\/checkout\/success/);
   const slip = page.getByRole('region', { name: 'فاتورة الطلب' });
-  await expect(slip).toContainText(egp(45, 'الشحن'));
+  await expect(slip).toContainText(egp(45, 'التوصيل'));
   await expect(slip).toContainText(egp(315, 'الإجمالي'));
   const number = await orderNumberOn(page);
   await page.context().close();
@@ -522,18 +521,14 @@ test('the product page, the cart, the checkout and the order show the same deliv
 }) => {
   const shown = { useInnerText: true }; // what is on the screen, not what is hidden in the page
   const page = await anotherShopper(browser);
-  await redUntilFixed('delivery-price-on-product', page, () =>
-    expect(
-      page.getByTestId('delivery-price'),
-      'the product page shows the delivery price'
-    ).toContainText(egp(45), shown)
-  );
+  await expect(
+    page.getByTestId('delivery-price'),
+    'the product page shows the delivery price'
+  ).toContainText(egp(45), shown);
   await toCart(page);
-  await redUntilFixed('delivery-price-in-cart', page, () =>
-    expect(page.getByRole('main'), 'the cart shows the delivery price').toContainText(
-      egp(45, 'الشحن'),
-      shown
-    )
+  await expect(page.getByRole('main'), 'the cart shows the delivery price').toContainText(
+    egp(45, 'الشحن'),
+    shown
   );
   // two answers of the server: one for the typed address, and the quote of the whole order beside the payment
   await toAddress(page, 'Laila', '01155555555');
@@ -550,7 +545,7 @@ test('the product page, the cart, the checkout and the order show the same deliv
   await page.getByRole('button', { name: /^تأكيد الطلب · 345(\.00)? / }).click();
   await expect(page).toHaveURL(/\/checkout\/success/);
   await expect(page.getByRole('region', { name: 'فاتورة الطلب' })).toContainText(
-    egp(45, 'الشحن'),
+    egp(45, 'التوصيل'),
     shown
   );
   await ownerOpensOrder(await orderNumberOn(page));

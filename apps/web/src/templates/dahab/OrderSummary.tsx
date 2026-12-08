@@ -17,6 +17,8 @@ export default function DahabOrderSummary({
   shipping = 0,
   freeShipping = false,
   shippingPending = false,
+  shippingText,
+  totalLabel,
   tax = 0,
   taxRatePercent = 0,
   taxIncludedInPrice = false,
@@ -89,7 +91,7 @@ export default function DahabOrderSummary({
           <dd className="tabular-nums text-foreground" style={typography?.price}>
             {shippingPending ? (
               <span className="text-muted-foreground">
-                {isRtl ? 'بيتحسب في الخطوة الجاية' : 'Calculated at checkout'}
+                {shippingText ?? (isRtl ? 'بيتحسب في الخطوة الجاية' : 'Calculated at checkout')}
               </span>
             ) : freeShipping ? (
               <span className="text-primary">{isRtl ? 'مجاني' : 'Free'}</span>
@@ -108,12 +110,12 @@ export default function DahabOrderSummary({
             </dd>
           </div>
         )}
-        <div className={cx(row, 'border-t border-border pt-4')}>
+        <div data-cart-total="" className={cx(row, 'border-t border-border pt-4')}>
           <dt
             className="text-base text-foreground"
             style={{ ...typography?.heading, ...totalColorStyle }}
           >
-            {isRtl ? 'الإجمالي' : 'Total'}
+            {totalLabel ?? (isRtl ? 'الإجمالي' : 'Total')}
           </dt>
           <dd
             className="text-xl tabular-nums text-primary"

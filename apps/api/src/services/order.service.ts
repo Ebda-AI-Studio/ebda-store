@@ -1479,6 +1479,8 @@ export class OrderService {
     // parity; disambiguates same-named areas across governorates).
     const shippingGovernorate = typeof addr.governorate === 'string' ? addr.governorate : undefined;
     let shipping = 0;
+    // Kept on the order: a 0 without a price is not "free", whatever the owner's prices are later.
+    let deliveryUnset = false;
     try {
       const result = await ShippingService.calculateShipping(
         storeId,
@@ -1498,6 +1500,7 @@ export class OrderService {
         );
       }
       shipping = result.freeShipping ? 0 : result.shippingCost;
+      deliveryUnset = !result.matched;
     } catch (err) {
       // The not-deliverable guard is a deliberate rejection — re-throw it so
       // the order is refused (don't swallow it into a 0-shipping fallback).
@@ -1601,6 +1604,7 @@ export class OrderService {
         // naturally with the store's own free-shipping threshold — whichever
         // zeros first wins, and both mean the customer pays no delivery fee.
         shipping = 0;
+        deliveryUnset = false;
       } else {
         couponDiscount = evalResult.discount;
       }
@@ -2197,6 +2201,7 @@ export class OrderService {
               // when VAT was collected under a VERIFIED profile (ruling TAX-2).
               ...frozenTaxInvoiceFields(activeTax),
               shipping,
+              deliveryUnset,
               codFee,
               taxableAmount,
               discount,
@@ -4659,6 +4664,7 @@ export class OrderService {
         ? (data.shippingAddress.governorate as string)
         : undefined;
     let shipping = 0;
+    let deliveryUnset = false; // kept on the order: no price was found and the merchant typed none
     try {
       // NOTE: this is the ADMIN manual-order path (createAdminOrder). Unlike
       // the customer checkout, it is intentionally NOT guarded against an
@@ -4671,6 +4677,7 @@ export class OrderService {
         shippingGovernorate
       );
       shipping = res.freeShipping ? 0 : res.shippingCost;
+      deliveryUnset = !res.matched;
     } catch (err) {
       // Ruling T01-SHIP-1: with no explicit override a failed lookup is refused, never booked as 0 shipping.
       // A negotiated `shippingOverride` does not need the lookup, so it may proceed.
@@ -4699,6 +4706,7 @@ export class OrderService {
     if (typeof data.shippingOverride === 'number') {
       const calculatedShipping = shipping;
       shipping = data.shippingOverride;
+      deliveryUnset = false;
       logger.info(
         { storeId, shippingOverride: data.shippingOverride, calculatedShipping },
         '[Admin-Order] shipping override applied'
@@ -4789,6 +4797,7 @@ export class OrderService {
       }
       if (appliedCoupon.type === 'free_shipping') {
         shipping = 0;
+        deliveryUnset = false;
       } else {
         couponDiscount = CouponService.adminOrderCouponDiscount(
           appliedCoupon,
@@ -4907,6 +4916,7 @@ export class OrderService {
           // when VAT was collected under a VERIFIED profile (ruling TAX-2).
           ...frozenTaxInvoiceFields(activeTax),
           shipping,
+          deliveryUnset,
           taxableAmount,
           discount: couponDiscount,
           total,
