@@ -52,7 +52,7 @@ const CUSTOMER_HIDDEN_AUDIT_ACTIONS = new Set<string>([
 import { InvoiceService } from '../services/invoice.service';
 import { hasPermission, requirePermission, type Role } from '../middleware/rbac';
 import { hasCapturedPayment } from '../services/order-refund-gating';
-import { auditLog, writeLimiter, exportLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter, exportLimiter } from '../middleware/security';
 import { getAuthUser } from '../utils/store-helpers';
 import { prisma } from '@ebda/database';
 import { inngest } from '../lib/inngest/client';
@@ -1327,6 +1327,7 @@ router.get(
   '/receipts/pending',
   ...adminMiddleware,
   requirePermission('orders:read'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const list = await receiptPendingList(req.params.storeId);

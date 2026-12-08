@@ -29,6 +29,7 @@ vi.mock('../src/middleware/security', async orig => ({
   ...(await orig<object>()),
   auditLog: vi.fn(async () => undefined),
   writeLimiter: (_q: Request, _s: Response, next: NextFunction) => next(),
+  adminReadLimiter: (_q: Request, _s: Response, next: NextFunction) => next(),
 }));
 vi.mock('../src/services/alerts.service', () => ({ sendAlert: vi.fn(async () => ({})) }));
 
