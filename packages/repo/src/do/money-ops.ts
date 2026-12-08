@@ -144,6 +144,7 @@ import {
   codMarkPaidOp,
   codReceiptRepairOp,
   codReceiptPendingOp,
+  codReceiptPendingListOp,
   codReceiptStaleCountOp,
   r2ReferencesOp,
   usageCountsOp,
@@ -255,6 +256,7 @@ export type MoneyOpName =
   | 'codMarkPaid'
   | 'codReceiptRepair'
   | 'codReceiptPending'
+  | 'codReceiptPendingList'
   | 'codReceiptStaleCount'
   | 'trialBalance'
   | 'refundOverchargeSweep'
@@ -413,6 +415,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'codMarkPaid',
   'codReceiptRepair',
   'codReceiptPending',
+  'codReceiptPendingList',
   'codReceiptStaleCount',
   'trialBalance',
   'refundOverchargeSweep',
@@ -1112,6 +1115,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
   codMarkPaid: (db, storeId, a) => codMarkPaidOp(db, storeId, a),
   codReceiptRepair: (db, storeId, a) => codReceiptRepairOp(db, storeId, a),
   codReceiptPending: (db, storeId, a) => codReceiptPendingOp(db, storeId, a),
+  codReceiptPendingList: (db, storeId, a) => codReceiptPendingListOp(db, storeId, a),
   codReceiptStaleCount: (db, storeId, a) => codReceiptStaleCountOp(db, storeId, a),
   usageCounts: (db, storeId, a) => usageCountsOp(db, storeId, a),
   /** Per-store analytics on the DO (Ruling NZ-AN-1): see `analytics-ops.ts`. */
