@@ -34,10 +34,10 @@ delivery are between you and the carrier, not Ebda Store. Connecting is only a c
 2. Paste each value. Every field has a **Where do I find this?** note that names the exact place in the
    carrier's dashboard. Secrets are saved encrypted and are never shown again: the page only shows
    "Saved ••••" and the last 4 characters.
-3. Press **Save**. Ebda Store immediately makes one harmless call to the carrier with your keys (the mode you
-   just saved); nothing is booked. You see **Connected**, **Credentials wrong** (check them and save again)
-   or **Carrier not reachable** (your keys are saved; try **Test connection** again later). **Test
-   connection** re-runs the check any time.
+3. Press **Save credentials**. Ebda Store immediately makes one harmless call to the carrier with your keys (the mode you
+   just saved); nothing is booked. You see "Connected: the carrier accepted your credentials", "The carrier rejected
+   these credentials" (check them and save again) or "Could not reach the carrier" (your keys are saved; try
+   **Test connection** again later). **Test connection** re-runs the check any time.
 4. Once the check passes, switch the carrier **on** and, if you use several, choose your **default**.
    Changing a key later turns the carrier off until it is checked again.
 5. Fill in your **pickup address** and the carrier's settings on the same card.
@@ -96,7 +96,7 @@ Mylerz portal. ShipBlu requests the pickup itself when the parcel is booked, so 
 - **Tracking:** ShipBlu has no push notifications, so Ebda Store checks your open parcels about every 30
   minutes.
 - **Cancel:** ShipBlu does not document a cancel call. Cancel the order in your ShipBlu dashboard, then
-  use **Force cancel** on the Ebda Store order to stop tracking it.
+  use **Cancel here anyway** on the Ebda Store order to stop tracking it.
 
 ## Mylerz
 
@@ -120,13 +120,13 @@ Mylerz portal. ShipBlu requests the pickup itself when the parcel is booked, so 
   tells you when an order needs cash collected.
 - **Tracking:** polled about every 30 minutes.
 - **Cancel:** Aramex's API has no "cancel shipment" call. Ask Aramex support (or use your Aramex portal)
-  to cancel, then use **Force cancel** on the Ebda Store order.
+  to cancel, then use **Cancel here anyway** on the Ebda Store order.
 
 ## If something goes wrong
 
 - **"The address could not be mapped":** the customer's governorate or area is not one the carrier
   recognises. Correct the order's address (governorate, then area) and press **Ship** again.
-- **"Credentials wrong" or "not reachable" on save:** the first means the carrier refused the keys (check them
+- **"The carrier rejected these credentials" or "Could not reach the carrier" on save:** the first means the carrier refused the keys (check them
   and save again), the second means the carrier did not answer (your keys are saved; press **Test connection**
   again later). Use manual delivery meanwhile.
 - **The carrier is not answering:** the order is untouched and booking is retried automatically.
