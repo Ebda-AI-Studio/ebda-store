@@ -482,7 +482,7 @@ export default function UsersPage() {
               >
                 <option value="store_admin">{t('roleStoreAdmins')}</option>
               </select>
-              <p id="invite-role-help" className="mt-1 text-xs text-muted-foreground">
+              <p id="invite-role-help" className="mt-1 text-sm text-muted-foreground">
                 {t('inviteRoleHelp')}
               </p>
               {inviteFieldErrors.role && (
