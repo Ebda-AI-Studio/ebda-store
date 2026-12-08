@@ -106,7 +106,7 @@ export const BASE_UNIT_PATHS = ['tests/unit'];
  */
 const WORKER_ENTRY = {
   'apps/web':
-    /^apps\/web\/((sentry-worker-entry|host-security-headers|demo-edge-cache|store-edge-cache|edge-build-id|edge-html-lang|csp-nonce-renew|locale-redirect-edge|company-host-route|ssr-client-address|resolve-unavailable-edge|resolve-miss-memo|suspended-store-edge)\.ts|src\/lib\/(demo-hosts|locale-paths)\.ts)$|^scripts\/ci\/(worker-startup-budget\.mjs|worker-startup-budget-web\.json)$/,
+    /^apps\/web\/((sentry-worker-entry|host-security-headers|demo-edge-cache|store-edge-cache|edge-build-id|edge-html-lang|csp-nonce-renew|locale-redirect-edge|localized-404-edge|company-host-route|ssr-client-address|resolve-unavailable-edge|resolve-miss-memo|suspended-store-edge)\.ts|src\/lib\/(demo-hosts|locale-paths)\.ts)$|^scripts\/ci\/(worker-startup-budget\.mjs|worker-startup-budget-web\.json)$/,
   'apps/status': /^apps\/status\/src\//,
   'apps/accounts': /^apps\/accounts\/src\//,
   // help content + capabilities are inputs of the git-ignored help corpus / registry the API bundle is built with (docs/plans/2026-11-24-help-corpus-build-time.md)
