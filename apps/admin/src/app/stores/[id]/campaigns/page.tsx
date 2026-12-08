@@ -215,7 +215,12 @@ export default function CampaignsListPage() {
                       {c.name}
                     </Button>
                     {lastErrorText(c.lastError) && (
-                      <p className="mt-0.5 text-xs text-destructive-ink">
+                      // its own direction: the cell follows the campaign's name, which can be in the other language
+                      <p
+                        className="mt-0.5 text-start text-sm text-destructive-ink"
+                        dir={isRtl ? 'rtl' : 'ltr'}
+                        data-testid="campaign-stopped"
+                      >
                         {lastErrorText(c.lastError)}
                       </p>
                     )}
