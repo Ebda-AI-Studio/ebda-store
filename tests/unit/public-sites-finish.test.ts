@@ -95,13 +95,10 @@ describe('targets and long names', () => {
   });
   it('links that stand alone on ebda.app pages are 44px high, and the legal contents end above the cookie bar', () => {
     const g = css('apps/marketing/src/app/globals.css');
-    for (const s of [
-      '.legal-toc a',
-      '.legal-back a',
-      '#s-more li a',
-      '.office a',
-      '.credit-list a',
-    ])
+    // the contents list's own styles load with the legal pages only (legal-toc.css)
+    const toc = css('apps/marketing/src/app/legal-toc.css');
+    expect(rule(toc, '.legal-toc a')).toContain('min-height: 44px');
+    for (const s of ['.legal-back a', '#s-more li a', '.office a', '.credit-list a'])
       expect([s, rule(g, s).includes('min-height: 44px')]).toEqual([s, true]);
     expect(rule(g, '.legal-toc')).toContain('--ebda-consent-h');
   });

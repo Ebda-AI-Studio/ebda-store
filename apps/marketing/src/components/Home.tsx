@@ -19,8 +19,10 @@ import {
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { JsonLd } from './JsonLd';
-import { Reveal, ScrollFx, StoryScroll } from './Motion';
+import { Reveal, ScrollFx } from './Motion';
+import { Notice } from './Notice';
 import { StickyCta } from './StickyCta';
+import { StoryPlay } from './StoryPlay';
 import { LooksShowcase } from './LooksShowcase';
 import { BillingToggle } from './BillingToggle';
 import { Phone } from './Devices';
@@ -90,15 +92,7 @@ export function Home({ locale }: { locale: Locale }) {
       )
     : 0;
   const renderers: Record<SectionId, () => React.ReactNode> = {
-    story: () => (
-      <StoryScroll
-        title={c.story.title}
-        steps={c.story.steps}
-        toasts={c.story.toasts}
-        phoneLabel={c.story.phoneLabel}
-        sampleNote={c.hero.sampleNote}
-      />
-    ),
+    story: () => <StoryPlay copy={c.story} sampleNote={c.hero.sampleNote} />,
     looks: () => (
       <Section id="looks" title={c.looks.title} className="looks">
         <p className="lead">{c.looks.lead}</p>
@@ -107,7 +101,12 @@ export function Home({ locale }: { locale: Locale }) {
     ),
     features: () => (
       <Section id="features" title={c.features.title}>
-        <FeatureVisuals copy={c.features.hero} locale={locale} sampleNote={c.hero.sampleNote} />
+        <FeatureVisuals
+          copy={c.features.hero}
+          locale={locale}
+          sampleNote={c.hero.sampleNote}
+          notice={c.story}
+        />
         <HomeCapabilities locale={locale} />
       </Section>
     ),
@@ -155,7 +154,12 @@ export function Home({ locale }: { locale: Locale }) {
                   className={`btn ${p.id === 'growth' ? 'btn-primary' : 'btn-ghost'}`}
                   data-plan-cta={p.id}
                 >
-                  {c.pricing.planCta.replace('{plan}', p.name[locale])}
+                  {
+                    // "باقة النمو" is a noun pair; "الأساسية" is an adjective, so it reads "بالباقة الأساسية"
+                    locale === 'ar' && p.name.ar.endsWith('ية')
+                      ? c.pricing.planCta.replace('بباقة {plan}', `بالباقة ${p.name.ar}`)
+                      : c.pricing.planCta.replace('{plan}', p.name[locale])
+                  }
                 </SiteLink>
                 <SiteLink
                   href={`${SIGNUP_URL}?plan=${p.id}&interval=year`}
@@ -335,20 +339,15 @@ export function Home({ locale }: { locale: Locale }) {
               </Phone>
               <ol className="ebda-events" aria-label={c.hero.eventsLabel}>
                 {c.hero.events.map((e, i) => (
-                  <li
+                  <Notice
                     key={e.d}
-                    data-ev="order"
-                    data-side={i % 2 === 0 ? 'l' : 'r'}
-                    style={{ '--i': i } as React.CSSProperties}
-                  >
-                    <img src="/icon-192.png" width={30} height={30} alt="" loading="lazy" />
-                    <div>
-                      <b>{e.t}</b>
-                      <span>
-                        {e.d.split(' — ')[0]} — <bdi>{e.d.split(' — ')[1]}</bdi>
-                      </span>
-                    </div>
-                  </li>
+                    app={c.story.app}
+                    now={c.story.now}
+                    title={e.t}
+                    line={e.d}
+                    i={i}
+                    side={i % 2 === 0 ? 'l' : 'r'}
+                  />
                 ))}
               </ol>
             </div>

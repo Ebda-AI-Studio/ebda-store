@@ -77,8 +77,10 @@
 /en/for/food /en/for/food/ 308
 /for/jewellery /for/jewellery/ 308
 /en/for/jewellery /en/for/jewellery/ 308
-/about /about/ 308
-/en/about /en/about/ 308
+/about https://ebdaaistudio.com/about/ 301
+/about/ https://ebdaaistudio.com/about/ 301
+/en/about https://ebdaaistudio.com/en/about/ 301
+/en/about/ https://ebdaaistudio.com/en/about/ 301
 /contact /contact/ 308
 /en/contact /en/contact/ 308
 /credits /credits/ 308
@@ -155,8 +157,8 @@
 # The store apps use an /ar locale prefix and the /for hub never existed; the policy slugs below are the common English guesses.
 # QA-71: /ar/<page> is the same page as /<page>/ (Arabic is the default). Each page is listed with its slash:
 # a slash-less target would be slashed by the edge with a SECOND hop (301 -> /terms -> 307 -> /terms/), so this is ONE 308 hop.
-/ar/about /about/ 308
-/ar/about/ /about/ 308
+/ar/about https://ebdaaistudio.com/about/ 301
+/ar/about/ https://ebdaaistudio.com/about/ 301
 /ar/acceptable-use /acceptable-use/ 308
 /ar/acceptable-use/ /acceptable-use/ 308
 /ar/contact /contact/ 308
@@ -191,14 +193,16 @@
 /for/ /#looks 301
 /en/for /en/#looks 301
 /en/for/ /en/#looks 301
-/about-us /about/ 301
+/about-us https://ebdaaistudio.com/about/ 301
+/about-us/ https://ebdaaistudio.com/about/ 301
 /contact-us /contact/ 301
 /privacy-policy /privacy/ 301
 /terms-of-service /terms/ 301
 /terms-and-conditions /terms/ 301
 /refund-policy /refund/ 301
 /returns /refund/ 301
-/en/about-us /en/about/ 301
+/en/about-us https://ebdaaistudio.com/en/about/ 301
+/en/about-us/ https://ebdaaistudio.com/en/about/ 301
 /en/contact-us /en/contact/ 301
 /en/privacy-policy /en/privacy/ 301
 /en/terms-of-service /en/terms/ 301
@@ -259,7 +263,8 @@
 /ar/status/ https://status.ebda.app/ 301
 /ar/studio / 301
 /ar/studio/ / 301
-/ar/about-us /about/ 301
+/ar/about-us https://ebdaaistudio.com/about/ 301
+/ar/about-us/ https://ebdaaistudio.com/about/ 301
 /ar/contact-us /contact/ 301
 /ar/privacy-policy /privacy/ 301
 /ar/terms-of-service /terms/ 301

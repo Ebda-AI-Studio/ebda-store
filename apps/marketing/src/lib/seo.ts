@@ -37,6 +37,7 @@ const productAlt = (locale: Locale) =>
  * (ebda.app, by Ebda AI Studio) from being confused with other "Ebda" sites. The product name leads
  * (ruling PRODUCT-NAME-1); the studio is named as the maker, never as the last word of a title.
  */
+// pq-allow(unused-export): test seam, imported by tests/unit/marketing-capabilities.test.tsx
 export const brandLine = () =>
   `${BRAND.product.nameEn} — ${BRAND.product.nameAr}, by ${BRAND.company.shortNameEn} (${BRAND.domains.marketing})`;
 
@@ -262,6 +263,7 @@ export function jsonLd(
  * JSON-LD of the Ebda AI Studio home (Ruling MKT-HOME-1): the studio is the Organization and the WebSite; each product is
  * its own entity under it (the same ids as on the product pages).
  */
+// pq-allow(unused-export): test seam, imported by tests/unit/studio-nav-footer.test.tsx and two more
 export function studioJsonLd(locale: Locale) {
   const org = ORGANIZATION_ID;
   const c = COPY[locale];

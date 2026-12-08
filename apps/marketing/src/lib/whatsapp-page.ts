@@ -155,7 +155,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
       },
       {
         t: 'لسه معندكش متجر',
-        p: `اعمل حساب في ${AR} لوحده. أسئلة المبيعات والكوبونات محتاجة متجر على ${STORE_AR}.`,
+        p: `كلّمنا على واتساب ونفتحلك حساب في ${AR} لوحده. أسئلة المبيعات والكوبونات محتاجة متجر على ${STORE_AR}.`,
       },
     ],
     pricing: {
@@ -294,7 +294,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
       },
       {
         t: 'You have no shop yet',
-        p: `Create an account for ${EN} alone. Questions about sales and coupons need a shop on ${STORE_EN}.`,
+        p: `Message us on WhatsApp and we open an account for ${EN} alone. Questions about sales and coupons need a shop on ${STORE_EN}.`,
       },
     ],
     pricing: {

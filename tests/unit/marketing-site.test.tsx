@@ -9,7 +9,6 @@ import path from 'node:path';
 import { BRAND, productBar } from '../../packages/shared/src/brand';
 import { Home } from '../../apps/marketing/src/components/Home';
 import { LegalPage } from '../../apps/marketing/src/components/LegalPage';
-import { AboutPage } from '../../apps/marketing/src/components/AboutPage';
 import sitemap from '../../apps/marketing/src/app/sitemap';
 import { pageMetadata, jsonLd } from '../../apps/marketing/src/lib/seo';
 import { PLANS, PRICING_PUBLISHED } from '../../apps/marketing/src/lib/plans';
@@ -169,10 +168,11 @@ describe('marketing hero and structure', () => {
       expect(hero).toMatch(/data-sample-label="">(مثال توضيحي|Example only)/);
       // the product's own new-order push notifications around the phone: three at most, the admin's wording («طلب جديد» / "New order", then
       // "<number> من <customer> — <total> EGP"), no AI-job chips and no parcel chip (the "feels AI-made" pass)
-      expect(hero.match(/<li [^>]*data-ev="order"/g)).toHaveLength(3);
+      // (NOTICE-ONE-LOOK-1: the one foundation `.ebda-notice`, "<customer> · <total>" under the title; no AI-job chip)
+      expect(hero.match(/<li class="ebda-notice"/g)).toHaveLength(3);
       expect(hero).not.toContain('data-ev="ai"');
       expect(hero).toMatch(
-        /(طلب جديد|New order)<\/b><span>#\d+ (من|from) [^<]+ — <bdi>(EGP \d{1,3}(,\d{3})*|\d{1,3}(,\d{3})* ج\.م)<\/bdi>/
+        /(طلب جديد|New order)<\/b><span>[^<]+ · (EGP \d{1,3}(,\d{3})*|\d{1,3}(,\d{3})* ج\.م)<\/span>/
       );
       // the phone image is the largest paint: eager and high priority, with its size (no layout shift)
       expect(hero).toMatch(/<img [^>]*loading="eager"/);
@@ -224,7 +224,7 @@ describe('marketing hero and structure', () => {
   it('shows the looks picker: 5 template tabs, Qamar rendered, every phone labelled illustrative', () => {
     for (const [html, badge, lang] of [
       [ar, 'مثال توضيحي', 'ar'],
-      [en, 'Example only', 'en'],
+      [en, 'Example only, Arabic store', 'en'],
     ] as const) {
       const s = html.match(/<section id="looks".*?<section id="features"/s)![0];
       expect(s.match(/role="tab"/g)).toHaveLength(5);
@@ -312,6 +312,8 @@ describe('marketing honesty', () => {
     }
     expect(section(en)).toContain('Start with Growth');
     expect(section(ar)).toContain('ابدأ بباقة النمو');
+    expect(section(ar)).toContain('ابدأ بالباقة الأساسية');
+    expect(section(ar)).not.toContain('بباقة الأساسية');
   });
   it('the strap under the hero names only providers a merchant can switch on today, in two quiet rows that never move (MKT-PROVIDER-STRIP-2, replacing MKT-NO-PROVIDER-STRIP-1 of 2026-11-30); no "coming soon" in pricing', () => {
     // the old separate payments section and its /logos/ rail stay gone; the strap is one block inside the night hero
@@ -379,13 +381,6 @@ describe('marketing honesty', () => {
     expect(s).toContain('EGP 89,910');
   });
   it('footer ownership line, studio credit and Western digits everywhere', () => {
-    // the studio's line moved off the home page to /about (MKT-1); the footer carries a one-line credit
-    expect(renderToStaticMarkup(<AboutPage locale="ar" />)).toContain(
-      'ابدأ ستوديو للذكاء الاصطناعي — بابك لبدء مشروعك.'
-    );
-    expect(renderToStaticMarkup(<AboutPage locale="en" />)).toContain(
-      'Ebda AI Studio — Your doorway to starting your business.'
-    );
     // one footer on every page: the studio's brand column and a (c) line, never a per-product ownership sentence
     const year = new Date().getUTCFullYear();
     expect(en).toContain(`© ${year} Ebda AI Studio. All rights reserved.`);
@@ -529,31 +524,36 @@ describe('marketing honesty', () => {
     expect(org).not.toHaveProperty('parentOrganization');
     expect(JSON.stringify(org)).not.toMatch(/whisky/i);
   });
-  it('the about page carries the company line, the story and both contact addresses', () => {
-    for (const l of ['ar', 'en'] as const) {
-      const html = renderToStaticMarkup(<AboutPage locale={l} />);
-      // a STUDIO page: AI and software, the two products with their names, one account (not a Store page)
-      expect(html).toContain(
-        l === 'en'
-          ? 'an Egyptian studio for AI and software'
-          : 'شركة مصرية للذكاء الاصطناعي والبرمجيات'
-      );
-      expect(html).toMatch(l === 'en' ? /One account opens both/ : /حساب واحد يفتح الاتنين/);
-      expect(html).not.toMatch(/href="(\/en)?\/store/);
-      expect(html).toContain(l === 'en' ? 'href="/en/whatsapp' : 'href="/whatsapp');
-      // the legal entity is one small line linking to the legal notice, not in the hero
-      expect(html).toContain(l === 'en' ? BRAND.company.legalNameEn : BRAND.company.legalNameAr);
-      expect(html.indexOf('ab-legal')).toBeGreaterThan(html.indexOf('ab-hero') + 1000);
-      expect(html).toContain('ahlan@ebda.app');
-      expect(html).toContain('security@ebda.app');
-      expect(html).toContain('+20 151 419 1411');
-      expect(html).not.toMatch(/whisky/i);
-    }
-  });
-  it('the about page is in the sitemap for both locales', () => {
+  it('the about page is on the company site only (DOMAIN-SPLIT-CLEAN-1): no route here, not in the sitemap, every old form is one hop away', () => {
     const urls = sitemap().map(e => e.url);
-    expect(urls).toContain('https://ebda.app/about/');
-    expect(urls).toContain('https://ebda.app/en/about/');
+    expect(urls.filter(u => /\/about\/?$/.test(u))).toEqual([]);
+    expect(existsSync(path.join(process.cwd(), 'apps/marketing/src/app/(ar)/about'))).toBe(false);
+    expect(existsSync(path.join(process.cwd(), 'apps/marketing/src/app/(en)/en/about'))).toBe(
+      false
+    );
+    const redirects = readFileSync(
+      path.join(process.cwd(), 'apps/marketing/public/_redirects'),
+      'utf8'
+    );
+    const target = (from: string) =>
+      redirects
+        .split('\n')
+        .find(l => l.split(/\s+/)[0] === from)
+        ?.split(/\s+/);
+    const company = `https://${BRAND.hosts.company}`;
+    for (const from of [
+      '/about',
+      '/about/',
+      '/ar/about',
+      '/ar/about/',
+      '/about-us',
+      '/about-us/',
+      '/ar/about-us',
+      '/ar/about-us/',
+    ])
+      expect(target(from), from).toEqual([from, `${company}/about/`, '301']);
+    for (const from of ['/en/about', '/en/about/', '/en/about-us', '/en/about-us/'])
+      expect(target(from), from).toEqual([from, `${company}/en/about/`, '301']);
   });
   it('shows no named merchant or invented quote until one has a live store', () => {
     expect(en).not.toContain('data-testid="first-merchant"');

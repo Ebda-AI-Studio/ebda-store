@@ -406,7 +406,9 @@ html[lang='en'] .wm-name {
 .nav-links a {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-height: 44px;
+  min-width: 44px; /* a short word ("FAQ", "Help") is still a 44 px target */
   color: var(--fg);
   text-decoration: none;
   padding: 6px 2px;
@@ -429,6 +431,7 @@ html[lang='en'] .wm-name {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+  min-width: 44px;
   color: var(--fg);
   text-decoration: none;
   padding: 6px 4px;
@@ -835,144 +838,16 @@ html[lang='ar'] .hero-sub {
   background: #0d0e0f;
 }
 
-/* ---------- story: the store assembles in a phone as you scroll ----------
-   Scroll-linked (Ruling MKT-STORY-1): Motion.tsx writes ONE number, --p (0..1 across the pinned stretch), and
-   everything below is a calc() of it that lands on opacity and transform only (compositor-only: no layout, no
-   paint beyond the layers). Beats: 0-.14 the phone rises and levels; frames crossfade at .30 / .50 / .70; the
-   order notifications arrive from .78. No transitions: the scroll IS the clock.
-   The DEFAULT below is the static finished store in normal flow (--p: 1): that is what no-JS, reduced-motion and
-   browsers without the `scripting` media feature get. Only `(scripting: enabled)` + no-preference pins and scrubs. */
-.story {
-  position: relative;
-  --p: 1;
+/* ---------- the picture on a phone's screen (the hero; the story has its own file, story.css) ---------- */
+.story-screen {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
 }
-.story-sticky {
-  padding-block: clamp(72px, 11vw, 132px);
-}
-@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
-  .story {
-    --p: 0;
-    height: max(
-      110vh,
-      960px
-    ); /* approved audit S8 had ~1,200px for the four steps (was 260vh); the tidy pass: 960px */
-  }
-  .story-sticky {
-    position: sticky;
-    top: var(--sticky-h); /* pins UNDER the header (and product bar), never beneath it */
-    height: calc(100svh - var(--sticky-h));
-    padding-block: 24px;
-    display: flex;
-    align-items: flex-start;
-    overflow: hidden;
-  }
-}
-.story-grid {
-  display: grid;
-  gap: 20px;
-  align-items: center;
-  width: 100%;
-}
-.story h2 {
-  font-size: clamp(1.9rem, 5.2vw, 3.4rem);
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.025em;
-  max-width: 14ch;
-  margin-bottom: 24px;
-  text-wrap: balance;
-}
-html[lang='ar'] .story h2 {
-  letter-spacing: 0;
-  line-height: 1.4;
-}
-.story-steps {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: 16px;
-}
-.story-steps li {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: 14px;
-  align-items: baseline;
-  color: var(--fg);
-}
-.story-steps li::before {
-  content: attr(data-n);
-  min-width: 1ch;
-  color: var(--accent-text);
-  font-family: var(--font-sans);
-  font-size: 1.5em;
-  font-weight: 400;
-  line-height: 1;
-  grid-row: 1 / span 2;
-}
-/* each line is "active" between --s and --e; the old line is gone (e+0.01) before the next arrives (s+0.01), so two never overlap */
-.story-steps li:nth-child(1) {
-  --s: -0.2;
-  --e: 0.28;
-}
-.story-steps li:nth-child(2) {
-  --s: 0.27;
-  --e: 0.48;
-}
-.story-steps li:nth-child(3) {
-  --s: 0.47;
-  --e: 0.68;
-}
-.story-steps li:nth-child(4) {
-  --s: 0.67;
-  --e: 1.1;
-}
-@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
-  .story-steps li {
-    --act: calc(
-      clamp(0, calc((var(--p) - var(--s) - 0.01) / 0.03), 1) *
-        (1 - clamp(0, calc((var(--p) - var(--e) + 0.02) / 0.03), 1))
-    );
-    opacity: calc(
-      0.62 + 0.38 * var(--act)
-    ); /* inactive steps stay >= 4.5:1 (AA, Ruling A11Y-WINS-1); 0.38 measured below it */
-    transform: translateY(calc((1 - var(--act)) * 8px));
-    will-change: opacity, transform;
-  }
-  /* the dimmed (inactive) steps blend with the canvas, so their small text uses the full ink: muted ink at 62% fails AA.
-     `.story .` outranks the later plain `.story-step-d { color: muted }` rule, which was silently winning (axe 2.78:1 on /en/). */
-  .story .story-step-d {
-    color: var(--fg);
-  }
-}
-.story-stage {
-  position: relative;
-  display: grid;
-  place-items: center;
-  perspective: 1400px;
-}
-/* one frame per step, stacked: each later frame fades in over the one beneath it as --p crosses its mark */
-.story-frame,
 .hero-frame {
   position: absolute;
   inset: 0;
-  opacity: 1;
 }
-.story-frame[data-f='2'] {
-  --t: 0.27;
-}
-.story-frame[data-f='3'] {
-  --t: 0.47;
-}
-.story-frame[data-f='4'] {
-  --t: 0.67;
-}
-.story-frame:not([data-f='1']) {
-  /* never exactly 0: a layer at 1% is invisible but is painted and decoded up front, so the first crossfade to it is a pure composite */
-  opacity: clamp(0.01, calc((var(--p) - var(--t)) / 0.06), 1);
-  will-change: opacity;
-}
-.story-frame img,
 .hero-frame img {
   display: block;
   width: 100%;
@@ -980,137 +855,21 @@ html[lang='ar'] .story h2 {
   object-fit: cover;
   object-position: top center;
 }
-.story-phone {
-  --w: min(300px, 70vw);
-}
-@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
-  .story-phone {
-    --w: min(300px, 62vw, calc((100svh - var(--sticky-h) - 195px) / 2.07));
-    --in: clamp(0, calc(var(--p) / 0.14), 1);
-    transform: translateY(calc((1 - var(--in)) * 70px + var(--p) * -12px))
-      rotateX(calc((1 - var(--in)) * 10deg)) scale(calc(0.94 + 0.06 * var(--in)));
-    will-change: transform;
-  }
-}
-.story-screen {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-}
-.story-toasts {
-  position: absolute;
-  top: calc(var(--w) * 0.11);
-  inset-inline: 4%;
-  z-index: 8;
-  display: grid;
-  gap: 0.45em;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  /* 12px floor (Ruling MKT-IMPECCABLE-3): the phone scales, the notification text must stay legible (sub-line 11px) */
-  font-size: max(12px, calc(var(--w) * 0.04));
-}
-.story-toast {
-  --tt: clamp(0, calc((var(--p) - (0.78 + var(--i) * 0.045)) / 0.06), 1);
-  display: flex;
-  align-items: center;
-  gap: 0.7em;
-  padding: 0.7em 0.8em;
-  border-radius: 1.2em;
-  background: rgba(
-    28,
-    28,
-    30,
-    0.96
-  ); /* opaque enough that no backdrop blur is needed: a blur re-rasterised every scroll tick (51-60ms long task at 4x CPU throttle) */
-  color: #fff;
-  line-height: 1.3;
-  border: 1px solid rgba(255, 255, 255, 0.12); /* no big blurred shadow: it was re-rasterised on every toast step */
-  contain: layout paint;
-  /* each arrives a beat after the one before it, driven by --p like everything else */
-  transform: translateY(calc((1 - var(--tt)) * -140%)) scale(calc(0.96 + 0.04 * var(--tt)));
-  opacity: max(
-    0.01,
-    var(--tt)
-  ); /* painted up front at 1% (see .story-frame), so a toast arriving is a composite, not a first raster */
-  will-change: transform, opacity;
-}
-.toast-mark {
-  flex: none;
-  width: 2.3em;
-  height: 2.3em;
-  border-radius: 0.65em;
-  position: relative;
-  background: var(--night);
-  box-shadow: inset 0 0 0 1px rgba(203, 168, 115, 0.6);
-}
-.toast-mark::after {
-  content: '';
-  position: absolute;
-  inset: 38% 28% 20%;
-  border-radius: 50%;
-  background: var(--lift);
-}
-.story-toast strong,
-.story-toast span span {
-  display: block;
-}
-.story-toast span span {
-  opacity: 0.8;
-  font-size: max(
-    var(--text-min),
-    0.92em
-  ); /* the sub-line was 11.04px in the 300px phone: 12px floor */
-}
-@media (min-width: 900px) {
-  .story-grid {
-    grid-template-columns: 1fr 1fr;
-    gap: 48px;
-  }
-}
-@media (max-width: 899px) and (scripting: enabled) and (prefers-reduced-motion: no-preference) {
-  .story .story-grid {
-    grid-template-rows: auto 1fr;
-    height: 100%;
-    align-content: center;
-  }
-  .story h2 {
-    font-size: 1.6rem;
-    margin-bottom: 8px;
-  }
-  /* one line at a time: all four share a cell and cross-fade with --act */
-  .story .story-steps {
-    display: grid;
-  }
-  .story .story-steps li {
-    grid-area: 1 / 1;
-    opacity: var(--act);
-  }
-}
-
-.story-step-t {
-  grid-column: 2;
-  font-size: clamp(1.15rem, 2.2vw, 1.5rem);
-  font-weight: 600;
-  line-height: 1.4;
-}
-.story-step-d {
-  grid-column: 2;
-  color: var(--muted);
-  font-size: 1rem;
-  line-height: 1.6;
-}
-@media (prefers-reduced-motion: reduce) {
-  .story-phone {
-    transform: none;
-  }
-}
 
 /* ---------- looks: pick a template, then one of its three looks, in phones ---------- */
 .looks {
   /* off-screen until scrolled near: skips style/layout of the inlined first template at load */
   content-visibility: auto;
   contain-intrinsic-size: auto 1700px;
+}
+/* The placeholder height is the laid-out height (measured), so the idle un-skip moves nothing on a phone. */
+@media (max-width: 520px) {
+  .looks {
+    contain-intrinsic-size: auto 1385px;
+  }
+  .looks:lang(en) {
+    contain-intrinsic-size: auto 1496px;
+  }
 }
 .looks[data-warm] {
   content-visibility: visible;
@@ -1515,61 +1274,9 @@ html[lang='ar'] .story h2 {
   font-weight: 600;
 }
 .fx-push {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
   max-width: 17rem;
   justify-self: end;
 }
-.fx-push-mark {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--gold);
-}
-.fx-push strong {
-  display: block;
-}
-.fx-push span {
-  color: #575c5d;
-}
-.feature-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: 1px;
-  background: var(--line);
-  border: 1px solid var(--line);
-}
-@media (min-width: 760px) {
-  .feature-list {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-@media (min-width: 1040px) {
-  .feature-list {
-    grid-template-columns: repeat(3, 1fr);
-  }
-}
-.feature-list li {
-  padding: 24px;
-  background: var(--canvas);
-}
-.feature-list + .lead {
-  margin-top: 40px;
-}
-.feature-list h3 {
-  font-size: 1.3rem;
-  margin-bottom: 4px;
-}
-.feature-list p {
-  color: var(--muted);
-  margin: 0;
-}
-
 /* pricing cards rise in, staggered, once they scroll into view (visible without it) */
 @media (prefers-reduced-motion: no-preference) {
   .plans-wrap.in .plan {
@@ -1888,32 +1595,7 @@ html[lang='ar'] .legal-head h1 {
     overflow: auto;
   }
 }
-.legal-toc-h {
-  font-weight: 600;
-  margin-bottom: 10px;
-}
-.legal-toc ol {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: 2px;
-}
-.legal-toc a {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  color: var(--muted);
-  text-decoration: none;
-  font-size: 0.93rem;
-  line-height: 1.5;
-}
-.legal-toc a:hover {
-  color: var(--fg);
-  background: var(--panel);
-}
+
 .legal-doc {
   max-width: 68ch;
 }
@@ -2048,17 +1730,6 @@ html[lang='ar'] .legal-doc p {
   color: var(--muted);
 }
 
-/* ---------- 404 ---------- */
-.not-found {
-  min-height: 60svh;
-  padding-block: clamp(48px, 9vw, 112px);
-}
-.nf-body {
-  display: grid;
-  gap: 48px 64px;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-}
 /* the free setup line under a main button: one sentence and its WhatsApp link, a 44px target */
 .setup-help {
   margin: 12px 0 0;
@@ -2075,121 +1746,7 @@ html[lang='ar'] .legal-doc p {
   color: var(--accent-text);
   text-underline-offset: 4px;
 }
-.nf-main h1 {
-  font-size: clamp(1.9rem, 5vw, 3rem);
-  font-weight: 600;
-  line-height: 1.3;
-  text-wrap: balance;
-  margin: 0 0 12px;
-}
-.nf-main .lead {
-  margin: 0 0 28px;
-}
-.nf-search {
-  position: relative;
-  display: flex;
-  gap: 10px;
-  max-inline-size: 640px;
-}
-.nf-search input {
-  flex: 1;
-  min-inline-size: 0;
-  block-size: 52px;
-  padding-inline: 18px;
-  border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  background: var(--panel);
-  color: var(--fg);
-  font: inherit;
-}
-.nf-search input:focus-visible {
-  outline: 2px solid var(--accent-text);
-  outline-offset: 2px;
-}
-.nf-search button {
-  block-size: 52px;
-  padding-inline: 22px;
-  border: 0;
-  border-radius: 14px;
-  background: var(--gold);
-  color: var(--night);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.nf-map {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 28px 32px;
-}
-.nf-map h2 {
-  margin: 0 0 10px;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--muted);
-}
-.nf-map ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.nf-map a {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-}
-.nf-phone {
-  display: grid;
-  justify-items: center;
-  gap: 10px;
-  color: var(--muted);
-  text-decoration: none;
-  font-size: 0.9rem;
-}
-.nf-phone-frame {
-  --w: 132px;
-  transition: translate 0.4s var(--ease);
-}
-.nf-phone:hover .nf-phone-frame,
-.nf-phone:focus-visible .nf-phone-frame {
-  translate: 0 -6px;
-}
-.nf-phone img {
-  display: block;
-  inline-size: 100%;
-  block-size: 100%;
-  object-fit: cover;
-}
-@media (prefers-reduced-motion: reduce) {
-  .nf-phone-frame {
-    transition: none;
-  }
-  .nf-phone:hover .nf-phone-frame,
-  .nf-phone:focus-visible .nf-phone-frame {
-    translate: none;
-  }
-}
-@media (min-width: 900px) {
-  .nf-body {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .nf-map {
-    grid-column: 1;
-  }
-  .nf-phone {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-  }
-}
-@media (max-width: 520px) {
-  .nf-search {
-    flex-direction: column;
-  }
-  /* in a column, flex: 1 would set the height, not the width */
-  .nf-search input {
-    flex: none;
-  }
-}
+
 .ta-list,
 .ta-note {
   position: absolute;
@@ -2255,55 +1812,10 @@ html[lang='ar'] .legal-doc p {
     font-size: 0.9rem;
   }
 }
-.not-found h1 {
-  line-height: 1.4;
-  margin-bottom: 12px;
-}
-
-/* ---------- about page: the studio's line ---------- */
-.about-line {
-  margin: 12px 0 0;
-  font-weight: 600;
-  color: var(--accent-text);
-}
 
 /* ---------- footer ownership line ---------- */
 
 /* /credits: one card per third-party model */
-.credit-list {
-  list-style: none;
-  margin: 18px 0 0;
-  padding: 0;
-  display: grid;
-  gap: 16px;
-}
-.credit-list li {
-  padding: 16px 18px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-}
-.credit-list h3 {
-  margin: 0 0 8px;
-  font-size: 1.1rem;
-}
-.credit-list dl {
-  margin: 0;
-  display: grid;
-  gap: 6px;
-}
-.credit-list dl div {
-  display: grid;
-  grid-template-columns: minmax(84px, 130px) 1fr;
-  gap: 12px;
-}
-.credit-list dt {
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-.credit-list dd {
-  margin: 0;
-}
 
 /* ---------- capabilities (home section + /features) ---------- */
 .cap-grid {
@@ -2608,8 +2120,7 @@ html[lang='ar'] :is(.lead, .hero-sub, .page-sec p, .faq p) {
 /* ---------- Night band = `.band-dark` (chrome.css; Rulings BRAND-TECH-1, MKT-DESIGN-V2): a flat deep ground for the product UI ----------
    One or two per page, never the whole page. Flat colour only: no grid, glow, noise or gradient. The band re-points the shared
    neutrals so every component inside keeps using --fg/--muted/--line. Gold is colour here (Ruling METAL-1), never a pattern. */
-.band-dark .btn-ghost,
-.band-dark .btn-outline {
+.band-dark .btn-ghost {
   color: var(--fg);
   border-color: var(--line-strong);
 }
@@ -2689,13 +2200,6 @@ html[lang='ar'] :is(.lead, .hero-sub, .page-sec p, .faq p) {
       animation-timeline: view();
       animation-range: entry calc(min(var(--i, 0), 4) * 6%) entry
         calc(50% + min(var(--i, 0), 4) * 6%);
-    }
-    @media (scripting: enabled) {
-      .story {
-        animation: story-p linear both;
-        animation-timeline: view();
-        animation-range: cover calc(100svh - var(--sticky-h)) cover calc(100% - 100svh);
-      }
     }
   }
   @supports not (animation-timeline: view()) {
@@ -2944,22 +2448,4 @@ li {
 }
 #pricing[data-billing='year'] [data-bill='month'] {
   display: none;
-}
-
-/* the story's --p on the scroll timeline (browsers with `animation-timeline: view()`; the others get --p from StoryScroll's rAF fallback).
-   Registered as a number so it interpolates; it lives on .story and inherits to the frames, phone, steps and toasts, which turn it into opacity and
-   transform only. The range is the pinned stretch: from the story's top reaching the pinned header (cover 100svh - --sticky-h) to its bottom
-   reaching the viewport bottom (cover 100% - 100svh), whatever the story's height is. Reduced motion / no JS = the finished store in flow (--p: 1). */
-@property --p {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 1;
-}
-@keyframes story-p {
-  from {
-    --p: 0;
-  }
-  to {
-    --p: 1;
-  }
 }

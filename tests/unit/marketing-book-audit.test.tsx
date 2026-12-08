@@ -7,7 +7,6 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { chatStart, WHATSAPP_PACKAGES } from '../../packages/shared/src/brand';
-import { AboutPage } from '../../apps/marketing/src/components/AboutPage';
 import { CompareHub } from '../../apps/marketing/src/components/CompareHub';
 import { ComparePage } from '../../apps/marketing/src/components/ComparePage';
 import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
@@ -81,7 +80,6 @@ describe('claims without proof stay out', () => {
   const pages = LOCALES.flatMap(l => [
     renderToStaticMarkup(<Home locale={l} />),
     renderToStaticMarkup(<FeaturesPage locale={l} />),
-    renderToStaticMarkup(<AboutPage locale={l} />),
     ...FOR_SLUGS.map(s => renderToStaticMarkup(<VerticalPage locale={l} slug={s} />)),
   ]);
   const company = allPages().map(p => p.html);
@@ -158,7 +156,11 @@ describe('the founder and the company site', () => {
     expect(about).toHaveLength(2);
     expect(about[0].html).toContain('أحمد شرف');
     expect(about[1].html).toContain('Ahmad Sharaf');
-    expect(renderToStaticMarkup(<AboutPage locale="ar" />)).toContain('أحمد شرف');
+    // the story and how we work moved to the company about page (DOMAIN-SPLIT-CLEAN-1)
+    expect(about[0].html).toContain('عندي فكرة');
+    expect(about[1].html).toContain('I have an idea');
+    expect(about[0].html).toContain('إزاي بنشتغل');
+    expect(about[1].html).toContain('How we work');
     expect(notFound('ar')).toMatch(/<title>[^<]*ابدأ ستوديو للذكاء الاصطناعي<\/title>/);
     expect(notFound('en')).toMatch(/<title>[^<]*Ebda AI Studio<\/title>/);
   });
