@@ -100,7 +100,7 @@ import {
 import { sortOwnerStores } from './billing/billing-parent';
 import { NEW_STORE_LEGACY_PLAN, syncSubscriptionFromLegacyPlan } from './plan-sync';
 import { startSignupTrial } from './billing/trial';
-import { assertDeliveryBeforeOpening } from './store-opening';
+import { guardStatusChange } from './store-opening';
 import {
   claimOwnerTrial,
   ownerEmailOf,
@@ -575,7 +575,7 @@ export class StoreService {
    * path does.
    */
   static async setStatus(storeId: string, status: StoreStatus) {
-    if (status === 'active') await assertDeliveryBeforeOpening(storeId);
+    await guardStatusChange(storeId, status);
     const store = await updateStoreThrough(storeId, tx =>
       tx.store.update({
         where: { id: storeId },

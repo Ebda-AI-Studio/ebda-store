@@ -18,7 +18,7 @@ import { syncStoreDirectoryFromPg } from '../lib/store-directory-sync';
 import { syncSubscriptionFromLegacyPlan } from './plan-sync';
 import { startSignupTrial, type TrialChoice } from './billing/trial';
 import { netRevenue } from './revenue.service';
-import { assertDeliveryBeforeOpening } from './store-opening';
+import { guardStatusChange } from './store-opening';
 import { assertStoreSlug, deriveStoreSlug } from '../lib/store-slug';
 import { AppError } from '../middleware/error-handler';
 import { EmailService } from './email.service';
@@ -652,7 +652,7 @@ export class ProvisioningService {
    * Update store status
    */
   static async updateStoreStatus(storeId: string, status: 'active' | 'inactive' | 'suspended') {
-    if (status === 'active') await assertDeliveryBeforeOpening(storeId);
+    await guardStatusChange(storeId, status);
     const store = await withStore(storeId, tx =>
       storeUpdate(tx, {
         where: { id: storeId },

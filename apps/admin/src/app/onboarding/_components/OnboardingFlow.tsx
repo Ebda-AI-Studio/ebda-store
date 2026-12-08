@@ -21,7 +21,13 @@ import {
   type PlanOption,
   type PlanSelection,
 } from '../../../components/billing/types';
-import { STEP_ORDER, type OnboardingState, type OnboardingStore, type StepKey } from './types';
+import {
+  STEP_ORDER,
+  type DeliveryChoice,
+  type OnboardingState,
+  type OnboardingStore,
+  type StepKey,
+} from './types';
 
 /** The first step a returning merchant has not finished, from the server state. */
 function firstUnfinishedStep(data: OnboardingState, search: string): StepKey {
@@ -30,7 +36,8 @@ function firstUnfinishedStep(data: OnboardingState, search: string): StepKey {
   if (!store) return 'store';
   if (!store.look) return 'template';
   if (data.productCount === 0) return 'product';
-  if (!data.codEnabled) return 'payment';
+  // the payment step also asks for the delivery price; a draft from before that question resumes there
+  if (!data.codEnabled || data.delivery.mode === 'none') return 'payment';
   const paid =
     !data.billing || data.billing.hasPaymentMethod || data.billing.billingMethod === 'instapay';
   return paid ? 'live' : 'plan';
@@ -54,6 +61,8 @@ export function OnboardingFlow() {
   const [paymentSaved, setPaymentSaved] = useState(false);
   // Set when a launch-checklist row sent the merchant back to fix one step: Continue and Back return to the launch.
   const [editing, setEditing] = useState(false);
+  // The launch check sent the merchant to the delivery question, which sits below the payment methods.
+  const [focusDelivery, setFocusDelivery] = useState(false);
   const [store, setStore] = useState<OnboardingStore | null>(null);
   const [lookFailed, setLookFailed] = useState(false);
   const [productCount, setProductCount] = useState(0);
@@ -102,6 +111,10 @@ export function OnboardingFlow() {
 
   const updateBilling = useCallback((billing: BillingInfo | null) => {
     setState(prev => (prev ? { ...prev, billing } : prev));
+  }, []);
+
+  const setDelivery = useCallback((delivery: DeliveryChoice) => {
+    setState(prev => (prev ? { ...prev, delivery } : prev));
   }, []);
 
   const fetchBilling = useCallback(async (): Promise<BillingInfo | null> => {
@@ -223,6 +236,9 @@ export function OnboardingFlow() {
       <PaymentStep
         storeId={store.id}
         initialCod={state.codEnabled}
+        delivery={state.delivery}
+        focusDelivery={focusDelivery}
+        onDeliverySaved={setDelivery}
         onBack={backward}
         onDone={() => {
           setPaymentSaved(true);
@@ -254,10 +270,13 @@ export function OnboardingFlow() {
       store={store}
       productCount={productCount}
       paymentDone={paymentSaved || state.codEnabled}
+      delivery={state.delivery}
+      onDeliveryMissing={() => setDelivery({ mode: 'none' })}
       onBack={backward}
       onEdit={target => {
         setEditing(true);
-        setStep(target);
+        setFocusDelivery(target === 'delivery');
+        setStep(target === 'delivery' ? 'payment' : target);
       }}
       onGoToBilling={() => {
         setEditing(true);

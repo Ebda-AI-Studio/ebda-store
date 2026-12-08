@@ -1,7 +1,7 @@
 import { Prisma } from '@ebda/database';
 import { storeDb, storeWriter } from '../lib/repo-factory';
 import { AppError } from '../middleware/error-handler';
-import { EGYPT_GOVERNORATES, REGION, zoneForAddress } from '@ebda/shared';
+import { EGYPT_GOVERNORATES, ONE_DELIVERY_PRICE_MAX, REGION, zoneForAddress } from '@ebda/shared';
 
 // ─── Pure fee resolver (no DB) ────────────────────────────────────────────────
 
@@ -129,12 +129,22 @@ interface ListShippingZonesOptions {
 }
 
 /** What setup shows for the delivery question. Fees are integer piasters. */
-type DeliveryChoice =
+export type DeliveryChoice =
   | { mode: 'none' | 'free' | 'custom' }
   | { mode: 'one_price'; feeMinor: number };
 
-/** 10,000 EGP: a guard against piasters typed as pounds, not a business limit (settings takes any amount). */
-export const ONE_DELIVERY_PRICE_MAX = 1_000_000;
+interface AreaRateInput {
+  country: string;
+  countryAr: string;
+  governorate: string;
+  governorateAr: string;
+  area: string;
+  areaAr: string;
+  deliveryFee: number;
+  freeShippingThreshold?: number | null;
+  isActive?: boolean;
+  position?: number;
+}
 
 const ALL_AREAS = EGYPT_GOVERNORATES.flatMap(g =>
   g.areas.map(a => ({ governorate: g.en, governorateAr: g.ar, area: a.en, areaAr: a.ar }))
@@ -149,8 +159,9 @@ export class ShippingService {
   static async deliveryChoice(storeId: string): Promise<DeliveryChoice> {
     const db = await storeDb(storeId);
     const [zones, rates] = await Promise.all([
-      db.shippingZone.count({ where: { storeId } }),
-      db.shippingAreaRate.findMany({ where: { storeId } }),
+      // only what checkout uses (and the opening check counts): a switched-off price is not an answer
+      db.shippingZone.count({ where: { storeId, isActive: true } }),
+      db.shippingAreaRate.findMany({ where: { storeId, isActive: true } }),
     ]);
     if (zones === 0 && rates.length === 0) return { mode: 'none' };
     const known = new Set(ALL_AREAS.map(a => `${a.governorate}|${a.area}`));
@@ -160,7 +171,6 @@ export class ShippingService {
       rates.length === ALL_AREAS.length &&
       rates.every(
         r =>
-          r.isActive &&
           r.deliveryFee === fee &&
           r.freeShippingThreshold == null &&
           r.country === REGION.countryName.en &&
@@ -188,33 +198,44 @@ export class ShippingService {
         'This store already has delivery prices. Change them in shipping settings.'
       );
     }
-    const w = await storeWriter(storeId);
-    await w.$transaction(
-      ALL_AREAS.map((a, position) =>
-        w.shippingAreaRate.upsert({
-          where: {
-            storeId_country_governorate_area: {
-              storeId,
-              country: REGION.countryName.en,
-              governorate: a.governorate,
-              area: a.area,
-            },
-          },
-          create: {
-            storeId,
-            country: REGION.countryName.en,
-            countryAr: REGION.countryName.ar,
-            ...a,
-            deliveryFee: feeMinor,
-            freeShippingThreshold: null,
-            isActive: true,
-            position,
-          },
-          update: { deliveryFee: feeMinor, freeShippingThreshold: null, isActive: true },
-        })
-      )
+    await this.saveAreaRates(
+      storeId,
+      ALL_AREAS.map((a, position) => ({
+        country: REGION.countryName.en,
+        countryAr: REGION.countryName.ar,
+        ...a,
+        deliveryFee: feeMinor,
+        position,
+      }))
     );
     return this.deliveryChoice(storeId);
+  }
+
+  /**
+   * THE save of area rates: "Save" and the "one price" card in shipping settings (`PUT .../area-rates/bulk`) and the setup
+   * question. Upserts on the unique key in one transaction; a rate that is not sent stays as it is. Fees are integer piasters.
+   */
+  static async saveAreaRates(storeId: string, rates: AreaRateInput[]): Promise<void> {
+    const w = await storeWriter(storeId);
+    await w.$transaction(
+      rates.map(rate => {
+        const { country, governorate, area } = rate;
+        const values = {
+          countryAr: rate.countryAr,
+          governorateAr: rate.governorateAr,
+          areaAr: rate.areaAr,
+          deliveryFee: rate.deliveryFee,
+          freeShippingThreshold: rate.freeShippingThreshold ?? null,
+          isActive: rate.isActive ?? true,
+          position: rate.position ?? 0,
+        };
+        return w.shippingAreaRate.upsert({
+          where: { storeId_country_governorate_area: { storeId, country, governorate, area } },
+          create: { storeId, country, governorate, area, ...values },
+          update: values,
+        });
+      })
+    );
   }
 
   /**

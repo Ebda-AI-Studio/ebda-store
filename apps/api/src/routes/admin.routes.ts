@@ -105,7 +105,7 @@ import { eraseHubUserData } from '../services/platform/hub-user-data';
 import { revokeUserMerchantKeysD1 } from '../services/platform/platform-d1';
 import { ownedStoreIds, pageAcrossStores } from '../lib/cross-store';
 import { planService } from '../services/plan.service';
-import { assertDeliveryBeforeOpening } from '../services/store-opening';
+import { guardStatusChange } from '../services/store-opening';
 import { referralSignupCounts } from '../services/lifecycle-emails.service';
 import { storeUpdate } from '../lib/repo-factory';
 import { toSafeStoreResponse } from '../lib/store-response';
@@ -1139,7 +1139,7 @@ router.put(
       if (slug !== undefined && slug !== before?.slug && isReservedSlug(slug)) {
         throw new AppError(400, 'SLUG_RESERVED', 'This slug is reserved for a platform host');
       }
-      if (status === 'active') await assertDeliveryBeforeOpening(id);
+      if (status !== undefined) await guardStatusChange(id, status);
       // Only after the refusals: a refused grant must close no claim.
       await closeClaimsOnSlugGrant(req.user!.userId, slug);
 

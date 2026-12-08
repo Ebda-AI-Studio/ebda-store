@@ -43,6 +43,7 @@ import { MAX_SELF_SERVE_STORES_PER_OWNER, ownerStoreLimit } from './owner-store-
 import { assertStoreCreationBudget, withStoreCreationLock } from './store-creation-limit';
 import { assertStoreMayGoLive } from './billing/go-live-gate';
 import { assertDeliveryBeforeOpening } from './store-opening';
+import { ShippingService, type DeliveryChoice } from './shipping.service';
 import {
   getSubscriptionBillingState,
   loadPayablePlan,
@@ -166,6 +167,7 @@ export class OnboardingService {
     let productCount = 0;
     let codEnabled = false;
     let subscriptionPlan: string | null = null;
+    let delivery: DeliveryChoice = { mode: 'none' };
     if (store) {
       // products, payment_configs and store_subscriptions are all store-scoped.
       const counts = await readInStoreContext(store.id, async () => ({
@@ -189,7 +191,9 @@ export class OnboardingService {
               select: { planCode: true },
             })
           )?.planCode ?? null,
+        delivery: await ShippingService.deliveryChoice(store.id),
       }));
+      delivery = counts.delivery;
       productCount = counts.products;
       codEnabled = counts.cod > 0;
       subscriptionPlan = counts.planCode;
@@ -216,6 +220,7 @@ export class OnboardingService {
         : null,
       productCount,
       codEnabled,
+      delivery,
       billing: store ? await getSubscriptionBillingState(store.id) : null,
     };
   }

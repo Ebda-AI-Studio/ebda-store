@@ -4,11 +4,17 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Check, Circle } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/Button';
-import { buildStoreShareMessage, getLook, TEMPLATE_FAMILIES, waMeShareLink } from '@ebda/shared';
+import {
+  buildStoreShareMessage,
+  formatMoney,
+  getLook,
+  TEMPLATE_FAMILIES,
+  waMeShareLink,
+} from '@ebda/shared';
 import { apiPost } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
 import { StepFrame } from './StepFrame';
-import type { OnboardingStore, StepKey } from './types';
+import type { DeliveryChoice, OnboardingStore, StepKey } from './types';
 import { useLocale } from 'next-intl';
 
 /**
@@ -37,28 +43,36 @@ interface LiveResult {
 
 interface ChecklistRow {
   key: string;
-  step: Extract<StepKey, 'store' | 'template' | 'product' | 'payment'>;
+  /** `delivery` is the question inside the payment step. */
+  step: Extract<StepKey, 'store' | 'template' | 'product' | 'payment'> | 'delivery';
   title: string;
   value: string;
   done: boolean;
+  /** The button's words when "Edit" does not fit (nothing is set yet). */
+  action?: string;
 }
 
 export function LiveStep({
   store,
   productCount,
   paymentDone,
+  delivery,
   onBack,
   onEdit,
   onGoToBilling,
+  onDeliveryMissing,
 }: {
   store: OnboardingStore;
   productCount: number;
   /** At least one customer payment method is on (the payment step saved, or the store's seeded cash on delivery). */
   paymentDone: boolean;
+  delivery: DeliveryChoice;
   onBack: () => void;
   /** Jump to the step a checklist row belongs to. */
   onEdit: (step: ChecklistRow['step']) => void;
   onGoToBilling: () => void;
+  /** The server refused for a missing delivery price: what this page knew about delivery is out of date. */
+  onDeliveryMissing: () => void;
 }) {
   const t = useT('onboarding.flow.live');
   const locale = useLocale() === 'ar' ? 'ar' : 'en';
@@ -84,11 +98,11 @@ export function LiveStep({
     );
     setPublishing(false);
     if (apiError || !data) {
-      // 402s carry a localized message (payment method required, trial over, ...).
-      setError(
-        apiError?.status === 402 && apiError.message ? apiError.message : t('publishFailed')
-      );
+      // 402s (payment method required, trial over, ...) and the missing delivery price carry a localized message.
+      const says = apiError?.status === 402 || apiError?.code === 'DELIVERY_PRICE_REQUIRED';
+      setError(says && apiError.message ? apiError.message : t('publishFailed'));
       setErrorCode(apiError?.code ?? '');
+      if (apiError?.code === 'DELIVERY_PRICE_REQUIRED') onDeliveryMissing();
       return;
     }
     setLive(data.store);
@@ -205,6 +219,23 @@ export function LiveStep({
       value: paymentDone ? t('paymentOn') : t('paymentOff'),
       done: paymentDone,
     },
+    {
+      key: 'delivery',
+      step: 'delivery',
+      title: t('checklistDelivery'),
+      value:
+        delivery.mode === 'one_price'
+          ? t('deliveryOnePrice', { price: formatMoney(delivery.feeMinor, locale) })
+          : t(
+              delivery.mode === 'free'
+                ? 'deliveryFree'
+                : delivery.mode === 'custom'
+                  ? 'deliveryCustom'
+                  : 'deliveryMissing'
+            ),
+      done: delivery.mode !== 'none',
+      action: delivery.mode === 'none' ? t('setDelivery') : undefined,
+    },
   ];
 
   return (
@@ -224,6 +255,16 @@ export function LiveStep({
           {errorCode === 'PAYMENT_METHOD_REQUIRED' && (
             <Button type="button" variant="link" className="mt-2 underline" onClick={onGoToBilling}>
               {t('addPayment')}
+            </Button>
+          )}
+          {errorCode === 'DELIVERY_PRICE_REQUIRED' && (
+            <Button
+              type="button"
+              variant="link"
+              className="mt-2 underline"
+              onClick={() => onEdit('delivery')}
+            >
+              {t('setDelivery')}
             </Button>
           )}
         </div>
@@ -249,10 +290,10 @@ export function LiveStep({
               <Button
                 type="button"
                 variant="link"
-                aria-label={`${t('edit')} ${row.title || row.value}`}
+                aria-label={row.action ?? `${t('edit')} ${row.title || row.value}`}
                 onClick={() => onEdit(row.step)}
               >
-                {t('edit')}
+                {row.action ?? t('edit')}
               </Button>
             </li>
           );

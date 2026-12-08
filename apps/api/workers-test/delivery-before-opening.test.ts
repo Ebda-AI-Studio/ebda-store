@@ -11,7 +11,11 @@ import { bootstrapMerchant, call, type Merchant } from './merchant-fixture';
 import { doDeleteMany, doRead, doSetStoreFields } from './do-read';
 import { identityAccessToken } from './helpers';
 
-const e = env as unknown as { E2E_DB: string };
+const e = env as unknown as {
+  E2E_DB: string;
+  API: { fetch(u: string, i?: RequestInit): Promise<Response> };
+  PLATFORM_DB: { prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown> } } };
+};
 const AREAS = EGYPT_GOVERNORATES.reduce((n, g) => n + g.areas.length, 0);
 const CAIRO = EGYPT_GOVERNORATES.find(g => g.en === 'Cairo')!;
 const ALEX = EGYPT_GOVERNORATES.find(g => g.en === 'Alexandria')!;
@@ -59,8 +63,16 @@ async function addProduct(m: Merchant): Promise<string> {
 }
 
 let session = 0;
-/** Quote as cart and checkout ask for it, place the order, read it back as shopper and merchant. */
-async function buy(m: Merchant, productId: string, gov: typeof CAIRO) {
+/**
+ * The real checkout: the delivery quote, the checkout total, the order with the total the shopper saw, the payment; then the
+ * order as stored, as the thank-you page reads it and as the merchant reads it.
+ */
+async function buy(
+  m: Merchant,
+  productId: string,
+  gov: typeof CAIRO,
+  { method = 'cod', couponCode }: { method?: 'cod' | 'instapay'; couponCode?: string } = {}
+) {
   const headers = { 'x-store-id': m.storeId, 'x-session-id': `sess-delivery-${++session}` };
   const area = gov.areas[0]!.en;
   const add = await call('/public/cart/items', {
@@ -73,27 +85,40 @@ async function buy(m: Merchant, productId: string, gov: typeof CAIRO) {
     method: 'POST',
     body: { area, governorate: gov.en, orderTotal: PRICE },
   });
+  const order = {
+    paymentMethod: method,
+    ...(couponCode ? { couponCode } : {}),
+    shippingAddress: {
+      firstName: 'Test',
+      lastName: 'Buyer',
+      address1: '1 Test St',
+      city: gov.en,
+      governorate: gov.en,
+      area,
+      phone: `+2010${String(6_000_000 + session).padStart(8, '0')}`,
+      country: 'EG',
+    },
+  };
+  const checkout = await call('/public/orders/quote', { method: 'POST', headers, body: order });
+  expect(checkout.status, checkout.text).toBe(200);
   const placed = await call('/public/orders', {
     method: 'POST',
     headers,
     body: {
-      paymentMethod: 'cod',
-      shippingAddress: {
-        firstName: 'Test',
-        lastName: 'Buyer',
-        address1: '1 Test St',
-        city: gov.en,
-        governorate: gov.en,
-        area,
-        phone: `+2010${String(6_000_000 + session).padStart(8, '0')}`,
-        country: 'EG',
-      },
+      ...order,
+      expectedTotal: checkout.json.data.quote.total,
       // a client that asserts its own fee is ignored
       shipping: 1,
     },
   });
   expect(placed.status, placed.text).toBeLessThan(300);
   const id: string = placed.json.data.order?.id ?? placed.json.data.id;
+  const pay = await call('/payments/create', {
+    method: 'POST',
+    headers,
+    body: { orderId: id, provider: method },
+  });
+  expect(pay.status, pay.text).toBe(200);
   const viewToken: string = placed.json.data.viewToken ?? placed.json.data.order?.viewToken ?? '';
   const [stored] = await doRead<{ subtotal: number; shipping: number; tax: number; total: number }>(
     m.storeId,
@@ -108,10 +133,78 @@ async function buy(m: Merchant, productId: string, gov: typeof CAIRO) {
   expect(merchant.status, merchant.text).toBe(200);
   const of = (j: any) => j.data.order ?? j.data;
   return {
+    id,
     quote: quote.json.data,
+    checkout: checkout.json.data.quote as { shipping: number; total: number },
     stored: stored!,
     page: of(page.json),
     merchant: of(merchant.json),
+  };
+}
+
+/** Books on a paid plan, then open. Both answers are cached, so the status write after them drops the cached ones. */
+async function openWithBooks(m: Merchant, su: string): Promise<void> {
+  await e.PLATFORM_DB.prepare(
+    "UPDATE store_subscriptions SET plan_code = 'pro', status = 'active' WHERE store_id = ?1"
+  )
+    .bind(m.storeId)
+    .run();
+  await e.PLATFORM_DB.prepare(
+    "INSERT OR REPLACE INTO store_features (id, store_id, feature_key, enabled, enabled_at) VALUES (?1, ?2, 'accounting.basic', 1, ?3)"
+  )
+    .bind(`books-${m.storeId}`, m.storeId, Date.now())
+    .run();
+  const r = await call(`/stores/${m.storeId}/status`, {
+    method: 'PATCH',
+    token: su,
+    body: { status: 'active' },
+  });
+  expect(r.status, r.text).toBe(200);
+}
+
+/** The money arrived (cash at the door, or the merchant confirms the transfer): the receipt and the sale in the books. */
+async function settle(m: Merchant, orderId: string, method: 'cod' | 'instapay') {
+  const step = async (path: string, verb: string, body: unknown) => {
+    const r = await call(`/stores/${m.storeId}/orders/${orderId}${path}`, {
+      method: verb,
+      token: m.token,
+      body,
+    });
+    expect(r.status, `${path}: ${r.text}`).toBeLessThan(300);
+  };
+  if (method === 'instapay') await step('/confirm-instapay', 'POST', {});
+  else
+    for (const status of ['confirmed', 'shipped', 'delivered'])
+      await step('/status', 'PUT', { status });
+  let entry: { id: string } | undefined;
+  for (let i = 0; i < 100 && !entry; i++) {
+    [entry] = await doRead<{ id: string }>(m.storeId, 'JournalEntry', {
+      where: { storeId: m.storeId, source: 'order', sourceId: orderId },
+    });
+    if (!entry) await new Promise(r => setTimeout(r, 100));
+  }
+  expect(entry, 'the sale is in the books').toBeDefined();
+  const accounts = await doRead<{ id: string; code: string }>(m.storeId, 'Account', {
+    where: { storeId: m.storeId },
+  });
+  const lines = await doRead<{ accountId: string; debit: number; credit: number }>(
+    m.storeId,
+    'JournalLine',
+    { where: { entryId: entry!.id } }
+  );
+  const sum = (code: string, side: 'debit' | 'credit') =>
+    lines
+      .filter(l => accounts.find(a => a.id === l.accountId)?.code === code)
+      .reduce((s, l) => s + l[side], 0);
+  const docs = await doRead<{
+    totalAmount: number;
+    payload: { totals: { shipping: number; total: number } };
+  }>(m.storeId, 'FiscalDocument', { where: { storeId: m.storeId, orderId } });
+  expect(docs).toHaveLength(1);
+  return {
+    receipt: docs[0]!,
+    deliveryIncome: sum('4010', 'credit'),
+    moneyIn: sum(method === 'cod' ? '1020' : '1000', 'debit'),
   };
 }
 
@@ -206,24 +299,55 @@ describe.skipIf(e.E2E_DB === '1')('delivery price before the shop opens', () => 
     expect((await goLive(b)).json?.error?.code).toBe('DELIVERY_PRICE_REQUIRED');
     expect((await delivery(b, { mode: 'free' }, a.token)).status).toBe(403);
     expect((await delivery(b, { mode: 'free' })).status).toBe(200);
-    expect((await goLive(a)).status).toBe(200);
-    expect((await goLive(b)).status).toBe(200);
+    for (const m of [a, b]) {
+      const instapay = await call(`/onboarding/stores/${m.storeId}/payment-methods`, {
+        method: 'PUT',
+        token: m.token,
+        body: { cod: true, instapay: { enabled: true, handle: 'shop@instapay' } },
+      });
+      expect(instapay.status, instapay.text).toBe(200);
+      expect((await goLive(m)).status).toBe(200);
+      await openWithBooks(m, su);
+    }
 
     const pa = await addProduct(a);
     const pb = await addProduct(b);
-    const expectFee = (o: Awaited<ReturnType<typeof buy>>, fee: number) => {
+    /** `fee` is what the shopper pays for delivery; `area` what the area costs (they differ with a free delivery coupon). */
+    const expectFee = async (
+      m: Merchant,
+      o: Awaited<ReturnType<typeof buy>>,
+      fee: number,
+      { method = 'cod', area = fee }: { method?: 'cod' | 'instapay'; area?: number } = {}
+    ) => {
+      const total = PRICE + fee;
       expect(o.quote).toMatchObject({
         matched: true,
         noRatesConfigured: false, // 0 on purpose is an answer, not "unknown"
-        shippingCost: fee,
+        shippingCost: area,
       });
-      expect(o.stored.shipping).toBe(fee);
-      expect(o.stored.total).toBe(PRICE + fee);
-      expect([o.page.shipping, o.page.total]).toEqual([fee, PRICE + fee]);
-      expect([o.merchant.shipping, o.merchant.total]).toEqual([fee, PRICE + fee]);
+      for (const seen of [o.checkout, o.stored, o.page, o.merchant])
+        expect([seen.shipping, seen.total]).toEqual([fee, total]);
+      const s = await settle(m, o.id, method);
+      expect([s.receipt.payload.totals.shipping, s.receipt.payload.totals.total]).toEqual([
+        fee,
+        total,
+      ]);
+      expect(s.receipt.totalAmount).toBe(total);
+      expect([s.deliveryIncome, s.moneyIn]).toEqual([fee, total]);
     };
-    expectFee(await buy(a, pa, CAIRO), 5500);
-    expectFee(await buy(b, pb, CAIRO), 0);
+    await expectFee(a, await buy(a, pa, CAIRO), 5500);
+    await expectFee(a, await buy(a, pa, CAIRO, { method: 'instapay' }), 5500, {
+      method: 'instapay',
+    });
+    await expectFee(b, await buy(b, pb, CAIRO), 0);
+    await expectFee(b, await buy(b, pb, CAIRO, { method: 'instapay' }), 0, { method: 'instapay' });
+    const coupon = await call(`/stores/${a.storeId}/coupons`, {
+      method: 'POST',
+      token: a.token,
+      body: { code: 'FREEDLV', name: 'Free delivery', type: 'free_shipping', value: 0 },
+    });
+    expect(coupon.status, coupon.text).toBeLessThan(300);
+    await expectFee(a, await buy(a, pa, CAIRO, { couponCode: 'FREEDLV' }), 0, { area: 5500 });
 
     // the owner prices Alexandria in settings: only Alexandria changes, the rest of Egypt keeps the setup price
     const alex = await call(`/stores/${a.storeId}/shipping/area-rates/bulk`, {
@@ -240,11 +364,98 @@ describe.skipIf(e.E2E_DB === '1')('delivery price before the shop opens', () => 
       },
     });
     expect(alex.status, alex.text).toBe(200);
-    expectFee(await buy(a, pa, ALEX), 8000);
-    expectFee(await buy(a, pa, CAIRO), 5500);
-    const choice = await call(`/onboarding/stores/${a.storeId}/delivery`, { token: a.token });
-    expect(choice.json?.data).toEqual({ mode: 'custom' });
+    await expectFee(a, await buy(a, pa, ALEX), 8000);
+    await expectFee(a, await buy(a, pa, CAIRO), 5500);
+    const state = await call('/onboarding/state', { token: a.token });
+    expect(state.json?.data?.delivery).toEqual({ mode: 'custom' });
+  }, 240_000);
+
+  it('setup reads back what was answered, and a switched-off price is no answer', async () => {
+    const m = await readyButDelivery('dlv-state');
+    const answered = async () =>
+      (await call('/onboarding/state', { token: m.token })).json?.data?.delivery;
+    expect(await answered()).toEqual({ mode: 'none' });
+    await delivery(m, { mode: 'one_price', feeMinor: 6050 });
+    expect(await answered()).toEqual({ mode: 'one_price', feeMinor: 6050 });
+    const off = await call(`/stores/${m.storeId}/shipping/area-rates/bulk`, {
+      method: 'PUT',
+      token: m.token,
+      body: {
+        rates: EGYPT_GOVERNORATES.flatMap(g =>
+          g.areas.map(x => ({
+            governorate: g.en,
+            governorateAr: g.ar,
+            area: x.en,
+            areaAr: x.ar,
+            deliveryFee: 6050,
+            isActive: false,
+          }))
+        ),
+      },
+    });
+    expect(off.status, off.text).toBe(200);
+    expect(await answered()).toEqual({ mode: 'none' });
+    expect((await goLive(m)).json?.error?.code).toBe('DELIVERY_PRICE_REQUIRED');
+    expect((await delivery(m, { mode: 'free' })).json?.data).toEqual({ mode: 'free' });
   });
+
+  it('a store suspended while closed is published by lifting the suspension, so it needs the price too', async () => {
+    for (const [label, path, verb] of [
+      ['dlv-susp-a', 'stores/:id/status', 'PATCH'],
+      ['dlv-susp-b', 'admin/stores/:id/status', 'PATCH'],
+      ['dlv-susp-c', 'admin/stores/:id', 'PUT'],
+    ] as const) {
+      const m = await readyButDelivery(label);
+      const set = (status: string) =>
+        call(`/${path.replace(':id', m.storeId)}`, { method: verb, token: su, body: { status } });
+      const down = await set('suspended');
+      expect(down.status, down.text).toBe(200);
+      const refused = await set('active');
+      expect([refused.status, refused.json?.error?.code], path).toEqual([
+        400,
+        'DELIVERY_PRICE_REQUIRED',
+      ]);
+      const priced = await call(`/stores/${m.storeId}/shipping`, {
+        method: 'POST',
+        token: su,
+        body: { name: 'Cairo', areas: ['Cairo'], deliveryFee: 4500 },
+      });
+      expect(priced.status, priced.text).toBe(201);
+      const up = await set('active');
+      expect(up.status, up.text).toBe(200);
+      // now it WAS open: the next suspension gives it back whatever its prices are
+      await doDeleteMany(m.storeId, 'ShippingZone', { storeId: m.storeId });
+      expect((await set('suspended')).status).toBe(200);
+      expect((await set('active')).status, path).toBe(200);
+    }
+  }, 120_000);
+
+  it('a store that was open before the rule and has no price sells exactly as before', async () => {
+    const owner = await readyButDelivery('dlv-old');
+    const made = await e.API.fetch('https://api.ebda.app/__dev/create-store', {
+      method: 'POST',
+      body: JSON.stringify({
+        ownerId: owner.sub,
+        name: 'Old Shop',
+        slug: 'dlv-old-open',
+        operator: true,
+      }),
+    });
+    const storeId = ((await made.json()) as { id: string }).id;
+    const old: Merchant = { ...owner, storeId, token: su };
+    const cod = await call(`/onboarding/stores/${storeId}/payment-methods`, {
+      method: 'PUT',
+      token: su,
+      body: { cod: true },
+    });
+    expect(cod.status, cod.text).toBe(200);
+    const o = await buy(old, await addProduct(old), CAIRO);
+    expect(o.quote).toMatchObject({ noRatesConfigured: true, shippingCost: 0 });
+    for (const seen of [o.checkout, o.stored, o.page, o.merchant])
+      expect([seen.shipping, seen.total]).toEqual([0, PRICE]);
+    expect(await rates(old)).toHaveLength(0);
+    expect(await statusOf(old)).toBe('active');
+  }, 60_000);
 
   it('an open store without rates stays open, and comes back after a suspension', async () => {
     const m = await readyButDelivery('dlv-open');

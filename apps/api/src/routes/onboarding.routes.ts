@@ -1,11 +1,11 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod/v3';
-import { phoneOrBlankSchema } from '@ebda/shared';
+import { ONE_DELIVERY_PRICE_MAX, phoneOrBlankSchema } from '@ebda/shared';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireVerifiedEmail } from '../middleware/require-verified-email';
 import { tenantContext } from '../middleware/tenant-context';
-import { adminReadLimiter, auditLog, writeLimiter } from '../middleware/security';
+import { auditLog, writeLimiter } from '../middleware/security';
 import { withUser } from '@ebda/database';
 import { parseInput } from '../lib/parse-input';
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
@@ -17,7 +17,7 @@ import {
   type TrustDb,
 } from '../services/trust-requests.service';
 import { OnboardingService } from '../services/onboarding.service';
-import { ONE_DELIVERY_PRICE_MAX, ShippingService } from '../services/shipping.service';
+import { ShippingService } from '../services/shipping.service';
 import { createStoreSchema } from './onboarding.schemas';
 import { applyOnboardingInstapay } from '../services/onboarding-instapay';
 import { toSafeStoreResponse } from '../lib/store-response';
@@ -254,22 +254,8 @@ const deliverySchema = z.discriminatedUnion('mode', [
     .strict(),
 ]);
 
-// GET /onboarding/stores/:storeId/delivery - what is decided about delivery so far.
-router.get(
-  '/stores/:storeId/delivery',
-  ...merchantOnly,
-  requireStoreAccess,
-  adminReadLimiter,
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      res.json({ success: true, data: await ShippingService.deliveryChoice(req.params.storeId) });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-// PUT /onboarding/stores/:storeId/delivery - one price for all of Egypt (piasters), or free delivery.
+// PUT /onboarding/stores/:storeId/delivery - one price for all of Egypt (piasters), or free delivery. GET /onboarding/state
+// answers what is decided so far.
 router.put(
   '/stores/:storeId/delivery',
   ...merchantOnly,

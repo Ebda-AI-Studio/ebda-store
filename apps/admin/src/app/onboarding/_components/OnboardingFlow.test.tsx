@@ -44,7 +44,11 @@ const verifiedNoStore = {
   store: null,
   productCount: 0,
   codEnabled: false,
+  delivery: { mode: 'none' },
 };
+/** The payment step also asks what delivery costs; a store cannot be published without an answer. */
+const answerFreeDelivery = () =>
+  fireEvent.click(screen.getByRole('radio', { name: 'onboarding.flow.payment.delivery.free' }));
 const inactiveStore = {
   id: 's1',
   name: 'My shop',
@@ -173,13 +177,30 @@ describe('onboarding stepper', () => {
       ['look picked, no product', { store: done, productCount: 0, codEnabled: true }, 'product'],
       ['product, no payment', { store: done, productCount: 1, codEnabled: false }, 'payment'],
       [
+        'a draft from before the delivery question',
+        { store: done, productCount: 1, codEnabled: true, billing: paid },
+        'payment',
+      ],
+      [
         'all but billing',
-        { store: done, productCount: 1, codEnabled: true, billing: billingFixture() },
+        {
+          store: done,
+          productCount: 1,
+          codEnabled: true,
+          delivery: { mode: 'one_price', feeMinor: 6000 },
+          billing: billingFixture(),
+        },
         'plan',
       ],
       [
         'everything done',
-        { store: done, productCount: 1, codEnabled: true, billing: paid },
+        {
+          store: done,
+          productCount: 1,
+          codEnabled: true,
+          delivery: { mode: 'free' },
+          billing: paid,
+        },
         'live',
       ],
     ];
@@ -362,6 +383,7 @@ describe('onboarding stepper', () => {
     const cod = screen.getByRole('switch', { name: 'onboarding.flow.payment.cod' });
     expect(cod.getAttribute('aria-checked')).toBe('true');
     expect(screen.getByText('onboarding.flow.payment.moreLater')).toBeTruthy();
+    answerFreeDelivery();
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
     await waitFor(() =>
       expect(apiPut).toHaveBeenCalledWith('/api/v1/onboarding/stores/s1/payment-methods', {
@@ -486,6 +508,7 @@ describe('onboarding stepper', () => {
       target: { value: ' amelia@instapay ' },
     });
     expect(next().disabled).toBe(false);
+    answerFreeDelivery();
     fireEvent.click(next());
     await waitFor(() =>
       expect(apiPut).toHaveBeenCalledWith('/api/v1/onboarding/stores/s1/payment-methods', {
@@ -507,6 +530,7 @@ describe('onboarding stepper', () => {
     fireEvent.change(screen.getByLabelText('onboarding.flow.payment.phoneLabel'), {
       target: { value: '01012345678' },
     });
+    answerFreeDelivery();
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
     await waitFor(() =>
       expect(apiPut).toHaveBeenCalledWith('/api/v1/onboarding/stores/s1/payment-methods', {
@@ -535,6 +559,7 @@ describe('onboarding stepper', () => {
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
     fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.product.later' }));
     await screen.findByText('onboarding.flow.payment.title');
+    answerFreeDelivery();
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
     await screen.findByText('onboarding.flow.plan.title');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));

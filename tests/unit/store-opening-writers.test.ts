@@ -47,6 +47,8 @@ function openingWrites(src: string): Array<{ call: string; before: string }> {
 
 /** Gives back what a billing pause took; it never publishes a closed store (`where: status 'suspended'`). */
 const RESTORES = ['services/billing/account.service.ts'];
+/** POST /__dev/create-store answers only with DEV_STATS=1 (workerd tests): it makes a store as one opened before the rule. */
+const TEST_SEAM = 'worker.ts';
 
 describe('every way to open a store asks for the delivery price', () => {
   const found = files.flatMap(f =>
@@ -60,6 +62,7 @@ describe('every way to open a store asks for the delivery price', () => {
       'services/onboarding.service.ts',
       'services/provisioning.service.ts',
       'services/store.service.ts',
+      TEST_SEAM,
     ]);
   });
 
@@ -69,10 +72,24 @@ describe('every way to open a store asks for the delivery price', () => {
         expect(w.call, w.file).toMatch(/where:\s*\{[^}]*status:\s*'suspended'/);
         continue;
       }
-      expect(w.before.includes('await assertDeliveryBeforeOpening('), `${w.file}: ${w.call}`).toBe(
-        true
+      if (w.file === TEST_SEAM) {
+        expect(w.before, w.file).toMatch(/'\/__dev\/create-store'[^\n]*env\.DEV_STATS === '1'/);
+        continue;
+      }
+      expect(w.before, `${w.file}: ${w.call}`).toMatch(
+        /await (?:assertDeliveryBeforeOpening|guardStatusChange)\(/
       );
     }
+  });
+
+  it('every writer that can suspend goes through guardStatusChange (it remembers a store that was closed)', () => {
+    for (const f of [
+      'routes/admin.routes.ts',
+      'services/provisioning.service.ts',
+      'services/store.service.ts',
+    ])
+      for (const w of found.filter(x => x.file === f))
+        expect(w.before, f).toContain('await guardStatusChange(');
   });
 
   it('no store is created open', () => {
