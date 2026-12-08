@@ -59,12 +59,7 @@ adminDoMetricsRoutes.get(
   doMetricsLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      if (!doMetricsEnabled())
-        throw new AppError(
-          503,
-          'do_metrics_disabled',
-          'DO metrics are switched off (DO_METRICS_ENABLED is not true)'
-        );
+      if (!doMetricsEnabled()) throw new AppError(404, 'not_found', 'not found');
       const { names } = parseInput(query, req.query);
       const metrics = [];
       // one deadline for the whole request: stores not reached by then are listed as failed
