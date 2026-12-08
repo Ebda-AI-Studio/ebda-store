@@ -113,9 +113,11 @@ describe('scripts/check-reserved-store-slugs.cjs cannot pass silently', () => {
     copyFileSync('packages/shared/package.json', path.join(shared, 'package.json'));
     cpSync('packages/shared/src', path.join(shared, 'src'), { recursive: true });
     expect(existsSync(path.join(shared, 'dist'))).toBe(false);
-    const before = readdirSync(tmpdir()).filter(n => n.startsWith('reserved-slugs-'));
+    // its own temp folder: in the shared one another run of the script changed the list in between
+    const own = tempDir('slugs-own-tmp-');
 
     const r = spawnSync('node', [path.join(root, 'scripts/check-reserved-store-slugs.cjs')], {
+      env: { ...process.env, TMPDIR: own },
       input: 'amelia\nshop\ndemo\napi\n',
       encoding: 'utf8',
     });
@@ -124,6 +126,6 @@ describe('scripts/check-reserved-store-slugs.cjs cannot pass silently', () => {
     expect(out.newlyReserved).toEqual(['shop', 'demo']); // a reserved slug is a non-empty newlyReserved
     expect(out.alreadyReserved).toEqual(['api']);
     expect(existsSync(path.join(shared, 'dist'))).toBe(false); // it never builds into the checkout
-    expect(readdirSync(tmpdir()).filter(n => n.startsWith('reserved-slugs-'))).toEqual(before); // and removes its temp dir
+    expect(readdirSync(own).filter(n => n.startsWith('reserved-slugs-'))).toEqual([]); // and removes its temp dir
   }, 180_000);
 });

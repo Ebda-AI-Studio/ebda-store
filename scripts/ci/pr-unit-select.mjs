@@ -13,15 +13,15 @@
  * SCOPE: only tests the FULL unit job runs may be listed (scripts/ci/unit-scope.mjs derives the roots from ci.yml and the excludes from
  * vitest.config.ts); the run itself uses scripts/ci/vitest.pr-related.config.ts, so tests/integration can never reach the unit job.
  * DOCS: a code+docs diff feeds the doc paths into the reference search too (doc-pin tests read docs/*.md by path); docs-only starts no unit job.
- * REPO-WIDE (register row 800): a test that walks the whole tree is neither imported nor named by the file that breaks it. Every such test (the content rule of
- * scripts/ci/pre-push-plan.mjs, no hand-kept list) is added to each PR; on a docs-only PR the `Repo guards` job runs the ones that can notice docs.
+ * REPO-WIDE (register row 800): a test that walks the whole tree is neither imported nor named by the file that breaks it. Every test that reads the whole
+ * repo (WHOLE_REPO below, no hand-kept list) is added to each PR; on a docs-only PR the `Repo guards` job runs the ones that can notice docs.
  *
  * Output (key=value; also appended to $GITHUB_OUTPUT): unit_mode=related|full, unit_related=<NEWLINE-separated list, heredoc form>. The workflow derives the
  * shard count from unit_mode and `all`. Node builtins only (runs in the `changes` job before any npm ci).
  * CLI: node scripts/ci/pr-unit-select.mjs --base <sha> [--docs-list <file>]
  */
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { narrowScanners, scannerTests } from './pre-push-plan.mjs';
 import { loadScope, inUnitScope } from './unit-scope.mjs';
@@ -81,10 +81,18 @@ export function needles(code) {
   return [...out].filter(n => n.length >= 6);
 }
 
+/**
+ * The guards that read the WHOLE repo: they list or search it with git, or run a guard of scripts/foundation. By content, no hand-kept list. The other
+ * scanners walk one directory; all 273 together took 276 s on a hosted machine (run 48103921402), so those stay with the merge queue.
+ */
+export const WHOLE_REPO =
+  /git[ '",]+(ls-files|grep)\b|['"`]ls-files['"`]|['"`]grep['"`]|scripts\/foundation\/[\w-]+\.mjs/;
 /** The repo-wide guards that could notice this diff (all of them unless it is only docs, workflows, texts or tests). */
 export const repoWideTests = files =>
   narrowScanners(
-    scannerTests(),
+    scannerTests().filter(f =>
+      WHOLE_REPO.test(readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8'))
+    ),
     files.map(f => f.trim())
   );
 

@@ -184,7 +184,8 @@ describe('pr-unit-select: guards that read the whole repo run on every PR (row 8
   const guard = 'tests/unit/no-force-branding.test.ts';
   it('a code change runs every repo-wide guard, although nothing imports or names them', () => {
     const r = select(['apps/admin/src/x.tsx'], none, loadScope(), repoWideTests);
-    expect(repoWideTests(['apps/admin/src/x.tsx']).length).toBeGreaterThan(100);
+    expect(repoWideTests(['apps/admin/src/x.tsx']).length).toBeGreaterThan(30);
+    expect(r.files).toContain('tests/unit/store-canon-guards.test.ts');
     expect(r.files).toEqual(expect.arrayContaining(repoWideTests(['apps/admin/src/x.tsx'])));
     expect(r.files).toContain(guard);
   });
