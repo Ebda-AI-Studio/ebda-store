@@ -148,6 +148,7 @@ test('the shop gets a name, an address, a look, a first product, two ways to be 
 
   await merchant.locator('#product-name').fill('شنطة قماش');
   await merchant.locator('#product-price').fill('300');
+  // one piece for each order that stays (the cancelled one gives its piece back): a new order step needs one more here and in piecesOnHand
   await merchant.locator('#product-stock').fill('5');
   await button(merchant, 'onboarding.flow.product.add').click();
   await expect(merchant.getByText('شنطة قماش').first()).toBeVisible();
@@ -461,8 +462,8 @@ const outsideCalls = async () =>
   (await refusedCalls()).map(
     call => `${call.method} ${new URL(call.url).host}${new URL(call.url).pathname}`
   );
-/** The Arabic invoice loads its font from Google (invoice.service.ts). This line goes away when the invoice carries its own font. */
-const INVOICE_FONT = 'GET fonts.googleapis.com/css2';
+/** The Arabic invoice loads its font from Google (invoice.service.ts). When it carries its own font, this list becomes []: nothing else changes. */
+const INVOICE_CALLS: string[] = ['GET fonts.googleapis.com/css2'];
 
 test('a cash order with a coupon: 300 - 30 + 45 = 315 on shop, mail, order, invoice and in the books', async ({
   browser,
@@ -504,6 +505,10 @@ test('a cash order with a coupon: 300 - 30 + 45 = 315 on shop, mail, order, invo
   const invoice = merchant.locator('main iframe').contentFrame().locator('body');
   await expect(invoice).toContainText(number);
   await expect(invoice).toContainText(egp(315));
+  // before the next page: leaving the invoice would drop a call that is still on its way
+  await expect
+    .poll(outsideCalls, { message: 'refused outside calls of the invoice' })
+    .toEqual(INVOICE_CALLS);
 
   await merchant.goto(`${shop.admin}/finance/journal`);
   const entry = merchant.getByRole('row').filter({ hasText: number });
@@ -517,14 +522,14 @@ test('the product page, the cart, the checkout and the order show the same deliv
 }) => {
   const shown = { useInnerText: true }; // what is on the screen, not what is hidden in the page
   const page = await anotherShopper(browser);
-  await redUntilFixed('delivery-price-before-checkout', () =>
+  await redUntilFixed('delivery-price-on-product', page, () =>
     expect(
       page.getByTestId('delivery-price'),
       'the product page shows the delivery price'
     ).toContainText(egp(45), shown)
   );
   await toCart(page);
-  await redUntilFixed('delivery-price-before-checkout', () =>
+  await redUntilFixed('delivery-price-in-cart', page, () =>
     expect(page.getByRole('main'), 'the cart shows the delivery price').toContainText(
       egp(45, 'الشحن'),
       shown
@@ -610,6 +615,6 @@ test('a shopper opens an account in the new shop, confirms it, signs in and orde
   await context.close();
 });
 
-test('nothing on the way called a host outside the local stack, except the one invoice for its font', async () => {
-  expect(await outsideCalls(), 'refused outside calls').toEqual([INVOICE_FONT]);
+test('nothing on the way called a host outside the local stack, beyond the listed calls of the invoice', async () => {
+  expect(await outsideCalls(), 'refused outside calls').toEqual(INVOICE_CALLS);
 });
