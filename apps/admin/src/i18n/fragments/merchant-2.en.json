@@ -1,0 +1,18 @@
+{
+  "notifications": {
+    "broadcast": {
+      "tooLongTitle": "The text is too long",
+      "tooLong": "This notification is too long for phones to accept. Shorten the English or the Arabic text. Arabic takes more room than English.",
+      "sentToDevices": "{count, plural, one {Reached 1 device} other {Reached {count, number, latn} devices}} out of {total, number, latn}.",
+      "nothingArrivedTitle": "The notification did not arrive",
+      "nothingArrived": "We tried {total, plural, one {1 device} other {{total, number, latn} devices}} and none of them got it. Your text is still here, so you can send it again.",
+      "noDevices": "No customer has allowed notifications from your store yet, so there was nobody to send to."
+    }
+  },
+  "campaigns": {
+    "errors": {
+      "sendStalled": "Sending stopped before it finished. Everyone who already got this email will not get it again. Press Send to continue with the rest.",
+      "storePaused": "Sending stopped because your store was not open. Press Send to continue with the rest once the store is open."
+    }
+  }
+}

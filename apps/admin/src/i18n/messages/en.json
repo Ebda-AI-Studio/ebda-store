@@ -4568,7 +4568,9 @@
       "hasSendHistory": "This campaign already sent mail, so it is kept as send history and cannot be deleted.",
       "notCancellable": "Only a scheduled or sending campaign can be cancelled. Refresh to see its current status.",
       "noAdminEmail": "Your account has no email address to send the test to.",
-      "notEditable": "Only a draft campaign can be edited. Refresh to see its current status."
+      "notEditable": "Only a draft campaign can be edited. Refresh to see its current status.",
+      "sendStalled": "Sending stopped before it finished. Everyone who already got this email will not get it again. Press Send to continue with the rest.",
+      "storePaused": "Sending stopped because your store was not open. Press Send to continue with the rest once the store is open."
     },
     "editor": {
       "loadingTitle": "Campaign",
@@ -5353,7 +5355,13 @@
       "refreshing": "Refreshing…",
       "untitled": "(untitled)",
       "deliveredCount": "{count, number, latn} delivered",
-      "failedCount": "{count, number, latn} did not arrive"
+      "failedCount": "{count, number, latn} did not arrive",
+      "tooLongTitle": "The text is too long",
+      "tooLong": "This notification is too long for phones to accept. Shorten the English or the Arabic text. Arabic takes more room than English.",
+      "sentToDevices": "{count, plural, one {Reached 1 device} other {Reached {count, number, latn} devices}} out of {total, number, latn}.",
+      "nothingArrivedTitle": "The notification did not arrive",
+      "nothingArrived": "We tried {total, plural, one {1 device} other {{total, number, latn} devices}} and none of them got it. Your text is still here, so you can send it again.",
+      "noDevices": "No customer has allowed notifications from your store yet, so there was nobody to send to."
     },
     "events": {
       "title": "Event Configuration",
@@ -8318,7 +8326,8 @@
         "runsOut": "Runs out {date}",
         "today": "today",
         "inDays": "in {days, plural, one {1 day} other {{days, number, latn} days}}",
-        "thinProducts": "{count, plural, one {1 product has too few sales to forecast.} other {{count, number, latn} products have too few sales to forecast.}}"
+        "thinProducts": "{count, plural, one {1 product has too few sales to forecast.} other {{count, number, latn} products have too few sales to forecast.}}",
+        "cappedProducts": "Your store sold more than {count, number, latn} different items (each size or colour counts as its own item), so the forecast covers the {count, number, latn} best sellers."
       }
     },
     "cohorts": {

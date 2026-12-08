@@ -180,11 +180,9 @@
     },
     "sms": {
       "fields": {
-        "appSid": "مفتاح التطبيق من Unifonic",
         "senderId": "اسم المرسل اللي هيظهر للعميل"
       },
       "placeholders": {
-        "appSid": "المفتاح اللي هتلاقيه في حسابك على Unifonic",
         "senderId": "مثلًا: MyStore"
       }
     },

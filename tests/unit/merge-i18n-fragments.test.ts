@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
 // @ts-expect-error plain .mjs script, no types
-import { mergeFragments, leafPaths } from '../../scripts/merge-i18n-fragments.mjs';
+import { mergeFragments, leafPaths, pruneStale } from '../../scripts/merge-i18n-fragments.mjs';
 
 describe('merge-i18n-fragments', () => {
   const base = { a: { x: 'old', y: 'keep' }, b: 'b' };
@@ -33,5 +35,26 @@ describe('merge-i18n-fragments', () => {
 
   it('lists leaf paths', () => {
     expect(leafPaths({ a: { b: 1, c: { d: 2 } }, e: 3 })).toEqual(['a.b', 'a.c.d', 'e']);
+  });
+
+  it('prune drops a text that was reworded later and keeps one that is still to be merged', () => {
+    expect(
+      pruneStale(
+        { a: { x: 'first words', y: 'keep', z: 'new' }, c: { d: 'old' } },
+        {
+          a: { x: 'better words', y: 'keep' },
+          c: { d: 'newer' },
+        }
+      )
+    ).toEqual({ a: { y: 'keep', z: 'new' } });
+  });
+
+  it('the message files and their fragments agree (if not: run the script, with --prune after a rewording)', () => {
+    expect(() =>
+      execFileSync(process.execPath, ['scripts/merge-i18n-fragments.mjs', '--check'], {
+        cwd: resolve(__dirname, '../..'),
+        stdio: 'pipe',
+      })
+    ).not.toThrow();
   });
 });

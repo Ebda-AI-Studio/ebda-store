@@ -279,7 +279,6 @@
       "addCategory": "ضيف قسم",
       "moreMenu": "خيارات تانية للأقسام",
       "deleteTitle": "امسح القسم",
-      "deleteConfirm": "هتمسح القسم «{name}». المنتجات نفسها مش هتتمسح.",
       "delete": "امسح القسم",
       "deleting": "بنمسح..."
     },
