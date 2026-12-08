@@ -18,6 +18,17 @@ const log = async (context: BrowserContext) =>
   }[];
 const count = async (context: BrowserContext, end: string) =>
   (await log(context)).filter(l => l.end === end).length;
+/** The sign-in has sent its own exchange: from here on the late answers come after it. */
+const exchangeOfSignIn = (context: BrowserContext) =>
+  expect
+    .poll(
+      async () => {
+        const ends = (await log(context)).map(l => l.end);
+        return ends.includes('login') && ends.lastIndexOf('session') > ends.indexOf('login');
+      },
+      { timeout: 20_000 }
+    )
+    .toBe(true);
 const cookies = async (context: BrowserContext) => {
   const jar = await context.cookies(API);
   const of = (name: string) => jar.find(c => c.name === name)?.value ?? null;
@@ -46,8 +57,9 @@ for (const end of ['token', 'session']) {
     await page.goto('/login');
     await expect.poll(() => count(context, end), { timeout: 60_000 }).toBe(1);
     await signIn(page);
-    await expect.poll(() => count(context, 'login'), { timeout: 20_000 }).toBe(1);
+    await exchangeOfSignIn(context);
     await control(context, 'release');
+    await page.waitForTimeout(500);
     await expect.poll(() => cookies(context)).toEqual(SECOND);
     await expect(page).not.toHaveURL(/\/login/, { timeout: 60_000 });
     expect(await cookies(context)).toEqual(SECOND);
@@ -68,8 +80,9 @@ test('two tabs: the other tab stops, closes its page and sends nothing more', as
   const second = await context.newPage();
   await second.goto('/login');
   await signIn(second);
-  await expect.poll(() => count(context, 'login'), { timeout: 20_000 }).toBe(1);
+  await exchangeOfSignIn(context);
   await control(context, 'release');
+  await second.waitForTimeout(500);
   await expect(first).toHaveURL(/\/login\?ended=again/, { timeout: 60_000 });
   await expect.poll(() => cookies(context)).toEqual(SECOND);
   await expect(second).not.toHaveURL(/\/login/, { timeout: 60_000 });

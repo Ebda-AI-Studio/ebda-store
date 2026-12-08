@@ -104,14 +104,18 @@ async function network(input: unknown, init?: RequestInit) {
   return new Response(JSON.stringify(reply.body), { status: reply.status });
 }
 
-/** One storage for all tabs; a change is announced like in a browser. */
+/** A change of the storage is announced to the OTHER tabs only: on when a test has a second one. */
+let otherTab: boolean;
+
+/** One storage for all tabs. */
 function sharedStorage() {
   const map = new Map<string, string>();
   return {
     getItem: (k: string) => map.get(k) ?? null,
     setItem: (k: string, v: string) => {
       map.set(k, String(v));
-      window.dispatchEvent(Object.assign(new Event('storage'), { key: k, newValue: v }));
+      if (otherTab)
+        window.dispatchEvent(Object.assign(new Event('storage'), { key: k, newValue: v }));
     },
     removeItem: (k: string) => void map.delete(k),
     clear: () => map.clear(),
@@ -176,6 +180,7 @@ beforeEach(() => {
   servedStores = [];
   freshTokenRefused = false;
   rights = ['orders', 'refunds'];
+  otherTab = false;
   nav.path = '/login';
   nav.push.mockClear();
   vi.stubGlobal('localStorage', sharedStorage());
@@ -366,6 +371,7 @@ describe.each(['admin', 'orders'] as const)('%s: pages and accounts', app => {
     const first = await tab(app);
     expect(first.auth().user?.id).toBe('A');
     const second = await tab(app);
+    otherTab = true;
     jar.store = null; // the short Store session ran out
     held.add('session');
     let retried: { data: unknown } | undefined;
@@ -390,13 +396,29 @@ describe.each(['admin', 'orders'] as const)('%s: pages and accounts', app => {
     expect(servedStores).toEqual([null]);
   });
 
+  it('a page that was still loading during a sign-in in another tab asks again', async () => {
+    nav.path = '/orders';
+    jar.store = 'A';
+    held.add('me');
+    const first = await tab(app);
+    const second = await tab(app);
+    otherTab = true;
+    await start(() => second.auth().login('b@example.test', 'made-up'));
+    expect(second.auth().user?.id).toBe('B');
+    await letThrough();
+    expect(first.auth().user).toBeNull();
+    await pass(5_000);
+    expect({ first: first.auth().user?.id, second: second.auth().user?.id }).toEqual({
+      first: 'B',
+      second: 'B',
+    });
+  });
+
   it('a request of a page whose account is not the signed-in one is not sent', async () => {
     nav.path = '/orders';
     jar.store = 'A';
     const { auth, api } = await tab(app);
-    vi.spyOn(window, 'dispatchEvent').mockReturnValue(true); // the announcement has not arrived yet
     localStorage.setItem('ebda.account', 'B 1');
-    vi.mocked(window.dispatchEvent).mockRestore();
     jar = { identity: 'B', store: 'B' };
     calls = [];
     await act(async () => void (await api.apiGet('/api/v1/admin/stores')));
@@ -526,7 +548,6 @@ describe.each(['admin', 'orders'] as const)('%s: pages and accounts', app => {
     await act(async () => void window.dispatchEvent(new Event('offline')));
     await pass(1_000);
     await start(() => auth().logout());
-    await pass(1_000);
     expect({
       shown: auth().user,
       waits: auth().isLoading,

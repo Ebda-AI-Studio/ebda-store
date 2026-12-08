@@ -3,7 +3,7 @@
  * be held back. Used only by a browser that carries the cookie `e2e_people=<run>`; every other spec keeps its one fixed user.
  *
  *   POST /__people/hold     { end }  hold the answers of one end ('token', 'session')
- *   POST /__people/release           send everything that is held, also to a browser that stopped waiting
+ *   POST /__people/release           send what is held, the newest answer first, also to a browser that stopped waiting
  *   GET  /__people/log               [{ end, as }] every request and the Store cookie it carried
  */
 const runs = new Map();
@@ -36,7 +36,10 @@ export function people(req, res, path, body, user) {
   }
   if (path === '/__people/release') {
     run.held.clear();
-    for (const send of run.waiting.splice(0)) send();
+    run.waiting
+      .splice(0)
+      .reverse()
+      .forEach((send, i) => (i ? setTimeout(send, i * 100) : send()));
     return reply(200, {});
   }
   if (path === '/__people/log') return reply(200, run.log);
