@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Modal, useToast } from '@ebda/ui';
+import { useToast } from '@ebda/ui';
+import { PortalModal } from './PortalModal';
 import { Button } from '@/components/ui/Button';
 import { apiRequest } from '../../../../../../lib/api';
 import { useT } from '@/i18n/useT';
@@ -123,7 +124,12 @@ export function RefundButton({
         {t('button')}
       </Button>
 
-      <Modal isOpen={open} onClose={closeIfIdle} title={t('modalTitle', { orderNumber })} size="sm">
+      <PortalModal
+        isOpen={open}
+        onClose={closeIfIdle}
+        title={t('modalTitle', { orderNumber })}
+        size="sm"
+      >
         <p className="text-sm text-muted-foreground">
           {t.rich('modalBodyIntro', {
             b: chunks => <strong className="text-foreground">{chunks}</strong>,
@@ -157,7 +163,7 @@ export function RefundButton({
             {busy ? t('refundingButton') : t('refundNowButton')}
           </Button>
         </div>
-      </Modal>
+      </PortalModal>
     </>
   );
 }

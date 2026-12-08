@@ -264,8 +264,9 @@ describe('onboarding stepper', () => {
     fireEvent.change(await toStoreStep(), {
       target: { value: 'Taken One' },
     });
+    // a taken address now comes with "try one of these" suggestions, so the line says takenTry
     expect(
-      await screen.findByText('onboarding.flow.store.taken', {}, { timeout: 2000 })
+      await screen.findByText('onboarding.flow.store.takenTry', {}, { timeout: 2000 })
     ).toBeTruthy();
     expect(apiPost).not.toHaveBeenCalled();
   });

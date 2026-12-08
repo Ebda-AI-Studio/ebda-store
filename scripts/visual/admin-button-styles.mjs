@@ -50,8 +50,8 @@ const browser = await chromium.launch();
 const styles = new Map();
 const combos = [];
 for (const locale of ['ar', 'en'])
-  for (const width of [390, 1440])
-    for (const theme of ['light', 'dark']) combos.push({ locale, width, theme });
+  for (const width of arg('widths', '390,1440').split(',').map(Number))
+    for (const theme of arg('themes', 'light,dark').split(',')) combos.push({ locale, width, theme });
 
 async function measure(page) {
   return page.evaluate(() => {
@@ -104,7 +104,7 @@ for (const { locale, width, theme } of combos) {
   }, theme);
   const page = await ctx.newPage();
   const pages =
-    locale === 'ar' && width === 1440 && theme === 'light'
+    locale === 'ar' && width >= 1280 && theme === 'light'
       ? { ...SHOT_PAGES, ...MEASURE_ONLY }
       : SHOT_PAGES;
   for (const [name, path] of Object.entries(pages)) {

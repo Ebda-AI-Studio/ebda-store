@@ -16,7 +16,6 @@ import { EnableOrderAlertsButton } from '../../../../components/EnableOrderAlert
 import { BroadcastComposerCard } from './_components/BroadcastComposerCard';
 import { EventConfigTable } from './_components/EventConfigTable';
 import { NotificationsLog } from './_components/NotificationsLog';
-import { WebPushToggleCard } from './_components/WebPushToggleCard';
 import Link from 'next/link';
 import {
   DEFAULT_CONFIGS,
@@ -299,8 +298,6 @@ export default function NotificationsPage() {
             onToggleEventChannel={toggleEventChannel}
             onSave={handleSaveEvents}
           />
-
-          {pushEnabled && <WebPushToggleCard storeId={storeId} />}
 
           {/* 2. Channel credentials: set once, then out of the way */}
           <details className="rounded-md border border-border bg-card p-4" open={needsChannelSetup}>

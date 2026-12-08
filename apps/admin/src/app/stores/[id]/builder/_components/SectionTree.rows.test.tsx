@@ -66,6 +66,14 @@ describe('section row', () => {
     expect(row().innerHTML).not.toContain('line-through');
   });
 
+  it('the drag grip is a 44 px target for a mouse too, not only for a finger', () => {
+    mount();
+    const grip = row().querySelector('[data-ui="handle"]') as HTMLElement;
+    expect(grip.className).toContain('min-h-11');
+    expect(grip.className).toContain('min-w-11');
+    expect(grip.className).not.toContain('min-h-6');
+  });
+
   it('the visibility toggle is always there, aria-pressed, and posts the same action as before', () => {
     const { dispatch } = mount();
     const toggle = within(row()).getByRole('button', { name: /^hide:/ });
