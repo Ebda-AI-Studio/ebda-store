@@ -136,6 +136,18 @@ describe('delivery', () => {
     await ticks(T0 + 3 * HOUR, 3);
     expect(sent).toHaveLength(1);
   });
+
+  it('a new problem pages even when the "good again" message before it never arrived', async () => {
+    await round(T0); // nothing stored: first page
+    expect(sent).toHaveLength(1);
+    telegramUp = false;
+    await putSet(T0 + HOUR);
+    await ticks(T0 + 2 * HOUR, 2); // good again, Telegram does not take it
+    telegramUp = true;
+    await ticks(T0 + 30 * HOUR, 3); // that set is 29 h old by now: a second, separate problem
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toContain('BACKUP ALARM: The newest complete data backup is 29 hours old');
+  });
 });
 
 describe('restore drill', () => {

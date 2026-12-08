@@ -90,13 +90,15 @@ export class StatusStore extends DurableObject<Cloudflare.Env> {
   watchEvent(id: WatchId, ok: boolean, graceMs: number, now: number): WatchEvent {
     const row = this.watchRow(id);
     if (ok) {
-      if (row.told) return 'resolved';
       this.sql.exec(`UPDATE backup_watch SET at = NULL WHERE id = ?`, id);
-      return null;
+      return row.told ? 'resolved' : null;
     }
-    if (row.at === null) this.sql.exec(`UPDATE backup_watch SET at = ? WHERE id = ?`, now, id);
-    if (row.told) return null;
-    return now - (row.at ?? now) >= graceMs ? 'open' : null;
+    if (row.at === null) {
+      // A problem starts now. `told` can still be 1 when the last "good again" was never delivered: this one pages all the same.
+      this.sql.exec(`UPDATE backup_watch SET at = ?, told = 0 WHERE id = ?`, now, id);
+      return graceMs <= 0 ? 'open' : null;
+    }
+    return !row.told && now - row.at >= graceMs ? 'open' : null;
   }
 
   /** Telegram accepted the message: only now does the state move on. */

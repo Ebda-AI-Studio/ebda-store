@@ -102,8 +102,8 @@ async function storeMetric(
     truncated,
     at: now(),
   };
-  // a read cut short by the deadline is not kept: the next call asks again
-  if (counts.at < deadline) cache.set(name, counts);
+  // a read with a failed or unreached store is not kept: the next call asks again
+  if (failed.length === 0) cache.set(name, counts);
   return counts;
 }
 
