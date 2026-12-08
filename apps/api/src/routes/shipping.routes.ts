@@ -32,8 +32,8 @@ const createShippingZoneSchema = z.object({
   nameAr: z.string().max(100).optional(),
   areas: z.array(z.string()).min(1),
   areasAr: z.array(z.string()).optional(),
-  deliveryFee: z.number().min(0),
-  freeShippingThreshold: z.number().min(0).optional(),
+  deliveryFee: z.number().int().min(0),
+  freeShippingThreshold: z.number().int().min(0).optional(),
   estimatedDays: z.number().int().min(1).optional(),
   estimatedDaysMin: z.number().int().min(1).optional(),
   estimatedDaysMax: z.number().int().min(1).optional(),
@@ -670,45 +670,9 @@ router.put(
     try {
       const { storeId } = req.params;
       const db = await storeDb(storeId);
-      const w = await storeWriter(storeId);
       const { rates } = bulkAreaRateSchema.parse(req.body);
 
-      await w.$transaction(
-        rates.map(rate =>
-          w.shippingAreaRate.upsert({
-            where: {
-              storeId_country_governorate_area: {
-                storeId,
-                country: rate.country,
-                governorate: rate.governorate,
-                area: rate.area,
-              },
-            },
-            create: {
-              storeId,
-              country: rate.country,
-              countryAr: rate.countryAr,
-              governorate: rate.governorate,
-              governorateAr: rate.governorateAr,
-              area: rate.area,
-              areaAr: rate.areaAr,
-              deliveryFee: rate.deliveryFee,
-              freeShippingThreshold: rate.freeShippingThreshold ?? null,
-              isActive: rate.isActive ?? true,
-              position: rate.position ?? 0,
-            },
-            update: {
-              countryAr: rate.countryAr,
-              governorateAr: rate.governorateAr,
-              areaAr: rate.areaAr,
-              deliveryFee: rate.deliveryFee,
-              freeShippingThreshold: rate.freeShippingThreshold ?? null,
-              isActive: rate.isActive ?? true,
-              position: rate.position ?? 0,
-            },
-          })
-        )
-      );
+      await ShippingService.saveAreaRates(storeId, rates);
 
       const rates_result = await db.shippingAreaRate.findMany({
         where: { storeId },

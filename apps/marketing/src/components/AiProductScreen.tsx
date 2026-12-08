@@ -13,7 +13,7 @@ const SCREEN = {
   ar: {
     label:
       'مثال توضيحي لشاشة المنتج في لوحة التحكم: عنوان جوجل مكتوب بالعربي والإنجليزي بعد ضغطة «تعبئة الفراغات بالذكاء الاصطناعي»',
-    note: 'مثال توضيحي، مش نتيجة من متجر حقيقي. إنت بتراجع العنوان قبل ما تحفظه.',
+    note: 'مثال توضيحي، مش نتيجة من متجر حقيقي.',
     seo: 'الظهور في جوجل',
     hint: 'كيف يظهر هذا المنتج في جوجل وعند المشاركة.',
     fill: 'تعبئة الفراغات بالذكاء الاصطناعي',
@@ -33,7 +33,7 @@ const SCREEN = {
   en: {
     label:
       'Illustrative example of the product screen in the dashboard: the Google title written in Arabic and English after pressing "AI fill empty"',
-    note: 'An illustrative example, not a result from a real store. You review the title before you save it.',
+    note: 'An illustrative example, not a result from a real store.',
     seo: 'Search appearance',
     hint: 'How this product appears on Google and when shared.',
     fill: 'AI fill empty',
