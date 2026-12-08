@@ -36,6 +36,32 @@ vi.mock('../src/services/billing/billing-notify', async importOriginal => ({
   },
 }));
 
+/** RESOLVE-SWR-2: every clear of a shop's remembered lookup, with the shop as it was in D1 at that moment. */
+const clears = vi.hoisted(() => [] as Array<{ id: string; status: string; plan: string }>);
+vi.mock('../src/services/store.service', async importOriginal => {
+  const real = await importOriginal<typeof import('../src/services/store.service')>();
+  const seen = async (id: string) => {
+    const db = (env as unknown as { PLATFORM_DB: D1Database }).PLATFORM_DB;
+    const now = await db
+      .prepare('SELECT id, status, plan FROM stores WHERE id = ?1')
+      .bind(id)
+      .first<(typeof clears)[number]>();
+    clears.push(now!);
+  };
+  return {
+    ...real,
+    bustStoreCaches: async (...a: Parameters<typeof real.bustStoreCaches>) => {
+      await seen(a[0]);
+      return real.bustStoreCaches(...a);
+    },
+    bustStoreCachesById: async (id: string) => {
+      await seen(id);
+      return real.bustStoreCachesById(id);
+    },
+  };
+});
+const clearsOf = (id: string) => clears.filter(c => c.id === id);
+
 /** What happens, once, at one exact moment inside the next call: the other side's button. */
 type Moment = 'row read' | 'receipt read' | 'tier write' | 'payment write';
 const meanwhile = vi.hoisted(() => ({}) as Partial<Record<string, () => Promise<unknown>>>);
@@ -229,6 +255,7 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
   beforeEach(() => {
     out.alerts.length = 0;
     out.effects.length = 0;
+    clears.length = 0;
   });
 
   it('our reviewer is away for a week: open and untouched, also when the job runs twice; a store without a receipt pauses', async () => {
@@ -850,6 +877,8 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
         meanwhile[moment] = () => pay(s.id, r);
         expect((await cancelSubscription({ storeId: s.id })).mode).toBe('at_period_end');
         expect(meanwhile[moment]).toBeUndefined();
+        // the cancellation wrote the free tier and put the paid one back: the last effect clears the remembered lookup
+        if (moment === 'tier write') expect(out.effects.at(-1)!.kind).toBe('plan_changed');
         await runsThenEnds(s, r, ago(2));
       });
 
@@ -878,6 +907,7 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
         );
         meanwhile['tier write'] = () => pay(s.id, r);
         expect((await renewSubscription(s.subId, NOW)).action).toBe('skipped');
+        expect(out.effects.at(-1)!.kind).toBe('plan_changed'); // as above
         await runsThenEnds(s, r, ago(2));
       });
     });
@@ -945,6 +975,7 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
         );
         await run("UPDATE stores SET plan = 'free' WHERE id = ?1", s.id);
         out.effects.length = 0;
+        clears.length = 0;
         return { s, r, paid, billingEventId };
       };
 
@@ -953,6 +984,7 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
         expect((await pay(s.id, r)).duplicate).toBe(true);
         expect(await row(s.subId)).toEqual({ ...paid, stops: 1 });
         expect(out.effects.map(x => x.kind)).toEqual(['plan_changed']);
+        expect(clearsOf(s.id)).toEqual([{ id: s.id, status: 'active', plan: PLAN.featureTier }]);
         await runsThenEnds(s, r, ago(2));
       });
 
@@ -1039,6 +1071,9 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
     // only the pause of the child submits the receipt, so this shows that the race really happened
     expect((await receiptReview(s.id, ago(10))).keepsOpen).toBe(true);
     expect([await storeStatus(s.id), await storeStatus(child.id)]).toEqual(['active', 'active']);
+    // both shops were remembered as closed for a moment: each is cleared again once it is open
+    for (const id of [s.id, child.id])
+      expect(clearsOf(id).map(c => c.status)).toEqual(['suspended', 'active']);
     expect(out.effects).toEqual([]);
     expect((await subRow(s.subId))!.status).toBe('past_due');
   });
