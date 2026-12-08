@@ -21,7 +21,7 @@ vi.mock('../../i18n/useT', () => {
 });
 
 import { BillingStatusBanner } from './BillingStatusBanner';
-import { billingNotice } from './notice';
+import { billingNotice, noticeText } from './notice';
 import { billingFixture } from './fixtures';
 
 afterEach(() => {
@@ -98,6 +98,25 @@ describe('billingNotice priority', () => {
     expect(billingNotice(null)).toBeNull();
     expect(billingNotice({ ...all, suspension: null }, 'suspended')).toBe('suspended');
     expect(billingNotice({ ...all, suspension: null }, 'active')).toBe('overdue');
+  });
+});
+
+describe('a waiting receipt (RECEIPT-KEEPS-SHOP-OPEN-1)', () => {
+  const overdue = billingFixture({ overdue: true, suspendAt: new Date().toISOString() });
+  const key = (k: string) => k;
+  it('says we are checking instead of naming a pause, only while the receipt keeps the store open', () => {
+    const held = { ...overdue, receiptReview: { waiting: true, keepsOpen: true } };
+    expect(billingNotice(held)).toBe('receiptWaiting');
+    expect(noticeText('receiptWaiting', held, key, 'en').title).toBe('receiptWaitingTitle');
+    expect(billingNotice({ ...held, receiptReview: { waiting: true, keepsOpen: false } })).toBe(
+      'graceEnding'
+    );
+  });
+  it('a paused store with a waiting receipt reads that it opens again, not that it must pay', () => {
+    const paused = { ...overdue, suspension: { reason: 'unpaid' as const, at: 'x' } };
+    const waiting = { ...paused, receiptReview: { waiting: true, keepsOpen: false } };
+    expect(noticeText('unpaid', waiting, key, 'en').body).toBe('unpaidReceiptBody');
+    expect(noticeText('unpaid', paused, key, 'en').body).toBe('unpaidBody');
   });
 });
 

@@ -75,8 +75,8 @@ export type BillingEffect =
       /** The ledger row of this payment: its hashed id is the receipt's scannable number. */
       billingEventId?: string;
     }
-  /** The super-admin rejected an InstaPay payment, with the reason. */
-  | { kind: 'payment_rejected'; storeId: string; note: string }
+  /** The super-admin rejected an InstaPay payment, with the reason; `openUntil` = the store stays open until then. */
+  | { kind: 'payment_rejected'; storeId: string; note: string; openUntil?: Date | null }
   /** A billing suspension was lifted: the store is back. */
   | { kind: 'store_restored'; storeId: string; reason: 'unpaid' | 'over_store_limit' }
   | {
@@ -301,6 +301,13 @@ async function runOne(effect: BillingEffect): Promise<void> {
   ) {
     const until =
       effect.kind === 'payment_confirmed' ? effect.periodEnd.toISOString().slice(0, 10) : '';
+    const openDay =
+      effect.kind === 'payment_rejected' ? effect.openUntil?.toISOString().slice(0, 10) : undefined;
+    const openUntil = !openDay
+      ? ''
+      : lang === 'ar'
+        ? ` متجرك هيفضل مفتوح لحد يوم ${openDay}.`
+        : ` Your store stays open until ${openDay}.`;
     const copy =
       effect.kind === 'payment_confirmed'
         ? {
@@ -320,8 +327,8 @@ async function runOne(effect: BillingEffect): Promise<void> {
                   : 'We could not accept your transfer receipt',
               message:
                 lang === 'ar'
-                  ? `السبب: ${effect.note}. افتح صفحة الاشتراك وارفع الإيصال الصحيح.`
-                  : `Reason: ${effect.note}. Open billing and upload the right receipt.`,
+                  ? `السبب: ${effect.note}. افتح صفحة الاشتراك وارفع الإيصال الصحيح.${openUntil}`
+                  : `Reason: ${effect.note}. Open billing and upload the right receipt.${openUntil}`,
             }
           : {
               type: 'billing_store_restored',
@@ -361,7 +368,10 @@ async function runOne(effect: BillingEffect): Promise<void> {
           amountMinor: 0,
           billingUrl: `${config.adminUrl ?? ''}${url}`,
           paidUntil: until || undefined,
-          reason: effect.kind === 'payment_rejected' ? effect.note : undefined,
+          reason:
+            effect.kind === 'payment_rejected'
+              ? `${effect.note}${openUntil && `.${openUntil}`}`
+              : undefined,
           barcode,
           paymentNumber,
           whatsappUrl: supportContact(store.name).whatsappUrl,

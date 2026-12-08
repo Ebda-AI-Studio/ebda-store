@@ -100,7 +100,9 @@ import {
   paymentNotDueYet,
   restoreFromBilling,
   suspendForBilling,
+  undoUnpaidPause,
 } from './account.service';
+import { movePauseDate, receiptReview } from './receipt-hold';
 import { applyAddonGrant, replaceQueuedTerms } from './addon-grant';
 import { ADDON_MARKER_PREFIX, ADDON_PLAN_PREFIX, skuOfPlanCode } from './addon-catalog';
 import { SETTLE_LEASE, SETTLE_LEASE_MS } from './settle-lease';
@@ -1361,6 +1363,10 @@ async function renewSubscriptionInner(
 
   // An InstaPay row whose grace already ended (`nextRetryAt` cleared) but that an earlier build never downgraded (#836).
   if (sub.billingMethod === 'instapay' && sub.status === 'past_due' && !sub.nextRetryAt) {
+    const review = await receiptReview(sub.storeId, periodEnd);
+    if (review.keepsOpen) return { action: 'skipped', reason: 'receipt_waiting' };
+    if (review.pauseAt(periodEnd).getTime() > now.getTime())
+      return { action: 'skipped', reason: 'not_due' };
     return lapseManualSubscription(sub, now);
   }
 
@@ -1464,8 +1470,11 @@ type SubRow = NonNullable<Awaited<ReturnType<typeof loadSub>>>;
  * the storefront went down.
  */
 async function manualPayDue(sub: SubRow, periodEnd: Date, now: Date): Promise<RenewalResult> {
+  // RECEIPT-KEEPS-SHOP-OPEN-1: while a receipt waits for our review nothing is written and the row stays due.
+  const review = await receiptReview(sub.storeId, periodEnd);
+  if (review.keepsOpen) return { action: 'skipped', reason: 'receipt_waiting' };
   if (sub.status !== 'past_due') {
-    const suspendAt = addDays(periodEnd, INSTAPAY_GRACE_DAYS);
+    const suspendAt = review.pauseAt(addDays(periodEnd, INSTAPAY_GRACE_DAYS));
     // Ruling BILL-NOTICE-1: the grace-start notice stage is claimed in the SAME transaction as the
     // past_due decision, BEFORE anything is sent; a re-run finds the row taken and sends nothing.
     const { count, claimed } = await withStore(sub.storeId, async tx => {
@@ -1507,6 +1516,12 @@ async function manualPayDue(sub: SubRow, periodEnd: Date, now: Date): Promise<Re
   if (!sub.nextRetryAt || sub.nextRetryAt.getTime() > now.getTime()) {
     return { action: 'skipped', reason: 'not_due' };
   }
+  // A receipt rejected after the due date gives time for the right one (normally written by the rejection itself).
+  const pauseAt = review.pauseAt(sub.nextRetryAt);
+  if (pauseAt.getTime() > now.getTime()) {
+    await movePauseDate(sub, pauseAt);
+    return { action: 'skipped', reason: 'not_due' };
+  }
   // Ruling BILL-NOTICE-2: D1 has no interactive transaction, so the writes below are NOT atomic. The ORDER makes a crash
   // between any two of them self-healing, because the retry (what keeps the row in the due scan) is cleared LAST:
   // (1) suspend the store (idempotent: only an `active` store flips); (2) claim the `suspended` notice stage (once-only
@@ -1514,6 +1529,11 @@ async function manualPayDue(sub: SubRow, periodEnd: Date, now: Date): Promise<Re
   // (2) as a no-op and finishes (3). Clearing the retry first (the old order) stranded the store: the row left the due
   // scan and nothing ever suspended it.
   const suspended = await suspendForBilling(sub.storeId, 'unpaid', now);
+  // A receipt sent while we were pausing: take OUR pause back before anybody is told, and leave the row due.
+  if (suspended && (await receiptReview(sub.storeId, periodEnd)).keepsOpen) {
+    await undoUnpaidPause(sub.storeId);
+    return { action: 'skipped', reason: 'receipt_waiting' };
+  }
   const claimed = await withStore(sub.storeId, tx =>
     claimGraceStage(tx, {
       storeId: sub.storeId,
@@ -4165,6 +4185,7 @@ export async function getSubscriptionBillingState(storeId: string) {
   const pendingClaims = await withStore(storeId, tx =>
     tx.manualPaymentClaim.count({ where: { storeId, status: 'pending' } })
   );
+  const review = await receiptReview(storeId, sub ? periodEndOf(sub) : null);
   const vat = await resolvePlatformVat();
   const next = nextChargeOf(sub, plans, vat);
   // BILLING-INTERVAL-PENDING-1: `next` (the renewal quote) always uses the CURRENT interval; what the merchant must
@@ -4229,9 +4250,16 @@ export async function getSubscriptionBillingState(storeId: string) {
         ? { dueAt: next.at, daysLeft: Math.max(daysLeft, 0) }
         : null,
     overdue: sub?.status === 'past_due',
-    /** InstaPay: the store is suspended at this time if still unpaid. */
+    /** InstaPay: the store is suspended at this time if still unpaid; null while a waiting receipt keeps it open. */
     suspendAt:
-      sub?.billingMethod === 'instapay' && sub.status === 'past_due' ? sub.nextRetryAt : null,
+      sub?.billingMethod === 'instapay' &&
+      sub.status === 'past_due' &&
+      sub.nextRetryAt &&
+      !review.keepsOpen
+        ? review.pauseAt(sub.nextRetryAt)
+        : null,
+    /** RECEIPT-KEEPS-SHOP-OPEN-1: a plan receipt waits for our review, and whether it keeps the store open meanwhile. */
+    receiptReview: { waiting: review.waiting, keepsOpen: review.keepsOpen },
     /** wa.me link to Ebda support (no WhatsApp API); null when not configured. */
     supportWhatsappUrl: support.whatsappUrl,
     /** Always set (EBDA_SUPPORT_EMAIL, default BRAND.supportEmail): the fallback contact. */

@@ -10241,6 +10241,8 @@
       "unpaidBody": "Pay by InstaPay with your reference, then send us the transaction reference below. Your store comes back as soon as we confirm it.",
       "overLimitTitle": "Read-only: your plan covers fewer stores",
       "overLimitBody": "Your plan includes fewer stores than you have. Upgrade to {plan} to edit all of them again.",
+      "unpaidReceiptBody": "We are checking your receipt. Your store opens again as soon as we confirm it.",
+      "receiptWaitingTitle": "We are checking your InstaPay receipt. Your store stays open until we answer.",
       "overdueTitle": "Your payment is overdue",
       "overdueBody": "We will pause your store on {date} if payment is not recorded.",
       "graceEndingTitle": "Your store pauses within a day unless payment is recorded",

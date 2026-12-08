@@ -59,6 +59,7 @@ import {
 import { platformFamilyOnD1 } from '../platform/cutover';
 import { cfBindings } from '../../cf/bindings';
 import { updateOpenClaim } from './claim-cas';
+import { manualPaymentKey, pauseDateAfterRejection } from './receipt-hold';
 import { billingParentOf, childCoverage, isBillableStore, sortOwnerStores } from './billing-parent';
 import { goLiveVerdict } from './go-live-verdict';
 import {
@@ -147,6 +148,35 @@ export async function restoreFromBilling(
     details: { reason },
   });
   return true;
+}
+
+/**
+ * Take back an `unpaid` pause THIS run just made (a receipt arrived while it ran): the store and the child stores that went
+ * down with it. No "your store is back" notice: the merchant was never told it paused.
+ */
+export async function undoUnpaidPause(storeId: string): Promise<void> {
+  const store = await withStore(storeId, tx =>
+    tx.store.findUnique({ where: { id: storeId }, select: { ownerId: true } })
+  );
+  const owned = store?.ownerId ? await ownerStores(store.ownerId) : [];
+  const children = billingParentOf(owned) === storeId ? owned.slice(1) : [];
+  for (const id of [storeId, ...children.map(c => c.id)]) {
+    const { count } = await withStore(id, tx =>
+      storeUpdateMany(tx, {
+        where: { id, status: 'suspended', billingSuspendedReason: 'unpaid' },
+        data: { status: 'active', billingSuspendedReason: null, billingSuspendedAt: null },
+      })
+    );
+    if (count === 0) continue;
+    await afterStatusChange(id);
+    await auditLog({
+      action: 'billing.store_restored',
+      resourceType: 'store',
+      resourceId: id,
+      storeId: id,
+      details: { reason: 'receipt_waiting' },
+    });
+  }
 }
 
 async function afterStatusChange(storeId: string): Promise<void> {
@@ -1077,7 +1107,7 @@ async function rejectClaimInner(args: {
   const note = args.note.trim();
   if (note.length < 3)
     throw new AppError(400, 'REASON_REQUIRED', 'Write why the payment is rejected');
-  await withStore(args.storeId, async tx => {
+  const isPlan = await withStore(args.storeId, async tx => {
     const claim = await tx.manualPaymentClaim.findFirst({
       where: { id: args.claimId, storeId: args.storeId, status: 'pending' },
     });
@@ -1116,8 +1146,10 @@ async function rejectClaimInner(args: {
         args.actorId
       );
     }
+    return !claim.planCode.startsWith('addon:');
   });
-  await runBillingEffects([{ kind: 'payment_rejected', storeId: args.storeId, note }]);
+  const openUntil = isPlan ? await pauseDateAfterRejection(args.storeId) : null;
+  await runBillingEffects([{ kind: 'payment_rejected', storeId: args.storeId, note, openUntil }]);
 }
 
 // ─────────────────────────── manual payment ───────────────────────────────
@@ -1165,10 +1197,6 @@ export type ManualPaymentResult = {
 
 /** An explicit manual period longer than this many intervals is refused outright (a typo or abuse, not a prepay). */
 const MAX_MANUAL_PERIOD_INTERVALS = 120;
-
-/** The idempotency key of a manual payment: one per (method, payer reference). */
-export const manualPaymentKey = (method: ManualMethod, reference: string) =>
-  `manual:${method}:${(method === 'instapay' ? (normalizeInstapayReference(reference) ?? reference) : reference).trim().toLowerCase()}`;
 
 /**
  * Super-admin "Record manual payment & activate". ONE store-scoped transaction:

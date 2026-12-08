@@ -14,6 +14,7 @@ import type { AttentionResponse } from '@ebda/shared';
 import { countActionItems } from '@ebda/shared';
 import { storeDb } from '../lib/repo-factory';
 import { AppError } from '../middleware/error-handler';
+import { receiptReview } from './billing/receipt-hold';
 import { featureService } from './feature.service';
 import { countPendingInvites } from './staff-invite.service';
 import { computeAttention, type GatewayFact } from './attention.rules';
@@ -69,7 +70,7 @@ export class AttentionService {
       withStore(storeId, tx =>
         tx.storeSubscription.findUnique({
           where: { storeId },
-          select: { status: true, ordersOverLimitMonth: true },
+          select: { status: true, ordersOverLimitMonth: true, currentPeriodEnd: true },
         })
       ),
       withStore(storeId, tx =>
@@ -92,6 +93,9 @@ export class AttentionService {
       featureService.isFeatureEnabled(storeId, 'staff_accounts'),
     ]);
 
+    const receiptKeepsOpen =
+      subscription?.status === 'past_due' &&
+      (await receiptReview(storeId, subscription.currentPeriodEnd)).keepsOpen;
     const gateways: GatewayFact[] = configs
       .filter(c => c.provider !== 'cod' && c.provider !== 'instapay')
       .map(c => ({
@@ -114,6 +118,7 @@ export class AttentionService {
       subscription: subscription
         ? {
             status: subscription.status,
+            receiptKeepsOpen,
             overLimitThisMonth:
               !!subscription.ordersOverLimitMonth &&
               subscription.ordersOverLimitMonth >= currentMonthStartUtc(),

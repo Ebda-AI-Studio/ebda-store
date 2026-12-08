@@ -6,6 +6,7 @@ export type BillingNoticeKind =
   | 'suspended'
   | 'unpaid'
   | 'overStoreLimit'
+  | 'receiptWaiting'
   | 'overdue'
   | 'graceEnding'
   | 'dueSoon';
@@ -20,6 +21,8 @@ export function billingNotice(
   if (storeStatus === 'suspended' && !b.suspension) return 'suspended';
   if (b.suspension?.reason === 'unpaid') return 'unpaid';
   if (b.suspension?.reason === 'over_store_limit') return 'overStoreLimit';
+  // Ruling RECEIPT-KEEPS-SHOP-OPEN-1: they paid and we are checking; no pause date and no "pay" until we answer.
+  if (b.receiptReview?.keepsOpen && (b.overdue || b.dueSoon)) return 'receiptWaiting';
   // Ruling BILL-NOTICE-1: the last day of grace gets its own, louder wording.
   if (b.overdue && b.suspendAt && new Date(b.suspendAt).getTime() - Date.now() <= 86_400_000) {
     return 'graceEnding';
@@ -42,7 +45,12 @@ export function noticeText(
     case 'suspended':
       return { title: t('suspendedTitle'), body: null };
     case 'unpaid':
-      return { title: t('unpaidTitle'), body: t('unpaidBody') };
+      return {
+        title: t('unpaidTitle'),
+        body: t(b.receiptReview?.waiting ? 'unpaidReceiptBody' : 'unpaidBody'),
+      };
+    case 'receiptWaiting':
+      return { title: t('receiptWaitingTitle'), body: null };
     case 'overStoreLimit':
       return {
         title: t('overLimitTitle'),
