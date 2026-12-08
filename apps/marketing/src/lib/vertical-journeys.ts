@@ -3,111 +3,51 @@ import type { Locale } from './site';
 import type { VerticalSlug } from './verticals';
 
 /**
- * The hero of each /for/<vertical> page: one order, told as the five steps Ebda Store + Ebda Chat take (design v2.1 "System journey").
- * Written per vertical so the page shows the buyer's own day, not a screenshot of a demo store. Arabic uses Western digits (digits-1-western-only).
- * `state` names the product that does the step; every step is something the product does today (chat answer, order, InstaPay check, shipping).
+ * The hero of each /for/<vertical> page: one order on Ebda Store, in four steps (design v2.1 "System journey"), in the buyer's own words.
+ * The Store's path only: what Ebda Chat answers a shopper is not proven live, so no step claims it (book audit 2026-12-08, change 3).
+ * Arabic uses Western digits (digits-1-western-only). The page labels the journey as an example.
  */
 const S = {
-  ar: { chat: 'واتساب', reply: 'ابدأ شات', order: 'ابدأ ستور', pay: 'إنستاباي', ship: 'الشحن' },
-  en: {
-    chat: 'WhatsApp',
-    reply: 'Ebda Chat',
-    order: 'Ebda Store',
-    pay: 'InstaPay',
-    ship: 'Shipping',
-  },
+  ar: ['صفحة المنتج', 'الدفع', 'ابدأ ستور', 'الشحن'],
+  en: ['Product page', 'Checkout', 'Ebda Store', 'Shipping'],
 } as const;
 
-type Texts = readonly [string, string, string, string, string];
-const TEXTS: Record<VerticalSlug, Record<Locale, Texts>> = {
+const REST = {
+  ar: ['الطلب وصلك بالاسم والعنوان', 'جهّزت الطلب وشحنته'],
+  en: ['The order reached you with the name and address', 'You packed the order and shipped it'],
+} as const;
+
+const TEXTS: Record<VerticalSlug, Record<Locale, readonly [string, string]>> = {
   jewellery: {
-    ar: [
-      'عميلة سألت على واتساب عن خاتم عيار 18',
-      'ابدأ شات رد بالسعر الحالي للدهب',
-      'الطلب نزل في ابدأ ستور',
-      'اتأكدنا من تحويل إنستاباي',
-      'اتشحن في علبة هدية',
-    ],
-    en: [
-      'A customer asked on WhatsApp about an 18k ring',
-      'Ebda Chat replied with today’s gold price',
-      'The order landed in Ebda Store',
-      'We checked the InstaPay transfer',
-      'It shipped in a gift box',
-    ],
+    ar: ['العميلة شافت صور الخاتم والسعر', 'اختارت تدفع بإنستاباي'],
+    en: ['She saw the ring’s photos and the price', 'She chose to pay by InstaPay'],
   },
   fashion: {
-    ar: [
-      'عميلة بعتت صورة فستان على واتساب وسألت على المقاس',
-      'ابدأ شات رد بالمقاسات المتاحة واللون',
-      'الطلب نزل في ابدأ ستور',
-      'اتأكدنا من تحويل إنستاباي',
-      'الأوردر اتشحن مع كارت شكر',
-    ],
-    en: [
-      'A customer sent a dress photo on WhatsApp and asked for her size',
-      'Ebda Chat replied with the sizes and colours in stock',
-      'The order landed in Ebda Store',
-      'We checked the InstaPay transfer',
-      'It shipped with a thank-you card',
-    ],
+    ar: ['العميلة شافت المقاس والسعر', 'اختارت الدفع عند الاستلام'],
+    en: ['She saw the size and the price', 'She picked cash on delivery'],
   },
   electronics: {
-    ar: [
-      'عميل سأل على واتساب هل السماعة متاحة',
-      'ابدأ شات رد بالمخزون والضمان',
-      'الطلب نزل في ابدأ ستور',
-      'اتأكدنا من تحويل إنستاباي',
-      'اتشحن مع رقم الضمان',
-    ],
-    en: [
-      'A customer asked on WhatsApp if the headphones are in stock',
-      'Ebda Chat replied with stock and warranty',
-      'The order landed in Ebda Store',
-      'We checked the InstaPay transfer',
-      'It shipped with the warranty number',
-    ],
+    ar: ['العميل شاف مواصفات السماعة والسعر', 'اختار الدفع عند الاستلام'],
+    en: ['He saw the headphones’ details and the price', 'He picked cash on delivery'],
   },
   beauty: {
-    ar: [
-      'عميلة سألت على واتساب عن سيروم لبشرة حساسة',
-      'ابدأ شات رد بالمكوّنات والروتين المناسب',
-      'الطلب نزل في ابدأ ستور',
-      'اتأكدنا من تحويل إنستاباي',
-      'اتشحن في كيس مقفول',
-    ],
-    en: [
-      'A customer asked on WhatsApp about a serum for sensitive skin',
-      'Ebda Chat replied with the ingredients and a routine',
-      'The order landed in Ebda Store',
-      'We checked the InstaPay transfer',
-      'It shipped in a sealed bag',
-    ],
+    ar: ['العميلة قرت مكوّنات السيروم وشافت السعر', 'اختارت الدفع عند الاستلام'],
+    en: ['She read the serum’s ingredients and saw the price', 'She picked cash on delivery'],
   },
   food: {
-    ar: [
-      'عميلة سألت على واتساب عن صينية محشي لـ 6 أفراد',
-      'ابدأ شات رد بالسعر وميعاد التجهيز',
-      'الطلب نزل في ابدأ ستور',
-      'اتأكدنا من تحويل إنستاباي',
-      'وصل ساخن في ميعاده',
-    ],
-    en: [
-      'A customer asked on WhatsApp about a stuffed-vine-leaves tray for 6',
-      'Ebda Chat replied with the price and the prep time',
-      'The order landed in Ebda Store',
-      'We checked the InstaPay transfer',
-      'It arrived hot, on time',
-    ],
+    ar: ['العميلة اختارت صينية محشي من المنيو', 'اختارت الدفع عند الاستلام'],
+    en: ['She picked a stuffed-vine-leaves tray from the menu', 'She picked cash on delivery'],
   },
 };
 
-const ICONS = ['chat', 'spark', 'bag', 'card', 'box'] as const;
+const ICONS = ['search', 'card', 'bag', 'box'] as const;
 
 export function verticalJourney(slug: VerticalSlug, locale: Locale): JourneyStep[] {
-  const s = S[locale];
-  const states = [s.chat, s.reply, s.order, s.pay, s.ship];
-  return TEXTS[slug][locale].map((text, i) => ({ icon: ICONS[i]!, text, state: states[i]! }));
+  return [...TEXTS[slug][locale], ...REST[locale]].map((text, i) => ({
+    icon: ICONS[i]!,
+    text,
+    state: S[locale][i]!,
+  }));
 }
 
 /** One sample product per vertical for the look cards (illustrative; the price is a sample, not an offer). */

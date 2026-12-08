@@ -3,6 +3,7 @@
 import {
   BRAND,
   BRAND_MARKETING_URL,
+  ORGANIZATION_ID,
   SITE_NAV_CSS,
   SITE_FOOTER_CSS,
   SITE_NAV_JS,
@@ -26,7 +27,7 @@ export const OG_IMAGE = { url: `${BRAND_MARKETING_URL}/og.png`, width: 1200, hei
 
 /** JSON-LD graph of one page: the studio, a WebSite on the home, and BreadcrumbList + Article on a content page. */
 export function pageJsonLd(p) {
-  const org = `${BRAND_MARKETING_URL}/#organization`;
+  const org = ORGANIZATION_ID;
   const origin = new URL(p.canonical).origin;
   const homeUrl = origin + p.homeHref;
   const lang = p.lang;
@@ -34,7 +35,7 @@ export function pageJsonLd(p) {
     '@type': 'Organization',
     '@id': org,
     name: lang === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn,
-    url: BRAND_MARKETING_URL,
+    url: `https://${BRAND.hosts.company}`,
     logo: `${BRAND_MARKETING_URL}/icon-512.png`,
   };
   const graph = [publisher];

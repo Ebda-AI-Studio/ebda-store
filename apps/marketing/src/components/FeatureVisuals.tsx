@@ -24,7 +24,16 @@ function Glyph({ d }: { d: string }) {
  * editor beside a crop of a real look, a WhatsApp order message with the push it triggers. The UI is illustrative and not
  * interactive, so each visual is one labelled image to assistive tech. Server-rendered, no JS.
  */
-export function FeatureVisuals({ copy, locale }: { copy: HeroFeatures; locale: Locale }) {
+export function FeatureVisuals({
+  copy,
+  locale,
+  sampleNote,
+}: {
+  copy: HeroFeatures;
+  locale: Locale;
+  /** Said under the sample order. */
+  sampleNote: string;
+}) {
   const dir = locale === 'ar' ? 'rtl' : 'ltr';
   const { editor, orders } = copy;
   return (
@@ -95,6 +104,7 @@ export function FeatureVisuals({ copy, locale }: { copy: HeroFeatures; locale: L
         <div className="fx-copy">
           <h3>{orders.t}</h3>
           <p>{orders.d}</p>
+          <p className="muted small">{sampleNote}</p>
         </div>
       </li>
     </ul>

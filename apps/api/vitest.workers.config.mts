@@ -192,6 +192,8 @@ export default defineConfig(async () => {
                 // An S3-compatible endpoint (R2) answering with the REAL XML shapes (workers-test/s3-xml.test.ts). Bucket 'broken'
                 // answers the XML error body of a failed call. GET /__calls reports what the API Worker sent.
                 const calls = [];
+                const purges = [];
+                let purgeMode = 'ok';
                 const XML = { headers: { 'content-type': 'application/xml' } };
                 async function s3(request, u) {
                   if (u.pathname === '/__calls') return Response.json(calls);
@@ -253,6 +255,18 @@ export default defineConfig(async () => {
                       if (u.pathname === '/meta.json') return Response.json({ id: 777001, name: 'Made Up Shop', currency: 'EGP', published_products_count: 1 });
                       if (u.pathname === '/products.json') return Response.json({ products: [] });
                       return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
+                    }
+                    // The storefront's POST /api/revalidate as the API Worker's purge sees it (workers-test/pwa-switch-purge-d1.test.ts):
+                    // records the tags of every purge, GET /__purges reports them, POST /__mode?m=fail makes the next purges answer 500.
+                    if (u.hostname === 'storefront-stub.test') {
+                      if (u.pathname === '/__purges') return Response.json(purges);
+                      if (u.pathname === '/__mode') { purgeMode = u.searchParams.get('m') || 'ok'; return Response.json({ mode: purgeMode }); }
+                      if (u.pathname === '/api/revalidate' && request.method === 'POST') {
+                        const body = await request.json();
+                        purges.push(body.tags);
+                        return purgeMode === 'fail' ? new Response('', { status: 500 }) : Response.json({ ok: true });
+                      }
+                      return new Response('', { status: 404 });
                     }
                     if (!GATEWAYS.test(u.hostname)) return fetch(request);
                     const m = u.pathname.match(/\\/v2\\/aggregator\\/transactions\\/([^/]+)$/);
@@ -318,6 +332,8 @@ export default defineConfig(async () => {
                 STORAGE_SECRET_KEY: 's',
                 STORAGE_BUCKET: 'uploads',
                 STORAGE_PRIVATE_BUCKET: 'private',
+                // the storefront's purge endpoint, answered by gateway-stub (workers-test/pwa-switch-purge-d1.test.ts)
+                STOREFRONT_REVALIDATE_URL: 'https://storefront-stub.test',
               },
               kvNamespaces: { KV_CACHE: 'kv-cache' },
               // The private bucket of the nightly backup sweep (cf/ops/backup-sweep.ts, G8).

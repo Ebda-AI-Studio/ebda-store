@@ -6,10 +6,11 @@ import { COPY } from '../lib/content';
 import { egp } from '../lib/demo-stores';
 import { PLANS, PRICING_PLACEHOLDER, PRICING_PUBLISHED, comparisonRows } from '../lib/plans';
 import { homeJsonLd } from '../lib/seo';
+import { DAY_15, questionUrl, setupHelpUrl } from '../lib/setup-help';
+import { SetupHelp } from './SetupHelp';
 import {
+  demoLookUrl,
   FIRST_MERCHANT,
-  LOGIN_URL,
-  pagePath,
   SECTION_ORDER,
   SIGNUP_URL,
   type Locale,
@@ -21,7 +22,6 @@ import { JsonLd } from './JsonLd';
 import { Reveal, ScrollFx, StoryScroll } from './Motion';
 import { StickyCta } from './StickyCta';
 import { LooksShowcase } from './LooksShowcase';
-import { PageLink } from './PageLink';
 import { BillingToggle } from './BillingToggle';
 import { Phone } from './Devices';
 import { STORY_FRAMES } from '../lib/story-frames';
@@ -96,6 +96,7 @@ export function Home({ locale }: { locale: Locale }) {
         steps={c.story.steps}
         toasts={c.story.toasts}
         phoneLabel={c.story.phoneLabel}
+        sampleNote={c.hero.sampleNote}
       />
     ),
     looks: () => (
@@ -106,24 +107,13 @@ export function Home({ locale }: { locale: Locale }) {
     ),
     features: () => (
       <Section id="features" title={c.features.title}>
-        <FeatureVisuals copy={c.features.hero} locale={locale} />
+        <FeatureVisuals copy={c.features.hero} locale={locale} sampleNote={c.hero.sampleNote} />
         <HomeCapabilities locale={locale} />
       </Section>
     ),
     ainative: () => <AiNative locale={locale} />,
-    model3d: () => (
-      <Section id="model3d" title={c.model3d.title} className="model3d model3d-compact">
-        <p className="lead">{c.model3d.lead}</p>
-        <p className="cap-more">
-          <PageLink href={`${pagePath(locale, 'features')}/#model3d`} className="btn btn-ghost">
-            {c.model3d.more}
-          </PageLink>
-        </p>
-      </Section>
-    ),
     pricing: () => (
       <Section id="pricing" title={c.pricing.title}>
-        <p className="lead">{c.pricing.lead}</p>
         {PRICING_PUBLISHED && <BillingToggle locale={locale} saving={yearlySaving} />}
         <Reveal className="plans-wrap">
           <ul className="plans">
@@ -180,6 +170,15 @@ export function Home({ locale }: { locale: Locale }) {
           </ul>
         </Reveal>
         <p className="muted small">{c.pricing.note}</p>
+        <div data-day-15="">
+          <h3>{DAY_15[locale].q}</h3>
+          <ul className="more-list">
+            {DAY_15[locale].lines.map(l => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        </div>
+        <SetupHelp locale={locale} place="pricing" />
         <details className="compare-details">
           <summary>{c.pricing.compareTitle}</summary>
           <div className="compare-wrap">
@@ -235,7 +234,12 @@ export function Home({ locale }: { locale: Locale }) {
           </div>
           <p className="faq-more">
             {c.whatsapp.faq}{' '}
-            <WhatsApp label={c.whatsapp.label} ariaLabel={c.whatsapp.aria} locale={locale} />
+            <WhatsApp
+              label={c.whatsapp.label}
+              ariaLabel={c.whatsapp.aria}
+              locale={locale}
+              href={questionUrl(locale, 'faq')}
+            />
           </p>
         </div>
       </Section>
@@ -247,15 +251,12 @@ export function Home({ locale }: { locale: Locale }) {
           <SiteLink href={SIGNUP_URL} locale={locale} className="btn btn-primary btn-lg">
             {c.start.cta}
           </SiteLink>
-        </p>
-        <p className="close-wa">
-          {c.whatsapp.close}{' '}
-          <WhatsApp label={c.whatsapp.label} ariaLabel={c.whatsapp.aria} locale={locale} />
-        </p>
-        <p className="close-login">
-          <SiteLink href={LOGIN_URL} locale={locale}>
-            {c.start.login}
-          </SiteLink>
+          <WhatsApp
+            label={c.whatsapp.label}
+            ariaLabel={c.whatsapp.aria}
+            locale={locale}
+            href={setupHelpUrl(locale, '')}
+          />
         </p>
         {FIRST_MERCHANT && (
           <p className="merchant" data-testid="first-merchant">
@@ -288,6 +289,7 @@ export function Home({ locale }: { locale: Locale }) {
                   {c.hero.cta}
                 </SiteLink>
               </p>
+              <SetupHelp locale={locale} place="" />
               <dl className="facts">
                 {c.hero.facts.map(f => (
                   <div key={f.l}>
@@ -303,7 +305,9 @@ export function Home({ locale }: { locale: Locale }) {
                 </div>
               </dl>
               <p className="hero-agent">
-                <a href="#ainative">{c.hero.agentLine}</a>
+                <SiteLink href={demoLookUrl('qamar', 'atelier', locale)} locale={locale}>
+                  {c.hero.demoLine}
+                </SiteLink>
               </p>
             </div>
             {/* The finished store in the same phone the story below builds (Ruling STORE-IPHONE-1), lit by one brass light, with the product running around it:
@@ -341,13 +345,17 @@ export function Home({ locale }: { locale: Locale }) {
                     <div>
                       <b>{e.t}</b>
                       <span>
-                        {e.d.split(' — ')[0]} — <bdi dir="ltr">{e.d.split(' — ')[1]}</bdi>
+                        {e.d.split(' — ')[0]} — <bdi>{e.d.split(' — ')[1]}</bdi>
                       </span>
                     </div>
                   </li>
                 ))}
               </ol>
             </div>
+            {/* right under the phone and outside the aria-hidden visual, so everyone gets it: the order notices are samples */}
+            <p className="adm-note hero-sample" data-sample-label="">
+              {c.hero.sampleNote}
+            </p>
           </div>
           {/* The payment and shipping strap (Ruling MKT-PROVIDER-STRIP-2, Ahmad 2026-12-07: "i need a strap so people can know"; it replaces MKT-NO-PROVIDER-STRIP-1).
               Only providers a merchant can switch on today (apps/api payment-providers registry + carriers registry; cards and wallets need the merchant's own gateway

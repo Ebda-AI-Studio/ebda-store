@@ -1,10 +1,9 @@
 import StoreNotFound404 from '../../not-found';
-import WholesaleProductFallback from './WholesaleProductFallback';
 
 /**
- * Product 404. Identical to the app-wide 404 (same status, same body) except that a signed-in approved wholesale buyer is
- * shown a wholesale-only product that lives at this slug (see WholesaleProductFallback).
+ * Product 404. Identical to the app-wide 404 (same status, same body): the app-wide page already wraps its store 404 in
+ * WholesaleProductFallback, which shows a wholesale-only product to a signed-in approved buyer on a `/products/<slug>` URL.
  */
 export default async function ProductNotFound() {
-  return <WholesaleProductFallback>{await StoreNotFound404()}</WholesaleProductFallback>;
+  return await StoreNotFound404();
 }

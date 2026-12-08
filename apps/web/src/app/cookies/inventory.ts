@@ -110,8 +110,14 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     name: 'force-store-cart:<store id>',
     kind: 'local',
     consent: 'none',
-    en: { what: 'Your cart (products, quantities, bundles).', life: CLEARED.en },
-    ar: { what: 'سلتك (المنتجات والكميات والحزم).', life: CLEARED.ar },
+    en: {
+      what: 'Your cart (products, quantities, bundles), and what is being added to it at this moment.',
+      life: CLEARED.en,
+    },
+    ar: {
+      what: 'سلتك (المنتجات والكميات والحزم)، وما تجري إضافته إليها في هذه اللحظة.',
+      life: CLEARED.ar,
+    },
   },
   {
     id: 'language-storage',
