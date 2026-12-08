@@ -11,6 +11,7 @@ import { build } from 'esbuild';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isHiddenSource } from '../../help/scripts/hidden.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const FDN = join(ROOT, 'packages/shared/src/foundation');
@@ -46,32 +47,41 @@ const walk = dir =>
           : []
     );
 
-export async function buildAssets() {
+/** `contentRoot` is the folder with the ar/ and en/ article folders; the default is the real help content (tests pass a fixture). */
+export async function buildAssets(contentRoot = join(ROOT, 'apps/help/content')) {
   const { toRegistryView, helpDoc, chunkHelp, corpusHash, capabilitySchema, BRAND } = await load();
   const dir = join(ROOT, 'capabilities');
   const entries = readdirSync(dir)
     .filter(f => f.endsWith('.capability.json'))
     .sort()
     .map(f => capabilitySchema.parse(JSON.parse(readFileSync(join(dir, f), 'utf8'))));
+
+  // `hidden: true` articles are published nowhere: not in the corpus, and no capability points the assistant at them
+  // (the capability file keeps its helpArticle for the guard; only this generated registry drops the dead pointer).
+  const docs = [];
+  const hiddenSlugs = new Set();
+  for (const lang of ['ar', 'en']) {
+    const base = join(contentRoot, lang);
+    if (!existsSync(base)) continue;
+    for (const f of walk(base)) {
+      const raw = readFileSync(f, 'utf8');
+      const slug = relative(base, f).replace(/\.mdx$/, '');
+      if (isHiddenSource(raw)) {
+        hiddenSlugs.add(slug);
+        continue;
+      }
+      // `{{STORE_ZONE}}` in an article is the store zone host (the ONE setting, BRAND.hosts.storeZone)
+      docs.push(helpDoc(slug, lang, raw.replaceAll('{{STORE_ZONE}}', BRAND.hosts.storeZone)));
+    }
+  }
   // uiLabels are derived from the titles when the registry is read (registry.ts), so they are not stored twice.
   const registry = [...toRegistryView(entries).caps.values()].map(
-    ({ uiLabels: _derived, ...cap }) => cap
+    ({ uiLabels: _derived, ...cap }) => ({
+      ...cap,
+      ...(hiddenSlugs.has(cap.helpArticle) ? { helpArticle: null } : {}),
+    })
   );
 
-  const docs = [];
-  for (const lang of ['ar', 'en']) {
-    const base = join(ROOT, 'apps/help/content', lang);
-    if (!existsSync(base)) continue;
-    for (const f of walk(base))
-      docs.push(
-        helpDoc(
-          relative(base, f).replace(/\.mdx$/, ''),
-          lang,
-          // `{{STORE_ZONE}}` in an article is the store zone host (the ONE setting, BRAND.hosts.storeZone)
-          readFileSync(f, 'utf8').replaceAll('{{STORE_ZONE}}', BRAND.hosts.storeZone)
-        )
-      );
-  }
   const corpus = {
     hash: await corpusHash(docs),
     docs: docs.map(d => ({
