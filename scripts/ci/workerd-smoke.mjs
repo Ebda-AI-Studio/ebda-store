@@ -4,7 +4,7 @@
  * that dies at boot or on every request in workerd (2026-10-08: `Prisma.dmmf` threw -> Cloudflare
  * 1101 on every request, all Node tests green). This boots the Worker the way `wrangler deploy`
  * would build it (same config, same esbuild alias block) in a local workerd with a local D1 directory, and fails on
- * any boot error or 5xx. NEON-ZERO N-17 (Ruling NZ-D23): there is no Postgres, so the Worker has no HYPERDRIVE binding.
+ * any boot error or 5xx. NEON-ZERO N-17 (Ruling NZ-D23): the Worker has no Postgres.
  *
  *   node scripts/ci/workerd-smoke.mjs [--config .wrangler.deploy.jsonc] [--port 8799]
  *
