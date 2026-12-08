@@ -25,6 +25,7 @@ vi.mock('@ebda/ui', () => ({
 }));
 
 vi.mock('../../components/AssistantFlagsPanel', () => ({ AssistantFlagsPanel: () => null }));
+vi.mock('../../components/OwnerMailsPanel', () => ({ OwnerMailsPanel: () => null }));
 
 import PlatformSettingsPage from './page';
 

@@ -1,4 +1,4 @@
-import { BRAND } from '@ebda/shared';
+import { BRAND, trialEndText, type TrialEndMethod } from '@ebda/shared';
 import { escapeHtml, emailMoney } from './_util';
 import { barcodeImgHtml, type EmailBarcode } from './_barcode';
 
@@ -33,6 +33,13 @@ export interface SubscriptionBillingNoticeData {
   /** payment_due: the due date (ISO date text) and whole days left (0 = today). */
   dueOn?: string;
   daysLeft?: number;
+  /** payment_due during a trial: when it ends and the way to pay that was chosen, `none` included. The mail then says that. */
+  trial?: {
+    method: TrialEndMethod;
+    trialEndsAt: Date;
+    /** The receipt review of this shop: decides whether the "stays open while we check" sentence is printed. */
+    receipt?: { waiting: boolean; keepsOpen: boolean };
+  };
   /** grace_started / grace_ending: the date the store is paused if still unpaid (ISO date text). */
   suspendOn?: string;
   /** payment_due / store_suspended: how this subscription is paid. */
@@ -76,10 +83,10 @@ function instapayBlock(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): str
   if (d.method !== 'instapay' || !d.instapayHandle) return '';
   const dir = lang === 'ar' ? ' dir="rtl"' : '';
   return lang === 'ar'
-    ? `<p${dir}>حوّل المبلغ عبر إنستاباي إلى <strong dir="ltr">${escapeHtml(d.instapayHandle)}</strong>
-    واكتب المرجع <strong dir="ltr">${escapeHtml(d.paymentReference ?? '')}</strong> في الملاحظات، ثم أرسل مرجع العملية من صفحة الفواتير.</p>`
+    ? `<p${dir}>حوّل المبلغ بإنستاباي على <strong dir="ltr">${escapeHtml(d.instapayHandle)}</strong>
+    واكتب المرجع <strong dir="ltr">${escapeHtml(d.paymentReference ?? '')}</strong> في الملاحظات، وبعدها ارفع الإيصال من صفحة الاشتراك.</p>`
     : `<p>Send the amount by InstaPay to <strong>${escapeHtml(d.instapayHandle)}</strong>
-    with the reference <strong>${escapeHtml(d.paymentReference ?? '')}</strong> in the note, then submit the transfer reference on your billing page.</p>`;
+    with the reference <strong>${escapeHtml(d.paymentReference ?? '')}</strong> in the note, then upload the receipt on your billing page.</p>`;
 }
 
 /**
@@ -97,6 +104,50 @@ function whatsappLine(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): stri
   return lang === 'ar'
     ? `<p dir="rtl">أسئلة؟ راسلنا على <a href="mailto:${mail}" dir="ltr">${mail}</a></p>`
     : `<p>Questions? Email us at <a href="mailto:${mail}">${mail}</a></p>`;
+}
+
+/** "your trial ends in 3 days" for the subject of a reminder during the trial. */
+function trialEndsIn(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): string {
+  const n = d.daysLeft ?? 0;
+  if (lang === 'en')
+    return `your trial ends ${n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`}`;
+  return `التجربة بتخلص ${n === 0 ? 'النهارده' : n === 1 ? 'بكرة' : n === 2 ? 'بعد يومين' : `بعد ${n} أيام`}`;
+}
+
+/**
+ * A payment reminder during the trial: what happens at its end (the text the setup and the billing page print), then the amount.
+ * Without a chosen way to pay nothing will be charged, so there is no amount, no VAT line and no word about a card.
+ */
+function trialReminder(
+  d: SubscriptionBillingNoticeData,
+  trial: NonNullable<SubscriptionBillingNoticeData['trial']>,
+  lang: 'en' | 'ar'
+): string {
+  const ar = lang === 'ar';
+  const dir = ar ? ' dir="rtl"' : '';
+  const none = trial.method === 'none';
+  const plan = `<strong>${escapeHtml(d.planName)}</strong>`;
+  const amount = escapeHtml(emailMoney(d.amountMinor, 'EGP', lang));
+  const last4 = d.cardLast4 ? `<span dir="ltr">${escapeHtml(d.cardLast4)}</span>` : '';
+  const card = !last4 ? '' : ar ? ` (الكارت اللي آخره ${last4})` : ` (card ending ${last4})`;
+  const price = ar
+    ? `<p${dir}>المبلغ: ${amount} لباقة ${plan}${card}.</p>`
+    : `<p>Amount: ${amount} for the ${plan} plan${card}.</p>`;
+  const cta = ar
+    ? none
+      ? 'اختار طريقة الدفع'
+      : 'افتح صفحة الاشتراك'
+    : none
+      ? 'Choose how to pay'
+      : 'Open billing';
+  return `
+    <h2${dir}>${ar ? 'التجربة قربت تخلص' : 'Your trial is ending'}</h2>
+    <p${dir}>${escapeHtml(trialEndText(trial, lang))}</p>
+    ${none ? '' : `${price}${vatLine(d, lang)}${instapayBlock(d, lang)}`}
+    <p style="text-align: center; margin: 24px 0;">
+      <a href="${escapeHtml(d.billingUrl)}" class="button">${cta}</a>
+    </p>
+    ${whatsappLine(d, lang)}`;
 }
 
 function dueText(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): string {
@@ -182,7 +233,9 @@ export const subscriptionBillingTemplate = {
     en: (d: SubscriptionBillingNoticeData) =>
       reviewSubject(d, 'en') ??
       (d.kind === 'payment_due'
-        ? `${d.storeName}: your ${d.planName} payment is due ${d.daysLeft === 0 ? 'today' : `in ${d.daysLeft} day${d.daysLeft === 1 ? '' : 's'}`}`
+        ? d.trial
+          ? `${d.storeName}: ${trialEndsIn(d, 'en')}`
+          : `${d.storeName}: your ${d.planName} payment is due ${d.daysLeft === 0 ? 'today' : `in ${d.daysLeft} day${d.daysLeft === 1 ? '' : 's'}`}`
         : d.kind === 'grace_started'
           ? `${d.storeName}: your payment is overdue, the store pauses on ${d.suspendOn}`
           : d.kind === 'grace_ending'
@@ -195,7 +248,9 @@ export const subscriptionBillingTemplate = {
     ar: (d: SubscriptionBillingNoticeData) =>
       reviewSubject(d, 'ar') ??
       (d.kind === 'payment_due'
-        ? `${d.storeName}: ${d.daysLeft === 0 ? 'دفعة باقة ' + d.planName + ' مستحقة اليوم' : 'دفعة باقة ' + d.planName + ' مستحقة خلال ' + d.daysLeft + ' يوم'}`
+        ? d.trial
+          ? `${d.storeName}: ${trialEndsIn(d, 'ar')}`
+          : `${d.storeName}: ${d.daysLeft === 0 ? 'دفعة باقة ' + d.planName + ' مستحقة اليوم' : 'دفعة باقة ' + d.planName + ' مستحقة خلال ' + d.daysLeft + ' يوم'}`
         : d.kind === 'grace_started'
           ? `${d.storeName}: دفعتك متأخرة، والمتجر هيتوقف في ${d.suspendOn}`
           : d.kind === 'grace_ending'
@@ -208,6 +263,7 @@ export const subscriptionBillingTemplate = {
   },
   en: (d: SubscriptionBillingNoticeData) =>
     reviewNotice(d, 'en') ??
+    (d.kind === 'payment_due' && d.trial ? trialReminder(d, d.trial, 'en') : null) ??
     (d.kind === 'payment_due'
       ? `
     <h2>Payment reminder</h2>
@@ -246,6 +302,7 @@ export const subscriptionBillingTemplate = {
     <p><a href="${escapeHtml(d.billingUrl)}">Choose a plan and pay to bring it back</a></p>`),
   ar: (d: SubscriptionBillingNoticeData) =>
     reviewNotice(d, 'ar') ??
+    (d.kind === 'payment_due' && d.trial ? trialReminder(d, d.trial, 'ar') : null) ??
     (d.kind === 'payment_due'
       ? `
     <h2 dir="rtl">تذكير بالدفع</h2>

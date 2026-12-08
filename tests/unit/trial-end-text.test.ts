@@ -134,6 +134,24 @@ describe('InstaPay receipt and the other free-plan texts', () => {
     }
   );
 
+  it.each(['ar', 'en'] as const)(
+    '%s: "stays open while we check" is printed only when it is true for the shop (one rule, receiptSentenceTrue)',
+    lang => {
+      const stays = lang === 'ar' ? 'متجرك بيفضل مفتوح' : 'your store stays open until we answer';
+      const text = (receipt?: { waiting: boolean; keepsOpen: boolean }) =>
+        trialEndText({ method: 'instapay', trialEndsAt: end, receipt }, lang);
+      // a receipt that waits but cannot keep the store open (used reference, transfer too old): the sentence would be false
+      expect(text({ waiting: true, keepsOpen: false })).not.toContain(stays);
+      // the rest of the text stays: the pause date and "upload early"
+      expect(text({ waiting: true, keepsOpen: false })).toContain(
+        lang === 'ar' ? 'ارفع إيصال انستاباي بدري' : 'Upload your InstaPay receipt early'
+      );
+      expect(text({ waiting: true, keepsOpen: true })).toContain(stays);
+      expect(text({ waiting: false, keepsOpen: false })).toContain(stays);
+      expect(text()).toContain(stays);
+    }
+  );
+
   it('InstaPay texts say: upload the receipt early; card and no-method texts do not', () => {
     expect(trialEndText({ method: 'instapay', trialEndsAt: end }, 'en')).toContain(
       'Upload your InstaPay receipt early'

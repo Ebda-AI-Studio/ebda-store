@@ -660,6 +660,7 @@ export default function StoreBillingPage() {
         {
           method: data?.subscription.cancelAtPeriodEnd ? 'cancelled' : trialEndMethod(info),
           trialEndsAt: trialEnd,
+          receipt: review && { waiting: review.waiting, keepsOpen: review.keepsOpen },
         },
         locale
       );

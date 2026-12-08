@@ -29,6 +29,13 @@ function cairoDate(at: Date, lang: 'ar' | 'en'): string {
   }).format(at);
 }
 
+/** Calendar days in Cairo from `now` to `end`: 0 = today, 1 = tomorrow. Hours would call an end later today "tomorrow". */
+export function cairoDaysUntil(end: Date, now: Date): number {
+  const day = (at: Date) =>
+    Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(at));
+  return Math.max(0, Math.round((day(end) - day(now)) / DAY_MS));
+}
+
 /** The exception to "not confirmed = paused": printed right after it, wherever it is said. */
 const RECEIPT_WAITS = {
   ar: 'لو بعت إيصال إنستاباي ولسه بنراجعه، متجرك بيفضل مفتوح لحد ما نرد عليك. لو رفضنا إيصالين لنفس ميعاد الدفع، الإيصال اللي بعدهم مش هيأجل وقف المتجر.',
@@ -46,8 +53,22 @@ function unpaidPauseAt(dueAt: Date): Date {
   return new Date(dueAt.getTime() + UNPAID_PAUSE_DAYS * DAY_MS);
 }
 
+/**
+ * Is "your store stays open while we check your receipt" true for this shop? Only when no receipt waits (the sentence is a
+ * condition) or the waiting one keeps the store open (the rule of `receiptReview` in apps/api billing/receipt-hold.ts).
+ * A receipt that waits but cannot keep it open (a used reference, a transfer too old) must not hear it.
+ */
+function receiptSentenceTrue(review?: { waiting: boolean; keepsOpen: boolean }): boolean {
+  return !review || !review.waiting || review.keepsOpen;
+}
+
 export function trialEndText(
-  input: { method: TrialEndMethod; trialEndsAt: Date | string },
+  input: {
+    method: TrialEndMethod;
+    trialEndsAt: Date | string;
+    /** What the receipt review says for this shop; left out = the sentence stays (a page with no review at hand). */
+    receipt?: { waiting: boolean; keepsOpen: boolean };
+  },
   lang: 'ar' | 'en'
 ): string {
   const end = new Date(input.trialEndsAt);
@@ -59,9 +80,14 @@ export function trialEndText(
   }
   if (input.method === 'instapay') {
     const pause = cairoDate(unpaidPauseAt(end), lang);
+    const keep = receiptSentenceTrue(input.receipt);
+    const waits = {
+      ar: keep ? `${RECEIPT_WAITS.ar} ` : '',
+      en: keep ? `${RECEIPT_WAITS.en} ` : '',
+    };
     return lang === 'ar'
-      ? `التجربة بتخلص يوم ${date}، وده ميعاد دفع اشتراكك. لو الدفع ما اتأكدش لحد يوم ${pause}، المتجر هيقف مؤقتًا، ومنتجاتك وطلباتك هتفضل محفوظة. ${RECEIPT_WAITS.ar} ${RECEIPT_EARLY.ar}`
-      : `Your trial ends on ${date}, and your payment is due that day. If it is not confirmed by ${pause}, your store is paused. Your products and orders are kept. ${RECEIPT_WAITS.en} ${RECEIPT_EARLY.en}`;
+      ? `التجربة بتخلص يوم ${date}، وده ميعاد دفع اشتراكك. لو الدفع ما اتأكدش لحد يوم ${pause}، المتجر هيقف مؤقتًا، ومنتجاتك وطلباتك هتفضل محفوظة. ${waits.ar}${RECEIPT_EARLY.ar}`
+      : `Your trial ends on ${date}, and your payment is due that day. If it is not confirmed by ${pause}, your store is paused. Your products and orders are kept. ${waits.en}${RECEIPT_EARLY.en}`;
   }
   if (input.method === 'card') {
     return lang === 'ar'
@@ -69,8 +95,8 @@ export function trialEndText(
       : `Your trial ends on ${date}, and we charge your card then. If the charge keeps failing, your store stops taking new orders. Your products and orders are kept.`;
   }
   return lang === 'ar'
-    ? `التجربة بتخلص يوم ${date}. لو ما اخترتش طريقة دفع لاشتراكك قبلها، المتجر مش هيستقبل طلبات جديدة، ومنتجاتك وطلباتك هتفضل محفوظة.`
-    : `Your trial ends on ${date}. If you have not chosen how to pay for your plan by then, your store takes no new orders. Your products and orders are kept.`;
+    ? `التجربة بتخلص يوم ${date}، ولازم تختار طريقة دفع لاشتراكك قبلها. لو ما اخترتش، المتجر هيقف عن استقبال الطلبات الجديدة، ومنتجاتك وطلباتك هتفضل محفوظة.`
+    : `Your trial ends on ${date}. Choose how to pay for your plan before then. If you do not, your store pauses: it takes no new orders. Your products and orders are kept.`;
 }
 
 /** The same rule for a renewal (no trial): an InstaPay payment due at `dueAt`. */

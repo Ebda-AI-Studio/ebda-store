@@ -26,6 +26,7 @@ import { apiGet, apiPut } from '../../lib/api';
 import { useT } from '../../i18n/useT';
 import { useConfirm } from '@/hooks/useConfirm';
 import { AssistantFlagsPanel } from '../../components/AssistantFlagsPanel';
+import { OwnerMailsPanel } from '../../components/OwnerMailsPanel';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 function PlatformSettingsInner() {
@@ -200,9 +201,10 @@ export default function PlatformSettingsPage() {
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')} mode="super_admin">
       <RequireSuperAdmin>
-        {/* ONE column for both cards (foundation reading width, FLUID-SIZING-1): the cards line up and no row spans the whole screen. */}
+        {/* ONE column for all cards (foundation reading width, FLUID-SIZING-1): the cards line up and no row spans the whole screen. */}
         <div className="ebda-page-reading ebda-page-center space-y-4 py-4 sm:py-6">
           <PlatformSettingsInner />
+          <OwnerMailsPanel />
           <AssistantFlagsPanel />
         </div>
       </RequireSuperAdmin>
