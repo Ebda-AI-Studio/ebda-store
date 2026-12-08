@@ -11883,6 +11883,8 @@
       "asking": "Thinking…",
       "example1": "Add a newsletter section",
       "example2": "Hide the testimonials",
+      "example3": "Move the testimonials to the top",
+      "example4": "Make the banner slideshow slower",
       "changesTitle": "What will change",
       "none": "Nothing to change: the page already looks like that, or the request cannot be done safely. Try describing it differently.",
       "skipped": "{count} part(s) were skipped because the page does not support them.",
