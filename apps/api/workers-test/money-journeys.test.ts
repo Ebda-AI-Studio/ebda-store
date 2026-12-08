@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/vitest-pool-workers/types" />
+// @runtime: workers
 /**
  * END-TO-END MONEY JOURNEYS on a Durable Object store, Postgres absent: the built Worker, a store on D1 + its StoreDO, the
  * storefront and merchant routes the real screens call, and the BOOKS at the end of each journey. The sibling files prove a
