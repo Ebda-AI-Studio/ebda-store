@@ -456,6 +456,14 @@ test('an InstaPay order: the shopper sends the receipt, the owner confirms the t
   await page.context().close();
 });
 
+/** Every refused call with its path, repeated ones too. */
+const outsideCalls = async () =>
+  (await refusedCalls()).map(
+    call => `${call.method} ${new URL(call.url).host}${new URL(call.url).pathname}`
+  );
+/** The Arabic invoice loads its font from Google (invoice.service.ts). This line goes away when the invoice carries its own font. */
+const INVOICE_FONT = 'GET fonts.googleapis.com/css2';
+
 test('a cash order with a coupon: 300 - 30 + 45 = 315 on shop, mail, order, invoice and in the books', async ({
   browser,
 }) => {
@@ -491,6 +499,7 @@ test('a cash order with a coupon: 300 - 30 + 45 = 315 on shop, mail, order, invo
   await ownerOpensOrder(number);
   await expect(merchant.getByText(egp(315)).first()).toBeVisible();
   await ownerTakesItToDelivered();
+  expect(await outsideCalls(), 'refused outside calls before the invoice').toEqual([]);
   await merchant.goto(`${merchant.url()}/invoice`);
   const invoice = merchant.locator('main iframe').contentFrame().locator('body');
   await expect(invoice).toContainText(number);
@@ -601,9 +610,6 @@ test('a shopper opens an account in the new shop, confirms it, signs in and orde
   await context.close();
 });
 
-test('nothing on the way called a host outside the local stack', async () => {
-  const hosts = new Set(
-    (await refusedCalls()).map(call => `${call.method} ${new URL(call.url).host}`)
-  );
-  expect([...hosts].sort(), 'refused outside calls').toEqual([]);
+test('nothing on the way called a host outside the local stack, except the one invoice for its font', async () => {
+  expect(await outsideCalls(), 'refused outside calls').toEqual([INVOICE_FONT]);
 });
