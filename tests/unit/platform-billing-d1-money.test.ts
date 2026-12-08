@@ -307,6 +307,30 @@ describe('settle lease', () => {
     expect(effects).toContainEqual(expect.objectContaining({ kind: 'payment_recorded' }));
   });
 
+  it('a renewal that carried a plan change and crashed after it still clears the shop (RESOLVE-SWR-2)', async () => {
+    const db = rig();
+    const oldEnd = Date.now() - 1000;
+    db.prepare(
+      `INSERT INTO store_subscriptions (id, store_id, plan_code, status, current_period_start, current_period_end) VALUES ('s1', ?, 'basic', 'active', ?, ?)`
+    ).run(STORE, oldEnd, oldEnd + 30 * 86_400_000);
+    ledger(db, {
+      type: 'renewal',
+      for_period_end: oldEnd,
+      failure_reason: 'settling',
+      updated_at: Date.now() - 600_000,
+    });
+    const effects: Array<{ kind: string }> = [];
+    await settleInTx(
+      prisma as never,
+      EV,
+      { status: 'succeeded', providerRef: 'r', amountSource: 'charge_request' } as never,
+      new Date(),
+      effects as never
+    );
+    expect(storeUpdateMock).toHaveBeenCalledTimes(1);
+    expect(effects.map(x => x.kind)).toEqual(['plan_changed', 'payment_recorded']);
+  });
+
   it('expireStaleCheckouts leaves a row that holds the lease alone', async () => {
     const db = rig();
     ledger(db, { failure_reason: 'settling', created_at: Date.now() - 10 * 86_400_000 });

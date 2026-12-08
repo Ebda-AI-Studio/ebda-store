@@ -165,6 +165,55 @@ function storeWrites(source: string): Write[] {
   });
 }
 
+/**
+ * The plan writes of the billing service leave the clearing to an effect that runs after the commit: `applyPlan(...)` and the
+ * write in `downgradeToFree`. Stricter than `storeWrites`: EVERY path from the write to the end must push such an effect.
+ */
+function planWrites(source: string): Write[] {
+  const file = ts.createSourceFile('x.ts', source, ts.ScriptTarget.Latest, true);
+  const PUSH = /^effects\.push\(\{\s*kind: '(plan_changed|downgraded)'/;
+  type End = 'cleared' | 'left' | 'open';
+  const walk = (s: ts.Node, given: string | null): End => {
+    if (ts.isExpressionStatement(s)) return PUSH.test(s.getText()) ? 'cleared' : 'open';
+    if (ts.isReturnStatement(s)) return 'left';
+    if (ts.isBlock(s)) return walkAll(s.statements, given);
+    if (!ts.isIfStatement(s)) return 'open';
+    const yes = walk(s.thenStatement, given);
+    if (s.expression.getText() === given) return yes; // the same condition as the write's own
+    const no = s.elseStatement ? walk(s.elseStatement, given) : 'open';
+    return yes === 'left' || no === 'left' ? 'left' : yes === no ? yes : 'open';
+  };
+  const walkAll = (list: readonly ts.Node[], given: string | null): End => {
+    for (const s of list) {
+      const end = walk(s, given);
+      if (end !== 'open') return end;
+    }
+    return 'open';
+  };
+  const out: Write[] = [];
+  const visit = (n: ts.Node) => {
+    ts.forEachChild(n, visit);
+    if (!ts.isCallExpression(n)) return;
+    let fn: ts.Node = n;
+    while (fn.parent && !isFn(fn)) fn = fn.parent;
+    const name = nameOf(fn) ?? '-';
+    const called = n.expression.getText();
+    if (called !== 'applyPlan' && !(called === 'storeUpdate' && name === 'downgradeToFree')) return;
+    let end: End = 'open';
+    let given: string | null = null;
+    for (let c: ts.Node = n; c !== fn && end === 'open'; c = c.parent) {
+      const p = c.parent;
+      if (ts.isIfStatement(p) && c === p.thenStatement) given = p.expression.getText();
+      if (ts.isBlock(p))
+        end = walkAll(p.statements.slice(p.statements.indexOf(c as never) + 1), given);
+    }
+    const line = file.getLineAndCharacterOfPosition(n.getStart()).line + 1;
+    out.push({ line, fn: name, cleared: end === 'cleared' });
+  };
+  visit(file);
+  return out;
+}
+
 /** Files that are the write itself or its copy, never the first writer. */
 const PLUMBING: Record<string, { via?: string; why: string }> = {
   'lib/repo-factory.ts': { why: 'storeUpdate and friends themselves: their callers are checked' },
@@ -237,15 +286,25 @@ describe('a changed store is never served from a remembered lookup', () => {
     expect(scan(`await storeUpdate(tx, { data: { taxEnabled: false } });`)).toEqual([]);
   });
 
-  it('every plan write of the billing service is followed by an effect that clears the caches', () => {
-    const lines = read('services/billing/subscription-billing.service.ts').split('\n');
-    const missing = lines.flatMap((l, i) =>
-      /\bawait applyPlan\(/.test(l) &&
-      !/kind: '(plan_changed|downgraded)'/.test(lines.slice(i, i + 28).join('\n'))
-        ? [i + 1]
-        : []
-    );
-    expect(missing).toEqual([]);
+  it('every plan write of the billing service is followed, on every path, by an effect that clears the caches', () => {
+    const writes = planWrites(read('services/billing/subscription-billing.service.ts'));
+    expect(writes.length, 'the scan is not empty').toBeGreaterThan(5);
+    expect(writes.filter(w => !w.cleared)).toEqual([]);
+  });
+
+  it('an effect on another path than the plan write does not count', () => {
+    const push = `effects.push({ kind: 'plan_changed', storeId });`;
+    const scan = (body: string) =>
+      planWrites(`async function settle(tx, effects) { ${body} }`).map(w => w.cleared);
+    expect(scan(`await applyPlan(tx); ${push}`)).toEqual([true]);
+    expect(scan(`await applyPlan(tx);`)).toEqual([false]);
+    expect(scan(`if (missed) { await applyPlan(tx); return false; } ${push}`)).toEqual([false]);
+    expect(scan(`await applyPlan(tx); if (missed) return false; ${push}`)).toEqual([false]);
+    expect(scan(`await applyPlan(tx); if (checkout) { ${push} } else if (renewal) {}`)).toEqual([
+      false,
+    ]);
+    expect(scan(`if (a) await applyPlan(tx); await other(); if (a) ${push}`)).toEqual([true]);
+    expect(scan(`if (a) await applyPlan(tx); if (b) ${push}`)).toEqual([false]);
   });
 
   it('what bustStoreCaches purges is what the lookup is checked against', () => {

@@ -698,9 +698,11 @@ async function healAppliedSuccess(tx: Tx, row: LedgerRow, effects: BillingEffect
   }
   const sub = await tx.storeSubscription.findUnique({ where: { storeId: row.storeId } });
   const planCode = row.type === 'card_setup' ? null : (row.planCode ?? sub?.planCode ?? null);
-  if (planCode) await applyPlan(tx, row.storeId, planCode);
+  if (planCode) {
+    await applyPlan(tx, row.storeId, planCode);
+    effects.push({ kind: 'plan_changed', storeId: row.storeId }); // a renewal too: it can carry a plan change
+  }
   if (row.type === 'checkout' || row.type === 'upgrade') {
-    effects.push({ kind: 'plan_changed', storeId: row.storeId });
     effects.push({ kind: 'payment_recorded', storeId: row.storeId });
     effects.push({ kind: 'subscription_paid', storeId: row.storeId, billingEventId: row.id });
   } else if (row.type === 'renewal') {
