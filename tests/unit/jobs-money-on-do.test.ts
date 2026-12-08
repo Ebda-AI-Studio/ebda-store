@@ -33,6 +33,7 @@ const h = vi.hoisted(() => ({
   doDb: {
     order: { findMany: vi.fn(), findUnique: vi.fn() },
     payment: { findMany: vi.fn() },
+    store: { findUnique: vi.fn() },
     paymentEvent: { findMany: vi.fn() },
     // the sale posting looks for pre-sale refunds to replay (replayPreSaleRefunds): none here
     journalEntry: { findFirst: vi.fn() },
@@ -322,6 +323,7 @@ describe('order-created-stuck-sweep on a DO store', () => {
 
   it('starts the owner mail again for the cash and InstaPay orders of the last 6 hours only; one failed start stops nothing', async () => {
     h.doDb.order.findMany.mockResolvedValue([]);
+    h.doDb.store.findUnique.mockResolvedValue({ settings: { emailMeNewOrders: true } });
     h.doDb.payment.findMany.mockResolvedValue([{ orderId: 'cash-1' }, { orderId: 'insta-1' }]);
     h.send.mockRejectedValueOnce(new Error('workflows down'));
     const before = Date.now();
@@ -341,6 +343,22 @@ describe('order-created-stuck-sweep on a DO store', () => {
         data: { orderId, storeId: DO_STORE },
       }))
     );
+  });
+
+  it('starts no owner mail for a shop that has it switched off', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    h.doDb.store.findUnique.mockResolvedValue({ settings: { emailMeNewOrders: false } });
+    h.doDb.payment.findMany.mockResolvedValue([{ orderId: 'cash-1' }]);
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it('a failed check of the owner mails does not stop the re-send of the paid orders', async () => {
+    h.doDb.store.findUnique.mockRejectedValue(new Error('read failed'));
+    h.doDb.order.findMany.mockResolvedValue([
+      { id: 'o1', storeId: DO_STORE, locale: 'ar', createdAt: new Date(Date.now() - 20 * 60_000) },
+    ]);
+    expect((await handleOrderCreatedStuckSweep(step, alarm)).resent).toBe(1);
   });
 });
 

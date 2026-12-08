@@ -96,7 +96,10 @@ export async function handleOrderCreatedStuckSweep(
 }> {
   const journalsRepaired = await repairMissingJournals(step, event);
   const codReceiptsRepaired = await repairMissingCodReceipts(step, event);
-  await restartOwnerMails(step, event);
+  // After the step's own retries: a mail to the owner must not keep the paid orders below from their re-send.
+  await restartOwnerMails(step, event).catch((err: unknown) =>
+    logger.error({ err }, '[order-created-stuck-sweep] owner mails not checked this time')
+  );
   const cutoff = new Date(Date.now() - STUCK_ORDER_NOTIFY_MINUTES * 60_000);
   const floorCutoff = new Date(Date.now() - STUCK_ORDER_MAX_AGE_MINUTES * 60_000);
 
@@ -198,7 +201,8 @@ export async function handleOrderCreatedStuckSweep(
  * The owner's new-order mail for a cash or InstaPay order whose start event was lost (the re-send below sees paid orders only, and
  * these are paid later). No state is needed: the order id is the run id, so an order that already had its run starts nothing.
  * Six hours back is enough for an hourly tick. An order from before the owner switched the mail on (so every order from before
- * this job existed) starts a run that sends nothing: `emailMeNewOrdersSince` in lib/owner-new-order-mail.ts.
+ * this job existed) starts a run that sends nothing: `emailMeNewOrdersSince` in lib/owner-new-order-mail.ts. A store with the
+ * mail switched off starts nothing.
  */
 async function restartOwnerMails(
   step: SweepStep,
@@ -208,8 +212,14 @@ async function restartOwnerMails(
   if (!storeId) return;
   await step.run('restart-owner-mails', async () => {
     const now = Date.now();
-    const placed = await withStoreDb(storeId, db =>
-      db.payment.findMany({
+    const placed = await withStoreDb(storeId, async db => {
+      const store = await db.store.findUnique({
+        where: { id: storeId },
+        select: { settings: true },
+      });
+      const settings = store?.settings as { emailMeNewOrders?: unknown } | null | undefined;
+      if (settings?.emailMeNewOrders !== true) return [];
+      return db.payment.findMany({
         where: {
           order: { storeId },
           provider: { in: ['cod', 'instapay'] },
@@ -221,8 +231,8 @@ async function restartOwnerMails(
         select: { orderId: true },
         orderBy: { createdAt: 'desc' },
         take: SWEEP_TAKE,
-      })
-    );
+      });
+    });
     for (const { orderId } of placed)
       await inngest
         .send({ name: 'order/placed', data: { orderId, storeId } })
