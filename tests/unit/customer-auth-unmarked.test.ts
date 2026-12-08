@@ -112,6 +112,7 @@ describe('a DO store without a marker, Postgres gone', () => {
       });
     expect(h.alerts).toHaveLength(1);
     expect(h.alerts[0]).toMatchObject({ level: 'p1', context: { storeId: S } });
+    expect(h.alerts[0]!.title).toContain(S); // alerts are throttled per title
     expect(h.keys.size).toBe(0);
     expect(await customerAuthOnDo(S)).toBe(false); // cf/cutover.ts closes imports on true
   });

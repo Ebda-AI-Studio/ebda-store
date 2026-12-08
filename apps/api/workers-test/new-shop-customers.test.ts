@@ -50,7 +50,7 @@ async function order(shop: Merchant, productId: string, token?: string) {
   };
   const add = await post('/public/cart/items', { productId, quantity: 1 }, headers);
   expect(add.status, add.text).toBeLessThan(300);
-  return post('/public/checkout', { paymentMethod: 'cod', shippingAddress: ADDRESS }, headers);
+  return post('/public/orders', { paymentMethod: 'cod', shippingAddress: ADDRESS }, headers);
 }
 
 describe('shoppers of a newly created shop', () => {
@@ -130,17 +130,21 @@ describe('shoppers of a newly created shop', () => {
     expect((await login(PW2)).status).toBe(200);
   });
 
-  it('a shop created before creation wrote the marker takes a sign-up and gets its row', async () => {
+  it('a shop created before creation wrote the marker takes two sign-ups at once and gets one row', async () => {
     const key = `customer_auth_cutover.${older.storeId}`;
     await e.PLATFORM_DB.prepare('DELETE FROM system_settings WHERE key = ?').bind(key).run();
-    const reg = await post('/auth/register', {
-      email,
-      password: PW,
-      name: 'Mona Adel',
-      storeId: older.storeId,
-    });
-    expect(reg.status, reg.text).toBe(200);
-    expect(await markers()).toContain(key);
+    const regs = await Promise.all(
+      [email, 'second-shopper@exit-test.invalid'].map(address =>
+        post('/auth/register', {
+          email: address,
+          password: PW,
+          name: 'Mona Adel',
+          storeId: older.storeId,
+        })
+      )
+    );
+    for (const reg of regs) expect(reg.status, reg.text).toBe(200);
+    expect((await markers()).filter(k => k === key)).toHaveLength(1);
   });
 
   it('a shop row with nothing behind it is refused with a clear 503, never an empty customer list', async () => {

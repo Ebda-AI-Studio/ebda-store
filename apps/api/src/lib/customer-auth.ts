@@ -172,7 +172,8 @@ export async function markCustomerAuthOnDo(
  * A DO store with no marker on a Worker without Postgres. Its own DO knows whether it was created there (op `origin`):
  *   - created there: its customers were never anywhere else, so the DO serves them, and the marker is written so that the state on
  *     record matches what runs (a failed write is logged and tried again by the next isolate);
- *   - moved in: its accounts may still be outside, so every call is refused 503 and a P1 names the store (once per isolate);
+ *   - moved in: its accounts may still be outside, so every call is refused 503 and a P1 names the store (once per isolate, and
+ *     sendAlert throttles the same title across isolates);
  *   - no answer from the DO: 503, like an unreadable marker.
  * Reached only after the marker read, so "unreadable = 503" and the freeze of a write come first.
  */
@@ -199,7 +200,8 @@ async function unmarkedOnWorker(storeId: string): Promise<CustomerAuthRoute> {
     void sendAlert({
       level: 'p1',
       source: 'api.customer_accounts_not_moved',
-      title: 'A store cannot sign its shoppers in: their accounts were never moved',
+      // the id is in the title because alerts are throttled per title: a second store must not be swallowed by the first
+      title: `Store ${storeId} cannot sign its shoppers in: their accounts were never moved`,
       body:
         `Store ${storeId} was moved onto its Durable Object, but system_settings has no ${markerKey(storeId)} row and this Worker ` +
         'has no Postgres. Sign-up and sign-in answer 503 there. See docs/runbooks/customer-auth-cutover.md.',

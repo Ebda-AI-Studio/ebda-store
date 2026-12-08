@@ -247,6 +247,20 @@ describe('insertDoStore + finishDoStoreCreate (Postgres poisoned)', () => {
     expect(markers()).toEqual([`customer_auth_cutover.${id}`]);
   });
 
+  it('GUARD: no other API code inserts a D1 stores row (a second create path would skip what a new store needs)', () => {
+    const root = new URL('../../apps/api/src/', import.meta.url);
+    const inserts = (fs.readdirSync(root, { recursive: true }) as string[])
+      .filter(f => f.endsWith('.ts'))
+      .filter(f =>
+        /INSERT\s+(OR\s+\w+\s+)?INTO\s+\\?["'`]?stores\b/i.test(
+          fs.readFileSync(new URL(f, root), 'utf8')
+        )
+      )
+      .sort();
+    // store-directory-sync mirrors a Postgres store and never writes storage_backend, so it cannot make a DO store
+    expect(inserts).toEqual(['lib/store-create-do.ts', 'lib/store-directory-sync.ts']);
+  });
+
   it('a second store for the owner (no trial) rides its plan: active subscription, no trial', async () => {
     const id = await insertDoStore(input({ slug: 'two', plan: 'enterprise' }));
     const sub = sqlite
