@@ -70,8 +70,8 @@ ReadySubmit.displayName = 'ReadySubmit';
 const WAITING_CSS =
   '[data-waiting]{opacity:1!important}' +
   'html[lang^=ar] form [data-l=en],html:not([lang^=ar]) form [data-l=ar]{display:none}' +
-  '@keyframes page-not-ready{to{visibility:visible;max-height:20rem;margin-bottom:1rem}}' +
-  '.page-not-ready{visibility:hidden;max-height:0;margin:0;overflow:hidden;font-size:.875rem;line-height:1.6;' +
+  '@keyframes page-not-ready{to{visibility:visible;max-height:20rem;padding-top:1rem}}' +
+  '.page-not-ready{visibility:hidden;max-height:0;margin:0!important;overflow:hidden;font-size:.875rem;line-height:1.6;' +
   'animation:page-not-ready 1ms linear 6s forwards!important}';
 
 type Typed = { el: HTMLInputElement | HTMLTextAreaElement; value: string };
@@ -129,7 +129,9 @@ export const ReadyForm = forwardRef<HTMLFormElement, ReadyFormProps>(
 
     return (
       <form {...props} ref={ref} method="post" action={PAGE_NOT_READY_PATH}>
-        <input ref={marker} type="hidden" />
+        <WaitingContext.Provider value={!ready}>{children}</WaitingContext.Provider>
+        {/* After the fields: a first child here would get the form's own spacing (`space-y-*`) pushed under it. */}
+        <input ref={marker} type="hidden" hidden />
         {!ready && (
           <>
             <style>{WAITING_CSS}</style>
@@ -145,7 +147,6 @@ export const ReadyForm = forwardRef<HTMLFormElement, ReadyFormProps>(
             </noscript>
           </>
         )}
-        <WaitingContext.Provider value={!ready}>{children}</WaitingContext.Provider>
       </form>
     );
   }

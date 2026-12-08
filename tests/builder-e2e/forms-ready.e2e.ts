@@ -91,6 +91,40 @@ test('files some seconds late: typed text stays and the form then works', async 
   expect(seen.filter(u => u.includes(TYPED))).toEqual([]);
 });
 
+test('nothing moves or fades when the form becomes ready', async ({ page }) => {
+  await page.route(/\/auth\/(me|refresh)(\?|$)/, r =>
+    r.fulfill({ status: 401, contentType: 'application/json', body: '{"success":false}' })
+  );
+  await page.route(/\/_next\/static\/.*\.js/, async r => {
+    await new Promise(done => setTimeout(done, 3000));
+    await r.continue();
+  });
+  const look = () =>
+    page.evaluate(() => {
+      const button = document.querySelector<HTMLElement>('form [type=submit]')!;
+      const form = button.closest('form')!;
+      const top = form.getBoundingClientRect();
+      return {
+        height: Math.round(top.height),
+        firstField: Math.round(form.querySelector('label')!.getBoundingClientRect().top - top.top),
+        button: Math.round(button.getBoundingClientRect().top - top.top),
+        opacity: getComputedStyle(button).opacity,
+      };
+    });
+  // Not /login: it adds its passkey button under the form's button once the browser has said it knows passkeys.
+  await page.goto('/forgot-password', { waitUntil: 'commit' });
+  const submit = page.locator('form [type=submit]').first();
+  await expect(submit).toBeDisabled();
+  await expect(submit).toHaveCSS('opacity', '1');
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const before = await look();
+  await expect(submit).toBeDisabled(); // `before` was really measured early
+  await expect(submit).toBeEnabled({ timeout: 60_000 });
+  await page.waitForTimeout(400);
+  expect(before.firstField).toBe(0);
+  expect(await look()).toEqual(before);
+});
+
 test('an old address with fields is cleaned, and a direct send gets a page', async ({
   page,
   request,
