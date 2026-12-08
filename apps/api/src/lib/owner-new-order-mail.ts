@@ -1,14 +1,21 @@
 import { withStore } from '@ebda/database';
 import { config } from '../config';
 import { EmailService } from '../services/email.service';
-import { redis } from '../services/redis.service';
+import { getAccountState } from './identity-client';
 import { resolveOrderInvoiceRecipient } from './order-notification-address';
+import { storeDb } from './repo-factory';
+import { storeOperational } from './store-operational';
 
 /** The setting is written (true) only when a shop is created; a missing key is OFF, so existing shops are untouched. */
-// pq-allow(unused-export): test seam, the key name is read in tests/unit/owner-new-order-mail.test.ts
-export const EMAIL_ME_NEW_ORDERS_KEY = 'emailMeNewOrders';
+const EMAIL_ME_NEW_ORDERS_KEY = 'emailMeNewOrders';
 
-interface OwnerRow {
+/**
+ * An order older than this is not news. `order/created` fires again when a cash order is marked paid, and the run id that keeps
+ * it to one mail per order (functions/owner-new-order-mail.ts) is kept by Cloudflare for 30 days, so this must stay below that.
+ */
+const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+interface OwnerAccount {
   email: string | null;
   emailVerified: boolean;
   status: string;
@@ -16,72 +23,76 @@ interface OwnerRow {
 
 /**
  * Who gets "a new order came in", or null. Only the OWNER's confirmed sign-up address, only when the shop's setting is
- * on (absent or false = off), and not when the shop's own invoice address is that same address: that one already gets
- * a mail per order, so there is one email per order, never two.
+ * on (absent or false = off). Not when the shop's own invoice address is that same address: the invoice is the mail about
+ * that order. An InstaPay order that waits for its transfer has no invoice yet, so there the owner is always told.
  */
 // pq-allow(unused-export): test seam, the pure recipient rule is tested without a database
-export function ownerNewOrderRecipient(settings: unknown, owner: OwnerRow | null): string | null {
+export function ownerNewOrderRecipient(
+  settings: unknown,
+  owner: OwnerAccount | null,
+  awaitingPayment = false
+): string | null {
   if (!settings || typeof settings !== 'object') return null;
   if ((settings as Record<string, unknown>)[EMAIL_ME_NEW_ORDERS_KEY] !== true) return null;
   if (!owner || owner.status !== 'active' || !owner.emailVerified) return null;
   const email = owner.email?.trim();
   if (!email) return null;
-  const invoice = resolveOrderInvoiceRecipient(settings);
+  const invoice = awaitingPayment ? null : resolveOrderInvoiceRecipient(settings);
   if (invoice && invoice.toLowerCase() === email.toLowerCase()) return null;
   return email;
 }
 
-/** Sends the notice for ONE order of ONE shop; the owner is read from that shop, so another shop's owner is unreachable. */
+/**
+ * Puts the notice for ONE order of ONE shop in the mail queue. Everything is read here, at send time, and a read that fails
+ * THROWS: the job runs the step again, so an outage is never taken for "this shop wants no mail".
+ */
 export async function sendOwnerNewOrderMail(args: {
   storeId: string;
-  storeName: string;
-  settings: unknown;
-  order: { id: string; orderNumber: string; total: number; currency: string };
-  lang: 'ar' | 'en';
-  /** An InstaPay order whose transfer is not confirmed yet: the mail says so and never says paid. */
-  awaitingPayment?: boolean;
+  orderId: string;
 }): Promise<{ sent: boolean }> {
-  const { storeId, order } = args;
-  // Off (or never set): no owner read at all, so a shop that never had the setting costs no query per order.
-  if ((args.settings as Record<string, unknown> | null)?.[EMAIL_ME_NEW_ORDERS_KEY] !== true) {
-    return { sent: false };
-  }
-  const row = await withStore(storeId, tx =>
+  const { storeId, orderId } = args;
+  const store = await withStore(storeId, tx =>
     tx.store.findUnique({
       where: { id: storeId },
-      select: { owner: { select: { email: true, emailVerified: true, status: true } } },
+      select: { name: true, settings: true, ownerId: true },
     })
   );
-  const to = ownerNewOrderRecipient(args.settings, row?.owner ?? null);
+  const settings = store?.settings as Record<string, unknown> | null | undefined;
+  // Off (or never set): nothing else is read. A store that is not operational sends nothing, like the shopper's mail.
+  if (!store || settings?.[EMAIL_ME_NEW_ORDERS_KEY] !== true) return { sent: false };
+  if (!(await storeOperational(storeId))) return { sent: false };
+
+  const order = await (
+    await storeDb(storeId)
+  ).order.findFirst({
+    where: { id: orderId, storeId },
+    select: { orderNumber: true, total: true, currency: true, status: true, createdAt: true },
+  });
+  if (!order) throw new Error(`Order ${orderId} not found`);
+  if (order.status === 'cancelled') return { sent: false };
+  if (Date.now() - new Date(order.createdAt).getTime() > MAX_AGE_MS) return { sent: false };
+
+  // The address lives only in the identity service. The store record's `owner` relation carries the name and the address but
+  // not `status` / `emailVerified` on a Durable Object store, so the account itself is asked.
+  const awaitingPayment = order.status === 'awaiting_payment_confirmation';
+  const to = ownerNewOrderRecipient(
+    settings,
+    await getAccountState(store.ownerId),
+    awaitingPayment
+  );
   if (!to) return { sent: false };
-  // One mail per order, whatever runs twice (a retried job step, a second event for the same order, an InstaPay order
-  // that is mailed when placed and fires its fan-out again when confirmed): ONE atomic claim on the strongly consistent
-  // store, taken BEFORE the send. A send that throws gives the claim back, so the retry sends; a send that went out keeps it,
-  // so a retry after "crash after sending" finds it taken. No store reachable: send (a double beats a silent miss).
-  const client = redis.isAvailable() ? redis.getClient() : null;
-  const claimKey = `owner-new-order-mail:${storeId}:${order.id}`;
-  if (client) {
-    const claimed = await client.set(claimKey, '1', 'EX', CLAIM_TTL_SECONDS, 'NX');
-    if (claimed !== 'OK') return { sent: false };
-  }
-  try {
-    await EmailService.sendOwnerNewOrder(
-      {
-        to,
-        orderNumber: order.orderNumber,
-        total: order.total,
-        currency: order.currency,
-        storeName: args.storeName,
-        orderUrl: `${(config.adminUrl ?? '').replace(/\/$/, '')}/stores/${storeId}/orders/${order.id}`,
-        awaitingPayment: args.awaitingPayment === true,
-      },
-      args.lang
-    );
-  } catch (err) {
-    await client?.del(claimKey).catch(() => undefined);
-    throw err;
-  }
+  await EmailService.sendOwnerNewOrder(
+    {
+      to,
+      orderNumber: order.orderNumber,
+      total: order.total,
+      currency: order.currency,
+      storeName: store.name,
+      orderUrl: `${(config.adminUrl ?? '').replace(/\/$/, '')}/stores/${storeId}/orders/${orderId}`,
+      awaitingPayment,
+    },
+    // the shop's language, as every other mail to the owner; never the language the shopper used
+    settings.defaultLanguage === 'en' ? 'en' : 'ar'
+  );
   return { sent: true };
 }
-
-const CLAIM_TTL_SECONDS = 14 * 24 * 60 * 60;

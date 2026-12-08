@@ -271,6 +271,7 @@ const step = {
 beforeEach(() => {
   vi.clearAllMocks();
   for (const m of Object.values(h.doDb)) for (const f of Object.values(m)) f.mockReset();
+  h.doDb.payment.findMany.mockResolvedValue([]);
   vi.stubEnv('JOBS_ON_DO', '1');
   vi.stubEnv('STORE_DO_ENABLED_IDS', DO_STORE);
 });
@@ -316,6 +317,26 @@ describe('order-created-stuck-sweep on a DO store', () => {
         name: 'order/created',
         data: expect.objectContaining({ storeId: DO_STORE }),
       })
+    );
+  });
+
+  it('starts the owner mail again for the cash and InstaPay orders of the last 6 hours only; one failed start stops nothing', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    h.doDb.payment.findMany.mockResolvedValue([{ orderId: 'cash-1' }, { orderId: 'insta-1' }]);
+    h.send.mockRejectedValueOnce(new Error('workflows down'));
+    const before = Date.now();
+    await handleOrderCreatedStuckSweep(step, alarm);
+    const { where } = h.doDb.payment.findMany.mock.calls[0]![0] as {
+      where: { storeId: string; provider: unknown; createdAt: { gt: Date; lt: Date } };
+    };
+    expect(where).toMatchObject({ storeId: DO_STORE, provider: { in: ['cod', 'instapay'] } });
+    expect(before - where.createdAt.gt.getTime()).toBeLessThanOrEqual(6 * 3_600_000);
+    expect(before - where.createdAt.lt.getTime()).toBeGreaterThanOrEqual(10 * 60_000 - 5_000);
+    expect(h.send.mock.calls.map(c => (c as unknown[])[0])).toEqual(
+      ['cash-1', 'insta-1'].map(orderId => ({
+        name: 'order/placed',
+        data: { orderId, storeId: DO_STORE },
+      }))
     );
   });
 });

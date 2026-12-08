@@ -44,10 +44,10 @@ export const ownerNewOrderTemplate = {
     <p style="text-align: center; margin: 24px 0;">
       <a href="${escapeHtml(d.orderUrl)}" class="button">${ar ? (waiting ? 'افتح الطلب وراجع الدفع' : 'افتح الطلب وأكّده') : waiting ? 'Open the order and check the payment' : 'Open and confirm the order'}</a>
     </p>
-    <p style="font-size:12px;color:#94a3b8;">${
+    <p style="font-size:12px;color:#64748b;">${
       ar
-        ? 'بتوصلك الرسالة دي لأن "ابعتلي إيميل مع كل طلب جديد" شغّال. تقدر توقفه من إعدادات التوصيل والدفع.'
-        : 'You get this because "Email me every new order" is on. You can turn it off in the delivery and checkout settings.'
+        ? 'بتوصلك الرسالة دي لأن "ابعتلي إيميل مع كل طلب جديد" شغّال. تقدر توقفه من لوحة التحكم: الشحن والتوصيل، وبعدها وقت التوصيل.'
+        : 'You get this because "Email me every new order" is on. You can turn it off in your dashboard: Shipping and delivery, then Delivery times.'
     }</p>`;
   },
 };

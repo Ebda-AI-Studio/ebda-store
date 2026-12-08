@@ -559,7 +559,7 @@ export default function CheckoutDeliveryPage() {
               type="checkbox"
               checked={emailMeNewOrders}
               onChange={e => setEmailMeNewOrders(e.target.checked)}
-              className="h-5 w-5"
+              className="h-5 w-5 cursor-pointer accent-primary"
             />
             <span>{t('emailMeNewOrdersLabel')}</span>
           </label>

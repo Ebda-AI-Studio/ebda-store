@@ -5241,6 +5241,8 @@
     "page": {
       "title": "Notifications",
       "subtitle": "Choose what the customer is told and on which channel",
+      "newOrderEmailHint": "The email you get for every new order is turned on or off in Shipping and delivery, under Delivery times.",
+      "newOrderEmailLink": "Open the order email setting",
       "channelsTitle": "Channel setup",
       "channelsHint": "Connection details are entered once. You will not need to come back to them.",
       "broadcastTitle": "Send a notification to all your customers now",
@@ -9498,7 +9500,7 @@
       "minOrderLabel": "Minimum order (EGP)",
       "minOrderPlaceholder": "e.g. 500",
       "invoiceEmailSectionTitle": "Order invoice email",
-      "invoiceEmailSectionHint": "Every order in this store emails its invoice to this address (e.g. the store owner), and refund alerts go here too. Order emails never go anywhere else. Leave empty to disable.",
+      "invoiceEmailSectionHint": "The invoice of every order in this store goes to this address (your accountant's, for example), and so do refund alerts. Leave it empty if you do not want invoices emailed.",
       "invoiceEmailLabel": "Invoice recipient email",
       "invoiceEmailPlaceholder": "owner@example.com",
       "emailMeNewOrdersLabel": "Email me every new order",
