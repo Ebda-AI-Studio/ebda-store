@@ -16,12 +16,12 @@
 import { storeDb } from '../lib/repo-factory';
 import { AppError } from '../middleware/error-handler';
 
-export const DELIVERY_PRICE_REQUIRED = 'DELIVERY_PRICE_REQUIRED';
+const DELIVERY_PRICE_REQUIRED = 'DELIVERY_PRICE_REQUIRED';
 const MESSAGE_EN = 'Set a delivery price or choose free delivery before your store goes live';
 const MESSAGE_AR = 'حدد سعر التوصيل أو اختار التوصيل المجاني قبل ما تنشر متجرك';
 
 /** The fact the setup guide and the dashboard warning read too: one active zone or one active area rate. */
-export async function hasDeliveryPrice(storeId: string): Promise<boolean> {
+async function hasDeliveryPrice(storeId: string): Promise<boolean> {
   const db = await storeDb(storeId);
   const [zones, rates] = await Promise.all([
     db.shippingZone.count({ where: { storeId, isActive: true } }),

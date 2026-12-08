@@ -129,7 +129,7 @@ interface ListShippingZonesOptions {
 }
 
 /** What setup shows for the delivery question. Fees are integer piasters. */
-export type DeliveryChoice =
+type DeliveryChoice =
   | { mode: 'none' | 'free' | 'custom' }
   | { mode: 'one_price'; feeMinor: number };
 
