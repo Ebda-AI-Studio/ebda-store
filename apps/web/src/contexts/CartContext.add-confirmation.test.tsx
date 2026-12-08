@@ -97,10 +97,10 @@ describe('add to cart confirms immediately', () => {
     expect(h.addToast).toHaveBeenCalledTimes(1);
     const toast = firstToast();
     expect(toast.type).toBe('success');
-    expect(toast.title).toBe('اتضاف للسلة ✓');
+    expect(toast.title).toBe('اتضاف للسلة');
     expect(toast.message).toBe('خاتم');
     // a button that waits for the add, never a plain link (B2): no href to follow before the server has answered
-    expect(toast.action).toEqual({ label: 'كمّل الشراء', onClick: expect.any(Function) });
+    expect(toast.action).toEqual({ label: 'شوف السلة', onClick: expect.any(Function) });
     await act(async () => {
       resolve({ success: true, data: { cart: { items: [], bundles: [] } } });
       await done;
@@ -130,7 +130,7 @@ describe('add to cart confirms immediately', () => {
       await api.addItem(ring, 1);
     });
     const toast = firstToast();
-    expect(toast.title).toBe('Added to cart ✓');
+    expect(toast.title).toBe('Added to cart');
     expect(toast.message).toBe('Ring');
   });
 

@@ -70,8 +70,8 @@ describe('Toast a11y and links (QA-CART-UX-1)', () => {
     useEffect(() => {
       toast.addToast({
         type,
-        title: 'اتضاف للسلة ✓',
-        action: { label: 'كمّل الشراء', href: '/ar/cart' },
+        title: 'اتضاف للسلة',
+        action: { label: 'شوف السلة', href: '/ar/cart' },
       });
     }, []);
     return null;
@@ -100,7 +100,7 @@ describe('Toast a11y and links (QA-CART-UX-1)', () => {
         <Fire2 type="success" />
       </ToastProvider>
     );
-    const link = screen.getByRole('link', { name: 'كمّل الشراء' });
+    const link = screen.getByRole('link', { name: 'شوف السلة' });
     expect(link.getAttribute('href')).toBe('/ar/cart');
   });
 

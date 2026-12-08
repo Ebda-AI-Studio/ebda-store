@@ -39,7 +39,7 @@ function Grab() {
   return null;
 }
 const ring = { id: 'p1', name: 'Ring', nameAr: 'خاتم', price: 485000, slug: 'ring' };
-const LINK = 'كمّل الشراء';
+const LINK = 'شوف السلة';
 
 beforeEach(() => {
   vi.clearAllMocks();

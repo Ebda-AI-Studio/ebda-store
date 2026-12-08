@@ -340,11 +340,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       let addSettled: Promise<boolean> = Promise.resolve(true);
       const confirmId = toast.addToast({
         type: 'success',
-        title: t('Added to cart ✓', 'اتضاف للسلة ✓'),
+        title: t('Added to cart', 'اتضاف للسلة'),
         message: localizedName,
         duration: 4000,
         action: {
-          label: t('Continue to checkout', 'كمّل الشراء'),
+          label: t('View cart', 'شوف السلة'),
           onClick: () => {
             void addSettled.then(ok => {
               if (ok) goTo(cartPath);
