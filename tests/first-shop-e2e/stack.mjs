@@ -9,7 +9,7 @@
  *   - every outbound fetch of every Worker goes through `dispatch`, which knows the local hosts only and refuses and records the rest;
  *   - each run has a random build id, and the spec reads it back through api.ebda.app before it types anything.
  *
- * What differs from production: no Workers AI and no Vectorize (both are remote only), the last hop of mail (the EMAIL binding) and the
+ * What differs from production: no Vectorize and no Workers AI (both are remote only; the receipt reader gets one fixed answer), the last hop of mail (the EMAIL binding) and the
  * file store (S3 API) are kept in memory here, and every secret is a throwaway of this run.
  *
  * Test-only control, on its own plain http port: GET /mails, GET /refused, GET /build, POST /sql {db, sql, params}.
@@ -79,16 +79,31 @@ const VARS = {
     SEARCH_SEMANTIC_ENABLED: 'false',
   },
   admin: { EBDA_STORE_ZONE_ENABLED: 'true' },
-  // the `--var` values of cf-web-deploy.yml
-  web: {
-    REVALIDATE_SECRET: revalidate,
-    EBDA_STORE_ZONE_ENABLED: 'true',
-    LEGACY_STORE_HOST_REDIRECT: 'false',
-    STOREFRONT_LOCALE_PATHS: 'true',
-    STOREFRONT_LOCALE_PATHS_STORES: 'all',
-    STOREFRONT_HTML_EDGE_HOSTS: 'all',
-  },
+  // the zone stays on: build.sh bakes it into the pages, and the journey's shop lives on myebda.com
+  web: { ...webDeployVars(), REVALIDATE_SECRET: revalidate, EBDA_STORE_ZONE_ENABLED: 'true' },
 };
+
+/**
+ * The `--var` settings of cf-web-deploy.yml, read from that file: the repo variable where the workflow hands it over, else the deploy's
+ * own default. A setting in another form, or a repo variable that first-shop-journey.yml does not pass, stops the stack.
+ */
+function webDeployVars() {
+  const deploy = readFileSync(path.join(ROOT, '.github/workflows/cf-web-deploy.yml'), 'utf8');
+  const own = ['BUILD_COMMIT_SHA', 'SENTRY_DSN']; // per build, and a secret: set elsewhere or left out
+  const names = [...deploy.matchAll(/--var "(\w+):/g)].map(m => m[1]).filter(n => !own.includes(n));
+  const vars = {};
+  for (const [, name, repoVar, fallback] of deploy.matchAll(
+    /--var "(\w+):\$\{\{ vars\.(\w+) \|\| '([^']*)' \}\}"/g
+  )) {
+    if (process.env.CI && process.env[repoVar] === undefined)
+      throw new Error(`first-shop-journey.yml must pass vars.${repoVar}`);
+    vars[name] = process.env[repoVar] || fallback;
+  }
+  const unread = names.filter(n => !(n in vars));
+  if (names.length === 0 || unread.length > 0)
+    throw new Error(`cannot read the --var settings of cf-web-deploy.yml: ${unread.join(', ')}`);
+  return vars;
+}
 
 const workerFor = host => {
   if (host === 'accounts.ebda.app') return 'ebda-accounts';
@@ -190,14 +205,38 @@ function worker(app) {
   o.bindings = { ...o.bindings, ...VARS[app], BUILD_COMMIT_SHA: BUILD_ID };
   o.outboundService = dispatch;
   if (o.assets) o.assets = { ...o.assets, directory: path.join(OUT, `${app}-assets`) };
-  if (app === 'api')
+  if (app === 'api') {
     o.serviceBindings = {
       ...o.serviceBindings,
       EMAIL: { name: 'mailbox', entrypoint: 'Mailbox' },
       STOREFRONT: request => toWorker('ebda-web', request),
     };
+    o.wrappedBindings = { ...o.wrappedBindings, AI: { scriptName: 'receipt-reader' } };
+  }
   return o;
 }
+
+/**
+ * In place of Workers AI: ONE fixed answer, only to a question that carries a picture (the InstaPay receipt reader). Every other question
+ * fails, as it does without the binding, so no step can lean on a made-up model answer.
+ */
+const receiptReader = () => ({
+  name: 'receipt-reader',
+  modules: true,
+  bindings: {
+    ANSWER: JSON.stringify({
+      ...JSON.parse(readFileSync(path.join(ROOT, 'tests/first-shop-e2e/receipt.json'), 'utf8')),
+      date: new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }), // today, YYYY-MM-DD
+    }),
+  },
+  script: `export default env => ({
+    async run(model, input) {
+      const asked = JSON.stringify(input?.messages ?? '');
+      if (!asked.includes('data:image/png;base64,')) throw new Error('no AI in the local stack');
+      return { response: env.ANSWER };
+    },
+  });`,
+});
 
 async function applyMigrations(workerName, binding, dir) {
   const db = await mf.getD1Database(binding, workerName);
@@ -323,6 +362,7 @@ async function main() {
           }
           export default { fetch: () => new Response(null, { status: 404 }) };`,
       },
+      receiptReader(),
       edgeFor(['accounts', 'api', 'admin']),
       ...['accounts', 'api', 'admin'].map(worker),
     ],

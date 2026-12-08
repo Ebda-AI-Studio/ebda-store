@@ -102,6 +102,8 @@ import {
   suspendForBilling,
   undoUnpaidPause,
 } from './account.service';
+import { featureService } from '../feature.service';
+import { bustStoreCachesById } from '../store.service';
 import {
   cancellationStays,
   movePauseDate,
@@ -673,6 +675,7 @@ async function applyFailure(tx: Tx, row: LedgerRow, effects: BillingEffect[]): P
   // features on `stores`. Repeat the (idempotent) tier write.
   if (sub?.status === 'canceled' && sub.planCode === FREE_PLAN_CODE && (await onD1())) {
     await applyPlan(tx, row.storeId, FREE_PLAN_CODE);
+    effects.push({ kind: 'plan_changed', storeId: row.storeId }); // clears the cached features and store answers
     return;
   }
   if (
@@ -729,9 +732,11 @@ async function healAppliedSuccess(tx: Tx, row: LedgerRow, effects: BillingEffect
   }
   const sub = await tx.storeSubscription.findUnique({ where: { storeId: row.storeId } });
   const planCode = row.type === 'card_setup' ? null : (row.planCode ?? sub?.planCode ?? null);
-  if (planCode) await applyPlan(tx, row.storeId, planCode);
+  if (planCode) {
+    await applyPlan(tx, row.storeId, planCode);
+    effects.push({ kind: 'plan_changed', storeId: row.storeId }); // a renewal too: it can carry a plan change
+  }
   if (row.type === 'checkout' || row.type === 'upgrade') {
-    effects.push({ kind: 'plan_changed', storeId: row.storeId });
     effects.push({ kind: 'payment_recorded', storeId: row.storeId });
     effects.push({ kind: 'subscription_paid', storeId: row.storeId, billingEventId: row.id });
   } else if (row.type === 'renewal') {
@@ -4526,6 +4531,16 @@ export async function reconcilePlanTiers(
         storeUpdate(tx, { where: { id: d.storeId }, data: { plan: d.tier as never } })
       );
       repaired++;
+      // A repaired plan is a plan change (Ruling RESOLVE-SWR-2): the feature map, then the public store answers that list it.
+      await featureService.invalidateCache(d.storeId);
+      await bustStoreCachesById(d.storeId)
+        .catch(() => bustStoreCachesById(d.storeId))
+        .catch(err =>
+          logger.error(
+            { err, storeId: d.storeId },
+            '[billing] plan tier repaired, but the store caches could not be cleared (2 tries)'
+          )
+        );
     } catch (err) {
       logger.error({ err, storeId: d.storeId }, '[billing] plan tier repair failed');
     }

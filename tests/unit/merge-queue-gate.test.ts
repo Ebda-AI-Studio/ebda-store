@@ -51,6 +51,27 @@ describe('ci.yml wiring', () => {
     );
   });
 
+  it('the first-shop journey runs on every merge group, and no scope excuses a missing success', () => {
+    expect(gate.match(/needs:\s*\[([\s\S]*?)\]/)![1]).toMatch(/\bfirst-shop,/);
+    const journey = job('first-shop')!;
+    // always(): a red or skipped upstream job would skip it otherwise; when it runs is proved in ci-lean-structure.test.ts
+    expect(journey).toMatch(/\n {4}if: always\(\) && !cancelled\(\) && /);
+    expect(journey).toContain('uses: ./.github/workflows/first-shop-journey.yml');
+    expect(journey).not.toMatch(/\n {4}continue-on-error:/);
+    const lightest = {
+      heavy: 'false',
+      docsOnly: 'true',
+      marketing: 'false',
+      builder: 'false',
+      web: 'false',
+      admin: 'false',
+    };
+    for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
+      const v = verdict('merge_group', { ...ok(['guards']), 'first-shop': { result } }, lightest);
+      expect(v.ok, String(result)).toBe(false);
+    }
+  });
+
   it('every job that runs on a merge group is a dependency of the gate (a new full-lane job cannot be forgotten)', () => {
     const ids = [...ci.matchAll(/\n {2}([a-z0-9-]+):\n {4}name:/g)].map(m => m[1]);
     // jobs that do NOT gate a merge: the pull-request-only lane, schedule-only mutation, the notifier, the gate itself
