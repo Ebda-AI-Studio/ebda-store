@@ -2,7 +2,7 @@
  * Ruling SEARCH-DEGRADED-1 (live audit 2026-12-07): the first meaning query after idle answered keyword-only and looked empty
  * ("ring for anniversary": 0 results, then 6 on the retry; 4 of ~135 requests, always the first uncached embeddable query). The
  * vector leg now asks ONCE more inside a bounded window: the retry joins the embed still in flight (no second charge, no second
- * provider call) or, when the charge itself was slow, charges again. Real timers, fake provider and budget DO, no database.
+ * provider call) or, when the charge itself was slow, charges again. Real timers, fake provider, budget DO and Vectorize index, no database.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -21,20 +21,15 @@ vi.mock('../../apps/api/src/services/redis.service', () => ({
   redis: { getClient: () => client, isAvailable: () => true },
 }));
 vi.mock('../../apps/api/src/services/alerts.service', () => ({ sendAlert: vi.fn() }));
-// the Postgres arm with an empty table: the leg ran to the end and found nothing
-vi.mock('@ebda/database', async orig => ({
-  ...(await orig<typeof import('@ebda/database')>()),
-  prisma: { $queryRaw: vi.fn(async () => []) },
-}));
+// the production arm (a store on its Durable Object, vectors in Vectorize) with an empty index: the leg ran to the end and found nothing
 vi.mock('../../apps/api/src/lib/repo-factory', () => ({
-  storeMoney: async () => null,
+  storeMoney: async () => ({ vectorVisible: async () => ({ ids: [] }) }),
   storeDb: async () => ({}),
-  storeRepo: async () => ({ backend: 'pg' }),
+  storeRepo: async () => ({ backend: 'do' }),
 }));
-vi.mock('../../apps/api/src/lib/savepoint', () => ({
-  withSavepoint: async (f: () => unknown) => f(),
+vi.mock('../../apps/api/src/cf/bindings', () => ({
+  cfBindings: () => ({ PRODUCT_VECTORS: { query: async () => ({ matches: [] }) } }),
 }));
-vi.mock('../../apps/api/src/cf/bindings', () => ({ cfBindings: () => null }));
 
 const { setEmbeddingProviderForTests, EMBED_MODEL, EMBED_DIMS } =
   await import('../../apps/api/src/lib/search/embedding-provider');
@@ -43,6 +38,8 @@ const {
   clearQueryVectorCacheForTests,
   setLastQueryEmbedOkAtForTests,
   QUERY_EMBED_COLD_BUDGET_MS,
+  QUERY_EMBED_BUDGET_MS,
+  BUDGET_STEP_TIMEOUT_MS,
   VECTOR_LEG_DEADLINE_MS,
 } = await import('../../apps/api/src/services/product-search.service');
 const { clearQueryBudgetSpentForTests } =
@@ -85,7 +82,10 @@ describe('vector leg: one bounded retry on a transient miss', () => {
   it('a cold embed slower than the cold race is JOINED by the retry: answered, one provider call', async () => {
     embedDelay = QUERY_EMBED_COLD_BUDGET_MS + 400; // the model answers after the first race is lost
     const t0 = Date.now();
-    const r = await vectorLegForTests(STORE, 'ring for anniversary', { searcher: 'ip:1.2.3.4' });
+    const r = await vectorLegForTests(STORE, 'ring for anniversary', {
+      searcher: 'ip:1.2.3.4',
+      retry: true,
+    });
     expect(r.degraded).toBe(false); // before this change: true, and the page looked empty
     expect(embed).toHaveBeenCalledTimes(1); // joined, not paid twice
     expect(client.incr).toHaveBeenCalledTimes(4); // charged once (searcher + 3 daily counters)
@@ -95,7 +95,10 @@ describe('vector leg: one bounded retry on a transient miss', () => {
   it('a slow budget charge is charged again on the retry, now warm: answered', async () => {
     incrDelays = [1500, 1500, 1500, 1500]; // the first charge (4 parallel INCRs) loses its 800 ms step; the second is instant
     const t0 = Date.now();
-    const r = await vectorLegForTests(STORE, 'ring for anniversary', { searcher: 'ip:1.2.3.4' });
+    const r = await vectorLegForTests(STORE, 'ring for anniversary', {
+      searcher: 'ip:1.2.3.4',
+      retry: true,
+    });
     expect(r.degraded).toBe(false);
     expect(embed).toHaveBeenCalledTimes(1);
     expect(Date.now() - t0).toBeLessThan(VECTOR_LEG_DEADLINE_MS);
@@ -104,7 +107,10 @@ describe('vector leg: one bounded retry on a transient miss', () => {
   it('still failing: degraded, bounded by the deadline, the provider never called twice', async () => {
     embedDelay = 60_000; // never answers
     const t0 = Date.now();
-    const r = await vectorLegForTests(STORE, 'ring for anniversary', { searcher: 'ip:1.2.3.4' });
+    const r = await vectorLegForTests(STORE, 'ring for anniversary', {
+      searcher: 'ip:1.2.3.4',
+      retry: true,
+    });
     const took = Date.now() - t0;
     expect(r).toMatchObject({ ids: [], degraded: true });
     expect(embed).toHaveBeenCalledTimes(1);
@@ -119,8 +125,8 @@ describe('vector leg: one bounded retry on a transient miss', () => {
     embedDelay = QUERY_EMBED_COLD_BUDGET_MS + 400;
     const t0 = Date.now();
     const [a, b] = await Promise.all([
-      vectorLegForTests(STORE, 'ring for anniversary', { searcher: 'ip:1.1.1.1' }),
-      vectorLegForTests(STORE, 'ring for anniversary', { searcher: 'ip:2.2.2.2' }),
+      vectorLegForTests(STORE, 'ring for anniversary', { searcher: 'ip:1.1.1.1', retry: true }),
+      vectorLegForTests(STORE, 'ring for anniversary', { searcher: 'ip:2.2.2.2', retry: true }),
     ]);
     expect(a.degraded).toBe(false);
     expect(b.degraded).toBe(false);
@@ -141,4 +147,41 @@ describe('vector leg: one bounded retry on a transient miss', () => {
     expect(r).toEqual({ ids: [], degraded: false, retryable: false });
     expect(embed).not.toHaveBeenCalled();
   });
+
+  it('B5: a WARM Worker never retries, also when the caller asks: a slow model costs the ~400 ms race, not the deadline', async () => {
+    setLastQueryEmbedOkAtForTests(Date.now());
+    embedDelay = 60_000;
+    const t0 = Date.now();
+    const r = await vectorLegForTests(STORE, 'ring for anniversary', {
+      searcher: 'ip:1.2.3.4',
+      retry: true,
+    });
+    expect(r).toMatchObject({ ids: [], degraded: true });
+    expect(Date.now() - t0).toBeLessThan(QUERY_EMBED_BUDGET_MS + 300);
+    expect(embed).toHaveBeenCalledTimes(1);
+    await new Promise(r2 => setTimeout(r2, 20));
+    expect(embedSignals[0]?.aborted).toBe(true);
+  }, 10_000);
+
+  it('B5: a cold Worker whose keyword list has hits (retry not asked) keeps the single race: no wait for the deadline', async () => {
+    embedDelay = 60_000;
+    const t0 = Date.now();
+    const r = await vectorLegForTests(STORE, 'ring for anniversary', { searcher: 'ip:1.2.3.4' });
+    expect(r).toMatchObject({ ids: [], degraded: true });
+    expect(Date.now() - t0).toBeLessThan(QUERY_EMBED_COLD_BUDGET_MS + BUDGET_STEP_TIMEOUT_MS + 300);
+    expect(Date.now() - t0).toBeLessThan(VECTOR_LEG_DEADLINE_MS - 500);
+  }, 10_000);
+
+  it('F2: a slow first charge plus the retry never run past the deadline', async () => {
+    // first charge loses its step (800 ms); the retry charges slowly too (700 ms) and then the model never answers
+    incrDelays = [1500, 1500, 1500, 1500, 700, 700, 700, 700];
+    embedDelay = 60_000;
+    const t0 = Date.now();
+    const r = await vectorLegForTests(STORE, 'ring for anniversary', {
+      searcher: 'ip:1.2.3.4',
+      retry: true,
+    });
+    expect(r.degraded).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(VECTOR_LEG_DEADLINE_MS + 250);
+  }, 10_000);
 });

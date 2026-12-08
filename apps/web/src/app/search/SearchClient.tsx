@@ -1,7 +1,7 @@
 'use client';
 
 import { EmptyStateKit } from '../../components/EmptyStateKit';
-import { useState, useEffect, useLayoutEffect, useCallback, Suspense } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from '../../components/StoreLink';
 import { api, type Category, type Product } from '@/lib/api';
@@ -109,10 +109,16 @@ function SearchContent() {
       .catch(() => undefined);
   }, []);
 
+  // Which search is the newest. An older search that finishes (or retries) later must never replace a newer one's results.
+  const searchSeq = useRef(0);
+
   const performSearch = useCallback(async (term: string, category: string) => {
+    const seq = ++searchSeq.current;
+    const isCurrent = () => seq === searchSeq.current;
     if (!term.trim()) {
       setAllProducts([]);
       setRanked(false);
+      setIsLoading(false);
       return;
     }
     setIsLoading(true);
@@ -133,8 +139,10 @@ function SearchContent() {
         (response.data.products?.length ?? 0) === 0
       ) {
         await new Promise(r => setTimeout(r, DEGRADED_RETRY_MS));
+        if (!isCurrent()) return; // a newer search started while waiting: its answer is the one to show
         response = await api.getProducts(params);
       }
+      if (!isCurrent()) return;
       if (response.success && response.data) {
         setAllProducts(response.data.products || []);
         setRanked(response.data.meta?.ranked === true);
@@ -144,6 +152,7 @@ function SearchContent() {
         );
       }
     } catch {
+      if (!isCurrent()) return;
       setError(
         t(
           'Unable to search. Please check your connection and try again.',
@@ -151,7 +160,7 @@ function SearchContent() {
         )
       );
     } finally {
-      setIsLoading(false);
+      if (isCurrent()) setIsLoading(false);
     }
   }, []);
 
@@ -163,8 +172,10 @@ function SearchContent() {
       setSortBy(committedSort);
       performSearch(committedQuery, committedCategory);
     } else {
+      searchSeq.current++; // whatever search is still in flight is now an old one
       setAllProducts([]);
       setRanked(false);
+      setIsLoading(false);
     }
   }, [committedQuery, committedCategory, committedSort, performSearch]);
 

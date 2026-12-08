@@ -456,7 +456,6 @@ async function queryVector(
   // every uncached query. The TTL writes of the counters overlap with the embed.
   const t0 = Date.now();
   const cold = t0 - lastEmbedOkAt > QUERY_EMBED_WARM_WINDOW_MS;
-  const budgetMs = retryBudgetMs ?? (cold ? QUERY_EMBED_COLD_BUDGET_MS : QUERY_EMBED_BUDGET_MS);
   let ttlWrites: Promise<void> = Promise.resolve();
   let stepTimer: ReturnType<typeof setTimeout> | undefined;
   let chargeTimedOut = false;
@@ -481,6 +480,13 @@ async function queryVector(
     return null;
   }
   const tCharged = Date.now();
+  // the retry's WHOLE time (the charge it just made included) stays inside what the leg has left; the first try keeps its own race
+  const budgetMs =
+    retryBudgetMs === undefined
+      ? cold
+        ? QUERY_EMBED_COLD_BUDGET_MS
+        : QUERY_EMBED_BUDGET_MS
+      : Math.max(1, retryBudgetMs - (tCharged - t0));
   const ctl = new AbortController();
   const hard = setTimeout(() => ctl.abort(), QUERY_EMBED_HARD_MS);
   const work: Promise<number[] | null> = provider
@@ -665,7 +671,7 @@ async function vectorLegOnce(
 export const vectorLegForTests = (
   storeId: string,
   raw: string,
-  opts: { searcher?: string; limit?: number }
+  opts: { searcher?: string; limit?: number; retry?: boolean }
 ) => vectorLeg(storeId, raw, opts);
 
 /** Most the whole vector leg may take, first try and one retry together (the first try alone is at most ~2.0 s). */
@@ -684,14 +690,17 @@ const VECTOR_RETRY_MIN_MS = 300;
 async function vectorLeg(
   storeId: string,
   raw: string,
-  opts: { searcher?: string; limit?: number }
+  opts: { searcher?: string; limit?: number; retry?: boolean }
 ): Promise<{ ids: string[]; degraded: boolean }> {
   const t0 = Date.now();
+  // The retry exists for ONE case: the first meaning search after idle (a COLD Worker) whose keyword list is empty. A warm
+  // Worker, or a search that already has keyword hits, keeps the plain ~400 ms race: a slow model must not hold those back.
+  const mayRetry = opts.retry === true && t0 - lastEmbedOkAt > QUERY_EMBED_WARM_WINDOW_MS;
   // local to THIS request (see InflightHolder): only this leg's own retry may join its embed
   const holder: InflightHolder = new Map();
   try {
     const first = await vectorLegOnce(storeId, raw, opts, undefined, holder);
-    if (!first.degraded || !first.retryable) return first;
+    if (!mayRetry || !first.degraded || !first.retryable) return first;
     const left = VECTOR_LEG_DEADLINE_MS - (Date.now() - t0);
     if (left < VECTOR_RETRY_MIN_MS) return first;
     const second = await vectorLegOnce(storeId, raw, opts, left, holder);
@@ -728,6 +737,9 @@ export async function rankedSearchWithMode(
 ): Promise<{ ids: string[]; degraded: boolean }> {
   const lexical = await searchProductIds(storeId, raw, { scope: 'storefront' });
   if (lexical.length >= KEYWORD_STRONG_AT) return { ids: lexical, degraded: false };
-  const vector = await vectorLeg(storeId, raw, { searcher: opts.searcher });
+  const vector = await vectorLeg(storeId, raw, {
+    searcher: opts.searcher,
+    retry: lexical.length === 0,
+  });
   return { ids: hybridOrder(lexical, vector.ids, HYBRID_LEG), degraded: vector.degraded };
 }

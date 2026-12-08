@@ -40,6 +40,7 @@ vi.mock('../../templates/shared/section-bg', () => ({ darkLookListingBand: () =>
 
 import { api } from '../../lib/api';
 import SearchClient from './SearchClient';
+import { SEARCH_TERM_EVENT } from '../../lib/search-term-state';
 
 const TERM = 'ring for anniversary';
 let listCalls = 0;
@@ -122,5 +123,90 @@ describe('an empty degraded search answer is asked again once', () => {
     render(<SearchClient />);
     await flush(8000);
     expect(listCalls).toBe(2);
+  });
+});
+
+describe('an older search never replaces a newer one (F1)', () => {
+  const product = (n: string) => ({
+    id: n,
+    name: n,
+    nameAr: n,
+    slug: n,
+    price: 100,
+    images: [],
+    categories: [],
+  });
+  const searchFor = async (term: string) => {
+    await act(async () => {
+      window.history.replaceState({ ebdaSearchTerm: term }, '', '/search');
+      window.dispatchEvent(new Event(SEARCH_TERM_EVENT));
+    });
+  };
+  const termOf = (init?: RequestInit) =>
+    decodeURIComponent(new Headers(init?.headers).get('x-search-query') ?? '');
+  const reply = (products: unknown[], meta: Record<string, unknown> = {}) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      success: true,
+      data: { products, facets: [], suggestions: [], categories: [], meta },
+    }),
+    clone() {
+      return this;
+    },
+  });
+
+  it('a new search typed during the retry wait keeps ITS results when the old retry would land', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (!String(url).includes('/public/products')) return reply([]);
+        const term = termOf(init);
+        asked.push(term);
+        if (term === TERM) {
+          return asked.filter(x => x === TERM).length === 1
+            ? reply([], { degraded: true })
+            : reply([product('OLD1'), product('OLD2'), product('OLD3')]);
+        }
+        return reply([product('NEWRESULT')]);
+      })
+    );
+    const view = render(<SearchClient />);
+    await flush(300);
+    await searchFor('shoes');
+    await flush(300);
+    expect(view.container.textContent).toContain('1 result');
+    await flush(3000);
+    // the old search does not even ask again, and nothing of it reaches the screen
+    expect(asked).toEqual([TERM, 'shoes']);
+    expect(view.container.textContent).toContain('1 result');
+    expect(view.container.textContent).not.toContain('OLD1');
+  });
+
+  it('a slow old answer arriving after a newer one is dropped', async () => {
+    let releaseOld!: () => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (!String(url).includes('/public/products')) return reply([]);
+        if (termOf(init) === TERM) {
+          await new Promise<void>(r => (releaseOld = r));
+          return reply([product('OLD1'), product('OLD2'), product('OLD3')]);
+        }
+        return reply([product('NEWRESULT')]);
+      })
+    );
+    const view = render(<SearchClient />);
+    await flush(300);
+    await searchFor('shoes');
+    await flush(300);
+    expect(view.container.textContent).toContain('1 result');
+    await act(async () => {
+      releaseOld();
+    });
+    await flush(300);
+    expect(view.container.textContent).toContain('1 result');
+    expect(view.container.textContent).not.toContain('OLD1');
   });
 });
