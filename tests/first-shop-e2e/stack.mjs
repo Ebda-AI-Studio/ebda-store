@@ -9,7 +9,7 @@
  *   - every outbound fetch of every Worker goes through `dispatch`, which knows the local hosts only and refuses and records the rest;
  *   - each run has a random build id, and the spec reads it back through api.ebda.app before it types anything.
  *
- * What differs from production: no Workers AI and no Vectorize (both are remote only), the last hop of mail (the EMAIL binding) and the
+ * What differs from production: no Vectorize and no Workers AI (both are remote only; the receipt reader gets one fixed answer), the last hop of mail (the EMAIL binding) and the
  * file store (S3 API) are kept in memory here, and every secret is a throwaway of this run.
  *
  * Test-only control, on its own plain http port: GET /mails, GET /refused, GET /build, POST /sql {db, sql, params}.
@@ -190,14 +190,38 @@ function worker(app) {
   o.bindings = { ...o.bindings, ...VARS[app], BUILD_COMMIT_SHA: BUILD_ID };
   o.outboundService = dispatch;
   if (o.assets) o.assets = { ...o.assets, directory: path.join(OUT, `${app}-assets`) };
-  if (app === 'api')
+  if (app === 'api') {
     o.serviceBindings = {
       ...o.serviceBindings,
       EMAIL: { name: 'mailbox', entrypoint: 'Mailbox' },
       STOREFRONT: request => toWorker('ebda-web', request),
     };
+    o.wrappedBindings = { ...o.wrappedBindings, AI: { scriptName: 'receipt-reader' } };
+  }
   return o;
 }
+
+/**
+ * In place of Workers AI: ONE fixed answer, only to a question that carries a picture (the InstaPay receipt reader). Every other question
+ * fails, as it does without the binding, so no step can lean on a made-up model answer.
+ */
+const receiptReader = () => ({
+  name: 'receipt-reader',
+  modules: true,
+  bindings: {
+    ANSWER: JSON.stringify({
+      ...JSON.parse(readFileSync(path.join(ROOT, 'tests/first-shop-e2e/receipt.json'), 'utf8')),
+      date: new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }), // today, YYYY-MM-DD
+    }),
+  },
+  script: `export default env => ({
+    async run(model, input) {
+      const asked = JSON.stringify(input?.messages ?? '');
+      if (!asked.includes('data:image/png;base64,')) throw new Error('no AI in the local stack');
+      return { response: env.ANSWER };
+    },
+  });`,
+});
 
 async function applyMigrations(workerName, binding, dir) {
   const db = await mf.getD1Database(binding, workerName);
@@ -323,6 +347,7 @@ async function main() {
           }
           export default { fetch: () => new Response(null, { status: 404 }) };`,
       },
+      receiptReader(),
       edgeFor(['accounts', 'api', 'admin']),
       ...['accounts', 'api', 'admin'].map(worker),
     ],

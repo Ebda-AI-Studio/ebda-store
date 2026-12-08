@@ -1,6 +1,8 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import sharp from 'sharp';
 import { ADMIN, ar, mailTo, person, sql } from './helpers';
 import { redUntilFixed } from './known-red';
+import receipt from './receipt.json';
 
 /** One new shop, walked in order by one merchant and one shopper. A step needs the one before it, so the file is serial. */
 test.describe.configure({ mode: 'serial' });
@@ -17,6 +19,7 @@ const shop = {
   slug: `first-shop-${run}`,
   origin: `https://first-shop-${run}.myebda.com`,
   admin: '',
+  deliveryAsked: false,
 };
 let merchant: Page;
 let shopper: Page;
@@ -156,6 +159,14 @@ test('the shop gets a name, an address, a look, a first product and two ways to 
     .getByLabel(ar('onboarding.flow.payment.handleLabel'))
     .fill('first-shop-owner@instapay');
   await merchant.getByLabel(ar('onboarding.flow.payment.accountNameLabel')).fill(owner.name);
+  // TEMPORARY, until the PR "setup asks for a delivery price" has merged: then replace the next two lines by
+  // `await expect(delivery).toBeVisible();` and drop the `if`, so that a setup without the question is red.
+  const delivery = merchant.getByTestId('delivery-question');
+  shop.deliveryAsked = (await delivery.count()) > 0;
+  if (shop.deliveryAsked) {
+    await delivery.getByText('سعر واحد لكل المحافظات', { exact: true }).click();
+    await delivery.getByLabel('سعر التوصيل بالجنيه').fill('45');
+  }
   await next.click();
 
   await expect(merchant.getByText(ar('onboarding.flow.plan.title')).first()).toBeVisible();
@@ -173,9 +184,12 @@ test('the owner sets one delivery price for all of Egypt', async () => {
   await expect(merchant).toHaveURL(/\/stores\/[^/]+$/);
   shop.admin = merchant.url();
   await merchant.goto(`${shop.admin}/shipping`);
-  await merchant.getByPlaceholder(ar('shipping.areaRates.firstRunFeePlaceholder')).fill('45');
-  await button(merchant, 'shipping.areaRates.firstRunSave').click();
-  await expect(button(merchant, 'shipping.areaRates.firstRunSave')).toBeHidden();
+  // TEMPORARY, same PR as above: a price given in the setup is already here, then this block goes
+  if (!shop.deliveryAsked) {
+    await merchant.getByPlaceholder(ar('shipping.areaRates.firstRunFeePlaceholder')).fill('45');
+    await button(merchant, 'shipping.areaRates.firstRunSave').click();
+    await expect(button(merchant, 'shipping.areaRates.firstRunSave')).toBeHidden();
+  }
   await merchant.reload(); // what the server kept, not what the page remembers
   await expect(merchant.getByText(ar('shipping.areaRates.perGovernorateTitle'))).toBeVisible();
 });
@@ -206,23 +220,41 @@ async function pick(page: Page, placeholder: string, query: string) {
   await page.getByRole('option').first().click();
 }
 
-test('the shopper orders with cash on delivery and is asked for 300 + 45', async () => {
-  await shopper.getByTestId('pdp-add').click();
-  await shopper.goto(`${shop.origin}/cart`);
-  await shopper
+/** From the open product page to the choice of payment, as one shopper with an address in Cairo. */
+async function toPayment(page: Page, name: string, phone: string) {
+  await page.getByTestId('pdp-add').click();
+  await page.goto(`${shop.origin}/cart`);
+  await page
     .getByRole('link', { name: /إتمام|الدفع/ })
     .first()
     .click();
-  await expect(shopper).toHaveURL(/\/checkout/);
-  await shopper.locator('input[autocomplete="given-name"]').fill('Salma');
-  await shopper.locator('input[autocomplete="family-name"]').fill('Test');
-  await shopper.locator('input[autocomplete="tel"]').fill('01212345678');
-  await shopper.locator('input[autocomplete="email"]').fill(`shopper-${run}@first-shop.example`);
-  await pick(shopper, 'المحافظة', 'القاهرة');
-  await pick(shopper, 'المنطقة', 'المعادي');
-  await shopper.locator('input[autocomplete="address-line1"]').fill('Test Street');
-  await shopper.getByLabel(/رقم المبنى/).fill('12');
-  await shopper.getByRole('button', { name: 'المتابعة للدفع' }).click();
+  await expect(page).toHaveURL(/\/checkout/);
+  await page.locator('input[autocomplete="given-name"]').fill(name);
+  await page.locator('input[autocomplete="family-name"]').fill('Test');
+  await page.locator('input[autocomplete="tel"]').fill(phone);
+  await page
+    .locator('input[autocomplete="email"]')
+    .fill(`${name.toLowerCase()}-${run}@first-shop.example`);
+  await pick(page, 'المحافظة', 'القاهرة');
+  await pick(page, 'المنطقة', 'المعادي');
+  await page.locator('input[autocomplete="address-line1"]').fill('Test Street');
+  await page.getByLabel(/رقم المبنى/).fill('12');
+  await page.getByRole('button', { name: 'المتابعة للدفع' }).click();
+}
+
+/** Another shopper with a phone of their own, on the page of the product. */
+async function anotherShopper(browser: Browser): Promise<Page> {
+  const { page } = await person(browser, 'shopper', { width: 390, height: 844 });
+  await page.goto(`${shop.origin}/products`);
+  await page
+    .getByRole('link', { name: /شنطة قماش/ })
+    .first()
+    .click();
+  return page;
+}
+
+test('the shopper orders with cash on delivery and is asked for 300 + 45', async () => {
+  await toPayment(shopper, 'Salma', '01212345678');
   await shopper.locator('input[name=paymentMethod][value=cod]').check();
   await shopper.getByRole('button', { name: /^تأكيد الطلب · 345(\.00)? / }).click();
   await expect(shopper).toHaveURL(/\/checkout\/success/);
@@ -232,18 +264,177 @@ test('the shopper orders with cash on delivery and is asked for 300 + 45', async
   await expect(slip).toContainText(egp(345, 'الإجمالي'));
 });
 
-test('the owner sees the order and takes it to delivered', async () => {
+const orderActions = () =>
+  merchant.getByRole('toolbar', { name: ar('orders.detail.actions.toolbarLabel') });
+
+/** The order the shopper has just been thanked for, opened by the owner from the list of orders. */
+async function ownerOpensOrder(number: string) {
   await merchant.goto(`${shop.admin}/orders`);
-  await merchant.getByRole('link', { name: /ORD-/ }).first().click();
+  await merchant.getByRole('link', { name: number }).first().click();
   await expect(merchant).toHaveURL(/\/orders\/[^/]+$/);
-  await expect(merchant.getByText(egp(345)).first()).toBeVisible();
-  const actions = merchant.getByRole('toolbar', { name: ar('orders.detail.actions.toolbarLabel') });
+  await expect(merchant.getByRole('heading', { level: 1, name: number })).toBeVisible();
+}
+
+async function orderNumberOn(page: Page): Promise<string> {
+  const number = page.getByText(/ORD-[A-Z0-9]+-[A-Z0-9]+/).first();
+  await expect(number).toBeVisible();
+  return /ORD-[A-Z0-9]+-[A-Z0-9]+/.exec(await number.innerText())![0];
+}
+
+/** Pieces on hand of the one product, as the owner reads them in the stock list. */
+async function piecesOnHand(pieces: number) {
+  await merchant.goto(`${shop.admin}/stock/inventory`);
+  const row = merchant.getByRole('row').filter({ hasText: 'شنطة قماش' });
+  await expect(row.getByRole('cell', { name: String(pieces), exact: true })).toBeVisible();
+}
+
+/** The open cash order, one press per status; delivered means the cash was taken. */
+async function ownerTakesItToDelivered() {
   for (const status of ['confirmed', 'processing', 'shipped', 'delivered']) {
-    const step = actions.getByRole('button', { name: ar(`orders.status.${status}`), exact: true });
+    const step = orderActions().getByRole('button', {
+      name: ar(`orders.status.${status}`),
+      exact: true,
+    });
     await step.click();
     await expect(step, `the order is ${status}`).toBeHidden();
   }
   await merchant.reload();
   await expect(merchant.getByText(ar('orders.status.delivered')).first()).toBeVisible();
   await expect(merchant.getByText(ar('orders.status.paid')).first()).toBeVisible();
+}
+
+test('the owner sees the order and takes it to delivered', async () => {
+  await ownerOpensOrder(await orderNumberOn(shopper));
+  await expect(merchant.getByText(egp(345)).first()).toBeVisible();
+  await ownerTakesItToDelivered();
+});
+
+test('an order is cancelled from a phone: its piece is for sale again and no payment is asked for', async ({
+  browser,
+}) => {
+  await piecesOnHand(4);
+  const page = await anotherShopper(browser);
+  await toPayment(page, 'Heba', '01512345678');
+  await page.locator('input[name=paymentMethod][value=cod]').check();
+  await page.getByRole('button', { name: /^تأكيد الطلب · 345(\.00)? / }).click();
+  await expect(page).toHaveURL(/\/checkout\/success/);
+  const number = await orderNumberOn(page);
+  await page.context().close();
+  await piecesOnHand(3);
+
+  await merchant.setViewportSize({ width: 390, height: 844 });
+  await ownerOpensOrder(number);
+  await orderActions()
+    .getByRole('button', { name: ar('orders.detail.actions.more') })
+    .click();
+  await merchant.getByRole('menuitem', { name: ar('orders.detail.actions.cancel') }).click();
+  await merchant
+    .getByRole('dialog')
+    .getByRole('button', { name: ar('orders.detail.cancelDialog.confirmLabel'), exact: true })
+    .click();
+  await expect(merchant.getByText(ar('orders.status.cancelled')).first()).toBeVisible();
+  await merchant.reload();
+  await expect(merchant.getByText(ar('orders.status.cancelled')).first()).toBeVisible();
+  const markPaid = await button(merchant, 'orders.detail.actions.markPaid').count();
+  await merchant.setViewportSize({ width: 1164, height: 800 });
+  await piecesOnHand(4);
+  await redUntilFixed('cancelled-mark-paid', async () =>
+    expect(markPaid, 'a cancelled order offers no "Mark Paid"').toBe(0)
+  );
+});
+
+test('an InstaPay order: the shopper sends the receipt, the owner confirms the transfer', async ({
+  browser,
+}) => {
+  const page = await anotherShopper(browser);
+  await toPayment(page, 'Nour', '01098765432');
+  await page.locator('input[name=paymentMethod][value=instapay]').check();
+  await page.getByRole('button', { name: /345(\.00)? / }).click();
+  await expect(page).toHaveURL(/\/checkout\/success/);
+  const number = await orderNumberOn(page);
+  const card = page.getByTestId('instapay-card');
+  await expect(card).toContainText(egp(345));
+  await expect(card).toContainText('first-shop-owner@instapay');
+  await card.locator('#instapay-receipt-file').setInputFiles({
+    name: 'receipt.png',
+    mimeType: 'image/png',
+    buffer: await sharp({
+      create: { width: 360, height: 640, channels: 3, background: '#dddddd' },
+    })
+      .png()
+      .toBuffer(),
+  });
+  // read from the picture by the fixed answer of the local stack, checked and completed by the shopper
+  await expect(card.locator('#ip-amount')).toHaveValue('345.00');
+  await expect(card.locator('#ip-reference')).toHaveValue(receipt.reference);
+  await expect(card.getByTestId('instapay-amount-note')).toHaveCount(0);
+  await card.locator('#ip-payerName').fill('Nour Test');
+  await card.getByRole('button', { name: 'أرسل الإيصال' }).click();
+  await expect(card.getByTestId('instapay-review-notice')).toBeVisible();
+
+  await ownerOpensOrder(number);
+  const review = merchant.getByTestId('instapay-receipt-review');
+  await expect(review).toContainText(receipt.reference);
+  await expect(
+    review.getByRole('img', { name: ar('instapayReceipt.review.imageAlt') })
+  ).toBeVisible();
+  await merchant.getByTestId('confirm-instapay').click();
+  await merchant
+    .getByRole('dialog')
+    .getByRole('button', { name: ar('orders.list.confirm.instapayLabel'), exact: true })
+    .click();
+  await expect(merchant.getByTestId('confirm-instapay')).toBeHidden();
+  await merchant.reload();
+  await expect(merchant.getByText(ar('orders.status.paid')).first()).toBeVisible();
+  await expect(merchant.getByText(ar('orders.status.confirmed')).first()).toBeVisible();
+
+  await page.reload();
+  await expect(card.getByRole('heading', { name: 'التحويل اتأكد' })).toBeVisible();
+  await page.context().close();
+});
+
+test('a cash order with a coupon: 300 - 30 + 45 = 315 on shop, mail, order, invoice and in the books', async ({
+  browser,
+}) => {
+  await merchant.goto(`${shop.admin}/coupons`);
+  await button(merchant, 'coupons.actions.create').first().click();
+  const form = merchant.getByRole('dialog');
+  await form.getByPlaceholder(ar('coupons.form.codePlaceholder')).fill('FIRST10');
+  // the required name; the optional Arabic name next to it has the same placeholder
+  await form.getByPlaceholder(ar('coupons.form.namePlaceholder')).first().fill('First ten');
+  await form.locator('#coupon-value').fill('10');
+  await form.getByRole('button', { name: ar('coupons.actions.create'), exact: true }).click();
+  await expect(merchant.getByText('FIRST10').first()).toBeVisible();
+
+  const page = await anotherShopper(browser);
+  await toPayment(page, 'Dina', '01187654321');
+  await page.locator('input[name=paymentMethod][value=cod]').check();
+  await page.getByLabel('كود الخصم').fill('FIRST10');
+  await page.getByRole('button', { name: 'تطبيق', exact: true }).click();
+  await page.getByRole('button', { name: /^تأكيد الطلب · 315(\.00)? / }).click();
+  await expect(page).toHaveURL(/\/checkout\/success/);
+  const slip = page.getByRole('region', { name: 'فاتورة الطلب' });
+  await expect(slip).toContainText(egp(45, 'الشحن'));
+  await expect(slip).toContainText(egp(315, 'الإجمالي'));
+  const number = await orderNumberOn(page);
+  await page.context().close();
+
+  const mail = await mailTo(`dina-${run}@first-shop.example`);
+  const mailText = (mail.html ?? '').replace(/<[^>]+>/g, ' ');
+  expect(mailText, 'the mail names this order').toContain(number);
+  expect(mailText, 'the total in the mail').toMatch(/(?<![\d.,])315(\.00)?(?![\d.,]*\d)/);
+
+  await ownerOpensOrder(number);
+  await expect(merchant.getByText(egp(315)).first()).toBeVisible();
+  await ownerTakesItToDelivered();
+  await merchant.goto(`${merchant.url()}/invoice`);
+  const invoice = merchant.locator('main iframe').contentFrame().locator('body');
+  await expect(invoice).toContainText(number);
+  await expect(invoice).toContainText(egp(315));
+
+  await merchant.goto(`${shop.admin}/finance/journal`);
+  const entry = merchant.getByRole('row').filter({ hasText: number });
+  await expect(entry, 'one sale, booked once').toHaveCount(1);
+  // debit and credit
+  await expect(entry.getByRole('cell', { name: '315.00', exact: true })).toHaveCount(2);
 });

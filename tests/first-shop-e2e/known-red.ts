@@ -17,6 +17,12 @@ export const KNOWN_RED = {
     fixedBy: 'PR #1372',
     failure: /a used link is blamed on the password only/,
   },
+  'cancelled-mark-paid': {
+    step: 'a cancelled order offers no "Mark Paid"',
+    fault: 'the button is still shown',
+    fixedBy: 'branch fix/first-week-of-a-shop, after the first part of PR #1372',
+    failure: /a cancelled order offers no "Mark Paid"/,
+  },
 } as const satisfies Record<
   string,
   { step: string; fault: string; fixedBy: string; failure: RegExp }
