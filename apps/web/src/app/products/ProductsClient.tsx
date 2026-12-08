@@ -42,6 +42,7 @@ import {
 } from '../../templates/shared/section-typography';
 import { ProductListItem } from './ProductListItem';
 import { getSortOptions } from './products-sort';
+import { filterUrlSync } from './products-url-sync';
 import { ProductsFilterSidebar } from './ProductsFilterSidebar';
 import { ProductsPagination } from './ProductsPagination';
 import { recordLastListing, consumeFocusProduct } from '@/lib/last-listing';
@@ -196,6 +197,18 @@ export default function ProductsClient({
     return initial;
   });
   const [error, setError] = useState<string | null>(null);
+
+  // STORE-QA-50: category / tag / sort live in the query string so the back button works and a filtered
+  // list can be shared. replaceState (no navigation, no refetch) keeps every other param as it was.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const next = filterUrlSync(window.location.href, {
+      category: categoryFilter,
+      tag: tagFilter,
+      sort: sortBy,
+    });
+    if (next) window.history.replaceState(window.history.state, '', next);
+  }, [categoryFilter, tagFilter, sortBy]);
   // Track which product ids are in the compare list so buttons re-render on change
   const [compareIds, setCompareIds] = useState<Set<string>>(new Set());
   const { addItem, items: cartItems } = useCart();
