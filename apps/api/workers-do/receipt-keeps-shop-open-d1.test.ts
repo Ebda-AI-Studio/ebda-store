@@ -8,6 +8,7 @@ import { encodeRpc } from '@ebda-src/repo';
 import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
 
 const out = vi.hoisted(() => ({
+  outcome: 'sent',
   alerts: [] as Array<{ title: string; body?: string }>,
   effects: [] as Array<{ kind: string; openUntil?: Date | null }>,
 }));
@@ -15,7 +16,7 @@ vi.mock('../src/services/alerts.service', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
   sendAlert: async (a: { title: string; body?: string }) => {
     out.alerts.push(a);
-    return 'sent';
+    return out.outcome;
   },
 }));
 vi.mock('../src/services/billing/billing-notify', async importOriginal => ({
@@ -35,6 +36,7 @@ import '../src/services/platform/router';
 import '../src/lib/store-scope-resolver';
 import { recordManualPayment, rejectClaim } from '../src/services/billing/account.service';
 import { receiptReview, remindTeamOfWaitingReceipts } from '../src/services/billing/receipt-hold';
+import { redis } from '../src/services/redis.service';
 import { sendGraceEndingNotice } from '../src/services/billing/reminders.service';
 import { renewSubscription } from '../src/services/billing/subscription-billing.service';
 
@@ -130,6 +132,7 @@ const subRow = (id: string) =>
 describe('a receipt that waits for our review keeps the store open (platform D1)', () => {
   beforeAll(async () => {
     setCfBindings(e as unknown as CfBindings);
+    await redis.connect(); // as the Worker entry does: the record "our team was told today" lives there
     await applyD1Migrations(e.PLATFORM_DB, e.TEST_PLATFORM_MIGRATIONS as never);
     for (const p of DEFAULT_PLAN_SEEDS)
       await run(
@@ -227,7 +230,21 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
     expect((await receiptReview(s.id, ago(1))).keepsOpen).toBe(true);
   });
 
-  it('does not hold: another store, an add-on, an old transfer, a rejected reference, a used reference', async () => {
+  it('a clearer photo of the rejected transfer keeps the store open, within the same limit of two', async () => {
+    const s = await shop(10);
+    const first = await receipt(s.id);
+    await reject(s.id, first.claimId);
+    // the unique transfer reference of both tables is free again, so the same transfer can be sent
+    const second = await receipt(s.id, { ref: first.ref });
+    expect((await renewSubscription(s.subId, ahead(9))).action).toBe('skipped');
+    expect(await storeStatus(s.id)).toBe('active');
+    await reject(s.id, second.claimId);
+    await receipt(s.id, { ref: first.ref });
+    expect((await receiptReview(s.id, ago(10))).keepsOpen).toBe(false);
+    expect(await renewSubscription(s.subId, ahead(4))).toEqual({ action: 'suspended' });
+  });
+
+  it('does not hold: another store, an add-on, an old transfer, a used reference', async () => {
     const s = await shop(10);
     const other = await shop(10);
     const holds = async (id: string) => (await receiptReview(id, ago(10))).keepsOpen;
@@ -239,11 +256,6 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
     await receipt(s.id, { flags: ['DATE_TOO_OLD'] });
     expect(await holds(s.id)).toBe(false);
     expect((await receiptReview(s.id, ago(10))).waiting).toBe(true);
-
-    const refused = await receipt(s.id);
-    await reject(s.id, refused.claimId);
-    await receipt(s.id, { ref: refused.ref });
-    expect(await holds(s.id)).toBe(false);
 
     const used = newRef();
     const payer = await shop(1);
@@ -326,5 +338,16 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
     expect(out.alerts[0].title).toContain('2 days or more');
     expect(out.alerts[0].body).toContain(`${s.id}: 5 day(s)`);
     expect(JSON.stringify(out.alerts)).not.toContain(ref);
+
+    // the job runs again: not a second time today, again tomorrow
+    expect(await remindTeamOfWaitingReceipts(NOW)).toBe(1);
+    expect(out.alerts).toHaveLength(1);
+    // an alert that did not go out does not use up its day
+    out.outcome = 'failed';
+    await remindTeamOfWaitingReceipts(ahead(1));
+    out.outcome = 'sent';
+    await remindTeamOfWaitingReceipts(ahead(1));
+    await remindTeamOfWaitingReceipts(ahead(1));
+    expect(out.alerts).toHaveLength(3);
   });
 });

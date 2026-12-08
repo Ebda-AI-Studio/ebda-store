@@ -3,7 +3,8 @@
  * decision, read by every place that pauses a store, warns the merchant about a pause, or tells them what happens next.
  *
  *  - A receipt holds when its plan claim is `pending`, the receipt is `submitted`, its transfer is not older than the last
- *    payment (DATE_TOO_OLD), and its reference was never rejected for this store and never paid for anything in any store.
+ *    payment (DATE_TOO_OLD), and its reference never paid for anything in any store. A clearer photo of a transfer we rejected
+ *    for this store is a new receipt like any other: the limit below bounds it.
  *  - A hold has no time limit: the merchant is never punished because our review is slow.
  *  - A receipt rejected AFTER the due date gives RECEIPT_RETRY_DAYS to send the right one. Only the first
  *    MAX_REJECTED_RECEIPTS per due date do; after that a new receipt neither holds nor gives time.
@@ -12,14 +13,17 @@
  */
 import { withStore } from '@ebda/database';
 import { normalizeInstapayReference } from '@ebda/shared';
+import { utcDay } from '../../lib/jobs/daily-keyed-count';
 import logger from '../../lib/logger';
 import { sendAlert } from '../alerts.service';
+import { redis } from '../redis.service';
 import { d1All, onD1 } from '../platform/billing-d1';
 import { INSTAPAY_GRACE_DAYS, addDays } from './period';
 
 const MAX_REJECTED_RECEIPTS = 2;
 const RECEIPT_RETRY_DAYS = INSTAPAY_GRACE_DAYS;
 const DAY = 86_400_000;
+const REMINDER_RECORD_TTL_S = 2 * 24 * 3600;
 
 /** The idempotency key of a manual payment: one per (method, payer reference). */
 export const manualPaymentKey = (method: 'instapay' | 'bank' | 'cash', reference: string) =>
@@ -34,14 +38,8 @@ interface ReceiptReview {
   pauseAt(base: Date): Date;
 }
 
-/** Was this transfer reference already rejected for this store, or did it already pay for something in any store? */
-async function referenceSpent(storeId: string, reference: string): Promise<boolean> {
-  const rejected = await withStore(storeId, tx =>
-    tx.manualPaymentClaim.count({
-      where: { storeId, payerReference: { startsWith: `${reference}#rejected-` } },
-    })
-  );
-  if (rejected > 0) return true;
+/** Did this transfer reference already pay for something, in any store? */
+async function referenceSpent(reference: string): Promise<boolean> {
   // Off D1 the unique transfer reference alone refuses a used one at submit.
   if (!(await onD1())) return false;
   const used = await d1All(
@@ -85,7 +83,7 @@ export async function receiptReview(storeId: string, dueAt: Date | null): Promis
   let keepsOpen = false;
   if (rejectedAt.length < MAX_REJECTED_RECEIPTS) {
     for (const r of waiting) {
-      if (r.tooOld || (await referenceSpent(storeId, r.reference))) continue;
+      if (r.tooOld || (await referenceSpent(r.reference))) continue;
       keepsOpen = true;
       break;
     }
@@ -150,6 +148,16 @@ export async function pauseDateAfterRejection(
   }
 }
 
+/** One reminder per UTC day, also when the daily job runs twice. Without a working record we remind: twice beats never. */
+async function claimReminderDay(lock: string): Promise<boolean> {
+  try {
+    return await redis.acquireLock(lock, REMINDER_RECORD_TTL_S);
+  } catch (err) {
+    logger.warn({ err }, '[billing] waiting-receipts reminder: no record of today, sending');
+    return true;
+  }
+}
+
 /**
  * The daily reminder to OUR team: plan receipts that wait for a review (each may be keeping a store open). Store ids and
  * waiting days only, never who paid or the reference. Returns how many stores wait; never throws into the billing job.
@@ -166,7 +174,9 @@ export async function remindTeamOfWaitingReceipts(now: Date = new Date()): Promi
     const oldest = rows[0];
     if (!oldest) return 0;
     const days = (since: number) => Math.max(0, Math.floor((now.getTime() - since) / DAY));
-    await sendAlert({
+    const lock = `billing-receipts-waiting:${utcDay(now.getTime()).day}`;
+    if (!(await claimReminderDay(lock))) return rows.length;
+    const outcome = await sendAlert({
       level: 'p1',
       source: 'billing.receipts_waiting',
       title:
@@ -178,6 +188,8 @@ export async function remindTeamOfWaitingReceipts(now: Date = new Date()): Promi
         ...rows.slice(0, 30).map(r => `${r.store_id}: ${days(r.since)} day(s)`),
       ].join('\n'),
     });
+    // Nobody was told: a second run today may try again.
+    if (outcome === 'failed' || outcome === 'skipped') await redis.releaseLock(lock);
     return rows.length;
   } catch (err) {
     logger.error({ err }, '[billing] waiting-receipts reminder failed');
