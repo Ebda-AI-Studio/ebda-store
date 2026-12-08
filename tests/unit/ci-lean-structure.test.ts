@@ -55,6 +55,7 @@ const PR_LANE = [
   'worker-dry-run',
   // TAP-TARGETS-PR-1: PR only, and only when the diff is on TAP_TARGETS_PATHS
   'tap-targets',
+  'tap-targets-gate',
   'api-workerd-smoke',
   'workerd-integration',
   'app-build',
@@ -219,6 +220,7 @@ describe('ci.yml lanes', () => {
     'app-builds',
     // TAP-TARGETS-PR-1: a pull-request-only guard on the storefront paths
     'tap-targets',
+    'tap-targets-gate',
   ];
   const FULL_LANE = Object.keys(ci.jobs)
     // merge-queue-gate (MERGE-QUEUE-1) runs on pull_request and merge_group only, never on push / schedule / dispatch
@@ -678,7 +680,7 @@ describe('the Mac runner shape (CI-MAC-RUNNER-1)', () => {
     expect(wf).toContain('> "$CLAUDE_OUTPUT"');
   });
   it('PR aggregator jobs skip on a cancelled run (else they hold a scarce runner after every superseded push)', () => {
-    for (const name of ['unit-gate', 'app-builds']) {
+    for (const name of ['unit-gate', 'app-builds', 'tap-targets-gate']) {
       expect((parsed.jobs[name] as unknown as { if: string }).if).toMatch(
         /^always\(\) && !cancelled\(\) && /
       );

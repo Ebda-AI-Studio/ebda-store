@@ -584,10 +584,18 @@ jobs:
   # apps/web; fails on any interactive element whose MEASURED hit area is under 44 px (allow-list with named reasons in the suite).
   # TAP-TARGETS-PR-1: PULL REQUEST only, and only when the diff is on TAP_TARGETS_PATHS (scripts/ci-affected.mjs, output `tap_targets` of
   # the `changes` job). Not in the main lane or the merge queue gate: a storefront change that regresses a tap target is caught on its PR.
+  # TAP-PARTS-1: one worker took 32 min for the 42 cases, so hosted runners split them into 4 parallel parts (TAP_PART, dealt out case by case in
+  # tests/tap-targets/part.ts; Playwright's --shard keeps a single file whole). The Mac runs one part: its parts would only queue on the heavy
+  # lock. tests/unit/ci-tap-targets-on-pr.test.ts lists the real suite per part and fails when a case is in no part or in two.
+  # `Storefront tap targets (44 px)` is the final job below (tap-targets-gate).
   tap-targets:
-    name: Storefront tap targets (44 px)
+    name: ${{ format('Tap targets part {0}', matrix.part) }}
     needs: [tested-tree, changes]
     if: always() && !cancelled() && needs.tested-tree.result == 'success' && github.event_name == 'pull_request' && needs.changes.outputs.tap_targets == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(contains(vars.EBDA_RUNS_ON, 'ubuntu') && '["1/4","2/4","3/4","4/4"]' || '["1/1"]') }}
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 50 || 110 }} # 40 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     services:
@@ -678,11 +686,12 @@ jobs:
         run: npx playwright test -c playwright.taptargets.config.ts
         env:
           CI: 'true'
+          TAP_PART: ${{ matrix.part }}
       - name: Upload the guard logs and failure traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tap-targets-logs
+          name: tap-targets-logs-${{ strategy.job-index }}
           path: |
             ${{ runner.temp }}/tap-api.log
             ${{ runner.temp }}/tap-web.log
@@ -701,6 +710,22 @@ jobs:
       - name: Release the heavy-job host lock
         if: always()
         run: bash scripts/ci/heavy-lock.sh release
+
+  # The one check people and the merge gate read. Same `if` as the parts, so it is skipped only when the guard is not needed; when it is needed,
+  # anything but success of EVERY part (failed, cancelled, skipped, no result) is red.
+  tap-targets-gate:
+    name: Storefront tap targets (44 px)
+    needs: [tested-tree, changes, tap-targets]
+    if: always() && !cancelled() && needs.tested-tree.result == 'success' && github.event_name == 'pull_request' && needs.changes.outputs.tap_targets == 'true'
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 2
+    steps:
+      - name: Require every tap-target part to have passed
+        env:
+          PARTS: ${{ needs.tap-targets.result }}
+        run: |
+          echo "tap-targets parts=$PARTS"
+          [ "$PARTS" = "success" ] || { echo "::error::a tap-target part did not pass ($PARTS)"; exit 1; }
 
   # `wrangler deploy --dry-run` for each changed Worker app, on the Node the
   # deploy uses (a plain build never starts wrangler, so it passed while real

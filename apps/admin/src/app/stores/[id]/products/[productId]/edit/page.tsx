@@ -20,7 +20,7 @@ import { ProductInfoSections, ProductSidebar } from '../_components/ProductInfoS
 import { Product3dModelCard } from '../_components/Product3dModelCard';
 import { RowActions } from '@/components/RowActions';
 import {
-  recommendedSizeTextForTemplate,
+  productPhotoHintValues,
   type TemplateId,
   applyDiscount,
   computeDiscountAmount,
@@ -1019,7 +1019,9 @@ export default function EditProductPage() {
           </div>
         )}
 
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        {/* The one column below `lg` is minmax(0,1fr): an automatic column grows to its widest child (a 377 px box on a
+            360 px phone) and the whole page scrolled sideways. */}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="space-y-4">
             {section(
               'basic',
@@ -1122,7 +1124,9 @@ export default function EditProductPage() {
               tSections('media'),
               undefined,
               <>
-                <p className="mb-4 text-sm text-muted-foreground">{tFields('mediaSizeHint')}</p>
+                <p className="mb-4 text-sm text-muted-foreground">
+                  {tFields('mediaSizeHint', productPhotoHintValues())}
+                </p>
                 <MultiImageUpload
                   values={images}
                   onChange={setImages}
@@ -1130,10 +1134,6 @@ export default function EditProductPage() {
                   storeId={storeId}
                   label={tFields('mediaHint')}
                   max={10}
-                  recommendedSizeHint={recommendedSizeTextForTemplate(
-                    'productPrimary',
-                    storeTemplate
-                  )}
                 />
               </>
             )}
