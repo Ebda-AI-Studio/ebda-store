@@ -87,19 +87,19 @@ describe('marketing nav', () => {
     expect(pos.every(p => p > 0)).toBe(true);
     expect([...pos].sort((a, b) => a - b)).toEqual(pos);
   });
-  it('header: the master brand lockup plus a Products menu naming the live products first (Ebda Store, Ebda Chat) and CRM/ERP only as coming soon (BRAND-ARCH-1)', () => {
+  it('header: the master brand lockup plus a Products menu naming the live products only (Ebda Store, Ebda Chat; BRAND-ARCH-1, SITES-NO-CRM-ERP-1)', () => {
     for (const [html, studio, store, wa] of [
       [ar, 'ابدأ ستوديو للذكاء الاصطناعي', 'ابدأ ستور', 'ابدأ شات'],
       [en, 'Ebda AI Studio', 'Ebda Store', 'Ebda Chat'],
     ] as const) {
       const wm = html.match(/<a class="wordmark".*?<\/a>/s)![0];
       expect(wm).toContain(`>${studio}</span>`);
-      // the bar is a flat row: Store, Chat, Pricing, Help (no mega-menu); the Menu's Products group adds the two coming-soon rows
+      // the bar is a flat row: Store, Chat, Pricing, Help (no mega-menu)
       const bar = html.match(/<ul class="nav-links">(.*?)<\/ul>/s)![1];
       const names = [...bar.matchAll(/<li><a [^>]*>([^<]+)/g)].map(m => m[1]);
       expect(names.slice(0, 2)).toEqual([store, wa]);
       expect(names).toHaveLength(4);
-      expect(html.match(/data-coming-soon="(crm|erp)"/g)).toHaveLength(2);
+      expect(html).not.toMatch(/data-coming-soon|\b(CRM|ERP)\b/);
     }
   });
   it('footer: the A-store-for column links every vertical page and no comparison (COMPARE-OFF-MAIN-1 supersedes the Compare column of MKT-1130-NAV-1)', () => {

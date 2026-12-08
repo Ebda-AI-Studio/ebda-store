@@ -59,15 +59,9 @@ function Body({ locale }: { locale: Locale }) {
             <ul>
               {g.links.map(l => (
                 <li key={l.label}>
-                  {l.soon ? (
-                    <span className="nf-soon">
-                      {l.label} <b>{c.soon}</b>
-                    </span>
-                  ) : (
-                    <SiteLink href={l.href} locale={locale}>
-                      {l.label}
-                    </SiteLink>
-                  )}
+                  <SiteLink href={l.href} locale={locale}>
+                    {l.label}
+                  </SiteLink>
                 </li>
               ))}
             </ul>

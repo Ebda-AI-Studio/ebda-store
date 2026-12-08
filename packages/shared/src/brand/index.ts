@@ -178,7 +178,8 @@ export const BRAND = {
   ],
   /**
    * The software products still COMING SOON (only CRM and ERP, by Ahmad's public-copy rule 2026-11-11: nothing else is announced as coming). They are NOT live products
-   * (siteNavProducts lists only live ones); the marketing site shows them as "coming soon".
+   * and no public navigation, footer or site map names them (Ahmad 2026-12-08, SITES-NO-CRM-ERP-1). This data only feeds their own
+   * crm.ebda.app / erp.ebda.app pages (studio-pages).
    */
   comingProducts: [
     // CRM + ERP (Ahmad 2026-11-10, Ruling COMING-SOON-CRM-ERP-1): the names of the live crm.ebda.app / erp.ebda.app coming-soon pages
@@ -779,15 +780,6 @@ export function siteNavProducts(lang: NavLang): SiteNavProduct[] {
   ];
 }
 
-/** The coming-soon software rows of the Products menu (names and one-line blurbs from BRAND.comingProducts). */
-export function siteNavComingSoon(lang: NavLang): { id: string; label: string; blurb: string }[] {
-  return BRAND.comingProducts.map(p => ({
-    id: p.id,
-    label: L(lang, p.nameAr, p.nameEn),
-    blurb: L(lang, p.shortAr, p.shortEn),
-  }));
-}
-
 /** The Resources menu: Help centre, Docs, Service status, each in the page's language (docs: English at the root; help and status: Arabic at the root). */
 export function siteNavResources(lang: NavLang): (NavLink & { id: NavSite })[] {
   const d = BRAND.domains;
@@ -812,7 +804,7 @@ export function siteNavResources(lang: NavLang): (NavLink & { id: NavSite })[] {
 
 /**
  * The bar's flat link row (Ruling MKT-1130-NAV-2, design brief v2.1 C2): Ebda Store, Ebda Chat, Pricing, Help. No mega-menu; the other
- * destinations (Resources, About, Contact, coming-soon products) live in the Menu, the footer and the pages themselves.
+ * destinations (Resources, About, Contact) live in the Menu, the footer and the pages themselves.
  */
 export function siteNavBar(lang: NavLang): NavLink[] {
   const [store, chat] = siteNavProducts(lang) as [SiteNavProduct, SiteNavProduct];
@@ -885,7 +877,6 @@ export const siteNavLabels = (lang: NavLang) => ({
   products: L(lang, 'المنتجات', 'Products'),
   resources: L(lang, 'المصادر', 'Resources'),
   studio: L(lang, 'الستوديو', 'Studio'),
-  comingSoon: L(lang, 'قريبًا', 'Coming soon'),
   menu: L(lang, 'القائمة', 'Menu'),
 });
 
@@ -1155,16 +1146,10 @@ export function siteNavHtml(lang: NavLang, active: NavSite | null): string {
   const a = (i: NavLink, cls = '') =>
     `<a href="${esc(i.href)}"${cls ? ` class="${cls}"` : ''}${i.id === active ? ' aria-current="page"' : ''}>${esc(i.label)}</a>`;
   const li = (i: NavLink) => `<li>${a(i)}</li>`;
-  const soon = siteNavComingSoon(lang);
   const menu = (title: string, items: string) =>
     `<li class="nav-products"><details><summary>${esc(title)}</summary><ul>${items}</ul></details></li>`;
-  const group = (title: string, links: NavLink[], more: { label: string }[] = []) =>
-    `<li class="menu-group"><p>${esc(title)}</p><ul>${links.map(li).join('')}${more
-      .map(
-        p =>
-          `<li class="np-soon"><span>${esc(p.label)} <em class="np-badge">${esc(t.comingSoon)}</em></span></li>`
-      )
-      .join('')}</ul></li>`;
+  const group = (title: string, links: NavLink[]) =>
+    `<li class="menu-group"><p>${esc(title)}</p><ul>${links.map(li).join('')}</ul></li>`;
   return (
     `<nav class="top-nav" aria-label="${esc(t.nav)}">` +
     `<ul class="nav-links">` +
@@ -1173,8 +1158,8 @@ export function siteNavHtml(lang: NavLang, active: NavSite | null): string {
     menu(login.label, login.items.map(li).join('')) +
     `<li>${a(cta, 'nav-cta')}</li>` +
     `</ul>` +
-    `<details class="nav-menu"><summary><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg><span>${esc(t.menu)}</span></summary>` +
-    `<ul>${group(t.products, products, soon)}${group(t.resources, resources)}${group(t.studio, studio)}${group(login.label, login.items)}<li class="menu-cta">${a(cta, 'nav-cta')}</li></ul></details>` +
+    `<details class="nav-menu"><summary><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path class="nm-bars" d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/><path class="nm-x" d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg><span>${esc(t.menu)}</span></summary>` +
+    `<ul>${group(t.products, products)}${group(t.resources, resources)}${group(t.studio, studio)}${group(login.label, login.items)}<li class="menu-cta">${a(cta, 'nav-cta')}</li></ul></details>` +
     `</nav>`
   );
 }
@@ -1213,9 +1198,9 @@ export function siteFooterHtml(lang: NavLang, markHtml: string, year: number): s
 }
 
 /**
- * The Products panel (desktop) and the mobile menu's Products group, as CSS: one card per product, anchored to its
- * trigger with logical properties (so it mirrors in Arabic RTL). It reads only --fg, --muted, --line and --panel, which
- * every Ebda site defines, plus the brand night and gold for the icon tile. The marketing site's globals.css carries
+ * The header's two disclosures, as CSS: the Log in panel (desktop), and the Menu under 1200px (Ruling SITES-MENU-1), one sheet as wide as
+ * the screen that hangs from the 64px header row: it fills a phone, and on a tablet its groups stand side by side over a dimmed page that
+ * does not scroll. Logical properties throughout (it mirrors in Arabic). It reads only tokens every Ebda site defines. The marketing site's globals.css carries
  * the same block between `nav-products:start` and `nav-products:end` (tests/unit/site-nav-shared.test.ts keeps them equal).
  */
 export const SITE_NAV_PANEL_CSS = `
@@ -1228,10 +1213,35 @@ export const SITE_NAV_PANEL_CSS = `
 .np-txt b{font-weight:600;line-height:1.35}
 .np-txt span{color:var(--muted);font-size:.875rem;line-height:1.5}
 .menu-group>p{margin:0;padding:6px var(--np-inset,10px);color:var(--muted);font-size:.8125rem;font-weight:600}
-.np-soon{display:flex;align-items:center;padding:10px;min-height:44px;color:var(--muted)}
-.np-soon b,.np-soon>span{font-weight:600;color:var(--muted)}
-.np-badge{font-style:normal;margin-inline-start:6px;padding:1px 8px;border:1px solid var(--line-strong,var(--line));border-radius:999px;font-size:.75rem;font-weight:600;color:var(--accent-text,var(--fg))}
-.menu-group .np-soon{padding:8px 0}
+.nav-menu{position:static}
+.nav-menu>summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:44px;min-height:44px;margin-inline-end:-12px;padding:0 12px;color:var(--fg);white-space:nowrap}
+.nav-menu .nm-x,.nav-menu[open] .nm-bars{display:none}
+.nav-menu[open] .nm-x{display:inline}
+.nav-menu>ul{position:absolute;inset-inline:0;top:100%;z-index:60;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;box-sizing:border-box;height:calc(100dvh - 64px - var(--ebda-consent-h,0px));margin:0;padding:0 16px 16px;overflow-y:auto;overscroll-behavior:contain;list-style:none;background:var(--canvas);border-top:1px solid var(--line)}
+.nav-menu:not([open])>ul{display:none}
+.nav-menu>ul>li{grid-column:1/-1;margin:0;padding:12px 0;border-bottom:1px solid var(--line)}
+.nav-menu>ul>li:last-child{border-bottom:0}
+.nav-menu>ul>.menu-group+.menu-group{grid-column:auto}
+.nav-menu>ul>.menu-group+.menu-group+.menu-group+.menu-group{grid-column:1/-1}
+.nav-menu .menu-group>p{padding:4px 0}
+.nav-menu .menu-group>ul{list-style:none;margin:0;padding:0}
+.nav-menu .menu-group a{display:flex;align-items:center;min-height:44px;padding:0;color:var(--fg);text-decoration:none}
+.nav-menu .menu-group a:hover,.nav-menu .menu-group a[aria-current]{color:var(--accent-text)}
+.nav-menu .menu-group:not(.menu-group~.menu-group) a{min-height:48px;font-size:1.25rem;font-weight:600}
+.nav-menu>ul :focus-visible{outline-offset:-3px}
+@media (min-width:640px){
+.nav-menu>ul{display:flex;flex-wrap:wrap;column-gap:32px;height:auto;max-height:calc(100dvh - 64px - var(--ebda-consent-h,0px));padding-block:12px;border-bottom:1px solid var(--line)}
+.nav-menu>ul>li{flex:1 0 100%}
+.nav-menu>ul>.menu-group{flex:1 0 auto;border-bottom:0}
+}
+@media (max-width:1199px){
+html:has(.nav-menu[open]){overflow:hidden;scrollbar-gutter:stable}
+.site-header:has(.nav-menu[open])::after{content:'';position:absolute;inset-inline:0;top:64px;z-index:55;height:100vh;background:rgb(10 11 12/.64)}
+}
+@media (prefers-reduced-motion:no-preference){
+.nav-menu[open]>ul{animation:nav-menu-in .2s cubic-bezier(.2,0,0,1)}
+@keyframes nav-menu-in{from{opacity:0;transform:translateY(-8px)}}
+}
 `.replace(/\n/g, '');
 
 /**
@@ -1317,7 +1327,7 @@ export const SITE_NAV_CSS =
 .header-row{position:relative;display:flex;align-items:center;gap:12px;min-height:64px;padding-block:8px}
 .wordmark{display:inline-flex;align-items:center;gap:8px;min-height:44px;flex:none;text-decoration:none;color:var(--fg);font-weight:600;font-size:1.1rem;white-space:nowrap}
 .wordmark:hover{color:var(--fg)}
-.top-nav{min-width:0;position:relative}
+.top-nav{min-width:0}
 .top-nav ul{list-style:none;margin:0;padding:0}
 .top-nav a{color:var(--fg);text-decoration:none;padding:6px 2px;min-height:44px;display:inline-flex;align-items:center;white-space:nowrap}
 .top-nav a:hover,.top-nav a[aria-current=page]{color:var(--accent-text,var(--lift))}
@@ -1342,20 +1352,15 @@ export const SITE_NAV_CSS =
 .ta-list mark{background:transparent;color:var(--accent-text);font-weight:600}
 .ta-sec{color:var(--muted);font-size:.8125rem}
 .ta-list .ta-all{color:var(--muted);font-size:.9rem}
-.nav-menu{display:none}
-.nav-menu>ul{position:absolute;inset-inline-end:0;top:100%;z-index:60;width:min(340px,calc(100vw - 32px));max-height:calc(100dvh - 80px);overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 12px;margin-block-start:6px}
-.nav-menu>ul a{display:flex;padding:10px}
-.nav-menu .menu-group+.menu-group{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
-.nav-menu .menu-cta{padding:8px 0 4px}
-.nav-menu .menu-group .np-soon{padding:8px 10px}
+@media (max-width:639px){.nav-menu .menu-cta a{display:flex}}
 .site-bar{border-bottom:1px solid var(--line)}
 .site-bar-row{display:flex;align-items:center;min-height:48px}
 .site-bar a{display:inline-flex;align-items:center;min-height:44px;color:var(--fg);text-decoration:none;white-space:nowrap}
 .site-bar a:hover{color:var(--accent-text)}
 .site-bar .site-chip{font-weight:600;padding-inline-end:18px;border-inline-end:1px solid var(--line)}
 .site-bar ul{display:flex;gap:20px;list-style:none;margin:0;padding:0;padding-inline-start:18px}
-@media (min-width:1200px){.header-row{reading-flow:flex-visual}.top-nav,.top-nav .nav-links{display:contents}.nav-links>li{order:1;margin-inline-start:6px}.nav-links>.nav-end{order:2;flex:1 1 0;margin:0}.header-row>.search{order:3}.header-row>.lang-switch{order:4}.nav-links>.nav-end~li{order:5}.nav-links>.nav-end~.nav-products~li{order:6}.site-header .search:focus-within button{display:block;position:absolute;inset-inline-end:4px;top:4px;min-height:36px;padding:4px 12px}.site-header .search:focus-within input{padding-inline-end:76px}}
-@media (max-width:1199px){.top-nav .nav-links{display:none}.nav-menu{display:block}.top-nav{order:3}.header-row>.search{margin-inline-start:auto}.header-row>.wordmark+.top-nav{margin-inline-start:0}.header-row:not(:has(>.search))>.wordmark{margin-inline-end:auto}.site-header .search:focus-within button{display:block}}
+@media (min-width:1200px){.nav-menu{display:none}.header-row{reading-flow:flex-visual}.top-nav,.top-nav .nav-links{display:contents}.nav-links>li{order:1;margin-inline-start:6px}.nav-links>.nav-end{order:2;flex:1 1 0;margin:0}.header-row>.search{order:3}.header-row>.lang-switch{order:4}.nav-links>.nav-end~li{order:5}.nav-links>.nav-end~.nav-products~li{order:6}.site-header .search:focus-within button{display:block;position:absolute;inset-inline-end:4px;top:4px;min-height:36px;padding:4px 12px}.site-header .search:focus-within input{padding-inline-end:76px}}
+@media (max-width:1199px){.header-row{reading-flow:flex-visual}.top-nav .nav-links{display:none}.top-nav{order:3}.header-row>.search{margin-inline-start:auto}.header-row>.wordmark+.top-nav{margin-inline-start:0}.header-row:not(:has(>.search))>.wordmark{margin-inline-end:auto}.site-header .search:focus-within button{display:block}}
 @media (max-width:640px){.header-row{gap:4px}.wordmark{font-size:.9375rem}.nav-menu summary{justify-content:center}.nav-menu summary span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.site-header .search:not(:focus-within) input{width:44px;padding:0;border-color:transparent;background:transparent;color:transparent;cursor:pointer}.site-header .search:not(:focus-within) input::placeholder{color:transparent}.site-header .search:focus-within{position:absolute;inset-inline:16px;top:0;bottom:0;z-index:5;background:var(--canvas)}.site-header .search:focus-within .search-ico{top:22px}.site-header .search:focus-within input{flex:1 1 0;width:0}.ta-list,.ta-note{inset-inline:0;inline-size:auto}.site-bar ul{gap:16px;padding-inline-start:14px}.site-bar .site-chip{padding-inline-end:14px}}
 @media (max-width:359px){.wordmark span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 `.replace(/\n/g, '') + SITE_NAV_PANEL_CSS;

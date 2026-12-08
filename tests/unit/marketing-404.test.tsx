@@ -1,7 +1,7 @@
 /**
  * 404-1: ebda.app's own 404 page (static export, served by Workers Static Assets with status 404): noindex,
- * the live search box in both languages (sources: marketing + help + docs), a product-grouped site map with
- * the not-yet-live products marked "coming soon", the tappable demo phone, no orange. The HTTP 404 status and the
+ * the live search box in both languages (sources: marketing + help + docs), a product-grouped site map of
+ * the live products only, the tappable demo phone, no orange. The HTTP 404 status and the
  * live typeahead are asserted against the BUILT site by apps/marketing/scripts/search-check.mjs.
  */
 import { describe, expect, it, vi } from 'vitest';
@@ -28,8 +28,8 @@ describe('marketing 404', () => {
   it('carries both languages, each with one search form wired to the live sources', () => {
     expect(html).toContain('الصفحة اللي بتدوّر عليها مش موجودة.');
     expect(html).toContain('The page you&#x27;re looking for can&#x27;t be found.');
-    expect((html.match(/role="search"/g) ?? []).length).toBe(3); // header + one per language
-    expect((html.match(/type="search"/g) ?? []).length).toBe(3);
+    expect((html.match(/role="search"/g) ?? []).length).toBe(4); // header, the phone Menu + one per language
+    expect((html.match(/type="search"/g) ?? []).length).toBe(4);
     for (const src of [
       '/search-index.ar.json',
       '/search-index.en.json',
@@ -40,15 +40,14 @@ describe('marketing 404', () => {
     }
   });
 
-  it('maps the site by product: Ebda Chat LIVE (linked), the coming-soon list is CRM and ERP only, from BRAND.comingProducts (not links)', () => {
+  it('maps the site by product, the live ones only: Ebda Chat linked, no coming-soon product (SITES-NO-CRM-ERP-1)', () => {
     for (const label of ['ابدأ ستور', 'Ebda Store', 'ابدأ شات', 'Ebda Chat'])
       expect(html).toContain(label);
-    for (const p of BRAND.comingProducts.filter(c => c.id === 'crm' || c.id === 'erp')) {
-      expect(html).toContain(p.nameAr);
-      expect(html).toContain(p.nameEn);
+    for (const p of BRAND.comingProducts) {
+      expect(html).not.toContain(p.nameAr);
+      expect(html).not.toContain(p.nameEn);
     }
-    expect(html).toContain('قريبًا');
-    expect(html).toContain('Coming soon');
+    expect(html).not.toMatch(/قريبًا|Coming soon/);
     expect(html).not.toMatch(/<a [^>]*>Ebda (CRM|ERP|WhatsApp)<\/a>/);
     // content audit C1: Ebda Chat is live at wa.ebda.app, linked, and never inside a coming-soon item
     expect(html).toContain('href="https://wa.ebda.app/"');
