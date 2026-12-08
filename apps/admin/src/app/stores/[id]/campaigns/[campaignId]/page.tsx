@@ -41,6 +41,7 @@ import {
   CAMPAIGN_RECIPIENT_REASON_KEYS,
 } from '../_components/campaignErrorKeys';
 import { ConfirmDialog } from '../_components/ConfirmDialog';
+import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 
@@ -459,6 +460,47 @@ export default function CampaignDetailPage() {
     CAMPAIGN_LAST_ERROR_KEYS[code] ? tErr(CAMPAIGN_LAST_ERROR_KEYS[code]) : code;
   const isDraft = campaign.status === 'draft';
 
+  // Cards on a phone: in a wide table the reason was off the screen.
+  const recipientColumns: DataTableColumn<Recipient>[] = [
+    {
+      header: tD('colEmail'),
+      primaryOnMobile: true,
+      cell: r => <span className="break-all font-mono text-sm">{r.email}</span>,
+    },
+    { header: tD('colLocale'), cell: r => <span className="uppercase">{r.locale}</span> },
+    {
+      header: tD('colStatus'),
+      cell: r => <OrderStatusBadge status={r.status} family="campaignRecipient" />,
+    },
+    {
+      header: tD('colSentAt'),
+      cell: r => (
+        <span className="text-muted-foreground">
+          {r.unsubscribedAt
+            ? tD('unsubscribedAtValue', { date: formatDateTime(r.unsubscribedAt) })
+            : formatDateTime(r.sentAt)}
+        </span>
+      ),
+    },
+    {
+      header: tD('colError'),
+      cell: r => {
+        if (!r.error) return '—';
+        const known = CAMPAIGN_RECIPIENT_REASON_KEYS[r.error];
+        return (
+          <div className="text-sm text-destructive-ink">
+            <p>{tReason(known ?? 'notSent')}</p>
+            {!known && (
+              <p className="text-xs text-muted-foreground">
+                <bdi dir="ltr">{r.error}</bdi>
+              </p>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
+
   // A campaign that stopped half-way goes on with the rest; its texts name them, never the whole list again.
   const left = audience?.left ?? audience?.count ?? 0;
   const resuming = !!audience && audience.left < audience.count;
@@ -854,9 +896,10 @@ export default function CampaignDetailPage() {
 
             {/* Per-recipient table */}
             <div>
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-sm font-semibold">{tD('recipientsHeading')}</h3>
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <h3 className="shrink-0 text-sm font-semibold">{tD('recipientsHeading')}</h3>
                 <select
+                  aria-label={tD('colStatus')}
                   value={statusFilter}
                   onChange={e =>
                     setStatusFilter(e.target.value as '' | CampaignRecipientStatusValue)
@@ -879,51 +922,12 @@ export default function CampaignDetailPage() {
                   {tD('noRecipients')}
                 </p>
               ) : (
-                <div className="overflow-x-auto rounded-md border">
-                  <table className="w-full text-sm">
-                    <thead className="bg-muted/50">
-                      <tr>
-                        <th className="px-3 py-2 text-start font-medium">{tD('colEmail')}</th>
-                        <th className="px-3 py-2 text-start font-medium">{tD('colLocale')}</th>
-                        <th className="px-3 py-2 text-start font-medium">{tD('colStatus')}</th>
-                        <th className="px-3 py-2 text-start font-medium">{tD('colSentAt')}</th>
-                        <th className="px-3 py-2 text-start font-medium">{tD('colError')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {recipients.map(r => (
-                        <tr key={r.id} className="border-t">
-                          <td className="px-3 py-2 font-mono text-sm">{r.email}</td>
-                          <td className="px-3 py-2 uppercase">{r.locale}</td>
-                          <td className="px-3 py-2">
-                            <OrderStatusBadge status={r.status} family="campaignRecipient" />
-                          </td>
-                          <td className="px-3 py-2 text-muted-foreground">
-                            {r.unsubscribedAt
-                              ? tD('unsubscribedAtValue', {
-                                  date: formatDateTime(r.unsubscribedAt),
-                                })
-                              : formatDateTime(r.sentAt)}
-                          </td>
-                          <td className="px-3 py-2 text-sm text-destructive-ink">
-                            {!r.error ? (
-                              '—'
-                            ) : CAMPAIGN_RECIPIENT_REASON_KEYS[r.error] ? (
-                              tReason(CAMPAIGN_RECIPIENT_REASON_KEYS[r.error])
-                            ) : (
-                              <>
-                                {tReason('notSent')}
-                                <bdi dir="ltr" className="block text-xs text-muted-foreground">
-                                  {r.error}
-                                </bdi>
-                              </>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable<Recipient>
+                  ariaLabel={tD('recipientsHeading')}
+                  columns={recipientColumns}
+                  rows={recipients}
+                  rowKey={r => r.id}
+                />
               )}
 
               {recipientsCursor && (

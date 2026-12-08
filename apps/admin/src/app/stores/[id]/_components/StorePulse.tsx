@@ -193,7 +193,7 @@ export function SalesHero({
           <p className="text-sm font-medium text-muted-foreground">
             {t('salesLabel')} · {periodLabel}
           </p>
-          <p className="mt-1 text-4xl font-bold text-foreground" dir="ltr">
+          <p className="mt-1 text-4xl font-bold text-foreground">
             {formatPrice(stats.totalRevenue)}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">{t('salesBasis')}</p>
@@ -246,9 +246,7 @@ function Kpi({
   const body = (
     <>
       <p className="text-sm font-medium text-muted-foreground sm:text-sm">{label}</p>
-      <p className="mt-1 text-2xl font-bold text-foreground" dir="ltr">
-        {value}
-      </p>
+      <p className="mt-1 text-2xl font-bold text-foreground">{value}</p>
       <div className="mt-1 flex min-h-5 items-center gap-2 text-xs text-muted-foreground">
         {delta ? <DeltaPill delta={delta} label={t('vsPrevious')} /> : null}
         {hint ? <span>{hint}</span> : null}
@@ -402,7 +400,7 @@ export function TopProductsCard({
                 <span className="text-xs text-muted-foreground" dir="ltr">
                   {t('sold', { count: count(p.quantity) })}
                 </span>
-                <span className="text-sm font-semibold text-foreground" dir="ltr">
+                <span className="text-sm font-semibold text-foreground">
                   {formatPrice(p.revenue)}
                 </span>
               </Link>

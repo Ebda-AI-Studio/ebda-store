@@ -28,8 +28,150 @@ const campaign = {
   createdAt: '2026-12-01T10:00:00.000Z',
   updatedAt: '2026-12-01T10:00:00.000Z',
 };
+const recipient = (id: string, status: string, error: string | null) => ({
+  id,
+  email: `${id}@example.test`,
+  locale: 'ar',
+  status,
+  error,
+  sentAt: status === 'sent' ? '2026-12-01T10:05:00.000Z' : null,
+  unsubscribedAt: null,
+  customerId: null,
+});
+const order = {
+  id: 'o1',
+  storeId: STORE,
+  orderNumber: 'ORD-TEST-1',
+  status: 'cancelled', // paid online after it was cancelled: the case the hint in its menu is for
+  paymentStatus: 'pending',
+  source: 'web',
+  subtotal: 45000,
+  tax: 0,
+  shipping: 6000,
+  codFee: 0,
+  discount: 0,
+  total: 51000,
+  currency: 'EGP',
+  createdAt: '2026-12-01T10:00:00.000Z',
+  updatedAt: '2026-12-01T10:00:00.000Z',
+  shippingAddress: { firstName: 'Test', lastName: 'Shopper', phone: '01000000000', city: 'Cairo' },
+  items: [
+    {
+      id: 'i1',
+      productId: 'p1',
+      productName: 'Cotton shirt',
+      variantName: null,
+      sku: null,
+      quantity: 1,
+      price: 45000,
+      total: 45000,
+    },
+  ],
+  payments: [
+    {
+      id: 'pay1',
+      provider: 'paymob',
+      status: 'pending',
+      amount: 51000,
+      createdAt: '2026-12-01T10:00:00.000Z',
+    },
+  ],
+};
 const fixtures: Record<string, unknown> = {
-  '/my-features': { features: { coupons: true, email_campaigns: true } },
+  '/my-features': {
+    features: {
+      coupons: true,
+      email_campaigns: true,
+      push_notifications: true,
+      'accounting.basic': true,
+    },
+  },
+  '/campaigns/c1': {
+    campaign,
+    statusCounts: { queued: 39, sent: 80, failed: 1, bounced: 0, unsubscribed: 0 },
+    hasSendHistory: true,
+  },
+  '/campaigns/audience': {
+    count: 120,
+    left: 39,
+    dailyCap: 1000,
+    sentLast24h: 80,
+    remainingToday: 920,
+  },
+  '/campaigns/c2': {
+    campaign: { ...campaign, id: 'c2', status: 'sent', lastError: null, sentCount: 1 },
+    statusCounts: { queued: 0, sent: 1, failed: 2, bounced: 0, unsubscribed: 1 },
+    hasSendHistory: true,
+  },
+  '/campaigns/c2/recipients': {
+    recipients: [
+      recipient('a', 'sent', null),
+      recipient('b', 'failed', 'SEND_OUTCOME_UNKNOWN'),
+      recipient('c', 'failed', 'Mailbox unavailable'),
+      recipient('d', 'unsubscribed', 'CONSENT_WITHDRAWN_BEFORE_SEND'),
+    ],
+    nextCursor: null,
+  },
+  '/orders/o1': { order },
+  '/orders': { orders: [order], meta: { page: 1, limit: 1, total: 3, totalPages: 3 } },
+  '/analytics/low-stock': { products: [], total: 45 },
+  '/analytics/dashboard': {
+    stats: {
+      totalRevenue: 4821600,
+      totalOrders: 28,
+      totalCustomers: 24,
+      averageOrderValue: 172200,
+      conversionRate: 2.4,
+      conversionViews: 1160,
+      revenueChange: 12,
+      ordersChange: 8,
+      customersChange: 4,
+      previousRevenue: 4305000,
+      previousOrders: 26,
+    },
+  },
+  '/analytics/sales': {
+    sales: [1, 2, 3, 4, 5, 6, 7].map(d => ({
+      date: `2026-12-0${d}`,
+      revenue: 400000 + d * 80000,
+      orders: 3 + (d % 3),
+    })),
+  },
+  '/analytics/top-products': {
+    products: [
+      { id: 'p1', name: 'Cotton shirt', nameAr: 'قميص قطن', revenue: 450000, quantity: 10 },
+    ],
+  },
+  '/analytics/payment-status': { payments: [{ status: 'pending', revenue: 102000, orders: 2 }] },
+  '/analytics/stock-snapshot': {
+    stockValue: 1250000,
+    stockedProducts: 30,
+    uncostedProducts: 0,
+    openBackorderCount: 0,
+    backorderedDemandValue: 0,
+    reorderRulesCount: 2,
+  },
+  '/finance/dashboard': {
+    thisMonth: { revenue: 3900000, expenses: 1200000, net: 2700000, costsStatus: 'known' },
+    cash: [],
+    stockValue: 1250000,
+    stockedProducts: 30,
+    uncostedProducts: 0,
+  },
+  '/insights/segments': { segments: [{ segment: 'new_customer', count: 18 }] },
+  '/push/status': { available: true, subscribers: 24 },
+  '/push/broadcasts': {
+    broadcasts: [
+      {
+        id: 'b1',
+        title: 'تخفيضات الشتا',
+        recipients: 24,
+        delivered: 21,
+        failed: 3,
+        sentAt: Date.parse('2026-12-01T10:00:00.000Z'),
+      },
+    ],
+  },
   '/coupons': { coupons: [], groups: [] },
   '/tax/profile': {
     profile: {
@@ -108,7 +250,7 @@ async function open(page: Page, path: string, width: number) {
     'Access-Control-Allow-Origin': baseURL,
     'Access-Control-Allow-Credentials': 'true',
   };
-  await page.route(new RegExp(`/api/v1/(stores/${STORE}/|payment-settings/)`), r => {
+  await page.route(new RegExp(`/api/v1/((admin/)?stores/${STORE}/|payment-settings/)`), r => {
     if (r.request().method() !== 'GET') return r.fallback();
     const at = new URL(r.request().url()).pathname;
     const data = at.includes('/payment-settings/')
@@ -226,5 +368,62 @@ for (const width of [390, 1280])
       test.info().project.metadata.locale === 'ar' ? 'rtl' : 'ltr'
     );
     await shot(page, `campaigns-${width}`);
+    expect(await tooWide(page)).toEqual([]);
+  });
+
+for (const width of [390, 1280])
+  test(`campaign page, shop home, order, push form and payment methods fit at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const ar = test.info().project.metadata.locale === 'ar';
+    await open(page, `${S}/campaigns/c1`, width);
+    await page.getByRole('button', { name: ar ? 'إرسال الآن' : 'Send now' }).click();
+    await expect(page.getByText(ar ? /39 شخص لسه فاضلين/ : /39 people who are left/)).toBeVisible();
+    await shot(page, `campaign-stopped-${width}`);
+    expect(await tooWide(page)).toEqual([]);
+
+    await page.goto(`${S}/campaigns/c2`);
+    const reason = page.getByText(
+      ar ? /الإرسال اتقطع عند الشخص ده/ : /Sending was interrupted at this person/
+    );
+    await expect(reason).toBeVisible();
+    // on the screen itself, not beyond the edge of a table that scrolls sideways
+    const at = (await reason.boundingBox())!;
+    expect(at.x).toBeGreaterThanOrEqual(0);
+    expect(at.x + at.width).toBeLessThanOrEqual(width);
+    await shot(page, `campaign-recipients-${width}`);
+    expect(await tooWide(page)).toEqual([]);
+
+    await page.goto(S);
+    await expect(page.getByText('45', { exact: true })).toBeVisible();
+    const sales = page.getByText(/48,216/).first();
+    await expect(sales).toBeVisible();
+    // the amount starts on the side its label starts on
+    await expect(sales).toHaveCSS('direction', ar ? 'rtl' : 'ltr');
+    await page.waitForTimeout(1000);
+    await shot(page, `home-${width}`);
+    expect(await tooWide(page)).toEqual([]);
+
+    await page.goto(`${S}/orders/o1`);
+    await page.getByRole('toolbar').last().locator('[aria-haspopup="menu"]').click();
+    const refresh = page.getByRole('button', { name: ar ? 'تحديث حالة الدفع' : 'Refresh payment' });
+    expect((await refresh.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await shot(page, `order-${width}`);
+    expect(await tooWide(page)).toEqual([]);
+
+    await page.goto(`${S}/notifications`);
+    const push = page.locator('details:has([data-setting-id="notifications.broadcast"])');
+    await push.locator('> summary').click();
+    for (const box of await push.locator('input[type="text"], textarea').all())
+      await box.fill('تخفيضات الشتا بدأت دلوقتي '.repeat(40));
+    await page.waitForTimeout(500);
+    await shot(page, `push-form-${width}`);
+    expect(await tooWide(page)).toEqual([]);
+
+    await page.goto(`${S}/payment-settings`);
+    await expect(page.locator('main input:visible').first()).toBeVisible();
+    await page.waitForTimeout(1500);
+    await shot(page, `payment-settings-${width}`);
     expect(await tooWide(page)).toEqual([]);
   });
