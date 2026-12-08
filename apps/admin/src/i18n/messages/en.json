@@ -3459,6 +3459,8 @@
       "freeDelivery": "Free",
       "activeWithoutFee": "Areas switched on without a delivery price: {count} ({areas}). Write the price, or write 0 if delivery there is free.",
       "badAmount": "Amounts that cannot be saved: {count} ({areas}). A delivery price is 0 or more. “Free over” is above 0, or empty for none.",
+      "freeOverZero": "Customers now pay for delivery in areas that were saved with “Free over 0”: {count} ({areas}). If delivery there is free, write 0 as the delivery price and save.",
+      "importFreeOver": "“Free over” must be above 0. Leave it empty, or set the delivery price to 0 if delivery is free.",
       "incompleteRowsError": "These new zones need a delivery fee (or set them active) before they can be saved: {areas}",
       "areaNameEnSample": "Area name",
       "areaNameArSample": "اسم المنطقة",

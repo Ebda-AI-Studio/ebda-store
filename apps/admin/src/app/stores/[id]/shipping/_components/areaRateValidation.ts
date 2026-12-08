@@ -23,6 +23,16 @@ export function freeOverFieldOf(rate: { freeShippingThreshold: number | null }):
   return over === null ? '' : minorToDecimalString(over);
 }
 
+/** An open, priced area that is stored with "free over 0": it used to deliver for free and now charges its price. */
+export function hasIgnoredFreeOver(rate: {
+  deliveryFee: number;
+  freeShippingThreshold: number | null;
+  isActive: boolean;
+}): boolean {
+  const { freeShippingThreshold: over } = rate;
+  return rate.isActive && rate.deliveryFee > 0 && over !== null && freeOverAmount(over) === null;
+}
+
 /** A written price of 0 (free delivery); an empty field is not free. */
 export function isFreeFee(feeMajor: string): boolean {
   return feeMajor.trim() !== '' && Number(feeMajor) === 0;

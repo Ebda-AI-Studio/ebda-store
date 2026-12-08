@@ -261,3 +261,98 @@ describe('"free over" is an amount above 0, or nothing', () => {
     expect(await s.shopper('Maadi')).toEqual(pays(4_500));
   });
 });
+
+describe('every writer of delivery prices (Ruling FREE-OVER-ZERO-1)', () => {
+  type Shop = Awaited<ReturnType<typeof shop>>;
+  type Write = (s: Shop, deliveryFee: number, freeOver: number | null) => Promise<unknown>;
+  const patch = async (
+    s: Shop,
+    data: { deliveryFee: number; freeShippingThreshold: null | number }
+  ) => {
+    if (!(await s.stored('Maadi'))) await s.save({ ...MAADI, ...on(9_900) });
+    return { id: (await s.stored('Maadi')).id, data };
+  };
+  const writers: Record<string, Write> = {
+    settings: (s, deliveryFee, freeShippingThreshold) =>
+      s.save({ ...MAADI, ...on(deliveryFee), freeShippingThreshold }),
+    'one rate': async (s, deliveryFee, freeShippingThreshold) => {
+      const { id, data } = await patch(s, { deliveryFee, freeShippingThreshold });
+      return s.call('PATCH', `${s.S}/${id}`, data);
+    },
+    assistant: async (s, deliveryFee, freeShippingThreshold) => {
+      const { id, data } = await patch(s, { deliveryFee, freeShippingThreshold });
+      return inRequest(() => ShippingService.updateAreaRate(s.id, id, data));
+    },
+    'file import': (s, fee, over) =>
+      s.call('POST', `${s.S}/import`, {
+        rows: [
+          {
+            area: 'Maadi',
+            deliveryFee: String(fee / 100),
+            freeShippingThreshold: over === null ? '' : String(over / 100),
+          },
+        ],
+      }),
+  };
+  it.each(Object.entries(writers))(
+    '%s: free stays free, a price with a "free over" keeps both',
+    async (_name, write) => {
+      const s = await shop();
+      await write(s, 0, null);
+      expect(await s.stored('Maadi')).toMatchObject({
+        deliveryFee: 0,
+        freeShippingThreshold: null,
+      });
+      expect(await s.shopper('Maadi')).toEqual(pays(0));
+      await write(s, 4_500, 25_100); // the test order is 25,000
+      expect(await s.shopper('Maadi')).toEqual(pays(4_500));
+      await write(s, 4_500, 25_000);
+      expect(await s.stored('Maadi')).toMatchObject({
+        deliveryFee: 4_500,
+        freeShippingThreshold: 25_000,
+      });
+      expect(await s.shopper('Maadi')).toEqual(pays(0));
+    }
+  );
+
+  it('the setup question: "free" is a price of 0 everywhere, one price is that price', async () => {
+    const s = await shop();
+    expect(await inRequest(() => ShippingService.setOneDeliveryPrice(s.id, 0))).toEqual({
+      mode: 'free',
+    });
+    expect(await s.stored('Maadi')).toMatchObject({ deliveryFee: 0, freeShippingThreshold: null });
+    expect(await s.shopper('Maadi')).toEqual(pays(0));
+    await inRequest(() => ShippingService.setOneDeliveryPrice(s.id, 4_500, { mode: 'free' }));
+    expect(await s.shopper('Maadi')).toEqual(pays(4_500));
+  });
+
+  it('a zone: free stays free, a price with a "free over" keeps both', async () => {
+    for (const [fee, over, want] of [
+      [0, undefined, 0],
+      [5_000, 25_100, 5_000],
+      [5_000, 25_000, 0],
+    ] as const) {
+      const s = await shop();
+      const made = await s.call('POST', `${s.id}/shipping`, {
+        name: 'Zone',
+        areas: ['Maadi'],
+        deliveryFee: fee,
+        freeShippingThreshold: over,
+      });
+      expect(made.status, made.text).toBeLessThan(300);
+      expect(await s.shopper('Maadi')).toMatchObject({ quote: want, order: want });
+    }
+  });
+
+  it('a 0 in the "free over" column of a file is an error of that row, the other rows are saved', async () => {
+    const s = await shop();
+    const file = await s.call('POST', `${s.S}/import`, {
+      rows: [
+        { area: 'Maadi', deliveryFee: '45.00', freeShippingThreshold: '0.00' },
+        { area: 'Zamalek', deliveryFee: '60.00', freeShippingThreshold: '' },
+      ],
+    });
+    expect(file.json.data).toMatchObject({ upserted: 1, errors: [{ row: 1, area: 'Maadi' }] });
+    expect(await s.shopper('Zamalek')).toEqual(pays(6_000));
+  });
+});

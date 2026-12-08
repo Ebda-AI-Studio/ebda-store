@@ -253,4 +253,35 @@ describe('"free over" is an amount above 0, or empty', () => {
     expect(await e.save()).toBe(true);
     expect(e.held.get('Maadi')!.freeShippingThreshold).toBeNull();
   });
+
+  it('names the areas that charge now although a "free over 0" is stored, with their price, until the next save', async () => {
+    const zero = { freeShippingThreshold: 0 };
+    const e = await editorOn(
+      { ...area('Maadi', 4500, true), ...zero },
+      { ...area('Zamalek', 0, true), ...zero }, // free by its price: nothing changed there
+      { ...area('Helwan', 3000, false), ...zero }, // closed
+      { ...area('Heliopolis', 6000, true), freeShippingThreshold: 50_000 }
+    );
+    expect(screen.getByRole('status').textContent).toBe(
+      'freeOverZero|{"count":1,"areas":"Maadi 45.00 currency"}'
+    );
+    expect(await e.save()).toBe(true);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('the file import says in plain words what to do with a 0 in that column', async () => {
+    await editorWith([area('Maadi', 4500, true)]);
+    const errors = [{ row: 1, area: 'Maadi', reason: 'invalid free-shipping threshold' }];
+    api.apiFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ data: { valid: [], errors, wouldUpsert: 1 } }),
+    });
+    await act(async () => {
+      fireEvent.change(document.querySelector('input[type="file"]')!, {
+        target: { files: [new File(['x'], 'rates.csv')] },
+      });
+    });
+    expect(screen.getByText(/importFreeOver/)).toBeTruthy();
+    expect(screen.queryByText(/invalid free-shipping/)).toBeNull();
+  });
 });

@@ -20,6 +20,7 @@ import {
   freeOverFieldOf,
   getIncompleteNewRows,
   hasBadAmount,
+  hasIgnoredFreeOver,
   isActiveWithoutFee,
   isFreeFee,
   isUntouchedNewArea,
@@ -268,6 +269,8 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Areas the store still holds with "free over 0": customers pay their price now (Ruling FREE-OVER-ZERO-1).
+  const [chargedNow, setChargedNow] = useState<AreaRate[]>([]);
 
   // ── Fetch existing rates ──────────────────────────────────────────────────
 
@@ -320,6 +323,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
 
       setAreaState(map);
       setCustomRows(custom);
+      setChargedNow((data?.rates ?? []).filter(hasIgnoredFreeOver));
       setBaseline(JSON.stringify({ areaState: map, customRows: custom }));
     } catch {
       toastError(t('errorTitle'), t('fetchFailed'));
@@ -871,6 +875,21 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
         />
       </div>
 
+      {chargedNow.length > 0 && (
+        <p
+          role="status"
+          className="rounded-md border border-primary/30 bg-card p-4 text-sm text-foreground"
+        >
+          {t('freeOverZero', {
+            count: chargedNow.length,
+            areas: chargedNow
+              .slice(0, 3)
+              .map(r => `${(isAr && r.areaAr) || r.area} ${feeFieldOf(r)} ${t('currency')}`)
+              .join(isAr ? '، ' : ', '),
+          })}
+        </p>
+      )}
+
       {/* First run: the common case is ONE price for all of Egypt, so offer it before 27 governorates. */}
       {!hasAnyRate && (
         <section
@@ -949,7 +968,10 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   {preview.errors.map((err, i) => (
                     <li key={i}>
                       {t('rowLabel')} {err.row}: <span className="text-foreground">{err.area}</span>{' '}
-                      — {err.reason}
+                      —{' '}
+                      {err.reason === 'invalid free-shipping threshold'
+                        ? t('importFreeOver')
+                        : err.reason}
                     </li>
                   ))}
                 </ul>
