@@ -131,7 +131,7 @@ const deliveryChanged = (current: DeliveryChoice) =>
           current,
           messageEn:
             'The delivery price was changed after this page was opened. Nothing was saved.',
-          messageAr: 'سعر التوصيل اتغيّر بعد ما فتحت الصفحة. ما حفظناش حاجة.',
+          messageAr: 'سعر التوصيل اتغيّر بعد ما فتحت الصفحة. محفظناش حاجة.',
         }
       );
 
