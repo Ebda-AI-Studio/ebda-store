@@ -18,8 +18,10 @@ const h = vi.hoisted(() => ({
   info: vi.fn(),
   success: vi.fn(),
   lang: { value: 'ar' as 'ar' | 'en' },
+  goTo: vi.fn(),
 }));
 
+vi.mock('@/lib/navigate', () => ({ goTo: h.goTo }));
 vi.mock('@/lib/api', () => ({
   api: { getCart: h.getCart, addToCart: h.addToCart, syncCart: vi.fn() },
 }));
@@ -51,7 +53,7 @@ interface ToastArg {
   type: string;
   title: string;
   message: string;
-  action: { label: string; href: string };
+  action: { label: string; href?: string; onClick?: () => void };
 }
 const firstToast = () => (h.addToast.mock.calls[0] as unknown as [ToastArg])[0];
 const ring = {
@@ -97,7 +99,8 @@ describe('add to cart confirms immediately', () => {
     expect(toast.type).toBe('success');
     expect(toast.title).toBe('اتضاف للسلة ✓');
     expect(toast.message).toBe('خاتم');
-    expect(toast.action).toEqual({ label: 'كمّل الشراء', href: '/cart' });
+    // a button that waits for the add, never a plain link (B2): no href to follow before the server has answered
+    expect(toast.action).toEqual({ label: 'كمّل الشراء', onClick: expect.any(Function) });
     await act(async () => {
       resolve({ success: true, data: { cart: { items: [], bundles: [] } } });
       await done;
@@ -106,15 +109,17 @@ describe('add to cart confirms immediately', () => {
     expect(h.error).not.toHaveBeenCalled();
   });
 
-  it('the cart link follows the locale-path rule: the cart is not a prefixed route, so an /ar page links /cart', async () => {
+  it('the cart link keeps the language prefix: /ar/cart is a served route (LOCALE-PATHS-4), so an /ar page goes to /ar/cart', async () => {
     window.history.pushState({}, '', '/ar/products/ring');
     h.addToCart.mockResolvedValue({ success: true, data: { cart: { items: [], bundles: [] } } });
     await mount();
     await act(async () => {
       await api.addItem(ring, 1);
     });
-    const toast = firstToast();
-    expect(toast.action.href).toBe('/cart');
+    await act(async () => {
+      firstToast().action.onClick?.();
+    });
+    expect(h.goTo).toHaveBeenCalledWith('/ar/cart');
   });
 
   it('English copy on an English page', async () => {

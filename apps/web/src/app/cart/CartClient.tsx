@@ -51,6 +51,7 @@ import { priceChangedLines } from '@/lib/gold-display';
 import { StickyCartTotal } from '../../components/commerce/StickyCartTotal';
 import { MinOrderProgress } from '../../components/commerce/MinOrderProgress';
 import { cartRemovalToast } from './cart-removal';
+import { cartUpdateErrorKind } from './cart-update-error';
 import { countText, ITEMS } from '../../lib/plural';
 import { CART_CHECKOUT_CTA } from '../../lib/checkout-cta';
 import { couponErrorCopy } from '../../lib/coupon-errors';
@@ -220,8 +221,8 @@ export default function CartClient() {
         await updateCartQuantity(itemId, newQuantity);
       } catch (err) {
         // STORE-QA-45: say WHY. A stock cap and a throttle are different from "check your connection".
-        const e = err as { code?: string; message?: string };
-        if (e?.code === 'RATE_LIMITED') {
+        const kind = cartUpdateErrorKind((err as { code?: string } | null)?.code);
+        if (kind === 'throttled') {
           errorToast(
             t('Slow down a little', 'براحة شوية'),
             t(
@@ -229,13 +230,19 @@ export default function CartClient() {
               'تغييرات كتير ورا بعض. جرّب تاني بعد لحظة.'
             )
           );
-        } else if (e?.code && e.code !== 'SERVER_ERROR' && e.code !== 'NETWORK_ERROR') {
+        } else if (kind === 'stock') {
           info(
             t('Limit reached', 'وصلت للحد'),
             t(
               'No more of this item is available right now.',
               'مفيش أكتر من الكمية دي متاحة دلوقتي.'
             )
+          );
+        } else if (kind === 'gone') {
+          // the line is gone (removed in another tab or by the shop): the cart was re-read, so say what happened
+          info(
+            t('This item is no longer in your cart', 'المنتج ده مبقاش في سلتك'),
+            t('We refreshed your cart.', 'حدّثنا السلة.')
           );
         } else {
           cartErrorToast();

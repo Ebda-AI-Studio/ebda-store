@@ -5,6 +5,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { useToast } from '@ebda/ui';
 import type { PublicGoldPricing } from '@ebda/shared';
 import { api } from '@/lib/api';
+import { goTo } from '@/lib/navigate';
 import { classifyBundleCartError, bundleCartErrorCopy } from '@/lib/bundle-cart-errors';
 import { useLanguage } from './LanguageContext';
 import { useStore } from './StoreContext';
@@ -153,8 +154,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [bundles, setBundles] = useState<CartBundle[]>([]);
   const [isReady, setIsReady] = useState(false);
   const migratedRef = useRef(false);
-  const itemsRef = useRef<CartItem[]>([]);
-  itemsRef.current = items;
+  // The lines of the last cart the SERVER gave us (a read or an accepted change). A refused or throttled change goes back to
+  // THIS, never to what the screen showed: with quick taps the screen already holds the next optimistic number.
+  const acceptedRef = useRef<CartItem[]>([]);
   const toast = useToast();
   const { t, language } = useLanguage();
   // On the platform domain root (ebda.app/) there is no resolved
@@ -183,6 +185,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
           setItems(parsed as CartItem[]);
+          acceptedRef.current = parsed as CartItem[];
         }
       }
       // Bundles pre-paint too (#1563) — a bundle-only cart showed "Your cart
@@ -204,7 +207,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     if (!hasStore) return;
     const res = await api.getCart();
     if (res.success && res.data?.cart) {
-      setItems((res.data.cart.items as ServerCartItem[]).map(mapServerItem));
+      const next = (res.data.cart.items as ServerCartItem[]).map(mapServerItem);
+      acceptedRef.current = next;
+      setItems(next);
       setBundles(
         ((res.data.cart.bundles as ServerCartBundle[] | undefined) ?? []).map(mapServerBundle)
       );
@@ -252,6 +257,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           if (cancelled) return;
           await refetchCart();
         } else {
+          acceptedRef.current = serverItems;
           setItems(serverItems);
           setBundles(serverBundles);
         }
@@ -279,6 +285,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       // Quota exceeded or storage disabled -- non-fatal.
     }
   }, [items, bundles, isReady, cartStorageKey]);
+
+  /** Show a cart the server just gave us (an accepted change) and remember it as the one to go back to. */
+  const applyServerCart = useCallback((cart: { items: unknown[]; bundles?: unknown[] }) => {
+    const next = (cart.items as ServerCartItem[]).map(mapServerItem);
+    acceptedRef.current = next;
+    setItems(next);
+    setBundles(((cart.bundles as ServerCartBundle[] | undefined) ?? []).map(mapServerBundle));
+  }, []);
 
   const addItem = useCallback(
     async (
@@ -320,84 +334,96 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         typeof window === 'undefined'
           ? '/cart'
           : localizeHref('/cart', splitLocalePrefix(window.location.pathname)?.locale ?? null);
+      // The cart link is NOT a plain link: leaving the page while the add is still in flight can cancel it (the item is then
+      // missing from the cart) or, with an empty server cart, let the cart page send the local copy on top of the add that
+      // lands too (a doubled quantity). So the tap waits for THIS add to settle, and goes only when the server accepted it.
+      let addSettled: Promise<boolean> = Promise.resolve(true);
       const confirmId = toast.addToast({
         type: 'success',
         title: t('Added to cart ✓', 'اتضاف للسلة ✓'),
         message: localizedName,
         duration: 4000,
-        action: { label: t('Continue to checkout', 'كمّل الشراء'), href: cartPath },
+        action: {
+          label: t('Continue to checkout', 'كمّل الشراء'),
+          onClick: () => {
+            void addSettled.then(ok => {
+              if (ok) goTo(cartPath);
+            });
+          },
+        },
       });
 
-      try {
-        const res = await api.addToCart(
-          productId,
-          quantity,
-          item.variantId ?? undefined,
-          line.note
-        );
-        if (res.success && res.data?.cart) {
-          setItems((res.data.cart.items as ServerCartItem[]).map(mapServerItem));
-          setBundles(
-            ((res.data.cart.bundles as ServerCartBundle[] | undefined) ?? []).map(mapServerBundle)
+      const attempt = async (): Promise<boolean> => {
+        try {
+          const res = await api.addToCart(
+            productId,
+            quantity,
+            item.variantId ?? undefined,
+            line.note
           );
-        } else if (
-          res.error?.code === 'PERSONALISATION_REQUIRED' ||
-          res.error?.code === 'VARIANT_REQUIRED'
-        ) {
-          // A quick-add (product card, carousel, wishlist) on a product whose
-          // merchant requires personalisation, or that has sizes/colours (the
-          // cart API refuses a bare variant parent, C-01): both are chosen on
-          // the PDP, so send the shopper there instead of a dead-end error toast.
-          await refetchCart().catch(() => {});
-          toast.removeToast(confirmId); // nothing was added: the options step is next
-          if (res.error?.code === 'VARIANT_REQUIRED') {
-            toast.info(
-              t('Choose your options first', 'اختار المواصفات الأول'),
-              t('Pick them on the product page.', 'اختارها من صفحة المنتج.')
-            );
+          if (res.success && res.data?.cart) {
+            applyServerCart(res.data.cart);
+          } else if (
+            res.error?.code === 'PERSONALISATION_REQUIRED' ||
+            res.error?.code === 'VARIANT_REQUIRED'
+          ) {
+            // A quick-add (product card, carousel, wishlist) on a product whose
+            // merchant requires personalisation, or that has sizes/colours (the
+            // cart API refuses a bare variant parent, C-01): both are chosen on
+            // the PDP, so send the shopper there instead of a dead-end error toast.
+            await refetchCart().catch(() => {});
+            toast.removeToast(confirmId); // nothing was added: the options step is next
+            if (res.error?.code === 'VARIANT_REQUIRED') {
+              toast.info(
+                t('Choose your options first', 'اختار المواصفات الأول'),
+                t('Pick them on the product page.', 'اختارها من صفحة المنتج.')
+              );
+            } else {
+              toast.info(
+                t('Personalise it first', 'اكتب التخصيص الأول'),
+                t('Add your text on the product page.', 'اكتبه من صفحة المنتج.')
+              );
+            }
+            // Plain navigation, not useRouter: this provider also renders outside
+            // the app router (tests, the layout render harnesses).
+            if (item.slug && typeof window !== 'undefined') {
+              // a `/ar|/en` page keeps its language prefix (LOCALE-PATHS-1)
+              goTo(
+                localizeHref(
+                  `/products/${encodeURIComponent(item.slug)}`,
+                  splitLocalePrefix(window.location.pathname)?.locale ?? null
+                )
+              );
+            }
+            return false;
           } else {
-            toast.info(
-              t('Personalise it first', 'اكتب التخصيص الأول'),
-              t('Add your text on the product page.', 'اكتبه من صفحة المنتج.')
-            );
+            await refetchCart();
+            throw new Error(res.error?.message || 'Failed to add item to cart');
           }
-          // Plain navigation, not useRouter: this provider also renders outside
-          // the app router (tests, the layout render harnesses).
-          if (item.slug && typeof window !== 'undefined') {
-            // a `/ar|/en` page keeps its language prefix (LOCALE-PATHS-1)
-            window.location.assign(
-              localizeHref(
-                `/products/${encodeURIComponent(item.slug)}`,
-                splitLocalePrefix(window.location.pathname)?.locale ?? null
-              )
-            );
-          }
+          // The confirmation was shown up front (confirmId). The guest auto-merge path calls `api.addToCart` directly
+          // (see hydrate()) and bypasses this function entirely, so it stays silent. The cart page only uses
+          // updateQuantity/removeItem, never addItem, so quantity bumps from the cart drawer/page never reach here.
+          return true;
+        } catch {
+          toast.removeToast(confirmId); // the optimistic "added" was wrong: retract it before the error
+          await refetchCart().catch(() => {});
+          // Centralized failure feedback: every storefront add-to-cart call site is
+          // fire-and-forget, so a silent throw meant the user got NO signal an add
+          // failed (the item just never appeared). Mirror the success toast here and
+          // return false instead of throwing — so no call site can leak an unhandled
+          // rejection, and a caller that cares (e.g. the PDP conversion pixel) can
+          // branch on the result.
+          toast.error(
+            t('Unable to add to cart', 'الإضافة للسلة منفعتش'),
+            t('Please try again.', 'جرّب تاني.')
+          );
           return false;
-        } else {
-          await refetchCart();
-          throw new Error(res.error?.message || 'Failed to add item to cart');
         }
-        // The confirmation was shown up front (confirmId). The guest auto-merge path calls `api.addToCart` directly
-        // (see hydrate()) and bypasses this function entirely, so it stays silent. The cart page only uses
-        // updateQuantity/removeItem, never addItem, so quantity bumps from the cart drawer/page never reach here.
-        return true;
-      } catch {
-        toast.removeToast(confirmId); // the optimistic "added" was wrong: retract it before the error
-        await refetchCart().catch(() => {});
-        // Centralized failure feedback: every storefront add-to-cart call site is
-        // fire-and-forget, so a silent throw meant the user got NO signal an add
-        // failed (the item just never appeared). Mirror the success toast here and
-        // return false instead of throwing — so no call site can leak an unhandled
-        // rejection, and a caller that cares (e.g. the PDP conversion pixel) can
-        // branch on the result.
-        toast.error(
-          t('Unable to add to cart', 'الإضافة للسلة منفعتش'),
-          t('Please try again.', 'جرّب تاني.')
-        );
-        return false;
-      }
+      };
+      addSettled = attempt();
+      return addSettled;
     },
-    [refetchCart, toast, t, language]
+    [refetchCart, applyServerCart, toast, t, language]
   );
 
   const removeItem = useCallback(
@@ -406,10 +432,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await api.removeCartItem(id);
         if (res.success && res.data?.cart) {
-          setItems((res.data.cart.items as ServerCartItem[]).map(mapServerItem));
-          setBundles(
-            ((res.data.cart.bundles as ServerCartBundle[] | undefined) ?? []).map(mapServerBundle)
-          );
+          applyServerCart(res.data.cart);
         } else {
           await refetchCart();
           throw new Error(res.error?.message || 'Failed to remove item');
@@ -419,7 +442,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         throw err;
       }
     },
-    [refetchCart]
+    [refetchCart, applyServerCart]
   );
 
   const updateQuantity = useCallback(
@@ -432,33 +455,35 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       // can NEVER leave the optimistic number on screen, even when the reconciling refetch is throttled too.
       // Read from a ref, synchronously: capturing it inside the setItems updater ran too late (React runs the updater at
       // render, after a fast 429 had already come back), so nothing was ever restored.
-      const before = itemsRef.current;
       setItems(prev => prev.map(i => (i.id === id ? { ...i, quantity } : i)));
+      // Only THIS line goes back, to the number of the last cart the server accepted: quick taps and other lines already
+      // changed on screen must not be put back to a stale number, and a refusal rolls back ONCE (one re-read of the cart).
       const rollback = async () => {
-        setItems(before);
+        const accepted = acceptedRef.current.find(i => i.id === id);
+        if (accepted) {
+          setItems(prev =>
+            prev.map(i => (i.id === id ? { ...i, quantity: accepted.quantity } : i))
+          );
+        }
         await refetchCart().catch(() => {});
       };
       try {
         const res = await api.updateCartItem(id, quantity);
         if (res.success && res.data?.cart) {
-          setItems((res.data.cart.items as ServerCartItem[]).map(mapServerItem));
-          setBundles(
-            ((res.data.cart.bundles as ServerCartBundle[] | undefined) ?? []).map(mapServerBundle)
-          );
-        } else {
-          await rollback();
-          const e = new Error(res.error?.message || 'Failed to update item') as Error & {
-            code?: string;
-          };
-          e.code = res.error?.code;
-          throw e;
+          applyServerCart(res.data.cart);
+          return;
         }
+        const e = new Error(res.error?.message || 'Failed to update item') as Error & {
+          code?: string;
+        };
+        e.code = res.error?.code;
+        throw e;
       } catch (err) {
         await rollback();
         throw err;
       }
     },
-    [refetchCart, removeItem]
+    [refetchCart, applyServerCart, removeItem]
   );
 
   // A bundle is never expanded into `cart_items` — it lives in its own
@@ -475,10 +500,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await api.addBundleToCart(bundleId, quantity);
         if (res.success && res.data?.cart) {
-          setItems((res.data.cart.items as ServerCartItem[]).map(mapServerItem));
-          setBundles(
-            ((res.data.cart.bundles as ServerCartBundle[] | undefined) ?? []).map(mapServerBundle)
-          );
+          applyServerCart(res.data.cart);
           toast.success(
             t('Added to cart', 'اتضاف للسلة'),
             t('Bundle added to your cart', 'الباقة اتضافت لسلتك')
@@ -504,7 +526,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [hasStore, store, refetchCart, toast, t]
+    [hasStore, store, refetchCart, applyServerCart, toast, t]
   );
 
   const removeBundle = useCallback(
@@ -514,10 +536,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await api.removeCartBundle(id);
         if (res.success && res.data?.cart) {
-          setItems((res.data.cart.items as ServerCartItem[]).map(mapServerItem));
-          setBundles(
-            ((res.data.cart.bundles as ServerCartBundle[] | undefined) ?? []).map(mapServerBundle)
-          );
+          applyServerCart(res.data.cart);
         } else {
           await refetchCart();
           throw new Error(res.error?.message || 'Failed to remove bundle');
@@ -527,7 +546,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         throw err;
       }
     },
-    [hasStore, store, refetchCart]
+    [hasStore, store, refetchCart, applyServerCart]
   );
 
   const clearCart = useCallback(async () => {

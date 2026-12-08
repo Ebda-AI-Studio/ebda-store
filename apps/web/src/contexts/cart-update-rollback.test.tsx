@@ -99,4 +99,78 @@ describe('CartProvider.updateQuantity rollback', () => {
     });
     expect(view.getByTestId('q').textContent).toBe('5');
   });
+
+  // B3 (review of #938): the number to go back to is what the SERVER last accepted, for the refused line only.
+  const refused = { success: false, error: { code: 'RATE_LIMITED', message: 'slow down' } };
+
+  it('three quick taps, all throttled, the re-read throttled too: back to the accepted 2, not the last optimistic number', async () => {
+    const view = await mount();
+    const answers: Array<(v: unknown) => void> = [];
+    api.updateCartItem.mockImplementation(() => new Promise(r => answers.push(r)));
+    api.getCart.mockRejectedValue(new Error('429'));
+    const taps: Promise<unknown>[] = [];
+    for (const q of [3, 4, 5]) {
+      await act(async () => {
+        taps.push(ctx.updateQuantity('ci1', q).catch(() => {}));
+      });
+    }
+    expect(view.getByTestId('q').textContent).toBe('5');
+    for (const answer of answers) {
+      await act(async () => {
+        answer(refused);
+      });
+    }
+    await act(async () => {
+      await Promise.all(taps);
+    });
+    expect(view.getByTestId('q').textContent).toBe('2');
+  });
+
+  it('a refused line goes back ONCE: one re-read of the cart per refusal, not two', async () => {
+    await mount();
+    api.updateCartItem.mockResolvedValue(refused);
+    const readsBefore = api.getCart.mock.calls.length;
+    await act(async () => {
+      await ctx.updateQuantity('ci1', 3).catch(() => {});
+    });
+    expect(api.getCart.mock.calls.length - readsBefore).toBe(1);
+  });
+
+  it('line A refused after line B was accepted: B keeps the number the server accepted', async () => {
+    const lineB = { ...serverItem, id: 'ci2', productId: 'p2', quantity: 1 };
+    api.getCart.mockResolvedValue({
+      success: true,
+      data: { cart: { items: [serverItem, lineB] } },
+    });
+    render(
+      <CartProvider>
+        <Grab />
+      </CartProvider>
+    );
+    await act(async () => {});
+    let refuseA!: (v: unknown) => void;
+    api.getCart.mockRejectedValue(new Error('429'));
+    api.updateCartItem.mockImplementation((id: string) =>
+      id === 'ci1'
+        ? new Promise(r => (refuseA = r))
+        : Promise.resolve({
+            success: true,
+            data: { cart: { items: [serverItem, { ...lineB, quantity: 5 }] } },
+          })
+    );
+    let tapA!: Promise<unknown>;
+    await act(async () => {
+      tapA = ctx.updateQuantity('ci1', 3).catch(() => {});
+    });
+    await act(async () => {
+      await ctx.updateQuantity('ci2', 5);
+    });
+    expect(ctx.items[1]?.quantity).toBe(5);
+    await act(async () => {
+      refuseA(refused);
+      await tapA;
+    });
+    expect(ctx.items[0]?.quantity).toBe(2);
+    expect(ctx.items[1]?.quantity).toBe(5);
+  });
 });
