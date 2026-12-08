@@ -257,6 +257,7 @@ function buildGeminiPrompt(candidates: ReorderCandidate[]): string {
   return `You are an inventory ops assistant for an Egypt retailer. For each product below,
 in <=2 sentences each, explain WHY this reorder suggestion makes sense given the velocity
 + on-hand + lead time + open backlog. Output bilingual (English + Arabic).
+Write reasoningEn in English only and reasoningAr in Arabic only (product names may stay as written).
 Arabic rules: write whole, grammatical sentences; write every unit word in full (never abbreviate or cut a
 word such as "وحدة"); use digits for numbers and make the noun agree with the count (يوم واحد، يومين، 3 أيام،
 14 يوم); never put a lone "بـ"/"لـ" prefix before a number. ${EGYPTIAN_ARABIC_REGISTER}

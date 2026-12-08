@@ -61,6 +61,7 @@ vi.mock('../../apps/api/src/lib/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
+import { callGemini } from '../../apps/api/src/services/accounting/gemini-ai.service';
 import { runReorderScan } from '../../apps/api/src/services/accounting/reorder-scan.service';
 
 describe('runReorderScan on a StoreDO store', () => {
@@ -69,5 +70,13 @@ describe('runReorderScan on a StoreDO store', () => {
     expect(orderItemAggregate).toHaveBeenCalledTimes(2); // 7d + 28d
     expect(upsert).toHaveBeenCalledTimes(1);
     expect(r.suggested).toBe(1);
+  });
+
+  it('asks for the English reason in English only and the Arabic reason in Arabic only', async () => {
+    vi.mocked(callGemini).mockClear();
+    await runReorderScan('store-do');
+    expect(vi.mocked(callGemini).mock.calls[0]![0].prompt).toContain(
+      'Write reasoningEn in English only and reasoningAr in Arabic only'
+    );
   });
 });
