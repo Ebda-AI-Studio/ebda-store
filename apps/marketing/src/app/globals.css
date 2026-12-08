@@ -1277,41 +1277,6 @@ html[lang='ar'] .hero-sub {
   max-width: 17rem;
   justify-self: end;
 }
-.feature-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: 1px;
-  background: var(--line);
-  border: 1px solid var(--line);
-}
-@media (min-width: 760px) {
-  .feature-list {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-@media (min-width: 1040px) {
-  .feature-list {
-    grid-template-columns: repeat(3, 1fr);
-  }
-}
-.feature-list li {
-  padding: 24px;
-  background: var(--canvas);
-}
-.feature-list + .lead {
-  margin-top: 40px;
-}
-.feature-list h3 {
-  font-size: 1.3rem;
-  margin-bottom: 4px;
-}
-.feature-list p {
-  color: var(--muted);
-  margin: 0;
-}
-
 /* pricing cards rise in, staggered, once they scroll into view (visible without it) */
 @media (prefers-reduced-motion: no-preference) {
   .plans-wrap.in .plan {
@@ -1630,32 +1595,7 @@ html[lang='ar'] .legal-head h1 {
     overflow: auto;
   }
 }
-.legal-toc-h {
-  font-weight: 600;
-  margin-bottom: 10px;
-}
-.legal-toc ol {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: 2px;
-}
-.legal-toc a {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  color: var(--muted);
-  text-decoration: none;
-  font-size: 0.93rem;
-  line-height: 1.5;
-}
-.legal-toc a:hover {
-  color: var(--fg);
-  background: var(--panel);
-}
+
 .legal-doc {
   max-width: 68ch;
 }
@@ -1790,17 +1730,6 @@ html[lang='ar'] .legal-doc p {
   color: var(--muted);
 }
 
-/* ---------- 404 ---------- */
-.not-found {
-  min-height: 60svh;
-  padding-block: clamp(48px, 9vw, 112px);
-}
-.nf-body {
-  display: grid;
-  gap: 48px 64px;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-}
 /* the free setup line under a main button: one sentence and its WhatsApp link, a 44px target */
 .setup-help {
   margin: 12px 0 0;
@@ -1817,112 +1746,7 @@ html[lang='ar'] .legal-doc p {
   color: var(--accent-text);
   text-underline-offset: 4px;
 }
-.nf-main h1 {
-  font-size: clamp(1.9rem, 5vw, 3rem);
-  font-weight: 600;
-  line-height: 1.3;
-  text-wrap: balance;
-  margin: 0 0 12px;
-}
-.nf-main .lead {
-  margin: 0 0 28px;
-}
-.nf-search {
-  position: relative;
-  display: flex;
-  gap: 10px;
-  max-inline-size: 640px;
-}
-.nf-search input {
-  flex: 1;
-  min-inline-size: 0;
-  block-size: 52px;
-  padding-inline: 18px;
-  border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  background: var(--panel);
-  color: var(--fg);
-  font: inherit;
-}
-.nf-search input:focus-visible {
-  outline: 2px solid var(--accent-text);
-  outline-offset: 2px;
-}
-.nf-search button {
-  block-size: 52px;
-  padding-inline: 22px;
-  border: 0;
-  border-radius: 14px;
-  background: var(--gold);
-  color: var(--night);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.nf-map {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 28px 32px;
-}
-.nf-map h2 {
-  margin: 0 0 10px;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--muted);
-}
-.nf-map ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.nf-map a {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-}
-.nf-phone {
-  display: grid;
-  justify-items: center;
-  gap: 10px;
-  color: var(--muted);
-  text-decoration: none;
-  font-size: 0.9rem;
-}
-.nf-phone-frame {
-  --w: 132px;
-  transition: translate 0.4s var(--ease);
-}
-.nf-phone:hover .nf-phone-frame,
-.nf-phone:focus-visible .nf-phone-frame {
-  translate: 0 -6px;
-}
-.nf-phone img {
-  display: block;
-  inline-size: 100%;
-  block-size: 100%;
-  object-fit: cover;
-}
-@media (prefers-reduced-motion: reduce) {
-  .nf-phone-frame {
-    transition: none;
-  }
-  .nf-phone:hover .nf-phone-frame,
-  .nf-phone:focus-visible .nf-phone-frame {
-    translate: none;
-  }
-}
-@media (min-width: 900px) {
-  .nf-body {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .nf-map {
-    grid-column: 1;
-  }
-  .nf-phone {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-  }
-}
+
 @media (max-width: 520px) {
   .nf-search {
     flex-direction: column;
@@ -1997,55 +1821,10 @@ html[lang='ar'] .legal-doc p {
     font-size: 0.9rem;
   }
 }
-.not-found h1 {
-  line-height: 1.4;
-  margin-bottom: 12px;
-}
-
-/* ---------- about page: the studio's line ---------- */
-.about-line {
-  margin: 12px 0 0;
-  font-weight: 600;
-  color: var(--accent-text);
-}
 
 /* ---------- footer ownership line ---------- */
 
 /* /credits: one card per third-party model */
-.credit-list {
-  list-style: none;
-  margin: 18px 0 0;
-  padding: 0;
-  display: grid;
-  gap: 16px;
-}
-.credit-list li {
-  padding: 16px 18px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-}
-.credit-list h3 {
-  margin: 0 0 8px;
-  font-size: 1.1rem;
-}
-.credit-list dl {
-  margin: 0;
-  display: grid;
-  gap: 6px;
-}
-.credit-list dl div {
-  display: grid;
-  grid-template-columns: minmax(84px, 130px) 1fr;
-  gap: 12px;
-}
-.credit-list dt {
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-.credit-list dd {
-  margin: 0;
-}
 
 /* ---------- capabilities (home section + /features) ---------- */
 .cap-grid {
@@ -2350,8 +2129,7 @@ html[lang='ar'] :is(.lead, .hero-sub, .page-sec p, .faq p) {
 /* ---------- Night band = `.band-dark` (chrome.css; Rulings BRAND-TECH-1, MKT-DESIGN-V2): a flat deep ground for the product UI ----------
    One or two per page, never the whole page. Flat colour only: no grid, glow, noise or gradient. The band re-points the shared
    neutrals so every component inside keeps using --fg/--muted/--line. Gold is colour here (Ruling METAL-1), never a pattern. */
-.band-dark .btn-ghost,
-.band-dark .btn-outline {
+.band-dark .btn-ghost {
   color: var(--fg);
   border-color: var(--line-strong);
 }
