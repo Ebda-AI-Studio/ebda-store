@@ -393,7 +393,9 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
         'trial.instapayDueLine:{"amount":"EGP 31,410.00","interval":"intervalYearly","plan":"Growth","date":"20 November 2026"}'
       )
     ).toBeTruthy();
-    expect(screen.getByText('trial.returnsToFree')).toBeTruthy();
+    expect(screen.getByTestId('end-of-term').textContent).toContain(
+      'not confirmed by 23 November 2026, your store is paused'
+    );
     expect(screen.queryByText('trial.nextCharge')).toBeNull();
     expect(screen.getAllByText('status.trialing').length).toBeGreaterThan(0);
   });
@@ -414,7 +416,7 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     render(<StoreBillingPage />);
     expect(await screen.findByText('trial.instapayDue')).toBeTruthy();
     expect(screen.getByText(/^trial\.instapayDueLine:/)).toBeTruthy();
-    expect(screen.getByText('trial.returnsToFree')).toBeTruthy();
+    expect(screen.getByTestId('end-of-term').textContent).toContain('takes no new orders');
     expect(screen.queryByText('trial.nextCharge')).toBeNull();
     expect(screen.queryByText(/^trial\.nextChargeLine/)).toBeNull();
   });
@@ -443,14 +445,14 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(await screen.findByText('trial.renewsOn')).toBeTruthy();
     expect(screen.getByText(/^trial\.renewsOnLine:/)).toBeTruthy();
     expect(screen.queryByText('trial.instapayDue')).toBeNull();
-    expect(screen.queryByText('trial.returnsToFree')).toBeNull();
+    expect(screen.queryByTestId('end-of-term')).toBeNull();
     expect(screen.getByTestId('term-basis').textContent).toContain('trial.basis.assigned');
     // The badge agrees with the banner: outside the window nothing is due, so it is not 'payment due'.
     expect(screen.queryByText('status.awaiting_payment')).toBeNull();
     expect(screen.getAllByText('status.active').length).toBeGreaterThan(0);
   });
 
-  it('B2: inside the 7-day window the same store says payment due and warns about free', async () => {
+  it('B2: inside the 7-day window the same store says payment due and when the store pauses', async () => {
     mockApi(
       billing({
         availablePlans: plans,
@@ -466,7 +468,9 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     );
     render(<StoreBillingPage />);
     expect(await screen.findByText('trial.instapayDue')).toBeTruthy();
-    expect(screen.getByText('trial.returnsToFree')).toBeTruthy();
+    expect(screen.getByTestId('end-of-term').textContent).toContain(
+      'not confirmed by 23 November 2026, your store is paused'
+    );
     expect(screen.getByTestId('term-basis').textContent).toContain('trial.basis.paid');
     expect(screen.getAllByText('status.awaiting_payment').length).toBeGreaterThan(0);
   });

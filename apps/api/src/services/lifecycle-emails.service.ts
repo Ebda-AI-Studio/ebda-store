@@ -27,6 +27,7 @@ import {
   storeOrigin,
   type LifecycleEmailKind,
   type LifecycleStatus,
+  type TrialEndMethod,
 } from '@ebda/shared';
 import { config } from '../config';
 import logger from '../lib/logger';
@@ -42,7 +43,29 @@ export type LifecycleResult =
   /** Nothing recorded (the trigger does not apply to this store/order); the next trigger may retry. */
   | { status: 'ignored'; reason: string };
 
-/** Facts the skip rules read. Plain data so the rules are unit-testable without a database. */
+const TRIAL_END_SELECT = {
+  trialEndsAt: true,
+  billingMethod: true,
+  provider: true,
+  providerPaymentMethodRef: true,
+} as const;
+
+/** The end-of-trial case of this subscription, in the order `renewSubscription` decides it. */
+function trialEndOf(
+  sub: {
+    trialEndsAt: Date | null;
+    billingMethod: string | null;
+    provider: string | null;
+    providerPaymentMethodRef: string | null;
+  } | null
+): { method: TrialEndMethod; trialEndsAt: Date } | undefined {
+  if (!sub?.trialEndsAt) return undefined;
+  const hasCard = !!sub.provider && !!sub.providerPaymentMethodRef;
+  const method = sub.billingMethod === 'instapay' ? 'instapay' : hasCard ? 'card' : 'none';
+  return { method, trialEndsAt: sub.trialEndsAt };
+}
+
+/** Facts the skip rules read.Plain data so the rules are unit-testable without a database. */
 export interface LifecycleFacts {
   productAdded: boolean;
   paymentDone: boolean;
@@ -144,7 +167,7 @@ export async function processLifecycleEmail(
     if (!store) return null;
     const sub = await tx.storeSubscription.findUnique({
       where: { storeId },
-      select: { status: true, trialEndsAt: true },
+      select: { status: true, ...TRIAL_END_SELECT },
     });
     return { store, sub };
   });
@@ -238,6 +261,7 @@ export async function processLifecycleEmail(
         daysLeft: sub.trialEndsAt
           ? Math.max(0, Math.ceil((sub.trialEndsAt.getTime() - now.getTime()) / 86_400_000))
           : undefined,
+        trialEnd: kind === 'trial_recap' ? trialEndOf(sub) : undefined,
         referralUrl: kind === 'first_order' ? referralUrl('email', store.slug) : undefined,
       },
       lang
@@ -291,12 +315,12 @@ export async function sendLifecycleTestEmail(
     if (!store) return null;
     const sub = await tx.storeSubscription.findUnique({
       where: { storeId },
-      select: { trialEndsAt: true },
+      select: TRIAL_END_SELECT,
     });
-    return { store, trialEndsAt: sub?.trialEndsAt ?? null };
+    return { store, sub, trialEndsAt: sub?.trialEndsAt ?? null };
   });
   if (!ctx) return { status: 'not_found' };
-  const { store, trialEndsAt } = ctx;
+  const { store, sub, trialEndsAt } = ctx;
   if (store.ownerId !== actorUserId) return { status: 'not_owner' };
   const to = store.owner?.email;
   if (!to) return { status: 'no_recipient' };
@@ -324,6 +348,7 @@ export async function sendLifecycleTestEmail(
           : kind === 'trial_recap'
             ? 4
             : undefined,
+        trialEnd: kind === 'trial_recap' ? trialEndOf(sub) : undefined,
         referralUrl: kind === 'first_order' ? referralUrl('email', store.slug) : undefined,
       },
       lang

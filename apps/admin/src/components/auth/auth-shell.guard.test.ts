@@ -128,7 +128,8 @@ describe('B1.4: one vocabulary (G8, the glossary Never column)', () => {
     });
     expect(ar.onboarding.signup).toMatchObject({
       title: 'افتح متجرك',
-      subtitle: '14 يوم ببلاش، ومش هنخصم منك حاجة النهارده.',
+      subtitle: '14 يوم ببلاش. هتختار طريقة دفع اشتراكك قبل ما تنشر، ومش هتدفع حاجة النهارده.',
+      phoneHelp: 'رقم موبايل مصري عشان نقدر نوصلك بخصوص حسابك.',
       submit: 'افتح المتجر',
       submitting: 'بنفتح متجرك…',
       noAccount: 'جديد على ابدأ ستور؟',

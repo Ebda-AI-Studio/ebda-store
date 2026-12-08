@@ -4,9 +4,16 @@ import { useState } from 'react';
 import { useLocale } from 'next-intl';
 import { Check, Circle, CircleDot } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { BRAND, formatMoney, LOCKED_PUBLIC_PLANS } from '@ebda/shared';
+import {
+  BRAND,
+  formatMoney,
+  LOCKED_PUBLIC_PLANS,
+  TRIAL_LENGTH_DAYS,
+  trialEndText,
+} from '@ebda/shared';
 import { apiPut } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
+import { trialEndMethod } from '../../../components/billing/format';
 import { isTrialPlanCode, storePlan } from '../../../components/billing/types';
 import { planLabel, TRIAL_PLAN_CODE } from '@/lib/plan-labels';
 import type { BillingInfo, PlanOption, PlanSelection } from '../../../components/billing/types';
@@ -216,9 +223,21 @@ export function PlanStep({
           );
         })}
       </div>
-      <p className="text-sm text-muted-foreground">
-        {t('trialNote', { trialPlan: planLabel(TRIAL_PLAN_CODE, locale) })}
-      </p>
+      {/* An extra store, or an owner whose trial was used, has no trial: it gets no trial promise. */}
+      {billing?.trialEndsAt && (
+        <p className="text-sm text-muted-foreground">
+          {t('trialNote', {
+            days: String(TRIAL_LENGTH_DAYS),
+            trialPlan: planLabel(TRIAL_PLAN_CODE, locale),
+          })}{' '}
+          <span data-testid="trial-end">
+            {trialEndText(
+              { method: trialEndMethod(billing), trialEndsAt: billing.trialEndsAt },
+              locale
+            )}
+          </span>
+        </p>
+      )}
       <BillingStep
         storeId={storeId}
         billing={billing}

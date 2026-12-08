@@ -66,6 +66,7 @@ describe('PlanStep', () => {
     expect(STATIC_PLANS.map(p => p.code)).toEqual(['basic', 'growth', 'business']);
     setup();
     expect(screen.getByText(/onboarding.flow.plan.trialNote/)).toBeTruthy();
+    expect(screen.getByTestId('trial-end').textContent).toContain('Your trial ends on');
     expect(card('basic').textContent).toContain('EGP 1,490.00');
     expect(card('growth').textContent).toContain('EGP 3,490.00');
     expect(card('business').textContent).toContain('EGP 9,990.00');
