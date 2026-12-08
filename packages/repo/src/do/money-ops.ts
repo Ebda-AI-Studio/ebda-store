@@ -117,6 +117,7 @@ import {
   analyticsNetRevenueOp,
   analyticsOrdersByOp,
   analyticsPeriodOp,
+  analyticsProductDaysOp,
   analyticsBuyerIdentitiesOp,
   taxReportLinesOp,
   analyticsSalesOp,
@@ -173,6 +174,7 @@ import {
   affiliatePayoutOp,
   trialBalanceOp,
 } from './job-ops';
+import { refundOverchargeSweepOp } from './refund-reconcile';
 import {
   journalExpenseOp,
   journalPoReceiveOp,
@@ -254,6 +256,7 @@ export type MoneyOpName =
   | 'codReceiptPending'
   | 'codReceiptStaleCount'
   | 'trialBalance'
+  | 'refundOverchargeSweep'
   | 'periodGlCredits'
   | 'accountTotals'
   | 'ciOrderStamp'
@@ -340,6 +343,7 @@ export type MoneyOpName =
   | 'analyticsReturnFigures'
   | 'analyticsReturnMoney'
   | 'analyticsNetRevenueDays'
+  | 'analyticsProductDays'
   | 'analyticsSales'
   | 'analyticsItems'
   | 'analyticsOrdersBy'
@@ -409,6 +413,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'codReceiptPending',
   'codReceiptStaleCount',
   'trialBalance',
+  'refundOverchargeSweep',
   'periodGlCredits',
   'accountTotals',
   'ciOrderStamp',
@@ -495,6 +500,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'analyticsReturnFigures',
   'analyticsReturnMoney',
   'analyticsNetRevenueDays',
+  'analyticsProductDays',
   'analyticsSales',
   'analyticsItems',
   'analyticsOrdersBy',
@@ -1093,6 +1099,11 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
   paymentEventRecord: (db, storeId, a) => recordPaymentEventOp(db, storeId, a),
   abandonStamp: (db, storeId, a) => abandonStampOp(db, storeId, a),
   trialBalance: (db, storeId) => trialBalanceOp(db, storeId),
+  /** Nightly over-charge reconcile (MONEY-FACT-STORE-1 follow-up): see `refund-reconcile.ts`. */
+  refundOverchargeSweep: (db, storeId, a) =>
+    refundOverchargeSweepOp(db, storeId, Date.now(), {
+      cap: typeof a.cap === 'number' ? a.cap : undefined,
+    }),
   /** Non-money jobs (Ruling CF-JOBS-4): see `job-ops-b.ts`. */
   orderStamp: (db, storeId, a) => orderStampOp(db, storeId, a),
   codMarkPaid: (db, storeId, a) => codMarkPaidOp(db, storeId, a),
@@ -1138,6 +1149,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       orderId: a.orderId === undefined ? undefined : id(a.orderId, 'orderId'),
     }),
   analyticsNetRevenueDays: (db, storeId, a) => analyticsNetRevenueDaysOp(db, storeId, a),
+  analyticsProductDays: (db, storeId, a) => analyticsProductDaysOp(db, storeId, a),
   analyticsSales: (db, storeId, a) => analyticsSalesOp(db, storeId, a),
   analyticsItems: (db, storeId, a) => analyticsItemsOp(db, storeId, a),
   analyticsOrdersBy: (db, storeId, a) => analyticsOrdersByOp(db, storeId, a),

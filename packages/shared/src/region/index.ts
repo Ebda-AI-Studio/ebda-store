@@ -337,6 +337,23 @@ export function formatMoney(
 }
 
 /**
+ * Money inside a message to a customer (email, SMS, push), in the order's currency: `180 EGP` / `180 ج.م`, number first in
+ * both languages, Western digits, no zero fraction (`1,299.50` keeps its piastres; Ruling NUMERALS-1). Any other currency
+ * keeps the storefront layout.
+ */
+export function moneyInMessage(
+  minor: number,
+  currency: string | null | undefined,
+  locale: RegionLocale
+): string {
+  const code = currency || REGION.currency;
+  if (code === REGION.currency) {
+    return `${formatMoney(minor, locale, { hideSymbol: true })} ${REGION.currencySymbol[locale]}`;
+  }
+  return formatMoney(minor, 'en', { currency: code });
+}
+
+/**
  * Excel/XLSX number format for a money column holding MAJOR-unit numbers
  * (`1234.5` → `1,234.50`). Decimals come from `currencyExponent`, so a 2-decimal
  * currency never gets a hard-coded `.000`.

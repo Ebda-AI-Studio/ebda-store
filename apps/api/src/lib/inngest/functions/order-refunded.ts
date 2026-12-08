@@ -27,9 +27,8 @@ import logger from '../../logger';
 import { inngest } from '../client';
 import { auditLogExists } from '../../definer';
 import { STOCK_NOT_TAKEN_EVENT, addStockNotTaken } from '../../stock-not-taken';
-
-import { fromMinor } from '@ebda/shared';
 import { isGatewayRefundMethod } from '../../refund-methods';
+
 interface FanoutStep {
   run<T>(id: string, fn: () => Promise<T>): Promise<T>;
 }
@@ -1102,7 +1101,7 @@ export async function handleOrderRefunded(
               customerPhone: guestPhone || undefined,
               customerId: order.customerId ?? undefined,
               orderNumber: order.orderNumber,
-              amount: fromMinor(refundAmount),
+              amount: { minor: refundAmount, currency: order.currency },
               storeId,
               storeName: store?.name ?? storeId,
               locale: orderLocale,

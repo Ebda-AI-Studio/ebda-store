@@ -328,13 +328,40 @@ const ALLOW: Record<string, AllowEntry> = {
     category: 'admin-display',
     reason:
       'merchant-facing assistant read: the list price / line price of one order and of the products the merchant asks about, already written out by money.ts, handed to the answer as is',
-    reads: { shapeOrder: 1, shapeProducts: 1 },
+    reads: { shapeOrder: 1, shapeProduct: 2, shapeProducts: 1 },
   },
   'smart-layer/tools/products.tools.ts': {
     category: 'admin-display',
     reason:
       'merchant-facing assistant card: the list price the merchant is changing, shown before and after',
-    reads: { state: 1, createInput: 1, describe: 1 },
+    // + the size of a price change (before / after, in percent), the variants' own prices (refusal + variant card), the saved sale a price change leaves behind
+    reads: {
+      state: 3,
+      createInput: 1,
+      describe: 11,
+      removesSale: 1,
+      variantLines: 2,
+      list: 2,
+      savedSaleNote: 6,
+    },
+  },
+  'smart-layer/tools/read.tools.ts': {
+    category: 'admin-display',
+    reason:
+      "merchant-facing assistant read: find_product lists each match's variants with their own price (words) so a variant can be named",
+    reads: { read: 2 },
+  },
+  'smart-layer/product-lookup.ts': {
+    category: 'admin-display',
+    reason:
+      "merchant-facing assistant read: the variants of a found product with each one's own price (null = the product price), so a variant can be named",
+    reads: { variantsOfProduct: 2 },
+  },
+  'smart-layer/product-subject.ts': {
+    category: 'admin-display',
+    reason:
+      'merchant-facing assistant card: which product (name, photo, the list price now, the variant price) the change is about',
+    reads: { subjectOf: 3 },
   },
   'smart-layer/tools/orders.tools.ts': {
     category: 'admin-display',
@@ -346,7 +373,7 @@ const ALLOW: Record<string, AllowEntry> = {
     category: 'admin-display',
     reason:
       'merchant-facing assistant confirm card: the list price a delete or bulk price change acts on, and the before-price the undo restores',
-    reads: { state: 1, describe: 2, afterPrice: 1, plan: 4, resolveItems: 1, run: 3 },
+    reads: { state: 1, describe: 3, afterPrice: 1, plan: 4, resolveItems: 1, run: 3 },
   },
   'smart-layer/tools/marketing.tools.ts': {
     category: 'admin-display',

@@ -58,6 +58,8 @@ import {
 } from '../../services/fiscal-document.service';
 import { TaxProfileService } from '../../services/tax-profile.service';
 import { change, egp, f, pair, row, shape, type Described } from './kit';
+import { poundsToPiasters } from '../money';
+import { isDay } from '../when';
 
 type Rec = Record<string, unknown>;
 const STORE_ROLES = ['store_admin'] as const; // the routes' `authorize('store_admin', 'super_admin')`; a super admin never acts through the assistant
@@ -67,7 +69,7 @@ const STORE_ROLES = ['store_admin'] as const; // the routes' `authorize('store_a
  * is therefore CLOSED (empty list: every role is refused at preview and apply) until the route lets owners post; then set this to STORE_ROLES.
  */
 const JOURNAL_ROLES: readonly Role[] = []; // fail closed: no role may use the tool until the route allows owners
-const minor = (v: number) => Math.round(v * 100);
+const minor = poundsToPiasters;
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
 const ymd = {
@@ -75,7 +77,7 @@ const ymd = {
     .string()
     .trim()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'use YYYY-MM-DD')
-    .refine(v => !Number.isNaN(new Date(`${v}T00:00:00Z`).getTime()), 'not a real date'),
+    .refine(isDay, 'not a real date'),
   js: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'A date, YYYY-MM-DD.' },
 };
 
@@ -101,8 +103,8 @@ const journalShape = shape<JournalArgs>(
       f.obj(
         {
           accountId: f.id('Chart-of-accounts id of the account.'),
-          debitEgp: f.num('Debit in EGP (decimal), or leave out.', { max: 100_000_000 }),
-          creditEgp: f.num('Credit in EGP (decimal), or leave out.', { max: 100_000_000 }),
+          debitEgp: f.pounds('Debit in EGP (decimal), or leave out.', { max: 100_000_000 }),
+          creditEgp: f.pounds('Credit in EGP (decimal), or leave out.', { max: 100_000_000 }),
           lineMemo: f.text('Note on this line.', { max: 300 }),
         },
         ['accountId']
@@ -832,6 +834,7 @@ const anomaliesList = readTool<Record<string, never>>({
     'Open profit anomalies (شذوذ الربحية): up to 10 unacknowledged alerts with id, metric, severity and the change. Acknowledge one with profit_anomaly_ack.',
   schema: shape<Record<string, never>>({}),
   gate: { roles: STORE_ROLES, feature: 'accounting.profit_anomaly' },
+  untrusted: true, // `explanation` is text a model wrote from the store's figures
   read: async ctx => {
     const rows = await (
       await storeDb(ctx.storeId)

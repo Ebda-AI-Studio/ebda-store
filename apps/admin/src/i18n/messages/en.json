@@ -2159,7 +2159,7 @@
         "erasedToastDescription": "This customer's data has been anonymized.",
         "erasedCrmReviewTitle": "Customer erased — check the customers list",
         "erasedCrmNotMatched": "This customer's data has been anonymized. No record in your customers list matched their email or phone — if they appear there under other contact details, delete that record manually.",
-        "erasedCrmAmbiguous": "The account was anonymized, but more than one record in your customers list matched its email or phone, so those were left unchanged to avoid erasing someone else. Review the customers list and delete the right record manually.",
+        "erasedCrmAmbiguous": "The account was anonymized, but a record with the same contact needs review: we could not be sure it belongs to this person, so it was left unchanged to avoid erasing someone else. Review the customers list and delete the right record manually.",
         "eraseModalTitle": "Erase customer data",
         "eraseModalBody": "This permanently anonymizes the customer's name, email, phone, and addresses. Order records are kept (with personal data removed) for tax-compliance retention.",
         "eraseModalWarning": "This action cannot be undone.",
@@ -8268,7 +8268,30 @@
       "colVelocity": "Velocity",
       "perDay": "/day",
       "topSegmentCustomers": "{count, plural, one {{count} customer} other {{count} customers}}",
-      "loadFailed": "Could not load the insights. Try again."
+      "loadFailed": "Could not load the insights. Try again.",
+      "forecast": {
+        "title": "Sales and stock forecast",
+        "loadFailed": "We could not load the forecast.",
+        "retry": "Try again",
+        "salesTitle": "Expected sales",
+        "notEnoughSales": "Not enough sales yet",
+        "needWeeks": "We need at least {weeks} weeks since your first sale. {days, plural, =0 {You have no sale yet.} one {You have 1 day.} other {You have {days, number, latn} days.}}",
+        "nextDays": "Next {days} days",
+        "range": "Likely between {low} and {high}",
+        "lowAccuracy": "The forecast is still rough for your store. Treat it as an estimate.",
+        "salesBasis": "After cancellations and returns. Cash on delivery orders count when they are ordered.",
+        "stockTitle": "Products about to run out",
+        "noneRunningOut": "No product is expected to run out in the next 30 days.",
+        "notEnoughProducts": "Not enough sales yet to forecast your products.",
+        "inStock": "{stock} in stock",
+        "confidence_low": "rough estimate",
+        "confidence_medium": "fair estimate",
+        "confidence_high": "solid estimate",
+        "runsOut": "Runs out {date}",
+        "today": "today",
+        "inDays": "in {days, plural, one {1 day} other {{days, number, latn} days}}",
+        "thinProducts": "{count, plural, one {1 product has too few sales to forecast.} other {{count, number, latn} products have too few sales to forecast.}}"
+      }
     },
     "cohorts": {
       "title": "Customer Cohorts",
@@ -9020,7 +9043,7 @@
       "qrCodeAlt": "2FA QR code",
       "passkeys": {
         "title": "Passkeys",
-        "description": "Sign in with Face ID, Touch ID, Windows Hello or a security key instead of a password. A passkey also counts as your second step, so you are not asked for a code. Check the list below: if you see a passkey you did not add, remove it and reset your password.",
+        "description": "Sign in with Face ID, Touch ID, Windows Hello or a security key instead of a password. A passkey also counts as your second step, so signing in with it does not ask for a code. Check the list below: if you see a passkey you did not add, remove it and reset your password.",
         "empty": "No passkeys yet.",
         "loading": "Loading…",
         "unsupported": "This browser does not support passkeys.",
@@ -9038,6 +9061,8 @@
         "stepUpTitle": "Confirm it is you",
         "stepUpDescription": "Enter your password to manage passkeys.",
         "stepUpDescriptionMfa": "Enter your password and a current 2FA code to manage passkeys.",
+        "stepUpDescriptionCode": "Your passkey is confirmed. Enter the current code from your authenticator app to continue.",
+        "stepUpCodeFailed": "That code did not match. Enter the code your app shows now and try again.",
         "passwordLabel": "Password",
         "codeLabel": "2FA code",
         "stepUpConfirm": "Confirm",
@@ -12616,7 +12641,7 @@
   },
   "providerUnverified": {
     "chip": "New connection",
-    "note": "This provider has not been run against a live account yet. Save your credentials: we check them straight away, and your first real order confirms the full flow. If anything is off, the Ebda Store team sees it immediately and fixes it.",
+    "note": "We do not have a recorded full test of this provider yet. Save your credentials: we check them straight away, and your first real order confirms the full flow. If anything goes wrong, the Ebda Store team is alerted and follows it up with you.",
     "pendingChip": "Pending verification",
     "pendingNote": "You can connect this provider, but it is NOT offered to your customers at checkout yet: Ebda Store cannot confirm its payments until the provider confirms how it notifies us. We switch it on for your store the moment that is confirmed."
   },
@@ -13192,6 +13217,7 @@
       "applied": "Done. You can undo it for 24 hours.",
       "appliedNoUndo": "Done. The undo window has ended.",
       "undone": "I put it back the way it was.",
+      "undoFailed": "I could not undo it. The change is still in place, try again.",
       "stale": "The data changed, this is the new version. Review it before you apply.",
       "untrusted": "This text came from a customer or from a source outside your store.",
       "suggestionMode": "The assistant is in suggestion mode: it prepares the preview but does not apply. Applying opens later.",
@@ -13199,9 +13225,22 @@
       "failed": {
         "forbidden": "Your role does not allow this change. Ask the store owner.",
         "expired": "This preview expired. Ask the assistant to prepare it again.",
+        "off": "This change is no longer made from the chat. Nothing was changed.",
         "killed": "The assistant is paused right now. Nothing was changed.",
         "error": "I could not apply it. Nothing was changed, try again."
-      }
+      },
+      "product": "Product",
+      "priceNow": "Price now: {price}",
+      "variant": "Variant: {title}",
+      "hasVariants": "{count, plural, one {{count} variant} other {{count} variants}}",
+      "rowsCount": "{count, plural, one {{count} row} other {{count} rows}}: scroll to see all of them"
+    },
+    "recent": {
+      "title": "My recent changes with the assistant ({count})",
+      "undo": "Put it back",
+      "left": "You can still undo it for {hours, plural, one {{hours} hour} other {{hours} hours}}",
+      "noUndo": "This change cannot be undone.",
+      "noSummary": "A change you made with the assistant."
     },
     "introDo": "I tell you how to do something, show you the screen and prepare the change as a preview. You review and apply it, and you can undo it.",
     "confirm": {
@@ -13227,6 +13266,7 @@
         "forbidden": "Your role no longer allows this change. Nothing was changed.",
         "expired": "This confirmation expired (15 minutes). Ask the assistant to prepare it again.",
         "used": "This confirmation was already used or is no longer valid. Nothing was changed.",
+        "off": "This change is no longer made from the chat. Nothing was changed.",
         "killed": "The assistant is paused right now. Nothing was changed.",
         "error": "I could not apply it. Nothing was changed, try again."
       }

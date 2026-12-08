@@ -17,7 +17,7 @@ type Row = Record<string, any>;
 const out = vi.hoisted(() => ({
   events: [] as Array<{ name: string; data: any }>,
   mails: [] as Array<{ html: string }>,
-  messages: [] as Array<{ event: string; amount: number }>,
+  messages: [] as Array<{ event: string; amount: { minor: number; currency: string } }>,
   pushes: [] as number[],
   /** what the provider was asked for; an absent amount = all that is left on the payment */
   asked: [] as Array<{ transactionId: string; amount?: number }>,
@@ -69,9 +69,11 @@ vi.mock('../src/services/email-queue.service', () => ({
 }));
 vi.mock('../src/services/notification-dispatcher.service', () => ({
   notificationDispatcher: {
-    dispatch: vi.fn(async (_s: string, event: string, d: { amount: number }) => {
-      out.messages.push({ event, amount: d.amount });
-    }),
+    dispatch: vi.fn(
+      async (_s: string, event: string, d: { amount: { minor: number; currency: string } }) => {
+        out.messages.push({ event, amount: d.amount });
+      }
+    ),
   },
 }));
 vi.mock('../src/services/onesignal.service', () => ({
@@ -384,6 +386,13 @@ async function shop(o: {
     const g = (await call('GET', `/admin/${id}/refund-preview`)).body.data.preview.gateway;
     return [g.available, g.amount, g.unavailableReason, g.alreadyPaidToCustomer];
   };
+  /** the nightly check for refunds above the charge reads this order and finds nothing */
+  const noAlarm = async () =>
+    expect(await op('refundOverchargeSweep', {}), 'nightly check').toMatchObject({
+      scanned: 1,
+      found: 0,
+      errors: [],
+    });
   const complete = (id: string, refundMethod: string) =>
     call('POST', `/admin/${id}/complete`, { refundMethod });
   const listed = async (id: string) =>
@@ -425,7 +434,7 @@ async function shop(o: {
       wallet: want.wallet,
     });
     expect(out.messages, 'WhatsApp / SMS').toEqual([
-      { event: 'refund_processed', amount: all / 100 },
+      { event: 'refund_processed', amount: { minor: all, currency: 'EGP' } },
     ]);
     expect(out.pushes, 'push').toEqual([all]);
     expect(out.mails).toHaveLength(1);
@@ -435,6 +444,7 @@ async function shop(o: {
       expect(html).toContain(`${emailMoney(want.wallet, 'EGP', 'en')} of it went to your wallet`);
     else expect(html).not.toContain('went to your wallet');
     expect(html.includes('payment provider')).toBe(method === 'original' && want.outside > 0);
+    await noAlarm();
   };
   return {
     store,
@@ -452,6 +462,7 @@ async function shop(o: {
     giveBack,
     facts,
     deliver,
+    noAlarm,
   };
 }
 
@@ -498,6 +509,7 @@ describe('a return through the admin routes: one amount everywhere', () => {
     expect(said).toEqual({ outside: 14000, wallet: 0 });
     expect((await s.complete(id, 'original')).status).toBe(200);
     expect(out.asked.map(a => a.amount)).toEqual([14000]);
+    await s.noAlarm();
   });
 
   it('store credit for one line, the card for the other, then the rest from the order page: never more than was paid', async () => {
@@ -513,6 +525,7 @@ describe('a return through the admin routes: one amount everywhere', () => {
     expect(out.asked.map(a => a.amount)).toEqual([7000, 1000, 5000]);
     await expect(refund()).rejects.toThrow();
     expect(out.asked).toHaveLength(3);
+    await s.noAlarm();
   });
 
   it('a claim without a valid amount sends nothing, alerts and is released', async () => {
@@ -685,7 +698,9 @@ describe('a return through the admin routes: one amount everywhere', () => {
       booksWallet: 0,
       wallet: 0,
     });
-    expect(out.messages).toEqual([{ event: 'refund_processed', amount: 30 }]);
+    expect(out.messages).toEqual([
+      { event: 'refund_processed', amount: { minor: 3000, currency: 'EGP' } },
+    ]);
   });
 
   for (const [lines, amount] of [
@@ -735,6 +750,8 @@ describe('a return through the admin routes: one amount everywhere', () => {
         booksWallet: 0,
         wallet: 0,
       });
-      expect(out.messages).toEqual([{ event: 'refund_processed', amount: amount / 100 }]);
+      expect(out.messages).toEqual([
+        { event: 'refund_processed', amount: { minor: amount, currency: 'EGP' } },
+      ]);
     });
 });

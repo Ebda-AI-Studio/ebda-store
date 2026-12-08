@@ -945,6 +945,7 @@ export interface MoneyClient {
     role: string;
     email: string | null;
     phone: string | null;
+    emailVerified?: boolean;
     smsPhoneKey: string | null;
     provenBuyerKey: string | null;
     actorId: string;
@@ -1122,6 +1123,11 @@ export interface MoneyClient {
     windows: Array<{ fromMs: number; toMs: number }>;
     paidOnly?: boolean;
   }): Promise<Array<{ revenue: number; orders: number }>>;
+  /** Units sold per product / variant in each window, grouped in the store's database; the `limit` best sellers, full series each. */
+  analyticsProductDays(a: {
+    windows: Array<{ fromMs: number; toMs: number }>;
+    limit: number;
+  }): Promise<Array<{ productId: string; variantId: string | null; units: number[] }>>;
   analyticsSales(a: {
     startMs: number;
     endMs: number;
@@ -1265,6 +1271,22 @@ export interface MoneyClient {
   orderAnonymize(a: { cutoffMs: number; limit: number }): Promise<{ anonymized: number }>;
   /** Posted debit / credit totals of the store (accounting daily close). */
   trialBalance(): Promise<{ debit: number; credit: number }>;
+  /** Nightly over-charge reconcile: new or changed overshoots come back in `changed` (the job pages P1 for those only). */
+  refundOverchargeSweep(): Promise<{
+    scanned: number;
+    found: number;
+    unchanged: number;
+    changed: Array<{
+      orderId: string;
+      orderNumber: string;
+      level: 'payment' | 'order';
+      overMinor: number;
+      chargedMinor: number;
+      refundedMinor: number;
+    }>;
+    errors: string[];
+    capped: boolean;
+  }>;
   /** Revenue-side GL credits posted since `sinceMs` (accounting period reconciliation). */
   periodGlCredits(a: { sinceMs: number }): Promise<{ total: number }>;
   /** Per-account totals of the counted journal entries in an optional posted-at window (reports, profit-anomaly scan). */
@@ -1864,6 +1886,7 @@ export function makeMoneyClient(
     codReceiptPending: a => call('codReceiptPending', a),
     codReceiptStaleCount: (a, key) => call('codReceiptStaleCount', a, key),
     trialBalance: () => call('trialBalance', {}),
+    refundOverchargeSweep: () => call('refundOverchargeSweep', {}),
     orderStamp: a => call('orderStamp', a),
     orderAnonymize: a => call('orderAnonymize', a),
     lastPaidSales: a => call('lastPaidSales', a),
@@ -1882,6 +1905,7 @@ export function makeMoneyClient(
     analyticsReturnFigures: a => call('analyticsReturnFigures', a),
     analyticsReturnMoney: a => call('analyticsReturnMoney', a),
     analyticsNetRevenueDays: a => call('analyticsNetRevenueDays', a),
+    analyticsProductDays: a => call('analyticsProductDays', a),
     analyticsSales: a => call('analyticsSales', a),
     analyticsItems: a => call('analyticsItems', a),
     analyticsOrdersBy: a => call('analyticsOrdersBy', a),

@@ -1,7 +1,7 @@
 // The store's copies of the foundation guard scripts, exercised in CI: the PR gate runs from the BASE branch, so without these the code would
 // first execute on the PR that follows its merge. Mirrors ebda-foundation test/pr-quality.test.ts.
 // @ts-nocheck
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import {
   mkdtempSync,
@@ -72,8 +72,19 @@ describe('pr-body-check', () => {
     expect(section('## Verified\n<!-- what -->\n', 'Verified')).toBe(''));
 });
 
+// Every temp dir this file makes is removed at the end: thousands of leftover `pq-*` directories filled $TMPDIR on the CI Mac.
+const made: string[] = [];
+const mk = (prefix: string): string => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  made.push(d);
+  return d;
+};
+afterAll(() => {
+  while (made.length) rmSync(made.pop()!, { recursive: true, force: true });
+});
+
 function repo(files: Record<string, string>) {
-  const root = mkdtempSync(join(tmpdir(), 'pq-'));
+  const root = mk('pq-');
   for (const [f, c] of Object.entries(files)) {
     mkdirSync(join(root, f, '..'), { recursive: true });
     writeFileSync(join(root, f), c);
@@ -363,7 +374,7 @@ describe('base-branch enforcement', () => {
         env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined },
       });
     function history(mainCommitsAfterBranch: number) {
-      const d = mkdtempSync(join(tmpdir(), 'mbt-'));
+      const d = mk('mbt-');
       git(d, 'init', '-q', '-b', 'main');
       writeFileSync(join(d, '.pr-quality-baseline.json'), '{"ids":["x|a.ts|1"]}');
       writeFileSync(join(d, 'a.ts'), '1');
@@ -383,7 +394,7 @@ describe('base-branch enforcement', () => {
       return d;
     }
     const build = (d: string, env: Record<string, string> = {}) => {
-      const out = mkdtempSync(join(tmpdir(), 'mbo-'));
+      const out = mk('mbo-');
       spawnSync('bash', [script, d, out], { encoding: 'utf8', env: { ...process.env, ...env } });
       return out;
     };
@@ -394,7 +405,7 @@ describe('base-branch enforcement', () => {
     });
     it('a leftover OUT tree from an earlier job is wiped, never reused', () => {
       const d = history(3);
-      const out = mkdtempSync(join(tmpdir(), 'mbo-'));
+      const out = mk('mbo-');
       writeFileSync(join(out, '.mb-touched'), 'victim-file.ts\n');
       writeFileSync(join(out, '.mb-paths'), 'victim-file.ts\n');
       spawnSync('bash', [script, d, out], {
@@ -454,7 +465,7 @@ describe('base-branch enforcement', () => {
 
 describe('pr-body grace period', () => {
   it('enforceFrom reads the config date; unset or unreadable means enforce now', () => {
-    const f = join(mkdtempSync(join(tmpdir(), 'pqc-')), 'c.json');
+    const f = join(mk('pqc-'), 'c.json');
     writeFileSync(f, '{"bodyCheckEnforceFrom":"2099-01-01"}');
     expect(enforceFrom(f)).toBe(Date.parse('2099-01-01'));
     writeFileSync(f, '{}');
@@ -462,7 +473,7 @@ describe('pr-body grace period', () => {
     expect(enforceFrom(join(tmpdir(), 'does-not-exist.json'))).toBeNull();
   });
   it('CLI: a bad body only warns (exit 0) before the date and fails (exit 1) after it', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pqc-'));
+    const dir = mk('pqc-');
     const run = (date: string) => {
       writeFileSync(join(dir, 'c.json'), JSON.stringify({ bodyCheckEnforceFrom: date }));
       return spawnSync('node', [join(__dirname, '../../.github/pr-quality/pr-body-check.mjs')], {

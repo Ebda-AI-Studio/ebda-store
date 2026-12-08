@@ -65,6 +65,7 @@ describe('registration', () => {
     'analyticsPeriod',
     'analyticsNetRevenue',
     'analyticsNetRevenueDays',
+    'analyticsProductDays',
     'analyticsSales',
     'analyticsItems',
     'analyticsOrdersBy',
@@ -72,6 +73,44 @@ describe('registration', () => {
     'analyticsLowStock',
     'analyticsBuyerIdentities',
   ])('%s is a money op', n => expect(MONEY_OP_NAMES).toContain(n));
+});
+
+describe('analyticsProductDays', () => {
+  const windows = [
+    { fromMs: T0 - 12 * H, toMs: T0 + 12 * H },
+    { fromMs: T0 + 12 * H, toMs: T0 + 36 * H },
+  ];
+  it('sums units per product and window over the revenue orders only; another store gets nothing', () => {
+    const { raw, op, order, item } = rig();
+    order('o1', T0, 'delivered', 'paid', 100, 'u1');
+    order('o2', T0 + H, 'pending', 'unpaid', 100, 'u2'); // phone / COD order: counts
+    order('o3', T0 + D, 'delivered', 'paid', 100, 'u1');
+    order('o4', T0, 'cancelled', 'paid', 100, 'u1');
+    order('o5', T0, 'delivered', 'refunded', 100, 'u1');
+    order('o6', T0, 'delivered', 'paid', 100, 'u1');
+    raw.exec(`UPDATE orders SET deleted_at = ${T0} WHERE id = 'o6'`);
+    for (const [i, o] of ['o1', 'o2', 'o3', 'o4', 'o5', 'o6'].entries())
+      item(`l${i}`, o, 'p1', 2, 10, null);
+    item('v', 'o3', 'p3', 5, 10, null);
+    raw.exec(`UPDATE order_items SET variant_id = 'v1' WHERE id = 'v'`);
+    const rows = op('analyticsProductDays', { windows, limit: 10 });
+    expect(rows).toHaveLength(2);
+    expect(rows).toContainEqual({ productId: 'p1', variantId: null, units: [4, 2] });
+    expect(rows).toContainEqual({ productId: 'p3', variantId: 'v1', units: [0, 5] });
+    expect(op('analyticsProductDays', { windows, limit: 10 }, 's2')).toEqual([]);
+  });
+
+  it('the limit keeps the best sellers of the whole period, each with its complete series', () => {
+    const { op, order, item } = rig();
+    order('o1', T0, 'delivered', 'paid', 100, 'u1');
+    order('o2', T0 + D, 'delivered', 'paid', 100, 'u1');
+    item('a', 'o1', 'p1', 3, 10, null);
+    item('b', 'o2', 'p1', 3, 10, null);
+    item('c', 'o1', 'p2', 5, 10, null);
+    expect(op('analyticsProductDays', { windows, limit: 1 })).toEqual([
+      { productId: 'p1', variantId: null, units: [3, 3] },
+    ]);
+  });
 });
 
 describe('analyticsPeriod', () => {

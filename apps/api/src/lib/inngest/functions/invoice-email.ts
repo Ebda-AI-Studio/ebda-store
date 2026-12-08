@@ -4,6 +4,7 @@ import { storeDb } from '../../repo-factory';
 import { runInStoreCtx } from '../../jobs/store-db';
 import { InvoiceService } from '../../../services/invoice.service';
 import { EmailService } from '../../../services/email.service';
+import { sendUnlessSuppressed } from '../../../services/mail-transport';
 import logger from '../../logger';
 import { maskEmail } from '../../pii-mask';
 import { inngest } from '../client';
@@ -67,10 +68,14 @@ export const invoiceEmail: JobDef = inngest.createFunction(
 
     await step.run('send-email', async () => {
       try {
-        await EmailService.sendInvoice(
-          storeId,
-          { to, orderNumber: order.orderNumber, html },
-          orderLocale
+        await sendUnlessSuppressed(
+          () =>
+            EmailService.sendInvoice(
+              storeId,
+              { to, orderNumber: order.orderNumber, html },
+              orderLocale
+            ),
+          { job: 'invoice-email', storeId, orderId }
         );
       } catch (err) {
         logger.error({ err, orderId, to: maskEmail(to) }, 'Invoice email send failed');

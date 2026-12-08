@@ -455,7 +455,10 @@ describe('Franco questions are answered in Egyptian Arabic (live 2026-12-07: bot
     })) as { choices: Array<{ message: { content: string } }> };
     const sys = (i: Sent) => (i.messages as Array<{ content: string }>)[0]!.content;
     expect(sys(sent[0]!)).toContain('Egyptian Arabic');
-    expect(sys(sent[1]!)).toContain('CRITICAL');
+    // The always-present store-scope rule also says "(CRITICAL)", so a bare 'CRITICAL' proves nothing: assert the retry-only language rule.
+    expect(sys(sent[0]!)).not.toContain('previous answer was in the wrong language');
+    expect(sys(sent[1]!)).toContain('REPLY LANGUAGE (CRITICAL)');
+    expect(sys(sent[1]!)).toContain('your previous answer was in the wrong language');
     expect(sent).toHaveLength(2);
     // the English text is never returned: a plain Arabic sentence (no guide id in this prompt) takes its place, never an empty reply
     expect(raw.choices[0]!.message.content).toContain('مقدرتش');
@@ -730,5 +733,31 @@ describe('round 2: the reply language is decided once from the question (Franco 
       'Dahab store sales yesterday',
     ])
       expect(questionLocale(q, 'ar'), q).toBe('en');
+  });
+});
+
+describe('the empty-reply retry of a model that is not GLM', () => {
+  it('a call with no caller cap is retried with a real cap, never max_tokens 0', async () => {
+    const { guardAssistantAi } = await import('@api/smart-layer/ai-guard');
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i as Sent);
+        return sent.length === 1 ? emptyReply(0) : textReply('ok then, here is the answer.');
+      },
+    };
+    await guardAssistantAi(
+      ai,
+      () => undefined,
+      () => undefined
+    ).run('@cf/meta/llama-3.1-8b-instruct', {
+      messages: [
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: 'how do I change a product photo' },
+      ],
+    });
+    expect(sent).toHaveLength(2);
+    expect(sent[0]!.max_tokens).toBeUndefined();
+    expect(sent[1]!.max_tokens as number).toBeGreaterThan(0);
   });
 });

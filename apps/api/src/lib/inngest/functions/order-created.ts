@@ -238,7 +238,7 @@ export const orderCreated: JobDef = inngest.createFunction(
           customerPhone: guestPhone || undefined,
           customerId: order.customerId ?? undefined,
           orderNumber: order.orderNumber,
-          total: order.total,
+          total: { minor: order.total, currency: order.currency },
           storeId,
           storeName: store?.name ?? storeId,
           locale: emailLocale,
