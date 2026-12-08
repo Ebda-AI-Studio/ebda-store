@@ -402,6 +402,32 @@ describe('AssistantPanel: my recent changes survive a reload and a new chat', ()
 });
 
 describe('AssistantDock', () => {
+  it('the button is only ever in the top bar: none before the bar, in it once it mounts, in the new one when it is replaced', async () => {
+    api.apiGet.mockResolvedValue({ data: { enabled: true } });
+    const page = (bar: string | null) => (
+      <>
+        <AssistantDock storeId="s1" />
+        {bar && (
+          <header key={bar} data-testid={bar}>
+            <div id="assistant-launcher-slot" />
+          </header>
+        )}
+      </>
+    );
+    const button = () => document.querySelectorAll('#assistant-launcher');
+    const { rerender } = render(page(null));
+    await waitFor(() => expect(api.apiGet).toHaveBeenCalled());
+    await act(async () => {});
+    expect(button()).toHaveLength(0);
+    for (const bar of ['first-bar', 'second-bar']) {
+      rerender(page(bar));
+      await waitFor(() => expect(button()).toHaveLength(1));
+      expect(screen.getByTestId(bar).contains(button()[0])).toBe(true);
+    }
+    rerender(page(null));
+    await waitFor(() => expect(button()).toHaveLength(0));
+  });
+
   it('renders nothing when the server says the assistant is off (or the status fails); shows the launcher when on; Ctrl/Cmd+J toggles', async () => {
     api.apiGet.mockResolvedValueOnce({ data: { enabled: false } });
     const off = render(<AssistantDock storeId="s1" />);
@@ -418,7 +444,12 @@ describe('AssistantDock', () => {
     api.apiGet.mockImplementation(async (url: string) =>
       url.endsWith('/status') ? { data: { enabled: true } } : { data: { items: [] } }
     );
-    render(<AssistantDock storeId="s1" />);
+    render(
+      <>
+        <div id="assistant-launcher-slot" />
+        <AssistantDock storeId="s1" />
+      </>
+    );
     const launcher = await screen.findByRole('button', { name: 'title' });
     expect(screen.queryByTestId('assistant-panel')).toBeNull();
     fireEvent.click(launcher);

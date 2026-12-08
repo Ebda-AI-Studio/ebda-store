@@ -7,6 +7,7 @@ import type {
   TurnRow,
 } from '../../../shared/src/foundation/smart-layer/types';
 import { MoneyError, type SyncSql } from './sync-sql';
+import { likeTerm } from '../../../shared/src/search/like-term';
 
 /**
  * The assistant's journal on the StoreDO (Smart Layer plan 4, Ruling SL-STORE-1). Turns, audit rows, previews, applied records,
@@ -419,9 +420,8 @@ const OPS = {
       'sl_decisions',
     ])
       db.run(`DELETE FROM ${t} WHERE store_id = ?`, [storeId]);
-    db.run("DELETE FROM sl_counters WHERE key LIKE ? ESCAPE '\\'", [
-      `%${storeId.replace(/[\\%_]/g, '\\$&')}%`,
-    ]);
+    const k = likeTerm('key', 'contains', storeId);
+    db.run(`DELETE FROM sl_counters WHERE ${k.sql}`, k.params);
   },
   eraseUser(db: SyncSql, [storeId, userId]: [string, string]) {
     for (const t of ['sl_turns', 'sl_audit', 'sl_previews', 'sl_applied', 'sl_approvals'])

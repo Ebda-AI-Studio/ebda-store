@@ -20,7 +20,8 @@ async function load() {
   const entry = `
     export { toRegistryView } from ${JSON.stringify(join(FDN, 'smart-layer/registry-view.ts'))};
     export { helpDoc, chunkHelp, corpusHash } from ${JSON.stringify(join(FDN, 'smart-layer/help.ts'))};
-    export { capabilitySchema } from ${JSON.stringify(join(FDN, 'capability.ts'))};`;
+    export { capabilitySchema } from ${JSON.stringify(join(FDN, 'capability.ts'))};
+    export { BRAND } from ${JSON.stringify(join(ROOT, 'packages/shared/src/brand/index.ts'))};`;
   const r = await build({
     stdin: { contents: entry, resolveDir: ROOT, loader: 'ts' },
     bundle: true,
@@ -46,7 +47,7 @@ const walk = dir =>
     );
 
 export async function buildAssets() {
-  const { toRegistryView, helpDoc, chunkHelp, corpusHash, capabilitySchema } = await load();
+  const { toRegistryView, helpDoc, chunkHelp, corpusHash, capabilitySchema, BRAND } = await load();
   const dir = join(ROOT, 'capabilities');
   const entries = readdirSync(dir)
     .filter(f => f.endsWith('.capability.json'))
@@ -62,7 +63,14 @@ export async function buildAssets() {
     const base = join(ROOT, 'apps/help/content', lang);
     if (!existsSync(base)) continue;
     for (const f of walk(base))
-      docs.push(helpDoc(relative(base, f).replace(/\.mdx$/, ''), lang, readFileSync(f, 'utf8')));
+      docs.push(
+        helpDoc(
+          relative(base, f).replace(/\.mdx$/, ''),
+          lang,
+          // `{{STORE_ZONE}}` in an article is the store zone host (the ONE setting, BRAND.hosts.storeZone)
+          readFileSync(f, 'utf8').replaceAll('{{STORE_ZONE}}', BRAND.hosts.storeZone)
+        )
+      );
   }
   const corpus = {
     hash: await corpusHash(docs),

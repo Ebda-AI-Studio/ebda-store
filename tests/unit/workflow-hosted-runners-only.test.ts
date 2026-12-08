@@ -151,10 +151,11 @@ describe('light jobs route to the light runners, heavy jobs never do (Ruling HOS
     };
     expect(lightLines.map(r => jobAt(r.file, r.line)).sort()).toEqual(
       [
+        'ai-review-request.yml:request',
         'ai-review.yml:classify',
-        'ai-review.yml:fork-gate',
-        'ai-review.yml:manual-pass',
         'ai-review.yml:review',
+        'ai-review.yml:target',
+        'ai-review.yml:verdict',
         'baseline-shrink.yml:shrink',
         'blast-radius.yml:blast-radius',
         'cf-accounts-deploy.yml:deploy',
@@ -201,6 +202,7 @@ describe('light jobs route to the light runners, heavy jobs never do (Ruling HOS
         'ci.yml:lint',
         'ci.yml:merge-queue-gate',
         'ci.yml:notify-failure',
+        'ci.yml:tap-targets-gate',
         'ci.yml:tested-tree',
         'ci.yml:typecheck',
         'ci.yml:unit-gate',
@@ -217,7 +219,7 @@ describe('light jobs route to the light runners, heavy jobs never do (Ruling HOS
   });
   it('no light job takes the heavy lock or a per-job database', () => {
     const ci = fs.readFileSync(path.join(WORKFLOWS, 'ci.yml'), 'utf8');
-    for (const job of ['changes', 'guards', 'unit-gate', 'app-builds']) {
+    for (const job of ['changes', 'guards', 'unit-gate', 'app-builds', 'tap-targets-gate']) {
       const start = ci.indexOf(`\n  ${job}:\n`);
       const next = ci.slice(start + 1).search(/\n  [a-z0-9_-]+:\n/);
       const body = ci.slice(start, next < 0 ? undefined : start + 1 + next);

@@ -87,6 +87,7 @@ export function ActionFooter({
   //     net for a missed refund webhook.
   const {
     showMarkPaid,
+    showPaymentLink,
     showManualMarkPaid,
     showConfirmInstapay,
     showRefundViaProvider,
@@ -121,7 +122,7 @@ export function ActionFooter({
             disabled={isUpdating}
             data-testid="confirm-instapay"
             variant="ghost"
-            className="flex-1 min-w-0 justify-center gap-2 text-center font-semibold"
+            className="flex-1 min-w-fit justify-center gap-2 text-center font-semibold"
           >
             {isUpdating ? '…' : t('confirmInstapay')}
           </Button>
@@ -132,7 +133,7 @@ export function ActionFooter({
             onClick={() => onStatusChange(nextStatus)}
             disabled={isUpdating}
             variant="ghost"
-            className="flex-1 min-w-0 justify-center gap-2 text-center font-semibold"
+            className="flex-1 min-w-fit justify-center gap-2 text-center font-semibold"
           >
             {isUpdating ? (
               '…'
@@ -161,7 +162,7 @@ export function ActionFooter({
             order already has one (WhatsApp-origin orders mint a link
             at creation), otherwise open the issue-new modal. Picks the
             most recent non-paid Payment row with a usable URL. */}
-        {showMarkPaid && (
+        {showPaymentLink && (
           <PaymentLinkButton
             storeId={storeId}
             orderId={order.id}
@@ -184,7 +185,7 @@ export function ActionFooter({
             onClick={onMarkPaid}
             disabled={isUpdating}
             variant="outline"
-            className="flex-1 min-w-0 justify-center gap-2 text-center font-semibold"
+            className="flex-1 min-w-fit justify-center gap-2 text-center font-semibold"
           >
             <svg
               className="h-4 w-4 shrink-0"
@@ -203,6 +204,9 @@ export function ActionFooter({
             <span className="min-w-0">{t('markPaid')}</span>
           </Button>
         )}
+        {/* The menu opens over the bar's first row on a phone: it needs a solid ground. `bg-card` is solid in both themes;
+            `popover` is no colour of this app, so a popover background class painted nothing and the page showed through
+            (tests/unit/no-missing-theme-colours.test.ts). */}
         <div className="relative ms-auto" ref={menuRef}>
           <Button
             type="button"
@@ -226,7 +230,7 @@ export function ActionFooter({
           <div
             role="menu"
             hidden={!menuOpen}
-            className="absolute end-0 bottom-full mb-2 w-64 overflow-hidden rounded-md border border-border bg-popover py-1 shadow-md"
+            className="absolute end-0 bottom-full mb-2 w-64 overflow-hidden rounded-md border border-border bg-card py-1 shadow-md"
           >
             {menuOpen && (
               <button
