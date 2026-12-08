@@ -264,8 +264,8 @@ async function toCart(page: Page) {
   await expect(page).toHaveURL(/\/cart$/);
 }
 
-/** From the open cart to the choice of payment, as one shopper with an address in Cairo. */
-async function toPayment(page: Page, name: string, phone: string) {
+/** From the open cart to the filled-in address of one shopper in Cairo. */
+async function toAddress(page: Page, name: string, phone: string) {
   await page
     .getByRole('link', { name: /إتمام|الدفع/ })
     .first()
@@ -281,7 +281,14 @@ async function toPayment(page: Page, name: string, phone: string) {
   await pick(page, 'المنطقة', 'المعادي');
   await page.locator('input[autocomplete="address-line1"]').fill('Test Street');
   await page.getByLabel(/رقم المبنى/).fill('12');
-  await page.getByRole('button', { name: 'المتابعة للدفع' }).click();
+}
+
+const goOnToPayment = (page: Page) => page.getByRole('button', { name: 'المتابعة للدفع' }).click();
+
+/** From the open cart to the choice of payment. */
+async function toPayment(page: Page, name: string, phone: string) {
+  await toAddress(page, name, phone);
+  await goOnToPayment(page);
 }
 
 /** Another shopper with a phone of their own, on the page of the product. */
@@ -514,12 +521,18 @@ test('the product page, the cart, the checkout and the order show the same deliv
       shown
     )
   );
-  await toPayment(page, 'Laila', '01155555555');
-  await expect(page.getByRole('main'), 'the checkout shows the delivery price').toContainText(
+  // two answers of the server: one for the typed address, and the quote of the whole order beside the payment
+  await toAddress(page, 'Laila', '01155555555');
+  await expect(page.getByRole('main'), 'the address step shows the delivery price').toContainText(
     egp(45, 'الشحن'),
     shown
   );
+  await goOnToPayment(page);
   await page.locator('input[name=paymentMethod][value=cod]').check();
+  await expect(page.getByRole('main'), 'the payment step shows the delivery price').toContainText(
+    egp(45, 'الشحن'),
+    shown
+  );
   await page.getByRole('button', { name: /^تأكيد الطلب · 345(\.00)? / }).click();
   await expect(page).toHaveURL(/\/checkout\/success/);
   await expect(page.getByRole('region', { name: 'فاتورة الطلب' })).toContainText(
