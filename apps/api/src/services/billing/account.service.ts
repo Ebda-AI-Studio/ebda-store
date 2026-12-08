@@ -709,11 +709,18 @@ function paymentDueAt(sub: {
 }
 
 /**
+ * Ruling RECEIPT-PERIOD-START-1: the most waiting days a merchant pays for. A longer wait is our own slowness and costs the
+ * merchant nothing; it also keeps every new period (a month or more) from being over at the approval.
+ */
+const MAX_PAID_WAITING_DAYS = 7;
+
+/**
  * Where a manually paid period starts (audit M2): never before the time the store
  * already has. Paying early (reminders start 7 days ahead) starts at the current period
  * end; paying during the trial starts at the trial end; paying late, or from canceled,
  * starts now. Ruling RECEIPT-PERIOD-START-1: `stayedOpen` (`receiptWaitedOpen`) = the store was open while the receipt
- * waited, so a late period starts at the old due date and the waiting days are paid days. Pure: unit-tested and mutation-checked.
+ * waited, so a late period starts at the old due date and the waiting days are paid days, at most MAX_PAID_WAITING_DAYS of them.
+ * Pure: unit-tested and mutation-checked.
  */
 export function manualPeriodFor(
   sub: {
@@ -729,7 +736,8 @@ export function manualPeriodFor(
   let start = now;
   const dueAt = sub && paymentDueAt(sub);
   if (stayedOpen && dueAt && dueAt <= now) {
-    start = dueAt;
+    const earliest = addDays(now, -MAX_PAID_WAITING_DAYS);
+    start = dueAt > earliest ? dueAt : earliest;
   } else if (sub?.status === 'trialing' && sub.trialEndsAt && sub.trialEndsAt > now) {
     start = sub.trialEndsAt;
   } else if (
@@ -1489,7 +1497,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       periodRule: explicit
         ? 'operator_override'
         : stayedOpen
-          ? 'current_end (receipt waited, store open)'
+          ? `max(current_end, now - ${MAX_PAID_WAITING_DAYS} days) (receipt waited, store open)`
           : 'max(now, current_end)',
       previousPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,
       previousStatus: sub?.status ?? null,

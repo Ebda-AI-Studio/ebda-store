@@ -351,23 +351,38 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
       return { start: row.current_period_start, end: row.current_period_end, queued };
     }
 
-    it('10 held days are paid days: the month starts at the old due date, and so does the next reminder', async () => {
-      const s = await shop(10);
-      const got = await approve(s, await receipt(s.id, { sentAt: ago(9) }));
-      expect([got.start, got.end]).toEqual([ago(10).getTime(), plus(ago(10), 1)]);
-      expect(got.queued.receiptHold).toBe('keeps_open');
-      const row = { status: 'active', trialEndsAt: null, currentPeriodEnd: new Date(got.end) };
-      expect(reminderDueAt(row)!.getTime()).toBe(plus(ago(10), 1));
-    });
+    it.each([
+      [3, 3],
+      [7, 7],
+      [8, 7],
+      [40, 7],
+    ])(
+      'approved %i days after the due date: %i waiting days are paid days, and the next reminder follows',
+      async (waited, paid) => {
+        const s = await shop(waited);
+        const got = await approve(s, await receipt(s.id, { sentAt: ago(waited) }));
+        expect([got.start, got.end]).toEqual([ago(paid).getTime(), plus(ago(paid), 1)]);
+        expect(got.end).toBeGreaterThan(NOW.getTime());
+        expect(got.queued.receiptHold).toBe('keeps_open');
+        const row = { status: 'active', trialEndsAt: null, currentPeriodEnd: new Date(got.end) };
+        expect(reminderDueAt(row)!.getTime()).toBe(plus(ago(paid), 1));
+      }
+    );
 
     it('rejected twice, then approved while still open: the old due date', async () => {
-      const s = await shop(10);
+      const s = await shop(5);
       for (let i = 0; i < 2; i++) await reject(s.id, (await receipt(s.id)).claimId);
       const told = out.effects.filter(x => x.kind === 'payment_rejected');
       expect(told.map(x => x.last)).toEqual([false, true]);
       const got = await approve(s, await receipt(s.id));
-      expect(got.start).toBe(ago(10).getTime());
+      expect(got.start).toBe(ago(5).getTime());
       expect(got.queued.receiptHold).toBe('no_more_time');
+    });
+
+    it('rejected twice over a long wait, then approved while still open: 7 days before the approval', async () => {
+      const s = await shop(12);
+      for (let i = 0; i < 2; i++) await reject(s.id, (await receipt(s.id)).claimId);
+      expect((await approve(s, await receipt(s.id))).start).toBe(ago(7).getTime());
     });
 
     it('paused, then approved: the approval', async () => {
@@ -383,17 +398,23 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
       expect((await approve(s, await receipt(s.id))).start).toBe(ahead(5).getTime());
     });
 
-    it('a yearly plan: one year from the old due date', async () => {
-      const s = await shop(10);
-      const r = await receipt(s.id);
-      await run(
-        "UPDATE manual_payment_claims SET billing_interval = 'yearly', amount_minor = ?1 WHERE id = ?2",
-        PLAN.priceYearlyMinor,
-        r.claimId
-      );
-      const got = await approve(s, r, 'yearly');
-      expect([got.start, got.end]).toEqual([ago(10).getTime(), plus(ago(10), 12)]);
-    });
+    it.each([
+      [5, 5],
+      [40, 7],
+    ])(
+      'a yearly plan approved after %i days: one year, %i of them waiting days',
+      async (waited, paid) => {
+        const s = await shop(waited);
+        const r = await receipt(s.id);
+        await run(
+          "UPDATE manual_payment_claims SET billing_interval = 'yearly', amount_minor = ?1 WHERE id = ?2",
+          PLAN.priceYearlyMinor,
+          r.claimId
+        );
+        const got = await approve(s, r, 'yearly');
+        expect([got.start, got.end]).toEqual([ago(paid).getTime(), plus(ago(paid), 12)]);
+      }
+    );
 
     it('no receipt waits: a late payment recorded by hand starts now, as before', async () => {
       const s = await shop(2);
