@@ -326,46 +326,28 @@ describe('the owner gets one mail for every new order', () => {
 
   it('the start of the mail was lost: the hourly check of the shop sends it, and a second check sends nothing more', async () => {
     const shop = await newShop('lost-start');
-    const o = await buy(shop, 'instapay', { noStart: true });
-    const at = Date.now() - 20 * 60_000;
-    const wrote = await e.STORE_DO.get(e.STORE_DO.idFromName(shop.id)).mutate(shop.id, {
-      ops: [
-        {
-          model: 'Payment',
-          op: 'create',
-          args: {
-            data: {
-              id: crypto.randomUUID(),
-              orderId: o.id,
-              provider: 'instapay',
-              amount: o.total,
-              currency: 'EGP',
-              createdAt: at,
-              updatedAt: at,
-            },
-          },
-        },
-      ],
-    });
-    expect(wrote.ok, JSON.stringify(wrote)).toBe(true);
-    const check = (n: number) =>
-      e.JOBS_WORKFLOW.create({
-        id: `nom-check-${n}-${shop.id}`,
-        params: {
-          fn: 'order-created-stuck-sweep',
-          event: {
-            name: 'inngest/scheduled.timer',
-            id: `nom-check-${n}`,
-            data: { alarm: true, storeId: shop.id },
-          },
-        },
-      });
+    const o = await buyWithoutStart(shop);
     expect(await about(shop, o)).toHaveLength(0);
-    await check(1);
+    await hourlyCheck(shop, 1);
     await mailFor(shop, o);
-    await check(2);
+    await hourlyCheck(shop, 2);
     await sleep(5000);
     expect(await about(shop, o)).toHaveLength(1);
+  }, 90_000);
+
+  it('a shop from before this mail existed: switching it on never mails the orders that were already there, only the next ones', async () => {
+    const shop = await newShop('older-shop');
+    await setting(shop, { emailMeNewOrders: false });
+    // no run ever started for this order, as for every order placed before the deploy
+    const old = await buyWithoutStart(shop);
+    await setting(shop, { emailMeNewOrders: true });
+    const next = await buyWithoutStart(shop);
+    await hourlyCheck(shop, 1);
+    await mailFor(shop, next);
+    await hourlyCheck(shop, 2);
+    await sleep(5000);
+    expect(await about(shop, old)).toHaveLength(0);
+    expect(await about(shop, next)).toHaveLength(1);
   }, 90_000);
 
   it('an owner address that is not confirmed gets nothing, the order is taken', async () => {
@@ -419,6 +401,46 @@ describe('the owner gets one mail for every new order', () => {
     120_000
   );
 });
+
+/** An order whose mail job was never started, with its payment 20 minutes old: what the hourly check looks for. */
+async function buyWithoutStart(shop: Shop): Promise<Order> {
+  const o = await buy(shop, 'instapay', { noStart: true });
+  const at = Date.now() - 20 * 60_000;
+  const wrote = await e.STORE_DO.get(e.STORE_DO.idFromName(shop.id)).mutate(shop.id, {
+    ops: [
+      {
+        model: 'Payment',
+        op: 'create',
+        args: {
+          data: {
+            id: crypto.randomUUID(),
+            orderId: o.id,
+            provider: 'instapay',
+            amount: o.total,
+            currency: 'EGP',
+            createdAt: at,
+            updatedAt: at,
+          },
+        },
+      },
+    ],
+  });
+  expect(wrote.ok, JSON.stringify(wrote)).toBe(true);
+  return o;
+}
+
+const hourlyCheck = (shop: Shop, n: number) =>
+  e.JOBS_WORKFLOW.create({
+    id: `nom-check-${n}-${shop.id}`,
+    params: {
+      fn: 'order-created-stuck-sweep',
+      event: {
+        name: 'inngest/scheduled.timer',
+        id: `nom-check-${n}`,
+        data: { alarm: true, storeId: shop.id },
+      },
+    },
+  });
 
 /** The settings save of the admin (PUT /stores/:id, merged on the server). */
 async function setting(shop: Shop, settings: Record<string, unknown>): Promise<void> {

@@ -196,7 +196,8 @@ export async function handleOrderCreatedStuckSweep(
 /**
  * The owner's new-order mail for a cash or InstaPay order whose start event was lost (the re-send below sees paid orders only, and
  * these are paid later). No state is needed: the order id is the run id, so an order that already had its run starts nothing.
- * Six hours back is enough for an hourly tick and never reaches old orders.
+ * Six hours back is enough for an hourly tick. An order from before the owner switched the mail on (so every order from before
+ * this job existed) starts a run that sends nothing: `emailMeNewOrdersSince` in lib/owner-new-order-mail.ts.
  */
 async function restartOwnerMails(
   step: SweepStep,

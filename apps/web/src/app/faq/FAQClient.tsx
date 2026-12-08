@@ -277,7 +277,7 @@ export default function FAQClient({ storeFaqs = [], storeHowtos = [] }: FAQClien
           >
             {t('Contact Us', 'تواصل معنا')}
             <svg
-              className="h-4 w-4"
+              className="h-4 w-4 rtl:-scale-x-100"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"

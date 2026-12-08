@@ -55,6 +55,7 @@ import {
   NEW_STORE_LAYOUT_SETTINGS,
   getLook,
   LOOK_OWNED_THEME_KEYS,
+  clientSettingsPatch,
   stripServerOwnedSettings,
   isRetiredTemplate,
   normalizeLegacyTemplate,
@@ -922,18 +923,19 @@ export class StoreService {
         ? (data.settings as Record<string, unknown>)
         : undefined;
     const onDo = incoming ? await storeWritesToDo(storeId) : false;
-    const atomicPatch = incoming && !onDo ? stripServerOwnedSettings(incoming) : undefined;
+    const settingsSet = incoming ? clientSettingsPatch(store.settings, incoming) : undefined;
+    const atomicPatch = onDo ? undefined : settingsSet;
 
     const updatedStore = await updateStoreThrough(storeId, async tx => {
       const mergedSettings = incoming && !onDo ? undefined : data.settings; // an incoming object is written by the atomic path
       const write = (args: Parameters<typeof tx.store.update>[0]) => {
-        if (!incoming || !onDo) return tx.store.update(args);
+        if (!settingsSet || !onDo) return tx.store.update(args);
         // BE:F-2: a DO store merges ONLY the sent keys inside the DO (StoreDO `patchSettings`), never a read-merge-write here.
         const fields: Record<string, unknown> = { ...(args.data as Record<string, unknown>) };
         delete fields.settings;
         return storePatchOnDo(
           storeId,
-          { fields, json: { settings: { set: stripServerOwnedSettings(incoming) } } },
+          { fields, json: { settings: { set: settingsSet } } },
           { include: { owner: true } }
         );
       };
@@ -1939,7 +1941,7 @@ export class StoreService {
       if (parts.social) json.socialLinks = { set: parts.social.set, remove: parts.social.remove };
       if (parts.settings && typeof parts.settings === 'object' && !Array.isArray(parts.settings))
         json.settings = {
-          set: stripServerOwnedSettings(parts.settings as Record<string, unknown>),
+          set: clientSettingsPatch(before.settings, parts.settings as Record<string, unknown>),
         };
       if (contactPatch)
         json.settings = { ...(json.settings ?? {}), merge: { contact: contactPatch } };

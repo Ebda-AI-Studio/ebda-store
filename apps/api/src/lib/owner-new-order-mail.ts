@@ -70,7 +70,12 @@ export async function sendOwnerNewOrderMail(args: {
   });
   if (!order) throw new Error(`Order ${orderId} not found`);
   if (order.status === 'cancelled') return { sent: false };
-  if (Date.now() - new Date(order.createdAt).getTime() > MAX_AGE_MS) return { sent: false };
+  const placedAt = new Date(order.createdAt).getTime();
+  if (Date.now() - placedAt > MAX_AGE_MS) return { sent: false };
+  // Only orders placed since the switch was turned on (clientSettingsPatch). No moment = on since the shop was made, so there is
+  // no older order. Without this, switching on would mail the orders of the hours before (the hourly check, a late "paid").
+  const since = settings.emailMeNewOrdersSince;
+  if (typeof since === 'string' && placedAt < Date.parse(since)) return { sent: false };
 
   // The address lives only in the identity service. The store record's `owner` relation carries the name and the address but
   // not `status` / `emailVerified` on a Durable Object store, so the account itself is asked.
