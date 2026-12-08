@@ -22,7 +22,7 @@ import { sha256Hex } from '@ebda/shared/smart-layer';
 import { featureService } from '../../services/feature.service';
 import { readInStoreContext } from '../../lib/store-scoped-read';
 import { storeDb } from '../../lib/repo-factory';
-import { CAMPAIGN_MAX_SCHEDULE_DAYS } from '@ebda/shared';
+import { CAMPAIGN_MAX_SCHEDULE_DAYS, pushBroadcastTooLong } from '@ebda/shared';
 import { maskEmail, maskPhone } from '../../lib/pii-mask';
 import {
   CAMPAIGN_LIST_SELECT,
@@ -404,6 +404,10 @@ const pushBroadcast = change<PushArgs>({
     if (!(st as { configured: boolean }).configured)
       throw new Error('Push notifications are not available yet.');
     if (a.url && !/^https:\/\//i.test(a.url)) throw new Error('The link must start with https://');
+    if (pushBroadcastTooLong(a))
+      throw new Error(
+        'This notification is too long for phones and browsers to accept. Shorten the text (Arabic letters count double, and the Arabic text is sent twice).'
+      );
     return {
       summary: pair(
         'هبعت الإشعار ده لكل عميل وافق على الإشعارات في متجرك، بالنص ده بالظبط. مينفعش أرجّعه بعد ما يتبعت.',
