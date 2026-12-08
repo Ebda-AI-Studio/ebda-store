@@ -54,7 +54,7 @@ export function ConnectionLine({ state, as }: { state: ConnectionLineState; as: 
   return (
     <div
       data-testid="connection-bar"
-      className="fixed inset-x-4 top-[calc(env(safe-area-inset-top,0px)+4.5rem)] z-[90] mx-auto flex max-w-lg items-center justify-between gap-3 rounded-md bg-card p-2 ps-4 shadow-lg ring-1 ring-border"
+      className="fixed inset-x-4 top-[calc(env(safe-area-inset-top,0px)+4.5rem)] z-[90] mx-auto flex max-w-lg items-center justify-between gap-3 rounded-md bg-card p-2 ps-4 shadow-md ring-1 ring-border"
     >
       <p role="status" className="text-balance text-sm font-medium text-foreground">
         {t('line')}
