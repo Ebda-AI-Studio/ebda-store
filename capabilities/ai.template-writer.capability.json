@@ -14,7 +14,7 @@
   "roles": ["owner", "super_admin"],
   "policy": "confirm",
   "undo": {
-    "class": "compensating",
+    "class": "unclassified",
     "note": "withdraw/edit resubmit (Meta supports edit)"
   },
   "helpArticle": null,

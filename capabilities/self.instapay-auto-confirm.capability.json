@@ -14,7 +14,7 @@
   "roles": ["owner", "super_admin"],
   "policy": "confirm",
   "undo": {
-    "class": "compensating",
+    "class": "unclassified",
     "note": "revert: not-received puts plan back to unpaid with 48 h grace"
   },
   "helpArticle": null,

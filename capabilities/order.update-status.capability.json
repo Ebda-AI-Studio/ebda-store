@@ -13,7 +13,7 @@
   "roles": ["owner", "staff", "super_admin"],
   "policy": "confirm",
   "undo": {
-    "class": "compensating",
+    "class": "unclassified",
     "note": "limited: transitions only forward (shipped -> processing allowed)"
   },
   "helpArticle": "orders-and-cod",
