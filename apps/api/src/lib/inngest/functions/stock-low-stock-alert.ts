@@ -12,6 +12,7 @@ import {
 import { EmailService } from '../../../services/email.service';
 import { sendUnlessSuppressed } from '../../../services/mail-transport';
 import { featureService } from '../../../services/feature.service';
+import { stockScanGate } from '../../../services/inventory/stock-scan-gate';
 import { config } from '../../../config';
 import { buildInventoryLowEvents } from '../../../services/webhook-events';
 import type { LowStockAlertItem } from '../../../services/email-templates/low-stock-alert';
@@ -215,16 +216,12 @@ export const stockLowStockAlertOnDemand: JobDef = inngest.createFunction(
 
     logger.info({ storeId, requestedBy }, 'stock-low-stock-alert-on-demand: starting');
 
-    // Feature gate — skip when inventory.stock_alerts is disabled.
-    const enabled = await step.run('check-feature', () =>
-      featureService.isFeatureEnabled(storeId, 'inventory.stock_alerts')
-    );
-    if (!enabled) {
-      logger.info(
-        { storeId },
-        'stock-low-stock-alert-on-demand: inventory.stock_alerts disabled, skipping'
-      );
-      return { skipped: true, reason: 'feature_disabled', feature: 'inventory.stock_alerts' };
+    // The rule the "scan now" route asked, asked again: the plan can change between the press and the run.
+    const gate = await step.run('check-feature', () => stockScanGate(storeId, 'low-stock'));
+    if (!gate.allowed) {
+      const { reason, feature, plan } = gate;
+      logger.info({ storeId, reason, feature, plan }, 'stock-low-stock-alert-on-demand: skipping');
+      return { skipped: true, reason, feature, plan };
     }
 
     const scanResult = await step.run(`scan-${storeId}`, () => runLowStockScan(storeId));

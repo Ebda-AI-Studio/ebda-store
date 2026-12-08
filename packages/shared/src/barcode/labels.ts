@@ -397,8 +397,10 @@ export type ShapePrintability = {
 
 /**
  * Can `shape` print on `preset` for this item? Runs the real layout (same `printable` rule as the
- * preview). When it cannot, searches upward for the shortest label height that works; a
- * continuous roll grows to fit, so more height never helps there (minHeightMm = null).
+ * preview). When it cannot, finds the shortest label height that works; a continuous roll grows
+ * to fit, so more height never helps there (minHeightMm = null). The picker asks this for every
+ * style on every change, so the height is bisected (a style that prints at one height prints at
+ * every larger one): at most 10 layouts per style. Trying each step took up to 6,450 per change.
  */
 export function shapePrintability(
   preset: LabelPreset,
@@ -409,11 +411,18 @@ export function shapePrintability(
   const s = { ...settings, shape };
   if (layoutLabel(preset, item, s).printable) return { printable: true, minHeightMm: null };
   if (preset.continuous) return { printable: false, minHeightMm: null };
-  for (let h = preset.heightMm + 0.5; h <= 150; h += 0.5) {
-    if (layoutLabel({ ...preset, heightMm: h }, item, s).printable)
-      return { printable: false, minHeightMm: h };
+  const heightAt = (step: number) => preset.heightMm + step * 0.5;
+  const fits = (step: number) =>
+    layoutLabel({ ...preset, heightMm: heightAt(step) }, item, s).printable;
+  let no = 0;
+  let yes = Math.floor((150 - preset.heightMm) / 0.5);
+  if (yes < 1 || !fits(yes)) return { printable: false, minHeightMm: null };
+  while (yes - no > 1) {
+    const mid = (no + yes) >> 1;
+    if (fits(mid)) yes = mid;
+    else no = mid;
   }
-  return { printable: false, minHeightMm: null };
+  return { printable: false, minHeightMm: heightAt(yes) };
 }
 
 /** Left/top of cell `index` (0-based, row-major) on an A4 sheet preset, mm. */

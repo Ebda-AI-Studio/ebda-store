@@ -31,6 +31,13 @@ describe('STORE-QA-17 audit viewer never prints raw keys', () => {
       expect(auditActionLabel(key, tEn)).not.toMatch(/[_.]/);
     }
   );
+  // audit.platform_viewed is written when the AUDIT LOG is opened; STORE_ACCESS only when a super admin CHANGES something.
+  it('says what really happened', () => {
+    expect(auditActionLabel('audit.platform_viewed', tEn)).toBe('Opened the audit log');
+    expect(auditActionLabel('audit.platform_viewed', tAr)).toContain('سجل التدقيق');
+    expect(auditActionLabel('STORE_ACCESS', tEn)).toContain('changed something');
+    expect(auditActionLabel('STORE_ACCESS', tAr)).toContain('غيّر');
+  });
   it('unknown keys fall back to the generic label, entity too', () => {
     expect(auditActionLabel('some.new_thing', tAr)).toBe(ar.audit.actionOther);
     expect(auditEntityLabel('zzz', tAr)).toBe(ar.audit.entityOther);

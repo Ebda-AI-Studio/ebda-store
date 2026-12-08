@@ -6,6 +6,8 @@ import { AdminLayout } from '@/components/AdminLayout';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPost } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { useFeatures } from '@/hooks/useFeatures';
+import { isScanRefusal } from '@/hooks/useQueuedScan';
 import { useToast } from '@ebda/ui';
 import { formatPrice } from '@/lib/format';
 
@@ -44,7 +46,12 @@ export default function StockDashboardPage() {
   const t = useT('stock.dashboard');
   const tc = useT('common');
   const { user } = useAuth();
-  const canScan = user?.role === 'store_admin' || user?.role === 'super_admin';
+  const { isEnabled, isLoading: featuresLoading } = useFeatures();
+  // Low-stock alerts are not in every plan: no button for a check that would never send the email.
+  const canScan =
+    (user?.role === 'store_admin' || user?.role === 'super_admin') &&
+    !featuresLoading &&
+    isEnabled('inventory.stock_alerts');
   const { success: toastSuccess, error: toastError, info: toastInfo } = useToast();
   const [lowStockScanning, setLowStockScanning] = useState(false);
 
@@ -59,8 +66,7 @@ export default function StockDashboardPage() {
       {}
     );
     setLowStockScanning(false);
-    // The hourly limit is not a failure (same as useQueuedScan).
-    if (apiError?.code === 'RATE_LIMITED') toastInfo(apiError.message);
+    if (apiError && isScanRefusal(apiError)) toastInfo(apiError.message);
     else if (apiError) toastError(t('lowStockScanFailed'), apiError.message || '');
     else toastSuccess(t('lowStockScanQueued'));
   }

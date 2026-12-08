@@ -28,13 +28,13 @@ import { requireFeature } from '../middleware/feature-gate';
 import { createPoFromSuggestion } from '../services/accounting/purchase-order.service';
 import { createClearanceCouponFromFlag } from '../services/accounting/deadstock-scan.service';
 import { acknowledgeProfitAnomaly } from '../services/accounting/profit-anomaly.service';
-import { inngest } from '../lib/inngest/client';
 import { runInStoreCtx } from '../lib/jobs/store-db';
-import { createScanNowLimiter } from '../middleware/scan-now-limiter';
+import { stockScanNow } from '../middleware/stock-scan-now';
+import { stockScanGate } from '../services/inventory/stock-scan-gate';
 
-const reorderScanLimiter = createScanNowLimiter('reorder');
-const lowStockScanLimiter = createScanNowLimiter('low-stock');
-const deadstockScanLimiter = createScanNowLimiter('deadstock');
+const reorderScan = stockScanNow('reorder');
+const lowStockScan = stockScanNow('low-stock');
+const deadstockScan = stockScanNow('deadstock');
 
 const router = Router({ mergeParams: true });
 
@@ -97,8 +97,13 @@ router.get(
           db.reorderSuggestion.count({ where }),
         ]);
       });
+      // The screen shows "Re-scan now" only when the rule the scan itself asks says yes.
+      const scan = await stockScanGate(req.params.storeId, 'reorder');
 
-      res.json({ success: true, data: { data: items, meta: pageMeta(page, perPage, total) } });
+      res.json({
+        success: true,
+        data: { data: items, meta: pageMeta(page, perPage, total), scanAvailable: scan.allowed },
+      });
     } catch (err) {
       next(err);
     }
@@ -203,9 +208,16 @@ router.get(
         ])
       );
 
+      const scan = await stockScanGate(req.params.storeId, 'deadstock');
+
       res.json({
         success: true,
-        data: { data: items, meta: pageMeta(page, perPage, total), valueUnknownCount },
+        data: {
+          data: items,
+          meta: pageMeta(page, perPage, total),
+          valueUnknownCount,
+          scanAvailable: scan.allowed,
+        },
       });
     } catch (err) {
       next(err);
@@ -349,18 +361,9 @@ router.post(
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
-  reorderScanLimiter,
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      await inngest.send({
-        name: 'stock/reorder-scan-requested',
-        data: { storeId: req.params.storeId, requestedBy: req.user?.userId },
-      });
-      res.status(202).json({ data: { queued: true } });
-    } catch (err) {
-      next(err);
-    }
-  }
+  reorderScan.allowed,
+  reorderScan.limiter,
+  reorderScan.start
 );
 
 // ─── POST /:storeId/stock/low-stock-scan/run-now ─────────────────────────────
@@ -378,18 +381,9 @@ router.post(
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
-  lowStockScanLimiter,
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      await inngest.send({
-        name: 'stock/low-stock-scan-requested',
-        data: { storeId: req.params.storeId, requestedBy: req.user?.userId },
-      });
-      res.status(202).json({ data: { queued: true } });
-    } catch (err) {
-      next(err);
-    }
-  }
+  lowStockScan.allowed,
+  lowStockScan.limiter,
+  lowStockScan.start
 );
 
 // ─── POST /:storeId/stock/deadstock-scan/run-now ─────────────────────────────
@@ -400,18 +394,9 @@ router.post(
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
-  deadstockScanLimiter,
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      await inngest.send({
-        name: 'stock/deadstock-scan-requested',
-        data: { storeId: req.params.storeId, requestedBy: req.user?.userId },
-      });
-      res.status(202).json({ data: { queued: true } });
-    } catch (err) {
-      next(err);
-    }
-  }
+  deadstockScan.allowed,
+  deadstockScan.limiter,
+  deadstockScan.start
 );
 
 export default router;

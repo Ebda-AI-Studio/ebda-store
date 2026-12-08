@@ -11,8 +11,9 @@ const AGAIN_LATER = {
 /**
  * "Scan now" budget: one on-demand stock scan per scan kind per store per hour. A scan goes over the whole catalogue (and the
  * reorder one asks the AI for reasons), so the owner's button is limited; super_admin (the override) is not. Mount it AFTER
- * requireStoreAccess: a refused caller must never use up the hour of a store that is not theirs. Skipped under vitest like every
- * limiter here (a test that needs a 429 passes its own `skip`). A counter failure fails OPEN: a scan is safe to run twice.
+ * requireStoreAccess and the plan check: a refused call must never use up the hour (and a scan that could not start gives it back,
+ * stock-scan-now.ts). Skipped under vitest like every limiter here (a test that needs a 429 passes its own `skip`). A counter
+ * failure fails OPEN: a scan is safe to run twice.
  */
 export function createScanNowLimiter(
   kind: 'reorder' | 'low-stock' | 'deadstock',

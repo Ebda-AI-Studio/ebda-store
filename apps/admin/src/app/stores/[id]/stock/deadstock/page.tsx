@@ -157,7 +157,9 @@ export default function DeadstockPage() {
   const t = useT('stock.deadstock');
   const tc = useT('common');
   const { user } = useAuth();
-  const canScan = user?.role === 'store_admin' || user?.role === 'super_admin';
+  // The API says whether this shop's plan has the check (the same rule the check itself asks).
+  const [scanAvailable, setScanAvailable] = useState(false);
+  const canScan = scanAvailable && (user?.role === 'store_admin' || user?.role === 'super_admin');
 
   const [items, setItems] = useState<DeadStockFlag[]>([]);
   const [meta, setMeta] = useState<ListMeta | null>(null);
@@ -174,6 +176,7 @@ export default function DeadstockPage() {
         data: DeadStockFlag[];
         meta: ListMeta;
         valueUnknownCount?: number;
+        scanAvailable?: boolean;
       }>(`/api/v1/stores/${storeId}/stock/deadstock-flags?status=open&page=${page}&perPage=20`);
       setLoading(false);
       if (apiError) {
@@ -183,6 +186,7 @@ export default function DeadstockPage() {
       if (data) {
         setItems(data.data);
         setMeta(data.meta);
+        setScanAvailable(data.scanAvailable === true);
         setValueUnknownCount(data.valueUnknownCount ?? 0);
         if (data.data.length > 0) {
           setLastScanned(data.data[0].scannedAt);

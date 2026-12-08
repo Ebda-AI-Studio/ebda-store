@@ -100,6 +100,38 @@ describe('tile layout is stable across states', () => {
 });
 
 describe('printability per style for the current label', () => {
+  // Trying every 0.5 mm step took up to 6,450 layouts per change of the settings; the answer must stay exactly the same.
+  it.each(['2000000000015', 'SKU-LONG-BARCODE-0001'])(
+    'finds the same height as trying every step, with at most 10 layouts per style (%s)',
+    barcode => {
+      for (const p of LABEL_PRESETS)
+        for (const id of ['plain', ...RECEIPT_BARCODE_SHAPES]) {
+          const it = { ...item, barcode };
+          const s = { ...settings, shape: id };
+          let layouts = 0;
+          // each layout reads the item's price the same number of times: reads / reads per layout = layouts
+          const counted = new Proxy(it, {
+            get: (o, k) => {
+              if (k === 'priceMinor') layouts++;
+              return Reflect.get(o, k);
+            },
+          });
+          const perLayout = (layoutLabel(p, counted, s), layouts);
+          layouts = 0;
+          const r = shapePrintability(p, counted, settings, id);
+          expect(perLayout, 'the counter counts').toBeGreaterThan(0);
+          expect(layouts / perLayout, `${p.id} ${id}`).toBeLessThanOrEqual(10);
+
+          if (r.printable || p.continuous) continue;
+          let want: number | null = null;
+          for (let k = 1; want === null && p.heightMm + k * 0.5 <= 150; k++)
+            if (layoutLabel({ ...p, heightMm: p.heightMm + k * 0.5 }, it, s).printable)
+              want = p.heightMm + k * 0.5;
+          expect(r.minHeightMm, `${p.id} ${id}`).toBe(want);
+        }
+    }
+  );
+
   it('plain bars are printable on every preset (no false positive)', () => {
     for (const p of LABEL_PRESETS) {
       expect(shapePrintability(p, item, settings, 'plain').printable, p.id).toBe(true);

@@ -79,4 +79,22 @@ describe('runReorderScan on a StoreDO store', () => {
       'Write reasoningEn in English only and reasoningAr in Arabic only'
     );
   });
+
+  it('keeps the older reasons when the AI gave none (refused, or it skipped the product), and only then', async () => {
+    const sent = async () => {
+      upsert.mockClear();
+      await runReorderScan('store-do');
+      return (
+        upsert.mock.calls as unknown as Array<[{ items: Array<Record<string, unknown>> }]>
+      )[0]![0].items[0]!;
+    };
+    vi.mocked(callGemini).mockRejectedValueOnce(new Error('AI limit reached'));
+    expect((await sent()).keepReasons).toBe(true);
+    const skipped = await sent(); // the default mock answers with no items
+    expect(skipped.keepReasons).toBe(true);
+    vi.mocked(callGemini).mockResolvedValueOnce({
+      items: [{ key: skipped.variantId ?? skipped.productId, reasoningEn: 'sells fast' }],
+    } as never);
+    expect(await sent()).toMatchObject({ keepReasons: false, reasoningEn: 'sells fast' });
+  });
 });

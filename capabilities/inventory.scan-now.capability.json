@@ -17,7 +17,7 @@
     "POST /stores/:storeId/stock/deadstock-scan/run-now"
   ],
   "mcpTool": null,
-  "planGate": null,
+  "planGate": "inventory.basic; inventory.stock_alerts",
   "roles": ["owner", "super_admin"],
   "policy": "free",
   "undo": {
@@ -37,6 +37,8 @@
     "Open Reorder suggestions or Dead stock and press Re-scan now, or press Send low-stock alert now on the stock overview"
   ],
   "edgeCases": [
+    "The low-stock scan needs inventory.stock_alerts (Growth and Business); the reorder and dead-stock scans need a trial or a paid plan. Without it the button is not shown and the API answers 403 FEATURE_DISABLED, which does not use up the hour",
+    "A scan that could not be started gives the hour back",
     "One run per scan per store per hour (429 after that); platform staff are not limited",
     "Only the store owner can run it; a staff member is refused",
     "The low-stock scan emails the owner about products that newly dropped low; no scan messages a customer"

@@ -6448,9 +6448,9 @@
     "actionOther": "Other action",
     "entityOther": "Item",
     "actionLabels": {
-      "platform_viewed": "Opened the platform dashboard",
-      "audit_platform_viewed": "Opened the platform dashboard",
-      "store_access": "Opened a store",
+      "platform_viewed": "Opened the audit log",
+      "audit_platform_viewed": "Opened the audit log",
+      "store_access": "Platform admin changed something in a store",
       "store_access_denied": "Was blocked from a store",
       "create": "Created",
       "update": "Updated",

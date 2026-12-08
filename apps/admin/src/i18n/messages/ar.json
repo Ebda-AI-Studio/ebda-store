@@ -6448,9 +6448,9 @@
     "actionOther": "إجراء تاني",
     "entityOther": "عنصر",
     "actionLabels": {
-      "platform_viewed": "فتح لوحة المنصة",
-      "audit_platform_viewed": "فتح لوحة المنصة",
-      "store_access": "دخل على متجر",
+      "platform_viewed": "فتح سجل التدقيق",
+      "audit_platform_viewed": "فتح سجل التدقيق",
+      "store_access": "أدمن المنصة غيّر حاجة في متجر",
       "store_access_denied": "اتمنع من دخول متجر",
       "create": "أنشأ",
       "update": "عدّل",

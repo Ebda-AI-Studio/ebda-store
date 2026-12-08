@@ -202,7 +202,9 @@ export default function ReorderPage() {
   const tc = useT('common');
   const locale = useLocale();
   const { user } = useAuth();
-  const canScan = user?.role === 'store_admin' || user?.role === 'super_admin';
+  // The API says whether this shop's plan has the check (the same rule the check itself asks).
+  const [scanAvailable, setScanAvailable] = useState(false);
+  const canScan = scanAvailable && (user?.role === 'store_admin' || user?.role === 'super_admin');
   const { success: toastSuccess, error: toastError } = useToast();
 
   const [items, setItems] = useState<ReorderSuggestion[]>([]);
@@ -218,6 +220,7 @@ export default function ReorderPage() {
       const { data, error: apiError } = await apiGet<{
         data: ReorderSuggestion[];
         meta: ListMeta;
+        scanAvailable?: boolean;
       }>(`/api/v1/stores/${storeId}/stock/reorder-suggestions?status=open&page=${page}&perPage=20`);
       setLoading(false);
       if (apiError) {
@@ -227,6 +230,7 @@ export default function ReorderPage() {
       if (data) {
         setItems(data.data);
         setMeta(data.meta);
+        setScanAvailable(data.scanAvailable === true);
         if (data.data.length > 0) {
           setLastScanned(data.data[0].scannedAt);
           return data.data[0].scannedAt;
