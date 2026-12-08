@@ -4,6 +4,7 @@
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 import { mailTo } from '../first-shop-e2e/helpers';
+import { redUntilFixed } from './known-red';
 import {
   address,
   DELIVERY,
@@ -31,7 +32,6 @@ function egp(amount: number, label = ''): RegExp {
   const gap = '[\\s\\u200e\\u200f\\u061c\\u2066-\\u2069]*';
   return new RegExp(`${label}${gap}(?<![\\d.,])${amount}(\\.00)?${gap}ج\\.م`);
 }
-const ADD = /^(أضف|إضافة) (إلى السلة|للسلة)/;
 /** The innermost box that holds this product's name and this control. */
 const boxOf = (page: Page, name: string, control: Locator) =>
   page
@@ -96,26 +96,15 @@ async function toPayment(page: Page, who: string, phone: string) {
   await page.getByRole('button', { name: 'المتابعة للدفع' }).tap();
 }
 
-test('cart: two quick adds of different products, another amount, one removed, kept after a reload', async ({
-  page,
-}) => {
+// The product list of this shop's look has no add button, so every product is added on its own page.
+test('cart: three products, another amount, one removed, kept after a reload', async ({ page }) => {
   await open(page, SHOP.origin);
   await refuseCookies(page);
-  await openProduct(page, BAG.name);
-  await page.getByTestId('pdp-add').tap();
-  await expect(page.getByRole('link', { name: 'شوف السلة', exact: true })).toBeVisible();
-
-  await open(page, `${SHOP.origin}/products`);
-  const add = page.getByRole('button', { name: ADD });
-  const [a, b] = [WALLET, MEDAL].map(p =>
-    boxOf(page, p.name, add).getByRole('button', { name: ADD })
-  );
-  await b!.scrollIntoViewIfNeeded();
-  // both places are read first, so that nothing waits between the two taps
-  const at = await Promise.all([a!, b!].map(async l => (await l.boundingBox())!));
-  for (const r of at) await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
-
-  await page.waitForTimeout(1_500); // a shopper looks up before opening the cart
+  for (const p of PRODUCTS) {
+    await openProduct(page, p.name);
+    await page.getByTestId('pdp-add').tap();
+    await expect(page.getByRole('link', { name: 'شوف السلة', exact: true })).toBeVisible();
+  }
   await open(page, `${SHOP.origin}/cart`);
   await expect(lines(page), 'all three products are in the cart').toHaveCount(3);
   for (const p of PRODUCTS) expect(await amount(page, p.name), p.name).toBe(1);
@@ -137,10 +126,18 @@ test('cart: two quick adds of different products, another amount, one removed, k
 test('two taps on the same button without a pause add the product once or twice', async ({
   page,
 }) => {
+  await open(page, SHOP.origin);
+  await refuseCookies(page);
   await openProduct(page, BAG.name);
-  const box = (await page.getByTestId('pdp-add').boundingBox())!;
-  for (let i = 0; i < 2; i++)
-    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  // the place is read first, so that nothing waits between the two taps; it must be the button that lies there, on the screen
+  const at = await page.getByTestId('pdp-add').evaluate(button => {
+    button.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const r = button.getBoundingClientRect();
+    const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+    return { x, y, hit: button.contains(document.elementFromPoint(x, y)) };
+  });
+  expect(at.hit, 'the taps land on the add button').toBe(true);
+  for (let i = 0; i < 2; i++) await page.touchscreen.tap(at.x, at.y);
   await page.waitForTimeout(1_500);
   await open(page, `${SHOP.origin}/cart`);
   await expect(lines(page)).toHaveCount(1);
@@ -208,7 +205,8 @@ test('a shopper opens an account, signs in, stays signed in, and sets a new pass
 }) => {
   const email = address('shopper');
   const signIn = async (password: string) => {
-    await open(page, `${SHOP.origin}/auth/login`);
+    // /ar: the English link above left the shop in English (known-red.ts); goes with that mark
+    await open(page, `${SHOP.origin}/ar/auth/login`);
     await page.locator('input[name=email]').fill(email);
     await page.locator('input[name=password]').fill(password);
     await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).tap();
@@ -224,6 +222,11 @@ test('a shopper opens an account, signs in, stays signed in, and sets a new pass
     const link = new RegExp(`href="(https://[^"]+/auth/${path}\\?[^"]+)"`).exec(html)?.[1];
     expect(link, `the mail carries the link to ${path}`).toBeTruthy();
     expect(new URL(link!).origin, 'the link leads to this shop').toBe(SHOP.origin);
+    await redUntilFixed('english-account-mail', async () =>
+      expect(new URL(link!).pathname, 'the mailed link keeps the Arabic page').not.toMatch(
+        /^\/en\//
+      )
+    );
     await page.goto(link!.replace(/&amp;/g, '&'));
   };
 
