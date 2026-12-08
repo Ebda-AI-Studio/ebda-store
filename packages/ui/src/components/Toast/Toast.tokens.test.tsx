@@ -104,6 +104,72 @@ describe('Toast a11y and links (QA-CART-UX-1)', () => {
     expect(link.getAttribute('href')).toBe('/ar/cart');
   });
 
+  it('a busy link is no link: the other word stands in the SAME grid cell, and the box does not change when it works', () => {
+    let api!: ReturnType<typeof useToast>;
+    function Grab3() {
+      api = useToast();
+      return null;
+    }
+    const { container } = render(
+      <ToastProvider>
+        <Grab3 />
+      </ToastProvider>
+    );
+    const action = { label: 'View cart', busyLabel: 'Adding…', href: '/cart' };
+    let id = '';
+    act(() => {
+      id = api.addToast({
+        type: 'success',
+        title: 'x',
+        duration: 0,
+        action: { ...action, busy: true },
+      });
+    });
+    const cells = () =>
+      [...container.ownerDocument.querySelector('[data-toast-action]')!.children].map(e => ({
+        text: e.textContent,
+        hidden: e.className.split(/\s+/).includes('invisible'),
+        sameCell:
+          /\bcol-start-1 row-start-1\b/.test(e.className) && /\bmin-h-11\b/.test(e.className),
+      }));
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(cells()).toEqual([
+      { text: 'Adding…', hidden: false, sameCell: true },
+      { text: 'View cart', hidden: true, sameCell: true },
+    ]);
+    act(() => api.updateToast(id, { action: { ...action, busy: false } }));
+    expect(screen.getByRole('link', { name: 'View cart' }).getAttribute('href')).toBe('/cart');
+    expect(cells()).toEqual([
+      { text: 'Adding…', hidden: true, sameCell: true },
+      { text: 'View cart', hidden: false, sameCell: true },
+    ]);
+  });
+
+  it('replaceToast puts the error in the place of the confirmation, also when that was closed', () => {
+    let api!: ReturnType<typeof useToast>;
+    function Grab4() {
+      api = useToast();
+      return null;
+    }
+    render(
+      <ToastProvider>
+        <Grab4 />
+      </ToastProvider>
+    );
+    let first = '';
+    act(() => {
+      first = api.addToast({ type: 'success', title: 'one' });
+      api.addToast({ type: 'success', title: 'two' });
+    });
+    act(() => void api.replaceToast(first, { type: 'error', title: 'failed' }));
+    expect(api.toasts.map(t => t.title)).toEqual(['failed', 'two']);
+    act(() => api.removeToast(api.toasts[0]!.id));
+    act(() => api.updateToast(first, { duration: 1 })); // closed: stays closed
+    expect(api.toasts.map(t => t.title)).toEqual(['two']);
+    act(() => void api.replaceToast(first, { type: 'error', title: 'late' }));
+    expect(screen.getByRole('alert').textContent).toContain('late');
+  });
+
   it('addToast returns the id so a caller can retract the toast; logical end position for RTL', () => {
     let api!: ReturnType<typeof useToast>;
     function Grab2() {

@@ -343,9 +343,17 @@ export const QUERY_EMBED_COLD_BUDGET_MS = 1200;
 export const BUDGET_STEP_TIMEOUT_MS = 800;
 export const QUERY_EMBED_WARM_WINDOW_MS = 4 * 60 * 1000;
 let lastEmbedOkAt = 0;
-/** Test seam: forget (0) or set when this isolate last completed a query embed. */
+/**
+ * When a vector leg last gave up on the model or on the budget charge. COLD ends after the first try, whether it worked or not:
+ * while the AI service is down, only the first search of a window pays the longer cold wait, every next one the plain race.
+ */
+let lastEmbedFailedAt = 0;
+const embedIsCold = (now: number): boolean =>
+  now - Math.max(lastEmbedOkAt, lastEmbedFailedAt) > QUERY_EMBED_WARM_WINDOW_MS;
+/** Test seam: forget (0) or set when this isolate last completed a query embed (a remembered failure is forgotten). */
 export function setLastQueryEmbedOkAtForTests(t: number): void {
   lastEmbedOkAt = t;
+  lastEmbedFailedAt = 0;
 }
 /** Queries shorter than this (letters/digits, spaces ignored) are keyword-only. */
 export const QUERY_EMBED_MIN_CHARS = 3;
@@ -455,7 +463,7 @@ async function queryVector(
   // (budget `budgetMs`): measured in production, 4+ serial DO calls inside the old single 400 ms timer lost it on
   // every uncached query. The TTL writes of the counters overlap with the embed.
   const t0 = Date.now();
-  const cold = t0 - lastEmbedOkAt > QUERY_EMBED_WARM_WINDOW_MS;
+  const cold = embedIsCold(t0);
   let ttlWrites: Promise<void> = Promise.resolve();
   let stepTimer: ReturnType<typeof setTimeout> | undefined;
   let chargeTimedOut = false;
@@ -674,9 +682,9 @@ export const vectorLegForTests = (
   opts: { searcher?: string; limit?: number; retry?: boolean }
 ) => vectorLeg(storeId, raw, opts);
 
-/** Most the whole vector leg may take, first try and one retry together (the first try alone is at most ~2.0 s). */
+/** Most the whole vector leg may take: what ONE cold try may take (its charge and its race). The retry only uses what is left of it. */
 // pq-allow(unused-export): test seam, imported by tests/unit/vector-leg-retry.test.ts
-export const VECTOR_LEG_DEADLINE_MS = 3000;
+export const VECTOR_LEG_DEADLINE_MS = BUDGET_STEP_TIMEOUT_MS + QUERY_EMBED_COLD_BUDGET_MS;
 /** No retry when less than this is left of the deadline: it could not finish. */
 const VECTOR_RETRY_MIN_MS = 300;
 
@@ -695,12 +703,14 @@ async function vectorLeg(
   const t0 = Date.now();
   // The retry exists for ONE case: the first meaning search after idle (a COLD Worker) whose keyword list is empty. A warm
   // Worker, or a search that already has keyword hits, keeps the plain ~400 ms race: a slow model must not hold those back.
-  const mayRetry = opts.retry === true && t0 - lastEmbedOkAt > QUERY_EMBED_WARM_WINDOW_MS;
+  const mayRetry = opts.retry === true && embedIsCold(t0);
   // local to THIS request (see InflightHolder): only this leg's own retry may join its embed
   const holder: InflightHolder = new Map();
   try {
     const first = await vectorLegOnce(storeId, raw, opts, undefined, holder);
-    if (!mayRetry || !first.degraded || !first.retryable) return first;
+    if (!first.degraded || !first.retryable) return first;
+    lastEmbedFailedAt = Date.now();
+    if (!mayRetry) return first;
     const left = VECTOR_LEG_DEADLINE_MS - (Date.now() - t0);
     if (left < VECTOR_RETRY_MIN_MS) return first;
     const second = await vectorLegOnce(storeId, raw, opts, left, holder);

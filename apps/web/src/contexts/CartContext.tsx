@@ -5,12 +5,28 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { useToast } from '@ebda/ui';
 import type { PublicGoldPricing } from '@ebda/shared';
 import { api } from '@/lib/api';
-import { goTo } from '@/lib/navigate';
+import { randomUuid } from '@/lib/uuid';
 import { classifyBundleCartError, bundleCartErrorCopy } from '@/lib/bundle-cart-errors';
 import { useLanguage } from './LanguageContext';
 import { useStore } from './StoreContext';
 
+import { cartUpdateErrorKind } from '../app/cart/cart-update-error';
 import { readLocalCart, toSyncPayload } from './cart-hydration';
+import {
+  ADD_LIMIT_MS,
+  LEFT_ADD_WAITS_MS,
+  closeAdd,
+  deliverAdd,
+  dropAddMark,
+  hasLanded,
+  openAdd,
+  readAddMarks,
+  saveAddMark,
+  withPendingAdds,
+  withoutPendingAdds,
+  type AddMark,
+  type PendingLine,
+} from './cart-pending';
 import { cartTotals, mapServerItem, sameLine, type ServerCartItem } from './cart-lines';
 
 export interface CartItem {
@@ -91,6 +107,15 @@ interface ServerCartBundle {
   available: number;
 }
 
+/** The cart as the API answers it: the lines are mapped by `mapServerItem` / `mapServerBundle`. */
+type ServerCart = {
+  items: Array<Pick<ServerCartItem, 'productId' | 'variantId' | 'note' | 'quantity'>>;
+  bundles?: ServerCartBundle[];
+};
+type LinkAction = { label: string; busyLabel: string; href: string };
+/** An open message whose link waits for the adds under way; `duration` counts from the moment the link works. */
+type LinkToast = { id: string; action: LinkAction; duration: number };
+
 interface CartContextType {
   items: CartItem[];
   bundles: CartBundle[];
@@ -157,7 +182,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // The lines of the last cart the SERVER gave us (a read or an accepted change). A refused or throttled change goes back to
   // THIS, never to what the screen showed: with quick taps the screen already holds the next optimistic number.
   const acceptedRef = useRef<CartItem[]>([]);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   const toast = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
   const { t, language } = useLanguage();
   // On the platform domain root (ebda.app/) there is no resolved
   // store, so `store.id` is the 'demo' sentinel and ApiClient never gets an
@@ -203,18 +232,42 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [cartStorageKey]);
 
+  // Adds without an answer (contexts/cart-pending.ts): their lines, their ids, whether several ran at the same time since the
+  // last clean read (their answers may arrive in the wrong order), and how many have been answered so far.
+  const pendingLinesRef = useRef<PendingLine[]>([]);
+  const openAddsRef = useRef(new Set<string>());
+  const mixedRef = useRef(false);
+  const settledRef = useRef(0);
+
+  /**
+   * Show a cart the server just gave us and remember it as the one to go back to. Adds without an answer stay on top of it.
+   * `fresh`: a plain read that no answer overtook, so it holds every add answered before it.
+   */
+  const applyServerCart = useCallback((cart: ServerCart, fresh = false) => {
+    const next = (cart.items as ServerCartItem[]).map(mapServerItem);
+    acceptedRef.current = next;
+    if (openAddsRef.current.size === 0 && (fresh || !mixedRef.current)) {
+      pendingLinesRef.current = [];
+      mixedRef.current = false;
+    }
+    setItems(withPendingAdds(next, pendingLinesRef.current));
+    setBundles(((cart.bundles as ServerCartBundle[] | undefined) ?? []).map(mapServerBundle));
+  }, []);
+
   const refetchCart = useCallback(async () => {
     if (!hasStore) return;
-    const res = await api.getCart();
-    if (res.success && res.data?.cart) {
-      const next = (res.data.cart.items as ServerCartItem[]).map(mapServerItem);
-      acceptedRef.current = next;
-      setItems(next);
-      setBundles(
-        ((res.data.cart.bundles as ServerCartBundle[] | undefined) ?? []).map(mapServerBundle)
-      );
+    // a read that an add's answer overtook may be older than that answer: read once more
+    for (const lastTry of [false, true]) {
+      const settledBefore = settledRef.current;
+      const res = await api.getCart();
+      if (!res.success || !res.data?.cart) return;
+      const current = settledRef.current === settledBefore;
+      if (current || lastTry) {
+        applyServerCart(res.data.cart, current);
+        return;
+      }
     }
-  }, [hasStore]);
+  }, [hasStore, applyServerCart]);
 
   // Hydrate from the server cart. If the server cart is empty but we have
   // local items (pre-fix users or guests who added items before hydration),
@@ -230,19 +283,18 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       try {
+        const settledBefore = settledRef.current;
         const res = await api.getCart();
         if (cancelled) return;
         if (!res.success || !res.data?.cart) {
           return;
         }
 
-        const serverItems = (res.data.cart.items as ServerCartItem[]).map(mapServerItem);
-        const serverBundles = ((res.data.cart.bundles as ServerCartBundle[] | undefined) ?? []).map(
-          mapServerBundle
-        );
         // A cart holding ONLY bundles (no loose items) is valid — don't treat
         // it as empty and try to migrate the guest's local items over it.
-        const hasServerContent = serverItems.length > 0 || serverBundles.length > 0;
+        const serverCart: ServerCart = res.data.cart;
+        const hasServerContent =
+          serverCart.items.length > 0 || (serverCart.bundles ?? []).length > 0;
 
         // Read localStorage directly instead of the React state `items` so we
         // don't need it in the effect deps (which would re-run the migration).
@@ -256,10 +308,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           }
           if (cancelled) return;
           await refetchCart();
+        } else if (settledRef.current === settledBefore) {
+          applyServerCart(res.data.cart, true);
         } else {
-          acceptedRef.current = serverItems;
-          setItems(serverItems);
-          setBundles(serverBundles);
+          await refetchCart(); // an add was answered while this read was under way: the read may be older
         }
       } catch {
         // Network error -- keep whatever was loaded from localStorage.
@@ -279,155 +331,276 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!isReady) return;
     try {
-      localStorage.setItem(cartStorageKey, JSON.stringify(items));
+      // never an add without an answer: an empty server cart gets this copy through /cart/sync, on top of the add itself
+      const stored = withoutPendingAdds(items, pendingLinesRef.current);
+      localStorage.setItem(cartStorageKey, JSON.stringify(stored));
       localStorage.setItem(bundlesStorageKeyFor(cartStorageKey), JSON.stringify(bundles));
     } catch {
       // Quota exceeded or storage disabled -- non-fatal.
     }
   }, [items, bundles, isReady, cartStorageKey]);
 
-  /** Show a cart the server just gave us (an accepted change) and remember it as the one to go back to. */
-  const applyServerCart = useCallback((cart: { items: unknown[]; bundles?: unknown[] }) => {
-    const next = (cart.items as ServerCartItem[]).map(mapServerItem);
-    acceptedRef.current = next;
-    setItems(next);
-    setBundles(((cart.bundles as ServerCartBundle[] | undefined) ?? []).map(mapServerBundle));
+  /** The address of a page of this shop, in the language of the page the shopper is on (LOCALE-PATHS-1). */
+  const localized = (path: string) =>
+    typeof window === 'undefined'
+      ? path
+      : localizeHref(path, splitLocalePrefix(window.location.pathname)?.locale ?? null);
+
+  // Every open message with a link out of the page. Leaving while an add is under way is never offered, so the links of ALL
+  // messages follow ONE question: is any add still without an answer? Nothing takes the shopper to a page later by itself.
+  const linkToastsRef = useRef<LinkToast[]>([]);
+  const trackLink = (link: LinkToast) => {
+    linkToastsRef.current = [...linkToastsRef.current.slice(-19), link];
+  };
+  const updateLinks = useCallback(() => {
+    const busy = openAddsRef.current.size > 0;
+    for (const { id, action, duration } of linkToastsRef.current) {
+      toastRef.current.updateToast(id, {
+        action: { ...action, busy },
+        duration: busy ? 0 : duration, // a message that waits stays; its time starts when its link works
+      });
+    }
   }, []);
 
-  const addItem = useCallback(
-    async (
-      item: Omit<CartItem, 'quantity' | 'productId'>,
-      quantity: number = 1
-    ): Promise<boolean> => {
-      const productId = item.id;
-      const line = { productId, variantId: item.variantId, note: item.note || undefined };
-
-      // Optimistic update so the cart badge + drawer update immediately.
-      setItems(prev => {
-        const existing = prev.find(i => sameLine(i, line));
-        if (existing) {
-          return prev.map(i => (sameLine(i, line) ? { ...i, quantity: i.quantity + quantity } : i));
-        }
-        return [
-          ...prev,
-          {
-            id: productId,
-            productId,
-            quantity,
-            name: item.name,
-            nameAr: item.nameAr,
-            price: item.price,
-            slug: item.slug,
-            image: item.image,
-            category: item.category,
-            variantId: item.variantId,
-            note: line.note,
-          },
-        ];
-      });
-
-      // QA-CART-UX-1: confirm AT ONCE, the same moment the header badge moves (the server answer can take seconds,
-      // and a shopper with no sign of success taps again). The toast links to the cart and reads as a status. If
-      // the server then refuses, it is retracted below, the error shown and the badge restored from the server cart.
-      const localizedName = language === 'ar' && item.nameAr ? item.nameAr : item.name;
-      const cartPath =
-        typeof window === 'undefined'
-          ? '/cart'
-          : localizeHref('/cart', splitLocalePrefix(window.location.pathname)?.locale ?? null);
-      // The cart link is NOT a plain link: leaving the page while the add is still in flight can cancel it (the item is then
-      // missing from the cart) or, with an empty server cart, let the cart page send the local copy on top of the add that
-      // lands too (a doubled quantity). So the tap waits for THIS add to settle, and goes only when the server accepted it.
-      let addSettled: Promise<boolean> = Promise.resolve(true);
-      const confirmId = toast.addToast({
-        type: 'success',
-        title: t('Added to cart', 'اتضاف للسلة'),
-        message: localizedName,
-        duration: 4000,
-        action: {
-          label: t('View cart', 'شوف السلة'),
-          onClick: () => {
-            void addSettled.then(ok => {
-              if (ok) goTo(cartPath);
-            });
-          },
-        },
-      });
-
-      const attempt = async (): Promise<boolean> => {
-        try {
-          const res = await api.addToCart(
-            productId,
-            quantity,
-            item.variantId ?? undefined,
-            line.note
-          );
-          if (res.success && res.data?.cart) {
-            applyServerCart(res.data.cart);
-          } else if (
-            res.error?.code === 'PERSONALISATION_REQUIRED' ||
-            res.error?.code === 'VARIANT_REQUIRED'
-          ) {
-            // A quick-add (product card, carousel, wishlist) on a product whose
-            // merchant requires personalisation, or that has sizes/colours (the
-            // cart API refuses a bare variant parent, C-01): both are chosen on
-            // the PDP, so send the shopper there instead of a dead-end error toast.
-            await refetchCart().catch(() => {});
-            toast.removeToast(confirmId); // nothing was added: the options step is next
-            if (res.error?.code === 'VARIANT_REQUIRED') {
-              toast.info(
-                t('Choose your options first', 'اختار المواصفات الأول'),
-                t('Pick them on the product page.', 'اختارها من صفحة المنتج.')
-              );
-            } else {
-              toast.info(
-                t('Personalise it first', 'اكتب التخصيص الأول'),
-                t('Add your text on the product page.', 'اكتبه من صفحة المنتج.')
-              );
-            }
-            // Plain navigation, not useRouter: this provider also renders outside
-            // the app router (tests, the layout render harnesses).
-            if (item.slug && typeof window !== 'undefined') {
-              // a `/ar|/en` page keeps its language prefix (LOCALE-PATHS-1)
-              goTo(
-                localizeHref(
-                  `/products/${encodeURIComponent(item.slug)}`,
-                  splitLocalePrefix(window.location.pathname)?.locale ?? null
-                )
-              );
-            }
-            return false;
-          } else {
-            await refetchCart();
-            throw new Error(res.error?.message || 'Failed to add item to cart');
-          }
-          // The confirmation was shown up front (confirmId). The guest auto-merge path calls `api.addToCart` directly
-          // (see hydrate()) and bypasses this function entirely, so it stays silent. The cart page only uses
-          // updateQuantity/removeItem, never addItem, so quantity bumps from the cart drawer/page never reach here.
-          return true;
-        } catch {
-          toast.removeToast(confirmId); // the optimistic "added" was wrong: retract it before the error
-          await refetchCart().catch(() => {});
-          // Centralized failure feedback: every storefront add-to-cart call site is
-          // fire-and-forget, so a silent throw meant the user got NO signal an add
-          // failed (the item just never appeared). Mirror the success toast here and
-          // return false instead of throwing — so no call site can leak an unhandled
-          // rejection, and a caller that cares (e.g. the PDP conversion pixel) can
-          // branch on the result.
-          toast.error(
-            t('Unable to add to cart', 'الإضافة للسلة منفعتش'),
-            t('Please try again.', 'جرّب تاني.')
-          );
-          return false;
-        }
-      };
-      addSettled = attempt();
-      return addSettled;
+  const beginAdd = useCallback(
+    (mark: AddMark) => {
+      if (openAddsRef.current.size > 0) mixedRef.current = true;
+      openAddsRef.current.add(mark.id);
+      saveAddMark(cartStorageKey, mark);
+      updateLinks();
     },
-    [refetchCart, applyServerCart, toast, t, language]
+    [cartStorageKey, updateLinks]
   );
+
+  /** The add has its answer: `cart` when it landed. The last of several re-reads the cart (their answers may cross). */
+  const endAdd = useCallback(
+    (id: string, cart: ServerCart | null) => {
+      openAddsRef.current.delete(id);
+      settledRef.current += 1;
+      dropAddMark(cartStorageKey, id);
+      const last = openAddsRef.current.size === 0;
+      if (cart) applyServerCart(cart);
+      else setItems(withPendingAdds(acceptedRef.current, pendingLinesRef.current));
+      if (!last) return;
+      if (mixedRef.current || !cart) void refetchCart().catch(() => {});
+      updateLinks();
+    },
+    [cartStorageKey, applyServerCart, refetchCart, updateLinks]
+  );
+
+  const cartAction = (): LinkAction => ({
+    label: t('View cart', 'شوف السلة'),
+    busyLabel: t('Adding…', 'بنضيف…'),
+    href: localized('/cart'),
+  });
+
+  /** Show a message with a link, in place of `instead` when given. */
+  const showWithLink = (
+    message: { type: 'warning' | 'info'; title: string; message: string },
+    action: LinkAction,
+    duration: number,
+    instead?: string
+  ) => {
+    const busy = openAddsRef.current.size > 0;
+    const full = { ...message, duration: busy ? 0 : duration, action: { ...action, busy } };
+    const id = instead
+      ? toastRef.current.replaceToast(instead, full)
+      : toastRef.current.addToast(full);
+    trackLink({ id, action, duration });
+  };
+
+  /** Nobody can say whether the add landed: say so, and what to do. */
+  const showUnsure = (name: string, instead?: string) =>
+    showWithLink(
+      {
+        type: 'warning',
+        title: t('We could not confirm the add', 'مقدرناش نتأكد من الإضافة'),
+        message: t(
+          `${name}: check your cart before you add it again.`,
+          `${name}: راجع سلتك قبل ما تضيفه تاني.`
+        ),
+      },
+      cartAction(),
+      12_000,
+      instead
+    );
+
+  // The shopper left the page before (a full page load, a closed tab) while an add was under way. The browser finishes that
+  // request (`keepalive`), so it is never sent again: this page shows it and waits until the server cart holds it.
+  const waitForLeftAdds = async (left: AddMark[]) => {
+    const opened = left.map(mark => {
+      const { item } = mark;
+      const shown = withPendingAdds(acceptedRef.current, pendingLinesRef.current);
+      const now = item ? (shown.find(i => sameLine(i, item))?.quantity ?? 0) : 0;
+      const quantity = item ? Math.max(0, mark.want - now) : 0;
+      if (item && quantity > 0)
+        openAdd(pendingLinesRef.current, acceptedRef.current, item, quantity);
+      openAddsRef.current.add(mark.id);
+      return { mark, quantity };
+    });
+    mixedRef.current = true;
+    setItems(withPendingAdds(acceptedRef.current, pendingLinesRef.current));
+    updateLinks();
+    const close = ({ mark, quantity }: (typeof opened)[number], cart: ServerCart | null) => {
+      if (mark.item && quantity > 0)
+        closeAdd(pendingLinesRef.current, mark.item, quantity, cart !== null);
+      endAdd(mark.id, cart);
+    };
+    let waiting = opened;
+    for (const pause of [0, ...LEFT_ADD_WAITS_MS]) {
+      if (pause) await new Promise(r => setTimeout(r, pause));
+      const res = await api.getCart().catch(() => null);
+      const cart = res?.success ? (res.data?.cart as ServerCart | undefined) : undefined;
+      if (cart) {
+        for (const o of waiting) if (hasLanded(o.mark, cart)) close(o, cart);
+        waiting = waiting.filter(o => !hasLanded(o.mark, cart));
+      }
+      const now = Date.now();
+      if (waiting.every(o => now - o.mark.at > ADD_LIMIT_MS)) break;
+    }
+    for (const o of waiting) {
+      close(o, null);
+      showUnsure((language === 'ar' && o.mark.nameAr) || o.mark.name);
+    }
+  };
+  const waitForLeftAddsRef = useRef(waitForLeftAdds);
+  waitForLeftAddsRef.current = waitForLeftAdds;
+  useEffect(() => {
+    if (!hasStore) return;
+    // the adds of THIS page (and the ones it already waits for) are not "left"
+    const left = readAddMarks(cartStorageKey).filter(m => !openAddsRef.current.has(m.id));
+    if (left.length > 0) void waitForLeftAddsRef.current(left);
+  }, [hasStore, cartStorageKey]);
+
+  const addItemNow: CartContextType['addItem'] = async (item, quantity = 1) => {
+    const productId = item.id;
+    const line: CartItem = {
+      id: productId,
+      productId,
+      quantity,
+      name: item.name,
+      nameAr: item.nameAr,
+      price: item.price,
+      slug: item.slug,
+      image: item.image,
+      category: item.category,
+      variantId: item.variantId,
+      note: item.note || undefined,
+    };
+    const name = language === 'ar' && item.nameAr ? item.nameAr : item.name;
+    // before the first read of the server cart, the quantity we start from is only this browser's copy
+    const startKnown = isReady;
+    const mark: AddMark = {
+      id: randomUuid(),
+      at: Date.now(),
+      want: openAdd(pendingLinesRef.current, acceptedRef.current, line, quantity),
+      name: item.name,
+      nameAr: item.nameAr,
+      item: line,
+    };
+    // Optimistic update so the cart badge + drawer update immediately.
+    setItems(withPendingAdds(acceptedRef.current, pendingLinesRef.current));
+    beginAdd(mark);
+
+    // QA-CART-UX-1: confirm AT ONCE, the same moment the header badge moves (the server answer can take seconds,
+    // and a shopper with no sign of success taps again). Its cart link works only when no add is under way any more;
+    // until then "adding" stands in its place. An add that fails turns its OWN message into the true error.
+    const action = cartAction();
+    const messageId = toastRef.current.addToast({
+      type: 'success',
+      title: t('Added to cart', 'اتضاف للسلة'),
+      message: name,
+      duration: 0,
+      action: { ...action, busy: true },
+    });
+    trackLink({ id: messageId, action, duration: 4000 });
+
+    const outcome = await deliverAdd<ServerCart>({
+      send: signal =>
+        api.addToCart(productId, quantity, item.variantId ?? undefined, line.note, signal),
+      readCart: () => api.getCart(),
+      holds: cart => {
+        const p = pendingLinesRef.current.find(l => sameLine(l.item, line));
+        if (!p || !startKnown) return 'unsure';
+        if (hasLanded({ item: line, want: p.base + p.adds }, cart)) return true;
+        return p.adds > quantity ? 'unsure' : false; // several adds of one line: the cart cannot tell them apart
+      },
+    });
+    const landed = outcome.is === 'landed';
+    if (!landed) linkToastsRef.current = linkToastsRef.current.filter(l => l.id !== messageId);
+    closeAdd(pendingLinesRef.current, line, quantity, landed);
+    endAdd(mark.id, landed ? outcome.cart : null);
+    if (landed) return true;
+
+    // Centralized failure feedback: every storefront add-to-cart call site is fire-and-forget, so this returns false
+    // instead of throwing; a caller that cares (e.g. the PDP conversion pixel) can branch on the result.
+    if (outcome.is === 'unsure') {
+      showUnsure(name, messageId);
+      return false;
+    }
+    const code = outcome.error?.code;
+    if ((code === 'PERSONALISATION_REQUIRED' || code === 'VARIANT_REQUIRED') && item.slug) {
+      // A quick-add (product card, carousel, wishlist) on a product whose merchant requires personalisation, or that has
+      // sizes/colours (the cart API refuses a bare variant parent, C-01): both are chosen on the product page. The message
+      // LINKS there; it does not take the shopper there, who may be doing something else by now.
+      showWithLink(
+        {
+          type: 'info',
+          title:
+            code === 'VARIANT_REQUIRED'
+              ? t('Choose your options first', 'اختار المواصفات الأول')
+              : t('Personalise it first', 'اكتب التخصيص الأول'),
+          message: name,
+        },
+        {
+          label: t('Open product', 'افتح المنتج'),
+          busyLabel: t('Adding…', 'بنضيف…'),
+          href: localized(`/products/${encodeURIComponent(item.slug)}`),
+        },
+        10_000,
+        messageId
+      );
+      return false;
+    }
+    const reason = {
+      stock: t(
+        'No more of this item is available right now.',
+        'مفيش أكتر من الكمية دي متاحة دلوقتي.'
+      ),
+      gone: t('This product is no longer available.', 'المنتج ده مبقاش متاح.'),
+      throttled: t(
+        'Too many changes at once. Try again in a moment.',
+        'تغييرات كتير ورا بعض. جرّب تاني بعد لحظة.'
+      ),
+      general: t('Please try again.', 'جرّب تاني.'),
+    }[cartUpdateErrorKind(code)];
+    toastRef.current.replaceToast(messageId, {
+      type: 'error',
+      title: t('Unable to add to cart', 'الإضافة للسلة منفعتش'),
+      message: `${name}: ${reason}`, // with several adds the shopper must see WHICH one failed
+      duration: 8000,
+    });
+    return false;
+  };
+  const addItemRef = useRef(addItemNow);
+  addItemRef.current = addItemNow;
+  const addItem = useCallback<CartContextType['addItem']>(
+    (item, quantity) => addItemRef.current(item, quantity),
+    []
+  );
+
+  /** A change of a line's quantity or its removal: an add that was already accepted must not put the old number back. */
+  const releaseLine = useCallback((id: string) => {
+    if (openAddsRef.current.size > 0) mixedRef.current = true;
+    pendingLinesRef.current = pendingLinesRef.current.filter(p => {
+      const shown = itemsRef.current.find(i => i.id === id);
+      return p.open > 0 || !shown || !sameLine(p.item, shown);
+    });
+  }, []);
 
   const removeItem = useCallback(
     async (id: string) => {
+      releaseLine(id);
       setItems(prev => prev.filter(i => i.id !== id));
       try {
         const res = await api.removeCartItem(id);
@@ -442,7 +615,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         throw err;
       }
     },
-    [refetchCart, applyServerCart]
+    [refetchCart, applyServerCart, releaseLine]
   );
 
   const updateQuantity = useCallback(
@@ -455,6 +628,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       // can NEVER leave the optimistic number on screen, even when the reconciling refetch is throttled too.
       // Read from a ref, synchronously: capturing it inside the setItems updater ran too late (React runs the updater at
       // render, after a fast 429 had already come back), so nothing was ever restored.
+      releaseLine(id);
       setItems(prev => prev.map(i => (i.id === id ? { ...i, quantity } : i)));
       // Only THIS line goes back, to the number of the last cart the server accepted: quick taps and other lines already
       // changed on screen must not be put back to a stale number, and a refusal rolls back ONCE (one re-read of the cart).
@@ -483,7 +657,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         throw err;
       }
     },
-    [refetchCart, applyServerCart, removeItem]
+    [refetchCart, applyServerCart, removeItem, releaseLine]
   );
 
   // A bundle is never expanded into `cart_items` — it lives in its own
@@ -494,39 +668,51 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // every non-platform origin (i.e. every real merchant storefront) in
   // production. See public.routes.ts's comment on those two routes for the
   // full story.
+  const addBundleNow = async (bundleId: string, quantity: number = 1): Promise<boolean> => {
+    if (!hasStore) return false;
+    const had = bundles.reduce((sum, b) => (b.bundleId === bundleId ? sum + b.quantity : sum), 0);
+    const label = { en: 'The bundle', ar: 'الباقة' };
+    const mark: AddMark = {
+      id: randomUuid(),
+      at: Date.now(),
+      want: had + quantity,
+      name: label.en,
+      nameAr: label.ar,
+      bundleId,
+    };
+    const startKnown = isReady && openAddsRef.current.size === 0;
+    beginAdd(mark); // the cart links of open messages wait for a bundle too
+    const outcome = await deliverAdd<ServerCart>({
+      send: signal => api.addBundleToCart(bundleId, quantity, signal),
+      readCart: () => api.getCart(),
+      holds: cart => (startKnown ? hasLanded(mark, cart) : 'unsure'),
+    });
+    endAdd(mark.id, outcome.is === 'landed' ? outcome.cart : null);
+    if (outcome.is === 'landed') {
+      toast.success(
+        t('Added to cart', 'اتضاف للسلة'),
+        t('Bundle added to your cart', 'الباقة اتضافت لسلتك')
+      );
+      return true;
+    }
+    if (outcome.is === 'unsure') {
+      showUnsure(t(label.en, label.ar));
+      return false;
+    }
+    // See bundle-cart-errors.ts: this route's business-rule refusals
+    // arrive as a flat error STRING, not this app's usual
+    // `{code,message}` envelope — a customer must never see the generic
+    // fallback copy for a condition (`bundle_not_purchasable` /
+    // `insufficient_stock`) the API named precisely.
+    const { title, message } = bundleCartErrorCopy(classifyBundleCartError(outcome.error), t);
+    toast.error(title, message);
+    return false;
+  };
+  const addBundleRef = useRef(addBundleNow);
+  addBundleRef.current = addBundleNow;
   const addBundle = useCallback(
-    async (bundleId: string, quantity: number = 1): Promise<boolean> => {
-      if (!hasStore || !store?.id) return false;
-      try {
-        const res = await api.addBundleToCart(bundleId, quantity);
-        if (res.success && res.data?.cart) {
-          applyServerCart(res.data.cart);
-          toast.success(
-            t('Added to cart', 'اتضاف للسلة'),
-            t('Bundle added to your cart', 'الباقة اتضافت لسلتك')
-          );
-          return true;
-        }
-
-        await refetchCart().catch(() => {});
-        // See bundle-cart-errors.ts: this route's business-rule refusals
-        // arrive as a flat error STRING, not this app's usual
-        // `{code,message}` envelope — a customer must never see the generic
-        // fallback copy for a condition (`bundle_not_purchasable` /
-        // `insufficient_stock`) the API named precisely.
-        const { title, message } = bundleCartErrorCopy(classifyBundleCartError(res.error), t);
-        toast.error(title, message);
-        return false;
-      } catch {
-        await refetchCart().catch(() => {});
-        toast.error(
-          t('Unable to add to cart', 'الإضافة للسلة منفعتش'),
-          t('Please try again.', 'جرّب تاني.')
-        );
-        return false;
-      }
-    },
-    [hasStore, store, refetchCart, applyServerCart, toast, t]
+    (bundleId: string, quantity?: number) => addBundleRef.current(bundleId, quantity),
+    []
   );
 
   const removeBundle = useCallback(
@@ -550,6 +736,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   );
 
   const clearCart = useCallback(async () => {
+    acceptedRef.current = [];
+    pendingLinesRef.current = [];
     setItems([]);
     setBundles([]);
     try {

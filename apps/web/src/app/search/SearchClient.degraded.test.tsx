@@ -126,6 +126,57 @@ describe('an empty degraded search answer is asked again once', () => {
   });
 });
 
+describe('the second ask never makes the shopper wait longer than one slow answer (R3)', () => {
+  /** The list answers after `delays[n]` ms, always empty and degraded: the AI service is down. */
+  const down = (delays: number[]) => {
+    const list = vi.fn();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const isList = String(url).includes('/public/products');
+        if (isList) {
+          const n = list.mock.calls.length;
+          list();
+          await new Promise(r => setTimeout(r, delays[n] ?? 0));
+        }
+        const data = { products: [], facets: [], suggestions: [], categories: [] };
+        const meta = isList ? { total: 0, degraded: true } : {};
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, data: { ...data, meta } }),
+          clone() {
+            return this;
+          },
+        };
+      })
+    );
+    return list;
+  };
+  const isBusy = (c: HTMLElement) => c.querySelector('.animate-pulse, [aria-busy="true"]') !== null;
+
+  it('a slow first answer is final: no second ask, the page is done with it', async () => {
+    const list = down([2000]);
+    const view = render(<SearchClient />);
+    await flush(1900);
+    expect(isBusy(view.container)).toBe(true);
+    await flush(200);
+    expect(isBusy(view.container)).toBe(false);
+    await flush(8000);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it('a quick first answer: the second ask gets the rest of 2 seconds, not more', async () => {
+    const list = down([400, 2000]);
+    const view = render(<SearchClient />);
+    await flush(1900);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(isBusy(view.container)).toBe(true);
+    await flush(200);
+    expect(isBusy(view.container)).toBe(false);
+  });
+});
+
 describe('an older search never replaces a newer one (F1)', () => {
   const product = (n: string) => ({
     id: n,

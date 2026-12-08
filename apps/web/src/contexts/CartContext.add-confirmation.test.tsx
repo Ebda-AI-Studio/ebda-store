@@ -18,10 +18,10 @@ const h = vi.hoisted(() => ({
   info: vi.fn(),
   success: vi.fn(),
   lang: { value: 'ar' as 'ar' | 'en' },
-  goTo: vi.fn(),
+  updateToast: vi.fn(),
+  replaceToast: vi.fn(() => 'toast-2'),
 }));
 
-vi.mock('@/lib/navigate', () => ({ goTo: h.goTo }));
 vi.mock('@/lib/api', () => ({
   api: { getCart: h.getCart, addToCart: h.addToCart, syncCart: vi.fn() },
 }));
@@ -29,6 +29,8 @@ vi.mock('@ebda/ui', () => ({
   useToast: () => ({
     addToast: h.addToast,
     removeToast: h.removeToast,
+    updateToast: h.updateToast,
+    replaceToast: h.replaceToast,
     error: h.error,
     info: h.info,
     success: h.success,
@@ -99,13 +101,19 @@ describe('add to cart confirms immediately', () => {
     expect(toast.type).toBe('success');
     expect(toast.title).toBe('اتضاف للسلة');
     expect(toast.message).toBe('خاتم');
-    // a button that waits for the add, never a plain link (B2): no href to follow before the server has answered
-    expect(toast.action).toEqual({ label: 'شوف السلة', onClick: expect.any(Function) });
+    // the link cannot be used before the server has answered (B2, R1): busy, and the message does not close meanwhile
+    const action = { label: 'شوف السلة', busyLabel: 'بنضيف…', href: '/cart' };
+    expect(toast.action).toEqual({ ...action, busy: true });
+    expect(h.updateToast).not.toHaveBeenCalled();
     await act(async () => {
       resolve({ success: true, data: { cart: { items: [], bundles: [] } } });
       await done;
     });
+    expect(h.updateToast.mock.calls).toEqual([
+      ['toast-1', { action: { ...action, busy: false }, duration: 4000 }],
+    ]);
     expect(h.removeToast).not.toHaveBeenCalled();
+    expect(h.replaceToast).not.toHaveBeenCalled();
     expect(h.error).not.toHaveBeenCalled();
   });
 
@@ -116,10 +124,7 @@ describe('add to cart confirms immediately', () => {
     await act(async () => {
       await api.addItem(ring, 1);
     });
-    await act(async () => {
-      firstToast().action.onClick?.();
-    });
-    expect(h.goTo).toHaveBeenCalledWith('/ar/cart');
+    expect(firstToast().action.href).toBe('/ar/cart');
   });
 
   it('English copy on an English page', async () => {
@@ -146,8 +151,18 @@ describe('add to cart confirms immediately', () => {
       ok = await api.addItem(ring, 1);
     });
     expect(ok).toBe(false);
-    expect(h.removeToast).toHaveBeenCalledWith('toast-1');
-    expect(h.error).toHaveBeenCalledWith('الإضافة للسلة منفعتش', 'جرّب تاني.');
+    // the confirmation itself becomes the error, and says which product
+    expect(h.replaceToast.mock.calls).toEqual([
+      [
+        'toast-1',
+        {
+          type: 'error',
+          title: 'الإضافة للسلة منفعتش',
+          message: 'خاتم: جرّب تاني.',
+          duration: 8000,
+        },
+      ],
+    ]);
     // the badge is rolled back from the server cart (it was optimistic): the cart is re-read
     expect(h.getCart.mock.calls.length).toBeGreaterThan(getCartBefore);
   });
@@ -161,8 +176,11 @@ describe('add to cart confirms immediately', () => {
       ok = await api.addItem(ring, 1);
     });
     expect(ok).toBe(false);
-    expect(h.removeToast).toHaveBeenCalledWith('toast-1');
-    expect(h.error).toHaveBeenCalledTimes(1);
+    expect(h.replaceToast).toHaveBeenCalledTimes(1);
+    expect(h.replaceToast).toHaveBeenCalledWith(
+      'toast-1',
+      expect.objectContaining({ type: 'error' })
+    );
     expect(h.getCart.mock.calls.length).toBeGreaterThan(getCartBefore);
   });
 });

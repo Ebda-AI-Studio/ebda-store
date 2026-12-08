@@ -1414,9 +1414,18 @@ class ApiClient {
     });
   }
 
-  async addToCart(productId: string, quantity = 1, variantId?: string, note?: string) {
+  /** `keepalive`: the browser finishes the add also when the shopper leaves the page (or closes the tab) in the middle. */
+  async addToCart(
+    productId: string,
+    quantity = 1,
+    variantId?: string,
+    note?: string,
+    signal?: AbortSignal
+  ) {
     return this.request<{ cart: Cart }>('/public/cart/items', {
       method: 'POST',
+      keepalive: true,
+      signal,
       body: JSON.stringify({ productId, quantity, variantId, ...(note ? { note } : {}) }),
     });
   }
@@ -1498,9 +1507,11 @@ class ApiClient {
   }
 
   /** POST /public/cart/bundles — add a bundle to the cart as its own row. */
-  async addBundleToCart(bundleId: string, quantity = 1) {
+  async addBundleToCart(bundleId: string, quantity = 1, signal?: AbortSignal) {
     return this.request<{ cart: Cart }>('/public/cart/bundles', {
       method: 'POST',
+      keepalive: true, // as addToCart
+      signal,
       body: JSON.stringify({ bundleId, quantity }),
     });
   }

@@ -172,6 +172,21 @@ describe('vector leg: one bounded retry on a transient miss', () => {
     expect(Date.now() - t0).toBeLessThan(VECTOR_LEG_DEADLINE_MS - 500);
   }, 10_000);
 
+  it('R3: the model is down: the first search waits at most as long as before the retry existed, the next ones only the plain race', async () => {
+    embedDelay = 60_000;
+    const took: number[] = [];
+    for (const q of ['ring for anniversary', 'gift for my mother', 'something for a party']) {
+      const t0 = Date.now();
+      const r = await vectorLegForTests(STORE, q, { searcher: 'ip:1.2.3.4', retry: true });
+      expect(r.degraded).toBe(true);
+      took.push(Date.now() - t0);
+    }
+    // one cold try: 800 ms for the charge + 1200 ms for the race (was 3003, 3002, 3002)
+    expect(took[0]).toBeLessThan(2000 + 150);
+    expect(took[1]).toBeLessThan(QUERY_EMBED_BUDGET_MS + 300);
+    expect(took[2]).toBeLessThan(QUERY_EMBED_BUDGET_MS + 300);
+  }, 15_000);
+
   it('F2: a slow first charge plus the retry never run past the deadline', async () => {
     // first charge loses its step (800 ms); the retry charges slowly too (700 ms) and then the model never answers
     incrDelays = [1500, 1500, 1500, 1500, 700, 700, 700, 700];
