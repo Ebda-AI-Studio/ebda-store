@@ -27,7 +27,7 @@ Pick from five templates with three ready-made looks each, then change colours, 
 Arabic: قوالب وأشكال جاهزة ومحرر صفحات
 
 ### A free address and your own domain
-Every store gets a free yourname.ebda.app address, and you can connect your own domain from the dashboard. A custom domain is available on every plan.
+Every store gets a free yourname.myebda.com address, and you can connect your own domain from the dashboard. A custom domain is available on every plan.
 Arabic: لينك مجاني ودومين خاص بيك
 
 ## Sell and market
@@ -97,7 +97,7 @@ Q: Does Ebda Store have templates and ready-made designs?
 A: Yes. There are five templates with three ready-made looks each, and you can change colours, photos and sections in the page builder.
 
 Q: Can I connect my own domain?
-A: Yes, on every plan. If you would rather wait, your store runs on a free yourname.ebda.app address.
+A: Yes, on every plan. If you would rather wait, your store runs on a free yourname.myebda.com address.
 
 Q: Does search understand Egyptian Arabic?
 A: Yes. A shopper can type "كوتشي", "جزمة" or English, search understands letter variants, and every product gets AI search words that you can edit.
