@@ -5,14 +5,14 @@ import type { SessionWatchAnswer } from './session-watch';
 import { useSessionWatch } from './useSessionWatch';
 
 /** The answer of one check in api.ts (admin and orders share the shape). */
-export type SessionCheckAnswer =
+type SessionCheckAnswer =
   | { status: 'authenticated'; user: unknown }
   | { status: 'signed-out' | 'throttled' | 'unavailable' | 'superseded' };
 
 type Check = (options: { isCurrent: () => boolean }) => Promise<SessionCheckAnswer>;
 
 /** A failing request is a reason to check the session at most this often. */
-export const SESSION_DOUBT_GAP_MS = 30_000;
+const SESSION_DOUBT_GAP_MS = 30_000;
 
 /** A page that waits this long for the first answer says why, instead of turning a spinner until the time limit. */
 const SESSION_SLOW_MS = 8_000;

@@ -8,13 +8,11 @@
  */
 
 /** Pauses between attempts; the last one repeats. Each is spread to 50-150 % so tabs and shops do not ask in step. */
-export const SESSION_WATCH_PAUSES_MS = [
-  1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000,
-] as const;
+const SESSION_WATCH_PAUSES_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000] as const;
 /** The server said "slow down": never ask again sooner than about this. */
-export const SESSION_WATCH_THROTTLED_MIN_MS = 30_000;
+const SESSION_WATCH_THROTTLED_MIN_MS = 30_000;
 /** Even a person pressing the button, or a flapping connection, does not ask more often than this. */
-export const SESSION_WATCH_MIN_GAP_MS = 1_500;
+const SESSION_WATCH_MIN_GAP_MS = 1_500;
 /** The lock the timed renewal uses too, so one browser has one renewal at a time. Held for one attempt, never for a pause. */
 export const SESSION_RENEWAL_LOCK = 'ebda-token-refresh';
 

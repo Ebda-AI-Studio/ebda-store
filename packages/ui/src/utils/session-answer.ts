@@ -4,7 +4,7 @@
  */
 
 /** How long a session check waits for one answer. */
-export const SESSION_ANSWER_LIMIT_MS = 15_000;
+const SESSION_ANSWER_LIMIT_MS = 15_000;
 
 /**
  * Does this answer really end the session? A 401 does; another 4xx only with one of our own error codes (a block page of a
@@ -18,18 +18,25 @@ export function isClearSessionRefusal(status: number, code: string | null): bool
 }
 
 /** `GET /auth/me`, read to the end. `status` 0 = no answer within the limit; `code` only from our own error envelope. */
-export interface MeAnswer {
+interface MeAnswer {
   status: number;
   /** Set only by a success that names a user: a 200 of a captive portal or a cut-off body is not "signed in". */
   user: unknown;
   code: string | null;
 }
 
-export async function readMe(url: string, headers: Record<string, string>): Promise<MeAnswer> {
+export async function readMe(apiUrl: string): Promise<MeAnswer> {
+  const accessToken = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
+  const headers: Record<string, string> = {};
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   const limit = new AbortController();
   const timer = setTimeout(() => limit.abort(), SESSION_ANSWER_LIMIT_MS);
   try {
-    const res = await fetch(url, { credentials: 'include', headers, signal: limit.signal });
+    const res = await fetch(`${apiUrl}/auth/me`, {
+      credentials: 'include',
+      headers,
+      signal: limit.signal,
+    });
     const body = (await res.json().catch(() => null)) as {
       data?: { user?: unknown };
       error?: { code?: unknown };
@@ -56,21 +63,21 @@ export function isAccountRefused(me: MeAnswer): boolean {
 }
 
 /**
- * Stop WAITING for a renewal after the limit, never stop the renewal itself: its answer may carry the next session cookie. It
- * stays the one renewal in flight, and the next attempt joins it instead of starting a second.
+ * What a renewal proved: a token = refreshed, null = a clear refusal, a throw or no answer within the limit = neither.
+ *
+ * The limit stops the WAITING, never the renewal itself: its answer may carry the next session cookie. It stays the one renewal
+ * in flight, and the next attempt joins it instead of starting a second.
  */
-export function waitForRenewal<T>(renewal: Promise<T>, tooLate: () => Error): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(tooLate()), SESSION_ANSWER_LIMIT_MS);
-    renewal.then(
-      value => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      error => {
-        clearTimeout(timer);
-        reject(error);
-      }
-    );
+export function renewalOutcome(
+  renewal: Promise<string | null>
+): Promise<'refreshed' | 'rejected' | 'throttled'> {
+  return new Promise(resolve => {
+    const timer = setTimeout(() => resolve('throttled'), SESSION_ANSWER_LIMIT_MS);
+    renewal
+      .then(
+        token => resolve(token !== null ? 'refreshed' : 'rejected'),
+        () => resolve('throttled')
+      )
+      .finally(() => clearTimeout(timer));
   });
 }

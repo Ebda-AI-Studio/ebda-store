@@ -34,8 +34,7 @@ import {
   isAccountRefused,
   isClearSessionRefusal,
   readMe,
-  waitForRenewal,
-  type MeAnswer,
+  renewalOutcome,
 } from '@ebda/ui/session-watch';
 import { AccountsError, accountsLogout, accountsToken, establishApiSession } from './accounts';
 import { armProactiveRefresh, disarmProactiveRefresh, grantExpiryMs } from './proactive-refresh';
@@ -309,13 +308,7 @@ export type RefreshOutcome = 'refreshed' | 'rejected' | 'throttled';
 
 /** Run a refresh and name what it proved. */
 export async function refreshSession(): Promise<RefreshOutcome> {
-  try {
-    const renewal = waitForRenewal(refreshAccessToken(), () => new RefreshThrottledError());
-    return (await renewal) !== null ? 'refreshed' : 'rejected';
-  } catch (error) {
-    if (error instanceof RefreshThrottledError) return 'throttled';
-    return 'rejected';
-  }
+  return renewalOutcome(refreshAccessToken());
 }
 
 /**
@@ -508,13 +501,6 @@ async function retryPendingLogout(apiUrl: string): Promise<void> {
   if (await postLogout(apiUrl, token || null)) clearPendingLogout();
 }
 
-async function fetchMe(apiUrl: string): Promise<MeAnswer> {
-  const accessToken = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
-  const headers: Record<string, string> = {};
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-  return readMe(`${apiUrl}/auth/me`, headers);
-}
-
 /**
  * The mount-time session check: `GET /auth/me`, and on a 401 wait out a
  * throttle (`refreshSessionWaitingOutThrottle`) before deciding. Exported as
@@ -541,7 +527,7 @@ export async function checkSession(
     return stale() ? { status: 'superseded' } : { status: 'signed-out' };
   }
 
-  const first = await fetchMe(apiUrl);
+  const first = await readMe(apiUrl);
   if (stale()) return { status: 'superseded' };
   if (first.user) {
     markSessionEvidence();
@@ -567,7 +553,7 @@ export async function checkSession(
   const outcome = await (options.once ? refreshSession() : refreshSessionWaitingOutThrottle());
   if (stale()) return { status: 'superseded' };
   if (outcome === 'refreshed') {
-    const retry = await fetchMe(apiUrl);
+    const retry = await readMe(apiUrl);
     if (stale()) return { status: 'superseded' };
     if (retry.user) {
       markSessionEvidence();
