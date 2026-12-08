@@ -635,6 +635,59 @@ export function codReceiptPendingOp(
 }
 
 /**
+ * Every order of the store in the "receipt pending" state, newest first (read only), for the merchant's receipt list. The same
+ * predicate read twice: with no window (all of them, `total`) and with the repair window (`retryAfterMs`: the ones
+ * `codReceiptRepairOp` would select, `retryable`), so "the retry can reach it" is never a second rule. `orders` holds at most
+ * `take` rows; `total` and `retryable` always count all of them.
+ */
+export function codReceiptPendingListOp(
+  db: SyncSql,
+  storeId: string,
+  a: Record<string, unknown>
+): {
+  total: number;
+  retryable: number;
+  orders: Array<{
+    id: string;
+    orderNumber: string;
+    total: number;
+    paidAt: number;
+    canRetry: boolean;
+  }>;
+} {
+  const retryAfter = a.retryAfterMs;
+  if (typeof retryAfter !== 'number' || !Number.isFinite(retryAfter))
+    throw new MoneyError('BAD_ARGS', 'retryAfterMs', 400);
+  const take = typeof a.take === 'number' ? Math.min(Math.max(1, Math.trunc(a.take)), 100) : 50;
+  const pendingSince = `FROM (SELECT DISTINCT order_id FROM payments WHERE status = 'completed' AND paid_at >= ?2) c
+       JOIN orders o ON o.id = c.order_id
+      WHERE ${COD_RECEIPT_PENDING_WHERE}`;
+  const rows = db.all(
+    `SELECT o.id AS id, o.order_number AS order_number, o.total AS total, COUNT(*) OVER () AS n,
+            (SELECT MAX(m.paid_at) FROM payments m WHERE m.order_id = o.id AND m.status = 'completed') AS paid_at
+       ${pendingSince}
+      ORDER BY o.created_at DESC, o.id DESC
+      LIMIT ?3`,
+    [storeId, 0, take]
+  );
+  if (rows.length === 0) return { total: 0, retryable: 0, orders: [] };
+  const reachable = new Set(
+    db.all(`SELECT o.id AS id ${pendingSince}`, [storeId, retryAfter]).map(r => r.id as string)
+  );
+  return {
+    total: Number(rows[0]!.n),
+    retryable: reachable.size,
+    orders: rows.map(r => ({
+      id: r.id as string,
+      orderNumber: String(r.order_number),
+      total: Number(r.total),
+      paidAt: Number(r.paid_at),
+      canRetry: reachable.has(r.id as string),
+    })),
+  };
+}
+
+/**
  * Repair of the "pending receipt" state (COD-RECEIPT-ATOMIC-1): COD orders whose cash is recorded as collected in
  * `[paidAfterMs, now]` but that hold no sale document are issued their receipt, each in its own savepoint. Keyed by order id and
  * idempotent: running it twice (or racing a bulk re-run, which the Durable Object serialises) issues one serial per order.

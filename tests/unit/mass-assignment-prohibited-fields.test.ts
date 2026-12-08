@@ -568,6 +568,9 @@ const ROUTE_INVENTORY: Record<string, Coverage> = {
   "order.routes.ts POST '/bulk-mark-paid'": {
     exempt: 'body is `{ orderIds: string[] }` only, validated inline; storeId from the URL param',
   },
+  "order.routes.ts POST '/receipts/retry'": {
+    exempt: 'reads no request body — storeId comes from the URL param, the DO selects the orders',
+  },
   "order.routes.ts POST '/:orderId/refresh-payment-status'": {
     exempt: 'reads no request body — re-checks the existing order/payment against the provider',
   },

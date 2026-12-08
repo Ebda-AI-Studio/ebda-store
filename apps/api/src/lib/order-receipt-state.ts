@@ -45,3 +45,38 @@ export async function withReceiptPending<T extends Row>(
     return known ? { ...o, receiptPending: pending.has(o.id) } : o;
   });
 }
+
+/**
+ * COD-RECEIPT-ATOMIC-1: how far back a missing receipt is still completed, for the hourly repair job AND the merchant's own
+ * retry (one window, so the list never promises a retry the repair would not do). Bounded so a store never gets receipts
+ * back-issued for ancient history.
+ */
+export const COD_RECEIPT_REPAIR_MAX_AGE_DAYS =
+  Number(process.env.COD_RECEIPT_REPAIR_MAX_AGE_DAYS) || 30;
+/** The oldest collection time a repair started at `nowMs` still reaches. */
+export const codReceiptRepairWindowStart = (nowMs: number): number =>
+  nowMs - COD_RECEIPT_REPAIR_MAX_AGE_DAYS * 86_400_000;
+
+/**
+ * The store's orders whose receipt is pending, for the merchant's list. Null when the state cannot be read (not a DO store, or
+ * the read failed): the caller leaves the number out, it never answers 0 for "unknown". A failure is logged masked.
+ */
+export async function receiptPendingList(
+  storeId: string,
+  getMoney: (storeId: string) => Promise<MoneyClient | null> = storeMoney
+): Promise<Awaited<ReturnType<MoneyClient['codReceiptPendingList']>> | null> {
+  try {
+    const money = await getMoney(storeId);
+    if (!money) return null;
+    return await money.codReceiptPendingList({
+      retryAfterMs: codReceiptRepairWindowStart(Date.now()),
+      take: 50,
+    });
+  } catch (err) {
+    logger.warn(
+      { storeId, kind: err instanceof Error ? err.name : 'unknown' },
+      '[order] receipt-pending list unavailable'
+    );
+    return null;
+  }
+}
