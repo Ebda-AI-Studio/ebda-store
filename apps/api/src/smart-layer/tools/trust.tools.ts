@@ -11,6 +11,7 @@
 import type { ToolSpec } from '@ebda/shared/smart-layer';
 import { SUPPORT_TOPICS, type SupportTopic } from '@ebda/shared';
 import { prisma, withUser } from '@ebda/database';
+import { AppError } from '../../middleware/error-handler';
 import { deferAfterTenantCommit } from '../../lib/after-tenant-commit';
 import {
   createSupportRequest,
@@ -90,6 +91,9 @@ const suspensionAppeal = change<{ message: string }>({
   audit: { action: 'store.suspension_appeal', resourceType: 'trust_request' },
   state: async ctx => {
     const s = await getSuspension(trustDb(), ctx.storeId);
+    // a store that is not suspended has nothing to appeal (same 404 NOT_SUSPENDED the route used to answer)
+    if (s.suspended === false)
+      throw new AppError(404, 'NOT_SUSPENDED', 'This store is not suspended');
     return { kind: s.kind, reason: s.reason, appeal: s.appeal };
   },
   describe: (_ctx, a, state) => {

@@ -12,7 +12,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod/v3';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { isStoreAiEnabled, requireAiEnabled, setStoreAiEnabled } from '../lib/store-ai-switch';
 import { requireFeature } from '../middleware/feature-gate';
 import { AIService } from '../services/ai.service';
@@ -23,6 +23,8 @@ import {
 import { proposeBuilderPatch } from '../services/builder-ai-patch.service';
 import { BUILDER_PAGE_KEYS } from '../services/page-builder.service';
 import { AppError } from '../middleware/error-handler';
+import logger from '../lib/logger';
+import { safeProviderCause } from '../lib/ai/gemini-errors';
 import { inngest } from '../lib/inngest/client';
 import { generateProductFaqs } from '../lib/ai/product-faq-generator';
 import { generateProductMetaAeo } from '../lib/ai/product-meta-aeo-generator';
@@ -35,9 +37,15 @@ import {
 } from '../services/ai-autofill.service';
 import { markJobFailedOnEnqueueError } from '../lib/jobs/enqueue-fail';
 import { BulkAiEnqueueError, enqueueBulkAiJob } from '../services/bulk-ai-job.service';
+import {
+  listBackups as listReplaceBackups,
+  listReplaceRuns,
+  undoBackups as undoReplaceBackups,
+} from '../services/catalogue-replace-backup.service';
 import { requestStoreReindex, touchesEmbedDoc } from '../lib/search/reindex';
 import { sendOnboardingHelpToCi } from '../lib/ci/emit';
 import { resolveAiCaps } from '../lib/usage-caps';
+import aiBulkEstimateRoutes from './ai-bulk-estimate.routes';
 
 const router = Router({ mergeParams: true });
 
@@ -399,16 +407,14 @@ router.post('/seo', writeLimiter, async (req: Request, res: Response, next: Next
   }
 });
 
-// =====================================================================
-// Per-product AEO meta description — bilingual conversational
+// ==============================================================// Per-product AEO meta description — bilingual conversational
 // "What is X?" style meta description for a single product, drafted
 // inline (no Inngest job). Twin of the catalogue-wide bulk-ai-meta-aeo
 // sweep (Inngest) — both share `generateProductMetaAeo` (lib/ai/
 // product-meta-aeo-generator.ts) so per-product and bulk output never
 // diverge. Powers the product edit page's "Generate with AI" button
 // alongside /seo and /product-faqs/draft.
-// =====================================================================
-
+// ==============================================================
 const productMetaAeoSchema = z.object({
   productId: z.string().min(1),
 });
@@ -462,7 +468,12 @@ router.post(
         // through unchanged. Only a genuine JSON-parse/shape failure (thrown
         // as a plain Error) becomes AI_PARSE_ERROR.
         if (err instanceof AppError) throw err;
-        throw new AppError(502, 'AI_PARSE_ERROR', 'AI returned unexpected format');
+        // EBDA-API-28: keep the reason (the error's class name only, never the model's text) for the logs and Sentry
+        const cause = safeProviderCause(err);
+        logger.warn({ errName: cause.name }, '[ai] product-meta-aeo: result could not be used');
+        throw new AppError(502, 'AI_PARSE_ERROR', 'AI returned unexpected format', undefined, {
+          cause,
+        });
       }
 
       // AI usage is recorded inside generateProductMetaAeo() itself (feature
@@ -507,11 +518,9 @@ router.post(
   }
 );
 
-// =====================================================================
-// Smart Palette v3 — Layer C: Gemini Vision logo-to-palette extraction.
+// ==============================================================// Smart Palette v3 — Layer C: Gemini Vision logo-to-palette extraction.
 // POST /stores/:storeId/ai/palette-from-logo
-// =====================================================================
-
+// ==============================================================
 router.post(
   '/palette-from-logo',
   writeLimiter,
@@ -542,13 +551,13 @@ router.post(
   }
 );
 
-// =====================================================================
-// Bulk sweeps — translate or SEO across the entire catalogue.
+// ==============================================================// Bulk sweeps — translate or SEO across the entire catalogue.
 // Returns 202 + jobId; admin polls /bulk/:jobId for progress.
-// =====================================================================
-
+// ==============================================================
 const bulkTranslateSchema = z.object({
   direction: z.enum(['to_ar', 'to_en']),
+  // Replace existing (AITOOLS-4): both sides filled -> regenerate the target side, previous value backed up (undoable).
+  force: z.boolean().optional(),
 });
 
 // Helper: when the job start fails (Cloudflare Workflows/Queues unreachable or unbound), the job
@@ -568,7 +577,10 @@ router.post(
       const { direction } = bulkTranslateSchema.parse(req.body);
       let job;
       try {
-        job = await enqueueBulkAiJob(storeId, req.user!.userId, { kind: 'translate', direction });
+        job = await enqueueBulkAiJob(storeId, req.user!.userId, {
+          kind: 'translate',
+          direction,
+        });
       } catch (err) {
         if (!(err instanceof BulkAiEnqueueError)) throw err;
         res.status(503).json({
@@ -617,6 +629,75 @@ router.post(
     }
   }
 );
+
+// =====================================================================
+// Replace history + undo (AITOOLS-4). What an AI "replace existing" run overwrote, per change / per bulk run / per product.
+// Undo refuses a field the merchant edited after the run (see services/catalogue-replace-backup.service.ts).
+// =====================================================================
+
+const replaceBackupsQuery = z.object({
+  productId: z.string().min(1).max(64).optional(),
+  jobId: z.string().min(1).max(64).optional(),
+  includeRestored: z.enum(['true', 'false']).optional(),
+});
+
+router.get(
+  '/replace-backups',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const q = replaceBackupsQuery.parse(req.query);
+      const data = await listReplaceBackups(req.params.storeId, {
+        productId: q.productId,
+        jobId: q.jobId,
+        includeRestored: q.includeRestored === 'true',
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.get(
+  '/replace-runs',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await listReplaceRuns(req.params.storeId);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+const undoReplaceSchema = z
+  .object({
+    ids: z.array(z.string().min(1).max(64)).min(1).max(500).optional(),
+    jobId: z.string().min(1).max(64).optional(),
+    productId: z.string().min(1).max(64).optional(),
+  })
+  .strict();
+
+router.post(
+  '/replace-backups/undo',
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const scope = undoReplaceSchema.parse(req.body);
+      const data = await undoReplaceBackups(req.params.storeId, req.user!.userId, scope);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// GET /bulk-estimate: a pure DB read (counts only), kept in its own module so it never imports a model caller
+router.use('/bulk-estimate', aiBulkEstimateRoutes);
 
 router.get('/bulk', async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -686,12 +767,10 @@ router.get('/bulk/:jobId', async (req: Request, res: Response, next: NextFunctio
   }
 });
 
-// =====================================================================
-// Per-product FAQ draft — generates up to 5 FAQ pairs for a single
+// ==============================================================// Per-product FAQ draft — generates up to 5 FAQ pairs for a single
 // product via Gemini, returned inline (no Inngest job). Merchant
 // reviews and accepts before FAQs are persisted.
-// =====================================================================
-
+// ==============================================================
 const draftProductFaqsSchema = z.object({
   productId: z.string().min(1),
   count: z.number().int().min(1).max(10).default(3),
@@ -833,16 +912,14 @@ router.post(
   }
 );
 
-// =====================================================================
-// Catalogue field sweeps (2026-07-03) — category assignment, image
+// ==============================================================// Catalogue field sweeps (2026-07-03) — category assignment, image
 // alt-text, product excerpts, product tags. Each mirrors the bulk-ai
 // pattern above: creates a BulkAiJob + hands off to an Inngest function.
 // See docs/plans/2026-07-03-ai-bulk-sweeps.md.
 // =====================================================================
 
-// Uncategorized-products-only category assignment. `force` is accepted for
-// wiring consistency but is a no-op in the Inngest function (never
-// re-categorizes a product that already has one — see bulk-ai-categorize.ts).
+// Category assignment. Only uncategorized products are touched (bulk-ai-categorize.ts). A `force` in the body is ignored:
+// NEVER-OVERWRITE-1, the API never replaces a merchant's choice for any caller (Ruling RF-833-2).
 router.post(
   '/bulk/categorize',
   requireFeature('bulk_operations'),
@@ -850,8 +927,6 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
-      const force = req.body?.force === true;
-
       const job = await (
         await storeWriter(currentStoreId())
       ).bulkAiJob.create({
@@ -862,7 +937,7 @@ router.post(
       try {
         await inngest.send({
           name: 'bulk-ai/categorize-requested',
-          data: { jobId: job.id, storeId, force },
+          data: { jobId: job.id, storeId },
         });
       } catch (err) {
         await markJobFailedIfEnqueueFailed(job.id, err);
@@ -883,9 +958,8 @@ router.post(
   }
 );
 
-// Gemini-Vision image alt-text sweep. `force` is accepted for wiring
-// consistency but is a no-op — an image that already has `alt` is never
-// overwritten (see bulk-ai-image-alt.ts).
+// Gemini-Vision image alt-text sweep. An image that already has `alt` is never overwritten (bulk-ai-image-alt.ts). A `force`
+// in the body is ignored: NEVER-OVERWRITE-1 (Ruling RF-833-2).
 router.post(
   '/bulk/image-alt',
   requireFeature('bulk_operations'),
@@ -893,8 +967,6 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
-      const force = req.body?.force === true;
-
       const job = await (
         await storeWriter(currentStoreId())
       ).bulkAiJob.create({
@@ -905,7 +977,7 @@ router.post(
       try {
         await inngest.send({
           name: 'bulk-ai/image-alt-requested',
-          data: { jobId: job.id, storeId, force },
+          data: { jobId: job.id, storeId },
         });
       } catch (err) {
         await markJobFailedIfEnqueueFailed(job.id, err);
@@ -1020,10 +1092,8 @@ router.post(
   }
 );
 
-// =====================================================================
-// AI Usage — summary + paginated log for merchant quota visibility.
-// =====================================================================
-
+// ==============================================================// AI Usage — summary + paginated log for merchant quota visibility.
+// ==============================================================
 router.get('/usage/summary', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { storeId } = req.params;
@@ -1122,11 +1192,9 @@ router.get('/usage/log', async (req: Request, res: Response, next: NextFunction)
   }
 });
 
-// =====================================================================
-// AEO bulk sweeps — FAQ items, HowTo guides, conversational meta.
+// ==============================================================// AEO bulk sweeps — FAQ items, HowTo guides, conversational meta.
 // Each returns 202 + jobId; poll /bulk/:jobId for progress.
-// =====================================================================
-
+// ==============================================================
 router.post(
   '/bulk/faq-aeo',
   requireFeature('bulk_operations'),
@@ -1264,14 +1332,12 @@ router.post(
   }
 );
 
-// =====================================================================
-// Bulk AI recommendations sweep.
+// ==============================================================// Bulk AI recommendations sweep.
 // Generates cross-sell suggestions for every active product using
 // Gemini. Results are stored in ai_recommendation and queried by
 // recommendation.service.ts as the second priority (after manual
 // cross-sells, before FBT).
-// =====================================================================
-
+// ==============================================================
 router.post(
   '/bulk/recommendations',
   requireFeature('bulk_operations'),
@@ -1318,12 +1384,10 @@ router.post(
   }
 );
 
-// =====================================================================
-// AEO master sweep — fires faq_aeo + howto_aeo + meta_aeo in parallel.
+// ==============================================================// AEO master sweep — fires faq_aeo + howto_aeo + meta_aeo in parallel.
 // All three jobs share a master_run_id tag in their summary field so
 // the admin UI can poll + aggregate them as a single combined card.
-// =====================================================================
-
+// ==============================================================
 router.post(
   '/bulk/aeo-sweep-all',
   requireFeature('bulk_operations'),
@@ -1418,11 +1482,9 @@ router.post(
   }
 );
 
-// =====================================================================
-// GEO bulk sweeps — LLMs.txt generation, product citation copy,
+// ==============================================================// GEO bulk sweeps — LLMs.txt generation, product citation copy,
 // and brand facts JSON.  Mirrors the AEO pattern exactly.
-// =====================================================================
-
+// ==============================================================
 router.post(
   '/bulk/llms-txt',
   requireFeature('bulk_operations'),
@@ -1640,13 +1702,11 @@ router.post(
   }
 );
 
-// =====================================================================
-// Cancel a running or queued bulk AI job.
+// ==============================================================// Cancel a running or queued bulk AI job.
 // POST /stores/:storeId/ai/jobs/:jobId/cancel
 // Cooperative cancellation: sets status=cancelled in DB; the Inngest
 // function checks this flag every 5 iterations and breaks out cleanly.
-// =====================================================================
-
+// ==============================================================
 router.post(
   '/jobs/:jobId/cancel',
   requireFeature('bulk_operations'),
@@ -1670,10 +1730,8 @@ router.post(
   }
 );
 
-// ==========================================
-// AI Sweep Result Viewers
-// ==========================================
-// Closes the "every data has a UI" gap for the GEO sweeps. The bulk-ai
+// ===================================// AI Sweep Result Viewers
+// ===================================// Closes the "every data has a UI" gap for the GEO sweeps. The bulk-ai
 // jobs write to `stores.llmsTxt` + `stores.aboutJson` + `ai_recommendation`,
 // then disappear from the admin's view. These endpoints expose the
 // CURRENT VALUES so the merchant can see what the sweep actually filled.
@@ -1826,11 +1884,9 @@ router.get(
   }
 );
 
-// =====================================================================
-// Sweep Result Viewers (read-only) — translate, seo, faqs, howtos,
+// ==============================================================// Sweep Result Viewers (read-only) — translate, seo, faqs, howtos,
 // meta-aeo.  All follow the same auth chain as the rest of the file.
-// =====================================================================
-
+// ==============================================================
 /**
  * GET /stores/:storeId/ai/results/translate
  * AR fill-rate for products and categories + 5 recently-translated
@@ -2164,14 +2220,12 @@ router.get('/results/meta-aeo', async (req: Request, res: Response, next: NextFu
   }
 });
 
-// =====================================================================
-// AI-first autofill — hand a single field BACK to the AI.
+// ==============================================================// AI-first autofill — hand a single field BACK to the AI.
 // POST /stores/:storeId/ai/products/:productId/ai/reset-field
 // Clears the field + its provenance lock, then regenerates ONLY that
 // field via the autofill core. Used by the admin product editor's
 // "✨ Switch to AI" button next to each human-owned AI-writable field.
-// =====================================================================
-
+// ==============================================================
 router.post(
   '/products/:productId/ai/reset-field',
   writeLimiter,
@@ -2224,15 +2278,13 @@ router.post(
   }
 );
 
-// =====================================================================
-// Description-language balancer — bulk + per-product routes.
+// ==============================================================// Description-language balancer — bulk + per-product routes.
 //
 // Bulk: POST /bulk/balance-descriptions  → creates BulkAiJob + enqueues
 // Bulk: POST /bulk/revert-balance        → creates BulkAiJob + enqueues revert
 // Per-product: POST /products/:productId/ai/balance-description
 // Per-product: POST /products/:productId/ai/revert-balance
-// =====================================================================
-
+// ==============================================================
 router.post(
   '/bulk/balance-descriptions',
   requireFeature('bulk_operations'),
@@ -2381,11 +2433,9 @@ router.post(
   }
 );
 
-// =====================================================================
-// Catalogue field sweep results — closes the every-data-has-a-UI gap for
+// ==============================================================// Catalogue field sweep results — closes the every-data-has-a-UI gap for
 // category / image-alt / excerpt / tags, mirroring /results/translate etc.
-// =====================================================================
-
+// ==============================================================
 /**
  * GET /stores/:storeId/ai/results/categorize
  * Category-assignment fill-rate: how many active products have >=1

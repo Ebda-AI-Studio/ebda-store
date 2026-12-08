@@ -21,7 +21,7 @@
  * proportionate, standard mitigation for the merchant-URL threat model.
  */
 import { isWorkers } from './runtime';
-import { fetchWithTimeout } from './fetch-timeout';
+import { fetchWithTimeout, type TimedRequestInit } from './fetch-timeout';
 
 const MAX_REDIRECTS = 3;
 
@@ -175,8 +175,11 @@ function isBlockedIp(ip: string): boolean {
  * Resolve + validate a merchant-supplied URL. Throws `SSRF_BLOCKED: <reason>`
  * if it isn't a public http(s) URL. Returns the parsed URL on success.
  */
-export async function assertPublicHttpUrl(rawUrl: string): Promise<URL> {
-  return (await resolvePublicHttpUrl(rawUrl)).url;
+export async function assertPublicHttpUrl(
+  rawUrl: string,
+  opts: { httpsOnly?: boolean } = {}
+): Promise<URL> {
+  return (await resolvePublicHttpUrl(rawUrl, opts)).url;
 }
 
 /**
@@ -185,7 +188,8 @@ export async function assertPublicHttpUrl(rawUrl: string): Promise<URL> {
  * window (S4, 2026-11-12 audit).
  */
 export async function resolvePublicHttpUrl(
-  rawUrl: string
+  rawUrl: string,
+  opts: { httpsOnly?: boolean } = {}
 ): Promise<{ url: URL; addresses: string[] }> {
   let u: URL;
   try {
@@ -193,7 +197,7 @@ export async function resolvePublicHttpUrl(
   } catch {
     throw new Error('SSRF_BLOCKED: malformed URL');
   }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && !opts.httpsOnly)) {
     throw new Error(`SSRF_BLOCKED: disallowed protocol ${u.protocol}`);
   }
   const host = u.hostname.replace(/^\[|\]$/g, ''); // strip IPv6 brackets
@@ -261,11 +265,18 @@ function initForHop(init: RequestInit | undefined, status: number, sameOrigin: b
  * MAX_REDIRECTS manually — a redirect to a blocked address throws
  * `SSRF_BLOCKED` instead of being followed.
  */
-export async function safeFetch(rawUrl: string, init?: RequestInit): Promise<Response> {
+export async function safeFetch(
+  rawUrl: string,
+  init?: TimedRequestInit,
+  opts: { httpsOnly?: boolean; assertUrl?: (u: URL) => void } = {}
+): Promise<Response> {
   let current = rawUrl;
   let currentInit = init;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const validated = await assertPublicHttpUrl(current);
+    // `httpsOnly` is checked on EVERY hop: an https URL that redirects to http is refused too.
+    const validated = await assertPublicHttpUrl(current, opts);
+    // a caller's own rule (the Shopify importer: default port, never our own hosts) also holds on every hop, before any connection
+    opts.assertUrl?.(validated);
     const res = await fetchWithTimeout(current, { ...currentInit, redirect: 'manual' });
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get('location');
@@ -290,4 +301,118 @@ export async function safeFetch(rawUrl: string, init?: RequestInit): Promise<Res
 /** SSRF-safe image fetch. Thin alias kept for the image/logo call sites. */
 export function safeFetchImage(rawUrl: string, init?: RequestInit): Promise<Response> {
   return safeFetch(rawUrl, init);
+}
+
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
+export interface BoundedFetchOptions {
+  /** Refuse any hop that is not https (default true: this helper is for catalogue sources). */
+  httpsOnly?: boolean;
+  /** Hard cap on DECODED body bytes, counted while streaming (a Content-Length header is never trusted). */
+  maxBytes: number;
+  /** Accepted media types (compared on the part before `;`, lower-cased), e.g. ['application/json']. */
+  contentTypes?: string[];
+  /** ONE deadline for the whole call: headers, redirects AND reading the body (a slow-drip server is cut off). Default 8 s. */
+  timeoutMs?: number;
+  /** A caller's own rule for every hop (first URL and each redirect): throw to refuse it. Runs before the connection is made. */
+  assertUrl?: (u: URL) => void;
+}
+
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
+export type BoundedFetchResult = {
+  status: number;
+  headers: Headers;
+  body: Uint8Array;
+  /** `res.url` (the last hop), or the requested URL when the runtime reports none. */
+  finalUrl: string;
+};
+
+export class FetchLimitError extends Error {
+  constructor(
+    readonly code: 'BODY_TOO_LARGE' | 'BAD_CONTENT_TYPE' | 'TIMEOUT',
+    message: string,
+    /** The last hop's URL, so a caller can tell a login/password page from a plain wrong answer. */
+    readonly finalUrl: string = ''
+  ) {
+    super(`${code}: ${message}`);
+  }
+}
+
+/**
+ * `safeFetch` plus the three limits an untrusted-source reader needs: https on every hop, a streaming byte cap and a content-type
+ * allow-list. The body is read chunk by chunk and the stream is cancelled the moment the cap is crossed, so a hostile host cannot
+ * make the Worker buffer an unbounded response. Credentials are never sent (no cookies, no Authorization). Non-2xx answers are
+ * returned (body capped too); the caller decides what a 404 means.
+ */
+export async function safeFetchBounded(
+  rawUrl: string,
+  opts: BoundedFetchOptions,
+  init: TimedRequestInit = {}
+): Promise<BoundedFetchResult> {
+  const headers = new Headers(init.headers ?? {});
+  for (const name of CREDENTIAL_HEADERS) headers.delete(name);
+  const budgetMs = opts.timeoutMs ?? 8000;
+  // The deadline is enforced HERE as well as through the fetch signal: a runtime may stop honouring the signal once the headers
+  // are in, and a server sending one byte a second would otherwise hold the Worker for as long as it likes.
+  const ac = new AbortController();
+  let timedOut: (() => void) | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timedOut = () =>
+      reject(new FetchLimitError('TIMEOUT', `no complete answer within ${budgetMs} ms`));
+  });
+  expired.catch(() => {}); // never an unhandled rejection when the call finishes first
+  const timer = setTimeout(() => {
+    ac.abort();
+    timedOut?.();
+  }, budgetMs);
+  try {
+    const res = await Promise.race([
+      safeFetch(
+        rawUrl,
+        { ...init, headers, credentials: 'omit', signal: ac.signal, timeoutMs: budgetMs },
+        { httpsOnly: opts.httpsOnly ?? true, assertUrl: opts.assertUrl }
+      ),
+      expired,
+    ]);
+    if (res.ok && opts.contentTypes && opts.contentTypes.length > 0) {
+      const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+      if (!opts.contentTypes.includes(type)) {
+        await res.body?.cancel().catch(() => {});
+        throw new FetchLimitError('BAD_CONTENT_TYPE', `got "${type || 'none'}"`, res.url || rawUrl);
+      }
+    }
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    const reader = res.body?.getReader();
+    if (reader) {
+      try {
+        for (;;) {
+          const { done, value } = await Promise.race([reader.read(), expired]);
+          if (done) break;
+          total += value.byteLength;
+          if (total > opts.maxBytes) {
+            throw new FetchLimitError('BODY_TOO_LARGE', `over ${opts.maxBytes} bytes`);
+          }
+          chunks.push(value);
+        }
+      } catch (err) {
+        await reader.cancel().catch(() => {});
+        throw err;
+      }
+    }
+    const body = new Uint8Array(total);
+    let at = 0;
+    for (const c of chunks) {
+      body.set(c, at);
+      at += c.byteLength;
+    }
+    return { status: res.status, headers: res.headers, body, finalUrl: res.url || rawUrl };
+  } catch (err) {
+    // The abort fired inside fetch before our race saw it: report it as the same typed timeout.
+    if (ac.signal.aborted && !(err instanceof FetchLimitError)) {
+      throw new FetchLimitError('TIMEOUT', `no complete answer within ${budgetMs} ms`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }

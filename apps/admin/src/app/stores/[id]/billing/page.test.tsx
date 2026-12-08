@@ -419,6 +419,58 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(screen.queryByText(/^trial\.nextChargeLine/)).toBeNull();
   });
 
+  it('B2: a term renewing a year from now says "renews on", never "payment due" or "returns to free"', async () => {
+    mockApi(
+      billing({
+        subscription: {
+          status: 'active',
+          currentPeriodEnd: '2027-11-12T00:00:00.000Z',
+          trialEndsAt: null,
+          cancelAtPeriodEnd: false,
+        },
+        availablePlans: plans,
+        billing: {
+          ...billingFixture(),
+          billingMethod: 'instapay',
+          cardBilling: false,
+          inRenewalWindow: false,
+          termBasis: 'assigned',
+          nextCharge: { at: '2027-11-12T00:00:00.000Z', planCode: 'growth', amountMinor: 3141000 },
+        },
+      })
+    );
+    render(<StoreBillingPage />);
+    expect(await screen.findByText('trial.renewsOn')).toBeTruthy();
+    expect(screen.getByText(/^trial\.renewsOnLine:/)).toBeTruthy();
+    expect(screen.queryByText('trial.instapayDue')).toBeNull();
+    expect(screen.queryByText('trial.returnsToFree')).toBeNull();
+    expect(screen.getByTestId('term-basis').textContent).toContain('trial.basis.assigned');
+    // The badge agrees with the banner: outside the window nothing is due, so it is not 'payment due'.
+    expect(screen.queryByText('status.awaiting_payment')).toBeNull();
+    expect(screen.getAllByText('status.active').length).toBeGreaterThan(0);
+  });
+
+  it('B2: inside the 7-day window the same store says payment due and warns about free', async () => {
+    mockApi(
+      billing({
+        availablePlans: plans,
+        billing: {
+          ...billingFixture(),
+          billingMethod: 'instapay',
+          cardBilling: false,
+          inRenewalWindow: true,
+          termBasis: 'paid',
+          nextCharge: { at: '2026-11-20T00:00:00.000Z', planCode: 'growth', amountMinor: 3141000 },
+        },
+      })
+    );
+    render(<StoreBillingPage />);
+    expect(await screen.findByText('trial.instapayDue')).toBeTruthy();
+    expect(screen.getByText('trial.returnsToFree')).toBeTruthy();
+    expect(screen.getByTestId('term-basis').textContent).toContain('trial.basis.paid');
+    expect(screen.getAllByText('status.awaiting_payment').length).toBeGreaterThan(0);
+  });
+
   it('a card store still says next charge, now with the interval beside the amount', async () => {
     mockApi(
       billing({
@@ -523,6 +575,39 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(link.getAttribute('href')).toBe('#instapay-upload');
   });
 
+  it('card billing off with a saved card: no "Switch to" button (the API would refuse it); on, it is offered', async () => {
+    const withCard = (cardBilling: boolean) =>
+      billing({
+        subscription: { ...trialing, status: 'active' },
+        availablePlans: [
+          {
+            code: 'growth',
+            nameEn: 'Growth',
+            nameAr: 'النمو',
+            priceMonthlyMinor: 49900,
+            priceYearlyMinor: 499000,
+            limits,
+          },
+        ],
+        plan: { code: 'basic', nameEn: 'Basic', nameAr: 'أساسي', subscribedPlanCode: 'basic' },
+        billing: billingFixture({
+          cardBilling,
+          hasPaymentMethod: true,
+          trialCardMode: 'card_on_file',
+          pendingPlanCode: null,
+        }),
+      });
+    mockApi(withCard(true));
+    const on = render(<StoreBillingPage />);
+    expect(await screen.findByRole('button', { name: 'switchTo' })).toBeTruthy();
+    on.unmount();
+    cleanup();
+    mockApi(withCard(false));
+    render(<StoreBillingPage />);
+    await screen.findByText('subscribeBodyInstapay');
+    expect(screen.queryByRole('button', { name: 'switchTo' })).toBeNull();
+  });
+
   it('InstaPay merchant: plan buttons and cancel are offered (not only for card holders)', async () => {
     mockApi(
       billing({
@@ -560,6 +645,28 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     );
     expect(await screen.findByTestId('instapay-quote')).toBeTruthy();
     expect(document.getElementById('plans')).toBeTruthy();
+  });
+
+  it('QA-123: on a yearly plan the CURRENT plan card offers the monthly switch (and not the yearly one it already has)', async () => {
+    mockApi(
+      billing({
+        subscription: { ...trialing, status: 'active' },
+        availablePlans: [{ ...plans[0], code: 'growth' }],
+        plan: { code: 'growth', nameEn: 'Growth', nameAr: 'نمو', subscribedPlanCode: 'growth' },
+        billing: { ...instapayChosen, pendingPlanCode: null, billingInterval: 'yearly' },
+      })
+    );
+    render(<StoreBillingPage />);
+    // the picker opens on the store's own interval (yearly), where the current plan is "current" and offers no switch
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'intervalYearly' }).getAttribute('aria-pressed')
+      ).toBe('true')
+    );
+    expect(screen.queryByRole('button', { name: 'chooseThisPlan' })).toBeNull();
+    // on the monthly toggle the current plan card offers the monthly switch
+    fireEvent.click(screen.getByRole('button', { name: 'intervalMonthly' }));
+    expect(await screen.findByRole('button', { name: 'chooseThisPlan' })).toBeTruthy();
   });
 
   it('QA: a yearly store opens on Yearly and "Current plan" shows only under Yearly, never under both toggles', async () => {

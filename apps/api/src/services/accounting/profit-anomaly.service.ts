@@ -28,6 +28,7 @@ import { storeDb, storeWriter } from '../../lib/repo-factory';
 import logger from '../../lib/logger';
 import { profitAndLoss } from './reports.service';
 import { callGemini } from './gemini-ai.service';
+import { moneyText, promptData } from '../../smart-layer/money';
 import { sendAlert } from '../alerts.service';
 
 // ---------------------------------------------------------------------------
@@ -62,6 +63,18 @@ interface GeminiExplanation {
 // ---------------------------------------------------------------------------
 // Algorithm helpers
 // ---------------------------------------------------------------------------
+
+/** Each metric has its own unit: only revenue is money (piastres), margin is a share, the other two are counts. */
+// pq-allow(unused-export): pinned by tests/unit/ai-prompt-money-guard.test.ts
+export function anomalyFigure(
+  metric: AnomalyMetric,
+  n: number,
+  currency?: string | null
+): string | null {
+  if (metric === 'revenue_drop') return moneyText(n, currency);
+  if (metric === 'margin_drop') return `${(n * 100).toFixed(1)}%`;
+  return `${Math.round(n * 10) / 10} ${metric === 'refund_spike' ? 'refunds' : 'stock units moved'}`;
+}
 
 /** Percentage change of current vs baseline. Positive = current higher. */
 function deltaPercent(current: number, baseline: number): number {
@@ -287,7 +300,7 @@ export async function runProfitAnomalyScan(storeId: string): Promise<ProfitAnoma
   const store = await withStore(storeId, tx =>
     tx.store.findUniqueOrThrow({
       where: { id: storeId },
-      select: { id: true, name: true, slug: true },
+      select: { id: true, name: true, slug: true, currency: true },
     })
   );
 
@@ -326,14 +339,15 @@ export async function runProfitAnomalyScan(storeId: string): Promise<ProfitAnoma
   for (const anomaly of anomalies) {
     const prompt = `You are a retail finance analyst for an Egypt e-commerce store. A profit anomaly was detected. Given the context, explain in 1-2 sentences (English and Arabic) the LIKELY cause and what the merchant should investigate.
 
-Anomaly: ${JSON.stringify({
+Anomaly: ${promptData({
       metric: anomaly.metric,
-      current7d: anomaly.current7d,
-      baseline28d: anomaly.baseline28d,
+      current7d: anomalyFigure(anomaly.metric, anomaly.current7d, store.currency),
+      baseline28d: anomalyFigure(anomaly.metric, anomaly.baseline28d, store.currency),
       deltaPercent: (anomaly.deltaPercent * 100).toFixed(1) + '%',
       severity: anomaly.severity,
     })}
-Context: ${JSON.stringify(context)}
+Context: ${promptData(context, store.currency)}
+Quote an amount exactly as written, with its currency.
 
 Return STRICT JSON: { "explanationEn": "...", "explanationAr": "...", "likelyCause": "cost|refund|coupon|demand" }`;
 
@@ -400,8 +414,8 @@ Return STRICT JSON: { "explanationEn": "...", "explanationAr": "...", "likelyCau
           body: explanation.explanationEn,
           context: {
             metric: anomaly.metric,
-            current7d: anomaly.current7d,
-            baseline28d: anomaly.baseline28d,
+            current7d: anomalyFigure(anomaly.metric, anomaly.current7d, store.currency),
+            baseline28d: anomalyFigure(anomaly.metric, anomaly.baseline28d, store.currency),
             deltaPercent: (anomaly.deltaPercent * 100).toFixed(1) + '%',
             likelyCause: explanation.likelyCause,
           },

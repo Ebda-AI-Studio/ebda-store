@@ -69,8 +69,7 @@ import {
 import {
   settleRefundEvent,
   settleClaimRelease,
-  inSettlementTx,
-  lockPayment,
+  readPayment,
   absorbedRefundIdFor,
 } from './refund-settle';
 
@@ -576,6 +575,11 @@ function commitOnOwnTransaction<T>(storeId: string | undefined, fn: () => Promis
   return runInTenantContext(storeId, fn);
 }
 
+/** Does this event count for `refundKey`? A release names only its claim (no key): it is matched by claimId instead. */
+const isOfRefundKey = (row: { eventType: string; details: unknown }, refundKey: string): boolean =>
+  row.eventType === REFUND_RELEASED_EVENT ||
+  (row.details as Record<string, unknown> | null)?.refundKey === refundKey;
+
 /**
  * Claim ids for `refundKey` on this payment that were never released — each is
  * a refund that went out, or may have. A released claim (the provider refused,
@@ -586,18 +590,21 @@ export async function findOutstandingRefundClaims(
   refundKey: string,
   storeId: string
 ): Promise<string[]> {
-  const rows = await prisma.paymentEvent.findMany({
+  // the store's own database: the refund preview of a card order reads this before any claim exists
+  const rows = await (
+    await storeDb(storeId)
+  ).paymentEvent.findMany({
     where: {
       storeId,
       paymentId,
       eventType: { in: [REFUND_CLAIM_EVENT, REFUND_RELEASED_EVENT] },
-      details: { path: ['refundKey'], equals: refundKey },
     },
     select: { eventType: true, details: true },
   });
   const claimed = new Set<string>();
   const released = new Set<string>();
   for (const row of rows) {
+    if (!isOfRefundKey(row, refundKey)) continue;
     const id = (row.details as Record<string, unknown> | null)?.claimId;
     if (typeof id !== 'string') continue;
     (row.eventType === REFUND_CLAIM_EVENT ? claimed : released).add(id);
@@ -635,13 +642,13 @@ export async function reconcileOutstandingRefundClaims(input: {
           REFUND_RECONCILED_EVENT,
         ],
       },
-      details: { path: ['refundKey'], equals: input.refundKey },
     },
     select: { eventType: true, details: true, paymentId: true, provider: true },
   });
   const claims = new Map<string, { paymentId: string; provider: string | null; amount: unknown }>();
   const closed = new Set<string>();
   for (const row of rows) {
+    if (!isOfRefundKey(row, input.refundKey)) continue;
     const d = (row.details as Record<string, unknown> | null) ?? {};
     const id = d.claimId;
     if (typeof id !== 'string') continue;
@@ -1446,7 +1453,7 @@ export class PaymentService {
     // would silently fail to release anything.
     const releaseClaim = async (reason: string, err: unknown) => {
       try {
-        // ONE function decides under the payment lock: released, or (a webhook already absorbed the claim) flagged for review
+        // ONE function decides: released, or (a webhook already absorbed the claim) flagged for review
         const outcome = await commitOnOwnTransaction(moneyStoreId, () =>
           settleClaimRelease({
             paymentId: payment.id,
@@ -1547,9 +1554,9 @@ export class PaymentService {
     // caller the money moved.
     try {
       await commitOnOwnTransaction(moneyStoreId, async () => {
-        // Under the payment LOCK, from the LOCKED row: a webhook that committed meanwhile (its id, its status map) must not be
-        // overwritten by a stale spread, or its redelivery would be booked a second time.
-        const locked = await lockPayment(payment.id);
+        // From the RE-READ row: a webhook that committed meanwhile (its id, its status map) must not be overwritten by a stale
+        // spread, or its redelivery would be booked a second time. No row lock (Ruling NZ-REFUND-LOCK-1, Postgres path only).
+        const locked = await readPayment(payment.id);
         const currentMetadata = locked?.metadata ?? payment.metadata;
         // A settle webhook already ABSORBED this claim under a different refund id than the one the provider just answered
         // with: two refunds were reconciled as one. Nothing is overwritten; a human reviews it.
@@ -1920,11 +1927,13 @@ export class PaymentService {
     // re-mutate the order's payment lifecycle every time a refund updates.
     if (webhookData.refund) {
       const refundEvent = webhookData.refund;
-      // The whole refund branch (lock, decide, effects, write) is ONE transaction holding the payment row lock.
-      return await inSettlementTx(payment.order?.storeId ?? storeId ?? '', async () => {
-        // ONE function settles a refund event against the payment: it takes the payment row lock, re-reads the payment and its
-        // refund events, decides (absorb only a COMPLETED event; Kashier/Fawry hold rules) and returns the decision. The
-        // effects below run under that lock; `settle.commit` writes the payment patch and the consumed claim atomically.
+      // Postgres path only (Node: unit tests, local dev); no row lock (Ruling NZ-REFUND-LOCK-1). On the Worker a store took
+      // `handleWebhookOnDo` above, where the whole refund webhook is ONE `transactionSync` (applyPaymentEventSync ->
+      // applyRefundWebhook), and a `pg` store answers 410 before reaching here.
+      {
+        // ONE function settles a refund event against the payment: it re-reads the payment and its refund events, decides
+        // (absorb only a COMPLETED event; Kashier/Fawry hold rules) and returns the decision; `settle.commit` writes the
+        // payment patch and the consumed claim.
         const settle = await settleRefundEvent({
           paymentId: payment.id,
           storeId: payment.order?.storeId ?? storeId ?? '',
@@ -1943,7 +1952,7 @@ export class PaymentService {
         const prevMeta = settle.payment.metadata;
         const newStatus = refundEvent.status;
 
-        // Idempotent — a REDELIVERY of this same refund at this same state is a no-op (decided under the lock).
+        // Idempotent — a REDELIVERY of this same refund at this same state is a no-op (decided by settleRefundEvent).
         if (settle.seen) {
           logger.info(
             {
@@ -2252,7 +2261,7 @@ export class PaymentService {
         }
 
         return { success: true, status: newStatus, orderId: payment.orderId };
-      });
+      }
     }
 
     // Paid-amount reconciliation (money-integrity audit F3, 2026-07-02).
@@ -3004,8 +3013,6 @@ export class PaymentService {
         'INVALID_REFUND_AMOUNT',
         'Refund amount must be greater than zero. Omit it to refund the full payment.'
       );
-    const alreadyRefunded = payment.refundedAmount ?? 0;
-    const refundableRemaining = payment.amount - alreadyRefunded;
     let claim;
     try {
       claim = await money.refundBegin({
@@ -3040,6 +3047,29 @@ export class PaymentService {
         );
       }
     };
+    if (!Number.isSafeInteger(claim.amount) || claim.amount <= 0) {
+      const bad = new AppError(
+        500,
+        'REFUND_CLAIM_WITHOUT_AMOUNT',
+        'This refund has no valid amount, so nothing was sent to the payment provider.'
+      );
+      await release('claim_without_amount', bad);
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store: { id: storeId, name: storeId },
+        source: 'payment.refund.claim_without_amount',
+        title: 'A refund claim has no valid amount',
+        body: 'Nothing was sent to the payment provider. Check the payment timeline of the order.',
+        context: {
+          storeId,
+          paymentId: payment.id,
+          orderId: payment.orderId,
+          claimId: claim.claimId,
+        },
+      }).catch(() => undefined);
+      throw bad;
+    }
     let providerImpl: IPaymentProvider;
     try {
       providerImpl = await factory.getProvider(providerName, storeId);
@@ -3052,8 +3082,9 @@ export class PaymentService {
       response = await providerImpl.refund({
         transactionId: request.transactionId,
         reason: request.reason,
-        amount:
-          request.amount == null && alreadyRefunded > 0 ? refundableRemaining : request.amount,
+        // Always the claimed amount, as a number: no amount means "all that is left on the payment" to a provider, and the claim
+        // is capped by what is left on the ORDER (cash, store credit and wallet refunds count).
+        amount: claim.amount,
       });
     } catch (providerError) {
       if (providerError instanceof ProviderRejectedError) {

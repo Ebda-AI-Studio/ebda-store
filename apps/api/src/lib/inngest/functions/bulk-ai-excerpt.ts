@@ -1,4 +1,5 @@
 import type { JobDef } from '../../jobs/types';
+import { writeBulkProductFields } from '../../../services/ai-autofill.service';
 import { storeWriter } from '../../../lib/repo-factory';
 import { lazyStoreDb, lazyStoreWriter } from '../../jobs/store-db';
 import { runInStoreScope } from '@ebda/database';
@@ -8,6 +9,7 @@ import { assertAiQuota, isAiQuotaCapError } from '../../ai-quota';
 import logger from '../../logger';
 import { callWithRetry } from '../ai-retry';
 import { inngest } from '../client';
+import { aiRunTotal, productScope } from '../../ai-run-estimate';
 import { generateProductExcerpt } from '../../ai/product-excerpt-generator';
 import { AppError } from '../../../middleware/error-handler';
 import { BULK_AI_BATCH_SIZE, chunk } from '../batch-utils';
@@ -120,12 +122,12 @@ const bulkAiExcerptFn = inngest.createFunction(
           select: { name: true },
         });
         const products = await sdb.product.findMany({
-          where: { storeId, status: 'active', deletedAt: null },
+          where: productScope.active(storeId),
           select: { id: true },
         });
         await sw.bulkAiJob.update({
           where: { id: jobId, storeId },
-          data: { total: products.length },
+          data: { total: aiRunTotal('excerpt', { products: products.length, categories: 0 }) },
         });
         return { storeName: store?.name ?? storeId, productIds: products.map(p => p.id) };
       });
@@ -227,20 +229,13 @@ const bulkAiExcerptFn = inngest.createFunction(
               if (!result.excerpt.trim() && !result.excerptAr.trim()) {
                 bSkipped++;
               } else {
-                await (
-                  await storeWriter(storeId)
-                ).product.update({
-                  where: { id: product.id, storeId },
-                  data: {
-                    excerpt: result.excerpt || product.excerpt,
-                    excerptAr: result.excerptAr || product.excerptAr,
-                    aiFieldSources: {
-                      ...sources,
-                      ...(result.excerpt ? { excerpt: 'ai' } : {}),
-                      ...(result.excerptAr ? { excerptAr: 'ai' } : {}),
-                    },
-                  },
-                });
+                await writeBulkProductFields(
+                  storeId,
+                  product.id,
+                  product,
+                  { excerpt: result.excerpt, excerptAr: result.excerptAr },
+                  { overwrite: force && hasExcerpt }
+                );
                 bFilled++;
               }
             } catch (err) {

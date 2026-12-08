@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { getSystemAccountIdByCode } from '../account.service';
 import { postEntry } from '../journal.service';
 import logger from '../../../lib/logger';
+import { SentryService } from '../../sentry.service';
 import { storeMoney, storeRepo } from '../../../lib/repo-factory';
 import { replayPreSaleRefunds } from '../../../lib/accounting/refund-replay';
 
@@ -62,7 +63,8 @@ export async function postOrderPaymentJournal(args: {
   // A store on its Durable Object posts its own ledger there, in one section (Ruling CF-LEDGER-1).
   const money = await storeMoney(currentStoreId());
   if (money) {
-    const r = await money.journalSale({ orderId });
+    // the courier-receipt apply waits until the pre-sale refunds are replayed (they credit 1020), then runs below
+    const r = await money.journalSale({ orderId, deferCodApply: true });
     if (!r.posted)
       logger.info(
         { orderId, skipped: r.skipped },
@@ -80,6 +82,17 @@ export async function postOrderPaymentJournal(args: {
           { orderId, replayed: replay.replayed },
           'postOrderPaymentJournal: replayed pre-sale refund journals'
         );
+      const applied = await money.journalSale({ orderId });
+      if (applied.codReceiptApplyError) {
+        logger.error(
+          { orderId, storeId, code: applied.codReceiptApplyError },
+          'postOrderPaymentJournal: courier receipt apply failed (sale posted)'
+        );
+        SentryService.captureMessage('courier receipt apply failed', 'error', {
+          tags: { fn: 'order-posting', code: applied.codReceiptApplyError },
+          extra: { orderId, storeId },
+        });
+      }
     }
     return;
   }

@@ -38,6 +38,7 @@
  * back on, which goes through the ordinary PUT.
  */
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
@@ -159,6 +160,7 @@ export default function BundlesPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  useInlineFormGuard(showModal, form, editingId);
   const [slugTouched, setSlugTouched] = useState(false);
   const [allocationSuggestion, setAllocationSuggestion] = useState<number | null>(null);
 
@@ -530,7 +532,7 @@ export default function BundlesPage() {
         </Button>
       }
     >
-      <div className="mx-auto max-w-5xl px-4 py-6">
+      <div className="mx-auto page-full px-4 py-6">
         {error && (
           <div
             role="alert"

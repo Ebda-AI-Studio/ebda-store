@@ -58,11 +58,28 @@ describe('the page', () => {
       expect(csp).toContain(d);
     expect(csp).not.toContain('unsafe-inline');
     expect(csp).not.toContain('unsafe-eval');
-    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(r.headers.get('cache-control')).toBe('no-store, no-transform');
     expect(r.headers.get('x-robots-tag')).toContain('noindex');
     expect(r.headers.get('x-frame-options')).toBe('DENY');
     expect(r.headers.get('referrer-policy')).toBe('no-referrer');
     expect(html).toContain('<meta name="robots" content="noindex, nofollow">');
+  });
+
+  it('every HTML page is no-transform (no analytics script added at the edge) and allows no third-party analytics', async () => {
+    for (const [path, status] of [
+      ['/login', 200],
+      ['/signup?product=chat', 200],
+      ['/no-such-page', 404],
+    ] as const) {
+      const r = await call(path, { headers: { accept: 'text/html' } });
+      expect(r.status, path).toBe(status);
+      expect(r.headers.get('content-type'), path).toContain('text/html');
+      expect(r.headers.get('cache-control'), path).toBe('no-store, no-transform');
+      expect(r.headers.get('content-security-policy'), path).not.toContain('cloudflareinsights');
+    }
+    // the files the page loads stay compressible
+    for (const path of ['/sign-in.js', '/sign-in.css'])
+      expect((await call(path)).headers.get('cache-control'), path).not.toContain('no-transform');
   });
 
   it('has no inline script or inline style (only /sign-in.js and a JSON data block)', async () => {
@@ -117,11 +134,21 @@ describe('the page', () => {
 
 describe('product: an allowlist that names the product, never the raw value', () => {
   it('whatsapp and chat name Ebda Chat; store names Ebda Store; absent or unknown is the generic studio sign-in', async () => {
-    expect((await page('?product=whatsapp&lang=en')).html).toContain(
-      '<h1>Sign in to Ebda Chat</h1>'
-    );
-    expect((await page('?product=chat')).html).toContain('<h1>تسجيل الدخول لابدأ شات</h1>');
-    expect((await page('?product=store&lang=en')).html).toContain('<h1>Sign in to Ebda Store</h1>');
+    // One title for the whole family (glossary B1.4); the product is named by the lockup and the document title.
+    const lockup = (html: string) =>
+      /<a class="brand"[^>]*>.*?<span>([^<]*)<\/span>/.exec(html)?.[1];
+    const wa = await page('?product=whatsapp&lang=en');
+    expect(wa.html).toContain('<h1>Sign in</h1>');
+    expect(wa.html).toContain('<title>Sign in to Ebda Chat');
+    expect(lockup(wa.html)).toBe('Ebda Chat');
+    const chat = await page('?product=chat');
+    expect(chat.html).toContain('<h1>تسجيل الدخول</h1>');
+    expect(chat.html).toContain('<title>تسجيل الدخول لابدأ شات');
+    expect(lockup(chat.html)).toBe('ابدأ شات');
+    const store = await page('?product=store&lang=en');
+    expect(store.html).toContain('<h1>Sign in</h1>');
+    expect(store.html).toContain('<title>Sign in to Ebda Store');
+    expect(lockup(store.html)).toBe('Ebda Store');
     expect((await page('?lang=en')).html).toContain('<h1>Sign in</h1>');
     const odd = await page('?product=%3Cimg%20src%3Dx%3Eevilproduct&lang=en');
     expect(odd.html).toContain('<h1>Sign in</h1>');

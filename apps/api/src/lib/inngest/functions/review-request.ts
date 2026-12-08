@@ -1,5 +1,6 @@
 import { prisma, runInTenantContext } from '@ebda/database';
 import { EmailService } from '../../../services/email.service';
+import { sendUnlessSuppressed } from '../../../services/mail-transport';
 import { signReviewToken } from '../../review-token';
 import logger from '../../logger';
 import type { JobDef } from '../../jobs/types';
@@ -191,9 +192,20 @@ export const reviewRequest: JobDef = inngest.createFunction(
     });
 
     // ── Send email (single consolidated email, all items) ─────────────────
-    await step.run('send-email', () =>
-      EmailService.sendReviewRequest(storeId, { to: recipientEmail, customerName, items }, language)
+    const delivered = await step.run('send-email', () =>
+      sendUnlessSuppressed(
+        () =>
+          EmailService.sendReviewRequest(
+            storeId,
+            { to: recipientEmail, customerName, items },
+            language
+          ),
+        { job: 'review-request', storeId, orderId }
+      )
     );
+    // A suppressed address (bounce / complaint) is routine: nothing was sent, so the order is NOT
+    // stamped, and the job ends as skipped (no retry, no page).
+    if (!delivered) return { skipped: 'recipient-suppressed' };
 
     // ── Mark order so retries are idempotent ──────────────────────────────
     await step.run('mark-sent', async () => {

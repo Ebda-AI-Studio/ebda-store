@@ -162,7 +162,8 @@ describe('order-status-changed fanout', () => {
     expect(h.processCommission).not.toHaveBeenCalled();
   });
 
-  it('confirmed → payment-success email, and the shipment event is sent (the job checks the feature flag)', async () => {
+  it('confirmed (paid) → payment-success email, and the shipment event is sent (the job checks the feature flag)', async () => {
+    h.orderFindUnique.mockResolvedValue({ ...ORDER, paymentStatus: 'paid' });
     await handleOrderStatusChanged('o1', 's1', 'confirmed', false, stepStub);
     expect(h.sendPaymentSuccess).toHaveBeenCalled();
     expect(h.createShipment).not.toHaveBeenCalled();
@@ -187,10 +188,16 @@ describe('order-status-changed fanout', () => {
     expect(h.sendPaymentSuccess).toHaveBeenCalledTimes(1);
   });
 
-  it('an active store sends the payment-success mail whatever the payment status (unchanged)', async () => {
+  it('PAID-MAIL-1: an active store sends the payment-success mail only when the money was taken', async () => {
     h.orderFindUnique.mockResolvedValue({ ...ORDER, paymentStatus: 'cod_pending' });
     await handleOrderStatusChanged('o1', 's1', 'confirmed', false, stepStub);
-    expect(h.sendPaymentSuccess).toHaveBeenCalled();
+    expect(h.sendPaymentSuccess).not.toHaveBeenCalled();
+    h.orderFindUnique.mockResolvedValue({ ...ORDER, paymentStatus: 'unpaid' });
+    await handleOrderStatusChanged('o1', 's1', 'confirmed', false, stepStub);
+    expect(h.sendPaymentSuccess).not.toHaveBeenCalled();
+    h.orderFindUnique.mockResolvedValue({ ...ORDER, paymentStatus: 'paid' });
+    await handleOrderStatusChanged('o1', 's1', 'confirmed', false, stepStub);
+    expect(h.sendPaymentSuccess).toHaveBeenCalledTimes(1);
   });
 
   it('refunded WITHOUT captured payment → no refund email/dispatch', async () => {

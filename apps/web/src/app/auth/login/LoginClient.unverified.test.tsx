@@ -13,7 +13,6 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('next/link', () => ({ default: ({ children }: { children: unknown }) => children }));
-vi.mock('@/lib/api', () => ({ api: { login: h.login } }));
 vi.mock('../../../components', () => ({
   MinimalChrome: ({ children }: { children: unknown }) => children,
 }));
@@ -28,7 +27,8 @@ vi.mock('../../../contexts/LanguageContext', () => ({
   useLanguage: () => ({ t: (en: string) => en }),
 }));
 vi.mock('../../../contexts/AuthContext', () => ({
-  useAuth: () => ({ loginWithPasskey: h.loginWithPasskey }),
+  // The password form signs in through the AuthProvider (SHOPPER-SIGNOUT-1); `refusal` is the API's error.
+  useAuth: () => ({ loginWithPasskey: h.loginWithPasskey, login: h.login }),
 }));
 vi.mock('../../../lib/passkeys', () => ({
   passkeysSupported: () => true,
@@ -45,7 +45,7 @@ describe('storefront login: unverified email', () => {
   it('shows the verification message and the resend button on EMAIL_NOT_VERIFIED', async () => {
     h.login.mockResolvedValue({
       success: false,
-      error: { code: 'EMAIL_NOT_VERIFIED', message: 'x' },
+      refusal: { code: 'EMAIL_NOT_VERIFIED', message: 'x' },
     });
     const { container } = render(<LoginClient />);
     fireEvent.change(container.querySelector('input[type="email"]') as HTMLInputElement, {
@@ -62,7 +62,7 @@ describe('storefront login: unverified email', () => {
   it('shows NO resend button on a generic invalid-credentials failure', async () => {
     h.login.mockResolvedValue({
       success: false,
-      error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' },
+      refusal: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' },
     });
     const { container } = render(<LoginClient />);
     fireEvent.submit(container.querySelector('form') as HTMLFormElement);

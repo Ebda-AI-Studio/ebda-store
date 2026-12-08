@@ -1,0 +1,164 @@
+/**
+ * BUILDER-E2E-PR-1 (2026-11-30): Builder E2E must run on a pull request that touches the editor, and in the merge queue.
+ * Incident: #1199, #1203 and #1197 changed the admin visual editor, had green PR CI, then broke this suite in the queue and
+ * ejected themselves (and restarted every PR stacked behind). This pins the three legs: the PR trigger, the path list, the queue run.
+ */
+import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parse } from 'yaml';
+// @ts-expect-error plain .mjs script, no types
+import { BUILDER_E2E_PATHS, builderE2eNeeded } from '../../scripts/ci-affected.mjs';
+// @ts-expect-error plain .mjs script, no types
+import { verdict } from '../../scripts/ci/merge-queue-gate.mjs';
+
+const ROOT = path.resolve(__dirname, '../..');
+const ci = parse(fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8'));
+const job = ci.jobs['builder-e2e'];
+const cond: string = String(job.if);
+
+/** Evaluate the job's `if:` for an event, with the given outputs (tiny evaluator for exactly the operators the condition uses). */
+function jobRuns(
+  event: string,
+  o: { builder_e2e?: string; skip?: string; heavy?: string; builder?: string }
+) {
+  const ctx: Record<string, unknown> = {
+    'github.event_name': event,
+    'needs.tested-tree.result': 'success',
+    'needs.changes.outputs.builder_e2e': o.builder_e2e ?? '',
+    'needs.tested-tree.outputs.skip': o.skip ?? 'false',
+    'needs.tested-tree.outputs.heavy': o.heavy ?? 'true',
+    'needs.tested-tree.outputs.builder': o.builder ?? 'true',
+  };
+  let expr = cond
+    .replace(/always\(\)/g, 'true')
+    .replace(/!cancelled\(\)/g, 'true')
+    .replace(/\b(github|needs)\.[A-Za-z0-9.\-_]+/g, m => JSON.stringify(ctx[m] ?? ''))
+    .replace(/==/g, '===')
+    .replace(/!=/g, '!==');
+  // eslint-disable-next-line no-new-func
+  return Boolean(new Function(`return (${expr});`)());
+}
+
+describe('Builder E2E on pull requests (BUILDER-E2E-PR-1)', () => {
+  it('the job exists with 2 shards and waits for the PR path detection', () => {
+    expect(job).toBeTruthy();
+    expect(job.strategy.matrix.shard).toEqual([1, 2]);
+    expect(job.needs).toEqual(expect.arrayContaining(['tested-tree', 'changes']));
+    expect(job.if).toMatch(/always\(\)/); // `changes` is skipped off-PR; without always() the job would never run in the queue
+  });
+
+  it('runs on pull_request when the path filter matched, and is skipped when it did not', () => {
+    expect(jobRuns('pull_request', { builder_e2e: 'true' })).toBe(true);
+    expect(jobRuns('pull_request', { builder_e2e: 'false' })).toBe(false);
+    expect(jobRuns('pull_request', {})).toBe(false);
+  });
+
+  it('still runs in the merge queue and on main, and keeps its scope skips', () => {
+    expect(jobRuns('merge_group', {})).toBe(true);
+    expect(jobRuns('push', {})).toBe(true);
+    expect(jobRuns('merge_group', { builder: 'false' })).toBe(false);
+    expect(jobRuns('merge_group', { heavy: 'false' })).toBe(false);
+    expect(jobRuns('merge_group', { skip: 'true' })).toBe(false);
+  });
+
+  it('the workflow triggers on pull_request and merge_group, and the gate depends on the job', () => {
+    expect(Object.keys(ci.on)).toEqual(expect.arrayContaining(['pull_request', 'merge_group']));
+    expect(ci.jobs['merge-queue-gate'].needs).toContain('builder-e2e');
+  });
+
+  // One sample per path group: deleting a group from BUILDER_E2E_PATHS leaves its sample unmatched and fails here.
+  const SAMPLES: Record<string, string[]> = {
+    'admin builder + page-builder': [
+      'apps/admin/src/app/stores/[id]/builder/page.tsx',
+      'apps/admin/src/app/stores/[id]/builder/_components/PreviewPane.tsx',
+      'apps/admin/src/app/stores/[id]/page-builder/page.tsx',
+    ],
+    'admin looks / ui / section-design': [
+      'apps/admin/src/components/looks/LookPicker.tsx',
+      'apps/admin/src/components/ui/Button.tsx',
+      'apps/admin/src/components/section-design/FontsCard.tsx',
+    ],
+    'admin i18n messages': [
+      'apps/admin/src/i18n/messages/en.json',
+      'apps/admin/src/i18n/messages/ar.json',
+    ],
+    'admin middleware, layout, providers': [
+      'apps/admin/src/middleware.ts',
+      'apps/admin/src/app/layout.tsx',
+      'apps/admin/src/contexts/NotificationContext.tsx',
+      'apps/admin/src/components/AdminLayout.tsx',
+    ],
+    'admin config': ['apps/admin/next.config.ts', 'apps/admin/package.json'],
+    'storefront templates': ['apps/web/src/templates/dahab/Hero.tsx'],
+    'shared builder/looks': [
+      'packages/shared/src/builder/sections.ts',
+      'packages/shared/src/looks/catalog.ts',
+    ],
+    'shared outside builder/looks': [
+      'packages/shared/src/design.ts',
+      'packages/shared/src/index.ts',
+    ],
+    'app build config (CI-AFFECTED-BUILD-CONFIG-1: #1279 got E2E skipping)': [
+      'apps/web/next.config.js',
+      'apps/web/open-next.config.ts',
+      'apps/web/wrangler.jsonc',
+      'apps/web/tsconfig.json',
+      'apps/admin/next.config.mjs',
+    ],
+    'ui package': ['packages/ui/src/components/Button.tsx'],
+    'database package (built by the job)': ['packages/database/prisma/schema.prisma'],
+    'root manifests': ['package.json', 'package-lock.json', 'tsconfig.base.json'],
+    'suite + playwright config': [
+      'tests/builder-e2e/builder.e2e.ts',
+      'playwright.builder.config.ts',
+    ],
+    'chromium installer + the selector script': [
+      'scripts/ci/install-chromium.sh',
+      'scripts/ci-affected.mjs',
+    ],
+    'the workflow': ['.github/workflows/ci.yml'],
+  };
+
+  it.each(Object.entries(SAMPLES))('the filter covers: %s', (_group, files) => {
+    for (const f of files) expect(builderE2eNeeded([f]), f).toBe(true);
+  });
+
+  it('every path group in the list has a sample (a new or deleted group cannot slip by)', () => {
+    const all = Object.values(SAMPLES).flat();
+    for (const re of BUILDER_E2E_PATHS)
+      expect(
+        all.some(f => re.test(f)),
+        String(re)
+      ).toBe(true);
+  });
+
+  it('the filter does not fire for unrelated changes', () => {
+    for (const f of [
+      'docs/ebda/ci.md',
+      'apps/api/src/routes/orders.ts',
+      'apps/api/src/routes/builder.ts',
+      'apps/marketing/src/app/page.tsx',
+      'apps/orders/src/app/page.tsx',
+      'README.md',
+    ])
+      expect(builderE2eNeeded([f]), f).toBe(false);
+  });
+
+  it('the job output is wired from ci-affected into the `changes` job', () => {
+    expect(ci.jobs.changes.outputs.builder_e2e).toContain('steps.affected.outputs.builder_e2e');
+  });
+
+  it('a failed or cancelled Builder E2E makes a pull request red; a skipped one does not', () => {
+    const run = (r: string) => verdict('pull_request', { 'builder-e2e': { result: r } }).ok;
+    expect(run('failure')).toBe(false);
+    expect(run('cancelled')).toBe(false);
+    expect(run('skipped')).toBe(true);
+    expect(run('success')).toBe(true);
+    // and the gate's own steps really execute the verdict on a PR whose builder run failed
+    const steps = ci.jobs['merge-queue-gate'].steps;
+    const verdictStep = steps.find((s: { name?: string }) => s.name === 'Verdict');
+    expect(verdictStep.run).toContain('node scripts/ci/merge-queue-gate.mjs');
+    expect(verdictStep.run).toMatch(/needs\.builder-e2e\.result/);
+  });
+});

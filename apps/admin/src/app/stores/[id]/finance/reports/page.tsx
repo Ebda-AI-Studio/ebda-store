@@ -82,6 +82,8 @@ interface TaxReportData {
     orderCount: number;
     totalTaxableSales: number;
     totalTaxCollected: number;
+    totalInputTax?: number;
+    netTaxPayable?: number;
     byRate: TaxRateSummary[];
   };
 }
@@ -408,7 +410,7 @@ function PnlTab({ storeId, timeZone }: { storeId: string; timeZone: string }) {
       {error && <p className="text-sm text-destructive-ink">{error}</p>}
 
       {data && !loading && (
-        <div className="space-y-6 max-w-2xl">
+        <div className="space-y-6 page-reading">
           {/* Revenue */}
           <section>
             <h3 className="text-sm font-semibold mb-2">{tp('revenue')}</h3>
@@ -636,7 +638,7 @@ function BalanceSheetTab({ storeId, timeZone }: { storeId: string; timeZone: str
       {error && <p className="text-sm text-destructive-ink">{error}</p>}
 
       {data && !loading && (
-        <div className="space-y-6 max-w-2xl">
+        <div className="space-y-6 page-reading">
           {renderSection(tbs('assets'), data.assets, tbs('totalAssets'))}
           {renderSection(tbs('liabilities'), data.liabilities, tbs('totalLiabilities'))}
           {renderSection(tbs('equity'), data.equity, tbs('totalEquity'))}
@@ -805,6 +807,23 @@ function TaxReportTab({ storeId, timeZone }: { storeId: string; timeZone: string
             </div>
           </div>
 
+          {/* Input VAT and the net the return owes (ACCT-AUDIT-10) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="rounded-lg border border-border p-4">
+              <p className="text-sm text-muted-foreground mb-1">{tt('totalInputTax')}</p>
+              <p className="text-2xl font-semibold font-mono">
+                {formatPrice(data.summary.totalInputTax ?? 0)}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border p-4">
+              <p className="text-sm text-muted-foreground mb-1">{tt('netTaxPayable')}</p>
+              <p className="text-2xl font-semibold font-mono">
+                {formatPrice(data.summary.netTaxPayable ?? data.summary.totalTaxCollected)}
+              </p>
+              <p className="text-sm text-muted-foreground mt-1">{tt('netTaxPayableHint')}</p>
+            </div>
+          </div>
+
           {/* By-rate breakdown */}
           {data.summary.byRate.length > 0 && (
             <section>
@@ -958,7 +977,7 @@ export default function FinanceReportsPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('description')}>
-      <div className="max-w-5xl space-y-6">
+      <div className="page-full space-y-6">
         {/* Tabs */}
         <div className="flex border-b border-border">
           {tabs.map(({ key, label }) => (

@@ -50,6 +50,11 @@ type CatalogImportStartedEvent = EventPayload & {
   data: { jobId: string; storeId: string };
 };
 
+type ShopifyImportStartedEvent = EventPayload & {
+  name: 'shopify-import/started';
+  data: { jobId: string; storeId: string };
+};
+
 type CatalogImportCreateDraftsEvent = EventPayload & {
   name: 'catalog-import/create-drafts';
   data: { jobId: string; storeId: string; itemIds?: string[] };
@@ -61,6 +66,8 @@ type BulkAiTranslateEvent = EventPayload & {
     jobId: string;
     storeId: string;
     direction: 'to_ar' | 'to_en';
+    /** Ignored: translate is fill-only for every caller (NEVER-OVERWRITE-1, Ruling RF-833-2). */
+    force?: boolean;
   };
 };
 
@@ -387,6 +394,12 @@ type LegalNoticeSendRequestedEvent = EventPayload & {
   data: { sendId: string; docKey: string; version: string; sentBy: string };
 };
 
+// #663: the durable, per-store debounced trailing purge of storefront product caches after an order.
+type StorefrontOrderPurgeRequestedEvent = EventPayload & {
+  name: 'storefront/order-purge-requested';
+  data: { storeId: string };
+};
+
 // Search program Task 11: ask the product embedding indexer to look at one store (debounced per
 // store). Sent by every product-text writer outside ProductService.create/update, the backstop cron
 // and the indexer's own continuation.
@@ -449,6 +462,7 @@ export type AppEvent =
   | BulkAiTagsEvent
   | CatalogImportStartedEvent
   | CatalogImportCreateDraftsEvent
+  | ShopifyImportStartedEvent
   | AccountErasedEvent
   | AnswerEngineScanRequestedEvent
   | GscIngestRequestedEvent
@@ -460,6 +474,7 @@ export type AppEvent =
   | EtaReceiptScheduledEvent
   | LegalNoticeSendRequestedEvent
   | SearchStoreReindexRequestedEvent
+  | StorefrontOrderPurgeRequestedEvent
   | WebhookDeliveryRequestedEvent
   | WebhookInventoryLowEvent
   | StoreSelfServeProvisionedEvent;

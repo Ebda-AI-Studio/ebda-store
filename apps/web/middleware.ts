@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   newCspNonce,
+  legacyStoreRedirectStatus,
+  legacyStoreRedirectTarget,
+  BRAND,
   parseStoreHost,
   storeHost,
   type ParsedStoreHost,
@@ -14,6 +17,7 @@ import { buildStorefrontCsp } from './src/lib/csp';
 // Zero behavior change — Next.js resolves both forms identically.
 import { devSuffixesAllowed } from './src/lib/platform-host';
 import { loginAliasRedirect } from './src/lib/login-alias';
+import { oldShopifyRedirect } from './src/lib/shopify-old-urls';
 import { studioHostResponse } from './studio-host';
 import { DEMO_LOOK_HEADER, parseDemoLook } from './src/lib/demo-look-param';
 import {
@@ -26,6 +30,7 @@ import {
   localePathsOn,
   type PathLocale,
 } from './src/lib/locale-paths';
+import { applyHostSecurityHeaders } from './host-security-headers';
 import { applyOrderLinkHeaders } from './src/lib/order-link-headers';
 
 /**
@@ -421,6 +426,22 @@ function handleStoreHost(
   // iframe. A demo-look preview (`?look=`) DOES take the prefix rules (skipping them left `/ar?look=x` unrewritten = 404),
   // but never the shared tenant-tree and always `private, no-store`. See `src/lib/locale-paths.ts` for the rules.
   const localePaths = !isPreviewIframe && localePathsOn(storeKey);
+
+  // Old Shopify links (`/collections/...`, `/policies/...`): ONE permanent redirect to the storefront's own page, query kept,
+  // the request's language prefix kept (only when this store serves prefixes). No lookup here: the target page's existing
+  // slug redirect leads a renamed handle on. Not a page route on purpose (each page entry costs the Worker ~17 KB).
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    const old = oldShopifyRedirect(request.nextUrl.pathname, request.nextUrl.search);
+    if (old && (old.locale === null || localePaths)) {
+      const target = request.nextUrl.clone();
+      const q = old.location.indexOf('?');
+      const path = q === -1 ? old.location : old.location.slice(0, q);
+      target.pathname = old.locale ? `/${old.locale}${path}` : path;
+      target.search = q === -1 ? '' : old.location.slice(q);
+      if (target.origin === request.nextUrl.origin) return NextResponse.redirect(target, 308);
+    }
+  }
+
   if (localePaths) {
     const decision = decideLocalePath({
       pathname: request.nextUrl.pathname,
@@ -474,6 +495,14 @@ function handleStoreHost(
       const response = uncacheableForDemoLook(
         NextResponse.rewrite(target, { request: { headers: requestHeaders } })
       );
+      response.headers.set('x-store-domain', host);
+      return response;
+    }
+    if (decision.kind === 'machine') {
+      requestHeaders.set(LOCALE_PATH_HEADER, decision.locale);
+      const target = request.nextUrl.clone();
+      target.pathname = decision.rest;
+      const response = NextResponse.rewrite(target, { request: { headers: requestHeaders } });
       response.headers.set('x-store-domain', host);
       return response;
     }
@@ -603,6 +632,9 @@ export function middleware(request: NextRequest) {
   headers.set('Content-Security-Policy', csp);
   const response = routeStorefront(new NextRequest(request, { headers }));
   applyOrderLinkHeaders(request.nextUrl.pathname, response.headers);
+  // Ruling HSTS-HOST-CLASS-1: host-class HSTS (+ baseline on redirects). The Worker wrapper sets the same value again as
+  // the last layer; both SET, so there is never a second header.
+  applyHostSecurityHeaders(response.headers, request.nextUrl.host, response.status);
   // The studio pages (ebda.app help/status hosts) already carry their own, stricter CSP: keep it.
   if (!response.headers.has('Content-Security-Policy')) {
     response.headers.set('Content-Security-Policy', csp);
@@ -630,6 +662,24 @@ function routeStorefront(request: NextRequest) {
   // multi-label name under `.ebda.app` or any malformed Host is never a store
   // and never a page: 404, with no store lookup and nothing cacheable.
   if (parsedHost.kind === 'invalid') return unservedHostResponse(request, hostname);
+
+  // The bare store zone (`myebda.com`, only parsed this way with EBDA_STORE_ZONE_ENABLED on) is not a store: a temporary redirect to
+  // the ONE configured page (BRAND.hosts.storeZoneApexRedirect), never a render and never a request-supplied target.
+  if (parsedHost.kind === 'platform' && parsedHost.app === 'storeZoneApex') {
+    return NextResponse.redirect(BRAND.hosts.storeZoneApexRedirect, 302);
+  }
+
+  // Safety net for the worker-entry redirect (same pure rule, same flag; Ruling DOMAINS-1): a free store host on the old
+  // base domain 301s to the canonical host, keeping path + query. Machine/API paths and non-GET are never redirected.
+  const legacyStatus = legacyStoreRedirectStatus(process.env);
+  const legacyTarget = legacyStoreRedirectTarget({
+    host: hostname,
+    pathname: request.nextUrl.pathname,
+    search: request.nextUrl.search,
+    method: request.method,
+    enabled: legacyStatus !== null,
+  });
+  if (legacyTarget) return NextResponse.redirect(legacyTarget, legacyStatus ?? 301);
 
   // www → apex canonical 301: for CUSTOM store domains, and for the platform's
   // own `www.ebda.app`. The www custom hostname is enrolled in

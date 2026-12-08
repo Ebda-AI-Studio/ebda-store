@@ -24,7 +24,12 @@ import {
   updateIdentityProfile,
 } from '../lib/identity-client';
 import { AuthService } from '../services/auth.service';
-import { requireMfaEnrolled } from '../middleware/require-mfa';
+import {
+  assertRecentLogin,
+  requireMfaEnrolled,
+  requireRecentLogin,
+} from '../middleware/require-mfa';
+import { adminUserEditNeedsStepUp } from '../lib/step-up';
 import { requireRole } from '../middleware/rbac';
 import { bustStoreCaches } from '../services/store.service';
 import { featureService } from '../services/feature.service';
@@ -33,12 +38,13 @@ import { listGrants } from '../services/billing/grants.service';
 import { hasAnyRateConfigured } from '../lib/ai-pricing';
 import { ProvisioningService } from '../services/provisioning.service';
 import { searchProductIds } from '../services/product-search.service';
-import { auditLog, auditLogStrict } from '../middleware/security';
+import { adminReadLimiter, auditLog, auditLogStrict, exportLimiter } from '../middleware/security';
 import {
   listHeldBillingWebhooks,
   listLedger,
   listSubscriptionsForAdmin,
   refundCharge,
+  reverseInstapayAddonPayment,
   resolveHeldBillingWebhook,
 } from '../services/billing/subscription-billing.service';
 import {
@@ -49,13 +55,16 @@ import {
   suggestManualPeriod,
 } from '../services/billing/account.service';
 import multer from 'multer';
+import { omitUnchangedLegacyPhones } from '../lib/legacy-phone';
 import {
   INSTAPAY_RECEIPT_MAX_BYTES,
   JWT_AUDIENCE,
   JWT_ISSUER,
   REGION,
+  phoneClearableSchema,
   zonedLocalToUtc,
 } from '@ebda/shared';
+import { approveAddonClaim } from '../services/billing/addon-instapay';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
 import { config } from '../config';
 import logger from '../lib/logger';
@@ -275,8 +284,8 @@ const updateStoreAdminSchema = z.object({
     .string()
     .regex(/^[a-z0-9-]+$/)
     .max(100)
-    // A platform host (`accounts`, `wa`, `api`...) must never become a merchant store, even by a super admin's slip.
-    .refine(s => !isReservedSlug(s), 'This slug is reserved for a platform host')
+    // Reserved words are refused when the slug CHANGES (checked in PUT /stores/:id against the stored slug): an unchanged slug that was
+    // reserved after the store was created must not block editing the store.
     .optional(),
   // Ruling B1-PLAN-SOT-1: the plan tier is DERIVED from the subscription; it is never set here (a direct tier write was
   // reverted by the daily drift repair with a P1). Kept in the schema only to refuse it with a clear error.
@@ -657,7 +666,10 @@ router.get(
           limit: z.coerce.number().int().min(1).max(200).optional(),
         })
         .parse(req.query);
-      res.json({ success: true, data: { held: await listHeldBillingWebhooks(q) } });
+      res.json({
+        success: true,
+        data: { held: await listHeldBillingWebhooks({ ...q, flagAddons: true }) },
+      });
     } catch (error) {
       next(error);
     }
@@ -752,6 +764,32 @@ router.get(
   }
 );
 
+/** Approve an InstaPay add-on claim: the add-on turns on only now (the existing claims queue; plans use manual-payment). */
+router.post(
+  '/billing/claims/:id/approve-addon',
+  requireRole('super_admin'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = z.object({ storeId: z.string().uuid() }).strict().parse(req.body);
+      const claimId = z.string().uuid().parse(req.params.id);
+      const out = await approveAddonClaim({ storeId, claimId, actorId: req.user!.userId });
+      await auditLog({
+        action: 'billing.addon_claim_approved',
+        userId: req.user!.userId,
+        storeId,
+        resourceType: 'manual_payment_claim',
+        resourceId: claimId,
+        details: { billingEventId: out.billingEventId },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      res.json({ success: true, data: out });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 router.post(
   '/billing/claims/:id/reject',
   requireRole('super_admin'),
@@ -800,6 +838,7 @@ router.post(
           periodStart: z.coerce.date().optional().nullable(),
           periodEnd: z.coerce.date().optional().nullable(),
           claimId: z.string().uuid().optional(),
+          overrideAmountReason: z.string().trim().min(3).max(300).optional().nullable(),
           replacesVoidedEventId: z.string().uuid().optional().nullable(),
         })
         .strict()
@@ -827,6 +866,7 @@ router.post(
           periodEnd: (out.periodEnd ?? input.periodEnd)?.toISOString() ?? null,
           periodOverride: !!input.periodStart,
           claimId: input.claimId ?? null,
+          overrideAmountReason: input.overrideAmountReason ?? null,
         },
         ip: req.ip,
         userAgent: req.headers['user-agent'],
@@ -870,6 +910,7 @@ const refundShot = multer({
 router.post(
   '/billing/events/:id/manual-refund',
   requireRole('super_admin'),
+  requireRecentLogin, // STAMP-CLASSES-1: money-out / act-as-user needs a recent sign-in
   refundShot.single('file'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -940,6 +981,7 @@ router.post(
 router.post(
   '/billing/events/:id/refund',
   requireRole('super_admin'),
+  requireRecentLogin, // STAMP-CLASSES-1: money-out / act-as-user needs a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { amountMinor, keepAccess } = z
@@ -959,6 +1001,37 @@ router.post(
           keepAccess: keepAccess === true,
           status: out.status,
         },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      res.json({ success: true, data: out });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/** Reverse an approved InstaPay add-on purchase: ends the term at once, money returned outside the gateway. */
+router.post(
+  '/billing/events/:id/reverse-instapay-addon',
+  requireRole('super_admin'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { reason } = z
+        .object({ reason: z.string().trim().min(3).max(500) })
+        .strict()
+        .parse(req.body ?? {});
+      const out = await reverseInstapayAddonPayment({
+        eventId: z.string().uuid().parse(req.params.id),
+        reason,
+        actorId: req.user!.userId,
+      });
+      await auditLog({
+        action: 'billing.addon_instapay_reversed',
+        userId: req.user!.userId,
+        resourceType: 'billing_event',
+        resourceId: req.params.id,
+        details: { reason, refundEventId: out.refundEventId, duplicate: out.duplicate },
         ip: req.ip,
         userAgent: req.headers['user-agent'],
       });
@@ -1051,8 +1124,6 @@ router.put(
           'Set the plan through PUT /admin/stores/:id/subscription (planCode); the tier follows it'
         );
       }
-      await closeClaimsOnSlugGrant(req.user!.userId, slug);
-
       // Pre-read so a slug change can bust the OLD slug's cache key too.
       // NEON-ZERO (Ruling NZ-C-4): the store row is read and written through its own backend (DO / D1 directory), the
       // owner comes from the identity service; no Postgres `stores` read.
@@ -1063,6 +1134,13 @@ router.put(
             where: { id },
             select: { slug: true },
           });
+      // A platform host (`accounts`, `wa`, `api`...) must never become a merchant store, even by a super admin's slip. Only a CHANGE
+      // is refused: an unchanged slug is always acceptable, even if the word was reserved after the store was created.
+      if (slug !== undefined && slug !== before?.slug && isReservedSlug(slug)) {
+        throw new AppError(400, 'SLUG_RESERVED', 'This slug is reserved for a platform host');
+      }
+      // Only after the refusal: a refused grant must close no claim.
+      await closeClaimsOnSlugGrant(req.user!.userId, slug);
 
       const updated = await storeUpdate(prisma, {
         where: { id },
@@ -1138,6 +1216,7 @@ router.put(
 router.get(
   '/users',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { page: pageStr, limit: limitStr, role, search } = req.query;
@@ -1262,6 +1341,7 @@ router.get(
 router.post(
   '/users',
   requireRole('super_admin'),
+  requireRecentLogin, // AUTH-PASSKEY-1 / TEN-4: role change, owner invite and account removal need a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const result = parseAdminInvite(req.body);
@@ -1427,6 +1507,8 @@ router.get(
 router.put(
   '/users/:id',
   requireRole('super_admin'),
+  // Step-up (AUTH-PASSKEY-1 / TEN-4) is asked INSIDE the handler, only for a credential-class change (role, status, e-mail,
+  // phone, password): a first/last-name edit needs no recent sign-in (adminUserEditNeedsStepUp).
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
@@ -1434,14 +1516,24 @@ router.put(
         firstName: z.string().min(1).max(100).optional(),
         lastName: z.string().min(1).max(100).optional(),
         email: z.string().email().max(255).optional(),
-        phone: z.string().max(40).optional().nullable(),
-        role: z.enum(['super_admin', 'store_admin', 'customer']).optional(),
+        phone: phoneClearableSchema.optional().nullable(),
+        // `staff` is accepted only as an echo of the user's CURRENT role (a staff member is granted by a store invitation,
+        // never by this endpoint); it is refused below when it would be a change.
+        role: z.enum(['super_admin', 'store_admin', 'customer', 'staff']).optional(),
         status: z.enum(['active', 'inactive', 'suspended']).optional(),
         password: z.string().min(8).max(255).optional(),
         // N-9: names the store of a customer that exists only in its StoreDO (no Postgres row to find)
         storeId: z.string().uuid().optional(),
       });
-      const data = schema.parse(req.body);
+      // An old phone that no longer meets the rule, sent back unchanged with another edit, is not a phone change.
+      const body = await omitUnchangedLegacyPhones(req.body, ['phone'], async () =>
+        (await hubOnD1())
+          ? { phone: (await getAccountState(id))?.phone }
+          : asPlatformOperator(req.user!.userId, () =>
+              prisma.user.findUnique({ where: { id }, select: { phone: true } })
+            )
+      );
+      const data = schema.parse(body);
 
       // NEON-ZERO (Ruling NZ-C-4): with the platform families on D1 the account is the identity service's record
       // (customers are never reachable by id alone: they live in their store's DO and are edited from that store).
@@ -1458,6 +1550,8 @@ router.put(
         : await asPlatformOperator(req.user!.userId, () =>
             prisma.user.findUnique({ where: { id } })
           );
+      // Before ANY write (including the store-DO customer branch): a sensitive change needs a recent sign-in, server-enforced.
+      if (adminUserEditNeedsStepUp(data, existing)) assertRecentLogin(req);
       if (!existing && data.storeId) {
         const doRoute = await customerAuthRoute(data.storeId, { write: true });
         const profile =
@@ -1504,6 +1598,21 @@ router.put(
         res.status(404).json({
           success: false,
           error: { code: 'NOT_FOUND', message: 'User not found' },
+        });
+        return;
+      }
+
+      // An absent `role` is "no change", and so is a `role` equal to the stored one: an edit of another field must never
+      // write a role (nor a role-change audit row, nor a session revocation). Any other role is a real change.
+      if (data.role !== undefined && data.role === existing.role) delete data.role;
+      if (data.role === 'staff') {
+        res.status(409).json({
+          success: false,
+          error: {
+            code: 'STAFF_ROLE_VIA_INVITE',
+            message:
+              'A staff member is added to a store by its owner through an invitation, not by changing a role here.',
+          },
         });
         return;
       }
@@ -1775,6 +1884,7 @@ router.put(
 router.delete(
   '/users/:id',
   requireRole('super_admin'),
+  requireRecentLogin, // AUTH-PASSKEY-1 / TEN-4: role change, owner invite and account removal need a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
@@ -2329,6 +2439,7 @@ router.get(
 router.get(
   '/customers',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       // a DO store's read client cannot join `store` (it lives in D1): the hub attaches the name afterwards
@@ -2404,6 +2515,7 @@ router.get(
 router.get(
   '/audit-logs',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { page: pageStr, limit: limitStr, action, userId, resourceType, storeId } = req.query;
@@ -2867,6 +2979,7 @@ const exportOrdersQuery = z.object({
 router.get(
   '/export/orders',
   requireRole('super_admin'),
+  exportLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       // a DO store's read client cannot join `store` (it lives in D1): the hub attaches the name afterwards
@@ -3004,6 +3117,7 @@ router.get(
 router.get(
   '/export/orders.xlsx',
   requireRole('super_admin'),
+  exportLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       // a DO store's read client cannot join `store` (it lives in D1): the hub attaches the name afterwards
@@ -3159,6 +3273,7 @@ const impersonateSchema = z.object({
 router.post(
   '/impersonate',
   requireRole('super_admin'),
+  requireRecentLogin, // STAMP-CLASSES-1: money-out / act-as-user needs a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = impersonateSchema.safeParse(req.body);

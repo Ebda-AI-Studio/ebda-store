@@ -147,7 +147,7 @@ export default function InsightsSearchesPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('description')}>
-      <div className="max-w-6xl space-y-6" aria-busy={loading}>
+      <div className="page-full space-y-6" aria-busy={loading}>
         {data.index && (
           // Task 12: the viewer of product_embeddings. Counts go in as strings so they stay Latin
           // digits in Arabic (NUMERALS-1).

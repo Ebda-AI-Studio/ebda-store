@@ -42,7 +42,15 @@ import type {
   PublicSizeChart,
 } from '@ebda/shared';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+/** The real API (server-side fetches and the same-origin proxy's upstream). */
+const UPSTREAM_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+/**
+ * Where code calls the API. On the server: the real API. In the BROWSER: this origin's own `/api/v1` proxy
+ * (app/api/v1/[...path]/route.ts), so the shopper session cookie is first-party on every host (custom domain
+ * or <slug>.ebda.app) and Safari/ITP cannot drop it (STORE-QA-119). Never read NEXT_PUBLIC_API_URL elsewhere
+ * in the storefront: tests/unit/storefront-first-party-api.test.ts fails on it.
+ */
+const API_URL = typeof window === 'undefined' ? UPSTREAM_API_URL : '/api/v1';
 
 // Common types
 interface User {
@@ -495,6 +503,9 @@ interface CreateOrderData {
   /** Explicit "Send me offers by SMS" tick (issue 206). Sent only when the
    *  box was rendered AND ticked; never a withdrawal. */
   smsOptIn?: boolean;
+  /** The consented affiliate code (cookie `affiliate_ref`), present ONLY after the shopper pressed Accept (Ruling CONSENT-AFFILIATE-1).
+   *  A lookup key: the server credits it only for this store's active affiliate and ignores anything else. */
+  affiliateRef?: string;
   /** The shopper's storefront language. Snapshots Arabic variant titles on the
    *  order lines and picks the transactional-email language. */
   locale?: 'en' | 'ar';
@@ -945,12 +956,18 @@ class ApiClient {
       // 401 happens to trigger the same path.
       let shouldRefreshRetry = response.status === 401;
       let csrfRejected = false;
-      if (response.status === 403) {
+      // A wrong password at the step-up is a 401 too, but not an expired session: sending it again would count it twice.
+      if (
+        response.status === 403 ||
+        (shouldRefreshRetry && endpoint === '/auth/passkeys/step-up')
+      ) {
         try {
           const peek = await response.clone().json();
           if (typeof peek?.error?.code === 'string' && peek.error.code.startsWith('CSRF_')) {
             shouldRefreshRetry = true;
             csrfRejected = true;
+          } else if (peek?.error?.code === 'STEP_UP_FAILED') {
+            shouldRefreshRetry = false;
           }
         } catch {
           // Non-JSON 403 — treat as a normal failure, not a CSRF problem.
@@ -1593,6 +1610,14 @@ class ApiClient {
     return this.request<{ order: Order; statusToken?: string }>(`/public/orders/${orderId}`);
   }
 
+  /** The signed-in shopper cancels their own pending, unpaid COD order (Ruling T01-CANCEL-1). */
+  async cancelOrder(storeId: string, orderId: string) {
+    return this.request<{ changed: boolean; status: string }>(
+      `/stores/${storeId}/my-orders/${orderId}/cancel`,
+      { method: 'POST', body: JSON.stringify({}) }
+    );
+  }
+
   /**
    * Verify-on-return: ask the API to re-check this order's payment with the
    * provider and reconcile our DB. The reliable primary confirmation path
@@ -1780,7 +1805,7 @@ class ApiClient {
 }
 
 export const api = new ApiClient(API_URL);
-export { API_URL };
+export { API_URL, UPSTREAM_API_URL };
 
 /**
  * `/auth/me` answers that say nothing about the session: the server (or the

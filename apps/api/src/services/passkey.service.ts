@@ -255,12 +255,16 @@ export interface PasskeyActor {
 const stepUpKey = (userId: string, sessionId: string) =>
   `passkey:stepup:${userId}:${crypto.createHash('sha256').update(sessionId).digest('hex')}`;
 
-async function requireStepUp(actor: PasskeyActor): Promise<void> {
+/** Also guards a shopper's stored phone number (PUT /auth/me, Ruling SHOPPER-PHONE-PROOF-1). */
+export async function requireStepUp(
+  actor: PasskeyActor,
+  message = 'Confirm your password to manage passkeys'
+): Promise<void> {
   const held = actor.sessionId
     ? await challengeClient().get(stepUpKey(actor.userId, actor.sessionId))
     : null;
   if (held !== actor.userId) {
-    throw new AppError(403, 'STEP_UP_REQUIRED', 'Confirm your password to manage passkeys');
+    throw new AppError(403, 'STEP_UP_REQUIRED', message);
   }
 }
 

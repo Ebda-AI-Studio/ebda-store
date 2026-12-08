@@ -13,11 +13,17 @@ import {
 } from '../../../services/gold-rate/sentinel';
 import { sendAlert } from '../../../services/alerts.service';
 import { EmailService } from '../../../services/email.service';
+import { sendUnlessSuppressed } from '../../../services/mail-transport';
 import { rateAgeMinutes } from '../../../services/gold-rate/gate';
 import { config } from '../../../config';
 
-/** Minutes before the max age at which the owner is warned (Ruling B5-16: 22 h of 26). */
-export const WARN_BEFORE_MINUTES = 240;
+import { GOLD_WARN_BEFORE_MINUTES } from '@ebda/shared';
+
+/** Minutes before the max age at which the owner is warned (Ruling B5-16: 22 h of 26); one constant, shared with the admin banner. */
+export const WARN_BEFORE_MINUTES = GOLD_WARN_BEFORE_MINUTES;
+
+/** An address worth queueing a notice to (never a blank or a malformed owner row). */
+const VALID_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * Stale-rate alerts (Phase B5 Task 11; Ruling B5-16). Hourly (`7 * * * *`, 720 runs a month).
@@ -84,12 +90,23 @@ export async function handleGoldRateStalenessWatch(
     for (const [storeId, rows] of byStore) {
       const out = await step
         .run(`notify-${storeId}`, async () => {
-          const oldest = rows.reduce((a, b) => (a.appliedAt <= b.appliedAt ? a : b));
+          const oldestOf = (rs: typeof rows) =>
+            rs.reduce((a, b) => (a.appliedAt <= b.appliedAt ? a : b));
+          // "Selling paused" (and its store P1) is only true for a store that sells a gold piece; the 4 h WARNING goes to every store on a
+          // manual rate (a row without `sells` is a definer row: it always sells).
+          const selling = rows.filter(r => r.sells !== false);
+          const sellingOldest = selling.length > 0 ? oldestOf(selling) : null;
+          const isBlocked =
+            sellingOldest !== null &&
+            rateAgeMinutes(sellingOldest.appliedAt, now) >= sellingOldest.maxAgeMinutes;
+          const oldest = isBlocked && sellingOldest ? sellingOldest : oldestOf(rows);
           const age = rateAgeMinutes(oldest.appliedAt, now);
           // defensive: the definer only returns rows inside the warning window, but the handler never trusts a row alone
           if (age < oldest.maxAgeMinutes - WARN_BEFORE_MINUTES)
             return { sent: false, kind: 'warning' as const };
-          const isBlocked = age >= oldest.maxAgeMinutes;
+          // a rate past its limit on a store that sells nothing blocks nothing: no "expires in" and no "paused" notice
+          if (!isBlocked && age >= oldest.maxAgeMinutes)
+            return { sent: false, kind: 'warning' as const };
           const kind = isBlocked ? 'blocked' : 'warning';
           const sentinel = `gold:stale-${isBlocked ? 'block' : 'warn'}:${storeId}:${oldest.rateId}`;
           // Marked AFTER the send (below): a send that throws leaves it unset and the next run retries.
@@ -101,19 +118,30 @@ export async function handleGoldRateStalenessWatch(
               select: { name: true, slug: true, owner: { select: { email: true } } },
             })
           );
-          const to = info?.owner?.email;
-          if (to) {
-            await EmailService.sendGoldRateNotice(storeId, kind, {
-              to,
-              storeName: info?.name ?? storeId,
-              adminUrl: config.adminUrl,
-              hours: Math.floor(age / 60),
-              maxHours: Math.round(oldest.maxAgeMinutes / 60),
-            });
-            logger.info(
-              { storeId, to: maskEmail(to), kind },
-              'gold-rate-staleness-watch: notice sent'
+          const to = (info?.owner?.email ?? '').trim();
+          const validTo = VALID_EMAIL.test(to);
+          // No owner address: a warning is NOT marked sent (nothing was queued, and an address added before the limit still gets it).
+          if (!validTo && !isBlocked) return { sent: false, kind };
+          if (validTo) {
+            // A suppressed owner address is routine: no mail, no "failed to send" page, and the rest
+            // of this run (the blocked P1 alert, the sentinel) still happens.
+            const delivered = await sendUnlessSuppressed(
+              () =>
+                EmailService.sendGoldRateNotice(storeId, kind, {
+                  to,
+                  storeName: info?.name ?? storeId,
+                  adminUrl: config.adminUrl,
+                  hours: Math.floor(age / 60),
+                  maxHours: Math.round(oldest.maxAgeMinutes / 60),
+                }),
+              { job: 'gold-rate-staleness-watch', storeId, kind }
             );
+            if (delivered) {
+              logger.info(
+                { storeId, to: maskEmail(to), kind },
+                'gold-rate-staleness-watch: notice sent'
+              );
+            }
           }
           if (isBlocked) {
             await sendAlert({

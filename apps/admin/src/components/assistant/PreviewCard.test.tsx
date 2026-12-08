@@ -12,9 +12,38 @@ vi.mock('next-intl', () => {
 });
 
 import { PreviewCard } from './PreviewCard';
-import type { ApplyData, PreviewCardData, UndoData } from '../../lib/assistant';
+import type { ApplyData, ConfirmData, PreviewCardData, UndoData } from '../../lib/assistant';
 
 afterEach(cleanup);
+
+it('an undo that needs its own confirmation (a question, a draft, a new branch) shows that card WITH its button, and the button confirms it', async () => {
+  const confirm = vi.fn(async () => ({
+    data: { status: 'applied', appliedId: 'a2', undoUntil: 0 } as ConfirmData,
+  }));
+  const asked = card({
+    previewId: 'p2',
+    policy: 'confirm',
+    approvalId: 'ap1',
+    undo: 'irreversible',
+  });
+  mount({
+    confirm,
+    undo: async () => ({
+      data: {
+        status: 'needs_confirm',
+        card: asked,
+        approvals: [{ approvalId: 'ap1', token: 'one-time' }],
+      } as UndoData,
+    }),
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'card.apply' }));
+  fireEvent.click(await screen.findByRole('button', { name: /card\.undo/ }));
+  await waitFor(() => expect(screen.queryByTestId('preview-card')).toBeNull());
+  const buttons = screen.getAllByRole('button');
+  expect(buttons.length).toBeGreaterThan(0);
+  fireEvent.click(buttons[0]!);
+  await waitFor(() => expect(confirm).toHaveBeenCalledWith('ap1', 'one-time'));
+});
 
 const card = (over: Partial<PreviewCardData> = {}): PreviewCardData => ({
   previewId: 'p1',
@@ -31,12 +60,15 @@ const mount = (o: {
   card?: PreviewCardData;
   apply?: (id: string) => Ok<ApplyData>;
   undo?: (id: string) => Ok<UndoData>;
+  confirm?: (approvalId: string, token: string) => Ok<ConfirmData>;
   now?: () => number;
 }) =>
   render(
     <PreviewCard
       card={o.card ?? card()}
       mode={o.mode ?? 'act'}
+      onConfirm={o.confirm ?? vi.fn()}
+      onReject={vi.fn()}
       onApply={
         o.apply ??
         (async () => ({

@@ -6,6 +6,7 @@ import { API_URL } from '../lib/api';
 import { hidesFromSearch } from '../lib/hide-from-search';
 import { classifyResolve } from '../lib/store-indexing';
 import { resolveStoreByDomain, StoreTemporarilyUnavailableError } from '../lib/store-resolver';
+import { resolveBottomBar } from '../templates/shared/display-helpers';
 import {
   localePathsOn,
   localeAlternates,
@@ -40,6 +41,10 @@ type StoreListEntry = {
   hidden?: boolean;
   /** `settings.defaultLanguage`: the x-default of a store that has language-in-URL ON (LOCALE-PATHS-1). */
   defaultLanguage?: string;
+  /** CMS pages the merchant turned off: the same list the footer reads, they answer 410 (so are never listed). */
+  disabledCmsSlugs?: string[];
+  /** Feature flags: a store without `returns` hides its returns page (footerDisabledSlugs in ShopChrome). */
+  enabledFeatures?: string[];
 };
 
 type ProductEntry = {
@@ -88,6 +93,8 @@ async function resolveStoreByHost(host: string): Promise<StoreListEntry | null> 
       hidden: hidesFromSearch(store),
       defaultLanguage: (store.settings as { defaultLanguage?: string } | undefined)
         ?.defaultLanguage,
+      disabledCmsSlugs: store.disabledCmsSlugs,
+      enabledFeatures: store.enabledFeatures,
     };
   } catch (error) {
     if (error instanceof SitemapSourceUnavailableError) throw error;
@@ -96,6 +103,27 @@ async function resolveStoreByHost(host: string): Promise<StoreListEntry | null> 
     throw new SitemapSourceUnavailableError(`host resolve → ${detail}`);
   }
 }
+
+/**
+ * The merchant-switchable pages (the four policies and the About page) a store really serves. Same source as the footer links (`resolveBottomBar` over the store's
+ * `disabledCmsSlugs`, plus `returns` off when the returns feature is known to be off): a page the merchant disabled
+ * answers 410, so listing it would tell crawlers a dead URL exists.
+ */
+function legalPagesServed(tenant: StoreListEntry): Set<string> {
+  const bar = resolveBottomBar(undefined, '', false, tenant.disabledCmsSlugs, 0);
+  const returnsFeatureOff =
+    Array.isArray(tenant.enabledFeatures) && !tenant.enabledFeatures.includes('returns');
+  const served = new Set<string>();
+  if (bar.privacyEnabled) served.add('/privacy');
+  if (bar.termsEnabled) served.add('/terms');
+  if (bar.shippingEnabled) served.add('/shipping');
+  if (bar.returnsEnabled && !returnsFeatureOff) served.add('/returns');
+  // About is a CMS page too (CmsPageContent slug="about"): switched off in /content it answers 410, same as the policies.
+  if (!tenant.disabledCmsSlugs?.includes('about')) served.add('/about');
+  return served;
+}
+
+const LEGAL_PAGE_PATHS = new Set(['/privacy', '/terms', '/shipping', '/returns', '/about']);
 
 /**
  * Fetch a store's published products, paginated. The API hard-clamps
@@ -196,7 +224,9 @@ async function buildTenantSitemap(
   storeId: string,
   now: Date,
   /** The store's default language when it has language-in-URL ON (LOCALE-PATHS-1), else undefined. */
-  localeDefault?: PathLocale
+  localeDefault?: PathLocale,
+  /** The legal pages the store serves (a merchant-disabled one answers 410 and is left out); all when omitted. */
+  legalServed?: ReadonlySet<string>
 ): Promise<MetadataRoute.Sitemap> {
   const base = `https://${requestHost}`;
   /** One URL per language, each naming both (and x-default) when the store has locale paths; else the one URL. */
@@ -230,6 +260,7 @@ async function buildTenantSitemap(
   ]);
   const entries: MetadataRoute.Sitemap = [];
   for (const page of STORE_STATIC_PAGES) {
+    if (legalServed && LEGAL_PAGE_PATHS.has(page.path) && !legalServed.has(page.path)) continue;
     entries.push(...pageEntries(page.path, now, page.freq, page.priority));
   }
   for (const product of products) {
@@ -312,6 +343,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     now,
     localePathsOn(storeKeyForHost(storeHost))
       ? resolveDefaultLanguage(tenant.defaultLanguage)
-      : undefined
+      : undefined,
+    legalPagesServed(tenant)
   );
 }

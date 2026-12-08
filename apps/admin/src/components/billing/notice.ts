@@ -2,13 +2,28 @@ import { planLabel as soldPlanLabel } from '@/lib/plan-labels';
 import { cardLabel, fmtDate, type UiLocale } from './format';
 import type { BillingInfo } from './types';
 
-export type BillingNoticeKind = 'unpaid' | 'overStoreLimit' | 'overdue' | 'dueSoon';
+export type BillingNoticeKind =
+  | 'suspended'
+  | 'unpaid'
+  | 'overStoreLimit'
+  | 'overdue'
+  | 'graceEnding'
+  | 'dueSoon';
 
 /** Which billing notice (if any) the merchant must see, most severe first. */
-export function billingNotice(b: BillingInfo | null | undefined): BillingNoticeKind | null {
+export function billingNotice(
+  b: BillingInfo | null | undefined,
+  /** `data.storeStatus` of the billing response: a suspended store with no billing reason is a platform suspension (TEN-1). */
+  storeStatus?: string | null
+): BillingNoticeKind | null {
   if (!b) return null;
+  if (storeStatus === 'suspended' && !b.suspension) return 'suspended';
   if (b.suspension?.reason === 'unpaid') return 'unpaid';
   if (b.suspension?.reason === 'over_store_limit') return 'overStoreLimit';
+  // Ruling BILL-NOTICE-1: the last day of grace gets its own, louder wording.
+  if (b.overdue && b.suspendAt && new Date(b.suspendAt).getTime() - Date.now() <= 86_400_000) {
+    return 'graceEnding';
+  }
   if (b.overdue) return 'overdue';
   if (b.dueSoon && b.dueSoon.daysLeft <= 7) return 'dueSoon';
   return null;
@@ -24,6 +39,8 @@ export function noticeText(
   locale: UiLocale
 ): { title: string; body: string | null } {
   switch (kind) {
+    case 'suspended':
+      return { title: t('suspendedTitle'), body: null };
     case 'unpaid':
       return { title: t('unpaidTitle'), body: t('unpaidBody') };
     case 'overStoreLimit':
@@ -37,6 +54,11 @@ export function noticeText(
         body: b.suspendAt
           ? t('overdueBody', { date: fmtDate(b.suspendAt, locale) })
           : t('overdueBodyNoDate'),
+      };
+    case 'graceEnding':
+      return {
+        title: t('graceEndingTitle'),
+        body: t('overdueBody', { date: fmtDate(b.suspendAt, locale) }),
       };
     case 'dueSoon': {
       const chargeAt = b.nextCharge?.at ?? b.dueSoon?.dueAt ?? null;
