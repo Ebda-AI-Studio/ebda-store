@@ -172,7 +172,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
         'store-included': {
           name: 'مضمّنة',
           short: 'مضمّنة',
-          tag: `لتجّار ${STORE_AR}`,
+          tag: `من باقة ${BIZ.ar} وأعلى`,
         },
         starter: {
           name: whatsappPackageName('starter', 'ar'),
@@ -312,7 +312,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
         'store-included': {
           name: 'Included',
           short: 'Included',
-          tag: `For ${STORE_EN} merchants`,
+          tag: `From the ${BIZ.en} plan and above`,
         },
         starter: {
           name: whatsappPackageName('starter', 'en'),

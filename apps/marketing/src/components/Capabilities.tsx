@@ -5,9 +5,14 @@ import { pagePath, type Locale } from '../lib/site';
 
 /** Renders the free-address example in a left-to-right isolate so it never reverses inside Arabic text. */
 export function withHost(text: string) {
-  const parts = text.split(new RegExp(`(${FREE_STORE_HOST.replace(/\./g, '\\.')})`));
+  const pieces = text.split(FREE_STORE_HOST);
+  const parts: string[] = [];
+  pieces.forEach((piece, i) => {
+    if (i > 0) parts.push(FREE_STORE_HOST);
+    parts.push(piece);
+  });
   return parts.map((t, i) =>
-    t === FREE_STORE_HOST ? (
+    i % 2 === 1 ? (
       <bdi key={i} dir="ltr">
         {t}
       </bdi>

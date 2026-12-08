@@ -775,8 +775,8 @@ export function siteNavProducts(lang: NavLang): SiteNavProduct[] {
       id: 'whatsapp',
       blurb: L(
         lang,
-        'كلّم عملاءك على واتساب من مكان واحد',
-        'Talk to your customers on WhatsApp, from one inbox'
+        'بيع ورد على عملائك على واتساب من مكان واحد',
+        'Sell and support your customers on WhatsApp from one place'
       ),
     },
   ];
