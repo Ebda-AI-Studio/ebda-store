@@ -105,6 +105,7 @@ function figures(prices: PlacePrice[], orderTotal: number): Figures {
 }
 
 /** Pure. `rates` holds the switched-off rows too: a closed area must not take another area's price. */
+// pq-allow(unused-export): test seam, imported by delivery-summary-free-over.test.ts
 export function summarizeDelivery(
   rates: Rate[],
   zones: Zone[],
