@@ -5,23 +5,24 @@
 import { mirrorToBrain, sendTelegram, type AlertEnv, type SendFetch } from './alert';
 
 const HOUR = 3_600_000;
-export const BACKUP_MAX_AGE_MS = 26 * HOUR;
+const BACKUP_MAX_AGE_MS = 26 * HOUR;
 /** The drill runs twice a week (cf-backup-drill.yml); 8 days = at least two were missed or failed. */
-export const DRILL_MAX_AGE_MS = 8 * 24 * HOUR;
+const DRILL_MAX_AGE_MS = 8 * 24 * HOUR;
 /** The check rides on the 5-minute probe tick but reads the bucket only this often. */
-export const WATCH_EVERY_MS = 55 * 60_000; // an hour, less the jitter of the tick
+const WATCH_EVERY_MS = 55 * 60_000; // an hour, less the jitter of the tick
 /** True on the second bad round in a row, never on the first. */
 const TWO_ROUNDS_MS = 50 * 60_000;
 const DAILY_PREFIX = 'cf/daily/';
-export const DRILL_KEY = 'cf/drill.json';
+const DRILL_KEY = 'cf/drill.json';
 const REQUIRED = ['d1-ebda-platform', 'd1-ebda-identity'];
 
 /** The only two operations this Worker may use on the backup bucket. */
+// pq-allow(unused-export): imported by apps/status/env.d.ts (the binding type) and the test
 export type BackupReader = Pick<R2Bucket, 'get' | 'list'>;
 export type WatchId = 'backup' | 'drill';
 export type WatchEvent = 'open' | 'resolved' | null;
 
-export interface Verdict {
+interface Verdict {
   id: WatchId;
   ok: boolean;
   /** How long the problem must last before it pages (a single failed read is not a missing backup). */
@@ -67,7 +68,7 @@ function completeSetTakenAt(
   return pastInstant(manifest.takenAt, now);
 }
 
-export async function checkBackup(bucket: BackupReader, now: number): Promise<Verdict> {
+async function checkBackup(bucket: BackupReader, now: number): Promise<Verdict> {
   const bad = (text: string, graceMs = 0): Verdict => ({ id: 'backup', ok: false, graceMs, text });
   try {
     const sizes = new Map<string, number>();
@@ -108,7 +109,7 @@ export async function checkBackup(bucket: BackupReader, now: number): Promise<Ve
   }
 }
 
-export async function checkDrill(bucket: BackupReader, now: number): Promise<Verdict> {
+async function checkDrill(bucket: BackupReader, now: number): Promise<Verdict> {
   const bad = (text: string, graceMs = 0): Verdict => ({ id: 'drill', ok: false, graceMs, text });
   try {
     const rec = await readJson(bucket, DRILL_KEY);
@@ -129,7 +130,7 @@ export async function checkDrill(bucket: BackupReader, now: number): Promise<Ver
 }
 
 /** What the Durable Object remembers between rounds (store.ts). */
-export interface WatchStore {
+interface WatchStore {
   claimWatchRound(now: number, everyMs: number): boolean | Promise<boolean>;
   watchEvent(
     id: WatchId,
