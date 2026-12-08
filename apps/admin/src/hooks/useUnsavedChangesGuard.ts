@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { silentHistoryBack } from '@/hooks/silent-history-back';
 import {
   confirmLeaveIfDirty,
   hasUnsavedChanges,
@@ -169,7 +170,11 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
           // survive the unmount, so it is guarded here rather than cleared in the cleanup.
           if (typeof window === 'undefined') return;
           if (window.location.href === armedHref && isSentinel(window.history.state)) {
-            window.history.back();
+            // Silent: a page switch that waits for the server's answer must not be dropped by this step.
+            silentHistoryBack(() => {
+              // an edit in the instant before the step arrived found the sentinel still there: park it again
+              if (hasUnsavedChanges()) window.history.pushState(SENTINEL, '', window.location.href);
+            });
           } else if (window.location.href !== armedHref && window.history.length > lengthAfterArm) {
             // A router.push landed on top of the sentinel: skip it when Back comes down to it.
             parkedHref = armedHref;

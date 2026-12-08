@@ -8,6 +8,9 @@ const requestConfirm = vi.fn();
 vi.mock('@/hooks/useConfirm', () => ({ requestConfirm: (o: unknown) => requestConfirm(o) }));
 
 import { useUnsavedChangesGuard } from '../useUnsavedChangesGuard';
+import { installSilentHistoryBack } from '../silent-history-back';
+
+installSilentHistoryBack(); // instrumentation-client.ts does this before the app starts
 
 function Probe({ dirty }: { dirty: boolean }) {
   useUnsavedChangesGuard(dirty);
@@ -214,6 +217,45 @@ describe('useUnsavedChangesGuard', () => {
       window.history.back();
       await wait(60);
       expect(path()).toBe('/prev');
+    });
+
+    it('the tidy-up after a save is invisible to the router (it would drop a page switch that is on its way)', async () => {
+      const router = vi.fn();
+      window.addEventListener('popstate', router);
+      try {
+        const { rerender } = render(<Probe dirty />);
+        rerender(<Probe dirty={false} />); // saved
+        await wait(400);
+        expect(isSentinel()).toBe(false); // tidied up
+        expect(path()).toBe('/page');
+        expect(router).not.toHaveBeenCalled();
+
+        window.history.back(); // the merchant's own Back is heard, and is not a dead press
+        await wait(60);
+        expect(path()).toBe('/prev');
+        expect(router).toHaveBeenCalledTimes(1);
+      } finally {
+        window.removeEventListener('popstate', router);
+      }
+    });
+
+    it('an edit in the instant of the tidy-up is guarded: no dialog by itself, and Back asks', async () => {
+      requestConfirm.mockResolvedValue(false);
+      const { rerender } = render(<Probe dirty />);
+      const realBack = window.history.back.bind(window.history);
+      const back = vi.spyOn(window.history, 'back').mockImplementationOnce(() => {
+        realBack(); // lands a moment later; the edit comes first
+        rerender(<Probe dirty />);
+      });
+      rerender(<Probe dirty={false} />); // saved
+      await wait(400);
+      back.mockRestore();
+      expect(requestConfirm).not.toHaveBeenCalled();
+      expect(isSentinel()).toBe(true);
+      window.history.back();
+      await wait(60);
+      expect(requestConfirm).toHaveBeenCalledTimes(1);
+      expect(path()).toBe('/page');
     });
   });
 });
