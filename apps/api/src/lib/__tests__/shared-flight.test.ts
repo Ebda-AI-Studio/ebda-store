@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runWithWaitUntil } from '../../cf/bindings';
-import { SharedFlight, SHARED_FLIGHT_MAX_AGE_MS } from '../shared-flight';
+import { SharedFlight } from '../shared-flight';
+
+const SHARED_FLIGHT_MAX_AGE_MS = 10_000; // the helper's default limit
 
 // CANCELLED-LEADER-1: the shared read of a Worker must survive a first caller that is cancelled, and a follower must never
 // wait on a read that is dead. Counts of loads show the sharing itself is unchanged.

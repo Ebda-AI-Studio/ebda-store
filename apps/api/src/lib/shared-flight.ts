@@ -18,7 +18,7 @@ import { cfWaitUntil } from '../cf/bindings';
  * ONLY for reads. A call that may have reached a gateway or carrier (create payment, refund, shipment) must never be re-run
  * after a stuck first attempt, so those do not use this class.
  */
-export const SHARED_FLIGHT_MAX_AGE_MS = 10_000;
+const SHARED_FLIGHT_MAX_AGE_MS = 10_000;
 
 interface Entry<T> {
   promise: Promise<T>;
