@@ -313,7 +313,7 @@ describe('a purge that is lost: a stored page ends 6 h after its store lookup wa
         now: () => clock,
       }
     );
-    const seen = `${res.headers.get('x-store-edge')} ${/<html>([\w-]+)/.exec(await res.text())?.[1]}`;
+    const seen = `${res.headers.get('x-store-edge') ?? 'NOT-STORED'} ${/<html>([\w-]+)/.exec(await res.text())?.[1]}`;
     while (h.state.waits.length) await settle();
     return seen;
   };
@@ -341,7 +341,7 @@ describe('a purge that is lost: a stored page ends 6 h after its store lookup wa
     pages = stored; // the page of the first visit again, without the refresh
     clock += 1000;
     newIsolate();
-    expect((await open()).split(' ')[0]).toBe('MISS');
+    expect(await open()).toBe('NOT-STORED suspended');
   });
 
   it('however the visits fall, the old state is gone 6 h after it was last read', async () => {
@@ -359,7 +359,7 @@ describe('a purge that is lost: a stored page ends 6 h after its store lookup wa
         // another page each time too: it is built from the lookup, not from a stored page
         const seen = [await open(), await open(`/ar/p${i}`)];
         if (clock - read >= 6 * HOUR)
-          expect(seen.join(), `every ${step / HOUR} h`).not.toMatch(/ active/);
+          expect(seen.join(), `every ${step / HOUR} h`).not.toMatch(/active/);
       }
     }
   });
