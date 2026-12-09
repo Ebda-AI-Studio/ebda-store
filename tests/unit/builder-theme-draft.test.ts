@@ -5,6 +5,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
+  FOOTER_CONTACT_THEME_KEYS,
   DERIVED_THEME_KEYS,
   DRAFT_THEME_KEYS,
   THEME_SETTINGS_SCHEMA,
@@ -43,14 +44,20 @@ describe('draft theme schema', () => {
     expect(validateDefinitionSync(withTheme({ headingFont: 'x'.repeat(101) })).ok).toBe(false);
   });
 
-  it('every editable key is a THEME_SETTINGS_SCHEMA setting or a colour token Smart Palette derives', () => {
+  it('every editable key is a THEME_SETTINGS_SCHEMA setting, a colour token Smart Palette derives, or a footer contact switch', () => {
     const all = THEME_SETTINGS_SCHEMA.flatMap(g => g.settings.map(s => String(s.id)));
     expect(DRAFT_THEME_KEYS).toContain('primaryColor');
     expect(DRAFT_THEME_KEYS).not.toContain('dividers');
     for (const k of DRAFT_THEME_KEYS)
-      expect([...all, ...(DERIVED_THEME_KEYS as readonly string[])]).toContain(k);
+      expect([
+        ...all,
+        ...(DERIVED_THEME_KEYS as readonly string[]),
+        // the footer contact switches have their own control in the Footer panel (ChromeContentPanel)
+        ...FOOTER_CONTACT_THEME_KEYS,
+      ]).toContain(k);
     // the derived tokens have no control of their own
     for (const k of DERIVED_THEME_KEYS) expect(all).not.toContain(k);
+    for (const k of FOOTER_CONTACT_THEME_KEYS) expect(all).not.toContain(k);
   });
 });
 
