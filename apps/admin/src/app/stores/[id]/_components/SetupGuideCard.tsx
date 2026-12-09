@@ -213,7 +213,12 @@ export function SetupGuideCard({
 
   function rowMain(item: SetupGuideItemState, expanded: boolean): ReactNode {
     const title = t(`items.${item.key}.title` as Parameters<typeof t>[0]);
-    const line = t(`items.${item.key}.desc` as Parameters<typeof t>[0]);
+    // The payment line names InstaPay only when it is on.
+    const descKey =
+      item.key === 'payment' && guide?.instapayOn
+        ? 'items.payment.descInstapay'
+        : `items.${item.key}.desc`;
+    const line = t(descKey as Parameters<typeof t>[0]);
     return (
       <>
         {item.done ? (

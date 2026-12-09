@@ -204,6 +204,14 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
         return t('cashRefused');
       case 'COD_CHANGED':
         return t('cashChanged');
+      case 'ALREADY_PAID':
+      case 'ORDER_NOT_PAYABLE':
+      case 'PAYMENT_WAITING':
+      case 'PAYMENT_TAKEN':
+      case 'NOTHING_OWED':
+      case 'COD_NOT_AVAILABLE':
+      case 'GOLD_PREPAID_ONLY':
+        return t(`cashSetError.${error.code}`);
       case 'PARCEL_MAY_EXIST':
         return t('parcelMayExist');
       case 'PARCEL_LOOKUP_FAILED':
@@ -216,6 +224,21 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
         return error?.message || t('failed');
     }
   };
+
+  // The merchant says the courier collects the cash (a phone order). The server works out the amount; nothing is sent.
+  const setCash = () =>
+    run(
+      'cash',
+      async () => {
+        const res = await apiPost(`${base}/orders/${orderId}/cash-on-delivery`, {});
+        if (res.error)
+          return {
+            error: { message: plainError(res.error as { message?: string; code?: string }) },
+          };
+        return res;
+      },
+      t('cashSetDone')
+    );
 
   const create = (code: string) =>
     run(
@@ -503,6 +526,20 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
                         {t(`cashReason.${data.cash.reason}`)}
                       </p>
                       <p className="text-sm text-foreground mt-1">{t('cashRefused')}</p>
+                      {data.cash.reason === 'no_cod_row' && (
+                        <div className="mt-3 space-y-2" data-testid="shipment-cash-set">
+                          <p className="text-sm text-muted-foreground">{t('cashSetHint')}</p>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => void setCash()}
+                            disabled={busy !== null}
+                            isLoading={busy === 'cash'}
+                          >
+                            {t('cashSet')}
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

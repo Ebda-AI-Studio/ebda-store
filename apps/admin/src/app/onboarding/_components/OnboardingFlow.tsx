@@ -142,6 +142,15 @@ export function OnboardingFlow() {
     };
   }, [storeId]);
 
+  // Every step opens at the top with its heading in view and focus on it (steps 3 to 5 used to open scrolled down by
+  // the long look list), also after Back. Instant, so reduced motion is respected. Runs after the step has rendered.
+  const ready = !!state && state.user.emailVerified;
+  useEffect(() => {
+    if (!ready) return;
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    document.querySelector<HTMLElement>('[data-step-heading]')?.focus({ preventScroll: true });
+  }, [step, ready, store?.id]);
+
   const go = (delta: 1 | -1) =>
     setStep(
       prev =>

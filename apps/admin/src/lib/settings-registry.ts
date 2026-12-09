@@ -127,7 +127,10 @@ export const PAGES: PageEntry[] = [
     },
   }),
   page('/content', `${HUB}.content`, 'staff', {
-    syn: { en: 'static pages about contact policy', ar: 'صفحات من نحن سياسة اتصل' },
+    syn: {
+      en: 'static pages about contact policy returns exchange',
+      ar: 'صفحات من نحن سياسة اتصل ارجاع استبدال',
+    },
   }),
   // T4: the FAQ and how-to guides moved here from the SEO page (UX:SEO-3).
   page('/content/faqs', 'seo.page.faqsTitle', 'owner', {

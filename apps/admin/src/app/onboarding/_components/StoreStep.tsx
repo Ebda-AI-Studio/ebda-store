@@ -129,6 +129,7 @@ export function StoreStep({
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    if (creating) return;
     setFormError('');
     if (!name.trim()) {
       setNameError(t('nameRequired'));
@@ -175,6 +176,14 @@ export function StoreStep({
       }}
     >
       <form id="store-form" onSubmit={handleCreate} className="space-y-5" noValidate>
+        {/* Always mounted, so a screen reader announces the text when it appears. Making the store takes several seconds. */}
+        <p
+          role="status"
+          data-testid="store-creating"
+          className={creating ? 'text-sm text-muted-foreground' : 'sr-only'}
+        >
+          {creating ? t('creating') : ''}
+        </p>
         {formError && (
           <div
             role="alert"

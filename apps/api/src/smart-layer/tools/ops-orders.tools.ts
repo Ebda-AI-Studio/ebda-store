@@ -433,8 +433,8 @@ const bookShipment = change<{
       throw new AppError(409, s.cashRefusal.code, s.cashRefusal.message);
     return {
       summary: pair(
-        `هحجز شحنة للأوردر ${s.orderNumber} مع ${who}${s.codMinor ? `، والكوريير هيحصّل ${egp(s.codMinor)} ج.م` : ''}. الحجز بيتكلف رسوم شحن.`,
-        `Book a shipment for order ${s.orderNumber} with ${who}${s.codMinor ? `; the courier collects ${egp(s.codMinor)} EGP` : ''}. Booking costs a shipping fee.`
+        `هحجز شحنة للأوردر ${s.orderNumber} مع ${who}${who === 'manual' ? '' : s.codMinor ? `، والكوريير هيحصّل ${egp(s.codMinor)} ج.م` : '، ومفيش فلوس هيحصّلها الكوريير لأن الأوردر مدفوع'}. الحجز بيتكلف رسوم شحن.`,
+        `Book a shipment for order ${s.orderNumber} with ${who}${who === 'manual' ? '' : s.codMinor ? `; the courier collects ${egp(s.codMinor)} EGP` : '; the courier collects nothing because the order is paid'}. Booking costs a shipping fee.`
       ),
       rows: [
         row('الأوردر', 'Order', s.orderNumber, s.orderNumber),
@@ -463,7 +463,8 @@ const bookShipment = change<{
       carrier as never,
       carrier === 'manual' && a.carrierName && a.trackingNumber
         ? { manual: { carrierName: a.carrierName, trackingNumber: a.trackingNumber } }
-        : {}
+        : // the cash the merchant saw in the confirm text: a changed amount is refused (409), as on the order page
+          { expectedCod: (st as ShipState).codMinor }
     )) as { id: string; status: string };
     return { shipmentId: shipment.id, status: shipment.status };
   },

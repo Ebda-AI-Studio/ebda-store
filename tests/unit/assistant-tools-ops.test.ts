@@ -764,6 +764,41 @@ describe('gold, shipping, purchase orders, wholesale specifics', () => {
     );
     expect(m.ship.create).not.toHaveBeenCalled();
   });
+  it('shipping_book names the cash, says when nothing is collected, says why it refuses, and carries the amount it showed', async () => {
+    const t = tool('shipping_book');
+    const args = parse('shipping_book', { orderId: 'O1', carrier: 'bosta' });
+    const owed = await t.preview!(ctx(), args);
+    expect(owed.summary.en).toMatch(/courier collects 40 EGP/);
+    expect(owed.summary.ar).toContain('الكوريير هيحصّل');
+    await t.apply!(ctx(), args, owed);
+    expect(m.ship.create.mock.calls[0][3]).toEqual({ expectedCod: 4000 });
+
+    m.ship.get.mockResolvedValue({
+      shipment: null,
+      orderStatus: 'confirmed',
+      canBook: true,
+      codAmount: 0,
+      carriers: [{ code: 'bosta' }],
+      cash: { ok: true, amount: 0, why: 'paid' },
+    });
+    const paid = await t.preview!(ctx(), args);
+    expect(paid.summary.en).toMatch(/collects nothing because the order is paid/);
+
+    m.ship.get.mockResolvedValue({
+      shipment: null,
+      orderStatus: 'confirmed',
+      canBook: true,
+      codAmount: 0,
+      carriers: [{ code: 'bosta' }],
+      cash: {
+        ok: false,
+        code: 'CASH_UNCLEAR',
+        reason: 'no_cod_row',
+        message: 'Not paid, no cash amount.',
+      },
+    });
+    await expect(t.preview!(ctx(), args)).rejects.toThrow(/Not paid, no cash amount/);
+  });
   it('shipping_book is compensating with shipment_cancel as its inverse', async () => {
     const t = tool('shipping_book');
     expect(t.undo).toBe('compensating');

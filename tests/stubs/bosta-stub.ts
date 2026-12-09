@@ -333,17 +333,26 @@ export class BostaStub {
     if (method === 'GET' && m) {
       const p = this.parcelByTracking(decodeURIComponent(m[1]));
       if (!p) return fail(404, 'Delivery not found', 1066);
+      // The DOCUMENTED shape (api.yaml, "Business view delivery"): `history` = [{ title, date, subs: [{ title, date }] }],
+      // titles only. Only "Created" is a documented title; the others are the state names (STUB-CHOICE) and honour `historyOrder`.
       const entries = p.events.map(e => ({
-        state: { code: e.code, value: STATE_NAME[e.code] ?? String(e.code) },
+        title: e.code === 10 ? 'Created' : (STATE_NAME[e.code] ?? String(e.code)),
         date: e.date,
+        subs: [{ title: STATE_NAME[e.code] ?? String(e.code), date: e.date }],
       }));
-      // `timeline` is the documented progress track (value / done / date), always oldest first;
-      // `history` entry shape is a STUB-CHOICE (undocumented) and honours `historyOrder`.
-      const timeline = p.events.map(e => ({
-        value: STATE_NAME[e.code] ?? String(e.code),
-        done: true,
-        date: e.date,
-      }));
+      // `timeline` is the documented progress track in ITS OWN names (Created, Picked up, In Transit, Out for delivery,
+      // Delivered; value / done / date), always oldest first. A state with no name there is not on the track.
+      const TRACK: Record<number, string> = {
+        10: 'Created',
+        21: 'Picked up',
+        24: 'In Transit',
+        30: 'In Transit',
+        41: 'Out for delivery',
+        45: 'Delivered',
+      };
+      const timeline = p.events
+        .filter(e => TRACK[e.code])
+        .map(e => ({ value: TRACK[e.code], done: true, date: e.date }));
       const history = this.historyOrder === 'desc' ? [...entries].reverse() : entries;
       return ok({
         _id: p.id,

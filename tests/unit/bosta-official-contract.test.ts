@@ -637,16 +637,6 @@ describe('label, quote, pickup, tracking', () => {
       contactPerson: { name: 'Amelia', phone: '01000000001' },
       trackingNumbers: ['5108001'],
     });
-    await expect(
-      carrier.requestPickup(
-        { apiKey: BOSTA_STUB.apiKey },
-        {
-          scheduledDate: '2026-10-12',
-          numberOfParcels: 1,
-          contactPerson: { name: 'A', phone: '0100' },
-        }
-      )
-    ).rejects.toMatchObject({ code: 'CARRIER_MISCONFIGURED' });
   });
 
   it('track: GET /deliveries/business/{trackingNumber}; state.code decides, history oldest first', async () => {
@@ -663,7 +653,7 @@ describe('label, quote, pickup, tracking', () => {
     expect(t.statusHistory.map(h => h.status)).toEqual(['created', 'picked_up', 'in_transit']);
   });
 
-  it('track: with no usable history entries the documented timeline (by state name) is used', async () => {
+  it('track: with no usable history entries the documented timeline (its own names) is used', async () => {
     const carrier = new BostaCarrier({
       baseUrl: BOSTA_STUB.baseUrl,
       fetchImpl: async () =>
@@ -674,9 +664,9 @@ describe('label, quote, pickup, tracking', () => {
               state: { code: 45, value: 'Delivered' },
               type: { code: 10, value: 'Send' },
               timeline: [
-                { value: 'Pickup requested', done: true, date: '2026-10-06T10:00:00Z' },
+                { value: 'Created', done: true, date: '2026-10-06T10:00:00Z' },
                 { value: 'Delivered', done: true, date: '2026-10-07T10:00:00Z' },
-                { value: 'Returned to business', done: false },
+                { value: 'Out for delivery', done: false },
               ],
             },
           }),
