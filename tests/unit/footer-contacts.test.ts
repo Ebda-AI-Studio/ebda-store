@@ -2,22 +2,25 @@ import { describe, it, expect } from 'vitest';
 import {
   footerIconFlag,
   footerSocialKeysOf,
-  phoneIdentity,
   resolveFooterContacts,
   FOOTER_CONTACT_THEME_KEYS,
   draftThemeSchema,
 } from '@ebda/shared';
 
-describe('phoneIdentity: +20, 0020, a leading 0 and spaces do not make a different number', () => {
+/** The same number, written in two ways, is hidden as a phone line when WhatsApp (the icon) shows it. */
+const samePhone = (a: string, b: string) =>
+  !resolveFooterContacts({ phone: a, whatsapp: b, socialKeys: ['whatsapp'] }).phone;
+
+describe('the same number: +20, 0020, a leading 0 and spaces do not make a different number', () => {
   it.each([
     ['+20 100 123 4567', '01001234567'],
     ['0020 100 123 4567', '01001234567'],
     ['201001234567', '01001234567'],
     ['0100-123-4567', '+201001234567'],
-  ])('%s = %s', (a, b) => expect(phoneIdentity(a)).toBe(phoneIdentity(b)));
+  ])('%s = %s', (a, b) => expect(samePhone(a, b)).toBe(true));
   it('a landline is told from a mobile and compared the same way', () => {
-    expect(phoneIdentity('+20 2 2765 4321')).toBe(phoneIdentity('0227654321'));
-    expect(phoneIdentity('0227654321')).not.toBe(phoneIdentity('01001234567'));
+    expect(samePhone('+20 2 2765 4321', '0227654321')).toBe(true);
+    expect(samePhone('0227654321', '01001234567')).toBe(false);
   });
 });
 

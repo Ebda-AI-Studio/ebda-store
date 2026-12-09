@@ -10,7 +10,7 @@
 import { waMeNumber } from './whatsapp/wa-me';
 
 /** The social icons a footer can show, in the order the footer builds them. */
-export const FOOTER_SOCIAL_KEYS = [
+const FOOTER_SOCIAL_KEYS = [
   'instagram',
   'facebook',
   'twitter',
@@ -41,7 +41,7 @@ export const FOOTER_CONTACT_THEME_KEYS: readonly string[] = [
 ];
 
 /** A phone number reduced to what identifies it: no +20 / 0020 / leading 0, no spaces or signs. */
-export function phoneIdentity(phone: string | null | undefined): string {
+function phoneIdentity(phone: string | null | undefined): string {
   if (!phone) return '';
   const mobile = waMeNumber(phone);
   if (mobile) return mobile.replace(/^20/, '');
