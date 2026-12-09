@@ -14,7 +14,7 @@ import { useStore } from '../../contexts/StoreContext';
  * `''` = the merchant made no choice (the value is the template's own): the card keeps the shape
  * it has today. Static strings so Tailwind keeps every class.
  */
-export interface ImageShapes {
+interface ImageShapes {
   product: '' | 'aspect-square' | 'aspect-[3/4]';
   category: '' | 'aspect-square' | 'aspect-[3/4]' | 'aspect-[2/3]';
 }

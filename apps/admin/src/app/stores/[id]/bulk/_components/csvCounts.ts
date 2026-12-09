@@ -4,7 +4,7 @@
  * "22 products ready". Platform files link a size to its product with `parentSku`; a Shopify
  * export repeats the product's handle on every size row.
  */
-export interface CsvCounts {
+interface CsvCounts {
   products: number;
   variants: number;
 }
