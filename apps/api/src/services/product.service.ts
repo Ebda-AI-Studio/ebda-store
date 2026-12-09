@@ -1649,7 +1649,8 @@ export class ProductService {
       data: { inventory: value },
     });
     if (count > 0) {
-      await recordPgStockMovements(storeId, [{ productId, previous: expected, next: value }]);
+      if (value !== expected)
+        await recordPgStockMovements(storeId, [{ productId, previous: expected, next: value }]);
       return null;
     }
     const live = await w.product.findFirst({
@@ -1917,7 +1918,6 @@ export class ProductService {
       if (checked.length > 0) {
         const qty = Math.max(0, Math.round(value));
         for (const p of checked) {
-          if (seen![p.id] === qty) continue; // nothing to change from what the merchant saw
           const c = await this.trySetStockChecked(storeId, p.id, qty, seen![p.id]);
           if (c) stockChanged.push({ productId: p.id, name: p.name, current: c.current });
         }

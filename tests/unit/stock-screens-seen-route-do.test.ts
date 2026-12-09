@@ -173,6 +173,36 @@ describe('bulk edit, set stock of products without sizes', () => {
     expect([inv(P1), inv(P2)]).toEqual([50, 50]);
   });
 
+  it('typed = seen, but a sale made the live stock lower: named with the live number, nothing written, not counted as saved', async () => {
+    raw.exec(`UPDATE products SET inventory = 3 WHERE id = '${P1}'`); // the list showed 10; typed 10
+    const rows = count('inventory_history');
+    const res = await request(app)
+      .post('/api/v1/stores/shop-a/products/bulk-update')
+      .send({
+        productIds: [P1],
+        fields: { inventory: { mode: 'set', value: 10, seen: { [P1]: 10 } } },
+      });
+    expect(res.status).toBe(200);
+    expect(res.body.data.stockChanged).toEqual([{ productId: P1, name: 'Tee', current: 3 }]);
+    expect(res.body.data.updated).toBe(0);
+    expect(inv(P1)).toBe(3);
+    expect(count('inventory_history')).toBe(rows);
+  });
+
+  it('typed = seen = live: success, nothing written, no history row', async () => {
+    const rows = count('inventory_history');
+    const res = await request(app)
+      .post('/api/v1/stores/shop-a/products/bulk-update')
+      .send({
+        productIds: [P1],
+        fields: { inventory: { mode: 'set', value: 10, seen: { [P1]: 10 } } },
+      });
+    expect(res.status).toBe(200);
+    expect(res.body.data.stockChanged).toBeUndefined();
+    expect(inv(P1)).toBe(10);
+    expect(count('inventory_history')).toBe(rows);
+  });
+
   it('without the seen numbers it is written as before (callers that do not send them)', async () => {
     raw.exec(`UPDATE products SET inventory = 8 WHERE id = '${P1}'`);
     const res = await bulk({ mode: 'set', value: 50 });
