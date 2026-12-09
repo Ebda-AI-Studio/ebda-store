@@ -15,6 +15,7 @@ import { openSqlite, META } from '../../packages/repo/test/diff-harness';
 import { nodeSqlRunner } from '../../packages/repo/test/node-sql';
 import { nodeSyncSql } from '../../packages/repo/test/node-sync-sql';
 import { createPrismaLite } from '../../packages/repo/src/prisma-lite/client';
+import { AppError } from '../../apps/api/src/middleware/error-handler';
 import { answerStockOp, decodeRpc, encodeRpc, ensureStockOpsSchema } from '@ebda-src/repo';
 
 const raw = openSqlite();
@@ -26,18 +27,15 @@ const lite = createPrismaLite(META, nodeSqlRunner(raw), 'store-do', { unscoped: 
 const stock: Record<string, (a: Record<string, unknown>) => Promise<unknown>> = new Proxy(
   {},
   {
-    get: (_t, op: string) => async (a: Record<string, unknown>) => {
-      const r = answerStockOp(sync, 'shop-a', op, encodeRpc(a));
-      if (!r.ok)
-        throw Object.assign(new Error(r.message), {
-          statusCode: r.status,
-          status: r.status,
-          code: r.code,
-          details: r.meta,
-          isOperational: true,
-        });
-      return decodeRpc(r.json);
-    },
+    get: (_t, op: string) =>
+      op === 'then'
+        ? undefined // the proxy is awaited: it must not look like a promise
+        : async (a: Record<string, unknown>) => {
+            const r = answerStockOp(sync, 'shop-a', op, encodeRpc(a));
+            // the same refusal the Worker's stock client raises (repo-factory `call`)
+            if (!r.ok) throw new AppError(r.status, r.code, r.message, r.meta);
+            return decodeRpc(r.json);
+          },
   }
 );
 
