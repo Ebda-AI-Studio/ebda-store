@@ -167,7 +167,11 @@ describe('ShopChrome server HTML', () => {
             },
           });
         });
-        const noisy = [...errors.mock.calls, ...warns.mock.calls].map(c => String(c[0]));
+        // React 18 dev prints "non-boolean attribute" for the base header's `inert={true}` (a guard
+        // elsewhere forbids the string form); that is not a hydration problem, so it is left out.
+        const noisy = [...errors.mock.calls, ...warns.mock.calls]
+          .filter(c => !c.includes('inert'))
+          .map(c => String(c[0]));
         console.log('NOISY', JSON.stringify(errors.mock.calls));
         expect(noisy.filter(m => /hydrat|did not match|Warning:/i.test(m))).toEqual([]);
         expect(container.querySelector('header')).toBeTruthy();
