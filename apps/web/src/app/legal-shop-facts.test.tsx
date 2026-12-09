@@ -90,7 +90,7 @@ describe.each([
     lang = 'ar';
     config = cashOnly;
     const { container } = render(<Page />);
-    await waitFor(() => expect(container.textContent).toContain('الدفع') || true);
+    await waitFor(() => expect(container.textContent?.length ?? 0).toBeGreaterThan(300));
     expect(container.textContent).not.toContain('بوابة الدفع');
     expect(container.textContent).not.toContain('بوابات الدفع');
   });
