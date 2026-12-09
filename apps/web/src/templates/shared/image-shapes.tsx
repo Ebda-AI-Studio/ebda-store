@@ -44,8 +44,21 @@ export function ImageShapesProvider({
   return <ImageShapesContext.Provider value={value}>{children}</ImageShapesContext.Provider>;
 }
 
+const NO_CHOICE: ImageShapes = { product: '', category: '' };
+
+/** `useStore` throws outside a StoreProvider: a card drawn there simply has no choice to follow. */
+function useStoreIfAny(): ReturnType<typeof useStore> | null {
+  try {
+    return useStore();
+  } catch {
+    return null;
+  }
+}
+
 export function useImageShapes(): ImageShapes {
   const draft = useContext(ImageShapesContext);
-  const { store, layout } = useStore();
-  return draft ?? resolveImageShapes(layout?.sizing, store?.template);
+  const ctx = useStoreIfAny();
+  if (draft) return draft;
+  if (!ctx) return NO_CHOICE;
+  return resolveImageShapes(ctx.layout?.sizing, ctx.store?.template);
 }

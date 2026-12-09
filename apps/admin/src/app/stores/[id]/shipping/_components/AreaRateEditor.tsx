@@ -1153,6 +1153,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                     <button
                       type="button"
                       role="switch"
+                      aria-label={t('allAreas')}
                       aria-checked={governorateHasOnArea(gov.en)}
                       onClick={() => setGovernorateAll(gov.en, !governorateHasOnArea(gov.en))}
                       className="flex min-h-11 items-center gap-3 text-sm font-medium text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"

@@ -176,7 +176,7 @@ export function HeroSlider({
           are classes, so the later sm: utility wins (an inline aspectRatio would NOT
           be overridable). overflow-hidden on the parent clips both. */}
       <div
-        className="relative aspect-[var(--hero-m-aspect)] max-h-[45vh] overflow-hidden sm:aspect-[var(--hero-d-aspect,1920/700)] sm:max-h-none"
+        className={`relative aspect-[var(--hero-m-aspect)] max-h-[45vh] overflow-hidden ${desktopAspect ? 'sm:aspect-[var(--hero-d-aspect)]' : 'sm:aspect-[1920/700]'} sm:max-h-none`}
         style={
           {
             '--hero-m-aspect': `${HERO_MOBILE.width} / ${HERO_MOBILE.height}`,

@@ -57,7 +57,8 @@ describe('hero banner shape (Image shapes > Hero banner)', () => {
   it('the banner reads the shape from sm up and reserves the space with aspect-ratio', () => {
     const { container } = render(<HeroBanner {...slide} desktopAspect="16/9" />);
     const section = container.querySelector('section') as HTMLElement;
-    expect(section.className).toContain('sm:aspect-[var(--hero-d-aspect,1920/700)]');
+    expect(section.className).toContain('sm:aspect-[var(--hero-d-aspect)]');
+    expect(section.className).not.toContain('1920/700');
     expect(section.getAttribute('style')).toContain('--hero-d-aspect: 16/9');
   });
 
@@ -89,6 +90,7 @@ describe('hero banner shape (Image shapes > Hero banner)', () => {
   it('no choice made: no shape variable, the standard 1920/700 banner as today', () => {
     const { container } = render(<HeroBanner {...slide} />);
     expect(container.innerHTML).not.toContain('--hero-d-aspect:');
+    expect(container.innerHTML).toContain('sm:aspect-[1920/700]');
     const slider = render(<HeroSlider slides={[slide, { ...slide, image: '/b.jpg' }]} />);
     expect(slider.container.innerHTML).not.toContain('--hero-d-aspect:');
   });
