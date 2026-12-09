@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useStore, useStoreBranding, useStoreContact, useStoreUrl } from '../contexts/StoreContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useCart } from '../contexts/CartContext';
-import { useTemplateComponents } from '../hooks/useTemplateComponents';
+import { getTemplateChrome } from '../templates/chrome';
 import { withBundlesNavEntry, bundlesNavVisible } from '../lib/bundles-nav';
 import { BottomTabBar } from '../templates/shared/BottomTabBar';
 import { FloatingWidget } from '../templates/shared/FloatingWidget';
@@ -27,45 +27,6 @@ import { StickyHeaderOffset } from './StickyHeaderOffset';
 import { StickyBrowseCartBar } from './commerce/StickyBrowseCartBar';
 import { CardStepperProvider } from '../templates/shared/card-stepper-context';
 import { footerDisabledSlugs } from '../templates/shared/display-helpers';
-
-/**
- * Heights the placeholder reserves until the template chunk arrives, measured on the demo stores at a 393 px
- * viewport (announcement row 41 px; header 68 px on qamar/minimal-style headers). A taller header (souq: 124 px)
- * still moves the page once, by the difference, instead of by the whole header.
- */
-const ANNOUNCEMENT_BAR_MIN_PX = 41;
-const HEADER_MIN_PX = 68;
-/**
- * Header heights of the look stores at 390 px, measured after hydration (2026-10-31, `main` top minus the 41 px
- * announcement row). The placeholder reserves the look's own height, so the page moves by nothing when the real
- * header arrives (Qamar lookbook moved 27 px: CLS 0.100-0.151 on slow 3G, budget 0.1). A look missing here keeps
- * HEADER_MIN_PX. Re-measure when a look's header changes.
- */
-/**
- * The same, for a store that uploaded its own logo (audit 2026-11-03 #8: the QA store, Qamar Atelier, reserved
- * the table's 92 px and its real header is 68: every page moved 24 px up on load, CLS 0.07-0.10 on cart alone).
- * The table above was measured on the showroom, whose built-in lockup is taller than an uploaded logo (the
- * logo is absolutely centred on phones, so it adds no row height). Measured live: qa-merchant-test, 390 px,
- * `main` top 68. A look not listed here with an uploaded logo keeps its LOOK_HEADER_PX value: NOT MEASURED.
- */
-const LOOK_HEADER_WITH_LOGO_PX: Record<string, number> = {
-  'qamar.atelier': 68,
-};
-const LOOK_HEADER_PX: Record<string, number> = {
-  'qamar.atelier': 92,
-  'qamar.lookbook': 95,
-  'qamar.vitrine': 120,
-  'souq.catalogue': 124,
-  'souq.night': 75,
-  'jasmine.apothecary': 95,
-  'jasmine.bloom': 75,
-  'lamma.table': 78,
-  'lamma.notebook': 75,
-  'lamma.market': 75,
-  'dahab.worn': 65,
-  'dahab.workshop': 65,
-  'dahab.giftbox': 65,
-};
 
 interface ShopChromeProps {
   children: ReactNode;
@@ -100,7 +61,8 @@ export function ShopChrome({ children, layout: layoutProp }: ShopChromeProps) {
   const storeUrl = useStoreUrl();
   const { language } = useLanguage();
   const { itemCount } = useCart();
-  const { components: T, isLoading: templateLoading } = useTemplateComponents();
+  // The chrome of the store's template resolves synchronously, so the header and footer are in the server HTML.
+  const T = getTemplateChrome(store.template);
 
   const isRtl = language === 'ar';
 
@@ -363,62 +325,6 @@ export function ShopChrome({ children, layout: layoutProp }: ShopChromeProps) {
     // The term never goes in the URL (Ruling SEARCH-URL-1): it is handed to /search out of band.
     openSearch(query, storeUrl('/search'), url => router.push(url));
   };
-
-  if (templateLoading || !T) {
-    // SEO-1 (P14): this placeholder MUST keep `children` at the same tree position, with the same
-    // wrapper types, as the real chrome below. It used to return a different tree, so when the template
-    // chunk arrived (after hydration, ~7 s on a slow phone) React unmounted the whole page body and
-    // mounted a new one: the product <img> was replaced, which Chrome reports as a second, late LCP
-    // candidate (6.7-7.8 s) and which shifted everything under the header (CLS). Slot order mirrors the
-    // real return: [announcement, header zone, main, ...]. Only the header's CONTENT differs.
-    return (
-      <CardStepperProvider>
-        <div
-          className="flex min-h-[calc(100dvh-var(--chrome-reserve,0px))] flex-col bg-background md:min-h-screen"
-          data-ui-uppercase={store?.theme?.uppercaseStyle ? 'true' : undefined}
-        >
-          {/* announcement slot: reserves its row so the bar arriving later does not push the page down */}
-          {(layout?.announcement?.enabled ?? store.announcementBar?.enabled) &&
-            store.announcementBar?.text &&
-            !store.isDemo && (
-              <aside
-                data-zone="beforeHeader"
-                aria-hidden
-                className={sectionVisibilityClass(layout?.announcement) ?? undefined}
-                style={{ minHeight: ANNOUNCEMENT_BAR_MIN_PX }}
-              />
-            )}
-          <div
-            data-zone="header"
-            className={
-              [
-                headerSticky ? 'sticky top-0 z-40' : undefined,
-                sectionVisibilityClass(layout?.header),
-              ]
-                .filter(Boolean)
-                .join(' ') || undefined
-            }
-          >
-            <div
-              aria-hidden
-              className="border-b"
-              style={{
-                minHeight:
-                  (branding.logo || branding.logoAr
-                    ? LOOK_HEADER_WITH_LOGO_PX[store?.look ?? '']
-                    : undefined) ??
-                  LOOK_HEADER_PX[store?.look ?? ''] ??
-                  HEADER_MIN_PX,
-              }}
-            />
-          </div>
-          <main role="main" className="flex-1">
-            {children}
-          </main>
-        </div>
-      </CardStepperProvider>
-    );
-  }
 
   const urlPrefix = storeUrl('');
 
