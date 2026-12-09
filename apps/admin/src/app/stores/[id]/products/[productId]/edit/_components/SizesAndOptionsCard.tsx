@@ -25,6 +25,7 @@ import { roundToMinor } from '@ebda/shared';
 import {
   buildSizesModel,
   buildVariantPatches,
+  mergeRows,
   priceMode,
   totalStock,
   validateSizes,
@@ -36,9 +37,14 @@ import {
 type SizesSaveResult = { ok: true } | { ok: false; message: string };
 
 export interface SizesCardHandle {
+  /** `loading` until the first answer, `failed` when it did not come, `ready` once the sizes are on screen. */
+  status: () => 'loading' | 'failed' | 'ready';
+  /** What refuses a save (a size without a price, a stock that is not a number), or null. Nothing is written. */
+  validate: () => string | null;
   /**
-   * Save the sizes (order, prices, stock). Resolves ok:true when there is nothing to save. `priceMinor` = the price the
-   * product is saved with (after a discount), which "same price for all" writes to every size.
+   * Save the sizes (order, prices, stock), AFTER the product itself was saved. Resolves ok:true when there is nothing to
+   * save. `priceMinor` = the price the product is saved with (after a discount): a size that follows it needs nothing, a
+   * size with a price of its own loses it. Sizes that were not saved keep what the merchant typed.
    */
   save: (opts?: { priceMinor?: number }) => Promise<SizesSaveResult>;
 }
@@ -74,24 +80,52 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
   const [announce, setAnnounce] = useState('');
   const [dragging, setDragging] = useState<{ optionId: string; index: number } | null>(null);
 
-  const applyData = useCallback((data: SizesData) => {
-    const m = buildSizesModel(data);
-    setModel(m);
-    setRows(m.rows);
-    setOrders(Object.fromEntries(m.orders.map(o => [o.optionId, o.values.map(v => v.id)])));
-    setSameForAll(priceMode(m.rows, m.productPriceMinor).kind === 'same');
-  }, []);
+  // What is on screen right now, read by load() so a refetch folds into it instead of replacing it.
+  const screen = useRef<{ rows: SizeRow[]; orders: Record<string, string[]>; loaded: boolean }>({
+    rows: [],
+    orders: {},
+    loaded: false,
+  });
 
-  const load = useCallback(async () => {
-    const { data, error } = await apiGet<SizesData>(`${base}/variants`);
-    if (error || !data || !Array.isArray(data.variants) || !Array.isArray(data.options)) {
-      setFailed(true);
-      return null;
-    }
-    setFailed(false);
-    applyData(data);
-    return data;
-  }, [base, applyData]);
+  const load = useCallback(
+    async (
+      o: {
+        saved?: ReadonlySet<string>;
+        live?: ReadonlyMap<string, number>;
+        keepOrders?: ReadonlySet<string>;
+      } = {}
+    ) => {
+      const { data, error } = await apiGet<SizesData>(`${base}/variants`);
+      if (error || !data || !Array.isArray(data.variants) || !Array.isArray(data.options)) {
+        setFailed(true);
+        return null;
+      }
+      setFailed(false);
+      const m = buildSizesModel(data);
+      const first = !screen.current.loaded;
+      setModel(m);
+      setRows(mergeRows(screen.current.rows, m.rows, o));
+      setOrders(prev =>
+        Object.fromEntries(
+          m.orders.map(ord => {
+            const server = ord.values.map(v => v.id);
+            const mine = prev[ord.optionId];
+            const keep =
+              o.keepOrders?.has(ord.optionId) &&
+              mine &&
+              mine.length === server.length &&
+              server.every(id => mine.includes(id));
+            return [ord.optionId, keep ? mine : server];
+          })
+        )
+      );
+      // The merchant's tick stays across a reload; only the first load decides it from the prices.
+      if (first) setSameForAll(priceMode(m.rows, m.productPriceMinor).kind === 'same');
+      screen.current.loaded = true;
+      return data;
+    },
+    [base]
+  );
 
   useEffect(() => {
     void load();
@@ -125,33 +159,38 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
   }, [rows.length, stockNow, onSummary]);
 
   // The handle reads the newest state, never the render the page happened to hold.
-  const latest = useRef({ rows, orders, sameForAll, model, priceMinor, goldPriced });
-  latest.current = { rows, orders, sameForAll, model, priceMinor, goldPriced };
+  const latest = useRef({ rows, orders, sameForAll, model, priceMinor, goldPriced, failed });
+  latest.current = { rows, orders, sameForAll, model, priceMinor, goldPriced, failed };
+  screen.current.rows = rows;
+  screen.current.orders = orders;
 
   useImperativeHandle(
     ref,
     () => ({
-      async save(opts): Promise<SizesSaveResult> {
+      status: () => (latest.current.model ? 'ready' : latest.current.failed ? 'failed' : 'loading'),
+      validate() {
         const s = latest.current;
-        if (!s.model) return { ok: true };
+        if (!s.model) return null;
         const problem = validateSizes(s.rows, {
           sameForAll: s.sameForAll,
           goldPriced: s.goldPriced,
         });
-        if (problem) {
-          return {
-            ok: false,
-            message: t(problem.kind === 'price' ? 'priceInvalid' : 'stockInvalid', {
-              name: problem.label,
-            }),
-          };
-        }
+        if (!problem) return null;
+        return t(problem.kind === 'price' ? 'priceInvalid' : 'stockInvalid', {
+          name: problem.label,
+        });
+      },
+      async save(opts): Promise<SizesSaveResult> {
+        const s = latest.current;
+        if (!s.model) return { ok: true };
+        const label = new Map(s.rows.map(r => [r.variantId, r.label]));
         const toSend = buildVariantPatches(s.rows, {
           sameForAll: s.sameForAll,
           productPriceMinor: opts?.priceMinor ?? s.priceMinor,
           goldPriced: s.goldPriced,
         });
-        let failure: SizesSaveResult | null = null;
+        const problems: string[] = [];
+        const keepOrders = new Set<string>();
         for (const o of s.model.orders) {
           const now = s.orders[o.optionId] ?? [];
           if (
@@ -165,28 +204,38 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
             ids: now,
           });
           if (error) {
-            failure = { ok: false, message: t('saveFailed', { message: error.message }) };
-            break;
+            keepOrders.add(o.optionId);
+            problems.push(t('orderNotSaved', { name: o.name, message: error.message }));
           }
         }
-        if (!failure) {
-          for (const p of toSend) {
-            const { error } = await apiPut(`${base}/variants/${p.variantId}`, p.body);
-            if (error) {
-              failure = {
-                ok: false,
-                message:
-                  error.code === 'STOCK_CHANGED'
-                    ? t('stockChanged')
-                    : t('saveFailed', { message: error.message }),
-              };
-              break;
-            }
+        // Every size is tried: one refused size never keeps the others from being saved, and never wipes what is typed on them.
+        const saved = new Set<string>();
+        const live = new Map<string, number>();
+        const refused: string[] = [];
+        const changed: string[] = [];
+        for (const p of toSend) {
+          const { error } = await apiPut(`${base}/variants/${p.variantId}`, p.body);
+          if (!error) {
+            saved.add(p.variantId);
+            continue;
+          }
+          const name = label.get(p.variantId) ?? '';
+          if (error.code === 'STOCK_CHANGED') {
+            changed.push(name);
+            const cur = (error.details as { current?: unknown } | undefined)?.current;
+            if (typeof cur === 'number') live.set(p.variantId, cur);
+          } else {
+            refused.push(`${name} (${error.message})`);
           }
         }
-        // What the server holds now (a sale, or the part that did get saved) is the new base either way.
-        await load();
-        return failure ?? { ok: true };
+        // The server's numbers fold into the screen: saved sizes are marked saved, the others keep their typed values.
+        await load({ saved, live, keepOrders });
+        if (changed.length > 0) problems.push(t('stockChanged', { names: changed.join(', ') }));
+        if (refused.length > 0) problems.push(t('notSavedNames', { names: refused.join(', ') }));
+        if (problems.length === 0) return { ok: true };
+        const savedNames = [...saved].map(id => label.get(id) ?? '').filter(Boolean);
+        if (savedNames.length > 0) problems.push(t('savedNames', { names: savedNames.join(', ') }));
+        return { ok: false, message: problems.join(' ') };
       },
     }),
     [base, load, t]
@@ -241,7 +290,14 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
       <ul className="space-y-3">
         {rows.map(r => (
           <li key={r.variantId} className="rounded-lg border border-border bg-background p-3">
-            <p className="mb-2 text-sm font-semibold text-foreground">{r.label}</p>
+            <p className="mb-2 text-sm font-semibold text-foreground">
+              {r.label}
+              {!r.isActive && (
+                <span className="ms-2 rounded-md border border-border px-1.5 py-0.5 text-sm font-normal text-muted-foreground">
+                  {t('off')}
+                </span>
+              )}
+            </p>
             <div className="grid grid-cols-2 gap-3">
               {!goldPriced && (
                 <Input
@@ -263,9 +319,44 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
                 inputMode="numeric"
                 min={0}
                 value={r.stock}
-                onChange={e => updateRow(r.variantId, { stock: e.target.value })}
+                onChange={e =>
+                  updateRow(r.variantId, { stock: e.target.value, liveStock: r.liveStock })
+                }
               />
             </div>
+            {r.liveStock !== null && (
+              <div className="mt-2 space-y-2" role="alert">
+                <p className="text-sm font-medium text-destructive-ink">
+                  {t('conflictNow', { count: r.liveStock })}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      updateRow(r.variantId, { loadedStock: r.liveStock!, liveStock: null })
+                    }
+                  >
+                    {t('keepMine')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      updateRow(r.variantId, {
+                        stock: String(r.liveStock),
+                        loadedStock: r.liveStock!,
+                        liveStock: null,
+                      })
+                    }
+                  >
+                    {t('useCurrent')}
+                  </Button>
+                </div>
+              </div>
+            )}
           </li>
         ))}
       </ul>

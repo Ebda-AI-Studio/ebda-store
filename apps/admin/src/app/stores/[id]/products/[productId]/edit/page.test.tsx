@@ -7,13 +7,22 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { forwardRef, type ReactNode } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, type ReactNode } from 'react';
 
 const api = vi.hoisted(() => ({
   apiGet: vi.fn(),
   apiPost: vi.fn(),
   apiPut: vi.fn(),
   apiDelete: vi.fn(),
+}));
+const nav = vi.hoisted(() => ({ push: vi.fn() }));
+const sizes = vi.hoisted(() => ({
+  status: 'ready' as 'loading' | 'failed' | 'ready',
+  validate: null as string | null,
+  result: { ok: true } as { ok: boolean; message?: string },
+  order: [] as string[],
+  saveArgs: [] as unknown[],
+  summary: null as { count: number; stock: number } | null,
 }));
 const store = vi.hoisted(() => ({ lang: 'ar', product: {} as Record<string, unknown> }));
 const tHolder = vi.hoisted(() => ({
@@ -22,12 +31,19 @@ const tHolder = vi.hoisted(() => ({
 
 const makeT = () =>
   Object.assign((key: string) => key, { rich: (key: string) => key, has: () => true });
+// A translator that also shows the values it was given, for the tests that check what a message says.
+const makeValueT = () =>
+  Object.assign(
+    (key: string, values?: Record<string, unknown>) =>
+      values ? `${key} ${JSON.stringify(values)}` : key,
+    { rich: (key: string) => key, has: () => true }
+  ) as unknown as ReturnType<typeof makeT>;
 tHolder.t = makeT();
 
 vi.mock('next-intl', () => ({ useTranslations: () => tHolder.t, useLocale: () => 'ar' }));
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: 'store-1', productId: 'p1' }),
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: nav.push, refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('next/link', () => ({
@@ -64,6 +80,26 @@ vi.mock('../_components/Product3dModelCard', () => ({ Product3dModelCard: () => 
 vi.mock('../_components/ProductInfoSections', () => ({
   ProductInfoSections: () => null,
   ProductSidebar: () => null,
+}));
+vi.mock('./_components/SizesAndOptionsCard', () => ({
+  SizesAndOptionsCard: forwardRef(function SizesStub(
+    { onSummary }: { onSummary?: (s: { count: number; stock: number } | null) => void },
+    ref
+  ) {
+    useImperativeHandle(ref, () => ({
+      status: () => sizes.status,
+      validate: () => sizes.validate,
+      save: async (o: unknown) => {
+        sizes.order.push('sizes');
+        sizes.saveArgs.push(o);
+        return sizes.result;
+      },
+    }));
+    useEffect(() => {
+      onSummary?.(sizes.summary);
+    }, [onSummary]);
+    return null;
+  }),
 }));
 vi.mock('./_components/ViewInStoreLink', () => ({ ViewInStoreLink: () => null }));
 vi.mock('./_components/GoldPricingCard', () => ({ GoldPricingCard: () => null }));
@@ -128,6 +164,12 @@ beforeEach(() => {
     return { data: {} };
   });
   api.apiPut.mockResolvedValue({ data: { product: { slug: 'gold-ring' } } });
+  sizes.status = 'ready';
+  sizes.validate = null;
+  sizes.result = { ok: true };
+  sizes.order = [];
+  sizes.saveArgs = [];
+  sizes.summary = null;
 });
 afterEach(() => {
   cleanup();
@@ -234,5 +276,126 @@ describe('edit product page wiring (B7)', () => {
           .querySelector('input[lang="en"]') as HTMLInputElement
       ).value
     ).toBe('Typed since load');
+  });
+
+  describe('product with sizes: the product first, the sizes after', () => {
+    beforeEach(() => {
+      store.product = { ...baseProduct(), hasVariants: true, inventory: 0, price: 10000 };
+      sizes.summary = { count: 3, stock: 80 };
+      api.apiPut.mockImplementation(async () => {
+        sizes.order.push('product');
+        return { data: { product: { slug: 'gold-ring' } } };
+      });
+    });
+
+    it('saves the product, then the sizes, with the price the shop charges', async () => {
+      renderPage();
+      await loaded();
+      save();
+      await waitFor(() => expect(nav.push).toHaveBeenCalled());
+      expect(sizes.order).toEqual(['product', 'sizes']);
+      expect(sizes.saveArgs).toEqual([{ priceMinor: 10000 }]);
+    });
+
+    it('a refused product touches no size', async () => {
+      api.apiPut.mockImplementation(async () => {
+        sizes.order.push('product');
+        return { data: null, error: { code: 'NOT_FOUND', message: 'category gone' } };
+      });
+      renderPage();
+      await loaded();
+      save();
+      expect((await screen.findAllByText('category gone')).length).toBeGreaterThan(0);
+      expect(sizes.order).toEqual(['product']);
+      expect(nav.push).not.toHaveBeenCalled();
+    });
+
+    it('sizes refused after the product was saved: says exactly that and stays on the page', async () => {
+      sizes.result = { ok: false, message: 'M did not save' };
+      tHolder.t = makeValueT();
+      renderPage();
+      await loaded();
+      save();
+      const msg = await screen.findAllByText(/productSavedSizesNot/);
+      expect(msg.length).toBeGreaterThan(0);
+      expect(msg[0].textContent).toContain('M did not save');
+      expect(sizes.order).toEqual(['product', 'sizes']);
+      expect(nav.push).not.toHaveBeenCalled();
+    });
+
+    it('a size with a missing price is refused before the product is written', async () => {
+      sizes.validate = 'enter the price of M';
+      renderPage();
+      await loaded();
+      save();
+      expect((await screen.findAllByText('enter the price of M')).length).toBeGreaterThan(0);
+      expect(api.apiPut).not.toHaveBeenCalled();
+    });
+
+    it('does not save while the sizes are not loaded (the parent stock must not stand in for them)', async () => {
+      sizes.status = 'loading';
+      renderPage();
+      await loaded();
+      save();
+      expect((await screen.findAllByText('notReady')).length).toBeGreaterThan(0);
+      expect(api.apiPut).not.toHaveBeenCalled();
+    });
+
+    it('never sends the parent stock for a product with sizes', async () => {
+      renderPage();
+      await loaded();
+      save();
+      await waitFor(() => expect(nav.push).toHaveBeenCalled());
+      const body = api.apiPut.mock.calls[0][1] as Record<string, unknown>;
+      expect(body).not.toHaveProperty('inventory');
+      expect(body).not.toHaveProperty('expectedInventory');
+    });
+  });
+
+  describe('product without sizes: stock is a checked change, sent only when changed', () => {
+    it('an untouched stock is not sent at all (a sale since the page opened is not undone)', async () => {
+      renderPage();
+      await loaded();
+      save();
+      await waitFor(() => expect(api.apiPut).toHaveBeenCalledTimes(1));
+      const body = api.apiPut.mock.calls[0][1] as Record<string, unknown>;
+      expect(body).not.toHaveProperty('inventory');
+      expect(body).not.toHaveProperty('expectedInventory');
+    });
+
+    it('a changed stock goes with the number the merchant saw', async () => {
+      renderPage();
+      await loaded();
+      const field = screen
+        .getAllByRole('spinbutton')
+        .find(el => (el as HTMLInputElement).value === '8')!;
+      fireEvent.change(field, { target: { value: '5' } });
+      save();
+      await waitFor(() => expect(api.apiPut).toHaveBeenCalledTimes(1));
+      const body = api.apiPut.mock.calls[0][1] as Record<string, unknown>;
+      expect(body).toMatchObject({ inventory: 5, expectedInventory: 8 });
+    });
+
+    it('a stock that moved meanwhile (409): nothing saved, the live number is named, the next save compares against it', async () => {
+      api.apiPut.mockResolvedValueOnce({
+        data: null,
+        error: { code: 'STOCK_CHANGED', message: 'x', status: 409, details: { current: 6 } },
+      });
+      tHolder.t = makeValueT();
+      renderPage();
+      await loaded();
+      const field = screen
+        .getAllByRole('spinbutton')
+        .find(el => (el as HTMLInputElement).value === '8')!;
+      fireEvent.change(field, { target: { value: '5' } });
+      save();
+      const msg = await screen.findAllByText(/productStockChanged/);
+      expect(msg[0].textContent).toContain('"current":6');
+      expect(msg[0].textContent).toContain('"typed":5');
+      expect(nav.push).not.toHaveBeenCalled();
+      save();
+      await waitFor(() => expect(api.apiPut).toHaveBeenCalledTimes(2));
+      expect(api.apiPut.mock.calls[1][1]).toMatchObject({ inventory: 5, expectedInventory: 6 });
+    });
   });
 });

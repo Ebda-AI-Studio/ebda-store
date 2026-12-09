@@ -8,7 +8,10 @@
   },
   "products": {
     "edit": {
-      "photosUploading": "الصور لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ."
+      "photosUploading": "الصور لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ.",
+      "photosFailedObject": "تحفظ من غير الصور اللي ما اترفعتش؟",
+      "photosFailedConsequence": "{count} صور ما اترفعتش. المنتج هيتحفظ من غيرها.",
+      "photosFailedConfirm": "احفظ من غيرها"
     },
     "new": {
       "photosUploading": "الصور لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ."

@@ -17,7 +17,14 @@ export interface SizeRow {
   stock: string;
   /** What the server had at load: the price in piastres (a size with none of its own follows the product's), stock. */
   loadedPriceMinor: number;
+  /** The size has a price of its own stored; false = it FOLLOWS the product's price (nothing is stored on it). */
+  ownPrice: boolean;
+  /** Its stored compare-at price (a stale one is cleared together with a price change). */
+  compareAtMinor: number | null;
+  /** The stock the merchant SAW: what a stock change is compared against on the server. */
   loadedStock: number;
+  /** After a refused stock change: the live stock, shown beside the typed number until the merchant decides. */
+  liveStock: number | null;
 }
 
 interface OrderList {
@@ -74,7 +81,10 @@ export function buildSizesModel(data: SizesData): SizesModel {
     priceMajor: minorToDecimalString(v.price ?? data.product.price),
     stock: String(Math.max(0, v.inventory ?? 0)),
     loadedPriceMinor: v.price ?? data.product.price,
+    ownPrice: v.price !== null && v.price !== undefined,
+    compareAtMinor: v.compareAtPrice ?? null,
     loadedStock: Math.max(0, v.inventory ?? 0),
+    liveStock: null,
   }));
   return { rows, orders, productPriceMinor: data.product.price };
 }
@@ -104,33 +114,90 @@ function parseMinor(input: string): number | null {
 
 interface PatchOptions {
   sameForAll: boolean;
-  /** The product price now (what "same for all" writes). */
+  /** The product price now: sizes that follow it get nothing written, sizes with their own price lose it. */
   productPriceMinor: number;
   goldPriced: boolean;
 }
 
 interface VariantPatch {
   variantId: string;
-  body: { price?: number; inventory?: number; expectedInventory?: number };
+  body: {
+    price?: number | null;
+    compareAtPrice?: null;
+    inventory?: number;
+    expectedInventory?: number;
+  };
 }
 
-/** Exactly what Save sends: only what changed, price never for a gold-priced product, stock as a checked change. */
+/** A typed stock still differs from what the merchant saw (an untouched field is never sent). */
+function stockEdited(r: SizeRow): boolean {
+  const stock = parseInt(r.stock, 10);
+  return Number.isFinite(stock) && stock >= 0 && stock !== r.loadedStock;
+}
+
+/** The price field was changed by the merchant (not the loaded value). */
+function priceEdited(r: SizeRow): boolean {
+  return r.priceMajor !== minorToDecimalString(r.loadedPriceMinor);
+}
+
+/**
+ * Exactly what Save sends: only what changed, price never for a gold-priced product, stock as a checked change.
+ * "Same price for all" means the sizes FOLLOW the product: a size with no price of its own gets nothing, a size with one
+ * that differs loses it (null). A fixed price is never written into a size because of that box.
+ */
 export function buildVariantPatches(rows: readonly SizeRow[], o: PatchOptions): VariantPatch[] {
   const out: VariantPatch[] = [];
   for (const r of rows) {
     const body: VariantPatch['body'] = {};
     if (!o.goldPriced) {
-      const target = o.sameForAll ? o.productPriceMinor : parseMinor(r.priceMajor);
-      if (target !== null && target !== r.loadedPriceMinor) body.price = target;
+      if (o.sameForAll) {
+        if (r.ownPrice && r.loadedPriceMinor !== o.productPriceMinor) body.price = null;
+      } else {
+        const target = parseMinor(r.priceMajor);
+        if (target !== null && target !== r.loadedPriceMinor) body.price = target;
+      }
+      // A compare-at price of the size belongs to its old price: it goes with it.
+      if (body.price !== undefined && r.compareAtMinor !== null) body.compareAtPrice = null;
     }
-    const stock = parseInt(r.stock, 10);
-    if (Number.isFinite(stock) && stock >= 0 && stock !== r.loadedStock) {
-      body.inventory = stock;
+    if (stockEdited(r)) {
+      body.inventory = parseInt(r.stock, 10);
       body.expectedInventory = r.loadedStock;
     }
     if (Object.keys(body).length > 0) out.push({ variantId: r.variantId, body });
   }
   return out;
+}
+
+/**
+ * The server's rows folded into what the merchant has on screen. A value the merchant typed is never replaced or dropped:
+ * only fields they did not touch take the server's number. A stock edit keeps the OLD base (the number the merchant saw), so
+ * the server can still refuse it; when the live stock moved meanwhile it is shown beside the typed one. A size that was just
+ * saved takes everything from the server. A size the server already holds at the typed stock (an answer that got lost)
+ * is simply saved.
+ */
+export function mergeRows(
+  prev: readonly SizeRow[],
+  server: readonly SizeRow[],
+  o: { saved?: ReadonlySet<string>; live?: ReadonlyMap<string, number> } = {}
+): SizeRow[] {
+  const before = new Map(prev.map(r => [r.variantId, r]));
+  return server.map(s => {
+    const p = before.get(s.variantId);
+    if (!p || o.saved?.has(s.variantId)) return s;
+    const typed = parseInt(p.stock, 10);
+    const stockTouched = stockEdited(p);
+    const serverHoldsTyped = stockTouched && s.loadedStock === typed;
+    const keepStock = stockTouched && !serverHoldsTyped;
+    const live = o.live?.get(s.variantId);
+    const moved = keepStock && s.loadedStock !== p.loadedStock;
+    return {
+      ...s,
+      priceMajor: priceEdited(p) ? p.priceMajor : s.priceMajor,
+      stock: keepStock ? p.stock : s.stock,
+      loadedStock: keepStock ? p.loadedStock : s.loadedStock,
+      liveStock: keepStock ? (live ?? (moved ? s.loadedStock : p.liveStock)) : null,
+    };
+  });
 }
 
 type SizesProblem = { kind: 'price' | 'stock'; label: string };

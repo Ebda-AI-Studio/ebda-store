@@ -54,6 +54,8 @@ class HeldXhr {
 
 let latest: string[] = [];
 let busyLog: boolean[] = [];
+let failedLog: number[] = [];
+const ctl = { disabled: false };
 function Harness() {
   const [values, setValues] = useState<string[]>([]);
   latest = values;
@@ -63,6 +65,8 @@ function Harness() {
       onChange={setValues}
       storeId="s"
       onBusyChange={b => busyLog.push(b)}
+      onFailedChange={n => failedLog.push(n)}
+      disabled={ctl.disabled}
     />
   );
 }
@@ -78,6 +82,8 @@ afterEach(() => {
   cleanup();
   held.length = 0;
   busyLog = [];
+  failedLog = [];
+  ctl.disabled = false;
   vi.unstubAllGlobals();
 });
 
@@ -123,5 +129,28 @@ describe('MultiImageUpload pending photos', () => {
     });
     expect(latest).toEqual(['https://cdn/a.png']);
     expect(screen.queryAllByTestId('pending-photo')).toHaveLength(0);
+  });
+
+  it('tells the page how many photos failed (so Save can ask before leaving them out), and zero once dismissed', async () => {
+    vi.stubGlobal('XMLHttpRequest', HeldXhr);
+    const { container } = render(<Harness />);
+    await choose(container, 'a.png');
+    await act(async () => {
+      held[0].fail();
+      await new Promise(r => setTimeout(r, 0));
+    });
+    expect(failedLog.at(-1)).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: 'dismiss' }));
+    expect(failedLog.at(-1)).toBe(0);
+  });
+
+  it('while a save runs the whole photo area is inert: nothing can be added, moved or removed', () => {
+    ctl.disabled = true;
+    const { container } = render(<Harness />);
+    expect(container.firstElementChild!.hasAttribute('inert')).toBe(true);
+    cleanup();
+    ctl.disabled = false;
+    const again = render(<Harness />);
+    expect(again.container.firstElementChild!.hasAttribute('inert')).toBe(false);
   });
 });

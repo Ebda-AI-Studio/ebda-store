@@ -9,6 +9,7 @@ import {
   buildVariantPatches,
   validateSizes,
   totalStock,
+  mergeRows,
 } from '../../apps/admin/src/app/stores/[id]/products/[productId]/edit/_components/sizes-card-model';
 
 const opt = (id: string, name: string, values: Array<[string, string]>) => ({
@@ -131,7 +132,8 @@ describe('buildVariantPatches', () => {
       buildVariantPatches(m.rows, { sameForAll: true, productPriceMinor: 10000, goldPriced: false })
     ).toEqual([]);
   });
-  it('same price for all: a new product price goes to every size that has another price', () => {
+  it('same price for all means the sizes FOLLOW the product: no fixed price is written, a size with its own price loses it', () => {
+    // a and b have their own price, c has none (it follows the product)
     const m = buildSizesModel(data([10000, 12000, null]));
     const p = buildVariantPatches(m.rows, {
       sameForAll: true,
@@ -139,10 +141,33 @@ describe('buildVariantPatches', () => {
       goldPriced: false,
     });
     expect(p.map(x => [x.variantId, x.body.price])).toEqual([
-      ['a', 11000],
-      ['b', 11000],
-      ['c', 11000],
+      ['a', null],
+      ['b', null],
     ]);
+    // nothing anywhere is a fixed price
+    expect(p.every(x => x.body.price === null)).toBe(true);
+  });
+  it('a size that follows the product and shows a different price is never given a price of its own by another edit', () => {
+    const m = buildSizesModel(data([null, null, null]));
+    m.rows[0].stock = '31';
+    const p = buildVariantPatches(m.rows, {
+      sameForAll: true,
+      productPriceMinor: 12000,
+      goldPriced: false,
+    });
+    expect(p).toEqual([{ variantId: 'a', body: { inventory: 31, expectedInventory: 30 } }]);
+  });
+  it('a new price of a size also clears its stale compare-at price', () => {
+    const d = data([10000, 12000, 15000]);
+    d.variants[1] = { ...d.variants[1], compareAtPrice: 14000 };
+    const m = buildSizesModel(d);
+    m.rows[1].priceMajor = '110';
+    const p = buildVariantPatches(m.rows, {
+      sameForAll: false,
+      productPriceMinor: 10000,
+      goldPriced: false,
+    });
+    expect(p).toEqual([{ variantId: 'b', body: { price: 11000, compareAtPrice: null } }]);
   });
   it('a stock edit is a checked change: the number the merchant saw travels with the new one', () => {
     const m = buildSizesModel(data([10000, 10000, 10000]));
@@ -214,5 +239,51 @@ describe('validateSizes', () => {
     m.rows[1].priceMajor = '';
     expect(validateSizes(m.rows, { sameForAll: true, goldPriced: false })).toBeNull();
     expect(validateSizes(m.rows, { sameForAll: false, goldPriced: true })).toBeNull();
+  });
+});
+
+describe('mergeRows: a refetch never replaces what the merchant typed', () => {
+  const fresh = (prices: Array<number | null>, stock: number[]) => {
+    const d = data(prices);
+    d.variants.forEach((v, i) => (v.inventory = stock[i]));
+    return buildSizesModel(d).rows;
+  };
+  it('takes the server stock of an untouched size and keeps the typed stock of an edited one', () => {
+    const before = fresh([10000, 10000, 10000], [30, 30, 20]);
+    before[0].stock = '40'; // S edited, base 30
+    const merged = mergeRows(before, fresh([10000, 10000, 10000], [30, 28, 20]));
+    expect(merged[0].stock).toBe('40');
+    expect(merged[0].loadedStock).toBe(30); // the number the merchant SAW stays the base
+    expect(merged[1].stock).toBe('28'); // untouched: today's number
+    expect(merged[1].loadedStock).toBe(28);
+  });
+  it('shows the live stock beside a typed one when it moved meanwhile', () => {
+    const before = fresh([10000, 10000, 10000], [30, 30, 20]);
+    before[0].stock = '40';
+    const merged = mergeRows(before, fresh([10000, 10000, 10000], [22, 30, 20]));
+    expect(merged[0]).toMatchObject({ stock: '40', loadedStock: 30, liveStock: 22 });
+  });
+  it('a size saved now takes everything from the server', () => {
+    const before = fresh([10000, 10000, 10000], [30, 30, 20]);
+    before[0].stock = '40';
+    const merged = mergeRows(before, fresh([10000, 10000, 10000], [40, 30, 20]), {
+      saved: new Set(['a']),
+    });
+    expect(merged[0]).toMatchObject({ stock: '40', loadedStock: 40, liveStock: null });
+  });
+  it('a size the server already holds at the typed stock (a lost answer) is simply saved', () => {
+    const before = fresh([10000, 10000, 10000], [30, 30, 20]);
+    before[0].stock = '40';
+    const merged = mergeRows(before, fresh([10000, 10000, 10000], [40, 30, 20]));
+    expect(merged[0]).toMatchObject({ stock: '40', loadedStock: 40, liveStock: null });
+    expect(
+      buildVariantPatches(merged, { sameForAll: true, productPriceMinor: 10000, goldPriced: false })
+    ).toEqual([]);
+  });
+  it('keeps a typed price', () => {
+    const before = fresh([10000, 12000, 15000], [30, 30, 20]);
+    before[1].priceMajor = '99';
+    const merged = mergeRows(before, fresh([10000, 12000, 15000], [30, 30, 20]));
+    expect(merged[1].priceMajor).toBe('99');
   });
 });

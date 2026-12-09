@@ -200,6 +200,8 @@ interface CreateProductData {
   /** BARCODE-1: typed/scanned code; `''`/`null` clears (update), omitted = auto-generate on create. */
   barcode?: string | null;
   inventory?: number;
+  /** The stock the merchant saw: with `inventory`, a compare: written only while the stock still is that number, else 409 STOCK_CHANGED. */
+  expectedInventory?: number;
   /** Per-product threshold for the LOW STOCK badge / merchant alerts. */
   lowStockThreshold?: number;
   status?: 'draft' | 'active' | 'archived';
@@ -402,7 +404,9 @@ async function computeFacets(
   // Merge duplicate option names (same option may appear on many products).
   const facetMap = new Map<string, ProductFacet>();
   const positions = new Map<string, number>();
+  const optionRowsPerName = new Map<string, number>();
   for (const opt of rows) {
+    optionRowsPerName.set(opt.name, (optionRowsPerName.get(opt.name) ?? 0) + 1);
     if (!facetMap.has(opt.name)) {
       facetMap.set(opt.name, { name: opt.name, nameAr: opt.nameAr, values: [] });
     }
@@ -417,12 +421,20 @@ async function computeFacets(
     }
   }
 
-  // The filter lists values in the same order as the product page: a merchant's order, else natural for plain sizes.
+  // The filter lists values in the same order as the product page: a merchant's order, else natural for plain sizes. A hand
+  // order belongs to ONE product: when several products share the option name their positions are not comparable (a hand
+  // order of 1000+ would put plain values of another product first), so only natural order applies then.
   return Array.from(facetMap.values())
     .map(f => ({
       ...f,
       values: orderOptionValues(
-        f.values.map(v => ({ ...v, position: positions.get(`${f.name}\u0000${v.value}`) ?? 0 }))
+        f.values.map(v => ({
+          ...v,
+          position:
+            (optionRowsPerName.get(f.name) ?? 1) > 1
+              ? 0
+              : (positions.get(`${f.name}\u0000${v.value}`) ?? 0),
+        }))
       ).map(({ value, valueAr }) => ({ value, valueAr })),
     }))
     .filter(f => f.values.length > 0);
@@ -1124,6 +1136,15 @@ export class ProductService {
     await assertSizeChartInStore(storeId, data.sizeChartId);
     const product = await this.getById(storeId, productId);
 
+    // A checked stock change is decided BEFORE anything else is written: a stock that moved (a sale) refuses the whole save with
+    // the live number; the same save twice finds the typed number already there and goes on. The row write below never sees stock.
+    if (data.expectedInventory !== undefined) {
+      const { expectedInventory, ...rest } = data;
+      if (data.inventory !== undefined && data.inventory !== expectedInventory)
+        await this.setStockChecked(storeId, productId, data.inventory, expectedInventory);
+      data = { ...rest, inventory: undefined };
+    }
+
     // QA-PRICE-ZERO-1: judge the status/price the row will HAVE after this update. A gold-rate row is exempt (only the
     // repricer writes its price) and a variant product is judged on its variants.
     assertActiveProductPrice({
@@ -1582,6 +1603,48 @@ export class ProductService {
       { ifUnhookable: 'send' }
     );
     return { name: existing.name };
+  }
+
+  /** Stock of a product without sizes, written only while it still is `expected`; see `update`. */
+  private static async setStockChecked(
+    storeId: string,
+    productId: string,
+    value: number,
+    expected: number
+  ) {
+    const changed = (current: number) =>
+      new AppError(
+        409,
+        'STOCK_CHANGED',
+        'The stock of this product changed since you opened the page. Check the number and enter it again.',
+        { current }
+      );
+    const doStock = await storeStock(storeId);
+    if (doStock) {
+      const r = await doStock.bulkSetInventory({
+        productIds: [productId],
+        mode: 'set',
+        value,
+        expected,
+      });
+      const c = r.conflicts?.[0];
+      if (c) throw changed(c.current);
+      return;
+    }
+    const w = await storeWriter(storeId);
+    const { count } = await w.product.updateMany({
+      where: { id: productId, storeId, inventory: expected },
+      data: { inventory: value },
+    });
+    if (count > 0) {
+      await recordPgStockMovements(storeId, [{ productId, previous: expected, next: value }]);
+      return;
+    }
+    const live = await w.product.findFirst({
+      where: { id: productId, storeId },
+      select: { inventory: true },
+    });
+    if (live && live.inventory !== value) throw changed(live.inventory);
   }
 
   static async updateInventory(storeId: string, productId: string, quantity: number) {
@@ -2442,7 +2505,20 @@ export class ProductService {
     options: {
       orderBy: { position: 'asc' },
       include: {
-        values: { orderBy: { position: 'asc' } },
+        // `position` is named on purpose: the order of the values (a merchant's own order) is read from it, and a missing
+        // column would silently fall back to the stored order.
+        values: {
+          orderBy: { position: 'asc' },
+          select: {
+            id: true,
+            optionId: true,
+            value: true,
+            valueAr: true,
+            swatchHex: true,
+            swatchImageUrl: true,
+            position: true,
+          },
+        },
       },
     },
     // ALL variants, with `isActive` — NOT pre-filtered (issue 2147). A

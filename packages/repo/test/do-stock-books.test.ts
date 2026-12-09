@@ -462,6 +462,35 @@ describe('bulk inventory', () => {
   });
 });
 
+describe('bulk inventory with `expected` (a product without sizes saved from the page)', () => {
+  it('writes the typed stock only while the stock still is the seen one; a sale in between is a conflict with the live number', () => {
+    const r = rig();
+    r.q('UPDATE products SET inventory = 8 WHERE id = ?', 'p1'); // seen 10, two sold
+    const before = r.q('SELECT count(*) AS n FROM inventory_history')[0].n;
+    expect(
+      r.op('bulkSetInventory', { productIds: ['p1'], mode: 'set', value: 15, expected: 10 })
+    ).toEqual({ updated: 0, conflicts: [{ productId: 'p1', current: 8 }] });
+    expect(inv(r, 'p1')).toBe(8);
+    expect(r.q('SELECT count(*) AS n FROM inventory_history')[0].n).toBe(before);
+    // seen 8: written, one row
+    expect(
+      r.op('bulkSetInventory', { productIds: ['p1'], mode: 'set', value: 15, expected: 8 })
+    ).toEqual({ updated: 1, conflicts: [] });
+    expect(inv(r, 'p1')).toBe(15);
+  });
+
+  it('the same save twice: the second finds the typed number already there and writes nothing', () => {
+    const r = rig();
+    const save = () =>
+      r.op('bulkSetInventory', { productIds: ['p1'], mode: 'set', value: 15, expected: 10 });
+    save();
+    const rows = r.q('SELECT count(*) AS n FROM inventory_history')[0].n;
+    expect(save()).toEqual({ updated: 1, conflicts: [] });
+    expect(inv(r, 'p1')).toBe(15);
+    expect(r.q('SELECT count(*) AS n FROM inventory_history')[0].n).toBe(rows);
+  });
+});
+
 describe('COD settlement import (Ruling CF-R7-2)', () => {
   function withShipments() {
     const r = rig();

@@ -93,6 +93,8 @@ const createProductSchema = z.object({
   /** BARCODE-1: EAN-13 / UPC-A (check digit verified) or Code 128 text; '' / null clears. */
   barcode: z.string().max(100).optional().nullable(),
   inventory: z.number().int().min(0).optional(),
+  // The stock the merchant saw: with `inventory`, the stock is written only while it still is this number (else 409 STOCK_CHANGED).
+  expectedInventory: z.number().int().min(0).optional(),
   // Per-product threshold for the LOW STOCK badge / merchant alerts.
   // Default lives on the schema (5). Without this in Zod, the createProductSchema
   // strips it and merchant edits silently no-op.

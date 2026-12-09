@@ -5,8 +5,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   OPTION_VALUE_HAND_BASE,
-  sizeRank,
-  isHandOrdered,
   orderOptionValues,
   positionsForNewValue,
   positionsForOrder,
@@ -15,21 +13,31 @@ import {
 const v = (value: string, position: number) => ({ value, position });
 const names = (xs: Array<{ value: string }>) => xs.map(x => x.value);
 
-describe('sizeRank', () => {
-  it('knows letter sizes XXS to 5XL and their spellings', () => {
+describe('which values count as plain sizes (seen through orderOptionValues)', () => {
+  // Scrambled input; the natural order proves every value was recognised as a size on one line.
+  const shown = (xs: string[]) => names(orderOptionValues(xs.map((x, i) => v(x, xs.length - i))));
+  it('knows letter sizes XXS to 5XL', () => {
     const order = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL', '5XL'];
-    const ranks = order.map(x => sizeRank(x)!);
-    expect(ranks.every(r => r !== null)).toBe(true);
-    expect([...ranks].sort((a, b) => a - b)).toEqual(ranks);
-    expect(sizeRank('2XL')).toBe(sizeRank('XXL'));
-    expect(sizeRank('Small')).toBe(sizeRank('s'));
-    expect(sizeRank('X-Large')).toBe(sizeRank('XL'));
-    expect(sizeRank('كبير')).toBe(sizeRank('L'));
+    expect(shown([...order].reverse())).toEqual(order);
   });
-  it('knows numbers (shoe / EU sizes) and refuses colours and words', () => {
-    expect(sizeRank('38')).toBeLessThan(sizeRank('40')!);
-    expect(sizeRank('Red')).toBeNull();
-    expect(sizeRank('2 liters')).toBeNull();
+  it('treats several spellings of one size as the same size', () => {
+    expect(shown(['L', 'Small', 'XL', 'XXS'])).toEqual(['XXS', 'Small', 'L', 'XL']);
+    expect(shown(['2XL', 'X-Large', 'S'])).toEqual(['S', 'X-Large', '2XL']);
+    expect(names(orderOptionValues([v('كبير', 0), v('S', 1)]))).toEqual(['S', 'كبير']);
+  });
+  it('knows numbers (shoe / EU sizes) in numeric order', () => {
+    expect(shown(['40', '38', '42'])).toEqual(['38', '40', '42']);
+  });
+  it('keeps the stored order when any value is a colour or a word', () => {
+    expect(names(orderOptionValues([v('Red', 0), v('M', 1), v('S', 2)]))).toEqual([
+      'Red',
+      'M',
+      'S',
+    ]);
+    expect(names(orderOptionValues([v('2 liters', 0), v('1 liter', 1)]))).toEqual([
+      '2 liters',
+      '1 liter',
+    ]);
   });
 });
 
@@ -48,8 +56,8 @@ describe('orderOptionValues', () => {
   });
   it('keeps a hand order, even for sizes', () => {
     const b = OPTION_VALUE_HAND_BASE;
-    expect(isHandOrdered([b, b + 1, b + 2])).toBe(true);
-    expect(isHandOrdered([0, 1, 2])).toBe(false);
+    // a position at or above the base marks a hand order; below it the natural order of plain sizes applies
+    expect(names(orderOptionValues([v('M', 0), v('L', 1), v('S', 2)]))).toEqual(['S', 'M', 'L']);
     const got = orderOptionValues([v('M', b), v('L', b + 1), v('S', b + 2)]);
     expect(names(got)).toEqual(['M', 'L', 'S']);
   });

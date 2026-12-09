@@ -56,12 +56,16 @@ interface UpdateVariantInput {
   isActive?: boolean;
 }
 
+/** Most values one option can hold: creating an option, adding a value and the reorder route share it. */
+const MAX_OPTION_VALUES = 50;
+
 /** The stock moved (a sale) between the merchant's page load and the save, so the typed number can no longer apply. */
-function stockChangedError() {
+function stockChangedError(current?: number) {
   return new AppError(
     409,
     'STOCK_CHANGED',
-    'The stock of this size changed since you opened the page. Reload and enter it again.'
+    'The stock of this size changed since you opened the page. Check the number and enter it again.',
+    current === undefined ? undefined : { current }
   );
 }
 
@@ -325,6 +329,15 @@ export class VariantService {
 
     if (!option) {
       throw new AppError(404, 'NOT_FOUND', 'Option not found');
+    }
+
+    // The same cap as the option's own creation (50): an option with more values could never be put in order.
+    if (option.values.length >= MAX_OPTION_VALUES) {
+      throw new AppError(
+        400,
+        'TOO_MANY_VALUES',
+        `An option can have at most ${MAX_OPTION_VALUES} values`
+      );
     }
 
     // Check for duplicate value
@@ -742,15 +755,19 @@ export class VariantService {
 
     // A Durable Object store refuses stock columns on a row write (Ruling CF-R7-4): a changed stock goes through the stock op.
     const { inventory: newInventory, expectedInventory, ...rowInput } = input;
-    // A checked change: only the difference between what the merchant saw and what they typed is applied, to today's stock.
-    const stockDelta =
-      newInventory !== undefined && expectedInventory !== undefined
-        ? newInventory - expectedInventory
-        : null;
+    // A checked change: `inventory` is written ONLY if the live stock is still the number the merchant saw (`expectedInventory`).
+    // If the stock already is the typed number the same save arrived twice: success, no second write, no second history row.
+    // Anything else is a change in between (a sale): 409 STOCK_CHANGED with the live number, nothing written.
+    const checked =
+      newInventory !== undefined &&
+      expectedInventory !== undefined &&
+      newInventory !== expectedInventory;
+    const typedUnchanged =
+      newInventory !== undefined && expectedInventory !== undefined && !checked;
     // A store on its Durable Object (the Worker has no Postgres): stock and the is-active toggle move through DO stock ops.
     const doStock = await storeStock(storeId);
     const stockOnDo = newInventory !== undefined ? doStock : null;
-    if (stockOnDo && newInventory !== undefined && stockDelta !== 0) {
+    if (stockOnDo && newInventory !== undefined && !typedUnchanged) {
       const r = await stockOnDo.setVariantInventory({
         productId,
         updates: [
@@ -762,23 +779,35 @@ export class VariantService {
         ],
       });
       if (r.updated !== 1) {
-        if (r.results?.[0]?.reason === 'STOCK_CHANGED') throw stockChangedError();
+        const row = r.results?.[0];
+        if (row?.reason === 'STOCK_CHANGED') throw stockChangedError(row.current);
         throw new AppError(404, 'NOT_FOUND', 'Variant not found');
       }
     }
-    // Postgres: the change is one atomic increment (a sale landing in between is kept); below zero is refused, nothing written.
-    let pgInventory: number | { increment: number } | undefined;
+    // Postgres: compare and write are one conditional update (inventory = the seen number); no row changed = look again.
+    let pgInventory: number | undefined;
     let pgStockMove: { previous: number; next: number } | null = null;
     if (!stockOnDo && newInventory !== undefined) {
-      if (stockDelta === null) {
+      if (expectedInventory === undefined) {
         pgInventory = newInventory;
         if (variant.inventory !== newInventory)
           pgStockMove = { previous: variant.inventory, next: newInventory };
-      } else if (stockDelta !== 0) {
-        const next = variant.inventory + stockDelta;
-        if (next < 0) throw stockChangedError();
-        pgInventory = { increment: stockDelta };
-        pgStockMove = { previous: variant.inventory, next };
+      } else if (checked) {
+        const w = await storeWriter(storeId);
+        const { count } = await w.productVariant.updateMany({
+          where: { id: variantId, inventory: expectedInventory },
+          data: { inventory: newInventory },
+        });
+        if (count > 0) {
+          pgStockMove = { previous: expectedInventory, next: newInventory };
+        } else {
+          const live = await w.productVariant.findFirst({
+            where: { id: variantId },
+            select: { inventory: true },
+          });
+          if (!live) throw new AppError(404, 'NOT_FOUND', 'Variant not found');
+          if (live.inventory !== newInventory) throw stockChangedError(live.inventory);
+        }
       }
     }
     // On a DO store an is-active CHANGE goes through `setVariantActive` below (the row and its stock-history entry in one DO
@@ -786,7 +815,9 @@ export class VariantService {
     const toggleOnDo =
       doStock && input.isActive !== undefined && input.isActive !== variant.isActive;
     const rowData: Record<string, unknown> = {
-      ...(stockOnDo || stockDelta !== null ? rowInput : { ...rowInput, inventory: newInventory }),
+      ...(stockOnDo || expectedInventory !== undefined
+        ? rowInput
+        : { ...rowInput, inventory: newInventory }),
       ...barcodeUpdate,
     };
     if (pgInventory !== undefined) rowData.inventory = pgInventory;
@@ -1132,9 +1163,12 @@ export class VariantService {
         'The order must name every value of this option exactly once'
       );
     }
-    for (const p of positionsForOrder(valueIds)) {
-      await w.productOptionValue.update({ where: { id: p.id }, data: { position: p.position } });
-    }
+    // One batch: a failure in the middle never leaves a mix of hand and natural positions.
+    await w.$transaction(
+      positionsForOrder(valueIds).map(p =>
+        w.productOptionValue.update({ where: { id: p.id }, data: { position: p.position } })
+      ) as never
+    );
     await invalidateStoreProductCaches(storeId);
   }
 

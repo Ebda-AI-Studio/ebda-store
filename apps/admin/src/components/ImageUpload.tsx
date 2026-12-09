@@ -127,6 +127,10 @@ interface MultiImageUploadProps {
   recommendedSizeHint?: string;
   /** True while any chosen photo is still uploading: a form's Save must not run then (the photo would be left out). */
   onBusyChange?: (busy: boolean) => void;
+  /** How many chosen photos failed to upload and are still on screen (a form asks before saving without them). */
+  onFailedChange?: (failed: number) => void;
+  /** The photo area does nothing while a save runs: a photo added or removed then would not be in what is saved. */
+  disabled?: boolean;
 }
 
 /** One chosen photo that is not stored yet (or failed): shown at once, with its state. */
@@ -314,6 +318,8 @@ export function MultiImageUpload({
   className = '',
   recommendedSizeHint,
   onBusyChange,
+  onFailedChange,
+  disabled = false,
 }: MultiImageUploadProps) {
   const t = useT('components.imageUpload');
   const locale = useLocale();
@@ -337,6 +343,16 @@ export function MultiImageUpload({
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
   useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
+  const failedCount = pending.filter(p => p.status === 'failed').length;
+  useEffect(() => {
+    onFailedChange?.(failedCount);
+  }, [failedCount, onFailedChange]);
+  useEffect(() => () => onFailedChange?.(0), [onFailedChange]);
+  // While a save runs nothing here may change (keyboard included): the saved list would not match what is on screen.
+  const areaRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    areaRef.current?.toggleAttribute('inert', disabled);
+  }, [disabled]);
 
   const setStatus = useCallback((id: string, patch: Partial<PendingPhoto>) => {
     setPending(prev => prev.map(p => (p.id === id ? { ...p, ...patch } : p)));
@@ -434,7 +450,7 @@ export function MultiImageUpload({
   const displayError = [localError, error].filter(Boolean).join(' · ') || null;
 
   return (
-    <div className={className}>
+    <div className={className} ref={areaRef} aria-busy={disabled || undefined}>
       <MultiImageGrid values={values} onMove={moveImage} onRemove={removeImage} />
       {pending.length > 0 && (
         <ul className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">

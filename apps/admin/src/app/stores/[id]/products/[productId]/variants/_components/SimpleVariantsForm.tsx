@@ -41,7 +41,8 @@ interface SimpleVariantsFormProps {
   product: ProductInfo;
   options: Option[];
   variants: Variant[];
-  onSaved: () => void;
+  /** Re-reads the variants; awaited, so Save stays off until the fresh base is in. */
+  onSaved: () => void | Promise<void>;
 }
 
 interface Row {
@@ -60,6 +61,8 @@ interface Row {
   inventory: string;
   /** The stock the server had when this row was loaded: a stock edit is sent as a change against it, never a blind total. */
   inventoryLoaded: number | null;
+  /** After a refused stock change (STOCK_CHANGED): the live stock, shown beside the typed number until the merchant decides. */
+  liveStock: number | null;
   imageUrl: string;
   /** BARCODE-1: typed code, and what was loaded (so an unchanged value is never re-sent). */
   barcode: string;
@@ -98,6 +101,7 @@ function rowFromVariant(variant: Variant, primaryOption: Option | null, multiAxi
     costMajor: minorToMajor(variant.costPrice),
     inventory: String(Math.max(0, variant.inventory ?? 0)),
     inventoryLoaded: Math.max(0, variant.inventory ?? 0),
+    liveStock: null,
     imageUrl: variant.imageUrl ?? '',
     barcode: variant.barcode ?? '',
     barcodeLoaded: variant.barcode ?? '',
@@ -116,6 +120,7 @@ function emptyRow(): Row {
     costMajor: '',
     inventory: '0',
     inventoryLoaded: null,
+    liveStock: null,
     imageUrl: '',
     barcode: '',
     barcodeLoaded: '',
@@ -139,6 +144,7 @@ export function SimpleVariantsForm({
   onSaved,
 }: SimpleVariantsFormProps) {
   const t = useT('products.variants.simpleForm');
+  const tEdit = useT('products.edit.sizes');
   const { success: toastSuccess, error: toastError } = useToast();
   const askConfirm = useConfirm();
 
@@ -182,12 +188,23 @@ export function SimpleVariantsForm({
       const existingByVariantId = new Map(
         prev.filter(r => r.variantId).map(r => [r.variantId!, r] as const)
       );
-      // Stock is the server's truth (a sale moves it): an existing row keeps its other edits but takes the stock as it is now.
+      // A number the merchant typed is never replaced by a refetch (a delete of another size, a failed save): only a stock they
+      // did not touch takes the server's number. An edited stock keeps the number the merchant SAW as its base, so the server
+      // can still refuse it; when the live stock moved meanwhile it is shown beside the typed one.
       return variants.map(v => {
         const kept = existingByVariantId.get(v.id);
         if (!kept) return rowFromVariant(v, primaryOption, multiAxis);
         const stock = Math.max(0, v.inventory ?? 0);
-        return { ...kept, inventory: String(stock), inventoryLoaded: stock };
+        const typed = parseInt(kept.inventory, 10);
+        const edited =
+          kept.inventoryLoaded !== null && Number.isFinite(typed) && typed !== kept.inventoryLoaded;
+        // The server already holds the typed number (a save whose answer got lost): nothing is left to save.
+        if (!edited || typed === stock)
+          return { ...kept, inventory: String(stock), inventoryLoaded: stock, liveStock: null };
+        return {
+          ...kept,
+          liveStock: stock !== kept.inventoryLoaded ? stock : kept.liveStock,
+        };
       });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -270,6 +287,7 @@ export function SimpleVariantsForm({
   }, [rows, t, multiAxis]);
 
   async function patchVariant(variantId: string, row: Row): Promise<boolean> {
+    const typedStock = parseInt(row.inventory) || 0;
     const { error } = await apiPut(
       `/api/v1/stores/${storeId}/products/${productId}/variants/${variantId}`,
       {
@@ -284,6 +302,14 @@ export function SimpleVariantsForm({
     );
     // A refused barcode (in use / invalid) is the merchant's to fix: say why instead of a bare "partial failure".
     if (error?.code.startsWith('BARCODE_')) toastError(t('saveFailedTitle'), error.message);
+    if (error?.code === 'STOCK_CHANGED') {
+      // The stock moved since the page opened (a sale): the row keeps what the merchant typed and shows the live number.
+      const live = (error.details as { current?: unknown } | undefined)?.current;
+      updateRow(row.rowId, { liveStock: typeof live === 'number' ? live : null });
+      toastError(t('saveFailedTitle'), tEdit('stockChanged', { names: row.value || row.rowId }));
+    }
+    // Saved: the stock the server holds IS the typed number now, so the row is no longer an unsaved edit.
+    if (!error) updateRow(row.rowId, { inventoryLoaded: typedStock, liveStock: null });
     return !error;
   }
 
@@ -313,7 +339,7 @@ export function SimpleVariantsForm({
             t('partialFailDescription', { failed, total: populated.length })
           );
         }
-        onSaved();
+        await onSaved();
         return;
       }
 
@@ -427,7 +453,7 @@ export function SimpleVariantsForm({
           t('partialFailDescription', { failed, total: populated.length })
         );
       }
-      onSaved();
+      await onSaved();
     } catch (err) {
       console.error('Failed to save variants:', err);
       toastError(t('saveFailedTitle'), err instanceof Error ? err.message : '');
@@ -583,6 +609,42 @@ export function SimpleVariantsForm({
                     value={row.inventory}
                     onChange={e => updateRow(row.rowId, { inventory: e.target.value })}
                   />
+                  {row.liveStock !== null && (
+                    <div className="mt-2 space-y-2" role="alert">
+                      <p className="text-sm font-medium text-destructive-ink">
+                        {tEdit('conflictNow', { count: row.liveStock })}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            updateRow(row.rowId, {
+                              inventoryLoaded: row.liveStock,
+                              liveStock: null,
+                            })
+                          }
+                        >
+                          {tEdit('keepMine')}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            updateRow(row.rowId, {
+                              inventory: String(row.liveStock),
+                              inventoryLoaded: row.liveStock,
+                              liveStock: null,
+                            })
+                          }
+                        >
+                          {tEdit('useCurrent')}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <div>
                   <span className={labelClass}>{t('colImage')}</span>
