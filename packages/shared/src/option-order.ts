@@ -38,7 +38,7 @@ function norm(value: string): string {
 }
 
 /** The place of a plain known size on one line, or null for anything else (a colour, a word, "2 liters"). */
-export function sizeRank(value: string): number | null {
+function sizeRank(value: string): number | null {
   const n = norm(value);
   const letter = LETTER_MAP.get(n);
   if (letter !== undefined) return letter;
@@ -48,13 +48,13 @@ export function sizeRank(value: string): number | null {
 
 const isLetterRank = (r: number) => r < NUMBER_BASE;
 
-export interface OrderedValue {
+interface OrderedValue {
   value: string;
   position: number;
 }
 
 /** True when any value carries a merchant-set position (at or above the base). */
-export function isHandOrdered(positions: readonly number[]): boolean {
+function isHandOrdered(positions: readonly number[]): boolean {
   return positions.some(p => p >= OPTION_VALUE_HAND_BASE);
 }
 
@@ -87,7 +87,7 @@ export function orderOptionValues<T extends OrderedValue>(values: readonly T[]):
     .map(x => x.v);
 }
 
-export interface NewValuePlan {
+interface NewValuePlan {
   /** Position for the new value. */
   position: number;
   /** Existing values whose position must change (only in a hand order, to make room). */

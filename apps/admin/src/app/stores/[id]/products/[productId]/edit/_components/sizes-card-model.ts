@@ -20,7 +20,7 @@ export interface SizeRow {
   loadedStock: number;
 }
 
-export interface OrderList {
+interface OrderList {
   optionId: string;
   name: string;
   nameAr: string | null;
@@ -102,14 +102,14 @@ function parseMinor(input: string): number | null {
   return roundToMinor(n);
 }
 
-export interface PatchOptions {
+interface PatchOptions {
   sameForAll: boolean;
   /** The product price now (what "same for all" writes). */
   productPriceMinor: number;
   goldPriced: boolean;
 }
 
-export interface VariantPatch {
+interface VariantPatch {
   variantId: string;
   body: { price?: number; inventory?: number; expectedInventory?: number };
 }
@@ -133,7 +133,7 @@ export function buildVariantPatches(rows: readonly SizeRow[], o: PatchOptions): 
   return out;
 }
 
-export type SizesProblem = { kind: 'price' | 'stock'; label: string };
+type SizesProblem = { kind: 'price' | 'stock'; label: string };
 
 /** The first thing that refuses the save, naming the size; null when fine. */
 export function validateSizes(

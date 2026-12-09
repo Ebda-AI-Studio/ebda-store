@@ -33,7 +33,7 @@ import {
   type SizesModel,
 } from './sizes-card-model';
 
-export type SizesSaveResult = { ok: true } | { ok: false; message: string };
+type SizesSaveResult = { ok: true } | { ok: false; message: string };
 
 export interface SizesCardHandle {
   /**
