@@ -97,6 +97,7 @@ export function goldSnapshotLine(
  * kept because the API drops its installment token for gold). Hidden for a gold cart unless the merchant
  * allowed them (Ruling SHARIA-GOLD-1). Display only: the server refuses these on a gold order regardless.
  */
+// pq-allow(unused-export): test seam, imported by tests/unit/gold-payment-policy.test.ts
 export function isDeferredGoldOption(optionId: string): boolean {
   const [provider, method] = optionId.toLowerCase().split(':');
   return (
