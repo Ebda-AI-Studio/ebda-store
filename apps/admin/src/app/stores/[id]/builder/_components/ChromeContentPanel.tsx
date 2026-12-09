@@ -350,7 +350,7 @@ function FooterContactSwitches({
       data-setting-id="builder.footer-contacts"
     >
       <legend className="text-sm font-semibold text-foreground">{t('chromeContactsTitle')}</legend>
-      <p className="text-xs text-muted-foreground">{t('chromeContactsHint')}</p>
+      <p className="text-sm text-muted-foreground">{t('chromeContactsHint')}</p>
       {rows.map(r => (
         <label
           key={r.flag}
