@@ -13,7 +13,8 @@ import {
   resolveFooterBranches,
   resolveFooterSections,
 } from '../shared/display-helpers';
-import { getSocialLinks, SocialGlyph } from '../shared/icons';
+import { SocialGlyph } from '../shared/icons';
+import { resolveFooterContactView } from '../shared/footer-contacts';
 import { ResponsiveImg } from '../../components/ResponsiveImg';
 import { ltrText } from '../../lib/bidi';
 
@@ -44,6 +45,8 @@ export default function MinimalFooter({
   // support). With no footerLinks configured, fall back to the previous
   // navigation + contact strip behaviour.
   const footerSections = resolveFooterSections(footerLinks, isRtl);
+  // One number is shown once, and the merchant's footer switches win (shared/footer-contacts).
+  const view = resolveFooterContactView({ contact, socials, theme });
   const allLinks =
     footerSections.length > 0
       ? footerSections.flatMap(section => section.links)
@@ -52,8 +55,10 @@ export default function MinimalFooter({
             label: isRtl && item.labelAr ? item.labelAr : item.label,
             href: item.href,
           })),
-          ...(contact.email ? [{ label: contact.email, href: `mailto:${contact.email}` }] : []),
-          ...(contact.phone
+          ...(contact.email && view.email
+            ? [{ label: contact.email, href: `mailto:${contact.email}` }]
+            : []),
+          ...(contact.phone && view.phone
             ? [{ label: ltrText(contact.phone), href: `tel:${contact.phone}` }]
             : []),
         ];
@@ -62,7 +67,7 @@ export default function MinimalFooter({
   // also synthesises a wa.me entry from `contact.whatsapp` when no full
   // social URL is set, so the merchant's contact phone doubles as a chat
   // link without manual configuration.
-  const socialLinks = getSocialLinks(socials, contact, theme?.socialOrder);
+  const socialLinks = view.socialLinks;
 
   // Opt-in "Branches" block — see resolveFooterBranches for the gating
   // rules. Minimal's footer is a single flex row, not a grid, so this is
@@ -156,7 +161,7 @@ export default function MinimalFooter({
           )}
 
           {/* S-02: the store's WhatsApp, named (the social row only has an icon). */}
-          {contact.whatsapp && (
+          {contact.whatsapp && view.whatsappLine && (
             <FooterWhatsApp
               whatsapp={contact.whatsapp}
               className="text-sm tracking-wide text-muted-foreground hover:text-foreground transition-colors duration-200"

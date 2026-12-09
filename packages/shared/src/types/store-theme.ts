@@ -358,6 +358,26 @@ export interface StoreTheme {
   footerSocialOriginalColor?: boolean;
 
   /**
+   * Footer contacts, the merchant's choice (true = show, false = hide; absent = the shared rule in
+   * `resolveFooterContacts`: a number is shown once). One flag per line (`footerShowEmail`,
+   * `footerShowPhone`, `footerShowWhatsapp` = the labelled line) and one per social icon the shop
+   * has (`footerIconInstagram`, ... `footerIconWhatsapp`, `footerIconTelegram`).
+   */
+  footerShowEmail?: boolean;
+  footerShowPhone?: boolean;
+  footerShowWhatsapp?: boolean;
+  footerIconInstagram?: boolean;
+  footerIconFacebook?: boolean;
+  footerIconTwitter?: boolean;
+  footerIconTiktok?: boolean;
+  footerIconYoutube?: boolean;
+  footerIconSnapchat?: boolean;
+  footerIconWhatsapp?: boolean;
+  footerIconLinkedin?: boolean;
+  footerIconPinterest?: boolean;
+  footerIconTelegram?: boolean;
+
+  /**
    * When true, the storefront web-push subscription prompt
    * (`PushNotificationPrompt`) and the OneSignal SDK initializer
    * (`OneSignalStorefrontInit`) are active for this store. Default false —

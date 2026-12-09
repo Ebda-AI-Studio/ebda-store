@@ -11974,7 +11974,23 @@
         "resetInherit": "زي الكمبيوتر",
         "hint": "المسافة بين قسمين = أسفل القسم الأول + أعلى القسم التاني."
       },
-      "advanced": "متقدم: شكل الخطوط والفواصل"
+      "advanced": "متقدم: شكل الخطوط والفواصل",
+      "chromeContactsTitle": "وسائل التواصل في الفوتر",
+      "chromeContactsHint": "الرقم بيظهر مرة واحدة: واتساب كأيقونة، وسطر التليفون بس لو رقمه مختلف. اللي تختاره تحت هو اللي بيمشي.",
+      "chromeContactEmail": "الإيميل",
+      "chromeContactPhone": "سطر التليفون",
+      "chromeContactWhatsapp": "سطر واتساب",
+      "chromeContactIcon": "أيقونة {name}",
+      "chromeSocial_instagram": "إنستجرام",
+      "chromeSocial_facebook": "فيسبوك",
+      "chromeSocial_twitter": "إكس (تويتر)",
+      "chromeSocial_tiktok": "تيك توك",
+      "chromeSocial_youtube": "يوتيوب",
+      "chromeSocial_snapchat": "سناب شات",
+      "chromeSocial_whatsapp": "واتساب",
+      "chromeSocial_linkedin": "لينكدإن",
+      "chromeSocial_pinterest": "بنترست",
+      "chromeSocial_telegram": "تيليجرام"
     },
     "theme": {
       "smartPalette": "لوحة الألوان الذكية",

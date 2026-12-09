@@ -19,6 +19,7 @@
  * setting declares — this is a smaller surface than the legacy theme PUT.
  */
 import { z } from 'zod/v3';
+import { FOOTER_CONTACT_THEME_KEYS } from '../footer-contacts';
 import { THEME_SETTINGS_SCHEMA } from './settings-schema';
 
 const EDITABLE = new Map<string, 'string' | 'boolean'>();
@@ -40,6 +41,9 @@ export const DERIVED_THEME_KEYS = [
   'cardForeground',
 ] as const;
 for (const k of DERIVED_THEME_KEYS) EDITABLE.set(k, 'string');
+
+/** The footer contact switches (Footer > contacts in the editor) have their own control, not a schema entry. */
+for (const k of FOOTER_CONTACT_THEME_KEYS) EDITABLE.set(k, 'boolean');
 
 /** Theme keys the visual editor may put in a draft. */
 export const DRAFT_THEME_KEYS: readonly string[] = [...EDITABLE.keys()];
