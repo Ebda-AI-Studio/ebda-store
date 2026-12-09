@@ -137,8 +137,8 @@ const AUDIENCE: Group[] = [
 const OTHER: Group[] = [
   g('percent', ['\\d+(?:[.,]\\d+)?\\s*%', '\\d+\\s*percent', 'بالمئه']),
   g('price', [
-    '(?:egp|le|l\\.e\\.?|usd|sar|aed|kwd|\\$|£|€)\\s*\\d+',
-    '\\d+(?:[.,]\\d+)?\\s*(?:egp|le|l\\.e\\.?|usd|sar|aed|kwd|\\$|£|€|جنيه|ج\\.م|ريال|درهم|دينار)',
+    '(?:egp|le|l\\.e\\.?|usd|sar|aed|\\$|£|€)\\s*\\d+',
+    '\\d+(?:[.,]\\d+)?\\s*(?:egp|le|l\\.e\\.?|usd|sar|aed|\\$|£|€|جنيه|ج\\.م|ريال|درهم|دينار)',
     '\\d+\\s*(?:جنيه|ج\\.م|ريال|درهم|دينار)',
   ]),
   g('discount', [
@@ -208,7 +208,6 @@ const REGIONS: Group[] = [
   ]),
   g('region', ['saudi(?: arabia)?', 'ksa', 'riyadh', 'السعوديه', 'الرياض'], true),
   g('region', ['uae', 'emirates', 'dubai', 'abu dhabi', 'الامارات', 'دبي', 'ابوظبي'], true),
-  g('region', ['kuwait', 'الكويت'], true),
   g('region', ['qatar', 'doha', 'قطر', 'الدوحه'], true),
   g('region', ['bahrain', 'البحرين'], true),
   g('region', ['oman', 'muscat', 'سلطنه عمان', 'مسقط'], true),

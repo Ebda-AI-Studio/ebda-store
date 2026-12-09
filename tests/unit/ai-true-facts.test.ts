@@ -13,7 +13,7 @@ import {
 } from '../../apps/api/src/lib/ai/true-facts';
 
 const egyptOnly: ShopFacts = { deliversIn: ['Egypt'] };
-const alsoAbroad: ShopFacts = { deliversIn: ['Egypt', 'Kuwait'] };
+const alsoAbroad: ShopFacts = { deliversIn: ['Egypt', 'Qatar'] };
 const noSettings: ShopFacts = { deliversIn: [] };
 const tee = 'Basic tee. Short sleeves.';
 
@@ -68,8 +68,8 @@ describe('findForbiddenClaims: the sentences seen live', () => {
 
 describe('findForbiddenClaims: delivery area', () => {
   it('allows a country the shop really delivers to', () => {
-    expect(ids('We deliver to Kuwait', alsoAbroad)).toEqual([]);
-    expect(ids('We deliver to Kuwait', egyptOnly)).toContain('region');
+    expect(ids('We deliver to Qatar', alsoAbroad)).toEqual([]);
+    expect(ids('We deliver to Qatar', egyptOnly)).toContain('region');
   });
   it('a shop with no delivery settings gets no delivery words at all', () => {
     expect(ids('We deliver to your door', noSettings)).toContain('delivery-no-facts');
