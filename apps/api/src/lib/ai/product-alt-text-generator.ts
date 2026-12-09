@@ -15,6 +15,7 @@ import { geminiInlineImage } from './gemini-image';
 import { safeFetchImage } from '../safe-fetch';
 import { rethrowAsAppError } from './gemini-errors';
 import { recordUsage } from '../../services/ai.service';
+import { NO_SHOP_FACTS, guardFields, sourceTextOf } from './true-facts';
 
 export const ALT_TEXT_MAX_LENGTH = 160;
 
@@ -67,7 +68,7 @@ export async function generateProductAltText(
 Product: ${product.name}${product.nameAr ? ` / ${product.nameAr}` : ''}
 
 Rules:
-- Describe what is visibly shown (color, material, angle, setting) — don't just repeat the product name.
+- Describe what is visibly shown (color, shape, angle, setting) — don't just repeat the product name. Never name a material, quality grade, audience or origin that the product name does not give; a picture cannot show it.
 - Optimise for SEO and screen-reader accessibility.
 - Maximum ${ALT_TEXT_MAX_LENGTH} characters.
 - Output ONLY the alt-text string — no quotes, no markdown, no explanation, no trailing period requirement.`;
@@ -75,28 +76,42 @@ Rules:
   const genai = new GeminiFailoverClient(apiKey);
   const model = genai.getGenerativeModel({ model: modelName });
 
-  let result;
-  try {
-    result = await model.generateContent([{ inlineData: { mimeType, data: base64 } }, prompt]);
-  } catch (err) {
-    rethrowAsAppError(err, 'AI alt-text generation failed');
-  }
+  const once = async (retryNote?: string): Promise<{ alt: string }> => {
+    let result;
+    try {
+      result = await model.generateContent([
+        { inlineData: { mimeType, data: base64 } },
+        retryNote ? `${prompt}\n\n${retryNote}` : prompt,
+      ]);
+    } catch (err) {
+      rethrowAsAppError(err, 'AI alt-text generation failed');
+    }
 
-  const usage = result.response.usageMetadata;
-  await recordUsage(
-    input.storeId,
-    'image-alt',
-    usage?.promptTokenCount ?? 0,
-    usage?.candidatesTokenCount ?? 0,
-    false,
-    { model: modelName }
-  );
+    const usage = result.response.usageMetadata;
+    await recordUsage(
+      input.storeId,
+      'image-alt',
+      usage?.promptTokenCount ?? 0,
+      usage?.candidatesTokenCount ?? 0,
+      false,
+      { model: modelName }
+    );
 
-  const raw = result.response.text().trim();
-  const alt = raw.replace(/^["']|["']$/g, '').trim();
+    const raw = result.response.text().trim();
+    return { alt: raw.replace(/^["']|["']$/g, '').trim() };
+  };
+  // TRUE-FACTS-1: a picture cannot show a material, grade or audience: a claim outside the product name is retried
+  // once, then the alt text is not stored (the image keeps no alt text; the product name stands in on the page).
+  const { fields } = await guardFields(once, {
+    facts: NO_SHOP_FACTS,
+    sourceText: sourceTextOf(product.name, product.nameAr),
+  });
+  const alt = fields.alt;
 
   if (!alt) {
-    throw new Error('AI returned an empty alt-text response');
+    throw new Error(
+      'AI returned an empty alt-text response (or one that stated a claim outside the facts)'
+    );
   }
 
   return alt.slice(0, ALT_TEXT_MAX_LENGTH);

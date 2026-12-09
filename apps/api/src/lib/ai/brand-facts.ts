@@ -1,4 +1,5 @@
 import { z } from 'zod/v3';
+import { findForbiddenClaims } from './true-facts';
 
 /**
  * Write-side schema for `Store.aboutJson` from the bulk-ai-brand-facts sweep
@@ -36,6 +37,14 @@ export function normalizeBrandFacts(parsed: unknown): BrandFacts | null {
   for (const [key, schema] of Object.entries(SHAPES)) {
     const result = schema.safeParse((parsed as Record<string, unknown>)[key]);
     if (!result.success) continue;
+    // TRUE-FACTS-1: the store's region is Egypt; a region it does not operate in (GCC, Gulf, Arab countries) is not stored.
+    if (
+      (key === 'region' || key === 'location') &&
+      typeof result.data === 'string' &&
+      findForbiddenClaims(result.data, { facts: { deliversIn: ['Egypt'] }, sourceText: '' })
+        .length > 0
+    )
+      continue;
     if (Array.isArray(result.data)) {
       const items = result.data
         .filter((v): v is string => typeof v === 'string')

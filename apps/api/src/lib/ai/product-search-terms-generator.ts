@@ -21,6 +21,7 @@ import { recordUsage } from '../../services/ai.service';
 import { assertAiQuota } from '../ai-quota';
 import { inventedAttributeFilter } from './search-terms-attribute-filter';
 import logger from '../logger';
+import { NO_SHOP_FACTS, findForbiddenClaims, sourceTextOf } from './true-facts';
 
 export interface SearchTermsInput {
   storeId: string;
@@ -161,6 +162,21 @@ export async function generateProductSearchTerms(
       .filter(Boolean)
       .join(' ')
   );
+  // TRUE-FACTS-1: a word that states a claim outside the merchant's own words (a material, a region, a quality grade)
+  // is dropped on its own, like an invented attribute.
+  const claimCtx = {
+    facts: NO_SHOP_FACTS,
+    // audience words are judged by inventedAttributeFilter above (it knows dialect and Franco forms)
+    allowIds: ['audience'],
+    sourceText: sourceTextOf(
+      input.storeName,
+      input.product.name,
+      input.product.nameAr,
+      input.product.description,
+      input.product.descriptionAr,
+      input.categoryNames.join(' ')
+    ),
+  };
   const terms = replyTerms
     // M3: NFKC first, so presentation-form glyphs (U+FB50–U+FEFF) become ordinary Arabic letters
     // for every check below AND for storage (the SQL fold does not NFKC, Ruling SEARCH-2).
@@ -175,7 +191,8 @@ export async function generateProductSearchTerms(
         !isPersonalDataTerm(t) &&
         !DOMAIN_LIKE.test(t) &&
         !hasMixedScriptWord(t) &&
-        !invented(t)
+        !invented(t) &&
+        findForbiddenClaims(t, claimCtx).length === 0
     );
   const stored = cleanSearchTerms(terms.join(','));
   if (!stored)

@@ -12,6 +12,7 @@ import { parseAiJson } from './parse-ai-json';
 import { rethrowAsAppError } from './gemini-errors';
 import { recordUsage } from '../../services/ai.service';
 import { EGYPTIAN_ARABIC_REGISTER } from './arabic-register';
+import { TRUE_FACTS_RULE, NO_SHOP_FACTS, guardFields, sourceTextOf } from './true-facts';
 
 export const EXCERPT_MAX_LENGTH = 300;
 
@@ -43,7 +44,7 @@ Full description (AR): ${product.descriptionAr ?? '(none)'}
 Write a 1-2 sentence short excerpt summarising this product — punchy, no fluff,
 usable as a compact summary in search results and share cards. Provide it in
 BOTH English and Arabic, even if only one full description was given (translate
-as needed). ${EGYPTIAN_ARABIC_REGISTER}
+as needed). Use only what the description says. ${TRUE_FACTS_RULE} ${EGYPTIAN_ARABIC_REGISTER}
 
 Return ONLY valid JSON — no markdown, no explanation:
 { "excerpt": "English excerpt.", "excerptAr": "الملخص بالعربية." }`;
@@ -62,30 +63,46 @@ export async function generateProductExcerpt(
   const genai = new GeminiFailoverClient(apiKey);
   const model = genai.getGenerativeModel({ model: modelName });
 
-  const prompt = buildExcerptPrompt(input);
-  let result;
-  try {
-    result = await model.generateContent(prompt);
-  } catch (err) {
-    rethrowAsAppError(err, 'AI excerpt generation failed');
-  }
+  const basePrompt = buildExcerptPrompt(input);
+  const once = async (retryNote?: string): Promise<{ excerpt: string; excerptAr: string }> => {
+    const prompt = retryNote ? `${basePrompt}\n\n${retryNote}` : basePrompt;
+    let result;
+    try {
+      result = await model.generateContent(prompt);
+    } catch (err) {
+      rethrowAsAppError(err, 'AI excerpt generation failed');
+    }
 
-  const usage = result.response.usageMetadata;
-  await recordUsage(
-    input.storeId,
-    'excerpt',
-    usage?.promptTokenCount ?? 0,
-    usage?.candidatesTokenCount ?? 0,
-    false,
-    { model: modelName }
-  );
+    const usage = result.response.usageMetadata;
+    await recordUsage(
+      input.storeId,
+      'excerpt',
+      usage?.promptTokenCount ?? 0,
+      usage?.candidatesTokenCount ?? 0,
+      false,
+      { model: modelName }
+    );
 
-  const raw = result.response.text();
+    const raw = result.response.text();
 
-  const parsed = parseAiJson<Partial<GeneratedProductExcerpt>>(raw);
-  if (!parsed || typeof parsed.excerpt !== 'string' || typeof parsed.excerptAr !== 'string') {
-    throw new Error('AI returned unexpected format');
-  }
+    const parsed = parseAiJson<Partial<GeneratedProductExcerpt>>(raw);
+    if (!parsed || typeof parsed.excerpt !== 'string' || typeof parsed.excerptAr !== 'string') {
+      throw new Error('AI returned unexpected format');
+    }
+    return { excerpt: parsed.excerpt, excerptAr: parsed.excerptAr };
+  };
+  // TRUE-FACTS-1: a claim outside the product's own words is retried once, then the field stays empty.
+  const { fields } = await guardFields(once, {
+    facts: NO_SHOP_FACTS,
+    sourceText: sourceTextOf(
+      input.storeName,
+      input.product.name,
+      input.product.nameAr,
+      input.product.description,
+      input.product.descriptionAr
+    ),
+  });
+  const parsed = fields;
 
   return {
     excerpt: parsed.excerpt.trim().slice(0, EXCERPT_MAX_LENGTH),
