@@ -6,7 +6,7 @@ import { resolveFooterContacts, type FooterContactsResult, type StoreTheme } fro
 import type { StoreContact, StoreSocials } from '../types';
 import { getSocialLinks, type SocialLinkEntry } from './icons';
 
-export interface FooterContactView extends FooterContactsResult {
+interface FooterContactView extends FooterContactsResult {
   /** The social icons to draw, in the merchant's order. */
   socialLinks: SocialLinkEntry[];
 }

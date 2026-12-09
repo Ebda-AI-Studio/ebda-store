@@ -22,7 +22,6 @@ export const FOOTER_SOCIAL_KEYS = [
   'pinterest',
   'telegram',
 ] as const;
-export type FooterSocialKey = (typeof FOOTER_SOCIAL_KEYS)[number];
 
 /** Theme flag of one social icon: `footerIconInstagram`, `footerIconWhatsapp`, ... */
 export function footerIconFlag(key: string): string {
@@ -52,7 +51,7 @@ export function phoneIdentity(phone: string | null | undefined): string {
   return d.replace(/^0+/, '');
 }
 
-export interface FooterContactsInput {
+interface FooterContactsInput {
   email?: string | null;
   phone?: string | null;
   whatsapp?: string | null;
