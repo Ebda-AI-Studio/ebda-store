@@ -776,7 +776,12 @@
           "variantErrorTitle": "فشل حفظ المتغيرات",
           "variantErrorDescription": "معرفناش نحفظ بعض تغييرات المتغيرات."
         },
-        "applyToSizes": "طبّق على كل المقاسات"
+        "applyToSizes": "طبّق على كل المقاسات",
+        "sizesBelowZero": "المخزون مينفعش ينزل عن 0: {names}. سيبناهم زي ما هم.",
+        "sizesChooseFirst": "اختار الأول لـ {names}: خلّي رقمك ولا استخدم الرقم الحالي. وبعدين احفظ تاني.",
+        "sizesNotLoaded": "مقاسات المنتجات دي ما اتحمّلتش فمتحفظتش: {names}.",
+        "retrySizes": "جرّب تاني",
+        "applyToSizesCovers": "بيشمل {count} منتجات"
       },
       "selectionBar": {
         "selected": "{count} محدد",

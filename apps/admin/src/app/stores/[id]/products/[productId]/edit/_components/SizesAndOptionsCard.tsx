@@ -18,6 +18,7 @@ import {
 import Link from 'next/link';
 import { Input } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
+import { SizeConflict } from './SizeConflict';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPut } from '@/lib/api';
 import { formatPrice } from '@/lib/format';
@@ -339,44 +340,7 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
             {patches.find(p => p.variantId === r.variantId)?.body.compareAtPrice === null && (
               <p className="mt-2 text-sm text-muted-foreground">{t('compareAtCleared')}</p>
             )}
-            {r.liveStock !== null && (
-              <div className="mt-2 space-y-2" role="alert">
-                <p className="text-sm font-medium text-destructive-ink">
-                  {t('conflictNow', { count: r.liveStock })}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      updateRow(r.variantId, {
-                        loadedStock: r.liveStock!,
-                        liveStock: null,
-                        stockTouched: false,
-                      })
-                    }
-                  >
-                    {t('keepMine')}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      updateRow(r.variantId, {
-                        stock: String(r.liveStock),
-                        loadedStock: r.liveStock!,
-                        liveStock: null,
-                        stockTouched: false,
-                      })
-                    }
-                  >
-                    {t('useCurrent')}
-                  </Button>
-                </div>
-              </div>
-            )}
+            <SizeConflict row={r} onChange={patch => updateRow(r.variantId, patch)} />
           </li>
         ))}
       </ul>

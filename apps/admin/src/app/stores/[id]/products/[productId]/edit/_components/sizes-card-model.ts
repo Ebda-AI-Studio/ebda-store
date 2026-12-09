@@ -138,6 +138,8 @@ function parseMinor(input: string): number | null {
 
 interface PatchOptions {
   sameForAll: boolean;
+  /** An emptied own price means "follow the product price again" (null), instead of being refused. */
+  emptyFollows?: boolean;
   /** The product price now: sizes that follow it get nothing written, sizes with their own price lose it. */
   productPriceMinor: number;
   goldPriced: boolean;
@@ -180,6 +182,8 @@ export function buildVariantPatches(rows: readonly SizeRow[], o: PatchOptions): 
     if (!o.goldPriced) {
       if (o.sameForAll) {
         if (r.ownPrice && r.loadedPriceMinor !== o.productPriceMinor) body.price = null;
+      } else if (r.priceTouched && o.emptyFollows && r.ownPrice && r.priceMajor.trim() === '') {
+        body.price = null;
       } else if (r.priceTouched) {
         // against what the size is sold at NOW: its own price, or the product's price as typed on the page
         const target = parseMinor(r.priceMajor);
@@ -240,10 +244,17 @@ type SizesProblem = { kind: 'price' | 'stock'; label: string };
 /** The first thing that refuses the save, naming the size; null when fine. */
 export function validateSizes(
   rows: readonly SizeRow[],
-  o: { sameForAll: boolean; goldPriced: boolean }
+  o: { sameForAll: boolean; goldPriced: boolean; emptyFollows?: boolean }
 ): SizesProblem | null {
   for (const r of rows) {
-    if (!o.sameForAll && !o.goldPriced && r.priceTouched && parseMinor(r.priceMajor) === null) {
+    const emptied = !!o.emptyFollows && r.priceMajor.trim() === '';
+    if (
+      !o.sameForAll &&
+      !o.goldPriced &&
+      r.priceTouched &&
+      !emptied &&
+      parseMinor(r.priceMajor) === null
+    ) {
       return { kind: 'price', label: r.label };
     }
     const s = r.stock.trim();
@@ -286,15 +297,24 @@ export function rebaseAfterSave(
   });
 }
 
-/** "Set all" / "add or subtract": the typed stock of every size, worked out from the number SHOWN (the seen one). */
+/**
+ * "Set all" / "add or subtract": the typed stock of every size. Add or subtract starts from what the field shows NOW (a
+ * hand-typed number included). Stock may not go below zero by typing: a size that would is left as it is and named.
+ */
 export function applyStockToAll(
   rows: readonly SizeRow[],
   mode: 'set' | 'adjust',
   value: number
-): SizeRow[] {
-  return rows.map(r => {
-    const next = mode === 'set' ? value : r.loadedStock + value;
-    const stock = String(Math.max(0, next));
-    return { ...r, stock, stockTouched: true };
+): { rows: SizeRow[]; refused: string[] } {
+  const refused: string[] = [];
+  const out = rows.map(r => {
+    const shown = parseInt(r.stock, 10);
+    const next = mode === 'set' ? value : (Number.isFinite(shown) ? shown : r.loadedStock) + value;
+    if (next < 0) {
+      refused.push(r.label);
+      return r;
+    }
+    return { ...r, stock: String(next), stockTouched: true };
   });
+  return { rows: out, refused };
 }

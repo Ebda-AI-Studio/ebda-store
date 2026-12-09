@@ -120,7 +120,7 @@ const opts = { sameForAll: false, productPriceMinor: 11000, goldPriced: false };
 
 describe('bulk edit of sizes on the production path', () => {
   it('add 5 to all: each size is sent with the seen number and NO price; a sale on M refuses M alone', async () => {
-    const rows = applyStockToAll(shown(), 'adjust', 5);
+    const rows = applyStockToAll(shown(), 'adjust', 5).rows;
     const patches = buildVariantPatches(rows, opts);
     expect(patches.map(p => p.body)).toEqual([
       { inventory: 15, expectedInventory: 10 },
@@ -148,17 +148,52 @@ describe('bulk edit of sizes on the production path', () => {
     ]);
   });
 
-  it('pressing it twice writes once: the second round adds nothing', async () => {
-    let rows = applyStockToAll(shown(), 'adjust', 5);
-    rows = applyStockToAll(rows, 'adjust', 5); // a double press works from the shown number again
-    const patches = buildVariantPatches(rows, opts);
-    for (const p of patches) expect((await send(p.variantId, p.body)).status).toBe(200);
-    const saved = rebaseAfterSave(rows, patches, {
-      saved: new Set(V),
+  it('B1: after a 409, "keep my number" sends the typed number with the LIVE number as seen, and it goes through', async () => {
+    let rows = shown();
+    rows[1] = { ...rows[1], stock: '12', stockTouched: true };
+    const first = buildVariantPatches(rows, opts);
+    raw.exec(`UPDATE product_variants SET inventory = 7 WHERE id = '${V[1]}'`); // 3 sold since the window opened
+    const a1 = await send(first[0].variantId, first[0].body);
+    expect(a1.status).toBe(409);
+    rows = rebaseAfterSave(rows, first, {
+      saved: new Set(),
+      live: new Map([[V[1], 7]]),
       productPriceMinor: 11000,
     });
+    expect(rows[1].liveStock).toBe(7);
+    // the card's "keep my number" button (SizeConflict): the live number becomes the one compared against
+    rows[1] = { ...rows[1], loadedStock: 7, liveStock: null, stockTouched: false };
+    const second = buildVariantPatches(rows, opts);
+    expect(second[0].body).toEqual({ inventory: 12, expectedInventory: 7 });
+    expect((await send(second[0].variantId, second[0].body)).status).toBe(200);
+    expect(stockOf(V[1])).toBe(12);
+  });
+
+  it('a double press of Save writes once: after the answer nothing is left to send', async () => {
+    const rows = applyStockToAll(shown(), 'adjust', 5).rows;
+    const patches = buildVariantPatches(rows, opts);
+    for (const p of patches) expect((await send(p.variantId, p.body)).status).toBe(200);
+    const saved = rebaseAfterSave(rows, patches, { saved: new Set(V), productPriceMinor: 11000 });
     expect(V.map(stockOf)).toEqual([15, 15, 15]);
-    expect(buildVariantPatches(saved, opts)).toEqual([]); // saved again: nothing to send
+    expect(buildVariantPatches(saved, opts)).toEqual([]);
+  });
+
+  it('add or subtract starts from what the field shows now, and never turns a negative into 0', () => {
+    const typed = shown().map(r => ({ ...r, stock: '20', stockTouched: true }));
+    expect(applyStockToAll(typed, 'adjust', 5).rows.map(r => r.stock)).toEqual(['25', '25', '25']);
+    const backorder = shown().map(r => ({ ...r, stock: '-3', loadedStock: -3 }));
+    const r = applyStockToAll(backorder, 'adjust', -2);
+    expect(r.refused).toEqual(['S', 'M', 'L']);
+    expect(r.rows.map(x => x.stock)).toEqual(['-3', '-3', '-3']);
+  });
+
+  it('an emptied own price follows the product again (null); a following size is left alone', () => {
+    const rows = shown();
+    rows[1] = { ...rows[1], priceMajor: '', priceTouched: true };
+    rows[0] = { ...rows[0], priceMajor: '', priceTouched: true };
+    expect(buildVariantPatches(rows, { ...opts, emptyFollows: true }).map(p => p.body)).toEqual([
+      { price: null },
+    ]);
   });
 
   it('only what changed is sent: an untouched size sends nothing, so its stock is never overwritten', async () => {
@@ -173,7 +208,7 @@ describe('bulk edit of sizes on the production path', () => {
   });
 
   it('set all: the typed number with each size seen number', () => {
-    const rows = applyStockToAll(shown(), 'set', 20);
+    const rows = applyStockToAll(shown(), 'set', 20).rows;
     expect(buildVariantPatches(rows, opts).map(p => p.body)).toEqual(
       V.map(() => ({ inventory: 20, expectedInventory: 10 }))
     );

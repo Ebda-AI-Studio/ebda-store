@@ -21,7 +21,12 @@ vi.mock('next-intl', () => ({
   useLocale: () => 'en',
 }));
 vi.mock('@ebda/ui', () => ({
-  Modal: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Modal: ({ children, onClose }: { children: ReactNode; onClose: () => void }) => (
+    <div>
+      <button onClick={onClose}>esc</button>
+      {children}
+    </div>
+  ),
   useToast: () => toast,
 }));
 vi.mock('@/hooks/useInlineFormGuard', () => ({
@@ -43,25 +48,26 @@ const variants = [
   { id: 'b', title: 'M', price: 13000, inventory: 10, isActive: true },
 ];
 
-async function open() {
+async function open(products: unknown[] = [product]) {
   api.apiGet.mockImplementation(async (url: string) =>
     url.endsWith('/variants') ? { data: { variants } } : { data: { categories: [] } }
   );
   const onSuccess = vi.fn();
   const onRefresh = vi.fn();
+  const onClose = vi.fn();
   render(
     <MassEditModal
       isOpen
-      onClose={vi.fn()}
+      onClose={onClose}
       storeId="s1"
-      selectedProducts={[product]}
+      selectedProducts={products as never}
       onSuccess={onSuccess}
       onRefresh={onRefresh}
     />
   );
   fireEvent.click(screen.getByText('massEdit.tabVariants'));
   await screen.findByLabelText(/stockFor.*Tee · M/);
-  return { onSuccess, onRefresh };
+  return { onSuccess, onRefresh, onClose };
 }
 const stockField = (name: string) => screen.getByLabelText(new RegExp(`stockFor.*Tee · ${name}`));
 
@@ -103,7 +109,6 @@ describe('bulk edit of sizes', () => {
     });
     fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'adjust' } });
     fireEvent.click(screen.getByText('massEdit.applyToSizes'));
-    fireEvent.click(screen.getByText('massEdit.applyToSizes')); // a double press adds nothing more
     fireEvent.click(screen.getByText('massEdit.variantSaveAll'));
     await waitFor(() => expect(api.apiPut).toHaveBeenCalledTimes(2));
     expect(api.apiPut.mock.calls.map(c => c[1])).toEqual([
@@ -132,10 +137,92 @@ describe('bulk edit of sizes', () => {
     expect(text).toContain('savedNames');
     expect((stockField('M') as HTMLInputElement).value).toBe('12');
     expect(screen.getByText(/conflictNow.*7/)).toBeTruthy();
-    // S was saved: it is the new base now, so saving again sends only M, against the number it saw
+    // B1: a second Save without a choice does not send the old seen number: it asks for the choice
     api.apiPut.mockClear();
+    toast.error.mockClear();
+    fireEvent.click(screen.getByText('massEdit.variantSaveAll'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(api.apiPut).not.toHaveBeenCalled();
+    expect(String(toast.error.mock.calls[0][1])).toContain('sizesChooseFirst');
+    // "keep my number": the live number is the one compared against; S was saved, so only M goes out
+    fireEvent.click(screen.getByText('keepMine'));
+    api.apiPut.mockResolvedValue({ data: {}, error: null });
     fireEvent.click(screen.getByText('massEdit.variantSaveAll'));
     await waitFor(() => expect(api.apiPut).toHaveBeenCalledTimes(1));
-    expect(api.apiPut.mock.calls[0][0]).toContain('/variants/b');
+    expect(api.apiPut).toHaveBeenCalledWith('/api/v1/stores/s1/products/p1/variants/b', {
+      inventory: 12,
+      expectedInventory: 7,
+    });
+  });
+
+  it('B2: while a save runs the fields, set all, apply, tabs and the window are locked', async () => {
+    const { onClose } = await open();
+    let release: (v: unknown) => void = () => {};
+    api.apiPut.mockImplementation(() => new Promise(r => (release = r)));
+    fireEvent.change(stockField('M'), { target: { value: '12' } });
+    fireEvent.click(screen.getByText('massEdit.variantSaveAll'));
+    await waitFor(() => expect(api.apiPut).toHaveBeenCalled());
+    expect((stockField('S') as HTMLInputElement).disabled).toBe(true);
+    expect(
+      (screen.getByPlaceholderText('massEdit.inventoryValue') as HTMLInputElement).disabled
+    ).toBe(true);
+    expect((screen.getByText('massEdit.tabFields') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByText('massEdit.applyToSizes') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText('esc')); // Escape, backdrop and X all call onClose
+    expect(onClose).not.toHaveBeenCalled();
+    release({ data: {}, error: null });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('B3: a product whose sizes did not load is named with "Try again", and nothing says saved', async () => {
+    const p2 = { id: 'p2', name: 'Cap', price: 5000, variantCount: 2, hasVariants: true };
+    api.apiGet.mockImplementation(async (url: string) =>
+      url.includes('/p2/variants')
+        ? { data: null, error: { code: 'NETWORK_ERROR', message: 'x' } }
+        : url.endsWith('/variants')
+          ? { data: { variants } }
+          : { data: { categories: [] } }
+    );
+    const onSuccess = vi.fn();
+    render(
+      <MassEditModal
+        isOpen
+        onClose={vi.fn()}
+        storeId="s1"
+        selectedProducts={[product, p2] as never}
+        onSuccess={onSuccess}
+      />
+    );
+    fireEvent.click(screen.getByText('massEdit.tabVariants'));
+    await screen.findByLabelText(/stockFor.*Tee · M/);
+    expect(screen.getByText(/sizesNotLoaded.*Cap/)).toBeTruthy();
+    expect(screen.getByText(/applyToSizesCovers.*"count":"1"/)).toBeTruthy();
+    fireEvent.change(stockField('M'), { target: { value: '12' } });
+    fireEvent.click(screen.getByText('massEdit.variantSaveAll'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(String(toast.error.mock.calls[0][1])).toContain('Cap');
+    // Try again loads it
+    api.apiGet.mockImplementation(async (url: string) =>
+      url.endsWith('/variants') ? { data: { variants } } : { data: { categories: [] } }
+    );
+    fireEvent.click(screen.getByText('massEdit.retrySizes'));
+    await screen.findByLabelText(/stockFor.*Cap · M/);
+    expect(screen.queryByText(/sizesNotLoaded/)).toBeNull();
+  });
+
+  it('an emptied own price is sent as null; switched-off sizes are marked; below zero is refused', async () => {
+    variants.push({ id: 'c', title: 'L', price: null, inventory: 5, isActive: false });
+    await open();
+    expect(screen.getByText('off')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/priceFor.*Tee · M/), { target: { value: '' } });
+    fireEvent.click(screen.getByText('massEdit.variantSaveAll'));
+    await waitFor(() => expect(api.apiPut).toHaveBeenCalled());
+    expect(api.apiPut.mock.calls[0]).toEqual([
+      '/api/v1/stores/s1/products/p1/variants/b',
+      { price: null },
+    ]);
+    variants.pop();
   });
 });

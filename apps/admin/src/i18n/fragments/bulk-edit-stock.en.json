@@ -2,7 +2,12 @@
   "products": {
     "list": {
       "massEdit": {
-        "applyToSizes": "Apply to all sizes"
+        "applyToSizes": "Apply to all sizes",
+        "sizesBelowZero": "The stock can not go below 0: {names}. They were left as they are.",
+        "sizesChooseFirst": "Choose first for {names}: keep your number or use the current one. Then save again.",
+        "sizesNotLoaded": "The sizes of these products did not load, so they were not saved: {names}.",
+        "retrySizes": "Try again",
+        "applyToSizesCovers": "Covers {count} products"
       }
     }
   }
