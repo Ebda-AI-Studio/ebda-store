@@ -5236,7 +5236,12 @@
       "aiHowToNote": "AI-generated How-To guides live in SEO Tools, not here.",
       "wrapperNote": "This editor controls the static page wrapper (cover image, intro paragraphs, etc.). The accordion content the storefront actually renders comes from a separate surface.",
       "openFaqInSeo": "Open FAQ items in SEO",
-      "openHowToInSeo": "Open How-To items in SEO"
+      "openHowToInSeo": "Open How-To items in SEO",
+      "notFoundTitle": "This page does not exist",
+      "notFoundBody": "There is no page with this address in your store. Pick one from the list, or add a new page there.",
+      "notFoundBack": "Back to pages",
+      "returnsWindowNote": "Who can ask for a return is decided only by the return window in your shipping settings. This text is what shoppers read on the returns page.",
+      "returnsWindowLink": "Open the return window in Shipping"
     },
     "faqsPage": {
       "title": "Questions and answers",

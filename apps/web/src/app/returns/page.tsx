@@ -6,8 +6,8 @@ export function generateMetadata(): Promise<Metadata> {
   return localizedMetadata({
     title: ['Returns Policy', 'سياسة الإرجاع'],
     description: [
-      'Our return and exchange policy. Learn how to return or exchange products.',
-      'سياسة الإرجاع والاستبدال وكيفية إرجاع المنتجات أو استبدالها.',
+      'The return and exchange policy of this store.',
+      'سياسة الإرجاع والاستبدال في المتجر ده.',
     ],
   });
 }
