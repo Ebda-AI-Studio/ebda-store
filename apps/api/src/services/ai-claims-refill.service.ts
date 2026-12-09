@@ -20,12 +20,12 @@ import { loadShopFacts } from '../lib/ai/shop-facts';
 import type { AiFieldSources } from '@ebda/shared';
 import logger from '../lib/logger';
 
-export type ClaimsRefillMode = 'off' | 'dry' | 'on';
+type ClaimsRefillMode = 'off' | 'dry' | 'on';
 
-export const CLAIMS_REFILL_PRODUCT_LIMIT = 25;
+const CLAIMS_REFILL_PRODUCT_LIMIT = 25;
 
 /** The searchable AI-owned text fields a shopper, a search engine or an AI assistant can read. */
-export const CLAIM_CHECKED_FIELDS = [
+const CLAIM_CHECKED_FIELDS = [
   'metaTitle',
   'metaTitleAr',
   'metaDescription',
@@ -56,6 +56,7 @@ export interface ClaimsRefillResult {
 type Row = Record<string, unknown> & { id: string; aiFieldSources?: unknown };
 
 /** The AI-owned fields of one product row that break the check (merchant-owned and untouched fields are never listed). */
+// pq-allow(unused-export): exported for unit tests
 export function claimBreakingFields(row: Row, facts: ShopFacts = NO_SHOP_FACTS): string[] {
   const sources = (row.aiFieldSources as AiFieldSources | null) ?? {};
   const ctx = {

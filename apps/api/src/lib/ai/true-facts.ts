@@ -32,7 +32,7 @@ export function renderShopFacts(facts: ShopFacts): string {
 }
 
 /** Lowercase, Arabic letters folded (alef forms, ya, ta marbuta), marks removed, Arabic digits to ASCII. */
-export function normalizeClaimText(s: string): string {
+function normalizeClaimText(s: string): string {
   return s
     .toLowerCase()
     .replace(/[ً-ٟـ]/g, '')
@@ -234,7 +234,7 @@ const SPEED =
 const NATIONWIDE =
   /(?<![a-z])(?:across|all over|throughout|nationwide|countrywide|every governorate|all governorates|anywhere|whole country|everywhere)(?![a-z])|جميع انحاء|كل انحاء|كل المحافظات|جميع المحافظات|لكل مصر|كل مصر|في كل مكان|لكل مكان|اي مكان/u;
 
-export interface ClaimContext {
+interface ClaimContext {
   facts: ShopFacts;
   /** the merchant's own words: product name, description, categories, store name, in both languages */
   sourceText: string;
@@ -286,7 +286,7 @@ export function sourceTextOf(...parts: Array<string | null | undefined>): string
   return parts.filter((p): p is string => !!p && p.trim() !== '').join(' \n ');
 }
 
-export interface GuardResult<T extends Record<string, string>> {
+interface GuardResult<T extends Record<string, string>> {
   fields: T;
   /** field -> rule ids still hit after the retry (the field is emptied) */
   dropped: Record<string, string[]>;
