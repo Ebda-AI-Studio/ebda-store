@@ -9,6 +9,7 @@ vi.mock('@/hooks/useConfirm', () => ({ requestConfirm: (o: unknown) => requestCo
 
 import { useUnsavedChangesGuard } from '../useUnsavedChangesGuard';
 import { installSilentHistoryBack } from '../silent-history-back';
+import { hasUnsavedChanges } from '../unsaved-navigation';
 
 installSilentHistoryBack(); // instrumentation-client.ts does this before the app starts
 
@@ -44,6 +45,14 @@ describe('useUnsavedChangesGuard', () => {
     });
   });
   afterEach(() => cleanup());
+
+  it('leaves nothing behind on unmount: a later popstate neither asks nor counts as unsaved', () => {
+    const { unmount } = render(<Probe dirty />);
+    unmount();
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(requestConfirm).not.toHaveBeenCalled();
+    expect(hasUnsavedChanges()).toBe(false);
+  });
 
   it('asks the browser prompt on tab close only while dirty', () => {
     const { rerender } = render(<Probe dirty />);
