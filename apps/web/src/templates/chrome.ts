@@ -15,7 +15,7 @@ import SouqHeader from './souq/Header';
 import JasmineHeader from './jasmine/Header';
 import LammaHeader from './lamma/Header';
 
-export type ChromeComponents = Pick<TemplateComponents, 'Header' | 'Footer' | 'AnnouncementBar'>;
+type ChromeComponents = Pick<TemplateComponents, 'Header' | 'Footer' | 'AnnouncementBar'>;
 
 const chrome: Record<TemplateId, ChromeComponents> = {
   dahab: { Header: DahabHeader, Footer: DahabFooter, AnnouncementBar: DahabAnnouncementBar },
