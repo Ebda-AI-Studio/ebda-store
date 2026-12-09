@@ -349,15 +349,14 @@ export class VariantService {
     // A known size goes to its natural place; in a hand order the neighbours only shift to make room, they are never re-sorted.
     const plan = positionsForNewValue(option.values, input.value);
     const w = await storeWriter(storeId);
-    for (const e of plan.existing ?? []) {
+    // One batch: the neighbours that shift and the new value land together, never the shift without the value.
+    const shifts = (plan.existing ?? []).flatMap(e => {
       const row = option.values.find(v => v.value === e.value);
-      if (row)
-        await w.productOptionValue.update({
-          where: { id: row.id },
-          data: { position: e.position },
-        });
-    }
-    const created = await w.productOptionValue.create({
+      return row
+        ? [w.productOptionValue.update({ where: { id: row.id }, data: { position: e.position } })]
+        : [];
+    });
+    const create = w.productOptionValue.create({
       data: {
         optionId,
         value: input.value,
@@ -367,6 +366,8 @@ export class VariantService {
         position: plan.position,
       },
     });
+    const results = await w.$transaction([...shifts, create] as never);
+    const created = (results as unknown[])[shifts.length] as Awaited<typeof create>;
     await invalidateStoreProductCaches(storeId);
     return created;
   }
@@ -795,14 +796,14 @@ export class VariantService {
       } else if (checked) {
         const w = await storeWriter(storeId);
         const { count } = await w.productVariant.updateMany({
-          where: { id: variantId, inventory: expectedInventory },
+          where: { id: variantId, productId, product: { storeId }, inventory: expectedInventory },
           data: { inventory: newInventory },
         });
         if (count > 0) {
           pgStockMove = { previous: expectedInventory, next: newInventory };
         } else {
           const live = await w.productVariant.findFirst({
-            where: { id: variantId },
+            where: { id: variantId, productId, product: { storeId } },
             select: { inventory: true },
           });
           if (!live) throw new AppError(404, 'NOT_FOUND', 'Variant not found');

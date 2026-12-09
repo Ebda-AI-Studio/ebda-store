@@ -775,7 +775,8 @@
           "variantSuccessDescription": "تم حفظ تغييرات المتغيرات بنجاح.",
           "variantErrorTitle": "فشل حفظ المتغيرات",
           "variantErrorDescription": "معرفناش نحفظ بعض تغييرات المتغيرات."
-        }
+        },
+        "applyToSizes": "طبّق على كل المقاسات"
       },
       "selectionBar": {
         "selected": "{count} محدد",
@@ -1103,7 +1104,6 @@
         "fullPageHint": "تقدر تضيف مقاسات أو تشيلها من هناك كمان.",
         "priceInvalid": "اكتب سعر {name} (رقم، صفر أو أكتر).",
         "stockInvalid": "اكتب مخزون {name} كرقم صحيح.",
-        "saveFailed": "المقاسات ما اتحفظتش: {message}",
         "stockChanged": "مخزون {names} اتغير من ساعة ما فتحت الصفحة (يمكن بيع؟). الرقم الحالي ظاهر جنب رقمك: خلّي رقمك أو استخدم الحالي، وبعدها احفظ تاني.",
         "off": "مقفول",
         "conflictNow": "المخزون دلوقتي: {count}",

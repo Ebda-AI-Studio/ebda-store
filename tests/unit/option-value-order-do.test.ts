@@ -9,7 +9,18 @@ import { nodeSqlRunner } from '../../packages/repo/test/node-sql';
 import { createPrismaLite } from '../../packages/repo/src/prisma-lite/client';
 
 const raw = openSqlite();
-const lite = createPrismaLite(META, nodeSqlRunner(raw), 'store-do', { unscoped: true }) as any;
+const base = createPrismaLite(META, nodeSqlRunner(raw), 'store-do', { unscoped: true }) as any;
+// the batches the service sends, kept to see what goes in one
+const batches: unknown[][] = [];
+const lite = new Proxy(base, {
+  get: (t, k) =>
+    k === '$transaction'
+      ? (ops: unknown[], ...rest: unknown[]) => {
+          batches.push(ops);
+          return t.$transaction(ops, ...rest);
+        }
+      : t[k as string],
+}) as any;
 const busts = vi.hoisted(() => ({ n: 0 }));
 
 vi.mock('../../apps/api/src/lib/repo-factory', () => ({
@@ -127,5 +138,15 @@ describe('sizes order (StoreDO schema)', () => {
     );
     expect(busts.n).toBeGreaterThan(n);
     expect(await shown('shop-b', 'pb')).toEqual(['M', 'S']);
+  });
+
+  it('a size added to a hand order: the neighbours that shift and the new value go in ONE batch', async () => {
+    const opt = (await VariantService.getProductVariants('shop-a', 'pa')).options[0];
+    batches.length = 0;
+    await VariantService.addOptionValue('shop-a', 'pa', opt.id, { value: 'XXXS' });
+    expect(batches).toHaveLength(1);
+    // at least one neighbour shifted, plus the create: more than one write in the batch
+    expect(batches[0].length).toBeGreaterThan(1);
+    expect((await shown('shop-a', 'pa'))[0]).toBe('XXXS');
   });
 });

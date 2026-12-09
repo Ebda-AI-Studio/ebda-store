@@ -49,7 +49,8 @@ describe('VariantService.updateVariant stock is a compare, not a blind total', (
     h.updateMany.mockResolvedValue({ count: 1 });
     await VariantService.updateVariant('s1', 'p1', 'v1', { inventory: 15, expectedInventory: 10 });
     expect(h.updateMany).toHaveBeenCalledWith({
-      where: { id: 'v1', inventory: 10 },
+      // scoped by product AND store as well, never by the size id alone
+      where: { id: 'v1', productId: 'p1', product: { storeId: 's1' }, inventory: 10 },
       data: { inventory: 15 },
     });
     expect('inventory' in h.update.mock.calls[0][0].data).toBe(false);
@@ -73,6 +74,11 @@ describe('VariantService.updateVariant stock is a compare, not a blind total', (
       statusCode: 409,
       code: 'STOCK_CHANGED',
       details: { current: 8 },
+    });
+    // the look at the live stock is scoped the same way
+    expect(h.findFirst).toHaveBeenLastCalledWith({
+      where: { id: 'v1', productId: 'p1', product: { storeId: 's1' } },
+      select: { inventory: true },
     });
     expect(h.update).not.toHaveBeenCalled();
     expect(h.historyCreate).not.toHaveBeenCalled();

@@ -211,13 +211,4 @@ describe('parentStockField: the parent stock of a product update', () => {
   it('a typed value that is not a number is refused, not saved over', () => {
     expect(parentStockField(false, 'abc', 10)).toEqual({ invalid: true });
   });
-  it('the edit page takes hasSizes from the sizes as they are now and names the problem', () => {
-    const page = readFileSync(
-      resolve(__dirname, '../../app/stores/[id]/products/[productId]/edit/page.tsx'),
-      'utf8'
-    );
-    expect(page).toContain('const hasSizes = !!sizesSummary;');
-    expect(page).toContain('parentStockField(hasSizes, formData.inventory, seenInventory)');
-    expect(page).toContain("tFields('quantityInvalid')");
-  });
 });

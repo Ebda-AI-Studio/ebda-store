@@ -9,9 +9,17 @@ import { useT } from '@/i18n/useT';
 import { useLocale } from 'next-intl';
 import { apiGet, apiPost, apiPut } from '@/lib/api';
 import type { Product } from './types';
-import { variantPriceToField, variantFieldToPrice } from '@/lib/variant-price';
+import {
+  applyStockToAll,
+  buildVariantPatches,
+  rebaseAfterSave,
+  shownPrice,
+  sizeRowFromVariant,
+  validateSizes,
+  type SizeRow,
+} from '../[productId]/edit/_components/sizes-card-model';
 
-import { roundToMinor } from '@ebda/shared';
+import { minorToDecimalString, roundToMinor } from '@ebda/shared';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 // ─── local types ─────────────────────────────────────────────────────────────
 
@@ -28,6 +36,8 @@ interface Variant {
   sku?: string | null;
   /** Override price; null = inherits the product price (schema: Int?). */
   price: number | null;
+  compareAtPrice?: number | null;
+  isActive?: boolean;
   inventory: number;
 }
 
@@ -35,7 +45,11 @@ interface ProductWithVariants {
   id: string;
   name: string;
   nameAr?: string;
-  variants: Variant[];
+  /** The product's price (piastres): a size with no price of its own follows it. */
+  priceMinor: number;
+  goldPriced: boolean;
+  /** The sizes in the card's own row model: typed value, the number that was SEEN, live number after a refused stock. */
+  rows: SizeRow[];
 }
 
 type Tristate = 'noChange' | 'on' | 'off';
@@ -86,6 +100,8 @@ interface MassEditModalProps {
   storeId: string;
   selectedProducts: Product[];
   onSuccess: () => void;
+  /** The list behind the window reloads, the window and what is typed stay (some sizes saved, some not). */
+  onRefresh?: () => void;
 }
 
 export function MassEditModal({
@@ -94,6 +110,7 @@ export function MassEditModal({
   storeId,
   selectedProducts,
   onSuccess,
+  onRefresh,
 }: MassEditModalProps) {
   const t = useT('products.list');
   const locale = useLocale();
@@ -132,9 +149,10 @@ export function MassEditModal({
   // ── Tab B state ─────────────────────────────────────────────────────────
 
   const [variantProducts, setVariantProducts] = useState<ProductWithVariants[]>([]);
-  const [variantEdits, setVariantEdits] = useState<
-    Record<string, { inventory: string; price: string }>
-  >({});
+  const tSizes = useT('products.edit.sizes');
+  // "Set all" / "add or subtract" for the stock of every size shown.
+  const [sizesMode, setSizesMode] = useState<InventoryMode>('set');
+  const [sizesValue, setSizesValue] = useState('');
   // The open-effect below resets every field AFTER the first open render: arm the guard only once that reset landed,
   // so the snapshot is the clean form and not what the last session left behind.
   const [armed, setArmed] = useState(false);
@@ -153,7 +171,9 @@ export function MassEditModal({
     changeInventory,
     inventoryMode,
     inventoryValue,
-    variantEdits,
+    variantProducts,
+    sizesMode,
+    sizesValue,
   });
   const [loadingVariants, setLoadingVariants] = useState(false);
   const [savingVariants, setSavingVariants] = useState(false);
@@ -202,7 +222,8 @@ export function MassEditModal({
     if (!isOpen || variantProductsToLoad.length === 0) return;
     setLoadingVariants(true);
     setVariantProducts([]);
-    setVariantEdits({});
+    setSizesMode('set');
+    setSizesValue('');
 
     Promise.all(
       variantProductsToLoad.map(p =>
@@ -211,28 +232,16 @@ export function MassEditModal({
             id: p.id,
             name: p.name,
             nameAr: p.nameAr,
-            variants: data?.variants ?? [],
+            priceMinor: p.price,
+            goldPriced: (p as { pricingMode?: string }).pricingMode === 'gold_rate',
+            // The real stock is kept as the number the merchant SEES (a backorder may stand below zero): a change
+            // is sent against it, so a sale in between refuses that size alone.
+            rows: (data?.variants ?? []).map(v => sizeRowFromVariant(v, p.price)),
           })
         )
       )
     )
-      .then(results => {
-        setVariantProducts(results);
-        const edits: Record<string, { inventory: string; price: string }> = {};
-        for (const prod of results) {
-          for (const v of prod.variants) {
-            edits[v.id] = {
-              // Clamp display to 0: existing negative values (from pre-fix
-              // backorder decrements) should not confuse the merchant.
-              inventory: String(Math.max(0, v.inventory)),
-              // An inheriting variant (price null) shows an EMPTY field, not
-              // 0.000 — saving 0.000 would pin it to a zero override price.
-              price: variantPriceToField(v.price),
-            };
-          }
-        }
-        setVariantEdits(edits);
-      })
+      .then(results => setVariantProducts(results))
       .finally(() => setLoadingVariants(false));
   }, [isOpen, storeId, variantProductsToLoad.map(p => p.id).join(',')]);
 
@@ -332,53 +341,113 @@ export function MassEditModal({
     }
   }
 
+  const updateRow = (productId: string, variantId: string, patch: Partial<SizeRow>) =>
+    setVariantProducts(prev =>
+      prev.map(pr =>
+        pr.id !== productId
+          ? pr
+          : { ...pr, rows: pr.rows.map(r => (r.variantId === variantId ? { ...r, ...patch } : r)) }
+      )
+    );
+
+  // Fills the typed stock of every size from the number it SHOWS (set: the typed number; add/subtract: shown + typed).
+  // Nothing is written until Save, and Save sends each size's seen number, so pressing it twice changes nothing more.
+  function handleApplyToSizes() {
+    const v = parseInt(sizesValue, 10);
+    if (!Number.isFinite(v)) return;
+    setVariantProducts(prev =>
+      prev.map(pr => ({ ...pr, rows: applyStockToAll(pr.rows, sizesMode, v) }))
+    );
+  }
+
   async function handleSaveVariants() {
-    setSavingVariants(true);
-    const allVariantUpdates: Array<{
-      productId: string;
-      variantId: string;
-      price: number | null;
-      inventory: number;
-    }> = [];
-
+    if (savingVariants) return;
+    // A typed number that cannot be saved is named before anything is sent.
     for (const prod of variantProducts) {
-      for (const v of prod.variants) {
-        const edit = variantEdits[v.id];
-        if (!edit) continue;
-        allVariantUpdates.push({
-          productId: prod.id,
-          variantId: v.id,
-          // Empty = keep inheriting the product price (null override).
-          price: variantFieldToPrice(edit.price),
-          inventory: Math.max(0, parseInt(edit.inventory, 10) || 0),
-        });
-      }
-    }
-
-    try {
-      const results = await Promise.allSettled(
-        allVariantUpdates.map(u =>
-          apiPut(`/api/v1/stores/${storeId}/products/${u.productId}/variants/${u.variantId}`, {
-            price: u.price,
-            inventory: u.inventory,
-          })
-        )
-      );
-
-      const failed = results.filter(r => r.status === 'rejected').length;
-      if (failed > 0) {
+      const problem = validateSizes(prod.rows, { sameForAll: false, goldPriced: prod.goldPriced });
+      if (problem) {
         toastError(
           t('massEdit.toast.variantErrorTitle'),
-          t('massEdit.toast.variantErrorDescription')
+          tSizes(problem.kind === 'price' ? 'priceInvalid' : 'stockInvalid', {
+            name: `${prod.name} · ${problem.label}`,
+          })
         );
-      } else {
+        return;
+      }
+    }
+    setSavingVariants(true);
+    try {
+      const problems: string[] = [];
+      const savedNames: string[] = [];
+      let sentAny = false;
+      const next: ProductWithVariants[] = [];
+      for (const prod of variantProducts) {
+        // Only what the merchant changed goes out; a size that follows the product price stays null.
+        const patches = buildVariantPatches(prod.rows, {
+          sameForAll: false,
+          productPriceMinor: prod.priceMinor,
+          goldPriced: prod.goldPriced,
+        });
+        const label = new Map(prod.rows.map(r => [r.variantId, `${prod.name} · ${r.label}`]));
+        const saved = new Set<string>();
+        const live = new Map<string, number>();
+        const changed: string[] = [];
+        const refused: string[] = [];
+        // Every size is tried: one refused size never keeps the others from being saved.
+        const results = await Promise.all(
+          patches.map(p =>
+            apiPut(`/api/v1/stores/${storeId}/products/${prod.id}/variants/${p.variantId}`, p.body)
+          )
+        );
+        results.forEach(({ error }, i) => {
+          const id = patches[i].variantId;
+          const name = label.get(id) ?? '';
+          if (!error) {
+            saved.add(id);
+            savedNames.push(name);
+          } else if (error.code === 'STOCK_CHANGED') {
+            changed.push(name);
+            const cur = (error.details as { current?: unknown } | undefined)?.current;
+            if (typeof cur === 'number') live.set(id, cur);
+          } else {
+            refused.push(`${name} (${error.message})`);
+          }
+        });
+        if (patches.length > 0) sentAny = true;
+        if (changed.length > 0)
+          problems.push(tSizes('stockChanged', { names: changed.join(', ') }));
+        if (refused.length > 0)
+          problems.push(tSizes('notSavedNames', { names: refused.join(', ') }));
+        next.push({
+          ...prod,
+          rows: rebaseAfterSave(prod.rows, patches, {
+            saved,
+            live,
+            productPriceMinor: prod.priceMinor,
+          }),
+        });
+      }
+      setVariantProducts(next);
+      if (!sentAny) {
+        toastError(t('massEdit.toast.errorTitle'), t('massEdit.toast.noChangesSelected'));
+        return;
+      }
+      if (problems.length === 0) {
+        // "Saved" is said only when everything was.
         toastSuccess(
           t('massEdit.toast.variantSuccessTitle'),
           t('massEdit.toast.variantSuccessDescription')
         );
         onSuccess();
         onClose();
+        return;
       }
+      if (savedNames.length > 0) {
+        problems.push(tSizes('savedNames', { names: savedNames.join(', ') }));
+        // what was saved shows in the list behind this window; the window stays for the sizes that were not
+        onRefresh?.();
+      }
+      toastError(t('massEdit.toast.variantErrorTitle'), problems.join(' '));
     } finally {
       setSavingVariants(false);
     }
@@ -600,6 +669,34 @@ export function MassEditModal({
                 })}
               </p>
 
+              {!loadingVariants && variantProducts.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={sizesMode}
+                    onChange={e => setSizesMode(e.target.value as InventoryMode)}
+                    className={`${FIELD_CLASSES} w-auto`}
+                  >
+                    <option value="set">{t('massEdit.inventoryMode.set')}</option>
+                    <option value="adjust">{t('massEdit.inventoryMode.adjust')}</option>
+                  </select>
+                  <input
+                    type="number"
+                    step="1"
+                    placeholder={t('massEdit.inventoryValue')}
+                    value={sizesValue}
+                    onChange={e => setSizesValue(e.target.value)}
+                    className={`${FIELD_CLASSES} w-32`}
+                  />
+                  <Button
+                    variant="outline"
+                    onClick={handleApplyToSizes}
+                    disabled={sizesValue === ''}
+                  >
+                    {t('massEdit.applyToSizes')}
+                  </Button>
+                </div>
+              )}
+
               {loadingVariants ? (
                 <div className="space-y-2">
                   {Array.from({ length: 3 }).map((_, i) => (
@@ -627,50 +724,56 @@ export function MassEditModal({
                     </thead>
                     <tbody className="divide-y divide-border">
                       {variantProducts.map(prod =>
-                        prod.variants.map((v, vi) => {
-                          const edit = variantEdits[v.id] ?? {
-                            inventory: '0',
-                            price: '',
-                          };
-                          return (
-                            <tr key={v.id} className="hover:bg-muted/30 transition-colors">
-                              <td className="px-3 py-2 text-foreground font-medium">
-                                {vi === 0 ? prod.name : ''}
-                              </td>
-                              <td className="px-3 py-2 text-muted-foreground">{v.title}</td>
-                              <td className="px-3 py-2">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="1"
-                                  value={edit.inventory}
-                                  onChange={e =>
-                                    setVariantEdits(prev => ({
-                                      ...prev,
-                                      [v.id]: { ...prev[v.id], inventory: e.target.value },
-                                    }))
-                                  }
-                                  className={FIELD_CLASSES}
-                                />
-                              </td>
-                              <td className="px-3 py-2">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="0.01"
-                                  value={edit.price}
-                                  onChange={e =>
-                                    setVariantEdits(prev => ({
-                                      ...prev,
-                                      [v.id]: { ...prev[v.id], price: e.target.value },
-                                    }))
-                                  }
-                                  className={FIELD_CLASSES}
-                                />
-                              </td>
-                            </tr>
-                          );
-                        })
+                        prod.rows.map((r, vi) => (
+                          <tr key={r.variantId} className="hover:bg-muted/30 transition-colors">
+                            <td className="px-3 py-2 text-foreground font-medium">
+                              {vi === 0 ? prod.name : ''}
+                            </td>
+                            <td className="px-3 py-2 text-muted-foreground">{r.label}</td>
+                            <td className="px-3 py-2">
+                              <input
+                                type="number"
+                                step="1"
+                                value={r.stock}
+                                aria-label={tSizes('stockFor', {
+                                  name: `${prod.name} · ${r.label}`,
+                                })}
+                                onChange={e =>
+                                  updateRow(prod.id, r.variantId, {
+                                    stock: e.target.value,
+                                    stockTouched: true,
+                                  })
+                                }
+                                className={FIELD_CLASSES}
+                              />
+                              {r.liveStock !== null && (
+                                <span className="mt-1 block text-xs text-warning-ink">
+                                  {tSizes('conflictNow', { count: r.liveStock })}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2">
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                // a size that follows the product shows the product's price until one is typed
+                                value={shownPrice(r, minorToDecimalString(prod.priceMinor), false)}
+                                disabled={prod.goldPriced}
+                                aria-label={tSizes('priceFor', {
+                                  name: `${prod.name} · ${r.label}`,
+                                })}
+                                onChange={e =>
+                                  updateRow(prod.id, r.variantId, {
+                                    priceMajor: e.target.value,
+                                    priceTouched: true,
+                                  })
+                                }
+                                className={FIELD_CLASSES}
+                              />
+                            </td>
+                          </tr>
+                        ))
                       )}
                     </tbody>
                   </table>

@@ -51,6 +51,35 @@ export interface SizesModel {
   productPriceMinor: number;
 }
 
+/** One size as the card and the bulk editor show it: a size with no price of its own follows the product's. */
+export function sizeRowFromVariant(
+  v: {
+    id: string;
+    title: string;
+    isActive?: boolean;
+    price: number | null;
+    compareAtPrice?: number | null;
+    inventory?: number | null;
+  },
+  productPriceMinor: number
+): SizeRow {
+  return {
+    variantId: v.id,
+    label: v.title,
+    isActive: v.isActive !== false,
+    priceMajor: minorToDecimalString(v.price ?? productPriceMinor),
+    // a product may legitimately stand below zero (backorder): the seen number is kept as it is
+    stock: String(v.inventory ?? 0),
+    loadedPriceMinor: v.price ?? productPriceMinor,
+    ownPrice: v.price !== null && v.price !== undefined,
+    compareAtMinor: v.compareAtPrice ?? null,
+    loadedStock: v.inventory ?? 0,
+    liveStock: null,
+    priceTouched: false,
+    stockTouched: false,
+  };
+}
+
 export function buildSizesModel(data: SizesData): SizesModel {
   const orders: OrderList[] = data.options
     .map(o => ({
@@ -78,21 +107,7 @@ export function buildSizesModel(data: SizesData): SizesModel {
       return a.i - b.i;
     })
     .map(x => x.v);
-  const rows = sorted.map(v => ({
-    variantId: v.id,
-    label: v.title,
-    isActive: v.isActive !== false,
-    priceMajor: minorToDecimalString(v.price ?? data.product.price),
-    // a product may legitimately stand below zero (backorder): the seen number is kept as it is
-    stock: String(v.inventory ?? 0),
-    loadedPriceMinor: v.price ?? data.product.price,
-    ownPrice: v.price !== null && v.price !== undefined,
-    compareAtMinor: v.compareAtPrice ?? null,
-    loadedStock: v.inventory ?? 0,
-    liveStock: null,
-    priceTouched: false,
-    stockTouched: false,
-  }));
+  const rows = sorted.map(v => sizeRowFromVariant(v, data.product.price));
   return { rows, orders, productPriceMinor: data.product.price };
 }
 
@@ -236,4 +251,50 @@ export function validateSizes(
     if (!/^\d+$/.test(s) && s !== String(r.loadedStock)) return { kind: 'stock', label: r.label };
   }
   return null;
+}
+
+/**
+ * After a save without a reload: a size that was SAVED takes what was sent as its new base (never the old number, or the
+ * next save would compare against a stock that no longer exists and could undo a sale); a size whose stock was REFUSED
+ * keeps the typed value and shows the live number beside it; every other size is left as typed.
+ */
+export function rebaseAfterSave(
+  rows: readonly SizeRow[],
+  sent: readonly VariantPatch[],
+  o: { saved: ReadonlySet<string>; live?: ReadonlyMap<string, number>; productPriceMinor: number }
+): SizeRow[] {
+  return rows.map(r => {
+    const live = o.live?.get(r.variantId);
+    if (live !== undefined && !o.saved.has(r.variantId)) return { ...r, liveStock: live };
+    const body = sent.find(p => p.variantId === r.variantId)?.body;
+    if (!body || !o.saved.has(r.variantId)) return r;
+    const next: SizeRow = { ...r };
+    if (body.price !== undefined) {
+      next.ownPrice = body.price !== null;
+      next.loadedPriceMinor = body.price ?? o.productPriceMinor;
+      next.priceMajor = minorToDecimalString(next.loadedPriceMinor);
+      next.priceTouched = false;
+      if (body.compareAtPrice === null) next.compareAtMinor = null;
+    }
+    if (body.inventory !== undefined) {
+      next.loadedStock = body.inventory;
+      next.stock = String(body.inventory);
+      next.liveStock = null;
+      next.stockTouched = false;
+    }
+    return next;
+  });
+}
+
+/** "Set all" / "add or subtract": the typed stock of every size, worked out from the number SHOWN (the seen one). */
+export function applyStockToAll(
+  rows: readonly SizeRow[],
+  mode: 'set' | 'adjust',
+  value: number
+): SizeRow[] {
+  return rows.map(r => {
+    const next = mode === 'set' ? value : r.loadedStock + value;
+    const stock = String(Math.max(0, next));
+    return { ...r, stock, stockTouched: true };
+  });
 }

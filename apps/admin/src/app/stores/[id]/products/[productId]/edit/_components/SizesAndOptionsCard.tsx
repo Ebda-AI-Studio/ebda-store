@@ -21,12 +21,13 @@ import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPut } from '@/lib/api';
 import { formatPrice } from '@/lib/format';
-import { minorToDecimalString, roundToMinor } from '@ebda/shared';
+import { roundToMinor } from '@ebda/shared';
 import {
   buildSizesModel,
   buildVariantPatches,
   mergeRows,
   priceMode,
+  rebaseAfterSave,
   shownPrice,
   totalStock,
   validateSizes,
@@ -236,25 +237,7 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
           // would compare against a stock that no longer exists and could undo a sale).
           const productMinor = opts?.priceMinor ?? s.priceMinor;
           setRows(prev =>
-            prev.map(r => {
-              const body = toSend.find(p => p.variantId === r.variantId)?.body;
-              if (!body || !saved.has(r.variantId)) return r;
-              const next: SizeRow = { ...r };
-              if (body.price !== undefined) {
-                next.ownPrice = body.price !== null;
-                next.loadedPriceMinor = body.price ?? productMinor;
-                next.priceMajor = minorToDecimalString(next.loadedPriceMinor);
-                next.priceTouched = false;
-                if (body.compareAtPrice === null) next.compareAtMinor = null;
-              }
-              if (body.inventory !== undefined) {
-                next.loadedStock = body.inventory;
-                next.stock = String(body.inventory);
-                next.liveStock = null;
-                next.stockTouched = false;
-              }
-              return next;
-            })
+            rebaseAfterSave(prev, toSend, { saved, productPriceMinor: productMinor })
           );
         }
         if (changed.length > 0) problems.push(t('stockChanged', { names: changed.join(', ') }));
