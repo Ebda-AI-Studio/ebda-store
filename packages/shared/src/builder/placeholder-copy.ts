@@ -69,12 +69,17 @@ const PLACEHOLDER_PATTERNS: readonly RegExp[] = [
   /^(اكتب|أدخل|ادخل|أضف|اضف)\s[^.!؟\n]{0,40}\sهنا\.?$/,
 ];
 
+const TRAILING_PUNCTUATION = '.!؟?…';
+
+/** Cuts trailing sentence punctuation with a linear scan (no regex backtracking). */
+const stripTrailingPunctuation = (s: string): string => {
+  let end = s.length;
+  while (end > 0 && TRAILING_PUNCTUATION.includes(s[end - 1])) end--;
+  return s.slice(0, end);
+};
+
 const normalize = (v: string): string =>
-  v
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(/[.!؟?…]+$/u, '')
-    .toLowerCase();
+  stripTrailingPunctuation(v.trim().replace(/\s+/g, ' ')).toLowerCase();
 
 const STARTER_COPY_SET: ReadonlySet<string> = new Set(
   Object.values(PLACEHOLDER_STARTER_COPY).flatMap(c => [normalize(c.en), normalize(c.ar)])
