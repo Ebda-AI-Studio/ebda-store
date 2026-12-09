@@ -462,7 +462,7 @@ function setVariantInventory(db: SyncSql, storeId: string, a: Record<string, unk
   const productId = str(a.productId, 'productId');
   if (!Array.isArray(a.updates) || a.updates.length > 500) return fail('BAD_ARGS', 'updates');
   if (!product(db, storeId, productId)) return fail('NOT_FOUND', 'Product not found', 404);
-  const results: Array<{ variantId: string; success: boolean }> = [];
+  const results: Array<{ variantId: string; success: boolean; reason?: 'STOCK_CHANGED' }> = [];
   // INV-AUDIT-3: every stock change is a movement. The ledger row is keyed on the product and carries the VARIANT's before/after
   // (inventory-model.md); the actor and reason come from the caller (opening stock passes type 'initial').
   const type = a.type === undefined ? 'adjustment' : hType(a.type);
@@ -470,11 +470,20 @@ function setVariantInventory(db: SyncSql, storeId: string, a: Record<string, unk
   const createdBy = optStr(a.userId, 'userId', 128);
   for (const u of a.updates as Array<Record<string, unknown>>) {
     const variantId = str(u.variantId, 'variantId');
-    const inventory = int(u.inventory, 'inventory', 0);
+    const target = int(u.inventory, 'inventory', 0);
+    // `expected` = the stock the caller saw: apply (target - expected) to the stock as it is NOW, so a sale in between stays
+    // counted. Below zero cannot be applied: that row fails alone with STOCK_CHANGED and nothing is written.
+    const expected = u.expected === undefined ? null : int(u.expected, 'expected', 0);
     const before = db.all(
       'SELECT inventory FROM product_variants WHERE id = ? AND product_id = ?',
       [variantId, productId]
     )[0];
+    const inventory =
+      expected === null || !before ? target : (before.inventory as number) + (target - expected);
+    if (inventory < 0) {
+      results.push({ variantId, success: false, reason: 'STOCK_CHANGED' });
+      continue;
+    }
     const r = db.run('UPDATE product_variants SET inventory = ? WHERE id = ? AND product_id = ?', [
       inventory,
       variantId,

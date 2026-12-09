@@ -68,6 +68,9 @@ export function CategoryForm({
   const t = useT('categories.form');
   const [seoGenerating, setSeoGenerating] = useState(false);
   const [seoMessage, setSeoMessage] = useState<string | null>(null);
+  // The picture is not in the form until its upload ends: Save says so instead of leaving it out, silently.
+  const [imageBusy, setImageBusy] = useState(false);
+  const [busyNote, setBusyNote] = useState(false);
 
   async function generateSeo(mode: 'fill-empty' | 'overwrite') {
     if (!editingId) {
@@ -202,7 +205,18 @@ export function CategoryForm({
           </Button>
         </div>
       </div>
-      <form onSubmit={onSubmit} className="p-6 space-y-4">
+      <form
+        onSubmit={e => {
+          if (imageBusy) {
+            e.preventDefault();
+            setBusyNote(true);
+            return;
+          }
+          setBusyNote(false);
+          onSubmit(e);
+        }}
+        className="p-6 space-y-4"
+      >
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {arFirst ? [arabicName, englishName] : [englishName, arabicName]}
         </div>
@@ -269,7 +283,13 @@ export function CategoryForm({
             label={t('uploadCategoryImage')}
             aspectRatio="1/1"
             recommendedSizeHint={t('categoryImageHint')}
+            onBusyChange={setImageBusy}
           />
+          {busyNote && imageBusy && (
+            <p role="alert" className="mt-1 text-xs text-destructive-ink">
+              {t('photoUploading')}
+            </p>
+          )}
         </div>
 
         {/* Homepage category-strip visibility (default on). */}

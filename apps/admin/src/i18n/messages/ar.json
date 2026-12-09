@@ -931,7 +931,8 @@
         "metaTitleGroup": "عنوان جوجل",
         "metaDescriptionGroup": "وصف جوجل",
         "aeoGroup": "وصف AEO",
-        "nameRequired": "اكتب اسم المنتج."
+        "nameRequired": "اكتب اسم المنتج.",
+        "quantityFromSizes": "مجموع المقاسات"
       },
       "statusOptions": {
         "draft": "مسودة",
@@ -1072,7 +1073,32 @@
         "leadDays": "تجهيز {days, plural, =1 {يوم} =2 {يومين} few {{days, number, latn} أيام} other {{days, number, latn} يوم}}",
         "sizeFromCategory": "حسب الفئة",
         "seoEmpty": "لسه فاضي"
-      }
+      },
+      "sizes": {
+        "title": "المقاسات والاختيارات",
+        "summary": "{count, plural, one {مقاس واحد} two {مقاسين} few {# مقاسات} many {# مقاس} other {# مقاس}} · {stock} في المخزون",
+        "loadFailed": "ما قدرناش نحمّل المقاسات. حدّث الصفحة وجرّب تاني.",
+        "samePrice": "نفس السعر لكل المقاسات",
+        "samePriceNote": "كل المقاسات بتتباع بالسعر اللي فوق. غيّر السعر ده بس وكل المقاسات هتمشي عليه لما تحفظ.",
+        "differentNote": "المقاسات ليها أسعار مختلفة: من {min} لحد {max}. غيّر كل واحد من تحت، أو علّم على المربع عشان كلهم ياخدوا السعر اللي فوق.",
+        "colPrice": "السعر",
+        "colStock": "في المخزون",
+        "priceFor": "سعر {name}",
+        "stockFor": "مخزون {name}",
+        "totalStock": "إجمالي المخزون: {count}. ده مجموع المقاسات.",
+        "orderTitle": "ترتيب {name}",
+        "orderHint": "المتجر والسلة والفلاتر بيعرضوها بالترتيب ده. استخدم الأسهم أو اسحب.",
+        "moveUp": "حرّك {name} لفوق",
+        "moveDown": "حرّك {name} لتحت",
+        "moved": "{name} بقى رقم {position} من {total}",
+        "fullPage": "صور وألوان وباركود كل مقاس",
+        "fullPageHint": "تقدر تضيف مقاسات أو تشيلها من هناك كمان.",
+        "priceInvalid": "اكتب سعر {name} (رقم، صفر أو أكتر).",
+        "stockInvalid": "اكتب مخزون {name} كرقم صحيح.",
+        "saveFailed": "المقاسات ما اتحفظتش: {message}",
+        "stockChanged": "مخزون مقاس اتغير من ساعة ما فتحت الصفحة (يمكن بيع؟). الصفحة بتعرض الأرقام زي ما هي دلوقتي. اكتبها تاني."
+      },
+      "photosUploading": "الصور لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ."
     },
     "recommendations": {
       "loading": "جارٍ التحميل...",
@@ -1289,7 +1315,8 @@
       },
       "toast": {
         "created": "اتضاف المنتج"
-      }
+      },
+      "photosUploading": "الصور لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ."
     },
     "newArrivalsOrder": {
       "title": "ترتيب الوصول الجديد",
@@ -6392,7 +6419,8 @@
       "metaDescriptionArLabel": "وصف السيو بالعربية ({count}/160)",
       "aeoIntro": "<b>AEO</b> — محتوى حواري لمحركات الإجابة بالذكاء الاصطناعي. بيتملى تلقائيًا عن طريق عملية AEO، وتقدر تعدّله من هنا.",
       "aeoMetaEnLabel": "نص AEO إنجليزي ({count}/160)",
-      "aeoMetaArLabel": "نص AEO عربي ({count}/160)"
+      "aeoMetaArLabel": "نص AEO عربي ({count}/160)",
+      "photoUploading": "الصورة لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ."
     },
     "table": {
       "label": "الفئات",
@@ -6939,7 +6967,10 @@
         "refusedSize": "أكبر من 10 ميجابايت، وما اترفعتش: {files}",
         "filesNotUploaded": "ما اترفعش: {files} ({reason})"
       },
-      "imageAlt": "صورة {index}"
+      "imageAlt": "صورة {index}",
+      "retry": "جرّب تاني",
+      "dismiss": "شيل",
+      "waiting": "مستني دوره في الرفع…"
     },
     "adminLayout": {
       "navDashboard": "لوحة التحكم",

@@ -44,6 +44,7 @@ import {
   slugifyWithFallback,
   cleanSearchTerms,
   AI_AUTOFILL_FIELD_NAMES,
+  orderOptionValues,
   type ProductFact,
   type PersonalisationConfig,
 } from '@ebda/shared';
@@ -400,6 +401,7 @@ async function computeFacets(
 
   // Merge duplicate option names (same option may appear on many products).
   const facetMap = new Map<string, ProductFacet>();
+  const positions = new Map<string, number>();
   for (const opt of rows) {
     if (!facetMap.has(opt.name)) {
       facetMap.set(opt.name, { name: opt.name, nameAr: opt.nameAr, values: [] });
@@ -410,11 +412,20 @@ async function computeFacets(
       if (!existingValues.has(v.value)) {
         existingValues.add(v.value);
         facet.values.push({ value: v.value, valueAr: v.valueAr });
+        positions.set(`${opt.name}\u0000${v.value}`, v.position);
       }
     }
   }
 
-  return Array.from(facetMap.values()).filter(f => f.values.length > 0);
+  // The filter lists values in the same order as the product page: a merchant's order, else natural for plain sizes.
+  return Array.from(facetMap.values())
+    .map(f => ({
+      ...f,
+      values: orderOptionValues(
+        f.values.map(v => ({ ...v, position: positions.get(`${f.name}\u0000${v.value}`) ?? 0 }))
+      ).map(({ value, valueAr }) => ({ value, valueAr })),
+    }))
+    .filter(f => f.values.length > 0);
 }
 
 // Order statuses that represent a realized sale (units that actually left
@@ -2536,7 +2547,9 @@ export class ProductService {
       id: o.id,
       name: o.name,
       nameAr: o.nameAr,
-      values: o.values.map(v => ({
+      values: orderOptionValues(
+        o.values.map(v => ({ ...v, position: (v as { position?: number }).position ?? 0 }))
+      ).map(v => ({
         id: v.id,
         value: v.value,
         valueAr: v.valueAr ?? undefined,

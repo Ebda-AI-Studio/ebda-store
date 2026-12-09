@@ -45,6 +45,7 @@ import { productTextFields } from '../../../../../../lib/product-payload';
 import { sanitizeReturnTo } from '../../../../../../lib/return-to';
 import { EditSidebar } from './_components/EditSidebar';
 import { ProductFaqSection, type ProductFaqSectionHandle } from './_components/ProductFaqSection';
+import { SizesAndOptionsCard, type SizesCardHandle } from './_components/SizesAndOptionsCard';
 import { AiFieldBadge } from './_components/AiFieldBadge';
 import { ReplaceHistory } from '../../../../../../components/ai/ReplaceHistory';
 import { BalanceDescriptionButton } from './_components/BalanceDescriptionButton';
@@ -130,6 +131,7 @@ export default function EditProductPage() {
   const productId = params?.productId as string;
   const t = useT('products.edit');
   const tSections = useT('products.edit.sections');
+  const tSizes = useT('products.edit.sizes');
   const tFields = useT('products.edit.fields');
   const tFacts = useT('products.edit.facts');
   const tFulfil = useT('products.edit.fulfilment');
@@ -204,6 +206,7 @@ export default function EditProductPage() {
   const primaryLang = primaryContentLang({ settings: storeSettings }, locale);
   const { open: sectionOpen, setSectionOpen, applyDefaults, reveal } = useProductSections();
   const defaultsAppliedFor = useRef<string | null>(null);
+  const formHydratedFor = useRef<string | null>(null);
   const tSummary = useT('products.edit.summary');
   const tBf = useT('components.bilingualField');
   const tGold = useT('goldRates.card');
@@ -273,6 +276,12 @@ export default function EditProductPage() {
   // draft-endpoint call + review-before-save UX via an imperative handle
   // instead of duplicating the FAQ save/draft logic here.
   const faqSectionRef = useRef<ProductFaqSectionHandle>(null);
+  // The sizes card saves its own rows (price, stock, order) through this handle, inside this page's one Save.
+  const sizesRef = useRef<SizesCardHandle>(null);
+  const [sizesDirty, setSizesDirty] = useState(false);
+  // A photo still uploading is not in `images` yet: Save says so instead of leaving it out, silently.
+  const [photosBusy, setPhotosBusy] = useState(false);
+  const [sizesSummary, setSizesSummary] = useState<{ count: number; stock: number } | null>(null);
 
   const statuses = useMemo(
     () => [
@@ -288,7 +297,8 @@ export default function EditProductPage() {
       if (!isAuthenticated || !storeId || !productId) return;
 
       try {
-        setLoading(true);
+        // A re-run for a product already on screen refreshes quietly: the skeleton would unmount the form (and any upload).
+        if (formHydratedFor.current !== productId) setLoading(true);
         setNotFound(false);
 
         const [productResult, categoriesResult, storeResult, sizeChartsResult] = await Promise.all([
@@ -339,6 +349,10 @@ export default function EditProductPage() {
         }
         setProduct(p);
         setAiSources(((p as Product).aiFieldSources as Record<string, 'ai' | 'human'>) ?? {});
+        // The form is filled from the server ONCE per product. This effect runs again when `t` changes; a second fill would
+        // put the older server copy over what the merchant has changed since (photos chosen, texts, status).
+        if (formHydratedFor.current === p.id) return;
+        formHydratedFor.current = p.id;
 
         if (p.images?.length) {
           setImages(
@@ -439,7 +453,7 @@ export default function EditProductPage() {
   useEffect(() => {
     if (!loading && product && baseline === null) setBaseline(snapshot);
   }, [loading, product, baseline, snapshot]);
-  const dirty = baseline !== null && snapshot !== baseline;
+  const dirty = (baseline !== null && snapshot !== baseline) || sizesDirty;
   const resetForm = useCallback(() => {
     if (baseline === null) return;
     const [f, dt, dv, im, fa, pe] = JSON.parse(baseline);
@@ -589,6 +603,11 @@ export default function EditProductPage() {
 
     setError(null);
     setNameError(null);
+    if (photosBusy) {
+      setError(t('photosUploading'));
+      reveal('media');
+      return;
+    }
     // A refused save names the problem AND opens the card it lives in (B7.4): a closed section never hides it.
     const refuse = (section: SectionId, message: string) => {
       setError(message);
@@ -674,6 +693,16 @@ export default function EditProductPage() {
         }
       }
 
+      // The sizes first (their own validation refuses before anything is written): a refused size keeps the whole save
+      // from going on, and the card re-reads the server's numbers so a second try never applies a change twice.
+      const sizesResult = await sizesRef.current?.save({ priceMinor: finalPrice });
+      if (sizesResult && !sizesResult.ok) {
+        setError(sizesResult.message);
+        reveal('sizes');
+        setSaving(false);
+        return;
+      }
+
       const body: Record<string, unknown> = {
         // An Arabic-only product sends only nameAr; an update without `name` never changes it (NAME-PAIR-1).
         ...(formData.name ? { name: formData.name } : {}),
@@ -698,7 +727,10 @@ export default function EditProductPage() {
               discountValue: apiDiscountValue,
             }),
         costPrice: costPriceInFils,
-        inventory: formData.inventory ? parseInt(formData.inventory, 10) : 0,
+        // A product with sizes keeps its stock on the sizes (the quantity shown is their sum): never write the parent column.
+        ...(sizesSummary
+          ? {}
+          : { inventory: formData.inventory ? parseInt(formData.inventory, 10) : 0 }),
         // Only send when filled so an empty field doesn't clobber the existing
         // threshold with 0. The API leaves it untouched when omitted.
         ...(formData.lowStockThreshold !== ''
@@ -1130,6 +1162,7 @@ export default function EditProductPage() {
                 <MultiImageUpload
                   values={images}
                   onChange={setImages}
+                  onBusyChange={setPhotosBusy}
                   folder="products"
                   storeId={storeId}
                   label={tFields('mediaHint')}
@@ -1274,6 +1307,17 @@ export default function EditProductPage() {
               </>
             )}
 
+            <SizesAndOptionsCard
+              ref={sizesRef}
+              storeId={storeId}
+              productId={productId}
+              priceMajor={formData.price}
+              goldPriced={product?.pricingMode === 'gold_rate'}
+              onDirtyChange={setSizesDirty}
+              onSummary={setSizesSummary}
+              wrap={(body, summary) => section('sizes', tSizes('title'), summary, body)}
+            />
+
             {section(
               'inventory',
               tSections('inventory'),
@@ -1286,9 +1330,14 @@ export default function EditProductPage() {
                   placeholder={tFields('skuPlaceholder')}
                 />
                 <Input
-                  label={tFields('quantity')}
+                  label={
+                    sizesSummary
+                      ? `${tFields('quantity')} (${tFields('quantityFromSizes')})`
+                      : tFields('quantity')
+                  }
                   type="number"
-                  value={formData.inventory}
+                  value={sizesSummary ? String(sizesSummary.stock) : formData.inventory}
+                  readOnly={!!sizesSummary}
                   onChange={e => updateField('inventory', e.target.value)}
                   placeholder={tFields('quantityPlaceholder')}
                 />

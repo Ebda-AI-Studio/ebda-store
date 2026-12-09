@@ -250,7 +250,8 @@ export interface StockClient {
   setVariantInventory(
     a: {
       productId: string;
-      updates: Array<{ variantId: string; inventory: number }>;
+      /** `expected` = the stock the caller saw: the op then applies (inventory - expected) to today's stock (no blind total) */
+      updates: Array<{ variantId: string; inventory: number; expected?: number }>;
       /** movement row (INV-AUDIT-3): who and why; opening stock passes type 'initial' */
       userId?: string;
       reason?: string;
@@ -260,7 +261,7 @@ export interface StockClient {
   ): Promise<{
     updated: number;
     failed: number;
-    results: Array<{ variantId: string; success: boolean }>;
+    results: Array<{ variantId: string; success: boolean; reason?: 'STOCK_CHANGED' }>;
   }>;
   /** Disable / re-enable a variant; a variant holding units gets its stock-history row in the same DO transaction. */
   setVariantActive(

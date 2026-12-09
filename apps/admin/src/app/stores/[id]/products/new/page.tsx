@@ -39,6 +39,8 @@ export default function NewProductPage() {
   const storeId = params?.id as string;
   const { isAuthenticated } = useAuth();
   const t = useT('products.new');
+  // A photo still uploading is not in `images` yet: Save says so instead of leaving it out, silently.
+  const [photosBusy, setPhotosBusy] = useState(false);
   const toast = useToast();
   const uiLocale = useLocale();
 
@@ -135,6 +137,10 @@ export default function NewProductPage() {
     e.preventDefault();
     if (isLoading) return;
     setError(null);
+    if (photosBusy) {
+      setError(t('photosUploading'));
+      return;
+    }
     // UX:PN-3 - a zero or negative price is rejected here, with the field named, before any request.
     const priceNum = parseFloat(formData.price);
     if (!Number.isFinite(priceNum) || priceNum < 0.01) {
@@ -338,6 +344,7 @@ export default function NewProductPage() {
             <MultiImageUpload
               values={images}
               onChange={setImages}
+              onBusyChange={setPhotosBusy}
               folder="products"
               storeId={storeId}
               label={t('fields.mediaHint')}

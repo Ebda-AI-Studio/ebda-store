@@ -36,7 +36,18 @@ vi.mock('next/link', () => ({
 vi.mock('../../../../../../components/AdminLayout', () => ({
   AdminLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
-vi.mock('../../../../../../components/ImageUpload', () => ({ MultiImageUpload: () => null }));
+const photos = vi.hoisted(() => ({ busy: false }));
+vi.mock('../../../../../../components/ImageUpload', async () => {
+  const { useEffect } = await import('react');
+  return {
+    MultiImageUpload: ({ onBusyChange }: { onBusyChange?: (b: boolean) => void }) => {
+      useEffect(() => {
+        onBusyChange?.(photos.busy);
+      }, [onBusyChange]);
+      return null;
+    },
+  };
+});
 vi.mock('../../../../../../lib/auth', () => ({ useAuth: () => ({ isAuthenticated: true }) }));
 vi.mock('../../../../../../lib/api', () => api);
 vi.mock('@/lib/api', () => api);
@@ -100,6 +111,7 @@ const sectionButton = (id: string) =>
 
 beforeEach(() => {
   store.lang = 'ar';
+  photos.busy = false;
   store.product = baseProduct();
   tHolder.t = makeT();
   Element.prototype.scrollIntoView = vi.fn();
@@ -191,5 +203,36 @@ describe('edit product page wiring (B7)', () => {
     await waitFor(() => expect(api.apiGet.mock.calls.length).toBeGreaterThan(4));
     await loaded();
     expect(sectionButton('seo').getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('Save with a photo still uploading says so and sends nothing (the photo would be left out)', async () => {
+    photos.busy = true;
+    renderPage();
+    await loaded();
+    save();
+    expect((await screen.findAllByText('photosUploading')).length).toBeGreaterThan(0);
+    expect(api.apiPut).not.toHaveBeenCalled();
+  });
+
+  it('a re-run of the load effect does not put the older server copy over what was typed', async () => {
+    const { rerender } = renderPage();
+    const group = await loaded();
+    const en = () => group.querySelector('input[lang="en"]') as HTMLInputElement;
+    fireEvent.change(en(), { target: { value: 'Typed since load' } });
+    tHolder.t = makeT();
+    rerender(
+      <ToastProvider>
+        <EditProductPage />
+      </ToastProvider>
+    );
+    await waitFor(() => expect(api.apiGet.mock.calls.length).toBeGreaterThan(5));
+    await loaded();
+    expect(
+      (
+        screen
+          .getByTestId('product-name-group')
+          .querySelector('input[lang="en"]') as HTMLInputElement
+      ).value
+    ).toBe('Typed since load');
   });
 });

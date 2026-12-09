@@ -10,6 +10,7 @@ import { throwIfBundleFkViolation } from '../lib/bundle-fk-errors';
 import { withSavepoint } from '../lib/savepoint';
 import { storeMoney, storeStock, storeWriter } from '../lib/repo-factory';
 import { notifyCatalogChanged } from '../lib/wa/catalog-state';
+import { orderOptionValues, positionsForNewValue, positionsForOrder } from '@ebda/shared';
 
 interface CreateOptionInput {
   name: string;
@@ -45,9 +46,23 @@ interface UpdateVariantInput {
   compareAtPrice?: number | null;
   costPrice?: number | null;
   inventory?: number;
+  /**
+   * The stock the merchant SAW when they edited `inventory`. With it the write is a change (inventory - expected) applied to
+   * the stock as it is now, so a sale between load and save stays counted. Without it `inventory` is an absolute total.
+   */
+  expectedInventory?: number;
   weight?: number | null;
   imageUrl?: string | null;
   isActive?: boolean;
+}
+
+/** The stock moved (a sale) between the merchant's page load and the save, so the typed number can no longer apply. */
+function stockChangedError() {
+  return new AppError(
+    409,
+    'STOCK_CHANGED',
+    'The stock of this size changed since you opened the page. Reload and enter it again.'
+  );
 }
 
 export class VariantService {
@@ -103,7 +118,8 @@ export class VariantService {
         hasVariants: product.hasVariants,
         inventory: product.inventory,
       },
-      options: product.options,
+      // One order for every reader (shop, filters, dashboard): the merchant's own order, else natural for plain sizes.
+      options: product.options.map(o => ({ ...o, values: orderOptionValues(o.values) })),
       variants: product.variants.map(v => ({
         ...v,
         optionValues: v.options.map(o => ({
@@ -317,16 +333,25 @@ export class VariantService {
       throw new AppError(400, 'DUPLICATE_VALUE', `Value "${input.value}" already exists`);
     }
 
-    const created = await (
-      await storeWriter(storeId)
-    ).productOptionValue.create({
+    // A known size goes to its natural place; in a hand order the neighbours only shift to make room, they are never re-sorted.
+    const plan = positionsForNewValue(option.values, input.value);
+    const w = await storeWriter(storeId);
+    for (const e of plan.existing ?? []) {
+      const row = option.values.find(v => v.value === e.value);
+      if (row)
+        await w.productOptionValue.update({
+          where: { id: row.id },
+          data: { position: e.position },
+        });
+    }
+    const created = await w.productOptionValue.create({
       data: {
         optionId,
         value: input.value,
         valueAr: input.valueAr,
         swatchHex: input.swatchHex,
         swatchImageUrl: input.swatchImageUrl,
-        position: option.values.length,
+        position: plan.position,
       },
     });
     await invalidateStoreProductCaches(storeId);
@@ -716,25 +741,56 @@ export class VariantService {
     }
 
     // A Durable Object store refuses stock columns on a row write (Ruling CF-R7-4): a changed stock goes through the stock op.
-    const { inventory: newInventory, ...rowInput } = input;
+    const { inventory: newInventory, expectedInventory, ...rowInput } = input;
+    // A checked change: only the difference between what the merchant saw and what they typed is applied, to today's stock.
+    const stockDelta =
+      newInventory !== undefined && expectedInventory !== undefined
+        ? newInventory - expectedInventory
+        : null;
     // A store on its Durable Object (the Worker has no Postgres): stock and the is-active toggle move through DO stock ops.
     const doStock = await storeStock(storeId);
     const stockOnDo = newInventory !== undefined ? doStock : null;
-    if (stockOnDo && newInventory !== undefined) {
+    if (stockOnDo && newInventory !== undefined && stockDelta !== 0) {
       const r = await stockOnDo.setVariantInventory({
         productId,
-        updates: [{ variantId, inventory: newInventory }],
+        updates: [
+          {
+            variantId,
+            inventory: newInventory,
+            ...(expectedInventory !== undefined ? { expected: expectedInventory } : {}),
+          },
+        ],
       });
-      if (r.updated !== 1) throw new AppError(404, 'NOT_FOUND', 'Variant not found');
+      if (r.updated !== 1) {
+        if (r.results?.[0]?.reason === 'STOCK_CHANGED') throw stockChangedError();
+        throw new AppError(404, 'NOT_FOUND', 'Variant not found');
+      }
+    }
+    // Postgres: the change is one atomic increment (a sale landing in between is kept); below zero is refused, nothing written.
+    let pgInventory: number | { increment: number } | undefined;
+    let pgStockMove: { previous: number; next: number } | null = null;
+    if (!stockOnDo && newInventory !== undefined) {
+      if (stockDelta === null) {
+        pgInventory = newInventory;
+        if (variant.inventory !== newInventory)
+          pgStockMove = { previous: variant.inventory, next: newInventory };
+      } else if (stockDelta !== 0) {
+        const next = variant.inventory + stockDelta;
+        if (next < 0) throw stockChangedError();
+        pgInventory = { increment: stockDelta };
+        pgStockMove = { previous: variant.inventory, next };
+      }
     }
     // On a DO store an is-active CHANGE goes through `setVariantActive` below (the row and its stock-history entry in one DO
     // transaction), so the row update leaves `isActive` out.
     const toggleOnDo =
       doStock && input.isActive !== undefined && input.isActive !== variant.isActive;
     const rowData: Record<string, unknown> = {
-      ...(stockOnDo ? rowInput : input),
+      ...(stockOnDo || stockDelta !== null ? rowInput : { ...rowInput, inventory: newInventory }),
       ...barcodeUpdate,
     };
+    if (pgInventory !== undefined) rowData.inventory = pgInventory;
+    if (rowData.inventory === undefined) delete rowData.inventory;
     if (toggleOnDo) delete rowData.isActive;
     const updated = await (
       await storeWriter(storeId)
@@ -751,6 +807,23 @@ export class VariantService {
         },
       },
     });
+
+    // INV-AUDIT-3: every stock change is a movement row (the Durable Object op writes its own).
+    if (pgStockMove) {
+      await prisma.inventoryHistory.create({
+        data: {
+          productId,
+          storeId,
+          type: 'adjustment',
+          quantity: pgStockMove.next - pgStockMove.previous,
+          previousStock: pgStockMove.previous,
+          newStock: pgStockMove.next,
+          reason: 'Variant stock update',
+          reference: variantId,
+          createdBy: ambientScope().userId ?? null,
+        },
+      });
+    }
 
     // Disabling (or re-enabling) a variant that HOLDS stock moves those units
     // out of (or back into) every stock and stock-value figure (a disabled
@@ -1024,6 +1097,40 @@ export class VariantService {
       updated: results.filter(r => r.success).length,
       failed: results.filter(r => !r.success).length,
     };
+  }
+
+  /**
+   * Store the merchant's order of the values of one option. `valueIds` must be exactly the values of the option; the order is
+   * kept as a hand order (positions at OPTION_VALUE_HAND_BASE and above, see @ebda/shared option-order).
+   */
+  static async reorderOptionValues(
+    storeId: string,
+    productId: string,
+    optionId: string,
+    valueIds: string[]
+  ) {
+    const w = await storeWriter(storeId);
+    const option = await w.productOption.findFirst({
+      where: { id: optionId, product: { id: productId, storeId, deletedAt: null } },
+      include: { values: true },
+    });
+    if (!option) throw new AppError(404, 'NOT_FOUND', 'Option not found');
+    const have = new Set(option.values.map(v => v.id));
+    if (
+      valueIds.length !== have.size ||
+      new Set(valueIds).size !== valueIds.length ||
+      !valueIds.every(id => have.has(id))
+    ) {
+      throw new AppError(
+        400,
+        'INVALID_VALUE_ORDER',
+        'The order must name every value of this option exactly once'
+      );
+    }
+    for (const p of positionsForOrder(valueIds)) {
+      await w.productOptionValue.update({ where: { id: p.id }, data: { position: p.position } });
+    }
+    await invalidateStoreProductCaches(storeId);
   }
 
   /**

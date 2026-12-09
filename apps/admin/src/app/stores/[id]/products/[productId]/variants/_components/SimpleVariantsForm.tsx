@@ -58,6 +58,8 @@ interface Row {
   compareAtMajor: string;
   costMajor: string;
   inventory: string;
+  /** The stock the server had when this row was loaded: a stock edit is sent as a change against it, never a blind total. */
+  inventoryLoaded: number | null;
   imageUrl: string;
   /** BARCODE-1: typed code, and what was loaded (so an unchanged value is never re-sent). */
   barcode: string;
@@ -95,6 +97,7 @@ function rowFromVariant(variant: Variant, primaryOption: Option | null, multiAxi
     compareAtMajor: minorToMajor(variant.compareAtPrice),
     costMajor: minorToMajor(variant.costPrice),
     inventory: String(Math.max(0, variant.inventory ?? 0)),
+    inventoryLoaded: Math.max(0, variant.inventory ?? 0),
     imageUrl: variant.imageUrl ?? '',
     barcode: variant.barcode ?? '',
     barcodeLoaded: variant.barcode ?? '',
@@ -112,6 +115,7 @@ function emptyRow(): Row {
     compareAtMajor: '',
     costMajor: '',
     inventory: '0',
+    inventoryLoaded: null,
     imageUrl: '',
     barcode: '',
     barcodeLoaded: '',
@@ -178,9 +182,13 @@ export function SimpleVariantsForm({
       const existingByVariantId = new Map(
         prev.filter(r => r.variantId).map(r => [r.variantId!, r] as const)
       );
-      return variants.map(
-        v => existingByVariantId.get(v.id) ?? rowFromVariant(v, primaryOption, multiAxis)
-      );
+      // Stock is the server's truth (a sale moves it): an existing row keeps its other edits but takes the stock as it is now.
+      return variants.map(v => {
+        const kept = existingByVariantId.get(v.id);
+        if (!kept) return rowFromVariant(v, primaryOption, multiAxis);
+        const stock = Math.max(0, v.inventory ?? 0);
+        return { ...kept, inventory: String(stock), inventoryLoaded: stock };
+      });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [variants]);
@@ -269,6 +277,7 @@ export function SimpleVariantsForm({
         compareAtPrice: majorInputToMinor(row.compareAtMajor),
         costPrice: majorInputToMinor(row.costMajor),
         inventory: parseInt(row.inventory) || 0,
+        ...(row.inventoryLoaded !== null ? { expectedInventory: row.inventoryLoaded } : {}),
         imageUrl: row.imageUrl || null,
         ...barcodeField(row.barcode, row.barcodeLoaded, 'update'),
       }

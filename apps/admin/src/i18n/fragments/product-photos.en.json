@@ -1,0 +1,22 @@
+{
+  "components": {
+    "imageUpload": {
+      "retry": "Try again",
+      "dismiss": "Remove",
+      "waiting": "Waiting to upload…"
+    }
+  },
+  "products": {
+    "edit": {
+      "photosUploading": "Photos are still uploading. Wait until they finish, then save."
+    },
+    "new": {
+      "photosUploading": "Photos are still uploading. Wait until they finish, then save."
+    }
+  },
+  "categories": {
+    "form": {
+      "photoUploading": "The picture is still uploading. Wait until it finishes, then save."
+    }
+  }
+}

@@ -179,6 +179,34 @@ describe('setVariantInventory', () => {
     expect(r.q('SELECT inventory FROM product_variants WHERE id = ?', 'v1')[0].inventory).toBe(9);
     expect(r.code('setVariantInventory', { productId: 'nope', updates: [] })).toBe('NOT_FOUND/404');
   });
+
+  it("with `expected` it applies the change to today's stock: a sale between load and save stays counted (no blind total)", () => {
+    const r = rig();
+    // the merchant loaded 10, a sale left v1 at 3 (the rig), and they typed 12: +2 on today's 3, not a flat 12
+    const out = r.op('setVariantInventory', {
+      productId: 'pv',
+      updates: [{ variantId: 'v1', inventory: 12, expected: 10 }],
+    });
+    expect(out).toMatchObject({ updated: 1, failed: 0 });
+    expect(r.q('SELECT inventory FROM product_variants WHERE id = ?', 'v1')[0].inventory).toBe(5);
+    const h = r.q(
+      'SELECT quantity, previous_stock, new_stock FROM inventory_history ORDER BY rowid DESC LIMIT 1'
+    )[0];
+    expect(h).toMatchObject({ quantity: 2, previous_stock: 3, new_stock: 5 });
+  });
+
+  it('with `expected`, a change that would go below zero fails alone as STOCK_CHANGED and writes nothing', () => {
+    const r = rig();
+    const before = r.q('SELECT count(*) AS n FROM inventory_history')[0].n as number;
+    const out = r.op('setVariantInventory', {
+      productId: 'pv',
+      updates: [{ variantId: 'v1', inventory: 0, expected: 10 }],
+    }) as { updated: number; failed: number; results: Array<{ reason?: string }> };
+    expect(out).toMatchObject({ updated: 0, failed: 1 });
+    expect(out.results[0].reason).toBe('STOCK_CHANGED');
+    expect(r.q('SELECT inventory FROM product_variants WHERE id = ?', 'v1')[0].inventory).toBe(3);
+    expect(r.q('SELECT count(*) AS n FROM inventory_history')[0].n).toBe(before);
+  });
 });
 
 describe('setVariantActive', () => {
