@@ -652,7 +652,7 @@ export default function NewStockAdjustmentPage() {
             className={`${FIELD_CLASSES} text-end font-mono`}
           />
           {liveNow[lineKey(item.productId, item.variantId)] !== undefined && (
-            <p className="mt-1 text-end text-xs text-muted-foreground">
+            <p className="mt-1 text-end text-sm text-muted-foreground">
               {tNew('liveNow', {
                 current: String(liveNow[lineKey(item.productId, item.variantId)]),
               })}
