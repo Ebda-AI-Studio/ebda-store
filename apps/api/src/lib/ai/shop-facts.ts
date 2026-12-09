@@ -32,3 +32,24 @@ export async function loadShopFacts(db: unknown, storeId: string): Promise<ShopF
   }
   return { deliversIn: [...countries] };
 }
+
+const PROVIDER_METHODS: Record<string, string[]> = {
+  paymob: ['Visa', 'Mastercard', 'Meeza', 'Mobile wallets', 'valU installments'],
+  kashier: ['Visa', 'Mastercard', 'Mobile wallets'],
+  fawry: ['Pay at Fawry', 'Visa', 'Mastercard'],
+  geidea: ['Visa', 'Mastercard'],
+  instapay: ['InstaPay'],
+  cod: ['Cash on Delivery'],
+};
+
+/** The ways a store really takes payment, as one line. The store FAQ writer and the claims refill read the same line. */
+export function paymentWaysLine(
+  configs: ReadonlyArray<{ provider: string; supportedMethods?: string[] | null }>
+): string {
+  const ways = new Set<string>();
+  for (const cfg of configs) {
+    const own = cfg.supportedMethods?.length ? cfg.supportedMethods : null;
+    for (const m of own ?? PROVIDER_METHODS[cfg.provider] ?? []) ways.add(m);
+  }
+  return ways.size > 0 ? Array.from(ways).join(', ') : 'cash on delivery';
+}

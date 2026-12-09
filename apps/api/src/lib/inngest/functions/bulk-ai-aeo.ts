@@ -28,8 +28,9 @@ import {
   guardList,
   renderShopFacts,
   sourceTextOf,
+  storeFaqClaimContext,
 } from '../../ai/true-facts';
-import { loadShopFacts } from '../../ai/shop-facts';
+import { loadShopFacts, paymentWaysLine } from '../../ai/shop-facts';
 
 const AI_UNAVAILABLE_MESSAGE = 'AI request failed — please try again shortly.';
 
@@ -372,22 +373,7 @@ const bulkAiFaqAeoFn = inngest.createFunction(
             .join(', ')
             .slice(0, 500) || 'none';
 
-        const PROVIDER_METHODS: Record<string, string[]> = {
-          paymob: ['Visa', 'Mastercard', 'Meeza', 'Mobile wallets', 'valU installments'],
-          kashier: ['Visa', 'Mastercard', 'Mobile wallets'],
-          fawry: ['Pay at Fawry', 'Visa', 'Mastercard'],
-          geidea: ['Visa', 'Mastercard'],
-          instapay: ['InstaPay'],
-          cod: ['Cash on Delivery'],
-        };
-        const methodSet = new Set<string>();
-        for (const cfg of paymentConfigs) {
-          const overrides = cfg.supportedMethods?.length ? cfg.supportedMethods : null;
-          const list = overrides ?? PROVIDER_METHODS[cfg.provider] ?? [];
-          for (const m of list) methodSet.add(m);
-        }
-        const paymentMethodsList =
-          methodSet.size > 0 ? Array.from(methodSet).join(', ') : 'cash on delivery';
+        const paymentMethodsList = paymentWaysLine(paymentConfigs);
 
         if (force) {
           await sw.storeFaq.deleteMany({
@@ -463,17 +449,15 @@ No other text, no markdown code fences — pure JSON only.`;
               [f.question, f.questionAr, f.answer, f.answerAr].map(v =>
                 typeof v === 'string' ? v : ''
               ),
-            {
-              facts: shopFacts,
-              sourceText: sourceTextOf(
-                store.name,
-                store.nameAr,
-                store.description,
-                catNames,
-                prodNames,
-                paymentMethodsList
-              ),
-            }
+            storeFaqClaimContext(shopFacts, {
+              storeName: store.name,
+              storeNameAr: store.nameAr,
+              description: store.description,
+              categoryNames: catNames,
+              productNames: prodNames,
+              paymentWays: paymentMethodsList,
+            }),
+            { beforeRetry: () => assertAiQuota({ storeId, bulk: true }) }
           );
           drafted = guarded.items;
         } catch (err) {
@@ -817,7 +801,8 @@ No markdown, no code fences — pure JSON only.`;
                 catNames,
                 prodSample
               ),
-            }
+            },
+            { beforeRetry: () => assertAiQuota({ storeId, bulk: true }) }
           );
           drafted = guarded.items;
         } catch (err) {
@@ -1162,7 +1147,8 @@ const bulkAiMetaAeoFn = inngest.createFunction(
                       ar: typeof out.ar === 'string' ? out.ar : '',
                     };
                   },
-                  { facts: NO_SHOP_FACTS, sourceText: sourceTextOf(s.name, s.description) }
+                  { facts: NO_SHOP_FACTS, sourceText: sourceTextOf(s.name, s.description) },
+                  { beforeRetry: () => assertAiQuota({ storeId, bulk: true }) }
                 );
                 if (
                   typeof parsed.en === 'string' &&
@@ -1174,7 +1160,10 @@ const bulkAiMetaAeoFn = inngest.createFunction(
                     s,
                     {
                       metaDescriptionAeo: parsed.en.trim().slice(0, 160),
-                      metaDescriptionAeoAr: parsed.ar?.trim().slice(0, 160),
+                      // an emptied Arabic text never overwrites the stored one
+                      ...(parsed.ar?.trim()
+                        ? { metaDescriptionAeoAr: parsed.ar.trim().slice(0, 160) }
+                        : {}),
                     },
                     { overwrite: force, job: 'bulk-ai-meta-aeo' }
                   );
@@ -1250,7 +1239,11 @@ const bulkAiMetaAeoFn = inngest.createFunction(
                     storeId,
                     p.id,
                     p,
-                    { metaDescriptionAeo: generated.en, metaDescriptionAeoAr: generated.ar },
+                    {
+                      metaDescriptionAeo: generated.en,
+                      // an emptied Arabic text never overwrites the stored one
+                      ...(generated.ar?.trim() ? { metaDescriptionAeoAr: generated.ar } : {}),
+                    },
                     { overwrite: force }
                   );
                   bFilled++;
@@ -1333,7 +1326,11 @@ const bulkAiMetaAeoFn = inngest.createFunction(
                     ar: typeof out.ar === 'string' ? out.ar : '',
                   };
                 },
-                { facts: NO_SHOP_FACTS, sourceText: sourceTextOf(storeName, c.name, c.description) }
+                {
+                  facts: NO_SHOP_FACTS,
+                  sourceText: sourceTextOf(storeName, c.name, c.description),
+                },
+                { beforeRetry: () => assertAiQuota({ storeId, bulk: true }) }
               );
               if (
                 typeof parsed.en === 'string' &&
@@ -1347,7 +1344,10 @@ const bulkAiMetaAeoFn = inngest.createFunction(
                   c,
                   {
                     metaDescriptionAeo: parsed.en.trim().slice(0, 160),
-                    metaDescriptionAeoAr: parsed.ar?.trim().slice(0, 160),
+                    // an emptied Arabic text never overwrites the stored one
+                    ...(parsed.ar?.trim()
+                      ? { metaDescriptionAeoAr: parsed.ar.trim().slice(0, 160) }
+                      : {}),
                   },
                   { overwrite: force }
                 );

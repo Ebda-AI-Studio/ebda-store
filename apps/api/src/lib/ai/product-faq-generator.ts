@@ -193,7 +193,8 @@ export async function generateProductFaqs(
           )
           .join(' ')
       ),
-    }
+    },
+    { beforeRetry: () => assertAiQuota({ storeId: input.storeId, bulk: input.bulk === true }) }
   );
 
   // Deterministic grounding guard — drop any FAQ whose answer states a

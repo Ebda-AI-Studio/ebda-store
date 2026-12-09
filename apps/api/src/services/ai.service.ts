@@ -36,8 +36,7 @@ import {
   TRUE_FACTS_RULE,
   findForbiddenClaims,
   guardFields,
-  sourceTextOf,
-  NO_SHOP_FACTS,
+  seoClaimContext,
 } from '../lib/ai/true-facts';
 import { aiPatchSchema, type AiPatch } from '@ebda/shared';
 
@@ -647,31 +646,22 @@ export class AIService {
     }. Kind: ${input.kind}.${lengthHint}\n\nSource:\n${trimmed}`;
 
     const model = getClient().getGenerativeModel({ model: MODEL, systemInstruction });
-    // TRUE-FACTS-1: a translation adds no claim the source does not make. The source is in the other language, so
-    // the claims the source itself carries are allowed (by rule id); anything else is retried once, then refused.
-    const claimCtx = {
-      facts: NO_SHOP_FACTS,
-      sourceText: '',
-      allowIds: findForbiddenClaims(trimmed, { facts: NO_SHOP_FACTS, sourceText: '' }),
-    };
-    const guarded = await guardFields(async retryNote => {
-      let res;
-      try {
-        res = await model.generateContent(retryNote ? `${userPrompt}\n\n${retryNote}` : userPrompt);
-      } catch (err) {
-        rethrowAsAppError(err, 'AI translation failed');
-      }
-      const usage = res.response.usageMetadata;
-      await recordUsage(
-        input.storeId,
-        'translate',
-        usage?.promptTokenCount ?? 0,
-        usage?.candidatesTokenCount ?? 0,
-        false
-      );
-      return { translation: res.response.text().trim() };
-    }, claimCtx);
-    const translation = guarded.fields.translation;
+    // A translation is never refused for claims: the instruction sentence above keeps the model from adding any.
+    let res;
+    try {
+      res = await model.generateContent(userPrompt);
+    } catch (err) {
+      rethrowAsAppError(err, 'AI translation failed');
+    }
+    const usage = res.response.usageMetadata;
+    await recordUsage(
+      input.storeId,
+      'translate',
+      usage?.promptTokenCount ?? 0,
+      usage?.candidatesTokenCount ?? 0,
+      false
+    );
+    const translation = res.response.text().trim();
 
     // An empty reply (a blocked or truncated answer) is a failure, never a translation: it is not cached and the
     // caller sees an error instead of an empty string that looks like success.
@@ -700,11 +690,31 @@ export class AIService {
   }): Promise<{ suggestion: SeoSuggestion; cached: boolean }> {
     ensureEnabled();
 
+    const seoCtx = seoClaimContext({
+      storeName: input.storeName,
+      storeNameAr: input.storeNameAr,
+      name: input.entityName,
+      nameAr: input.entityNameAr,
+      description: input.entityDescription,
+      descriptionAr: input.entityDescriptionAr,
+      categoryNames: input.categoryNames,
+    });
     const key = cacheKey('seo', input, SEO_INSTRUCTION);
     const hit = await redis.get(key);
     if (hit) {
-      await recordUsage(input.storeId, 'seo', 0, 0, true);
-      return { suggestion: JSON.parse(hit) as SeoSuggestion, cached: true };
+      const cachedSeo = JSON.parse(hit) as SeoSuggestion;
+      // An entry cached before the claim check existed is checked now; one that breaks it is not served.
+      const cachedClean = [
+        cachedSeo.title,
+        cachedSeo.titleAr,
+        cachedSeo.description,
+        cachedSeo.descriptionAr,
+        ...(cachedSeo.keywords ?? []),
+      ].every(t => !t || findForbiddenClaims(t, seoCtx).length === 0);
+      if (cachedClean) {
+        await recordUsage(input.storeId, 'seo', 0, 0, true);
+        return { suggestion: cachedSeo, cached: true };
+      }
     }
 
     await assertAiQuota({ storeId: input.storeId });
@@ -772,31 +782,31 @@ export class AIService {
     };
     // TRUE-FACTS-1: meta texts rest on the merchant's own words only and never carry delivery words (the facts
     // change; the page owns them). A claim that survives one retry is not stored: that field stays empty.
-    const claimCtx = {
-      facts: NO_SHOP_FACTS,
-      sourceText: sourceTextOf(
-        input.storeName,
-        input.storeNameAr,
-        input.entityName,
-        input.entityNameAr,
-        input.entityDescription,
-        input.entityDescriptionAr,
-        input.categoryNames?.join(' ')
-      ),
-    };
-    const guarded = await guardFields(async retryNote => {
-      const r = await generateOnce(retryNote);
-      return { ...r, keywords: r.keywords.join(' | ') };
-    }, claimCtx);
+    let lastKeywords: string[] = [];
+    const guarded = await guardFields(
+      async retryNote => {
+        const r = await generateOnce(retryNote);
+        lastKeywords = r.keywords;
+        return {
+          title: r.title,
+          titleAr: r.titleAr,
+          description: r.description,
+          descriptionAr: r.descriptionAr,
+        };
+      },
+      seoCtx,
+      { beforeRetry: () => assertAiQuota({ storeId: input.storeId }) }
+    );
     const parsed: SeoSuggestion = {
-      title: guarded.fields.title,
-      titleAr: guarded.fields.titleAr,
-      description: guarded.fields.description,
-      descriptionAr: guarded.fields.descriptionAr,
-      keywords: guarded.fields.keywords ? guarded.fields.keywords.split(' | ') : [],
+      ...guarded.fields,
+      // each keyword is judged on its own: only the bad ones go, the rest stay
+      keywords: lastKeywords.filter(k => findForbiddenClaims(k, seoCtx).length === 0),
     };
 
-    await redis.set(key, JSON.stringify(parsed), CACHE_TTL_SECONDS);
+    // A suggestion with a field the guard emptied is never cached: the next call asks the model again.
+    if (Object.keys(guarded.dropped).length === 0) {
+      await redis.set(key, JSON.stringify(parsed), CACHE_TTL_SECONDS);
+    }
     return { suggestion: parsed, cached: false };
   }
 

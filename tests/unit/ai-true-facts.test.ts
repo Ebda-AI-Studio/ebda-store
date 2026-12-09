@@ -149,11 +149,9 @@ describe('guardFields: retry once, then drop', () => {
       title: 'Basic tee',
       description: 'Free shipping across Egypt',
     }));
-    const onDrop = vi.fn();
-    const r = await guardFields(gen, ctx, onDrop);
+    const r = await guardFields(gen, ctx);
     expect(gen).toHaveBeenCalledTimes(2);
     expect(r.fields).toEqual({ title: 'Basic tee', description: '' });
     expect(r.dropped).toEqual({ description: expect.arrayContaining(['free-delivery']) });
-    expect(JSON.stringify(onDrop.mock.calls)).not.toMatch(/Free shipping/);
   });
 });

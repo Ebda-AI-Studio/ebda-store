@@ -78,7 +78,7 @@ describe('suggestSeo: claims outside the facts', () => {
     generate.mockResolvedValue(answer(bad));
     const r = await AIService.suggestSeo(input);
     expect(r.suggestion.descriptionAr).toBe('');
-    expect(r.suggestion.keywords).toEqual([]);
+    expect(r.suggestion.keywords).toEqual(['black tee']);
     expect(r.suggestion.title).toBe('Black Tee');
   });
   it('cotton in the merchant description allows cotton in the text', async () => {

@@ -45,9 +45,17 @@ function normalizeClaimText(s: string): string {
 
 const uniq = (a: string[]): string[] => Array.from(new Set(a));
 
-const compile = (w: string): RegExp =>
+// An Arabic word matches as a WORD: not inside another word (مجلد, صوفا, قطرة), but with the usual prefixes
+// (ال و ف ب ل ك and their mixes) and endings (ة ه ي ية ات; folded: ه يه ات). A country takes the prefixes only.
+const AR_LETTER = 'ء-ي';
+const AR_PREFIX = '(?:ال|لل|[وفبلك])*';
+const AR_ENDING = '(?:يه|ات|ه|ي)?';
+const compile = (w: string, country = false): RegExp =>
   /[؀-ۿ]/.test(w)
-    ? new RegExp(normalizeClaimText(w), 'u')
+    ? new RegExp(
+        `(?<![${AR_LETTER}])${AR_PREFIX}(?:${normalizeClaimText(w)})${country ? '' : AR_ENDING}(?![${AR_LETTER}])`,
+        'u'
+      )
     : new RegExp(`(?<![a-z0-9])(?:${w})(?![a-z0-9])`, 'iu');
 
 interface Group {
@@ -95,6 +103,7 @@ const QUALITY = g('quality', [
   'durable',
   'long[- ]lasting',
   'genuine',
+  'original',
   'authentic',
   'first[- ]class',
   'جوده عاليه',
@@ -221,7 +230,10 @@ const REGIONS: Group[] = [
   g('region', ['uk', 'united kingdom', 'britain', 'london', 'بريطانيا'], true),
 ];
 
-const compileGroup = (grp: Group) => ({ ...grp, res: grp.words.map(compile) });
+const compileGroup = (grp: Group) => ({
+  ...grp,
+  res: grp.words.map(w => compile(w, !!grp.country)),
+});
 const SOURCE_GROUPS = [...MATERIAL, QUALITY, ...AUDIENCE, ...OTHER, ...REGIONS].map(compileGroup);
 
 // Delivery vocabulary and the clause modifiers that turn it into a promise.
@@ -232,6 +244,27 @@ const SPEED =
   /(?<![a-z])(?:fast|quick|quickly|rapid|express|same[- ]day|next[- ]day|overnight|speedy|swift|instant|\d+\s*(?:-\s*\d+\s*)?(?:hours?|days?|business days?))(?![a-z])|سريع|بسرعه|نفس اليوم|فوري|خلال|ساعه|ساعات|ايام/u;
 const NATIONWIDE =
   /(?<![a-z])(?:across|all over|throughout|nationwide|countrywide|every governorate|all governorates|anywhere|whole country|everywhere)(?![a-z])|جميع انحاء|كل انحاء|كل المحافظات|جميع المحافظات|لكل مصر|كل مصر|في كل مكان|لكل مكان|اي مكان/u;
+
+// Words with two meanings. A word is a claim only in its claim meaning; the source (and the sentence) decide.
+const CHARGE_CTX =
+  /charg(?:er|ing|e)|battery|batteries|cable|power ?bank|usb|adapter|شاحن|بطاريه|باور|كابل|كيبل|وصله شحن/u;
+const SKIN_CTX = /(?<![a-z])skin(?![a-z])|skincare|بشره|بشرتك|بشرتي/u;
+const DIAMETER_CTX = /diameter|(?<![a-z])dia(?![a-z])|قطره|محيط/u;
+const ARRIVAL_SRC =
+  /new arrivals?|just (?:arrived|landed)|(?<![a-z])arrivals?(?![a-z])|وصل(?:ت|نا)? حديث|وصول(?:ات)? (?:جديد|حديث)/u;
+const ARRIVAL_PHRASE =
+  /وصول(?:ات)?\s*(?:جديد\S*|حديث\S*)|وصل(?:ت|نا|وا)?\s+(?:حديث\S*|جديد\S*)|new arrivals?|just (?:arrived|landed)/gu;
+const QATAR_MEASURE =
+  /بقطر|قطر\s*(?:ال)?\S*\s*(?:\S+\s+)?\d|\d+(?:[.,]\d+)?\s*(?:سم|مم|cm|mm|inch|بوصه)?\s*(?:ب)?قطر/gu;
+
+/** Take the words that only LOOK like a claim out of `t`, using what the source says. Pure; `t` and `src` are normalized. */
+function maskAmbiguous(t: string, src: string, isSource = false): string {
+  let out = t.replace(ARRIVAL_PHRASE, ' ').replace(QATAR_MEASURE, m => m.replace(/قطر/u, ' '));
+  if (!isSource && ARRIVAL_SRC.test(src)) out = out.replace(/وصول(?:ات)?/gu, ' ');
+  if (!isSource && DIAMETER_CTX.test(src)) out = out.replace(/قطر/gu, ' ');
+  if (!isSource && SKIN_CTX.test(src)) out = out.replace(/جلد|جلود/gu, ' ');
+  return out;
+}
 
 interface ClaimContext {
   facts: ShopFacts;
@@ -248,8 +281,10 @@ const inText = (res: RegExp[], t: string) => res.some(r => r.test(t));
  * A claim is allowed when the merchant's own words (`sourceText`) carry the same idea in either language.
  */
 export function findForbiddenClaims(text: string, ctx: ClaimContext): string[] {
-  const t = normalizeClaimText(text);
-  const src = normalizeClaimText(ctx.sourceText);
+  const rawSrc = normalizeClaimText(ctx.sourceText);
+  const t = maskAmbiguous(normalizeClaimText(text), rawSrc);
+  const src = maskAmbiguous(rawSrc, rawSrc, true);
+  const chargeCtx = CHARGE_CTX.test(rawSrc);
   const hits = new Set<string>();
   const deliversIn = ctx.facts.deliversIn.map(normalizeClaimText);
 
@@ -260,10 +295,14 @@ export function findForbiddenClaims(text: string, ctx: ClaimContext): string[] {
     hits.add(grp.id);
   }
 
-  for (const clause of t.split(/[.!?؟;؛,،\n|•]+/u)) {
-    const d = clause.match(DELIVERY);
-    if (!d || src.includes(d[0])) continue;
-    if (ctx.facts.deliversIn.length === 0) {
+  // A clause ends at a full stop, not at a comma: "Delivery, 2-4 days" is one promise. (A dot between digits is no stop.)
+  for (const clause of t.split(/(?<!\d)[.]|[.](?!\d)|[!?؟;؛\n|•]+/u)) {
+    // شحن / charging: a charger, battery or cable in the source (or in the sentence) makes it charging, not shipping.
+    const c = chargeCtx || CHARGE_CTX.test(clause) ? clause.replace(/شحن/gu, ' ') : clause;
+    const d = c.match(DELIVERY);
+    if (!d) continue;
+    // A delivery word in the source allows the word itself, never a promise the source does not make with it.
+    if (!src.includes(d[0]) && ctx.facts.deliversIn.length === 0) {
       hits.add('delivery-no-facts');
       continue;
     }
@@ -273,7 +312,7 @@ export function findForbiddenClaims(text: string, ctx: ClaimContext): string[] {
       ['nationwide', NATIONWIDE],
     ];
     for (const [id, re] of checks) {
-      const m = clause.match(re);
+      const m = c.match(re);
       if (m && !src.includes(m[0])) hits.add(id);
     }
   }
@@ -283,6 +322,92 @@ export function findForbiddenClaims(text: string, ctx: ClaimContext): string[] {
 /** The facts a text may rest on: the merchant's own words. */
 export function sourceTextOf(...parts: Array<string | null | undefined>): string {
   return parts.filter((p): p is string => !!p && p.trim() !== '').join(' \n ');
+}
+
+/**
+ * The ONE place that says which words a stored AI text may rest on. The writers and the refill job both call these,
+ * so what a writer accepts the refill never flags (a second copy of the rules would drift and clear right texts).
+ */
+interface ProductClaimSource {
+  storeName?: string | null;
+  storeNameAr?: string | null;
+  name?: string | null;
+  nameAr?: string | null;
+  description?: string | null;
+  descriptionAr?: string | null;
+  categoryNames?: ReadonlyArray<string | null | undefined>;
+}
+
+const productSourceText = (i: ProductClaimSource): string =>
+  sourceTextOf(
+    i.storeName,
+    i.storeNameAr,
+    i.name,
+    i.nameAr,
+    i.description,
+    i.descriptionAr,
+    (i.categoryNames ?? []).filter(Boolean).join(' ')
+  );
+
+/** Meta title / description (suggestSeo): the store, the entity and its categories; no delivery words at all. */
+export function seoClaimContext(i: ProductClaimSource): ClaimContext {
+  return { facts: NO_SHOP_FACTS, sourceText: productSourceText(i) };
+}
+
+/** Search words: the same source; the audience group is judged by the generator's own invented-attribute filter. */
+export function searchTermsClaimContext(i: ProductClaimSource): ClaimContext {
+  return { facts: NO_SHOP_FACTS, allowIds: ['audience'], sourceText: productSourceText(i) };
+}
+
+/** Store FAQs: the store, its categories and products, the real ways to pay, and the real delivery area. */
+export function storeFaqClaimContext(
+  facts: ShopFacts,
+  i: {
+    storeName?: string | null;
+    storeNameAr?: string | null;
+    description?: string | null;
+    categoryNames?: string;
+    productNames?: string;
+    paymentWays?: string;
+  }
+): ClaimContext {
+  return {
+    facts,
+    sourceText: sourceTextOf(
+      i.storeName,
+      i.storeNameAr,
+      i.description,
+      i.categoryNames,
+      i.productNames,
+      i.paymentWays
+    ),
+  };
+}
+
+interface GuardOpts {
+  /** runs before the ONE retry (a paid call): throw (a quota cap) = no retry, the offending fields are dropped */
+  beforeRetry?: () => Promise<void>;
+}
+
+async function mayRetry(opts: GuardOpts): Promise<boolean> {
+  if (!opts.beforeRetry) return true;
+  try {
+    await opts.beforeRetry();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Thrown when the guard emptied the ONLY text a call was asked for (an alt text). It is not a failure: the caller skips
+ * the item, and nothing retries the step.
+ */
+export class AiTextWithheld extends Error {
+  constructor(message = 'The generated text stated a claim outside the facts and was withheld') {
+    super(message);
+    this.name = 'AiTextWithheld';
+  }
 }
 
 interface GuardResult<T extends Record<string, string>> {
@@ -300,7 +425,7 @@ interface GuardResult<T extends Record<string, string>> {
 export async function guardFields<T extends Record<string, string>>(
   generate: (retryNote?: string) => Promise<T>,
   ctx: ClaimContext,
-  onDrop?: (field: string, ruleIds: string[]) => void
+  opts: GuardOpts = {}
 ): Promise<GuardResult<T>> {
   const check = (f: T): Record<string, string[]> => {
     const out: Record<string, string[]> = {};
@@ -314,7 +439,7 @@ export async function guardFields<T extends Record<string, string>>(
   let fields = await generate();
   let hits = check(fields);
   let retried = false;
-  if (Object.keys(hits).length > 0) {
+  if (Object.keys(hits).length > 0 && (await mayRetry(opts))) {
     retried = true;
     const ids = [...new Set(Object.values(hits).flat())];
     fields = await generate(
@@ -328,7 +453,6 @@ export async function guardFields<T extends Record<string, string>>(
   for (const [k, ids] of Object.entries(hits)) {
     next[k] = '';
     dropped[k] = ids;
-    onDrop?.(k, ids);
   }
   if (Object.keys(dropped).length > 0) {
     logger.warn(
@@ -349,14 +473,15 @@ export async function guardFields<T extends Record<string, string>>(
 export async function guardList<T>(
   generate: (retryNote?: string) => Promise<T[]>,
   textsOf: (item: T) => string[],
-  ctx: ClaimContext
+  ctx: ClaimContext,
+  opts: GuardOpts = {}
 ): Promise<{ items: T[]; dropped: number; retried: boolean }> {
   const hitsOf = (list: T[]): string[][] =>
     list.map(it => [...new Set(textsOf(it).flatMap(t => (t ? findForbiddenClaims(t, ctx) : [])))]);
   let items = await generate();
   let hits = hitsOf(items);
   let retried = false;
-  if (hits.some(h => h.length > 0)) {
+  if (hits.some(h => h.length > 0) && (await mayRetry(opts))) {
     retried = true;
     const ids = [...new Set(hits.flat())];
     items = await generate(
@@ -374,4 +499,13 @@ export async function guardList<T>(
     );
   }
   return { items: kept, dropped, retried };
+}
+
+/**
+ * A text the guard emptied is never written over a value the row already has: leave the empty fields out of the write.
+ */
+export function withoutEmpty<T extends Record<string, string | undefined>>(o: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(o).filter(([, v]) => typeof v === 'string' && v.trim() !== '')
+  ) as Partial<T>;
 }

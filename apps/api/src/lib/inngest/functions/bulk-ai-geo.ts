@@ -272,7 +272,8 @@ Use the exact URL format shown above. Keep the output under 2000 characters. Ret
                   catList,
                   prodList
                 ),
-              }
+              },
+              { beforeRetry: () => assertAiQuota({ storeId, bulk: true }) }
             );
             const text = llms.text;
 
@@ -579,7 +580,8 @@ Example: {"en": "Product X is a...\n• Spec 1\n• Spec 2", "ar": "المنتج
                 {
                   facts: NO_SHOP_FACTS,
                   sourceText: sourceTextOf(storeName, p.name, p.nameAr, p.description),
-                }
+                },
+                { beforeRetry: () => assertAiQuota({ storeId, bulk: true }) }
               );
 
               if (
@@ -593,7 +595,10 @@ Example: {"en": "Product X is a...\n• Spec 1\n• Spec 2", "ar": "المنتج
                   p,
                   {
                     citationCopy: parsed.en.trim().slice(0, 500),
-                    citationCopyAr: parsed.ar?.trim().slice(0, 500),
+                    // an emptied Arabic text never overwrites the stored one
+                    ...(parsed.ar?.trim()
+                      ? { citationCopyAr: parsed.ar.trim().slice(0, 500) }
+                      : {}),
                   },
                   { overwrite: force }
                 );

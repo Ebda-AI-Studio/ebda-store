@@ -152,10 +152,14 @@ export async function generateProductMetaAeo(
     return { en: out.en, ar: typeof out.ar === 'string' ? out.ar : '' };
   };
   // TRUE-FACTS-1: a claim outside the product's own words is retried once; a text that still has one is not stored.
-  const { fields: parsed } = await guardFields(once, {
-    facts: NO_SHOP_FACTS,
-    sourceText: sourceTextOf(input.storeName, input.product.name, input.product.description),
-  });
+  const { fields: parsed } = await guardFields(
+    once,
+    {
+      facts: NO_SHOP_FACTS,
+      sourceText: sourceTextOf(input.storeName, input.product.name, input.product.description),
+    },
+    { beforeRetry: () => assertAiQuota({ storeId: input.storeId, bulk: input.bulk === true }) }
+  );
 
   return {
     en: parsed.en.trim().slice(0, 160),

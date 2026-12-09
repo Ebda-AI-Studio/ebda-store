@@ -13,6 +13,7 @@ import { rethrowAsAppError } from './gemini-errors';
 import { recordUsage } from '../../services/ai.service';
 import { EGYPTIAN_ARABIC_REGISTER } from './arabic-register';
 import { TRUE_FACTS_RULE, NO_SHOP_FACTS, guardFields, sourceTextOf } from './true-facts';
+import { assertAiQuota } from '../ai-quota';
 
 export const EXCERPT_MAX_LENGTH = 300;
 
@@ -92,16 +93,20 @@ export async function generateProductExcerpt(
     return { excerpt: parsed.excerpt, excerptAr: parsed.excerptAr };
   };
   // TRUE-FACTS-1: a claim outside the product's own words is retried once, then the field stays empty.
-  const { fields } = await guardFields(once, {
-    facts: NO_SHOP_FACTS,
-    sourceText: sourceTextOf(
-      input.storeName,
-      input.product.name,
-      input.product.nameAr,
-      input.product.description,
-      input.product.descriptionAr
-    ),
-  });
+  const { fields } = await guardFields(
+    once,
+    {
+      facts: NO_SHOP_FACTS,
+      sourceText: sourceTextOf(
+        input.storeName,
+        input.product.name,
+        input.product.nameAr,
+        input.product.description,
+        input.product.descriptionAr
+      ),
+    },
+    { beforeRetry: () => assertAiQuota({ storeId: input.storeId }) }
+  );
   const parsed = fields;
 
   return {

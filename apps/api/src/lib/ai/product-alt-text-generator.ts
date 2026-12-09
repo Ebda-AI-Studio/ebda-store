@@ -15,7 +15,8 @@ import { geminiInlineImage } from './gemini-image';
 import { safeFetchImage } from '../safe-fetch';
 import { rethrowAsAppError } from './gemini-errors';
 import { recordUsage } from '../../services/ai.service';
-import { NO_SHOP_FACTS, guardFields, sourceTextOf } from './true-facts';
+import { NO_SHOP_FACTS, AiTextWithheld, guardFields, sourceTextOf } from './true-facts';
+import { assertAiQuota } from '../ai-quota';
 
 export const ALT_TEXT_MAX_LENGTH = 160;
 
@@ -102,16 +103,20 @@ Rules:
   };
   // TRUE-FACTS-1: a picture cannot show a material, grade or audience: a claim outside the product name is retried
   // once, then the alt text is not stored (the image keeps no alt text; the product name stands in on the page).
-  const { fields } = await guardFields(once, {
-    facts: NO_SHOP_FACTS,
-    sourceText: sourceTextOf(product.name, product.nameAr),
-  });
+  const { fields, dropped } = await guardFields(
+    once,
+    {
+      facts: NO_SHOP_FACTS,
+      sourceText: sourceTextOf(product.name, product.nameAr),
+    },
+    { beforeRetry: () => assertAiQuota({ storeId: input.storeId }) }
+  );
   const alt = fields.alt;
 
+  // A claim the guard withheld is a skip for the caller, not a failure to retry.
+  if (!alt && dropped.alt) throw new AiTextWithheld();
   if (!alt) {
-    throw new Error(
-      'AI returned an empty alt-text response (or one that stated a claim outside the facts)'
-    );
+    throw new Error('AI returned an empty alt-text response');
   }
 
   return alt.slice(0, ALT_TEXT_MAX_LENGTH);
