@@ -900,6 +900,11 @@ export function BuilderEditor({
       chromeEdit={{
         chrome: b.doc.chrome,
         liveVersion: b.publishedRev,
+        // A footer contact switch is a theme flag in the draft, saved at once so the canvas redraws.
+        onTheme: patch => {
+          b.replaceDocument({ ...b.doc!, theme: { ...b.doc!.theme, ...patch } as DraftTheme });
+          void b.saveDraftNow();
+        },
         // Header / footer links ride the draft document (autosave) and go
         // live only on Publish. Each edit carries one key; merge it into the
         // LATEST document so quick edits to different lists never drop each other.

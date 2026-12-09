@@ -20,7 +20,10 @@ vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
 vi.mock('@/i18n/useT', () => ({
   useT: () => (k: string) => k,
 }));
-vi.mock('@/hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
+vi.mock('@/hooks/useConfirm', () => ({
+  useConfirm: () => async () => true,
+  requestConfirm: vi.fn(async () => true),
+}));
 vi.mock('../../../../../../hooks/useFeatures', () => ({
   useFeatures: () => ({ isEnabled: () => true, isLoading: false }),
 }));

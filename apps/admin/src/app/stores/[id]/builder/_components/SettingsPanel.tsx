@@ -80,6 +80,8 @@ interface Props {
     chrome: DraftChrome | undefined;
     liveVersion: number | null;
     onChange: (patch: DraftChrome) => void;
+    /** One footer contact switch (a theme flag) into the draft. */
+    onTheme?: (patch: Record<string, boolean>) => void;
   };
 }
 
@@ -291,6 +293,8 @@ export function SettingsPanel({
               chrome={chromeEdit.chrome}
               liveVersion={chromeEdit.liveVersion}
               onChange={chromeEdit.onChange}
+              theme={theme as Record<string, unknown> | undefined}
+              onTheme={chromeEdit.onTheme}
             />
           )}
         {!block &&

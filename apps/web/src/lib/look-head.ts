@@ -26,7 +26,7 @@ export function primaryFontFile(family: string): string | null {
  */
 export function lookHead(
   lookId: string | null | undefined,
-  theme?: { headingFont?: unknown; bodyFont?: unknown } | null
+  theme?: { headingFont?: unknown; bodyFont?: unknown; fontFamily?: unknown } | null
 ): {
   dataLook: string;
   fontsHref: string;

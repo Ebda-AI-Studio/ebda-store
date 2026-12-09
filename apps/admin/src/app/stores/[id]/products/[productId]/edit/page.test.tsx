@@ -72,7 +72,10 @@ vi.mock('../../../../../../components/ImageUpload', async () => {
 vi.mock('../../../../../../lib/auth', () => ({ useAuth: () => ({ isAuthenticated: true }) }));
 vi.mock('../../../../../../lib/api', () => api);
 vi.mock('@/lib/api', () => api);
-vi.mock('@/hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
+vi.mock('@/hooks/useConfirm', () => ({
+  useConfirm: () => async () => true,
+  requestConfirm: vi.fn(async () => true),
+}));
 vi.mock('@/lib/flash-toast', () => ({ queueFlashToast: vi.fn() }));
 vi.mock('@/components/SearchTermsField', () => ({ SearchTermsField: () => null }));
 vi.mock('@/components/RowActions', () => ({ RowActions: () => null }));

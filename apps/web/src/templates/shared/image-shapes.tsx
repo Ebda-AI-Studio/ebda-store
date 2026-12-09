@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext } from 'react';
+import React, { createContext, useContext, useMemo } from 'react';
 import {
   productPhotoAspect,
   categoryPhotoAspect,
@@ -41,7 +41,11 @@ export function ImageShapesProvider({
   value: ImageShapes;
   children: React.ReactNode;
 }) {
-  return <ImageShapesContext.Provider value={value}>{children}</ImageShapesContext.Provider>;
+  // A new object on every render of the page would redraw every memoized card at each keystroke in the
+  // editor preview: the context value changes only when a shape does.
+  const { product, category } = value;
+  const stable = useMemo(() => ({ product, category }), [product, category]);
+  return <ImageShapesContext.Provider value={stable}>{children}</ImageShapesContext.Provider>;
 }
 
 const NO_CHOICE: ImageShapes = { product: '', category: '' };
@@ -58,7 +62,8 @@ function useStoreIfAny(): ReturnType<typeof useStore> | null {
 export function useImageShapes(): ImageShapes {
   const draft = useContext(ImageShapesContext);
   const ctx = useStoreIfAny();
-  if (draft) return draft;
-  if (!ctx) return NO_CHOICE;
-  return resolveImageShapes(ctx.layout?.sizing, ctx.store?.template);
+  const shapes =
+    draft ?? (ctx ? resolveImageShapes(ctx.layout?.sizing, ctx.store?.template) : NO_CHOICE);
+  const { product, category } = shapes;
+  return useMemo(() => ({ product, category }), [product, category]);
 }

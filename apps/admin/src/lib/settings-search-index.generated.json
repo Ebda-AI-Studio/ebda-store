@@ -1867,6 +1867,19 @@
     "pageAr": "المحرر"
   },
   {
+    "id": "builder.footer-contacts",
+    "kind": "setting",
+    "route": "/builder",
+    "access": "staff",
+    "en": "Contacts in the footer",
+    "ar": "وسائل التواصل في الفوتر",
+    "synEn": "footer contacts email phone whatsapp number social icons show hide duplicate",
+    "synAr": "اتصال التذييل ايميل تليفون واتساب رقم ايقونات التواصل اظهار اخفاء تكرار",
+    "query": "select=footer",
+    "pageEn": "Editor",
+    "pageAr": "المحرر"
+  },
+  {
     "id": "builder.page-settings",
     "kind": "setting",
     "route": "/builder",
