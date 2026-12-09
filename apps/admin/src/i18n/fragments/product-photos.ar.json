@@ -1,0 +1,28 @@
+{
+  "components": {
+    "imageUpload": {
+      "retry": "جرّب تاني",
+      "dismiss": "شيل",
+      "waiting": "مستني دوره في الرفع…"
+    }
+  },
+  "products": {
+    "edit": {
+      "photosUploading": "الصور لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ.",
+      "photosFailedObject": "تحفظ من غير الصور اللي ما اترفعتش؟",
+      "photosFailedConsequence": "{count} صور ما اترفعتش. المنتج هيتحفظ من غيرها.",
+      "photosFailedConfirm": "احفظ من غيرها"
+    },
+    "new": {
+      "photosUploading": "الصور لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ.",
+      "photosFailedObject": "تعمل المنتج من غير الصور اللي ما اترفعتش؟",
+      "photosFailedConsequence": "{count} صور ما اترفعتش. المنتج هيتعمل من غيرها.",
+      "photosFailedConfirm": "اعمله من غيرها"
+    }
+  },
+  "categories": {
+    "form": {
+      "photoUploading": "الصورة لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ."
+    }
+  }
+}

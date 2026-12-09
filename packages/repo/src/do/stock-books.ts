@@ -1072,6 +1072,15 @@ export function bulkSetInventory(db: SyncSql, storeId: string, a: Args) {
         : fail('BAD_ARGS', 'type');
   const reason = optStr(a.reason, 'reason') ?? 'Bulk inventory update';
   const createdBy = optStr(a.userId, 'userId', 128);
+  // `expected` (mode 'set' only) = the stock the caller saw: a COMPARE. Written only while the stock still is that number; if it
+  // already is the typed number (the same save twice) nothing is written; otherwise the product is a conflict with its LIVE stock.
+  const expected =
+    a.expected === undefined
+      ? null
+      : mode === 'set' && typeof a.expected === 'number' && Number.isInteger(a.expected)
+        ? (a.expected as number)
+        : fail('BAD_ARGS', 'expected');
+  const conflicts: Array<{ productId: string; current: number }> = [];
   const now = Date.now();
   const rows = productIds.length
     ? db.all(
@@ -1083,6 +1092,11 @@ export function bulkSetInventory(db: SyncSql, storeId: string, a: Args) {
   for (const r of rows) {
     const next = mode === 'set' ? Math.max(0, value) : Math.max(0, (r.inventory as number) + value);
     if (next > INT4_MAX) fail('BAD_ARGS', 'stock overflow');
+    if (expected !== null && (r.inventory as number) !== expected) {
+      if ((r.inventory as number) !== next)
+        conflicts.push({ productId: r.id as string, current: r.inventory as number });
+      continue;
+    }
     db.run('UPDATE products SET inventory = ?, updated_at = ? WHERE id = ? AND store_id = ?', [
       next,
       now,
@@ -1102,7 +1116,9 @@ export function bulkSetInventory(db: SyncSql, storeId: string, a: Args) {
         createdBy,
       });
   }
-  return { updated: rows.length };
+  return expected === null
+    ? { updated: rows.length }
+    : { updated: rows.length - conflicts.length, conflicts };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

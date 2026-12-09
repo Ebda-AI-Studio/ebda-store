@@ -932,7 +932,9 @@
         "metaTitleGroup": "عنوان جوجل",
         "metaDescriptionGroup": "وصف جوجل",
         "aeoGroup": "وصف AEO",
-        "nameRequired": "اكتب اسم المنتج."
+        "nameRequired": "اكتب اسم المنتج.",
+        "quantityInvalid": "الكمية لازم تكون رقم صحيح، زي 12.",
+        "quantityFromSizes": "مجموع المقاسات"
       },
       "statusOptions": {
         "draft": "مسودة",
@@ -1075,7 +1077,47 @@
         "seoEmpty": "لسه فاضي"
       },
       "loadFailedTitle": "ما قدرناش نفتح المنتج",
-      "retry": "جرّب تاني"
+      "retry": "جرّب تاني",
+      "photosUploading": "الصور لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ.",
+      "photosFailedObject": "تحفظ من غير الصور اللي ما اترفعتش؟",
+      "photosFailedConsequence": "{count} صور ما اترفعتش. المنتج هيتحفظ من غيرها.",
+      "photosFailedConfirm": "احفظ من غيرها",
+      "sizes": {
+        "title": "المقاسات والاختيارات",
+        "summary": "{count} مقاسات · {stock} في المخزون",
+        "loadFailed": "ما قدرناش نحمّل المقاسات. حدّث الصفحة وجرّب تاني.",
+        "samePrice": "نفس السعر لكل المقاسات",
+        "samePriceNote": "كل المقاسات بتتباع بالسعر اللي فوق. غيّر السعر ده بس وكل المقاسات هتمشي عليه لما تحفظ.",
+        "differentNote": "المقاسات ليها أسعار مختلفة: من {min} لحد {max}. غيّر كل واحد من تحت، أو علّم على المربع عشان كلهم ياخدوا السعر اللي فوق.",
+        "colPrice": "السعر",
+        "colStock": "في المخزون",
+        "priceFor": "سعر {name}",
+        "stockFor": "مخزون {name}",
+        "totalStock": "إجمالي المخزون: {count}. ده مجموع المقاسات.",
+        "orderTitle": "ترتيب {name}",
+        "orderHint": "المتجر والسلة والفلاتر بيعرضوها بالترتيب ده. استخدم الأسهم أو اسحب.",
+        "moveUp": "حرّك {name} لفوق",
+        "moveDown": "حرّك {name} لتحت",
+        "moved": "{name} بقى رقم {position} من {total}",
+        "fullPage": "صور وألوان وباركود كل مقاس",
+        "fullPageHint": "تقدر تضيف مقاسات أو تشيلها من هناك كمان.",
+        "priceInvalid": "اكتب سعر {name} (رقم، صفر أو أكتر).",
+        "stockInvalid": "اكتب مخزون {name} كرقم صحيح.",
+        "saveFailed": "المقاسات ما اتحفظتش: {message}",
+        "stockChanged": "مخزون {names} اتغير من ساعة ما فتحت الصفحة (يمكن بيع؟). الرقم الحالي ظاهر جنب رقمك: خلّي رقمك أو استخدم الحالي، وبعدها احفظ تاني.",
+        "off": "مقفول",
+        "conflictNow": "المخزون دلوقتي: {count}",
+        "keepMine": "خلّي رقمي",
+        "useCurrent": "استخدم الرقم الحالي",
+        "notReady": "المقاسات لسه بتتحمّل. استنى لحظة واضغط حفظ تاني.",
+        "notSavedNames": "المقاسات دي ما اتحفظتش: {names}. أرقامها لسه في الخانات.",
+        "savedNames": "اتحفظ: {names}.",
+        "orderNotSaved": "ترتيب {name} ما اتحفظش: {message}",
+        "productSavedSizesNot": "المنتج اتحفظ، لكن المقاسات لأ. {detail}",
+        "productStockChanged": "المخزون بقى {current} من ساعة ما فتحت الصفحة (يمكن بيع؟). مفيش حاجة اتحفظت. رقمك {typed} لسه في الخانة: احفظ تاني عشان يتطبق، أو غيّره.",
+        "compareAtCleared": "السعر القديم (المشطوب) هيتشال لما تحفظ، لأن السعر بيتغير.",
+        "followsProductPrice": "ماشي على سعر المنتج ({price})."
+      }
     },
     "recommendations": {
       "loading": "جارٍ التحميل...",
@@ -1292,7 +1334,11 @@
       },
       "toast": {
         "created": "اتضاف المنتج"
-      }
+      },
+      "photosUploading": "الصور لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ.",
+      "photosFailedObject": "تعمل المنتج من غير الصور اللي ما اترفعتش؟",
+      "photosFailedConsequence": "{count} صور ما اترفعتش. المنتج هيتعمل من غيرها.",
+      "photosFailedConfirm": "اعمله من غيرها"
     },
     "newArrivalsOrder": {
       "title": "ترتيب الوصول الجديد",
@@ -6398,7 +6444,8 @@
       "metaDescriptionArLabel": "وصف السيو بالعربية ({count}/160)",
       "aeoIntro": "<b>AEO</b> — محتوى حواري لمحركات الإجابة بالذكاء الاصطناعي. بيتملى تلقائيًا عن طريق عملية AEO، وتقدر تعدّله من هنا.",
       "aeoMetaEnLabel": "نص AEO إنجليزي ({count}/160)",
-      "aeoMetaArLabel": "نص AEO عربي ({count}/160)"
+      "aeoMetaArLabel": "نص AEO عربي ({count}/160)",
+      "photoUploading": "الصورة لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ."
     },
     "table": {
       "label": "الفئات",
@@ -6945,7 +6992,10 @@
         "refusedSize": "أكبر من 10 ميجابايت، وما اترفعتش: {files}",
         "filesNotUploaded": "ما اترفعش: {files} ({reason})"
       },
-      "imageAlt": "صورة {index}"
+      "imageAlt": "صورة {index}",
+      "retry": "جرّب تاني",
+      "dismiss": "شيل",
+      "waiting": "مستني دوره في الرفع…"
     },
     "adminLayout": {
       "navDashboard": "لوحة التحكم",

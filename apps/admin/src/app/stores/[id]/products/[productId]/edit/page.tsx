@@ -41,10 +41,11 @@ import { MultiImageUpload } from '../../../../../../components/ImageUpload';
 import { AITranslateMissingButton } from '../../../../../../components/AITranslateMissingButton';
 import { useAuth } from '../../../../../../lib/auth';
 import { apiGet, apiPost, apiPut, apiDelete } from '../../../../../../lib/api';
-import { productTextFields } from '../../../../../../lib/product-payload';
+import { parentStockField, productTextFields } from '../../../../../../lib/product-payload';
 import { sanitizeReturnTo, returnToShowing } from '../../../../../../lib/return-to';
 import { EditSidebar } from './_components/EditSidebar';
 import { ProductFaqSection, type ProductFaqSectionHandle } from './_components/ProductFaqSection';
+import { SizesAndOptionsCard, type SizesCardHandle } from './_components/SizesAndOptionsCard';
 import { AiFieldBadge } from './_components/AiFieldBadge';
 import { ReplaceHistory } from '../../../../../../components/ai/ReplaceHistory';
 import { BalanceDescriptionButton } from './_components/BalanceDescriptionButton';
@@ -91,6 +92,8 @@ interface Product {
   discountValue?: number | null;
   sku?: string;
   inventory: number;
+  /** The product has sizes: its stock lives on them and this page never writes the parent column. */
+  hasVariants?: boolean;
   lowStockThreshold?: number;
   /** Made-to-order business days; null = ready to ship. */
   leadTimeDays?: number | null;
@@ -121,6 +124,44 @@ interface Category {
   nameAr?: string;
 }
 
+/**
+ * The price and discount columns a save writes, from the regular price and the discount fields: the price AFTER the discount
+ * (what the shop charges), the old price to strike through, and the discount as the API stores it. `null` clears a column.
+ */
+function deriveDiscountedPrice(
+  regularPriceFils: number,
+  discountType: DiscountTypeUI,
+  discountValue: string
+) {
+  let finalPrice = regularPriceFils;
+  let finalCompareAtPrice: number | null = null;
+  let apiDiscountType: 'percentage' | 'fixed' | null = null;
+  let apiDiscountValue: number | null = null;
+  if (discountType !== 'none' && discountValue !== '') {
+    if (discountType === 'percentage') {
+      const pct = parseFloat(discountValue);
+      if (Number.isFinite(pct) && pct > 0) {
+        const basisPoints = Math.round(pct * 100);
+        const result = applyDiscount(regularPriceFils, 'percentage', basisPoints);
+        finalPrice = result.price;
+        finalCompareAtPrice = result.compareAtPrice;
+        apiDiscountType = 'percentage';
+        apiDiscountValue = basisPoints;
+      }
+    } else {
+      const fixedFils = roundToMinor(parseFloat(discountValue));
+      if (Number.isFinite(fixedFils) && fixedFils > 0) {
+        const result = applyDiscount(regularPriceFils, 'fixed', fixedFils);
+        finalPrice = result.price;
+        finalCompareAtPrice = result.compareAtPrice;
+        apiDiscountType = 'fixed';
+        apiDiscountValue = fixedFils;
+      }
+    }
+  }
+  return { finalPrice, finalCompareAtPrice, apiDiscountType, apiDiscountValue };
+}
+
 export default function EditProductPage() {
   const params = useParams();
   const router = useRouter();
@@ -130,6 +171,7 @@ export default function EditProductPage() {
   const productId = params?.productId as string;
   const t = useT('products.edit');
   const tSections = useT('products.edit.sections');
+  const tSizes = useT('products.edit.sizes');
   const tFields = useT('products.edit.fields');
   const tFacts = useT('products.edit.facts');
   const tFulfil = useT('products.edit.fulfilment');
@@ -204,6 +246,7 @@ export default function EditProductPage() {
   const primaryLang = primaryContentLang({ settings: storeSettings }, locale);
   const { open: sectionOpen, setSectionOpen, applyDefaults, reveal } = useProductSections();
   const defaultsAppliedFor = useRef<string | null>(null);
+  const formHydratedFor = useRef<string | null>(null);
   const tSummary = useT('products.edit.summary');
   const tBf = useT('components.bilingualField');
   const tGold = useT('goldRates.card');
@@ -275,6 +318,15 @@ export default function EditProductPage() {
   // draft-endpoint call + review-before-save UX via an imperative handle
   // instead of duplicating the FAQ save/draft logic here.
   const faqSectionRef = useRef<ProductFaqSectionHandle>(null);
+  // The sizes card saves its own rows (price, stock, order) through this handle, inside this page's one Save.
+  const sizesRef = useRef<SizesCardHandle>(null);
+  const [sizesDirty, setSizesDirty] = useState(false);
+  // The stock of a product without sizes as the merchant SAW it: a change is sent against it (and only when it changed).
+  const [seenInventory, setSeenInventory] = useState(0);
+  const [photosFailed, setPhotosFailed] = useState(0);
+  // A photo still uploading is not in `images` yet: Save says so instead of leaving it out, silently.
+  const [photosBusy, setPhotosBusy] = useState(false);
+  const [sizesSummary, setSizesSummary] = useState<{ count: number; stock: number } | null>(null);
 
   const statuses = useMemo(
     () => [
@@ -290,7 +342,8 @@ export default function EditProductPage() {
       if (!isAuthenticated || !storeId || !productId) return;
 
       try {
-        setLoading(true);
+        // A re-run for a product already on screen refreshes quietly: the skeleton would unmount the form (and any upload).
+        if (formHydratedFor.current !== productId) setLoading(true);
         setNotFound(false);
         setError(null);
 
@@ -342,6 +395,11 @@ export default function EditProductPage() {
         }
         setProduct(p);
         setAiSources(((p as Product).aiFieldSources as Record<string, 'ai' | 'human'>) ?? {});
+        // The form is filled from the server ONCE per product. This effect runs again when `t` changes; a second fill would
+        // put the older server copy over what the merchant has changed since (photos chosen, texts, status).
+        if (formHydratedFor.current === p.id) return;
+        formHydratedFor.current = p.id;
+        setSeenInventory(p.inventory ?? 0);
 
         if (p.images?.length) {
           setImages(
@@ -442,7 +500,15 @@ export default function EditProductPage() {
   useEffect(() => {
     if (!loading && product && baseline === null) setBaseline(snapshot);
   }, [loading, product, baseline, snapshot]);
-  const dirty = baseline !== null && snapshot !== baseline;
+  // The sizes card follows the price the shop CHARGES (after a discount), not the regular price typed above it.
+  const effectivePriceMajor = useMemo(() => {
+    const n = parseFloat(formData.price);
+    if (!Number.isFinite(n) || n < 0) return formData.price;
+    return minorToDecimalString(
+      deriveDiscountedPrice(roundToMinor(n), discountType, discountValue).finalPrice
+    );
+  }, [formData.price, discountType, discountValue]);
+  const dirty = (baseline !== null && snapshot !== baseline) || sizesDirty;
   const resetForm = useCallback(() => {
     if (baseline === null) return;
     const [f, dt, dv, im, fa, pe] = JSON.parse(baseline);
@@ -592,6 +658,23 @@ export default function EditProductPage() {
 
     setError(null);
     setNameError(null);
+    if (photosBusy) {
+      setError(t('photosUploading'));
+      reveal('media');
+      return;
+    }
+    // A photo that failed to upload is not in the list: ask before saving without it.
+    if (photosFailed > 0) {
+      const ok = await askConfirm({
+        object: t('photosFailedObject'),
+        consequence: t('photosFailedConsequence', { count: photosFailed }),
+        confirmLabel: t('photosFailedConfirm'),
+      });
+      if (!ok) {
+        reveal('media');
+        return;
+      }
+    }
     // A refused save names the problem AND opens the card it lives in (B7.4): a closed section never hides it.
     const refuse = (section: SectionId, message: string) => {
       setError(message);
@@ -647,34 +730,35 @@ export default function EditProductPage() {
         : null;
 
       // Derive price + compareAtPrice from the discount input.
-      let finalPrice = regularPriceFils;
-      // Use `null` to explicitly clear an existing compare-at-price when
-      // no discount is set (Prisma needs null not undefined to clear the column).
-      let finalCompareAtPrice: number | null = null;
-      let apiDiscountType: 'percentage' | 'fixed' | null = null;
-      let apiDiscountValue: number | null = null;
+      const { finalPrice, finalCompareAtPrice, apiDiscountType, apiDiscountValue } =
+        deriveDiscountedPrice(regularPriceFils, discountType, discountValue);
 
-      if (discountType !== 'none' && discountValue !== '') {
-        if (discountType === 'percentage') {
-          const pct = parseFloat(discountValue);
-          if (Number.isFinite(pct) && pct > 0) {
-            const basisPoints = Math.round(pct * 100);
-            const result = applyDiscount(regularPriceFils, 'percentage', basisPoints);
-            finalPrice = result.price;
-            finalCompareAtPrice = result.compareAtPrice;
-            apiDiscountType = 'percentage';
-            apiDiscountValue = basisPoints;
-          }
-        } else {
-          const fixedFils = roundToMinor(parseFloat(discountValue));
-          if (Number.isFinite(fixedFils) && fixedFils > 0) {
-            const result = applyDiscount(regularPriceFils, 'fixed', fixedFils);
-            finalPrice = result.price;
-            finalCompareAtPrice = result.compareAtPrice;
-            apiDiscountType = 'fixed';
-            apiDiscountValue = fixedFils;
-          }
-        }
+      // Sizes that cannot be saved (a missing price, a stock that is not a number) are refused BEFORE anything is written.
+      const sizesProblem = sizesRef.current?.validate();
+      if (sizesProblem) {
+        setError(sizesProblem);
+        reveal('sizes');
+        setSaving(false);
+        return;
+      }
+      // A product with sizes whose sizes did not load is not saved: its prices and stock would go unchecked, and the page
+      // would say "saved".
+      if (product.hasVariants && sizesRef.current?.status() !== 'ready') {
+        setError(tSizes(sizesRef.current?.status() === 'failed' ? 'loadFailed' : 'notReady'));
+        reveal('sizes');
+        setSaving(false);
+        return;
+      }
+      // Whether the product has sizes is read from the sizes as they are NOW (the card is ready here, or the product has none):
+      // a flag loaded earlier goes stale when the last size is deleted.
+      const hasSizes = !!sizesSummary;
+      // Stock of a product WITHOUT sizes: sent only when the merchant changed it, with the number they saw.
+      const stockField = parentStockField(hasSizes, formData.inventory, seenInventory);
+      // Never say "saved" over a stock that was typed and is not going out.
+      if (stockField.invalid) {
+        refuse('inventory', tFields('quantityInvalid'));
+        setSaving(false);
+        return;
       }
 
       const body: Record<string, unknown> = {
@@ -701,7 +785,9 @@ export default function EditProductPage() {
               discountValue: apiDiscountValue,
             }),
         costPrice: costPriceInFils,
-        inventory: formData.inventory ? parseInt(formData.inventory, 10) : 0,
+        // A product with sizes keeps its stock on the sizes (the quantity shown is their sum): never write the parent column.
+        // Without sizes the stock is sent only when the merchant changed it, as a change against the number they saw.
+        ...stockField.fields,
         // Only send when filled so an empty field doesn't clobber the existing
         // threshold with 0. The API leaves it untouched when omitted.
         ...(formData.lowStockThreshold !== ''
@@ -737,7 +823,30 @@ export default function EditProductPage() {
       );
 
       if (apiError) {
-        setError(apiError.message);
+        // The stock moved (a sale) since the page opened: nothing was saved. The live number becomes the base, so the next
+        // Save compares against it; the merchant's typed number stays in the field.
+        const live = (apiError.details as { current?: unknown } | undefined)?.current;
+        if (apiError.code === 'STOCK_CHANGED' && typeof live === 'number') {
+          setSeenInventory(live);
+          setError(
+            tSizes('productStockChanged', {
+              current: live,
+              typed: stockField.fields.inventory ?? 0,
+            })
+          );
+          reveal('inventory');
+        } else {
+          setError(apiError.message);
+        }
+        setSaving(false);
+        return;
+      }
+
+      // The product is saved; the sizes follow (the product first: a refused product never touches a size).
+      const sizesResult = await sizesRef.current?.save({ priceMinor: finalPrice });
+      if (sizesResult && !sizesResult.ok) {
+        setError(tSizes('productSavedSizesNot', { detail: sizesResult.message }));
+        reveal('sizes');
         setSaving(false);
         return;
       }
@@ -1140,6 +1249,9 @@ export default function EditProductPage() {
                 <MultiImageUpload
                   values={images}
                   onChange={setImages}
+                  onBusyChange={setPhotosBusy}
+                  onFailedChange={setPhotosFailed}
+                  disabled={saving}
                   folder="products"
                   storeId={storeId}
                   label={tFields('mediaHint')}
@@ -1284,6 +1396,17 @@ export default function EditProductPage() {
               </>
             )}
 
+            <SizesAndOptionsCard
+              ref={sizesRef}
+              storeId={storeId}
+              productId={productId}
+              priceMajor={effectivePriceMajor}
+              goldPriced={product?.pricingMode === 'gold_rate'}
+              onDirtyChange={setSizesDirty}
+              onSummary={setSizesSummary}
+              wrap={(body, summary) => section('sizes', tSizes('title'), summary, body)}
+            />
+
             {section(
               'inventory',
               tSections('inventory'),
@@ -1296,9 +1419,14 @@ export default function EditProductPage() {
                   placeholder={tFields('skuPlaceholder')}
                 />
                 <Input
-                  label={tFields('quantity')}
+                  label={
+                    sizesSummary
+                      ? `${tFields('quantity')} (${tFields('quantityFromSizes')})`
+                      : tFields('quantity')
+                  }
                   type="number"
-                  value={formData.inventory}
+                  value={sizesSummary ? String(sizesSummary.stock) : formData.inventory}
+                  readOnly={!!sizesSummary}
                   onChange={e => updateField('inventory', e.target.value)}
                   placeholder={tFields('quantityPlaceholder')}
                 />
