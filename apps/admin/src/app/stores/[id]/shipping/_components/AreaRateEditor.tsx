@@ -21,6 +21,7 @@ import {
   getIncompleteNewRows,
   hasBadAmount,
   hasIgnoredFreeOver,
+  hasPrice,
   isActiveWithoutFee,
   isFreeFee,
   isUntouchedNewArea,
@@ -761,10 +762,51 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
   function feeCount(govEn: string): number {
     const gov = EGYPT_GOVERNORATES.find(g => g.en === govEn);
     if (!gov) return 0;
-    return gov.areas.filter(area => {
-      const row = areaState[rowKey(govEn, area.en)];
-      return row && (row.isActive || majorToMinor(row.feeMajor) > 0);
+    // The areas delivered to: an area that only has a price typed is not one.
+    return gov.areas.filter(area => areaState[rowKey(govEn, area.en)]?.isActive).length;
+  }
+
+  /** Areas of a governorate that are off and have no price: the switch never turns these on. */
+  function unpricedOffCount(govEn: string): number {
+    const gov = EGYPT_GOVERNORATES.find(g => g.en === govEn);
+    if (!gov) return 0;
+    const own = gov.areas.filter(a => {
+      const row = areaState[rowKey(govEn, a.en)];
+      return !row?.isActive && (row?.feeMajor ?? '').trim() === '';
     }).length;
+    const custom = customAreasForEgyptGov(govEn).filter(
+      ({ row }) => !row.isActive && row.feeMajor.trim() === ''
+    ).length;
+    return own + custom;
+  }
+
+  /**
+   * One switch per governorate: off = every area off (typed prices stay); on = the areas that have
+   * a price (a written 0 is a price: free delivery) go on, an area without one stays off.
+   */
+  function setGovernorateAll(govEn: string, on: boolean) {
+    const gov = EGYPT_GOVERNORATES.find(g => g.en === govEn);
+    if (!gov) return;
+    setAreaState(prev => {
+      const next = { ...prev };
+      for (const area of gov.areas) {
+        const k = rowKey(gov.en, area.en);
+        const row = next[k] ?? { isActive: false, feeMajor: '', thresholdMajor: '' };
+        next[k] = { ...row, isActive: on ? hasPrice(row.feeMajor) : false };
+      }
+      return next;
+    });
+    setCustomRows(prev =>
+      prev.map(r =>
+        r.country === REGION.countryName.en && r.governorate === govEn
+          ? { ...r, isActive: on ? hasPrice(r.feeMajor) : false }
+          : r
+      )
+    );
+  }
+
+  function governorateHasOnArea(govEn: string): boolean {
+    return feeCount(govEn) > 0 || customAreasForEgyptGov(govEn).some(({ row }) => row.isActive);
   }
 
   // ── Custom geography grouping helpers ─────────────────────────────────────
@@ -1106,6 +1148,38 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
               {/* Accordion body */}
               {isOpen && (
                 <div className="bg-background">
+                  {/* One switch for the whole governorate: all areas off, or the priced ones on */}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-1 border-b border-border">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label={t('allAreas')}
+                      aria-checked={governorateHasOnArea(gov.en)}
+                      onClick={() => setGovernorateAll(gov.en, !governorateHasOnArea(gov.en))}
+                      className="flex min-h-11 items-center gap-3 text-sm font-medium text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors ${
+                          governorateHasOnArea(gov.en) ? 'bg-primary' : 'bg-muted'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
+                            governorateHasOnArea(gov.en)
+                              ? 'translate-x-5 rtl:-translate-x-5'
+                              : 'translate-x-1 rtl:-translate-x-1'
+                          }`}
+                        />
+                      </span>
+                      <span>{t('allAreas')}</span>
+                    </button>
+                    {unpricedOffCount(gov.en) > 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        {t('allAreasUnpriced', { count: unpricedOffCount(gov.en) })}
+                      </span>
+                    )}
+                  </div>
                   {/* Bulk-apply row (fee + free-over, decoupled) */}
                   <div className="flex flex-wrap items-center gap-2 px-4 py-3 bg-muted/20 border-b border-border">
                     <span className="text-xs text-muted-foreground whitespace-nowrap">

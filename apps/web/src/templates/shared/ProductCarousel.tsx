@@ -38,6 +38,7 @@ import {
 import { smoothScrollLeftTo, smoothScrollLeftBy } from '@/lib/smooth-scroll';
 import { BrandPill } from './BrandPill';
 import { useStore } from '../../contexts/StoreContext';
+import { useImageShapes } from './image-shapes';
 import { useNumerals } from '../../hooks/useNumerals';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
 import { getLook, getProductCardTextSizes, resolveColor } from '@ebda/shared';
@@ -183,7 +184,10 @@ function SharedProductCarousel({
     'aspect-square sm:aspect-[3/4]';
 
   // Item 8 — per-card image aspect + radius overrides.
-  const imgAspectCls = cardImageAspectClass(cardImageAspect);
+  // Page settings > Image shapes > Product photos sits under the card's own Photo ratio.
+  const photoShape = useImageShapes().product;
+  const imgAspectCls =
+    cardImageAspectClass(cardImageAspect) || (shape.radius === 'rounded-full' ? '' : photoShape);
   const imgRadiusCls = cardImageRadiusClass(cardImageRadius);
   // Effective image aspect: explicit override wins, else shape/carousel default.
   const effectiveAspectCls = imgAspectCls || aspectCls;

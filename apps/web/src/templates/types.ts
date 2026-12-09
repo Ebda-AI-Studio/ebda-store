@@ -422,6 +422,8 @@ export interface HeroProps {
  * any slides at all fall back to the per-store hero text in T.Hero.
  */
 export interface HeroBannerProps {
+  /** CSS aspect-ratio from `sm` up (Page settings > Image shapes > Hero banner); unset = the standard wide banner. */
+  desktopAspect?: string;
   /** Builder canvas only: the document block id of this slide (selects it on click). */
   builderBlockId?: string;
   image: string;
@@ -522,6 +524,8 @@ export interface HeroBannerProps {
  * direction automatically via the parent's `dir` attribute.
  */
 export interface HeroSliderProps {
+  /** See HeroBannerProps.desktopAspect. */
+  desktopAspect?: string;
   slides: HeroBannerProps[];
   /** Autoplay interval in ms; 0 disables autoplay (manual swipe only). */
   autoplayMs?: number;

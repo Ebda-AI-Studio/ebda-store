@@ -64,6 +64,7 @@ import { apiGet, apiPost, apiPut } from '../../../../../lib/api';
 import { getBuilderPreviewOrigin } from '../../../../../lib/store-url';
 import { useBuilderDocument } from '../_lib/useBuilderDocument';
 import { setCanvasHover } from '../_lib/canvas-hover-store';
+import { publishedMessageKey } from '../_lib/published-message';
 import { describeMove, describeStructure } from '../_lib/announce-move';
 import { rovingKeyDown } from '../_lib/roving';
 import { useDrawerA11y } from '../_lib/use-drawer-a11y';
@@ -93,6 +94,8 @@ interface StoreInfo {
   theme?: StoreTheme;
   look?: string | null;
   template?: string | null;
+  /** 'active' = the shop is open; anything else is closed (or suspended). */
+  status?: string | null;
 }
 
 type StartTab = 'sections' | 'theme' | 'ai' | 'history';
@@ -514,7 +517,7 @@ export function BuilderEditor({
   const publish = async () => {
     const r = await b.publish();
     if (r === 'ok') {
-      toastSuccess(t('published'));
+      toastSuccess(t(publishedMessageKey(store?.status)));
       void refreshStore();
       void refreshTypography();
       // The header/footer and typography patches are live now; re-open the page so the next edit

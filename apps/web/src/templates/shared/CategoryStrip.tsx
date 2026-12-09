@@ -19,6 +19,7 @@ import {
 } from './card-size';
 import type { CategoryStripProps } from '../types';
 import { useStore } from '../../contexts/StoreContext';
+import { useImageShapes } from './image-shapes';
 import { getLook, resolveColor } from '@ebda/shared';
 import { responsiveFontSize } from './section-typography';
 import { StarterSlot } from './StarterSlot';
@@ -68,6 +69,7 @@ export function CategoryStrip({
 }: CategoryStripProps) {
   // Hooks must be called unconditionally (before any early return).
   const { store } = useStore();
+  const photoShape = useImageShapes().category;
   const rowRef = useRef<HTMLUListElement>(null);
   const onLook = !!getLook(store?.look);
   const styles = getPackStyles(pack);
@@ -79,7 +81,12 @@ export function CategoryStrip({
   if (categories.length === 0) return <StarterSlot section="categories" pack={pack} />;
   const sizeCap = categorySizeClass(cardSize);
   const shape = cardShapeClasses(cardShape);
-  const aspectCls = shape.aspect || cardAspectClass(cardAspect) || 'aspect-square';
+  // Page settings > Image shapes > Category photos (a round tile stays round).
+  const aspectCls =
+    (shape.radius === 'rounded-full' ? '' : photoShape) ||
+    shape.aspect ||
+    cardAspectClass(cardAspect) ||
+    'aspect-square';
 
   return (
     <section className="px-4 sm:px-6 lg:px-8" dir={isRtl ? 'rtl' : 'ltr'} data-zone="categories">
