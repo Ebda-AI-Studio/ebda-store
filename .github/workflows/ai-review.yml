@@ -15,7 +15,10 @@ name: AI review
 # A diff over 400 KB is not bot-reviewed (Ruling AI-REVIEW-SIZE-1): it passes only if the head carries a success commit status
 # `controller/review` or `controller/money-review` from an allowed account (AI_REVIEW_STAMP_CREATORS, default voidengineer-911; newest wins);
 # otherwise it fails. Stamp, then RE-RUN this workflow's run: a status added afterwards does not retrigger it.
-# Risky + any infra problem (no secret, CLI crash, bad JSON) = FAIL, never pass. Secret: CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`).
+# Risky + any infra problem (no secret, CLI crash, bad JSON) = FAIL, never pass.
+# Credential (Ruling AI-REVIEW-CI-1): the repo variable AI_REVIEW_CREDENTIAL picks it. Unset, empty or `subscription` = secret
+# CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`); `api` = secret ANTHROPIC_API_KEY (API credit). Any other value, or a missing secret of the
+# chosen mode, fails; there is no fallback from one to the other, and only the chosen one reaches `claude`.
 # Differs from ebda-foundation/.github/workflows/ai-review.yml until the foundation takes over the same split (docs/rulings/PR-TARGET-1.md).
 run-name: AI review ${{ github.event.workflow_run.head_repository.full_name }} ${{ github.event.workflow_run.head_sha }}
 
@@ -132,12 +135,30 @@ jobs:
           node-version: 22
       - name: Require the Claude credential (fail closed)
         env:
+          AI_REVIEW_CREDENTIAL: ${{ vars.AI_REVIEW_CREDENTIAL }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
-          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
-            echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not set. This PR cannot merge unreviewed. Ahmad: run 'claude setup-token', then 'gh secret set CLAUDE_CODE_OAUTH_TOKEN -R <owner>/<repo>' (or once at org level)."
-            exit 1
-          fi
+          mode="${AI_REVIEW_CREDENTIAL:-subscription}"
+          case "$mode" in
+            subscription)
+              if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+                echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not set (AI_REVIEW_CREDENTIAL is unset or 'subscription'). This PR cannot merge unreviewed. Ahmad: run 'claude setup-token', then 'gh secret set CLAUDE_CODE_OAUTH_TOKEN -R <owner>/<repo>' (it asks for the value; or once at org level). To use API credit instead, set the repo variable AI_REVIEW_CREDENTIAL to 'api'."
+                exit 1
+              fi
+              ;;
+            api)
+              if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
+                echo "::error::ANTHROPIC_API_KEY is not set (AI_REVIEW_CREDENTIAL is 'api'). This PR cannot merge unreviewed and there is no fallback to the subscription token. Ahmad: run 'gh secret set ANTHROPIC_API_KEY -R <owner>/<repo>' (it asks for the value), or set the repo variable AI_REVIEW_CREDENTIAL back to 'subscription'."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::AI_REVIEW_CREDENTIAL must be 'api', 'subscription' or unset. Fix the repo variable; there is no fallback."
+              exit 1
+              ;;
+          esac
+          echo "AI review credential mode: $mode"
       - name: Install the Claude CLI (pinned)
         # Into this job's RUNNER_TEMP, never --global: a global install writes into the shared Mac host's Homebrew prefix.
         run: |
@@ -177,11 +198,21 @@ jobs:
       - name: Review the diff
         if: steps.diff.outputs.size_stamped != 'true'
         env:
+          AI_REVIEW_CREDENTIAL: ${{ vars.AI_REVIEW_CREDENTIAL }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
           CLAUDE_OUTPUT: ${{ runner.temp }}/claude-out.json
         run: |
           set -euo pipefail
+          # only the chosen credential reaches the CLI: the other is UNSET (not empty); no fallback from one to the other
+          mode="${AI_REVIEW_CREDENTIAL:-subscription}"
+          case "$mode" in
+            subscription) unset ANTHROPIC_API_KEY; [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || { echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not set"; exit 1; } ;;
+            api) unset CLAUDE_CODE_OAUTH_TOKEN; [ -n "${ANTHROPIC_API_KEY:-}" ] || { echo "::error::ANTHROPIC_API_KEY is not set"; exit 1; } ;;
+            *) echo "::error::AI_REVIEW_CREDENTIAL must be 'api', 'subscription' or unset"; exit 1 ;;
+          esac
+          echo "AI review credential mode: $mode"
           # diff on stdin as data, rules as the prompt; no tools: the reviewer reads, it cannot act
           model=(); [ -n "${AI_REVIEW_MODEL:-}" ] && model=(--model "$AI_REVIEW_MODEL")
           # Ruling AI-REVIEW-HANG-1: a call that hangs on the network is cut at 8 min and retried once, so one hang no
