@@ -6,7 +6,7 @@
  * A browser that still holds the OLD names keeps its cart: the new key is read first, else the old one is moved over (the
  * old key is removed only after the new one was written), and only the new names are ever written.
  */
-export const CART_KEY_PREFIX = 'ebda-store-cart';
+const CART_KEY_PREFIX = 'ebda-store-cart';
 const OLD_CART_KEY_PREFIX = 'force-store-cart';
 /** The key before a store is known (a guest on the platform domain). */
 export const FLAT_CART_STORAGE_KEY = CART_KEY_PREFIX;
