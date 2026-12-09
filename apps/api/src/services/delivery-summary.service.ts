@@ -55,6 +55,8 @@ export interface DeliverySummary extends Figures {
   state: 'unset' | 'unavailable' | 'free' | 'one' | 'range';
   /** False when the checkout would refuse some places of Egypt. */
   everywhere: boolean;
+  /** Only with state `free` for all places: every one of them is free BECAUSE the order reached its free-over amount. */
+  freeByAmount?: boolean;
   /** The governorate these figures are for, when the shopper's is known; null = all places. */
   governorate: { en: string; ar: string } | null;
   /** Only for a cart: the VAT the order charges now. The shop's stored page can be minutes behind a change of the owner. */
@@ -177,6 +179,8 @@ export function summarizeDelivery(
     governorate: own,
     ...all,
   };
+  if (summary.state === 'free')
+    summary.freeByAmount = prices.every(p => p.freeOver !== null && orderTotal >= p.freeOver);
   if (opts.detail && active.length > 0) {
     const groups = new Map<string, typeof results>();
     for (const r of results) {

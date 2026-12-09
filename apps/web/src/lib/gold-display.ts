@@ -105,3 +105,26 @@ export function isDeferredGoldOption(optionId: string): boolean {
     (PAY_LATER_REFERENCE_CODES as readonly string[]).includes(method ?? '')
   );
 }
+
+/** A cart line that is still available and priced by gold. */
+export function cartHasGoldLine(
+  items: ReadonlyArray<{ unavailable?: boolean; gold?: unknown }>
+): boolean {
+  return items.some(i => !i.unavailable && Boolean(i.gold));
+}
+
+/** The `goldPrepaidOnly` flag of the store's checkout config: true unless the merchant allowed COD / installments for gold (missing = true). */
+export function goldPrepaidOnlyFrom(value: boolean | undefined): boolean {
+  return value !== false;
+}
+
+/**
+ * THE rule for which ways to pay THIS cart can use. Checkout's picker and the cart's "we accept" row both call it, so
+ * they cannot drift apart. A gold line hides every option that defers payment unless the merchant allowed them.
+ */
+export function paymentOptionOffered(
+  optionId: string,
+  cart: { hasGold: boolean; goldPrepaidOnly: boolean }
+): boolean {
+  return !(cart.hasGold && cart.goldPrepaidOnly && isDeferredGoldOption(optionId));
+}

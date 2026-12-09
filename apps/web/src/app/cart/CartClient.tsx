@@ -53,7 +53,7 @@ import { MinOrderProgress } from '../../components/commerce/MinOrderProgress';
 import { cartRemovalToast } from './cart-removal';
 import { cartUpdateErrorKind } from './cart-update-error';
 import { countText, ITEMS } from '../../lib/plural';
-import { cartDeliveryText, missingForFreeText } from '../../lib/delivery-price';
+import { cartDeliveryIsFree, cartDeliveryText, missingForFreeText } from '../../lib/delivery-price';
 import { useDeliverySummary } from '../../hooks/useDeliverySummary';
 import { CART_CHECKOUT_CTA } from '../../lib/checkout-cta';
 import { couponErrorCopy } from '../../lib/coupon-errors';
@@ -402,10 +402,9 @@ export default function CartClient() {
   const deliveryText = cartDeliveryText(delivery, deliveryLang, formatPrice);
   const missingForFree = missingForFreeText(delivery, deliveryLang, formatPrice);
   // The figure never holds a delivery fee (F1), so it is "the total" only when delivery is free.
-  const totalLabel =
-    delivery?.state === 'free'
-      ? t('Total', 'الإجمالي')
-      : t('Total before delivery', 'الإجمالي قبل التوصيل');
+  const totalLabel = cartDeliveryIsFree(delivery)
+    ? t('Total', 'الإجمالي')
+    : t('Total before delivery', 'الإجمالي قبل التوصيل');
   // VAT — same formula the API charges at order creation (computeOrderTax,
   // ruling M3-6 in docs/RULINGS.md): the taxable base is subtotal net of
   // discount plus shipping (MONEYB-2). `taxRatePercent` is already zeroed by the API for a disabled

@@ -169,6 +169,8 @@ export default function DahabHeader({
             href={`${urlPrefix}/cart`}
             className={cx(ICON_BTN, '-me-2.5')}
             onClick={e => {
+              // ctrl / cmd / shift / alt / middle click is the browser's own "open in a new tab".
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
               e.preventDefault();
               setBagOpen(true);
             }}
