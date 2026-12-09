@@ -119,3 +119,40 @@ describe('StickyCartTotal waits for the summary Total row too (STOP-2 P2)', () =
     expect(screen.getByTestId('sticky-cart-total')).toBeTruthy();
   });
 });
+
+describe('never two order buttons together', () => {
+  it('asks for ANY part of the cart button on screen, with the bar own band left out', () => {
+    const seen: { threshold: number; rootMargin: string; el: Element }[] = [];
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class extends IO {
+        constructor(cb: (e: unknown[]) => void, o: { threshold: number; rootMargin: string }) {
+          super(cb);
+          this.o = o;
+        }
+        o: { threshold: number; rootMargin: string };
+        observe(el: Element) {
+          super.observe(el);
+          seen.push({ ...this.o, el });
+        }
+      }
+    );
+    render(<Harness />);
+    const cta = seen.find(s => s.el.matches('[data-cta]'));
+    expect(cta?.threshold).toBe(0); // half a button on screen is a button on screen
+    expect(cta?.rootMargin).toBe('0px 0px -60px 0px'); // the band the bar covers is not reachable
+  });
+  it('a half-visible cart button hides the bar; it comes back when the button is fully away', () => {
+    vi.stubGlobal('IntersectionObserver', IO);
+    render(<Harness />);
+    report('[data-cta]', false);
+    expect(screen.getByTestId('sticky-cart-total')).toBeTruthy();
+    report('[data-cta]', true);
+    expect(screen.queryByTestId('sticky-cart-total')).toBeNull(); // removed, so also for keyboard and screen readers
+  });
+  it('without IntersectionObserver the bar stays', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    render(<Harness />);
+    expect(await screen.findByTestId('sticky-cart-total')).toBeTruthy();
+  });
+});

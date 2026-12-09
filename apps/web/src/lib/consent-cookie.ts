@@ -1,7 +1,7 @@
-const CONSENT_COOKIE_NAME = 'force-cookie-consent';
+import { CONSENT_COOKIE, LEGACY_CONSENT_COOKIE } from './cookie-names';
 
 /**
- * Client-side parse of the `force-cookie-consent` cookie. Mirrors
+ * Client-side parse of the `ebda-cookie-consent` cookie (or the old `force-cookie-consent`). Mirrors
  * `ConsentContext.tsx`'s own `readCookieClient` — kept as a standalone,
  * dependency-free function (rather than importing from the context module)
  * so it can be used by components that mount before `ConsentProvider` has
@@ -11,7 +11,8 @@ const CONSENT_COOKIE_NAME = 'force-cookie-consent';
  */
 export function readMarketingConsentFromCookie(): boolean {
   if (typeof document === 'undefined') return false;
-  const match = document.cookie.match(new RegExp(`(?:^|; )${CONSENT_COOKIE_NAME}=([^;]*)`));
+  const read = (name: string) => document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+  const match = read(CONSENT_COOKIE) ?? read(LEGACY_CONSENT_COOKIE);
   if (!match) return false;
   try {
     const parsed = JSON.parse(decodeURIComponent(match[1])) as {

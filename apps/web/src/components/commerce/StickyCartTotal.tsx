@@ -18,6 +18,9 @@ import { useAnchorOffscreen } from './useAnchorOffscreen';
  * safe-area inset in its own padding, and its height feeds `scroll-padding-bottom` so the
  * promo field is never focused under it. Reserves body space via `body[data-sticky-cart]`.
  */
+/** The bar's own height: a 44px button, 8px above and below, the safe-area inset is counted by the observer. */
+const BAR_RESERVE = 60;
+
 export function StickyCartTotal(p: {
   /** The summary row the bar repeats: its "Total" (after discounts; shipping is added at checkout). */
   totalLabel: string;
@@ -44,11 +47,19 @@ export function StickyCartTotal(p: {
     setCta(box?.querySelector('[data-cta="button"]') ?? box ?? null);
     setTotalRow(box?.querySelector('[data-cart-total]') ?? null);
   });
-  const offscreen = useAnchorOffscreen(cta);
+  // The bar stands over the bottom BAR_RESERVE px, so an order button with ANY part above that band is on screen and the
+  // bar stays away: never two order buttons together (the bar used to lie over a half-visible real one).
+  const offscreen = useAnchorOffscreen(cta, { anyPart: true, reserve: BAR_RESERVE });
   const totalOffscreen = useAnchorOffscreen(totalRow);
   // The summary's button can sit under the tab bar while its total is still in view: the bar then carries the button alone. There
   // is always a checkout button in reach, and never the same price twice.
-  const show = p.itemCount > 0 && (!p.anchorRef || offscreen);
+  // Without IntersectionObserver nothing can tell where the button is: the bar stays (checked after mount, so the
+  // server HTML and the first client render agree).
+  const [noObserver, setNoObserver] = useState(false);
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') setNoObserver(true);
+  }, []);
+  const show = p.itemCount > 0 && (!p.anchorRef || offscreen || noObserver);
   const showTotal = !p.anchorRef || totalOffscreen || !totalRow;
   // 'blocked' = the bar also carries the one-line blocked message (~24px taller),
   // so globals.css reserves more body space for it.

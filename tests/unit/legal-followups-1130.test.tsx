@@ -223,15 +223,17 @@ describe('storefront /cookies is pinned to the code (source-derived)', () => {
     expect([...ids].filter(i => !used.has(i))).toEqual([]); // no inventory entry without a writer
   });
 
-  it('middleware cookie writes (force-language, force-preview-draft) are mapped too', () => {
+  it('middleware cookie writes (ebda-language, ebda-preview-draft) are mapped too', () => {
     const mw = readFileSync(path.join(ROOT, 'apps/web/middleware.ts'), 'utf8');
     expect(mw.match(/\.cookies\.set\(/g)?.length).toBe(5);
-    expect(mw.match(/cookies\.set\('force-language'/g)?.length).toBe(3);
-    expect(mw.match(/cookies\.set\('force-preview-draft'/g)?.length).toBe(2);
+    expect(mw.match(/cookies\.set\(LANG_COOKIE,/g)?.length).toBe(3);
+    expect(mw.match(/cookies\.set\(DRAFT_COOKIE,/g)?.length).toBe(1);
+    // the stale-draft clear writes both the new and the old name (an expired value, maxAge 0)
+    expect(mw.match(/cookies\.set\(name, ''/g)?.length).toBe(1);
     expect(mw).toContain('maxAge: 3600'); // preview-draft: 1 hour
     const byId = Object.fromEntries(COOKIE_INVENTORY.map(e => [e.id, e]));
     expect(byId['preview-draft'].en.life).toBe('1 hour');
-    expect(byId['preview-draft'].name).toBe('force-preview-draft');
+    expect(byId['preview-draft'].name).toBe('ebda-preview-draft');
   });
 
   it('API res.cookie sites are exactly the listed ones (the auth cookies the page names)', () => {
@@ -250,6 +252,9 @@ describe('storefront /cookies is pinned to the code (source-derived)', () => {
         .map(([f]) => f);
       if (e.id === 'auth') files.push('apps/api/src/routes/auth.routes.ts');
       if (e.id === 'preview-draft') files.push('apps/web/middleware.ts');
+      // The cookie names live in one module (cookie-names.ts), not as literals in each writer.
+      if (['consent', 'language-cookie', 'language-storage', 'preview-draft'].includes(e.id))
+        files.push('apps/web/src/lib/cookie-names.ts');
       const src = files.map(f => readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
       for (const piece of e.name.split(',').map(x => x.trim())) {
         const key = base(piece);

@@ -92,7 +92,12 @@ import {
 } from '../../templates/shared/section-typography';
 import { OrderSummary } from './OrderSummary';
 import { PriceChangedNotice } from '../../components/commerce/PriceChangedNotice';
-import { priceChangedLines, isDeferredGoldOption } from '@/lib/gold-display';
+import {
+  cartHasGoldLine,
+  goldPrepaidOnlyFrom,
+  paymentOptionOffered,
+  priceChangedLines,
+} from '@/lib/gold-display';
 import { couponErrorCopy } from '../../lib/coupon-errors';
 import { estimateLoyaltyRedemption } from './_lib/loyaltyEstimate';
 import { repriceAfterCouponRemoval, isShippingSettled } from './_lib/repriceAfterCouponRemoval';
@@ -535,12 +540,12 @@ export default function CheckoutClient() {
   // SHARIA-GOLD-1: with a gold line in the cart (and the merchant not allowing it) COD and installments are
   // hidden. Display only: the API refuses them whatever this shows.
   const [goldPrepaidOnly, setGoldPrepaidOnly] = useState(true);
-  const cartHasGold = cartContextItems.some(i => !i.unavailable && Boolean(i.gold));
+  const cartHasGold = cartHasGoldLine(cartContextItems);
   const shownPaymentProviders = useMemo(
     () =>
-      cartHasGold && goldPrepaidOnly
-        ? paymentProviders.filter(o => !isDeferredGoldOption(o.id))
-        : paymentProviders,
+      paymentProviders.filter(o =>
+        paymentOptionOffered(o.id, { hasGold: cartHasGold, goldPrepaidOnly })
+      ),
     [cartHasGold, goldPrepaidOnly, paymentProviders]
   );
   // A gold cart on a store whose only online-capable options were hidden: nothing valid is left to pay with.
@@ -853,7 +858,7 @@ export default function CheckoutClient() {
           }
 
           setPaymentProviders(allProviders);
-          setGoldPrepaidOnly(paymentResult.data.goldPrepaidOnly !== false);
+          setGoldPrepaidOnly(goldPrepaidOnlyFrom(paymentResult.data.goldPrepaidOnly));
           if (paymentResult.data.defaultProvider) {
             // The default is a provider id; a provider shown as several methods starts on its first.
             const def = paymentResult.data.defaultProvider;

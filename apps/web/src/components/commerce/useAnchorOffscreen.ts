@@ -34,7 +34,16 @@ const headerHeight = () =>
  *  one whose button is below the fold gets the bar from first paint. The observer is rebuilt
  *  on resize/rotation because the obstruction changes with the safe-area inset. Stays false
  *  without IntersectionObserver. */
-export function useAnchorOffscreen(ref: RefObject<Element | null> | Element | null): boolean {
+export function useAnchorOffscreen(
+  ref: RefObject<Element | null> | Element | null,
+  /**
+   * `anyPart`: the anchor counts as on screen as soon as ANY part of it is in the reachable area (default: all of it).
+   * `reserve`: pixels at the bottom the bar itself will cover, counted as not reachable besides the tab bar.
+   * The cart's order bar uses both: it must never stand over a visible order button of the cart.
+   */
+  opts: { anyPart?: boolean; reserve?: number } = {}
+): boolean {
+  const { anyPart = false, reserve = 0 } = opts;
   const [offscreen, setOffscreen] = useState(false);
   useEffect(() => {
     const el = ref && 'current' in ref ? ref.current : ref;
@@ -47,8 +56,8 @@ export function useAnchorOffscreen(ref: RefObject<Element | null> | Element | nu
         // under the sticky header (`--header-h`, StickyHeaderOffset), is not reachable, so the bar stays
         // up for it. 0.99, not 1: at a fractional position Chrome reports 0.9999993 for a row that is
         // fully in view, and the bar stayed up beside it.
-        threshold: 0.99,
-        rootMargin: `${-headerHeight()}px 0px -${measureBottomObstruction() + cookieNoticeHeight()}px 0px`,
+        threshold: anyPart ? 0 : 0.99,
+        rootMargin: `${-headerHeight()}px 0px -${Math.max(measureBottomObstruction(), reserve) + cookieNoticeHeight()}px 0px`,
       });
       io.observe(el);
     };
@@ -58,6 +67,6 @@ export function useAnchorOffscreen(ref: RefObject<Element | null> | Element | nu
       window.removeEventListener('resize', observe);
       io?.disconnect();
     };
-  }, [ref]);
+  }, [ref, anyPart, reserve]);
   return offscreen;
 }

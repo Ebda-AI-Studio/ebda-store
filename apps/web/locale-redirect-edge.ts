@@ -19,11 +19,12 @@
  * Ruling ICEBERG-EDGE-308-1 (2026-11-10, Iceberg audit #18): the PERMANENT 308 to the store's default language is
  * `private, max-age=300` + `Vary: Cookie`, so a returning visitor's browser skips the round trip (measured 2026-11-10:
  * the 308 itself costs 0.65-2.2 s ttfb, a Worker isolate + resolver hop). `private` keeps it out of every shared/edge
- * cache; `Vary: Cookie` re-asks once the visitor's `force-language` cookie changes. The cookie-driven 307 stays
+ * cache; `Vary: Cookie` re-asks once the visitor's `ebda-language` cookie changes. The cookie-driven 307 stays
  * `private, no-store`. Staleness: BOUNDED, <= 300 s in one browser (+ the 60 s isolate) after a merchant changes the
  * default language.
  */
 import { parseStoreHost } from '@ebda/shared';
+import { langFromCookieHeader } from './src/lib/cookie-names';
 import {
   decideLocalePath,
   localePathsOn,
@@ -94,9 +95,7 @@ async function wwwToApex(
     return plain();
   }
   if (!defaultLocale) return plain();
-  const cookieLocale = /(?:^|;\s*)force-language=(ar|en)(?:;|$)/.exec(
-    request.headers.get('cookie') ?? ''
-  )?.[1];
+  const cookieLocale = langFromCookieHeader(request.headers.get('cookie'));
   const target = pendingRedirect({
     rest: decision.rest,
     search: url.search,
@@ -138,9 +137,7 @@ export async function edgeLocaleRedirect(
     method: request.method,
   });
   if (decision.kind !== 'pending') return null;
-  const hasCookie = /(?:^|;\s*)force-language=(ar|en)(?:;|$)/.test(
-    request.headers.get('cookie') ?? ''
-  );
+  const hasCookie = langFromCookieHeader(request.headers.get('cookie')) !== undefined;
   // Ruling WEB-COLD-4: the cookie-less 308 depends only on host + path, so it is remembered across isolates and data centres'
   // Cache API colo (a cold isolate then skips the resolver subrequest). Cookie visitors never touch it (their target differs).
   const cacheKey = `https://${url.hostname}/__edge-locale-redirect${url.pathname}${url.search}`;
@@ -175,9 +172,7 @@ export async function edgeLocaleRedirect(
     return null;
   }
   if (!defaultLocale) return null;
-  const cookieLocale = /(?:^|;\s*)force-language=(ar|en)(?:;|$)/.exec(
-    request.headers.get('cookie') ?? ''
-  )?.[1];
+  const cookieLocale = langFromCookieHeader(request.headers.get('cookie'));
   const target = pendingRedirect({
     rest: decision.rest,
     search: url.search,
