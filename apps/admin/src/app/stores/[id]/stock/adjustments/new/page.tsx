@@ -170,7 +170,6 @@ function CsvUploadTab({ storeId, onSuccess }: CsvUploadTabProps) {
         }
       );
       if (apiError) {
-        if (apiError.code === 'STOCK_CHANGED' && showStockChanged(apiError.details)) return;
         setError(apiError.message);
         return;
       }
@@ -709,6 +708,7 @@ export default function NewStockAdjustmentPage() {
         payload
       );
       if (apiError) {
+        if (apiError.code === 'STOCK_CHANGED' && showStockChanged(apiError.details)) return;
         setError(apiError.message);
         return;
       }
