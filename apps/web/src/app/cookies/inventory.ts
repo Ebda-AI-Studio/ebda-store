@@ -21,7 +21,7 @@ const TAB = { en: 'until you close the tab', ar: 'حتى تغلق التبويب
 export const COOKIE_INVENTORY: readonly CookieEntry[] = [
   {
     id: 'consent',
-    name: 'force-cookie-consent',
+    name: 'ebda-cookie-consent',
     kind: 'cookie',
     consent: 'none',
     en: { what: 'Remembers your choice on the cookie bar.', life: YEAR.en },
@@ -29,7 +29,7 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
   },
   {
     id: 'language-cookie',
-    name: 'force-language',
+    name: 'ebda-language',
     kind: 'cookie',
     consent: 'none',
     en: { what: 'Remembers the language you picked.', life: YEAR.en },
@@ -65,7 +65,7 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
   },
   {
     id: 'preview-draft',
-    name: 'force-preview-draft',
+    name: 'ebda-preview-draft',
     kind: 'cookie',
     consent: 'none',
     en: {
@@ -121,7 +121,7 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
   },
   {
     id: 'language-storage',
-    name: 'force-language',
+    name: 'ebda-language',
     kind: 'local',
     consent: 'none',
     en: { what: 'The language you picked (a second copy of the cookie).', life: CLEARED.en },
