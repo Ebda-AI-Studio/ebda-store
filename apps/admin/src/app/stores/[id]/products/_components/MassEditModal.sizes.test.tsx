@@ -225,4 +225,69 @@ describe('bulk edit of sizes', () => {
     ]);
     variants.pop();
   });
+
+  it('B4: "1,500" is read as 1500 (150000 piasters), never mistaken for an emptied price', async () => {
+    await open();
+    fireEvent.change(screen.getByLabelText(/priceFor.*Tee · M/), { target: { value: '1,500' } });
+    fireEvent.click(screen.getByText('massEdit.variantSaveAll'));
+    await waitFor(() => expect(api.apiPut).toHaveBeenCalled());
+    expect(api.apiPut.mock.calls[0]).toEqual([
+      '/api/v1/stores/s1/products/p1/variants/b',
+      { price: 150000 },
+    ]);
+  });
+
+  it('B4: unreadable text in a price or a stock is refused and nothing is sent (an empty price is the only null)', async () => {
+    await open();
+    for (const [label, value] of [
+      [/priceFor.*Tee · M/, 'abc'],
+      [/priceFor.*Tee · M/, '1,50'],
+      [/stockFor.*Tee · S/, 'abc'],
+    ] as const) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      fireEvent.click(screen.getByText('massEdit.variantSaveAll'));
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      expect(api.apiPut).not.toHaveBeenCalled();
+      expect(String(toast.error.mock.calls.at(-1)?.[1])).toMatch(/priceInvalid|stockInvalid/);
+      toast.error.mockClear();
+      fireEvent.change(screen.getByLabelText(label), {
+        target: { value: label.source.startsWith('price') ? '130' : '10' },
+      });
+    }
+  });
+
+  it('a save with no answer: after 30 s the window says so, unlocks, and loads the live numbers again before the next save', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await open();
+      api.apiPut.mockImplementation(() => new Promise(() => {}));
+      fireEvent.change(stockField('M'), { target: { value: '12' } });
+      fireEvent.click(screen.getByText('massEdit.variantSaveAll'));
+      await waitFor(() => expect(api.apiPut).toHaveBeenCalledTimes(1));
+      expect((stockField('M') as HTMLInputElement).disabled).toBe(true);
+      await vi.advanceTimersByTimeAsync(30_000);
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      expect(String(toast.error.mock.calls[0][1])).toContain('sizesNoAnswer');
+      expect(toast.success).not.toHaveBeenCalled();
+      expect((stockField('M') as HTMLInputElement).disabled).toBe(false);
+      expect((stockField('M') as HTMLInputElement).value).toBe('12');
+      // the next save reads the live numbers first (the sale of 3 shows as the choice, never a blind write)
+      const getsBefore = api.apiGet.mock.calls.length;
+      api.apiPut.mockClear();
+      toast.error.mockClear();
+      api.apiGet.mockImplementation(async (url: string) =>
+        url.endsWith('/variants')
+          ? { data: { variants: variants.map(v => (v.id === 'b' ? { ...v, inventory: 7 } : v)) } }
+          : { data: { categories: [] } }
+      );
+      fireEvent.click(screen.getByText('massEdit.variantSaveAll'));
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      expect(api.apiGet.mock.calls.length).toBeGreaterThan(getsBefore);
+      expect(api.apiPut).not.toHaveBeenCalled();
+      expect(String(toast.error.mock.calls[0][1])).toContain('sizesChooseFirst');
+      expect(screen.getByText(/conflictNow.*7/)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

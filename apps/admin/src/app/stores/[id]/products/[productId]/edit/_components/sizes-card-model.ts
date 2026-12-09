@@ -4,7 +4,7 @@
  * plus the order of the option values: it never deletes, creates or regenerates a variant (ids, SKUs, stock holds and order
  * history stay).
  */
-import { minorToDecimalString, roundToMinor, orderOptionValues } from '@ebda/shared';
+import { minorToDecimalString, orderOptionValues, readMinor, readWhole } from '@ebda/shared';
 import type { Option, Variant } from '../../variants/_components/types';
 
 export interface SizeRow {
@@ -115,7 +115,7 @@ export function buildSizesModel(data: SizesData): SizesModel {
 export function totalStock(rows: readonly SizeRow[]): number {
   return rows
     .filter(r => r.isActive)
-    .reduce((n, r) => n + Math.max(0, parseInt(r.stock, 10) || 0), 0);
+    .reduce((n, r) => n + Math.max(0, stockNumber(r.stock) ?? 0), 0);
 }
 
 /** "same" = every size costs what the product costs; else the range, to say so in one line. */
@@ -128,12 +128,16 @@ export function priceMode(
   return { kind: 'different', minMinor: Math.min(...prices), maxMinor: Math.max(...prices) };
 }
 
+/** A typed price as piastres through the shared reader; null when empty OR unreadable (callers tell them apart by the text). */
 function parseMinor(input: string): number | null {
-  const s = input.trim();
-  if (!s) return null;
-  const n = parseFloat(s);
-  if (!Number.isFinite(n) || n < 0) return null;
-  return roundToMinor(n);
+  const r = readMinor(input);
+  return r.kind === 'ok' ? r.value : null;
+}
+
+/** A typed stock through the shared reader; null when empty or unreadable. A minus is read (a backorder shown as it is). */
+function stockNumber(input: string): number | null {
+  const r = readWhole(input, { negative: true });
+  return r.kind === 'ok' ? r.value : null;
 }
 
 interface PatchOptions {
@@ -160,8 +164,8 @@ interface VariantPatch {
  * merchant meant that number). An untouched field is never sent. Typed stock is never negative; the seen one may be.
  */
 function stockEdited(r: SizeRow): boolean {
-  const stock = parseInt(r.stock, 10);
-  if (!Number.isFinite(stock) || stock < 0) return false;
+  const stock = stockNumber(r.stock);
+  if (stock === null || stock < 0) return false;
   return stock !== r.loadedStock || (r.liveStock !== null && r.stockTouched);
 }
 
@@ -194,7 +198,7 @@ export function buildVariantPatches(rows: readonly SizeRow[], o: PatchOptions): 
       if (body.price !== undefined && r.compareAtMinor !== null) body.compareAtPrice = null;
     }
     if (stockEdited(r)) {
-      const typed = parseInt(r.stock, 10);
+      const typed = stockNumber(r.stock) as number;
       body.inventory = typed;
       // retyped the first number after a conflict: compare with the live stock the merchant looked at
       body.expectedInventory =
@@ -221,7 +225,7 @@ export function mergeRows(
   return server.map(s => {
     const p = before.get(s.variantId);
     if (!p || o.saved?.has(s.variantId)) return s;
-    const typed = parseInt(p.stock, 10);
+    const typed = stockNumber(p.stock);
     const stockTouched = stockEdited(p);
     const serverHoldsTyped = stockTouched && s.loadedStock === typed;
     const keepStock = stockTouched && !serverHoldsTyped;
@@ -257,9 +261,10 @@ export function validateSizes(
     ) {
       return { kind: 'price', label: r.label };
     }
-    const s = r.stock.trim();
-    // a number the merchant did not touch may be below zero (backorder); a typed one may not
-    if (!/^\d+$/.test(s) && s !== String(r.loadedStock)) return { kind: 'stock', label: r.label };
+    const n = stockNumber(r.stock);
+    // a number the merchant did not touch may be below zero (backorder); a typed one may not, and unreadable text is refused
+    if ((n === null || n < 0) && r.stock.trim() !== String(r.loadedStock))
+      return { kind: 'stock', label: r.label };
   }
   return null;
 }
@@ -308,8 +313,12 @@ export function applyStockToAll(
 ): { rows: SizeRow[]; refused: string[] } {
   const refused: string[] = [];
   const out = rows.map(r => {
-    const shown = parseInt(r.stock, 10);
-    const next = mode === 'set' ? value : (Number.isFinite(shown) ? shown : r.loadedStock) + value;
+    const shown = stockNumber(r.stock);
+    if (mode === 'adjust' && shown === null) {
+      refused.push(r.label);
+      return r;
+    }
+    const next = mode === 'set' ? value : (shown as number) + value;
     if (next < 0) {
       refused.push(r.label);
       return r;

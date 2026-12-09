@@ -22,7 +22,7 @@ import { SizeConflict } from './SizeConflict';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPut } from '@/lib/api';
 import { formatPrice } from '@/lib/format';
-import { roundToMinor } from '@ebda/shared';
+import { DECIMAL_INPUT, WHOLE_INPUT, readMinor } from '@ebda/shared';
 import {
   buildSizesModel,
   buildVariantPatches,
@@ -135,8 +135,8 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
   }, [load]);
 
   const priceMinor = (() => {
-    const n = parseFloat(priceMajor);
-    return Number.isFinite(n) && n >= 0 ? roundToMinor(n) : (model?.productPriceMinor ?? 0);
+    const n = readMinor(priceMajor);
+    return n.kind === 'ok' ? n.value : (model?.productPriceMinor ?? 0);
   })();
   const patches = model
     ? buildVariantPatches(rows, { sameForAll, productPriceMinor: priceMinor, goldPriced })
@@ -314,10 +314,7 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
                 <Input
                   label={t('colPrice')}
                   aria-label={t('priceFor', { name: r.label })}
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  min={0}
+                  {...DECIMAL_INPUT}
                   disabled={sameForAll}
                   value={shownPrice(r, priceMajor, sameForAll)}
                   onChange={e =>
@@ -328,9 +325,7 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
               <Input
                 label={t('colStock')}
                 aria-label={t('stockFor', { name: r.label })}
-                type="number"
-                inputMode="numeric"
-                min={0}
+                {...WHOLE_INPUT}
                 value={r.stock}
                 onChange={e =>
                   updateRow(r.variantId, { stock: e.target.value, stockTouched: true })

@@ -13,6 +13,7 @@ import { SizeConflict } from '../[productId]/edit/_components/SizeConflict';
 import {
   applyStockToAll,
   buildVariantPatches,
+  mergeRows,
   rebaseAfterSave,
   shownPrice,
   sizeRowFromVariant,
@@ -20,7 +21,14 @@ import {
   type SizeRow,
 } from '../[productId]/edit/_components/sizes-card-model';
 
-import { minorToDecimalString, roundToMinor } from '@ebda/shared';
+import {
+  DECIMAL_INPUT,
+  WHOLE_INPUT,
+  minorToDecimalString,
+  readMinor,
+  readSigned,
+  readWhole,
+} from '@ebda/shared';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 // ─── local types ─────────────────────────────────────────────────────────────
 
@@ -63,11 +71,21 @@ type InventoryMode = 'set' | 'adjust';
 
 const VARIANT_LOAD_CAP = 25;
 
-function majorToMinor(major: string): number {
-  const n = parseFloat(major);
-  if (isNaN(n) || n < 0) return 0;
-  return roundToMinor(n);
+const TIMED_OUT = Symbol('timed out');
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    p,
+    new Promise<typeof TIMED_OUT>(resolve => {
+      timer = setTimeout(() => resolve(TIMED_OUT), ms);
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
 }
+
+/** How long a save may stay without an answer before the window unlocks and says so. */
+const SAVE_TIMEOUT_MS = 30_000;
 
 // ─── sub-components ──────────────────────────────────────────────────────────
 
@@ -153,6 +171,8 @@ export function MassEditModal({
 
   const [variantProducts, setVariantProducts] = useState<ProductWithVariants[]>([]);
   const tSizes = useT('products.edit.sizes');
+  // Products whose last save got no answer: their live numbers are loaded again before the next save.
+  const [staleIds, setStaleIds] = useState<Set<string>>(new Set());
   // "Set all" / "add or subtract" for the stock of every size shown.
   const [sizesMode, setSizesMode] = useState<InventoryMode>('set');
   const [sizesValue, setSizesValue] = useState('');
@@ -227,6 +247,7 @@ export function MassEditModal({
     setVariantProducts([]);
     setSizesMode('set');
     setSizesValue('');
+    setStaleIds(new Set());
 
     Promise.all(variantProductsToLoad.map(loadSizesOf))
       .then(results => setVariantProducts(results))
@@ -254,12 +275,15 @@ export function MassEditModal({
 
   async function retryFailedSizes() {
     setLoadingVariants(true);
-    const failedIds = new Set(variantProducts.filter(pr => pr.failed).map(pr => pr.id));
-    const again = await Promise.all(
-      variantProductsToLoad.filter(p => failedIds.has(p.id)).map(loadSizesOf)
-    );
-    setVariantProducts(prev => prev.map(pr => again.find(a => a.id === pr.id) ?? pr));
-    setLoadingVariants(false);
+    try {
+      const failedIds = new Set(variantProducts.filter(pr => pr.failed).map(pr => pr.id));
+      const again = await Promise.all(
+        variantProductsToLoad.filter(p => failedIds.has(p.id)).map(loadSizesOf)
+      );
+      setVariantProducts(prev => prev.map(pr => again.find(a => a.id === pr.id) ?? pr));
+    } finally {
+      setLoadingVariants(false);
+    }
   }
 
   // Nothing closes the window while a save runs: what is typed is never wiped or left out.
@@ -286,22 +310,23 @@ export function MassEditModal({
     if (isNew !== 'noChange') fields.isNew = isNew === 'on';
     if (isBestSeller !== 'noChange') fields.isBestSeller = isBestSeller === 'on';
 
-    if (changePrice && priceValue !== '') {
-      const v = parseFloat(priceValue);
-      if (!isNaN(v)) {
-        fields.price = {
-          mode: priceMode,
-          // For 'set' mode convert EGP → piastres; for adjustPct send the raw percent
-          value: priceMode === 'set' ? majorToMinor(priceValue) : v,
-        };
+    if (changePrice && priceValue.trim() !== '') {
+      // For 'set' mode EGP -> piastres through the shared reader; for adjustPct the percent. Unreadable text is refused.
+      const read = priceMode === 'set' ? readMinor(priceValue) : readSigned(priceValue, 1);
+      if (read.kind !== 'ok') {
+        toastError(t('massEdit.toast.errorTitle'), t('massEdit.valueInvalid'));
+        return;
       }
+      fields.price = { mode: priceMode, value: read.value };
     }
 
-    if (changeInventory && inventoryValue !== '') {
-      const v = parseInt(inventoryValue, 10);
-      if (!isNaN(v)) {
-        fields.inventory = { mode: inventoryMode, value: v };
+    if (changeInventory && inventoryValue.trim() !== '') {
+      const read = readWhole(inventoryValue, { negative: inventoryMode === 'adjust' });
+      if (read.kind !== 'ok') {
+        toastError(t('massEdit.toast.errorTitle'), t('massEdit.valueInvalid'));
+        return;
       }
+      fields.inventory = { mode: inventoryMode, value: read.value };
     }
 
     if (Object.keys(fields).length === 0 && goldSwitch === '') {
@@ -374,8 +399,13 @@ export function MassEditModal({
   // Fills the typed stock of every size (set: the typed number; add/subtract: what the field shows now + typed).
   // Nothing is written until Save, and Save sends each size's seen number.
   function handleApplyToSizes() {
-    const v = parseInt(sizesValue, 10);
-    if (!Number.isFinite(v)) return;
+    const read = readWhole(sizesValue, { negative: sizesMode === 'adjust' });
+    if (read.kind === 'empty') return;
+    if (read.kind === 'invalid') {
+      toastError(t('massEdit.toast.errorTitle'), t('massEdit.valueInvalid'));
+      return;
+    }
+    const v = read.value;
     if (sizesMode === 'set' && v < 0) {
       toastError(
         t('massEdit.toast.errorTitle'),
@@ -401,41 +431,61 @@ export function MassEditModal({
 
   async function handleSaveVariants() {
     if (savingVariants) return;
-    // A size whose stock was refused needs its answer first: sending the old seen number again can only be refused again.
-    const undecided = variantProducts.flatMap(pr =>
-      pr.rows.filter(r => r.liveStock !== null).map(r => `${pr.name} · ${r.label}`)
-    );
-    if (undecided.length > 0) {
-      toastError(
-        t('massEdit.toast.variantErrorTitle'),
-        t('massEdit.sizesChooseFirst', { names: undecided.join(', ') })
+    setSavingVariants(true);
+    try {
+      // A save that got no answer left those sizes unknown: their live numbers come in first, typed values stay, and a
+      // size whose stock moved shows the choice (a write that did land is recognised: the server already holds the typed number).
+      let current = variantProducts;
+      if (staleIds.size > 0) {
+        const again = await Promise.all(
+          variantProductsToLoad.filter(p => staleIds.has(p.id)).map(loadSizesOf)
+        );
+        current = current.map(pr => {
+          const fresh = again.find(a => a.id === pr.id);
+          return fresh && !fresh.failed ? { ...fresh, rows: mergeRows(pr.rows, fresh.rows) } : pr;
+        });
+        setVariantProducts(current);
+        if (again.some(a => a.failed)) {
+          toastError(t('massEdit.toast.variantErrorTitle'), t('massEdit.sizesNoAnswer'));
+          return;
+        }
+        setStaleIds(new Set());
+      }
+      // A size whose stock was refused needs its answer first: sending the old seen number again can only be refused again.
+      const undecided = current.flatMap(pr =>
+        pr.rows.filter(r => r.liveStock !== null).map(r => `${pr.name} · ${r.label}`)
       );
-      return;
-    }
-    // A typed number that cannot be saved is named before anything is sent.
-    for (const prod of variantProducts) {
-      const problem = validateSizes(prod.rows, {
-        sameForAll: false,
-        goldPriced: prod.goldPriced,
-        emptyFollows: true,
-      });
-      if (problem) {
+      if (undecided.length > 0) {
         toastError(
           t('massEdit.toast.variantErrorTitle'),
-          tSizes(problem.kind === 'price' ? 'priceInvalid' : 'stockInvalid', {
-            name: `${prod.name} · ${problem.label}`,
-          })
+          t('massEdit.sizesChooseFirst', { names: undecided.join(', ') })
         );
         return;
       }
-    }
-    setSavingVariants(true);
-    try {
+      // A typed number that cannot be saved is named before anything is sent.
+      for (const prod of current) {
+        const problem = validateSizes(prod.rows, {
+          sameForAll: false,
+          goldPriced: prod.goldPriced,
+          emptyFollows: true,
+        });
+        if (problem) {
+          toastError(
+            t('massEdit.toast.variantErrorTitle'),
+            tSizes(problem.kind === 'price' ? 'priceInvalid' : 'stockInvalid', {
+              name: `${prod.name} · ${problem.label}`,
+            })
+          );
+          return;
+        }
+      }
       const problems: string[] = [];
       const savedNames: string[] = [];
       let sentAny = false;
       const next: ProductWithVariants[] = [];
-      for (const prod of variantProducts) {
+      const deadline = Date.now() + SAVE_TIMEOUT_MS;
+      const noAnswer = new Set<string>();
+      for (const prod of current) {
         // Only what the merchant changed goes out; a size that follows the product price stays null.
         const patches = buildVariantPatches(prod.rows, {
           sameForAll: false,
@@ -449,11 +499,25 @@ export function MassEditModal({
         const changed: string[] = [];
         const refused: string[] = [];
         // Every size is tried: one refused size never keeps the others from being saved.
-        const results = await Promise.all(
-          patches.map(p =>
-            apiPut(`/api/v1/stores/${storeId}/products/${prod.id}/variants/${p.variantId}`, p.body)
-          )
+        const answered = await withTimeout(
+          Promise.all(
+            patches.map(p =>
+              apiPut(
+                `/api/v1/stores/${storeId}/products/${prod.id}/variants/${p.variantId}`,
+                p.body
+              )
+            )
+          ),
+          Math.max(0, deadline - Date.now())
         );
+        if (answered === TIMED_OUT) {
+          // No answer: nothing here is marked saved or refused; the rows stay as typed and are re-read before the next save.
+          noAnswer.add(prod.id);
+          sentAny = true;
+          next.push(prod);
+          continue;
+        }
+        const results = answered;
         results.forEach(({ error }, i) => {
           const id = patches[i].variantId;
           const name = label.get(id) ?? '';
@@ -483,7 +547,11 @@ export function MassEditModal({
         });
       }
       setVariantProducts(next);
-      const missing = variantProducts.filter(pr => pr.failed).map(pr => pr.name);
+      if (noAnswer.size > 0) {
+        setStaleIds(prev => new Set([...prev, ...noAnswer]));
+        problems.push(t('massEdit.sizesNoAnswer'));
+      }
+      const missing = current.filter(pr => pr.failed).map(pr => pr.name);
       if (missing.length > 0)
         problems.push(t('massEdit.sizesNotLoaded', { names: missing.join(', ') }));
       if (!sentAny) {
@@ -633,8 +701,7 @@ export function MassEditModal({
                   <option value="adjustPct">{t('massEdit.priceMode.adjustPct')}</option>
                 </select>
                 <input
-                  type="number"
-                  step={priceMode === 'set' ? '0.01' : '0.1'}
+                  {...DECIMAL_INPUT}
                   placeholder={
                     priceMode === 'set' ? t('massEdit.priceValue') : t('massEdit.pricePct')
                   }
@@ -685,8 +752,7 @@ export function MassEditModal({
                   <option value="adjust">{t('massEdit.inventoryMode.adjust')}</option>
                 </select>
                 <input
-                  type="number"
-                  step="1"
+                  {...WHOLE_INPUT}
                   placeholder={t('massEdit.inventoryValue')}
                   value={inventoryValue}
                   onChange={e => setInventoryValue(e.target.value)}
@@ -745,8 +811,7 @@ export function MassEditModal({
                     <option value="adjust">{t('massEdit.inventoryMode.adjust')}</option>
                   </select>
                   <input
-                    type="number"
-                    step="1"
+                    {...WHOLE_INPUT}
                     disabled={busy}
                     placeholder={t('massEdit.inventoryValue')}
                     value={sizesValue}
@@ -829,8 +894,7 @@ export function MassEditModal({
                             </td>
                             <td className="px-3 py-2">
                               <input
-                                type="number"
-                                step="1"
+                                {...WHOLE_INPUT}
                                 value={r.stock}
                                 disabled={busy}
                                 aria-label={tSizes('stockFor', {
@@ -851,9 +915,7 @@ export function MassEditModal({
                             </td>
                             <td className="px-3 py-2">
                               <input
-                                type="number"
-                                min="0"
-                                step="0.01"
+                                {...DECIMAL_INPUT}
                                 // a size that follows the product shows the product's price until one is typed;
                                 // emptied, an own price follows the product again
                                 value={shownPrice(r, minorToDecimalString(prod.priceMinor), false)}

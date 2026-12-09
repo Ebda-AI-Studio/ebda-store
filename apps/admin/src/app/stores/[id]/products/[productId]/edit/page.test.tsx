@@ -352,7 +352,7 @@ describe('edit product page wiring (B7)', () => {
       renderPage();
       await loaded();
       const field = screen
-        .getAllByRole('spinbutton')
+        .getAllByRole('textbox')
         .find(el => (el as HTMLInputElement).value === '0')!;
       fireEvent.change(field, { target: { value: '20' } });
       save();
@@ -376,13 +376,33 @@ describe('edit product page wiring (B7)', () => {
       renderPage();
       await loaded();
       const field = screen
-        .getAllByRole('spinbutton')
+        .getAllByRole('textbox')
         .find(el => (el as HTMLInputElement).value === '8')!;
       fireEvent.change(field, { target: { value: '5' } });
       save();
       await waitFor(() => expect(api.apiPut).toHaveBeenCalledTimes(1));
       const body = api.apiPut.mock.calls[0][1] as Record<string, unknown>;
       expect(body).toMatchObject({ inventory: 5, expectedInventory: 8 });
+    });
+
+    it('B4: "1,500" is a stock of 1500; text that is not a number is refused and nothing is sent', async () => {
+      renderPage();
+      await loaded();
+      const field = () =>
+        screen.getAllByRole('textbox').find(el => (el as HTMLInputElement).value === '8')!;
+      fireEvent.change(field(), { target: { value: 'abc' } });
+      save();
+      await waitFor(() => expect(screen.getAllByText(/quantityInvalid/).length).toBeGreaterThan(0));
+      expect(api.apiPut).not.toHaveBeenCalled();
+      fireEvent.change(
+        screen.getAllByRole('textbox').find(el => (el as HTMLInputElement).value === 'abc')!,
+        {
+          target: { value: '1,500' },
+        }
+      );
+      save();
+      await waitFor(() => expect(api.apiPut).toHaveBeenCalledTimes(1));
+      expect(api.apiPut.mock.calls[0][1]).toMatchObject({ inventory: 1500, expectedInventory: 8 });
     });
 
     it('a stock that moved meanwhile (409): nothing saved, the live number is named, the next save compares against it', async () => {
@@ -394,7 +414,7 @@ describe('edit product page wiring (B7)', () => {
       renderPage();
       await loaded();
       const field = screen
-        .getAllByRole('spinbutton')
+        .getAllByRole('textbox')
         .find(el => (el as HTMLInputElement).value === '8')!;
       fireEvent.change(field, { target: { value: '5' } });
       save();

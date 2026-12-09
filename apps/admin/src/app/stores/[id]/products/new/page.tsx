@@ -13,6 +13,8 @@ import {
   formatPrice,
   PRODUCT_BADGE_LABEL_MAX_LENGTH,
   roundToMinor,
+  DECIMAL_INPUT,
+  WHOLE_INPUT,
 } from '@ebda/shared';
 import { AdminLayout } from '../../../../../components/AdminLayout';
 import { useConfirm } from '@/hooks/useConfirm';
@@ -20,6 +22,12 @@ import { MultiImageUpload } from '../../../../../components/ImageUpload';
 import { useAuth } from '../../../../../lib/auth';
 import { apiGet, apiPost } from '../../../../../lib/api';
 import { productTextFields } from '../../../../../lib/product-payload';
+import {
+  majorNumber,
+  numberFieldProblem,
+  percentNumber,
+  stockNumberField,
+} from '../../../../../lib/number-fields';
 import { sanitizeReturnTo, returnToShowing } from '../../../../../lib/return-to';
 import { primaryContentLang } from '../../../../../lib/primary-content-lang';
 import { useT } from '@/i18n/useT';
@@ -154,18 +162,32 @@ export default function NewProductPage() {
       if (!ok) return;
     }
     // UX:PN-3 - a zero or negative price is rejected here, with the field named, before any request.
-    const priceNum = parseFloat(formData.price);
+    const priceNum = majorNumber(formData.price);
     if (!Number.isFinite(priceNum) || priceNum < 0.01) {
       setPriceError(t('errors.priceMin'));
       return;
     }
     setPriceError(null);
+    // Cost, discount and quantity: text that is not a number is refused here, never read as "empty" (which would drop the
+    // cost, the discount or the stock without a word).
+    const unreadable = [
+      numberFieldProblem(formData.costPrice, 'money') ? t('fields.costPrice') : null,
+      discountType !== 'none' &&
+      numberFieldProblem(discountValue, discountType === 'percentage' ? 'percent' : 'money')
+        ? t('fields.discountLabel')
+        : null,
+      numberFieldProblem(formData.inventory, 'whole') ? t('fields.quantity') : null,
+    ].filter(Boolean);
+    if (unreadable.length > 0) {
+      setError(t('errors.numberInvalid', { fields: unreadable.join(', ') }));
+      return;
+    }
     setIsLoading(true);
 
     try {
-      const regularPriceFils = roundToMinor(parseFloat(formData.price));
+      const regularPriceFils = roundToMinor(majorNumber(formData.price));
       const costPriceInFils = formData.costPrice
-        ? roundToMinor(parseFloat(formData.costPrice))
+        ? roundToMinor(majorNumber(formData.costPrice))
         : null;
 
       // Derive price + compareAtPrice from the discount input.
@@ -177,7 +199,7 @@ export default function NewProductPage() {
       if (discountType !== 'none' && discountValue !== '') {
         if (discountType === 'percentage') {
           // UI shows decimal percent (e.g. 12.5) → store as basis points (1250).
-          const pct = parseFloat(discountValue);
+          const pct = percentNumber(discountValue);
           if (Number.isFinite(pct) && pct > 0) {
             const basisPoints = Math.round(pct * 100);
             const result = applyDiscount(regularPriceFils, 'percentage', basisPoints);
@@ -188,7 +210,7 @@ export default function NewProductPage() {
           }
         } else {
           // Fixed EGP → piastres.
-          const fixedFils = roundToMinor(parseFloat(discountValue));
+          const fixedFils = roundToMinor(majorNumber(discountValue));
           if (Number.isFinite(fixedFils) && fixedFils > 0) {
             const result = applyDiscount(regularPriceFils, 'fixed', fixedFils);
             finalPrice = result.price;
@@ -212,7 +234,7 @@ export default function NewProductPage() {
         costPrice: costPriceInFils,
         discountType: apiDiscountType,
         discountValue: apiDiscountValue,
-        inventory: formData.inventory ? parseInt(formData.inventory, 10) : 0,
+        inventory: stockNumberField(formData.inventory),
         ...(formData.lowStockThreshold !== ''
           ? { lowStockThreshold: parseInt(formData.lowStockThreshold, 10) }
           : {}),
@@ -308,7 +330,7 @@ export default function NewProductPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <Input
                   label={t('fields.price')}
-                  type="number"
+                  {...DECIMAL_INPUT}
                   step="0.01"
                   min={0.01}
                   value={formData.price}
@@ -322,7 +344,7 @@ export default function NewProductPage() {
                 />
                 <Input
                   label={t('fields.quantity')}
-                  type="number"
+                  {...WHOLE_INPUT}
                   min={0}
                   value={formData.inventory}
                   onChange={e => updateField('inventory', e.target.value)}
@@ -456,7 +478,7 @@ export default function NewProductPage() {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Input
                       label={t('fields.costPrice')}
-                      type="number"
+                      {...DECIMAL_INPUT}
                       step="0.01"
                       min={0}
                       value={formData.costPrice}
@@ -483,7 +505,7 @@ export default function NewProductPage() {
                             ? t('fields.discountPercentage')
                             : t('fields.discountFixed')
                         }
-                        type="number"
+                        {...DECIMAL_INPUT}
                         step="0.01"
                         min={0}
                         max={discountType === 'percentage' ? 100 : undefined}
@@ -499,21 +521,21 @@ export default function NewProductPage() {
                   </div>
                   {(() => {
                     if (discountType === 'none' || !discountValue || !formData.price) return null;
-                    const regularFils = roundToMinor(parseFloat(formData.price));
+                    const regularFils = roundToMinor(majorNumber(formData.price));
                     if (!Number.isFinite(regularFils) || regularFils <= 0) return null;
 
                     let discountedFils = regularFils;
                     let pctOff = 0;
 
                     if (discountType === 'percentage') {
-                      const pct = parseFloat(discountValue);
+                      const pct = percentNumber(discountValue);
                       if (!Number.isFinite(pct) || pct <= 0) return null;
                       const basisPoints = Math.round(pct * 100);
                       const amount = computeDiscountAmount(regularFils, 'percentage', basisPoints);
                       discountedFils = regularFils - amount;
                       pctOff = pct;
                     } else {
-                      const fixedFils = roundToMinor(parseFloat(discountValue));
+                      const fixedFils = roundToMinor(majorNumber(discountValue));
                       if (!Number.isFinite(fixedFils) || fixedFils <= 0) return null;
                       const amount = computeDiscountAmount(regularFils, 'fixed', fixedFils);
                       discountedFils = regularFils - amount;

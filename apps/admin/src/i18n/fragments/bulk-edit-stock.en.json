@@ -7,7 +7,19 @@
         "sizesChooseFirst": "Choose first for {names}: keep your number or use the current one. Then save again.",
         "sizesNotLoaded": "The sizes of these products did not load, so they were not saved: {names}.",
         "retrySizes": "Try again",
-        "applyToSizesCovers": "Covers {count} products"
+        "applyToSizesCovers": "Covers {count} products",
+        "valueInvalid": "That number can not be read. Use digits only, like 1500 or 1,500.50 (up to 2 decimals).",
+        "sizesNoAnswer": "No answer from the server after 30 seconds. Nothing is marked as saved: your numbers stay, and the current stock is loaded again before the next save."
+      }
+    },
+    "new": {
+      "errors": {
+        "numberInvalid": "A number can not be read: {fields}. Use digits only, like 1500 or 1,500.50 (up to 2 decimals)."
+      }
+    },
+    "edit": {
+      "fields": {
+        "numberInvalid": "A number can not be read: {fields}. Use digits only, like 1500 or 1,500.50 (up to 2 decimals)."
       }
     }
   }
