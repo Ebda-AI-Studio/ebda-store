@@ -28,6 +28,8 @@ import {
   formatPrice,
   minorToDecimalString,
   roundToMinor,
+  DECIMAL_INPUT,
+  WHOLE_INPUT,
   REGION,
   type ProductFact,
 } from '@ebda/shared';
@@ -42,6 +44,11 @@ import { AITranslateMissingButton } from '../../../../../../components/AITransla
 import { useAuth } from '../../../../../../lib/auth';
 import { apiGet, apiPost, apiPut, apiDelete } from '../../../../../../lib/api';
 import { parentStockField, productTextFields } from '../../../../../../lib/product-payload';
+import {
+  majorNumber,
+  numberFieldProblem,
+  percentNumber,
+} from '../../../../../../lib/number-fields';
 import { sanitizeReturnTo, returnToShowing } from '../../../../../../lib/return-to';
 import { EditSidebar } from './_components/EditSidebar';
 import { ProductFaqSection, type ProductFaqSectionHandle } from './_components/ProductFaqSection';
@@ -139,7 +146,7 @@ function deriveDiscountedPrice(
   let apiDiscountValue: number | null = null;
   if (discountType !== 'none' && discountValue !== '') {
     if (discountType === 'percentage') {
-      const pct = parseFloat(discountValue);
+      const pct = percentNumber(discountValue);
       if (Number.isFinite(pct) && pct > 0) {
         const basisPoints = Math.round(pct * 100);
         const result = applyDiscount(regularPriceFils, 'percentage', basisPoints);
@@ -149,7 +156,7 @@ function deriveDiscountedPrice(
         apiDiscountValue = basisPoints;
       }
     } else {
-      const fixedFils = roundToMinor(parseFloat(discountValue));
+      const fixedFils = roundToMinor(majorNumber(discountValue));
       if (Number.isFinite(fixedFils) && fixedFils > 0) {
         const result = applyDiscount(regularPriceFils, 'fixed', fixedFils);
         finalPrice = result.price;
@@ -502,7 +509,7 @@ export default function EditProductPage() {
   }, [loading, product, baseline, snapshot]);
   // The sizes card follows the price the shop CHARGES (after a discount), not the regular price typed above it.
   const effectivePriceMajor = useMemo(() => {
-    const n = parseFloat(formData.price);
+    const n = majorNumber(formData.price);
     if (!Number.isFinite(n) || n < 0) return formData.price;
     return minorToDecimalString(
       deriveDiscountedPrice(roundToMinor(n), discountType, discountValue).finalPrice
@@ -689,7 +696,7 @@ export default function EditProductPage() {
     }
     // UX:PN-3 - gold-priced products never send a price; everything else needs at least 0.01.
     if (product.pricingMode !== 'gold_rate') {
-      const priceNum = parseFloat(formData.price);
+      const priceNum = majorNumber(formData.price);
       if (!Number.isFinite(priceNum) || priceNum < 0.01) {
         setPriceError(tFields('priceMinError'));
         reveal('pricing');
@@ -697,6 +704,19 @@ export default function EditProductPage() {
       }
     }
     setPriceError(null);
+    // Cost and discount: text that is not a number is refused, never read as "empty" (which would drop the cost or the
+    // discount without a word). The quantity is checked below (parentStockField).
+    const unreadable = [
+      numberFieldProblem(formData.costPrice, 'money') ? tFields('costPrice') : null,
+      discountType !== 'none' &&
+      numberFieldProblem(discountValue, discountType === 'percentage' ? 'percent' : 'money')
+        ? tFields('discountLabel')
+        : null,
+    ].filter(Boolean);
+    if (unreadable.length > 0) {
+      refuse('pricing', tFields('numberInvalid', { fields: unreadable.join(', ') }));
+      return;
+    }
     // Checked before the save starts, so a refusal never leaves the bar busy.
     const factsPayload = facts.filter(f => f.key || f.keyAr || f.value || f.valueAr);
     if (factsPayload.some(f => !(f.key || f.keyAr) || !(f.value || f.valueAr))) {
@@ -724,9 +744,9 @@ export default function EditProductPage() {
     setSaving(true);
 
     try {
-      const regularPriceFils = roundToMinor(parseFloat(formData.price));
+      const regularPriceFils = roundToMinor(majorNumber(formData.price));
       const costPriceInFils = formData.costPrice
-        ? roundToMinor(parseFloat(formData.costPrice))
+        ? roundToMinor(majorNumber(formData.costPrice))
         : null;
 
       // Derive price + compareAtPrice from the discount input.
@@ -902,10 +922,11 @@ export default function EditProductPage() {
       </Fragment>
     ));
   };
-  const regularPrice = parseFloat(formData.price);
+  const regularPrice = majorNumber(formData.price);
   const discountPct = (() => {
     if (discountType === 'none' || !discountValue || !Number.isFinite(regularPrice)) return null;
-    const v = parseFloat(discountValue);
+    const v =
+      discountType === 'percentage' ? percentNumber(discountValue) : majorNumber(discountValue);
     if (!Number.isFinite(v) || v <= 0) return null;
     if (discountType === 'percentage') return v;
     return regularPrice > 0 ? (v / regularPrice) * 100 : null;
@@ -1269,7 +1290,7 @@ export default function EditProductPage() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Input
                     label={tFields('price')}
-                    type="number"
+                    {...DECIMAL_INPUT}
                     step="0.01"
                     min={0.01}
                     value={formData.price}
@@ -1284,7 +1305,7 @@ export default function EditProductPage() {
                   />
                   <Input
                     label={tFields('costPrice')}
-                    type="number"
+                    {...DECIMAL_INPUT}
                     step="0.01"
                     min={0}
                     value={formData.costPrice}
@@ -1315,7 +1336,7 @@ export default function EditProductPage() {
                           ? tFields('discountPercentage')
                           : tFields('discountFixed')
                       }
-                      type="number"
+                      {...DECIMAL_INPUT}
                       step={discountType === 'percentage' ? '0.01' : '0.01'}
                       min={0}
                       max={discountType === 'percentage' ? 100 : undefined}
@@ -1332,21 +1353,21 @@ export default function EditProductPage() {
                 {/* Row 3: Preview cell */}
                 {(() => {
                   if (discountType === 'none' || !discountValue || !formData.price) return null;
-                  const regularFils = roundToMinor(parseFloat(formData.price));
+                  const regularFils = roundToMinor(majorNumber(formData.price));
                   if (!Number.isFinite(regularFils) || regularFils <= 0) return null;
 
                   let discountedFils = regularFils;
                   let pctOff = 0;
 
                   if (discountType === 'percentage') {
-                    const pct = parseFloat(discountValue);
+                    const pct = percentNumber(discountValue);
                     if (!Number.isFinite(pct) || pct <= 0) return null;
                     const basisPoints = Math.round(pct * 100);
                     const amount = computeDiscountAmount(regularFils, 'percentage', basisPoints);
                     discountedFils = regularFils - amount;
                     pctOff = pct;
                   } else {
-                    const fixedFils = roundToMinor(parseFloat(discountValue));
+                    const fixedFils = roundToMinor(majorNumber(discountValue));
                     if (!Number.isFinite(fixedFils) || fixedFils <= 0) return null;
                     const amount = computeDiscountAmount(regularFils, 'fixed', fixedFils);
                     discountedFils = regularFils - amount;
@@ -1374,8 +1395,8 @@ export default function EditProductPage() {
                 })()}
                 {/* Live profit hint — only renders when both price and cost are filled */}
                 {(() => {
-                  const sellPrice = parseFloat(formData.price);
-                  const cost = parseFloat(formData.costPrice);
+                  const sellPrice = majorNumber(formData.price);
+                  const cost = majorNumber(formData.costPrice);
                   if (!Number.isFinite(sellPrice) || !Number.isFinite(cost) || sellPrice <= 0)
                     return null;
                   const margin = sellPrice - cost;
@@ -1424,7 +1445,7 @@ export default function EditProductPage() {
                       ? `${tFields('quantity')} (${tFields('quantityFromSizes')})`
                       : tFields('quantity')
                   }
-                  type="number"
+                  {...WHOLE_INPUT}
                   value={sizesSummary ? String(sizesSummary.stock) : formData.inventory}
                   readOnly={!!sizesSummary}
                   onChange={e => updateField('inventory', e.target.value)}

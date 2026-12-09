@@ -82,3 +82,4 @@ export * from './store-mcp-skills';
 export * from './billing-reminder-kinds';
 export * from './trial-end';
 export * from './option-order';
+export * from './number-input';

@@ -180,6 +180,36 @@ describe('SizesAndOptionsCard', () => {
     ]);
   });
 
+  it('B4: "1,500" is read as 1500 for a stock and for a price; unreadable text is refused and nothing is sent', async () => {
+    api.get.mockResolvedValue(answer([10000, 12000, 10000]));
+    const { handle } = await mount();
+    fireEvent.change(screen.getByLabelText(/stockFor.*"M"/), { target: { value: '1,500' } });
+    fireEvent.change(screen.getByLabelText(/priceFor.*"S"/), { target: { value: '1,500' } });
+    let res: unknown;
+    await act(async () => {
+      res = await handle.current!.save();
+    });
+    expect(res).toEqual({ ok: true });
+    expect(api.calls).toEqual([
+      ['PUT', '/api/v1/stores/s1/products/p/variants/a', { price: 150000 }],
+      [
+        'PUT',
+        '/api/v1/stores/s1/products/p/variants/b',
+        { inventory: 1500, expectedInventory: 30 },
+      ],
+    ]);
+  });
+
+  it('B4: text that is not a number in a size price or stock is refused by validate, never read as empty', async () => {
+    api.get.mockResolvedValue(answer([10000, 12000, 10000]));
+    const { handle } = await mount();
+    fireEvent.change(screen.getByLabelText(/priceFor.*"S"/), { target: { value: 'abc' } });
+    expect(JSON.stringify(handle.current!.validate())).toMatch(/priceInvalid/);
+    fireEvent.change(screen.getByLabelText(/priceFor.*"S"/), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText(/stockFor.*"M"/), { target: { value: '1,50' } });
+    expect(JSON.stringify(handle.current!.validate())).toMatch(/stockInvalid/);
+  });
+
   it('same price for all: the sizes FOLLOW the product. A size with its own price loses it (null), none gets a fixed price', async () => {
     api.get.mockResolvedValue(answer([10000, 12000, 10000]));
     const { handle } = await mount({ priceMajor: '110' });

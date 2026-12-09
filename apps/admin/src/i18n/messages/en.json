@@ -775,7 +775,15 @@
           "variantSuccessDescription": "Variant changes saved successfully.",
           "variantErrorTitle": "Variant save failed",
           "variantErrorDescription": "Some variant changes failed to save."
-        }
+        },
+        "applyToSizes": "Apply to all sizes",
+        "sizesBelowZero": "The stock can not go below 0: {names}. They were left as they are.",
+        "sizesChooseFirst": "Choose first for {names}: keep your number or use the current one. Then save again.",
+        "sizesNotLoaded": "The sizes of these products did not load, so they were not saved: {names}.",
+        "retrySizes": "Try again",
+        "applyToSizesCovers": "Covers {count} products",
+        "valueInvalid": "That number can not be read. Use digits only, like 1500 or 1,500.50 (up to 2 decimals).",
+        "sizesNoAnswer": "No answer from the server after 30 seconds. Nothing is marked as saved: your numbers stay, and the current stock is loaded again before the next save."
       },
       "selectionBar": {
         "selected": "{count} selected",
@@ -934,7 +942,8 @@
         "aeoGroup": "AEO description",
         "nameRequired": "Enter the product name.",
         "quantityInvalid": "The quantity must be a whole number, like 12.",
-        "quantityFromSizes": "The sum of the sizes"
+        "quantityFromSizes": "The sum of the sizes",
+        "numberInvalid": "A number can not be read: {fields}. Use digits only, like 1500 or 1,500.50 (up to 2 decimals)."
       },
       "statusOptions": {
         "draft": "Draft",
@@ -1103,7 +1112,6 @@
         "fullPageHint": "Add or remove sizes there too.",
         "priceInvalid": "Enter the price of {name} (a number, zero or more).",
         "stockInvalid": "Enter the stock of {name} as a whole number.",
-        "saveFailed": "The sizes were not saved: {message}",
         "stockChanged": "The stock of {names} changed since you opened this page (a sale?). The current number is shown beside yours: keep yours or use the current one, then save again.",
         "off": "Switched off",
         "conflictNow": "Now in stock: {count}",
@@ -1330,7 +1338,8 @@
       },
       "errors": {
         "createFailed": "We could not add the product. Try again.",
-        "priceMin": "The price must be more than zero."
+        "priceMin": "The price must be more than zero.",
+        "numberInvalid": "A number can not be read: {fields}. Use digits only, like 1500 or 1,500.50 (up to 2 decimals)."
       },
       "toast": {
         "created": "Product added"

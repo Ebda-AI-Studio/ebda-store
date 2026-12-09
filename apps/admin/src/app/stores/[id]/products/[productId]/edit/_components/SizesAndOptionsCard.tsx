@@ -18,15 +18,17 @@ import {
 import Link from 'next/link';
 import { Input } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
+import { SizeConflict } from './SizeConflict';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPut } from '@/lib/api';
 import { formatPrice } from '@/lib/format';
-import { minorToDecimalString, roundToMinor } from '@ebda/shared';
+import { DECIMAL_INPUT, WHOLE_INPUT, readMinor } from '@ebda/shared';
 import {
   buildSizesModel,
   buildVariantPatches,
   mergeRows,
   priceMode,
+  rebaseAfterSave,
   shownPrice,
   totalStock,
   validateSizes,
@@ -133,8 +135,8 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
   }, [load]);
 
   const priceMinor = (() => {
-    const n = parseFloat(priceMajor);
-    return Number.isFinite(n) && n >= 0 ? roundToMinor(n) : (model?.productPriceMinor ?? 0);
+    const n = readMinor(priceMajor);
+    return n.kind === 'ok' ? n.value : (model?.productPriceMinor ?? 0);
   })();
   const patches = model
     ? buildVariantPatches(rows, { sameForAll, productPriceMinor: priceMinor, goldPriced })
@@ -236,25 +238,7 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
           // would compare against a stock that no longer exists and could undo a sale).
           const productMinor = opts?.priceMinor ?? s.priceMinor;
           setRows(prev =>
-            prev.map(r => {
-              const body = toSend.find(p => p.variantId === r.variantId)?.body;
-              if (!body || !saved.has(r.variantId)) return r;
-              const next: SizeRow = { ...r };
-              if (body.price !== undefined) {
-                next.ownPrice = body.price !== null;
-                next.loadedPriceMinor = body.price ?? productMinor;
-                next.priceMajor = minorToDecimalString(next.loadedPriceMinor);
-                next.priceTouched = false;
-                if (body.compareAtPrice === null) next.compareAtMinor = null;
-              }
-              if (body.inventory !== undefined) {
-                next.loadedStock = body.inventory;
-                next.stock = String(body.inventory);
-                next.liveStock = null;
-                next.stockTouched = false;
-              }
-              return next;
-            })
+            rebaseAfterSave(prev, toSend, { saved, productPriceMinor: productMinor })
           );
         }
         if (changed.length > 0) problems.push(t('stockChanged', { names: changed.join(', ') }));
@@ -330,10 +314,7 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
                 <Input
                   label={t('colPrice')}
                   aria-label={t('priceFor', { name: r.label })}
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  min={0}
+                  {...DECIMAL_INPUT}
                   disabled={sameForAll}
                   value={shownPrice(r, priceMajor, sameForAll)}
                   onChange={e =>
@@ -344,9 +325,7 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
               <Input
                 label={t('colStock')}
                 aria-label={t('stockFor', { name: r.label })}
-                type="number"
-                inputMode="numeric"
-                min={0}
+                {...WHOLE_INPUT}
                 value={r.stock}
                 onChange={e =>
                   updateRow(r.variantId, { stock: e.target.value, stockTouched: true })
@@ -356,44 +335,7 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
             {patches.find(p => p.variantId === r.variantId)?.body.compareAtPrice === null && (
               <p className="mt-2 text-sm text-muted-foreground">{t('compareAtCleared')}</p>
             )}
-            {r.liveStock !== null && (
-              <div className="mt-2 space-y-2" role="alert">
-                <p className="text-sm font-medium text-destructive-ink">
-                  {t('conflictNow', { count: r.liveStock })}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      updateRow(r.variantId, {
-                        loadedStock: r.liveStock!,
-                        liveStock: null,
-                        stockTouched: false,
-                      })
-                    }
-                  >
-                    {t('keepMine')}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      updateRow(r.variantId, {
-                        stock: String(r.liveStock),
-                        loadedStock: r.liveStock!,
-                        liveStock: null,
-                        stockTouched: false,
-                      })
-                    }
-                  >
-                    {t('useCurrent')}
-                  </Button>
-                </div>
-              </div>
-            )}
+            <SizeConflict row={r} onChange={patch => updateRow(r.variantId, patch)} />
           </li>
         ))}
       </ul>

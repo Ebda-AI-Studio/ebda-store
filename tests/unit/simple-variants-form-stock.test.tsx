@@ -256,4 +256,36 @@ describe('SimpleVariantsForm stock', () => {
       expectedInventory: 22,
     });
   });
+
+  it('B4: "1,500" is a price of 1500 (150000), unreadable text blocks Save and sends nothing, a truly empty price is null', async () => {
+    render(ui(all(), vi.fn()));
+    const price = () => document.querySelector('input[id^="variant-price-"]') as HTMLInputElement;
+    fireEvent.change(price(), { target: { value: 'abc' } });
+    expect(saveButton().disabled).toBe(true);
+    expect(screen.getByText(/errorPriceInvalid/)).toBeTruthy();
+    api.puts.length = 0;
+    fireEvent.click(saveButton());
+    expect(api.puts.length).toBe(0);
+    fireEvent.change(price(), { target: { value: '1,500' } });
+    expect(saveButton().disabled).toBe(false);
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    await waitFor(() => expect(api.puts.length).toBeGreaterThan(0));
+    expect(api.puts.find(([u]) => u.endsWith('/variants/a'))![1].price).toBe(150000);
+    api.puts.length = 0;
+    fireEvent.change(price(), { target: { value: '' } });
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    await waitFor(() => expect(api.puts.length).toBeGreaterThan(0));
+    expect(api.puts.find(([u]) => u.endsWith('/variants/a'))![1].price).toBeNull();
+  });
+
+  it('B4: unreadable text in a stock blocks Save', async () => {
+    render(ui(all(), vi.fn()));
+    fireEvent.change(stockInputs()[0], { target: { value: '1,50' } });
+    expect(saveButton().disabled).toBe(true);
+    expect(screen.getByText(/stockInvalid/)).toBeTruthy();
+  });
 });

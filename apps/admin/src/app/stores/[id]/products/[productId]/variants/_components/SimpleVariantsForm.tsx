@@ -8,7 +8,10 @@ import {
   recommendedSizeTextForTemplate,
   type TemplateId,
   minorToDecimalString,
-  roundToMinor,
+  DECIMAL_INPUT,
+  WHOLE_INPUT,
+  readMinor,
+  readWhole,
   DEFAULT_THEME,
   resolveColor,
 } from '@ebda/shared';
@@ -132,12 +135,16 @@ function emptyRow(): Row {
   };
 }
 
+/** A typed price as piastres; empty = null (the size follows the product). Unreadable text never gets here: it is refused first. */
 function majorInputToMinor(input: string): number | null {
-  const trimmed = input.trim();
-  if (!trimmed) return null;
-  const n = parseFloat(trimmed);
-  if (!Number.isFinite(n)) return null;
-  return roundToMinor(n);
+  const r = readMinor(input);
+  return r.kind === 'ok' ? r.value : null;
+}
+
+/** A typed stock; empty reads as 0 as it always did, unreadable text is NaN and is refused. */
+function stockInput(input: string): number {
+  const r = readWhole(input, { negative: true });
+  return r.kind === 'ok' ? r.value : r.kind === 'empty' ? 0 : Number.NaN;
 }
 
 export function SimpleVariantsForm({
@@ -200,7 +207,7 @@ export function SimpleVariantsForm({
         const kept = existingByVariantId.get(v.id);
         if (!kept) return rowFromVariant(v, primaryOption, multiAxis);
         const stock = v.inventory ?? 0;
-        const typed = parseInt(kept.inventory, 10);
+        const typed = stockInput(kept.inventory);
         const edited =
           kept.inventoryLoaded !== null &&
           Number.isFinite(typed) &&
@@ -292,16 +299,20 @@ export function SimpleVariantsForm({
     }
     for (const r of populated) {
       // An empty price is valid: the size then follows the product's price (null, never 0).
-      if (!r.priceMajor.trim()) continue;
-      const price = parseFloat(r.priceMajor);
-      if (!Number.isFinite(price) || price < 0)
-        return t('errorPriceInvalid', { name: r.value.trim() || '—' });
+      // Price, compare-at and cost: only a truly empty field is empty; unreadable text ("abc", "1,50") is refused.
+      for (const text of [r.priceMajor, r.compareAtMajor, r.costMajor]) {
+        if (text.trim() !== '' && readMinor(text).kind !== 'ok')
+          return t('errorPriceInvalid', { name: r.value.trim() || '—' });
+      }
+      const typedStock = stockInput(r.inventory);
+      if (!Number.isFinite(typedStock) || (typedStock < 0 && typedStock !== r.inventoryLoaded))
+        return tEdit('stockInvalid', { name: r.value.trim() || '—' });
     }
     return null;
-  }, [rows, t, multiAxis]);
+  }, [rows, t, tEdit, multiAxis]);
 
   async function patchVariant(variantId: string, row: Row): Promise<boolean> {
-    const typedStock = parseInt(row.inventory) || 0;
+    const typedStock = stockInput(row.inventory);
     // Stock goes only when the merchant changed it (or typed the first number again after a conflict), against the number
     // they looked at; a new size has no seen number and gets its typed stock as it is.
     const stockChanged =
@@ -592,8 +603,7 @@ export function SimpleVariantsForm({
                   </label>
                   <Input
                     id={`variant-price-${row.rowId}`}
-                    type="number"
-                    step="0.01"
+                    {...DECIMAL_INPUT}
                     value={row.priceMajor}
                     onChange={e => updateRow(row.rowId, { priceMajor: e.target.value })}
                     placeholder={minorToMajor(product.price)}
@@ -610,8 +620,7 @@ export function SimpleVariantsForm({
                   </label>
                   <Input
                     id={`variant-compare-at-${row.rowId}`}
-                    type="number"
-                    step="0.01"
+                    {...DECIMAL_INPUT}
                     value={row.compareAtMajor}
                     onChange={e => updateRow(row.rowId, { compareAtMajor: e.target.value })}
                     placeholder="—"
@@ -623,8 +632,7 @@ export function SimpleVariantsForm({
                   </label>
                   <Input
                     id={`variant-cost-${row.rowId}`}
-                    type="number"
-                    step="0.01"
+                    {...DECIMAL_INPUT}
                     value={row.costMajor}
                     onChange={e => updateRow(row.rowId, { costMajor: e.target.value })}
                     placeholder="—"
@@ -636,7 +644,7 @@ export function SimpleVariantsForm({
                   </label>
                   <Input
                     id={`variant-stock-${row.rowId}`}
-                    type="number"
+                    {...WHOLE_INPUT}
                     value={row.inventory}
                     onChange={e =>
                       updateRow(row.rowId, { inventory: e.target.value, stockTouched: true })

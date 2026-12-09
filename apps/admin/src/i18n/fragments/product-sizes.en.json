@@ -22,7 +22,6 @@
         "fullPageHint": "Add or remove sizes there too.",
         "priceInvalid": "Enter the price of {name} (a number, zero or more).",
         "stockInvalid": "Enter the stock of {name} as a whole number.",
-        "saveFailed": "The sizes were not saved: {message}",
         "stockChanged": "The stock of {names} changed since you opened this page (a sale?). The current number is shown beside yours: keep yours or use the current one, then save again.",
         "off": "Switched off",
         "conflictNow": "Now in stock: {count}",

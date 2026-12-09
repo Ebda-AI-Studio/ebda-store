@@ -1,3 +1,4 @@
+import { readWhole } from '@ebda/shared';
 import { textFieldValue, type TextFieldIntent } from './form-text';
 
 /**
@@ -92,8 +93,11 @@ export function parentStockField(
   | { invalid: true }
   | { invalid: false; fields: { inventory?: number; expectedInventory?: number } } {
   if (hasSizes) return { invalid: false, fields: {} };
-  const value = typed ? parseInt(typed, 10) : 0;
-  if (!Number.isFinite(value)) return { invalid: true };
+  const read = readWhole(typed, { negative: true });
+  if (read.kind === 'invalid') return { invalid: true };
+  const value = read.kind === 'ok' ? read.value : 0;
+  // stock may not go below 0 by typing; a backorder shown as it is (-3) stays as it is
+  if (value < 0 && value !== seen) return { invalid: true };
   return value === seen
     ? { invalid: false, fields: {} }
     : { invalid: false, fields: { inventory: value, expectedInventory: seen } };
