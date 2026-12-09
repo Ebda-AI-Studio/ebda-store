@@ -3,8 +3,10 @@
  * cart link, language link, legal links. Rendered with the real providers and renderToString, which
  * is what the server does; a component that only appears after an effect is not in this string.
  */
-import { describe, it, expect, vi } from 'vitest';
-import React from 'react';
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import React, { act } from 'react';
+import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 
 vi.mock('next/navigation', () => ({
@@ -18,6 +20,7 @@ const { StoreProvider } = await import('../contexts/StoreContext');
 const { LanguageProvider } = await import('../contexts/LanguageContext');
 const { CartProvider } = await import('../contexts/CartContext');
 const { ShopChrome } = await import('./ShopChrome');
+const { ToastProvider } = await import('@ebda/ui');
 
 const TEMPLATES = ['dahab', 'qamar', 'souq', 'jasmine', 'lamma'] as const;
 
@@ -36,18 +39,24 @@ function baseStore(over: Record<string, unknown>) {
   } as never;
 }
 
-function html(store: unknown, lang: 'en' | 'ar' = 'en') {
-  return renderToString(
+function tree(store: unknown, lang: 'en' | 'ar') {
+  return (
     <StoreProvider initialStore={store as never} initialIsPlatform={false}>
       <LanguageProvider defaultLanguage={lang}>
-        <CartProvider>
-          <ShopChrome>
-            <p data-testid="page-body">page body</p>
-          </ShopChrome>
-        </CartProvider>
+        <ToastProvider>
+          <CartProvider>
+            <ShopChrome>
+              <p data-testid="page-body">page body</p>
+            </ShopChrome>
+          </CartProvider>
+        </ToastProvider>
       </LanguageProvider>
     </StoreProvider>
   );
+}
+
+function html(store: unknown, lang: 'en' | 'ar' = 'en') {
+  return renderToString(tree(store, lang));
 }
 
 function hrefs(markup: string): string[] {
@@ -108,5 +117,62 @@ describe('ShopChrome server HTML', () => {
     expect(out).not.toMatch(/Bag, \d/);
     expect(out).not.toMatch(/Cart \(\d+ /);
     expect(out).not.toMatch(/Cart \([1-9]/);
+  });
+
+  describe('hydration', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+      document.body.innerHTML = '';
+    });
+    for (const template of TEMPLATES) {
+      it(`${template}: the server HTML hydrates without a warning`, async () => {
+        const store = baseStore({ template });
+        const container = document.createElement('div');
+        document.body.appendChild(container);
+        container.innerHTML = html(store, 'en');
+        const before = container.querySelector('header')?.outerHTML;
+        expect(before).toBeTruthy();
+        const store0 = new Map<string, string>();
+        vi.stubGlobal('localStorage', {
+          getItem: (k: string) => store0.get(k) ?? null,
+          setItem: (k: string, v: string) => void store0.set(k, v),
+          removeItem: (k: string) => void store0.delete(k),
+        });
+        vi.stubGlobal(
+          'ResizeObserver',
+          class {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+          }
+        );
+        if (!window.matchMedia) {
+          vi.stubGlobal('matchMedia', (q: string) => ({
+            matches: false,
+            media: q,
+            addEventListener() {},
+            removeEventListener() {},
+            addListener() {},
+            removeListener() {},
+          }));
+        }
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const warns = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+        await act(async () => {
+          hydrateRoot(container, tree(store, 'en'), {
+            onRecoverableError: e => {
+              throw e;
+            },
+          });
+        });
+        const noisy = [...errors.mock.calls, ...warns.mock.calls].map(c => String(c[0]));
+        console.log('NOISY', JSON.stringify(errors.mock.calls));
+        expect(noisy.filter(m => /hydrat|did not match|Warning:/i.test(m))).toEqual([]);
+        expect(container.querySelector('header')).toBeTruthy();
+        expect(container.querySelector('footer')).toBeTruthy();
+      });
+    }
   });
 });
