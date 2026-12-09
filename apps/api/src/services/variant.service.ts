@@ -809,19 +809,22 @@ export class VariantService {
     });
 
     // INV-AUDIT-3: every stock change is a movement row (the Durable Object op writes its own).
+    const pgHistory: Array<{
+      quantity: number;
+      previousStock: number;
+      newStock: number;
+      reason: string;
+      reference: string;
+      createdBy: string | null;
+    }> = [];
     if (pgStockMove) {
-      await prisma.inventoryHistory.create({
-        data: {
-          productId,
-          storeId,
-          type: 'adjustment',
-          quantity: pgStockMove.next - pgStockMove.previous,
-          previousStock: pgStockMove.previous,
-          newStock: pgStockMove.next,
-          reason: 'Variant stock update',
-          reference: variantId,
-          createdBy: ambientScope().userId ?? null,
-        },
+      pgHistory.push({
+        quantity: pgStockMove.next - pgStockMove.previous,
+        previousStock: pgStockMove.previous,
+        newStock: pgStockMove.next,
+        reason: 'Variant stock update',
+        reference: variantId,
+        createdBy: ambientScope().userId ?? null,
       });
     }
 
@@ -839,19 +842,21 @@ export class VariantService {
       input.isActive !== variant.isActive &&
       variant.inventory !== 0
     ) {
+      pgHistory.push({
+        quantity: 0,
+        previousStock: variant.inventory,
+        newStock: variant.inventory,
+        reason: input.isActive
+          ? `Variant re-enabled — ${variant.inventory} unit(s) count as stock again`
+          : `Variant disabled — ${variant.inventory} unit(s) no longer count as stock`,
+        reference: `variant:${variantId}`,
+        createdBy: null,
+      });
+    }
+
+    for (const h of pgHistory) {
       await prisma.inventoryHistory.create({
-        data: {
-          productId,
-          storeId,
-          type: 'adjustment',
-          quantity: 0,
-          previousStock: variant.inventory,
-          newStock: variant.inventory,
-          reason: input.isActive
-            ? `Variant re-enabled — ${variant.inventory} unit(s) count as stock again`
-            : `Variant disabled — ${variant.inventory} unit(s) no longer count as stock`,
-          reference: `variant:${variantId}`,
-        },
+        data: { productId, storeId, type: 'adjustment', ...h },
       });
     }
 

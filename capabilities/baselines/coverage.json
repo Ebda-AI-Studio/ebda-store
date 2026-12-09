@@ -912,6 +912,7 @@
     "route-uncovered|PUT /stores/:storeId/products/:id/faqs/:faqId",
     "route-uncovered|PUT /stores/:storeId/products/:productId/option-values/:valueId",
     "route-uncovered|PUT /stores/:storeId/products/:productId/options/:optionId",
+    "route-uncovered|PUT /stores/:storeId/products/:productId/options/:optionId/values/reorder",
     "route-uncovered|PUT /stores/:storeId/products/:productId/options/reorder",
     "route-uncovered|PUT /stores/:storeId/products/:productId/price-tiers/:tierId",
     "route-uncovered|PUT /stores/:storeId/products/:productId/relations",

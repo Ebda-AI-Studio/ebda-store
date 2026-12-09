@@ -34,11 +34,7 @@ for (const [spellings, rank] of LETTER_RANKS) for (const s of spellings) LETTER_
 const NUMBER_BASE = 1000;
 
 function norm(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660))
-    .replace(/\s+/g, ' ');
+  return value.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 /** The place of a plain known size on one line, or null for anything else (a colour, a word, "2 liters"). */
