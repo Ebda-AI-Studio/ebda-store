@@ -313,7 +313,7 @@ export function MassEditModal({
     if (changePrice && priceValue.trim() !== '') {
       // For 'set' mode EGP -> piastres through the shared reader; for adjustPct the percent. Unreadable text is refused.
       const read = priceMode === 'set' ? readMinor(priceValue) : readSigned(priceValue, 1);
-      if (read.kind !== 'ok') {
+      if (read.kind !== 'ok' || (priceMode === 'adjustPct' && read.value < -100)) {
         toastError(t('massEdit.toast.errorTitle'), t('massEdit.valueInvalid'));
         return;
       }
@@ -433,13 +433,40 @@ export function MassEditModal({
     if (savingVariants) return;
     setSavingVariants(true);
     try {
+      // A typed number that cannot be saved is named before anything is sent.
+      for (const prod of variantProducts) {
+        const problem = validateSizes(prod.rows, {
+          sameForAll: false,
+          goldPriced: prod.goldPriced,
+          emptyFollows: true,
+        });
+        if (problem) {
+          toastError(
+            t('massEdit.toast.variantErrorTitle'),
+            tSizes(problem.kind === 'price' ? 'priceInvalid' : 'stockInvalid', {
+              name: `${prod.name} · ${problem.label}`,
+            })
+          );
+          return;
+        }
+      }
+      const problems: string[] = [];
+      const savedNames: string[] = [];
+      let sentAny = false;
+      const next: ProductWithVariants[] = [];
       // A save that got no answer left those sizes unknown: their live numbers come in first, typed values stay, and a
       // size whose stock moved shows the choice (a write that did land is recognised: the server already holds the typed number).
       let current = variantProducts;
       if (staleIds.size > 0) {
-        const again = await Promise.all(
-          variantProductsToLoad.filter(p => staleIds.has(p.id)).map(loadSizesOf)
+        const reread = await withTimeout(
+          Promise.all(variantProductsToLoad.filter(p => staleIds.has(p.id)).map(loadSizesOf)),
+          SAVE_TIMEOUT_MS
         );
+        if (reread === TIMED_OUT) {
+          toastError(t('massEdit.toast.variantErrorTitle'), t('massEdit.sizesNoAnswer'));
+          return;
+        }
+        const again = reread;
         current = current.map(pr => {
           const fresh = again.find(a => a.id === pr.id);
           return fresh && !fresh.failed ? { ...fresh, rows: mergeRows(pr.rows, fresh.rows) } : pr;
@@ -462,27 +489,6 @@ export function MassEditModal({
         );
         return;
       }
-      // A typed number that cannot be saved is named before anything is sent.
-      for (const prod of current) {
-        const problem = validateSizes(prod.rows, {
-          sameForAll: false,
-          goldPriced: prod.goldPriced,
-          emptyFollows: true,
-        });
-        if (problem) {
-          toastError(
-            t('massEdit.toast.variantErrorTitle'),
-            tSizes(problem.kind === 'price' ? 'priceInvalid' : 'stockInvalid', {
-              name: `${prod.name} · ${problem.label}`,
-            })
-          );
-          return;
-        }
-      }
-      const problems: string[] = [];
-      const savedNames: string[] = [];
-      let sentAny = false;
-      const next: ProductWithVariants[] = [];
       const deadline = Date.now() + SAVE_TIMEOUT_MS;
       const noAnswer = new Set<string>();
       for (const prod of current) {
@@ -702,6 +708,7 @@ export function MassEditModal({
                 </select>
                 <input
                   {...DECIMAL_INPUT}
+                  inputMode="text"
                   placeholder={
                     priceMode === 'set' ? t('massEdit.priceValue') : t('massEdit.pricePct')
                   }
@@ -753,6 +760,7 @@ export function MassEditModal({
                 </select>
                 <input
                   {...WHOLE_INPUT}
+                  inputMode="text"
                   placeholder={t('massEdit.inventoryValue')}
                   value={inventoryValue}
                   onChange={e => setInventoryValue(e.target.value)}
@@ -812,6 +820,7 @@ export function MassEditModal({
                   </select>
                   <input
                     {...WHOLE_INPUT}
+                    inputMode="text"
                     disabled={busy}
                     placeholder={t('massEdit.inventoryValue')}
                     value={sizesValue}

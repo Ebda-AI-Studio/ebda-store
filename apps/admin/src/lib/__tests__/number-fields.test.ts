@@ -38,4 +38,14 @@ describe('product form number fields', () => {
       fields: { inventory: 0, expectedInventory: 8 },
     });
   });
+
+  it('B5: a percentage discount outside 0-100 is refused; stock below 0 by typing is refused (a shown backorder stays)', () => {
+    expect(numberFieldProblem('150', 'percent')).toBe(true);
+    expect(numberFieldProblem('-5', 'percent')).toBe(true);
+    expect(numberFieldProblem('100', 'percent')).toBe(false);
+    expect(numberFieldProblem('0', 'percent')).toBe(false);
+    expect(numberFieldProblem('-1', 'whole')).toBe(true);
+    expect(parentStockField(false, '-5', 8)).toEqual({ invalid: true });
+    expect(parentStockField(false, '-3', -3)).toEqual({ invalid: false, fields: {} });
+  });
 });

@@ -26,7 +26,11 @@ export function stockNumberField(raw: string): number {
 /** True when the field holds text that is NOT a number (an empty field is not a problem). */
 export function numberFieldProblem(raw: string, kind: 'money' | 'percent' | 'whole'): boolean {
   if (raw.trim() === '') return false;
-  const r =
-    kind === 'money' ? readMinor(raw) : kind === 'percent' ? readSigned(raw, 2) : readWhole(raw);
+  if (kind === 'percent') {
+    // a percentage discount is 0 to 100
+    const p = readSigned(raw, 2);
+    return p.kind !== 'ok' || p.value < 0 || p.value > 100;
+  }
+  const r = kind === 'money' ? readMinor(raw) : readWhole(raw);
   return r.kind !== 'ok';
 }

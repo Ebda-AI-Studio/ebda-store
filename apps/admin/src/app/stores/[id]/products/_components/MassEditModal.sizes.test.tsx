@@ -290,4 +290,43 @@ describe('bulk edit of sizes', () => {
       vi.useRealTimers();
     }
   });
+
+  it('B6: the fields that may take a minus use a text keyboard (the iPhone numeric keypad has none)', async () => {
+    await open();
+    expect(screen.getByPlaceholderText('massEdit.inventoryValue').getAttribute('inputmode')).toBe(
+      'text'
+    );
+    fireEvent.click(screen.getByText('massEdit.tabFields'));
+    fireEvent.click(screen.getByText('massEdit.inventory'));
+    fireEvent.click(screen.getByText('massEdit.price'));
+    expect(screen.getByPlaceholderText('massEdit.inventoryValue').getAttribute('inputmode')).toBe(
+      'text'
+    );
+    expect(screen.getByPlaceholderText('massEdit.priceValue').getAttribute('inputmode')).toBe(
+      'text'
+    );
+  });
+
+  it('B7: after a save with no answer, unreadable text is refused BEFORE the re-read and is never replaced by the server number', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await open();
+      api.apiPut.mockImplementation(() => new Promise(() => {}));
+      fireEvent.change(stockField('M'), { target: { value: '12' } });
+      fireEvent.click(screen.getByText('massEdit.variantSaveAll'));
+      await waitFor(() => expect(api.apiPut).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(30_000);
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      toast.error.mockClear();
+      const gets = api.apiGet.mock.calls.length;
+      fireEvent.change(screen.getByLabelText(/priceFor.*Tee · M/), { target: { value: 'abc' } });
+      fireEvent.click(screen.getByText('massEdit.variantSaveAll'));
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      expect(String(toast.error.mock.calls[0][1])).toContain('priceInvalid');
+      expect(api.apiGet.mock.calls.length).toBe(gets); // no re-read happened
+      expect((screen.getByLabelText(/priceFor.*Tee · M/) as HTMLInputElement).value).toBe('abc');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

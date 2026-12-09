@@ -304,7 +304,8 @@ export function SimpleVariantsForm({
         if (text.trim() !== '' && readMinor(text).kind !== 'ok')
           return t('errorPriceInvalid', { name: r.value.trim() || '—' });
       }
-      if (!Number.isFinite(stockInput(r.inventory)))
+      const typedStock = stockInput(r.inventory);
+      if (!Number.isFinite(typedStock) || (typedStock < 0 && typedStock !== r.inventoryLoaded))
         return tEdit('stockInvalid', { name: r.value.trim() || '—' });
     }
     return null;

@@ -96,6 +96,8 @@ export function parentStockField(
   const read = readWhole(typed, { negative: true });
   if (read.kind === 'invalid') return { invalid: true };
   const value = read.kind === 'ok' ? read.value : 0;
+  // stock may not go below 0 by typing; a backorder shown as it is (-3) stays as it is
+  if (value < 0 && value !== seen) return { invalid: true };
   return value === seen
     ? { invalid: false, fields: {} }
     : { invalid: false, fields: { inventory: value, expectedInventory: seen } };
