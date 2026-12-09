@@ -157,10 +157,11 @@ describe('product without sizes: stock saved through the route, ProductService.u
   });
 
   it('a save the product refuses for another reason leaves the stock alone (stock is written last)', async () => {
+    // No `price` in the body: the route schema lets it through, and only the service refuses it
+    // (a fixed discount of 200 on the stored price of 100), after its checks and BEFORE the stock write.
     const res = await put({
-      price: 100,
       discountType: 'fixed',
-      discountValue: 5000,
+      discountValue: 20000,
       inventory: 15,
       expectedInventory: 10,
     });

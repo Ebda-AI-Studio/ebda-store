@@ -932,7 +932,8 @@
         "metaDescriptionGroup": "Google description",
         "aeoGroup": "AEO description",
         "nameRequired": "Enter the product name.",
-        "quantityFromSizes": "The sum of the sizes"
+        "quantityFromSizes": "The sum of the sizes",
+        "quantityInvalid": "The quantity must be a whole number, like 12."
       },
       "statusOptions": {
         "draft": "Draft",

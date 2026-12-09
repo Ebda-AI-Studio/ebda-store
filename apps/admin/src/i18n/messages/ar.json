@@ -932,7 +932,8 @@
         "metaDescriptionGroup": "وصف جوجل",
         "aeoGroup": "وصف AEO",
         "nameRequired": "اكتب اسم المنتج.",
-        "quantityFromSizes": "مجموع المقاسات"
+        "quantityFromSizes": "مجموع المقاسات",
+        "quantityInvalid": "الكمية لازم تكون رقم صحيح، زي 12."
       },
       "statusOptions": {
         "draft": "مسودة",

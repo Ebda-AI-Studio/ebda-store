@@ -41,7 +41,7 @@ import { MultiImageUpload } from '../../../../../../components/ImageUpload';
 import { AITranslateMissingButton } from '../../../../../../components/AITranslateMissingButton';
 import { useAuth } from '../../../../../../lib/auth';
 import { apiGet, apiPost, apiPut, apiDelete } from '../../../../../../lib/api';
-import { productTextFields } from '../../../../../../lib/product-payload';
+import { parentStockField, productTextFields } from '../../../../../../lib/product-payload';
 import { sanitizeReturnTo } from '../../../../../../lib/return-to';
 import { EditSidebar } from './_components/EditSidebar';
 import { ProductFaqSection, type ProductFaqSectionHandle } from './_components/ProductFaqSection';
@@ -750,12 +750,10 @@ export default function EditProductPage() {
       // a flag loaded earlier goes stale when the last size is deleted.
       const hasSizes = !!sizesSummary;
       // Stock of a product WITHOUT sizes: sent only when the merchant changed it, with the number they saw.
-      const typedStock = formData.inventory ? parseInt(formData.inventory, 10) : 0;
-      const stockChangedByMerchant =
-        !hasSizes && Number.isFinite(typedStock) && typedStock !== seenInventory;
+      const stockField = parentStockField(hasSizes, formData.inventory, seenInventory);
       // Never say "saved" over a stock that was typed and is not going out.
-      if (!hasSizes && !Number.isFinite(typedStock)) {
-        refuse('inventory', tFields('quantity'));
+      if (stockField.invalid) {
+        refuse('inventory', tFields('quantityInvalid'));
         setSaving(false);
         return;
       }
@@ -786,9 +784,7 @@ export default function EditProductPage() {
         costPrice: costPriceInFils,
         // A product with sizes keeps its stock on the sizes (the quantity shown is their sum): never write the parent column.
         // Without sizes the stock is sent only when the merchant changed it, as a change against the number they saw.
-        ...(stockChangedByMerchant
-          ? { inventory: typedStock, expectedInventory: seenInventory }
-          : {}),
+        ...stockField.fields,
         // Only send when filled so an empty field doesn't clobber the existing
         // threshold with 0. The API leaves it untouched when omitted.
         ...(formData.lowStockThreshold !== ''
@@ -829,7 +825,12 @@ export default function EditProductPage() {
         const live = (apiError.details as { current?: unknown } | undefined)?.current;
         if (apiError.code === 'STOCK_CHANGED' && typeof live === 'number') {
           setSeenInventory(live);
-          setError(tSizes('productStockChanged', { current: live, typed: typedStock }));
+          setError(
+            tSizes('productStockChanged', {
+              current: live,
+              typed: stockField.fields.inventory ?? 0,
+            })
+          );
           reveal('inventory');
         } else {
           setError(apiError.message);

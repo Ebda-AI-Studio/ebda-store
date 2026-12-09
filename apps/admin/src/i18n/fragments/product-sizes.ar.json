@@ -38,6 +38,7 @@
         "followsProductPrice": "ماشي على سعر المنتج ({price})."
       },
       "fields": {
+        "quantityInvalid": "الكمية لازم تكون رقم صحيح، زي 12.",
         "quantityFromSizes": "مجموع المقاسات"
       }
     }

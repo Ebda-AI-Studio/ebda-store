@@ -77,3 +77,24 @@ export function barcodeField(
   if (value === (loaded ?? '')) return {};
   return { barcode: value || null };
 }
+
+/**
+ * The parent stock slice of a product update. A product WITH sizes keeps its stock on the sizes (the quantity shown is
+ * their sum), so the parent column is never sent. Without sizes the stock goes out only when the merchant changed it,
+ * as a change against the number they saw (`expectedInventory`). A typed value that is not a number is `invalid`:
+ * the page must say so, not save over it.
+ */
+export function parentStockField(
+  hasSizes: boolean,
+  typed: string,
+  seen: number
+):
+  | { invalid: true }
+  | { invalid: false; fields: { inventory?: number; expectedInventory?: number } } {
+  if (hasSizes) return { invalid: false, fields: {} };
+  const value = typed ? parseInt(typed, 10) : 0;
+  if (!Number.isFinite(value)) return { invalid: true };
+  return value === seen
+    ? { invalid: false, fields: {} }
+    : { invalid: false, fields: { inventory: value, expectedInventory: seen } };
+}
