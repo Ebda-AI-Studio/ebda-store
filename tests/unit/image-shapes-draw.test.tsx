@@ -6,7 +6,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { getTemplateBaseline, type TemplateId } from '@ebda/shared';
+import {
+  getTemplateBaseline,
+  heroAspectCss,
+  resolveLayoutSettings,
+  type TemplateId,
+} from '@ebda/shared';
 
 const storeState = {
   store: {
@@ -154,6 +159,20 @@ describe.each(CATEGORIES)('category photos: %s', (_n, Comp, many) => {
         expect(html).toContain(cls);
         // a tile that is square by default (Dahab's baseline names 3:4 but its strips draw squares)
         if (!before.includes(cls)) expect(html).not.toBe(before);
+      }
+    });
+  }
+});
+
+describe('a store that never chose a shape is drawn exactly as before', () => {
+  for (const tpl of TEMPLATES) {
+    it(`${tpl}: the layout a new store and a saved store resolve to makes no choice`, () => {
+      const fresh = resolveLayoutSettings({ trustStrip: { items: [] } }, tpl);
+      // what the layout PUT writes back: the whole resolved layout, sizing included
+      const saved = resolveLayoutSettings(resolveLayoutSettings({}, tpl), tpl);
+      for (const layout of [fresh, saved]) {
+        expect(resolveImageShapes(layout.sizing, tpl)).toEqual({ product: '', category: '' });
+        expect(heroAspectCss(layout.sizing?.heroAspect, tpl)).toBeUndefined();
       }
     });
   }

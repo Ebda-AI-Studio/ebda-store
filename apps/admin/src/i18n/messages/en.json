@@ -479,7 +479,7 @@
     "list": {
       "title": "Stores",
       "subtitleCount": "{count, plural, one {1 store on the platform} other {# stores on the platform}}",
-      "subtitleFiltered": "{count} stores ({status})",
+      "subtitleFiltered": "{count, plural, one {1 store ({status})} other {# stores ({status})}}",
       "createStore": "Create Store",
       "searchPlaceholder": "Search by name, slug, or owner…",
       "search": "Search",

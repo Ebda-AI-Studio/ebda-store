@@ -26,7 +26,8 @@
   "stores": {
     "list": {
       "subtitleCount": "{count, plural, one {1 store on the platform} other {# stores on the platform}}",
-      "subtitleCountOwn": "{count, plural, one {1 store} other {# stores}}"
+      "subtitleCountOwn": "{count, plural, one {1 store} other {# stores}}",
+      "subtitleFiltered": "{count, plural, one {1 store ({status})} other {# stores ({status})}}"
     }
   }
 }

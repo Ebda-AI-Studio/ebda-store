@@ -26,7 +26,8 @@
   "stores": {
     "list": {
       "subtitleCount": "{count} متجر على المنصة",
-      "subtitleCountOwn": "{count} متجر"
+      "subtitleCountOwn": "{count} متجر",
+      "subtitleFiltered": "{count} متجر ({status})"
     }
   }
 }
