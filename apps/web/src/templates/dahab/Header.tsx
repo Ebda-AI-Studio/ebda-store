@@ -164,10 +164,14 @@ export default function DahabHeader({
           >
             {language === 'ar' ? 'EN' : 'عربي'}
           </button>
-          <button
-            type="button"
+          {/* A real link before the scripts run; with them the bag opens as a drawer. */}
+          <Link
+            href={`${urlPrefix}/cart`}
             className={cx(ICON_BTN, '-me-2.5')}
-            onClick={() => setBagOpen(true)}
+            onClick={e => {
+              e.preventDefault();
+              setBagOpen(true);
+            }}
             aria-label={
               cartItemCount > 0
                 ? t(
@@ -183,7 +187,7 @@ export default function DahabHeader({
                 {localize(cartItemCount)}
               </span>
             )}
-          </button>
+          </Link>
         </div>
       </div>
 
