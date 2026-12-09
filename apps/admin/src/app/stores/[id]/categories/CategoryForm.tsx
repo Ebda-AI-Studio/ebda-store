@@ -286,7 +286,7 @@ export function CategoryForm({
             onBusyChange={setImageBusy}
           />
           {busyNote && imageBusy && (
-            <p role="alert" className="mt-1 text-xs text-destructive-ink">
+            <p role="alert" className="mt-1 text-sm text-destructive-ink">
               {t('photoUploading')}
             </p>
           )}

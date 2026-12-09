@@ -450,7 +450,7 @@ export function MultiImageUpload({
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-2 text-center">
                 {p.status === 'failed' ? (
                   <>
-                    <p className="text-xs text-destructive-ink">
+                    <p className="text-sm text-destructive-ink">
                       {p.reason ?? t('errors.uploadFailed')}
                     </p>
                     <div className="flex gap-1">
@@ -474,7 +474,7 @@ export function MultiImageUpload({
                     trackWidthClass="w-24"
                   />
                 ) : (
-                  <p className="text-xs text-muted-foreground">{t('waiting')}</p>
+                  <p className="text-sm text-muted-foreground">{t('waiting')}</p>
                 )}
               </div>
             </li>
