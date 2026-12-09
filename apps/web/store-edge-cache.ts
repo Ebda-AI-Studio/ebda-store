@@ -1,4 +1,5 @@
 import { parseStoreHost, resolveDefaultLanguage, storeHost, storeSuffixes } from '@ebda/shared';
+import { langOnlyCookieHeader } from './src/lib/cookie-names';
 import { noteDefinitiveMiss } from './resolve-miss-memo';
 import { renewNonce } from './csp-nonce-renew';
 import { buildScopedKey } from './edge-build-id';
@@ -25,12 +26,12 @@ export { urlLocaleOf };
  * serves a page rendered before a purge that happened in between.
  *
  * WHAT IS CACHED: an anonymous GET of an HTML page from a visitor carrying no cookie at all (or exactly
- * `force-language=ar|en`). Any other cookie (consent, auth, draft, analytics), Authorization, RSC/prefetch/action headers,
+ * `ebda-language=ar|en` (or the old `force-language`)). Any other cookie (consent, auth, draft, analytics), Authorization, RSC/prefetch/action headers,
  * a spoofed host header, a non-HTML request or a personalised path (cart, checkout, account, auth, wishlist, search,
  * compare, review, unsubscribe, affiliate, ...; with or without a `/ar|/en` prefix) bypasses. A non-200 is never stored.
  * The client is always told `private, no-store`: the copy lives only in this Worker.
  *   LANGUAGE (LOCALE-PATHS-1): on a `/ar|/en` path the URL decides the language (the cookie is ignored by the render), so
- *   the key has no language part and the only Set-Cookie the render may carry is the matching `force-language=<url
+ *   the key has no language part and the only Set-Cookie the render may carry is the matching `ebda-language=<url
  *   locale>`, which is stripped from the stored copy and re-issued to each visitor whose cookie differs. Without this a
  *   first visitor (no cookie yet = always a Set-Cookie) was never cached: measured on storedemo.ebda.app/ar 2026-11-09,
  *   2.95 s TTFB cookie-less vs a HIT with the cookie. On an unprefixed path the cookie language is part of the key and any
@@ -182,9 +183,10 @@ export function storeEdgeKey(request: Request, allow: Set<string>): string | nul
   let lang = '';
   const cookie = h.get('cookie');
   if (cookie !== null) {
-    const m = /^force-language=(ar|en)$/.exec(cookie.trim());
-    if (!m) return null;
-    lang = m[1];
+    // Only the language cookie (new or old name, see cookie-names.ts); any other cookie bypasses.
+    const only = langOnlyCookieHeader(cookie);
+    if (only === null) return null;
+    lang = only;
   }
   const rest = urlLocale ? path.slice(urlLocale.length + 1) || '/' : path;
   if (

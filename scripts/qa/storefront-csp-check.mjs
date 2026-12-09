@@ -8,7 +8,7 @@
  *
  * Each store host is mapped to the local server by Chromium's host resolver, so the Host header is the real
  * `<slug>.ebda.app` while api.ebda.app stays the real API. Every page is loaded in Arabic and English (the
- * `force-language` cookie). Reports: CSP console errors, `securitypolicyviolation` events, and executable
+ * `ebda-language` cookie). Reports: CSP console errors, `securitypolicyviolation` events, and executable
  * inline scripts that carry no nonce.
  */
 import { chromium } from 'playwright';
@@ -56,7 +56,7 @@ for (const store of STORES) {
   for (const lang of ['ar', 'en']) {
     const ctx = await b.newContext();
     await ctx.addCookies([
-      { name: 'force-language', value: lang, url: `http://${store}.ebda.app` },
+      { name: 'ebda-language', value: lang, url: `http://${store}.ebda.app` },
     ]);
     await ctx.addInitScript(() => {
       window.__cspViolations = [];

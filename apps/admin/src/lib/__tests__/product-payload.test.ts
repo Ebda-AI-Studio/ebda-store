@@ -13,7 +13,11 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { productTextFields, type ProductTextFieldsForm } from '../product-payload';
+import {
+  parentStockField,
+  productTextFields,
+  type ProductTextFieldsForm,
+} from '../product-payload';
 
 const FIELDS = [
   'nameAr',
@@ -188,5 +192,32 @@ describe('searchTerms on the edit page', () => {
     );
     expect(src).toContain("...productTextFields(formData, 'update')");
     expect(src).toMatch(/searchTerms: p\.searchTerms \|\| ''/);
+  });
+});
+
+describe('parentStockField: the parent stock of a product update', () => {
+  it('a product WITH sizes never sends the parent stock, even when the typed quantity changed', () => {
+    expect(parentStockField(true, '99', 10)).toEqual({ invalid: false, fields: {} });
+  });
+  it('a product without sizes sends a changed stock with the number the merchant saw', () => {
+    expect(parentStockField(false, '15', 10)).toEqual({
+      invalid: false,
+      fields: { inventory: 15, expectedInventory: 10 },
+    });
+  });
+  it('an untouched stock is not sent', () => {
+    expect(parentStockField(false, '10', 10)).toEqual({ invalid: false, fields: {} });
+  });
+  it('a typed value that is not a number is refused, not saved over', () => {
+    expect(parentStockField(false, 'abc', 10)).toEqual({ invalid: true });
+  });
+  it('the edit page takes hasSizes from the sizes as they are now and names the problem', () => {
+    const page = readFileSync(
+      resolve(__dirname, '../../app/stores/[id]/products/[productId]/edit/page.tsx'),
+      'utf8'
+    );
+    expect(page).toContain('const hasSizes = !!sizesSummary;');
+    expect(page).toContain('parentStockField(hasSizes, formData.inventory, seenInventory)');
+    expect(page).toContain("tFields('quantityInvalid')");
   });
 });

@@ -250,7 +250,8 @@ export interface StockClient {
   setVariantInventory(
     a: {
       productId: string;
-      updates: Array<{ variantId: string; inventory: number }>;
+      /** `expected` = the stock the caller saw: a compare, the typed stock is written only while the stock still is that number */
+      updates: Array<{ variantId: string; inventory: number; expected?: number }>;
       /** movement row (INV-AUDIT-3): who and why; opening stock passes type 'initial' */
       userId?: string;
       reason?: string;
@@ -260,7 +261,12 @@ export interface StockClient {
   ): Promise<{
     updated: number;
     failed: number;
-    results: Array<{ variantId: string; success: boolean }>;
+    results: Array<{
+      variantId: string;
+      success: boolean;
+      reason?: 'STOCK_CHANGED';
+      current?: number;
+    }>;
   }>;
   /** Disable / re-enable a variant; a variant holding units gets its stock-history row in the same DO transaction. */
   setVariantActive(
@@ -493,11 +499,13 @@ export interface StockClient {
     productIds: string[];
     mode: 'set' | 'adjust';
     value: number;
+    /** mode 'set' only: the stock the caller saw; the value is written only while the stock still is that number */
+    expected?: number;
     /** movement row (INV-AUDIT-3) */
     userId?: string;
     reason?: string;
     type?: 'initial';
-  }): Promise<{ updated: number }>;
+  }): Promise<{ updated: number; conflicts?: Array<{ productId: string; current: number }> }>;
   reconcileWarehouseAll(a: { limit?: number; afterKey?: string | null }): Promise<{
     skusReconciled: number;
     skusFailed: number;

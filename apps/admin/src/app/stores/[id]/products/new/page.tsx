@@ -15,6 +15,7 @@ import {
   roundToMinor,
 } from '@ebda/shared';
 import { AdminLayout } from '../../../../../components/AdminLayout';
+import { useConfirm } from '@/hooks/useConfirm';
 import { MultiImageUpload } from '../../../../../components/ImageUpload';
 import { useAuth } from '../../../../../lib/auth';
 import { apiGet, apiPost } from '../../../../../lib/api';
@@ -39,6 +40,10 @@ export default function NewProductPage() {
   const storeId = params?.id as string;
   const { isAuthenticated } = useAuth();
   const t = useT('products.new');
+  // A photo still uploading is not in `images` yet: Save says so instead of leaving it out, silently.
+  const [photosBusy, setPhotosBusy] = useState(false);
+  const [photosFailed, setPhotosFailed] = useState(0);
+  const askConfirm = useConfirm();
   const toast = useToast();
   const uiLocale = useLocale();
 
@@ -135,6 +140,19 @@ export default function NewProductPage() {
     e.preventDefault();
     if (isLoading) return;
     setError(null);
+    if (photosBusy) {
+      setError(t('photosUploading'));
+      return;
+    }
+    // A photo that failed to upload is not in the list: ask before creating the product without it.
+    if (photosFailed > 0) {
+      const ok = await askConfirm({
+        object: t('photosFailedObject'),
+        consequence: t('photosFailedConsequence', { count: photosFailed }),
+        confirmLabel: t('photosFailedConfirm'),
+      });
+      if (!ok) return;
+    }
     // UX:PN-3 - a zero or negative price is rejected here, with the field named, before any request.
     const priceNum = parseFloat(formData.price);
     if (!Number.isFinite(priceNum) || priceNum < 0.01) {
@@ -338,6 +356,9 @@ export default function NewProductPage() {
             <MultiImageUpload
               values={images}
               onChange={setImages}
+              onBusyChange={setPhotosBusy}
+              onFailedChange={setPhotosFailed}
+              disabled={isLoading}
               folder="products"
               storeId={storeId}
               label={t('fields.mediaHint')}

@@ -11,6 +11,14 @@ import {
   type PlatformApp,
 } from '@ebda/shared';
 import { buildStorefrontCsp } from './src/lib/csp';
+import {
+  DRAFT_COOKIE,
+  LANG_COOKIE,
+  LEGACY_DRAFT_COOKIE,
+  LEGACY_LANG_COOKIE,
+  asLang,
+  readEitherCookie,
+} from './src/lib/cookie-names';
 // Relative import (not the `@/*` tsconfig alias) so this file is importable
 // directly from the root Vitest suite, which has no per-workspace `@/*`
 // alias plugin (each app's `@/*` points at its OWN `src/`, so a single
@@ -232,15 +240,17 @@ function tenantRoutingStoreDefaultLocale(storeKey: string): TrackALocale {
 
 /** Resolve the locale that gets baked into the `/tenant-store/[tenant]/[locale]`
  *  rewrite target. Mirrors the root layout's decision (`app/layout.tsx`): the
- *  `force-language` cookie when it is `en` or `ar`, otherwise the store's
+ *  `ebda-language` cookie (or the old `force-language`) when it is `en` or `ar`, otherwise the store's
  *  default language. Runs in middleware, so it decides the CACHE KEY itself
  *  instead of forcing dynamic rendering to read the cookie at render time
  *  (plan §7). A cookie-less visitor therefore no longer shares the `en` key on
  *  an Arabic-default store (issue 2419, Ruling TRC-7). `storeKey` is the
  *  allowlist identity; the default comes from its `:ar` / `:en` suffix. */
 function resolveTrackALocale(request: NextRequest, storeKey: string): TrackALocale {
-  const cookie = request.cookies.get('force-language')?.value;
-  if (cookie === 'ar' || cookie === 'en') return cookie;
+  const cookie = asLang(
+    readEitherCookie(n => request.cookies.get(n), LANG_COOKIE, LEGACY_LANG_COOKIE)
+  );
+  if (cookie) return cookie;
   return tenantRoutingStoreDefaultLocale(storeKey);
 }
 
@@ -285,7 +295,7 @@ function applyDraftCookie(
 ) {
   return (response: NextResponse): NextResponse => {
     if (draftToken && isPreviewIframe) {
-      response.cookies.set('force-preview-draft', draftToken, {
+      response.cookies.set(DRAFT_COOKIE, draftToken, {
         path: '/',
         maxAge: 3600,
         sameSite: 'none',
@@ -293,15 +303,22 @@ function applyDraftCookie(
         httpOnly: true,
       });
     } else if (!isPreviewIframe) {
-      const staleDraft = request.cookies.get('force-preview-draft')?.value;
+      const staleDraft = readEitherCookie(
+        n => request.cookies.get(n),
+        DRAFT_COOKIE,
+        LEGACY_DRAFT_COOKIE
+      );
       if (staleDraft) {
-        response.cookies.set('force-preview-draft', '', {
-          path: '/',
-          maxAge: 0,
-          sameSite: 'none',
-          secure: true,
-          httpOnly: true,
-        });
+        // Clear both names: a draft left under the old name must not outlive the preview either.
+        for (const name of [DRAFT_COOKIE, LEGACY_DRAFT_COOKIE]) {
+          response.cookies.set(name, '', {
+            path: '/',
+            maxAge: 0,
+            sameSite: 'none',
+            secure: true,
+            httpOnly: true,
+          });
+        }
       }
     }
     return response;
@@ -329,7 +346,11 @@ function propagateDraftHeader(
     return;
   }
   if (isPreviewIframe) {
-    const cookieDraft = request.cookies.get('force-preview-draft')?.value;
+    const cookieDraft = readEitherCookie(
+      n => request.cookies.get(n),
+      DRAFT_COOKIE,
+      LEGACY_DRAFT_COOKIE
+    );
     if (cookieDraft) requestHeaders.set('x-preview-draft', cookieDraft);
   }
 }
@@ -411,7 +432,7 @@ function handleStoreHost(
       target.search = request.nextUrl.search;
       const redirectResponse = NextResponse.redirect(target, 308);
       if (alias.locale) {
-        redirectResponse.cookies.set('force-language', alias.locale, {
+        redirectResponse.cookies.set(LANG_COOKIE, alias.locale, {
           path: '/',
           sameSite: 'lax',
           maxAge: 60 * 60 * 24 * 365,
@@ -459,11 +480,11 @@ function handleStoreHost(
       if (target.origin === request.nextUrl.origin && target.pathname.startsWith('/')) {
         const redirectResponse = NextResponse.redirect(target, 301);
         // QA-C6: `/ar/cart` -> `/cart` must not drop the shopper's language. The language of a
-        // non-prefixed page is the `force-language` cookie, so write it from the prefix being
+        // non-prefixed page is the `ebda-language` cookie, so write it from the prefix being
         // stripped, and never let a cache replay the redirect without the cookie.
         const prefixed = /^\/(ar|en)(\/|$)/.exec(request.nextUrl.pathname);
         if (prefixed) {
-          redirectResponse.cookies.set('force-language', prefixed[1], {
+          redirectResponse.cookies.set(LANG_COOKIE, prefixed[1], {
             path: '/',
             sameSite: 'lax',
             maxAge: 60 * 60 * 24 * 365,
@@ -522,8 +543,9 @@ function handleStoreHost(
       );
       response.headers.set('x-store-domain', host);
       // The URL decides the language; keep the cookie in step so the unprefixed pages (cart, checkout) match.
-      if (request.cookies.get('force-language')?.value !== decision.locale) {
-        response.cookies.set('force-language', decision.locale, {
+      // Only the new name counts: a visitor with just the old cookie is given the new one.
+      if (request.cookies.get(LANG_COOKIE)?.value !== decision.locale) {
+        response.cookies.set(LANG_COOKIE, decision.locale, {
           path: '/',
           maxAge: 31536000,
           sameSite: 'lax',

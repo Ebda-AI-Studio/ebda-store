@@ -46,7 +46,7 @@ import { cn } from '@ebda/ui';
 import type { ProductCarouselProps } from '../types';
 import { DahabProductCarousel } from '../dahab/ProductCarousel';
 import { responsiveFontSize, guardedCtaColor } from './section-typography';
-import { getDiscountBadgeText, isOnSale } from '../../lib/product-pricing';
+import { getDiscountBadgeText, isOnSale, variantSellPrices } from '../../lib/product-pricing';
 import { getDiscountBadgeColor } from './discount-badge';
 import { getCustomBadgeColor, getCustomBadgeTextColor, resolveCardBadges } from './custom-badge';
 import { SwatchDots } from '../../components/commerce/SwatchDots';
@@ -713,9 +713,7 @@ function SharedProductCarousel({
                           // Variant-aware pricing for carousel cards.
                           const carouselPricing = (() => {
                             const variants = product.variants ?? [];
-                            const prices = variants
-                              .map(v => v.price)
-                              .filter((p): p is number => typeof p === 'number');
+                            const prices = variantSellPrices(variants, product.price);
                             const minVariantPrice = prices.length > 0 ? Math.min(...prices) : null;
                             const hasVariants = variants.length > 0;
                             if (hasVariants && minVariantPrice !== null) {

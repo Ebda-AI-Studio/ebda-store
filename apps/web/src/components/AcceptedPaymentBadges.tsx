@@ -3,8 +3,9 @@
 import { usePathname } from 'next/navigation';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useStoreUrl } from '../contexts/StoreContext';
+import { useCartPaymentBadges } from '../hooks/useCartPaymentBadges';
 import { useStorePaymentConfig } from '../hooks/useStorePaymentConfig';
-import { deriveAcceptedPaymentBadges } from '../lib/accepted-payment-badges';
+import { deriveAcceptedPaymentBadges, type PaymentBadge } from '../lib/accepted-payment-badges';
 import { PaymentMark } from './PaymentIcons';
 
 /** Informational marks: fresh per mount/store; checkout revalidates availability.
@@ -34,11 +35,37 @@ export function AcceptedPaymentBadges({
   variant?: 'cart' | 'footer';
   className?: string;
 }) {
-  const { t } = useLanguage();
+  // The cart row names only what THIS cart can use (a gold piece hides cash on delivery), by the rule checkout uses.
+  // The footer is store-wide, not about a cart: it never reads one (and may mount outside a cart provider).
+  return variant === 'footer' ? (
+    <FooterBadges className={className} />
+  ) : (
+    <CartBadges className={className} />
+  );
+}
+
+function CartBadges({ className }: { className?: string }) {
+  return <BadgeRow variant="cart" className={className} badges={useCartPaymentBadges() ?? []} />;
+}
+
+function FooterBadges({ className }: { className?: string }) {
   const config = useStorePaymentConfig();
+  const badges = config ? deriveAcceptedPaymentBadges(config) : [];
+  return <BadgeRow variant="footer" className={className} badges={badges} />;
+}
+
+function BadgeRow({
+  variant,
+  className,
+  badges,
+}: {
+  variant: 'cart' | 'footer';
+  className?: string;
+  badges: PaymentBadge[];
+}) {
+  const { t } = useLanguage();
   const pathname = usePathname();
   const prefix = useStoreUrl()('');
-  const badges = config ? deriveAcceptedPaymentBadges(config) : [];
   if (badges.length === 0) return null;
   if (variant === 'footer' && pageShowsOwnPaymentRow(pathname, prefix)) return null;
   const marks = (

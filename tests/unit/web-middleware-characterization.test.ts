@@ -135,17 +135,17 @@ describe('middleware — preview draft isolation', () => {
     const res = middleware(
       req('https://demo-shop.example/?_layoutDraft=tok123&_preview=9', 'demo-shop.example')
     );
-    expect(res.headers.get('set-cookie') ?? '').toContain('force-preview-draft=tok123');
+    expect(res.headers.get('set-cookie') ?? '').toContain('ebda-preview-draft=tok123');
   });
 
   it('clears a stale draft cookie for a normal visitor (no _preview)', () => {
     const res = middleware(
       req('https://demo-shop.example/', 'demo-shop.example', {
-        cookie: 'force-preview-draft=tok123',
+        cookie: 'ebda-preview-draft=tok123',
       })
     );
     const setCookie = res.headers.get('set-cookie') ?? '';
-    expect(setCookie).toContain('force-preview-draft=');
+    expect(setCookie).toContain('ebda-preview-draft=');
     expect(setCookie).toMatch(/Max-Age=0/i);
   });
 
@@ -154,7 +154,7 @@ describe('middleware — preview draft isolation', () => {
     const res = middleware(
       req('https://demo-shop.example/?_layoutDraft=tok123', 'demo-shop.example')
     );
-    expect(res.headers.get('set-cookie') ?? '').not.toContain('force-preview-draft=tok123');
+    expect(res.headers.get('set-cookie') ?? '').not.toContain('ebda-preview-draft=tok123');
   });
 });
 

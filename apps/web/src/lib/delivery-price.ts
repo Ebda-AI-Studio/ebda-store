@@ -11,6 +11,8 @@ interface Figures {
 export interface DeliverySummary extends Figures {
   state: 'unset' | 'unavailable' | 'free' | 'one' | 'range';
   everywhere: boolean;
+  /** state `free` for all places only: the order reached its free-over amount (absent = not known to). */
+  freeByAmount?: boolean;
   governorate: { en: string; ar: string } | null;
   /** For a cart: the VAT the order charges now. */
   vat?: { ratePercent: number; includedInPrice: boolean };
@@ -61,6 +63,15 @@ export function productDeliveryText(s: DeliverySummary, lang: Lang, fmt: Format)
   return free ? `${price}${ar ? '، ' : '. '}${ar ? `و${free}` : free}` : price;
 }
 
+/**
+ * "Free" in the cart is shown only when the server's answer is for the shopper's own place, or when it is free
+ * everywhere BECAUSE the order reached its free-over amount. Free for an unknown place with no such amount is
+ * not said: the delivery row keeps "Calculated at checkout" until the area is known.
+ */
+export function cartDeliveryIsFree(s: DeliverySummary | null): boolean {
+  return s?.state === 'free' && (s.governorate !== null || s.freeByAmount === true);
+}
+
 /** The delivery row of the cart. null = not known: the summary keeps "Calculated at checkout". */
 export function cartDeliveryText(
   s: DeliverySummary | null,
@@ -68,6 +79,7 @@ export function cartDeliveryText(
   fmt: Format
 ): string | null {
   if (!s) return null;
+  if (s.state === 'free' && !cartDeliveryIsFree(s)) return null;
   if (s.state === 'unset') return lang === 'ar' ? 'بيتحدد مع المتجر' : 'Set by the store';
   if (s.state === 'unavailable')
     return lang === 'ar' ? 'المتجر مش بيوصّل لمنطقتك' : 'Not delivered to your area';

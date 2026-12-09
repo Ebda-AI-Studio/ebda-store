@@ -54,12 +54,12 @@ describe('reissueLangCookie (M-168)', () => {
   });
   it('does not re-issue when the visitor already carries the URL locale', () => {
     const out = html([langCookie('ar')]);
-    reissueLangCookie(out, req('force-language=ar'), 'ar');
+    reissueLangCookie(out, req('ebda-language=ar'), 'ar');
     expect(out.headers.get('set-cookie')).toBeNull();
   });
   it('re-issues when the visitor cookie differs', () => {
     const out = html([]);
-    reissueLangCookie(out, req('force-language=en'), 'ar');
+    reissueLangCookie(out, req('ebda-language=en'), 'ar');
     expect(out.headers.get('set-cookie')).toBe(langCookie('ar'));
   });
   it('sets nothing on an unprefixed URL', () => {

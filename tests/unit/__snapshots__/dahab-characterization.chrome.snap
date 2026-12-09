@@ -221,7 +221,7 @@
 <span>المجموع الفرعي</span>
 <span>6,000 ج.م</span>
 </div>
-<p>التوصيل وطرق الدفع (عند الاستلام، إنستاباي، الكروت) في الخطوة الجاية.</p>
+<p>التوصيل وطرق الدفع في الخطوة الجاية.</p>
 <div>
 <a href="/checkout">إتمام الطلب</a>
 <a href="/cart">عرض السلة</a>
@@ -452,7 +452,7 @@
 <span>Subtotal</span>
 <span>EGP 6,000</span>
 </div>
-<p>Delivery and payment options (cash on delivery, InstaPay, cards) at checkout.</p>
+<p>Delivery and payment options at checkout.</p>
 <div>
 <a href="/checkout">Checkout</a>
 <a href="/cart">View bag</a>
