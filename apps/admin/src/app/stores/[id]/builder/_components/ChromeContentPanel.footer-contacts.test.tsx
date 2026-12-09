@@ -56,8 +56,8 @@ describe('footer contact switches', () => {
   it('one row per line and per icon the shop has, set to what the footer shows now', async () => {
     await open();
     expect(sw('footerShowEmail').getAttribute('aria-checked')).toBe('true');
-    // the phone is the WhatsApp number: shown once, as the icon
-    expect(sw('footerShowPhone').getAttribute('aria-checked')).toBe('false');
+    // the phone is the WhatsApp number: the phone line prints it, WhatsApp is the icon
+    expect(sw('footerShowPhone').getAttribute('aria-checked')).toBe('true');
     expect(sw('footerShowWhatsapp').getAttribute('aria-checked')).toBe('false');
     expect(sw('footerIconWhatsapp').getAttribute('aria-checked')).toBe('true');
     expect(sw('footerIconInstagram').getAttribute('aria-checked')).toBe('true');
@@ -67,16 +67,25 @@ describe('footer contact switches', () => {
   it('a switch writes one theme flag, true or false', async () => {
     const onTheme = await open();
     fireEvent.click(sw('footerShowPhone'));
-    expect(onTheme).toHaveBeenCalledWith({ footerShowPhone: true });
+    expect(onTheme).toHaveBeenCalledWith({ footerShowPhone: false });
     fireEvent.click(sw('footerIconInstagram'));
     expect(onTheme).toHaveBeenLastCalledWith({ footerIconInstagram: false });
   });
 
-  it('a stored choice wins over the rule, and the row shows it', async () => {
-    await open({ footerShowPhone: true, footerIconWhatsapp: false });
-    await waitFor(() => expect(sw('footerShowPhone').getAttribute('aria-checked')).toBe('true'));
-    expect(sw('footerIconWhatsapp').getAttribute('aria-checked')).toBe('false');
-    // with the icon off the WhatsApp line takes its place
+  it('a stored choice wins, and the other rows show the true state around it', async () => {
+    await open({ footerShowPhone: false });
+    await waitFor(() => expect(sw('footerShowPhone').getAttribute('aria-checked')).toBe('false'));
+    // phone off and the same number: the WhatsApp line comes and the icon goes
     expect(sw('footerShowWhatsapp').getAttribute('aria-checked')).toBe('true');
+    expect(sw('footerIconWhatsapp').getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('an icon switched off by hand stays off and brings nothing else on', async () => {
+    await open({ footerIconWhatsapp: false });
+    await waitFor(() =>
+      expect(sw('footerIconWhatsapp').getAttribute('aria-checked')).toBe('false')
+    );
+    expect(sw('footerShowPhone').getAttribute('aria-checked')).toBe('true');
+    expect(sw('footerShowWhatsapp').getAttribute('aria-checked')).toBe('false');
   });
 });

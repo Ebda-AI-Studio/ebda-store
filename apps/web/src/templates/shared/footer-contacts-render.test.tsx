@@ -1,10 +1,8 @@
 /**
- * The footer shows one number ONCE (G3 point 1). A store whose phone and WhatsApp are the same number
- * printed it three times: a phone line, a labelled WhatsApp line and a WhatsApp icon, with no switch.
- *
- * Rule with no choice of the merchant: WhatsApp is the icon, the phone line shows only for a different
- * number, no number disappears. A merchant's choice (theme flags, true or false) wins over the rule.
- * Both footers (the shared base one every look but Dahab renders, and Dahab's own), English and Arabic.
+ * The footer prints every number once and WhatsApp once (G3 point 1; S-02 keeps the labelled WhatsApp line).
+ * Rule with no choice of the merchant: the phone line always; the WhatsApp line (label + number) unless the
+ * phone line prints the same number; the WhatsApp icon only when the line is not shown. The merchant's
+ * switches (theme flags, true or false) win and the rule works around them. Both footers, English and Arabic.
  */
 import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
@@ -70,72 +68,123 @@ function render(
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 const theme = (t: Record<string, unknown>) => t as unknown as StoreTheme;
 
-// The same number written three ways.
+// The same number written two ways, and a different phone.
 const SAME = { phone: '+20 100 123 4567', whatsapp: '01001234567', email: 'shop@example.com' };
 const OTHER = { phone: '0227654321', whatsapp: '01001234567', email: 'shop@example.com' };
 
+interface Case {
+  name: string;
+  contact: FooterProps['contact'];
+  theme?: Record<string, unknown>;
+  /** A tel: link, the labelled WhatsApp line, and how many chat links in all (line + icon). */
+  tel: boolean;
+  line: boolean;
+  chat: number;
+}
+const CASES: Case[] = [
+  { name: 'same number: phone line + icon', contact: SAME, tel: true, line: false, chat: 1 },
+  {
+    name: 'different numbers: phone line + WhatsApp line, no icon',
+    contact: OTHER,
+    tel: true,
+    line: true,
+    chat: 1,
+  },
+  {
+    name: 'only WhatsApp: the line, no icon',
+    contact: { whatsapp: '01001234567' },
+    tel: false,
+    line: true,
+    chat: 1,
+  },
+  {
+    name: 'a WhatsApp link with no usable number: the icon',
+    contact: { whatsapp: '123' },
+    tel: false,
+    line: false,
+    chat: 1,
+  },
+  {
+    name: 'no phone and no WhatsApp: neither',
+    contact: { email: 'shop@example.com' },
+    tel: false,
+    line: false,
+    chat: 0,
+  },
+  {
+    name: 'same number, phone switched off: the line comes, the icon goes',
+    contact: SAME,
+    theme: { footerShowPhone: false },
+    tel: false,
+    line: true,
+    chat: 1,
+  },
+  {
+    name: 'same number, line switched on by hand: the line takes the icon away',
+    contact: SAME,
+    theme: { footerShowWhatsapp: true },
+    tel: true,
+    line: true,
+    chat: 1,
+  },
+  {
+    name: 'different numbers, line switched off: the icon',
+    contact: OTHER,
+    theme: { footerShowWhatsapp: false },
+    tel: true,
+    line: false,
+    chat: 1,
+  },
+  {
+    name: 'different numbers, icon switched on by hand: beside the line',
+    contact: OTHER,
+    theme: { footerIconWhatsapp: true },
+    tel: true,
+    line: true,
+    chat: 2,
+  },
+  {
+    name: 'same number, icon switched off by hand: stays off',
+    contact: SAME,
+    theme: { footerIconWhatsapp: false },
+    tel: true,
+    line: false,
+    chat: 0,
+  },
+  {
+    name: 'phone, line and icon all switched off: nothing is forced back on',
+    contact: SAME,
+    theme: { footerShowPhone: false, footerShowWhatsapp: false, footerIconWhatsapp: false },
+    tel: false,
+    line: false,
+    chat: 0,
+  },
+  {
+    name: 'different numbers, phone switched off: the line only',
+    contact: OTHER,
+    theme: { footerShowPhone: false },
+    tel: false,
+    line: true,
+    chat: 1,
+  },
+];
+
 describe.each(FOOTERS)('footer contacts (%s)', (_name, Footer) => {
   for (const isRtl of [false, true]) {
-    const lang = isRtl ? 'ar' : 'en';
-
-    it(`${lang}: the same number as phone and WhatsApp shows once, as the icon`, () => {
-      const html = render(Footer, { contact: SAME }, isRtl);
-      expect(count(html, 'wa.me/201001234567')).toBe(1);
-      expect(html).not.toContain('data-footer-whatsapp');
-      expect(html).not.toContain('href="tel:');
-      expect(html).toContain('href="mailto:shop@example.com"');
-    });
-
-    it(`${lang}: a different phone number keeps its line next to the WhatsApp icon`, () => {
-      const html = render(Footer, { contact: OTHER }, isRtl);
-      expect(count(html, 'wa.me/201001234567')).toBe(1);
-      expect(html).not.toContain('data-footer-whatsapp');
-      expect(html).toContain('href="tel:0227654321"');
-    });
-
-    it(`${lang}: the merchant's switches win over the rule`, () => {
-      // phone ON although it is the WhatsApp number
-      const phoneOn = render(
-        Footer,
-        { contact: SAME, theme: theme({ footerShowPhone: true }) },
-        isRtl
-      );
-      expect(phoneOn).toContain('href="tel:');
-      // the labelled line ON next to the icon
-      const lineOn = render(
-        Footer,
-        { contact: SAME, theme: theme({ footerShowWhatsapp: true }) },
-        isRtl
-      );
-      expect(lineOn).toContain('data-footer-whatsapp');
-      expect(count(lineOn, 'wa.me/201001234567')).toBe(2);
-      // email OFF
-      const emailOff = render(
-        Footer,
-        { contact: SAME, theme: theme({ footerShowEmail: false }) },
-        isRtl
-      );
-      expect(emailOff).not.toContain('mailto:');
-      // a different phone turned OFF
-      const phoneOff = render(
-        Footer,
-        { contact: OTHER, theme: theme({ footerShowPhone: false }) },
-        isRtl
-      );
-      expect(phoneOff).not.toContain('href="tel:');
-    });
-
-    it(`${lang}: no number disappears: the icon switched off brings the line, and the phone stays hidden`, () => {
-      const html = render(
-        Footer,
-        { contact: SAME, theme: theme({ footerIconWhatsapp: false }) },
-        isRtl
-      );
-      expect(count(html, 'wa.me/201001234567')).toBe(1);
-      expect(html).toContain('data-footer-whatsapp');
-      expect(html).not.toContain('href="tel:');
+    it.each(CASES)(`${isRtl ? 'ar' : 'en'}: $name`, c => {
+      const html = render(Footer, { contact: c.contact, theme: theme(c.theme ?? {}) }, isRtl);
+      expect(html.includes('href="tel:'), 'tel').toBe(c.tel);
+      expect(html.includes('data-footer-whatsapp'), 'line').toBe(c.line);
+      expect(count(html, 'href="https://wa.me/'), 'chat links').toBe(c.chat);
     });
   }
+
+  it('email can be switched off, the others stay', () => {
+    expect(render(Footer, { contact: SAME })).toContain('href="mailto:shop@example.com"');
+    const off = render(Footer, { contact: SAME, theme: theme({ footerShowEmail: false }) });
+    expect(off).not.toContain('mailto:');
+    expect(off).toContain('href="tel:');
+  });
 
   it('each social icon the shop has can be switched off, the others stay', () => {
     const socials = {
@@ -152,12 +201,5 @@ describe.each(FOOTERS)('footer contacts (%s)', (_name, Footer) => {
     });
     expect(off).not.toContain('instagram.com/shop');
     expect(off).toContain('facebook.com/shop');
-  });
-
-  it('a shop with no WhatsApp keeps its phone and email lines (no choice, no change)', () => {
-    const html = render(Footer, { contact: { phone: '0227654321', email: 'shop@example.com' } });
-    expect(html).toContain('href="tel:0227654321"');
-    expect(html).toContain('href="mailto:shop@example.com"');
-    expect(html).not.toContain('data-footer-whatsapp');
   });
 });

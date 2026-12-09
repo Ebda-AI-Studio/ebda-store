@@ -7,9 +7,9 @@ import {
   draftThemeSchema,
 } from '@ebda/shared';
 
-/** The same number, written in two ways, is hidden as a phone line when WhatsApp (the icon) shows it. */
+/** The same number, written in two ways, is not repeated by the WhatsApp line. */
 const samePhone = (a: string, b: string) =>
-  !resolveFooterContacts({ phone: a, whatsapp: b, socialKeys: ['whatsapp'] }).phone;
+  !resolveFooterContacts({ phone: a, whatsapp: b, socialKeys: ['whatsapp'] }).whatsappLine;
 
 describe('the same number: +20, 0020, a leading 0 and spaces do not make a different number', () => {
   it.each([
@@ -24,41 +24,91 @@ describe('the same number: +20, 0020, a leading 0 and spaces do not make a diffe
   });
 });
 
-describe('resolveFooterContacts', () => {
-  const base = { email: 'a@b.co', phone: '0100 123 4567', whatsapp: '+201001234567' };
-  it('rule: WhatsApp as the icon, the same phone number hidden', () => {
-    const r = resolveFooterContacts({ ...base, socialKeys: ['instagram', 'whatsapp'] });
-    expect(r).toMatchObject({ email: true, phone: false, whatsappLine: false });
-    expect(r.icons).toEqual(['instagram', 'whatsapp']);
+describe('resolveFooterContacts: every number printed once, WhatsApp once', () => {
+  const same = { email: 'a@b.co', phone: '0100 123 4567', whatsapp: '+201001234567' };
+  const other = { ...same, phone: '0227654321' };
+  const wa = ['instagram', 'whatsapp'];
+  // [name, input, expected phone, line, whatsapp icon shown]
+  const table: Array<
+    [string, Parameters<typeof resolveFooterContacts>[0], boolean, boolean, boolean]
+  > = [
+    ['same number: phone line + icon', { ...same, socialKeys: wa }, true, false, true],
+    [
+      'different numbers: phone line + line, no icon',
+      { ...other, socialKeys: wa },
+      true,
+      true,
+      false,
+    ],
+    ['only WhatsApp: the line', { ...same, phone: '', socialKeys: wa }, false, true, false],
+    [
+      'link without a usable number: the icon',
+      { ...same, phone: '', whatsapp: '12', socialKeys: wa },
+      false,
+      false,
+      true,
+    ],
+    [
+      'same, phone off: line, no icon',
+      { ...same, socialKeys: wa, theme: { footerShowPhone: false } },
+      false,
+      true,
+      false,
+    ],
+    [
+      'same, line on by hand: line, no icon',
+      { ...same, socialKeys: wa, theme: { footerShowWhatsapp: true } },
+      true,
+      true,
+      false,
+    ],
+    [
+      'different, line off: the icon',
+      { ...other, socialKeys: wa, theme: { footerShowWhatsapp: false } },
+      true,
+      false,
+      true,
+    ],
+    [
+      'different, icon on by hand: beside the line',
+      { ...other, socialKeys: wa, theme: { footerIconWhatsapp: true } },
+      true,
+      true,
+      true,
+    ],
+    [
+      'same, icon off by hand: stays off',
+      { ...same, socialKeys: wa, theme: { footerIconWhatsapp: false } },
+      true,
+      false,
+      false,
+    ],
+    [
+      'everything off: nothing forced on',
+      {
+        ...same,
+        socialKeys: wa,
+        theme: { footerShowPhone: false, footerShowWhatsapp: false, footerIconWhatsapp: false },
+      },
+      false,
+      false,
+      false,
+    ],
+  ];
+  it.each(table)('%s', (_n, input, phone, line, icon) => {
+    const r = resolveFooterContacts(input);
+    expect(r.phone).toBe(phone);
+    expect(r.whatsappLine).toBe(line);
+    expect(r.icons.includes('whatsapp')).toBe(icon);
   });
-  it('rule: a different phone shows', () => {
+  it('other social icons are untouched by the WhatsApp rule; email has its own switch', () => {
+    const r = resolveFooterContacts({ ...same, socialKeys: wa, theme: { footerShowEmail: false } });
+    expect(r.icons).toContain('instagram');
+    expect(r.email).toBe(false);
     expect(
-      resolveFooterContacts({ ...base, phone: '0227654321', socialKeys: ['whatsapp'] }).phone
-    ).toBe(true);
-  });
-  it('rule: with the icon off, the WhatsApp line takes its place and no number is lost', () => {
-    const r = resolveFooterContacts({
-      ...base,
-      socialKeys: ['whatsapp'],
-      theme: { footerIconWhatsapp: false },
-    });
-    expect(r).toMatchObject({ whatsappLine: true, phone: false });
-    expect(r.icons).toEqual([]);
-  });
-  it('merchant wins in both directions', () => {
-    const on = resolveFooterContacts({
-      ...base,
-      socialKeys: ['whatsapp'],
-      theme: { footerShowPhone: true, footerShowWhatsapp: true },
-    });
-    expect(on).toMatchObject({ phone: true, whatsappLine: true });
-    const off = resolveFooterContacts({
-      ...base,
-      phone: '0227654321',
-      socialKeys: ['whatsapp'],
-      theme: { footerShowPhone: false, footerShowEmail: false },
-    });
-    expect(off).toMatchObject({ phone: false, email: false });
+      resolveFooterContacts({ ...same, socialKeys: wa, theme: { footerIconInstagram: false } })
+        .icons
+    ).not.toContain('instagram');
   });
   it('a store with no WhatsApp keeps phone and email', () => {
     expect(

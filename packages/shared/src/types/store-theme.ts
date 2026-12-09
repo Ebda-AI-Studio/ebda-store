@@ -359,7 +359,7 @@ export interface StoreTheme {
 
   /**
    * Footer contacts, the merchant's choice (true = show, false = hide; absent = the shared rule in
-   * `resolveFooterContacts`: a number is shown once). One flag per line (`footerShowEmail`,
+   * `resolveFooterContacts`: every number printed once, WhatsApp once, as the line or the icon). One flag per line (`footerShowEmail`,
    * `footerShowPhone`, `footerShowWhatsapp` = the labelled line) and one per social icon the shop
    * has (`footerIconInstagram`, ... `footerIconWhatsapp`, `footerIconTelegram`).
    */

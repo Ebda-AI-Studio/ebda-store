@@ -45,8 +45,13 @@ export default function MinimalFooter({
   // support). With no footerLinks configured, fall back to the previous
   // navigation + contact strip behaviour.
   const footerSections = resolveFooterSections(footerLinks, isRtl);
-  // One number is shown once, and the merchant's footer switches win (shared/footer-contacts).
-  const view = resolveFooterContactView({ contact, socials, theme });
+  // Every number is printed once, and the merchant's footer switches win (shared/footer-contacts).
+  const view = resolveFooterContactView({
+    contact,
+    socials,
+    theme,
+    printsPhone: footerSections.length === 0,
+  });
   const allLinks =
     footerSections.length > 0
       ? footerSections.flatMap(section => section.links)
