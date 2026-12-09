@@ -31,8 +31,13 @@ const INT4_MAX = 2147483647;
 type Args = Record<string, unknown>;
 type Row = Record<string, unknown>;
 
-const fail = (code: string, message: string, status = 400): never => {
-  throw new MoneyError(code, message, status);
+const fail = (
+  code: string,
+  message: string,
+  status = 400,
+  meta?: Record<string, unknown>
+): never => {
+  throw new MoneyError(code, message, status, meta);
 };
 const str = (v: unknown, what: string): string =>
   typeof v === 'string' && v.length > 0 && v.length <= 128 ? v : fail('BAD_ARGS', what);
@@ -166,6 +171,8 @@ interface AdjItem {
   newQty: number;
   /** a cycle-count line: the variance (counted - system at scan time) IS the intent, not `newQty - live now` (INV-AUDIT-1) */
   countDelta?: number;
+  /** the stock the merchant SAW when they typed `newQty`: the draft is made only while the live stock still is that number */
+  seenQty?: number;
 }
 
 /** createAdjustment: snapshot previous qty and unit cost per line, number the draft, insert it and its lines. */
@@ -215,6 +222,31 @@ function createAdjustmentIn(
       422
     );
   const now = Date.now();
+  // A line that carries the stock the merchant saw is a COMPARE: when a sale moved the stock since, nothing is drafted and the
+  // live number of every changed line comes back (409 STOCK_CHANGED), so an absolute typed quantity never undoes a sale.
+  const changed: Array<{ productId: string; variantId: string | null; current: number }> = [];
+  for (const item of a.items) {
+    if (item.seenQty === undefined) continue;
+    const live = item.variantId
+      ? db.all(
+          'SELECT v.inventory AS inventory FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ? AND v.product_id = ? AND p.store_id = ?',
+          [item.variantId, item.productId, storeId]
+        )[0]
+      : db.all('SELECT inventory FROM products WHERE id = ? AND store_id = ?', [
+          item.productId,
+          storeId,
+        ])[0];
+    const current = live?.inventory as number | undefined;
+    if (current !== undefined && current !== item.seenQty)
+      changed.push({ productId: item.productId, variantId: item.variantId, current });
+  }
+  if (changed.length > 0)
+    fail(
+      'STOCK_CHANGED',
+      'The stock changed since you opened the page. Check the numbers and enter them again.',
+      409,
+      { items: changed }
+    );
   const adjustmentNumber = nextSequence(db, storeId, 'adjustment', now);
   const snapshots = a.items.map(item => {
     const row = item.variantId
@@ -364,6 +396,9 @@ const adjItems = (v: unknown): AdjItem[] =>
     variantId:
       i.variantId === undefined || i.variantId === null ? null : str(i.variantId, 'variantId'),
     newQty: int(i.newQty, 'newQty'),
+    ...(i.seenQty === undefined || i.seenQty === null
+      ? {}
+      : { seenQty: int(i.seenQty, 'seenQty') }),
   }));
 
 export function createStockAdjustment(db: SyncSql, storeId: string, a: Args) {
@@ -954,6 +989,7 @@ export function submitCountLine(db: SyncSql, storeId: string, a: Args) {
   const variantId =
     a.variantId === undefined || a.variantId === null ? null : str(a.variantId, 'variantId');
   const countedQty = int(a.countedQty, 'countedQty', 0);
+  const seenQty = a.seenQty === undefined || a.seenQty === null ? null : int(a.seenQty, 'seenQty');
   const s = sessionRow(db, storeId, sessionId);
   if (!s || s.status !== 'open')
     return fail('SESSION_NOT_FOUND', 'Count session not found or not open', 404);
@@ -967,6 +1003,15 @@ export function submitCountLine(db: SyncSql, storeId: string, a: Args) {
         [productId, storeId]
       )[0];
   const systemQty = (sys?.inventory as number | undefined) ?? 0;
+  // The count was typed against the stock the screen showed (`seenQty`). Units sold since are not part of that count: the
+  // line is refused with the live number, so reconcile can never bring them back.
+  if (seenQty !== null && seenQty !== systemQty)
+    fail(
+      'STOCK_CHANGED',
+      'The stock of this item changed since you scanned it. Check the number and count again.',
+      409,
+      { current: systemQty }
+    );
   const variance = countedQty - systemQty;
   const now = Date.now();
   const existing = db.all(

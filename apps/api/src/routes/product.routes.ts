@@ -806,6 +806,9 @@ const bulkUpdateSchema = z.object({
           mode: z.enum(['set', 'adjust']),
           // Clamp to int4 range; negative set values are clamped to 0 by the service.
           value: z.number().int().min(-2_147_483_647).max(2_147_483_647),
+          // mode 'set' only: the stock the merchant saw, per product id. A product with an entry is written only while its stock
+          // still is that number; the others come back in `stockChanged` with the live number. Without it: today's behaviour.
+          seen: z.record(z.string().uuid(), z.number().int()).optional(),
         })
         .optional(),
     })

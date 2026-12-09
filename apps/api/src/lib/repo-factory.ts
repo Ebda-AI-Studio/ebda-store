@@ -310,7 +310,13 @@ export interface StockClient {
       evidenceUrl?: string | null;
       createdBy?: string | null;
       importKey?: string | null;
-      items: Array<{ productId: string; variantId?: string | null; newQty: number }>;
+      items: Array<{
+        productId: string;
+        variantId?: string | null;
+        newQty: number;
+        /** the stock the merchant saw: the draft is made only while the live stock still is that number (else 409 STOCK_CHANGED) */
+        seenQty?: number;
+      }>;
     },
     key?: string
   ): Promise<{
@@ -394,6 +400,8 @@ export interface StockClient {
     productId: string;
     variantId?: string | null;
     countedQty: number;
+    /** the stock the screen showed when the item was scanned: the line is taken only while the live stock still is that number */
+    seenQty?: number;
   }): Promise<{
     id: string;
     sessionId: string;
@@ -1773,7 +1781,8 @@ interface QueryStub {
     argsJson: string,
     key?: string
   ): Promise<
-    { ok: true; json: string } | { ok: false; code: string; status: number; message: string }
+    | { ok: true; json: string }
+    | { ok: false; code: string; status: number; message: string; meta?: Record<string, unknown> }
   >;
   moneyOp(
     storeId: string,
@@ -2203,7 +2212,7 @@ async function doClients(storeId: string): Promise<{
   const { createDoClient, encodeRpc, decodeRpc } = await import('@ebda-src/repo');
   const call = async (op: string, args: unknown, key?: string) => {
     const r = await stub.stockOp(storeId, op, encodeRpc(args), key);
-    if (!r.ok) throw new AppError(r.status, r.code, r.message);
+    if (!r.ok) throw new AppError(r.status, r.code, r.message, r.meta);
     // a courier statement import can mark COD orders paid (S3-O7): the revenue caches must not keep the old figures (STORE-QA-74)
     if (op === 'importCodRemittances' || op === 'undoCodImport')
       await invalidateStoreRevenueCaches(storeId);
