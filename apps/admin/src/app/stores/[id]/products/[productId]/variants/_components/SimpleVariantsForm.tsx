@@ -61,6 +61,8 @@ interface Row {
   inventory: string;
   /** The stock the server had when this row was loaded: a stock edit is sent as a change against it, never a blind total. */
   inventoryLoaded: number | null;
+  /** The merchant typed in the stock field since it was shown (retyping the first number after a conflict counts). */
+  stockTouched: boolean;
   /** After a refused stock change (STOCK_CHANGED): the live stock, shown beside the typed number until the merchant decides. */
   liveStock: number | null;
   imageUrl: string;
@@ -99,8 +101,10 @@ function rowFromVariant(variant: Variant, primaryOption: Option | null, multiAxi
     priceMajor: minorToMajor(variant.price),
     compareAtMajor: minorToMajor(variant.compareAtPrice),
     costMajor: minorToMajor(variant.costPrice),
-    inventory: String(Math.max(0, variant.inventory ?? 0)),
-    inventoryLoaded: Math.max(0, variant.inventory ?? 0),
+    // a product may legitimately stand below zero (backorder): the seen number is kept as it is
+    inventory: String(variant.inventory ?? 0),
+    inventoryLoaded: variant.inventory ?? 0,
+    stockTouched: false,
     liveStock: null,
     imageUrl: variant.imageUrl ?? '',
     barcode: variant.barcode ?? '',
@@ -120,6 +124,7 @@ function emptyRow(): Row {
     costMajor: '',
     inventory: '0',
     inventoryLoaded: null,
+    stockTouched: false,
     liveStock: null,
     imageUrl: '',
     barcode: '',
@@ -194,13 +199,21 @@ export function SimpleVariantsForm({
       return variants.map(v => {
         const kept = existingByVariantId.get(v.id);
         if (!kept) return rowFromVariant(v, primaryOption, multiAxis);
-        const stock = Math.max(0, v.inventory ?? 0);
+        const stock = v.inventory ?? 0;
         const typed = parseInt(kept.inventory, 10);
         const edited =
-          kept.inventoryLoaded !== null && Number.isFinite(typed) && typed !== kept.inventoryLoaded;
+          kept.inventoryLoaded !== null &&
+          Number.isFinite(typed) &&
+          (typed !== kept.inventoryLoaded || (kept.liveStock !== null && kept.stockTouched));
         // The server already holds the typed number (a save whose answer got lost): nothing is left to save.
         if (!edited || typed === stock)
-          return { ...kept, inventory: String(stock), inventoryLoaded: stock, liveStock: null };
+          return {
+            ...kept,
+            inventory: String(stock),
+            inventoryLoaded: stock,
+            stockTouched: false,
+            liveStock: null,
+          };
         return {
           ...kept,
           liveStock: stock !== kept.inventoryLoaded ? stock : kept.liveStock,
@@ -278,7 +291,8 @@ export function SimpleVariantsForm({
       }
     }
     for (const r of populated) {
-      if (!r.priceMajor.trim()) return t('errorPriceRequired', { name: r.value.trim() || '—' });
+      // An empty price is valid: the size then follows the product's price (null, never 0).
+      if (!r.priceMajor.trim()) continue;
       const price = parseFloat(r.priceMajor);
       if (!Number.isFinite(price) || price < 0)
         return t('errorPriceInvalid', { name: r.value.trim() || '—' });
@@ -288,14 +302,25 @@ export function SimpleVariantsForm({
 
   async function patchVariant(variantId: string, row: Row): Promise<boolean> {
     const typedStock = parseInt(row.inventory) || 0;
+    // Stock goes only when the merchant changed it (or typed the first number again after a conflict), against the number
+    // they looked at; a new size has no seen number and gets its typed stock as it is.
+    const stockChanged =
+      row.inventoryLoaded === null ||
+      typedStock !== row.inventoryLoaded ||
+      (row.liveStock !== null && row.stockTouched);
+    const expected =
+      row.inventoryLoaded !== null && typedStock === row.inventoryLoaded && row.liveStock !== null
+        ? row.liveStock
+        : row.inventoryLoaded;
     const { error } = await apiPut(
       `/api/v1/stores/${storeId}/products/${productId}/variants/${variantId}`,
       {
         price: majorInputToMinor(row.priceMajor),
         compareAtPrice: majorInputToMinor(row.compareAtMajor),
         costPrice: majorInputToMinor(row.costMajor),
-        inventory: parseInt(row.inventory) || 0,
-        ...(row.inventoryLoaded !== null ? { expectedInventory: row.inventoryLoaded } : {}),
+        ...(stockChanged
+          ? { inventory: typedStock, ...(expected !== null ? { expectedInventory: expected } : {}) }
+          : {}),
         imageUrl: row.imageUrl || null,
         ...barcodeField(row.barcode, row.barcodeLoaded, 'update'),
       }
@@ -309,7 +334,8 @@ export function SimpleVariantsForm({
       toastError(t('saveFailedTitle'), tEdit('stockChanged', { names: row.value || row.rowId }));
     }
     // Saved: the stock the server holds IS the typed number now, so the row is no longer an unsaved edit.
-    if (!error) updateRow(row.rowId, { inventoryLoaded: typedStock, liveStock: null });
+    if (!error && stockChanged)
+      updateRow(row.rowId, { inventoryLoaded: typedStock, liveStock: null, stockTouched: false });
     return !error;
   }
 
@@ -570,8 +596,13 @@ export function SimpleVariantsForm({
                     step="0.01"
                     value={row.priceMajor}
                     onChange={e => updateRow(row.rowId, { priceMajor: e.target.value })}
-                    placeholder="0.00"
+                    placeholder={minorToMajor(product.price)}
                   />
+                  {!row.priceMajor.trim() && (
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {tEdit('followsProductPrice', { price: minorToMajor(product.price) })}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label htmlFor={`variant-compare-at-${row.rowId}`} className={labelClass}>
@@ -607,7 +638,9 @@ export function SimpleVariantsForm({
                     id={`variant-stock-${row.rowId}`}
                     type="number"
                     value={row.inventory}
-                    onChange={e => updateRow(row.rowId, { inventory: e.target.value })}
+                    onChange={e =>
+                      updateRow(row.rowId, { inventory: e.target.value, stockTouched: true })
+                    }
                   />
                   {row.liveStock !== null && (
                     <div className="mt-2 space-y-2" role="alert">
@@ -637,6 +670,7 @@ export function SimpleVariantsForm({
                               inventory: String(row.liveStock),
                               inventoryLoaded: row.liveStock,
                               liveStock: null,
+                              stockTouched: false,
                             })
                           }
                         >

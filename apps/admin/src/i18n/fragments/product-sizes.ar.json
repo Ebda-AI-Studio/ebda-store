@@ -33,7 +33,9 @@
         "savedNames": "اتحفظ: {names}.",
         "orderNotSaved": "ترتيب {name} ما اتحفظش: {message}",
         "productSavedSizesNot": "المنتج اتحفظ، لكن المقاسات لأ. {detail}",
-        "productStockChanged": "المخزون بقى {current} من ساعة ما فتحت الصفحة (يمكن بيع؟). مفيش حاجة اتحفظت. رقمك {typed} لسه في الخانة: احفظ تاني عشان يتطبق، أو غيّره."
+        "productStockChanged": "المخزون بقى {current} من ساعة ما فتحت الصفحة (يمكن بيع؟). مفيش حاجة اتحفظت. رقمك {typed} لسه في الخانة: احفظ تاني عشان يتطبق، أو غيّره.",
+        "compareAtCleared": "السعر القديم (المشطوب) هيتشال لما تحفظ، لأن السعر بيتغير.",
+        "followsProductPrice": "ماشي على سعر المنتج ({price})."
       },
       "fields": {
         "quantityFromSizes": "مجموع المقاسات"

@@ -21,12 +21,13 @@ import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPut } from '@/lib/api';
 import { formatPrice } from '@/lib/format';
-import { roundToMinor } from '@ebda/shared';
+import { minorToDecimalString, roundToMinor } from '@ebda/shared';
 import {
   buildSizesModel,
   buildVariantPatches,
   mergeRows,
   priceMode,
+  shownPrice,
   totalStock,
   validateSizes,
   type SizeRow,
@@ -229,7 +230,33 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
           }
         }
         // The server's numbers fold into the screen: saved sizes are marked saved, the others keep their typed values.
-        await load({ saved, live, keepOrders });
+        const reloaded = await load({ saved, live, keepOrders });
+        if (!reloaded && saved.size > 0) {
+          // The reload failed: what was just saved is the new base, here and now (never the old number, or the next save
+          // would compare against a stock that no longer exists and could undo a sale).
+          const productMinor = opts?.priceMinor ?? s.priceMinor;
+          setRows(prev =>
+            prev.map(r => {
+              const body = toSend.find(p => p.variantId === r.variantId)?.body;
+              if (!body || !saved.has(r.variantId)) return r;
+              const next: SizeRow = { ...r };
+              if (body.price !== undefined) {
+                next.ownPrice = body.price !== null;
+                next.loadedPriceMinor = body.price ?? productMinor;
+                next.priceMajor = minorToDecimalString(next.loadedPriceMinor);
+                next.priceTouched = false;
+                if (body.compareAtPrice === null) next.compareAtMinor = null;
+              }
+              if (body.inventory !== undefined) {
+                next.loadedStock = body.inventory;
+                next.stock = String(body.inventory);
+                next.liveStock = null;
+                next.stockTouched = false;
+              }
+              return next;
+            })
+          );
+        }
         if (changed.length > 0) problems.push(t('stockChanged', { names: changed.join(', ') }));
         if (refused.length > 0) problems.push(t('notSavedNames', { names: refused.join(', ') }));
         if (problems.length === 0) return { ok: true };
@@ -308,8 +335,10 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
                   step="0.01"
                   min={0}
                   disabled={sameForAll}
-                  value={sameForAll ? priceMajor : r.priceMajor}
-                  onChange={e => updateRow(r.variantId, { priceMajor: e.target.value })}
+                  value={shownPrice(r, priceMajor, sameForAll)}
+                  onChange={e =>
+                    updateRow(r.variantId, { priceMajor: e.target.value, priceTouched: true })
+                  }
                 />
               )}
               <Input
@@ -320,10 +349,13 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
                 min={0}
                 value={r.stock}
                 onChange={e =>
-                  updateRow(r.variantId, { stock: e.target.value, liveStock: r.liveStock })
+                  updateRow(r.variantId, { stock: e.target.value, stockTouched: true })
                 }
               />
             </div>
+            {patches.find(p => p.variantId === r.variantId)?.body.compareAtPrice === null && (
+              <p className="mt-2 text-sm text-muted-foreground">{t('compareAtCleared')}</p>
+            )}
             {r.liveStock !== null && (
               <div className="mt-2 space-y-2" role="alert">
                 <p className="text-sm font-medium text-destructive-ink">
@@ -335,7 +367,11 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
                     variant="outline"
                     size="sm"
                     onClick={() =>
-                      updateRow(r.variantId, { loadedStock: r.liveStock!, liveStock: null })
+                      updateRow(r.variantId, {
+                        loadedStock: r.liveStock!,
+                        liveStock: null,
+                        stockTouched: false,
+                      })
                     }
                   >
                     {t('keepMine')}
@@ -349,6 +385,7 @@ export const SizesAndOptionsCard = forwardRef<SizesCardHandle, Props>(function S
                         stock: String(r.liveStock),
                         loadedStock: r.liveStock!,
                         liveStock: null,
+                        stockTouched: false,
                       })
                     }
                   >

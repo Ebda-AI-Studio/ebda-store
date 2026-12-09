@@ -341,14 +341,18 @@ describe('edit product page wiring (B7)', () => {
       expect(api.apiPut).not.toHaveBeenCalled();
     });
 
-    it('never sends the parent stock for a product with sizes', async () => {
+    it('N2: the last size was deleted (the flag is still on, the card has no sizes): the typed stock is sent and the page does not say saved without it', async () => {
+      sizes.summary = null;
+      store.product = { ...baseProduct(), hasVariants: true, inventory: 0 };
       renderPage();
       await loaded();
+      const field = screen
+        .getAllByRole('spinbutton')
+        .find(el => (el as HTMLInputElement).value === '0')!;
+      fireEvent.change(field, { target: { value: '20' } });
       save();
-      await waitFor(() => expect(nav.push).toHaveBeenCalled());
-      const body = api.apiPut.mock.calls[0][1] as Record<string, unknown>;
-      expect(body).not.toHaveProperty('inventory');
-      expect(body).not.toHaveProperty('expectedInventory');
+      await waitFor(() => expect(api.apiPut).toHaveBeenCalledTimes(1));
+      expect(api.apiPut.mock.calls[0][1]).toMatchObject({ inventory: 20, expectedInventory: 0 });
     });
   });
 

@@ -14,7 +14,10 @@
       "photosFailedConfirm": "Save without them"
     },
     "new": {
-      "photosUploading": "Photos are still uploading. Wait until they finish, then save."
+      "photosUploading": "Photos are still uploading. Wait until they finish, then save.",
+      "photosFailedObject": "Create without the photos that did not upload?",
+      "photosFailedConsequence": "{count} photos did not upload. The product is created without them.",
+      "photosFailedConfirm": "Create without them"
     }
   },
   "categories": {

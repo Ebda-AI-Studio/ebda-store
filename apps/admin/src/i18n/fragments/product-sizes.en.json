@@ -33,7 +33,9 @@
         "savedNames": "Saved: {names}.",
         "orderNotSaved": "The order of {name} was not saved: {message}",
         "productSavedSizesNot": "The product was saved, but the sizes were not. {detail}",
-        "productStockChanged": "The stock changed to {current} since you opened this page (a sale?). Nothing was saved. Your number {typed} is still in the field: save again to use it, or change it."
+        "productStockChanged": "The stock changed to {current} since you opened this page (a sale?). Nothing was saved. Your number {typed} is still in the field: save again to use it, or change it.",
+        "compareAtCleared": "Its old (struck-through) price is removed when you save, because the price changes.",
+        "followsProductPrice": "Follows the product price ({price})."
       },
       "fields": {
         "quantityFromSizes": "The sum of the sizes"

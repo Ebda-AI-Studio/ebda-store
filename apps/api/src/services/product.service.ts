@@ -1136,12 +1136,14 @@ export class ProductService {
     await assertSizeChartInStore(storeId, data.sizeChartId);
     const product = await this.getById(storeId, productId);
 
-    // A checked stock change is decided BEFORE anything else is written: a stock that moved (a sale) refuses the whole save with
-    // the live number; the same save twice finds the typed number already there and goes on. The row write below never sees stock.
+    // A checked stock change (the stock the merchant saw is `expectedInventory`, which may be below zero: backorder). It is
+    // taken out of the patch here, so the row write never sees stock, and written LAST (just before the row batch), after every
+    // check that can refuse the save. A stock that moved (a sale) refuses the whole save with the live number, nothing written.
+    let checkedStock: { value: number; expected: number } | null = null;
     if (data.expectedInventory !== undefined) {
       const { expectedInventory, ...rest } = data;
       if (data.inventory !== undefined && data.inventory !== expectedInventory)
-        await this.setStockChecked(storeId, productId, data.inventory, expectedInventory);
+        checkedStock = { value: data.inventory, expected: expectedInventory };
       data = { ...rest, inventory: undefined };
     }
 
@@ -1308,6 +1310,8 @@ export class ProductService {
 
     // Wrap image/category replacement and product update in a transaction
     // so that a failure mid-way does not leave orphaned or missing relations.
+    if (checkedStock)
+      await this.setStockChecked(storeId, productId, checkedStock.value, checkedStock.expected);
     const repoForWrite = await storeRepo(storeId);
     const updatedProduct =
       repoForWrite.backend === 'do'

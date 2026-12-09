@@ -25,6 +25,10 @@ export interface SizeRow {
   loadedStock: number;
   /** After a refused stock change: the live stock, shown beside the typed number until the merchant decides. */
   liveStock: number | null;
+  /** The merchant typed in the price field (a following size shows the page price until then). */
+  priceTouched: boolean;
+  /** The merchant typed in the stock field since the page showed it (retyping the first number after a conflict counts). */
+  stockTouched: boolean;
 }
 
 interface OrderList {
@@ -79,19 +83,24 @@ export function buildSizesModel(data: SizesData): SizesModel {
     label: v.title,
     isActive: v.isActive !== false,
     priceMajor: minorToDecimalString(v.price ?? data.product.price),
-    stock: String(Math.max(0, v.inventory ?? 0)),
+    // a product may legitimately stand below zero (backorder): the seen number is kept as it is
+    stock: String(v.inventory ?? 0),
     loadedPriceMinor: v.price ?? data.product.price,
     ownPrice: v.price !== null && v.price !== undefined,
     compareAtMinor: v.compareAtPrice ?? null,
-    loadedStock: Math.max(0, v.inventory ?? 0),
+    loadedStock: v.inventory ?? 0,
     liveStock: null,
+    priceTouched: false,
+    stockTouched: false,
   }));
   return { rows, orders, productPriceMinor: data.product.price };
 }
 
 /** Disabled sizes are not stock (same rule as the API's effective inventory). */
 export function totalStock(rows: readonly SizeRow[]): number {
-  return rows.filter(r => r.isActive).reduce((n, r) => n + (parseInt(r.stock, 10) || 0), 0);
+  return rows
+    .filter(r => r.isActive)
+    .reduce((n, r) => n + Math.max(0, parseInt(r.stock, 10) || 0), 0);
 }
 
 /** "same" = every size costs what the product costs; else the range, to say so in one line. */
@@ -129,15 +138,19 @@ interface VariantPatch {
   };
 }
 
-/** A typed stock still differs from what the merchant saw (an untouched field is never sent). */
+/**
+ * A typed stock is a change when it differs from what the merchant saw, or when it is typed again after a conflict (the
+ * merchant meant that number). An untouched field is never sent. Typed stock is never negative; the seen one may be.
+ */
 function stockEdited(r: SizeRow): boolean {
   const stock = parseInt(r.stock, 10);
-  return Number.isFinite(stock) && stock >= 0 && stock !== r.loadedStock;
+  if (!Number.isFinite(stock) || stock < 0) return false;
+  return stock !== r.loadedStock || (r.liveStock !== null && r.stockTouched);
 }
 
-/** The price field was changed by the merchant (not the loaded value). */
-function priceEdited(r: SizeRow): boolean {
-  return r.priceMajor !== minorToDecimalString(r.loadedPriceMinor);
+/** The price a size field shows: a size that follows the product shows the page's price until the merchant types one. */
+export function shownPrice(r: SizeRow, pageMajor: string, sameForAll: boolean): string {
+  return sameForAll || (!r.ownPrice && !r.priceTouched) ? pageMajor : r.priceMajor;
 }
 
 /**
@@ -152,16 +165,21 @@ export function buildVariantPatches(rows: readonly SizeRow[], o: PatchOptions): 
     if (!o.goldPriced) {
       if (o.sameForAll) {
         if (r.ownPrice && r.loadedPriceMinor !== o.productPriceMinor) body.price = null;
-      } else {
+      } else if (r.priceTouched) {
+        // against what the size is sold at NOW: its own price, or the product's price as typed on the page
         const target = parseMinor(r.priceMajor);
-        if (target !== null && target !== r.loadedPriceMinor) body.price = target;
+        const current = r.ownPrice ? r.loadedPriceMinor : o.productPriceMinor;
+        if (target !== null && target !== current) body.price = target;
       }
       // A compare-at price of the size belongs to its old price: it goes with it.
       if (body.price !== undefined && r.compareAtMinor !== null) body.compareAtPrice = null;
     }
     if (stockEdited(r)) {
-      body.inventory = parseInt(r.stock, 10);
-      body.expectedInventory = r.loadedStock;
+      const typed = parseInt(r.stock, 10);
+      body.inventory = typed;
+      // retyped the first number after a conflict: compare with the live stock the merchant looked at
+      body.expectedInventory =
+        typed === r.loadedStock && r.liveStock !== null ? r.liveStock : r.loadedStock;
     }
     if (Object.keys(body).length > 0) out.push({ variantId: r.variantId, body });
   }
@@ -192,7 +210,9 @@ export function mergeRows(
     const moved = keepStock && s.loadedStock !== p.loadedStock;
     return {
       ...s,
-      priceMajor: priceEdited(p) ? p.priceMajor : s.priceMajor,
+      priceMajor: p.priceTouched ? p.priceMajor : s.priceMajor,
+      priceTouched: p.priceTouched,
+      stockTouched: keepStock ? p.stockTouched : false,
       stock: keepStock ? p.stock : s.stock,
       loadedStock: keepStock ? p.loadedStock : s.loadedStock,
       liveStock: keepStock ? (live ?? (moved ? s.loadedStock : p.liveStock)) : null,
@@ -208,11 +228,12 @@ export function validateSizes(
   o: { sameForAll: boolean; goldPriced: boolean }
 ): SizesProblem | null {
   for (const r of rows) {
-    if (!o.sameForAll && !o.goldPriced && parseMinor(r.priceMajor) === null) {
+    if (!o.sameForAll && !o.goldPriced && r.priceTouched && parseMinor(r.priceMajor) === null) {
       return { kind: 'price', label: r.label };
     }
     const s = r.stock.trim();
-    if (!/^\d+$/.test(s)) return { kind: 'stock', label: r.label };
+    // a number the merchant did not touch may be below zero (backorder); a typed one may not
+    if (!/^\d+$/.test(s) && s !== String(r.loadedStock)) return { kind: 'stock', label: r.label };
   }
   return null;
 }

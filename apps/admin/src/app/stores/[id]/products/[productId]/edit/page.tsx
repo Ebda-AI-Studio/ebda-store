@@ -746,11 +746,19 @@ export default function EditProductPage() {
         setSaving(false);
         return;
       }
-      const hasSizes = !!product.hasVariants || !!sizesSummary;
+      // Whether the product has sizes is read from the sizes as they are NOW (the card is ready here, or the product has none):
+      // a flag loaded earlier goes stale when the last size is deleted.
+      const hasSizes = !!sizesSummary;
       // Stock of a product WITHOUT sizes: sent only when the merchant changed it, with the number they saw.
       const typedStock = formData.inventory ? parseInt(formData.inventory, 10) : 0;
       const stockChangedByMerchant =
         !hasSizes && Number.isFinite(typedStock) && typedStock !== seenInventory;
+      // Never say "saved" over a stock that was typed and is not going out.
+      if (!hasSizes && !Number.isFinite(typedStock)) {
+        refuse('inventory', tFields('quantity'));
+        setSaving(false);
+        return;
+      }
 
       const body: Record<string, unknown> = {
         // An Arabic-only product sends only nameAr; an update without `name` never changes it (NAME-PAIR-1).

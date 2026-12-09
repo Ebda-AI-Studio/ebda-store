@@ -1106,7 +1106,9 @@
         "savedNames": "Saved: {names}.",
         "orderNotSaved": "The order of {name} was not saved: {message}",
         "productSavedSizesNot": "The product was saved, but the sizes were not. {detail}",
-        "productStockChanged": "The stock changed to {current} since you opened this page (a sale?). Nothing was saved. Your number {typed} is still in the field: save again to use it, or change it."
+        "productStockChanged": "The stock changed to {current} since you opened this page (a sale?). Nothing was saved. Your number {typed} is still in the field: save again to use it, or change it.",
+        "compareAtCleared": "Its old (struck-through) price is removed when you save, because the price changes.",
+        "followsProductPrice": "Follows the product price ({price})."
       },
       "photosUploading": "Photos are still uploading. Wait until they finish, then save.",
       "photosFailedObject": "Save without the photos that did not upload?",
@@ -1329,7 +1331,10 @@
       "toast": {
         "created": "Product added"
       },
-      "photosUploading": "Photos are still uploading. Wait until they finish, then save."
+      "photosUploading": "Photos are still uploading. Wait until they finish, then save.",
+      "photosFailedObject": "Create without the photos that did not upload?",
+      "photosFailedConsequence": "{count} photos did not upload. The product is created without them.",
+      "photosFailedConfirm": "Create without them"
     },
     "newArrivalsOrder": {
       "title": "New Arrivals Order",

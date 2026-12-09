@@ -124,6 +124,23 @@ async function mount(props: Partial<React.ComponentProps<typeof SizesAndOptionsC
   return { handle, onSummary, onDirtyChange };
 }
 
+async function mountRerender(
+  props: Partial<React.ComponentProps<typeof SizesAndOptionsCard>> = {}
+) {
+  const base = {
+    storeId: 's1',
+    productId: 'p',
+    priceMajor: '100',
+    goldPriced: false,
+  };
+  const view = render(<SizesAndOptionsCard {...base} {...props} />);
+  await act(async () => {});
+  return {
+    rerender: (next: Partial<React.ComponentProps<typeof SizesAndOptionsCard>>) =>
+      view.rerender(<SizesAndOptionsCard {...base} {...props} {...next} />),
+  };
+}
+
 beforeEach(() => {
   api.calls.length = 0;
   api.get.mockResolvedValue(answer());
@@ -290,36 +307,86 @@ describe('SizesAndOptionsCard', () => {
     ]);
   });
 
-  it('a failed reload after a save never replaces the typed numbers', async () => {
+  it('n2: when the reload after a save fails, what was saved is the new base (a later save compares against it, not the old number)', async () => {
     const { handle } = await mount();
     fireEvent.change(screen.getByLabelText(/stockFor.*"S"/), { target: { value: '31' } });
-    fireEvent.change(screen.getByLabelText(/stockFor.*"M"/), { target: { value: '32' } });
-    api.put.mockImplementation(async (url: string) =>
-      url.endsWith('/variants/b')
-        ? { data: null, error: { code: 'SERVER', message: 'down', status: 500 } }
-        : { data: {}, error: null }
-    );
     api.get.mockResolvedValue({ data: null, error: { code: 'NETWORK', message: 'offline' } });
     await act(async () => {
-      await handle.current!.save();
+      expect((await handle.current!.save()).ok).toBe(true);
     });
+    // the typed numbers of the others are untouched and S shows what was saved
     expect(screen.getByLabelText(/stockFor.*"S"/)).toHaveProperty('value', '31');
-    expect(screen.getByLabelText(/stockFor.*"M"/)).toHaveProperty('value', '32');
-  });
-
-  it('a save whose answer was lost: the reload finds the stock at the typed number, so it is not sent again', async () => {
-    const { handle } = await mount();
-    fireEvent.change(screen.getByLabelText(/stockFor.*"S"/), { target: { value: '40' } });
-    api.put.mockResolvedValue({ data: null, error: { code: 'NETWORK', message: 'lost' } });
-    api.get.mockResolvedValue(answer([10000, 10000, 10000], [40, 30, 20]));
-    await act(async () => {
-      await handle.current!.save();
-    });
+    fireEvent.change(screen.getByLabelText(/stockFor.*"S"/), { target: { value: '35' } });
     api.calls.length = 0;
     await act(async () => {
       await handle.current!.save();
     });
+    expect(api.calls).toEqual([
+      ['PUT', '/api/v1/stores/s1/products/p/variants/a', { inventory: 35, expectedInventory: 31 }],
+    ]);
+  });
+
+  it('n3: after a conflict, typing the first number again is a change compared with the live stock', async () => {
+    const { handle } = await mount();
+    fireEvent.change(screen.getByLabelText(/stockFor.*"S"/), { target: { value: '40' } });
+    api.put.mockResolvedValueOnce({
+      data: null,
+      error: { code: 'STOCK_CHANGED', message: 'x', status: 409, details: { current: 22 } },
+    });
+    api.get.mockResolvedValue(answer([10000, 10000, 10000], [22, 30, 20]));
+    await act(async () => {
+      await handle.current!.save();
+    });
+    fireEvent.change(screen.getByLabelText(/stockFor.*"S"/), { target: { value: '30' } });
+    api.calls.length = 0;
+    api.put.mockResolvedValue({ data: {}, error: null });
+    await act(async () => {
+      await handle.current!.save();
+    });
+    expect(api.calls).toEqual([
+      ['PUT', '/api/v1/stores/s1/products/p/variants/a', { inventory: 30, expectedInventory: 22 }],
+    ]);
+  });
+
+  it('N3: a size at -3 (backorder) shows -3, saves nothing untouched, and restocking to 10 compares against -3', async () => {
+    const d = answer([10000, 10000, 10000], [-3, 30, 20]);
+    api.get.mockResolvedValue(d);
+    const { handle } = await mount();
+    expect(screen.getByLabelText(/stockFor.*"S"/)).toHaveProperty('value', '-3');
+    expect(handle.current!.validate()).toBeNull();
+    await act(async () => {
+      await handle.current!.save();
+    });
     expect(api.calls).toEqual([]);
+    fireEvent.change(screen.getByLabelText(/stockFor.*"S"/), { target: { value: '10' } });
+    await act(async () => {
+      await handle.current!.save();
+    });
+    expect(api.calls).toEqual([
+      ['PUT', '/api/v1/stores/s1/products/p/variants/a', { inventory: 10, expectedInventory: -3 }],
+    ]);
+  });
+
+  it('N4: with the box off, a size that follows the product shows the product price typed on the page, at once', async () => {
+    const d = answer([10000, 12000, 10000]);
+    (d.data.variants[0] as { price: number | null }).price = null;
+    api.get.mockResolvedValue(d);
+    const { rerender } = await mountRerender({ priceMajor: '100' });
+    expect(screen.getByLabelText(/priceFor.*"S"/)).toHaveProperty('value', '100');
+    rerender({ priceMajor: '110' });
+    expect(screen.getByLabelText(/priceFor.*"S"/)).toHaveProperty('value', '110');
+    // the size with its own price keeps it
+    expect(screen.getByLabelText(/priceFor.*"M"/)).toHaveProperty('value', '120.00');
+  });
+
+  it('m2: says beside the box, before saving, that a size loses its old struck-through price', async () => {
+    const d = answer([12000, 10000, 10000]);
+    (d.data.variants[0] as { compareAtPrice: number | null }).compareAtPrice = 15000;
+    api.get.mockResolvedValue(d);
+    await mount({ priceMajor: '100' });
+    // the box is off (S differs); typing a new price for S would clear the old one
+    fireEvent.change(screen.getByLabelText(/priceFor.*"S"/), { target: { value: '110' } });
+    expect(screen.getByText('compareAtCleared')).toBeTruthy();
   });
 
   it('says whether it is loaded and refuses nothing silently: status and validate', async () => {

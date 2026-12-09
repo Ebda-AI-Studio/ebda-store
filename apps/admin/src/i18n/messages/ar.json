@@ -1106,7 +1106,9 @@
         "savedNames": "اتحفظ: {names}.",
         "orderNotSaved": "ترتيب {name} ما اتحفظش: {message}",
         "productSavedSizesNot": "المنتج اتحفظ، لكن المقاسات لأ. {detail}",
-        "productStockChanged": "المخزون بقى {current} من ساعة ما فتحت الصفحة (يمكن بيع؟). مفيش حاجة اتحفظت. رقمك {typed} لسه في الخانة: احفظ تاني عشان يتطبق، أو غيّره."
+        "productStockChanged": "المخزون بقى {current} من ساعة ما فتحت الصفحة (يمكن بيع؟). مفيش حاجة اتحفظت. رقمك {typed} لسه في الخانة: احفظ تاني عشان يتطبق، أو غيّره.",
+        "compareAtCleared": "السعر القديم (المشطوب) هيتشال لما تحفظ، لأن السعر بيتغير.",
+        "followsProductPrice": "ماشي على سعر المنتج ({price})."
       },
       "photosUploading": "الصور لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ.",
       "photosFailedObject": "تحفظ من غير الصور اللي ما اترفعتش؟",
@@ -1329,7 +1331,10 @@
       "toast": {
         "created": "اتضاف المنتج"
       },
-      "photosUploading": "الصور لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ."
+      "photosUploading": "الصور لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ.",
+      "photosFailedObject": "تعمل المنتج من غير الصور اللي ما اترفعتش؟",
+      "photosFailedConsequence": "{count} صور ما اترفعتش. المنتج هيتعمل من غيرها.",
+      "photosFailedConfirm": "اعمله من غيرها"
     },
     "newArrivalsOrder": {
       "title": "ترتيب الوصول الجديد",

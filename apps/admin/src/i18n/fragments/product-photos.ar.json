@@ -14,7 +14,10 @@
       "photosFailedConfirm": "احفظ من غيرها"
     },
     "new": {
-      "photosUploading": "الصور لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ."
+      "photosUploading": "الصور لسه بتترفع. استنى لحد ما تخلص وبعدين احفظ.",
+      "photosFailedObject": "تعمل المنتج من غير الصور اللي ما اترفعتش؟",
+      "photosFailedConsequence": "{count} صور ما اترفعتش. المنتج هيتعمل من غيرها.",
+      "photosFailedConfirm": "اعمله من غيرها"
     }
   },
   "categories": {

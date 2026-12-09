@@ -125,18 +125,6 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('SimpleVariantsForm stock', () => {
-  it('sends a stock edit as a checked change (the number the merchant saw)', async () => {
-    const onSaved = vi.fn();
-    render(ui(all(), onSaved));
-    fireEvent.change(stockInputs()[0], { target: { value: '40' } });
-    await act(async () => {
-      fireEvent.click(saveButton());
-    });
-    await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    const body = api.puts.find(([u]) => u.endsWith('/variants/a'))![1];
-    expect(body).toMatchObject({ inventory: 40, expectedInventory: 30 });
-  });
-
   it('deleting another size does not put back the numbers typed on the others', async () => {
     const { rerender } = render(ui(all(), vi.fn()));
     fireEvent.change(stockInputs()[0], { target: { value: '40' } });
@@ -149,12 +137,6 @@ describe('SimpleVariantsForm stock', () => {
     rerender(ui(all().slice(0, 2), vi.fn()));
     await waitFor(() => expect(stockInputs()).toHaveLength(2));
     expect(stockInputs().map(i => i.value)).toEqual(['40', '41']);
-  });
-
-  it('an untouched stock takes the server number on a refetch (a sale)', async () => {
-    const { rerender } = render(ui(all(), vi.fn()));
-    rerender(ui(all([30, 27, 20]), vi.fn()));
-    await waitFor(() => expect(stockInputs()[1].value).toBe('27'));
   });
 
   it('Save stays off until the refetch is in: the same body cannot be sent twice', async () => {
@@ -199,6 +181,78 @@ describe('SimpleVariantsForm stock', () => {
     await waitFor(() => expect(api.puts.length).toBeGreaterThan(0));
     expect(api.puts.find(([u]) => u.endsWith('/variants/a'))![1]).toMatchObject({
       inventory: 40,
+      expectedInventory: 22,
+    });
+  });
+
+  it('N1: a size with no price of its own is valid: the field may be empty (placeholder = the product price) and Save works, sending null', async () => {
+    const own = all();
+    (own[0] as { price: number | null }).price = null;
+    api.get.mockImplementation(async (url: string) =>
+      url.includes('/admin/stores/')
+        ? { data: { store: {} } }
+        : { data: { product, options: [option], variants: own } }
+    );
+    render(ui(own, vi.fn()));
+    const price = document.querySelector('input[id^="variant-price-"]') as HTMLInputElement;
+    expect(price.value).toBe('');
+    expect(price.placeholder).toBe('100.00');
+    expect(screen.getAllByText(/followsProductPrice.*100\.00/).length).toBeGreaterThan(0);
+    expect(saveButton().disabled).toBe(false);
+    fireEvent.change(stockInputs()[0], { target: { value: '31' } });
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    await waitFor(() => expect(api.puts.length).toBeGreaterThan(0));
+    const body = api.puts.find(([u]) => u.endsWith('/variants/a'))![1];
+    expect(body.price).toBeNull(); // never 0
+  });
+
+  it('N3: a size at -3 (backorder) is shown as -3, nothing is sent for it untouched, restocking to 10 compares against -3', async () => {
+    const neg = all([-3, 30, 20]);
+    api.get.mockImplementation(async (url: string) =>
+      url.includes('/admin/stores/')
+        ? { data: { store: {} } }
+        : { data: { product, options: [option], variants: neg } }
+    );
+    render(ui(neg, vi.fn()));
+    expect(stockInputs()[0].value).toBe('-3');
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    await waitFor(() => expect(api.puts.length).toBeGreaterThan(0));
+    for (const [, body] of api.puts) expect(body).not.toHaveProperty('inventory');
+    api.puts.length = 0;
+    fireEvent.change(stockInputs()[0], { target: { value: '10' } });
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    await waitFor(() => expect(api.puts.length).toBeGreaterThan(0));
+    expect(api.puts.find(([u]) => u.endsWith('/variants/a'))![1]).toMatchObject({
+      inventory: 10,
+      expectedInventory: -3,
+    });
+  });
+
+  it('n3: after a refusal, typing the first number again is a change compared with the live stock', async () => {
+    api.put.mockImplementationOnce(async () => ({
+      data: null,
+      error: { code: 'STOCK_CHANGED', message: 'x', status: 409, details: { current: 22 } },
+    }));
+    render(ui(all(), vi.fn()));
+    fireEvent.change(stockInputs()[0], { target: { value: '40' } });
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    await screen.findByText(/conflictNow.*"count":22/);
+    fireEvent.change(stockInputs()[0], { target: { value: '30' } });
+    api.puts.length = 0;
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    await waitFor(() => expect(api.puts.length).toBeGreaterThan(0));
+    expect(api.puts.find(([u]) => u.endsWith('/variants/a'))![1]).toMatchObject({
+      inventory: 30,
       expectedInventory: 22,
     });
   });

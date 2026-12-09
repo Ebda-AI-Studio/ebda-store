@@ -10,6 +10,7 @@ import {
   validateSizes,
   totalStock,
   mergeRows,
+  shownPrice,
 } from '../../apps/admin/src/app/stores/[id]/products/[productId]/edit/_components/sizes-card-model';
 
 const opt = (id: string, name: string, values: Array<[string, string]>) => ({
@@ -162,6 +163,7 @@ describe('buildVariantPatches', () => {
     d.variants[1] = { ...d.variants[1], compareAtPrice: 14000 };
     const m = buildSizesModel(d);
     m.rows[1].priceMajor = '110';
+    m.rows[1].priceTouched = true;
     const p = buildVariantPatches(m.rows, {
       sameForAll: false,
       productPriceMinor: 10000,
@@ -182,6 +184,7 @@ describe('buildVariantPatches', () => {
   it('different prices: only the edited size is sent, in piastres', () => {
     const m = buildSizesModel(data([10000, 12000, 15000]));
     m.rows[2].priceMajor = '149.5';
+    m.rows[2].priceTouched = true;
     const p = buildVariantPatches(m.rows, {
       sameForAll: false,
       productPriceMinor: 10000,
@@ -192,6 +195,7 @@ describe('buildVariantPatches', () => {
   it('a gold-priced product never gets a price written, only stock', () => {
     const m = buildSizesModel(data([10000, 12000, 15000]));
     m.rows[0].priceMajor = '1';
+    m.rows[0].priceTouched = true;
     m.rows[0].stock = '31';
     const p = buildVariantPatches(m.rows, {
       sameForAll: true,
@@ -204,6 +208,7 @@ describe('buildVariantPatches', () => {
     const m = buildSizesModel(data([10000, 10000, 10000]));
     m.rows.forEach(r => {
       r.priceMajor = '90';
+      r.priceTouched = true;
       r.stock = '1';
     });
     const keys = new Set(
@@ -221,11 +226,13 @@ describe('validateSizes', () => {
   it('refuses an empty or negative price and a stock that is not a whole number, naming the size', () => {
     const m = buildSizesModel(data([10000, 12000, 15000]));
     m.rows[1].priceMajor = '';
+    m.rows[1].priceTouched = true;
     expect(validateSizes(m.rows, { sameForAll: false, goldPriced: false })).toEqual({
       kind: 'price',
       label: 'M',
     });
     m.rows[1].priceMajor = '120';
+    m.rows[1].priceTouched = true;
     m.rows[2].stock = '-3';
     expect(validateSizes(m.rows, { sameForAll: false, goldPriced: false })).toEqual({
       kind: 'stock',
@@ -237,6 +244,7 @@ describe('validateSizes', () => {
   it('does not look at the size prices when the price is the same for all or gold', () => {
     const m = buildSizesModel(data([10000, 12000, 15000]));
     m.rows[1].priceMajor = '';
+    m.rows[1].priceTouched = true;
     expect(validateSizes(m.rows, { sameForAll: true, goldPriced: false })).toBeNull();
     expect(validateSizes(m.rows, { sameForAll: false, goldPriced: true })).toBeNull();
   });
@@ -283,7 +291,75 @@ describe('mergeRows: a refetch never replaces what the merchant typed', () => {
   it('keeps a typed price', () => {
     const before = fresh([10000, 12000, 15000], [30, 30, 20]);
     before[1].priceMajor = '99';
+    before[1].priceTouched = true;
     const merged = mergeRows(before, fresh([10000, 12000, 15000], [30, 30, 20]));
     expect(merged[1].priceMajor).toBe('99');
+  });
+});
+
+describe('N3 N4 n3: backorder stock, a following size follows the typed page price, retyping after a conflict', () => {
+  it('N3: a seen stock below zero is kept as it is, and restocking from -3 to 10 is a checked change against -3', () => {
+    const d = data([10000, 10000, 10000]);
+    d.variants[0].inventory = -3;
+    const m = buildSizesModel(d);
+    expect(m.rows[0]).toMatchObject({ stock: '-3', loadedStock: -3 });
+    // untouched: not a problem, not sent
+    expect(validateSizes(m.rows, { sameForAll: true, goldPriced: false })).toBeNull();
+    expect(
+      buildVariantPatches(m.rows, { sameForAll: true, productPriceMinor: 10000, goldPriced: false })
+    ).toEqual([]);
+    m.rows[0].stock = '10';
+    expect(
+      buildVariantPatches(m.rows, { sameForAll: true, productPriceMinor: 10000, goldPriced: false })
+    ).toEqual([{ variantId: 'a', body: { inventory: 10, expectedInventory: -3 } }]);
+    // a TYPED negative number is still refused
+    m.rows[0].stock = '-5';
+    expect(validateSizes(m.rows, { sameForAll: true, goldPriced: false })).toEqual({
+      kind: 'stock',
+      label: 'S',
+    });
+  });
+
+  it('N4: with the box off a size that follows the product shows the page price at once; own-price sizes show their own', () => {
+    const m = buildSizesModel(data([null, 12000, null]));
+    expect(shownPrice(m.rows[0], '110', false)).toBe('110');
+    expect(shownPrice(m.rows[1], '110', false)).toBe('120.00');
+    m.rows[0].priceMajor = '95';
+    m.rows[0].priceTouched = true;
+    expect(shownPrice(m.rows[0], '110', false)).toBe('95');
+  });
+
+  it('N4: a following size typed at the OLD product price is a real change once the product price moved', () => {
+    const m = buildSizesModel(data([null, 12000, 15000]));
+    m.rows[0].priceMajor = '100.00'; // what it showed before the product went to 110
+    m.rows[0].priceTouched = true;
+    const p = buildVariantPatches(m.rows, {
+      sameForAll: false,
+      productPriceMinor: 11000,
+      goldPriced: false,
+    });
+    expect(p).toEqual([{ variantId: 'a', body: { price: 10000 } }]);
+    // and an untouched following size is never fixed to a price
+    const q = buildSizesModel(data([null, 12000, 15000]));
+    expect(
+      buildVariantPatches(q.rows, {
+        sameForAll: false,
+        productPriceMinor: 11000,
+        goldPriced: false,
+      })
+    ).toEqual([]);
+  });
+
+  it('n3: after a conflict, typing the first number again is a change compared with the live stock; untouched it is not', () => {
+    const m = buildSizesModel(data([10000, 10000, 10000]));
+    const r = m.rows[0]; // saw 30
+    r.stock = '30';
+    r.liveStock = 22; // refused earlier: live is 22
+    const opts = { sameForAll: true, productPriceMinor: 10000, goldPriced: false };
+    expect(buildVariantPatches([r], opts)).toEqual([]); // not touched since: nothing is sent behind the merchant's back
+    r.stockTouched = true;
+    expect(buildVariantPatches([r], opts)).toEqual([
+      { variantId: 'a', body: { inventory: 30, expectedInventory: 22 } },
+    ]);
   });
 });

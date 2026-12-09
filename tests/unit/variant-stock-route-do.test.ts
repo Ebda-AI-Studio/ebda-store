@@ -164,6 +164,14 @@ describe('a size stock saved from the page, on the production path', () => {
     expect(historyRows()).toBe(0);
   });
 
+  it('N3: a size at -3 (backorder) can be restocked to 10: the seen number may be negative, typed stock may not', async () => {
+    raw.exec(`UPDATE product_variants SET inventory = -3 WHERE id = '${ids.v}'`);
+    const res = await put({ inventory: 10, expectedInventory: -3 });
+    expect(res.status).toBe(200);
+    expect(stockNow()).toBe(10);
+    expect((await put({ inventory: -1, expectedInventory: 10 })).status).toBe(400);
+  });
+
   it('without expectedInventory the old absolute write is unchanged (other callers)', async () => {
     const res = await put({ inventory: 3 });
     expect(res.status).toBe(200);

@@ -479,7 +479,7 @@ function setVariantInventory(db: SyncSql, storeId: string, a: Record<string, unk
     // `expected` = the stock the caller saw: a COMPARE, not a delta. The typed number is written only if the stock is still the
     // seen one. If the stock already IS the typed number the same save arrived twice: success, nothing written, no second history
     // row. Anything else is a change in between (a sale): the row fails alone with STOCK_CHANGED and the LIVE stock, nothing written.
-    const expected = u.expected === undefined ? null : int(u.expected, 'expected', 0);
+    const expected = u.expected === undefined ? null : int(u.expected, 'expected');
     const before = db.all(
       'SELECT inventory FROM product_variants WHERE id = ? AND product_id = ?',
       [variantId, productId]

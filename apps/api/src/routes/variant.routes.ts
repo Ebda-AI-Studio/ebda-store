@@ -74,7 +74,7 @@ const updateVariantSchema = z.object({
   costPrice: z.number().int().min(0).optional().nullable(),
   inventory: z.number().int().min(0).optional(),
   // The stock the merchant saw: with it `inventory` is applied as a change to today's stock (a sale in between stays counted).
-  expectedInventory: z.number().int().min(0).optional(),
+  expectedInventory: z.number().int().optional(),
   weight: z.number().min(0).optional().nullable(),
   imageUrl: z.string().url().nullable().optional(),
   isActive: z.boolean().optional(),
