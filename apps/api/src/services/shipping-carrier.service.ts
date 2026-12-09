@@ -1676,7 +1676,17 @@ class ShippingCarrierService {
       }
 
       const result = impl.processWebhook(body, headers);
-      if (!result) return 'ignored' as const;
+      if (!result) {
+        // A state we do not know (or a body we cannot read) changes nothing; the state and type are logged, never the body.
+        const b = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+        const plain = (v: unknown) =>
+          typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, 40) : undefined;
+        logger.warn(
+          { carrier, storeId, state: plain(b.state), type: plain(b.type) },
+          '[ShippingCarrierService] webhook with an unknown state ignored'
+        );
+        return 'ignored' as const;
+      }
       return this.applyWebhookResult(carrier, result, createdBefore);
     });
   }

@@ -1814,7 +1814,7 @@
         "timeline": "Tracking",
         "timelineEmpty": "No tracking updates yet.",
         "failedTitle": "The carrier could not book this shipment",
-        "failedHint": "The order is placed and unaffected. It was tried {attempts} time(s). Press Retry booking, or ship it another way.",
+        "failedHint": "The order is placed and unaffected. It was tried {attempts} time(s). Before you ship it another way, look in the courier's dashboard: a parcel may already be there. Then press Retry booking, or use Manual.",
         "creating": "Booking with the carrier…",
         "stuck": "The last booking did not finish. Press \"Create shipment\": we ask the courier first and never book a second parcel.",
         "wasCancelled": "The previous shipment was cancelled. You can create a new one.",
@@ -1871,7 +1871,19 @@
         "confirmReturnTitle": "Mark the parcel as returned to you?",
         "confirmReturnDescription": "The order will be cancelled and nothing is owed on cash on delivery.",
         "restockLabel": "Put the items back in stock",
-        "confirmReturn": "Mark as returned"
+        "confirmReturn": "Mark as returned",
+        "cashSet": "The courier collects the cash",
+        "cashSetHint": "If the customer pays the courier at the door, say so here. We work out the amount ourselves: the order total minus what the wallet covered.",
+        "cashSetDone": "Done. The courier will collect the cash.",
+        "cashSetError": {
+          "ALREADY_PAID": "This order is already paid, so the courier has no cash to collect.",
+          "ORDER_NOT_PAYABLE": "This order is cancelled, refunded or disputed, so no cash can be set up for it.",
+          "PAYMENT_WAITING": "A payment link or an InstaPay transfer is still waiting on this order. Wait until it is paid or expires, or use Manual delivery, otherwise the customer could pay twice.",
+          "PAYMENT_TAKEN": "Part of this order was already paid. Use Manual delivery for it.",
+          "NOTHING_OWED": "Nothing is owed on this order, so the courier has no cash to collect.",
+          "COD_NOT_AVAILABLE": "Cash on delivery is switched off in your payment settings. Switch it on, or use Manual delivery.",
+          "GOLD_PREPAID_ONLY": "This order has gold items, which are paid up front unless your store allows cash or instalments. Change that in your gold settings, or use Manual delivery."
+        }
       },
       "priceTier": "Wholesale price, {qty}+ units",
       "priceWholesale": "Wholesale price",
@@ -1880,7 +1892,9 @@
       "cancelDialog": {
         "object": "Order {number}",
         "consequence": "The order is cancelled and its status cannot be restored.",
-        "confirmLabel": "Cancel the order"
+        "confirmLabel": "Cancel the order",
+        "parcelStillOut": "The parcel is still with {carrier}. Cancelling the order does not cancel it. To stop it, cancel the shipment on this page first (before the courier picks it up).",
+        "parcelUnchecked": "We could not check whether a parcel is booked for this order. Look at the Shipment card on this page before you cancel: cancelling the order does not cancel a parcel."
       },
       "partialRefund": {
         "button": "Partial refund",

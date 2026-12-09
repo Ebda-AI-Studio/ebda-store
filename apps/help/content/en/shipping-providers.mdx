@@ -44,8 +44,10 @@ delivery are between you and the carrier, not Ebda Store. Connecting is only a c
 
 A parcel is booked only when you press **Create shipment** on the order. Nothing is booked by itself.
 The card shows the cash the courier will collect (or "nothing to collect: already paid") before you press. If we
-cannot tell the right amount, for example a phone order that is not paid and has no cash amount, nothing is booked:
-use **Manual** delivery or fix the payment first. If Bosta is not sure which area an address is in, you choose the
+cannot tell the right amount, nothing is booked: use **Manual** delivery or fix the payment first. On a phone order
+that is not paid, the card shows **The courier collects the cash**: press it if the customer pays the courier at the
+door. We work out the amount (the order total minus what the wallet covered); it is not offered when a payment link or
+an InstaPay transfer is waiting on the order, because the customer could pay twice. If Bosta is not sure which area an address is in, you choose the
 governorate and the area on the card. Printing the label, tracking, cancelling and
 requesting the courier pickup are on the order.
 
@@ -80,8 +82,9 @@ Mylerz portal. ShipBlu requests the pickup itself when the parcel is booked, so 
 
 - **API key:** Bosta dashboard > Settings > API Integration > Request OTP > Create API key. Bosta shows
   the key once. Give it **Read/Write** access, or **Full** access if you want Ebda Store to cancel deliveries.
-- **Pickup location ID:** Settings > Pickup locations. Empty uses your default location for parcels;
-  **Request pickup** needs it filled in.
+- **Pickup location ID:** Settings > Pickup locations. Empty uses your default location for parcels, and
+  **Request pickup** uses the location Bosta marks as default. If Bosta marks none, or more than one, fill the ID in
+  here. Bosta takes one pickup a day for each pickup location: a second request the same day goes with the same visit.
 - **Tracking:** Bosta pushes every status change to Ebda Store automatically. Nothing to paste: Ebda Store gives
   Bosta the callback address and a secret header with each delivery. If you use a firewall, Bosta calls
   from 34.89.199.241 and 35.246.223.19.

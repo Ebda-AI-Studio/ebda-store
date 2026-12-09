@@ -150,11 +150,39 @@ const BOSTA_STATE_NAME_TO_CODE: Record<string, number> = {
   'on hold': 105,
 };
 
+/**
+ * The names of `timeline` in the documented delivery view (api.yaml): its own vocabulary, NOT the webhook table's. Anything else is
+ * unknown and skipped.
+ */
+const TIMELINE_STATUS: Record<string, ShipmentStatus> = {
+  created: 'created',
+  'picked up': 'picked_up',
+  'in transit': 'in_transit',
+  'out for delivery': 'out_for_delivery',
+  delivered: 'delivered',
+};
+
+/**
+ * A `history` title -> status. Only "Created" is documented; the other titles are read as the state names of the webhook table,
+ * except "Picked up", which means the pickup from the shop on a delivery and the way out on another leg (ambiguous: skipped).
+ */
+function statusOfTitle(title: string): ShipmentStatus | null {
+  const t = title.trim().toLowerCase();
+  if (t === 'created') return 'created';
+  if (t === 'picked up') return null;
+  const code = BOSTA_STATE_NAME_TO_CODE[t];
+  return code === undefined ? null : (BOSTA_STATE_MAP[String(code)] ?? null);
+}
+
 /** Types on which state 41 means "out for RETURN" (spec 7), not "out for delivery". */
 function isReturnLeg(type: unknown): boolean {
   if (type && typeof type === 'object') {
+    // `{ code, value }`: only the code of SEND (10) is documented, so the NAME decides first (an RTO object whose code we do not
+    // know must not be read as a delivery); the code is the fallback.
     const o = type as Record<string, unknown>;
-    return isReturnLeg(o.code ?? o.value);
+    return typeof o.value === 'string' && o.value.trim()
+      ? isReturnLeg(o.value)
+      : isReturnLeg(o.code);
   }
   if (type === 25 || type === 30 || type === '25' || type === '30') return true; // CRP, exchange
   if (typeof type !== 'string') return false;
@@ -162,7 +190,8 @@ function isReturnLeg(type: unknown): boolean {
     .trim()
     .toUpperCase()
     .replace(/[\s-]+/g, '_');
-  return ['EXCHANGE', 'CUSTOMER_RETURN_PICKUP', 'CRP', 'RTO'].includes(t);
+  // the documented type names: SEND, CASH_COLLECTION, RETURN, RTO, EXCHANGE, CUSTOMER_RETURN_PICKUP (and CRP)
+  return ['EXCHANGE', 'CRP', 'RTO', 'RETURN'].includes(t) || t.includes('RETURN');
 }
 
 function stateCode(state: unknown): number | null {
@@ -1056,29 +1085,53 @@ export class BostaCarrier implements ShippingCarrierProvider {
     ctx?: CarrierCallContext
   ): Promise<BostaPickupResult> {
     this.headers(credentials);
-    if (!credentials.businessLocationId) {
-      throw new CarrierError(
-        'CARRIER_MISCONFIGURED',
-        'Bosta pickup needs a pickup location id (businessLocationId) in the Bosta settings'
-      );
-    }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.scheduledDate)) {
       throw new CarrierError('CARRIER_REJECTED', 'Bosta pickup date must be YYYY-MM-DD');
     }
-    const res = await this.call<Body>('bosta.pickup', credentials, ctx, '/pickups', {
-      method: 'POST',
-      body: JSON.stringify({
-        businessLocationId: credentials.businessLocationId,
-        scheduledDate: input.scheduledDate,
-        numberOfParcels: input.numberOfParcels,
-        contactPerson: {
-          name: input.contactPerson.name,
-          phone: bostaPhone(input.contactPerson.phone),
-          ...(input.contactPerson.email ? { email: input.contactPerson.email } : {}),
-        },
-        ...(input.trackingNumbers?.length ? { trackingNumbers: input.trackingNumbers } : {}),
-      }),
-    });
+    const locationId =
+      credentials.businessLocationId || (await this.defaultPickupLocationId(credentials, ctx));
+    const res = await this.call<Body>(
+      'bosta.pickup',
+      credentials,
+      ctx,
+      '/pickups',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          businessLocationId: locationId,
+          scheduledDate: input.scheduledDate,
+          numberOfParcels: input.numberOfParcels,
+          contactPerson: {
+            name: input.contactPerson.name,
+            phone: bostaPhone(input.contactPerson.phone),
+            ...(input.contactPerson.email ? { email: input.contactPerson.email } : {}),
+          },
+          ...(input.trackingNumbers?.length ? { trackingNumbers: input.trackingNumbers } : {}),
+        }),
+      },
+      [400, 409, 422]
+    );
+    if (res.status >= 400) {
+      // Bosta's documented codes (how-to "Create Your First Pickup"): 1078 = two pickups for the same date and
+      // location, 2027 = a pickup was already created today. One plain sentence instead of Bosta's English line.
+      const b = (res.body ?? {}) as Body;
+      const code = numeric(b.errorCode);
+      if (code === 1078) {
+        throw new CarrierError(
+          'CARRIER_REJECTED',
+          'Bosta takes one pickup a day for each pickup location, and one is already booked for that day. Your parcels go with the same courier visit: nothing more to do.'
+        );
+      }
+      if (code === 2027) {
+        // The code only says a pickup was created today; which day it is for is not known, so no day is named.
+        throw new CarrierError(
+          'CARRIER_REJECTED',
+          'Bosta says a pickup was already created today for this pickup location. Check the date of that pickup in your Bosta dashboard: if it is not the day you need, ask Bosta to change it.'
+        );
+      }
+      const msg = typeof b.message === 'string' && b.message ? `: ${b.message.slice(0, 160)}` : '';
+      throw new CarrierError('CARRIER_REJECTED', `bosta.pickup: carrier HTTP ${res.status}${msg}`);
+    }
     const d: Body = res.body.data ?? {};
     return {
       pickupId: d.puid ? String(d.puid) : d._id ? String(d._id) : undefined,
@@ -1087,6 +1140,39 @@ export class BostaCarrier implements ShippingCarrierProvider {
       scheduledTimeSlot: d.scheduledTimeSlot,
       state: typeof d.state === 'string' ? d.state : undefined,
     };
+  }
+
+  /**
+   * The pickup location to use when the merchant typed none: the one location Bosta itself marks `isDefault: true`
+   * in GET /pickup-locations (documented). Exactly one, or nothing is guessed: with none marked, several marked, a key
+   * that may not list them, or an answer that cannot be read, the merchant gets one plain sentence on what to fill in.
+   */
+  private async defaultPickupLocationId(
+    credentials: BostaCredentials,
+    ctx?: CarrierCallContext
+  ): Promise<string> {
+    const fillIn = new CarrierError(
+      'CARRIER_REJECTED',
+      'Fill in the pickup location ID in Settings, Shipping carriers, Bosta (you find it in your Bosta dashboard under Pickup locations), then request the pickup again.'
+    );
+    let list: unknown;
+    try {
+      const res = await this.call<Body>(
+        'bosta.pickup-locations',
+        credentials,
+        ctx,
+        '/pickup-locations'
+      );
+      list = res.body?.data?.list;
+    } catch (err) {
+      if (err instanceof CarrierError && err.code === 'CARRIER_MISCONFIGURED') throw fillIn;
+      throw err;
+    }
+    const defaults = (Array.isArray(list) ? list : []).filter(
+      (l: Body) => l && l.isDefault === true && typeof l._id === 'string' && l._id !== ''
+    );
+    if (defaults.length !== 1) throw fillIn;
+    return defaults[0]._id as string;
   }
 
   /** Shared pickup action (PROVIDERS-18): one pickup for the shipment's parcels on `date`. */
@@ -1162,25 +1248,31 @@ export class BostaCarrier implements ShippingCarrierProvider {
       return Number.isNaN(dt.getTime()) ? null : dt;
     };
 
-    // UNVERIFIED: the entry shape of `history` (undocumented). Entries are read as `{ state | code,
-    // date | timestamp }`; `timeline` (documented: value / done / date) is the fallback, by state name.
+    // The documented shape (api.yaml, "Business view delivery"): `history` = `[{ title, date, subs: [{ title, date }] }]` (titles
+    // only, no code), `timeline` = `[{ value, nextAction, done, date? }]` with ITS OWN names (Created, Picked up, In Transit,
+    // Out for delivery, Delivered: "Picked up" there is the pickup from the shop, not the state 41 of the webhook table),
+    // `state` = `{ code, value }`. An entry whose title is not understood is skipped; it never moves a parcel.
     const fromHistory: TrackingHistoryEntry[] = [];
     for (const e of Array.isArray(d.history) ? d.history : []) {
       if (!e || typeof e !== 'object') continue;
-      const status = mapBostaState(e.state ?? e.code ?? e.value, type);
+      const status =
+        typeof e.title === 'string'
+          ? statusOfTitle(e.title)
+          : mapBostaState(e.state ?? e.code ?? e.value, type);
       const when = dateOf(e.date ?? e.timestamp ?? e.createdAt);
       if (status && when) {
         fromHistory.push({
           status,
           timestamp: when,
-          description: typeof e.state?.value === 'string' ? e.state.value : undefined,
+          description: typeof e.title === 'string' ? e.title.slice(0, 120) : undefined,
         });
       }
     }
     const fromTimeline: TrackingHistoryEntry[] = [];
     for (const e of Array.isArray(d.timeline) ? d.timeline : []) {
-      if (!e || typeof e !== 'object' || e.done === false) continue;
-      const status = mapBostaState(e.value, type);
+      if (!e || typeof e !== 'object' || e.done !== true) continue;
+      const status =
+        typeof e.value === 'string' ? TIMELINE_STATUS[e.value.trim().toLowerCase()] : null;
       const when = dateOf(e.date);
       if (status && when) {
         fromTimeline.push({ status, timestamp: when, description: String(e.value) });
@@ -1191,11 +1283,20 @@ export class BostaCarrier implements ShippingCarrierProvider {
     );
 
     // The state object is authoritative; without a usable one the newest event decides.
-    const current = mapBostaState(d.state, type) ?? history.at(-1)?.status ?? 'created';
-    if (history.length === 0) {
+    const known = mapBostaState(d.state, type) ?? history.at(-1)?.status ?? null;
+    // Nothing we understand (an unknown state, no readable entry): the answer changes nothing, it is not read as "created".
+    if (known === null) return { status: 'created', statusHistory: [] };
+    const current = known;
+    // The tracking is folded in through its history, and the NEWEST entry decides the shipment's status. The documented history
+    // holds titles that may lag behind the state, so the state is always the last entry. Its time is the newest time we can read
+    // (the same on every poll until something new happens), so asking again adds nothing.
+    if (history.at(-1)?.status !== current) {
+      const stamp =
+        dateOf(d.updatedAt) ?? dateOf(d.creationTimestamp) ?? dateOf(d.createdAt) ?? new Date(0);
+      const last = history.at(-1)?.timestamp;
       history.push({
         status: current,
-        timestamp: dateOf(d.updatedAt) ?? new Date(),
+        timestamp: last && last.getTime() > stamp.getTime() ? last : stamp,
         description: typeof d.state?.value === 'string' ? d.state.value : undefined,
       });
     }

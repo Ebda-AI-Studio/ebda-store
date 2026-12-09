@@ -184,6 +184,29 @@ describe('ShipmentCard', () => {
     expect(create.disabled).toBe(true);
   });
 
+  it('a phone order with no cash amount offers "the courier collects the cash"; it sends nothing but the press', async () => {
+    card({ cash: { ok: false, code: 'CASH_UNCLEAR', reason: 'no_cod_row', message: 'x' } });
+    const button = (await screen.findByText('cashSet')) as HTMLButtonElement;
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(api.apiPost).toHaveBeenCalledWith('/api/v1/stores/s1/orders/o1/cash-on-delivery', {})
+    );
+  });
+
+  it('the button is only for the "no cash amount" refusal, not for the other refusals', async () => {
+    card({ cash: { ok: false, code: 'CASH_UNCLEAR', reason: 'transfer_waiting', message: 'x' } });
+    await screen.findByText('cashRefused');
+    expect(screen.queryByText('cashSet')).toBeNull();
+  });
+
+  it('a refusal of the press is shown in a plain sentence of its own', async () => {
+    card({ cash: { ok: false, code: 'CASH_UNCLEAR', reason: 'no_cod_row', message: 'x' } });
+    api.apiPost.mockResolvedValue({ error: { code: 'PAYMENT_WAITING', message: 'English' } });
+    fireEvent.click(await screen.findByText('cashSet'));
+    await waitFor(() => expect(api.apiPost).toHaveBeenCalled());
+    expect(await screen.findByText('cashSetError.PAYMENT_WAITING')).toBeTruthy();
+  });
+
   it('sends the courier name and tracking number for the manual carrier', async () => {
     card({});
     const select = (await screen.findByLabelText('carrier')) as HTMLSelectElement;
