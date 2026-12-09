@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { mediaGroup, orderMediaForPicker, type MediaListItem } from './media-order';
+import { orderMediaForPicker } from './media-order';
+
+type MediaListItem = Parameters<typeof orderMediaForPicker>[0][number];
 
 const S = 'stores/11111111-1111-1111-1111-111111111111';
 const it_ = (path: string, lastModified: string): MediaListItem => ({
@@ -38,10 +40,15 @@ describe('orderMediaForPicker (the editor Choose image list)', () => {
       'misc/icon-192.png',
     ]);
   });
-  it('tells a logo or an icon from a picture', () => {
-    expect(mediaGroup(`${S}/products/shoe.jpg`)).toBe(0);
-    expect(mediaGroup(`${S}/logos/a.png`)).toBe(1);
-    expect(mediaGroup(`${S}/misc/favicon-32.png`)).toBe(1);
-    expect(mediaGroup(`${S}/products/logo-tee.jpg`)).toBe(0);
+  it('tells a logo or an icon from a picture (a product called logo-tee is a picture)', () => {
+    const group = (path: string) =>
+      orderMediaForPicker([
+        it_(path, '2026-12-09T00:00:00Z'),
+        it_('hero/x.jpg', '2020-01-01T00:00:00Z'),
+      ])[0].key.endsWith(path);
+    expect(group('products/shoe.jpg')).toBe(true); // newer and a picture: first
+    expect(group('logos/a.png')).toBe(false); // newer but a logo: after the banner
+    expect(group('misc/favicon-32.png')).toBe(false);
+    expect(group('products/logo-tee.jpg')).toBe(true);
   });
 });

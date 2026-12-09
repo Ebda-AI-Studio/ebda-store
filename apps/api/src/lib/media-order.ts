@@ -8,7 +8,7 @@
  */
 import { isVariantKey } from '@ebda/shared';
 
-export interface MediaListItem {
+interface MediaListItem {
   key: string;
   url: string;
   size: number;
@@ -21,7 +21,7 @@ const LOOSE_FOLDERS = new Set(['misc', 'builder']);
 const BRAND_NAME = /(^|[\/_.-])(logo|icon|favicon|apple-touch)/i;
 
 /** 1 for a logo or an icon (folder or file name says so), 0 for every other picture. */
-export function mediaGroup(key: string): 0 | 1 {
+function mediaGroup(key: string): 0 | 1 {
   const [, , folder, ...rest] = key.split('/');
   if (folder && BRAND_FOLDERS.has(folder)) return 1;
   // a product, banner, category or page picture is never a logo, whatever it is called
