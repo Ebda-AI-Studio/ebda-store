@@ -783,7 +783,8 @@
         "retrySizes": "Try again",
         "applyToSizesCovers": "Covers {count} products",
         "valueInvalid": "That number can not be read. Use digits only, like 1500 or 1,500.50 (up to 2 decimals).",
-        "sizesNoAnswer": "No answer from the server after 30 seconds. Nothing is marked as saved: your numbers stay, and the current stock is loaded again before the next save."
+        "sizesNoAnswer": "No answer from the server after 30 seconds. Nothing is marked as saved: your numbers stay, and the current stock is loaded again before the next save.",
+        "stockChangedSome": "These were sold since you opened the list, so their stock was not changed: {names}. The list shows the current stock."
       },
       "selectionBar": {
         "selected": "{count} selected",
@@ -8081,7 +8082,9 @@
         "closeConsequence": "You cannot add more items to this count once it is closed.",
         "reconcileObject": "Approve count differences: {count} items differ, net {units} units",
         "reconcileConsequence": "Stock is adjusted for every item that differs and is recorded in the accounts. This cannot be undone.",
-        "reconcileAction": "Approve differences"
+        "reconcileAction": "Approve differences",
+        "stockChanged": "The stock of this item changed since you scanned it. It is now {current}. Count again and add the line.",
+        "stockChangedNoNumber": "The stock of this item changed since you scanned it. Scan it again and count again."
       },
       "cameraPermission": "Allow camera access to scan barcodes, or enter manually below.",
       "cameraNotSupported": "This device has no camera access for scanning. Use manual entry.",
@@ -8194,7 +8197,9 @@
         "postObject": "Stock adjustment on {count} products",
         "postConsequence": "Stock changes for real and cannot be undone once approved. Save as a draft first if you want to review.",
         "cancel": "Cancel",
-        "evidencePlaceholder": "https://… (link to a photo or file that proves the reason)"
+        "evidencePlaceholder": "https://… (link to a photo or file that proves the reason)",
+        "stockChanged": "The stock changed since you opened this page, so nothing was saved: {names}. The current numbers are shown next to each line. Check your quantities and save again.",
+        "liveNow": "Now {current}"
       },
       "searchPlaceholder": "Search adjustments…",
       "emptyState": "No stock adjustments yet. Create one with the button above.",

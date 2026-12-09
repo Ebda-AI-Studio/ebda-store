@@ -164,6 +164,11 @@ export function MassEditModal({
   const [changeInventory, setChangeInventory] = useState(false);
   const [inventoryMode, setInventoryMode] = useState<InventoryMode>('set');
   const [inventoryValue, setInventoryValue] = useState('');
+  // The live stock the server named after a refused product: the next save compares against it.
+  const [liveSeen, setLiveSeen] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!isOpen) setLiveSeen({});
+  }, [isOpen]);
 
   const [applying, setApplying] = useState(false);
 
@@ -326,7 +331,19 @@ export function MassEditModal({
         toastError(t('massEdit.toast.errorTitle'), t('massEdit.valueInvalid'));
         return;
       }
-      fields.inventory = { mode: inventoryMode, value: read.value };
+      fields.inventory = {
+        mode: inventoryMode,
+        value: read.value,
+        // The stock the list showed for each product without sizes: with "set", a product that was sold since is left alone and
+        // named with its live number, instead of being put back to a number the merchant never saw.
+        ...(inventoryMode === 'set'
+          ? {
+              seen: Object.fromEntries(
+                simpleSelectedProducts.map(p => [p.id, liveSeen[p.id] ?? p.inventory])
+              ),
+            }
+          : {}),
+      };
     }
 
     if (Object.keys(fields).length === 0 && goldSwitch === '') {
@@ -360,13 +377,14 @@ export function MassEditModal({
           return;
         }
       }
-      const { data, error } = await apiPost<{ updated: number; skippedVariantProducts: number }>(
-        `/api/v1/stores/${storeId}/products/bulk-update`,
-        {
-          productIds: selectedProducts.map(p => p.id),
-          fields,
-        }
-      );
+      const { data, error } = await apiPost<{
+        updated: number;
+        skippedVariantProducts: number;
+        stockChanged?: Array<{ productId: string; name: string; current: number }>;
+      }>(`/api/v1/stores/${storeId}/products/bulk-update`, {
+        productIds: selectedProducts.map(p => p.id),
+        fields,
+      });
 
       if (error || !data) {
         toastError(t('massEdit.toast.errorTitle'), t('massEdit.toast.errorDescription'));
@@ -378,6 +396,22 @@ export function MassEditModal({
         desc +=
           ' ' +
           t('massEdit.toast.skippedDescription', { skipped: String(data.skippedVariantProducts) });
+      }
+      if (data.stockChanged && data.stockChanged.length > 0) {
+        // Not "saved": these products were sold since the list was opened. They keep their live stock. The window stays open
+        // with the typed number; the next save compares against the live numbers named here, so the merchant chooses again.
+        setLiveSeen(cur => ({
+          ...cur,
+          ...Object.fromEntries(data.stockChanged!.map(c => [c.productId, c.current])),
+        }));
+        desc +=
+          ' ' +
+          t('massEdit.stockChangedSome', {
+            names: data.stockChanged.map(c => `${c.name}: ${c.current}`).join(', '),
+          });
+        toastError(t('massEdit.toast.errorTitle'), desc);
+        onRefresh?.(); // the list shows the live stock; the selection and the window stay
+        return;
       }
       toastSuccess(t('massEdit.toast.successTitle'), desc);
       onSuccess();

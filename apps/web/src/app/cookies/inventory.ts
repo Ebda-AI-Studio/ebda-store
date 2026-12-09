@@ -107,7 +107,7 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
   },
   {
     id: 'cart',
-    name: 'force-store-cart:<store id>',
+    name: 'ebda-store-cart:<store id>',
     kind: 'local',
     consent: 'none',
     en: {

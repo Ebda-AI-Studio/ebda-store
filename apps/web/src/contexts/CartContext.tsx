@@ -13,6 +13,12 @@ import { useStore } from './StoreContext';
 import { cartUpdateErrorKind } from '../app/cart/cart-update-error';
 import { readLocalCart, toSyncPayload } from './cart-hydration';
 import {
+  FLAT_CART_STORAGE_KEY,
+  adoptOldCartKeys,
+  cartStorageKeyFor,
+  purgeFlatCartKeys,
+} from './cart-storage-keys';
+import {
   ADD_LIMIT_MS,
   LEFT_ADD_WAITS_MS,
   closeAdd,
@@ -143,23 +149,22 @@ interface CartContextType {
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
 // Per-store localStorage key. Path-based stores (<slug>.ebda.app)
-// share one origin, so a flat 'force-store-cart' key bled one store's guest
+// share one origin, so a flat cart key bled one store's guest
 // cart into another on the same browser (visual-only — the server cart is
 // already storeId-scoped, but the optimistic first paint showed the wrong
 // store's items). Namespacing by store.id isolates each store's cached cart.
-// `legacy` is the old flat key, kept only so we can purge it post-migration.
-const LEGACY_CART_STORAGE_KEY = 'force-store-cart';
+// The key names, the move from the old names and the purge of the flat key live in cart-storage-keys.ts.
 /** Bundle lines' pre-paint cache, beside the items key (#1563). */
 export function bundlesStorageKeyFor(cartStorageKey: string): string {
   return `${cartStorageKey}:bundles`;
 }
-function cartStorageKeyFor(storeId: string | undefined): string {
-  return storeId && storeId !== 'demo' ? `force-store-cart:${storeId}` : LEGACY_CART_STORAGE_KEY;
-}
 
 /** This browser holds cart lines that the start-up of the cart may still have to send to the server. */
-export const hasLocalCart = (storeId: string): boolean =>
-  readLocalCart(cartStorageKeyFor(storeId)).length > 0;
+export const hasLocalCart = (storeId: string): boolean => {
+  const key = cartStorageKeyFor(storeId);
+  adoptOldCartKeys(key); // a cart under the old name counts too
+  return readLocalCart(key).length > 0;
+};
 
 function mapServerBundle(bundle: ServerCartBundle): CartBundle {
   return {
@@ -207,9 +212,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // store's cache, not a stale sibling's. One-time: purge the old flat key.
   useEffect(() => {
     try {
-      if (cartStorageKey !== LEGACY_CART_STORAGE_KEY) {
-        localStorage.removeItem(LEGACY_CART_STORAGE_KEY);
-      }
+      if (cartStorageKey !== FLAT_CART_STORAGE_KEY) purgeFlatCartKeys();
+      adoptOldCartKeys(cartStorageKey);
       const saved = localStorage.getItem(cartStorageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
