@@ -1254,8 +1254,8 @@
     "access": "owner",
     "en": "Delivery areas & fees",
     "ar": "مناطق التوصيل والرسوم",
-    "synEn": "shipping fees delivery price governorate cities zones rates free shipping threshold free delivery over amount",
-    "synAr": "رسوم الشحن سعر التوصيل المحافظات المدن مناطق شحن مجاني حد الشحن المجاني توصيل مجاني",
+    "synEn": "shipping fees delivery price governorate cities zones rates free shipping threshold free delivery over amount switch off all areas governorate stop delivery",
+    "synAr": "رسوم الشحن سعر التوصيل المحافظات المدن مناطق شحن مجاني حد الشحن المجاني توصيل مجاني قفل كل المناطق وقف التوصيل",
     "pageEn": "Shipping",
     "pageAr": "الشحن"
   },
@@ -1576,6 +1576,19 @@
     "ar": "مكان الشعار",
     "synEn": "logo position centre center start header wordmark",
     "synAr": "مكان الشعار اللوجو منتصف بداية الهيدر",
+    "query": "select=theme",
+    "pageEn": "Editor",
+    "pageAr": "المحرر"
+  },
+  {
+    "id": "builder.header-logo-size",
+    "kind": "setting",
+    "route": "/builder",
+    "access": "staff",
+    "en": "Logo size",
+    "ar": "حجم الشعار",
+    "synEn": "logo size bigger smaller large small header wordmark",
+    "synAr": "حجم الشعار اللوجو تكبير تصغير الهيدر",
     "query": "select=theme",
     "pageEn": "Editor",
     "pageAr": "المحرر"

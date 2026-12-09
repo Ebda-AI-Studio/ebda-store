@@ -90,7 +90,8 @@ export default function StoresPage() {
         isLoading || error
           ? undefined
           : statusFilter === 'all'
-            ? t('subtitleCount', { count: pagination.total })
+            ? // "on the platform" is the platform owner's view; a merchant counts their own stores
+              t(isSuperAdmin ? 'subtitleCount' : 'subtitleCountOwn', { count: pagination.total })
             : t('subtitleFiltered', {
                 count: pagination.total,
                 status: t(`status.${statusFilter}`),

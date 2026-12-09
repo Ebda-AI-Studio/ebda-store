@@ -20,7 +20,7 @@ import { MultiImageUpload } from '../../../../../components/ImageUpload';
 import { useAuth } from '../../../../../lib/auth';
 import { apiGet, apiPost } from '../../../../../lib/api';
 import { productTextFields } from '../../../../../lib/product-payload';
-import { sanitizeReturnTo } from '../../../../../lib/return-to';
+import { sanitizeReturnTo, returnToShowing } from '../../../../../lib/return-to';
 import { primaryContentLang } from '../../../../../lib/primary-content-lang';
 import { useT } from '@/i18n/useT';
 import { useLocale } from 'next-intl';
@@ -243,7 +243,7 @@ export default function NewProductPage() {
         router.push(
           newId
             ? `/stores/${storeId}/products/${newId}/edit?created=1&returnTo=${encodeURIComponent(returnTo)}`
-            : returnTo
+            : returnToShowing(returnTo, formData.status)
         );
         return;
       }

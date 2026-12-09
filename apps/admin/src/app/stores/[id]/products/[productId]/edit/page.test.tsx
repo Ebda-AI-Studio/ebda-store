@@ -50,7 +50,12 @@ vi.mock('next/link', () => ({
   default: ({ children }: { children: ReactNode }) => <a>{children}</a>,
 }));
 vi.mock('../../../../../../components/AdminLayout', () => ({
-  AdminLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  AdminLayout: ({ children, title }: { children: ReactNode; title?: string }) => (
+    <div>
+      <h1>{title}</h1>
+      {children}
+    </div>
+  ),
 }));
 const photos = vi.hoisted(() => ({ busy: false }));
 vi.mock('../../../../../../components/ImageUpload', async () => {
@@ -401,5 +406,50 @@ describe('edit product page wiring (B7)', () => {
       await waitFor(() => expect(api.apiPut).toHaveBeenCalledTimes(2));
       expect(api.apiPut.mock.calls[1][1]).toMatchObject({ inventory: 5, expectedInventory: 6 });
     });
+  });
+});
+
+describe('a product that does not open', () => {
+  const failProduct = (error: Record<string, unknown>) =>
+    api.apiGet.mockImplementation(async (url: string) => {
+      if (url.includes('/products/p1')) return { data: null, error };
+      if (url.includes('/categories')) return { data: { categories: [] } };
+      return { data: {} };
+    });
+
+  it('a lost connection says it could not load and offers another try, never "not found"', async () => {
+    failProduct({ code: 'NETWORK_ERROR', status: 0, message: 'offline' });
+    renderPage();
+    expect(await screen.findByText('loadFailed')).toBeTruthy();
+    expect(screen.queryByText('notFoundTitle')).toBeNull();
+    expect(screen.queryByText('notFound')).toBeNull();
+    expect(screen.queryByText('notFoundBody')).toBeNull();
+    // another try loads the product
+    api.apiGet.mockImplementation(async (url: string) => {
+      if (url.includes('/products/p1')) return { data: { product: store.product } };
+      if (url.includes('/categories')) return { data: { categories: [] } };
+      return { data: {} };
+    });
+    fireEvent.click(screen.getByText('retry'));
+    expect(await loaded()).toBeTruthy();
+  });
+
+  it('a thrown request is the same: could not load', async () => {
+    api.apiGet.mockImplementation(async (url: string) => {
+      if (url.includes('/products/p1')) throw new Error('aborted');
+      if (url.includes('/categories')) return { data: { categories: [] } };
+      return { data: {} };
+    });
+    renderPage();
+    expect(await screen.findByText('loadFailed')).toBeTruthy();
+    expect(screen.queryByText('notFoundTitle')).toBeNull();
+  });
+
+  it('only a real 404 from our API says the product is not found', async () => {
+    failProduct({ code: 'NOT_FOUND', status: 404, message: 'no' });
+    renderPage();
+    expect(await screen.findByText('notFoundTitle')).toBeTruthy();
+    expect(screen.getByText('notFoundBody')).toBeTruthy();
+    expect(screen.queryByText('retry')).toBeNull();
   });
 });

@@ -42,7 +42,7 @@ import { AITranslateMissingButton } from '../../../../../../components/AITransla
 import { useAuth } from '../../../../../../lib/auth';
 import { apiGet, apiPost, apiPut, apiDelete } from '../../../../../../lib/api';
 import { parentStockField, productTextFields } from '../../../../../../lib/product-payload';
-import { sanitizeReturnTo } from '../../../../../../lib/return-to';
+import { sanitizeReturnTo, returnToShowing } from '../../../../../../lib/return-to';
 import { EditSidebar } from './_components/EditSidebar';
 import { ProductFaqSection, type ProductFaqSectionHandle } from './_components/ProductFaqSection';
 import { SizesAndOptionsCard, type SizesCardHandle } from './_components/SizesAndOptionsCard';
@@ -266,6 +266,8 @@ export default function EditProductPage() {
   // can show a "this product no longer exists" copy + back CTA instead of a
   // generic error.
   const [notFound, setNotFound] = useState(false);
+  // Bumped by "Try again": a load that failed (lost connection, aborted) is simply run again.
+  const [reloadKey, setReloadKey] = useState(0);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -343,6 +345,7 @@ export default function EditProductPage() {
         // A re-run for a product already on screen refreshes quietly: the skeleton would unmount the form (and any upload).
         if (formHydratedFor.current !== productId) setLoading(true);
         setNotFound(false);
+        setError(null);
 
         const [productResult, categoriesResult, storeResult, sizeChartsResult] = await Promise.all([
           apiGet<{ product?: Product } & Product>(
@@ -482,7 +485,7 @@ export default function EditProductPage() {
     }
 
     fetchProductAndCategories();
-  }, [productId, storeId, isAuthenticated, t, applyDefaults]);
+  }, [productId, storeId, isAuthenticated, t, applyDefaults, reloadKey]);
 
   // StickySaveBar (rule 5): dirty = anything differs from the snapshot taken once the product finished loading.
   const snapshot = JSON.stringify([
@@ -857,7 +860,8 @@ export default function EditProductPage() {
       queueFlashToast(
         keptSlug ? t('toast.savedSlugChanged', { slug: keptSlug }) : t('toast.saved')
       );
-      router.push(returnTo);
+      // a draft goes back to the Draft view: the Active list it came from would not show it
+      router.push(returnToShowing(returnTo, formData.status));
     } catch {
       setError(t('updateFailed'));
       setSaving(false);
@@ -995,7 +999,7 @@ export default function EditProductPage() {
 
   if (error && !product) {
     return (
-      <AdminLayout title={t('notFoundTitle')} subtitle="">
+      <AdminLayout title={notFound ? t('notFoundTitle') : t('loadFailedTitle')} subtitle="">
         <div className="rounded-md border bg-card p-8 text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-muted">
             <svg
@@ -1019,9 +1023,15 @@ export default function EditProductPage() {
           </div>
           <h3 className="mt-4 text-lg font-medium text-foreground">{error}</h3>
           {notFound && <p className="mt-2 text-sm text-muted-foreground">{t('notFoundBody')}</p>}
-          <Button className="mt-6" onClick={() => router.push(returnTo)}>
-            {t('backToProducts')}
-          </Button>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            {!notFound && <Button onClick={() => setReloadKey(k => k + 1)}>{t('retry')}</Button>}
+            <Button
+              variant={notFound ? 'default' : 'outline'}
+              onClick={() => router.push(returnTo)}
+            >
+              {t('backToProducts')}
+            </Button>
+          </div>
         </div>
       </AdminLayout>
     );
