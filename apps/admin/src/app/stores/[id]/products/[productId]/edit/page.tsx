@@ -1456,7 +1456,7 @@ export default function EditProductPage() {
                     placeholder={tFields('barcodePlaceholder')}
                     dir="ltr"
                   />
-                  <p className="mt-1 text-xs text-muted-foreground">{tFields('barcodeHint')}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{tFields('barcodeHint')}</p>
                 </div>
                 <Input
                   label={

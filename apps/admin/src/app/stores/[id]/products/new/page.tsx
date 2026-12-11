@@ -587,7 +587,7 @@ export default function NewProductPage() {
                         placeholder={t('fields.barcodePlaceholder')}
                         dir="ltr"
                       />
-                      <p className="mt-1 text-xs text-muted-foreground">
+                      <p className="mt-1 text-sm text-muted-foreground">
                         {t('fields.barcodeHint')}
                       </p>
                     </div>
