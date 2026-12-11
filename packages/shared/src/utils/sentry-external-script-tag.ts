@@ -9,9 +9,10 @@
  * main. It reported under the page's transaction exactly like a bug of ours.
  *
  * The event is TAGGED, never dropped (`script_origin:external`), so it stays
- * visible and can be filtered or alerted on separately. This is deliberately
- * not `isHostInjectedScriptEvent`, which drops and keeps `<anonymous>` frames
- * on purpose (issue 2008: provenance unknown).
+ * visible and can be filtered or alerted on separately. This is separate from
+ * `isHostInjectedScriptEvent`, which drops iOS-browser injected-script events
+ * but deliberately does NOT drop `<anonymous>`-only ones (issue 2008:
+ * provenance unknown). The two filters don't overlap.
  *
  * Narrow on purpose: one frame in a shipped chunk, a page path, or a frame
  * with no filename keeps the event untagged.
