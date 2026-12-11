@@ -12,5 +12,5 @@
 
 ## After merge (operator, production)
 
-Set the repo variable `NEXT_PUBLIC_IMAGE_VARIANTS=1` and redeploy web (a missing variant falls back to the original), then backfill
-each store with `POST /admin/images/backfill-variants` until `nextCursor` is null and `failed` is 0.
+Backfill each store with `POST /admin/images/backfill-variants` until `nextCursor` is null and `failed` is 0, check a few variant URLs,
+then set the repo variable `NEXT_PUBLIC_IMAGE_VARIANTS=1` and redeploy web (`docs/ENVIRONMENT.md`).

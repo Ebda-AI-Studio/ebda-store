@@ -206,7 +206,7 @@ describe('one price format on every card path (B1-28)', () => {
   // Storefront speed: a carousel sits below the hero, so none of its photos may be fetched ahead of it (next/image
   // `priority` = eager + a <head> preload of the full upload). Both card paths: the plain strip and the look-store card.
   for (const look of [null, 'qamar.atelier'])
-    it(`shared/ProductCarousel photos load lazily (look=${look})`, async () => {
+    it(`shared/ProductCarousel marks no photo priority (look=${look})`, async () => {
       setStore('en');
       ctx.store = { ...ctx.store, look };
       const { ProductCarousel } =
