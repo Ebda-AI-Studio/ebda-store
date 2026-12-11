@@ -17,7 +17,7 @@ Counsel has NOT verified 5 vs 7 years or the Egyptian article numbers; the rulin
 - Export is write-once (`closed-store-archive/<store>/fiscal.ndjson`, never replaced) and verified by reading it back: rows and sha256 must equal the manifest, and the rows must equal the store's fiscal count.
 - The Durable Object re-checks: closed AND fiscal row count equal to the verified export, else refuses (`PURGE_EXPORT_STALE`).
 - Per-store ledger in the private bucket (`closed-store-purge/<store>/ledger.json`): notice time, archive manifest, wiped marker (a wipe whose directory delete failed resumes at that step only).
-- DRY RUN by default. Live needs `CLOSED_STORE_PURGE_LIVE=true` AND a date on or after 2026-12-24. Dry run still exports and verifies (idempotent), wipes nothing, logs `dry_run_verified`.
+- DRY RUN by default. Live needs `CLOSED_STORE_PURGE_LIVE=true` AND a date on or after 2026-12-24. Dry run still exports and verifies (idempotent), wipes nothing, sends NO owner notice (logs `notice_would_send`), logs `dry_run_verified`.
 - Any abort or unexpected failure: P1 alert naming the store; one store never stops the next.
 
 ## Review fixes (#1109)
