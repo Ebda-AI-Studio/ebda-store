@@ -246,7 +246,7 @@
   },
   "src/services/shipping-carrier.service.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 17
+      "count": 16
     }
   },
   "src/services/store.service.ts": {

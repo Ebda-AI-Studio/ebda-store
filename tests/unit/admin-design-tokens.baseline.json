@@ -18,7 +18,7 @@
     "app/stores/[id]/pwa/_components/types.ts": 2,
     "components/ColorContrastPreview.tsx": 1,
     "components/ColorField.tsx": 1,
-    "components/OrderAlertsModal.tsx": 11,
+    "components/OrderAlertsModal.tsx": 9,
     "components/ReceiptBarcodePicker.tsx": 1,
     "components/SectionPreview.tsx": 9,
     "components/billing/EbdaBillingReceipt.tsx": 2,
@@ -32,8 +32,6 @@
   "G5": {
     "app/_components/StatsGrid.tsx": 2,
     "app/account/security/page.tsx": 3,
-    "app/stores/[id]/_components/DashboardAccountingSummary.tsx": 2,
-    "app/stores/[id]/_components/NeedsAction.tsx": 1,
     "app/stores/[id]/affiliates/[affiliateId]/audit-trail/page.tsx": 1,
     "app/stores/[id]/affiliates/[affiliateId]/events/page.tsx": 1,
     "app/stores/[id]/ai-tools/_components/AiSweepResultsPanels.tsx": 5,
@@ -113,7 +111,6 @@
     "app/webhook-events/page.tsx": 1,
     "components/SectionPreview.tsx": 2,
     "components/SmartPaletteModal.tsx": 1,
-    "components/StickySaveBar.tsx": 1,
     "components/auth/AuthShell.tsx": 1,
     "components/onboarding/PublicShell.tsx": 1
   },
@@ -136,8 +133,7 @@
     "app/stores/[id]/tax/_components/EtaConnectionCard.tsx": 2,
     "app/stores/[id]/tax/_components/TaxVerificationCard.tsx": 3,
     "components/ManualRefundModal.tsx": 2,
-    "components/SearchPicker.tsx": 1,
-    "components/SettingsSearch.tsx": 1
+    "components/SearchPicker.tsx": 1
   },
   "STORE-SMALL": {
     "app/_components/QuickActions.tsx": 1,
@@ -183,7 +179,7 @@
     "app/stores/[id]/answer-engine/_components/GscTopQueriesList.tsx": 1,
     "app/stores/[id]/answer-engine/_components/PromptResultsList.tsx": 3,
     "app/stores/[id]/answer-engine/page.tsx": 1,
-    "app/stores/[id]/billing/page.tsx": 7,
+    "app/stores/[id]/billing/page.tsx": 6,
     "app/stores/[id]/blog/[postId]/page.tsx": 1,
     "app/stores/[id]/blog/page.tsx": 3,
     "app/stores/[id]/branding/_components/ContactInfoTab.tsx": 3,
@@ -208,7 +204,7 @@
     "app/stores/[id]/bundles/_components/BundleItemPicker.tsx": 4,
     "app/stores/[id]/bundles/page.tsx": 2,
     "app/stores/[id]/campaigns/[campaignId]/page.tsx": 5,
-    "app/stores/[id]/campaigns/page.tsx": 3,
+    "app/stores/[id]/campaigns/page.tsx": 2,
     "app/stores/[id]/categories/CategoryForm.tsx": 7,
     "app/stores/[id]/categories/CategorySuggestionPanel.tsx": 1,
     "app/stores/[id]/categories/CategoryTable.tsx": 1,
@@ -339,7 +335,7 @@
     "components/billing/InstapayPanel.tsx": 1,
     "components/fiscal/FiscalDocumentsTable.tsx": 1,
     "components/instapay/InstapayReceiptForm.tsx": 4,
-    "components/instapay/InstapayReceiptReview.tsx": 4,
+    "components/instapay/InstapayReceiptReview.tsx": 3,
     "components/legal/LegalAcceptancesPanel.tsx": 1,
     "components/onboarding/PublicShell.tsx": 2,
     "components/order-timeline/OrderLifecycleTimeline.tsx": 3,
