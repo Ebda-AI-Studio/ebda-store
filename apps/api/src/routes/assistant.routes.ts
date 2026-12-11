@@ -26,18 +26,35 @@ import {
   type TurnCtx,
 } from '@ebda/shared/smart-layer';
 import { authenticate, authorize, rejectImpersonated } from '../middleware/auth';
-import { requireMfaEnrolled } from '../middleware/require-mfa';
+import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { readAuditByResource } from '../lib/audit-read';
 import { requireStoreAccess } from '../middleware/store-access';
-import { auditLog, writeLimiter } from '../middleware/security';
+import {
+  adminReadLimiter,
+  assistantActionLimiter,
+  auditLog,
+  writeLimiter,
+} from '../middleware/security';
 import { AppError } from '../middleware/error-handler';
 import { storeSmartLayer } from '../lib/repo-factory';
+import logger from '../lib/logger';
 import { MerchantForbidden } from '../mcp/run-as-merchant';
-import { gateOf } from '../smart-layer/tools/kit';
+import { gateOf, needsStepUp } from '../smart-layer/tools/kit';
+import { hasRecentLogin, stepUpAppError, type SessionTurnCtx } from '../smart-layer/step-up';
 import { getAuthUser } from '../utils/store-helpers';
 import { StoreService } from '../services/store.service';
+import { questionLocale } from '../smart-layer/ai-guard';
+import { dropStrayPointer, tidyDanglingLeadIn } from '../smart-layer/tidy-segments';
 import { storeAdapter, type StoreAdapterDeps } from '../smart-layer/adapter';
-import { FLAG, readPlatformFlags, setPlatformFlag, storeControls } from '../smart-layer/controls';
+import { withOffChangeNote } from '../smart-layer/off-change-note';
+import { loadStoreRegistry } from '../smart-layer/registry';
+import {
+  FLAG,
+  assistantState,
+  readPlatformFlags,
+  setPlatformFlag,
+  storeControls,
+} from '../smart-layer/controls';
 
 const turnBody = z
   .object({
@@ -86,19 +103,27 @@ async function assertOn(storeId: string): Promise<void> {
 let contractChecked = false;
 let release: Promise<string> | undefined;
 
+/** `adapter` knows only the changes that are on; `forUndo` knows every change tool and is used for undo alone (smart-layer/proven-changes.ts). */
+type Engine = { adapter: SmartLayerAdapter; forUndo: SmartLayerAdapter; ctx: SessionTurnCtx };
+
 /** Builds the adapter + the turn context for ONE request: the membership-checked store, the caller's own id and store role, the release id. */
 async function engineFor(
   req: Request,
   locale: 'ar' | 'en',
-  conversationId: string
-): Promise<{ adapter: SmartLayerAdapter; ctx: TurnCtx }> {
+  conversationId: string,
+  onFallback?: () => void
+): Promise<Engine> {
   const storeId = req.params.storeId!;
   const user = getAuthUser(req);
   // The journal lives on the store's own Durable Object: a store not on its DO has no assistant (503, never a fallback).
   await storeSmartLayer(storeId);
-  const adapter = storeAdapter({ storeId, ...override });
+  // The registry is its own Worker module (not in worker.js): load it before the sync adapter reads it; a failed load is a 500, never an empty tool list.
+  await loadStoreRegistry();
+  const deps = { storeId, locale, onFallback, ...override };
+  const adapter = storeAdapter(deps);
+  const forUndo = storeAdapter({ ...deps, undoing: true });
   if (!contractChecked) {
-    const problems = checkAdapterContract(adapter);
+    const problems = checkAdapterContract(forUndo);
     if (problems.length) throw new Error(`assistant adapter contract: ${problems.join('; ')}`);
     contractChecked = true;
   }
@@ -110,6 +135,7 @@ async function engineFor(
   });
   return {
     adapter,
+    forUndo,
     ctx: {
       product: 'store',
       storeId,
@@ -119,6 +145,7 @@ async function engineFor(
       now: Date.now(),
       conversationId,
       releaseId: await release,
+      authTime: (req as Request & { accountsAuthTime?: number }).accountsAuthTime,
     },
   };
 }
@@ -142,6 +169,7 @@ async function approvalForCard(
 const ACTION_HTTP: Record<string, [number, string]> = {
   mode: [409, 'ASSISTANT_MODE'],
   killed: [409, 'ASSISTANT_OFF'],
+  switched_off: [409, 'ASSISTANT_CHANGE_OFF'],
   forbidden: [403, 'FORBIDDEN'],
   failed: [502, 'APPLY_FAILED'],
   not_found: [404, 'NOT_FOUND'],
@@ -157,6 +185,20 @@ const actionError = (status: string): AppError => {
   const [code, name] = ACTION_HTTP[status] ?? [500, 'ACTION_FAILED'];
   return new AppError(code, name, `The assistant action ended: ${status}`);
 };
+/**
+ * The adapter a stored card is applied with. Only a card the UNDO route made (the engine stamps its turn id 'undo'; a turn's own id is a random uuid and no request
+ * field reaches it) may use a change tool that is off. Any other card of such a tool, also one made before it was switched off, is refused.
+ */
+async function adapterForCard(
+  { adapter, forUndo, ctx }: Engine,
+  previewId: string | undefined
+): Promise<SmartLayerAdapter> {
+  const pv = previewId ? await adapter.storage.getPreview(ctx.storeId, previewId) : null;
+  if (!pv || pv.userId !== ctx.userId) return adapter;
+  if (pv.turnId === 'undo') return forUndo;
+  if (!adapter.tools().some(t => t.name === pv.tool)) throw actionError('switched_off');
+  return adapter;
+}
 const actionBody = z.object({ locale: z.enum(['ar', 'en']).default('ar') }).strict();
 
 export const assistantRoutes = Router({ mergeParams: true });
@@ -176,9 +218,12 @@ assistantRoutes.use(
 // AI switch included). A fail-closed read is simply false.
 assistantRoutes.get('/status', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const c = await storeControls(req.params.storeId!, override.controls);
+    const st = await assistantState(req.params.storeId!, override.controls);
     res.setHeader('Cache-Control', 'private, no-store');
-    res.json({ success: true, data: { enabled: c.mode !== 'off', mode: c.mode } });
+    res.json({
+      success: true,
+      data: { enabled: st.enabled, mode: st.controls.mode, reason: st.reason },
+    });
   } catch (err) {
     next(err);
   }
@@ -190,27 +235,67 @@ assistantRoutes.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = turnBody.parse(req.body);
-      const { adapter, ctx } = await engineFor(
+      let failed = false;
+      const { adapter, forUndo, ctx } = await engineFor(
         req,
-        body.locale,
-        ownConversation(getAuthUser(req).userId, body.conversationId)
+        // The failure sentence follows the question, not the admin UI language (ASSISTANT-LANG-1).
+        questionLocale(body.text, body.locale),
+        ownConversation(getAuthUser(req).userId, body.conversationId),
+        () => {
+          failed = true;
+        }
       );
       const approvals: ApprovalToken[] = [];
-      const r = await runTurn(
+      // Where the time goes: the milliseconds each engine stage took (stage names and numbers only, never a message), one log line per turn.
+      const stages: Array<[string, number]> = [];
+      let mark = Date.now();
+      let current = 'start';
+      const turn = await runTurn(
         adapter,
         ctx,
         { text: body.text },
-        { onApprovalToken: t => approvals.push(t) }
+        {
+          onApprovalToken: t => approvals.push(t),
+          stageHook: name => {
+            const now = Date.now();
+            stages.push([current, now - mark]);
+            mark = now;
+            current = name;
+          },
+        }
       );
+      stages.push([current, Date.now() - mark]);
+      const on = new Set(adapter.tools().map(t => t.name));
+      const r = withOffChangeNote(
+        turn,
+        body.text,
+        ctx.locale,
+        forUndo.tools(),
+        n => on.has(n),
+        adapter.registry()
+      );
+      logger.info(
+        {
+          event: 'assistant_turn_timing',
+          stages: Object.fromEntries(stages.filter(([, ms]) => ms > 0)),
+          totalMs: stages.reduce((n, [, ms]) => n + ms, 0),
+          ...(failed ? { outcome: 'failed' } : {}),
+        },
+        'assistant_turn_timing'
+      );
+      if (ctx.stepUpRefused) throw stepUpAppError(); // a step-up tool refused a stale sign-in: same 403 the HTTP twins give, the admin re-logs in
       res.setHeader('Cache-Control', 'private, no-store');
       res.json({
         success: true,
         data: {
-          status: r.status,
-          segments: r.segments,
+          // an answer that is only the "could not answer" sentence is a failed turn, not an answered one
+          status: failed && r.status === 'answered' ? 'limited' : r.status,
+          segments: tidyDanglingLeadIn(dropStrayPointer(r.segments, body.text)),
           previews: r.previews,
           turnId: r.turnId,
           approvals: approvalsOut(approvals),
+          // the panel shows New chat next to the fixed sentence; a field the route does not copy is a field the screen never sees
+          strict: r.strict === true,
         },
       });
     } catch (err) {
@@ -302,28 +387,49 @@ assistantRoutes.post(
   }
 );
 
+/** The undo window of an applied change: 0 (no undo offered) when the change was recorded without an inverse. */
+async function undoUntilFor(
+  adapter: Awaited<ReturnType<typeof engineFor>>['adapter'],
+  storeId: string,
+  appliedId: string,
+  until: number
+): Promise<number> {
+  const rec = await adapter.storage.getApplied(storeId, appliedId);
+  return rec && rec.inverse ? until : 0;
+}
+
 // Apply a preview card: the engine re-reads the controls, re-previews and checks the etag, then applies (a changed etag returns the NEW card instead).
 // Confirm-class cards never apply here: they need the approval route (C2).
 assistantRoutes.post(
   '/previews/:previewId/apply',
   writeLimiter,
+  assistantActionLimiter, // per-user limiter CodeQL recognises (these handlers authorize)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const previewId = z.string().uuid().parse(req.params.previewId);
       const { locale } = actionBody.parse(req.body ?? {});
       const storeId = req.params.storeId!;
       await assertOn(storeId);
-      const { adapter, ctx } = await engineFor(
+      const engine = await engineFor(
         req,
         locale,
         ownConversation(getAuthUser(req).userId, 'action')
       );
+      const { ctx } = engine;
+      const adapter = await adapterForCard(engine, previewId);
+      const pv = await adapter.storage.getPreview(storeId, previewId);
+      const pvTool = pv ? adapter.tools().find(t => t.name === pv.tool) : undefined;
+      if (pvTool && needsStepUp(pvTool) && !hasRecentLogin(ctx)) throw stepUpAppError();
       const out = await applyPreview(adapter, ctx, previewId);
       res.setHeader('Cache-Control', 'private, no-store');
       if (out.status === 'applied')
         return void res.json({
           success: true,
-          data: { status: 'applied', appliedId: out.appliedId, undoUntil: out.undoUntil },
+          data: {
+            status: 'applied',
+            appliedId: out.appliedId,
+            undoUntil: await undoUntilFor(adapter, storeId, out.appliedId, out.undoUntil),
+          },
         });
       if (out.status === 'stale') {
         const tokens: ApprovalToken[] = [];
@@ -340,21 +446,107 @@ assistantRoutes.post(
   }
 );
 
+// What this person changed with the assistant in the last 24 hours, for the panel's "recent changes" list (the Undo button used to live only in the chat
+// that made the change). Only this store and only this user's own journal rows (the same owner check `undoApplied` makes), only changes whose undo tool
+// this person may still run, and `undoUntil` is 0 for a change that has no undo. It carries what the card showed (summary + rows), never the stored
+// arguments or the inverse. Undo itself is the route below: same permissions, same "changed by hand since" card.
+assistantRoutes.get(
+  '/applied',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = req.params.storeId!;
+      await assertOn(storeId);
+      const me = getAuthUser(req).userId;
+      const { forUndo: adapter, ctx } = await engineFor(req, 'ar', ownConversation(me, 'action'));
+      const call = await storeSmartLayer(storeId);
+      const rows = (await call('listApplied', [
+        storeId,
+        me,
+        ctx.now - UNDO_WINDOW_MS,
+        30,
+      ])) as Array<{
+        appliedId: string;
+        tool: string;
+        appliedAt: number;
+        undoneAt: number | null;
+        undo: string;
+        hasInverse: boolean;
+        inverseTool: string | null;
+        summary: unknown;
+        rows: unknown;
+      }>;
+      const tools = adapter.tools();
+      const items: Array<{
+        appliedId: string;
+        appliedAt: number;
+        undoUntil: number;
+        summary: unknown;
+        rows: unknown;
+      }> = [];
+      for (const r of rows) {
+        if (r.undoneAt !== null) continue; // already put back: nothing left to show or press
+        const undoable = r.hasInverse && r.undo !== 'none' && r.undo !== 'irreversible';
+        // The person's rights AS THEY ARE NOW (a role can change inside the 24 h), for EVERY row: first the tool that made the change, so a change
+        // nobody can undo stays hidden from someone whose role was lowered; then, when there is an undo button, the undo tool.
+        const madeBy = tools.find(t => t.name === r.tool);
+        if (!madeBy) continue; // the tool that made it is gone: we cannot say who may see it
+        const checks = [madeBy];
+        if (undoable) {
+          const undoTool = tools.find(t => t.name === r.inverseTool);
+          if (!undoTool) continue; // its undo tool is gone: no button to offer
+          checks.push(undoTool);
+        }
+        let allowed = true;
+        for (const tool of checks) {
+          try {
+            await gateOf(tool)?.(ctx);
+          } catch (err) {
+            if (err instanceof MerchantForbidden) {
+              allowed = false;
+              break;
+            }
+            throw err;
+          }
+        }
+        if (!allowed) continue;
+        items.push({
+          appliedId: r.appliedId,
+          appliedAt: r.appliedAt,
+          undoUntil: undoable ? r.appliedAt + UNDO_WINDOW_MS : 0,
+          summary: r.summary,
+          rows: r.rows,
+        });
+      }
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json({ success: true, data: { items, now: ctx.now } });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 // Undo what the assistant applied (24 h). Changed since (the merchant edited it by hand) -> the card of what undo WOULD do, nothing written.
 assistantRoutes.post(
   '/applied/:appliedId/undo',
   writeLimiter,
+  assistantActionLimiter, // per-user limiter CodeQL recognises (these handlers authorize)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const appliedId = z.string().uuid().parse(req.params.appliedId);
       const { locale } = actionBody.parse(req.body ?? {});
       const storeId = req.params.storeId!;
       await assertOn(storeId);
-      const { adapter, ctx } = await engineFor(
+      const { forUndo: adapter, ctx } = await engineFor(
         req,
         locale,
         ownConversation(getAuthUser(req).userId, 'action')
       );
+      const rec = await adapter.storage.getApplied(storeId, appliedId);
+      const undoTool = rec
+        ? adapter.tools().find(t => t.name === (rec.inverse?.tool ?? rec.tool))
+        : undefined;
+      if (undoTool && needsStepUp(undoTool) && !hasRecentLogin(ctx)) throw stepUpAppError();
       const tokens: ApprovalToken[] = [];
       const out = await undoApplied(adapter, ctx, appliedId, {
         onApprovalToken: t => tokens.push(t),
@@ -390,19 +582,22 @@ const rejectBody = z
 assistantRoutes.post(
   '/approvals/:approvalId/confirm',
   writeLimiter,
+  assistantActionLimiter, // per-user limiter CodeQL recognises (these handlers authorize)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const approvalId = z.string().uuid().parse(req.params.approvalId);
       const body = confirmBody.parse(req.body);
       const storeId = req.params.storeId!;
       await assertOn(storeId);
-      const { adapter, ctx } = await engineFor(
+      const engine = await engineFor(
         req,
         body.locale,
         ownConversation(getAuthUser(req).userId, 'action')
       );
+      const { ctx } = engine;
       // Re-check the merchant's own permission NOW (a role can change between the card and the press): a refusal burns the approval and is logged.
-      const appr = await adapter.storage.getApproval(storeId, approvalId);
+      const appr = await engine.adapter.storage.getApproval(storeId, approvalId);
+      const adapter = await adapterForCard(engine, appr?.previewId);
       const pv = appr ? await adapter.storage.getPreview(storeId, appr.previewId) : null;
       const tool = pv ? adapter.tools().find(t => t.name === pv.tool) : undefined;
       const gate = tool ? gateOf(tool) : undefined;
@@ -423,6 +618,7 @@ assistantRoutes.post(
           throw actionError('forbidden');
         }
       }
+      if (tool && needsStepUp(tool) && !hasRecentLogin(ctx)) throw stepUpAppError(); // before the approval is touched: sign in again, then press again
       const tokens: ApprovalToken[] = [];
       const out = await confirmApproval(adapter, ctx, approvalId, body.token, {
         onApprovalToken: t => tokens.push(t),
@@ -434,7 +630,12 @@ assistantRoutes.post(
           data: {
             status: 'applied',
             appliedId: out.appliedId,
-            undoUntil: ctx.now + UNDO_WINDOW_MS,
+            undoUntil: await undoUntilFor(
+              adapter,
+              storeId,
+              out.appliedId,
+              ctx.now + UNDO_WINDOW_MS
+            ),
           },
         });
       if (out.status === 'stale')
@@ -493,9 +694,13 @@ assistantAdminRoutes.get('/flags', async (_req: Request, res: Response, next: Ne
   }
 });
 
+// Step-up: the global kill, the rollout mode and the killed tools change what EVERY merchant's assistant may do. A stale session (older than the
+// step-up window) is refused 403 STEP_UP_REQUIRED; the admin panel asks for a fresh confirmation in place and retries (lib/step-up.ts).
 assistantAdminRoutes.put(
   '/flags',
+  authorize('super_admin'), // already on the router; repeated so the step-up never runs before a role check (tests/unit/step-up-guarded-routes.test.ts)
   writeLimiter,
+  requireRecentLogin,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const b = flagsBody.parse(req.body);
@@ -535,10 +740,13 @@ assistantAdminRoutes.get(
         ? [last.user.firstName, last.user.lastName].filter(Boolean).join(' ')
         : '';
       res.setHeader('Cache-Control', 'private, no-store');
+      // QA-112: `mode` is the flag the super admin set; `effective` is what the merchant actually gets (same source as /status).
+      const st = await assistantState(storeId, override.controls);
       res.json({
         success: true,
         data: {
           mode,
+          effective: { mode: st.controls.mode, reason: st.reason },
           lastChange: last ? { by: by || null, at: last.createdAt } : null,
         },
       });

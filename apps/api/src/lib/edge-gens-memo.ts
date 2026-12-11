@@ -11,17 +11,24 @@
  * (`dropEdgeGensMemo`, called by every generation bump), so the isolate that took the write never serves its own stale copy.
  * Cost if wrong: a shopper sees an old listing price for <= 2 s; the charged price is always current.
  */
+import { SharedFlight } from './shared-flight';
+
 export const EDGE_GENS_MEMO_MS = 2000;
 const MAX_ENTRIES = 5000;
 
-interface Slot {
-  at: number;
-  value: Promise<string[] | null>;
-}
-const memo = new Map<string, Slot>();
+/**
+ * A value is remembered for 2 s from the moment its read began. The read itself is a SharedFlight (CANCELLED-LEADER-1): callers
+ * share one read, it outlives a disconnecting first request, and nobody joins one that is dead. An unverifiable answer (null),
+ * a throw, and a read that a write overtook (`dropEdgeGensMemo` bumps `epoch`) are never remembered.
+ */
+const memo = new Map<string, { at: number; value: string[] }>();
+const flight = new SharedFlight<string[] | null>();
+let epoch = 0;
 
 export function dropEdgeGensMemo(): void {
+  epoch++;
   memo.clear();
+  flight.clear();
 }
 
 export function memoisedGens(
@@ -31,15 +38,12 @@ export function memoisedGens(
 ): Promise<string[] | null> {
   const key = names.join('\u0000');
   const hit = memo.get(key);
-  if (hit && now - hit.at < EDGE_GENS_MEMO_MS) return hit.value;
+  if (hit && now - hit.at < EDGE_GENS_MEMO_MS) return Promise.resolve(hit.value);
   if (memo.size >= MAX_ENTRIES) memo.clear();
-  const value = read(names);
-  const slot: Slot = { at: now, value };
-  memo.set(key, slot);
-  // an unverifiable answer (null) or a throw is never remembered: the next hit asks again
-  void value.then(
-    v => v === null && memo.get(key) === slot && memo.delete(key),
-    () => memo.get(key) === slot && memo.delete(key)
-  );
-  return value;
+  const startedIn = epoch;
+  return flight.run(key, async () => {
+    const value = await read(names);
+    if (value !== null && startedIn === epoch) memo.set(key, { at: now, value });
+    return value;
+  });
 }

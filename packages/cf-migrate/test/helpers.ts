@@ -29,7 +29,7 @@ export function splitSql(text: string): string[] {
 export function storeDo() {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  for (const f of ['0001_init.sql', '0002_invariants.sql'])
+  for (const f of ['0001_init.sql', '0002_invariants.sql', '0013_order_delivery_unset.sql'])
     db.exec(fs.readFileSync(path.join(SCHEMA, f), 'utf8'));
   const sql = {
     exec(q: string, ...b: unknown[]) {

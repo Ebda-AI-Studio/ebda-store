@@ -40,6 +40,7 @@ vi.mock('@api/config', () => ({
   config: { webUrl: 'https://ebda.app', encryptionKey: 'k'.repeat(32) },
 }));
 
+import { renderSmsTemplate, SMS_TEMPLATES, type NotificationData } from '@ebda/shared';
 import { abandonedCartService } from '@api/services/abandoned-cart.service';
 
 beforeEach(() => vi.clearAllMocks());
@@ -71,6 +72,41 @@ describe('abandoned-cart reminders carry no recovery link (issue 2035)', () => {
     const data = h.dispatch.mock.calls[0][2] as { cartUrl: string };
     expect(data.cartUrl).toBe('https://shop.example/cart');
     expect(data.cartUrl).not.toMatch(/recover=|sig=/);
+  });
+
+  it('the cart total in the message is the real amount: 485000 minor units reads 4,850 (it read 485.000)', async () => {
+    vi.spyOn(abandonedCartService, 'getConfig').mockResolvedValue({
+      step1Enabled: true,
+      step1DelayMinutes: 60,
+      step2Enabled: false,
+      step2DelayMinutes: 240,
+      step3Enabled: false,
+      step3DelayMinutes: 1440,
+      autoCouponEnabled: false,
+    } as never);
+    const send = (cartTotal: number) =>
+      abandonedCartService.sendStep(
+        {
+          id: 'ac-1',
+          storeId: 'store-1',
+          cartTotal,
+          cartItemCount: 1,
+          customer: null,
+          store: { domain: 'shop.example', slug: 'shop', name: 'Shop' },
+        },
+        1
+      );
+    await send(485_000);
+    await send(485_050);
+    // what the shopper reads, through the real template
+    const sms = (i: number) =>
+      renderSmsTemplate(
+        SMS_TEMPLATES.cart_abandoned_step1.ar,
+        (h.dispatch.mock.calls as unknown as Array<[string, string, NotificationData]>)[i]![2],
+        'ar'
+      );
+    expect(sms(0)).toContain('(4,850 ج.م)');
+    expect(sms(1)).toContain('(4,850.50 ج.م)');
   });
 
   it('the public recovery endpoint is no longer routed', async () => {

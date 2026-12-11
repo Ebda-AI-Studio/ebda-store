@@ -9,11 +9,13 @@
  *
  * Staleness class: NEVER-stale, no cache here (every call is a fresh D1 / DO / identity read).
  */
+import { likeTerm } from '@ebda/shared';
 import { d1All } from '../services/platform/billing-d1';
 import { platformFamilyOnD1 } from '../services/platform/cutover';
 import { getAccountsBrief } from './identity-client';
 import type { AccountBrief } from '../cf/bindings';
 import { searchCustomerRows } from './customer-directory';
+import { backendMemoKey, seedRequestMemo } from './request-memo';
 
 export const HUB_FANOUT_CAP = 500;
 export const HUB_FANOUT_CONCURRENCY = 8;
@@ -54,20 +56,23 @@ interface StoreRow {
   storage_backend: 'pg' | 'do';
 }
 const COLS = 'id, name, name_ar, slug, domain, status, plan, owner_id, created_at, storage_backend';
-const toStore = (r: StoreRow): HubStore => ({
-  id: r.id,
-  name: r.name,
-  nameAr: r.name_ar,
-  slug: r.slug,
-  domain: r.domain,
-  status: r.status,
-  plan: r.plan,
-  ownerId: r.owner_id,
-  createdAt: new Date(Number(r.created_at)),
-  storageBackend: r.storage_backend,
-});
-
-const like = (s: string) => `%${s.replace(/[\\%_]/g, m => `\\${m}`).toLowerCase()}%`;
+// Each directory row already carries the store's `storage_backend`: hand it to `backendFor` for the rest of THIS request, so the
+// per-store fan-out behind the list (counts, owners) never re-reads the flag one store at a time (Sentry N+1, list-stores).
+const toStore = (r: StoreRow): HubStore => {
+  seedRequestMemo(backendMemoKey(r.id), r.storage_backend);
+  return {
+    id: r.id,
+    name: r.name,
+    nameAr: r.name_ar,
+    slug: r.slug,
+    domain: r.domain,
+    status: r.status,
+    plan: r.plan,
+    ownerId: r.owner_id,
+    createdAt: new Date(Number(r.created_at)),
+    storageBackend: r.storage_backend,
+  };
+};
 
 /** One page of live stores, newest first (D1 LIMIT/OFFSET, plus the filtered total). */
 export async function hubStorePage(f: {
@@ -90,10 +95,11 @@ export async function hubStorePage(f: {
     where.push(`id IN (${f.ids.map(i => `?${p.push(i)}`).join(', ')})`);
   }
   if (f.search) {
-    const s = like(f.search);
-    where.push(
-      `(lower(name) LIKE ?${p.push(s)} ESCAPE '\\' OR lower(slug) LIKE ?${p.push(s)} ESCAPE '\\' OR lower(coalesce(domain, '')) LIKE ?${p.push(s)} ESCAPE '\\')`
+    // D1 refuses a LIKE pattern over 50 bytes as a Durable Object does; `likeTerm` is the one place that handles it
+    const t = ['lower(name)', 'lower(slug)', "lower(coalesce(domain, ''))"].map(c =>
+      likeTerm(c, 'contains', f.search!)
     );
+    add(`(${t.map(x => x.sql).join(' OR ')})`, ...t.flatMap(x => x.params));
   }
   const w = where.join(' AND ');
   const [rows, count] = await Promise.all([

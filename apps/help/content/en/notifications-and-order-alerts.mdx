@@ -10,21 +10,23 @@ capabilities:
   - orders.app-alerts@1
 ---
 
-Notifications tell you when something happens in your store, such as a new order or a failed payment. You choose, event by event, whether it reaches you by SMS or as a phone alert from the orders app.
+The **Notifications** page does two different things: it decides what your **customers** are told about their order and on which channel (SMS or push), and it lets you turn on **order alerts for you** on your own device.
 
-## Choose which events notify you
+## Choose what your customers are told
 1. Open **Notifications** from your store menu.
-2. In the events table, tick **SMS** and / or **Push** next to each event: new order, payment succeeded, payment failed, shipped, delivered, cancelled, refunded.
-3. Press **Save**.
+2. In the events table, tick **SMS** and / or **Push** next to each event: Order Confirmed, Payment Success, Payment Failed, Order Shipped, Order Delivered, Order Cancelled, Order Refunded.
+3. Press **Save Event Config**. Your choices are kept and shown again when you reopen the page.
 
-The **SMS** column appears only when your plan includes SMS and the SMS channel is connected. Connection details are entered once on the same page, on the secure screen, never in chat.
+If push is not available for your store yet you will see "Push is not available yet" and there is nothing to do on your side. You never need to set up servers or keys for push yourself.
 
-## Get a sound alert for new orders
+The **SMS** channel appears only when your plan includes SMS and the SMS channel is connected. Connection details are entered once on the same page, on the secure screen, never in chat. The page also has a **Recent Notifications** log with the delivery status of the last notifications.
+
+## Get an alert on your phone for new orders
 1. Open the orders app (`orders.ebda.app`) on your phone and install it to your home screen. On iPhone this step is required for alerts.
-2. Press **Enable order alerts** and allow notifications in the browser.
-3. Make sure **Push** is ticked for **New order** in the events table.
+2. Press **Turn on order alerts on this device** (at the top of the Notifications page) and allow notifications in the browser.
+3. When the button reads **Alerts are on**, new orders reach this device even when the dashboard is closed.
 
-If you denied the browser permission, turn it back on from your phone's site settings, then press the button again.
+If you denied the browser permission, turn it back on from your phone's site settings, then press the button again. This is separate from the events table: ticking **Push** there does not send alerts to you.
 
 ## Ask the assistant
-Ask in your own words, for example "stop SMS for shipped orders" or "alert my phone on every new order". The assistant prepares a preview with the old and the new setting side by side. After you apply it you can press **Undo** for 24 hours. It never asks for SMS or WhatsApp keys, and it cannot register your phone: you press **Enable order alerts** on the device yourself.
+Ask in your own words, for example "stop SMS for shipped orders" or "alert my phone on every new order". The assistant prepares a preview with the old and the new setting side by side. After you apply it you can press **Undo** for 24 hours. It never asks for SMS or WhatsApp keys, and it cannot register your phone: you press **Turn on order alerts on this device** yourself.

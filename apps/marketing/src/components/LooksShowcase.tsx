@@ -63,7 +63,17 @@ export function LooksShowcase({
       { rootMargin: '600px 0px' }
     );
     io.observe(el);
-    return () => io.disconnect();
+    // The template's webfont used to start loading when the section came within 600px, i.e. at the end of the /store story scroll: the swap re-laid
+    // out every phone mid-scroll (a 50ms frame and a text layout shift at 4x CPU). The section is off-screen and content-visibility:auto then, so
+    // fetch the font at idle instead and the swap costs nothing the visitor can see.
+    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
+    const idle = w.requestIdleCallback
+      ? w.requestIdleCallback(() => setSeen(true))
+      : window.setTimeout(() => setSeen(true), 1500);
+    return () => {
+      io.disconnect();
+      if (!w.requestIdleCallback) window.clearTimeout(idle);
+    };
   }, []);
   useEffect(() => {
     if (seen) ensureLookFont(active);
@@ -126,7 +136,6 @@ export function LooksShowcase({
   }, [active, activeFrag]);
 
   const liveTpl = isDemoTemplate(active) ? active : null;
-  const tpl = copy.templates.find(t => t.id === active) ?? copy.templates[0];
   const items = copy.items[active];
   const frag = frags[active];
 
@@ -163,7 +172,6 @@ export function LooksShowcase({
         aria-busy={!frag && failed !== active}
         className="looks-panel"
       >
-        <p className="looks-kind">{tpl.kind}</p>
         <div className="looks-switch" role="group" aria-label={copy.switchLabel}>
           {items.map((it, i) => (
             <button
@@ -201,14 +209,15 @@ export function LooksShowcase({
                     </span>
                     {it.name}
                   </h3>
-                  <p className="look-who">{it.who}</p>
-                  <p className="look-idea">
-                    <b>{copy.ideaLabel}:</b> {it.idea}
-                  </p>
+                  <p className="look-idea">{it.idea}</p>
                   {liveTpl && (
                     <p className="look-live">
                       <SiteLink
-                        href={demoLookUrl(liveTpl, DEMO_STORES[liveTpl].looks[i])}
+                        href={demoLookUrl(
+                          liveTpl,
+                          DEMO_STORES[liveTpl].looks[i],
+                          rtl ? 'ar' : 'en'
+                        )}
                         locale={rtl ? 'ar' : 'en'}
                       >
                         {copy.live.link}
@@ -234,7 +243,6 @@ export function LooksShowcase({
           </div>
         )}
       </div>
-      {copy.bilingualNote && <p className="muted looks-note">{copy.bilingualNote}</p>}
     </div>
   );
 }

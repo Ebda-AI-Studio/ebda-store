@@ -4,16 +4,18 @@ import { assertStoreOperational, isPaidForReceipt } from '../lib/store-operation
  * assistant tool `order_invoice_email`. The send itself runs on the Inngest queue (lib/inngest/functions/invoice-email.ts).
  */
 import { inngest } from '../lib/inngest/client';
+import { resolveOrderMailLanguage } from '../lib/order-mail-language';
+import { invoiceEmailSubject } from '../lib/invoice-email-subject';
 import { OrderService } from './order.service';
 
-/** The subject `EmailService.sendInvoice` gives the message (the card shows it). */
-export const invoiceEmailSubject = (orderNumber: string): string => `Invoice ${orderNumber}`;
-
-/** Who the invoice would go to: the customer's e-mail, else the one on the shipping address; null when the order has none. */
+/**
+ * Who the invoice would go to (the customer's e-mail, else the one on the shipping address; null when the order has none) and the
+ * subject it will carry.
+ */
 export async function invoiceRecipient(
   storeId: string,
   orderId: string
-): Promise<{ to: string | null; orderNumber: string }> {
+): Promise<{ to: string | null; orderNumber: string; subject: string }> {
   const order = await OrderService.getById(storeId, orderId);
   // Ruling SUSPEND-OUT-1: an invoice mailed to the CUSTOMER of an unpaid order is refused (423) for a store that is not
   // `active`. Ruling SUSPEND-OUT-1b: the invoice of a PAID order is a receipt and is still sent. Here, not in the route:
@@ -23,7 +25,12 @@ export async function invoiceRecipient(
     order.customer?.email ??
     (order.shippingAddress as Record<string, string> | null)?.email ??
     null;
-  return { to, orderNumber: order.orderNumber };
+  const language = await resolveOrderMailLanguage(storeId, order);
+  return {
+    to,
+    orderNumber: order.orderNumber,
+    subject: invoiceEmailSubject(order.orderNumber, language),
+  };
 }
 
 export async function queueInvoiceEmail(storeId: string, orderId: string, to: string) {

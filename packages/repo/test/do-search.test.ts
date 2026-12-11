@@ -386,8 +386,14 @@ describe('search-eval catalogue: DO keyword search equals the Postgres meaning o
   it(`all ${qs.length} eval queries (core + extra + hard) return the oracle set; keyword hit@10 per class is reported`, () => {
     const byClass = new Map<string, { n: number; hit: number }>();
     for (const e of qs) {
-      // the oracle is the Postgres meaning (literal substring); stemming has its own suite (do-search-stemming.test.ts)
-      const o: ProductSearchOpts = { scope: 'storefront', limit: 10_000, stem: false };
+      // the oracle is the Postgres meaning (literal substring); stemming has its own suite (do-search-stemming.test.ts),
+      // Franco + Egyptian synonyms theirs (apps/api/workers-do/search-eval-franco.test.ts)
+      const o: ProductSearchOpts = {
+        scope: 'storefront',
+        limit: 10_000,
+        stem: false,
+        franco: false,
+      };
       const got = searchProductIdSet(f.db, 's1', e.q, o).ids;
       expect(got.slice().sort(), e.q).toEqual(oracleIds(ps, e.q, o));
       const top10 = got.slice(0, 10).map(id => rows.find(r => r.id === id)!.type);

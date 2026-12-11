@@ -8,16 +8,114 @@
 /en/compare/salla /en/features/ 301
 /en/compare/salla/ /en/features/ 301
 
-# Audit M-164: /pricing and /compare are linked from outside but are Store landing sections. The compare-plans table lives in #pricing.
-# Targets carry the trailing slash (/store/#pricing), so each is ONE hop (public sites audit 2026-11-03, P1-9).
-/pricing /store/#pricing 301
-/pricing/ /store/#pricing 301
-/en/pricing /en/store/#pricing 301
-/en/pricing/ /en/store/#pricing 301
-/compare /store/#pricing 301
-/compare/ /store/#pricing 301
-/en/compare /en/store/#pricing 301
-/en/compare/ /en/store/#pricing 301
+# Ruling MKT-1130-SERVICES-1 + DOMAINS-1130: the marketing, design and events service lines and the /services index left ebda.app (ebda.app sells software only);
+# they live on the company site (BRAND.hosts.company). Every old URL, in all slash forms and both locales (and the old /ar prefix), goes to the matching page there in ONE hop.
+# tests/unit/marketing-services-removed.test.ts pins the targets to BRAND.hosts.company.
+/services https://ebdaaistudio.com/services/ 301
+/services/ https://ebdaaistudio.com/services/ 301
+/services/marketing https://ebdaaistudio.com/services/marketing/ 301
+/services/marketing/ https://ebdaaistudio.com/services/marketing/ 301
+/services/design https://ebdaaistudio.com/services/ 301
+/services/design/ https://ebdaaistudio.com/services/ 301
+/services/events https://ebdaaistudio.com/services/ 301
+/services/events/ https://ebdaaistudio.com/services/ 301
+/en/services https://ebdaaistudio.com/en/services/ 301
+/en/services/ https://ebdaaistudio.com/en/services/ 301
+/en/services/marketing https://ebdaaistudio.com/en/services/marketing/ 301
+/en/services/marketing/ https://ebdaaistudio.com/en/services/marketing/ 301
+/en/services/design https://ebdaaistudio.com/en/services/ 301
+/en/services/design/ https://ebdaaistudio.com/en/services/ 301
+/en/services/events https://ebdaaistudio.com/en/services/ 301
+/en/services/events/ https://ebdaaistudio.com/en/services/ 301
+/ar/services https://ebdaaistudio.com/services/ 301
+/ar/services/ https://ebdaaistudio.com/services/ 301
+/ar/services/marketing https://ebdaaistudio.com/services/marketing/ 301
+/ar/services/marketing/ https://ebdaaistudio.com/services/marketing/ 301
+/ar/services/design https://ebdaaistudio.com/services/ 301
+/ar/services/design/ https://ebdaaistudio.com/services/ 301
+/ar/services/events https://ebdaaistudio.com/services/ 301
+/ar/services/events/ https://ebdaaistudio.com/services/ 301
+
+# Ruling HOME-IS-STORE-1 (Ahmad 2026-12-07): the home IS the Ebda Store page, so every old Store-landing URL (both slash forms, /en and the old /ar prefix)
+# goes to the matching home in ONE permanent hop. Workers Static Assets keeps the query string on a redirect whose target has none, and the browser keeps
+# a #fragment (/store/#pricing lands on /#pricing). There is no /store page any more, so there is no loop.
+/store / 301
+/store/ / 301
+/en/store /en/ 301
+/en/store/ /en/ 301
+/ar/store / 301
+/ar/store/ / 301
+
+# Ruling MKT-1130-SEO-1 (audit G7): the Workers Assets default answers a page's no-slash form with a 307 (temporary). An explicit rule wins over
+# it, so every page's no-slash form is a 308 (permanent) and link value consolidates on the slash URL. tests/unit/marketing-redirects.test.ts pins one line per SITE_PAGES entry, Arabic and /en.
+
+/features /features/ 308
+/en/features /en/features/ 308
+/whatsapp /whatsapp/ 308
+/en/whatsapp /en/whatsapp/ 308
+/compare /compare/ 308
+/en/compare /en/compare/ 308
+/compare/zid /compare/zid/ 308
+/en/compare/zid /en/compare/zid/ 308
+/compare/shopify /compare/shopify/ 308
+/en/compare/shopify /en/compare/shopify/ 308
+/compare/wuilt /compare/wuilt/ 308
+/en/compare/wuilt /en/compare/wuilt/ 308
+/compare/youcan /compare/youcan/ 308
+/en/compare/youcan /en/compare/youcan/ 308
+/compare/easyorders /compare/easyorders/ 308
+/en/compare/easyorders /en/compare/easyorders/ 308
+/compare/expandcart /compare/expandcart/ 308
+/en/compare/expandcart /en/compare/expandcart/ 308
+/for/fashion /for/fashion/ 308
+/en/for/fashion /en/for/fashion/ 308
+/for/electronics /for/electronics/ 308
+/en/for/electronics /en/for/electronics/ 308
+/for/beauty /for/beauty/ 308
+/en/for/beauty /en/for/beauty/ 308
+/for/food /for/food/ 308
+/en/for/food /en/for/food/ 308
+/for/jewellery /for/jewellery/ 308
+/en/for/jewellery /en/for/jewellery/ 308
+/about https://ebdaaistudio.com/about/ 301
+/about/ https://ebdaaistudio.com/about/ 301
+/en/about https://ebdaaistudio.com/en/about/ 301
+/en/about/ https://ebdaaistudio.com/en/about/ 301
+/contact /contact/ 308
+/en/contact /en/contact/ 308
+/credits /credits/ 308
+/en/credits /en/credits/ 308
+/support /support/ 308
+/en/support /en/support/ 308
+/legal /legal/ 308
+/en/legal /en/legal/ 308
+/privacy /privacy/ 308
+/en/privacy /en/privacy/ 308
+/terms /terms/ 308
+/en/terms /en/terms/ 308
+/merchant-agreement /merchant-agreement/ 308
+/en/merchant-agreement /en/merchant-agreement/ 308
+/acceptable-use /acceptable-use/ 308
+/en/acceptable-use /en/acceptable-use/ 308
+/legal/data-deletion /legal/data-deletion/ 308
+/en/legal/data-deletion /en/legal/data-deletion/ 308
+/legal/whatsapp-terms /legal/whatsapp-terms/ 308
+/en/legal/whatsapp-terms /en/legal/whatsapp-terms/ 308
+/legal/whatsapp-privacy /legal/whatsapp-privacy/ 308
+/en/legal/whatsapp-privacy /en/legal/whatsapp-privacy/ 308
+/legal/whatsapp-dpa /legal/whatsapp-dpa/ 308
+/en/legal/whatsapp-dpa /en/legal/whatsapp-dpa/ 308
+/refund /refund/ 308
+/en/refund /en/refund/ 308
+/cookies /cookies/ 308
+/en/cookies /en/cookies/ 308
+
+# Audit M-164: /pricing is linked from outside but is a Store landing section. The compare-plans table lives in #pricing. (/compare is the comparison hub now, COMPARE-OFF-MAIN-1.)
+# Targets carry the trailing slash (/#pricing), so each is ONE hop (public sites audit 2026-11-03, P1-9).
+/pricing /#pricing 301
+/pricing/ /#pricing 301
+/en/pricing /en/#pricing 301
+/en/pricing/ /en/#pricing 301
 
 # Ruling NAV-CHAT-SLUG-1: /whatsapp stays the Ebda Chat page; /chat is a one-hop alias.
 /chat /whatsapp/ 301
@@ -42,7 +140,7 @@
 /status/ https://status.ebda.app/ 301
 /en/status https://status.ebda.app/en 301
 /en/status/ https://status.ebda.app/en 301
-# `/` is the studio home and stays 200 (never a redirect to /store); /studio is only an alias of it.
+# `/` is the studio home and stays 200 (it is the Ebda Store page); /studio is only an alias of it.
 /studio / 301
 /studio/ / 301
 /en/studio /en/ 301
@@ -57,24 +155,125 @@
 
 # Search Console coverage (2026-11-09): guessable and legacy URLs that answered 404 now land on the right page in ONE hop.
 # The store apps use an /ar locale prefix and the /for hub never existed; the policy slugs below are the common English guesses.
+# QA-71: /ar/<page> is the same page as /<page>/ (Arabic is the default). Each page is listed with its slash:
+# a slash-less target would be slashed by the edge with a SECOND hop (301 -> /terms -> 307 -> /terms/), so this is ONE 308 hop.
+/ar/about https://ebdaaistudio.com/about/ 301
+/ar/about/ https://ebdaaistudio.com/about/ 301
+/ar/acceptable-use /acceptable-use/ 308
+/ar/acceptable-use/ /acceptable-use/ 308
+/ar/contact /contact/ 308
+/ar/contact/ /contact/ 308
+/ar/credits /credits/ 308
+/ar/credits/ /credits/ 308
+/ar/features /features/ 308
+/ar/features/ /features/ 308
+/ar/legal /legal/ 308
+/ar/legal/ /legal/ 308
+/ar/merchant-agreement /merchant-agreement/ 308
+/ar/merchant-agreement/ /merchant-agreement/ 308
+/ar/privacy /privacy/ 308
+/ar/privacy/ /privacy/ 308
+/ar/refund /refund/ 308
+/ar/refund/ /refund/ 308
+/ar/cookies /cookies/ 308
+/ar/cookies/ /cookies/ 308
+/ar/support /support/ 308
+/ar/support/ /support/ 308
+/ar/terms /terms/ 308
+/ar/terms/ /terms/ 308
+/ar/whatsapp /whatsapp/ 308
+/ar/whatsapp/ /whatsapp/ 308
+/ar/compare /compare/ 308
+/ar/compare/ /compare/ 308
+/ar/for /#looks 301
+/ar/for/ /#looks 301
 /ar / 301
 /ar/ / 301
-/ar/* /:splat 301
-/for /store/#looks 301
-/for/ /store/#looks 301
-/en/for /en/store/#looks 301
-/en/for/ /en/store/#looks 301
-/about-us /about/ 301
+/for /#looks 301
+/for/ /#looks 301
+/en/for /en/#looks 301
+/en/for/ /en/#looks 301
+/about-us https://ebdaaistudio.com/about/ 301
+/about-us/ https://ebdaaistudio.com/about/ 301
 /contact-us /contact/ 301
 /privacy-policy /privacy/ 301
 /terms-of-service /terms/ 301
 /terms-and-conditions /terms/ 301
 /refund-policy /refund/ 301
 /returns /refund/ 301
-/en/about-us /en/about/ 301
+/en/about-us https://ebdaaistudio.com/en/about/ 301
+/en/about-us/ https://ebdaaistudio.com/en/about/ 301
 /en/contact-us /en/contact/ 301
 /en/privacy-policy /en/privacy/ 301
 /en/terms-of-service /en/terms/ 301
 /en/terms-and-conditions /en/terms/ 301
 /en/refund-policy /en/refund/ 301
 /en/returns /en/refund/ 301
+
+# The rest of the old /ar prefix, one line per address above that has an Arabic form, each to its END in one hop. There is no /ar/* catch-all:
+# it overlapped /ar/services/*, and the live edge answered with the catch-all although it stood last in this file (register 730, seen 2026-12-08).
+# An unknown /ar/... address is the Arabic 404 page directly. tests/unit/marketing-redirects.test.ts fails when an address has no /ar line.
+/ar/llm.txt /llms.txt 301
+/ar/security.txt /.well-known/security.txt 301
+/ar/compare/salla /features/ 301
+/ar/compare/salla/ /features/ 301
+/ar/compare/zid /compare/zid/ 308
+/ar/compare/zid/ /compare/zid/ 308
+/ar/compare/shopify /compare/shopify/ 308
+/ar/compare/shopify/ /compare/shopify/ 308
+/ar/compare/wuilt /compare/wuilt/ 308
+/ar/compare/wuilt/ /compare/wuilt/ 308
+/ar/compare/youcan /compare/youcan/ 308
+/ar/compare/youcan/ /compare/youcan/ 308
+/ar/compare/easyorders /compare/easyorders/ 308
+/ar/compare/easyorders/ /compare/easyorders/ 308
+/ar/compare/expandcart /compare/expandcart/ 308
+/ar/compare/expandcart/ /compare/expandcart/ 308
+/ar/for/fashion /for/fashion/ 308
+/ar/for/fashion/ /for/fashion/ 308
+/ar/for/electronics /for/electronics/ 308
+/ar/for/electronics/ /for/electronics/ 308
+/ar/for/beauty /for/beauty/ 308
+/ar/for/beauty/ /for/beauty/ 308
+/ar/for/food /for/food/ 308
+/ar/for/food/ /for/food/ 308
+/ar/for/jewellery /for/jewellery/ 308
+/ar/for/jewellery/ /for/jewellery/ 308
+/ar/legal/data-deletion /legal/data-deletion/ 308
+/ar/legal/data-deletion/ /legal/data-deletion/ 308
+/ar/legal/whatsapp-terms /legal/whatsapp-terms/ 308
+/ar/legal/whatsapp-terms/ /legal/whatsapp-terms/ 308
+/ar/legal/whatsapp-privacy /legal/whatsapp-privacy/ 308
+/ar/legal/whatsapp-privacy/ /legal/whatsapp-privacy/ 308
+/ar/legal/whatsapp-dpa /legal/whatsapp-dpa/ 308
+/ar/legal/whatsapp-dpa/ /legal/whatsapp-dpa/ 308
+/ar/pricing /#pricing 301
+/ar/pricing/ /#pricing 301
+/ar/chat /whatsapp/ 301
+/ar/chat/ /whatsapp/ 301
+/ar/login https://store.ebda.app/login 302
+/ar/login/ https://store.ebda.app/login 302
+/ar/signup https://store.ebda.app/signup 302
+/ar/signup/ https://store.ebda.app/signup 302
+/ar/help https://help.ebda.app/ 301
+/ar/help/ https://help.ebda.app/ 301
+/ar/docs https://docs.ebda.app/ar/ 301
+/ar/docs/ https://docs.ebda.app/ar/ 301
+/ar/status https://status.ebda.app/ 301
+/ar/status/ https://status.ebda.app/ 301
+/ar/studio / 301
+/ar/studio/ / 301
+/ar/about-us https://ebdaaistudio.com/about/ 301
+/ar/about-us/ https://ebdaaistudio.com/about/ 301
+/ar/contact-us /contact/ 301
+/ar/privacy-policy /privacy/ 301
+/ar/terms-of-service /terms/ 301
+/ar/terms-and-conditions /terms/ 301
+/ar/refund-policy /refund/ 301
+/ar/returns /refund/ 301
+
+# Dynamic rules (splats/placeholders) MUST stay at the end: Cloudflare counts every rule after the first
+# dynamic one against the 100-dynamic limit (deploy failed 2026-11-30, run 46455431514). No two of them may match the same address.
+/services/* https://ebdaaistudio.com/services/ 301
+/en/services/* https://ebdaaistudio.com/en/services/ 301
+/ar/services/* https://ebdaaistudio.com/services/ 301

@@ -1,11 +1,16 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   activeMs,
   bannedInputProblems,
   budgetProblems,
+  cpuGate,
+  partitionCpuProblems,
   median,
   minSample,
   relativeProblems,
+  verdict,
 } from '../../scripts/ci/worker-startup-budget.mjs';
 import budget from '../../scripts/ci/worker-startup-budget.json';
 import webBudget from '../../scripts/ci/worker-startup-budget-web.json';
@@ -103,15 +108,49 @@ describe('banned bundle inputs (Ruling BUNDLE-BUDGET-9)', () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/^2 banned bundle input/);
   });
+  it('the barcode shape masks may not re-enter worker.js (design note docs/design/api-bundle-barcode-masks-lazy-module.md)', () => {
+    const problems = bannedInputProblems(meta(['src/cf/modules/barcode-shape-masks.mjs']));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/barcode shape masks/);
+  });
+  it('the invoice font may not enter worker.js', () => {
+    const problems = bannedInputProblems(meta(['src/cf/modules/invoice-font.mjs']));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/invoice font/);
+  });
   it('a metafile without worker.js never passes', () => {
     expect(bannedInputProblems({ outputs: {} })).toHaveLength(1);
   });
 });
 
 describe('storefront (web) Worker budget, Ruling WEB-COLD-3', () => {
-  const after = { startupCpuMs: 38.6, bundleBytes: 16_070_960, bundleGzipBytes: 3_221_014 };
+  // The CI reading on main after the Worker was minified (#1360; d88b1fc17, job 147444120533): the ceilings are set from it.
+  const after = { startupCpuMs: 42.8, bundleBytes: 10_737_258, bundleGzipBytes: 2_801_333 };
+  it('the bundle from before the minify switch fails both size gates, so losing the switch is noticed', () => {
+    expect(
+      budgetProblems(
+        { startupCpuMs: 38.6, bundleBytes: 15_689_402, bundleGzipBytes: 3_225_399 },
+        webBudget
+      )
+    ).toHaveLength(2);
+  });
   it('the slimmed bundle passes', () => {
     expect(budgetProblems(after, webBudget)).toEqual([]);
+  });
+  it('the ceilings are at most 10 percent above the recorded reading (Ruling WEB-BUDGET-HEADROOM-1)', () => {
+    expect(webBudget.bundleBytes).toBeLessThanOrEqual(after.bundleBytes * 1.1);
+    expect(webBudget.bundleGzipBytes).toBeLessThanOrEqual(after.bundleGzipBytes * 1.1);
+  });
+  it('nobody changes a ceiling without a ruling: the ruling the budget names first states the same limits and reading', () => {
+    const id = /^Ruling ([A-Z0-9-]+)/.exec(webBudget._ruling)?.[1];
+    const ruling = readFileSync(path.join(__dirname, `../../docs/rulings/${id}.md`), 'utf8');
+    const n = (v: number) => v.toLocaleString('en-US');
+    expect(ruling).toContain(
+      `Limits: ${n(webBudget.bundleBytes)} B raw, ${n(webBudget.bundleGzipBytes)} B gzip, ${webBudget.startupCpuMs} ms startup CPU.`
+    );
+    expect(ruling).toContain(
+      `Reading: ${n(after.bundleBytes)} B raw, ${n(after.bundleGzipBytes)} B gzip`
+    );
   });
   it('the old bundle (22.8 MB raw, 4.7 MB gzip, @sentry/nextjs in the server graph) fails both size gates', () => {
     expect(
@@ -146,5 +185,119 @@ describe('admin Worker startup budget (Ruling ADMIN-STARTUP-BUDGET-1)', () => {
     expect(adminBudget.relative).toEqual({ ratio: 0.25, slackMs: 15 });
     expect(relativeProblems(60, 20.7, adminBudget.relative)).toHaveLength(1);
     expect(relativeProblems(30, 20.7, adminBudget.relative)).toEqual([]);
+  });
+});
+
+describe('the startup CPU gate can never be silently off (Ruling WORKER-CPU-GATE-1, 2026-12-01)', () => {
+  // The web PR baseline never built (Turbopack refused the symlinked node_modules), the old code then set skipCpu with no
+  // relative check either, so neither the absolute ceiling nor the comparison ran and the job stayed green.
+  const m = (startupCpuMs: number) => ({
+    startupCpuMs,
+    bundleBytes: webBudget.bundleBytes,
+    bundleGzipBytes: webBudget.bundleGzipBytes,
+  });
+  const noBaseline = cpuGate({ baselineRequested: true, baseBuilt: false });
+
+  it('a requested baseline that could not be built enforces the ABSOLUTE ceiling', () => {
+    expect(noBaseline.skipAbsoluteCpu).toBe(false);
+    expect(noBaseline.mode).toBe('absolute-baseline-unavailable');
+    const problems = verdict({
+      measured: m(webBudget.startupCpuMs + 1),
+      budget: webBudget,
+      gate: noBaseline,
+    });
+    expect(problems.join('\n')).toMatch(/startup CPU .* over the budget of 90 ms/);
+    expect(verdict({ measured: m(60), budget: webBudget, gate: noBaseline })).toEqual([]);
+  });
+  it('a built baseline replaces the absolute ceiling with the relative comparison, which then runs', () => {
+    const gate = cpuGate({ baselineRequested: true, baseBuilt: true });
+    expect(gate.skipAbsoluteCpu).toBe(true);
+    expect(gate.reason).toBeTruthy();
+    expect(verdict({ measured: m(120), budget: webBudget, gate, baselineMs: 100 })).toEqual([]);
+    expect(verdict({ measured: m(200), budget: webBudget, gate, baselineMs: 100 })).toHaveLength(1);
+  });
+  it('no baseline requested (main, nightly) is the absolute ceiling', () => {
+    const gate = cpuGate({});
+    expect(gate.skipAbsoluteCpu).toBe(false);
+    expect(verdict({ measured: m(91), budget: webBudget, gate })).toHaveLength(1);
+  });
+  it('skipping the absolute CPU check without a named reason and a baseline measurement throws, never passes', () => {
+    const base = { measured: m(500), budget: webBudget };
+    expect(() =>
+      verdict({
+        ...base,
+        gate: { mode: 'relative', skipAbsoluteCpu: true, reason: '' },
+        baselineMs: 50,
+      })
+    ).toThrow(/refusing/);
+    expect(() =>
+      verdict({ ...base, gate: { mode: 'relative', skipAbsoluteCpu: true, reason: 'r' } })
+    ).toThrow(/refusing/);
+    expect(() =>
+      verdict({
+        ...base,
+        gate: { mode: 'absolute-baseline-unavailable', skipAbsoluteCpu: true, reason: 'r' },
+        baselineMs: 50,
+      })
+    ).toThrow(/refusing/);
+  });
+  it('no cpuGate outcome has the absolute check off without the relative check on', () => {
+    for (const baselineRequested of [true, false])
+      for (const baseBuilt of [true, false]) {
+        const g = cpuGate({ baselineRequested, baseBuilt });
+        if (g.skipAbsoluteCpu) expect(g.mode).toBe('relative');
+        expect(g.reason).toBeTruthy();
+      }
+  });
+  it('the baseline worktree gets real copies of node_modules, not symlinks (Turbopack root)', () => {
+    const src = readFileSync(
+      path.join(__dirname, '../../scripts/ci/worker-startup-budget.mjs'),
+      'utf8'
+    );
+    expect(src).not.toMatch(/symlinkSync/);
+    expect(src).toMatch(/'cp', \['-a', '-l'/);
+  });
+});
+
+describe('MQ-WEB-DRYRUN-1: admin startup CPU on a push to main is report-only (M02)', () => {
+  const adminBudget = {
+    startupCpuMs: 90,
+    bundleBytes: 1000,
+    bundleGzipBytes: 500,
+    relative: { ratio: 0.25, slackMs: 15 },
+  };
+  const absolute = cpuGate({});
+  it('a CPU overrun is reported, not blocking, with the flag; a size overrun still blocks', () => {
+    const cpuOver = verdict({
+      measured: { startupCpuMs: 300, bundleBytes: 900, bundleGzipBytes: 400 },
+      budget: adminBudget,
+      gate: absolute,
+    });
+    expect(cpuOver.length).toBeGreaterThan(0);
+    expect(partitionCpuProblems(cpuOver, true)).toEqual({ blocking: [], reported: cpuOver });
+    const both = verdict({
+      measured: { startupCpuMs: 300, bundleBytes: 2000, bundleGzipBytes: 400 },
+      budget: adminBudget,
+      gate: absolute,
+    });
+    const p = partitionCpuProblems(both, true);
+    expect(p.reported).toHaveLength(1);
+    expect(p.blocking).toHaveLength(1);
+    expect(p.blocking[0]).toMatch(/bundle size/);
+  });
+  it('without the flag every problem blocks (pull request and merge group keep the CPU gate)', () => {
+    const cpuOver = verdict({
+      measured: { startupCpuMs: 300, bundleBytes: 900, bundleGzipBytes: 400 },
+      budget: adminBudget,
+      gate: absolute,
+    });
+    expect(partitionCpuProblems(cpuOver, false)).toEqual({ blocking: cpuOver, reported: [] });
+  });
+  it('ci.yml: only the admin push/nightly arm passes --cpu-report-only; web and the PR / merge-group arms stay blocking', () => {
+    const ci = readFileSync(path.resolve(__dirname, '../../.github/workflows/ci.yml'), 'utf8');
+    expect(ci.match(/--cpu-report-only/g)).toHaveLength(1);
+    expect(ci).toMatch(/--app admin --runs 5 --cpu-report-only --record/);
+    expect(ci).not.toMatch(/--app (web|api) [^\n]*--cpu-report-only/);
+    expect(ci).toMatch(/--app admin --runs 5 --baseline-ref origin\/main --record/);
   });
 });

@@ -1,5 +1,6 @@
 import { applyWalletEntry } from './refund';
 import { scrubReceiptsForOrders } from './instapay-receipts';
+import { redactCards } from './redact-cards';
 import { ensureSmartLayerSchema, runSmartLayerOp } from './smart-layer';
 import { MoneyError, type SyncSql } from './sync-sql';
 
@@ -26,8 +27,9 @@ import { MoneyError, type SyncSql } from './sync-sql';
  *  instapay receipts personal fields scrubbed and marked so the screenshots are deleted (the ids come back for the R2 delete)
  *  wallet            the ledger is a FINANCIAL record: kept, free-text notes nulled, a remaining balance written off with an
  *                    `expire` entry (never deleted); loyalty points / transactions are deleted
- *  CRM row           scrubbed, not deleted (analytics survive), ONLY when exactly one row matches the e-mail and exactly one
- *                    the phone: an ambiguous match scrubs nothing and says so (another data subject's record is never destroyed)
+ *  CRM row           scrubbed, not deleted (analytics survive): the linked row, and a row that alone matches a PROVEN e-mail or
+ *                    phone. Several matches, or a match on an unproven contact, scrub nothing and the result asks for a review
+ *                    (another data subject's record is never destroyed)
  *  campaign mail     a recipient row SENT inside the send-cap window is anonymised (tombstone address, every link cleared), so
  *                    the store's 24h cap keeps counting it; every other row of the address is deleted. Erasure must never
  *                    hand a store its send cap back.
@@ -69,6 +71,16 @@ export function finalizeErasure(
   };
 }
 
+/** Order / return states that are still in flight: closing the account under them would orphan a delivery or a refund. */
+const OPEN_ORDER_STATUSES = [
+  'pending',
+  'awaiting_payment_confirmation',
+  'confirmed',
+  'processing',
+  'shipped',
+] as const;
+const OPEN_RETURN_STATUSES = ['pending', 'approved', 'shipped', 'received', 'inspecting'] as const;
+
 export const ANONYMIZED_ADDRESS = '{"anonymized":true}';
 
 export interface EraseShopperInput {
@@ -78,6 +90,8 @@ export interface EraseShopperInput {
   role: string;
   email: string | null;
   phone: string | null;
+  /** The account proved this e-mail. Unset = not proven: it then selects no other record. */
+  emailVerified?: boolean;
   /** SMS consent phone key of the profile phone (`smsConsentPhoneKey`), computed by the Worker. */
   smsPhoneKey: string | null;
   /** The buyer key of the profile phone, ONLY when that phone is proven to be this account's (WA-CONSENT-PROOF-1). */
@@ -85,6 +99,11 @@ export interface EraseShopperInput {
   actorId: string;
   /** Send-cap window in ms (`SEND_CAP_WINDOW_MS`). */
   capWindowMs: number;
+  /**
+   * Self-service closure only: refuse (409, before anything is written) while the shopper has an order still moving or a return
+   * not yet settled. Off for the retention cron and the merchant route, which erase an account regardless.
+   */
+  refuseOpen?: boolean;
   now?: number;
 }
 
@@ -130,6 +149,37 @@ export function eraseShopper(db: SyncSql, a: EraseShopperInput): EraseShopperRes
     walletNotesScrubbed: false,
   };
   return db.transactionSync(() => {
+    // -1. expected refusals, decided BEFORE the ledger or any other write (a refusal leaves nothing behind)
+    if (a.refuseOpen) {
+      // A replay (ledger row exists) counts only activity AFTER the closure began: returns keep customer_id through the erase, so a
+      // pre-closure open return must not block the sweep forever. The first closure (no ledger row) refuses on everything.
+      const hasLedger =
+        db.all(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'erasure_ledger'`, [])
+          .length > 0;
+      const since = Number(
+        (hasLedger
+          ? db.all('SELECT created_at FROM erasure_ledger WHERE user_id = ? AND store_id = ?', [
+              userId,
+              storeId,
+            ])[0]?.created_at
+          : undefined) ?? -1
+      );
+      const n = (sql: string) => Number(db.all(sql, [storeId, userId, since])[0]?.n ?? 0);
+      if (
+        n(`SELECT COUNT(*) AS n FROM orders WHERE store_id = ? AND customer_id = ? AND created_at > ?
+             AND status IN (${OPEN_ORDER_STATUSES.map(x => `'${x}'`).join(',')})`) > 0
+      )
+        throw new MoneyError('ACCOUNT_HAS_OPEN_ORDERS', 'shopper has an open order', 409);
+      if (
+        n(`SELECT COUNT(*) AS n FROM returns WHERE store_id = ? AND customer_id = ? AND created_at > ?
+             AND status IN (${OPEN_RETURN_STATUSES.map(x => `'${x}'`).join(',')})`) > 0
+      )
+        throw new MoneyError(
+          'ACCOUNT_HAS_OPEN_RETURN',
+          'shopper has an open return or refund',
+          409
+        );
+    }
     // 0. the erasure scope, saved BEFORE any destructive step. A replay MERGES the saved scope with a fresh read (an order
     //    placed, a receipt filed between the attempts is still erased); the merged scope is saved again. Only ids and
     //    hashes are kept, and only what a resume needs: order ids, their buyer-key hashes, the earliest order day, receipt ids.
@@ -182,6 +232,62 @@ export function eraseShopper(db: SyncSql, a: EraseShopperInput): EraseShopperRes
     out.provenBuyerKey = scope.provenBuyerKey;
     const orderIds = scope.orderIds;
     const provenKey = scope.provenBuyerKey;
+
+    // 1. the assistant's change cards, FIRST: the steps below cut the links they are found by (ids; e-mail and phone only where a tool takes them; never a name)
+    ensureSmartLayerSchema(db);
+    const linked = (sql: string, ...p: unknown[]): string[] =>
+      db.all(sql, [storeId, ...p]).map(r => String(r.id));
+    // Who is this in the merchant's CRM? Resolved ONCE, for the cards here and the scrub in step 8: the linked row, and a single-row match on an e-mail or phone
+    // PROVEN to be theirs. A typed, unproven one can be another customer's. The phone proof is the CURRENT one, never the key saved by an earlier attempt.
+    const email1 = a.emailVerified ? a.email : null;
+    const phone1 = a.provenBuyerKey ? a.phone : null;
+    const crmIds = new Set(
+      linked('SELECT id FROM customers WHERE store_id = ? AND user_id = ?', userId)
+    );
+    for (const same of [
+      email1
+        ? linked('SELECT id FROM customers WHERE store_id = ? AND lower(email) = lower(?)', email1)
+        : [],
+      phone1 ? linked('SELECT id FROM customers WHERE store_id = ? AND phone = ?', phone1) : [],
+    ]) {
+      if (same.length === 1) crmIds.add(same[0]!);
+      else if (same.length > 1) out.crmAmbiguous = true;
+    }
+    // A record found only by an UNPROVEN contact is never changed (it can be another customer's). The result says that a record with the same contact needs review.
+    for (const same of [
+      a.email && !email1
+        ? linked('SELECT id FROM customers WHERE store_id = ? AND lower(email) = lower(?)', a.email)
+        : [],
+      a.phone && !phone1
+        ? linked('SELECT id FROM customers WHERE store_id = ? AND phone = ?', a.phone)
+        : [],
+    ])
+      if (same.some(id => !crmIds.has(id))) out.crmAmbiguous = true;
+    const inOrders = JSON.stringify(orderIds);
+    redactCards(db, {
+      ids: [
+        userId,
+        ...crmIds,
+        ...orderIds,
+        ...linked('SELECT id FROM reviews WHERE store_id = ? AND customer_id = ?', userId),
+        ...linked('SELECT id FROM returns WHERE store_id = ? AND customer_id = ?', userId),
+        ...linked(
+          'SELECT id FROM instapay_order_receipts WHERE store_id = ? AND order_id IN (SELECT value FROM json_each(?))',
+          inOrders
+        ),
+        ...linked(
+          `SELECT id FROM backorder_lines WHERE store_id = ? AND order_item_id IN
+             (SELECT i.id FROM order_items i WHERE i.order_id IN (SELECT value FROM json_each(?)))`,
+          inOrders
+        ),
+        ...linked(
+          'SELECT id FROM wholesale_applications WHERE store_id = ? AND user_id = ?',
+          userId
+        ),
+      ],
+      emails: [email1 ?? ''],
+      phones: [phone1 ?? ''],
+    });
 
     // 2. webhook delivery log (Ruling WH-7): the shopper's contact data leaves the stored payloads
     const email = a.email?.trim().toLowerCase() || null;
@@ -304,35 +410,18 @@ export function eraseShopper(db: SyncSql, a: EraseShopperInput): EraseShopperRes
       if (!r.replayed) out.walletForfeited += w.balance as number;
     }
 
-    // 8. merchant CRM copy: a single-row match on each identifier, or nothing
-    if (a.email || a.phone) {
-      out.crmChecked = true;
-      const ids = new Set<string>();
-      if (a.email) {
-        const rows = db.all(
-          'SELECT id FROM customers WHERE store_id = ? AND lower(email) = lower(?)',
-          [storeId, a.email]
-        );
-        if (rows.length === 1) ids.add(rows[0].id as string);
-        else if (rows.length > 1) out.crmAmbiguous = true;
-      }
-      if (a.phone) {
-        const rows = db.all('SELECT id FROM customers WHERE store_id = ? AND phone = ?', [
-          storeId,
-          a.phone,
-        ]);
-        if (rows.length === 1) ids.add(rows[0].id as string);
-        else if (rows.length > 1) out.crmAmbiguous = true;
-      }
+    // 8. merchant CRM copy: the rows resolved in step 1
+    out.crmChecked = !!(a.email || a.phone);
+    if (crmIds.size > 0 || email1 || phone1) {
+      const ids = crmIds;
       // The assistant's masked journal may name this person (a customer list it read for the merchant): those rows go with them, BEFORE the names are overwritten.
-      ensureSmartLayerSchema(db);
       // Identifying terms only: the id, e-mail, phone and the FULL name (both parts present). A first name alone also belongs to other shoppers.
       const fullName = (c: Record<string, unknown>): string[] => {
         const f = String(c.first_name ?? '').trim();
         const l = String(c.last_name ?? '').trim();
         return f && l ? [`${f} ${l}`, `${l} ${f}`] : [];
       };
-      const terms: string[] = [a.email ?? '', a.phone ?? ''];
+      const terms: string[] = [email1 ?? '', phone1 ?? ''];
       for (const id of ids) {
         const c = db.all(
           'SELECT first_name, last_name, email, phone FROM customers WHERE id = ? AND store_id = ?',

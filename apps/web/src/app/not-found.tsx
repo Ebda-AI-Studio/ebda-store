@@ -2,6 +2,7 @@ import { headers } from 'next/headers';
 import { UnknownHostNotFound } from '../components/UnknownHostNotFound';
 import { StoreNotFound } from '../components/StoreNotFound';
 import { getStore } from '../lib/store-resolver';
+import WholesaleProductFallback from './products/[slug]/WholesaleProductFallback';
 import { notFoundKind, signupSlugForHost, unknownHostLinks } from '../lib/unknown-store-page';
 
 /**
@@ -22,7 +23,13 @@ export default async function NotFound() {
   const store = await getStore();
 
   if (notFoundKind(storeDomain, store) === 'store') {
-    return <StoreNotFound store={store} />;
+    // The wholesale buyer's product page lives behind a product 404 (see WholesaleProductFallback); it only acts on a
+    // `/products/<slug>` URL of a signed-in shopper, so every other 404 renders StoreNotFound unchanged.
+    return (
+      <WholesaleProductFallback>
+        <StoreNotFound store={store} />
+      </WholesaleProductFallback>
+    );
   }
 
   // `<slug>.ebda.app` with no live store: offer that name (never any other store's).

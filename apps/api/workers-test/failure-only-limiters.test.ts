@@ -66,7 +66,6 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
-  'customer_auth_cutover.__all',
 ];
 const EMAIL = 'nat-shopper@exit-test.invalid';
 const PW = 'Passw0rd!xyz';
@@ -156,6 +155,7 @@ const COUNTED_ON_ANY_STORE = [
   'POST /public/orders/:id/verify-payment',
   'POST /public/orders/quote',
   'POST /public/pricing/resolve',
+  'POST /public/returns/guest',
   'POST /public/reviews/submit',
   'POST /public/sms-consent/unsubscribe',
   'POST /public/wholesale/apply',

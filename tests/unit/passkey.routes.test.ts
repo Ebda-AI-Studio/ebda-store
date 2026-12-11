@@ -91,6 +91,8 @@ vi.mock('@api/middleware/auth', async importOriginal => {
 });
 const pass = (_q: any, _s: any, n: any) => n();
 vi.mock('@api/middleware/security', () => ({
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
+  adminReadLimiter: (_q: any, _s: any, n: any) => n(),
   authLimiter: pass,
   authIpFailureLimiter: pass,
   authIpAllLimiter: pass,
@@ -100,6 +102,7 @@ vi.mock('@api/middleware/security', () => ({
   authEmailAddressLimiter: pass,
   verifyEmailLimiter: pass,
   writeLimiter: pass,
+  adminReadLimiter: pass,
   passkeyBeginLimiter: pass,
   passkeyFinishLimiter: pass,
   passkeyStepUpLimiter: pass,
@@ -354,6 +357,24 @@ describe('passkey routes', () => {
     expect((await post('/register/begin').send({})).status).toBe(200);
     h.caller.jti = 'sess-unrelated';
     expect((await post('/register/begin').send({})).body.error.code).toBe('STEP_UP_REQUIRED');
+  });
+
+  it.each([
+    ['the page language is handed to the sign-in', 'ar', 'ar'],
+    ['an invalid language is ignored, the sign-in still works', 'fr', undefined],
+    ['no language is none', undefined, undefined],
+  ])('%s', async (_n, sent, expected) => {
+    const { PasskeyService } = await import('@api/services/passkey.service');
+    const spy = vi.spyOn(PasskeyService, 'finishAuthentication');
+    const { credential } = await enrolOverHttp();
+    const begin = await post('/authenticate/begin').send({});
+    const fin = await post('/authenticate/finish').send({
+      response: assert(credential, begin.body.data, ADMIN),
+      ...(sent ? { language: sent } : {}),
+    });
+    expect(fin.status).toBe(200);
+    expect(spy.mock.calls[0]![3]).toMatchObject({ language: expected });
+    spy.mockRestore();
   });
 
   describe('origin binding on the authenticated endpoints (review M4)', () => {

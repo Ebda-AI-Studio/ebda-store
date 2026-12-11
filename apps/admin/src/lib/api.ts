@@ -30,9 +30,24 @@ import {
   isPlanGateError,
 } from './route-feature-gates';
 import { registerPlanGate } from './plan-gate-registry';
+import {
+  isAccountRefused,
+  isClearSessionRefusal,
+  isNotLastAccount,
+  PENDING_LOGOUT_KEY,
+  readMe,
+  renewalOutcome,
+  renewInTurn,
+  requestsOfThisPage,
+  sendPendingLogout,
+  startLogout,
+} from '@ebda/ui/session-watch';
 import { AccountsError, accountsLogout, accountsToken, establishApiSession } from './accounts';
 import { armProactiveRefresh, disarmProactiveRefresh, grantExpiryMs } from './proactive-refresh';
+import { FOCUS_MODE_STORAGE_KEY } from './focus-mode-key';
 import { handleSessionEnded } from './session-ended';
+import { bodyIsResendable, requestStepUp } from './step-up';
+import { isImpersonationSession, tokenSubject } from './token-claims';
 
 export interface ApiResponse<T = unknown> {
   success: boolean;
@@ -202,11 +217,14 @@ function claimSessionProbe(): boolean {
 }
 
 let lastGrant: { token: string; expiresAt: number } | null = null;
+/** Whose session this page is signed in as (the `sub` of the grant it signed in with): a refresh may never switch it. */
+let signedInSubject: string | null = null;
 
 /** Remember the newest grant and schedule the next renewal ~60 s before it expires (P0 logout audit). */
 export function rememberGrant(grant: { access_token: string; expires_at?: number }): void {
   const expiresAt = grantExpiryMs(grant);
   lastGrant = { token: grant.access_token, expiresAt };
+  signedInSubject = tokenSubject(grant.access_token) ?? signedInSubject;
   if (typeof window !== 'undefined') {
     armProactiveRefresh(expiresAt, { refresh: () => refreshAccessToken() });
   }
@@ -218,6 +236,13 @@ export async function getFreshAccessToken(minTtlMs = 60_000): Promise<string | n
   return refreshAccessToken();
 }
 
+/** Told when a request or a renewal got no clear answer, so AuthProvider can check the session while a page is open. */
+let sessionDoubtListener: (() => void) | null = null;
+
+export function setSessionDoubtListener(listener: (() => void) | null): void {
+  sessionDoubtListener = listener;
+}
+
 export function refreshAccessToken(): Promise<string | null> {
   if (refreshInFlight) return refreshInFlight;
 
@@ -227,11 +252,23 @@ export function refreshAccessToken(): Promise<string | null> {
     // Store token with its own HttpOnly cookie, then exchange the token for the Store API's cookie. Nothing credential-like
     // is kept in JS. (The evidence / per-tab-probe gate for anonymous visitors (#2163) stays in the callers, as before.)
     try {
-      const grant = await accountsToken();
-      await establishApiSession(grant.access_token);
-      markSessionEvidence();
-      rememberGrant(grant);
-      return grant.access_token;
+      // Both steps in one turn: no sign-in of this browser can come in between, and no answer of this renewal after it.
+      const grant = await renewInTurn({
+        token: signal => accountsToken(signal),
+        // The identity cookie is shared by every tab: if it now belongs to a DIFFERENT account than this page signed in as, never
+        // re-establish the Store session for it (the UI would show one person and act as another). Visible session end instead.
+        isMine: token => {
+          if (!signedInSubject || tokenSubject(token) === signedInSubject) return true;
+          handleSessionEnded();
+          return false;
+        },
+        exchange: (token, signal) => establishApiSession(token, signal),
+        done: fresh => {
+          markSessionEvidence();
+          rememberGrant(fresh);
+        },
+      });
+      return grant ? grant.access_token : null;
     } catch (error) {
       if (error instanceof AccountsError) {
         // 401 NO_SESSION: the session is gone for good (password changed, signed out elsewhere). Say so and leave once,
@@ -241,12 +278,12 @@ export function refreshAccessToken(): Promise<string | null> {
           if (lastGrant) handleSessionEnded();
           return null;
         }
-        // A throttle or a server outage is not "signed out": it must reach the caller or the credential-clear fires anyway.
-        if (error.status === 429 || error.status >= 500) throw new RefreshThrottledError();
-        // Any other refusal means there is no session to keep.
-        return null;
+        // Any other clear refusal means there is no session to keep.
+        if (isClearSessionRefusal(error.status, error.code)) return null;
       }
-      // Not an answer from the service at all (offline, DNS, aborted fetch): transient, never a sign-out.
+      // A throttle, an outage or no answer at all (offline, DNS, aborted fetch) is not "signed out": it must reach the caller
+      // or the credential-clear fires anyway.
+      sessionDoubtListener?.();
       throw new RefreshThrottledError();
     }
   })().finally(() => {
@@ -254,6 +291,31 @@ export function refreshAccessToken(): Promise<string | null> {
   });
 
   return refreshInFlight;
+}
+
+/** After a change at the identity service: bring the Store profile up to date with a renewal that starts after the change. */
+export async function renewStoreSession(): Promise<void> {
+  await refreshInFlight?.catch(() => undefined);
+  await refreshAccessToken().catch(() => undefined);
+}
+
+/** Another account signed in: drop the token and the timer of this page. What is stored belongs to the other person now. */
+export function dropPageSession(): void {
+  bumpSessionGeneration();
+  disarmProactiveRefresh();
+  lastGrant = null;
+  signedInSubject = null;
+}
+
+/** Remove what this browser keeps for the person before, so the next one does not inherit it. */
+export function forgetPerson(): void {
+  forgetAssistant();
+  try {
+    for (const key of ['csrfToken', 'selectedStoreId', FOCUS_MODE_STORAGE_KEY])
+      localStorage.removeItem(key);
+  } catch {
+    /* storage unavailable: nothing was kept */
+  }
 }
 
 /**
@@ -268,11 +330,15 @@ export type RefreshOutcome = 'refreshed' | 'rejected' | 'throttled';
 
 /** Run a refresh and name what it proved. */
 export async function refreshSession(): Promise<RefreshOutcome> {
+  return renewalOutcome(refreshAccessToken());
+}
+
+function forgetAssistant(): void {
   try {
-    return (await refreshAccessToken()) !== null ? 'refreshed' : 'rejected';
-  } catch (error) {
-    if (error instanceof RefreshThrottledError) return 'throttled';
-    return 'rejected';
+    for (const k of Object.keys(sessionStorage))
+      if (k.startsWith('assistant.conversation.')) sessionStorage.removeItem(k);
+  } catch {
+    /* storage unavailable: nothing was kept */
   }
 }
 
@@ -288,6 +354,7 @@ export function clearStoredSession(): void {
   if (typeof window === 'undefined') return;
   disarmProactiveRefresh();
   lastGrant = null;
+  signedInSubject = null;
   localStorage.removeItem('accessToken');
   localStorage.removeItem('refreshToken');
   // The session is over: nothing is left to refresh, so the next anonymous
@@ -296,12 +363,7 @@ export function clearStoredSession(): void {
   localStorage.removeItem(SESSION_MARKER_KEY);
   localStorage.removeItem('csrfToken');
   // The assistant's conversation ids belong to the person who is leaving (a shared shop computer: the next sign-in must not inherit them).
-  try {
-    for (const k of Object.keys(sessionStorage))
-      if (k.startsWith('assistant.conversation.')) sessionStorage.removeItem(k);
-  } catch {
-    /* storage unavailable: nothing was kept */
-  }
+  forgetAssistant();
   if (typeof document !== 'undefined') {
     for (const c of sessionHintCookieClears()) document.cookie = c;
   }
@@ -334,9 +396,9 @@ export function clearStoredSession(): void {
  * outcome, so once the window turns over the user signs back in without a
  * password — on the next full page load of a protected route, or now also on
  * /login itself (previously a dead end; see #1814 and the login page's
- * already-signed-in redirect). Making this automatic without any reload —
- * re-checking on focus or `visibilitychange` — is the more durable fix and is
- * deliberately still not in this PR; see Ruling P2-B2-7.
+ * already-signed-in redirect). No reload is needed for it: while the answer stays
+ * unknown, AuthProvider keeps asking with growing pauses (`useSessionWatch`) and
+ * never routes to /login for it.
  */
 export const THROTTLE_RETRY_DELAYS_MS = [1_500] as const;
 
@@ -390,6 +452,10 @@ export interface SessionCheckOptions {
   /** The caller's own staleness signal (e.g. "a newer check has started").
    *  Combined with the session generation. */
   isCurrent?: () => boolean;
+  /** One renewal at most: the caller (the session watch) has its own pauses. */
+  once?: boolean;
+  /** False = only read who is signed in (the retries on /login): nothing is renewed and nothing stored is removed. */
+  mayRenew?: boolean;
 }
 
 /**
@@ -408,8 +474,6 @@ export interface SessionCheckOptions {
  * cookie path, where the server reads the cookie) — the same value that was
  * already in localStorage a moment earlier.
  */
-const PENDING_LOGOUT_KEY = 'pendingLogout';
-
 export function isLogoutPending(): boolean {
   return typeof window !== 'undefined' && localStorage.getItem(PENDING_LOGOUT_KEY) !== null;
 }
@@ -417,31 +481,6 @@ export function isLogoutPending(): boolean {
 export function clearPendingLogout(): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(PENDING_LOGOUT_KEY);
-}
-
-async function postLogout(apiUrl: string, refreshToken: string | null): Promise<boolean> {
-  // BOTH ends must confirm: the identity service (revokes the session for every Ebda product) and the Store API (clears its
-  // cookie). A logout that reached only one is "pending" and is re-sent.
-  const results = await Promise.all([
-    accountsLogout().then(
-      () => true,
-      () => false
-    ),
-    (async () => {
-      try {
-        const res = await fetch(`${apiUrl}/auth/logout`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken }),
-        });
-        return res.ok;
-      } catch {
-        return false;
-      }
-    })(),
-  ]);
-  return results.every(Boolean);
 }
 
 /**
@@ -452,37 +491,7 @@ async function postLogout(apiUrl: string, refreshToken: string | null): Promise<
  */
 export async function performLogout(apiUrl: string, refreshToken: string | null): Promise<boolean> {
   bumpSessionGeneration();
-  if (typeof window !== 'undefined') localStorage.setItem(PENDING_LOGOUT_KEY, refreshToken ?? '');
-  const confirmed = await postLogout(apiUrl, refreshToken);
-  if (confirmed) clearPendingLogout();
-  return confirmed;
-}
-
-async function retryPendingLogout(apiUrl: string): Promise<void> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem(PENDING_LOGOUT_KEY) : null;
-  if (await postLogout(apiUrl, token || null)) clearPendingLogout();
-}
-
-/**
- * A 404 on `/auth/me` that our API itself sent (`{ error: { code: 'NOT_FOUND' } }`):
- * the authenticated user no longer exists (#2283). Any other 404 — an edge or
- * platform page with no API envelope — says nothing about the identity.
- */
-async function isAccountGone(res: Response): Promise<boolean> {
-  if (res.status !== 404) return false;
-  try {
-    const body = (await res.json()) as { error?: { code?: unknown } } | null;
-    return body?.error?.code === 'NOT_FOUND';
-  } catch {
-    return false;
-  }
-}
-
-async function fetchMe(apiUrl: string): Promise<Response> {
-  const accessToken = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
-  const headers: Record<string, string> = {};
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-  return fetch(`${apiUrl}/auth/me`, { credentials: 'include', headers });
+  return startLogout(apiUrl, refreshToken, signal => accountsLogout(undefined, signal));
 }
 
 /**
@@ -507,16 +516,17 @@ export async function checkSession(
     generation !== sessionGeneration || (options.isCurrent ? !options.isCurrent() : false);
 
   if (isLogoutPending()) {
-    await retryPendingLogout(apiUrl);
+    await sendPendingLogout(apiUrl, signal => accountsLogout(undefined, signal));
     return stale() ? { status: 'superseded' } : { status: 'signed-out' };
   }
 
-  const first = await fetchMe(apiUrl);
+  const first = await readMe(apiUrl);
   if (stale()) return { status: 'superseded' };
-  if (first.ok) {
-    const data = await first.json();
+  // The Store cookie is not the one of the last sign-in in this browser: the identity service decides who it is.
+  const isLeftover = first.user !== null && isNotLastAccount(first.user);
+  if (first.user && !isLeftover) {
     markSessionEvidence();
-    return { status: 'authenticated', user: data.data.user };
+    return { status: 'authenticated', user: first.user };
   }
   // No session was ever here: nothing to wait out and nothing to refresh, so
   // neither the mount ladder nor a credential-less /auth/refresh runs (#2163).
@@ -527,25 +537,26 @@ export async function checkSession(
   // gone — a definitive answer about the identity, not an outage (#2283).
   // Nothing is left to refresh, so the session ends here. A mis-routed 404
   // from the edge carries no API error body and stays `unavailable`.
-  if (await isAccountGone(first)) {
+  // A 403 with our own error body (the account may not be used) is as definitive.
+  if (isAccountRefused(first)) {
     clearStoredSession();
     return { status: 'signed-out' };
   }
-  if (first.status !== 401) return { status: 'unavailable' };
+  if (first.status !== 401 && !isLeftover) return { status: 'unavailable' };
+  if (options.mayRenew === false) return { status: 'signed-out' };
   if (!hasSessionEvidence() && !claimSessionProbe()) return { status: 'signed-out' };
 
-  const outcome = await refreshSessionWaitingOutThrottle();
+  const outcome = await (options.once ? refreshSession() : refreshSessionWaitingOutThrottle());
   if (stale()) return { status: 'superseded' };
   if (outcome === 'refreshed') {
-    const retry = await fetchMe(apiUrl);
+    const retry = await readMe(apiUrl);
     if (stale()) return { status: 'superseded' };
-    if (retry.ok) {
-      const data = await retry.json();
+    if (retry.user) {
       markSessionEvidence();
-      return { status: 'authenticated', user: data.data.user };
+      return { status: 'authenticated', user: retry.user };
     }
     if (retry.status === 429) return { status: 'throttled' };
-    if (retry.status !== 401 && !(await isAccountGone(retry))) return { status: 'unavailable' };
+    if (retry.status !== 401 && !isAccountRefused(retry)) return { status: 'unavailable' };
     clearStoredSession();
     return { status: 'signed-out' };
   }
@@ -568,10 +579,10 @@ export async function checkSession(
  *
  * `isLoading` stays true across this whole call (see `auth.tsx`'s
  * `checkAuth`), so the redirect-to-/login effect cannot fire mid-retry. If
- * every attempt is still throttled after the budget, the caller falls back to
- * the pre-existing behaviour: land on /login with the credential intact —
- * where a full reload now actually re-checks instead of being a dead end
- * (#1814), rather than this loop growing to cover the full 15-minute window.
+ * every attempt is still throttled after the budget, the caller keeps the
+ * session as "unknown" and goes on with the session watch (growing pauses, one
+ * tab at a time) instead of landing on /login, rather than this loop growing to
+ * cover the full 15-minute window.
  */
 export const MOUNT_RETRY_DELAYS_MS = [5_000, 5_000, 5_000] as const;
 
@@ -601,7 +612,71 @@ export async function checkSessionWithMountRetries(
  * Authentication is handled automatically via the HTTP-only cookie sent
  * by the browser when `credentials: 'include'` is set.
  */
+/** Fired after a successful write to a store resource: "needs attention" refetches so a fixed issue clears its badge at once. */
+export const ATTENTION_REFRESH_EVENT = 'ebda:attention-refresh';
+
 export async function apiRequest<T = unknown>(
+  endpoint: string,
+  options: RequestInit & { quietUpsell?: boolean } = {}
+): Promise<{ data: T | null; error: ApiError | null }> {
+  const requests = requestsOfThisPage();
+  const startedAt = Date.now();
+  let result = await apiRequestInner<T>(endpoint, options);
+  // TEN-4 / Ruling STEP-UP-KEEP-SESSION-1: confirm in place (one shared prompt), then retry this request ONCE. Never a logout.
+  if (
+    typeof window !== 'undefined' &&
+    result.error?.code === 'STEP_UP_REQUIRED' &&
+    result.error.status === 403
+  ) {
+    // A support "view as" session has no auth_time, so the guarded routes always ask; the password they would ask for is the
+    // MERCHANT's. Never prompt: say it is unavailable while viewing as, and leave the session as it is.
+    if (isImpersonationSession()) {
+      return {
+        data: null,
+        error: {
+          code: 'IMPERSONATION_FORBIDDEN',
+          message: resolveErrorMessage({
+            code: 'IMPERSONATION_FORBIDDEN',
+            status: 403,
+            serverMessage: '',
+            locale: adminUiLocale(),
+          }),
+          status: 403,
+        },
+      };
+    }
+    const outcome = await requestStepUp(startedAt);
+    if (outcome === 'confirmed' && requests.mayAct()) {
+      result = bodyIsResendable(options.body)
+        ? await apiRequestInner<T>(endpoint, options)
+        : {
+            data: null,
+            error: {
+              code: 'STEP_UP_CONFIRMED_RETRY',
+              message: resolveErrorMessage({
+                code: 'STEP_UP_CONFIRMED_RETRY',
+                status: 403,
+                serverMessage: '',
+                locale: adminUiLocale(),
+              }),
+              status: 403,
+            },
+          };
+    }
+  }
+  const method = (options.method || 'GET').toUpperCase();
+  if (
+    method !== 'GET' &&
+    !result.error &&
+    typeof window !== 'undefined' &&
+    /\/stores\/|\/payment-settings\/|\/billing/.test(endpoint)
+  ) {
+    window.dispatchEvent(new Event(ATTENTION_REFRESH_EVENT));
+  }
+  return result;
+}
+
+async function apiRequestInner<T = unknown>(
   endpoint: string,
   options: RequestInit & {
     /** An optional widget call: a plan 402/403 must not open the upgrade dialog (the widget just hides). */
@@ -612,6 +687,7 @@ export async function apiRequest<T = unknown>(
 
   // Build the request headers fresh each call so a retry after a token
   // refresh picks up the new Bearer + CSRF token from localStorage.
+  const requests = requestsOfThisPage();
   const buildHeaders = (): Record<string, string> => {
     const method = (options.method || 'GET').toUpperCase();
     const csrfHeaders: Record<string, string> = {};
@@ -647,7 +723,7 @@ export async function apiRequest<T = unknown>(
   };
 
   try {
-    let response = await fetch(url, {
+    let response = await requests.send(url, {
       ...options,
       credentials: 'include',
       headers: buildHeaders(),
@@ -658,6 +734,7 @@ export async function apiRequest<T = unknown>(
     // retried ONCE. Skip /auth/ endpoints to avoid a refresh→401→refresh loop.
     if (
       response.status === 401 &&
+      requests.mayAct() &&
       !endpoint.startsWith('/auth/') &&
       typeof window !== 'undefined'
     ) {
@@ -673,7 +750,7 @@ export async function apiRequest<T = unknown>(
         if (!(error instanceof RefreshThrottledError)) throw error;
       }
       if (newToken) {
-        response = await fetch(url, {
+        response = await requests.send(url, {
           ...options,
           credentials: 'include',
           headers: buildHeaders(),
@@ -721,9 +798,10 @@ export async function apiRequest<T = unknown>(
       // only calls non-gated routes (/auth/me, /auth/mfa/*) so this can't loop.
       // The session was revoked server-side (password change, signed out elsewhere): end it visibly, once.
       if (typeof window !== 'undefined' && errCode === 'TOKEN_REVOKED') handleSessionEnded();
+      // TEN-4: STEP_UP_REQUIRED is handled by apiRequest (confirm in place, retry once); it never ends the session here.
       if (
         typeof window !== 'undefined' &&
-        errCode === 'MFA_SETUP_REQUIRED' &&
+        (errCode === 'MFA_SETUP_REQUIRED' || errCode === 'MFA_ENROLLMENT_REQUIRED') && // staff: AUTH-PASSKEY-1
         window.location.pathname !== '/account/security'
       ) {
         window.location.assign('/account/security');
@@ -792,6 +870,8 @@ export async function apiRequest<T = unknown>(
 
     return { data: data.data as T, error: null };
   } catch (error) {
+    // A request its own page cancelled says nothing about the connection.
+    if (!options.signal?.aborted) sessionDoubtListener?.();
     return {
       data: null,
       error: {
@@ -825,6 +905,7 @@ export async function apiFetch(endpoint: string, options: RequestInit = {}): Pro
   const method = (options.method || 'GET').toUpperCase();
 
   // Rebuilt for the retry so a refreshed Bearer/CSRF token is picked up.
+  const requests = requestsOfThisPage();
   const buildHeaders = (): Record<string, string> => {
     const csrfHeaders: Record<string, string> = {};
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
@@ -857,7 +938,7 @@ export async function apiFetch(endpoint: string, options: RequestInit = {}): Pro
     };
   };
 
-  let response = await fetch(url, {
+  let response = await requests.send(url, {
     ...options,
     credentials: 'include',
     headers: buildHeaders(),
@@ -865,7 +946,12 @@ export async function apiFetch(endpoint: string, options: RequestInit = {}): Pro
 
   // Same transparent refresh-on-401 as apiRequest — keeps file downloads /
   // invoice HTML working after the short-lived access token expires.
-  if (response.status === 401 && !endpoint.startsWith('/auth/') && typeof window !== 'undefined') {
+  if (
+    response.status === 401 &&
+    requests.mayAct() &&
+    !endpoint.startsWith('/auth/') &&
+    typeof window !== 'undefined'
+  ) {
     let newToken: string | null = null;
     try {
       newToken = await refreshAccessToken();
@@ -873,7 +959,7 @@ export async function apiFetch(endpoint: string, options: RequestInit = {}): Pro
       if (!(error instanceof RefreshThrottledError)) throw error;
     }
     if (newToken) {
-      response = await fetch(url, {
+      response = await requests.send(url, {
         ...options,
         credentials: 'include',
         headers: buildHeaders(),
@@ -1032,6 +1118,27 @@ export async function apiPatch<T = unknown>(endpoint: string, body?: unknown) {
  */
 export function adminUiLocale(): 'ar' | 'en' {
   return typeof document !== 'undefined' && document.documentElement.dir === 'rtl' ? 'ar' : 'en';
+}
+
+/**
+ * Per-field messages from a VALIDATION_ERROR's `details` (`{ field: string[] }`, plus the bilingual sentence keys
+ * which are skipped), so a form can show the error under the field instead of one generic line.
+ */
+export function fieldErrorsFrom(
+  details: Record<string, unknown> | undefined
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!details) return out;
+  const fields = Object.entries(details).filter(
+    ([k, v]) => k !== 'messageAr' && k !== 'messageEn' && Array.isArray(v)
+  );
+  // A single-field refusal that carries its own bilingual sentence (e.g. a wrong role) shows that sentence.
+  const bilingual = bilingualOrRaw('', details);
+  for (const [field, value] of fields) {
+    const first = (value as unknown[]).find((v): v is string => typeof v === 'string');
+    if (first) out[field] = fields.length === 1 && bilingual ? bilingual : first;
+  }
+  return out;
 }
 
 function bilingualOrRaw(message: string, details: Record<string, unknown> | undefined): string {

@@ -41,6 +41,8 @@ vi.mock('../../apps/web/src/lib/api', () => ({
   api: {
     get: (path: string) =>
       path === '/payments/config' ? ctx.payment() : Promise.resolve({ success: true, data: {} }),
+    // The cart's automatic-promotion preview (none here).
+    post: () => Promise.resolve({ success: true, data: { promotion: null } }),
   },
 }));
 vi.mock('../../apps/web/src/hooks/useTemplateComponents', () => ({
@@ -68,7 +70,6 @@ const surfaces = [
     'Dahab footer',
     () => <Footer branding={{ name: 'Shop' }} contact={{}} socials={{}} hidePoweredBy />,
   ],
-  ['Dahab summary', () => <OrderSummary subtotal={10000} total={10000} />],
 ] as const;
 const cod = {
   success: true,
@@ -168,3 +169,27 @@ for (const [name, Surface] of surfaces)
       expect(view.container.textContent).not.toContain('Card');
     });
   });
+
+// PAYMENT-LOGOS-ONCE-1: the Dahab order summary no longer draws the ways to pay (the cart row and the footer
+// placement above keep every protection); it must claim no method in any state, so the logos show once per page.
+describe('Dahab summary draws no payment methods', () => {
+  const NAMES = /Visa|Mastercard|Meeza|Fawry|InstaPay|Cash on Delivery|Card/;
+  it.each(['en', 'ar'])('draws none in %s, even when methods are configured', async language => {
+    ctx.language = language;
+    ctx.payment.mockResolvedValue({
+      success: true,
+      data: {
+        methods: { paymob: [{ code: 'meeza' }, { code: 'card' }] },
+        instapay: {},
+        cod: { displayName: 'Cash on Delivery', displayNameAr: 'الدفع عند الاستلام' },
+      },
+    });
+    const view = render(<OrderSummary subtotal={10000} total={10000} />);
+    await act(async () => {});
+    expect(view.container.textContent).not.toMatch(NAMES);
+    expect(view.container.textContent).not.toMatch(/ميزة|إنستاباي|الدفع عند الاستلام/);
+    expect(
+      view.container.querySelector('[aria-label="Ways to pay"], [aria-label="طرق الدفع"]')
+    ).toBeNull();
+  });
+});

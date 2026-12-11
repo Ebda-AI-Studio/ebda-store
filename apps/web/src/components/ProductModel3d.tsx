@@ -20,6 +20,8 @@ const ProductModelViewer = dynamic(() => import('@ebda/ui/model3d'), {
   loading: () => null,
 });
 
+export { Model3dViewport } from './Model3dViewport';
+
 type T = (en: string, ar: string) => string;
 
 export function Model3dToggle({

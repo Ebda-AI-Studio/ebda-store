@@ -1,4 +1,4 @@
-import { formatMoney, formatPrice, REGION } from '@ebda/shared';
+import { moneyInMessage } from '@ebda/shared';
 
 /**
  * HTML escape for safe interpolation of user-controlled strings in email templates.
@@ -17,20 +17,27 @@ export function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+/** Money in an email, in the ORDER's currency (issue 1705): the one customer-message formatter, shared with SMS and push. */
+export const emailMoney = moneyInMessage;
+
 /**
- * Money in an email, in the ORDER's currency (issue 1705). EGP keeps its
- * number-then-symbol layout (`450 ج.م` / `450 EGP`) with Western digits and no
- * zero fraction (`1,299.50` keeps its piastres) — Ruling NUMERALS-1; any other
- * currency goes through the shared `formatPrice` the storefront and admin use.
+ * A money amount as HTML for a printed document, with Arabic placement: the locale's symbol («ج.م», never
+ * "EGP" in Arabic) and, when `sign` is given, the sign isolated left-to-right WITH its number so an RTL
+ * paragraph cannot paint it after the digits ("20-"). Same rule as the storefront's `<SignedAmount>`:
+ * only the sign and the number are isolated; the currency keeps the position every unsigned price has.
+ * Escaped; safe to interpolate.
  */
-export function emailMoney(
+export function moneyHtml(
   minor: number,
   currency: string | null | undefined,
-  locale: 'en' | 'ar'
+  locale: 'en' | 'ar',
+  sign?: '\u2212'
 ): string {
-  const code = currency || REGION.currency;
-  if (code === REGION.currency) {
-    return `${formatMoney(minor, locale, { hideSymbol: true })} ${REGION.currencySymbol[locale]}`;
-  }
-  return formatPrice(minor, { currency: code });
+  const text = emailMoney(minor, currency, locale);
+  const m = /[0-9](?:[0-9.,]*[0-9])?/.exec(text);
+  if (!m) return `<span dir="ltr">${escapeHtml(text)}</span>`;
+  const before = escapeHtml(text.slice(0, m.index));
+  const after = escapeHtml(text.slice(m.index + m[0].length));
+  const num = `<bdi dir="ltr">${sign ?? ''}${escapeHtml(m[0])}</bdi>`;
+  return `<span style="white-space:nowrap">${before}${num}${after}</span>`;
 }

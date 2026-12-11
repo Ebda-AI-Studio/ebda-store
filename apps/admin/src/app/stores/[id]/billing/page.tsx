@@ -19,18 +19,27 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { Badge, Select, useToast } from '@ebda/ui';
-import { billingDisplayStatus, trialDaysLeft } from '@/lib/billing-state';
+import { OrderStatusBadge } from '@/components/OrderStatusBadge';
+import { limitLevel, limitPct } from '@/lib/plan-limits';
+import { billingDisplayStatus, showPeriodEnd, trialDaysLeft } from '@/lib/billing-state';
 import { Button } from '@/components/ui/Button';
-import { formatMoney, type PlanLimits, withNumerals } from '@ebda/shared';
+import {
+  formatMoney,
+  type PlanLimits,
+  trialEndText,
+  unpaidRenewalText,
+  withNumerals,
+} from '@ebda/shared';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { apiGet, apiPost, apiPut } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
 import { useT } from '../../../../i18n/useT';
 import { useConfirm } from '@/hooks/useConfirm';
 import { DataTable } from '@/components/mobile/DataTable';
+import { ProviderLogo } from '@/components/ProviderLogo';
 import { InstapayPanel } from '../../../../components/billing/InstapayPanel';
 import { SupportLink } from '../../../../components/billing/SupportLink';
 import { InstapayReceiptForm } from '../../../../components/instapay/InstapayReceiptForm';
@@ -38,10 +47,16 @@ import {
   cardLabel,
   fmtDate as fmtBillingDate,
   planLabel,
+  trialEndMethod,
 } from '../../../../components/billing/format';
 import { EbdaBillingReceipt } from '../../../../components/billing/EbdaBillingReceipt';
 import { pickReceiptCharge } from '../../../../components/billing/receipt-charge';
-import { billingNotice, noticeText } from '../../../../components/billing/notice';
+import {
+  billingNotice,
+  isReceiptNotice,
+  isRenewalOnly,
+  noticeText,
+} from '../../../../components/billing/notice';
 import { startCardSetup, useCardReturn } from '../../../../components/billing/useCardReturn';
 import type {
   BillingInfo,
@@ -89,6 +104,8 @@ interface BillingData {
 
 /** `POST /billing/instapay-plan`: what to transfer for the plan just picked. */
 interface InstapayQuote {
+  notDue?: boolean;
+  mobile?: string | null;
   handle: string | null;
   qrUrl?: string | null;
   reference: string | null;
@@ -130,10 +147,9 @@ function UsageBar({
   unlimitedLabel: string;
   usedOfLabel: string;
 }) {
-  const pct =
-    limit === null ? 0 : limit === 0 ? 100 : Math.min(100, Math.round((used / limit) * 100));
-  const tone =
-    limit !== null && used > limit ? 'bg-destructive' : pct >= 80 ? 'bg-warning' : 'bg-primary';
+  const pct = limitPct(used, limit);
+  const level = limit === null ? 'ok' : limitLevel(used, limit);
+  const tone = level === 'full' ? 'bg-destructive' : level === 'warn' ? 'bg-warning' : 'bg-primary';
   return (
     <div>
       <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
@@ -188,6 +204,7 @@ export default function StoreBillingPage() {
   const [quote, setQuote] = useState<InstapayQuote | null>(null);
   const [cardUnavailable, setCardUnavailable] = useState(false);
   const [goLiveError, setGoLiveError] = useState('');
+  const [goLiveNeedsDelivery, setGoLiveNeedsDelivery] = useState(false);
   const [highlightPlan, setHighlightPlan] = useState<string | null>(null);
   const isSuperAdmin = user?.role === 'super_admin';
 
@@ -326,10 +343,45 @@ export default function StoreBillingPage() {
   async function switchPlan(planCode: string) {
     setBusy(planCode);
     try {
+      // Ruling G35-PRORATE-1: show what the change costs (the prorated difference) before anything is charged.
+      const { data: q, error: qe } = await apiGet<{
+        kind: 'upgrade' | 'downgrade' | 'same';
+        basis?: 'prorated' | 'full';
+        amountMinor: number;
+        remainingDays: number;
+        effectiveAt: string;
+      }>(
+        `/api/v1/stores/${storeId}/billing/change-plan/quote?planCode=${encodeURIComponent(planCode)}`
+      );
+      if (qe || !q) {
+        toastError(t('changeError'), qe?.message);
+        return;
+      }
+      const target = data?.availablePlans.find(p => p.code === planCode);
+      const chargesNow = q.kind === 'upgrade' && q.amountMinor > 0;
+      const ok = await askConfirm({
+        object: t('changePlanObject', { plan: target ? planName(target) : planCode }),
+        consequence: chargesNow
+          ? q.basis === 'full'
+            ? t('confirmUpgradeFull', {
+                amount: formatMoney(q.amountMinor, locale, { fixedDecimals: true }),
+              })
+            : t('confirmUpgradeProrated', {
+                amount: formatMoney(q.amountMinor, locale, { fixedDecimals: true }),
+                days: q.remainingDays,
+              })
+          : t('confirmChangeAtPeriodEnd', { date: fmtDate(q.effectiveAt) ?? '' }),
+        confirmLabel: chargesNow ? t('confirmUpgradeAction') : t('confirmChangeAction'),
+        tone: 'default',
+      });
+      if (!ok) return;
       const { data: d, error: e } = await apiPost<{
         mode: 'upgraded' | 'scheduled';
         status?: 'succeeded' | 'failed' | 'pending';
-      }>(`/api/v1/stores/${storeId}/billing/change-plan`, { planCode });
+      }>(`/api/v1/stores/${storeId}/billing/change-plan`, {
+        planCode,
+        expectedAmountMinor: chargesNow ? q.amountMinor : 0,
+      });
       if (e || !d) {
         toastError(t('changeError'), e?.message);
         return;
@@ -345,22 +397,36 @@ export default function StoreBillingPage() {
   }
 
   async function cancelPlan() {
+    const plan = data?.subscription;
+    const endsNow = plan?.status === 'past_due' || !plan?.currentPeriodEnd; // as cancelSubscription decides
     const ok = await askConfirm({
       object: t('cancelObject'),
-      consequence: t('confirmCancel'),
+      consequence: t(
+        data?.billing?.receiptReview?.keepsOpen
+          ? 'confirmCancelReceipt'
+          : endsNow
+            ? 'confirmCancelNow'
+            : 'confirmCancel'
+      ),
       confirmLabel: t('cancelAction'),
     });
     if (!ok) return;
     setBusy('cancel');
     try {
-      const { data: d, error: e } = await apiPost<{ mode: 'at_period_end' | 'immediate' }>(
-        `/api/v1/stores/${storeId}/billing/cancel`
-      );
+      const { data: d, error: e } = await apiPost<{
+        mode: 'at_period_end' | 'immediate' | 'after_receipt';
+      }>(`/api/v1/stores/${storeId}/billing/cancel`);
       if (e || !d) {
         toastError(t('changeError'), e?.message);
         return;
       }
-      toastSuccess(d.mode === 'immediate' ? t('canceledNowToast') : t('canceledToast'));
+      toastSuccess(
+        d.mode === 'immediate'
+          ? t('canceledNowToast')
+          : d.mode === 'after_receipt'
+            ? t('canceledAfterReceiptToast')
+            : t('canceledToast')
+      );
       await load();
     } finally {
       setBusy(null);
@@ -468,8 +534,11 @@ export default function StoreBillingPage() {
     try {
       const { error: err } = await apiPost(`/api/v1/onboarding/stores/${storeId}/go-live`);
       if (err) {
-        // 402s carry a localized message (payment method required, trial over, ...).
-        setGoLiveError(err.status === 402 && err.message ? err.message : t('goLive.failed'));
+        // 402s and the missing delivery price carry a localized message that says what to do.
+        const noDelivery = err.code === 'DELIVERY_PRICE_REQUIRED';
+        const says = err.status === 402 || noDelivery;
+        setGoLiveNeedsDelivery(noDelivery);
+        setGoLiveError(says && err.message ? err.message : t('goLive.failed'));
         return;
       }
       toastSuccess(t('goLive.done'));
@@ -497,32 +566,107 @@ export default function StoreBillingPage() {
   const planPrice = (p: PlanSummary) =>
     interval === 'yearly' ? p.priceYearlyMinor : p.priceMonthlyMinor;
 
+  // Clock read after mount (render stays deterministic); 0 = not yet known -> no renewal wording.
+  const [nowMs, setNowMs] = useState(0);
+  useEffect(() => setNowMs(Date.now()), []);
   const info = data?.billing;
+  // The plan cards open on the interval the store is on (a yearly store opens on Yearly), once: a later reload never undoes the
+  // merchant's own toggle. The "Current plan" badge follows the same pair (plan AND interval), see `isCurrent` below.
+  const currentInterval: 'monthly' | 'yearly' =
+    info?.billingInterval === 'yearly' ? 'yearly' : 'monthly';
+  const intervalSynced = useRef(false);
+  useEffect(() => {
+    if (intervalSynced.current || !info?.billingInterval) return;
+    intervalSynced.current = true;
+    setInterval(info.billingInterval === 'yearly' ? 'yearly' : 'monthly');
+  }, [info?.billingInterval]);
   const notice = billingNotice(info);
   const noticeCopy = info && notice ? noticeText(notice, info, tNotice, locale) : null;
-  const noticeUrgent = notice === 'unpaid' || notice === 'overdue' || notice === 'overStoreLimit';
+  const noticeUrgent =
+    notice === 'unpaid' ||
+    notice === 'receiptRejected' ||
+    notice === 'overdue' ||
+    notice === 'overStoreLimit';
+  // RECEIPT-KEEPS-SHOP-OPEN-1: the notice on top says it all, so the renewal section (a past due date, "pay to keep") is not
+  // shown beside it. While we check a receipt nothing asks for money again; after a rejection the transfer details come back.
+  const review = info?.receiptReview;
+  const receiptAnswer = isReceiptNotice(notice);
+  const receiptWaiting = receiptAnswer && (!!review?.keepsOpen || !!review?.opensAgain);
+  const checkingReceipt = receiptAnswer && !!review?.waiting;
+  // RECEIPT-THEN-CANCEL-1: a receipt sent after the cancellation makes the plan go on; say so before they send it.
+  const canceledPayHint = data?.subscription.cancelAtPeriodEnd && !review?.goesOn && (
+    <p className="text-sm" data-testid="canceled-pay-hint">
+      {tNotice('canceledPayHint')}
+    </p>
+  );
   const chosenPlan = data?.availablePlans.find(p => p.code === info?.pendingPlanCode);
   const chargePlan = data?.availablePlans.find(p => p.code === info?.nextCharge?.planCode);
   const instapay = info?.instapay;
   const instapayChosen = info?.billingMethod === 'instapay';
   // InstaPay-only deployment (BILLING_PROVIDER=none) or a store that pays by transfer: a payment is DUE, nothing is
   // charged automatically (Ruling BILLING-NONE-COPY-1).
-  const instapayDue = info?.cardBilling === false || instapayChosen;
+  // Renewal wording only while the next charge is still ahead: a charge already at/behind today with nothing paid is a
+  // payment awaited (#1042/#896: awaiting badge, no "renews on" date), whatever the 7-day notice window says.
+  const nextChargeAhead = !!info?.nextCharge && Date.parse(info.nextCharge.at) > nowMs;
+  const renewalOnly =
+    isRenewalOnly(data?.subscription.status, info, !!quote) &&
+    (nextChargeAhead || !info?.nextCharge);
+  const instapayLike = info?.cardBilling === false || instapayChosen;
+  const instapayDue = !renewalOnly && instapayLike;
+  // B2: "payment due" + "returns to free" only inside the reminder window; a long term says "renews on" until then.
+  const dueNow = instapayDue && info?.inRenewalWindow !== false;
+  // Instapay store whose term is outside the reminder window: "renews on", nothing due.
+  const renewsOnState = instapayLike && info?.inRenewalWindow === false;
   // QA-88: a payment is due and nothing is paid yet -> say so instead of "active".
   const displayStatus = data
-    ? billingDisplayStatus(data.subscription.status, !!info?.nextCharge && instapayDue)
+    ? billingDisplayStatus(data.subscription.status, !!info?.nextCharge && dueNow)
     : 'none';
   // What the merchant is shown to transfer: the plan just picked, else the stored quote.
   const payDetails = instapay && quote ? { ...instapay, ...quote } : instapay;
   const showCardControls =
     !cardUnavailable && (info?.trialCardMode === 'card_on_file' || !!info?.hasPaymentMethod);
   // Card payments exist only when the card mode is on or a card is already saved.
-  const cardPayments = info?.trialCardMode === 'card_on_file' || !!info?.hasPaymentMethod;
+  // With card billing switched off for the platform a saved card cannot be charged or switched (the API answers
+  // CARD_BILLING_DISABLED): no card plan buttons, the transfer route is the one offered.
+  const cardBillingOff = info?.cardBilling === false;
+  const cardPayments =
+    !cardBillingOff && (info?.trialCardMode === 'card_on_file' || !!info?.hasPaymentMethod);
   // InstaPay merchants: chose it, or have no card route. Plans are paid by transfer.
   const instapayPlans =
     !!instapay && (instapay.available || instapayChosen) && (instapayChosen || !cardPayments);
   // Beyond the owner's store allowance: paying on this store buys nothing.
   const payOnOtherStore = data?.payOnStore ?? null;
+  // "Keep my plan" undoes a cancellation or a scheduled switch. "Cancel" stays beside it while a receipt sent after the
+  // cancellation would make the plan go on: pressing it again is how the merchant takes that back.
+  const subStatus = data?.subscription.status ?? 'none';
+  const stopped = !!data?.subscription.cancelAtPeriodEnd;
+  const canChangeEnd = !payOnOtherStore && (!!info?.hasPaymentMethod || instapayChosen);
+  const canKeep =
+    canChangeEnd &&
+    (['active', 'trialing'].includes(subStatus)
+      ? stopped || !!info?.pendingPlanCode
+      : subStatus === 'past_due' && stopped);
+  const canCancel =
+    canChangeEnd &&
+    ['active', 'trialing', 'past_due'].includes(subStatus) &&
+    (!canKeep || (stopped && checkingReceipt && !!review?.goesOn));
+  // What happens if nothing is paid. An extra store follows its main store, and an overdue one has its own notice.
+  const status = data?.subscription.status;
+  const trialEnd = info?.trialEndsAt ?? data?.subscription.trialEndsAt;
+  let endOfTermText: string | null = null;
+  if (info && !payOnOtherStore) {
+    if (status === 'trialing' && trialEnd)
+      endOfTermText = trialEndText(
+        {
+          method: data?.subscription.cancelAtPeriodEnd ? 'cancelled' : trialEndMethod(info),
+          trialEndsAt: trialEnd,
+          receipt: review && { waiting: review.waiting, keepsOpen: review.keepsOpen },
+        },
+        locale
+      );
+    else if (status === 'active' && instapayChosen && dueNow && info.nextCharge)
+      endOfTermText = unpaidRenewalText(info.nextCharge.at, locale);
+  }
   const showPaymentMethod =
     !!info &&
     !payOnOtherStore &&
@@ -537,8 +681,17 @@ export default function StoreBillingPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')}>
+      <p className="mb-4 text-sm">
+        <Link
+          href={`/stores/${storeId}/billing/addons`}
+          className="font-medium underline"
+          data-testid="billing-addons-link"
+        >
+          {t('addonsLink')}
+        </Link>
+      </p>
       {error && (
-        <div className="rounded-xl border bg-card p-6 text-center">
+        <div className="rounded-md border bg-card p-6 text-center">
           <p className="text-sm text-destructive-ink">{t('loadError')}</p>
           <Button variant="link" size="sm" className="mt-3" type="button" onClick={load}>
             {tCommon('retry')}
@@ -551,7 +704,7 @@ export default function StoreBillingPage() {
           {payOnOtherStore && (
             <div
               role="alert"
-              className="rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm text-warning-ink"
+              className="rounded-md border border-warning/30 bg-warning/10 p-4 text-sm text-warning-ink"
             >
               <p className="font-semibold">
                 {t(data.payOnStoreIncluded ? 'payOnStoreIncludedTitle' : 'payOnStoreTitle')}
@@ -571,7 +724,7 @@ export default function StoreBillingPage() {
           {noticeCopy && (
             <div
               role={noticeUrgent ? 'alert' : 'status'}
-              className={`rounded-xl border p-4 text-sm ${
+              className={`rounded-md border p-4 text-sm ${
                 noticeUrgent
                   ? 'border-destructive/40 bg-destructive/10 text-destructive-ink'
                   : 'border-warning/30 bg-warning/10 text-warning-ink'
@@ -591,7 +744,7 @@ export default function StoreBillingPage() {
           )}
 
           {cardReturn.state !== 'idle' && (
-            <div role="status" className="rounded-xl border bg-card p-4 text-sm">
+            <div role="status" className="rounded-md border bg-card p-4 text-sm">
               {cardReturn.state === 'pending' && t('pay.returnPending')}
               {cardReturn.state === 'ok' && t('pay.returnOk')}
               {cardReturn.state === 'failed' && t('pay.returnFailed')}
@@ -619,13 +772,21 @@ export default function StoreBillingPage() {
           )}
 
           {data.storeStatus === 'inactive' && (
-            <section className="rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+            <section id="go-live" className="rounded-md border bg-card p-4 shadow-sm sm:p-6">
               <h2 className="mb-1 text-base font-semibold">{t('goLive.title')}</h2>
               <p className="mb-3 text-sm text-muted-foreground">{t('goLive.body')}</p>
               {goLiveError && (
-                <p role="alert" className="mb-3 text-sm text-destructive-ink">
-                  {goLiveError}
-                </p>
+                <div role="alert" className="mb-3 text-sm text-destructive-ink">
+                  <p>{goLiveError}</p>
+                  {goLiveNeedsDelivery && (
+                    <Link
+                      href={`/stores/${storeId}/shipping`}
+                      className="inline-flex min-h-11 items-center font-medium underline"
+                    >
+                      {t('goLive.openDelivery')}
+                    </Link>
+                  )}
+                </div>
               )}
               <Button className="max-md:min-h-11" disabled={busy !== null} onClick={goLive}>
                 {busy === 'golive' ? t('goLive.working') : t('goLive.cta')}
@@ -636,7 +797,7 @@ export default function StoreBillingPage() {
           {overOrders && (
             <div
               role="alert"
-              className="rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm text-warning-ink"
+              className="rounded-md border border-warning/30 bg-warning/10 p-4 text-sm text-warning-ink"
             >
               <p className="font-semibold">{t('overLimit.title')}</p>
               <p className="mt-1">
@@ -653,7 +814,7 @@ export default function StoreBillingPage() {
           )}
 
           {returnState !== 'idle' && (
-            <div role="status" className="rounded-xl border bg-card p-4 text-sm">
+            <div role="status" className="rounded-md border bg-card p-4 text-sm">
               {returnState === 'pending' && t('checkoutReturnPending')}
               {returnState === 'ok' && t('checkoutReturnOk')}
               {returnState === 'failed' && t('checkoutReturnFailed')}
@@ -670,7 +831,7 @@ export default function StoreBillingPage() {
             });
             if (!paidCharge) {
               return processing ? (
-                <p role="status" className="rounded-xl border bg-card p-4 text-sm">
+                <p role="status" className="rounded-md border bg-card p-4 text-sm">
                   {t('receiptProcessing')}
                 </p>
               ) : null;
@@ -693,7 +854,7 @@ export default function StoreBillingPage() {
             data.billing?.billingMethod !== 'instapay' && (
               <div
                 role="alert"
-                className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive-ink"
+                className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive-ink"
               >
                 <p className="font-semibold">{t('pastDueTitle')}</p>
                 <p className="mt-1">
@@ -702,32 +863,24 @@ export default function StoreBillingPage() {
               </div>
             )}
 
-          {data.subscription.status === 'canceled' && (
-            <div role="status" className="rounded-xl border bg-card p-4 text-sm">
+          {data.subscription.status === 'canceled' && !review?.opensAgain && (
+            <div role="status" className="rounded-md border bg-card p-4 text-sm">
               <p className="font-semibold">{t('canceledTitle')}</p>
               <p className="mt-1 text-muted-foreground">{t('canceledBody')}</p>
             </div>
           )}
 
-          <section className="rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+          <section className="rounded-md border bg-card p-4 shadow-sm sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-xs text-muted-foreground">{t('currentPlan')}</p>
                 <h2 className="text-xl font-semibold text-foreground">{planName(data.plan)}</h2>
               </div>
-              <Badge
-                variant={
-                  displayStatus === 'past_due'
-                    ? 'destructive'
-                    : displayStatus === 'comped' || displayStatus === 'trialing'
-                      ? 'info'
-                      : displayStatus === 'awaiting_payment'
-                        ? 'warning'
-                        : 'success'
-                }
-              >
-                {t(`status.${displayStatus}`)}
-              </Badge>
+              <OrderStatusBadge
+                family="subscription"
+                status={receiptWaiting ? 'awaiting_payment' : displayStatus}
+                label={receiptWaiting ? tNotice('receiptStatus') : t(`status.${displayStatus}`)}
+              />
             </div>
             <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
               {data.subscription.trialEndsAt && (
@@ -736,15 +889,17 @@ export default function StoreBillingPage() {
                   <dd>{fmtDate(data.subscription.trialEndsAt)}</dd>
                 </div>
               )}
-              {data.subscription.currentPeriodEnd && (
-                <div className="flex justify-between gap-2">
-                  <dt className="text-muted-foreground">
-                    {data.subscription.cancelAtPeriodEnd ? t('endsOn') : t('renewsOn')}
-                  </dt>
-                  <dd>{fmtDate(data.subscription.currentPeriodEnd)}</dd>
-                </div>
-              )}
-              {data.billing?.pendingPlanCode && (
+              {data.subscription.currentPeriodEnd &&
+                !receiptAnswer &&
+                showPeriodEnd(displayStatus, data.subscription.cancelAtPeriodEnd) && (
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-muted-foreground">
+                      {data.subscription.cancelAtPeriodEnd ? t('endsOn') : t('renewsOn')}
+                    </dt>
+                    <dd>{fmtDate(data.subscription.currentPeriodEnd)}</dd>
+                  </div>
+                )}
+              {data.billing?.pendingPlanCode && !receiptAnswer && (
                 <div className="flex justify-between gap-2 sm:col-span-2">
                   <dt className="text-muted-foreground">
                     {t('pendingPlan', {
@@ -777,25 +932,15 @@ export default function StoreBillingPage() {
             </dl>
           </section>
 
-          {info && (
-            <section className="rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+          {info && !receiptAnswer && (
+            <section className="rounded-md border bg-card p-4 shadow-sm sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <h2 className="text-base font-semibold">{t('trial.title')}</h2>
-                <Badge
-                  variant={
-                    displayStatus === 'past_due'
-                      ? 'destructive'
-                      : displayStatus === 'trialing' || displayStatus === 'comped'
-                        ? 'info'
-                        : displayStatus === 'awaiting_payment'
-                          ? 'warning'
-                          : displayStatus === 'active'
-                            ? 'success'
-                            : 'secondary'
-                  }
-                >
-                  {t(`status.${displayStatus}`)}
-                </Badge>
+                <OrderStatusBadge
+                  family="subscription"
+                  status={displayStatus}
+                  label={t(`status.${displayStatus}`)}
+                />
               </div>
               <p className="mt-2 text-sm text-muted-foreground">
                 {t(`stateLine.${displayStatus}`)}
@@ -831,24 +976,47 @@ export default function StoreBillingPage() {
                 {info.nextCharge && (
                   <div className="flex justify-between gap-2 sm:col-span-2">
                     <dt className="text-muted-foreground">
-                      {t(instapayDue ? 'trial.instapayDue' : 'trial.nextCharge')}
+                      {t(
+                        dueNow
+                          ? 'trial.instapayDue'
+                          : renewsOnState
+                            ? 'trial.renewsOn'
+                            : renewalOnly
+                              ? 'trial.nextRenewal'
+                              : 'trial.nextCharge'
+                      )}
                     </dt>
                     <dd className="text-end tabular-nums">
                       {info.nextCharge.amountMinor !== null
-                        ? t(instapayDue ? 'trial.instapayDueLine' : 'trial.nextChargeLine', {
-                            amount: formatMoney(info.nextCharge.amountMinor, locale, {
-                              fixedDecimals: true,
-                            }),
-                            interval: t(
-                              info.billingInterval === 'yearly'
-                                ? 'intervalYearly'
-                                : 'intervalMonthly'
-                            ),
-                            plan: planLabel(chargePlan, info.nextCharge.planCode, locale),
-                            date: fmtBillingDate(info.nextCharge.at, locale),
-                          })
+                        ? t(
+                            dueNow
+                              ? 'trial.instapayDueLine'
+                              : renewsOnState
+                                ? 'trial.renewsOnLine'
+                                : renewalOnly
+                                  ? 'trial.renewalLine'
+                                  : 'trial.nextChargeLine',
+                            {
+                              amount: formatMoney(info.nextCharge.amountMinor, locale, {
+                                fixedDecimals: true,
+                              }),
+                              interval: t(
+                                info.billingInterval === 'yearly'
+                                  ? 'intervalYearly'
+                                  : 'intervalMonthly'
+                              ),
+                              plan: planLabel(chargePlan, info.nextCharge.planCode, locale),
+                              date: fmtBillingDate(info.nextCharge.at, locale),
+                            }
+                          )
                         : t(
-                            instapayDue ? 'trial.instapayDueNoAmount' : 'trial.nextChargeNoAmount',
+                            dueNow
+                              ? 'trial.instapayDueNoAmount'
+                              : renewsOnState
+                                ? 'trial.renewsOnNoAmount'
+                                : renewalOnly
+                                  ? 'trial.renewalNoAmount'
+                                  : 'trial.nextChargeNoAmount',
                             {
                               plan: planLabel(chargePlan, info.nextCharge.planCode, locale),
                               date: fmtBillingDate(info.nextCharge.at, locale),
@@ -857,17 +1025,41 @@ export default function StoreBillingPage() {
                     </dd>
                   </div>
                 )}
-                {info.nextCharge && instapayDue && (
-                  <p className="text-xs text-muted-foreground sm:col-span-2">
-                    {t('trial.returnsToFree')}
+                {info.nextCharge && info.pendingBillingInterval && (
+                  <p className="text-sm text-muted-foreground sm:col-span-2">
+                    {t('trial.switchingInterval', {
+                      interval: t(
+                        info.pendingBillingInterval === 'yearly'
+                          ? 'intervalYearly'
+                          : 'intervalMonthly'
+                      ),
+                      date: fmtBillingDate(info.nextCharge.at, locale),
+                    })}
                   </p>
+                )}
+                {endOfTermText && (
+                  <p
+                    className="text-sm text-muted-foreground sm:col-span-2"
+                    data-testid="end-of-term"
+                  >
+                    {endOfTermText}
+                  </p>
+                )}
+                {info.termBasis && (
+                  <div
+                    className="flex justify-between gap-2 sm:col-span-2"
+                    data-testid="term-basis"
+                  >
+                    <dt className="text-muted-foreground">{t('trial.termBasis')}</dt>
+                    <dd>{t(`trial.basis.${info.termBasis}`)}</dd>
+                  </div>
                 )}
               </dl>
             </section>
           )}
 
           {showPaymentMethod && info && (
-            <section className="space-y-4 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+            <section className="space-y-4 rounded-md border bg-card p-4 shadow-sm sm:p-6">
               <h2 className="text-base font-semibold">{t('pay.title')}</h2>
 
               {(showCardControls || info.card) && (
@@ -912,7 +1104,10 @@ export default function StoreBillingPage() {
 
               {(instapay?.available || instapayChosen) && instapay && (
                 <div className="space-y-3 border-t pt-4">
-                  <h3 className="text-sm font-medium">{t('pay.instapay')}</h3>
+                  <h3 className="flex items-center gap-2 text-sm font-medium">
+                    <ProviderLogo code="instapay" name={t('pay.instapay')} size="sm" />
+                    {t('pay.instapay')}
+                  </h3>
                   {!instapayChosen ? (
                     <Button
                       variant="outline"
@@ -922,6 +1117,29 @@ export default function StoreBillingPage() {
                     >
                       {t('pay.useInstapay')}
                     </Button>
+                  ) : checkingReceipt ? (
+                    <details>
+                      <summary className="flex min-h-11 w-fit cursor-pointer items-center text-sm font-medium underline">
+                        {tNotice('receiptAnotherPhoto')}
+                      </summary>
+                      <div className="space-y-3 pt-2">
+                        {canceledPayHint}
+                        <InstapayReceiptForm
+                          baseUrl={`/api/v1/stores/${storeId}/billing/receipts`}
+                          reviewerNote={t('pay.reviewerNote')}
+                          onSubmitted={onReceiptSent}
+                        />
+                      </div>
+                    </details>
+                  ) : renewalOnly && !receiptAnswer ? (
+                    <p
+                      className="text-sm text-muted-foreground"
+                      data-testid="instapay-renewal-note"
+                    >
+                      {data.subscription.cancelAtPeriodEnd
+                        ? tNotice('canceledNothingDue')
+                        : t('pay.instapayRenewalNote')}
+                    </p>
                   ) : (
                     <div id="instapay-pay" className="space-y-4">
                       {quote && (
@@ -941,6 +1159,7 @@ export default function StoreBillingPage() {
                           <p className="text-xs text-muted-foreground">{t('instapayPlanNote')}</p>
                         </div>
                       )}
+                      {canceledPayHint}
                       <InstapayPanel instapay={payDetails ?? instapay} locale={locale} />
                       <InstapayReceiptForm
                         baseUrl={`/api/v1/stores/${storeId}/billing/receipts`}
@@ -979,7 +1198,7 @@ export default function StoreBillingPage() {
                           {fmtBillingDate(c.createdAt, locale)}
                         </p>
                         {c.reviewNote && <p className="mt-1">{c.reviewNote}</p>}
-                        {c.status === 'rejected' && instapayChosen && (
+                        {c.status === 'rejected' && instapayChosen && !checkingReceipt && (
                           <a
                             href="#instapay-upload"
                             className="mt-1 inline-block text-sm font-medium text-primary-ink underline"
@@ -995,7 +1214,7 @@ export default function StoreBillingPage() {
             </section>
           )}
 
-          <section className="rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+          <section className="rounded-md border bg-card p-4 shadow-sm sm:p-6">
             <h2 className="mb-4 text-base font-semibold">{t('usageTitle')}</h2>
             <div className="space-y-4">
               {BAR_KEYS.map(k => {
@@ -1044,7 +1263,7 @@ export default function StoreBillingPage() {
             </div>
           </section>
 
-          <section className="rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+          <section className="rounded-md border bg-card p-4 shadow-sm sm:p-6">
             <h2 className="mb-3 text-base font-semibold">{t('includedTitle')}</h2>
             <ul className="grid gap-2 sm:grid-cols-3">
               {FEATURE_KEYS.map(k => (
@@ -1058,7 +1277,7 @@ export default function StoreBillingPage() {
             </ul>
           </section>
 
-          <section id="plans" className="rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+          <section id="plans" className="rounded-md border bg-card p-4 shadow-sm sm:p-6">
             {/* InstaPay merchants pick a plan here too: it is paid by transfer and
                 activated when the Ebda Store team confirms the receipt. */}
             <h2 className="mb-1 text-base font-semibold">{t('subscribeTitle')}</h2>
@@ -1082,9 +1301,13 @@ export default function StoreBillingPage() {
             <div className="mb-4 grid gap-3 sm:grid-cols-3">
               {data.availablePlans.map(p => {
                 const price = planPrice(p);
-                const isCurrent = p.code === data.plan.subscribedPlanCode;
                 const paid = p.code !== 'free' && p.code !== 'comped' && p.code !== 'founding_free';
+                // Current = this plan on the interval the store is on: Business Yearly is not "current" under the Monthly toggle
+                // (picking it there is an interval change). A plan with no interval (free, comped) is current on either toggle.
+                const samePlan = p.code === data.plan.subscribedPlanCode;
+                const isCurrent = samePlan && (!paid || interval === currentInterval);
                 const hasCard =
+                  !cardBillingOff &&
                   !!data.billing?.hasPaymentMethod &&
                   data.subscription.status === 'active' &&
                   !instapayChosen;
@@ -1105,7 +1328,10 @@ export default function StoreBillingPage() {
                     {isCurrent && data.subscription.status !== 'canceled' && (
                       <Badge variant="info">{t('currentBadge')}</Badge>
                     )}
-                    {(!isCurrent || data.subscription.status === 'canceled') &&
+                    {(!isCurrent ||
+                      data.subscription.status === 'canceled' ||
+                      // QA-123: the current plan card can switch the billing interval (Business yearly -> monthly and back)
+                      (data.billing?.billingInterval ?? interval) !== interval) &&
                       paid &&
                       data.subscription.status !== 'comped' &&
                       !payOnOtherStore &&
@@ -1113,13 +1339,14 @@ export default function StoreBillingPage() {
                         <Button
                           size="sm"
                           className="max-md:min-h-11"
-                          disabled={price === null || busy !== null}
+                          disabled={price === null || busy !== null || checkingReceipt}
                           onClick={() => chooseInstapayPlan(p.code)}
                         >
                           {price === null ? t('priceUnset') : t('chooseThisPlan')}
                         </Button>
                       )}
-                    {!isCurrent &&
+                    {/* a card switch carries no interval (change-plan takes the plan only): never offered for the plan the store is on */}
+                    {!samePlan &&
                       paid &&
                       data.subscription.status !== 'comped' &&
                       !payOnOtherStore &&
@@ -1142,41 +1369,31 @@ export default function StoreBillingPage() {
                 );
               })}
             </div>
-            {!payOnOtherStore &&
-              (data.billing?.hasPaymentMethod || instapayChosen) &&
-              ['active', 'trialing'].includes(data.subscription.status) &&
-              (data.subscription.cancelAtPeriodEnd || data.billing?.pendingPlanCode ? (
-                <Button
-                  variant="outline"
-                  className="max-md:min-h-11"
-                  disabled={busy !== null}
-                  onClick={resumePlan}
-                >
-                  {t('resumePlan')}
-                </Button>
-              ) : (
-                <Button
-                  variant="outline"
-                  className="max-md:min-h-11"
-                  disabled={busy !== null}
-                  onClick={cancelPlan}
-                >
-                  {t('cancelPlan')}
-                </Button>
-              ))}
-            {!payOnOtherStore &&
-              (data.billing?.hasPaymentMethod || instapayChosen) &&
-              data.subscription.status === 'past_due' && (
-                <Button
-                  variant="outline"
-                  className="max-md:min-h-11"
-                  disabled={busy !== null}
-                  onClick={cancelPlan}
-                >
-                  {t('cancelPlan')}
-                </Button>
-              )}
-            {data.subscription.cancelAtPeriodEnd && data.subscription.currentPeriodEnd && (
+            {(canKeep || canCancel) && (
+              <div className="flex flex-wrap gap-2">
+                {canKeep && (
+                  <Button
+                    variant="outline"
+                    className="max-md:min-h-11"
+                    disabled={busy !== null}
+                    onClick={resumePlan}
+                  >
+                    {t('resumePlan')}
+                  </Button>
+                )}
+                {canCancel && (
+                  <Button
+                    variant="outline"
+                    className="max-md:min-h-11"
+                    disabled={busy !== null}
+                    onClick={cancelPlan}
+                  >
+                    {t('cancelPlan')}
+                  </Button>
+                )}
+              </div>
+            )}
+            {stopped && !receiptAnswer && data.subscription.currentPeriodEnd && (
               <p className="mt-2 text-xs text-muted-foreground">
                 {t('cancelsOn')} {fmtDate(data.subscription.currentPeriodEnd)}
               </p>
@@ -1185,7 +1402,7 @@ export default function StoreBillingPage() {
 
           {data.provider === 'stub' &&
             charges.some(c => c.type === 'checkout' && c.status === 'pending') && (
-              <section className="rounded-xl border border-dashed bg-card p-4 sm:p-6">
+              <section className="rounded-md border border-dashed bg-card p-4 sm:p-6">
                 <h2 className="mb-1 text-base font-semibold">{t('stubTitle')}</h2>
                 <p className="mb-3 text-sm text-muted-foreground">{t('stubBody')}</p>
                 {charges
@@ -1212,7 +1429,7 @@ export default function StoreBillingPage() {
               </section>
             )}
 
-          <section className="rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+          <section className="rounded-md border bg-card p-4 shadow-sm sm:p-6">
             <h2 className="mb-3 text-base font-semibold">{t('invoicesTitle')}</h2>
             {(() => {
               // Tax-invoice wording only once Ebda actually charged VAT (never while it is OFF).
@@ -1313,7 +1530,7 @@ export default function StoreBillingPage() {
           {isSuperAdmin && (
             <section
               id="assign-plan"
-              className="scroll-mt-20 rounded-xl border border-dashed bg-card p-4 sm:p-6"
+              className="scroll-mt-20 rounded-lg border border-dashed bg-card p-4 sm:p-6"
             >
               <h2 className="mb-3 text-base font-semibold">{t('adminTitle')}</h2>
               <div className="flex flex-wrap items-end gap-3">

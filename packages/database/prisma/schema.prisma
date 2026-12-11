@@ -98,9 +98,7 @@ model User {
   triggeredAffiliateEvents AffiliateEvent[]        @relation("AffiliateEventTriggeredBy")
   triggeredOrderEvents     OrderEvent[]            @relation("OrderEventActor")
   staffMemberships         StoreStaff[]            @relation("StaffUser")
-  legalAcceptances         LegalAcceptance[]
   passkeyCredentials       PasskeyCredential[]
-  legalNoticeDeliveries    LegalNoticeDelivery[]
   wholesaleApplications    WholesaleApplication[]
 
   // Composite unique (storeId, email) — one customer account per email per
@@ -458,9 +456,12 @@ model Store {
   bulkImportJobs             BulkImportJob[]
   catalogImportJobs          CatalogImportJob[]
   catalogImportFiles         CatalogImportFile[]
+  shopifyImportJobs          ShopifyImportJob[]
+  shopifyImportItems         ShopifyImportItem[]
   catalogImportItems         CatalogImportItem[]
   aiUsage                    AiUsage[]
   bulkAiJobs                 BulkAiJob[]
+  aiReplaceBackups           AiReplaceBackup[]
   faqs                       StoreFaq[]
   howtos                     StoreHowto[]
   blogPosts                  BlogPost[]
@@ -1765,6 +1766,9 @@ model Order {
   sellerTaxLegalName          String?            @map("seller_tax_legal_name")
   taxRateBps                  Int?               @map("tax_rate_bps")
   shipping                    Int                @default(0)
+  /// Frozen at creation: true = `shipping` is 0 because no delivery price was set for this order, false = there was an answer
+  /// (a 0 is free). NULL = placed before the column existed. Receipt and invoice read only this, never the prices of today.
+  deliveryUnset               Boolean?           @map("delivery_unset")
   discount                    Int                @default(0)
   // Cash-on-delivery fee frozen at creation (ruling MONEYB-3): quoted to the
   // shopper BEFORE the order is placed and already inside `total`. 0 = none
@@ -2497,8 +2501,8 @@ model LegalAcceptance {
   userAgent  String?  @map("user_agent")
   source     String
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
+  // NZ-N27B: NO relation to User. Erasure replaces `userId` with an opaque pseudonym and keeps the row as consent evidence, so the
+  // column must be able to hold a value that is not a user; the old `onDelete: Cascade` deleted the proof with the user.
   @@unique([userId, docKey, version])
   @@map("legal_acceptances")
 }
@@ -2555,8 +2559,7 @@ model LegalNoticeDelivery {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
+  // NZ-N27B: no relation to User (see LegalAcceptance): erasure pseudonymises `userId`, it never deletes the delivery record.
   @@unique([userId, docKey, version])
   @@index([docKey, version, status])
   @@map("legal_notice_deliveries")
@@ -3847,6 +3850,37 @@ enum BulkImportStatus {
   failed
 }
 
+// What an AI tool replaced (AITOOLS-4, NEVER-OVERWRITE-1): before a merchant-run "replace existing" AI sweep overwrites a stored
+// value it writes the previous value here (one row per entity + field per run), and only then writes the new one. Undo restores
+// `previousValue` unless the merchant edited the field after the run (current value no longer equals `newValue`).
+// Values are text; the category set is a JSON array of category ids. Listed on the AI tools page and the product page.
+model AiReplaceBackup {
+  id            String    @id @default(uuid())
+  storeId       String    @map("store_id")
+  jobId         String?   @map("job_id")
+  // translate_ar | translate_en | categorize | image_alt
+  tool          String
+  // product | category | store | product_image | product_categories
+  entityKind    String    @map("entity_kind")
+  entityId      String    @map("entity_id")
+  // The product the change belongs to (a product, its image, its categories), so a product page lists its own history.
+  productId     String?   @map("product_id")
+  field         String
+  previousValue String?   @map("previous_value")
+  newValue      String?   @map("new_value")
+  userId        String?   @map("user_id")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  restoredAt    DateTime? @map("restored_at")
+  restoredBy    String?   @map("restored_by")
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, entityKind, entityId, field])
+  @@index([storeId, createdAt(sort: Desc)])
+  @@index([storeId, productId])
+  @@map("ai_replace_backups")
+}
+
 // Catalogue-wide AI sweep — translation or SEO generation across
 // every product/category in a store. Started from the AI Tools admin
 // page, processed by an Inngest function, polled by the same page
@@ -4056,6 +4090,9 @@ enum JournalEntrySource {
   manual
   period_close
   opening_balance
+  gateway_payout
+  cod_remittance
+  bank_import
 }
 
 enum JournalEntryStatus {
@@ -5248,6 +5285,9 @@ model StoreSubscription {
   currentPeriodEnd   DateTime?          @map("current_period_end")
   trialEndsAt        DateTime?          @map("trial_ends_at")
   cancelAtPeriodEnd  Boolean            @default(false) @map("cancel_at_period_end")
+  /// RECEIPT-THEN-CANCEL-1: the last press of "cancel"; read only while `cancelAtPeriodEnd` is set, to tell whether an InstaPay
+  /// receipt was sent before or after it. NULL = cancelled before we kept the time.
+  cancelRequestedAt  DateTime?          @map("cancel_requested_at")
 
   // Provider fields — nullable until task 3 (Kashier/Paymob adapter) fills them.
   provider                 String?   @map("provider")
@@ -5275,6 +5315,9 @@ model StoreSubscription {
   // (0 = none); `nextRetryAt` is when the cron retries (day 3, then day 7).
   billingInterval String    @default("monthly") @map("billing_interval")
   pendingPlanCode String?   @map("pending_plan_code")
+  // BILLING-INTERVAL-PENDING-1: the interval an ACTIVE store picked at InstaPay checkout, priced into the claim; it replaces
+  // `billingInterval` only when that payment is recorded. NULL = no switch pending.
+  pendingBillingInterval String? @map("pending_billing_interval")
   /// Day of month (UTC, 1-31) the paid cycle started on; every renewal clamps from it (M-125). Null = derived from the period end.
   billingAnchorDay Int?     @map("billing_anchor_day")
   dunningAttempts Int       @default(0) @map("dunning_attempts")
@@ -5453,7 +5496,7 @@ model BillingReminder {
   storeId        String   @map("store_id")
   subscriptionId String   @map("subscription_id")
   dueAt          DateTime @map("due_at")
-  /// d7 | d3 | d1 | d0 | suspended
+  /// d7 | d3 | d1 | d0 | grace_start | grace_d1 | suspended (BILL-NOTICE-1: one row per stage)
   kind           String
   createdAt      DateTime @default(now()) @map("created_at")
 
@@ -5739,6 +5782,8 @@ model TrustRequest {
   status      String   @default("open")
   // set by the super-admin reject route; the merchant's appeal cooldown keys on it (never on updated_at)
   rejectedAt  DateTime? @map("rejected_at")
+  // when the request left `open` (resolved or rejected, incl. the reactivation and granted-address closes); NULL = still open, or decided before this column existed
+  decidedAt   DateTime? @map("decided_at")
   // support requests only: claim one of 5 slots per store per UTC day through a partial UNIQUE (store_id, cap_day,
   // cap_slot); a lost race is a unique violation, so the daily cap is atomic on Postgres and D1 alike
   capDay      String?  @map("cap_day")
@@ -6104,6 +6149,74 @@ model EtaReceipt {
 // Catalogue import (photos / PDFs -> reviewed draft products). Ruling CATIMP-1: one row per uploaded
 // file stands in for the plan's separate `pages` table (an image is one page; a PDF is extracted whole).
 // Strict RLS (store_id GUC). Retention: expires_at = created + 30 days (docs/RETENTION.md).
+// Shopify cloner (plan 2026-11-30-shopify-clone): a merchant pastes their own public Shopify storefront URL, the importer reads the
+// PUBLIC catalogue feed and creates DRAFT products (images copied to our storage). One job = one batch = the undo unit.
+// `sourceShopId` is Shopify's own shop id from meta.json (a shop has several hosts), so a re-run never duplicates.
+model ShopifyImportJob {
+  id                   String    @id @default(uuid())
+  storeId              String    @map("store_id")
+  // Acting user id; no FK (identity lives outside this database). Scrubbed on user erasure.
+  createdBy            String?   @map("created_by")
+  status               String    @default("queued") // queued|importing|review|done|failed|cancelled|undone
+  sourceUrl            String    @map("source_url")
+  sourceHost           String    @map("source_host")
+  sourceShopId         String    @map("source_shop_id")
+  sourceShopName       String?   @map("source_shop_name")
+  // Upper-case ISO code from meta.json; null = unknown. Non-EGP or unknown blocks publishing until acknowledged.
+  sourceCurrency       String?   @map("source_currency")
+  currencyAcknowledged Boolean   @default(false) @map("currency_acknowledged")
+  // The merchant's own confirmation that the store is theirs (or they have its owner's permission), and who gave it.
+  ownershipConfirmedAt DateTime  @map("ownership_confirmed_at")
+  ownershipConfirmedBy String?   @map("ownership_confirmed_by")
+  options              Json      @default("{}")
+  // Resume point: { phase, page, offset }
+  cursor               Json      @default("{}")
+  // { discovered, created, skipped, failed, images }
+  counts               Json      @default("{}")
+  errorCode            String?   @map("error_code")
+  startedAt            DateTime? @map("started_at")
+  completedAt          DateTime? @map("completed_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  store Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  items ShopifyImportItem[]
+
+  @@index([storeId, createdAt(sort: Desc)])
+  @@map("shopify_import_jobs")
+}
+
+// One row per source thing the job looked at (product now; collection and page later). `entityId` is the Ebda product it became;
+// `createdNew=false` marks a thing that already existed and is never undone. `r2Keys` are the storage objects ONLY this item wrote.
+model ShopifyImportItem {
+  id           String   @id @default(uuid())
+  jobId        String   @map("job_id")
+  storeId      String   @map("store_id")
+  sourceShopId String   @map("source_shop_id")
+  kind         String // product|collection|page
+  sourceId     String   @map("source_id")
+  sourceHandle String?  @map("source_handle")
+  title        String?
+  status       String // created|skipped|failed
+  // Why it was skipped or failed (a code the report translates), null for created.
+  reasonCode   String?  @map("reason_code")
+  entityId     String?  @map("entity_id")
+  createdNew   Boolean  @default(true) @map("created_new")
+  r2Keys       String[] @map("r2_keys")
+  // Per-item notes the report shows: STOCK_UNKNOWN, PRICE_CURRENCY_MISMATCH, IMAGE_FAILED, ...
+  flags        String[]
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  job   ShopifyImportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  store Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, jobId, kind, sourceId])
+  @@index([jobId, status])
+  @@index([storeId, sourceShopId, kind, sourceId])
+  @@index([storeId, entityId])
+  @@map("shopify_import_items")
+}
+
 model CatalogImportJob {
   id            String    @id @default(uuid())
   storeId       String    @map("store_id")

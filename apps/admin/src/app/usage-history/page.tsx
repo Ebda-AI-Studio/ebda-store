@@ -28,6 +28,7 @@ import { useT } from '../../i18n/useT';
 import { formatSpend } from '@/lib/ai-spend';
 
 import { formatMoney, withNumerals } from '@ebda/shared';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 interface UsageStoreRow {
   storeId: string;
   slug: string;
@@ -75,6 +76,7 @@ function formatMonth(periodStart: string, locale: string): string {
 function UsageHistoryInner() {
   const t = useT('usageHistory');
   const tCommon = useT('common');
+  const tAi = useT('aiUsage.platform');
   const [periods, setPeriods] = useState<UsagePeriod[] | null>(null);
   const [error, setError] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -108,7 +110,7 @@ function UsageHistoryInner() {
 
   if (error) {
     return (
-      <div className="rounded-xl border bg-card p-6 text-center">
+      <div className="rounded-md border bg-card p-6 text-center">
         <p className="text-sm text-destructive-ink">{t('loadError')}</p>
         <Button variant="link" size="sm" type="button" onClick={fetchData} className="mt-3">
           {tCommon('retry')}
@@ -211,12 +213,13 @@ function UsageHistoryInner() {
 
   return (
     <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">{tAi('spendCurrencyNote')}</p>
       <label className="flex items-center gap-2 text-sm">
         <span className="text-muted-foreground">{t('month')}</span>
         <select
           value={selected ?? ''}
           onChange={e => setSelected(e.target.value)}
-          className="rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+          className={FIELD_CLASSES}
         >
           {periods.map(p => (
             <option key={p.periodStart} value={p.periodStart}>
@@ -228,7 +231,7 @@ function UsageHistoryInner() {
           {t('storeCount', { count: rows.length })}
         </span>
       </label>
-      <div className="rounded-xl border bg-card shadow-sm">
+      <div className="rounded-md border bg-card shadow-sm">
         <DataTable<UsageStoreRow>
           ariaLabel={t('title')}
           columns={columns}

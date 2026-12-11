@@ -4,7 +4,7 @@ import { signedText } from '@/lib/bidi';
 import { useState, useEffect } from 'react';
 import Link from '../../components/StoreLink';
 import { Button, Select } from '@ebda/ui';
-import { ShopChrome } from '../../components';
+import { CmsPageContent, ShopChrome } from '../../components';
 import { useStoreContact, useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useAuth } from '../../contexts/AuthContext';
@@ -12,6 +12,7 @@ import { api, API_URL, type Order } from '../../lib/api';
 import { groupOrderLinesForDisplay } from '@ebda/shared';
 import { returnPolicyCopy, returnPolicyKind } from '../../lib/return-policy-text';
 import { useNumerals } from '../../hooks/useNumerals';
+import GuestReturnForm from './GuestReturnForm';
 
 const RETURN_REASONS = [
   {
@@ -294,6 +295,7 @@ function ReturnRequestForm({ storeId }: { storeId: string }) {
             'عشان تقدّم طلب إرجاع لطلب من طلباتك.'
           )}
         </p>
+        <GuestReturnForm />
       </section>
     );
   }
@@ -515,227 +517,300 @@ function ReturnRequestForm({ storeId }: { storeId: string }) {
   );
 }
 
-export default function ReturnsClient() {
+/**
+ * The request form (only where the shop takes returns) and the help line. Shown under the standard blocks and under the
+ * shop's own text alike: the return window in the shipping settings alone decides whether a request can be started.
+ */
+function ReturnsTail() {
   const { email } = useStoreContact();
   const { store } = useStore();
   const storeUrl = useStoreUrl();
+  const { t } = useLanguage();
+  const kind = returnPolicyKind(store.returnWindowDays);
+  return (
+    <>
+      {/* Return Request Form */}
+      {store.id && store.id !== 'demo' && kind !== 'none' && (
+        <div className="mt-8">
+          <ReturnRequestForm storeId={store.id} />
+        </div>
+      )}
+
+      <div className="mt-8 text-center">
+        <p className="text-muted-foreground">
+          {kind === 'none'
+            ? t(
+                'An item arrived damaged, faulty or not as described?',
+                'وصلك منتج تالف أو معيب أو غير مطابق للوصف؟'
+              )
+            : t('Need help with a return?', 'محتاج مساعدة في الإرجاع؟')}{' '}
+          {kind === 'none' && email && (
+            <>
+              <a href={`mailto:${email}`} className="text-primary hover:underline">
+                {email}
+              </a>{' '}
+              {t('or', 'أو')}{' '}
+            </>
+          )}
+          <Link href={storeUrl('/contact')} className="text-primary hover:underline">
+            {kind === 'none'
+              ? t('Contact the store', 'تواصل مع المتجر')
+              : t('Contact our support team', 'تواصل مع فريق الدعم')}
+          </Link>
+        </p>
+      </div>
+    </>
+  );
+}
+
+/** The page: the shop's own returns text when it wrote one (Catalog > Pages), the standard blocks otherwise. */
+export default function ReturnsClient() {
+  return (
+    <ShopChrome>
+      <CmsPageContent
+        slug="returns"
+        defaultTitle={{ en: 'Returns and exchanges', ar: 'الإرجاع والاستبدال' }}
+        fallback={() => <StandardReturns />}
+        after={
+          <div className="mx-auto w-full max-w-3xl px-4 pb-12 sm:px-6 lg:px-8">
+            <ReturnsTail />
+          </div>
+        }
+      />
+    </ShopChrome>
+  );
+}
+
+function StandardReturns() {
+  const { email } = useStoreContact();
+  const { store } = useStore();
   const { t, language } = useLanguage();
   // Days in the store's digits, the same as the PDP trust line (review M8).
   const { localize } = useNumerals();
   const policy = returnPolicyCopy(store.returnWindowDays, language, localize);
-  const returnsEmail = email || t('our support team', 'فريق الدعم');
+  const kind = returnPolicyKind(store.returnWindowDays);
+  // No window declared by the merchant: the default shows only the statutory right (CPL 181/2018 Art 17) and none of
+  // the merchant-style conditions (packaging, receipt, shipping), which apply only to a policy the merchant set.
+  const declared = kind !== 'undeclared';
+  // Only a window the shop set earns the easy-returns line, the eligibility, the steps and the money blocks: 0 days
+  // promises returns the shop does not take, and an undeclared window promises a process the shop did not choose.
+  const hasWindow = kind === 'window';
+  // legal-register:start - the statutory returns statement stays formal (Ruling FU46-Y02b)
+  const statutoryBody = t(
+    'Under the Egyptian Consumer Protection Law (No. 181 of 2018) you can return or exchange an item within 14 days of receiving it, without giving a reason. This does not apply to items that cannot be returned by their nature or packaging, perishable goods, items you have altered, custom-made items, and books, newspapers or software.',
+    'وفقاً لقانون حماية المستهلك المصري (رقم 181 لسنة 2018) يحق لك إرجاع المنتج أو استبداله خلال 14 يوماً من استلامه دون إبداء سبب. ولا ينطبق ذلك على المنتجات التي لا يمكن إرجاعها بطبيعتها أو بسبب عبوتها، والسلع سريعة التلف، والمنتجات التي غيّرتها، والمنتجات المصنوعة حسب الطلب، والكتب والصحف والبرامج.'
+  );
+  // legal-register:end
   return (
-    <ShopChrome>
+    <>
       <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6 lg:px-8">
         <div className="text-center">
           <h1 className="text-3xl font-bold text-foreground">
             {t('Returns & Refunds', 'المرتجعات واسترداد الأموال')}
           </h1>
-          <p className="mt-2 text-muted-foreground">
-            {t('Our hassle-free return policy', 'سياسة إرجاع سهلة')}
-          </p>
+          {hasWindow && (
+            <p className="mt-2 text-muted-foreground">
+              {t('Our hassle-free return policy', 'سياسة إرجاع سهلة')}
+            </p>
+          )}
         </div>
 
         <div className="mt-12 space-y-8">
           {/* legal-register:start — the returns-policy body stays formal (Ruling FU46-Y02b) */}
           <section className="rounded-xl border bg-card p-6 shadow-sm">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-success/20">
-                <svg
-                  className="h-5 w-5 text-success-ink"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
-              </div>
+              {kind !== 'none' && (
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-success/20">
+                  <svg
+                    className="h-5 w-5 text-success-ink"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M5 13l4 4L19 7"
+                    />
+                  </svg>
+                </div>
+              )}
               <h2 className="text-xl font-semibold text-foreground">{policy.title}</h2>
             </div>
-            <p className="mt-4 text-muted-foreground">{policy.body}</p>
+            <p className="mt-4 text-muted-foreground">{declared ? policy.body : statutoryBody}</p>
           </section>
 
-          <section className="rounded-xl border bg-card p-6 shadow-sm">
-            <h2 className="text-xl font-semibold text-foreground">
-              {t('Return Eligibility', 'أهلية الإرجاع')}
-            </h2>
-            <p className="mt-2 text-muted-foreground">
-              {t(
-                'To be eligible for a return, items must be:',
-                'لتكون مؤهلاً للإرجاع، يجب أن تكون العناصر:'
-              )}
-            </p>
-            <ul className="mt-4 space-y-3">
-              <li className="flex items-start gap-3">
-                <svg
-                  className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
-                <span className="text-muted-foreground">
-                  {t('Unused and in original condition', 'غير مستخدمة وبحالتها الأصلية')}
-                </span>
-              </li>
-              <li className="flex items-start gap-3">
-                <svg
-                  className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
-                <span className="text-muted-foreground">
-                  {t(
-                    'In original packaging with all tags attached',
-                    'في العبوة الأصلية مع جميع البطاقات'
-                  )}
-                </span>
-              </li>
-              <li className="flex items-start gap-3">
-                <svg
-                  className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
-                <span className="text-muted-foreground">
-                  {t(
-                    'Accompanied by the original receipt or proof of purchase',
-                    'مرفقة بالإيصال الأصلي أو إثبات الشراء'
-                  )}
-                </span>
-              </li>
-            </ul>
-          </section>
+          {hasWindow && (
+            <section className="rounded-xl border bg-card p-6 shadow-sm">
+              <h2 className="text-xl font-semibold text-foreground">
+                {t('Return Eligibility', 'أهلية الإرجاع')}
+              </h2>
+              <p className="mt-2 text-muted-foreground">
+                {t(
+                  'To be eligible for a return, items must be:',
+                  'لتكون مؤهلاً للإرجاع، يجب أن تكون العناصر:'
+                )}
+              </p>
+              <ul className="mt-4 space-y-3">
+                <li className="flex items-start gap-3">
+                  <svg
+                    className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M5 13l4 4L19 7"
+                    />
+                  </svg>
+                  <span className="text-muted-foreground">
+                    {t('Unused and in original condition', 'غير مستخدمة وبحالتها الأصلية')}
+                  </span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <svg
+                    className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M5 13l4 4L19 7"
+                    />
+                  </svg>
+                  <span className="text-muted-foreground">
+                    {t(
+                      'In original packaging with all tags attached',
+                      'في العبوة الأصلية مع جميع البطاقات'
+                    )}
+                  </span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <svg
+                    className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M5 13l4 4L19 7"
+                    />
+                  </svg>
+                  <span className="text-muted-foreground">
+                    {t(
+                      'Accompanied by the original receipt or proof of purchase',
+                      'مرفقة بالإيصال الأصلي أو إثبات الشراء'
+                    )}
+                  </span>
+                </li>
+              </ul>
+            </section>
+          )}
 
-          <section className="rounded-xl border bg-card p-6 shadow-sm">
-            <h2 className="text-xl font-semibold text-foreground">
-              {t('How to Return an Item', 'كيفية إرجاع منتج')}
-            </h2>
-            <div className="mt-4 space-y-4">
-              {[
-                {
-                  step: '1',
-                  title: t('Contact Us', 'تواصل معنا'),
-                  desc: t(
-                    `Email us at ${returnsEmail} with your order number and reason for return.`,
-                    `راسلنا على ${returnsEmail} مع رقم طلبك وسبب الإرجاع.`
-                  ),
-                },
-                {
-                  step: '2',
-                  title: t('Get Return Label', 'الحصول على ملصق الإرجاع'),
-                  desc: t(
-                    "We'll send you a prepaid return shipping label via email.",
-                    'سنرسل لك ملصق شحن إرجاع مدفوع مسبقاً عبر البريد الإلكتروني.'
-                  ),
-                },
-                {
-                  step: '3',
-                  title: t('Ship the Item', 'شحن المنتج'),
-                  desc: t(
-                    'Pack the item securely and drop it off at any authorized shipping location.',
-                    'قم بتغليف المنتج بشكل آمن وتسليمه في أي موقع شحن معتمد.'
-                  ),
-                },
-                {
-                  step: '4',
-                  title: t('Receive Refund', 'استلام المبلغ المسترد'),
-                  desc: t(
-                    "Once we receive and inspect the item, we'll process your refund.",
-                    'بمجرد استلام المنتج وفحصه، سنقوم بمعالجة استرداد المبلغ.'
-                  ),
-                },
-              ].map(({ step, title, desc }) => (
-                <div key={step} className="flex gap-4">
-                  <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
-                    {step}
+          {hasWindow && (
+            <section className="rounded-xl border bg-card p-6 shadow-sm">
+              <h2 className="text-xl font-semibold text-foreground">
+                {t('How to Return an Item', 'كيفية إرجاع منتج')}
+              </h2>
+              <div className="mt-4 space-y-4">
+                {[
+                  {
+                    step: '1',
+                    title: t('Contact Us', 'تواصل معنا'),
+                    desc: email
+                      ? t(
+                          `Email us at ${email} with your order number and reason for return.`,
+                          `راسلنا على ${email} مع رقم طلبك وسبب الإرجاع.`
+                        )
+                      : t(
+                          'Write to us from the Contact page with your order number and reason for return.',
+                          'راسلنا من صفحة اتصل بنا مع رقم طلبك وسبب الإرجاع.'
+                        ),
+                  },
+                  {
+                    step: '2',
+                    title: t('Agree on the Handover', 'الاتفاق على طريقة الاستلام'),
+                    desc: t(
+                      'The store reviews your request and agrees with you how to collect the item.',
+                      'يراجع المتجر طلبك ويتفق معك على طريقة استلام المنتج.'
+                    ),
+                  },
+                  {
+                    step: '3',
+                    title: t('Hand Over the Item', 'تسليم المنتج'),
+                    desc: t(
+                      'Pack the item securely and hand it over the way you agreed.',
+                      'قم بتغليف المنتج بشكل آمن وتسليمه بالطريقة المتفق عليها.'
+                    ),
+                  },
+                  {
+                    step: '4',
+                    title: t('Receive Refund', 'استلام المبلغ المسترد'),
+                    desc: t(
+                      "Once we receive and inspect the item, we'll process your refund.",
+                      'بمجرد استلام المنتج وفحصه، سنقوم بمعالجة استرداد المبلغ.'
+                    ),
+                  },
+                ].map(({ step, title, desc }) => (
+                  <div key={step} className="flex gap-4">
+                    <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
+                      {step}
+                    </div>
+                    <div>
+                      <h3 className="font-medium text-foreground">{title}</h3>
+                      <p className="text-sm text-muted-foreground">{desc}</p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className="font-medium text-foreground">{title}</h3>
-                    <p className="text-sm text-muted-foreground">{desc}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
+                ))}
+              </div>
+            </section>
+          )}
 
-          <section className="rounded-xl border bg-card p-6 shadow-sm">
-            <h2 className="text-xl font-semibold text-foreground">
-              {t('Refund Information', 'معلومات الاسترداد')}
-            </h2>
-            <ul className="mt-4 space-y-2 text-muted-foreground">
-              <li>
-                {t(
-                  'Refunds will be credited to your original payment method',
-                  'سيتم إرجاع المبلغ إلى طريقة الدفع الأصلية'
+          {hasWindow && (
+            <section className="rounded-xl border bg-card p-6 shadow-sm">
+              <h2 className="text-xl font-semibold text-foreground">
+                {t('Refund Information', 'معلومات الاسترداد')}
+              </h2>
+              <ul className="mt-4 space-y-2 text-muted-foreground">
+                <li>
+                  {t(
+                    'Refunds will be credited to your original payment method',
+                    'سيتم إرجاع المبلغ إلى طريقة الدفع الأصلية'
+                  )}
+                </li>
+                <li>
+                  {t(
+                    'Refund timing depends on your payment method and bank',
+                    'يختلف موعد ظهور المبلغ المسترد حسب وسيلة الدفع والبنك'
+                  )}
+                </li>
+                {declared && (
+                  <li>
+                    {t(
+                      'Original shipping costs are non-refundable (unless the item was defective)',
+                      'تكاليف الشحن الأصلية غير قابلة للاسترداد (ما لم يكن المنتج معيباً)'
+                    )}
+                  </li>
                 )}
-              </li>
-              <li>
-                {t(
-                  'Refund timing depends on your payment method and bank',
-                  'يختلف موعد ظهور المبلغ المسترد حسب وسيلة الدفع والبنك'
-                )}
-              </li>
-              <li>
-                {t(
-                  'Original shipping costs are non-refundable (unless the item was defective)',
-                  'تكاليف الشحن الأصلية غير قابلة للاسترداد (ما لم يكن المنتج معيباً)'
-                )}
-              </li>
-              <li>
-                {t(
-                  'Sale items are final sale and cannot be returned',
-                  'العناصر المخفضة نهائية ولا يمكن إرجاعها'
-                )}
-              </li>
-            </ul>
-          </section>
+              </ul>
+            </section>
+          )}
 
           {/* legal-register:end */}
-          {/* Return Request Form */}
-          {store.id &&
-            store.id !== 'demo' &&
-            returnPolicyKind(store.returnWindowDays) !== 'none' && (
-              <ReturnRequestForm storeId={store.id} />
-            )}
         </div>
 
-        <div className="mt-8 text-center">
-          <p className="text-muted-foreground">
-            {t('Need help with a return?', 'محتاج مساعدة في الإرجاع؟')}{' '}
-            <Link href={storeUrl('/contact')} className="text-primary hover:underline">
-              {t('Contact our support team', 'تواصل مع فريق الدعم')}
-            </Link>
-          </p>
-        </div>
+        <ReturnsTail />
       </div>
-    </ShopChrome>
+    </>
   );
 }

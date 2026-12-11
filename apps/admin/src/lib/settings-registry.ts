@@ -127,7 +127,10 @@ export const PAGES: PageEntry[] = [
     },
   }),
   page('/content', `${HUB}.content`, 'staff', {
-    syn: { en: 'static pages about contact policy', ar: 'صفحات من نحن سياسة اتصل' },
+    syn: {
+      en: 'static pages about contact policy returns exchange',
+      ar: 'صفحات من نحن سياسة اتصل ارجاع استبدال',
+    },
   }),
   // T4: the FAQ and how-to guides moved here from the SEO page (UX:SEO-3).
   page('/content/faqs', 'seo.page.faqsTitle', 'owner', {
@@ -216,7 +219,7 @@ export const PAGES: PageEntry[] = [
     feature: 'payment_abandonment',
     syn: { en: 'failed payment abandoned checkout', ar: 'دفع فاشل تخلي' },
   }),
-  page('/lifecycle-emails', `${HUB}.lifecycleEmails`, 'staff', {
+  page('/lifecycle-emails', `${HUB}.lifecycleEmails`, 'owner', {
     syn: {
       en: 'setup emails onboarding trial reminder referral unsubscribe',
       ar: 'رسائل البداية التجربة تذكير إلغاء اشتراك',
@@ -295,6 +298,12 @@ export const PAGES: PageEntry[] = [
   }),
   page('/finance/bank-reconciliation', 'finance.bankRec.title', 'owner', {
     syn: { en: 'bank statement match', ar: 'كشف بنك مطابقة' },
+  }),
+  page('/finance/payouts/new', 'finance.payout.title', 'owner', {
+    syn: {
+      en: 'payout gateway fee cod remittance transfer',
+      ar: 'تحويل مستحقات رسوم البوابة تحصيل',
+    },
   }),
   page('/finance/bank-reconciliation/import', 'finance.bankRec.import.title', 'owner', {
     syn: { en: 'upload bank statement csv', ar: 'رفع كشف بنك' },
@@ -483,9 +492,18 @@ export const PAGES: PageEntry[] = [
       ar: 'باقة اشتراك ترقية فاتورة استخدام حدود',
     },
   }),
+  page('/billing/addons', 'addons.title', 'owner', {
+    syn: {
+      en: 'add-on addons buy feature widget wallet ai requests pack top up quota',
+      ar: 'اضافة اضافات شراء ميزة زر عائم محفظة طلبات ذكاء اصطناعي باقة زيادة',
+    },
+  }),
   page('/staff', 'staff.page.title', 'owner', {
     feature: 'staff_accounts',
     syn: { en: 'team members roles permissions invite employee', ar: 'موظفين فريق صلاحيات دعوة' },
+  }),
+  page('/activity', 'activity.title', 'owner', {
+    syn: { en: 'audit log history who changed activity', ar: 'سجل نشاط مين غيّر تاريخ' },
   }),
   page('/features', 'features.page.manageTitle', 'super_admin', {
     syn: { en: 'feature flags addons enable', ar: 'مزايا اضافات تفعيل' },
@@ -632,10 +650,20 @@ export const SETTINGS: SettingEntry[] = [
       ar: 'بريد الفاتورة مستلم الفاتورة',
     }
   ),
+  setting(
+    'delivery.new-order-email',
+    '/delivery',
+    'checkoutDelivery.page.emailMeNewOrdersLabel',
+    'owner',
+    {
+      en: 'email me every new order new order email alert owner notification',
+      ar: 'ابعتلي ايميل مع كل طلب جديد تنبيه طلب جديد',
+    }
+  ),
   // ── Shipping ───────────────────────────────────────────────────────────────
   setting('shipping.area-rates', '/shipping', 'shipping.areaRates.sectionTitle', 'owner', {
-    en: 'shipping fees delivery price governorate cities zones rates free shipping threshold free delivery over amount',
-    ar: 'رسوم الشحن سعر التوصيل المحافظات المدن مناطق شحن مجاني حد الشحن المجاني توصيل مجاني',
+    en: 'shipping fees delivery price governorate cities zones rates free shipping threshold free delivery over amount switch off all areas governorate stop delivery',
+    ar: 'رسوم الشحن سعر التوصيل المحافظات المدن مناطق شحن مجاني حد الشحن المجاني توصيل مجاني قفل كل المناطق وقف التوصيل',
   }),
   setting('shipping.return-policy', '/shipping', 'shipping.returnPolicy.title', 'owner', {
     en: 'return window days refund who pays return shipping',
@@ -688,6 +716,10 @@ export const SETTINGS: SettingEntry[] = [
   setting('tax.rates', '/tax', 'tax.rates.title', 'owner', {
     en: 'vat rate 14% add tax rate percentage',
     ar: 'معدل الضريبة نسبة 14 اضافة ضريبة',
+  }),
+  setting('tax.change-request', '/tax', 'taxVerification.change.title', 'owner', {
+    en: 'change tax number legal name vat registration verified update trn',
+    ar: 'تغيير الرقم الضريبي الاسم القانوني التسجيل الضريبي تحديث',
   }),
   setting('tax.time-zone', '/tax', 'tax.timeZone.title', 'owner', {
     en: 'time zone timezone cairo clock',
@@ -831,6 +863,13 @@ export const SETTINGS: SettingEntry[] = [
         'select=theme',
         'logo position centre center start header wordmark',
         'مكان الشعار اللوجو منتصف بداية الهيدر',
+      ],
+      [
+        'builder.header-logo-size',
+        'builder.theme.headerLogoSize',
+        'select=theme',
+        'logo size bigger smaller large small header wordmark',
+        'حجم الشعار اللوجو تكبير تصغير الهيدر',
       ],
       [
         'builder.card-brand-badge',
@@ -980,6 +1019,13 @@ export const SETTINGS: SettingEntry[] = [
         'فيديو خلفية البانر مقطع شريحة',
       ],
       [
+        'builder.footer-contacts',
+        'builder.settings.chromeContactsTitle',
+        'select=footer',
+        'footer contacts email phone whatsapp number social icons show hide duplicate',
+        'اتصال التذييل ايميل تليفون واتساب رقم ايقونات التواصل اظهار اخفاء تكرار',
+      ],
+      [
         'builder.page-settings',
         'builder.pageSettings.open',
         'page=product',
@@ -1039,11 +1085,11 @@ export const REGISTRY: RegistryEntry[] = [...PAGES, ...SETTINGS];
 export const SETTINGS_LABEL_BASELINE: Record<string, number> = {
   '/ai-usage': 0, // the switch is a component (components/ai/AiSwitchCard), anchored ai.switch
   '/branding': 43,
-  '/builder': 30, // part C: +1 = look-gallery card label (covered by builder.look-switch); the visual editor: panels are generated from the registry; the header chrome controls are anchored builder.header-*
-  '/delivery': 14,
+  '/builder': 32, // footer contacts: +2 (switch row label and Toggle), anchored builder.footer-contacts; part C: +1 = look-gallery card label (covered by builder.look-switch); the visual editor: panels are generated from the registry; the header chrome controls are anchored builder.header-*
+  '/delivery': 15,
   '/shipping': 22, // T4: first-run card (fee, free-over)
   '/payment-settings': 24, // +6: the instalments card (enable, months, markup, provider ar/en, min price), anchored payment.instalments
-  '/tax': 16,
+  '/tax': 20,
   '/pwa': 14, // T4: the on/off switch moved from the header into the body
   '/language': 0,
   '/domain': 1,

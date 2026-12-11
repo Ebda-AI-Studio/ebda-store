@@ -5,11 +5,13 @@
 //
 // Hosts come from apps/web/src/lib/demo-hosts.ts, so a new demo store is covered with no edit here.
 // Footprint per deploy: hosts x 2 languages x 3 pages GETs (+ <= that again in retries) + one API read per host.
+// The address is the one shoppers use: the store zone while EBDA_STORE_ZONE_ENABLED is `true`, else `<label>.ebda.app`.
 //
 // Run from the repo root:  node scripts/ci/warm-storefront.mjs
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { storeAddress } from './store-zone.mjs';
 
 export const LANGS = ['ar', 'en'];
 export const TIMEOUT_MS = 20_000;
@@ -82,7 +84,12 @@ export function formatLine(url, attempts) {
 /** Warm every demo store; returns the logged lines (also printed through `log`). */
 export async function warmAll(
   labels,
-  { fetchImpl = fetch, now = Date.now, log = console.log } = {}
+  {
+    fetchImpl = fetch,
+    now = Date.now,
+    log = console.log,
+    zoneFlag = process.env.EBDA_STORE_ZONE_ENABLED,
+  } = {}
 ) {
   const lines = [];
   for (const label of labels) {
@@ -90,7 +97,7 @@ export async function warmAll(
     if (!slug) log(`warm ${label}: no product slug from the API, product page skipped`);
     for (const lang of LANGS) {
       for (const p of pathsFor(lang, slug)) {
-        const url = `https://${label}.${APEX}${p}`;
+        const url = `${storeAddress(label, zoneFlag)}${p}`;
         const line = formatLine(url, await warmOne(url, { fetchImpl, now }));
         lines.push(line);
         log(line);

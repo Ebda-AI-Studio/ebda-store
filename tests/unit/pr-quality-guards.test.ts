@@ -1,9 +1,17 @@
 // The store's copies of the foundation guard scripts, exercised in CI: the PR gate runs from the BASE branch, so without these the code would
 // first execute on the PR that follows its merge. Mirrors ebda-foundation test/pr-quality.test.ts.
 // @ts-nocheck
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  existsSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -13,6 +21,10 @@ import {
   enforceFrom,
 } from '../../.github/pr-quality/pr-body-check.mjs';
 import { scan, compare, eslintGrowth } from '../../.github/pr-quality/slop-guard.mjs';
+import { growth } from '../../.github/pr-quality/capability-ratchet.mjs';
+
+// the default-mode assertions below must not inherit the nightly job's strict mode
+delete process.env.RATCHET_STRICT_STALE;
 
 const GOOD =
   '## Verified\nnpm test green, 14 new tests\n\n## Not verified\nThe live deploy\n\n## Cost-if-wrong\nA red check until the secret exists\n';
@@ -60,8 +72,19 @@ describe('pr-body-check', () => {
     expect(section('## Verified\n<!-- what -->\n', 'Verified')).toBe(''));
 });
 
+// Every temp dir this file makes is removed at the end: thousands of leftover `pq-*` directories filled $TMPDIR on the CI Mac.
+const made: string[] = [];
+const mk = (prefix: string): string => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  made.push(d);
+  return d;
+};
+afterAll(() => {
+  while (made.length) rmSync(made.pop()!, { recursive: true, force: true });
+});
+
 function repo(files: Record<string, string>) {
-  const root = mkdtempSync(join(tmpdir(), 'pq-'));
+  const root = mk('pq-');
   for (const [f, c] of Object.entries(files)) {
     mkdirSync(join(root, f, '..'), { recursive: true });
     writeFileSync(join(root, f), c);
@@ -137,9 +160,18 @@ describe('slop-guard', () => {
     expect(run('--update').status).toBe(1); // cannot launder it into the baseline
     writeFileSync(join(root, 'apps/a/src/x.ts'), 'const a = 1;\nexport const u = a;\n');
     writeFileSync(join(root, 'apps/a/src/z.ts'), 'const q = 1;\nexport const r = q;\n');
+    // Ruling RATCHET-ADDONLY-1: a stale id is a notice by default, a failure only when strict
     const stale = run();
-    expect(stale.status).toBe(1);
-    expect(stale.stderr).toMatch(/FIXED but still in the baseline/);
+    expect(stale.status).toBe(0);
+    expect(stale.stdout).toMatch(/notice: FIXED but still in the baseline/);
+    const strict = run('--strict-stale');
+    expect(strict.status).toBe(1);
+    expect(strict.stderr).toMatch(/FIXED but still in the baseline/);
+    const viaEnv = spawnSync('node', [cli, '--root', root], {
+      encoding: 'utf8',
+      env: { ...process.env, RATCHET_STRICT_STALE: '1' },
+    });
+    expect(viaEnv.status).toBe(1);
     expect(run('--update').status).toBe(0);
     expect(run().status).toBe(0);
     expect(JSON.parse(readFileSync(join(root, '.pr-quality-baseline.json'), 'utf8')).ids).toEqual(
@@ -180,6 +212,18 @@ describe('base-branch enforcement', () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/baseline holds an id the base branch's does not|NEW vs the base/);
   });
+  it('a PR that fixes a violation but leaves the stale id in its own baseline passes (RATCHET-ADDONLY-1)', () => {
+    const b = seed(2);
+    const files = { ...b.files };
+    delete files['apps/a/src/f1.ts'];
+    delete files['apps/a/src/g1.ts'];
+    const pr = repo(files); // baseline file untouched: still lists the fixed id
+    expect(guard(pr, b.root).status).toBe(0);
+    const strict = spawnSync('node', [cli, '--root', pr, '--base-root', b.root, '--strict-stale'], {
+      encoding: 'utf8',
+    });
+    expect(strict.status).toBe(1);
+  });
   it('a PR that fixes a violation and shrinks its baseline passes', () => {
     const b = seed(2);
     const files = { ...b.files };
@@ -188,6 +232,194 @@ describe('base-branch enforcement', () => {
     const pr = repo(files);
     spawnSync('node', [cli, '--root', pr, '--update']);
     expect(guard(pr, b.root).status).toBe(0);
+  });
+  // Per-entry rule: the allowed value is the base TIP's; an entry the PR leaves unchanged since the merge-base (same key, its source file NOT in
+  // `.mb-touched`) may keep its merge-base value. Anything the PR touches is judged against the tip.
+  const mbTree = (
+    files: Record<string, string>,
+    touched: string[] = [],
+    extraPaths: string[] = ['apps/a/src/a.ts', 'apps/a/src/b.ts']
+  ) =>
+    repo({
+      ...files,
+      '.mb-touched': touched.join('\n'),
+      '.mb-paths': [...Object.keys(files), ...extraPaths].join('\n'),
+    });
+  const runMb = (pr: string, base: string, mb: string) =>
+    spawnSync('node', [cli, '--root', pr, '--base-root', base, '--merge-base-root', mb], {
+      encoding: 'utf8',
+    });
+  describe('merge-base reference (main shrinks after the PR branched)', () => {
+    // merge-base = 2 baselined ids; main then fixes one (tip = 1 id); the PR branched before
+    const setup = () => {
+      const mb = seed(2);
+      const tipFiles = { ...mb.files };
+      delete tipFiles['apps/a/src/f1.ts'];
+      delete tipFiles['apps/a/src/g1.ts'];
+      const tip = repo(tipFiles);
+      spawnSync('node', [cli, '--root', tip, '--update']);
+      return { mb, tip };
+    };
+    it('main shrinks + the entry is untouched: the tip alone false-fails, the merge-base reference passes', () => {
+      const { mb, tip } = setup();
+      const pr = repo(mb.files);
+      expect(guard(pr, tip).status).toBe(1); // the structural false failure
+      expect(runMb(pr, tip, mbTree(mb.files)).status).toBe(0);
+    });
+    it('the PR touches the file and keeps the stale entry: judged against the tip, fails', () => {
+      const { mb, tip } = setup();
+      const pr = repo(mb.files);
+      const r = runMb(pr, tip, mbTree(mb.files, ['apps/a/src/f1.ts']));
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/NEW vs the base branch's baseline/);
+    });
+    it('a PR that ADDS an id still fails', () => {
+      const { mb, tip } = setup();
+      const pr = repo({ ...mb.files, 'apps/a/src/f9.ts': src(9), 'apps/a/src/g9.ts': use(9) });
+      rmSync(join(pr, '.pr-quality-baseline.json'));
+      spawnSync('node', [cli, '--root', pr, '--update', '--init']); // self-consistent, hides the new id
+      expect(runMb(pr, tip, mbTree(mb.files, ['apps/a/src/f9.ts'])).status).toBe(1);
+    });
+    it('a merge-base tree without .mb-touched (cap refused it) is the tip comparison', () => {
+      const { mb, tip } = setup();
+      expect(runMb(repo(mb.files), tip, repo(mb.files)).status).toBe(1);
+    });
+  });
+  describe('eslint suppressions per entry', () => {
+    const sup = (o: Record<string, number>) =>
+      JSON.stringify(
+        Object.fromEntries(Object.entries(o).map(([k, n]) => [k, { 'no-console': { count: n } }]))
+      );
+    const withSup = (files: Record<string, string>, o: Record<string, number>) =>
+      repo({ ...files, 'apps/a/eslint-suppressions.json': sup(o) });
+    it('main shrinks suppressions after branching + untouched source: passes against the merge-base only', () => {
+      const b = seed(1);
+      const mb = withSup(b.files, { 'src/a.ts': 3 });
+      const tip = withSup(b.files, { 'src/a.ts': 1 });
+      const pr = withSup(b.files, { 'src/a.ts': 3 });
+      expect(guard(pr, tip).stderr).toMatch(/eslint suppressions grew/);
+      expect(
+        runMb(pr, tip, mbTree({ 'apps/a/eslint-suppressions.json': sup({ 'src/a.ts': 3 }) })).status
+      ).toBe(0);
+    });
+    it('the PR touches the source file and keeps the stale count: judged against the tip, fails', () => {
+      const b = seed(1);
+      const tip = withSup(b.files, { 'src/a.ts': 1 });
+      const pr = withSup(b.files, { 'src/a.ts': 3 });
+      const mb = mbTree({ 'apps/a/eslint-suppressions.json': sup({ 'src/a.ts': 3 }) }, [
+        'apps/a/src/a.ts',
+      ]);
+      expect(runMb(pr, tip, mb).status).toBe(1);
+    });
+    it('a PR that ADDS suppressions beyond even the merge-base fails', () => {
+      const b = seed(1);
+      const tip = withSup(b.files, { 'src/a.ts': 1 });
+      const mb = mbTree({ 'apps/a/eslint-suppressions.json': sup({ 'src/a.ts': 3 }) });
+      expect(runMb(withSup(b.files, { 'src/a.ts': 4 }), tip, mb).status).toBe(1);
+    });
+    it('trading within one file (same total) fails: the check is per entry', () => {
+      const b = seed(1);
+      const tip = withSup(b.files, { 'src/a.ts': 2, 'src/b.ts': 2 });
+      const pr = withSup(b.files, { 'src/a.ts': 0, 'src/b.ts': 4 }); // total 4 = 4
+      expect(guard(pr, tip).status).toBe(1);
+      const mb = mbTree({
+        'apps/a/eslint-suppressions.json': sup({ 'src/a.ts': 2, 'src/b.ts': 2 }),
+      });
+      expect(runMb(pr, tip, mb).status).toBe(1);
+    });
+  });
+  describe('capability baselines per id', () => {
+    const cap = (ids: string[]) => ({
+      'capabilities/baselines/help.json': JSON.stringify({ ids }),
+    });
+    const real =
+      'model-call-outside-smart-layer|apps/api/src/lib/ai/gemini-keys.ts|provider-sdk-import|e7b5e6352e|0';
+    const fake = [
+      'page-uncovered|/dashboard',
+      'registry|planned.ai-finance',
+      'help-missing|analytics.dashboard',
+      'policy-free-writes|account.login',
+    ];
+    const mb = (ids: string[], touched: string[] = [], paths: string[] = []) => ({
+      dir: repo(cap(ids)),
+      touched: new Set(touched),
+      paths: new Set(paths),
+    });
+    const REAL_PATH = 'apps/api/src/lib/ai/gemini-keys.ts';
+    it('an id naming a real merge-base file may keep its merge-base value while untouched; touching the file or the baseline fails', () => {
+      const tip = repo(cap([]));
+      const pr = repo(cap([real]));
+      expect(growth(tip, pr)).toHaveLength(1); // the tip alone false-fails
+      expect(growth(tip, pr, mb([real], [], [REAL_PATH]))).toEqual([]);
+      expect(growth(tip, pr, mb([real], [REAL_PATH], [REAL_PATH]))).toHaveLength(1);
+      expect(growth(tip, pr, mb([real], [], []))).toHaveLength(1); // the named path is not in the merge-base tree
+      expect(
+        growth(tip, repo(cap([real, 'x|apps/api/new.ts|k|1|0'])), mb([real], [], [REAL_PATH]))
+      ).toHaveLength(1);
+    });
+    it.each(fake)(
+      '%s has no real file: judged against the tip only, even when nothing is touched',
+      id => {
+        const tip = repo(cap([]));
+        expect(growth(tip, repo(cap([id])), mb([id], [], [REAL_PATH]))).toHaveLength(1);
+        expect(growth(repo(cap([id])), repo(cap([id])), mb([id]))).toEqual([]); // in the tip: fine
+      }
+    );
+  });
+  describe('merge-base-tree.sh staleness cap', () => {
+    const script = join(__dirname, '../../.github/pr-quality/merge-base-tree.sh');
+    const git = (cwd: string, ...a: string[]) =>
+      spawnSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], {
+        encoding: 'utf8',
+        env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined },
+      });
+    function history(mainCommitsAfterBranch: number) {
+      const d = mk('mbt-');
+      git(d, 'init', '-q', '-b', 'main');
+      writeFileSync(join(d, '.pr-quality-baseline.json'), '{"ids":["x|a.ts|1"]}');
+      writeFileSync(join(d, 'a.ts'), '1');
+      git(d, 'add', '.');
+      git(d, 'commit', '-q', '-m', 'c0');
+      git(d, 'branch', 'pr');
+      git(d, 'checkout', '-q', 'pr');
+      writeFileSync(join(d, 'a.ts'), '2');
+      git(d, 'commit', '-q', '-am', 'pr');
+      git(d, 'update-ref', 'refs/pr/head', 'HEAD');
+      git(d, 'checkout', '-q', 'main');
+      for (let i = 0; i < mainCommitsAfterBranch; i++) {
+        writeFileSync(join(d, `m${i}.txt`), String(i));
+        git(d, 'add', '.');
+        git(d, 'commit', '-q', '-m', `m${i}`);
+      }
+      return d;
+    }
+    const build = (d: string, env: Record<string, string> = {}) => {
+      const out = mk('mbo-');
+      spawnSync('bash', [script, d, out], { encoding: 'utf8', env: { ...process.env, ...env } });
+      return out;
+    };
+    it('within the cap: writes the merge-base baseline and the PR-touched list', () => {
+      const out = build(history(2));
+      expect(readFileSync(join(out, '.pr-quality-baseline.json'), 'utf8')).toMatch(/x\|a.ts\|1/);
+      expect(readFileSync(join(out, '.mb-touched'), 'utf8').trim()).toBe('a.ts');
+    });
+    it('a leftover OUT tree from an earlier job is wiped, never reused', () => {
+      const d = history(3);
+      const out = mk('mbo-');
+      writeFileSync(join(out, '.mb-touched'), 'victim-file.ts\n');
+      writeFileSync(join(out, '.mb-paths'), 'victim-file.ts\n');
+      spawnSync('bash', [script, d, out], {
+        encoding: 'utf8',
+        env: { ...process.env, MB_MAX_COMMITS: '2' }, // capped: nothing is written
+      });
+      expect(existsSync(join(out, '.mb-touched'))).toBe(false);
+      expect(existsSync(join(out, '.mb-paths'))).toBe(false);
+    });
+    it('a merge-base older than the cap writes nothing, so the guards compare against the tip', () => {
+      const out = build(history(3), { MB_MAX_COMMITS: '2' });
+      expect(existsSync(join(out, '.mb-touched'))).toBe(false);
+      expect(existsSync(join(out, '.pr-quality-baseline.json'))).toBe(false);
+    });
   });
   it('base config wins: a PR cannot narrow roots to skip files', () => {
     const b = seed(1);
@@ -203,7 +435,7 @@ describe('base-branch enforcement', () => {
     ]);
     expect(guard(pr, b.root).status).toBe(1); // base roots scan apps/: the violation still counts and the baseline no longer matches
   });
-  it('eslint suppressions may not grow vs the base; a moved file with the same total is fine', () => {
+  it('eslint suppressions may not grow vs the base; a moved entry is a new entry (per-entry check)', () => {
     const sup = (n: number, file = 'src/a.ts') =>
       JSON.stringify({ [file]: { 'no-console': { count: n } } });
     const base = repo({ 'apps/a/eslint-suppressions.json': sup(3) });
@@ -217,7 +449,7 @@ describe('base-branch enforcement', () => {
       eslintGrowth(repo({ 'apps/a/eslint-suppressions.json': sup(3, 'src/moved.ts') }), base, [
         'apps',
       ])
-    ).toEqual([]);
+    ).toHaveLength(1); // per ENTRY: a moved entry is a new entry
     expect(
       eslintGrowth(repo({ 'apps/b/eslint-suppressions.json': sup(1) }), base, ['apps'])
     ).toHaveLength(1); // a new workspace file cannot launder
@@ -233,7 +465,7 @@ describe('base-branch enforcement', () => {
 
 describe('pr-body grace period', () => {
   it('enforceFrom reads the config date; unset or unreadable means enforce now', () => {
-    const f = join(mkdtempSync(join(tmpdir(), 'pqc-')), 'c.json');
+    const f = join(mk('pqc-'), 'c.json');
     writeFileSync(f, '{"bodyCheckEnforceFrom":"2099-01-01"}');
     expect(enforceFrom(f)).toBe(Date.parse('2099-01-01'));
     writeFileSync(f, '{}');
@@ -241,7 +473,7 @@ describe('pr-body grace period', () => {
     expect(enforceFrom(join(tmpdir(), 'does-not-exist.json'))).toBeNull();
   });
   it('CLI: a bad body only warns (exit 0) before the date and fails (exit 1) after it', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pqc-'));
+    const dir = mk('pqc-');
     const run = (date: string) => {
       writeFileSync(join(dir, 'c.json'), JSON.stringify({ bodyCheckEnforceFrom: date }));
       return spawnSync('node', [join(__dirname, '../../.github/pr-quality/pr-body-check.mjs')], {

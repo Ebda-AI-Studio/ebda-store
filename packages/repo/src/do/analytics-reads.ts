@@ -2,6 +2,7 @@
 // apps/api/src/services/analytics.service.ts are raw SQL aggregates (distinct customer keys, profit lines, date_trunc buckets,
 // the on-hand twin); each op here is the SQLite spelling of ONE of them, scoped by the `store_id` the DO holds. All are reads.
 import { MoneyError, type SyncSql } from './sync-sql';
+import { STOCK_COST_COVERAGE_SQLITE } from './finance-ops';
 import {
   netLinesInnerSql,
   netLinesWrapSql,
@@ -23,17 +24,9 @@ const statuses = (v: unknown): string[] => {
 const marks = (n: number, from = 1): string =>
   Array.from({ length: n }, (_, i) => `?${from + i}`).join(', ');
 
-/** SQLite twin of CUSTOMER_KEY_SQL (lib/customer-key-sql.ts); the orders table is aliased `o`. Keep the two in lockstep. */
-const CUSTOMER_KEY = `COALESCE(
-  NULLIF(o.customer_id, ''),
-  NULLIF(LOWER(CASE WHEN json_type(o.shipping_address, '$.email') = 'text' THEN json_extract(o.shipping_address, '$.email') END), ''),
-  NULLIF(CASE WHEN json_type(o.shipping_address, '$.phone') = 'text' THEN json_extract(o.shipping_address, '$.phone') END, ''),
-  'guest:' || o.id
-)`;
-
 const num = (v: unknown): number => Number(v ?? 0);
 
-/** getPeriodStats: revenue + order count + distinct customers + profit lines for [start, end]. */
+/** getPeriodStats: revenue + order count + profit lines (distinct customers: `analyticsBuyerIdentities`, grouped by the API) for [start, end]. */
 export function analyticsPeriodOp(db: SyncSql, storeId: string, a: Record<string, unknown>) {
   const start = intArg(a.startMs, 'startMs');
   const end = intArg(a.endMs, 'endMs');
@@ -46,11 +39,6 @@ export function analyticsPeriodOp(db: SyncSql, storeId: string, a: Record<string
       WHERE o.store_id = ?1 AND o.deleted_at IS NULL AND o.created_at >= ?2 AND o.created_at <= ?3
         AND ${counts}`,
     win
-  )[0] as Record<string, unknown>;
-  const cust = db.all(
-    `SELECT COUNT(DISTINCT ${CUSTOMER_KEY}) AS n FROM orders o
-      WHERE o.store_id = ?1 AND o.deleted_at IS NULL AND o.created_at >= ?2 AND o.created_at <= ?3`,
-    [storeId, start, end]
   )[0] as Record<string, unknown>;
   const p = db.all(
     `SELECT
@@ -66,7 +54,6 @@ export function analyticsPeriodOp(db: SyncSql, storeId: string, a: Record<string
   return {
     revenue: num(agg.revenue),
     orders: num(agg.orders),
-    customers: num(cust.n),
     profit: p.profit === null || p.profit === undefined ? null : num(p.profit),
     costedLines: num(p.costed_lines),
     missingLines: num(p.missing_lines),
@@ -197,29 +184,43 @@ export function analyticsCustomersOp(db: SyncSql, storeId: string, a: Record<str
 }
 
 /**
- * repeatPurchaseInDb (insights.routes.ts): paid orders since `sinceMs` grouped by the buyer key the dashboard uses (customer
- * id, else the shipping email LOWERCASED, else the shipping phone verbatim; each only a non-empty JSON string). An order with
- * none of the three is skipped (no `'guest:' || id` fallback, unlike CUSTOMER_KEY). Returns two counts, never the rows.
+ * Buyer identities (QA98-ALIAS-1): orders grouped by (customer id, lowercased shipping email, shipping phone) with a count each,
+ * so the API can fold guests into the ONE customer grouping (`CustomerGroups`) and count customers the way the list does.
+ * `all` = not deleted, created in [startMs, endMs] (distinct customers); `paid` = paid since `sinceMs` (repeat buyers, the
+ * the repeat-buyer population). Returns identity rows, never order rows.
  */
-export function analyticsRepeatBuyersOp(db: SyncSql, storeId: string, a: Record<string, unknown>) {
-  const since = intArg(a.sinceMs, 'sinceMs');
-  const row = db.all(
-    `SELECT COALESCE(SUM(CASE WHEN n >= 2 THEN 1 ELSE 0 END), 0) AS repeat, COUNT(*) AS buyers FROM (
-       SELECT COALESCE(
-         NULLIF(o.customer_id, ''),
-         NULLIF(LOWER(CASE WHEN json_type(o.shipping_address, '$.email') = 'text' THEN json_extract(o.shipping_address, '$.email') END), ''),
-         NULLIF(CASE WHEN json_type(o.shipping_address, '$.phone') = 'text' THEN json_extract(o.shipping_address, '$.phone') END, '')
-       ) AS buyer_key, COUNT(*) AS n
-       FROM orders o
-       WHERE o.store_id = ?1 AND o.payment_status = 'paid' AND o.created_at >= ?2
-       GROUP BY 1
-     ) per_buyer WHERE buyer_key IS NOT NULL`,
-    [storeId, since]
-  )[0] as Record<string, unknown> | undefined;
-  return { repeat: num(row?.repeat), buyers: num(row?.buyers) };
+export function analyticsBuyerIdentitiesOp(
+  db: SyncSql,
+  storeId: string,
+  a: Record<string, unknown>
+) {
+  const email = `LOWER(CASE WHEN json_type(o.shipping_address, '$.email') = 'text' THEN json_extract(o.shipping_address, '$.email') END)`;
+  const phone = `CASE WHEN json_type(o.shipping_address, '$.phone') = 'text' THEN json_extract(o.shipping_address, '$.phone') END`;
+  let where: string;
+  let params: unknown[];
+  if (a.mode === 'paid') {
+    where = `o.store_id = ?1 AND o.payment_status = 'paid' AND o.created_at >= ?2`;
+    params = [storeId, intArg(a.sinceMs, 'sinceMs')];
+  } else if (a.mode === 'all') {
+    where = `o.store_id = ?1 AND o.deleted_at IS NULL AND o.created_at >= ?2 AND o.created_at <= ?3`;
+    params = [storeId, intArg(a.startMs, 'startMs'), intArg(a.endMs, 'endMs')];
+  } else throw new MoneyError('BAD_ARGS', 'mode', 400);
+  return db
+    .all(
+      `SELECT NULLIF(o.customer_id, '') AS customerId, ${email} AS email, ${phone} AS phone, COUNT(*) AS n
+         FROM orders o WHERE ${where} GROUP BY 1, 2, 3`,
+      params
+    )
+    .map(r => ({
+      customerId: (r.customerId as string | null) ?? null,
+      email: (r.email as string | null) ?? null,
+      phone: (r.phone as string | null) ?? null,
+      n: num(r.n),
+    }));
 }
 
-/** getLowStockProducts: active, inventory-tracked products whose on-hand (variant-aware, active variants only) is <= threshold. */
+/** getLowStockProducts: active, inventory-tracked products whose on-hand (variant-aware, active variants only) is <= threshold.
+ *  The 20 lowest; `totalMatches` on each row is how many there are in all. */
 export function analyticsLowStockOp(db: SyncSql, storeId: string, a: Record<string, unknown>) {
   const threshold = intArg(a.threshold, 'threshold', -1_000_000, 1_000_000);
   const onHand = `CASE
@@ -228,7 +229,7 @@ export function analyticsLowStockOp(db: SyncSql, storeId: string, a: Record<stri
       ELSE p.inventory END`;
   return db
     .all(
-      `SELECT p.id AS id, p.name AS name, p.slug AS slug, p.sku AS sku, ${onHand} AS inventory,
+      `SELECT p.id AS id, p.name AS name, p.name_ar AS nameAr, p.slug AS slug, p.sku AS sku, ${onHand} AS inventory, COUNT(*) OVER () AS totalMatches,
               (SELECT pi.url FROM product_images pi WHERE pi.product_id = p.id ORDER BY pi.position ASC LIMIT 1) AS imageUrl
          FROM products p
         WHERE p.store_id = ?1 AND p.status = 'active' AND p.track_inventory = 1
@@ -239,10 +240,12 @@ export function analyticsLowStockOp(db: SyncSql, storeId: string, a: Record<stri
     .map(r => ({
       id: String(r.id),
       name: String(r.name),
+      nameAr: (r.nameAr as string | null) ?? null,
       slug: String(r.slug),
       sku: (r.sku as string | null) ?? null,
       inventory: num(r.inventory),
       imageUrl: (r.imageUrl as string | null) ?? null,
+      totalMatches: num(r.totalMatches),
     }));
 }
 
@@ -253,7 +256,8 @@ export function analyticsStockOp(db: SyncSql, storeId: string) {
         WHEN EXISTS (SELECT 1 FROM product_variants pv WHERE pv.product_id = p.id)
         THEN COALESCE((SELECT SUM(pv.inventory * COALESCE(pv.cost_price, p.cost_price, 0))
                          FROM product_variants pv WHERE pv.product_id = p.id AND pv.is_active = 1), 0)
-        ELSE p.inventory * COALESCE(p.cost_price, 0) END), 0) AS total
+        ELSE p.inventory * COALESCE(p.cost_price, 0) END), 0) AS total,
+       ${STOCK_COST_COVERAGE_SQLITE}
        FROM products p WHERE p.store_id = ? AND p.deleted_at IS NULL`,
     [storeId]
   )[0] as Record<string, unknown>;
@@ -267,6 +271,8 @@ export function analyticsStockOp(db: SyncSql, storeId: string) {
   )[0] as Record<string, unknown>;
   return {
     stockValue: num(value.total),
+    stockedProducts: num(value.stocked),
+    uncostedProducts: num(value.uncosted),
     backorderCount: num(bo.count),
     backorderValue: num(bo.value),
   };
@@ -357,6 +363,55 @@ export function analyticsNetRevenueOp(db: SyncSql, storeId: string, a: Record<st
   return { revenue: num(r.revenue), orders: num(r.orders) };
 }
 
+/** [{ fromMs, toMs }] -> checked windows + a VALUES list. Every value is a validated integer, so inlining them is injection-safe. */
+function windowsArg(v: unknown) {
+  const raw = Array.isArray(v) ? v : [];
+  if (raw.length === 0 || raw.length > 400) throw new MoneyError('BAD_ARGS', 'windows', 400);
+  const windows = raw.map((w: Record<string, unknown>, i: number) => ({
+    i,
+    fromMs: intArg(w.fromMs, 'fromMs'),
+    toMs: intArg(w.toMs, 'toMs'),
+  }));
+  return { windows, values: windows.map(w => `(${w.i}, ${w.fromMs}, ${w.toMs})`).join(', ') };
+}
+
+/**
+ * Units sold per product / variant in each [fromMs, toMs) window (the sales forecast's daily demand), over the ONE revenue order
+ * population. Grouped here, so the API never loads order lines: at most `limit` products come back (the best sellers of the
+ * whole period), each with its complete series, one number per window in order.
+ */
+export function analyticsProductDaysOp(db: SyncSql, storeId: string, a: Record<string, unknown>) {
+  const { windows, values } = windowsArg(a.windows);
+  const limit = intArg(a.limit, 'limit', 1, 1000);
+  const rows = db.all(
+    `WITH w(i, f, t) AS (VALUES ${values}),
+     d AS MATERIALIZED (
+       SELECT w.i AS i, oi.product_id AS p, oi.variant_id AS v, SUM(MAX(0, oi.quantity)) AS q
+         FROM w
+         JOIN orders o ON o.created_at >= w.f AND o.created_at < w.t
+         JOIN order_items oi ON oi.order_id = o.id
+        WHERE o.store_id = ?1 AND o.deleted_at IS NULL AND oi.product_id IS NOT NULL
+          AND ${revenueOrderPredicateSql('o', 'sqlite')}
+        GROUP BY w.i, oi.product_id, oi.variant_id),
+     top AS MATERIALIZED (SELECT p, v FROM d GROUP BY p, v ORDER BY SUM(q) DESC, p, v LIMIT ?2)
+     SELECT d.i AS i, d.p AS p, d.v AS v, d.q AS q FROM top JOIN d ON d.p = top.p AND d.v IS top.v`,
+    [storeId, limit]
+  );
+  const out = new Map<string, { productId: string; variantId: string | null; units: number[] }>();
+  for (const r of rows) {
+    const productId = String(r.p);
+    const variantId = r.v === null || r.v === undefined ? null : String(r.v);
+    const key = `${productId}:${variantId ?? ''}`;
+    let e = out.get(key);
+    if (!e) {
+      e = { productId, variantId, units: windows.map(() => 0) };
+      out.set(key, e);
+    }
+    e.units[num(r.i)] = num(r.q);
+  }
+  return [...out.values()];
+}
+
 /**
  * Net revenue + order count of the ONE revenue definition for MANY [fromMs, toMs) windows in ONE query (the funnel rollup's per-day
  * figures). `windows` is [{ fromMs, toMs }] (at most 400, integers, disjoint); the result is one row per window, in order.
@@ -366,15 +421,7 @@ export function analyticsNetRevenueDaysOp(
   storeId: string,
   a: Record<string, unknown>
 ) {
-  const raw = Array.isArray(a.windows) ? a.windows : [];
-  if (raw.length === 0 || raw.length > 400) throw new MoneyError('BAD_ARGS', 'windows', 400);
-  const windows = raw.map((w: Record<string, unknown>, i: number) => ({
-    i,
-    fromMs: intArg(w.fromMs, 'fromMs'),
-    toMs: intArg(w.toMs, 'toMs'),
-  }));
-  // integers validated above, so inlining them into the VALUES list is injection-safe
-  const values = windows.map(w => `(${w.i}, ${w.fromMs}, ${w.toMs})`).join(', ');
+  const { windows, values } = windowsArg(a.windows);
   const rows = db.all(
     `WITH w(i, f, t) AS (VALUES ${values})
      SELECT w.i AS i, COALESCE(SUM(${orderNetRevenueSql('o', 'sqlite')}), 0) AS revenue, COUNT(*) AS orders

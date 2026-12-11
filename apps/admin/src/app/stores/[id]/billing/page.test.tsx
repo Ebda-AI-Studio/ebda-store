@@ -5,13 +5,21 @@
  * picker, and (SP5 task 3) subscribe/checkout, dunning banner and charges list.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-const { apiGet, apiPost, role } = vi.hoisted(() => ({
+// The trial-end text lives in packages/shared: read its source so this test never depends on a built dist/.
+vi.mock('@ebda/shared', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  ...(await import('../../../../../../../packages/shared/src/trial-end')),
+}));
+
+const { apiGet, apiPost, role, askConfirm } = vi.hoisted(() => ({
   apiGet: vi.fn(),
   apiPost: vi.fn(),
   role: { current: 'store_admin' },
+  askConfirm: vi.fn(),
 }));
+vi.mock('@/hooks/useConfirm', () => ({ useConfirm: () => askConfirm }));
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'store-1' }) }));
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) => (
@@ -350,6 +358,27 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     cancelAtPeriodEnd: false,
   };
 
+  it('awaiting payment: no "renews on" date for a plan nobody has paid for', async () => {
+    mockApi(
+      billing({
+        subscription: {
+          status: 'active',
+          currentPeriodEnd: '2027-11-12T00:00:00.000Z',
+          trialEndsAt: null,
+          cancelAtPeriodEnd: false,
+        },
+        availablePlans: plans,
+        billing: {
+          ...instapayChosen,
+          nextCharge: { at: '2026-11-20T00:00:00.000Z', planCode: 'growth', amountMinor: 3141000 },
+        },
+      })
+    );
+    render(<StoreBillingPage />);
+    expect((await screen.findAllByText('status.awaiting_payment')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('renewsOn')).toBeNull();
+  });
+
   it('Plan & trial: trial end, chosen plan + interval, next charge with amount and plan', async () => {
     mockApi(
       billing({
@@ -370,7 +399,9 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
         'trial.instapayDueLine:{"amount":"EGP 31,410.00","interval":"intervalYearly","plan":"Growth","date":"20 November 2026"}'
       )
     ).toBeTruthy();
-    expect(screen.getByText('trial.returnsToFree')).toBeTruthy();
+    expect(screen.getByTestId('end-of-term').textContent).toContain(
+      'not confirmed by 23 November 2026, your store is paused'
+    );
     expect(screen.queryByText('trial.nextCharge')).toBeNull();
     expect(screen.getAllByText('status.trialing').length).toBeGreaterThan(0);
   });
@@ -391,9 +422,78 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     render(<StoreBillingPage />);
     expect(await screen.findByText('trial.instapayDue')).toBeTruthy();
     expect(screen.getByText(/^trial\.instapayDueLine:/)).toBeTruthy();
-    expect(screen.getByText('trial.returnsToFree')).toBeTruthy();
+    expect(screen.getByTestId('end-of-term').textContent).toContain('takes no new orders');
     expect(screen.queryByText('trial.nextCharge')).toBeNull();
     expect(screen.queryByText(/^trial\.nextChargeLine/)).toBeNull();
+  });
+
+  it('cancelled during the trial: the plan ends with it, no payment due and no pause date', async () => {
+    mockApi(
+      billing({
+        subscription: { ...trialing, cancelAtPeriodEnd: true },
+        availablePlans: plans,
+        billing: { ...instapayChosen, nextCharge: null },
+      })
+    );
+    render(<StoreBillingPage />);
+    const text = (await screen.findByTestId('end-of-term')).textContent;
+    expect(text).toContain('You cancelled your plan, so it ends with the trial');
+    expect(text).not.toMatch(/payment is due|paused/);
+    expect(screen.queryByText('trial.instapayDue')).toBeNull();
+  });
+
+  it('B2: a term renewing a year from now says "renews on", never "payment due" or "returns to free"', async () => {
+    mockApi(
+      billing({
+        subscription: {
+          status: 'active',
+          currentPeriodEnd: '2027-11-12T00:00:00.000Z',
+          trialEndsAt: null,
+          cancelAtPeriodEnd: false,
+        },
+        availablePlans: plans,
+        billing: {
+          ...billingFixture(),
+          billingMethod: 'instapay',
+          cardBilling: false,
+          inRenewalWindow: false,
+          termBasis: 'assigned',
+          nextCharge: { at: '2027-11-12T00:00:00.000Z', planCode: 'growth', amountMinor: 3141000 },
+        },
+      })
+    );
+    render(<StoreBillingPage />);
+    expect(await screen.findByText('trial.renewsOn')).toBeTruthy();
+    expect(screen.getByText(/^trial\.renewsOnLine:/)).toBeTruthy();
+    expect(screen.queryByText('trial.instapayDue')).toBeNull();
+    expect(screen.queryByTestId('end-of-term')).toBeNull();
+    expect(screen.getByTestId('term-basis').textContent).toContain('trial.basis.assigned');
+    // The badge agrees with the banner: outside the window nothing is due, so it is not 'payment due'.
+    expect(screen.queryByText('status.awaiting_payment')).toBeNull();
+    expect(screen.getAllByText('status.active').length).toBeGreaterThan(0);
+  });
+
+  it('B2: inside the 7-day window the same store says payment due and when the store pauses', async () => {
+    mockApi(
+      billing({
+        availablePlans: plans,
+        billing: {
+          ...billingFixture(),
+          billingMethod: 'instapay',
+          cardBilling: false,
+          inRenewalWindow: true,
+          termBasis: 'paid',
+          nextCharge: { at: '2026-11-20T00:00:00.000Z', planCode: 'growth', amountMinor: 3141000 },
+        },
+      })
+    );
+    render(<StoreBillingPage />);
+    expect(await screen.findByText('trial.instapayDue')).toBeTruthy();
+    expect(screen.getByTestId('end-of-term').textContent).toContain(
+      'not confirmed by 23 November 2026, your store is paused'
+    );
+    expect(screen.getByTestId('term-basis').textContent).toContain('trial.basis.paid');
+    expect(screen.getAllByText('status.awaiting_payment').length).toBeGreaterThan(0);
   });
 
   it('a card store still says next charge, now with the interval beside the amount', async () => {
@@ -413,6 +513,30 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     render(<StoreBillingPage />);
     expect(await screen.findByText('trial.nextCharge')).toBeTruthy();
     expect(screen.getByText(/^trial\.nextChargeLine:.*"interval":"intervalMonthly"/)).toBeTruthy();
+  });
+
+  it('BILLING-INTERVAL-PENDING-1: renewal quote keeps the current interval; the pending switch is its own line', async () => {
+    mockApi(
+      billing({
+        subscription: trialing,
+        availablePlans: plans,
+        billing: {
+          ...billingFixture(),
+          billingMethod: null,
+          cardBilling: false,
+          billingInterval: 'yearly',
+          pendingBillingInterval: 'monthly',
+          nextCharge: { at: '2027-11-12T00:00:00.000Z', planCode: 'growth', amountMinor: 3141000 },
+        },
+      })
+    );
+    render(<StoreBillingPage />);
+    expect(
+      await screen.findByText(/^trial\.instapayDueLine:.*"interval":"intervalYearly"/)
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/^trial\.switchingInterval:.*"interval":"intervalMonthly"/)
+    ).toBeTruthy();
   });
 
   it('card on file: shows •••• 4242 and Replace card starts a billing-origin card setup', async () => {
@@ -476,6 +600,39 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(link.getAttribute('href')).toBe('#instapay-upload');
   });
 
+  it('card billing off with a saved card: no "Switch to" button (the API would refuse it); on, it is offered', async () => {
+    const withCard = (cardBilling: boolean) =>
+      billing({
+        subscription: { ...trialing, status: 'active' },
+        availablePlans: [
+          {
+            code: 'growth',
+            nameEn: 'Growth',
+            nameAr: 'النمو',
+            priceMonthlyMinor: 49900,
+            priceYearlyMinor: 499000,
+            limits,
+          },
+        ],
+        plan: { code: 'basic', nameEn: 'Basic', nameAr: 'أساسي', subscribedPlanCode: 'basic' },
+        billing: billingFixture({
+          cardBilling,
+          hasPaymentMethod: true,
+          trialCardMode: 'card_on_file',
+          pendingPlanCode: null,
+        }),
+      });
+    mockApi(withCard(true));
+    const on = render(<StoreBillingPage />);
+    expect(await screen.findByRole('button', { name: 'switchTo' })).toBeTruthy();
+    on.unmount();
+    cleanup();
+    mockApi(withCard(false));
+    render(<StoreBillingPage />);
+    await screen.findByText('subscribeBodyInstapay');
+    expect(screen.queryByRole('button', { name: 'switchTo' })).toBeNull();
+  });
+
   it('InstaPay merchant: plan buttons and cancel are offered (not only for card holders)', async () => {
     mockApi(
       billing({
@@ -507,11 +664,70 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     await waitFor(() =>
       expect(apiPost).toHaveBeenCalledWith('/api/v1/stores/store-1/billing/instapay-plan', {
         planCode: 'growth',
-        interval: 'monthly',
+        // the cards open on the store's own interval (this fixture is on yearly), no longer always monthly
+        interval: 'yearly',
       })
     );
     expect(await screen.findByTestId('instapay-quote')).toBeTruthy();
     expect(document.getElementById('plans')).toBeTruthy();
+  });
+
+  it('QA-123: on a yearly plan the CURRENT plan card offers the monthly switch (and not the yearly one it already has)', async () => {
+    mockApi(
+      billing({
+        subscription: { ...trialing, status: 'active' },
+        availablePlans: [{ ...plans[0], code: 'growth' }],
+        plan: { code: 'growth', nameEn: 'Growth', nameAr: 'نمو', subscribedPlanCode: 'growth' },
+        billing: { ...instapayChosen, pendingPlanCode: null, billingInterval: 'yearly' },
+      })
+    );
+    render(<StoreBillingPage />);
+    // the picker opens on the store's own interval (yearly), where the current plan is "current" and offers no switch
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'intervalYearly' }).getAttribute('aria-pressed')
+      ).toBe('true')
+    );
+    expect(screen.queryByRole('button', { name: 'chooseThisPlan' })).toBeNull();
+    // on the monthly toggle the current plan card offers the monthly switch
+    fireEvent.click(screen.getByRole('button', { name: 'intervalMonthly' }));
+    expect(await screen.findByRole('button', { name: 'chooseThisPlan' })).toBeTruthy();
+  });
+
+  it('QA: a yearly store opens on Yearly and "Current plan" shows only under Yearly, never under both toggles', async () => {
+    mockApi(
+      billing({
+        subscription: { ...trialing, status: 'active' },
+        availablePlans: [
+          {
+            ...plans[0],
+            code: 'growth',
+            nameEn: 'Growth',
+            priceMonthlyMinor: 99_900,
+            priceYearlyMinor: 899_100,
+          },
+        ],
+        plan: { code: 'growth', nameEn: 'Growth', nameAr: 'نمو', subscribedPlanCode: 'growth' },
+        billing: { ...instapayChosen, pendingPlanCode: null, billingInterval: 'yearly' },
+      })
+    );
+    render(<StoreBillingPage />);
+    const yearly = await screen.findByRole('button', { name: 'intervalYearly' });
+    await waitFor(() => expect(yearly.getAttribute('aria-pressed')).toBe('true'));
+    const card = () =>
+      within(document.getElementById('plans')!)
+        .getByText('Growth')
+        .closest<HTMLElement>('.rounded-lg')!;
+    expect(card().textContent).toContain('currentBadge');
+    expect(within(card()).queryByRole('button', { name: 'chooseThisPlan' })).toBeNull();
+    // Monthly toggle: the same plan on the OTHER interval is an interval change, not "current"
+    fireEvent.click(screen.getByRole('button', { name: 'intervalMonthly' }));
+    expect(card().textContent).not.toContain('currentBadge');
+    expect(within(card()).getByRole('button', { name: 'chooseThisPlan' })).toBeTruthy();
+    // a later reload never undoes the merchant's own toggle (the sync runs once)
+    expect(
+      screen.getByRole('button', { name: 'intervalMonthly' }).getAttribute('aria-pressed')
+    ).toBe('true');
   });
 
   it('canceled store: "subscription ended" copy, never "Free plan limits apply", plan picker shown', async () => {
@@ -682,6 +898,20 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(screen.queryByRole('button', { name: 'goLive.cta' })).toBeNull();
   });
 
+  it('a publish refused for a missing delivery price says so and leads to the prices', async () => {
+    mockApi(billing({ storeStatus: 'inactive', billing: billingFixture() }));
+    apiPost.mockResolvedValue({
+      data: null,
+      error: { code: 'DELIVERY_PRICE_REQUIRED', message: 'Set a delivery price', status: 400 },
+    });
+    render(<StoreBillingPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'goLive.cta' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Set a delivery price');
+    expect(screen.getByRole('link', { name: 'goLive.openDelivery' }).getAttribute('href')).toBe(
+      '/stores/store-1/shipping'
+    );
+  });
+
   it('charges list labels card_setup ("nothing charged") and manual_payment', async () => {
     mockApi(billing(), [
       {
@@ -750,5 +980,86 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     );
     expect(await screen.findByText('pay.returnOk')).toBeTruthy();
     expect(await screen.findByText('•••• 4242 visa')).toBeTruthy();
+  });
+});
+
+describe('card plan change (Ruling G35-PRORATE-1)', () => {
+  const plans = [
+    {
+      code: 'basic',
+      nameEn: 'Basic',
+      nameAr: 'بيزيك',
+      priceMonthlyMinor: 149000,
+      priceYearlyMinor: null,
+      limits,
+    },
+    {
+      code: 'growth',
+      nameEn: 'Growth',
+      nameAr: 'النمو',
+      priceMonthlyMinor: 349000,
+      priceYearlyMinor: null,
+      limits,
+    },
+  ];
+  const cardStore = (quote: Record<string, unknown>) => {
+    const summary = billing({
+      plan: { code: 'basic', nameEn: 'Basic', nameAr: 'بيزيك', subscribedPlanCode: 'basic' },
+      subscription: {
+        status: 'active',
+        currentPeriodEnd: '2026-12-01T00:00:00.000Z',
+        trialEndsAt: null,
+        cancelAtPeriodEnd: false,
+      },
+      availablePlans: plans,
+      billing: billingFixture({ hasPaymentMethod: true, billingMethod: 'card', cardBilling: true }),
+    });
+    apiGet.mockImplementation(async (url: string) => {
+      if (url.includes('/change-plan/quote')) return { data: quote, error: null };
+      if (url.endsWith('/invoices')) return { data: { charges: [] }, error: null };
+      if (url.endsWith('/payment-claims')) return { data: { claims: [] }, error: null };
+      return { data: summary, error: null };
+    });
+  };
+
+  it('an upgrade shows the prorated amount before charging and sends the amount it showed', async () => {
+    cardStore({
+      kind: 'upgrade',
+      amountMinor: 100000,
+      remainingDays: 15,
+      effectiveAt: '2026-11-16T00:00:00.000Z',
+    });
+    askConfirm.mockResolvedValue(true);
+    apiPost.mockResolvedValue({ data: { mode: 'upgraded', status: 'succeeded' }, error: null });
+    render(<StoreBillingPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'switchTo' }));
+    await waitFor(() => expect(askConfirm).toHaveBeenCalled());
+    expect(apiGet).toHaveBeenCalledWith(
+      '/api/v1/stores/store-1/billing/change-plan/quote?planCode=growth'
+    );
+    const opts = askConfirm.mock.calls[0][0];
+    expect(opts.consequence).toMatch(/^confirmUpgradeProrated:.*"days":15/);
+    expect(opts.consequence).toContain('1,000');
+    expect(opts.confirmLabel).toBe('confirmUpgradeAction');
+    await waitFor(() =>
+      expect(apiPost).toHaveBeenCalledWith('/api/v1/stores/store-1/billing/change-plan', {
+        planCode: 'growth',
+        expectedAmountMinor: 100000,
+      })
+    );
+  });
+
+  it('declining the confirmation charges nothing', async () => {
+    cardStore({
+      kind: 'upgrade',
+      amountMinor: 100000,
+      remainingDays: 15,
+      effectiveAt: '2026-11-16T00:00:00.000Z',
+    });
+    askConfirm.mockResolvedValue(false);
+    render(<StoreBillingPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'switchTo' }));
+    await waitFor(() => expect(askConfirm).toHaveBeenCalled());
+    expect(apiPost).not.toHaveBeenCalled();
   });
 });

@@ -2,8 +2,11 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import { ArrowStart } from '@/components/ArrowStart';
 import { Button } from '@/components/ui/Button';
+import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
+import { productLabel } from '@/lib/product-label';
 import { AdminLayout } from '../../../../../../components/AdminLayout';
 import { apiGet } from '../../../../../../lib/api';
 import { formatPrice } from '../../../../../../lib/format';
@@ -16,6 +19,7 @@ export default function ProductVariantsPage() {
   const router = useRouter();
   const storeId = params?.id as string;
   const productId = params?.productId as string;
+  const locale = useLocale();
   const t = useT('products.variants');
   const tSummary = useT('products.variants.summary');
 
@@ -52,8 +56,8 @@ export default function ProductVariantsPage() {
     return (
       <AdminLayout title={t('loading')} subtitle={t('loadingSubtitle')}>
         <div className="animate-pulse space-y-6">
-          <div className="h-24 bg-muted rounded-xl" />
-          <div className="h-64 bg-muted rounded-xl" />
+          <div className="h-24 bg-muted rounded-md" />
+          <div className="h-64 bg-muted rounded-md" />
         </div>
       </AdminLayout>
     );
@@ -83,26 +87,19 @@ export default function ProductVariantsPage() {
 
   return (
     <AdminLayout
-      title={t('title', { productName: product.name })}
+      title={t('title', { productName: productLabel(product, locale) })}
       subtitle={t('subtitle')}
       actions={
         <Button
           variant="outline"
           onClick={() => router.push(`/stores/${storeId}/products/${productId}`)}
         >
-          <svg className="me-2 h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M10 19l-7-7m0 0l7-7m-7 7h18"
-            />
-          </svg>
+          <ArrowStart className="me-2" />
           {t('backToProduct')}
         </Button>
       }
     >
-      <div className="rounded-xl border bg-card p-6 shadow-sm mb-6">
+      <div className="rounded-md border bg-card p-6 shadow-sm mb-6">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h2 className="font-semibold text-foreground">{product.name}</h2>

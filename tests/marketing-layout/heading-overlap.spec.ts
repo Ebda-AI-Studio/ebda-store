@@ -15,7 +15,7 @@ const PAGES = [
   'compare/youcan',
   'compare/easyorders',
   'compare/expandcart',
-  'about',
+  'contact',
   'credits',
   'support',
   'legal',

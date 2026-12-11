@@ -2,11 +2,11 @@
 
 import { useState } from 'react';
 import { useLocale } from 'next-intl';
-import { Button } from '@/components/ui/Button';
 import { getLook, type LookId } from '@ebda/shared';
 import { apiPut } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
 import { LookPicker } from '../../../components/looks/LookPicker';
+import { StepFrame } from './StepFrame';
 
 /**
  * Onboarding "pick a look". The look list lives in @ebda/shared (`LOOKS`), rendered by
@@ -28,7 +28,6 @@ export function TemplateStep({
   onDone: (look: string | null) => void;
 }) {
   const t = useT('onboarding.flow.template');
-  const tFlow = useT('onboarding.flow');
   const locale = useLocale() === 'ar' ? 'ar' : 'en';
   const initialLook = getLook(initial)?.id ?? null;
   const [selected, setSelected] = useState<LookId | null>(initialLook);
@@ -60,11 +59,16 @@ export function TemplateStep({
   }
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
-        <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
-      </div>
+    <StepFrame
+      step="template"
+      onBack={onBack}
+      primary={{
+        label: saving ? t('saving') : undefined,
+        onClick: handleNext,
+        disabled: saving,
+        loading: saving,
+      }}
+    >
       {lookFailed && !initialLook && (
         <div role="status" className="rounded-lg bg-muted p-3 text-sm text-foreground">
           {t('lookNotApplied')}
@@ -77,20 +81,6 @@ export function TemplateStep({
       )}
       <LookPicker value={selected} onChange={setSelected} locale={locale} />
       <p className="text-xs leading-relaxed text-muted-foreground">{t('previewNote')}</p>
-      <div className="flex gap-3">
-        <Button type="button" variant="outline" onClick={onBack}>
-          {tFlow('back')}
-        </Button>
-        <Button
-          type="button"
-          className="flex-1"
-          disabled={saving}
-          aria-busy={saving}
-          onClick={handleNext}
-        >
-          {saving ? t('saving') : tFlow('next')}
-        </Button>
-      </div>
-    </div>
+    </StepFrame>
   );
 }

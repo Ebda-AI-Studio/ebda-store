@@ -11,6 +11,8 @@
 /** Exact hostnames (no wildcard, no subdomain match). */
 export const RETURN_HOSTS: readonly string[] = [
   'wa.ebda.app',
+  // Chat's canonical host (plan 2026-11-30-chat-canonical-host); wa stays allowed until sign-in links already sent have expired.
+  'chat.ebda.app',
   'store.ebda.app',
   'orders.ebda.app',
   'ebda.app',

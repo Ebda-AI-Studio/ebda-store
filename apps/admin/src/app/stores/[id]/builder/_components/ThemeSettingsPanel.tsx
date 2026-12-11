@@ -193,7 +193,14 @@ export function ThemeSettingsPanel({
       // A trait the merchant has not set shows the look's own value; a header chrome key with no look
       // opinion shows "same as the look" until picked.
       const lookValue = s.trait ? traitDefault(String(s.id), look?.id) : undefined;
-      const shown = typeof v === 'string' ? v : typeof lookValue === 'string' ? lookValue : '';
+      const shown =
+        typeof v === 'string'
+          ? v
+          : typeof lookValue === 'string'
+            ? lookValue
+            : typeof s.default === 'string'
+              ? s.default
+              : '';
       const hint = locale === 'ar' ? s.hintAr : s.hintEn;
       return (
         <label key={s.id} className="block text-sm">
@@ -224,7 +231,7 @@ export function ThemeSettingsPanel({
         <div key={s.id} className="space-y-0.5">
           <label className="flex items-center justify-between text-sm">
             <span>{label}</span>
-            <Toggle checked={v === true} onChange={on => set(s.id, on)} />
+            <Toggle checked={v === true} onChange={on => set(s.id, on)} label={label} />
           </label>
           {(locale === 'ar' ? s.hintAr : s.hintEn) && (
             <p className="text-xs text-muted-foreground">{locale === 'ar' ? s.hintAr : s.hintEn}</p>
@@ -274,6 +281,12 @@ export function ThemeSettingsPanel({
     if (s.id === 'headerLogoPlacement')
       return (
         <div key={s.id} className="space-y-1" data-setting-id="builder.header-logo">
+          {field}
+        </div>
+      );
+    if (s.id === 'logoSize')
+      return (
+        <div key={s.id} className="space-y-1" data-setting-id="builder.header-logo-size">
           {field}
         </div>
       );

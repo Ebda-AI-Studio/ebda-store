@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { isOrderId } from '@/lib/order-id';
+import { notFound, useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useToast } from '@ebda/ui';
 import { AdminLayout } from '../../../../../components/AdminLayout';
@@ -28,16 +29,25 @@ import { ManualRefundModal } from '../../../../../components/ManualRefundModal';
 import { OrderDocumentsCard } from './_components/OrderDocumentsCard';
 import { OrderCodRiskCard } from './_components/OrderCodRiskCard';
 import { OrderEtaCard } from './_components/OrderEtaCard';
+import { ReceiptPendingNotice } from './_components/ReceiptPendingNotice';
 import { useFeatures } from '@/hooks/useFeatures';
 import { useConfirm } from '@/hooks/useConfirm';
 import { ArrowStart } from '@/components/ArrowStart';
 
 import { Button, buttonVariants } from '@/components/ui/Button';
+
+/** A shipment in one of these is over: nothing is left with the courier to cancel. */
+const PARCEL_FINISHED = ['cancelled', 'creation_failed', 'delivered', 'returned'];
 export default function OrderDetailPage() {
   const params = useParams();
   const router = useRouter();
+  // `router` is read through a ref: a fresh object per render must not re-create fetchOrder (refetch loop).
+  const routerRef = useRef(router);
+  routerRef.current = router;
   const storeId = params?.id as string;
   const orderId = params?.orderId as string;
+  // STORE-QA-33: a guessed sub-path is not an order id.
+  if (!isOrderId(orderId)) notFound();
   const { isEnabled, isLoading: featuresLoading } = useFeatures();
   const t = useT('orders.detail');
   const tList = useT('orders.list');
@@ -66,6 +76,11 @@ export default function OrderDetailPage() {
         setError(apiError.message || t('errors.fetchFailed'));
       } else if (data?.order) {
         setOrder(data.order);
+        // Opened by order NUMBER (the printed one): swap the URL to the canonical id so every later
+        // action (status, refund, invoice) addresses the order by id.
+        if (data.order.id && data.order.id !== orderId && data.order.orderNumber === orderId) {
+          routerRef.current.replace(`/stores/${storeId}/orders/${data.order.id}`);
+        }
       }
     } catch {
       setError(t('errors.fetchFailed'));
@@ -78,6 +93,21 @@ export default function OrderDetailPage() {
     fetchOrder();
   }, [fetchOrder]);
 
+  // Re-read the order without the full-page loading state. A status write has server-side effects the
+  // client cannot guess (cash on delivery becomes paid on delivery, stock, refund fields), so every
+  // status write re-syncs the whole order instead of patching `status` locally.
+  const refreshOrder = useCallback(async () => {
+    if (!storeId || !orderId) return;
+    try {
+      const { data } = await apiGet<{ order: OrderDetail }>(
+        `/api/v1/stores/${storeId}/orders/${orderId}`
+      );
+      if (data?.order) setOrder(data.order);
+    } catch {
+      /* keep the optimistic row; the merchant can reload */
+    }
+  }, [storeId, orderId]);
+
   // Choosing "Refunded" only RECORDS a refund: no money moves (that is
   // "Refund via provider"). Confirm first, the same as the order list (#762) —
   // the footer offers it as the primary action on a paid, cancelled order.
@@ -88,9 +118,23 @@ export default function OrderDetailPage() {
     } else if (newStatus === 'cancelled') {
       // Cancel sat one tap from the primary with no question asked (UX:O-3): name the order, then act.
       void (async () => {
+        // A parcel that is booked and not finished is still with the courier: say so before the merchant confirms.
+        const { data: ship, error: shipError } = await apiGet<{
+          shipment: { status: string; carrier: string; carrierName: string | null } | null;
+        }>(`/api/v1/stores/${storeId}/orders/${orderId}/shipment`);
+        const live =
+          ship?.shipment && !PARCEL_FINISHED.includes(ship.shipment.status) ? ship.shipment : null;
+        // not being able to look is never read as "no parcel"
+        const unchecked = !ship || !!shipError;
         const ok = await askConfirm({
           object: t('cancelDialog.object', { number: order?.orderNumber ?? '' }),
-          consequence: t('cancelDialog.consequence'),
+          consequence: live
+            ? `${t('cancelDialog.consequence')} ${t('cancelDialog.parcelStillOut', {
+                carrier: live.carrierName || live.carrier,
+              })}`
+            : unchecked
+              ? `${t('cancelDialog.consequence')} ${t('cancelDialog.parcelUnchecked')}`
+              : t('cancelDialog.consequence'),
           confirmLabel: t('cancelDialog.confirmLabel'),
         });
         if (ok) await handleStatusChange(newStatus);
@@ -110,6 +154,7 @@ export default function OrderDetailPage() {
         toastError(t('errors.statusUpdateFailed'), apiError.message ?? '');
       } else {
         setOrder(o => (o ? { ...o, status: newStatus } : o));
+        await refreshOrder();
         // QA-D6: name the new status (same toast the orders list shows) so the change is unmistakable.
         toastSuccess(
           tList('toast.statusUpdatedTitle'),
@@ -208,10 +253,10 @@ export default function OrderDetailPage() {
     <AdminLayout
       mode="store_admin"
       storeId={storeId}
-      title={order?.orderNumber ?? t('loading')}
+      title={order?.orderNumber ?? (error ? t('loadErrorTitle') : t('loading'))}
       subtitle={tList('title')}
     >
-      <div className="mx-auto max-w-5xl px-4 pb-24 pt-4 sm:px-6 sm:pb-6">
+      <div className="mx-auto page-full px-4 pb-24 pt-4 sm:px-6 sm:pb-6">
         {/* Header strip */}
         <div className="flex items-center justify-between mb-5">
           <Link
@@ -231,13 +276,13 @@ export default function OrderDetailPage() {
         </div>
 
         {isLoading && (
-          <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+          <div className="rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">
             {t('loading')}
           </div>
         )}
 
         {error && !isLoading && (
-          <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 text-center">
+          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-6 text-center">
             <p className="text-sm text-destructive-ink">{error}</p>
             <Button
               type="button"
@@ -261,11 +306,7 @@ export default function OrderDetailPage() {
                   // pattern the returns/shipments/notifications surfaces
                   // use) rather than inventing a new chip style —
                   // every-data-needs-a-UI surface for Order.source.
-                  <OrderStatusBadge
-                    status="agent"
-                    label={t('agent')}
-                    colorMap={{ agent: { className: 'bg-violet-50 text-violet-700' } }}
-                  />
+                  <OrderStatusBadge status="agent" label={t('agent')} family="orderSource" />
                 )}
               </div>
               <span className="text-xs text-muted-foreground">
@@ -276,6 +317,8 @@ export default function OrderDetailPage() {
                 })}
               </span>
             </div>
+
+            <ReceiptPendingNotice storeId={storeId} order={order} />
 
             {/* Reading order (UX:O-3): status + next action (above and in the footer), items + totals, who and
                 where to, then payment, shipment, notes, documents. Two columns on desktop keep that order

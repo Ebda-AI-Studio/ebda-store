@@ -48,6 +48,8 @@ vi.mock('@ebda/database', () => ({
 }));
 
 vi.mock('@api/middleware/security', () => ({
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
+  adminReadLimiter: (_q: any, _s: any, n: any) => n(),
   authLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   authIpFailureLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   authIpAllLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
@@ -55,6 +57,7 @@ vi.mock('@api/middleware/security', () => ({
   refreshIpLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   // S5-3, 2026-09-22 security audit: auth.routes.ts now imports this too.
   resetEmailLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
+  adminReadLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   authEmailAddressLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   // #1863: /verify-email got its own limiter instead of sharing authLimiter's
   // <ip>-unknown bucket with /reset-password.
@@ -86,6 +89,9 @@ vi.mock('@api/services/plan-limit.service', () => ({
     if (demoGuard.fail) throw demoGuard.fail;
   }),
 }));
+
+// Row 765: the route holds its generic answer to a 2 s floor; this suite pins bodies, not timing (the floor has its own tests).
+process.env.FORGOT_PASSWORD_MIN_MS = '0';
 
 import authRoutes from '@api/routes/auth.routes';
 
@@ -182,7 +188,12 @@ describe('POST /auth/forgot-password — enumeration oracle closed', () => {
 
     await handler(req, res, next);
 
-    expect(mockRequestPasswordReset).toHaveBeenCalledWith('real@example.test', 'store-1');
+    expect(mockRequestPasswordReset).toHaveBeenCalledWith(
+      'real@example.test',
+      'store-1',
+      expect.any(Function),
+      undefined
+    );
   });
 });
 
@@ -236,7 +247,7 @@ describe('POST /auth/resend-verification — enumeration oracle closed', () => {
 
     await handler(req, res, next);
 
-    expect(mockResendVerificationEmail).toHaveBeenCalledWith('real@example.test', null);
+    expect(mockResendVerificationEmail).toHaveBeenCalledWith('real@example.test', null, undefined);
   });
 });
 

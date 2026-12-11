@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  egpToPiastres,
-  isStrongPassword,
-  suggestSlug,
-  validateSignup,
-} from '../onboarding-validation';
+import { egpToPiastres, isStrongPassword, validateSignup } from '../onboarding-validation';
 import { isPublicPath } from '../auth';
 
 describe('onboarding validation', () => {
@@ -39,12 +34,6 @@ describe('onboarding validation', () => {
     expect(validateSignup({ ...ok, phone: '010 1234 5678' })).toEqual({});
     expect(validateSignup({ ...ok, phone: '+14155550123' }).phone).toBe('phoneInvalid');
     expect(validateSignup({ ...ok, name: '  ' }).name).toBe('nameRequired');
-  });
-
-  it('suggestSlug yields a latin address, empty for Arabic-only names', () => {
-    expect(suggestSlug('My  Shop!')).toBe('my-shop');
-    expect(suggestSlug('متجر منى')).toBe('');
-    expect(suggestSlug('a'.repeat(60))).toHaveLength(40);
   });
 
   it('the funnel pages are reachable without a session, the dashboard is not', () => {

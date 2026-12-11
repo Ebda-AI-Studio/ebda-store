@@ -12,7 +12,15 @@
 | Cloudflare ACCOUNT lost (the R2 backup bucket is in the same account) | **Mac copy** `~/Desktop/projects/_backups/ebda-cf-encrypted/` (`days/<day>/`, `media/`) | up to ~30 h | same artifacts + the same age key; restore with `restore-drill.mjs --dir` laid out from it (see "Off-account copy")                                           |
 | "Does the backup actually work?"                                      | the restore drill                                                                       | n/a         | weekly fixture in CI; real one by the controller                                                                                                              |
 
-## What is backed up (nightly 02:17 UTC, `.github/workflows/cf-backup.yml`)
+## Backup alarm (Ruling BACKUP-WATCH-1)
+
+The status Worker (`apps/status/src/backup-watch.ts`, Cloudflare's own cron, not GitHub's schedule) reads `cf/daily/` once an hour. It sends a Telegram message, repeated once a day while the problem lasts, when the newest **complete** set (both databases, at least one store, every object the manifest names present at its full size) is more than 26 hours old, when there is none, or when the storage cannot be read twice in a row; and one when it is good again. It does the same when the last passed restore drill (`cf/drill.json`, written by the backup job) is more than 8 days old.
+
+What to do: `gh run list --workflow cf-backup.yml -L 5`. No recent run: GitHub did not start it, run `gh workflow run cf-backup.yml`. A red run: read its log. For the drill: the same with `cf-backup-drill.yml`; the alarm ends at the first backup slot after the drill passes.
+
+## What is backed up (daily, `.github/workflows/cf-backup.yml`)
+
+Eight start slots a day from 02:17 UTC, because GitHub starts scheduled runs hours late or drops them. A slot copies the databases only when today has no complete set yet or the newest is 12 hours old; media is checked in every slot. A second set on one day never overwrites objects the first one names (its objects carry the time in their name).
 
 1. **D1 `ebda-platform`**: `wrangler d1 export --remote` (SQL).
 1. **D1 `ebda-identity`** (merchant/staff credentials, MFA, passkeys, sessions; Ruling ICEBERG-BK-1, added 2026-11-10): same export, artifact `d1-ebda-identity.sql.gz.age`, encrypted with the same age public key. The drill restores it into a **scratch** local D1 and compares every table's row count + digest; a v2 manifest without it fails the drill.
@@ -90,6 +98,8 @@ export CUTOVER_IMPORT_SECRET=<24+ chars, set as a Worker secret for the window, 
 node scripts/ops/restore-store-do.mjs --dir ./restore --store <store uuid> \
   --api-url https://api.ebda.app --wipe --i-understand-this-writes-production
 ```
+
+**Closed stores.** `do_flags` is replayed LAST so a store closed in the backup (`closed=1`) can be restored at all (the StoreDO refuses every `__import` once that row lands, 423). Consequences: a replay that dies BEFORE `do_flags` leaves the target OPEN (not closed) until the restore is finished; after `do_flags` lands, any re-run or `--wipe` on that DO gets 423 and the final verify cannot be repeated, so use a FRESH StoreDO id for a re-run. The compare accepts `do_flags` = backup rows, or backup rows + exactly `gold_reprice=0` (the import's residue), by digest; anything else fails.
 
 The replay goes **parents first** (order from the target's own schema, `GET __fks`) because a StoreDO enforces foreign keys while importing (measured 2026-11-05: `PRAGMA foreign_keys = OFF` has no effect there, drill 3 failed `FOREIGN KEY constraint failed`); a self-referencing table (`categories`, `accounts`, `journal_entries`) is sent parent-row-first in one page. A table in the backup that the target schema lacks is named, all at once, before any write. The backup leaves out `onesignal_subscriptions` (moved to D1, Ruling NZ-C-11; older StoreDOs still hold a stale copy) and records its row count under `skippedTables` in the manifest.
 

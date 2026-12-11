@@ -7,12 +7,14 @@ token already logged. Do it once, right after the SEC-8 change is deployed and v
 
 1. Confirm the API is on a commit that includes SEC-8 (`curl https://api.ebda.app/health`, compare
    `commit` to the tip of `main`).
-2. Dry run (lists the stores that would change, writes nothing; the default mode is a HARD rotation):
-   `railway run --service api -- npx tsx ../../scripts/rotate-bosta-webhook-secrets.ts`
-3. Apply, in a quiet hour:
-   `railway run --service api -- npx tsx ../../scripts/rotate-bosta-webhook-secrets.ts --apply`
-   One store only: add `--store <id|slug>`. A merchant can also press Rotate on the Bosta card
-   (`POST /stores/:id/shipping-carriers/webhook-secret/bosta/rotate`).
+2. The documented way: the merchant presses **Rotate** on the Bosta card
+   (`POST /stores/:id/shipping-carriers/webhook-secret/bosta/rotate`). It needs no production
+   session and is the same hard rotation, one shop at a time.
+3. The bulk script `scripts/rotate-bosta-webhook-secrets.ts` (dry run by default; `--apply` writes;
+   `--store <id|slug>` for one shop) is NOT verified on Cloudflare: it was written for the Railway
+   service (`railway run` is gone) and reads stores through `prisma`, while stores now live on Durable
+   Objects. Do not run it as is; adapt and test it first, and run it only in a production session
+   Ahmad approves (no agent holds a production write key).
 4. What changes: the SEC-8 rotation is HARD (the script's default), because the old token is considered
    LEAKED (it sat in logs for up to 30 days). The old URL token and header die immediately and any
    previous secret is dropped. Bosta keeps the URL it received when each delivery was created, so

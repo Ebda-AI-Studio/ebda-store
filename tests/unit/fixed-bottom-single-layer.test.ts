@@ -108,7 +108,7 @@ describe('C-04: one fixed-bottom layer, every bar feeds scroll-padding-bottom', 
     // sat at the viewport floor under the tab bar. Its min-height now subtracts --chrome-reserve,
     // and every body rule that changes the padding changes the variable with it.
     const chrome = readFileSync(join(WEB, 'components/ShopChrome.tsx'), 'utf8');
-    expect(chrome.match(/min-h-\[calc\(100dvh-var\(--chrome-reserve,0px\)\)\]/g)?.length).toBe(2);
+    expect(chrome.match(/min-h-\[calc\(100dvh-var\(--chrome-reserve,0px\)\)\]/g)?.length).toBe(1);
     expect(chrome).not.toMatch(/className="flex min-h-screen flex-col/);
     expect(decl(block, 'html')).toContain('--chrome-reserve: 8rem');
     expect(

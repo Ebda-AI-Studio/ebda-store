@@ -2,7 +2,7 @@
   "generatedBy": "packages/cf-schema/scripts/generate.mjs",
   "databases": {
     "store-do": {
-      "tables": 131,
+      "tables": 134,
       "maxColumns": 62,
       "columnCounts": {
         "store_credentials": 4,
@@ -34,7 +34,7 @@
         "bundles": 15,
         "bundle_items": 5,
         "cart_bundles": 6,
-        "orders": 60,
+        "orders": 61,
         "order_events": 8,
         "order_items": 26,
         "payments": 17,
@@ -80,6 +80,7 @@
         "reviews": 21,
         "bulk_import_jobs": 17,
         "bulk_ai_jobs": 20,
+        "ai_replace_backups": 14,
         "store_faqs": 12,
         "store_howtos": 14,
         "product_faqs": 9,
@@ -131,6 +132,8 @@
         "catalog_import_jobs": 16,
         "catalog_import_files": 20,
         "catalog_import_items": 26,
+        "shopify_import_jobs": 20,
+        "shopify_import_items": 15,
         "store_profile": 62,
         "store_config": 24,
         "commerce_outcomes": 14,
@@ -158,11 +161,11 @@
         "answer_engine_provider_configs": 5,
         "merchant_api_keys": 12,
         "plans": 12,
-        "store_subscriptions": 27,
+        "store_subscriptions": 29,
         "billing_events": 33,
         "instapay_receipts": 38,
         "manual_payment_claims": 17,
-        "billing_reminders": 6,
+        "billing_reminders": 9,
         "store_lifecycle_emails": 6,
         "billing_webhook_events": 7,
         "provider_activation_requests": 11,
@@ -170,7 +173,7 @@
         "provider_verification_events": 10,
         "billing_referrals": 3,
         "billing_grants": 17,
-        "trust_requests": 16,
+        "trust_requests": 17,
         "stores": 32,
         "entity_index": 5,
         "platform_audit_log": 8
@@ -684,12 +687,6 @@
       "name": "manual_payment_claims_method_check",
       "table": "manual_payment_claims",
       "disposition": "d1:manual_payment_claims"
-    },
-    {
-      "kind": "check",
-      "name": "billing_reminders_kind_check",
-      "table": "billing_reminders",
-      "disposition": "d1:billing_reminders"
     },
     {
       "kind": "check",
@@ -1728,6 +1725,18 @@
       "name": "trust_requests_support_cap_slot",
       "table": "trust_requests",
       "disposition": "d1:trust_requests"
+    },
+    {
+      "kind": "index",
+      "name": "products_search_doc_h_trgm_idx",
+      "table": "products",
+      "disposition": "skipped: Postgres trigram GIN: replaced by FTS5 (task 3.7)"
+    },
+    {
+      "kind": "index",
+      "name": "products_name_doc_h_trgm_idx",
+      "table": "products",
+      "disposition": "skipped: Postgres trigram GIN: replaced by FTS5 (task 3.7)"
     }
   ],
   "decimals": [

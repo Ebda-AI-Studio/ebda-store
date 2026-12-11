@@ -58,6 +58,10 @@ export interface SetupGuideState {
   requiredDone: number;
   requiredTotal: number;
   dismissed: boolean;
+  /** Orders whose payment is `paid` (the launch chip's "first 5 paid orders" goal). Absent on an older API. */
+  paidOrders?: number;
+  /** InstaPay is switched on for the store: the payment step's line names it only then. Absent on an older API. */
+  instapayOn?: boolean;
 }
 
 export function isSetupGuideKey(v: unknown): v is SetupGuideKey {

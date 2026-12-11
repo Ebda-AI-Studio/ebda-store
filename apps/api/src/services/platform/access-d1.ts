@@ -22,6 +22,7 @@
 import { prisma, withStore, type StoreStatus } from '@ebda/database';
 import { cfBindings } from '../../cf/bindings';
 import { AppError } from '../../middleware/error-handler';
+import logger from '../../lib/logger';
 import { platformFamilyOnD1 } from './cutover';
 import { erasePlatformSubject, type D1Like } from '../../cf/erasure/platform-subject';
 
@@ -68,12 +69,14 @@ export interface GateStore {
   status: StoreStatus;
   billingSuspendedReason: string | null;
   createdAt: Date | null;
+  /** Set once a deletion retired the directory row (the data is retained, the store no longer resolves). */
+  deletedAt: Date | null;
 }
 
 /**
  * The whole access decision input in ONE D1 statement: the store row and, when `userId` is given, whether that user holds a
- * `store_staff` row for it. `null` = no such store (404). A soft-deleted store is NOT hidden here, exactly like the Postgres
- * gate (it filters on id only); `retireStoreDirectoryRow` marks deleted stores inactive.
+ * `store_staff` row for it. `null` = no such store (404). A soft-deleted store IS returned here with `deletedAt` set (callers
+ * decide: `requireStoreAccess` / `checkStoreAccess` answer 404 for it; `retireStoreDirectoryRow` marks deleted stores inactive).
  */
 export async function gateRead(
   storeId: string,
@@ -86,12 +89,13 @@ export async function gateRead(
     status: string;
     billing_suspended_reason: string | null;
     created_at: number | null;
+    deleted_at: number | null;
     staff_id: string | null;
   } | null;
   try {
     row = await raw()
       .prepare(
-        `SELECT s.id, s.owner_id, s.name, s.status, s.billing_suspended_reason, s.created_at, m.id AS staff_id
+        `SELECT s.id, s.owner_id, s.name, s.status, s.billing_suspended_reason, s.created_at, s.deleted_at, m.id AS staff_id
            FROM stores s
            LEFT JOIN store_staff m ON m.store_id = s.id AND m.user_id = ?2
           WHERE s.id = ?1`
@@ -112,6 +116,7 @@ export async function gateRead(
       status: row.status as StoreStatus,
       billingSuspendedReason: row.billing_suspended_reason,
       createdAt: row.created_at === null ? null : new Date(Number(row.created_at)),
+      deletedAt: row.deleted_at == null ? null : new Date(Number(row.deleted_at)),
     },
     isStaff: row.staff_id !== null,
   };
@@ -285,7 +290,14 @@ export async function acceptInviteWithinCap(input: {
  */
 export async function eraseUserAccess(userId: string, email: string | null): Promise<void> {
   try {
-    await erasePlatformSubject(raw() as unknown as D1Like, { userId, email });
+    const { pseudonym } = await erasePlatformSubject(raw() as unknown as D1Like, { userId, email });
+    // NZ-N27B: the kept consent evidence now names `pseudonym`. Record it beside a hash of the user id (never the id itself), so a later
+    // claim can tie the evidence back to the person (hash the known id, match) without the erasure having kept the person.
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(userId));
+    const subjectHash = [...new Uint8Array(digest)]
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
+    logger.info({ pseudonym, subjectHash }, '[erasure] consent evidence pseudonym recorded');
   } catch {
     throw new AppError(
       503,

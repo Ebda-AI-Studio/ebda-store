@@ -62,6 +62,8 @@ function freeRead(d: {
   description: string;
   /** The route's gate: `store_admin` only (pages), or any role holding `store:settings` (feature switches). */
   needs: 'store_admin' | 'store:settings';
+  /** Default store-data; a read that returns text from outside the store says `untrusted`. */
+  trust?: ToolSpec['resultTrust'];
   read: (ctx: TurnCtx) => Promise<unknown>;
 }): ToolSpec {
   return {
@@ -70,7 +72,7 @@ function freeRead(d: {
     description: d.description,
     policy: 'free',
     undo: 'none',
-    resultTrust: 'store-data',
+    resultTrust: d.trust ?? 'store-data',
     args: noArgs,
     jsonSchema: noArgsSchema,
     read: async (ctx: TurnCtx) => {
@@ -89,6 +91,7 @@ const pagesList = freeRead({
   name: 'pages_list',
   capabilityId: 'store.pages-list',
   needs: 'store_admin',
+  trust: 'untrusted', // a page title can come from an imported store (third-party text)
   description:
     "List the store's pages (About us, Contact, Shipping policy, custom pages): slug, title and whether each is published. Use for 'where is my About page', 'which pages do I have', 'فين صفحة من نحن', 'ايه الصفحات اللي عندي'.",
   read: async ctx => {

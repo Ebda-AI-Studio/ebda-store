@@ -69,7 +69,7 @@ export default function StoreBrandingPage() {
     [tMessages, tTabs]
   );
 
-  const { branding, setBranding, isLoading, isSaving, saveBranding, dirty, resetBranding } =
+  const { branding, updateBranding, isLoading, isSaving, saveBranding, dirty, resetBranding } =
     useBranding(storeId, toastMessages);
 
   // Loading + not-found render INSIDE <AdminLayout> so the sidebar, hub tabs
@@ -102,19 +102,21 @@ export default function StoreBrandingPage() {
         <BrandingTabs activeTab={activeTab} onTabChange={setActiveTab} />
 
         {activeTab === 'branding' && (
-          <BrandingIdentityTab branding={branding} onChange={setBranding} storeId={storeId} />
+          <BrandingIdentityTab branding={branding} onChange={updateBranding} storeId={storeId} />
         )}
 
         {activeTab === 'theme' && (
-          <ThemeTab branding={branding} onChange={setBranding} storeId={storeId} />
+          <ThemeTab branding={branding} onChange={updateBranding} storeId={storeId} />
         )}
 
-        {activeTab === 'contact' && <ContactInfoTab branding={branding} onChange={setBranding} />}
+        {activeTab === 'contact' && (
+          <ContactInfoTab branding={branding} onChange={updateBranding} />
+        )}
 
-        {activeTab === 'social' && <SocialLinksTab branding={branding} onChange={setBranding} />}
+        {activeTab === 'social' && <SocialLinksTab branding={branding} onChange={updateBranding} />}
 
         {activeTab === 'locations' && (
-          <LocationsTab storeId={storeId} branding={branding} onChange={setBranding} />
+          <LocationsTab storeId={storeId} branding={branding} onChange={updateBranding} />
         )}
       </div>
       <StickySaveBar

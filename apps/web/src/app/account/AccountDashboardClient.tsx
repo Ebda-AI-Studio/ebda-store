@@ -7,22 +7,31 @@ import Link from '../../components/StoreLink';
 import { api, type Order } from '@/lib/api';
 import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { useLanguage } from '../../contexts/LanguageContext';
-import { useFeatures } from '../../contexts/FeatureContext';
+import { useLoyaltyLink } from '../../hooks/useLoyaltyLink';
+import { useAuth } from '../../contexts/AuthContext';
 import { formatDate as formatStoreDate } from '@/lib/format-date';
+import { orderStatusLabel } from '@/lib/order-labels';
+import { AccountLoadError, loadFailure, type LoadFailure } from './AccountLoadError';
 
 export default function AccountDashboardClient() {
   const storeUrl = useStoreUrl();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
   const { store } = useStore();
   const { t, language } = useLanguage();
-  const { isEnabled } = useFeatures();
+  const loyaltyLink = useLoyaltyLink();
   const formatPrice = useLocalePrice();
   const [recentOrders, setRecentOrders] = useState<Order[]>([]);
-  const [wishlistCount, setWishlistCount] = useState(0);
-  const [addressCount, setAddressCount] = useState(0);
+  // null = not known (loading, or the request failed): shown as a dash, never as zero.
+  const [orderCount, setOrderCount] = useState<number | null>(null);
+  const [wishlistCount, setWishlistCount] = useState<number | null>(null);
+  const [addressCount, setAddressCount] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoadFailure | null>(null);
 
   useEffect(() => {
+    // STORE-QA-43: a guest is redirected to sign-in by the account layout; do not call the authed endpoints
+    // first (two red 401s in the console). Wait for the session answer, then fetch only when signed in.
+    if (authLoading || !isAuthenticated) return;
     fetchOrders();
     // Wishlist count — real data from the wishlist API (was hardcoded 0).
     api
@@ -31,7 +40,14 @@ export default function AccountDashboardClient() {
         if (r.success && Array.isArray(r.data?.items)) setWishlistCount(r.data.items.length);
       })
       .catch(() => undefined);
-  }, []);
+    // Saved addresses: the same list the addresses page shows, not the addresses of past orders.
+    api
+      .get<{ addresses: unknown[] }>('/addresses')
+      .then(r => {
+        if (r.success && Array.isArray(r.data?.addresses)) setAddressCount(r.data.addresses.length);
+      })
+      .catch(() => undefined);
+  }, [authLoading, isAuthenticated]);
 
   async function fetchOrders() {
     setError(null);
@@ -39,27 +55,13 @@ export default function AccountDashboardClient() {
       const result = await api.getOrders();
       if (result.success && result.data) {
         setRecentOrders(result.data.orders.slice(0, 3));
-        // "Saved Addresses" has no dedicated store yet — derive a real count
-        // from the distinct shipping addresses the customer has actually used
-        // (was hardcoded 0).
-        const seen = new Set(
-          result.data.orders
-            .map(o => o.shippingAddress)
-            .filter(Boolean)
-            .map(a => JSON.stringify(a))
-        );
-        setAddressCount(seen.size);
-      } else if (result.error) {
-        setError(result.error.message || t('Failed to load orders', 'فشل تحميل الطلبات'));
+        setOrderCount(result.data.meta?.total ?? result.data.orders.length);
+      } else {
+        setError(loadFailure(result.error?.code));
       }
     } catch (err) {
       console.error('Failed to fetch orders:', err);
-      setError(
-        t(
-          'Unable to load orders. Please check your connection.',
-          'معرفناش نحمّل الطلبات. اتأكد من اتصالك بالإنترنت.'
-        )
-      );
+      setError('offline');
     } finally {
       setIsLoading(false);
     }
@@ -97,33 +99,7 @@ export default function AccountDashboardClient() {
         </p>
       </div>
 
-      {/* Error Display */}
-      {error && (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4">
-          <div className="flex items-center gap-3">
-            <svg
-              className="h-5 w-5 text-destructive-ink flex-shrink-0"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-              />
-            </svg>
-            <p className="text-destructive-ink flex-1">{error}</p>
-            <button
-              onClick={() => fetchOrders()}
-              className="px-3 py-1 text-sm bg-destructive/20 text-destructive-ink rounded hover:bg-destructive/30 transition-colors"
-            >
-              {t('Retry', 'إعادة المحاولة')}
-            </button>
-          </div>
-        </div>
-      )}
+      {error && <AccountLoadError failure={error} onRetry={() => fetchOrders()} />}
 
       {/* Quick Stats */}
       <div className="grid gap-4 sm:grid-cols-3">
@@ -145,9 +121,7 @@ export default function AccountDashboardClient() {
               </svg>
             </div>
             <div>
-              <p className="text-2xl font-bold text-foreground tabular-nums">
-                {recentOrders.length}
-              </p>
+              <p className="text-2xl font-bold text-foreground tabular-nums">{orderCount ?? '–'}</p>
               <p className="text-sm text-muted-foreground">{t('Total Orders', 'إجمالي الطلبات')}</p>
             </div>
           </div>
@@ -177,7 +151,9 @@ export default function AccountDashboardClient() {
               </svg>
             </div>
             <div>
-              <p className="text-2xl font-bold text-foreground tabular-nums">{addressCount}</p>
+              <p className="text-2xl font-bold text-foreground tabular-nums">
+                {addressCount ?? '–'}
+              </p>
               <p className="text-sm text-muted-foreground">
                 {t('Saved Addresses', 'العناوين المحفوظة')}
               </p>
@@ -203,7 +179,9 @@ export default function AccountDashboardClient() {
               </svg>
             </div>
             <div>
-              <p className="text-2xl font-bold text-foreground tabular-nums">{wishlistCount}</p>
+              <p className="text-2xl font-bold text-foreground tabular-nums">
+                {wishlistCount ?? '–'}
+              </p>
               <p className="text-sm text-muted-foreground">
                 {t('Wishlist Items', 'قائمة الأمنيات')}
               </p>
@@ -225,6 +203,10 @@ export default function AccountDashboardClient() {
           <div className="p-8 text-center">
             <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
           </div>
+        ) : orderCount === null ? (
+          <p className="p-8 text-center text-muted-foreground">
+            {t('Your orders did not load.', 'طلباتك متحمّلتش.')}
+          </p>
         ) : recentOrders.length > 0 ? (
           <div className="divide-y">
             {recentOrders.map(order => (
@@ -239,7 +221,7 @@ export default function AccountDashboardClient() {
                       statusColors[order.status] || 'bg-muted text-foreground'
                     }`}
                   >
-                    {order.status}
+                    {orderStatusLabel(order.status, language === 'ar' ? 'ar' : 'en')}
                   </span>
                   <p className="mt-1 font-medium text-foreground tabular-nums">
                     {formatPrice(order.total)}
@@ -336,8 +318,8 @@ export default function AccountDashboardClient() {
           </div>
         </Link>
 
-        {/* Loyalty entry point — only shown when the store has loyalty enabled */}
-        {isEnabled('loyalty') && (
+        {/* Loyalty entry point: the programme runs, or it is off and this shopper still has points */}
+        {loyaltyLink && (
           <Link
             href={storeUrl('/account/loyalty')}
             className="flex items-center gap-4 rounded-xl border bg-card p-4 shadow-sm transition hover:border-primary hover:shadow-md sm:col-span-2"
@@ -360,10 +342,12 @@ export default function AccountDashboardClient() {
             <div className="flex-1">
               <p className="font-medium text-foreground">{t('Loyalty Rewards', 'مكافآت الولاء')}</p>
               <p className="text-sm text-muted-foreground">
-                {t(
-                  'Earn points on every order and redeem for discounts',
-                  'اكسب نقط على كل طلب واستبدلها بخصومات'
-                )}
+                {loyaltyLink === 'on'
+                  ? t(
+                      'Earn points on every order and redeem for discounts',
+                      'اكسب نقط على كل طلب واستبدلها بخصومات'
+                    )
+                  : t('See the points you have', 'شوف النقط اللي عندك')}
               </p>
             </div>
             <svg

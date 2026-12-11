@@ -1,14 +1,18 @@
 import type { BillingInfo } from '../../../components/billing/types';
 
-export type StepKey = 'plan' | 'store' | 'billing' | 'template' | 'product' | 'payment' | 'live';
+/**
+ * Six visible steps (B2.1). The plan's billing half is rendered INSIDE the `plan` step, so it has no step of its own.
+ * Order case: store first. The API creates a store without a plan (POST /onboarding/store defaults the trial choice), and
+ * PUT /stores/:id/billing/trial-plan records the real choice afterwards, so no API change is needed.
+ */
+export type StepKey = 'store' | 'template' | 'product' | 'payment' | 'plan' | 'live';
 
 export const STEP_ORDER: readonly StepKey[] = [
-  'plan',
   'store',
-  'billing',
   'template',
   'product',
   'payment',
+  'plan',
   'live',
 ];
 
@@ -25,11 +29,17 @@ export interface OnboardingStore {
   planCode: string | null;
 }
 
+/** What is decided about delivery (API `ShippingService.deliveryChoice`). `custom` = prices set in shipping settings. */
+export type DeliveryChoice =
+  | { mode: 'none' | 'free' | 'custom' }
+  | { mode: 'one_price'; feeMinor: number };
+
 export interface OnboardingState {
   user: { email: string; name: string; emailVerified: boolean };
   store: OnboardingStore | null;
   productCount: number;
   codEnabled: boolean;
+  delivery: DeliveryChoice;
   billing: BillingInfo | null;
 }
 

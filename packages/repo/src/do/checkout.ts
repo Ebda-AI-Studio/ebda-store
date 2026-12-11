@@ -1,4 +1,4 @@
-import { normalizePhoneForStorage } from '../../../shared/src/region';
+import { normalizePhoneForStorage, phoneVariants } from '../../../shared/src/region';
 import {
   GOLD_PREPAID_ERROR_CODE,
   GOLD_PREPAID_MESSAGE,
@@ -9,6 +9,7 @@ import { MoneyError, type SyncSql } from './sync-sql';
 import { freshOrderNumber } from './order-number';
 import { decrementProduct, decrementVariant, forceDecrementVariant, recordMovement } from './stock';
 import { issueSaleDocument } from './fiscal';
+import { recordDiscountSplit } from './order-discount';
 import { assertMoqSatisfied, resolveCartPrices, type Buyer } from './pricing';
 import {
   cartItemsForTargeting,
@@ -177,8 +178,17 @@ function identity(input: CheckoutInput): { phone: string | null; email: string |
   const email = rawEmail.trim().toLowerCase();
   return { phone: phone || null, email: email || null };
 }
+/** An order of the same shopper, by contact: the phone in any spelling it may be stored under (`phoneVariants`), or the email. */
+export const SAME_CONTACT = `(json_extract(shipping_address, '$.phone') IN (SELECT value FROM json_each(?)) OR (? IS NOT NULL AND lower(json_extract(shipping_address, '$.email')) = ?))`;
+export const sameContactParams = (phone: string | null, email: string | null) => [
+  JSON.stringify(phoneVariants(phone)),
+  email,
+  email,
+];
+// An open hold is an order that took stock and has no captured payment: `unpaid`, or `failed` (a declined payment still holds
+// its units: the order stays payable for a retry and nothing else closes it; Ruling INV-AUDIT-2).
 const OPEN =
-  "status IN ('pending', 'awaiting_payment_confirmation') AND payment_status = 'unpaid' AND deleted_at IS NULL";
+  "status IN ('pending', 'awaiting_payment_confirmation') AND payment_status IN ('unpaid', 'failed') AND deleted_at IS NULL";
 const LIVE = "status NOT IN ('cancelled', 'refunded')";
 
 interface OrderLine {
@@ -650,7 +660,29 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
     const area = str(addr.area) || str(addr.governorate) || str(addr.city) || str(addr.state);
     const governorate = str(addr.governorate) || undefined;
     let shipping = 0;
-    const quote = calculateShipping(db, input.storeId, area, subtotal, governorate);
+    let quote: ReturnType<typeof calculateShipping>;
+    try {
+      quote = calculateShipping(db, input.storeId, area, subtotal, governorate);
+    } catch (err) {
+      // Ruling T01-SHIP-1b: a corrupt zone / rate row is OUR data failing, not the buyer's input: the same retryable
+      // SHIPPING_UNAVAILABLE 503 as the admin path (the storefront has its own message for it). Bad buyer input stays INVALID_INPUT.
+      if (err instanceof MoneyError && err.code === 'SHIPPING_CONFIG_CORRUPT') {
+        console.error(
+          JSON.stringify({
+            level: 'error',
+            msg: '[T01-SHIP-1] shipping config is corrupt; checkout refused before any write',
+            storeId: input.storeId,
+            code: err.code,
+          })
+        );
+        throw new MoneyError(
+          'SHIPPING_UNAVAILABLE',
+          'delivery could not be calculated; the order was not created',
+          503
+        );
+      }
+      throw err;
+    }
     if (!quote.matched && quote.storeHasAreaRates)
       throw new MoneyError(
         'AREA_NOT_DELIVERABLE',
@@ -658,6 +690,8 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         400
       );
     shipping = quote.freeShipping ? 0 : quote.shippingCost;
+    // Kept on the order: a 0 without a price is not "free", whatever the owner's prices are later.
+    let deliveryUnset = !quote.matched;
 
     // ---- 5. coupon (targeting, per-customer limit by phone/email) and promotions (best-of, never stacked) --------------
     const cartItems = cartItemsForTargeting(db, input.storeId, priced);
@@ -706,8 +740,10 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         );
       appliedCoupon = c;
       couponEval = t;
-      if (freeShip) shipping = 0;
-      else
+      if (freeShip) {
+        shipping = 0;
+        deliveryUnset = false;
+      } else
         couponValueDiscount = Math.max(
           0,
           computeDiscount(
@@ -737,12 +773,10 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
     let couponCode: string | null = null;
     if (appliedCoupon && promo.couponApplied) {
       const c = appliedCoupon;
-      const identityWhere = input.customerId
-        ? 'customer_id = ?'
-        : `((? IS NOT NULL AND json_extract(shipping_address, '$.phone') = ?) OR (? IS NOT NULL AND lower(json_extract(shipping_address, '$.email')) = ?))`;
+      const identityWhere = input.customerId ? 'customer_id = ?' : SAME_CONTACT;
       const identityParams = input.customerId
         ? [input.customerId]
-        : [who.phone, who.phone, who.email, who.email];
+        : sameContactParams(who.phone, who.email);
       const hasIdentity = !!(input.customerId || who.phone || who.email);
       const perUser = (c.usage_limit_per_user as number | null) || 0;
       if (perUser > 0) {
@@ -869,8 +903,8 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
       const ipWindowMs = (input.holdCaps?.ipWindowHours ?? 24) * 3_600_000;
       if (who.phone || who.email) {
         const n = db.all(
-          `SELECT count(*) AS n FROM orders WHERE store_id = ? AND ${OPEN} AND ((? IS NOT NULL AND json_extract(shipping_address, '$.phone') = ?) OR (? IS NOT NULL AND lower(json_extract(shipping_address, '$.email')) = ?))`,
-          [input.storeId, who.phone, who.phone, who.email, who.email]
+          `SELECT count(*) AS n FROM orders WHERE store_id = ? AND ${OPEN} AND ${SAME_CONTACT}`,
+          [input.storeId, ...sameContactParams(who.phone, who.email)]
         )[0].n as number;
         if (n >= cap)
           throw new MoneyError('TOO_MANY_OPEN_ORDERS', 'too many unpaid open orders', 429);
@@ -889,8 +923,8 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
     const num = freshOrderNumber(db, now);
     const paymentStatus = fullyWalletPaid ? 'paid' : 'unpaid';
     db.run(
-      `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, tax, tax_included_in_price, tax_rate_bps, taxable_amount, seller_tax_registration_number, seller_tax_legal_name, price_group_name, shipping, discount, cod_fee, total, currency, coupon_code, coupon_discount, promotion_discount, applied_promotion_id, bundle_discount, loyalty_points_redeemed, loyalty_discount, wallet_amount, customer_notes, shipping_address, billing_address, checkout_ip, idempotency_key, manual_hold_admitted, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, tax, tax_included_in_price, tax_rate_bps, taxable_amount, seller_tax_registration_number, seller_tax_legal_name, price_group_name, shipping, delivery_unset, discount, cod_fee, total, currency, coupon_code, coupon_discount, promotion_discount, applied_promotion_id, bundle_discount, loyalty_points_redeemed, loyalty_discount, wallet_amount, customer_notes, shipping_address, billing_address, checkout_ip, idempotency_key, manual_hold_admitted, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         orderId,
         input.storeId,
@@ -907,6 +941,7 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         taxFields.sellerTaxLegalName,
         priced.groupPriceApplied ? priced.priceGroupName : null,
         shipping,
+        deliveryUnset ? 1 : 0,
         discount,
         codFee,
         total,
@@ -962,6 +997,22 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         ]
       );
     }
+    recordDiscountSplit(db, {
+      storeId: input.storeId,
+      orderId,
+      lines: lines.map((l, i) => ({
+        orderItemId: itemIds[i],
+        productId: l.productId,
+        total: l.price * l.qty,
+        base: (l.snapshot?.priceSource ?? 'base') === 'base',
+        bundle: !!l.bundle,
+      })),
+      primary: primaryDiscount,
+      promotionId: promo.appliedPromotionId,
+      couponId: (appliedCoupon?.id as string | undefined) ?? null,
+      loyalty: loyaltyDiscount,
+      now,
+    });
     for (const b of backorders) {
       db.run('UPDATE order_items SET cost_price_deferred = 1 WHERE id = ?', [itemIds[b.lineIndex]]);
       db.run(
@@ -1006,7 +1057,13 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
     indexEntity(db, input.storeId, 'order', orderId, now);
     // The sale's fiscal document (tax invoice or receipt) with its gapless serial, in THIS section: the order and its number
     // commit or roll back together (Ruling MONEYB-1, CF-R2-1).
-    issueSaleDocument(db, { storeId: input.storeId, orderId, now });
+    issueSaleDocument(db, {
+      storeId: input.storeId,
+      orderId,
+      now,
+      cod: input.paymentMethod === 'cod',
+      instapay: input.paymentMethod === 'instapay',
+    });
     // Abandoned-cart recovery (best effort on Postgres, a plain UPDATE here): the cart's own row, else the same customer's open
     // one. A guest cart (no customer) matches only its own row.
     if (input.cart)

@@ -167,6 +167,97 @@ export async function insertCappedGrant(
   return changes === 1;
 }
 
+/**
+ * The ledger claim (`claimEvent`) as ONE native statement. prisma-lite's createMany + skipDuplicates is a SELECT then a
+ * write on D1, so racers can end with ZERO winners (a claimed row nobody charges: no charge, no retry, no notice).
+ * `INSERT ... ON CONFLICT (idempotency_key) DO NOTHING`: `changes` is 1 for exactly one racer. true = THIS caller owns it.
+ */
+export async function claimBillingEventD1(r: {
+  id: string;
+  storeId: string;
+  subscriptionId: string | null;
+  type: string;
+  planCode: string | null;
+  billingInterval: string | null;
+  forPeriodEnd: Date | null;
+  attempt: number;
+  amountMinor: number;
+  provider: string;
+  idempotencyKey: string;
+  relatedEventId: string | null;
+  vatMinor: number;
+  vat: unknown | null;
+  /** Stored at claim time (a refund's `keepAccess`): an async webhook settle reads it back (B3). */
+  raw?: unknown | null;
+}): Promise<boolean> {
+  const changes = await d1Run(
+    `INSERT INTO billing_events (id, store_id, subscription_id, type, plan_code, billing_interval, for_period_end, attempt, amount_minor, currency, provider, idempotency_key, status, related_event_id, vat_minor, vat, raw)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'EGP', ?10, ?11, 'pending', ?12, ?13, ?14, ?15)
+     ON CONFLICT (idempotency_key) DO NOTHING`,
+    r.id,
+    r.storeId,
+    r.subscriptionId,
+    r.type,
+    r.planCode,
+    r.billingInterval,
+    r.forPeriodEnd ? r.forPeriodEnd.getTime() : null,
+    r.attempt,
+    r.amountMinor,
+    r.provider,
+    r.idempotencyKey,
+    r.relatedEventId,
+    r.vatMinor,
+    r.vat === null || r.vat === undefined ? null : JSON.stringify(r.vat),
+    r.raw === null || r.raw === undefined ? null : JSON.stringify(r.raw)
+  );
+  // `changes` includes the AFTER INSERT tax triggers' own writes (2 for one real insert, 0 for a skipped one)
+  return changes > 0;
+}
+
+/**
+ * Add-on grant markers (SELF-SERVICE A8). prisma-lite's `createMany` / `updateMany` on D1 are a SELECT then a write per
+ * key, so a count from them is not a claim; these two are single SQLite statements whose `changes` IS one.
+ * Insert the zero-amount marker row; `ON CONFLICT (idempotency_key) DO NOTHING`. true = THIS caller inserted it.
+ */
+export async function claimAddonMarkerD1(m: {
+  id: string;
+  storeId: string;
+  planCode: string;
+  relatedEventId: string;
+  endMs: number;
+  key: string;
+}): Promise<boolean> {
+  const changes = await d1Run(
+    `INSERT INTO billing_events (id, store_id, type, plan_code, for_period_end, amount_minor, currency, provider, idempotency_key, status, related_event_id)
+     VALUES (?1, ?2, 'upgrade', ?3, ?4, 0, 'EGP', 'ebda', ?5, 'succeeded', ?6)
+     ON CONFLICT (idempotency_key) DO NOTHING`,
+    m.id,
+    m.storeId,
+    m.planCode,
+    m.endMs,
+    m.key,
+    m.relatedEventId
+  );
+  // `changes` includes the AFTER INSERT tax triggers' own writes (2 for one real insert, 0 for a skipped one)
+  return changes > 0;
+}
+
+/** Set a paid add-on row's term end ONCE (`for_period_end IS NULL`). true = THIS caller set it. */
+export async function setTermEndOnceD1(
+  id: string,
+  storeId: string,
+  endMs: number
+): Promise<boolean> {
+  const changes = await d1Run(
+    `UPDATE billing_events SET for_period_end = ?3, updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)
+      WHERE id = ?1 AND store_id = ?2 AND for_period_end IS NULL`,
+    id,
+    storeId,
+    endMs
+  );
+  return changes > 0;
+}
+
 /** `UPDATE billing_grants SET status = 'revoked' ... RETURNING id, beneficiary_id` (pending|applied -> revoked, once). */
 export async function revokeGrantsD1(
   eventId: string,
@@ -241,6 +332,8 @@ export interface ManualPaymentD1 {
   raw: unknown;
   anchorDay: number;
   billingMethod: string;
+  /** The merchant cancelled while this receipt waited: the paid period runs, then the plan ends (RECEIPT-THEN-CANCEL-1). */
+  cancelAtPeriodEnd: boolean;
   /** `updated_at` of the subscription row this payment was computed from (null = there was none). */
   expectedSubUpdatedAt: Date | null;
   now: Date;
@@ -283,13 +376,13 @@ export async function commitManualPaymentD1(
     },
     {
       sql: `INSERT INTO store_subscriptions (id, store_id, plan_code, status, billing_interval, current_period_start, current_period_end, billing_anchor_day, trial_ends_at, pending_plan_code, cancel_at_period_end, dunning_attempts, next_retry_at, billing_method, created_at, updated_at)
-            SELECT ?1, ?2, ?3, 'active', ?4, ?5, ?6, ?7, NULL, NULL, 0, 0, NULL, ?8, ?9, ?9
+            SELECT ?1, ?2, ?3, 'active', ?4, ?5, ?6, ?7, NULL, NULL, ?11, 0, NULL, ?8, ?9, ?9
              WHERE EXISTS (SELECT 1 FROM billing_events WHERE id = ?10 AND created_at = ?9 AND store_id = ?2)
             ON CONFLICT (store_id) DO UPDATE SET
               plan_code = excluded.plan_code, status = 'active', billing_interval = excluded.billing_interval,
               current_period_start = excluded.current_period_start, current_period_end = excluded.current_period_end,
-              billing_anchor_day = excluded.billing_anchor_day, trial_ends_at = NULL, pending_plan_code = NULL,
-              cancel_at_period_end = 0, dunning_attempts = 0, next_retry_at = NULL,
+              billing_anchor_day = excluded.billing_anchor_day, trial_ends_at = NULL, pending_plan_code = NULL, pending_billing_interval = NULL,
+              cancel_at_period_end = excluded.cancel_at_period_end, dunning_attempts = 0, next_retry_at = NULL,
               billing_method = excluded.billing_method, updated_at = excluded.updated_at`,
       params: [
         a.subscriptionId ?? crypto.randomUUID(),
@@ -302,6 +395,7 @@ export async function commitManualPaymentD1(
         a.billingMethod,
         nowMs,
         a.eventId,
+        a.cancelAtPeriodEnd ? 1 : 0,
       ],
     },
   ]);

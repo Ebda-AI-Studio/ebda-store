@@ -455,7 +455,15 @@ async function state(w: World) {
 
 type WorldOpts = Parameters<typeof world>[1];
 /** Both backends run the scenario in their own identical world; the scrubbed traces must be equal. */
-async function parity(scenario: (w: World) => Promise<unknown>, opts: WorldOpts = {}) {
+/**
+ * `diverge` states a KNOWN, intended difference (money group 2): the legacy Postgres trace is rewritten into what the DO must
+ * answer, and everything else must still be equal. The Postgres code is unchanged and gives the old figures.
+ */
+async function parity(
+  scenario: (w: World) => Promise<unknown>,
+  opts: WorldOpts = {},
+  diverge: (pg: any) => unknown = pg => pg
+) {
   const run = async (on: typeof onPg, mirror: boolean) => {
     const w = await world(mirror, opts);
     const out = await settle(() => on(() => scenario(w)));
@@ -468,9 +476,16 @@ async function parity(scenario: (w: World) => Promise<unknown>, opts: WorldOpts 
       `/tmp/r1-${process.env.DEBUG_PARITY}-${n}.json`,
       JSON.stringify({ pg, dobj }, null, 1)
     );
-  expect(dobj).toEqual(pg);
+  expect(dobj).toEqual(diverge(pg));
   return pg as any;
 }
+/** Every object in a trace, rewritten by `f` (children first). */
+const mapObjects = (v: unknown, f: (o: Record<string, any>) => Record<string, any>): any =>
+  Array.isArray(v)
+    ? v.map(x => mapObjects(x, f))
+    : v && typeof v === 'object'
+      ? f(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, mapObjects(x, f)])))
+      : v;
 
 beforeAll(async () => {
   const owner = await prisma.user.create({
@@ -609,13 +624,20 @@ describe.skipIf(!hasDb)(
     });
 
     it('complete: a full return reverses the order effects and posts no partial journal row', async () => {
-      await parity(async w => {
-        const a = (await mkReturn(w, [item(w, 'tee', 2), item(w, 'cap', 1)])) as { id: string };
-        await received(a.id);
-        const done = await ReturnService.complete(STORE, a.id, 'actor-1', 'manual');
-        await fanout(w, a.id, [], true);
-        return { status: done.status };
-      });
+      await parity(
+        async w => {
+          const a = (await mkReturn(w, [item(w, 'tee', 2), item(w, 'cap', 1)])) as { id: string };
+          await received(a.id);
+          const done = await ReturnService.complete(STORE, a.id, 'actor-1', 'manual');
+          await fanout(w, a.id, [], true);
+          return { status: done.status };
+        },
+        {},
+        pg =>
+          // legacy Postgres gives the goods before the coupon and the VAT (25000); the DO gives what was paid for the goods:
+          // 25000 - 2500 coupon + 3150 VAT = 25650
+          mapObjects(pg, o => (o.refundAmount === 25_000 ? { ...o, refundAmount: 25_650 } : o))
+      );
     });
 
     it('complete: store credit with the wallet feature on credits the wallet once and the journal books the liability leg', async () => {
@@ -707,27 +729,53 @@ describe.skipIf(!hasDb)(
     });
 
     it('the amount-only refund journal books once per key and skips an unknown order', async () => {
-      await parity(async w => {
-        const a = await postAmountOnlyRefundJournal({
-          orderId: w.order,
-          refundKey: 'refund:abc',
-          amount: 700,
-          storeId: STORE,
-        });
-        const b = await postAmountOnlyRefundJournal({
-          orderId: w.order,
-          refundKey: 'refund:abc',
-          amount: 700,
-          storeId: STORE,
-        });
-        const c = await postAmountOnlyRefundJournal({
-          orderId: w.order,
-          refundKey: 'refund:zero',
-          amount: 0,
-          storeId: STORE,
-        });
-        return { a, b, c };
-      });
+      await parity(
+        async w => {
+          const a = await postAmountOnlyRefundJournal({
+            orderId: w.order,
+            refundKey: 'refund:abc',
+            amount: 700,
+            storeId: STORE,
+          });
+          const b = await postAmountOnlyRefundJournal({
+            orderId: w.order,
+            refundKey: 'refund:abc',
+            amount: 700,
+            storeId: STORE,
+          });
+          const c = await postAmountOnlyRefundJournal({
+            orderId: w.order,
+            refundKey: 'refund:zero',
+            amount: 0,
+            storeId: STORE,
+          });
+          return { a, b, c };
+        },
+        {},
+        pg =>
+          // legacy Postgres books the whole 700 as revenue refunded; the DO takes the document's VAT off it, pro rata:
+          // 700 x 3150 / 25650 = 86 on 2100 (tax), the other 614 on 4090
+          mapObjects(pg, o =>
+            Array.isArray(o.lines)
+              ? {
+                  ...o,
+                  lines: o.lines.flatMap((l: any) =>
+                    l.lineMemo === 'Revenue refunded (no goods returned)' && l.debit === 700
+                      ? [
+                          {
+                            ...l,
+                            accountId: '2100',
+                            debit: 86,
+                            lineMemo: 'Tax reversed (pro-rata)',
+                          },
+                          { ...l, debit: 614 },
+                        ]
+                      : [l]
+                  ),
+                }
+              : o
+          )
+      );
     });
 
     it('the partial journal skips as Postgres does: no sale entry, unknown order', async () => {

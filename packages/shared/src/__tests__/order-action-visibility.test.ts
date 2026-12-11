@@ -13,6 +13,16 @@ const card = (status: string, extra: Record<string, unknown> = {}) => ({
 });
 
 describe('orderActionVisibility', () => {
+  it('a refunded COD order does not offer mark-paid again', () => {
+    const v = orderActionVisibility({
+      status: 'refunded',
+      paymentStatus: 'refunded',
+      payments: [{ provider: 'cod', status: 'refunded' }],
+    });
+    expect(v.showMarkPaid).toBe(false);
+    expect(v.showManualMarkPaid).toBe(false);
+  });
+
   it('unpaid COD order: manual mark-paid is offered', () => {
     const v = orderActionVisibility({
       status: 'pending',
@@ -173,5 +183,42 @@ describe('orderActionVisibility - InstaPay', () => {
       payments: [instapay('expired')],
     });
     expect(v.showConfirmInstapay).toBe(false);
+  });
+});
+
+describe('orderActionVisibility - closed orders (cancelled or refunded)', () => {
+  it.each(['cancelled', 'refunded'])(
+    'an unpaid %s COD order offers no payment link and no mark-paid',
+    status => {
+      const v = orderActionVisibility({
+        status,
+        paymentStatus: 'unpaid',
+        payments: [{ provider: 'cod', status: 'cod_pending' }],
+      });
+      expect(v.showPaymentLink).toBe(false);
+      expect(v.showManualMarkPaid).toBe(false);
+    }
+  );
+
+  it('a cancelled unpaid online order keeps Refresh payment (a late payment can still land), but no link', () => {
+    const v = orderActionVisibility({
+      status: 'cancelled',
+      paymentStatus: 'unpaid',
+      payments: [
+        { provider: 'kashier', status: 'pending', transactionId: null, paymentUrl: 'https://pay' },
+      ],
+    });
+    expect(v.showMarkPaid).toBe(true);
+    expect(v.showPaymentLink).toBe(false);
+  });
+
+  it('an open unpaid order still offers the link and mark-paid', () => {
+    const v = orderActionVisibility({
+      status: 'pending',
+      paymentStatus: 'unpaid',
+      payments: [{ provider: 'cod', status: 'cod_pending' }],
+    });
+    expect(v.showPaymentLink).toBe(true);
+    expect(v.showManualMarkPaid).toBe(true);
   });
 });

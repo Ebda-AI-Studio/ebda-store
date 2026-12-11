@@ -1,6 +1,12 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import { cfWaitUntil } from '../cf/bindings';
 import { storeDb, storeMoney } from '../lib/repo-factory';
-import { requestHoldsOrderViewToken, requireOrderAccess } from '../lib/order-view-token';
+import { ORDER_ALREADY_PAID, paymentRefusal } from '../lib/order-payable';
+import {
+  requestHoldsOrderStatusLink,
+  requestHoldsOrderViewToken,
+  requireOrderAccess,
+} from '../lib/order-view-token';
 import { maskReceiptPayerPii } from '../services/payment-providers/instapay-receipt.service';
 import {
   INSTAPAY_DEFAULT_EXPIRY_HOURS,
@@ -18,6 +24,7 @@ import { requirePermission } from '../middleware/rbac';
 import { withStore, type Prisma } from '@ebda/database';
 import {
   paymentLimiter,
+  instapayReadLimiter,
   auditLog,
   auditLogStrict,
   uploadLimiter,
@@ -187,7 +194,11 @@ async function customerOwnsOrder(customerId: string, orderId: string): Promise<b
     return row !== null;
   });
 }
-const requireInstapayOrderAccess = requireOrderAccess(customerOwnsOrder);
+const requireInstapayOrderAccess = requireOrderAccess(customerOwnsOrder, getOrderStoreId);
+/** The order's view token OR its signed order-status link (G54): either unlocks the shopper's own InstaPay details. */
+const holdsOrderCredential = async (req: Request, orderId: string): Promise<boolean> =>
+  requestHoldsOrderViewToken(req, orderId) ||
+  (await requestHoldsOrderStatusLink(req, orderId, getOrderStoreId));
 
 /**
  * Ruling NZ-MONEY-2 (review NEW-1 of PR 455): an EXISTING payment's reference is handed out again only when D1 routes it. A
@@ -438,6 +449,16 @@ router.post(
         return;
       }
 
+      // A cancelled or refunded order is closed: no invoice, link or COD row may be minted for it (a later capture on one
+      // is still recorded and alerted in payments.ts, so no money fact is lost). The code InstaPay already answers for the
+      // same state; the checkout tells the shopper to place a new order. A paid order answers ORDER_ALREADY_PAID, which the
+      // checkout turns into the order's confirmation.
+      const refusal = paymentRefusal(order);
+      if (refusal) {
+        res.status(409).json({ success: false, error: refusal });
+        return;
+      }
+
       // Idempotent create (adversarial audit P2): this route used to have NO
       // existing-payment guard — every COD replay re-added the COD fee to
       // `order.total` and minted another `cod_pending` row (a plain
@@ -459,13 +480,7 @@ router.post(
           existingPayment.status
         );
         if (settled) {
-          res.status(409).json({
-            success: false,
-            error: {
-              code: 'ORDER_ALREADY_PAID',
-              message: 'This order already has a settled payment',
-            },
-          });
+          res.status(409).json({ success: false, error: ORDER_ALREADY_PAID });
           return;
         }
         if (existingPayment.provider === 'cod' && data.provider === 'cod') {
@@ -1045,7 +1060,7 @@ router.post(
  */
 router.get(
   '/instapay/:orderId',
-  paymentLimiter,
+  instapayReadLimiter, // a read: its own budget, so refreshing the page never eats the paying budget (INSTAPAY-READ-1)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const orderId = z.string().uuid().parse(req.params.orderId);
@@ -1053,9 +1068,10 @@ router.get(
       if (!storeId) throw new AppError(404, 'NOT_FOUND', 'Order not found');
       const view = await InstapayService.getInstructions(storeId, orderId);
       // SEC-15: the receipt id (which opens the receipt poll) only with the order's view token.
-      const withToken = requestHoldsOrderViewToken(req, orderId);
+      const withToken = await holdsOrderCredential(req, orderId);
       res.setHeader('Cache-Control', 'private, no-store');
       res.vary('X-Order-View-Token');
+      res.vary('X-Order-Status-Link');
       res.json({
         success: true,
         data:
@@ -1114,7 +1130,7 @@ router.post(
 /** GET /payments/instapay/:orderId/receipt/:receiptId — the AI's pre-filled fields (poll). */
 router.get(
   '/instapay/:orderId/receipt/:receiptId',
-  paymentLimiter,
+  instapayReadLimiter, // the 2 s reading poll: its own budget (INSTAPAY-READ-1)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const orderId = z.string().uuid().parse(req.params.orderId);
@@ -1122,10 +1138,11 @@ router.get(
       const storeId = await getOrderStoreId(orderId);
       if (!storeId) throw new AppError(404, 'NOT_FOUND', 'Order not found');
       const receipt = await InstapayService.getReceipt(storeId, orderId, receiptId);
-      // SEC-15: the payer's name / address / mobile / bank only with the order's view token.
+      // SEC-15: the payer's name / address / mobile / bank only with the order's view token (a header, never a URL).
       res.json({
         success: true,
         data: {
+          // The signed order-status link is a bearer URL that gets forwarded (WhatsApp): it never unmasks the payer.
           receipt: requestHoldsOrderViewToken(req, orderId)
             ? receipt
             : maskReceiptPayerPii(receipt),
@@ -1303,10 +1320,29 @@ async function refundOnce(
   if (!paymentRow) {
     throw new AppError(404, 'NOT_FOUND', 'Payment not found');
   }
+  let onBehalfOfSuspended = false;
   // BE:S-12: ownership for EVERY non-platform role. It used to check `store_admin` only, so a staff member holding
   // `orders:refund` (on any store) passed with no membership check at all.
-  if (user.role !== 'super_admin') {
-    const access = await checkStoreAccess(paymentRow.order.storeId, user);
+  // SUSPEND-REFUND-1: a refund is money back to a customer. A billing-suspended store may still refund; a platform-
+  // suspended one refuses the merchant (403), and a super admin refunds on its behalf with a written reason.
+  if (user.role === 'super_admin') {
+    const s = await checkStoreAccess(paymentRow.order.storeId, user);
+    if (s.ok && s.store.status === 'suspended' && (data.reason ?? '').trim().length < 3) {
+      throw new AppError(
+        400,
+        'REASON_REQUIRED',
+        'This store is suspended: write why you are refunding on its behalf'
+      );
+    }
+    onBehalfOfSuspended = s.ok && s.store.status === 'suspended';
+  } else {
+    const access = await checkStoreAccess(paymentRow.order.storeId, user, {
+      write: true,
+      moneyBack: true,
+    });
+    if (!access.ok && access.code === 'STORE_SUSPENDED') {
+      throw new AppError(403, 'STORE_SUSPENDED', access.message); // a refund is a write (TEN-1)
+    }
     if (!access.ok) {
       throw new AppError(404, 'NOT_FOUND', 'Payment not found');
     }
@@ -1330,8 +1366,14 @@ async function refundOnce(
     await runInStoreCtx(refundStoreId, () =>
       auditLogStrict({
         ...auditBase,
-        action: 'payment.refund_requested',
-        details: { amount: data.amount ?? null, reason: data.reason || null },
+        action: onBehalfOfSuspended
+          ? 'payment.refund_requested_for_suspended_store'
+          : 'payment.refund_requested',
+        details: {
+          amount: data.amount ?? null,
+          reason: data.reason || null,
+          ...(onBehalfOfSuspended ? { onBehalfOfSuspendedStore: true } : {}),
+        },
       })
     );
   } catch (err) {
@@ -1366,13 +1408,16 @@ async function refundOnce(
   } catch (err) {
     // The compensating row: the intent is not left dangling. Best effort; the provider outcome (maybe executed)
     // is the claim-stuck sweep's job, not this write's.
-    void runInStoreCtx(refundStoreId, () =>
-      auditLogStrict({
-        ...auditBase,
-        action: 'payment.refund_failed',
-        details: { error: err instanceof Error ? err.message.slice(0, 200) : 'unknown' },
-      })
-    ).catch(() => undefined);
+    // cfWaitUntil: a bare `void` is cancelled with the response on a Worker, losing the compensating row.
+    cfWaitUntil(
+      runInStoreCtx(refundStoreId, () =>
+        auditLogStrict({
+          ...auditBase,
+          action: 'payment.refund_failed',
+          details: { error: err instanceof Error ? err.message.slice(0, 200) : 'unknown' },
+        })
+      ).catch(() => undefined)
+    );
     throw err;
   }
 

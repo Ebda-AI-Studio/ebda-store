@@ -17,8 +17,12 @@
  * SAFETY: DRY RUN by default; nothing is written without `--apply`. `--store <id>` scopes to one
  * store. Idempotent in the sense that a repeat run just rotates again.
  *
- *   railway run --service api -- npx tsx ../../scripts/rotate-bosta-webhook-secrets.ts            # dry run
- *   railway run --service api -- npx tsx ../../scripts/rotate-bosta-webhook-secrets.ts --apply
+ * Ebda runs on Cloudflare (no Railway, so no `railway run`). NOT verified on Cloudflare: this script reads stores through
+ * `prisma`, while stores now live on Durable Objects. The documented way is the merchant's Rotate button; see
+ * docs/runbooks/rotate-bosta-webhook-secrets.md before running this one.
+ *
+ *   npx tsx scripts/rotate-bosta-webhook-secrets.ts            # dry run
+ *   npx tsx scripts/rotate-bosta-webhook-secrets.ts --apply
  */
 import { fileURLToPath } from 'url';
 import { prisma, runInTenantContext } from '@ebda/database';

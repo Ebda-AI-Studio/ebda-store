@@ -139,6 +139,8 @@ export interface AccountState {
   email: string;
   emailVerified: boolean;
   mfaEnabled: boolean;
+  /** Added with AUTH-PASSKEY-1; absent from an older identity deployment (the staff gate then trusts `mfaEnabled` alone). */
+  hasPasskey?: boolean;
   mfaEnrolledAt: string | null;
   status: 'active' | 'inactive' | 'suspended';
   role: 'customer' | 'store_admin' | 'super_admin' | 'staff';
@@ -198,6 +200,8 @@ export interface CfBindings {
   CI_EVENTS_QUEUE?: QueueProducerLike;
   CI_BUCKET?: R2BucketCasLike;
   CI_OUTCOMES?: AnalyticsEngineLike;
+  /** Per-route request counters, dataset `ebda_request_budget` (lib/request-budget.ts, NEON-ZERO 9.2). */
+  REQUEST_BUDGET?: AnalyticsEngineLike;
   EMAIL_QUEUE?: QueueProducerLike;
   SMS_QUEUE?: QueueProducerLike;
   /** Coarse per-IP flood guard in front of Express (Workers Rate Limiting binding). */

@@ -14,6 +14,49 @@ describe('toDelta', () => {
   });
 });
 
+describe('toDelta with a previous period of zero (D1)', () => {
+  it('is "new", never a percentage, when there is something now and nothing before', () => {
+    expect(toDelta(100, { previous: 0, current: 5000 })).toEqual({ tone: 'new', percent: 0 });
+  });
+  it('is no delta at all when both periods are zero', () => {
+    expect(toDelta(0, { previous: 0, current: 0 })).toBeNull();
+  });
+  it('still shows a real +100% when the previous period had sales', () => {
+    expect(toDelta(100, { previous: 2500, current: 5000 })).toEqual({ tone: 'up', percent: 100 });
+  });
+  it('falls back to the percentage when the API did not send the previous total', () => {
+    expect(toDelta(100, { current: 5000 })).toEqual({ tone: 'up', percent: 100 });
+  });
+});
+
+describe('toDelta small-base rule (UIUX F6)', () => {
+  it('a previous base under 10 orders is shown in words, never as 2003%', () => {
+    expect(
+      toDelta(2003, { previous: 100, current: 2100, previousCount: 1, currentCount: 3 })
+    ).toEqual({ tone: 'small', percent: 0, previousCount: 1, currentCount: 3 });
+  });
+  it('a base of 10 or more keeps the percentage', () => {
+    expect(
+      toDelta(50, { previous: 10000, current: 15000, previousCount: 100, currentCount: 150 })
+    ).toEqual({ tone: 'up', percent: 50 });
+    expect(toDelta(20, { previous: 1, current: 1, previousCount: 10, currentCount: 12 })).toEqual({
+      tone: 'up',
+      percent: 20,
+    });
+  });
+  it('a change above 999% is never a percentage', () => {
+    expect(
+      toDelta(1500, { previous: 5, current: 80, previousCount: 12, currentCount: 200 })
+    ).toEqual({
+      tone: 'small',
+      percent: 0,
+      previousCount: 12,
+      currentCount: 200,
+    });
+    expect(toDelta(1500, { previous: 5, current: 80 })).toBeNull();
+  });
+});
+
 describe('sparkBars', () => {
   it('normalises to the max', () => {
     expect(sparkBars([0, 5, 10])).toEqual([0, 0.5, 1]);

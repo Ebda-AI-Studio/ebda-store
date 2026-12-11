@@ -1,3 +1,5 @@
+import { orderPaymentState } from './order-payment-summary';
+
 /**
  * Which money actions an order-detail screen may offer.
  *
@@ -27,6 +29,8 @@ export interface OrderActionInput {
 export interface OrderActionVisibility {
   /** Order not yet paid: payment-link / refresh-payment affordances apply. */
   showMarkPaid: boolean;
+  /** Offer "Payment Link": an unpaid order that is still open (not cancelled, not refunded). */
+  showPaymentLink: boolean;
   /** A provider (non-COD) payment row exists — paid status must come from it. */
   hasProviderPayment: boolean;
   /** The MANUAL mark-paid toggle: unpaid AND no provider row (COD/no row). */
@@ -66,7 +70,13 @@ export function orderActionVisibility(order: OrderActionInput): OrderActionVisib
   const awaitingInstapay =
     order.status === 'awaiting_payment_confirmation' &&
     payments.some(p => p.provider === 'instapay' && p.status === 'pending');
-  const showMarkPaid = order.paymentStatus !== 'paid' && !awaitingInstapay;
+  // Same question the payment card answers (orderPaymentState): only a genuinely unpaid order can be marked paid. A refunded
+  // order (paymentStatus OR status; the API 409s it) and a disputed one are settled the other way. A cancelled unpaid online
+  // order keeps the button: Refresh payment recovers one paid late on a still-live invoice.
+  const showMarkPaid = orderPaymentState(order) === 'unpaid' && !awaitingInstapay;
+  // A cancelled or refunded order is closed: no new link to pay it, no button to flip it to paid. (Refresh payment keeps
+  // following showMarkPaid above.)
+  const closed = order.status === 'cancelled' || order.status === 'refunded';
   // Paid status on an order with a provider-payment row MUST come from the
   // provider (webhook / verify), never a manual flip — financial integrity.
   // COD and InstaPay have no provider behind them: their paid status and any
@@ -92,8 +102,9 @@ export function orderActionVisibility(order: OrderActionInput): OrderActionVisib
   );
   return {
     showMarkPaid,
+    showPaymentLink: showMarkPaid && !closed,
     hasProviderPayment,
-    showManualMarkPaid: showMarkPaid && !hasProviderPayment,
+    showManualMarkPaid: showMarkPaid && !hasProviderPayment && !closed,
     showConfirmInstapay: awaitingInstapay,
     showRefundViaProvider:
       order.paymentStatus === 'paid' && refundableOnlinePayment && order.status !== 'refunded',

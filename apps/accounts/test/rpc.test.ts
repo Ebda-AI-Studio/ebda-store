@@ -17,9 +17,16 @@ describe('Accounts RPC for the Store', () => {
       email: u.email,
       emailVerified: true,
       mfaEnabled: false,
+      hasPasskey: false,
       status: 'active',
       role: 'super_admin',
     });
+    await env.DB.prepare(
+      `INSERT INTO passkey_credentials (id, user_id, credential_id, public_key, device_type, rp_id, name, created_at) VALUES ('pk1', ?1, 'cred1', 'k', 'singleDevice', 'x', 'n', '2026-01-01T00:00:00Z')`
+    )
+      .bind(u.id)
+      .run();
+    expect((await rpc().getAccountState(u.id))!.hasPasskey).toBe(true);
     expect(Object.keys(st!)).not.toContain('password_hash');
     expect(JSON.stringify(st)).not.toMatch(/\$2[aby]\$/);
     expect(await rpc().getAccountState(crypto.randomUUID())).toBeNull();

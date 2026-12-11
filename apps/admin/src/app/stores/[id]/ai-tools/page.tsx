@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { PlanLimitNotice } from '@/components/billing/PlanLimitNotice';
 import { useConfirm } from '@/hooks/useConfirm';
 import { apiGet, apiPost } from '../../../../lib/api';
 import { GeoResultsPanel } from './_components/GeoResultsPanel';
@@ -48,6 +49,14 @@ import { SparkleIcon } from '@/components/SparkleIcon';
 type BulkAiJob = RunJob & { createdAt: string };
 type BulkAiJobDetail = BulkAiJob;
 
+/**
+ * What a CREATE answers with: `POST /ai/bulk/*` selects `{ id, status, kind, createdAt }` and nothing else
+ * (`services/bulk-ai-job.service.ts`), so the five counts are absent until the first poll returns the full row. Typed as optional
+ * so the page cannot pretend otherwise: the card formatted one of them with `toLocaleString` and the admin page crashed (2026-12-11).
+ */
+type CreatedBulkAiJob = Omit<BulkAiJob, 'total' | 'processed' | 'filled' | 'skipped' | 'failed'> &
+  Partial<Pick<BulkAiJob, 'total' | 'processed' | 'filled' | 'skipped' | 'failed'>>;
+
 /** Jobs launched by a master button, tracked as a unit. */
 interface MasterSweep {
   masterRunId: string;
@@ -86,6 +95,8 @@ export default function AiToolsPage() {
   const [cancelling, setCancelling] = useState<string | null>(null); // jobId being cancelled
   const [usage, setUsage] = useState<AiUsageSummary | null>(null);
   const [aiEnabled, setAiEnabled] = useState<boolean | null>(null);
+  // Estimated AI calls per tool (a ceiling), from GET /ai/bulk-estimate; absent until it loads or if it fails.
+  const [estimates, setEstimates] = useState<Record<string, number>>({});
   const progressRef = useRef<HTMLDivElement | null>(null);
 
   // Master "replace existing" switches, one per group.
@@ -125,6 +136,24 @@ export default function AiToolsPage() {
   useEffect(() => {
     fetchJobs();
   }, [fetchJobs]);
+
+  // What each run would use, shown next to its Run button. Re-read after a run starts or ends (the catalogue changes).
+  const estimateKey = activeJob ? `${activeJob.id}:${activeJob.status}` : 'idle';
+  useEffect(() => {
+    if (!storeId) return;
+    let cancelled = false;
+    apiGet<{ estimates: { tool: string; estimatedCalls: number }[] }>(
+      `/api/v1/stores/${storeId}/ai/bulk-estimate`
+    )
+      .then(({ data }) => {
+        if (cancelled || !data?.estimates) return;
+        setEstimates(Object.fromEntries(data.estimates.map(e => [e.tool, e.estimatedCalls])));
+      })
+      .catch(() => undefined); // advisory only: no number is shown rather than a wrong one
+    return () => {
+      cancelled = true;
+    };
+  }, [storeId, estimateKey]);
 
   // Active single-job polling
   useEffect(() => {
@@ -173,10 +202,10 @@ export default function AiToolsPage() {
       const isMaster = endpoint.includes('sweep-all');
       const payload = force ? { force: true, ...body } : { ...body };
       if (isMaster) {
-        const { data, error: apiError } = await apiPost<{ masterRunId: string; jobs: BulkAiJob[] }>(
-          `/api/v1/stores/${storeId}/ai${endpoint}`,
-          payload
-        );
+        const { data, error: apiError } = await apiPost<{
+          masterRunId: string;
+          jobs: CreatedBulkAiJob[];
+        }>(`/api/v1/stores/${storeId}/ai${endpoint}`, payload);
         if (apiError || !data) {
           setError(apiError?.message || t('errorFailed'));
           return;
@@ -185,10 +214,18 @@ export default function AiToolsPage() {
           masterRunId: data.masterRunId,
           jobIds: data.jobs.map(j => j.id),
           label: endpoint.includes('aeo') ? t('masterSweep.runAllAeo') : t('masterSweep.runAllGeo'),
-          jobs: data.jobs.map(j => ({ ...j, errors: null })) as BulkAiJobDetail[],
+          jobs: data.jobs.map(j => ({
+            total: 0,
+            processed: 0,
+            filled: 0,
+            skipped: 0,
+            failed: 0,
+            ...j,
+            errors: null,
+          })) as BulkAiJobDetail[],
         });
       } else {
-        const { data, error: apiError } = await apiPost<{ job: BulkAiJob }>(
+        const { data, error: apiError } = await apiPost<{ job: CreatedBulkAiJob }>(
           `/api/v1/stores/${storeId}/ai${endpoint}`,
           payload
         );
@@ -196,7 +233,17 @@ export default function AiToolsPage() {
           setError(apiError?.message || t('errorFailed'));
           return;
         }
-        setActiveJob({ ...data.job, errors: null } as BulkAiJobDetail);
+        // A create answers with `{ id, status, kind, createdAt }` only: the counts start at 0 until the poll brings the real ones.
+        // Without them the card formatted `undefined` and the page crashed (2026-12-11).
+        setActiveJob({
+          total: 0,
+          processed: 0,
+          filled: 0,
+          skipped: 0,
+          failed: 0,
+          ...data.job,
+          errors: null,
+        } as BulkAiJobDetail);
       }
       await fetchJobs();
     } catch {
@@ -299,6 +346,11 @@ export default function AiToolsPage() {
     },
   ];
 
+  function estimateText(calls: number | undefined): string | undefined {
+    if (calls === undefined) return undefined;
+    return calls === 0 ? t('estimate.none') : t('estimate.upTo', { count: calls });
+  }
+
   function renderTool(tool: ToolSpec) {
     const c = `cards.${tool.copy}`;
     return (
@@ -309,6 +361,7 @@ export default function AiToolsPage() {
         outcome={t(`${c}.outcome`)}
         body={t(`${c}.body`)}
         costLabel={t(`cost.${tool.cost}`)}
+        estimateLabel={estimateText(estimates[tool.key])}
         buttonLabel={t(`${c}.button`)}
         startingLabel={t('starting')}
         loading={starting === tool.key}
@@ -341,6 +394,7 @@ export default function AiToolsPage() {
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')}>
       <div className="space-y-4">
+        <PlanLimitNotice storeId={storeId} keys={['ai']} className="" />
         <AiSwitchCard storeId={storeId} onChange={setAiEnabled} />
         {/* AI allowance: visible before any run button. */}
         <AiUsageSummaryCard storeId={storeId} embedded={true} onLoaded={setUsage} />
@@ -439,7 +493,7 @@ export default function AiToolsPage() {
                     onChange={e =>
                       setMasterForce(prev => ({ ...prev, [section.id]: e.target.checked }))
                     }
-                    className="h-4 w-4 cursor-pointer accent-primary"
+                    className="h-5 w-5 cursor-pointer accent-primary"
                   />
                   <span>{t('replaceExisting')}</span>
                 </label>
@@ -474,6 +528,12 @@ export default function AiToolsPage() {
                 </Button>
                 <p className="max-w-xs text-xs text-muted-foreground">
                   {t(section.id === 'aeo' ? 'masterSweep.aeoNote' : 'masterSweep.geoNote')}
+                  {estimateText(estimates[section.master.key]) && (
+                    <span data-testid={`estimate-${section.master.key}`}>
+                      {' '}
+                      {estimateText(estimates[section.master.key])}
+                    </span>
+                  )}
                 </p>
               </div>
             )}

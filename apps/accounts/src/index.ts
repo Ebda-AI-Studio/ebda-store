@@ -2,6 +2,7 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 import {
   createApp,
   forgotPasswordFor,
+  inviteChatMemberFor,
   inviteFor,
   registerPending,
   resendVerificationFor,
@@ -100,6 +101,8 @@ export class Accounts extends WorkerEntrypoint<Cloudflare.Env> {
     email: string;
     emailVerified: boolean;
     mfaEnabled: boolean;
+    /** At least one registered passkey (a passkey is a second factor on its own; the Store's staff gate counts it). */
+    hasPasskey: boolean;
     mfaEnrolledAt: string | null;
     status: 'active' | 'inactive' | 'suspended';
     role: 'customer' | 'store_admin' | 'super_admin' | 'staff';
@@ -112,11 +115,17 @@ export class Accounts extends WorkerEntrypoint<Cloudflare.Env> {
       .bind(userId)
       .first<UserRow & { mfa_enrolled_at: string | null }>();
     if (!u) return null;
+    const pk = await this.env.DB.prepare(
+      `SELECT 1 AS n FROM passkey_credentials WHERE user_id = ?1 LIMIT 1`
+    )
+      .bind(userId)
+      .first<{ n: number }>();
     return {
       id: u.id,
       email: u.email,
       emailVerified: !!u.email_verified,
       mfaEnabled: !!u.mfa_enabled,
+      hasPasskey: !!pk,
       mfaEnrolledAt: u.mfa_enrolled_at,
       status: u.status,
       role: u.role,
@@ -317,6 +326,33 @@ export class Accounts extends WorkerEntrypoint<Cloudflare.Env> {
       z.string().trim().toLowerCase().email().max(254).parse(email)
     );
     return row?.id ?? null;
+  }
+
+  /**
+   * Invite a person to a standalone Ebda Chat workspace by email (service-to-service: only Workers we deploy hold this
+   * binding, like every method here). Returns `{ userId }` identically whether or not the address had an identity.
+   * Throws `INVITE_REFUSED` for an inactive, suspended or erased identity. See `inviteChatMemberFor`.
+   */
+  async inviteChatMember(input: {
+    email: string;
+    firstName: string;
+    language?: 'en' | 'ar';
+    workspaceName: string;
+  }): Promise<{ userId: string }> {
+    const v = z
+      .object({
+        email: z.string().trim().toLowerCase().email().max(254),
+        firstName: z.string().trim().min(1).max(100),
+        language: z.enum(['en', 'ar']).default('ar'),
+        workspaceName: z
+          .string()
+          // one line: a workspace name ends up in mail subjects (no CR/LF or other control characters)
+          .transform(v => v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim())
+          .pipe(z.string().min(1).max(200)),
+      })
+      .strict()
+      .parse(input);
+    return inviteChatMemberFor(this.env, v);
   }
 
   /** Mail a password-reset code (generic: silent for an unknown or inactive address). */

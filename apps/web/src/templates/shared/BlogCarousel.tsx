@@ -69,7 +69,7 @@ export function BlogCarousel({ posts, spacingSettings }: BlogCarouselProps) {
           </Link>
         </div>
 
-        <ul className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain px-4 pb-4 sm:gap-6">
+        <ul className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto overscroll-x-contain px-4 pb-4 sm:gap-6">
           {posts.map(post => {
             const title = isRtl && post.titleAr ? post.titleAr : post.title;
             const excerpt = isRtl && post.excerptAr ? post.excerptAr : post.excerpt;

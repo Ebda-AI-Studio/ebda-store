@@ -255,7 +255,7 @@ test('PDP fold at 390: with the rating line, the bundle line and the instalment 
     (await reviewSectionOn(page)) ? 1 : 0
   );
   await expect(page.locator('[data-zone="bundleSaving"]')).toHaveCount(1);
-  await expect(page.getByTestId('instalment-line')).toHaveCount(1);
+  await expect(page.getByTestId('instalment-line')).toHaveCount(0); // cash only: no instalments to offer
   const vh = page.viewportSize()!.height;
   const bottoms = await page.evaluate(() => {
     const b = (sel: string) => {
@@ -471,7 +471,7 @@ test('PDP: shade dots, a struck-through sold-out size, a sale, the instalment li
     )
   );
   expect(struck, 'an unavailable option is struck').toBe(true);
-  await expect(page.getByTestId('instalment-line')).toHaveCount(1);
+  await expect(page.getByTestId('instalment-line')).toHaveCount(0); // cash only: no instalments to offer
   await open(page, 'jasmine-bloom', 'en', '/products');
   await expect(page.getByTestId('instalment-line')).toHaveCount(0);
   // backorder CTA on the sold-out spot patches
