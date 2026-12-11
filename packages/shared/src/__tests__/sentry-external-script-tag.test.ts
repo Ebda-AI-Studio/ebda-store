@@ -1,11 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import {
-  EXTERNAL_SCRIPT_TAG,
-  EXTERNAL_SCRIPT_TAG_VALUE,
-  isExternalScriptEvent,
-  tagExternalScriptEvent,
-} from '../utils/sentry-external-script-tag';
+import { tagExternalScriptEvent } from '../utils/sentry-external-script-tag';
 import { scrubSentryEvent } from '../utils/sentry-url-scrub';
+
+// Pinned literally: Sentry alert rules and saved searches filter on this exact tag.
+const TAG = { script_origin: 'external' };
 
 const event = (filenames: Array<string | undefined>, tags?: Record<string, unknown>) => ({
   exception: {
@@ -19,7 +17,7 @@ const event = (filenames: Array<string | undefined>, tags?: Record<string, unkno
 describe('tagExternalScriptEvent', () => {
   it('tags the EBDA-ADMIN-2 shape (every frame <anonymous>)', () => {
     const out = tagExternalScriptEvent(event(['<anonymous>', '<anonymous>']));
-    expect(out.tags).toEqual({ [EXTERNAL_SCRIPT_TAG]: EXTERNAL_SCRIPT_TAG_VALUE });
+    expect(out.tags).toEqual(TAG);
   });
 
   it('tags browser-extension frames and keeps existing tags', () => {
@@ -28,7 +26,7 @@ describe('tagExternalScriptEvent', () => {
     );
     expect(out.tags).toEqual({
       area: 'products',
-      [EXTERNAL_SCRIPT_TAG]: EXTERNAL_SCRIPT_TAG_VALUE,
+      ...TAG,
     });
   });
 
@@ -38,10 +36,9 @@ describe('tagExternalScriptEvent', () => {
   });
 
   it('leaves page-path, missing-filename and frameless events untagged', () => {
-    expect(isExternalScriptEvent(event(['app:///products']))).toBe(false);
-    expect(isExternalScriptEvent(event([undefined]))).toBe(false);
-    expect(isExternalScriptEvent(event([]))).toBe(false);
-    expect(isExternalScriptEvent({})).toBe(false);
+    for (const e of [event(['app:///products']), event([undefined]), event([]), {}]) {
+      expect(tagExternalScriptEvent(e)).toBe(e);
+    }
   });
 
   it('never drops an event: the tagged event keeps its exception and frames', () => {
@@ -49,7 +46,7 @@ describe('tagExternalScriptEvent', () => {
     const out = tagExternalScriptEvent(original);
     expect(out).toMatchObject({
       exception: original.exception,
-      tags: { [EXTERNAL_SCRIPT_TAG]: EXTERNAL_SCRIPT_TAG_VALUE },
+      tags: TAG,
     });
     expect(out.exception.values[0].stacktrace.frames).toHaveLength(2);
   });
@@ -60,7 +57,7 @@ describe('tagExternalScriptEvent', () => {
     );
     expect(out.tags).toMatchObject({
       area: 'products',
-      [EXTERNAL_SCRIPT_TAG]: EXTERNAL_SCRIPT_TAG_VALUE,
+      ...TAG,
     });
   });
 });

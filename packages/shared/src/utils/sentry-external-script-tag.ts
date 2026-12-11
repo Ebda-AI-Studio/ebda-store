@@ -27,8 +27,8 @@ interface EventLike {
   tags?: Record<string, unknown>;
 }
 
-export const EXTERNAL_SCRIPT_TAG = 'script_origin';
-export const EXTERNAL_SCRIPT_TAG_VALUE = 'external';
+const EXTERNAL_SCRIPT_TAG = 'script_origin';
+const EXTERNAL_SCRIPT_TAG_VALUE = 'external';
 
 const EXTENSION_SCHEME =
   /^(chrome-extension|moz-extension|safari-extension|safari-web-extension):\/\//i;
@@ -40,7 +40,7 @@ function isExternalFrame(frame: FrameLike): boolean {
 }
 
 /** True when the event has frames and every one of them is outside our bundle. */
-export function isExternalScriptEvent(event: EventLike): boolean {
+function isExternalScriptEvent(event: EventLike): boolean {
   const frames = (event.exception?.values ?? []).flatMap(v => v.stacktrace?.frames ?? []);
   return frames.length > 0 && frames.every(isExternalFrame);
 }
