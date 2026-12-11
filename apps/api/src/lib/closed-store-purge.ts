@@ -84,6 +84,7 @@ export function ledgerForClosure(
 type PurgeOutcome =
   | 'not_due'
   | 'notice_sent'
+  | 'notice_would_send'
   | 'waiting_notice'
   | 'dry_run_verified'
   | 'purged'
@@ -153,6 +154,15 @@ export async function purgeOneClosedStore(
 
     // 1. notice, at least NOTICE_DAYS before the wipe
     if (ledger.noticeAt === undefined) {
+      // A dry run has no external side effect (constitution 9: irreversible sends): it only says what it WOULD send, and
+      // writes no noticeAt, so the first live run still sends the real notice.
+      if (!live) {
+        p.log('[closed-store-purge] DRY RUN: would notify the owner', {
+          storeId: s.storeId,
+          wipeNotBefore: new Date(Math.max(dueAt, now + PURGE_NOTICE_DAYS * DAY_MS)).toISOString(),
+        });
+        return { storeId: s.storeId, outcome: 'notice_would_send' };
+      }
       const outcome = await p.notifyOwner(s, Math.max(dueAt, now + PURGE_NOTICE_DAYS * DAY_MS));
       await p.ledger.put(s, { noticeAt: now, noticeOutcome: outcome });
       return { storeId: s.storeId, outcome: 'notice_sent' };

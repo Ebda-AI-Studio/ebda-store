@@ -10,6 +10,7 @@ import type { HeroBannerProps } from '../types';
 import { HERO_TEXT_SCRIM, getPackStyles } from './pack-styles';
 import { heroHeadlineFontSize } from './section-typography';
 import { HeroBannerLink } from './HeroBannerLink';
+import { imageSrcSet } from '../../lib/image-loader';
 import { translations } from '../../contexts/LanguageContext';
 import { HeroVideo } from '../../components/commerce/HeroVideo';
 
@@ -155,7 +156,13 @@ export function HeroBanner({
 
   const posterPicture = desktopSrc ? (
     <picture>
-      <source media="(max-width: 639px)" srcSet={mobileSrc} />
+      {/* Variants for the phone source too (as Dahab's hero does): a bare `srcSet={mobileSrc}` made every phone download the raw
+          upload (5280 px, 3.7 MB on the Yupa home) while the preload fetched the variant. */}
+      <source
+        media="(max-width: 639px)"
+        srcSet={imageSrcSet(mobileSrc, 1280) ?? mobileSrc}
+        sizes="100vw"
+      />
       <Image
         src={desktopSrc}
         alt={alt}

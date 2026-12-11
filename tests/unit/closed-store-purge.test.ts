@@ -184,6 +184,20 @@ describe('export, verification, wipe', () => {
 });
 
 describe('dry run (the default for the first 30 days)', () => {
+  it('a dry run sends NO notice and records none (no external side effect)', async () => {
+    const h = harness({});
+    expect((await run(h, NOW, false)).outcome).toBe('notice_would_send');
+    expect(h.calls).not.toContain('notify');
+    expect(h.calls.some(c => c.startsWith('ledger:'))).toBe(false);
+    expect(h.ledger.noticeAt).toBeUndefined();
+  });
+  it('a dry run never calls notifyOwner at any stage of a due store', async () => {
+    for (const ledger of [{}, READY, { ...READY, archive: undefined }] as PurgeLedger[]) {
+      const h = harness({ ledger });
+      await run(h, NOW, false);
+      expect(h.calls).not.toContain('notify');
+    }
+  });
   it('runs the export and the verification but never wipes', async () => {
     const h = harness({ ledger: READY });
     expect((await run(h, NOW, false)).outcome).toBe('dry_run_verified');
