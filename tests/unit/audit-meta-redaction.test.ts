@@ -57,9 +57,10 @@ const PII_META = {
   phone: '0100',
   ip: '1.2.3.4',
   name: 'Mona',
-  before: { email: 'old@x.y' },
-  after: { email: 'new@x.y' },
+  before: { email: 'old@x.y', tier: 'free' },
+  after: { email: 'new@x.y', tier: 'pro' },
   reason: 'she asked by phone',
+  note: 'checked id',
 };
 const KEPT_META = { plan: 'growth', status: 'active', ref: 'inv-9' };
 function seed(db: DatabaseSync) {
@@ -121,13 +122,19 @@ describe('audit log meta is personal and is redacted', () => {
       expect(AUDIT_META_PII_KEYS as readonly string[]).toContain(k);
   });
 
-  it('a user erasure removes the personal keys from rows they acted on or were the target of, keeps the rest, and leaves other rows alone', async () => {
+  it('a user erasure keeps before/after/reason/note as audit evidence (AUDIT-META-KEEP-1), removes the direct identifiers, and leaves other rows alone', async () => {
     const db = platform();
     seed(db);
     await erasePlatformSubject(d1Of(db), { userId: 'u-1', email: null });
     for (const id of ['a1', 'a2']) {
       const m = JSON.parse(meta(db, id));
-      expect(Object.keys(m).sort(), id).toEqual(['plan', 'ref', 'status']);
+      expect(Object.keys(m).sort(), id).toEqual(
+        ['after', 'before', 'note', 'plan', 'reason', 'ref', 'status'].sort()
+      );
+      expect(m.reason, id).toBe('she asked by phone');
+      expect(m.note, id).toBe('checked id');
+      expect(m.before, id).toEqual({ tier: 'free' }); // what changed stays, the e-mail inside it goes
+      expect(m.after, id).toEqual({ tier: 'pro' });
     }
     expect(JSON.parse(meta(db, 'a3'))).toMatchObject({ email: 'mona@example.com', plan: 'growth' });
     expect(meta(db, 'a4')).toBe('{}');

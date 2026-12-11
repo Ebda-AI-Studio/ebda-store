@@ -1575,7 +1575,7 @@
     "action": "scrub",
     "piiColumns": ["actor_id", "meta"],
     "subjectKeys": ["userId"],
-    "note": "actor id nulled on user erasure meta is free JSON: classified personal; the known personal keys (lib/audit-meta-redact.ts) are removed on user erasure and at store purge, the action, target and time stay.",
+    "note": "actor id nulled on user erasure meta is free JSON: classified personal; on user erasure only the direct identifiers (email, phone, ip, name) are removed and before/after/reason/note are KEPT as audit evidence (AUDIT-META-KEEP-1, Ahmad 2026-12-11; the user reference actor_id is nulled); at store purge every known personal key (lib/audit-meta-redact.ts) is removed; the action, target and time stay.",
     "userIdColumns": ["actor_id"],
     "actorScrub": {
       "actor_id": null
