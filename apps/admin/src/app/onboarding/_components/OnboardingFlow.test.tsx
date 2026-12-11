@@ -44,7 +44,11 @@ const verifiedNoStore = {
   store: null,
   productCount: 0,
   codEnabled: false,
+  delivery: { mode: 'none' },
 };
+/** The payment step also asks what delivery costs; a store cannot be published without an answer. */
+const answerFreeDelivery = () =>
+  fireEvent.click(screen.getByRole('radio', { name: 'onboarding.flow.payment.delivery.free' }));
 const inactiveStore = {
   id: 's1',
   name: 'My shop',
@@ -116,11 +120,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Plan step -> Next -> the store step (a visitor with no store always starts at the plan). */
+/** A visitor with no store starts at the store step (B2.1: store -> look -> product -> payment -> plan -> launch). */
 async function toStoreStep() {
-  await screen.findByText('onboarding.flow.plan.title');
-  fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
   return screen.findByLabelText('onboarding.flow.store.name');
+}
+
+const primary = () =>
+  screen.getByRole('button', { name: 'onboarding.flow.next' }) as HTMLButtonElement;
+/** The store step's Continue is enabled once the link check says free. */
+async function waitCreatable() {
+  await waitFor(() => expect(primary().disabled).toBe(false), { timeout: 2000 });
+  return primary();
 }
 
 const slugChecks = () =>
@@ -146,46 +156,90 @@ describe('onboarding stepper', () => {
     expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
   });
 
-  it('resumes at billing when the store has no way to pay yet, at the template once it has one', async () => {
-    mockState({ ...verifiedNoStore, store: inactiveStore, billing: billingFixture() });
-    render(<OnboardingFlow />);
-    expect(await screen.findByText('onboarding.flow.billing.title')).toBeTruthy();
-    cleanup();
-
-    mockState({
-      ...verifiedNoStore,
-      store: inactiveStore,
-      billing: billingFixture({ hasPaymentMethod: true, billingMethod: 'card' }),
-    });
-    render(<OnboardingFlow />);
-    expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
-    cleanup();
-
-    mockState({
-      ...verifiedNoStore,
-      store: inactiveStore,
-      billing: billingFixture({ billingMethod: 'instapay' }),
-    });
-    render(<OnboardingFlow />);
-    expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
+  it('resumes at the look whatever the billing state: the plan + billing half comes later, before launch', async () => {
+    for (const billing of [
+      billingFixture(),
+      billingFixture({ hasPaymentMethod: true, billingMethod: 'card' }),
+      billingFixture({ billingMethod: 'instapay' }),
+    ]) {
+      mockState({ ...verifiedNoStore, store: inactiveStore, billing });
+      render(<OnboardingFlow />);
+      expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
+      cleanup();
+    }
   });
 
-  it('starts a visitor with no store at the plan step, and sends the chosen plan with the store', async () => {
+  it('resumes at the first unfinished step in the new order, from the persisted state', async () => {
+    const done = { ...inactiveStore, look: BUILT.id };
+    const paid = billingFixture({ hasPaymentMethod: true, billingMethod: 'card' });
+    const cases: [string, Record<string, unknown>, string][] = [
+      ['fresh store', { store: inactiveStore, productCount: 0, codEnabled: true }, 'template'],
+      ['look picked, no product', { store: done, productCount: 0, codEnabled: true }, 'product'],
+      ['product, no payment', { store: done, productCount: 1, codEnabled: false }, 'payment'],
+      [
+        'a draft from before the delivery question',
+        { store: done, productCount: 1, codEnabled: true, billing: paid },
+        'payment',
+      ],
+      [
+        // this page live before the API that answers `delivery`, or that API rolled back
+        'an API that does not know the delivery question',
+        { store: done, productCount: 1, codEnabled: true, billing: paid, delivery: undefined },
+        'payment',
+      ],
+      [
+        'all but billing',
+        {
+          store: done,
+          productCount: 1,
+          codEnabled: true,
+          delivery: { mode: 'one_price', feeMinor: 6000 },
+          billing: billingFixture(),
+        },
+        'plan',
+      ],
+      [
+        'everything done',
+        {
+          store: done,
+          productCount: 1,
+          codEnabled: true,
+          delivery: { mode: 'free' },
+          billing: paid,
+        },
+        'live',
+      ],
+    ];
+    for (const [, state, step] of cases) {
+      mockState({ ...verifiedNoStore, ...state });
+      render(<OnboardingFlow />);
+      expect(await screen.findByText(`onboarding.flow.${step}.title`)).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it('the hosted card-save return (?card=return) lands on the plan step so the card is confirmed', async () => {
+    window.history.replaceState(null, '', '/onboarding?card=return');
+    try {
+      mockState({ ...verifiedNoStore, store: inactiveStore, billing: billingFixture() });
+      render(<OnboardingFlow />);
+      expect(await screen.findByText('onboarding.flow.plan.title')).toBeTruthy();
+      expect(screen.getByText('onboarding.flow.billing.title')).toBeTruthy();
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
+  it('starts a visitor with no store at the store step and sends a plan carried from signup with the store', async () => {
     mockState(verifiedNoStore);
+    window.localStorage.setItem(
+      'ebda.signup.plan',
+      JSON.stringify({ planCode: 'business', interval: 'yearly' })
+    );
     apiPost.mockResolvedValueOnce({ data: { store: inactiveStore }, error: null });
     render(<OnboardingFlow />);
-    await screen.findByText('onboarding.flow.plan.title');
-    fireEvent.click(screen.getByRole('radio', { name: /Business/ }));
-    fireEvent.click(screen.getByRole('button', { name: /onboarding\.flow\.plan\.yearly/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
-    fireEvent.change(await screen.findByLabelText('onboarding.flow.store.name'), {
-      target: { value: 'My Shop' },
-    });
-    const create = await screen.findByRole('button', { name: 'onboarding.flow.store.create' });
-    await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false), {
-      timeout: 2000,
-    });
-    fireEvent.click(create);
+    fireEvent.change(await toStoreStep(), { target: { value: 'My Shop' } });
+    fireEvent.click(await waitCreatable());
     await waitFor(() =>
       expect(apiPost).toHaveBeenCalledWith('/api/v1/onboarding/store', {
         name: 'My Shop',
@@ -194,8 +248,8 @@ describe('onboarding stepper', () => {
         plan: { planCode: 'business', interval: 'yearly' },
       })
     );
-    // Created -> how will you pay (billing is re-read from the state).
-    expect(await screen.findByText('onboarding.flow.billing.title')).toBeTruthy();
+    // Created -> the look (store first, then look).
+    expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
   });
 
   it('suggests an address from the name, checks availability live, and shows <slug>.ebda.app', async () => {
@@ -203,23 +257,17 @@ describe('onboarding stepper', () => {
     render(<OnboardingFlow />);
     const name = await toStoreStep();
     fireEvent.change(name, { target: { value: 'My Shop' } });
-    expect((screen.getByLabelText('onboarding.flow.store.slug') as HTMLInputElement).value).toBe(
-      'my-shop'
-    );
-    // Debounced: nothing yet, then exactly one check for the settled value.
-    expect(slugChecks()).toHaveLength(0);
-    expect(
-      await screen.findByText(
-        'onboarding.flow.store.available:{"host":"my-shop.ebda.app"}',
-        {},
-        { timeout: 2000 }
+    // The link follows the name after the 300 ms debounce, then exactly one check runs for the settled value.
+    await waitFor(() =>
+      expect((screen.getByLabelText('onboarding.flow.store.slug') as HTMLInputElement).value).toBe(
+        'my-shop'
       )
+    );
+    expect(
+      await screen.findByText('onboarding.flow.store.available', {}, { timeout: 2000 })
     ).toBeTruthy();
     expect(slugChecks()).toHaveLength(1);
-    expect(
-      (screen.getByRole('button', { name: 'onboarding.flow.store.create' }) as HTMLButtonElement)
-        .disabled
-    ).toBe(false);
+    expect(primary().disabled).toBe(false);
   });
 
   it('refuses a reserved address locally, without calling the API, and blocks create', async () => {
@@ -234,10 +282,7 @@ describe('onboarding stepper', () => {
     expect(await screen.findByText('onboarding.flow.store.reserved')).toBeTruthy();
     await new Promise(r => setTimeout(r, 600));
     expect(slugChecks()).toHaveLength(0);
-    expect(
-      (screen.getByRole('button', { name: 'onboarding.flow.store.create' }) as HTMLButtonElement)
-        .disabled
-    ).toBe(true);
+    expect(primary().disabled).toBe(true);
   });
 
   it('shows "taken" from the live check and does not create', async () => {
@@ -246,25 +291,20 @@ describe('onboarding stepper', () => {
     fireEvent.change(await toStoreStep(), {
       target: { value: 'Taken One' },
     });
+    // a taken address now comes with "try one of these" suggestions, so the line says takenTry
     expect(
-      await screen.findByText('onboarding.flow.store.taken', {}, { timeout: 2000 })
+      await screen.findByText('onboarding.flow.store.takenTry', {}, { timeout: 2000 })
     ).toBeTruthy();
     expect(apiPost).not.toHaveBeenCalled();
   });
 
-  it('creates the store (Arabic-first language from dir) and advances to billing, then the template', async () => {
+  it('creates the store (Arabic-first language from dir) and advances look -> product -> payment', async () => {
     mockState(verifiedNoStore);
     apiPost.mockResolvedValueOnce({ data: { store: inactiveStore }, error: null });
     document.documentElement.dir = 'rtl';
     render(<OnboardingFlow />);
-    fireEvent.change(await toStoreStep(), {
-      target: { value: 'My Shop' },
-    });
-    const create = await screen.findByRole('button', { name: 'onboarding.flow.store.create' });
-    await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false), {
-      timeout: 2000,
-    });
-    fireEvent.click(create);
+    fireEvent.change(await toStoreStep(), { target: { value: 'My Shop' } });
+    fireEvent.click(await waitCreatable());
     await waitFor(() =>
       expect(apiPost).toHaveBeenCalledWith('/api/v1/onboarding/store', {
         name: 'My Shop',
@@ -273,13 +313,10 @@ describe('onboarding stepper', () => {
         plan: { planCode: 'growth', interval: 'monthly' },
       })
     );
-    // Created -> billing step (no payment option offered by this state) -> template.
-    expect(await screen.findByText('onboarding.flow.billing.title')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.billing.continueAnyway' }));
     expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
     await screen.findByText('onboarding.flow.product.title');
-    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.skip' }));
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.product.later' }));
     await screen.findByText('onboarding.flow.payment.title');
     expect(
       screen
@@ -289,7 +326,70 @@ describe('onboarding stepper', () => {
     document.documentElement.dir = '';
   });
 
-  it('walks template -> product -> payment -> live with the right requests', async () => {
+  it('a click on Next while the address check runs is kept: the button is busy, one store is made when the check says free', async () => {
+    mockState(verifiedNoStore);
+    // hold the address check open so the click lands while it runs
+    let answer: (v: unknown) => void = () => undefined;
+    const base = apiGet.getMockImplementation()!;
+    apiGet.mockImplementation((url: string) =>
+      url.startsWith('/api/v1/onboarding/slug-check')
+        ? new Promise(resolve => {
+            answer = resolve;
+          })
+        : base(url)
+    );
+    apiPost.mockResolvedValueOnce({ data: { store: inactiveStore }, error: null });
+    render(<OnboardingFlow />);
+    fireEvent.change(await toStoreStep(), { target: { value: 'My Shop' } });
+    await waitFor(() => expect(slugChecks()).toHaveLength(1), { timeout: 2000 });
+    // the check is in flight: the button is not dead, and a double click is still one click
+    expect(primary().disabled).toBe(false);
+    fireEvent.click(primary());
+    fireEvent.click(primary());
+    expect(apiPost).not.toHaveBeenCalled();
+    expect(primary().getAttribute('aria-busy')).toBe('true');
+    answer({ data: { available: true, slug: 'my-shop', host: 'my-shop.ebda.app' }, error: null });
+    await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(1));
+    expect(apiPost).toHaveBeenCalledWith(
+      '/api/v1/onboarding/store',
+      expect.objectContaining({ name: 'My Shop', slug: 'my-shop' })
+    );
+    expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
+    expect(apiPost).toHaveBeenCalledTimes(1);
+  });
+
+  it('a click kept while the check runs is dropped when the check says the address is taken', async () => {
+    mockState(verifiedNoStore);
+    let answer: (v: unknown) => void = () => undefined;
+    const base = apiGet.getMockImplementation()!;
+    apiGet.mockImplementation((url: string) =>
+      url.startsWith('/api/v1/onboarding/slug-check')
+        ? new Promise(resolve => {
+            answer = resolve;
+          })
+        : base(url)
+    );
+    render(<OnboardingFlow />);
+    fireEvent.change(await toStoreStep(), { target: { value: 'Taken One' } });
+    await waitFor(() => expect(slugChecks()).toHaveLength(1), { timeout: 2000 });
+    fireEvent.click(primary());
+    answer({
+      data: {
+        available: false,
+        slug: 'taken-one',
+        host: 'taken-one.ebda.app',
+        reason: 'SLUG_TAKEN',
+      },
+      error: null,
+    });
+    expect(
+      await screen.findByText('onboarding.flow.store.takenTry', {}, { timeout: 2000 })
+    ).toBeTruthy();
+    expect(apiPost).not.toHaveBeenCalled();
+    expect(primary().getAttribute('aria-busy')).not.toBe('true');
+  });
+
+  it('walks look -> product -> payment -> plan -> launch with the right requests', async () => {
     mockState({ ...verifiedNoStore, store: inactiveStore, codEnabled: true });
     apiPost.mockImplementation(async (url: string) =>
       url.endsWith('/go-live')
@@ -340,19 +440,37 @@ describe('onboarding stepper', () => {
         images: [{ url: 'https://cdn.test/p.jpg' }],
       })
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.next' }));
+    await waitFor(() =>
+      expect(
+        (screen.getByRole('button', { name: 'onboarding.flow.next' }) as HTMLButtonElement).disabled
+      ).toBe(false)
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
 
     // Payment: COD on by default; the gateways are set up later in Settings > Payments.
     await screen.findByText('onboarding.flow.payment.title');
     const cod = screen.getByRole('switch', { name: 'onboarding.flow.payment.cod' });
     expect(cod.getAttribute('aria-checked')).toBe('true');
     expect(screen.getByText('onboarding.flow.payment.moreLater')).toBeTruthy();
+    answerFreeDelivery();
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
     await waitFor(() =>
       expect(apiPut).toHaveBeenCalledWith('/api/v1/onboarding/stores/s1/payment-methods', {
         cod: true,
       })
     );
+
+    // Plan (+ billing half): choosing a card saves at once with the existing trial-plan call, then Continue.
+    await screen.findByText('onboarding.flow.plan.title');
+    fireEvent.click(screen.getByRole('radio', { name: /Business/ }));
+    await waitFor(() =>
+      expect(apiPut).toHaveBeenCalledWith('/api/v1/stores/s1/billing/trial-plan', {
+        planCode: 'business',
+        interval: 'monthly',
+      })
+    );
+    await waitFor(() => expect(primary().disabled).toBe(false));
+    fireEvent.click(primary());
 
     // Live: summary then publish -> link, WhatsApp share, dashboard.
     await screen.findByText('onboarding.flow.live.title');
@@ -381,13 +499,7 @@ describe('onboarding stepper', () => {
     });
     render(<OnboardingFlow />);
     fireEvent.change(await toStoreStep(), { target: { value: 'My Shop' } });
-    const create = await screen.findByRole('button', { name: 'onboarding.flow.store.create' });
-    await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false), {
-      timeout: 2000,
-    });
-    fireEvent.click(create);
-    await screen.findByText('onboarding.flow.billing.title');
-    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.billing.continueAnyway' }));
+    fireEvent.click(await waitCreatable());
     await screen.findByText('onboarding.flow.template.title');
     expect(screen.getByText('onboarding.flow.template.lookNotApplied')).toBeTruthy();
     // Picking a look again goes through the normal PUT /look.
@@ -434,12 +546,40 @@ describe('onboarding stepper', () => {
     expect(apiPut).not.toHaveBeenCalled();
   });
 
+  it('every step opens at the top with focus on its heading, also after Back', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    try {
+      mockState({ ...verifiedNoStore, store: inactiveStore, codEnabled: true });
+      render(<OnboardingFlow />);
+      const heading = async (key: string) => {
+        const h = (await screen.findByText(`onboarding.flow.${key}.title`)) as HTMLElement;
+        await waitFor(() => expect(document.activeElement).toBe(h));
+        expect(h.tagName).toBe('H2');
+        expect(h.getAttribute('tabindex')).toBe('-1');
+        return h;
+      };
+      await heading('template');
+      expect(scrollTo).toHaveBeenCalled();
+      scrollTo.mockClear();
+      // the page had been scrolled down by the long look list: the next step must not keep that position
+      fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
+      await heading('product');
+      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+      scrollTo.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.back' }));
+      await heading('template');
+      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    } finally {
+      scrollTo.mockRestore();
+    }
+  });
+
   it('blocks Continue when COD is switched off (a store needs one payment method)', async () => {
     mockState({ ...verifiedNoStore, store: inactiveStore, codEnabled: true });
     render(<OnboardingFlow />);
     await screen.findByText('onboarding.flow.template.title');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.skip' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.product.later' }));
     await screen.findByText('onboarding.flow.payment.title');
     fireEvent.click(screen.getByRole('switch', { name: 'onboarding.flow.payment.cod' }));
     expect(
@@ -453,7 +593,7 @@ describe('onboarding stepper', () => {
     render(<OnboardingFlow />);
     await screen.findByText('onboarding.flow.template.title');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.skip' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.product.later' }));
     await screen.findByText('onboarding.flow.payment.title');
     const next = () =>
       screen.getByRole('button', { name: 'onboarding.flow.next' }) as HTMLButtonElement;
@@ -465,6 +605,7 @@ describe('onboarding stepper', () => {
       target: { value: ' amelia@instapay ' },
     });
     expect(next().disabled).toBe(false);
+    answerFreeDelivery();
     fireEvent.click(next());
     await waitFor(() =>
       expect(apiPut).toHaveBeenCalledWith('/api/v1/onboarding/stores/s1/payment-methods', {
@@ -479,13 +620,14 @@ describe('onboarding stepper', () => {
     render(<OnboardingFlow />);
     await screen.findByText('onboarding.flow.template.title');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.skip' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.product.later' }));
     await screen.findByText('onboarding.flow.payment.title');
     fireEvent.click(screen.getByRole('switch', { name: 'onboarding.flow.payment.cod' }));
     fireEvent.click(screen.getByRole('switch', { name: 'onboarding.flow.payment.instapay' }));
     fireEvent.change(screen.getByLabelText('onboarding.flow.payment.phoneLabel'), {
       target: { value: '01012345678' },
     });
+    answerFreeDelivery();
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
     await waitFor(() =>
       expect(apiPut).toHaveBeenCalledWith('/api/v1/onboarding/stores/s1/payment-methods', {
@@ -495,7 +637,7 @@ describe('onboarding stepper', () => {
     );
   });
 
-  it('shows the localized go-live refusal and links back to the billing step', async () => {
+  it('shows the localized go-live refusal and links back to the plan + billing step', async () => {
     mockState({ ...verifiedNoStore, store: inactiveStore, codEnabled: true });
     apiPost.mockImplementation(async (url: string) =>
       url.endsWith('/go-live')
@@ -512,8 +654,11 @@ describe('onboarding stepper', () => {
     render(<OnboardingFlow />);
     await screen.findByText('onboarding.flow.template.title');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.skip' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.product.later' }));
     await screen.findByText('onboarding.flow.payment.title');
+    answerFreeDelivery();
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
+    await screen.findByText('onboarding.flow.plan.title');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
     await screen.findByText('onboarding.flow.live.title');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.live.publish' }));
@@ -522,6 +667,7 @@ describe('onboarding stepper', () => {
     expect(alert.textContent).not.toContain('publishFailed');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.live.addPayment' }));
     expect(await screen.findByText('onboarding.flow.billing.title')).toBeTruthy();
+    expect(screen.getByText('onboarding.flow.plan.title')).toBeTruthy();
   });
 
   it('rejects a non-positive price before calling the API', async () => {
@@ -548,13 +694,13 @@ describe('onboarding error and navigation regressions', () => {
     render(<OnboardingFlow />);
     await screen.findByText('onboarding.flow.template.title');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.back' }));
-    await screen.findByText('onboarding.flow.billing.title');
-    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.back' }));
     expect(await screen.findByText('My shop')).toBeTruthy();
     expect(screen.queryByLabelText('onboarding.flow.store.name')).toBeNull();
+    // Step 1 has no Back.
+    expect(screen.queryByRole('button', { name: 'onboarding.flow.back' })).toBeNull();
     expect(apiPost).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
-    expect(await screen.findByText('onboarding.flow.billing.title')).toBeTruthy();
+    expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
   });
   it('does not claim a failed verification resend succeeded', async () => {
     mockState({ ...verifiedNoStore, user: { ...verifiedNoStore.user, emailVerified: false } });

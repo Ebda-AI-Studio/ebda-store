@@ -4,7 +4,7 @@ import { aggregateAnswerEngineChecks } from '../dashboard.service';
 // `aggregateAnswerEngineChecks` is the pure function `dashboard.service.ts`
 // splits out specifically so it's unit-testable without a DB (see its own
 // docstring) — the integration test at
-// tests/integration/answer-engine/dashboard.test.ts exercises the full
+// apps/api/workers-test/answer-engine-dashboard.test.ts exercises the full
 // route; these tests cover the aggregation logic itself, in particular the
 // new `groundingUnavailable` signal from issue #929.
 
@@ -223,5 +223,16 @@ describe('aggregateAnswerEngineChecks — ungrounded rows are not citations (iss
       groundingUnavailable: true,
     });
     expect(summary.trend).toEqual([]);
+  });
+});
+
+describe('aggregateAnswerEngineChecks: a week with no counted checks is unknown', () => {
+  it('trend citedRate is null (not 0%) when every check that week was ungrounded', () => {
+    const summary = aggregateAnswerEngineChecks([
+      row({ engine: 'gemini', groundingUnavailableReason: 'http_429' }),
+    ]);
+    // not vacuous: the week has NO point (never a 0% bar), and the engine's own rate is unknown, not 0
+    expect(summary.trend).toEqual([]);
+    expect(summary.engines[0]).toMatchObject({ totalChecks: 0, citedRate: null });
   });
 });

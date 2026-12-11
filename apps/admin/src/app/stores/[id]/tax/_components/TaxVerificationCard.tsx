@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useLocale } from 'next-intl';
 import {
   TAX_DOCUMENT_KINDS,
@@ -83,6 +84,11 @@ export function TaxVerificationCard({ storeId, onStatusChange }: Props) {
   const [kind, setKind] = useState<TaxDocumentKindValue>('tax_card');
   const [file, setFile] = useState<File | null>(null);
   const [attest, setAttest] = useState(false);
+  // Bumped whenever the server profile is (re)applied: the guard re-baselines on it, so a saved TRN / legal name
+  // (which the server may normalise) is the new clean value.
+  const [loadedKey, setLoadedKey] = useState(0);
+  // TRN and legal name typed but not saved must survive a sidebar click / tab close only after a confirm.
+  useInlineFormGuard(profile !== null, { trn, legalName }, String(loadedKey));
   const fileInput = useRef<HTMLInputElement>(null);
   const onStatusRef = useRef(onStatusChange);
   onStatusRef.current = onStatusChange;
@@ -91,6 +97,7 @@ export function TaxVerificationCard({ storeId, onStatusChange }: Props) {
     setProfile(p);
     setTrn(p.taxRegistrationNumber ?? '');
     setLegalName(p.legalName ?? '');
+    setLoadedKey(k => k + 1);
     onStatusRef.current?.(p.status);
   }, []);
 
@@ -117,14 +124,14 @@ export function TaxVerificationCard({ storeId, onStatusChange }: Props) {
 
   if (loading) {
     return (
-      <div id="vat-registration" className="rounded-xl border border-border bg-card p-4 mb-4">
+      <div id="vat-registration" className="rounded-md border border-border bg-card p-4 mb-4">
         <p className="text-sm text-muted-foreground">{t('loading')}</p>
       </div>
     );
   }
   if (loadError || !profile) {
     return (
-      <div id="vat-registration" className="rounded-xl border border-border bg-card p-4 mb-4">
+      <div id="vat-registration" className="rounded-md border border-border bg-card p-4 mb-4">
         <p role="alert" className="text-sm text-destructive-ink">
           {t('loadFailed')}
         </p>
@@ -266,7 +273,7 @@ export function TaxVerificationCard({ storeId, onStatusChange }: Props) {
     <section
       id="vat-registration"
       aria-labelledby="vat-registration-title"
-      className="rounded-xl border border-border bg-card p-4 mb-4 space-y-4"
+      className="rounded-md border border-border bg-card p-4 mb-4 space-y-4"
     >
       <div>
         <h2 id="vat-registration-title" className="text-base font-semibold text-foreground">
@@ -405,7 +412,7 @@ export function TaxVerificationCard({ storeId, onStatusChange }: Props) {
                 ref={fileInput}
                 type="file"
                 accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                className="text-sm"
+                className="block w-full min-w-0 text-sm file:me-3 file:min-h-11 file:cursor-pointer file:rounded-lg file:border file:border-border file:bg-background file:px-3 file:text-sm"
                 disabled={busy !== null}
                 onChange={e => chooseFile(e.target.files?.[0] ?? null)}
               />

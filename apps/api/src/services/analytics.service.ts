@@ -1,6 +1,10 @@
 import { currentStoreId, prisma, Prisma } from '@ebda/database';
 import { customerRows } from '../lib/customer-directory';
-import { ON_HAND_SQL, storeStockValueFils } from '../lib/effective-inventory-sql';
+import {
+  ON_HAND_SQL,
+  storeStockCostCoverage,
+  storeStockValueFils,
+} from '../lib/effective-inventory-sql';
 import { storeDb, storeMoney, storeRepo } from '../lib/repo-factory';
 import { countDistinctCustomersGrouped } from '../lib/buyer-counts';
 import { redis } from './redis.service';
@@ -8,6 +12,7 @@ import { getCached } from '../lib/public-cache';
 import { analyticsDashboardPrefix } from '../lib/revenue-cache';
 import { netRevenue } from './revenue.service';
 import { topCustomersNet } from '../lib/order-refunds';
+import { waitingForPayment } from '../lib/waiting-for-payment';
 import {
   netLinesInnerSql,
   netLinesWrapSql,
@@ -212,9 +217,16 @@ interface DashboardStats {
    */
   conversionRate: number | null;
   conversionRateBasis: 'orders_per_product_view';
+  /** Product views behind `conversionRate` (its denominator), so a client can apply the small-base rule (UIUX F6). `null` when unknown. */
+  conversionViews: number | null;
   revenueChange: number;
   ordersChange: number;
   customersChange: number;
+  /** Previous-period revenue/orders, so a client can tell "up 100%" from "first sales" (previous = 0). */
+  previousRevenue: number;
+  previousOrders: number;
+  previousCustomers: number;
+  previousProfit: number | null;
   /**
    * Sum of (price - costPrice) * quantity over the period's order lines that
    * carry a cost snapshot (orders not cancelled/refunded). `null` when lines
@@ -320,6 +332,52 @@ async function doNewAndReturning(
   return { newCustomers: ids.length - returning, returningCustomers: returning };
 }
 
+/**
+ * Cost of goods sold in a ledger P&L: the account-code rule (50xx = COGS) lives HERE and nowhere else, so the finance
+ * dashboard, the assistant tool and the analytics GL window cannot drift apart.
+ */
+export function cogsFromPnl(pnl: { expenses: Array<{ code: string; balance: number }> }): number {
+  return pnl.expenses.filter(e => e.code.startsWith('50')).reduce((sum, e) => sum + e.balance, 0);
+}
+
+/** How far a ledger window's profit can be trusted (QA 2026-11-17 N1, money review M1). */
+export type LedgerCostsStatus = 'known' | 'partial' | 'unknown';
+
+/** The three response fields every ledger-profit surface carries: status, and the missing/total sold lines. */
+export function ledgerCostsFields(
+  revenue: number,
+  cogs: number,
+  coverage: { soldLines: number; missingLines: number }
+) {
+  return {
+    costsStatus: ledgerCostsStatus({ revenue, cogs, ...coverage }),
+    costsMissing: coverage.missingLines,
+    costsTotal: coverage.soldLines,
+  };
+}
+
+/**
+ * Whether a ledger window's profit figures can be trusted. The primary signal is the sold-line cost coverage (order
+ * lines in the window with / without a cost snapshot, the same count behind the analytics "cost not entered" note):
+ * - `known`: every sold line has a cost (also when refunds reverse COGS to exactly 0);
+ * - `partial`: some sold lines have no cost, so the profit includes the full margin of those lines and is overstated;
+ * - `unknown`: nothing sold has a cost, so profit cannot be told apart from revenue.
+ * With no sold lines at all the ledger alone decides: revenue with no cost of goods booked is `unknown`.
+ */
+export function ledgerCostsStatus(input: {
+  revenue: number;
+  cogs: number;
+  soldLines: number;
+  missingLines: number;
+}): LedgerCostsStatus {
+  if (input.revenue <= 0) return 'known';
+  if (input.soldLines > 0) {
+    if (input.missingLines <= 0) return 'known';
+    return input.missingLines >= input.soldLines ? 'unknown' : 'partial';
+  }
+  return input.cogs === 0 ? 'unknown' : 'known';
+}
+
 export class AnalyticsService {
   /**
    * Get dashboard overview stats
@@ -356,16 +414,15 @@ export class AnalyticsService {
     const prevEndDate = new Date(startDate.getTime() - 1);
 
     // Current period stats
-    const [currentStats, prevStats, totalCustomers, totalProducts, conversionRate] =
-      await Promise.all([
-        this.getPeriodStats(storeId, startDate, endDate),
-        this.getPeriodStats(storeId, prevStartDate, prevEndDate),
-        this.getAllTimeCustomers(storeId),
-        (await storeDb(storeId)).product.count({
-          where: { storeId, status: 'active' },
-        }),
-        this.getViewsConversionRate(storeId, startDate, endDate),
-      ]);
+    const [currentStats, prevStats, totalCustomers, totalProducts, conversion] = await Promise.all([
+      this.getPeriodStats(storeId, startDate, endDate),
+      this.getPeriodStats(storeId, prevStartDate, prevEndDate),
+      this.getAllTimeCustomers(storeId),
+      (await storeDb(storeId)).product.count({
+        where: { storeId, status: 'active' },
+      }),
+      this.getViewsConversion(storeId, startDate, endDate),
+    ]);
     // Same population on both sides of customersChange (it compared users of
     // ANY order status against order groups that excluded cancelled/refunded).
     const customerCount = currentStats.customers;
@@ -419,11 +476,16 @@ export class AnalyticsService {
       allTimeCustomers: totalCustomers,
       totalProducts,
       averageOrderValue: currentStats.orders > 0 ? currentStats.revenue / currentStats.orders : 0,
-      conversionRate,
+      conversionRate: conversion.rate,
       conversionRateBasis: 'orders_per_product_view',
+      conversionViews: conversion.views,
       revenueChange: Math.round(revenueChange * 10) / 10,
       ordersChange: Math.round(ordersChange * 10) / 10,
       customersChange: Math.round(customersChange * 10) / 10,
+      previousRevenue: prevStats.revenue,
+      previousOrders: prevStats.orders,
+      previousCustomers: prevStats.customers,
+      previousProfit: profitComparable ? prevStats.profit : null,
       totalProfit: currentStats.profit,
       profitItemsMissingCost: currentStats.itemsMissingCost,
       profitRevenueMissingCost: currentStats.revenueMissingCost,
@@ -495,11 +557,11 @@ export class AnalyticsService {
    * rounded to 2 dp. `null` (unknown) when no snapshot rows fall in the
    * window or none recorded a view — never a fabricated 0.
    */
-  static async getViewsConversionRate(
+  static async getViewsConversion(
     storeId: string,
     startDate: Date,
     endDate: Date
-  ): Promise<number | null> {
+  ): Promise<{ rate: number | null; views: number | null }> {
     const agg = await (
       await storeDb(currentStoreId())
     ).funnelSnapshot.aggregate({
@@ -507,9 +569,9 @@ export class AnalyticsService {
       _sum: { productViews: true, ordersCompleted: true },
     });
     const views = agg._sum.productViews ?? 0;
-    if (views <= 0) return null;
+    if (views <= 0) return { rate: null, views: null };
     const orders = agg._sum.ordersCompleted ?? 0;
-    return Math.round((orders / views) * 10000) / 100;
+    return { rate: Math.round((orders / views) * 10000) / 100, views };
   }
 
   private static async getPeriodStats(storeId: string, startDate: Date, endDate: Date) {
@@ -529,6 +591,7 @@ export class AnalyticsService {
         orders: d.orders,
         customers: await AnalyticsService.countDistinctCustomers(storeId, startDate, endDate),
         profit: d.costedLines === 0 ? (d.missingLines > 0 ? null : 0) : (d.profit ?? 0),
+        costedLines: d.costedLines,
         itemsMissingCost: d.missingLines,
         revenueMissingCost: d.missingRevenue,
       };
@@ -583,6 +646,7 @@ export class AnalyticsService {
       orders: aggregate.orders,
       customers: customerCount,
       profit,
+      costedLines,
       itemsMissingCost,
       revenueMissingCost: Number(p?.missing_revenue ?? 0),
     };
@@ -1110,7 +1174,7 @@ export class AnalyticsService {
   }
 
   /**
-   * Get low stock products
+   * The 20 products with the least stock at or under the threshold; `totalMatches` on each row is how many there are in all.
    */
   static async getLowStockProducts(storeId: string, threshold = 10) {
     // Variant-aware. This filtered and sorted on `products.inventory`, which
@@ -1121,26 +1185,35 @@ export class AnalyticsService {
     //
     // Raw SQL because the filter and the sort both need the computed on-hand.
     const money = await storeMoney(storeId);
-    if (money)
-      return (await money.analyticsLowStock({ threshold })).map(r => ({
+    if (money) {
+      type LowStockRow = Awaited<ReturnType<typeof money.analyticsLowStock>>[number];
+      const low: Array<LowStockRow & { nameAr?: string | null }> = await money.analyticsLowStock({
+        threshold,
+      });
+      return low.map(r => ({
         id: r.id,
         name: r.name,
+        nameAr: r.nameAr ?? null,
         slug: r.slug,
         sku: r.sku,
         inventory: r.inventory,
         images: r.imageUrl ? [{ url: r.imageUrl }] : [],
+        totalMatches: r.totalMatches,
       }));
+    }
     const rows = await prisma.$queryRaw<
       Array<{
         id: string;
         name: string;
+        name_ar: string | null;
         slug: string;
         sku: string | null;
         inventory: bigint | number;
         image_url: string | null;
+        total_matches: bigint | number;
       }>
     >`
-      SELECT p.id, p.name, p.slug, p.sku, ${ON_HAND_SQL} AS inventory,
+      SELECT p.id, p.name, p.name_ar, p.slug, p.sku, ${ON_HAND_SQL} AS inventory, COUNT(*) OVER () AS total_matches,
              (SELECT pi.url FROM public.product_images pi
                WHERE pi.product_id = p.id ORDER BY pi.position ASC LIMIT 1) AS image_url
       FROM public.products p
@@ -1156,11 +1229,25 @@ export class AnalyticsService {
     return rows.map(r => ({
       id: r.id,
       name: r.name,
+      nameAr: r.name_ar,
       slug: r.slug,
       sku: r.sku,
       inventory: Number(r.inventory),
       images: r.image_url ? [{ url: r.image_url }] : [],
+      totalMatches: Number(r.total_matches),
     }));
+  }
+
+  /** The dashboard's "waiting for payment" figure (lib/waiting-for-payment.ts). Not a revenue figure. */
+  static async getWaitingForPayment(
+    storeId: string,
+    dateRange?: DateRange
+  ): Promise<{ orders: number; amount: number }> {
+    const now = new Date();
+    return waitingForPayment(await storeDb(storeId), storeId, {
+      from: dateRange?.startDate || currentMonthStart(now),
+      to: dateRange?.endDate || now,
+    });
   }
 
   /**
@@ -1215,16 +1302,29 @@ export class AnalyticsService {
    * Refund-aware and deferred-COGS-aware (journal lines are the source of truth).
    */
   static async glRevenueWindow(storeId: string, from: Date, to: Date) {
-    const pnl = await profitAndLoss(storeId, from, to);
-    const cogs = pnl.expenses
-      .filter(e => e.code.startsWith('50'))
-      .reduce((s, e) => s + e.balance, 0);
+    const [pnl, coverage] = await Promise.all([
+      profitAndLoss(storeId, from, to),
+      this.soldLineCostCoverage(storeId, from, to),
+    ]);
+    const cogs = cogsFromPnl(pnl);
     return {
       revenue: pnl.totalRevenue,
       cogs,
       grossProfit: pnl.totalRevenue - cogs,
       netIncome: pnl.netIncome,
+      // Revenue with no (or only some) cost of goods is not a profit: "revenue − 0" would repeat the revenue as gross
+      // profit AND net income (N1), and a partly costed period overstates it (M1). Callers render unknown / partial.
+      ...ledgerCostsFields(pnl.totalRevenue, cogs, coverage),
     };
+  }
+
+  /**
+   * Sold order lines in the window and how many have no cost snapshot: the shared "is the profit built on missing
+   * costs" signal (same predicate as the analytics profit card, both backends via getPeriodStats).
+   */
+  static async soldLineCostCoverage(storeId: string, from: Date, to: Date) {
+    const s = await this.getPeriodStats(storeId, from, to);
+    return { soldLines: s.costedLines + s.itemsMissingCost, missingLines: s.itemsMissingCost };
   }
 
   /**
@@ -1240,15 +1340,18 @@ export class AnalyticsService {
       ]);
       return {
         stockValue: d.stockValue,
+        stockedProducts: d.stockedProducts,
+        uncostedProducts: d.uncostedProducts,
         openBackorderCount: d.backorderCount,
         backorderedDemandValue: d.backorderValue,
         reorderRulesCount: rulesCount,
       };
     }
-    const [stockValue, backorderRow, rulesCount] = await Promise.all([
+    const [stockValue, coverage, backorderRow, rulesCount] = await Promise.all([
       // Variant-aware quantity AND cost, active variants only — the finance
       // dashboard's own query (storeStockValueFils), so the two cannot drift.
       storeStockValueFils(storeId),
+      storeStockCostCoverage(storeId),
       prisma.$queryRaw<{ count: bigint; value: bigint }[]>`
         SELECT
           COUNT(*) AS count,
@@ -1264,6 +1367,7 @@ export class AnalyticsService {
     ]);
     return {
       stockValue,
+      ...coverage,
       openBackorderCount: Number(backorderRow[0]?.count ?? 0),
       backorderedDemandValue: Number(backorderRow[0]?.value ?? 0),
       reorderRulesCount: rulesCount,

@@ -6,15 +6,17 @@
 // Names: every Arabic-folded token must be contained in the folded full name (AND); phones: the digits form matches
 // `%digits%` of the digits-only phone; email: ILIKE `%term%`. Documents are folded in TS (`normalizeArabicSearch`,
 // `digitsOnly`), kept fresh by the dirty-marking triggers in search.ts. Order numbers: a literal contains-match.
-import { buildCustomerPatterns } from '../../../shared/src/search/customer-patterns';
-import { normalizeArabicSearch, escapeLike } from '../../../shared/src/search/arabic-normalize';
+import { buildCustomerTerms } from '../../../shared/src/search/customer-patterns';
+import { normalizeArabicSearch } from '../../../shared/src/search/arabic-normalize';
 import { digitsOnly } from '../../../shared/src/search/phone-search';
+import { likeTerm } from '../../../shared/src/search/like-term';
 import { flushSearchIndex } from './search';
 import type { SyncSql } from './sync-sql';
 
 export const CUSTOMER_MATCH_USER_CAP = 1000;
 export const CUSTOMER_MATCH_GUEST_ORDER_CAP = 20000;
-export const ORDER_SEARCH_CAP = 5000;
+/** The ONE limit of an order search. A second, lower one here cut the list without the "too many results" message. */
+export const ORDER_SEARCH_CAP = 20_000;
 
 const s = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -114,7 +116,7 @@ export function matchingCustomers(
 ): CustomerMatches {
   const userCap = caps.userCap ?? CUSTOMER_MATCH_USER_CAP;
   const guestCap = caps.guestCap ?? CUSTOMER_MATCH_GUEST_ORDER_CAP;
-  const p = buildCustomerPatterns(q);
+  const p = buildCustomerTerms(q);
   const none = {
     userIds: [],
     guestOrderIds: [],
@@ -126,17 +128,21 @@ export function matchingCustomers(
   flushSearchIndex(db);
   const arms: string[] = [];
   const params: unknown[] = [];
+  // `likeTerm` keeps every term inside the 50-byte LIKE limit of a Durable Object's SQLite (Ruling LIKE-LONG-1)
   if (p.names.length > 0) {
-    arms.push(`(${p.names.map(() => "name_doc LIKE ? ESCAPE '\\'").join(' AND ')})`);
-    params.push(...p.names.slice(0, 8));
+    const t = p.names.slice(0, 8).map(n => likeTerm('name_doc', 'contains', n));
+    arms.push(`(${t.map(x => x.sql).join(' AND ')})`);
+    for (const x of t) params.push(...x.params);
   }
   if (p.digits) {
-    arms.push("digits LIKE ? ESCAPE '\\'");
-    params.push(p.digits);
+    const t = likeTerm('digits', 'contains', p.digits);
+    arms.push(t.sql);
+    params.push(...t.params);
   }
   if (p.email) {
-    arms.push("email LIKE ? ESCAPE '\\'");
-    params.push(p.email);
+    const t = likeTerm('email', 'contains', p.email);
+    arms.push(t.sql);
+    params.push(...t.params);
   }
   const pick = (kind: string, cap: number) =>
     db
@@ -168,10 +174,12 @@ export function searchOrderNumbers(
 ): string[] {
   const t = (term ?? '').trim();
   if (!storeId || !t || !Number.isInteger(limit) || limit < 1) return [];
+  const like = likeTerm('order_number', 'contains', t);
   return db
     .all(
-      "SELECT id FROM orders WHERE store_id = ? AND deleted_at IS NULL AND order_number LIKE ? ESCAPE '\\' ORDER BY id LIMIT ?",
-      [storeId, `%${escapeLike(t)}%`, Math.min(limit, ORDER_SEARCH_CAP)]
+      `SELECT id FROM orders WHERE store_id = ? AND deleted_at IS NULL AND ${like.sql} ORDER BY id LIMIT ?`,
+      // one row above the cap is how the caller sees that there are more
+      [storeId, ...like.params, Math.min(limit, ORDER_SEARCH_CAP + 1)]
     )
     .map(r => r.id as string);
 }

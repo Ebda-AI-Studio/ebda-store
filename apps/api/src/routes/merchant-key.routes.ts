@@ -34,10 +34,10 @@ import { z } from 'zod/v3';
 import { prisma } from '@ebda/database';
 import { readInStoreContext, runInStoreTenantContext } from '../lib/store-scoped-read';
 import { authenticate, authorize, rejectImpersonated } from '../middleware/auth';
-import { requireMfaEnrolled } from '../middleware/require-mfa';
+import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
-import { auditLog } from '../middleware/security';
+import { auditLog, adminReadLimiter } from '../middleware/security';
 import { getAccountsBrief } from '../lib/identity-client';
 import { onAccessD1 } from '../services/platform/access-d1';
 import { StoreService } from '../services/store.service';
@@ -100,6 +100,7 @@ const mintSchema = z.object({
 router.get(
   '/:id/integrations/merchant-keys',
   ...chain,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id: storeId } = req.params;
@@ -181,6 +182,7 @@ router.post(
   ...chain,
   // BE:S-2 (Ruling FP-3): an impersonated session must not mint a durable key that outlives it.
   rejectImpersonated,
+  requireRecentLogin, // TEN-4: credential-class change needs a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id: storeId } = req.params;
@@ -280,6 +282,8 @@ router.get(
 router.put(
   '/:id/integrations/merchant-mcp/write-switch',
   ...chain,
+  rejectImpersonated, // TEN-3 sweep
+  requireRecentLogin, // TEN-4: credential-class change needs a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id: storeId } = req.params;
@@ -307,6 +311,8 @@ router.put(
 router.delete(
   '/:id/integrations/merchant-keys/:keyId',
   ...chain,
+  rejectImpersonated, // TEN-3 sweep
+  requireRecentLogin, // TEN-4: credential-class change needs a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id: storeId, keyId } = req.params;

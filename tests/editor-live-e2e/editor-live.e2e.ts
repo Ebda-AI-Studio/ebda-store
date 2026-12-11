@@ -149,7 +149,12 @@ test.describe.serial('visual builder on the real stack', () => {
     let target = '';
     for (const id of (await templateIds(page)).reverse()) {
       const el = frame.locator(`[data-builder-id="${id}"]`);
-      if ((await el.count()) === 1 && (await el.innerText()).trim()) {
+      // a hidden section's marker holds the placeholder bar (text too): skip it, it has no Hide button
+      if (
+        (await el.count()) === 1 &&
+        (await el.locator('[data-hidden-section]').count()) === 0 &&
+        (await el.innerText()).trim()
+      ) {
         target = id;
         break;
       }
@@ -157,13 +162,14 @@ test.describe.serial('visual builder on the real stack', () => {
     expect(target).not.toBe('');
     await page
       .getByTestId(`tree-row-${target}`)
-      .getByRole('button', { name: /^إخفاء / })
+      .getByRole('button', { name: /^اخفي / })
       .click();
-    // a hidden section renders nothing (a legacy-backed one keeps an empty marker)
+    // a hidden section leaves only the editor placeholder bar in its marker (B5.2): the bar is
+    // there, with its Show button, and none of the section's own content is
     const marker = frame.locator(`[data-builder-id="${target}"]`);
-    await expect
-      .poll(async () => ((await marker.count()) === 0 ? '' : (await marker.innerText()).trim()))
-      .toBe('');
+    await expect(marker.locator('[data-hidden-section]')).toHaveCount(1);
+    await expect(marker.locator('[data-builder-action="show-section"]')).toHaveCount(1);
+    await expect(marker.locator(':scope > :not([data-hidden-section])')).toHaveCount(0);
     await waitSaved(page);
   });
 

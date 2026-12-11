@@ -4,12 +4,11 @@
  * connect origins were added; no third-party bot widget is used).
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { BRAND_API_URL } from '../../packages/shared/src/brand';
+import { BRAND, BRAND_API_URL } from '../../packages/shared/src/brand';
 import { ContactPage } from '../../apps/marketing/src/components/ContactPage';
-import { AboutPage } from '../../apps/marketing/src/components/AboutPage';
 
 const MK = path.resolve(__dirname, '../../apps/marketing');
 
@@ -27,9 +26,13 @@ describe('/contact renders the form in both locales', () => {
     expect(renderToStaticMarkup(<ContactPage locale="ar" />)).toContain('هنرد عليك خلال يوم عمل');
     expect(renderToStaticMarkup(<ContactPage locale="en" />)).toContain('within one working day');
   });
-  it('About CTA goes to the contact page', () => {
-    expect(renderToStaticMarkup(<AboutPage locale="ar" />)).toContain('href="/contact"');
-    expect(renderToStaticMarkup(<AboutPage locale="en" />)).toContain('href="/en/contact"');
+  it('the form sends studio-service enquiries to the company site, with one line', () => {
+    expect(renderToStaticMarkup(<ContactPage locale="ar" />)).toContain(
+      `href="https://${BRAND.hosts.company}/contact/"`
+    );
+    expect(renderToStaticMarkup(<ContactPage locale="en" />)).toContain(
+      `href="https://${BRAND.hosts.company}/en/contact/"`
+    );
   });
 });
 
@@ -50,7 +53,7 @@ describe('marketing CSP (public/_headers)', () => {
     expect(dir('default-src')).toBe("default-src 'self'");
     // exactly the tracker hosts, derived and guarded by tests/unit/marketing-csp-trackers.test.ts
     expect(dir('script-src')).toBe(
-      "script-src 'self' 'unsafe-inline' https://connect.facebook.net https://eu-assets.i.posthog.com https://static.cloudflareinsights.com"
+      "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://connect.facebook.net https://eu-assets.i.posthog.com https://static.cloudflareinsights.com"
     );
     expect(dir('script-src-attr')).toBe("script-src-attr 'none'");
     expect(dir('object-src')).toBe("object-src 'none'");
@@ -59,14 +62,29 @@ describe('marketing CSP (public/_headers)', () => {
   it('does not widen connect or frame sources for the form', () => {
     // the form adds nothing: the extra hosts are the tracker beacons (marketing-csp-trackers.test.ts)
     expect(dir('connect-src')).toBe(
-      "connect-src 'self' https://api.ebda.app https://www.facebook.com https://connect.facebook.net https://eu.i.posthog.com https://eu-assets.i.posthog.com https://cloudflareinsights.com"
+      "connect-src 'self' blob: https://api.ebda.app https://www.facebook.com https://connect.facebook.net https://eu.i.posthog.com https://eu-assets.i.posthog.com https://cloudflareinsights.com"
     );
     expect(dir('frame-src')).toBe("frame-src 'none'");
-    expect(csp).not.toMatch(/\*|unsafe-eval|turnstile|challenges\./i);
+    expect(csp).not.toMatch(/\*|(?<!wasm-)unsafe-eval|turnstile|challenges\./i);
   });
   it('the form does not load any third-party script', () => {
     const src = readFileSync(path.join(MK, 'src/components/ContactForm.tsx'), 'utf8');
     expect(src).not.toMatch(/<script|turnstile|recaptcha|hcaptcha/i);
     expect(src).toContain('CONTACT_HONEYPOT_FIELD');
+  });
+});
+
+describe('marketing Meta Pixel has no noscript fallback', () => {
+  // main allow-lists the consented tracker hosts (guarded by marketing-csp-trackers.test.ts), so the old 'no CSP entry' assertion is gone.
+  it('no noscript <img> pixel fallback anywhere in the marketing source (it fires without consent)', () => {
+    const walk = (d: string): string[] =>
+      readdirSync(d, { withFileTypes: true }).flatMap(e =>
+        e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]
+      );
+    for (const f of walk(path.join(MK, 'src')).filter(f => /\.(tsx?|css)$/.test(f))) {
+      const src = readFileSync(f, 'utf8');
+      expect(src, f).not.toMatch(/facebook\.com\/tr\b/);
+      expect(src, f).not.toMatch(/fbevents|connect\.facebook/);
+    }
   });
 });

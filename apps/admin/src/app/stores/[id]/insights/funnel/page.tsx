@@ -8,6 +8,7 @@ import { ErrorState } from '@/components/ErrorState';
 import { AdminSkeletonPage } from '@/components/AdminSkeleton';
 import { useT } from '@/i18n/useT';
 import { pickNarration } from '@/i18n/narration';
+import { useNarration } from '@/hooks/useNarration';
 import { apiGet } from '@/lib/api';
 import { minorToMajor } from '@/lib/format';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
@@ -34,7 +35,6 @@ interface FunnelData {
   days: FunnelDay[];
   /** Store takes guest orders: checkouts/abandoned (from abandoned_carts) miss guest carts. */
   guestCheckout?: boolean;
-  narration?: { en: string; ar: string } | null;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -54,6 +54,7 @@ export default function InsightsFunnelPage() {
   const tGuest = useT('components.guestCheckout');
   const tc = useT('common');
   const locale = useLocale();
+  const aiText = useNarration(storeId, 'funnel');
 
   const [window, setWindow] = useState<Window>('30');
   const [data, setData] = useState<FunnelData | null>(null);
@@ -124,7 +125,7 @@ export default function InsightsFunnelPage() {
   const maxStep = steps.reduce((m, s) => Math.max(m, s.value ?? 0), 1) || 1;
 
   // Locale-aware AI narration body (#1933) — see segments/page.tsx.
-  const narration = pickNarration(data?.narration, locale);
+  const narration = pickNarration(aiText, locale);
 
   const sortedDays = data
     ? [...data.days].sort(
@@ -175,10 +176,10 @@ export default function InsightsFunnelPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('description')}>
-      <div className="max-w-4xl space-y-6">
+      <div className="page-reading space-y-6">
         {/* AI narration callout */}
         {narration && (
-          <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm italic text-muted-foreground">
+          <div className="rounded-md border border-primary/20 bg-primary/5 px-4 py-3 text-sm italic text-muted-foreground">
             <span className="not-italic font-semibold text-primary">{t('aiLabel')}</span>{' '}
             {narration}
           </div>
@@ -224,7 +225,7 @@ export default function InsightsFunnelPage() {
                         <span className="text-sm font-medium">{step.label}</span>
                         <div className="flex items-center gap-3">
                           {prevValue !== null && step.value !== null && (
-                            <span className="text-xs text-red-500">
+                            <span className="text-xs text-destructive-ink">
                               {dropoff(prevValue, step.value)}
                             </span>
                           )}
@@ -254,16 +255,16 @@ export default function InsightsFunnelPage() {
             {/* Revenue + abandoned summary */}
             {totals && (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="rounded-xl border border-border p-4 space-y-1">
+                <div className="rounded-md border border-border p-4 space-y-1">
                   <p className="text-xs text-muted-foreground uppercase tracking-wide">
                     {t('revenue')}
                   </p>
-                  <p className="text-2xl font-semibold font-mono text-green-700">
+                  <p className="text-2xl font-semibold font-mono text-success-ink">
                     {minorToMajor(totals.revenueFils)}
                   </p>
                   <p className="text-xs text-muted-foreground">{tc('egp')}</p>
                 </div>
-                <div className="rounded-xl border border-border p-4 space-y-1">
+                <div className="rounded-md border border-border p-4 space-y-1">
                   <p className="text-xs text-muted-foreground uppercase tracking-wide">
                     {t('abandoned')}
                   </p>
@@ -303,7 +304,7 @@ export default function InsightsFunnelPage() {
         )}
 
         {!loading && !error && data?.days.length === 0 && (
-          <div className="rounded-xl border border-border px-4 py-3 text-sm text-muted-foreground">
+          <div className="rounded-md border border-border px-4 py-3 text-sm text-muted-foreground">
             {t('noDataYet')}
           </div>
         )}

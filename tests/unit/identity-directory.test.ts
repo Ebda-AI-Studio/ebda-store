@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const h = vi.hoisted(() => ({
   sendVerification: vi.fn(async (..._a: unknown[]) => undefined),
   sendReset: vi.fn(async (..._a: unknown[]) => undefined),
+  sendLogin: vi.fn(async (..._a: unknown[]) => undefined),
   staffRows: [] as Array<{ storeId: string; store: { deletedAt: Date | null } }>,
   owned: [] as string[],
   liveStores: new Set<string>(),
@@ -25,6 +26,7 @@ vi.mock('../../apps/api/src/lib/definer', () => ({
 vi.mock('../../apps/api/src/services/platform-mailer', () => ({
   sendMerchantVerificationEmail: h.sendVerification,
   sendMerchantPasswordResetEmail: h.sendReset,
+  sendLoginCodeEmail: h.sendLogin,
 }));
 vi.mock('../../apps/api/src/config', () => ({ config: { adminUrl: 'https://store.ebda.app' } }));
 
@@ -40,6 +42,7 @@ const U = '3f2b6c1e-9d4a-4c1e-8b7a-0a1b2c3d4e5f';
 beforeEach(() => {
   sendVerification.mockClear();
   sendReset.mockClear();
+  h.sendLogin.mockClear();
   h.staffRows = [];
   h.owned = [];
 });
@@ -70,7 +73,7 @@ describe('sendCodeMail', () => {
     code: '123456',
     language: 'ar' as const,
     firstName: 'Nora',
-    ttlMinutes: 30,
+    ttlMinutes: 10,
   };
 
   it('carries the code and the url-encoded address in the admin verify link', async () => {
@@ -84,6 +87,32 @@ describe('sendCodeMail', () => {
       'ar',
       true
     );
+  });
+
+  it('says minutes, not hours, for a verify code under an hour (the copy must match the 10 minute TTL)', async () => {
+    await sendCodeMail({ ...base, kind: 'email_verify' });
+    expect(sendVerification.mock.calls[0][0]).toMatchObject({ expiresInMinutes: 10 });
+  });
+
+  it('a sign-in code goes out as the sign-in template (the code in the body), never as a reset link', async () => {
+    await sendCodeMail({ ...base, kind: 'login_code', ttlMinutes: 10 });
+    expect(h.sendLogin).toHaveBeenCalledWith(
+      { email: 'a+b@example.com', name: 'Nora', code: '123456', expiresInMinutes: 10 },
+      'ar'
+    );
+    expect(sendReset).not.toHaveBeenCalled();
+    expect(sendVerification).not.toHaveBeenCalled();
+  });
+
+  it('an UNKNOWN kind throws and sends nothing (it never defaults to a reset link)', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await expect(sendCodeMail({ ...base, kind: 'future_kind' as never })).rejects.toThrow(
+      /unknown kind/
+    );
+    spy.mockRestore();
+    expect(sendReset).not.toHaveBeenCalled();
+    expect(sendVerification).not.toHaveBeenCalled();
+    expect(h.sendLogin).not.toHaveBeenCalled();
   });
 
   it('uses the reset template and the 15 minute ttl for a password reset', async () => {

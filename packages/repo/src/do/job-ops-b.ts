@@ -1,5 +1,6 @@
 // Store-side statements for the non-money background jobs (INFRA-CF-1, Ruling CF-JOBS-4). Same rules as job-ops.ts: each is
 // scoped by the `store_id` the DO holds, never by the caller.
+import { issueCodReceiptTolerant, type CodReceiptResult } from './fiscal';
 import { MoneyError, type SyncSql } from './sync-sql';
 import { orderNetRevenueSql, refundJoinsSql, revenueOrderPredicateSql } from '../revenue';
 import {
@@ -498,12 +499,23 @@ export function vectorStaleOp(db: SyncSql, storeId: string): { stale: boolean } 
   return { stale: hasStaleVectors(db, storeId) };
 }
 
+const hasSaleDoc = (db: SyncSql, storeId: string, orderId: string): boolean =>
+  db.all(
+    "SELECT 1 AS x FROM fiscal_documents WHERE store_id = ? AND order_id = ? AND doc_type IN ('tax_invoice', 'receipt') LIMIT 1",
+    [storeId, orderId]
+  ).length > 0;
+
 /**
  * The merchant marks cash-on-delivery orders as paid (NEON-ZERO-1 group A, Ruling NZ-A-2): the twin of the single and the
  * bulk `mark-paid` route writes, ONE section for the whole batch like the Postgres `$transaction`. Per order: the COD payment
  * becomes `completed` (paid now), the order `paymentStatus` becomes `paid`, and only a still-`pending` order advances to
  * `confirmed` (a further-along order keeps its fulfilment status). An order that is already paid, cancelled or refunded, or has
  * no COD payment, is SKIPPED (the answer lists what was actually updated), so a double click or a race books nothing twice.
+ *
+ * COD-RECEIPT-NUMBER-AT-PAYMENT-1 + COD-RECEIPT-ATOMIC-1: the flip and the receipt of an order are written in this same
+ * section (a Durable Object runs one section at a time, so no second writer can interleave and a single order is atomic by
+ * construction). Across the batch a receipt failure is isolated per order (savepoint) and reported in `receipts` as `pending`;
+ * an order that is ALREADY paid but holds no receipt (an earlier pending one) is completed here too, without a second flip.
  */
 export function codMarkPaidOp(
   db: SyncSql,
@@ -516,6 +528,7 @@ export function codMarkPaidOp(
     fromStatus: string;
     orderNumber: string;
   }>;
+  receipts: CodReceiptResult[];
 } {
   const ids = a.orderIds;
   if (
@@ -533,18 +546,35 @@ export function codMarkPaidOp(
       fromStatus: string;
       orderNumber: string;
     }> = [];
+    const receipts: CodReceiptResult[] = [];
     for (const orderId of ids as string[]) {
       const o = db.all(
         'SELECT id, status, payment_status, order_number FROM orders WHERE id = ? AND store_id = ?',
         [orderId, storeId]
       )[0];
-      if (!o || o.payment_status === 'paid' || o.status === 'cancelled' || o.status === 'refunded')
-        continue;
+      if (!o || o.status === 'cancelled' || o.status === 'refunded') continue;
       const p = db.all(
-        "SELECT id, status FROM payments WHERE order_id = ? AND provider = 'cod' ORDER BY created_at, id LIMIT 1",
+        // the row still waiting for its cash first (a cancelled / expired earlier COD row must not take the flip, leaving the
+        // live one pending), else the newest
+        "SELECT id, status FROM payments WHERE order_id = ? AND provider = 'cod' ORDER BY (status = 'cod_pending') DESC, created_at DESC, id LIMIT 1",
         [orderId]
       )[0];
-      if (!p) continue;
+      if (o.payment_status === 'paid') {
+        // already collected: only a missing receipt is completed (a re-run after a pending one); never a second flip
+        if (p && !hasSaleDoc(db, storeId, orderId))
+          receipts.push(
+            issueCodReceiptTolerant(db, storeId, orderId, o.order_number as string, now, true)
+          );
+        continue;
+      }
+      // only an order still waiting for its cash is flipped: a refunded / partially refunded / failed payment state is never
+      // turned back into paid by a mark-paid
+      if (
+        !p ||
+        (o.payment_status !== 'unpaid' &&
+          !(o.payment_status === 'failed' && p.status === 'cod_pending'))
+      )
+        continue;
       db.run(
         "UPDATE payments SET status = 'completed', paid_at = ?1, updated_at = ?1 WHERE id = ?2",
         [now, p.id]
@@ -559,7 +589,188 @@ export function codMarkPaidOp(
         fromStatus: p.status as string,
         orderNumber: o.order_number as string,
       });
+      receipts.push(issueCodReceiptTolerant(db, storeId, orderId, o.order_number as string, now));
     }
-    return { updated };
+    return { updated, receipts };
   });
+}
+
+/**
+ * THE "receipt pending" predicate (COD-RECEIPT-PENDING-MARKER-1), one copy for every reader: an order of store ?1 that is paid
+ * (not cancelled / refunded / deleted), whose cash is recorded as collected at or after ?2 (a completed payment), that holds a
+ * COD payment row and NO sale document. The repair job selects with it and the merchant-facing marker (`codReceiptPendingOp`)
+ * reads with it, so the two can never disagree; a test pins that. Alias `o` is the orders table.
+ *
+ * Cost: the `+` keeps SQLite off `payments_status_idx`, which would read EVERY completed payment once per order (50,000 paid
+ * orders: 1.25 billion rows); the order's own payments are one or two. The document check comes first because nearly every paid
+ * order has its document, so the payments are only looked at for the few that do not. `receipt-pending-cost.test.ts` holds both.
+ */
+export const COD_RECEIPT_PENDING_WHERE = `o.store_id = ?1 AND o.deleted_at IS NULL AND o.payment_status = 'paid'
+        AND o.status NOT IN ('cancelled', 'refunded')
+        AND NOT EXISTS (SELECT 1 FROM fiscal_documents f WHERE f.store_id = o.store_id AND f.order_id = o.id
+                           AND f.doc_type IN ('tax_invoice', 'receipt'))
+        AND EXISTS (SELECT 1 FROM payments c WHERE c.order_id = o.id AND +c.status = 'completed' AND c.paid_at >= ?2)
+        AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.provider IN ('cod', 'instapay'))`;
+
+/**
+ * When the last completed payment of order `o` arrived. The repair asks for ANY completed payment at or after a moment, which is
+ * the same as this being at or after it: one value says whether a retry reaches the order. (`+`: as above.)
+ */
+const LAST_PAID_AT = `(SELECT MAX(m.paid_at) FROM payments m WHERE m.order_id = o.id AND +m.status = 'completed')`;
+
+/**
+ * Which of these orders are in the "receipt pending" state right now (read only: no write, no alert). Backs the merchant's
+ * order page and list; an order that is not pending (or not this store's) is simply absent from the answer. At most 90 ids per
+ * call. No repair window: an order that aged past it is still pending until its receipt exists. With `retryAfterMs` the answer
+ * also says which of them a repair from that moment on still reaches (`retryable`).
+ */
+export function codReceiptPendingOp(
+  db: SyncSql,
+  storeId: string,
+  a: Record<string, unknown>
+): { pending: string[]; retryable?: string[] } {
+  const ids = a.orderIds;
+  if (
+    !Array.isArray(ids) ||
+    ids.length > 90 ||
+    ids.some(x => typeof x !== 'string' || x.length === 0 || x.length > 128)
+  )
+    throw new MoneyError('BAD_ARGS', 'orderIds', 400);
+  if (ids.length === 0) return { pending: [] };
+  // CROSS JOIN: start from the asked ids. With `o.id IN (...)` SQLite walks every paid order of the store instead.
+  const rows = db.all(
+    `SELECT o.id AS id, ${LAST_PAID_AT} AS paid_at FROM json_each(?3) w CROSS JOIN orders o ON o.id = w.value
+      WHERE ${COD_RECEIPT_PENDING_WHERE}`,
+    [storeId, 0, JSON.stringify([...new Set(ids)])]
+  );
+  const pending = rows.map(r => r.id as string);
+  const after = a.retryAfterMs;
+  if (typeof after !== 'number') return { pending };
+  return {
+    pending,
+    retryable: rows.filter(r => Number(r.paid_at) >= after).map(r => r.id as string),
+  };
+}
+
+/**
+ * Every order of the store in the "receipt pending" state, newest first (read only), for the merchant's receipt list: the
+ * predicate with no window. `retryable` / `canRetry` are the ones `codReceiptRepairOp` would select from `retryAfterMs` on
+ * (`LAST_PAID_AT`), so one read answers both. `orders` holds at most `take` rows; `total` and `retryable` always count all of them.
+ */
+export function codReceiptPendingListOp(
+  db: SyncSql,
+  storeId: string,
+  a: Record<string, unknown>
+): {
+  total: number;
+  retryable: number;
+  orders: Array<{
+    id: string;
+    orderNumber: string;
+    total: number;
+    paidAt: number;
+    canRetry: boolean;
+  }>;
+} {
+  const retryAfter = a.retryAfterMs;
+  if (typeof retryAfter !== 'number' || !Number.isFinite(retryAfter))
+    throw new MoneyError('BAD_ARGS', 'retryAfterMs', 400);
+  const take = typeof a.take === 'number' ? Math.min(Math.max(1, Math.trunc(a.take)), 100) : 50;
+  const rows = db.all(
+    `WITH pending AS MATERIALIZED (
+       SELECT o.id AS id, o.order_number AS order_number, o.total AS total, o.created_at AS created_at,
+              ${LAST_PAID_AT} AS paid_at
+         FROM orders o
+        WHERE ${COD_RECEIPT_PENDING_WHERE})
+     SELECT id, order_number, total, paid_at,
+            (SELECT COUNT(*) FROM pending) AS n, (SELECT COUNT(*) FROM pending WHERE paid_at >= ?3) AS reachable
+       FROM pending
+      ORDER BY created_at DESC, id DESC
+      LIMIT ?4`,
+    [storeId, 0, retryAfter, take]
+  );
+  if (rows.length === 0) return { total: 0, retryable: 0, orders: [] };
+  return {
+    total: Number(rows[0]!.n),
+    retryable: Number(rows[0]!.reachable),
+    orders: rows.map(r => ({
+      id: r.id as string,
+      orderNumber: String(r.order_number),
+      total: Number(r.total),
+      paidAt: Number(r.paid_at),
+      canRetry: Number(r.paid_at) >= retryAfter,
+    })),
+  };
+}
+
+/**
+ * Repair of the "pending receipt" state (COD-RECEIPT-ATOMIC-1): COD orders whose cash is recorded as collected in
+ * `[paidAfterMs, now]` but that hold no sale document are issued their receipt, each in its own savepoint. Keyed by order id and
+ * idempotent: running it twice (or racing a bulk re-run, which the Durable Object serialises) issues one serial per order.
+ * The pending state needs no extra column: it IS "order paid + a COD payment row + no tax_invoice/receipt row", dated by ANY
+ * completed payment (a COD order paid through a gateway payment link keeps its COD row `cod_pending`). The scan starts from
+ * the recent completed payments, never from every order.
+ */
+export function codReceiptRepairOp(
+  db: SyncSql,
+  storeId: string,
+  a: Record<string, unknown>
+): { repaired: CodReceiptResult[]; failed: CodReceiptResult[] } {
+  const paidAfter = Number(a.paidAfterMs);
+  if (!Number.isFinite(paidAfter)) throw new MoneyError('BAD_ARGS', 'paidAfterMs', 400);
+  const take = typeof a.take === 'number' ? Math.min(Math.max(1, a.take), 500) : 200;
+  const now = Date.now();
+  const rows = db.all(
+    `SELECT o.id, o.order_number
+       FROM (SELECT DISTINCT order_id FROM payments WHERE status = 'completed' AND paid_at >= ?2) c
+       JOIN orders o ON o.id = c.order_id
+      WHERE ${COD_RECEIPT_PENDING_WHERE}
+      ORDER BY o.created_at, o.id
+      LIMIT ?3`,
+    [storeId, paidAfter, take]
+  );
+  const repaired: CodReceiptResult[] = [];
+  const failed: CodReceiptResult[] = [];
+  for (const r of rows) {
+    const out = issueCodReceiptTolerant(
+      db,
+      storeId,
+      r.id as string,
+      r.order_number as string,
+      now,
+      true
+    );
+    (out.status === 'issued' ? repaired : failed).push(out);
+  }
+  return { repaired, failed };
+}
+
+/**
+ * Detection past the repair window (COD-RECEIPT-ATOMIC-1): paid COD orders, paid before `paidBeforeMs`, that STILL hold no sale
+ * document. A receipt that keeps failing must never become a silent state when it ages out of the repair window: the sweep
+ * pages on this count once a day (the op is keyed per UTC day, like the journal stale count). Only orders paid on or after
+ * `sinceMs` count, so orders from before receipts existed never page.
+ */
+export function codReceiptStaleCountOp(
+  db: SyncSql,
+  storeId: string,
+  a: Record<string, unknown>
+): { missing: number; countedAt: number } {
+  const before = Number(a.paidBeforeMs);
+  const since = Number(a.sinceMs);
+  if (!Number.isFinite(before) || !Number.isFinite(since))
+    throw new MoneyError('BAD_ARGS', 'paidBeforeMs/sinceMs', 400);
+  const row = db.all(
+    `SELECT COUNT(*) AS n
+       FROM (SELECT DISTINCT order_id FROM payments WHERE status IN ('completed', 'refunded', 'partially_refunded') AND paid_at < ?2 AND paid_at >= ?3) c
+       JOIN orders o ON o.id = c.order_id
+      WHERE o.store_id = ?1 AND o.deleted_at IS NULL
+        AND ((o.payment_status = 'paid' AND o.status NOT IN ('cancelled', 'refunded'))
+             OR o.payment_status IN ('refunded', 'partially_refunded') OR o.status = 'refunded')
+        AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.provider IN ('cod', 'instapay'))
+        AND NOT EXISTS (SELECT 1 FROM fiscal_documents f WHERE f.store_id = o.store_id AND f.order_id = o.id
+                           AND f.doc_type IN ('tax_invoice', 'receipt'))`,
+    [storeId, before, since]
+  )[0];
+  return { missing: Number(row?.n ?? 0), countedAt: Date.now() };
 }

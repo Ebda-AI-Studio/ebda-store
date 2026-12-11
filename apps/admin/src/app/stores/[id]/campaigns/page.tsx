@@ -25,6 +25,7 @@ import { OrderStatusBadge } from '../../../../components/OrderStatusBadge';
 import { apiGet, apiPost } from '../../../../lib/api';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
 import { Button } from '@/components/ui/Button';
+import { CAMPAIGN_LAST_ERROR_KEYS } from './_components/campaignErrorKeys';
 
 type CampaignStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'failed';
 
@@ -48,30 +49,6 @@ interface AudienceInfo {
   sentLast24h: number;
   remainingToday: number;
 }
-
-// Colors reused for the status badge — subtle, distinct per status, dark-mode
-// aware (same shape OrderStatusBadge already renders for orders/returns).
-// Plain `as const` (no Record<K,V> annotation) mirrors returns/types.ts'
-// RETURN_COLORS — passed straight into `colorMap`'s `Record<string, ...>`.
-const CAMPAIGN_STATUS_COLORS = {
-  draft: { bg: 'bg-muted', text: 'text-muted-foreground', dot: 'bg-muted-foreground' },
-  scheduled: { bg: 'bg-cyan-50', text: 'text-cyan-700', dot: 'bg-cyan-500' },
-  sending: { bg: 'bg-warning/10', text: 'text-warning-ink', dot: 'bg-warning' },
-  sent: { bg: 'bg-emerald-50', text: 'text-emerald-700', dot: 'bg-emerald-500' },
-  cancelled: { bg: 'bg-muted', text: 'text-muted-foreground', dot: 'bg-muted-foreground' },
-  failed: { bg: 'bg-destructive/5', text: 'text-destructive-ink', dot: 'bg-destructive' },
-} as const;
-
-// Known lastError codes the send job can leave behind (campaign-send.ts) —
-// translated when recognized (shared `campaigns.errors` namespace, also used
-// by the editor/detail page), shown raw otherwise so a new backend code is
-// still visible rather than silently swallowed.
-const LAST_ERROR_KEYS: Record<string, string> = {
-  DAILY_CAP_EXCEEDED: 'dailyCapExceeded',
-  EMPTY_AUDIENCE: 'emptyAudience',
-  SEND_JOB_FAILED: 'sendJobFailed',
-  ALL_RECIPIENTS_FAILED: 'allRecipientsFailed',
-};
 
 export default function CampaignsListPage() {
   const { gate } = useRequireFeature('email_campaigns');
@@ -160,7 +137,7 @@ export default function CampaignsListPage() {
 
   const lastErrorText = (code: string | null) => {
     if (!code) return null;
-    const key = LAST_ERROR_KEYS[code];
+    const key = CAMPAIGN_LAST_ERROR_KEYS[code];
     return key ? tErr(key) : code;
   };
 
@@ -184,7 +161,7 @@ export default function CampaignsListPage() {
         </Button>
       }
     >
-      <div className="mx-auto max-w-5xl px-4 py-6">
+      <div className="mx-auto page-full px-4 py-6">
         {audience && (
           <div className="mb-4 rounded-md border border-border bg-muted/30 p-3 text-sm">
             <p className="font-medium text-foreground">
@@ -238,7 +215,12 @@ export default function CampaignsListPage() {
                       {c.name}
                     </Button>
                     {lastErrorText(c.lastError) && (
-                      <p className="mt-0.5 text-xs text-destructive-ink">
+                      // its own direction: the cell follows the campaign's name, which can be in the other language
+                      <p
+                        className="mt-0.5 text-start text-sm text-destructive-ink"
+                        dir={isRtl ? 'rtl' : 'ltr'}
+                        data-testid="campaign-stopped"
+                      >
                         {lastErrorText(c.lastError)}
                       </p>
                     )}
@@ -248,13 +230,7 @@ export default function CampaignsListPage() {
               {
                 header: t('colStatus'),
                 mobileBadge: true,
-                cell: c => (
-                  <OrderStatusBadge
-                    status={c.status}
-                    namespace="campaigns.status"
-                    colorMap={CAMPAIGN_STATUS_COLORS}
-                  />
-                ),
+                cell: c => <OrderStatusBadge status={c.status} family="campaign" />,
               },
               {
                 header: t('colRecipients'),

@@ -127,6 +127,9 @@ export const billingReminders = sqliteTable('billing_reminders', {
   createdAt: integer('created_at', { mode: 'timestamp_ms' })
     .notNull()
     .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
+  noticeSentAt: integer('notice_sent_at', { mode: 'timestamp_ms' }),
+  noticeLeaseUntil: integer('notice_lease_until', { mode: 'timestamp_ms' }),
+  noticeAttempts: integer('notice_attempts').notNull().default(0),
 });
 
 export const billingWebhookEvents = sqliteTable('billing_webhook_events', {
@@ -537,6 +540,7 @@ export const storeSubscriptions = sqliteTable('store_subscriptions', {
   currentPeriodEnd: integer('current_period_end', { mode: 'timestamp_ms' }),
   trialEndsAt: integer('trial_ends_at', { mode: 'timestamp_ms' }),
   cancelAtPeriodEnd: integer('cancel_at_period_end', { mode: 'boolean' }).notNull().default(false),
+  cancelRequestedAt: integer('cancel_requested_at', { mode: 'timestamp_ms' }),
   provider: text('provider'),
   providerCustomerId: text('provider_customer_id'),
   providerSubscriptionId: text('provider_subscription_id'),
@@ -687,6 +691,7 @@ export const trustRequests = sqliteTable('trust_requests', {
   evidenceUrl: text('evidence_url'),
   status: text('status').notNull().default('open'),
   rejectedAt: integer('rejected_at', { mode: 'timestamp_ms' }),
+  decidedAt: integer('decided_at', { mode: 'timestamp_ms' }),
   capDay: text('cap_day'),
   capSlot: integer('cap_slot'),
   grantedLimit: integer('granted_limit'),

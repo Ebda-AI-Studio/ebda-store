@@ -59,6 +59,8 @@ export interface TemplateProduct {
   badgeLabelAr?: string | null;
   /** Spec rows; only the `onCard` ones surface as chips (<FactChips>). */
   facts?: ProductFact[];
+  /** Product has a 3D model: the card shows the "3D" chip (<Model3dChip>) that opens the quick view. */
+  has3d?: boolean;
   inStock?: boolean;
   /**
    * Server-computed: inventory <= 0 AND allowBackorder. When true the product
@@ -420,6 +422,8 @@ export interface HeroProps {
  * any slides at all fall back to the per-store hero text in T.Hero.
  */
 export interface HeroBannerProps {
+  /** CSS aspect-ratio from `sm` up (Page settings > Image shapes > Hero banner); unset = the standard wide banner. */
+  desktopAspect?: string;
   /** Builder canvas only: the document block id of this slide (selects it on click). */
   builderBlockId?: string;
   image: string;
@@ -520,6 +524,8 @@ export interface HeroBannerProps {
  * direction automatically via the parent's `dir` attribute.
  */
 export interface HeroSliderProps {
+  /** See HeroBannerProps.desktopAspect. */
+  desktopAspect?: string;
   slides: HeroBannerProps[];
   /** Autoplay interval in ms; 0 disables autoplay (manual swipe only). */
   autoplayMs?: number;
@@ -1002,6 +1008,10 @@ export interface OrderSummaryProps {
    * amount. Takes precedence over `freeShipping`/`shipping`. Default false.
    */
   shippingPending?: boolean;
+  /** With `shippingPending`: the server's delivery answer ("EGP 50 to EGP 90") instead of "Calculated at checkout". */
+  shippingText?: string | null;
+  /** Name of the total row when it is not the final amount ("Total before delivery"). */
+  totalLabel?: string;
   tax?: number;
   /** The store's active VAT rate as a percentage (e.g. 5 for 5%) — used to
    *  label the `tax` row ("VAT (5%)"). Ignored when `tax` is 0. */
@@ -1049,7 +1059,7 @@ export interface EmptyStateProps {
   ctaLabelAr?: string;
   ctaHref?: string;
   onCtaClick?: () => void;
-  /** Optional render-prop for a custom icon. Default: each template's own empty icon. */
+  /** Ignored: the empty state carries no icon (brief B4.2). Kept so existing callers still compile. */
   icon?: ReactNode;
   isRtl?: boolean;
 }

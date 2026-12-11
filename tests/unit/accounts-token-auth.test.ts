@@ -2,7 +2,7 @@
  * The Store verifies identity-service tokens (Rulings ID-1/ID-2): ES256 only, exact issuer/audience/type, JWKS from the
  * identity Worker, per-request revocation, role mapping. Contract: business/ebda/plans/2026-10-24-ebda-identity-token-contract.md.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import jwt from 'jsonwebtoken';
 import { SignJWT, exportJWK, generateKeyPair, type JWK } from 'jose';
 import type { Request, Response, NextFunction } from 'express';
@@ -35,9 +35,14 @@ vi.mock('../../apps/api/src/lib/identity-client', () => ({
   // The identity service is the ONE authority for existence + status (Ruling NZ-D2); `rows` stands in for it here.
   getAccountState: async (id: string) => {
     const r = rows.get(id);
-    return r && !r.deletedAt ? { id, role: r.role, status: r.status } : null;
+    const answer = r && !r.deletedAt ? { id, role: r.role, status: r.status } : null;
+    accountReads += 1;
+    await holdAccountRead?.(id); // the answer was read; it is still on its way back
+    return answer;
   },
 }));
+let accountReads = 0;
+let holdAccountRead: ((id: string) => Promise<void> | undefined) | undefined;
 
 const { authenticate, optionalAuthenticate, accountsUser } =
   await import('../../apps/api/src/middleware/auth');
@@ -145,6 +150,30 @@ describe('platform admin (pa) needs a fresh login (Ruling ID-15)', () => {
       claims: { pa: 'super_admin', ...(authTime === undefined ? {} : { auth_time: authTime }) },
     });
 
+  // ID-02: the claim alone is never enough, the account must STILL be a super_admin.
+  beforeEach(() => {
+    rows.get('user-1')!.role = 'super_admin';
+  });
+
+  it('ID-02: a pa token of an account demoted to store_admin is refused on the very next request', async () => {
+    const t = await admin(nowS() - 60);
+    expect((await run(authenticate, t)).err).toBeUndefined();
+    rows.get('user-1')!.role = 'store_admin';
+    const { req, err } = await run(authenticate, t);
+    expect(err).toMatchObject({ statusCode: 401, code: 'TOKEN_REVOKED' });
+    expect(req.user).toBeUndefined();
+  });
+
+  it('ID-02: the role is read LIVE even on a plain GET and is never served from the 30 s account cache', async () => {
+    const t = await admin(nowS() - 60);
+    // warm the shared cache with a NON-pa request for the same user (cacheable positive answer)
+    await run(authenticate, await mint());
+    rows.get('user-1')!.role = 'store_admin';
+    // a path on the NON-sensitive GET allowlist: a merchant would skip the live check here, a platform admin must not
+    const plainRead = await runWith('GET', '/api/v1/admin/stores/store-1/layout', t);
+    expect(plainRead.err).toMatchObject({ statusCode: 401, code: 'TOKEN_REVOKED' });
+  });
+
   it('a pa token whose login is at most 12 h old is a super_admin', async () => {
     const { req, err } = await run(authenticate, await admin(nowS() - 3600));
     expect(err).toBeUndefined();
@@ -244,6 +273,9 @@ describe('authenticate: identity-service tokens', () => {
       const { err, req } = await run(authenticate, await mint());
       expect(err).toMatchObject({ statusCode: 503, code: 'IDENTITY_UNAVAILABLE' });
       expect(req.user).toBeUndefined();
+      // the reason travels with the error for error tracking: the step and the call, never the upstream text
+      const reason = (err as unknown as Error).cause as Error;
+      expect(reason.message).toMatch(/^live check: isRevoked failed \(Error\), \d+ of 3000 ms$/);
     }
   });
 
@@ -508,5 +540,63 @@ describe('account-state cache (BE:E-1, Ruling FP-4)', () => {
     expect((await run(authenticate, token)).err).toBeUndefined();
     revoked.add('sid-1');
     expect((await run(authenticate, token)).err).toMatchObject({ code: 'TOKEN_REVOKED' });
+  });
+});
+
+describe('a shared account read never lets a changed account through', () => {
+  afterEach(() => {
+    holdAccountRead = undefined;
+  });
+  /** Holds the FIRST account read; `release` lets its answer arrive. */
+  const holdFirst = () => {
+    let release!: () => void;
+    const gate = new Promise<void>(r => (release = r));
+    let first = true;
+    holdAccountRead = () => {
+      if (!first) return undefined;
+      first = false;
+      return gate;
+    };
+    return release;
+  };
+  const reading = async (from: number) => vi.waitFor(() => expect(accountReads).toBe(from + 1));
+
+  it.each([
+    ['suspended', () => void (rows.get('user-1')!.status = 'suspended'), 403],
+    ['inactive', () => void (rows.get('user-1')!.status = 'inactive'), 403],
+    ['deleted', () => void (rows.get('user-1')!.deletedAt = new Date()), 401],
+    ['signed out everywhere', () => void revoked.add('sid-1'), 401],
+  ])(
+    '%s while the read is on its way: every waiting request is refused',
+    async (_n, change, status) => {
+      invalidateAccountState('user-1');
+      const release = holdFirst();
+      const from = accountReads;
+      const token = await mint();
+      const waiting = [run(authenticate, token), run(authenticate, token)];
+      await reading(from);
+      change();
+      invalidateAccountState('user-1'); // what every Store path that changes an account does
+      release();
+      for (const { err, req } of await Promise.all(waiting)) {
+        expect(err).toMatchObject({ statusCode: status });
+        expect(req.user).toBeUndefined();
+      }
+    }
+  );
+
+  it('two accounts read at the same time each get their own answer', async () => {
+    rows.set('user-2', { ...rows.get('user-1')!, id: 'user-2', status: 'suspended' });
+    invalidateAccountState('user-1');
+    const release = holdFirst();
+    const from = accountReads;
+    const one = run(authenticate, await mint());
+    await reading(from);
+    const two = await run(authenticate, await mint({ sub: 'user-2', claims: { sid: 'sid-2' } }));
+    expect(two.err).toMatchObject({ statusCode: 403 });
+    release();
+    const first = await one;
+    expect(first.err).toBeUndefined();
+    expect(first.req.user).toMatchObject({ userId: 'user-1' });
   });
 });

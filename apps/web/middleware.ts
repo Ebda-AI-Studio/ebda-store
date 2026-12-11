@@ -1,18 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  formFieldRedirect,
   newCspNonce,
+  legacyStoreRedirectStatus,
+  legacyStoreRedirectTarget,
+  BRAND,
   parseStoreHost,
   storeHost,
   type ParsedStoreHost,
   type PlatformApp,
 } from '@ebda/shared';
 import { buildStorefrontCsp } from './src/lib/csp';
+import {
+  DRAFT_COOKIE,
+  LANG_COOKIE,
+  LEGACY_DRAFT_COOKIE,
+  LEGACY_LANG_COOKIE,
+  asLang,
+  readEitherCookie,
+} from './src/lib/cookie-names';
 // Relative import (not the `@/*` tsconfig alias) so this file is importable
 // directly from the root Vitest suite, which has no per-workspace `@/*`
 // alias plugin (each app's `@/*` points at its OWN `src/`, so a single
 // global alias would be ambiguous across apps/{web,admin,api,orders}).
 // Zero behavior change — Next.js resolves both forms identically.
 import { devSuffixesAllowed } from './src/lib/platform-host';
+import { loginAliasRedirect } from './src/lib/login-alias';
+import { oldShopifyRedirect } from './src/lib/shopify-old-urls';
 import { studioHostResponse } from './studio-host';
 import { DEMO_LOOK_HEADER, parseDemoLook } from './src/lib/demo-look-param';
 import {
@@ -25,6 +39,7 @@ import {
   localePathsOn,
   type PathLocale,
 } from './src/lib/locale-paths';
+import { applyHostSecurityHeaders } from './host-security-headers';
 import { applyOrderLinkHeaders } from './src/lib/order-link-headers';
 
 /**
@@ -225,15 +240,17 @@ function tenantRoutingStoreDefaultLocale(storeKey: string): TrackALocale {
 
 /** Resolve the locale that gets baked into the `/tenant-store/[tenant]/[locale]`
  *  rewrite target. Mirrors the root layout's decision (`app/layout.tsx`): the
- *  `force-language` cookie when it is `en` or `ar`, otherwise the store's
+ *  `ebda-language` cookie (or the old `force-language`) when it is `en` or `ar`, otherwise the store's
  *  default language. Runs in middleware, so it decides the CACHE KEY itself
  *  instead of forcing dynamic rendering to read the cookie at render time
  *  (plan §7). A cookie-less visitor therefore no longer shares the `en` key on
  *  an Arabic-default store (issue 2419, Ruling TRC-7). `storeKey` is the
  *  allowlist identity; the default comes from its `:ar` / `:en` suffix. */
 function resolveTrackALocale(request: NextRequest, storeKey: string): TrackALocale {
-  const cookie = request.cookies.get('force-language')?.value;
-  if (cookie === 'ar' || cookie === 'en') return cookie;
+  const cookie = asLang(
+    readEitherCookie(n => request.cookies.get(n), LANG_COOKIE, LEGACY_LANG_COOKIE)
+  );
+  if (cookie) return cookie;
   return tenantRoutingStoreDefaultLocale(storeKey);
 }
 
@@ -278,7 +295,7 @@ function applyDraftCookie(
 ) {
   return (response: NextResponse): NextResponse => {
     if (draftToken && isPreviewIframe) {
-      response.cookies.set('force-preview-draft', draftToken, {
+      response.cookies.set(DRAFT_COOKIE, draftToken, {
         path: '/',
         maxAge: 3600,
         sameSite: 'none',
@@ -286,15 +303,22 @@ function applyDraftCookie(
         httpOnly: true,
       });
     } else if (!isPreviewIframe) {
-      const staleDraft = request.cookies.get('force-preview-draft')?.value;
+      const staleDraft = readEitherCookie(
+        n => request.cookies.get(n),
+        DRAFT_COOKIE,
+        LEGACY_DRAFT_COOKIE
+      );
       if (staleDraft) {
-        response.cookies.set('force-preview-draft', '', {
-          path: '/',
-          maxAge: 0,
-          sameSite: 'none',
-          secure: true,
-          httpOnly: true,
-        });
+        // Clear both names: a draft left under the old name must not outlive the preview either.
+        for (const name of [DRAFT_COOKIE, LEGACY_DRAFT_COOKIE]) {
+          response.cookies.set(name, '', {
+            path: '/',
+            maxAge: 0,
+            sameSite: 'none',
+            secure: true,
+            httpOnly: true,
+          });
+        }
       }
     }
     return response;
@@ -322,7 +346,11 @@ function propagateDraftHeader(
     return;
   }
   if (isPreviewIframe) {
-    const cookieDraft = request.cookies.get('force-preview-draft')?.value;
+    const cookieDraft = readEitherCookie(
+      n => request.cookies.get(n),
+      DRAFT_COOKIE,
+      LEGACY_DRAFT_COOKIE
+    );
     if (cookieDraft) requestHeaders.set('x-preview-draft', cookieDraft);
   }
 }
@@ -394,10 +422,48 @@ function handleStoreHost(
     return NextResponse.rewrite(url, { request: { headers: requestHeaders } });
   }
 
+  // `/login`, `/account/login`, `/ar/login`, `/ar/account/login` are guessed URLs: the real sign-in is `/auth/login`.
+  // A permanent redirect, `returnTo` kept; a language prefix on the guess becomes the language cookie (as QA-C6).
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    const alias = loginAliasRedirect(request.nextUrl.pathname, request.nextUrl.search);
+    if (alias) {
+      const target = request.nextUrl.clone();
+      target.pathname = '/auth/login';
+      target.search = request.nextUrl.search;
+      const redirectResponse = NextResponse.redirect(target, 308);
+      if (alias.locale) {
+        redirectResponse.cookies.set(LANG_COOKIE, alias.locale, {
+          path: '/',
+          sameSite: 'lax',
+          maxAge: 60 * 60 * 24 * 365,
+          secure: request.nextUrl.protocol === 'https:',
+        });
+        redirectResponse.headers.set('Cache-Control', 'private, no-store');
+      }
+      return redirectResponse;
+    }
+  }
+
   // Language in the URL (Ruling LOCALE-PATHS-1): only for a store that opted in, never inside the admin preview
   // iframe. A demo-look preview (`?look=`) DOES take the prefix rules (skipping them left `/ar?look=x` unrewritten = 404),
   // but never the shared tenant-tree and always `private, no-store`. See `src/lib/locale-paths.ts` for the rules.
   const localePaths = !isPreviewIframe && localePathsOn(storeKey);
+
+  // Old Shopify links (`/collections/...`, `/policies/...`): ONE permanent redirect to the storefront's own page, query kept,
+  // the request's language prefix kept (only when this store serves prefixes). No lookup here: the target page's existing
+  // slug redirect leads a renamed handle on. Not a page route on purpose (each page entry costs the Worker ~17 KB).
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    const old = oldShopifyRedirect(request.nextUrl.pathname, request.nextUrl.search);
+    if (old && (old.locale === null || localePaths)) {
+      const target = request.nextUrl.clone();
+      const q = old.location.indexOf('?');
+      const path = q === -1 ? old.location : old.location.slice(0, q);
+      target.pathname = old.locale ? `/${old.locale}${path}` : path;
+      target.search = q === -1 ? '' : old.location.slice(q);
+      if (target.origin === request.nextUrl.origin) return NextResponse.redirect(target, 308);
+    }
+  }
+
   if (localePaths) {
     const decision = decideLocalePath({
       pathname: request.nextUrl.pathname,
@@ -414,11 +480,11 @@ function handleStoreHost(
       if (target.origin === request.nextUrl.origin && target.pathname.startsWith('/')) {
         const redirectResponse = NextResponse.redirect(target, 301);
         // QA-C6: `/ar/cart` -> `/cart` must not drop the shopper's language. The language of a
-        // non-prefixed page is the `force-language` cookie, so write it from the prefix being
+        // non-prefixed page is the `ebda-language` cookie, so write it from the prefix being
         // stripped, and never let a cache replay the redirect without the cookie.
         const prefixed = /^\/(ar|en)(\/|$)/.exec(request.nextUrl.pathname);
         if (prefixed) {
-          redirectResponse.cookies.set('force-language', prefixed[1], {
+          redirectResponse.cookies.set(LANG_COOKIE, prefixed[1], {
             path: '/',
             sameSite: 'lax',
             maxAge: 60 * 60 * 24 * 365,
@@ -454,6 +520,14 @@ function handleStoreHost(
       response.headers.set('x-store-domain', host);
       return response;
     }
+    if (decision.kind === 'machine') {
+      requestHeaders.set(LOCALE_PATH_HEADER, decision.locale);
+      const target = request.nextUrl.clone();
+      target.pathname = decision.rest;
+      const response = NextResponse.rewrite(target, { request: { headers: requestHeaders } });
+      response.headers.set('x-store-domain', host);
+      return response;
+    }
     if (decision.kind === 'rewrite') {
       requestHeaders.set(LOCALE_PATH_HEADER, decision.locale);
       requestHeaders.set(LOCALE_REST_HEADER, decision.rest);
@@ -469,8 +543,9 @@ function handleStoreHost(
       );
       response.headers.set('x-store-domain', host);
       // The URL decides the language; keep the cookie in step so the unprefixed pages (cart, checkout) match.
-      if (request.cookies.get('force-language')?.value !== decision.locale) {
-        response.cookies.set('force-language', decision.locale, {
+      // Only the new name counts: a visitor with just the old cookie is given the new one.
+      if (request.cookies.get(LANG_COOKIE)?.value !== decision.locale) {
+        response.cookies.set(LANG_COOKIE, decision.locale, {
           path: '/',
           maxAge: 31536000,
           sameSite: 'lax',
@@ -573,6 +648,10 @@ export const MIDDLEWARE_ASSERTED_HEADERS = [
  * redirect or 404). Any client-sent `x-nonce` / CSP request header is overwritten here, never trusted.
  */
 export function middleware(request: NextRequest) {
+  // First, before any redirect below copies the query into its own Location.
+  const cleaned = formFieldRedirect(request);
+  if (cleaned) return cleaned;
+
   const nonce = newCspNonce();
   const csp = buildStorefrontCsp(nonce);
   const headers = new Headers(request.headers);
@@ -580,6 +659,9 @@ export function middleware(request: NextRequest) {
   headers.set('Content-Security-Policy', csp);
   const response = routeStorefront(new NextRequest(request, { headers }));
   applyOrderLinkHeaders(request.nextUrl.pathname, response.headers);
+  // Ruling HSTS-HOST-CLASS-1: host-class HSTS (+ baseline on redirects). The Worker wrapper sets the same value again as
+  // the last layer; both SET, so there is never a second header.
+  applyHostSecurityHeaders(response.headers, request.nextUrl.host, response.status);
   // The studio pages (ebda.app help/status hosts) already carry their own, stricter CSP: keep it.
   if (!response.headers.has('Content-Security-Policy')) {
     response.headers.set('Content-Security-Policy', csp);
@@ -607,6 +689,24 @@ function routeStorefront(request: NextRequest) {
   // multi-label name under `.ebda.app` or any malformed Host is never a store
   // and never a page: 404, with no store lookup and nothing cacheable.
   if (parsedHost.kind === 'invalid') return unservedHostResponse(request, hostname);
+
+  // The bare store zone (`myebda.com`, only parsed this way with EBDA_STORE_ZONE_ENABLED on) is not a store: a temporary redirect to
+  // the ONE configured page (BRAND.hosts.storeZoneApexRedirect), never a render and never a request-supplied target.
+  if (parsedHost.kind === 'platform' && parsedHost.app === 'storeZoneApex') {
+    return NextResponse.redirect(BRAND.hosts.storeZoneApexRedirect, 302);
+  }
+
+  // Safety net for the worker-entry redirect (same pure rule, same flag; Ruling DOMAINS-1): a free store host on the old
+  // base domain 301s to the canonical host, keeping path + query. Machine/API paths and non-GET are never redirected.
+  const legacyStatus = legacyStoreRedirectStatus(process.env);
+  const legacyTarget = legacyStoreRedirectTarget({
+    host: hostname,
+    pathname: request.nextUrl.pathname,
+    search: request.nextUrl.search,
+    method: request.method,
+    enabled: legacyStatus !== null,
+  });
+  if (legacyTarget) return NextResponse.redirect(legacyTarget, legacyStatus ?? 301);
 
   // www → apex canonical 301: for CUSTOM store domains, and for the platform's
   // own `www.ebda.app`. The www custom hostname is enrolled in
@@ -701,7 +801,7 @@ export const config = {
      * Match all request paths except:
      * - _next/static (static files)
      * - _next/image (image optimization files)
-     * - sw.js
+     * (sw.js is NOT excluded: it answers per store, see app/sw.js/route.ts, PW1)
      * - public folder
      * - .well-known/security.txt (RFC 9116 — must serve the STATIC file on
      *   every host, incl. custom domains, without tenant rewrites). Narrowed
@@ -733,6 +833,6 @@ export const config = {
      * NextResponse.next() with no rewrite, and Next serves the static
      * /public/favicon.ico exactly as before.
      */
-    '/((?!_next/static|_next/image|sw\\.js|api/|public/|\\.well-known/security\\.txt).*)',
+    '/((?!_next/static|_next/image|api/|public/|\\.well-known/security\\.txt).*)',
   ],
 };

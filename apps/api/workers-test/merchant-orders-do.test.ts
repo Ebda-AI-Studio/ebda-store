@@ -49,7 +49,6 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
-  'customer_auth_cutover.__all',
 ];
 
 let ip = 0;
@@ -875,6 +874,93 @@ describe.skipIf(e.E2E_DB === '1')(
 
       expect.soft(reachReport(await pgReaches(true)), steps.join('\n')).toBe('');
     }, 120_000);
+    it('a repeat refund of a fully refunded COD order is a 409 ALREADY_REFUNDED with no second effect (QA-95/96)', async () => {
+      await pgReaches(true);
+      const orderId = await paidCodOrder({ phone: '+201000000911' }, productIds[0]);
+      const put = (body: Record<string, unknown>) =>
+        api(`/stores/${storeId}/orders/${orderId}/status`, {
+          method: 'PUT',
+          headers: merchant,
+          body: JSON.stringify(body),
+        });
+      const refundBody = { status: 'refunded', refundRecorded: true, refundMethod: 'cash' };
+      expect((await put({ status: 'delivered' })).status).toBeLessThan(300);
+      const first = await put(refundBody);
+      expect(first.status, await first.clone().text()).toBeLessThan(300);
+      const readPay = async () =>
+        (
+          await doRead<Array<{ status: string; refundedAmount: number; amount: number }>>(
+            storeId,
+            'Payment',
+            { where: { orderId } }
+          )
+        )[0];
+      const afterFirst = await readPay();
+      expect(afterFirst).toMatchObject({ status: 'refunded' });
+      expect(afterFirst.refundedAmount).toBe(afterFirst.amount);
+      const again = await put(refundBody);
+      const text = await again.text();
+      expect(again.status, text).toBe(409);
+      const body = JSON.parse(text) as {
+        error: { code: string; details?: { messageAr?: string } };
+      };
+      expect(body.error.code).toBe('ALREADY_REFUNDED');
+      expect(body.error.details?.messageAr).toMatch(/اتسترد/);
+      expect((await readPay()).refundedAmount, 'the repeat never refunds twice').toBe(
+        afterFirst.amount
+      );
+      const [ord] = await doRead<Array<{ status: string; paymentStatus: string }>>(
+        storeId,
+        'Order',
+        {
+          where: { id: orderId },
+        }
+      );
+      expect(ord).toMatchObject({ status: 'refunded', paymentStatus: 'refunded' });
+    }, 120_000);
+
+    it('SUSPEND-AI-1: an admin-suspended store is refused AI spend on its Durable Object, and obeyed on the very next call after reactivation', async () => {
+      await pgReaches(true);
+      await authState('user:tv:super-ai-susp', [['set', 'user:tv:super-ai-susp', '0', {}]]);
+      const su = await accessToken({
+        userId: 'super-ai-susp',
+        jti: 'j-ai-susp-su',
+        role: 'super_admin',
+      });
+      const status = (to: string) =>
+        api(`/stores/${storeId}/status`, {
+          method: 'PATCH',
+          headers: { authorization: `Bearer ${su}` },
+          body: JSON.stringify({ status: to }),
+        });
+      const ai = async (headers: Record<string, string> = merchant) => {
+        const r = await api(`/stores/${storeId}/ai/seo`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ kind: 'store' }),
+        });
+        return { status: r.status, body: await r.text() };
+      };
+      const sus = await status('suspended');
+      expect(sus.status, await sus.clone().text()).toBe(200);
+      try {
+        // TEN-1: a suspended store is read-only for a merchant, so the access layer refuses the AI POST first (STORE_SUSPENDED) ...
+        const refused = await ai();
+        expect(refused.status, refused.body).toBe(403);
+        expect(refused.body).toContain('STORE_SUSPENDED');
+        // ... and the AI gate itself still refuses a super admin, who passes the read-only layer
+        const refusedSu = await ai({ authorization: `Bearer ${su}` });
+        expect(refusedSu.status, refusedSu.body).toBe(403);
+        expect(refusedSu.body).toContain('STORE_AI_SUSPENDED');
+      } finally {
+        const act = await status('active');
+        expect(act.status, await act.clone().text()).toBe(200);
+      }
+      // reactivated: the very next call is no longer refused for the suspension (it goes on to the model / its own checks)
+      const after = await ai();
+      expect(after.body).not.toContain('STORE_AI_SUSPENDED');
+      expect(after.body).not.toContain('STORE_SUSPENDED');
+    }, 120_000);
     it('STORE-QA-74: a refund is in the NEXT revenue read (finance Net sales / analytics were stale until the TTL)', async () => {
       await pgReaches(true);
       const S = `/stores/${storeId}`;
@@ -1037,6 +1123,201 @@ describe.skipIf(e.E2E_DB === '1')(
       // every order holds 2 units: only the cancelled ones came back to stock
       expect.soft(await stock(), steps.join('\n')).toBe(start + 2 * cancelled);
       expect.soft(reachReport(await pgReaches(true)), steps.join('\n')).toBe('');
+    }, 120_000);
+
+    it('COD-RECEIPT-ATOMIC-1: bulk mark-paid numbers each order once inside the DO section (no Postgres), a re-run adds nothing', async () => {
+      await pgReaches(true);
+      const pid = productIds[0];
+      const ids: string[] = [];
+      for (let i = 0; i < 3; i++)
+        ids.push(await paidCodOrder({ phone: `+20100000095${i}` }, pid, { markPaid: false }));
+      const docsOf = (orderId: string) =>
+        doRead<Array<{ number: string | null }>>(storeId, 'FiscalDocument', {
+          where: { storeId, orderId },
+        });
+      // placed + payment row created, cash not collected: NO receipt number exists yet
+      for (const id of ids) expect(await docsOf(id)).toHaveLength(0);
+      const bulk = async () => {
+        const r = await api(`/stores/${storeId}/orders/bulk-mark-paid`, {
+          method: 'POST',
+          headers: merchant,
+          body: JSON.stringify({ orderIds: ids }),
+        });
+        const text = await r.text();
+        expect(r.status, text).toBe(200);
+        return JSON.parse(text).data as {
+          updated: number;
+          receiptsIssued: number;
+          receiptsPending: unknown[];
+        };
+      };
+      const first = await bulk();
+      expect(first).toMatchObject({ updated: 3, receiptsIssued: 3, receiptsPending: [] });
+      const numbers = [];
+      for (const id of ids) {
+        const d = await docsOf(id);
+        expect(d, `${id} has exactly one receipt`).toHaveLength(1);
+        numbers.push(d[0].number);
+      }
+      expect(new Set(numbers).size).toBe(3);
+      // the same request again (double submit / retry): nothing flips, nothing is renumbered
+      const again = await bulk();
+      expect(again).toMatchObject({ updated: 0, receiptsIssued: 0, receiptsPending: [] });
+      for (const [i, id] of ids.entries()) expect((await docsOf(id))[0].number).toBe(numbers[i]);
+      // STORE-QA-8: the list rides the Arabic name on the items read (no extra wave): every line carries `product.nameAr`
+      const list = await api(`/stores/${storeId}/orders?limit=5`, { headers: merchant });
+      expect(list.status).toBe(200);
+      const rows = (await list.json()) as {
+        data: { orders: Array<{ items: Array<{ product?: object }> }> };
+      };
+      const lines = rows.data.orders.flatMap(o => o.items);
+      expect(lines.length).toBeGreaterThan(0);
+      for (const l of lines) expect(l.product).toHaveProperty('nameAr');
+      expect.soft(reachReport(await pgReaches(true))).toBe('');
+    }, 120_000);
+
+    it('T01-CANCEL-1: a shopper cancels their own pending COD order through POST /stores/:storeId/my-orders/:orderId/cancel (200 once, changed:false after, another store or customer 404), Postgres absent', async () => {
+      await pgReaches(true);
+      const stockOf = async () =>
+        (
+          await doRead<Array<{ inventory: number }>>(storeId, 'Product', {
+            where: { id: productIds[0] },
+          })
+        )[0].inventory;
+      const otherCustomer = 'cust-orders-do-cancel-other';
+      const strangerCustomer = 'cust-orders-do-cancel-stranger';
+      for (const u of [otherCustomer, strangerCustomer])
+        await authState(`user:tv:${u}`, [['set', `user:tv:${u}`, '0', {}]]);
+      // a second REAL store, so "store B's customer" is a customer of a store that exists
+      const createdB = await e.API.fetch('https://api.ebda.app/__dev/create-store', {
+        method: 'POST',
+        body: JSON.stringify({
+          ownerId: 'owner-orders-do-b',
+          name: 'Orders Shop B',
+          slug: 'orders-do-shop-b',
+          operator: true,
+        }),
+      });
+      expect(createdB.status).toBe(200);
+      const storeB = ((await createdB.json()) as { id: string }).id;
+      const mine = await accessToken({
+        userId: customerId,
+        jti: 'j-orders-do-cancel-me',
+        role: 'customer',
+        storeId,
+      });
+      const bCustomer = await accessToken({
+        userId: otherCustomer,
+        jti: 'j-orders-do-cancel-b',
+        role: 'customer',
+        storeId: storeB,
+      });
+      const stranger = await accessToken({
+        userId: strangerCustomer,
+        jti: 'j-orders-do-cancel-stranger',
+        role: 'customer',
+        storeId,
+      });
+      const before = await stockOf();
+      const orderId = await paidCodOrder({ bearer: mine, phone: '+201000000303' }, productIds[0], {
+        markPaid: false,
+      });
+      const after = await stockOf();
+      expect(after, 'the order took its 2 units').toBe(before - 2);
+      const cancel = (token: string, id = orderId, store = storeId, headerStore = store) =>
+        api(`/stores/${store}/my-orders/${id}/cancel`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}`, 'x-store-id': headerStore },
+          body: '{}',
+        });
+      const state = async () =>
+        (await doRead<Array<{ status: string }>>(storeId, 'Order', { where: { id: orderId } }))[0]
+          .status;
+
+      // store B's customer, on store B's own origin, against store A's order: 404, nothing changes
+      const wrongStore = await cancel(bCustomer, orderId, storeId, storeB);
+      expect(wrongStore.status, await wrongStore.clone().text()).toBe(404);
+      // another customer of store A: the same 404 as a missing order
+      const notMine = await cancel(stranger);
+      expect(notMine.status, await notMine.clone().text()).toBe(404);
+      // the merchant is not a shopper
+      expect((await cancel(merchant.authorization.replace('Bearer ', ''))).status).toBe(403);
+      // a malformed id never reaches the order lookup
+      expect((await cancel(mine, 'not-a-uuid')).status).toBe(404);
+      expect(await state()).toBe('pending');
+      expect(await stockOf()).toBe(after);
+
+      // the owner: cancelled, stock back
+      const first = await cancel(mine);
+      const firstText = await first.text();
+      expect(first.status, firstText).toBe(200);
+      expect(JSON.parse(firstText).data).toEqual({ changed: true, status: 'cancelled' });
+      expect(await state()).toBe('cancelled');
+      expect(await stockOf()).toBe(before);
+      // the repeat is a no-op: no second restock
+      const second = await cancel(mine);
+      const secondText = await second.text();
+      expect(second.status, secondText).toBe(200);
+      expect(JSON.parse(secondText).data).toEqual({ changed: false, status: 'cancelled' });
+      expect(await stockOf()).toBe(before);
+
+      // a paid order is refused and stays as it is
+      const paidId = await paidCodOrder({ bearer: mine, phone: '+201000000304' }, productIds[0]);
+      const refused = await cancel(mine, paidId);
+      expect(refused.status, await refused.clone().text()).toBe(409);
+      expect(
+        (await doRead<Array<{ status: string }>>(storeId, 'Order', { where: { id: paidId } }))[0]
+          .status
+      ).not.toBe('cancelled');
+      expect(reachReport(await pgReaches(true))).toBe('');
+    }, 120_000);
+
+    it('T01-SHIP-1: the admin create-order route on a DO store refuses a failed shipping lookup (503 SHIPPING_UNAVAILABLE, nothing written), books an explicit shippingOverride, and keeps selling when nothing matched', async () => {
+      await pgReaches(true);
+      const countOrders = async () =>
+        (await doRead<Array<{ id: string }>>(storeId, 'Order', { where: { storeId } })).length;
+      const adminOrder = (city: string, extra: Record<string, unknown> = {}) =>
+        api(`/stores/${storeId}/orders/admin`, {
+          method: 'POST',
+          headers: merchant,
+          body: JSON.stringify({
+            items: [{ productId: productIds[0], quantity: 1 }],
+            shippingAddress: {
+              firstName: 'Phone',
+              lastName: 'Buyer',
+              phone: '+201000000404',
+              city,
+              country: 'EG',
+            },
+            paymentMethod: 'cod',
+            ...extra,
+          }),
+        });
+      const before = await countOrders();
+      // an area the calculator rejects on purpose (over 200 chars): it must not become free delivery
+      const refused = await adminOrder('x'.repeat(300));
+      const refusedText = await refused.text();
+      expect(refused.status, refusedText).toBe(503);
+      expect(JSON.parse(refusedText).error.code).toBe('SHIPPING_UNAVAILABLE');
+      expect(await countOrders(), 'a refused order writes nothing').toBe(before);
+
+      // a negotiated fee does not need the lookup
+      const override = await adminOrder('x'.repeat(300), { shippingOverride: 1500 });
+      const overrideText = await override.text();
+      expect(override.status, overrideText).toBeLessThan(300);
+      const overrideId = (JSON.parse(overrideText).data.id ??
+        JSON.parse(overrideText).data.order?.id) as string;
+      const [ov] = await doRead<Array<{ shipping: number }>>(storeId, 'Order', {
+        where: { id: overrideId },
+      });
+      expect(ov.shipping).toBe(1500);
+
+      // an ordinary area on a store whose rates match nothing is a normal 0, not a failure: the store keeps selling
+      const normal = await adminOrder('Cairo');
+      const normalText = await normal.text();
+      expect(normal.status, normalText).toBeLessThan(300);
+      expect(await countOrders()).toBe(before + 2);
+      expect(reachReport(await pgReaches(true))).toBe('');
     }, 120_000);
   }
 );

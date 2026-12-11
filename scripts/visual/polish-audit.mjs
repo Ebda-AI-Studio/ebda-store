@@ -100,8 +100,8 @@ for (const look of looks)
         reducedMotion: process.env.RM ? 'reduce' : 'no-preference',
       });
       await ctx.addCookies([
-        { name: 'force-language', value: lang, url: origin },
-        { name: 'force-cookie-consent', value: consent, url: origin },
+        { name: 'ebda-language', value: lang, url: origin },
+        { name: 'ebda-cookie-consent', value: consent, url: origin },
       ]);
       const page = await ctx.newPage();
       const errs = [];

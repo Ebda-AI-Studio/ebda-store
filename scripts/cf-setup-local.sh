@@ -58,11 +58,16 @@ for app in "${APPS[@]}"; do
   if [ "$app" = "web" ]; then
     MAIN_ENTRY="sentry-worker-entry.ts"
     COMPAT_DATE="2025-08-16"   # >= required by @sentry/cloudflare (https.request)
+    # Ruling WEB-BUDGET-RAISE-1 follow-up (minify): OpenNext hands wrangler a compact handler.mjs and wrangler's own bundler
+    # printed it again with indentation (~10 MB in, ~15.7 MB out). Same switch as the API Worker (BUNDLE-BUDGET-4);
+    # keep_names stays at its default (true), so fn.name / class names are unchanged. Guard: tests/unit/web-worker-minify.test.ts
+    MINIFY=' "minify": true,'
   else
     # admin + orders: health-worker-entry.ts answers GET /health (commit + deploymentId) in front of the
     # OpenNext handler. A Next route handler cannot: with no incremental cache every one 500s (Ruling HEALTH-ALL-1).
     MAIN_ENTRY="health-worker-entry.ts"
     COMPAT_DATE="2025-03-25"
+    MINIFY=''
   fi
   # OpenNext cache config (2026-06-27). DEFAULT = empty config = current
   # behaviour, ZERO risk. When OPENNEXT_CACHE=true (a repo variable threaded by
@@ -83,6 +88,7 @@ import { defineCloudflareConfig } from '@opennextjs/cloudflare';
 // Ruling WEB-COLD-2: the stock R2 cache with fetch (data) entries keyed by the DATA CONTRACT instead of the build, so a
 // deploy keeps the storefront's API data cache unless the API data shape changed (apps/web/shared-fetch-cache.ts).
 import { createSharedFetchCache } from './shared-fetch-cache';
+import { TAG_CACHE_OPTIONS } from './tag-cache-options'; // staleness class + residual window documented there
 import doShardedTagCache from '@opennextjs/cloudflare/overrides/tag-cache/do-sharded-tag-cache';
 import doQueue from '@opennextjs/cloudflare/overrides/queue/do-queue';
 import queueCache from '@opennextjs/cloudflare/overrides/queue/queue-cache';
@@ -90,7 +96,7 @@ import queueCache from '@opennextjs/cloudflare/overrides/queue/queue-cache';
 // All four are DEFAULT exports in @opennextjs/cloudflare@1.19.11 (verified).
 export default defineCloudflareConfig({
   incrementalCache: createSharedFetchCache('__FETCH_CONTRACT__'),
-  tagCache: doShardedTagCache({ baseShardSize: 12, regionalCache: true }),
+  tagCache: doShardedTagCache(TAG_CACHE_OPTIONS),
   queue: queueCache(doQueue),
   enableCacheInterception: true,
 });
@@ -132,7 +138,7 @@ EOF
     fi
     cat > "$dir/wrangler.jsonc" <<EOF
 {
-  "name": "ebda-$app",
+  "name": "ebda-$app",${MINIFY}
   "main": "${MAIN_ENTRY}",
   "compatibility_date": "${COMPAT_DATE}",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
@@ -157,10 +163,10 @@ export default defineCloudflareConfig({});
 EOF
     cat > "$dir/wrangler.jsonc" <<EOF
 {
-  "name": "ebda-$app",
+  "name": "ebda-$app",${MINIFY}
   "main": "${MAIN_ENTRY}",
   "compatibility_date": "${COMPAT_DATE}",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
 ${ROUTES_JSON}
   "version_metadata": { "binding": "CF_VERSION_METADATA" },

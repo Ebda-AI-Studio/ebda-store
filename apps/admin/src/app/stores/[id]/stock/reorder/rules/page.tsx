@@ -1,8 +1,10 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
+import { productLabel } from '@/lib/product-label';
 import { Modal } from '@ebda/ui';
 import { AdminLayout } from '@/components/AdminLayout';
 import { DataTable } from '@/components/mobile/DataTable';
@@ -30,6 +32,7 @@ interface Rule {
 interface ProductOption {
   id: string;
   name: string;
+  nameAr?: string | null;
   sku: string | null;
 }
 interface VariantOption {
@@ -88,6 +91,7 @@ export default function ReorderRulesPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Rule | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
+  useInlineFormGuard(open, draft, editing?.id ?? null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -240,7 +244,7 @@ export default function ReorderRulesPage() {
       subtitle={t('description')}
       actions={<Button onClick={openCreate}>{t('newButton')}</Button>}
     >
-      <div className="max-w-4xl space-y-4">
+      <div className="page-reading space-y-4">
         <PageState
           loading={!rules && !error}
           error={error}
@@ -321,7 +325,7 @@ export default function ReorderRulesPage() {
                   {products.map(p => (
                     <option key={p.id} value={p.id}>
                       {p.sku ? `[${p.sku}] ` : ''}
-                      {p.name}
+                      {productLabel(p, isAr ? 'ar' : 'en')}
                     </option>
                   ))}
                 </select>

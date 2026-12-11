@@ -16,7 +16,10 @@ vi.mock('next-intl', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string) => key,
 }));
-vi.mock('@/lib/api', () => ({ apiGet }));
+vi.mock('@/lib/api', () => ({
+  apiGet,
+  apiGetQuiet: async () => ({ data: { narration: null }, error: null }),
+}));
 vi.mock('@/components/AdminLayout', () => ({
   AdminLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));

@@ -31,6 +31,7 @@ export function HeroSlider({
   textAnchor,
   headingZone,
   urlPrefix,
+  desktopAspect,
 }: HeroSliderProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const pausedRef = useRef(false);
@@ -86,6 +87,8 @@ export function HeroSlider({
     };
   }, [autoplayMs, slides.length]);
 
+  // The hero starter slot is owned by PageRenderer (it knows the first slide to select); a second
+  // one here duplicated it in slider mode.
   if (slides.length === 0) return null;
   if (slides.length === 1) {
     return (
@@ -99,6 +102,7 @@ export function HeroSlider({
         textAnchor={textAnchor}
         headingZone={headingZone}
         urlPrefix={urlPrefix}
+        desktopAspect={desktopAspect}
       />
     );
   }
@@ -172,10 +176,11 @@ export function HeroSlider({
           are classes, so the later sm: utility wins (an inline aspectRatio would NOT
           be overridable). overflow-hidden on the parent clips both. */}
       <div
-        className="relative aspect-[var(--hero-m-aspect)] max-h-[45vh] overflow-hidden sm:aspect-[1920/700] sm:max-h-none"
+        className={`relative aspect-[var(--hero-m-aspect)] max-h-[45vh] overflow-hidden ${desktopAspect ? 'sm:aspect-[var(--hero-d-aspect)]' : 'sm:aspect-[1920/700]'} sm:max-h-none`}
         style={
           {
             '--hero-m-aspect': `${HERO_MOBILE.width} / ${HERO_MOBILE.height}`,
+            ...(desktopAspect ? { '--hero-d-aspect': desktopAspect } : {}),
           } as React.CSSProperties
         }
       >
@@ -206,6 +211,7 @@ export function HeroSlider({
               inSlider
               headingZone={headingZone}
               urlPrefix={urlPrefix}
+              desktopAspect={desktopAspect}
             />
           </div>
         ))}

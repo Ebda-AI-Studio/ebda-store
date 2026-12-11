@@ -49,6 +49,7 @@ import {
   profitAndLoss,
   type TrialBalanceRow,
 } from '../../services/accounting/reports.service';
+import { AnalyticsService, cogsFromPnl, ledgerCostsFields } from '../../services/analytics.service';
 import { dashboardStockValues } from '../../services/accounting/dashboard-stock';
 import { generateTaxReport } from '../../services/accounting/tax-report.service';
 import {
@@ -57,6 +58,8 @@ import {
 } from '../../services/fiscal-document.service';
 import { TaxProfileService } from '../../services/tax-profile.service';
 import { change, egp, f, pair, row, shape, type Described } from './kit';
+import { poundsToPiasters } from '../money';
+import { isDay } from '../when';
 
 type Rec = Record<string, unknown>;
 const STORE_ROLES = ['store_admin'] as const; // the routes' `authorize('store_admin', 'super_admin')`; a super admin never acts through the assistant
@@ -66,7 +69,7 @@ const STORE_ROLES = ['store_admin'] as const; // the routes' `authorize('store_a
  * is therefore CLOSED (empty list: every role is refused at preview and apply) until the route lets owners post; then set this to STORE_ROLES.
  */
 const JOURNAL_ROLES: readonly Role[] = []; // fail closed: no role may use the tool until the route allows owners
-const minor = (v: number) => Math.round(v * 100);
+const minor = poundsToPiasters;
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
 const ymd = {
@@ -74,7 +77,7 @@ const ymd = {
     .string()
     .trim()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'use YYYY-MM-DD')
-    .refine(v => !Number.isNaN(new Date(`${v}T00:00:00Z`).getTime()), 'not a real date'),
+    .refine(isDay, 'not a real date'),
   js: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'A date, YYYY-MM-DD.' },
 };
 
@@ -100,8 +103,8 @@ const journalShape = shape<JournalArgs>(
       f.obj(
         {
           accountId: f.id('Chart-of-accounts id of the account.'),
-          debitEgp: f.num('Debit in EGP (decimal), or leave out.', { max: 100_000_000 }),
-          creditEgp: f.num('Credit in EGP (decimal), or leave out.', { max: 100_000_000 }),
+          debitEgp: f.pounds('Debit in EGP (decimal), or leave out.', { max: 100_000_000 }),
+          creditEgp: f.pounds('Credit in EGP (decimal), or leave out.', { max: 100_000_000 }),
           lineMemo: f.text('Note on this line.', { max: 300 }),
         },
         ['accountId']
@@ -649,17 +652,30 @@ const financeOverview = readTool<{ from?: string; to?: string }>({
   gate: FINANCE_READ,
   read: async (ctx, a) => {
     const { from, to } = await window(ctx.storeId, a, {});
-    const [pnl, bs, stock] = await Promise.all([
+    const [pnl, bs, stock, coverage] = await Promise.all([
       profitAndLoss(ctx.storeId, from, to),
       balanceSheet(ctx.storeId, to),
       dashboardStockValues(ctx.storeId),
+      AnalyticsService.soldLineCostCoverage(ctx.storeId, from, to),
     ]);
+    const costs = ledgerCostsFields(pnl.totalRevenue, cogsFromPnl(pnl), coverage);
     return {
       revenueEgp: money(pnl.totalRevenue),
       expensesEgp: money(pnl.totalExpenses),
-      netProfitEgp: money(pnl.netIncome),
+      // Revenue with no (or only some) cost of goods is not a real profit: say "unknown" / "partial", never the revenue.
+      netProfitEgp: costs.costsStatus === 'unknown' ? null : money(pnl.netIncome),
+      netProfitNote:
+        costs.costsStatus === 'unknown'
+          ? 'Unknown: no cost of goods is booked for this period, so net profit cannot be stated.'
+          : costs.costsStatus === 'partial'
+            ? `Partial: ${costs.costsMissing} of ${costs.costsTotal} sold items have no cost price, so the real profit is lower than stated.`
+            : undefined,
       cash: top(bs.assets.filter(x => x.code.startsWith('10')).map(bsRow)),
-      stockValueEgp: money(stock.stockValue),
+      stockValueEgp:
+        stock.stockedProducts > 0 && stock.uncostedProducts === stock.stockedProducts
+          ? null
+          : money(stock.stockValue),
+      stockValueCoverage: `${stock.stockedProducts - stock.uncostedProducts} of ${stock.stockedProducts} stocked products have a cost price`,
       totalAssetsEgp: money(bs.totalAssets),
       totalLiabilitiesEgp: money(bs.totalLiabilities),
       totalEquityEgp: money(bs.totalEquity),
@@ -818,6 +834,7 @@ const anomaliesList = readTool<Record<string, never>>({
     'Open profit anomalies (شذوذ الربحية): up to 10 unacknowledged alerts with id, metric, severity and the change. Acknowledge one with profit_anomaly_ack.',
   schema: shape<Record<string, never>>({}),
   gate: { roles: STORE_ROLES, feature: 'accounting.profit_anomaly' },
+  untrusted: true, // `explanation` is text a model wrote from the store's figures
   read: async ctx => {
     const rows = await (
       await storeDb(ctx.storeId)

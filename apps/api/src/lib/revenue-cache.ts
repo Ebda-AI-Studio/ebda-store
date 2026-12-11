@@ -20,7 +20,7 @@ export const analyticsDashboardPrefix = (storeId: string): string =>
  * newly added write op is covered by default (over-invalidating only costs one recompute, never a stale figure).
  */
 const READ_ONLY_MONEY_OP =
-  /^(analytics|search|loyalty(CustomerPoints|History|Members|Stats|StoreTransactions|ImportState)$|receipt(Get|List)$|trialBalance$|periodGlCredits$|accountTotals$|stockValue$|quoteOrder$|paymentIndexCheck$)/;
+  /^(analytics|search|loyalty(CustomerPoints|History|Members|Stats|StoreTransactions|ImportState)$|receipt(Get|List)$|trialBalance$|periodGlCredits$|accountTotals$|stockValue$|quoteOrder$|paymentIndexCheck$|doMetric$)/;
 
 /**
  * The ONE write op left out on purpose: `createOrder`, the guest checkout hot path (latency budget, `workers-test/latency-budget.test.ts`:

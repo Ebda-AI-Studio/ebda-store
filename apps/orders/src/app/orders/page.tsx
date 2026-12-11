@@ -1,5 +1,6 @@
 'use client';
 
+import { adminSecurityUrl, isMfaEnrollmentRequired } from '@/lib/mfa-enrollment';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiGet, apiPost } from '@/lib/api';
 import {
@@ -18,6 +19,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { AppHeader } from '@/components/AppHeader';
 import { OrderCard } from '@/components/OrderCard';
 import { InstallPrompt } from '@/components/InstallPrompt';
+import { MissingReceipts } from '@/components/MissingReceipts';
 import { EnableNotifications } from '@/components/EnableNotifications';
 import { NewOrderWatcher } from '@/components/NewOrderWatcher';
 import { reportRangeParams, searchQueryHeaders } from '@ebda/shared';
@@ -108,6 +110,7 @@ export default function OrdersListPage() {
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [mfaRequired, setMfaRequired] = useState(false);
   const pageRef = useRef(1);
 
   // ── Date-range state ──────────────────────────────────────────────────────
@@ -144,6 +147,8 @@ export default function OrdersListPage() {
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
 
   const canManage = can(user, 'orders:manage');
+  // Bumped after an order changes: the list of paid orders without a receipt may have changed too.
+  const [receiptsKey, setReceiptsKey] = useState(0);
 
   // ── Fetch ─────────────────────────────────────────────────────────────────
   const fetchOrders = useCallback(
@@ -156,6 +161,7 @@ export default function OrdersListPage() {
       abortRef.current = controller;
       if (!opts?.silent) setIsLoading(true);
       setError(null);
+      setMfaRequired(false);
       try {
         const resolved = resolvePreset(datePreset, customRange);
         // The shared report-range contract: the picked days as instants in
@@ -195,7 +201,12 @@ export default function OrdersListPage() {
         if (!isLatest()) return;
 
         if (apiError) {
-          setError(apiError.message || t.orders.error);
+          setMfaRequired(isMfaEnrollmentRequired(apiError));
+          setError(
+            isMfaEnrollmentRequired(apiError)
+              ? t.orders.mfaRequired
+              : apiError.message || t.orders.error
+          );
         } else {
           setOrders(data?.orders ?? []);
           const meta = data?.meta ?? data?.pagination;
@@ -327,6 +338,7 @@ export default function OrdersListPage() {
         );
         setSelectedOrders(new Set());
         fetchOrders();
+        setReceiptsKey(k => k + 1);
       } else {
         notify(apiError?.message || t.bulk.markPaidError, 'error');
       }
@@ -363,6 +375,15 @@ export default function OrdersListPage() {
       <main className="mx-auto max-w-2xl px-4 pt-4">
         <InstallPrompt />
         <EnableNotifications />
+        {selectedStoreId && !blocked && (
+          <MissingReceipts
+            key={selectedStoreId}
+            storeId={selectedStoreId}
+            canRetry={canManage && user?.role !== 'super_admin'}
+            pageReady={!isLoading}
+            refreshKey={receiptsKey}
+          />
+        )}
 
         {/* ── Date-range presets ── */}
         <div className="mb-3 -mx-1 flex gap-2 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -591,13 +612,22 @@ export default function OrdersListPage() {
         {error && (
           <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive-ink">
             <span className="min-w-0">{error}</span>
-            <button
-              type="button"
-              onClick={() => fetchOrders()}
-              className="inline-flex h-11 min-w-[44px] shrink-0 items-center rounded-full border border-destructive/30 px-4 text-sm font-semibold text-destructive-ink active:bg-destructive/10"
-            >
-              {t.orders.retry}
-            </button>
+            {mfaRequired ? (
+              <a
+                href={adminSecurityUrl()}
+                className="inline-flex h-11 min-w-[44px] shrink-0 items-center rounded-full border border-destructive/30 px-4 text-sm font-semibold text-destructive-ink active:bg-destructive/10"
+              >
+                {t.orders.mfaAction}
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => fetchOrders()}
+                className="inline-flex h-11 min-w-[44px] shrink-0 items-center rounded-full border border-destructive/30 px-4 text-sm font-semibold text-destructive-ink active:bg-destructive/10"
+              >
+                {t.orders.retry}
+              </button>
+            )}
           </div>
         )}
 
@@ -662,7 +692,7 @@ export default function OrdersListPage() {
                 <label htmlFor="select-all" className="text-xs text-muted-foreground select-none">
                   {allSelectableChecked
                     ? t.bulk.clearSelection
-                    : interpolate(t.bulk.selected, { count: selectableIds.size })}
+                    : interpolate(t.bulk.selectAll, { count: selectableIds.size })}
                 </label>
               </div>
             )}
@@ -712,7 +742,10 @@ export default function OrdersListPage() {
                       order={order}
                       storeId={selectedStoreId!}
                       canManage={canManage}
-                      onChanged={() => void fetchOrders({ silent: true })}
+                      onChanged={() => {
+                        void fetchOrders({ silent: true });
+                        setReceiptsKey(k => k + 1);
+                      }}
                     />
                   </div>
                 );

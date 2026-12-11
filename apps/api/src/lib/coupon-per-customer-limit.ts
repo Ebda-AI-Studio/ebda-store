@@ -12,7 +12,7 @@
  *     runs after the lock, and the redemption insert happens in the SAME transaction.
  * Cancelled and refunded orders do not count (their usageCount is given back).
  */
-import { normalizePhoneForStorage } from '@ebda/shared';
+import { normalizePhoneForStorage, phoneVariants } from '@ebda/shared';
 import { AppError } from '../middleware/error-handler';
 
 export interface CouponLimitTx {
@@ -24,17 +24,6 @@ export interface CouponLimitIdentity {
   customerId?: string | null;
   email?: string | null;
   phone?: string | null;
-}
-
-/** Spellings an Egyptian number may be stored under (legacy rows pre-date normalisation). */
-export function phoneVariants(phone: string | null): string[] {
-  if (!phone) return [];
-  const e164 = normalizePhoneForStorage(phone);
-  if (!e164) return [];
-  const digits = e164.replace(/^\+/, '');
-  const out = new Set<string>([e164, digits]);
-  if (digits.startsWith('20') && digits.length === 12) out.add(`0${digits.slice(2)}`);
-  return [...out];
 }
 
 export function normalizeCouponIdentity(i: CouponLimitIdentity): {

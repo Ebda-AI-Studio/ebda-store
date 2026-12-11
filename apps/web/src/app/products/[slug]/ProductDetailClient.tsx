@@ -55,12 +55,15 @@ import {
 
 import { fromMinor, getLook, model3dSwatchColor } from '@ebda/shared';
 import { Model3dToggle, ProductModel3dPanel } from '../../../components/ProductModel3d';
+import { Model3dViewport } from '../../../components/Model3dViewport';
 import { captureEvent } from '../../../components/PostHogProvider';
 import { DahabProductDetail } from '../../../templates/dahab/ProductDetail';
 import { REGION, catalogueItemId } from '@ebda/shared';
 import { FactsTable } from '../../../components/commerce/FactsTable';
 import { DeliveryChip } from '../../../components/commerce/DeliveryChip';
+import { DeliveryPriceLine } from '../../../components/commerce/DeliveryPriceLine';
 import { InstalmentLine } from '../../../components/commerce/InstalmentLine';
+import type { InstalmentOffer } from '../../../lib/instalment-offer';
 import {
   GOLD_STALE_NOTE_ID,
   GoldRateLine,
@@ -187,6 +190,8 @@ interface ProductDetailClientProps {
   layout?: StoreLayoutSettings;
   /** Server-read COD offer for the trust line (S-02); null/absent = no COD claim. */
   codOffer?: CodOffer | null;
+  /** Server-read: instalments can be chosen at the checkout; null/absent = no instalment line. */
+  instalmentOffer?: InstalmentOffer | null;
   /** Canonical page URL from the server, for the share row. Absent -> read after hydration. */
   shareUrl?: string;
 }
@@ -195,6 +200,7 @@ export default function ProductDetailClient({
   initialProduct,
   layout,
   codOffer = null,
+  instalmentOffer = null,
   shareUrl,
 }: ProductDetailClientProps) {
   const params = useParams();
@@ -1018,17 +1024,20 @@ export default function ProductDetailClient({
                       }}
                     />
                     {show3d ? (
-                      <ProductModel3dPanel
-                        model={model3d}
-                        storeId={store?.id ?? ''}
-                        productId={product.id}
-                        productName={displayName}
-                        fallbackPoster={productImages[0]?.url}
-                        selected={pickedOptions}
-                        optionOrder={productOptions.map(o => o.name)}
-                        isRtl={language === 'ar'}
-                        t={t}
-                      />
+                      // this slot has no height of its own: without the viewport box the viewer renders at 0 px
+                      <Model3dViewport>
+                        <ProductModel3dPanel
+                          model={model3d}
+                          storeId={store?.id ?? ''}
+                          productId={product.id}
+                          productName={displayName}
+                          fallbackPoster={productImages[0]?.url}
+                          selected={pickedOptions}
+                          optionOrder={productOptions.map(o => o.name)}
+                          isRtl={language === 'ar'}
+                          t={t}
+                        />
+                      </Model3dViewport>
                     ) : (
                       <div aria-hidden="true" className="h-14" />
                     )}
@@ -1400,7 +1409,12 @@ export default function ProductDetailClient({
                     </span>
                   )}
                   {/* B2-9: merchant-configured estimate, PDP only; renders nothing when off. */}
-                  <InstalmentLine priceMinor={displayPrice} buyable={buyableNow} />
+                  <InstalmentLine
+                    priceMinor={displayPrice}
+                    buyable={buyableNow}
+                    offer={instalmentOffer}
+                    gold={goldForSelection !== null}
+                  />
                 </div>
                 {/* Audit #13: the saving in words next to the struck price, for the picked variant
                   too (its own compare-at, see getProductPricing). Rendered with the price, so
@@ -1562,6 +1576,7 @@ export default function ProductDetailClient({
                     </Button>
                   </div>
                   {/* X-03: a delivery date only for something that can be bought now. */}
+                  {buyableNow && <DeliveryPriceLine />}
                   {buyableNow && <DeliveryChip leadTimeDays={product.leadTimeDays} />}
                   {/* S-02: COD · return window, from the store's own settings. */}
                   <TrustLine cod={codOffer} />

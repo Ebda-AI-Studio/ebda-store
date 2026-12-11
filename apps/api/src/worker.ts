@@ -64,7 +64,7 @@ import {
   sendNoticeMail,
   type StoreClaim,
 } from './lib/identity-directory';
-import { waBridge } from './lib/wa/bridge';
+import { waBridge, ownerTools } from './lib/wa/bridge';
 import { listStoreMembers, memberRole } from './lib/store-members';
 import { isPlatformOrigin } from './lib/cors-cache';
 import { config } from './config';
@@ -358,31 +358,23 @@ async function handle(incoming: Request, env: CfBindings, ctx: Ctx): Promise<Res
       operator?: boolean;
     };
     const res = await withWorkerContext(env, ctx, async () => {
-      const { StoreService } = await import('./services/store.service.js');
+      const { StoreService, bustStoreCachesById } = await import('./services/store.service.js');
       const store = await StoreService.create(
         body.ownerId,
         { name: body.name, slug: body.slug },
         { platformOperator: body.operator === true }
       );
-      return Response.json({ id: (store as { id: string }).id });
-    });
-    return res;
-  }
-  // Dev/test only (DEV_STATS=1, never set in wrangler.jsonc): create a store through StoreService.create (N-18's pg-unreachable test).
-  if (path === '/__dev/create-store' && request.method === 'POST' && env.DEV_STATS === '1') {
-    const body = (await request.json()) as {
-      ownerId: string;
-      name: string;
-      slug?: string;
-      operator?: boolean;
-    };
-    const res = await withWorkerContext(env, ctx, async () => {
-      const { StoreService } = await import('./services/store.service.js');
-      const store = await StoreService.create(
-        body.ownerId,
-        { name: body.name, slug: body.slug },
-        { platformOperator: body.operator === true }
-      );
+      // `operator`: a store that is ALREADY open and has no delivery price, as the stores opened before
+      // DELIVERY-PRICE-BEFORE-OPEN-1. No product path makes one any more; the workerd tests sell from it.
+      if (body.operator === true) {
+        const { storeUpdate } = await import('./lib/repo-factory.js');
+        const { prisma } = await import('@ebda/database');
+        await storeUpdate(prisma, {
+          where: { id: (store as { id: string }).id },
+          data: { status: 'active' },
+        });
+        await bustStoreCachesById((store as { id: string }).id); // like every status write (RESOLVE-SWR-2)
+      }
       return Response.json({ id: (store as { id: string }).id });
     });
     return res;
@@ -561,6 +553,24 @@ export class WhatsAppBridge extends WorkerEntrypoint<CfBindings> {
   }
   listCustomerOrders(storeId: string, buyerKey: string, limit: number, phoneE164?: string) {
     return this.bridge(b => b.listCustomerOrders(storeId, buyerKey, limit, phoneE164));
+  }
+  /** Owner assistant (Chat Smart Layer): best sellers for a period. Owner or active staff, authorised live by `asUserId`. */
+  getTopProducts(storeId: string, asUserId: string, req: unknown) {
+    return withWorkerContext(this.env, this.ctx as Ctx, () =>
+      ownerTools().getTopProducts(storeId, asUserId, req)
+    );
+  }
+  /** Owner assistant: order count, collected sales, refunds and average order value for a Cairo-day period (owner only, cached 60 s per store + period). */
+  getOrdersSummary(storeId: string, asUserId: string, req: unknown) {
+    return withWorkerContext(this.env, this.ctx as Ctx, () =>
+      ownerTools().getOrdersSummary(storeId, asUserId, req)
+    );
+  }
+  /** Owner assistant: create a percentage / fixed coupon. OWNER ONLY (live), replay-safe; Chat only calls it after the merchant's confirm press. */
+  createCoupon(storeId: string, asUserId: string, req: unknown) {
+    return withWorkerContext(this.env, this.ctx as Ctx, () =>
+      ownerTools().createCoupon(storeId, asUserId, req)
+    );
   }
   /** Revocation (v1.4): the live role of a user on a store, or null once removed. WhatsApp calls it on each staff request. */
   async memberRole(storeId: string, userId: string) {

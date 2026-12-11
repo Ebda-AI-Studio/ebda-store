@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       stores:
-        description: 'space-separated store slugs (<slug>.ebda.app)'
+        description: 'space-separated store slugs'
         required: false
         default: 'ameliaaurum storedemo'
 
@@ -38,25 +38,42 @@ jobs:
           PW="$RUNNER_TEMP/pw"
           mkdir -p "$PW" && cd "$PW" && npm init -y >/dev/null && npm i --no-audit --no-fund "@playwright/test@${v}"
           # macOS uses the runner's local browser cache (no apt); Linux pulls the system deps.
-          bash scripts/ci/install-chromium.sh
+          # absolute path: the cd above moved us out of the repo checkout (run 46328444282: exit 127, file not found)
+          bash "$GITHUB_WORKSPACE/scripts/ci/install-chromium.sh"
           # Resolve @playwright/test from the repo root without installing the whole workspace.
           ln -s "$PW/node_modules" "$GITHUB_WORKSPACE/node_modules"
           echo "PW_DIR=$PW" >> "$GITHUB_ENV"
       - name: Run journeys
         env:
           STORES: ${{ inputs.stores || 'ameliaaurum storedemo' }}
+          # the journey sets its language and consent cookies on ONE address, so it starts on the address shoppers use
+          EBDA_STORE_ZONE_ENABLED: ${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}
         run: |
           set +e
           rc=0
           mkdir -p prelaunch-results
           for s in $STORES; do
             case "$s" in *[!a-z0-9-]*) echo "::error::bad slug $s"; exit 1;; esac
-            PRELAUNCH_STORE_SLUG="$s" PRELAUNCH_JSON="prelaunch-results/$s.json" \
+            url="$(node scripts/ci/store-zone.mjs "$s")" || { echo "::error::no address for $s"; exit 1; }
+            PRELAUNCH_STOREFRONT_URL="$url" PRELAUNCH_STORE_SLUG="$s" PRELAUNCH_JSON="prelaunch-results/$s.json" \
               "$PW_DIR"/node_modules/.bin/playwright test -c playwright.prelaunch.config.ts shopper-journey
             PRELAUNCH_STORE_SLUG="$s" node scripts/qa/prelaunch-summary.mjs "prelaunch-results/$s.json" "prelaunch-results/$s.result.json" || rc=1
           done
           node -e "const fs=require('fs');const r=fs.readdirSync('prelaunch-results').filter(f=>f.endsWith('.result.json')).map(f=>JSON.parse(fs.readFileSync('prelaunch-results/'+f)));fs.writeFileSync('prod-smoke-result.json',JSON.stringify({ok:r.length>0&&r.every(x=>x.ok),runs:r},null,2))"
           echo "rc=$rc" >> "$GITHUB_ENV"
+      - name: Shopper session journey (STORE-QA-119)
+        # Signs a dedicated QA shopper in on a slug host AND a custom domain and opens the account page. Needs two
+        # secrets Ahmad creates once (a verified QA shopper on the QA store): PRELAUNCH_SHOPPER_EMAIL,
+        # PRELAUNCH_SHOPPER_PASSWORD. Without them the spec skips and says so - it does not pass silently.
+        env:
+          PRELAUNCH_SHOPPER_EMAIL: ${{ secrets.PRELAUNCH_SHOPPER_EMAIL }}
+          PRELAUNCH_SHOPPER_PASSWORD: ${{ secrets.PRELAUNCH_SHOPPER_PASSWORD }}
+        run: |
+          set +e
+          if [ -z "$PRELAUNCH_SHOPPER_EMAIL" ]; then echo "::warning::shopper-session journey NOT RUN: secrets PRELAUNCH_SHOPPER_EMAIL/PASSWORD are not set"; exit 0; fi
+          PRELAUNCH_JSON="prelaunch-results/shopper-session.json" \
+            "$PW_DIR"/node_modules/.bin/playwright test -c playwright.prelaunch.config.ts shopper-session --project=phone
+          [ $? -eq 0 ] || echo "rc=1" >> "$GITHUB_ENV"
       - name: Job summary
         if: always()
         run: |
@@ -72,3 +89,20 @@ jobs:
       - name: Fail on any failed journey
         if: always()
         run: '[ "${rc:-1}" = "0" ]'
+
+  notify-failure:
+    name: Notify on scheduled failure
+    needs: [journey]
+    # A red scheduled run must reach the owner (tests/unit/ci-scheduled-notify.test.ts). Off main a manual run only dry-runs the alert.
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/notify-scheduled-failure.yml
+    with:
+      workflow-name: prod-smoke-journey
+      result: ${{ needs.journey.result }}
+      dry-run: ${{ github.ref != 'refs/heads/main' }}
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}

@@ -9,16 +9,15 @@
  *   - There is insufficient data (< min required rows)
  *   - Gemini errors out (graceful — callers show raw numbers instead)
  *
- * Narration is intentionally computed on-demand (per page load) rather than
- * cached in a DB table. The rollup runs once a day so the underlying data
- * is stable; HTTP-level caching (5 min max-age on the dashboard endpoint)
- * keeps Gemini call counts low.
+ * Computed on demand, never stored. It takes seconds, so it has its own route (GET /insights/narration/<scope>): no page
+ * waits for it to show its numbers.
  */
 
 import { currentStoreId, prisma, runInStoreScope, withStore } from '@ebda/database';
 import { storeDb } from '../../lib/repo-factory';
 import { callGemini } from './gemini-ai.service';
 import logger from '../../lib/logger';
+import { promptData } from '../../smart-layer/money';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -29,6 +28,48 @@ export type NarrationScope = 'cohort' | 'funnel' | 'segment';
 export interface Narration {
   en: string;
   ar: string;
+}
+
+/** The segment names the merchant reads on the segments page (insights.segments.segment in the admin texts). */
+const SEGMENT_NAMES: Record<string, { en: string; ar: string }> = {
+  vip: { en: 'VIP', ar: 'VIP' },
+  loyal: { en: 'Loyal', ar: 'مخلص' },
+  potential: { en: 'Active Buyer', ar: 'مشتري نشط' },
+  new_customer: { en: 'New', ar: 'جديد' },
+  at_risk: { en: 'At Risk', ar: 'في خطر' },
+  hibernating: { en: 'Hibernating', ar: 'خامل' },
+  lost: { en: 'Lost', ar: 'مفقود' },
+};
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The Arabic sentence as an Arabic reader should get it: a segment name the model left in English is put in Arabic, and a sentence
+ * that still holds an English phrase (two Latin words in a row, the shop's own name aside) is dropped. No sentence is better
+ * than half a one.
+ */
+function arabicOnly(text: unknown, storeName: string): string {
+  if (typeof text !== 'string') return '';
+  // The shop's own name is set aside FIRST ("New Look" is not the segment "New"): the odd parts are the name as it was written.
+  const name = escapeRe(storeName.trim());
+  const parts = name
+    ? text.split(new RegExp(`(?<![A-Za-z0-9])(${name})(?![A-Za-z0-9])`, 'gi'))
+    : [text];
+  const said = parts.map((part, i) => (i % 2 ? part : segmentsInArabic(part)));
+  const rest = said.filter((_, i) => i % 2 === 0).join(' · ');
+  return /[A-Za-z]{2,}[\s_-]+[A-Za-z]{2,}/.test(rest) ? '' : said.join('').trim();
+}
+
+function segmentsInArabic(text: string): string {
+  let out = text.replace(/(\d)\s*EGP\b/g, '$1 جنيه');
+  for (const [key, name] of Object.entries(SEGMENT_NAMES)) {
+    const spoken = key.replace(/_/g, '[ _-]');
+    out = out.replace(
+      new RegExp(`\\b(?:${spoken}|${escapeRe(name.en)})(?:\\s+customers?)?\\b`, 'gi'),
+      name.ar
+    );
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -59,12 +100,12 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 async function narrate(storeId: string, scope: NarrationScope): Promise<Narration | null> {
   // Check store-level opt-in
-  let store: { aiNarrationEnabled: boolean; name: string } | null = null;
+  let store: { aiNarrationEnabled: boolean; name: string; currency: string } | null = null;
   try {
     store = await withStore(storeId, tx =>
       tx.store.findUnique({
         where: { id: storeId },
-        select: { aiNarrationEnabled: true, name: true },
+        select: { aiNarrationEnabled: true, name: true, currency: true },
       })
     );
   } catch (err) {
@@ -75,9 +116,13 @@ async function narrate(storeId: string, scope: NarrationScope): Promise<Narratio
   if (!store?.aiNarrationEnabled) return null;
 
   try {
-    if (scope === 'cohort') return await narrateCohort(storeId, store.name);
-    if (scope === 'funnel') return await narrateFunnel(storeId, store.name);
-    return await narrateSegment(storeId, store.name);
+    const said =
+      scope === 'cohort'
+        ? await narrateCohort(storeId, store.name)
+        : scope === 'funnel'
+          ? await narrateFunnel(storeId, store.name)
+          : await narrateSegment(storeId, store.name, store.currency);
+    return said && { en: said.en, ar: arabicOnly(said.ar, store.name) };
   } catch (err) {
     // Graceful fallback — UI shows raw numbers without narration
     logger.warn({ err, storeId, scope }, 'insights-narration: gemini call failed, returning null');
@@ -101,11 +146,11 @@ async function narrateCohort(storeId: string, storeName: string): Promise<Narrat
 
   if (cohorts.length < 2) return null;
 
-  const prompt = `Summarize in 1-2 sentences (English + Arabic) any notable retention trend across these monthly cohorts for the store "${storeName}". Each row shows the cohort month, period offset 3 (3 months after first order), active customer count, and cohort total.\n\nData: ${JSON.stringify(
+  const prompt = `Summarize in 1-2 sentences (English + Arabic) any notable retention trend across these monthly cohorts for the store "${storeName}". Each row shows the cohort month, period offset 3 (3 months after first order), active customer count, and cohort size (customers).\n\nData: ${promptData(
     cohorts.map(c => ({
       month: c.cohortMonth,
       active: c.customersActive,
-      total: c.customersTotal,
+      cohortSize: c.customersTotal,
     }))
   )}\n\nReturn STRICT JSON: { "en": "...", "ar": "..." }`;
 
@@ -123,7 +168,7 @@ async function narrateFunnel(storeId: string, storeName: string): Promise<Narrat
 
   if (funnels.length < 3) return null;
 
-  const prompt = `Summarize in 1-2 sentences (English + Arabic) any notable change in the checkout funnel for "${storeName}". Compare yesterday's data vs the 7-day trailing average. Drop-off rates between steps are the most important signal.\n\nData (newest first): ${JSON.stringify(
+  const prompt = `Summarize in 1-2 sentences (English + Arabic) any notable change in the checkout funnel for "${storeName}". Compare yesterday's data vs the 7-day trailing average. Drop-off rates between steps are the most important signal.\n\nData (newest first): ${promptData(
     funnels.map(f => ({
       date: f.periodDate,
       carts: f.cartsCreated,
@@ -136,7 +181,11 @@ async function narrateFunnel(storeId: string, storeName: string): Promise<Narrat
   return callGemini<Narration>({ prompt, feature: 'insights-narration-funnel', storeId });
 }
 
-async function narrateSegment(storeId: string, storeName: string): Promise<Narration | null> {
+async function narrateSegment(
+  storeId: string,
+  storeName: string,
+  currency: string
+): Promise<Narration | null> {
   const segments = await (
     await storeDb(currentStoreId())
   ).customerRfmSnapshot.groupBy({
@@ -158,13 +207,22 @@ async function narrateSegment(storeId: string, storeName: string): Promise<Narra
   });
   const moves = movers.filter(m => m.previousSegment && m.previousSegment !== m.segment);
 
-  const prompt = `Summarize in 1-2 sentences (English + Arabic) the customer segment health for "${storeName}". Segments: ${JSON.stringify(
+  const prompt = `Summarize in 1-2 sentences (English + Arabic) the customer segment health for "${storeName}". Segments: ${promptData(
     segments.map(s => ({
-      segment: s.segment,
+      segment: SEGMENT_NAMES[s.segment]?.en ?? s.segment,
+      segmentAr: SEGMENT_NAMES[s.segment]?.ar ?? s.segment,
       count: s._count.id,
       revenue: Number(s._sum.monetaryFils ?? 0),
+    })),
+    currency
+  )}. Quote a revenue exactly as written, with its currency. The Arabic text uses segmentAr and has no English words. Notable segment movements (up to 5): ${promptData(
+    moves.slice(0, 5).map(m => ({
+      from: SEGMENT_NAMES[m.previousSegment ?? '']?.en ?? m.previousSegment,
+      fromAr: SEGMENT_NAMES[m.previousSegment ?? '']?.ar ?? m.previousSegment,
+      to: SEGMENT_NAMES[m.segment]?.en ?? m.segment,
+      toAr: SEGMENT_NAMES[m.segment]?.ar ?? m.segment,
     }))
-  )}. Notable segment movements (up to 5): ${JSON.stringify(moves.slice(0, 5))}\n\nReturn STRICT JSON: { "en": "...", "ar": "..." }`;
+  )}\n\nReturn STRICT JSON: { "en": "...", "ar": "..." }`;
 
   return callGemini<Narration>({ prompt, feature: 'insights-narration-segment', storeId });
 }

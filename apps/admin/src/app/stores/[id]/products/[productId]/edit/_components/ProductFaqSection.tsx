@@ -12,6 +12,7 @@
  * Mount below the SEO section in the product edit page.
  */
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from 'react';
 import { Input, Textarea, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
@@ -84,6 +85,8 @@ export const ProductFaqSection = forwardRef<ProductFaqSectionHandle, Props>(
     const [editingId, setEditingId] = useState<string | null>(null);
     const [editState, setEditState] = useState<EditState>(EMPTY_EDIT);
     const [saving, setSaving] = useState(false);
+    // The inline add/edit row holds typed text that the product's own save bar does not cover.
+    useInlineFormGuard(editingId !== null, editState, editingId);
 
     // AI draft rows — shown above the add-new button, not yet persisted.
     const [aiDrafts, setAiDrafts] = useState<AiDraftFaq[]>([]);
@@ -299,16 +302,16 @@ export const ProductFaqSection = forwardRef<ProductFaqSectionHandle, Props>(
 
     if (loading) {
       return (
-        <div className="rounded-xl border bg-card p-6 shadow-sm">
-          <div className="h-5 w-40 animate-pulse rounded bg-muted" />
+        <div className="rounded-md border bg-card p-6 shadow-sm">
+          <div className="h-5 w-40 animate-pulse rounded-md bg-muted" />
         </div>
       );
     }
 
     return (
-      <div className="rounded-xl border bg-card p-6 shadow-sm">
+      <div className="rounded-md border bg-card p-6 shadow-sm">
         {/* Section header with collapse toggle */}
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <Button
             type="button"
             variant="ghost"

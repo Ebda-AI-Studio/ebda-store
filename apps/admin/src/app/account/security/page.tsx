@@ -5,19 +5,16 @@ import { useState, useEffect, useCallback } from 'react';
 import { Input, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../../components/AdminLayout';
-import { apiGet } from '../../../lib/api';
-import {
-  AccountsError,
-  accountsFetch,
-  accountsToken,
-  establishApiSession,
-} from '../../../lib/accounts';
+import { apiGet, renewStoreSession } from '../../../lib/api';
+import { AccountsError, accountsFetch, accountsToken } from '../../../lib/accounts';
+import { tokenForThisPage } from '@ebda/ui/session-watch';
 import { useAuth } from '../../../lib/auth';
 import { useT } from '@/i18n/useT';
 import { LegalAcceptancesPanel } from '../../../components/legal/LegalAcceptancesPanel';
 import { PasskeysPanel } from '../../../components/account/PasskeysPanel';
 import { PhonePanel } from '../../../components/account/PhonePanel';
 import { CloseAccountPanel } from '../../../components/account/CloseAccountPanel';
+import { RecoveryCodesPanel } from '../../../components/account/RecoveryCodesPanel';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -50,10 +47,9 @@ async function acct<T>(
   syncStore = false
 ): Promise<{ data?: T; error?: { message: string; code: string } }> {
   try {
-    const grant = await accountsToken();
+    const grant = await tokenForThisPage(accountsToken);
     const data = await accountsFetch<T>(path, { json, bearer: grant.access_token });
-    if (syncStore)
-      await establishApiSession((await accountsToken()).access_token).catch(() => undefined);
+    if (syncStore) await renewStoreSession();
     return { data };
   } catch (e) {
     if (e instanceof AccountsError) return { error: { message: e.message, code: e.code } };
@@ -232,14 +228,14 @@ export default function SecurityPage() {
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')}>
-      <div className="mx-auto max-w-2xl px-4 py-6 sm:px-6 space-y-6">
+      <div className="mx-auto page-reading px-4 py-6 sm:px-6 space-y-6">
         {/* Super-admin required banner */}
         {user?.role === 'super_admin' &&
           status &&
           !status.mfaEnabled &&
           passkeyCount === 0 &&
           step === 'idle' && (
-            <div className="flex items-start gap-4 rounded-2xl border border-warning/30 bg-warning/10 p-4">
+            <div className="flex items-start gap-4 rounded-lg border border-warning/30 bg-warning/10 p-4">
               <svg
                 className="mt-0.5 h-5 w-5 shrink-0 text-warning-ink"
                 fill="none"
@@ -271,14 +267,14 @@ export default function SecurityPage() {
 
         {/* Status card */}
         {isLoadingStatus ? (
-          <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+          <div className="rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">
             {t('loading')}
           </div>
         ) : (
           <>
             {/* ── Backup codes display (after successful enroll) ──────────────── */}
             {step === 'backup' && (
-              <div className="rounded-2xl border border-border bg-card p-6 space-y-4">
+              <div className="rounded-lg border border-border bg-card p-6 space-y-4">
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-success/10 text-success-ink dark:bg-success/15">
                     <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -296,7 +292,7 @@ export default function SecurityPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted/50 p-4 font-mono text-sm">
+                <div className="grid grid-cols-2 gap-2 rounded-md bg-muted/50 p-4 font-mono text-sm">
                   {backupCodes.map((code, i) => (
                     <span key={i} className="text-foreground">
                       {code}
@@ -322,7 +318,7 @@ export default function SecurityPage() {
                     onClick={() => {
                       setStep('idle');
                       setBackupCodes([]);
-                      if (signInAgain) void logout();
+                      if (signInAgain) void logout({ force: true });
                     }}
                   >
                     {signInAgain ? t('savedSignInAgainButton') : t('savedButton')}
@@ -333,7 +329,7 @@ export default function SecurityPage() {
 
             {/* ── Enrollment flow ─────────────────────────────────────────────── */}
             {step === 'enrolling' && enrollData && (
-              <div className="rounded-2xl border border-border bg-card p-6 space-y-6">
+              <div className="rounded-lg border border-border bg-card p-6 space-y-6">
                 <div>
                   <h3 className="font-semibold text-foreground">{t('scanTitle')}</h3>
                   <p className="mt-1 text-sm text-muted-foreground">{t('scanDescription')}</p>
@@ -344,7 +340,7 @@ export default function SecurityPage() {
                   <img
                     src={enrollData.qr}
                     alt={t('qrCodeAlt')}
-                    className="h-48 w-48 rounded-xl border border-border"
+                    className="h-48 w-48 rounded-md border border-border"
                   />
                 </div>
 
@@ -358,7 +354,7 @@ export default function SecurityPage() {
 
                 {/* First factor: a code e-mailed to the account (a platform admin also needs the operator's token) */}
                 {isFirstFactor && (
-                  <div className="space-y-3 rounded-xl border border-border p-4">
+                  <div className="space-y-3 rounded-md border border-border p-4">
                     <p className="text-sm text-muted-foreground">{t('bootstrapIntro')}</p>
                     {isFirstAdminFactor && (
                       <div>
@@ -487,7 +483,7 @@ export default function SecurityPage() {
 
             {/* ── Disable flow ─────────────────────────────────────────────────── */}
             {step === 'disabling' && (
-              <div className="rounded-2xl border border-destructive/30 bg-card p-6 space-y-4">
+              <div className="rounded-lg border border-destructive/30 bg-card p-6 space-y-4">
                 <div>
                   <h3 className="font-semibold text-foreground">{t('disableConfirmTitle')}</h3>
                   <p className="mt-1 text-sm text-muted-foreground">
@@ -566,7 +562,7 @@ export default function SecurityPage() {
 
             {/* ── Idle: show status + actions ──────────────────────────────────── */}
             {step === 'idle' && (
-              <div className="rounded-2xl border border-border bg-card divide-y divide-border">
+              <div className="rounded-lg border border-border bg-card divide-y divide-border">
                 {/* Status row */}
                 <div className="flex items-center gap-4 p-5">
                   <div
@@ -613,14 +609,14 @@ export default function SecurityPage() {
 
                 {/* Enable / Re-enroll row */}
                 {!status?.mfaEnabled ? (
-                  <div className="flex items-center justify-between gap-4 p-5">
+                  <div className="flex flex-col gap-4 p-5 md:flex-row md:items-center md:justify-between">
                     <div className="min-w-0">
                       <p className="font-medium text-foreground">{t('enableTitle')}</p>
                       <p className="mt-0.5 text-sm text-muted-foreground">
                         {t('enableDescription')}
                       </p>
                     </div>
-                    <div className="flex shrink-0 items-center gap-3">
+                    <div className="flex items-center gap-3 md:shrink-0">
                       <Input
                         id="enroll-password"
                         type="password"
@@ -674,14 +670,15 @@ export default function SecurityPage() {
             mfaEnabled={status.mfaEnabled}
             isAdmin={user?.role === 'super_admin'}
             onCount={setPasskeyCount}
-            onSignInAgain={() => void logout()}
+            onSignInAgain={() => void logout({ force: true })}
           />
         )}
+        {status?.mfaEnabled && step === 'idle' && <RecoveryCodesPanel />}
         {status && <PhonePanel mfaEnabled={status.mfaEnabled} />}
         <LegalAcceptancesPanel />
         {/* platform administrators are removed by the operator only (docs/privacy/erasure-export.md) */}
         {user && user.role !== 'super_admin' && (
-          <CloseAccountPanel onClosed={() => void logout()} />
+          <CloseAccountPanel onClosed={() => void logout({ force: true })} />
         )}
       </div>
     </AdminLayout>

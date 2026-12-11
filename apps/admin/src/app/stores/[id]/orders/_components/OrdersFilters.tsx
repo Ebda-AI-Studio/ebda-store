@@ -1,9 +1,11 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { useT } from '@/i18n/useT';
 import { STATUS_FILTERS, type StatusFilter } from './types';
 
 import { Button } from '@/components/ui/Button';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 interface OrdersFiltersProps {
   statusFilter: StatusFilter;
   onStatusFilterChange: (status: StatusFilter) => void;
@@ -18,14 +20,22 @@ export function OrdersFilters({
   onSearchChange,
 }: OrdersFiltersProps) {
   const t = useT('orders.list');
+  // On a phone the strip is wider than the screen: a link that opens one tab must show which tab it opened.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    strip.current
+      ?.querySelector('[aria-pressed="true"]')
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+  }, [statusFilter]);
 
   return (
     <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-      <div className="flex items-center gap-1 rounded-xl bg-muted p-1 overflow-x-auto">
+      <div ref={strip} className="flex items-center gap-1 rounded-md bg-muted p-1 overflow-x-auto">
         {STATUS_FILTERS.map(status => (
           <Button
             type="button"
             key={status}
+            aria-pressed={statusFilter === status}
             onClick={() => onStatusFilterChange(status)}
             variant={statusFilter === status ? 'soft' : 'ghost'}
             size="sm"
@@ -55,7 +65,7 @@ export function OrdersFilters({
           placeholder={t('search.placeholder')}
           value={search}
           onChange={e => onSearchChange(e.target.value)}
-          className="w-full rounded-lg border py-2 ps-10 pe-4 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+          className={`${FIELD_CLASSES} ps-10`}
         />
       </div>
     </div>

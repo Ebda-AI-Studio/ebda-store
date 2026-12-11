@@ -54,20 +54,6 @@ export const DEFAULT_CONFIGS: NotificationConfigs = {
   push_notifications: { enabled: false },
 };
 
-/**
- * Color palette for the notification-log status pill. Handed to the shared
- * OrderStatusBadge via `colorMap`. Distinct from the shipment palette (different
- * vocabulary) and intentionally treats "sent" and "delivered" as equivalent
- * success states.
- */
-export const NOTIFICATION_COLORS = {
-  sent: { className: 'bg-success/10 text-success-ink' },
-  delivered: { className: 'bg-success/10 text-success-ink' },
-  failed: { className: 'bg-destructive/10 text-destructive-ink' },
-  pending: { className: 'bg-muted text-muted-foreground' },
-  queued: { className: 'bg-primary/10 text-primary-ink' },
-} as const;
-
 export const DEFAULT_EVENTS: EventConfig[] = [
   {
     event: 'order_confirmed',
@@ -112,6 +98,28 @@ export const DEFAULT_EVENTS: EventConfig[] = [
     push_notifications: false,
   },
 ];
+
+/**
+ * What the Notifications matrix knows about WhatsApp (Ruling NT1-A-DEFAULT). Read-only: Ebda Chat sends these
+ * messages itself once the store is linked, so the Store has nothing to toggle. `error` means the link state could
+ * not be read; it is NOT "not connected" (unknown is not empty).
+ */
+export type WhatsAppStatus =
+  | { kind: 'loading' }
+  | { kind: 'error' }
+  | { kind: 'ready'; active: boolean };
+
+/**
+ * The matrix events Ebda Chat sends a WhatsApp message for (ebda-whatsapp docs/store-link.md events table):
+ * order confirmation on `order.created`, shipping updates on shipped/delivered, and a paid notice for
+ * InstaPay/link orders. Payment failure, cancellation and refund are NOT sent by Chat.
+ */
+export const CHAT_SENT_EVENTS: ReadonlySet<string> = new Set([
+  'order_confirmed',
+  'payment_success',
+  'order_shipped',
+  'order_delivered',
+]);
 
 /**
  * STORE-QA-62: `GET /notifications/events` answers `{ events: { [event]: { whatsapp, sms, push } } }` (a record), but the page read

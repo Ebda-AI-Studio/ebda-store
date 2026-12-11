@@ -26,6 +26,9 @@ import { PageState } from '@/components/PageState';
 import { formatSpend } from '@/lib/ai-spend';
 import { withNumerals } from '@ebda/shared';
 import { intlLocaleForUi } from '@/lib/format';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { tierPlanLabel } from '@/lib/plan-labels';
+import { useLocale } from 'next-intl';
 
 // ── Types ─────────────────────────────────────────────────────────────
 
@@ -80,22 +83,23 @@ function formatDate(iso: string | null): string {
   });
 }
 
-function planLabel(plan: string): string {
-  return plan.charAt(0).toUpperCase() + plan.slice(1);
+function planLabel(plan: string, locale: 'ar' | 'en'): string {
+  return tierPlanLabel(plan, locale);
 }
 
 const PLAN_COLORS: Record<string, string> = {
   free: 'bg-muted text-muted-foreground',
-  starter: 'bg-blue-100 text-blue-700',
+  starter: 'bg-info/10 text-info-ink',
   professional: 'bg-primary/10 text-primary-ink',
   enterprise: 'bg-warning/10 text-warning-ink',
 };
 
 function PlanBadge({ plan }: { plan: string }) {
+  const locale = useLocale() === 'ar' ? 'ar' : 'en';
   const cls = PLAN_COLORS[plan] ?? 'bg-muted text-muted-foreground';
   return (
     <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${cls}`}>
-      {planLabel(plan)}
+      {planLabel(plan, locale)}
     </span>
   );
 }
@@ -130,7 +134,7 @@ function StatCard({
   accent?: boolean;
 }) {
   return (
-    <div className="rounded-xl border bg-card p-4 shadow-sm">
+    <div className="rounded-md border bg-card p-4 shadow-sm">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p
         className={`mt-1 text-2xl font-bold tabular-nums ${accent ? 'text-primary' : 'text-foreground'}`}
@@ -145,6 +149,9 @@ function StatCard({
 
 function PlatformAiUsagePageInner() {
   const t = useT('aiUsage.platform');
+  // the same names as on the merchant's own AI usage page
+  const tFeature = useT('aiUsage.featureNames');
+  const locale = useLocale() === 'ar' ? 'ar' : 'en';
   const [data, setData] = useState<SummaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -298,7 +305,11 @@ function PlatformAiUsagePageInner() {
         />
         <StatCard
           label={t('statCards.cacheHitRatio')}
-          value={`${(platform.cacheHitRatio * 100).toFixed(1)}%`}
+          value={
+            platform.totalCached + platform.totalUncached === 0
+              ? '—'
+              : `${(platform.cacheHitRatio * 100).toFixed(1)}%`
+          }
         />
         <StatCard label={t('statCards.monthSpend')} value={formatSpend(platform.monthCostMicros)} />
         <StatCard
@@ -313,9 +324,7 @@ function PlatformAiUsagePageInner() {
       {!platform.ratesConfigured ? (
         <div className="mb-6 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning-ink">
           <strong>{t('noRatesConfiguredTitle')}</strong>{' '}
-          {t.rich('noRatesConfiguredBody', {
-            code: chunks => <code className="mx-1 rounded bg-warning/10 px-1">{chunks}</code>,
-          })}
+          {t(platform.monthCostMicros === 0 ? 'noRatesConfiguredBody' : 'noRatesNewCallsBody')}
         </div>
       ) : platform.monthUnpricedCalls > 0 ? (
         <div className="mb-6 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning-ink">
@@ -324,49 +333,51 @@ function PlatformAiUsagePageInner() {
               count: platform.monthUnpricedCalls.toLocaleString(undefined, withNumerals()),
             })}
           </strong>{' '}
-          {t.rich('unpricedCallsBody', {
-            code: chunks => <code className="rounded bg-warning/10 px-1">{chunks}</code>,
-          })}
+          {t('unpricedCallsBody')}
         </div>
       ) : null}
+
+      {platform.monthCostMicros > 0 && (
+        <p className="mb-6 text-sm text-muted-foreground">{t('spendCurrencyNote')}</p>
+      )}
 
       {/* ── Filters ─────────────────────────────────────────────────── */}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2">
-          <label className="text-xs font-medium text-muted-foreground" htmlFor="plan-filter">
+          <label className="text-sm font-medium text-muted-foreground" htmlFor="plan-filter">
             {t('filters.planLabel')}:
           </label>
           <select
             id="plan-filter"
             value={planFilter}
             onChange={e => setPlanFilter(e.target.value)}
-            className="rounded-lg border bg-card px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+            className={FIELD_CLASSES}
             aria-label={t('filters.filterByPlan')}
           >
             <option value="all">{t('filters.allPlans')}</option>
             {allPlans.map(p => (
               <option key={p} value={p}>
-                {planLabel(p)}
+                {planLabel(p, locale)}
               </option>
             ))}
           </select>
         </div>
 
         <div className="flex items-center gap-2">
-          <label className="text-xs font-medium text-muted-foreground" htmlFor="feature-filter">
+          <label className="text-sm font-medium text-muted-foreground" htmlFor="feature-filter">
             {t('filters.featureLabel')}:
           </label>
           <select
             id="feature-filter"
             value={featureFilter}
             onChange={e => setFeatureFilter(e.target.value)}
-            className="rounded-lg border bg-card px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+            className={FIELD_CLASSES}
             aria-label={t('filters.filterByFeature')}
           >
             <option value="all">{t('filters.allFeatures')}</option>
             {allFeatures.map(f => (
               <option key={f} value={f}>
-                {f.replace(/_/g, ' ')}
+                {tFeature.has(f) ? tFeature(f) : f.replace(/[_-]+/g, ' ')}
               </option>
             ))}
           </select>
@@ -389,7 +400,7 @@ function PlatformAiUsagePageInner() {
       </div>
 
       {/* ── Per-store breakdown table ────────────────────────────────── */}
-      <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
+      <div className="rounded-md border bg-card shadow-sm overflow-hidden">
         <div className="flex items-center justify-between border-b px-6 py-4">
           <h2 className="text-base font-semibold text-foreground">{t('perStoreBreakdown')}</h2>
           <span className="text-xs text-muted-foreground">

@@ -12,7 +12,19 @@ interface ModalProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
   /** Accessible name of the close button (defaults to English). */
   closeLabel?: string;
+  /** Stacking layer (default `base`). Use `top` for a confirmation dialog that opens over another modal. */
+  layer?: keyof typeof MODAL_LAYER;
 }
+
+/**
+ * Stacking layers from the foundation scale (--ebda-layer-modal 50, --ebda-layer-modal-top 58, tokens.css). `top` is for a dialog that can
+ * open FROM INSIDE another modal (confirm / unsaved changes): it must sit above every `base` modal whatever the DOM order. The fallback
+ * numbers keep an app that does not load tokens.css from dropping to z-index auto.
+ */
+const MODAL_LAYER = {
+  base: 'z-[var(--ebda-layer-modal,50)]',
+  top: 'z-[var(--ebda-layer-modal-top,58)]',
+} as const;
 
 const sizeClasses = {
   sm: 'max-w-md',
@@ -32,6 +44,7 @@ export function Modal({
   className,
   size = 'md',
   closeLabel = 'Close dialog',
+  layer = 'base',
 }: ModalProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -85,9 +98,12 @@ export function Modal({
   return (
     <Fragment>
       {/* Backdrop */}
-      <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+      <div
+        className={cn('fixed inset-0 bg-black/50 backdrop-blur-sm', MODAL_LAYER[layer])}
+        onClick={onClose}
+      />
       {/* Modal */}
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className={cn('fixed inset-0 flex items-center justify-center p-4', MODAL_LAYER[layer])}>
         <div
           ref={dialogRef}
           role="dialog"
@@ -110,7 +126,7 @@ export function Modal({
               <button
                 onClick={onClose}
                 aria-label={closeLabel}
-                className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                className="-m-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 <svg
                   className="h-5 w-5"

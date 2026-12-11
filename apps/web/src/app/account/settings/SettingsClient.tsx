@@ -5,8 +5,12 @@ import { useRouter } from 'next/navigation';
 import { Button, Input, useToast } from '@ebda/ui';
 import { api, type SmsConsentResponse } from '@/lib/api';
 import { useLanguage, translations } from '../../../contexts/LanguageContext';
-import { useStoreUrl } from '../../../contexts/StoreContext';
+import { useStore, useStoreUrl } from '../../../contexts/StoreContext';
+import { forgetCheckoutOnSignOut } from '../../checkout/_lib/savedCheckout';
 import PasskeysCard from '../../../components/PasskeysCard';
+import ConfirmPassword from '../../../components/ConfirmPassword';
+import { useLocalePrice } from '../../../hooks/useLocalePrice';
+import { newPasswordProblem, saveErrorText } from '../save-error';
 
 interface User {
   id: string;
@@ -20,14 +24,24 @@ export default function SettingsClient() {
   const router = useRouter();
   const { t } = useLanguage();
   const storeUrl = useStoreUrl();
-  const [, setUser] = useState<User | null>(null);
+  const { store } = useStore();
+  const money = useLocalePrice();
+  // Read from the SERVER at the moment the dialog opens, whatever the store's wallet feature flag says: the erase forfeits a
+  // remaining balance either way, so the shopper must always see it.
+  const [walletBalance, setWalletBalance] = useState(0);
+  const [previewLoaded, setPreviewLoaded] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const [forfeitAck, setForfeitAck] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  // The API wants the password before a stored phone number changes.
+  const [confirming, setConfirming] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const { success: toastSuccess, error: toastError } = useToast();
+  const { success: toastSuccess, error: toastError, toasts, removeToast } = useToast();
   // SMS offers (issue 206). Null until loaded; the card renders only when the
   // store can send promotional SMS, or while consent is still active (so it
   // can always be withdrawn). A store without SMS marketing shows nothing.
@@ -70,7 +84,7 @@ export default function SettingsClient() {
       } else {
         toastError(
           t('SMS offers', translations['SMS offers']),
-          result.error?.message || t('Failed to update', 'معرفناش نحدّث')
+          saveErrorText(result.error?.code, t)
         );
       }
     } catch {
@@ -86,7 +100,7 @@ export default function SettingsClient() {
   async function fetchProfile() {
     try {
       const result = await api.getProfile();
-      if (result.success && result.data) {
+      if (result.success && result.data?.user) {
         setUser(result.data.user);
         setProfileData({
           firstName: result.data.user.firstName || '',
@@ -102,10 +116,17 @@ export default function SettingsClient() {
     }
   }
 
-  async function handleProfileSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  /** The phone field as it is stored: after a save, and when the password question ended without one. */
+  const showPhone = (u: User | null) => setProfileData(p => ({ ...p, phone: u?.phone || '' }));
+
+  /** Without an event: the repeat after the password was confirmed. */
+  async function handleProfileSubmit(e?: React.FormEvent) {
+    e?.preventDefault();
+    setConfirming(false);
     setIsSaving(true);
     setMessage(null);
+    // An older "saved" message must not read as the answer to this save.
+    toasts.forEach(x => x.type === 'success' && removeToast(x.id));
 
     try {
       const result = await api.updateProfile({
@@ -116,20 +137,27 @@ export default function SettingsClient() {
 
       if (result.success && result.data) {
         setUser(result.data.user);
+        showPhone(result.data.user);
         // The SMS-offers card shows the profile phone; re-read it.
         fetchSmsConsent();
-        setMessage({ type: 'success', text: 'Profile updated successfully!' });
+        setMessage({
+          type: 'success',
+          text: t('Profile updated successfully!', 'ملفك الشخصي اتحدّث.'),
+        });
         toastSuccess(
           t('Profile saved', 'الملف الشخصي اتحفظ'),
           t('Your profile has been updated.', 'ملفك الشخصي اتحدّث.')
         );
+      } else if (result.error?.code === 'STEP_UP_REQUIRED') {
+        setConfirming(true);
       } else {
-        const msg =
-          result.error?.message || t('Failed to update profile', 'معرفناش نحدّث الملف الشخصي');
+        if (!e) showPhone(user);
+        const msg = saveErrorText(result.error?.code, t);
         setMessage({ type: 'error', text: msg });
         toastError(t('Update failed', 'معرفناش نحدّث'), msg);
       }
     } catch {
+      if (!e) showPhone(user);
       setMessage({
         type: 'error',
         text: t(
@@ -151,38 +179,9 @@ export default function SettingsClient() {
     setIsSaving(true);
     setMessage(null);
 
-    if (passwordData.newPassword !== passwordData.confirmPassword) {
-      setMessage({ type: 'error', text: 'Passwords do not match' });
-      setIsSaving(false);
-      return;
-    }
-
-    if (passwordData.newPassword.length < 8) {
-      setMessage({ type: 'error', text: 'Password must be at least 8 characters' });
-      setIsSaving(false);
-      return;
-    }
-
-    if (!/[A-Z]/.test(passwordData.newPassword)) {
-      setMessage({ type: 'error', text: 'Password must contain at least one uppercase letter' });
-      setIsSaving(false);
-      return;
-    }
-
-    if (!/[a-z]/.test(passwordData.newPassword)) {
-      setMessage({ type: 'error', text: 'Password must contain at least one lowercase letter' });
-      setIsSaving(false);
-      return;
-    }
-
-    if (!/[0-9]/.test(passwordData.newPassword)) {
-      setMessage({ type: 'error', text: 'Password must contain at least one number' });
-      setIsSaving(false);
-      return;
-    }
-
-    if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(passwordData.newPassword)) {
-      setMessage({ type: 'error', text: 'Password must contain at least one special character' });
+    const problem = newPasswordProblem(passwordData.newPassword, passwordData.confirmPassword, t);
+    if (problem) {
+      setMessage({ type: 'error', text: problem });
       setIsSaving(false);
       return;
     }
@@ -194,14 +193,17 @@ export default function SettingsClient() {
       );
 
       if (result.success) {
-        setMessage({ type: 'success', text: 'Password updated successfully!' });
+        setMessage({
+          type: 'success',
+          text: t('Password updated successfully!', 'كلمة المرور اتحدّثت.'),
+        });
         setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
         toastSuccess(
           t('Password updated', 'كلمة المرور اتحدّثت'),
           t('Your password has been changed.', 'كلمة المرور اتغيّرت.')
         );
       } else {
-        const msg = result.error?.message || 'Failed to update password';
+        const msg = saveErrorText(result.error?.code, t);
         setMessage({ type: 'error', text: msg });
         toastError(t('Update failed', 'معرفناش نحدّث'), msg);
       }
@@ -255,6 +257,45 @@ export default function SettingsClient() {
     }
   }
 
+  /** The API answers a closure refusal with a stable code; the text is chosen here, in the shopper's language. */
+  function closeAccountError(code: string | undefined): string {
+    switch (code) {
+      case 'ACCOUNT_HAS_OPEN_ORDERS':
+        return t(
+          'You still have an order in progress. Close your account after it is delivered or cancelled.',
+          'لسه عندك طلب شغال. اقفل حسابك بعد ما يوصلك أو يتلغي.'
+        );
+      case 'ACCOUNT_HAS_OPEN_RETURN':
+        return t(
+          'You still have a return or refund in progress. Close your account once it is settled.',
+          'لسه عندك مرتجع أو استرداد شغال. اقفل حسابك بعد ما يخلص.'
+        );
+      case 'ERASURE_INCOMPLETE':
+        return t(
+          'We could not finish closing your account. It is locked and the closure will be completed within a day. Contact support if it is not.',
+          'معرفناش نكمّل قفل حسابك. الحساب اتقفل مؤقتًا وهنكمّل القفل خلال يوم. كلّم الدعم لو ماخلصش.'
+        );
+      default:
+        return t('Failed to delete account. Please try again.', 'حذف الحساب منفعش. جرّب تاني.');
+    }
+  }
+
+  /** Reads the wallet balance the closure forfeits. Fails CLOSED: until it succeeds the delete button stays disabled. */
+  function loadClosurePreview() {
+    setForfeitAck(false);
+    setPreviewLoaded(false);
+    setPreviewFailed(false);
+    setWalletBalance(0);
+    void api
+      .get<{ walletBalance: number }>('/auth/me/closure-preview')
+      .then(r => {
+        if (!r.success || typeof r.data?.walletBalance !== 'number') throw new Error('preview');
+        setWalletBalance(r.data.walletBalance);
+        setPreviewLoaded(true);
+      })
+      .catch(() => setPreviewFailed(true));
+  }
+
   async function handleDeleteAccount() {
     setIsDeleting(true);
     setMessage(null);
@@ -271,6 +312,7 @@ export default function SettingsClient() {
         if (typeof window !== 'undefined') {
           localStorage.removeItem('refreshToken');
         }
+        forgetCheckoutOnSignOut(store.id);
         toastSuccess(
           t('Account deleted', 'الحساب اتمسح'),
           t('Your account data has been anonymized.', 'بياناتك الشخصية اتشالت من الحساب.')
@@ -278,22 +320,16 @@ export default function SettingsClient() {
         // Redirect to home after account deletion
         router.push(storeUrl('/'));
       } else {
-        toastError(
-          t('Delete failed', 'فشل الحذف'),
-          result.error?.message ||
-            t('Failed to delete account. Please try again.', 'حذف الحساب منفعش. جرّب تاني.')
-        );
-        setMessage({
-          type: 'error',
-          text: result.error?.message || 'Failed to delete account. Please try again.',
-        });
+        const text = closeAccountError(result.error?.code);
+        toastError(t('Delete failed', 'فشل الحذف'), text);
+        setMessage({ type: 'error', text });
       }
     } catch {
       toastError(
         t('Delete failed', 'فشل الحذف'),
         t('Failed to delete account. Please try again.', 'حذف الحساب منفعش. جرّب تاني.')
       );
-      setMessage({ type: 'error', text: 'Failed to delete account. Please try again.' });
+      setMessage({ type: 'error', text: closeAccountError(undefined) });
     } finally {
       setIsDeleting(false);
       setShowDeleteConfirm(false);
@@ -378,6 +414,8 @@ export default function SettingsClient() {
           <Input
             label={t('Phone Number', 'رقم الموبايل')}
             type="tel"
+            inputMode="tel"
+            autoComplete="tel"
             value={profileData.phone}
             onChange={e => setProfileData({ ...profileData, phone: e.target.value })}
           />
@@ -388,6 +426,16 @@ export default function SettingsClient() {
             </Button>
           </div>
         </form>
+        {confirming && (
+          <ConfirmPassword
+            onConfirmed={() => void handleProfileSubmit()}
+            onCancel={() => {
+              setConfirming(false);
+              showPhone(user);
+            }}
+            forPhone
+          />
+        )}
       </div>
 
       {/* Password Settings */}
@@ -562,7 +610,10 @@ export default function SettingsClient() {
             </div>
             <Button
               variant="destructive"
-              onClick={() => setShowDeleteConfirm(true)}
+              onClick={() => {
+                setShowDeleteConfirm(true);
+                loadClosurePreview();
+              }}
               isLoading={isDeleting}
             >
               {t('Delete Account', 'حذف الحساب')}
@@ -584,6 +635,39 @@ export default function SettingsClient() {
                 'اسمك وبريدك الإلكتروني وتليفونك وعناوينك هيتخفوا نهائي. سجلات طلباتك القديمة (من غير بيانات شخصية) هتفضل موجودة عشان الالتزامات الضريبية حسب القانون. وهنخرّجك من حسابك على طول. الخطوة دي مالهاش رجوع.'
               )}
             </p>
+            {previewFailed && (
+              <div
+                role="alert"
+                className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-destructive/40 p-3 text-sm text-foreground"
+              >
+                <span>
+                  {t(
+                    'We could not check your wallet balance, so you cannot delete the account yet.',
+                    'معرفناش نتأكد من رصيد محفظتك، فمش هينفع تمسح الحساب دلوقتي.'
+                  )}
+                </span>
+                <Button variant="outline" onClick={loadClosurePreview}>
+                  {t('Retry', 'حاول تاني')}
+                </Button>
+              </div>
+            )}
+            {walletBalance > 0 && (
+              <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-destructive/40 p-3">
+                <input
+                  type="checkbox"
+                  checked={forfeitAck}
+                  onChange={e => setForfeitAck(e.target.checked)}
+                  disabled={isDeleting}
+                  className="mt-0.5 h-6 w-6 shrink-0 rounded border-input accent-primary focus:ring-2 focus:ring-primary"
+                />
+                <span className="text-sm text-foreground">
+                  {t(
+                    `Your remaining wallet balance of ${money(walletBalance)} will be forfeited and cannot be refunded or recovered. I understand and accept this.`,
+                    `رصيد المحفظة المتبقي ${money(walletBalance)} هيضيع ومش هيتردّ ولا هيترجّع. أنا فاهم وموافق.`
+                  )}
+                </span>
+              </label>
+            )}
             <div className="mt-6 flex items-center justify-end gap-3">
               <Button
                 variant="outline"
@@ -592,7 +676,12 @@ export default function SettingsClient() {
               >
                 {t('Cancel', 'إلغاء')}
               </Button>
-              <Button variant="destructive" onClick={handleDeleteAccount} isLoading={isDeleting}>
+              <Button
+                variant="destructive"
+                onClick={handleDeleteAccount}
+                isLoading={isDeleting}
+                disabled={!previewLoaded || (walletBalance > 0 && !forfeitAck)}
+              >
                 {t('Delete Account', 'حذف الحساب')}
               </Button>
             </div>

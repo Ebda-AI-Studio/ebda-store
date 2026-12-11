@@ -178,14 +178,31 @@ export function applyWalletEntry(
   });
 }
 
+/** What the order spent from the customer wallet at checkout and has not given back to it yet (piastres, never negative). */
+export function walletSpendLeft(db: SyncSql, storeId: string, orderId: string): number {
+  const r = db.all(
+    `SELECT COALESCE(SUM(CASE
+              WHEN type = 'order_payment' THEN -amount
+              WHEN type = 'order_payment_reversal' AND amount > 0 THEN -amount
+              WHEN type = 'refund_credit' AND substr(idempotency_key, 1, ?3) = ?4 THEN -amount
+              WHEN amount > 0 AND substr(idempotency_key, 1, 14) = 'return-credit:' THEN -amount
+              ELSE 0 END), 0) AS s
+       FROM wallet_transactions WHERE store_id = ?1 AND order_id = ?2`,
+    [storeId, orderId, RETURN_WALLET_SHARE_KEY_PREFIX.length, RETURN_WALLET_SHARE_KEY_PREFIX]
+  )[0];
+  return Math.max(0, Number(r?.s ?? 0));
+}
+
 /**
  * Put an order's checkout wallet spend back, exactly once (`WalletService.reverseOrderPayment`). Reads the original
  * `order_payment` ledger row (not orders.wallet_amount), subtracts pro-rata shares partial returns already returned,
  * and credits the rest under `order-payment-reversal:<orderId>`. `null` when there is nothing to put back.
+ * `upTo`: a return of every line that keeps the shipping gives back at most the goods' share (`planReturn`). What is then left
+ * of the spend goes back only if the order is refunded in full later, under a key of its own.
  */
 export function reverseOrderPayment(
   db: SyncSql,
-  a: { storeId: string; orderId: string; now?: number }
+  a: { storeId: string; orderId: string; upTo?: number; returnId?: string; now?: number }
 ): (WalletEntryResult & { amount: number }) | null {
   return db.transactionSync(() => {
     const spend = db.all(
@@ -193,20 +210,28 @@ export function reverseOrderPayment(
       [a.storeId, a.orderId]
     )[0];
     if (!spend || (spend.amount as number) >= 0) return null;
-    const returned = db.all(
-      `SELECT COALESCE(SUM(amount), 0) AS s FROM wallet_transactions
-       WHERE store_id = ? AND order_id = ? AND type = 'refund_credit' AND substr(idempotency_key, 1, ?) = ?`,
-      [a.storeId, a.orderId, RETURN_WALLET_SHARE_KEY_PREFIX.length, RETURN_WALLET_SHARE_KEY_PREFIX]
-    )[0].s as number;
-    const credited = db.all(
-      `SELECT COALESCE(SUM(amount), 0) AS s FROM wallet_transactions
-       WHERE store_id = ? AND order_id = ? AND idempotency_key LIKE 'return-credit:%' AND amount > 0`,
+    const earlier = db.all(
+      `SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS s FROM wallet_transactions
+       WHERE store_id = ? AND order_id = ? AND type = 'order_payment_reversal' AND amount > 0`,
       [a.storeId, a.orderId]
-    )[0].s as number;
+    )[0] as { n: number; s: number };
+    const left = walletSpendLeft(db, a.storeId, a.orderId);
     // #624: never give back more than the order's one refundable balance leaves (a card / InstaPay / cash refund of the
     // same order may already have covered part of the wallet share)
-    const planned = -(spend.amount as number) - returned - credited;
-    const remaining = Math.min(planned, refundableBalance(db, a.storeId, a.orderId).refundable);
+    const refundable = refundableBalance(db, a.storeId, a.orderId).refundable;
+    if (earlier.n > 0 && (left <= 0 || refundable <= 0)) {
+      const w = db.all(
+        'SELECT balance FROM customer_wallets WHERE store_id = ? AND customer_id = ?',
+        [a.storeId, spend.customer_id]
+      )[0];
+      return {
+        balance: (w?.balance as number | undefined) ?? 0,
+        replayed: true,
+        amount: earlier.s,
+      };
+    }
+    const planned = Math.min(left, a.upTo ?? left);
+    const remaining = Math.min(planned, refundable);
     // a trimmed give-back is recorded for review + alerted, never silent (#659 review B2)
     if (planned > 0 && remaining < planned)
       recordTrimmedCredit(db, {
@@ -223,8 +248,9 @@ export function reverseOrderPayment(
       customerId: spend.customer_id as string,
       amount: remaining,
       type: 'order_payment_reversal',
-      idempotencyKey: `order-payment-reversal:${a.orderId}`,
+      idempotencyKey: `order-payment-reversal:${a.orderId}${earlier.n > 0 ? `:${earlier.n + 1}` : ''}`,
       orderId: a.orderId,
+      returnId: a.returnId,
       now: a.now,
     });
     return { ...r, amount: remaining };
@@ -407,7 +433,9 @@ function reverseWholeOrder(
   o: OrderRow,
   now: number,
   into: RefundResult,
-  restoreInventory = true
+  restoreInventory = true,
+  settleFiscal = true,
+  walletBack: { upTo?: number; returnId?: string } = {}
 ): void {
   // arm the completion claim (applyRefundEffects), then run every reversal, then claim (claim-reversed step).
   // restoreInventory:false (a cancel whose goods are NOT going back on the shelf, MONEYB-5) is never armed, like Postgres.
@@ -421,9 +449,6 @@ function reverseWholeOrder(
       'UPDATE orders SET refund_reversed_at = NULL, updated_at = ?1 WHERE id = ?2 AND store_id = ?3',
       [now, o.id, storeId]
     );
-
-  // the fiscal document of the reversal (credit note, or the cancelled sale), in the same section
-  settleFiscalOnReversal(db, { storeId, orderId: o.id, now });
 
   const legacy = db.all(
     `SELECT id FROM inventory_history WHERE store_id = ? AND reference = ? AND type = 'adjustment' AND reason = ?`,
@@ -478,8 +503,12 @@ function reverseWholeOrder(
   }
 
   // reverse-wallet-payment
-  const w = reverseOrderPayment(db, { storeId, orderId: o.id, now });
+  const w = reverseOrderPayment(db, { storeId, orderId: o.id, ...walletBack, now });
   if (w && !w.replayed) into.walletReversed = w.amount;
+
+  // the fiscal document of the reversal (credit note, or the cancelled sale), in the same section and after the wallet
+  // give-back it has to state. A full return settles it itself, after its own money legs (`reverseOrderEffects`).
+  if (settleFiscal) settleFiscalOnReversal(db, { storeId, orderId: o.id, now });
 
   // cancel-backorders (whole order)
   into.backorderLinesCancelled = db.run(
@@ -587,16 +616,21 @@ export interface PartialLine {
 /**
  * The whole-order effects of a FULL return completed by a manual method (stock back, coupon, loyalty, wallet spend, backorders),
  * with the order status UNTOUCHED, like the `order/refunded` fanout the Postgres path sends (Ruling CF-RETURNS-1). Idempotent.
+ * The refund document is NOT issued here: the caller calls `settleFiscalOnReversal` in the same section once the store credit
+ * is written, so the document states what really went back. `walletUpTo`: the most that goes back to the wallet.
  */
 export function reverseOrderEffects(
   db: SyncSql,
-  a: { storeId: string; orderId: string; now?: number }
+  a: { storeId: string; orderId: string; walletUpTo?: number; returnId?: string; now?: number }
 ): RefundResult {
   const now = a.now ?? Date.now();
   return db.transactionSync(() => {
     const o = loadOrder(db, a.storeId, a.orderId);
     const out = emptyResult(o, 'refund', false);
-    reverseWholeOrder(db, a.storeId, o, now, out);
+    reverseWholeOrder(db, a.storeId, o, now, out, true, false, {
+      upTo: a.walletUpTo,
+      returnId: a.returnId,
+    });
     return out;
   });
 }

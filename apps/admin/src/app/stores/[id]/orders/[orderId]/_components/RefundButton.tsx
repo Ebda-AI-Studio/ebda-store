@@ -1,12 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { Modal, useToast } from '@ebda/ui';
+import { useToast } from '@ebda/ui';
+import { PortalModal } from './PortalModal';
 import { Button } from '@/components/ui/Button';
 import { apiRequest } from '../../../../../../lib/api';
 import { useT } from '@/i18n/useT';
 
 import { minorToDecimalString } from '@ebda/shared';
+import { TEXTAREA_CLASSES } from '@/components/ui/tokens';
 interface RefundButtonProps {
   storeId: string;
   orderId: string;
@@ -122,7 +124,12 @@ export function RefundButton({
         {t('button')}
       </Button>
 
-      <Modal isOpen={open} onClose={closeIfIdle} title={t('modalTitle', { orderNumber })} size="sm">
+      <PortalModal
+        isOpen={open}
+        onClose={closeIfIdle}
+        title={t('modalTitle', { orderNumber })}
+        size="sm"
+      >
         <p className="text-sm text-muted-foreground">
           {t.rich('modalBodyIntro', {
             b: chunks => <strong className="text-foreground">{chunks}</strong>,
@@ -133,7 +140,7 @@ export function RefundButton({
         <p className="mt-2 text-sm text-muted-foreground">{t('modalBodySideEffects')}</p>
 
         <div className="mt-4">
-          <label htmlFor="refund-reason" className="block text-xs font-medium text-foreground mb-1">
+          <label htmlFor="refund-reason" className="block text-sm font-medium text-foreground mb-1">
             {t('reasonLabel')}
           </label>
           <textarea
@@ -144,7 +151,7 @@ export function RefundButton({
             rows={2}
             maxLength={500}
             placeholder={t('reasonPlaceholder')}
-            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-60"
+            className={TEXTAREA_CLASSES}
           />
         </div>
 
@@ -156,7 +163,7 @@ export function RefundButton({
             {busy ? t('refundingButton') : t('refundNowButton')}
           </Button>
         </div>
-      </Modal>
+      </PortalModal>
     </>
   );
 }

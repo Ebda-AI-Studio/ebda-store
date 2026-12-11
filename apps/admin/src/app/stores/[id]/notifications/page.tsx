@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useToast } from '@ebda/ui';
@@ -15,7 +16,6 @@ import { EnableOrderAlertsButton } from '../../../../components/EnableOrderAlert
 import { BroadcastComposerCard } from './_components/BroadcastComposerCard';
 import { EventConfigTable } from './_components/EventConfigTable';
 import { NotificationsLog } from './_components/NotificationsLog';
-import { WebPushToggleCard } from './_components/WebPushToggleCard';
 import Link from 'next/link';
 import {
   DEFAULT_CONFIGS,
@@ -28,6 +28,7 @@ import {
   type NotificationConfigs,
   type NotificationLog,
   type TestStatus,
+  type WhatsAppStatus,
 } from './_components/types';
 
 const CHANNEL_NAME_KEYS: Record<ChannelKey, string> = {
@@ -50,6 +51,7 @@ export default function NotificationsPage() {
   const [loading, setLoading] = useState(true);
   const [configs, setConfigs] = useState<NotificationConfigs>(DEFAULT_CONFIGS);
   const [events, setEvents] = useState<EventConfig[]>(DEFAULT_EVENTS);
+  const [whatsapp, setWhatsapp] = useState<WhatsAppStatus>({ kind: 'loading' });
   const [logs, setLogs] = useState<NotificationLog[]>([]);
   const [logsTotal, setLogsTotal] = useState(0);
   const [logsPage, setLogsPage] = useState(1);
@@ -65,6 +67,15 @@ export default function NotificationsPage() {
     sms: 'idle',
     push_notifications: 'idle',
   });
+
+  // Typed channel credentials / toggles must survive a sidebar click / tab close only after a confirm.
+  const configsLoaded = !loading;
+  const { markClean: markSmsClean } = useInlineFormGuard(configsLoaded, configs.sms, storeId);
+  const { markClean: markPushClean } = useInlineFormGuard(
+    configsLoaded,
+    configs.push_notifications,
+    storeId
+  );
 
   // Feature flags
   const smsEnabled = isEnabled('sms');
@@ -100,6 +111,19 @@ export default function NotificationsPage() {
     if (data?.events) setEvents(mergeStoredEvents(data.events));
   }, [storeId]);
 
+  // Read-only link state (Ruling NT1-A-DEFAULT). A failed read is `error`, never "not connected".
+  const fetchWhatsApp = useCallback(async () => {
+    try {
+      const { data, error } = await apiGet<{ active: boolean }>(
+        `/api/v1/stores/${storeId}/whatsapp-link`
+      );
+      if (error || typeof data?.active !== 'boolean') setWhatsapp({ kind: 'error' });
+      else setWhatsapp({ kind: 'ready', active: data.active });
+    } catch {
+      setWhatsapp({ kind: 'error' });
+    }
+  }, [storeId]);
+
   const fetchLogs = useCallback(async () => {
     const qs = new URLSearchParams({
       limit: String(logsLimit),
@@ -117,9 +141,9 @@ export default function NotificationsPage() {
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
-    await Promise.all([fetchConfigs(), fetchEvents(), fetchLogs()]);
+    await Promise.all([fetchConfigs(), fetchEvents(), fetchLogs(), fetchWhatsApp()]);
     setLoading(false);
-  }, [fetchConfigs, fetchEvents, fetchLogs]);
+  }, [fetchConfigs, fetchEvents, fetchLogs, fetchWhatsApp]);
 
   useEffect(() => {
     fetchAll();
@@ -165,6 +189,8 @@ export default function NotificationsPage() {
         enabled,
       });
       if (!error) {
+        if (channel === 'sms') markSmsClean();
+        else markPushClean();
         toastSuccess(
           tToast('savedTitle'),
           tToast('channelSavedDescription', { channel: channelLabel(channel) })
@@ -269,6 +295,15 @@ export default function NotificationsPage() {
     <AdminLayout title={tPage('title')} subtitle={tPage('subtitle')}>
       <div className="mb-6">
         <EnableOrderAlertsButton />
+        <p className="mt-3 text-sm text-muted-foreground">
+          {tPage('newOrderEmailHint')}{' '}
+          <Link
+            href={`/stores/${storeId}/delivery?setting=delivery.new-order-email`}
+            className="inline-flex min-h-11 items-center font-medium text-primary-ink underline underline-offset-2"
+          >
+            {tPage('newOrderEmailLink')}
+          </Link>
+        </p>
       </div>
       {loading ? (
         <div className="flex items-center justify-center h-64">
@@ -283,15 +318,14 @@ export default function NotificationsPage() {
             events={events}
             smsEnabled={smsEnabled}
             pushEnabled={pushEnabled}
+            whatsapp={whatsapp}
             saving={savingEvents}
             onToggleEventChannel={toggleEventChannel}
             onSave={handleSaveEvents}
           />
 
-          {pushEnabled && <WebPushToggleCard storeId={storeId} />}
-
           {/* 2. Channel credentials: set once, then out of the way */}
-          <details className="rounded-xl border border-border bg-card p-4" open={needsChannelSetup}>
+          <details className="rounded-md border border-border bg-card p-4" open={needsChannelSetup}>
             <summary className="cursor-pointer text-sm font-semibold text-foreground">
               {tPage('channelsTitle')}
             </summary>
@@ -311,6 +345,7 @@ export default function NotificationsPage() {
 
               {pushEnabled && (
                 <PushChannelCard
+                  storeId={storeId}
                   config={configs.push_notifications}
                   saving={savingChannel === 'push_notifications'}
                   testing={testingChannel === 'push_notifications'}
@@ -325,7 +360,7 @@ export default function NotificationsPage() {
 
           {/* 3. A one-off message to every subscriber is a campaign, not a setting */}
           {pushEnabled && (
-            <details className="rounded-xl border border-border bg-card p-4">
+            <details className="rounded-md border border-border bg-card p-4">
               <summary className="cursor-pointer text-sm font-semibold text-foreground">
                 {tPage('broadcastTitle')}
               </summary>

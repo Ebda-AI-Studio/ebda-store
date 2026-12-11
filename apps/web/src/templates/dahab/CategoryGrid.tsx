@@ -35,6 +35,7 @@ export default function DahabCategoryGrid({
   return (
     <div className={DAHAB_CONTAINER}>
       <DahabSectionHeading
+        sectionType="category-grid"
         title={pick(isRtl, title, titleAr)}
         subtitle={pick(isRtl, subtitle, subtitleAr) || undefined}
         actionLabel={seeAllHref ? t('All collections', 'كل المجموعات') : undefined}
@@ -70,6 +71,7 @@ export function DahabCategoryStrip({
   return (
     <div className={DAHAB_CONTAINER}>
       <DahabSectionHeading
+        sectionType="category-grid"
         title={pick(isRtl, title, titleAr)}
         actionLabel={seeAllHref ? t('All collections', 'كل المجموعات') : undefined}
         actionHref={seeAllHref}

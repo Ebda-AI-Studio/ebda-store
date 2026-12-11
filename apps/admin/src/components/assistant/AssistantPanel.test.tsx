@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import axe from 'axe-core';
 
 const api = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn() }));
@@ -194,6 +194,71 @@ describe('AssistantPanel (Store admin)', () => {
     expect(screen.queryByText('thinking')).toBeNull();
   });
 
+  it('shows progress while it waits: the step changes with the seconds, and the wait never looks frozen', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api.apiGet.mockResolvedValue({ data: { items: [] } });
+      api.apiPost.mockReturnValue(new Promise(() => undefined));
+      mount();
+      ask();
+      expect(await screen.findByText('thinking')).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3100);
+      });
+      expect(screen.getByText('reading')).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4000);
+      });
+      expect(screen.getByText('writing')).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(screen.getByText('slow')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows no raw markdown markers: not in a new answer and not in the same answer read back from the history', async () => {
+    // routed by address like the real server: the history gets its turns, the recent-changes list gets ITS own shape (a history row there has no appliedAt)
+    api.apiGet.mockImplementation(async (url: string) =>
+      url.endsWith('/applied')
+        ? { data: { items: [], now: Date.now() } }
+        : {
+            data: {
+              items: [
+                { id: 'h1', role: 'assistant', text: 'افتح **الكوبونات** واضغط `حفظ`.', at: 1 },
+              ],
+            },
+          }
+    );
+    api.apiPost.mockResolvedValue(
+      reply({ segments: [{ kind: 'text', text: '1. Open **Coupons** then `Save`.\n## Done' }] })
+    );
+    const { container } = mount();
+    await screen.findByText(/افتح الكوبونات واضغط حفظ/);
+    ask();
+    await screen.findByText(/Open Coupons then Save/);
+    expect(container.textContent).not.toContain('**');
+    expect(container.textContent).not.toContain('`');
+    expect(container.textContent).not.toContain('##');
+  });
+
+  it('shows a price without the asterisks the model put around it (live 2026-12-07: "**60 EGP**")', async () => {
+    api.apiGet.mockResolvedValue({ data: { items: [] } });
+    api.apiPost.mockResolvedValue(
+      reply({
+        segments: [
+          { kind: 'text', text: 'Shipping to Cairo is **60 EGP**; free from **5,000 EGP**.' },
+        ],
+      })
+    );
+    const { container } = mount();
+    ask();
+    await screen.findByText(/Shipping to Cairo is 60 EGP; free from 5,000 EGP\./);
+    expect(container.textContent).not.toContain('*');
+  });
+
   it('an off answer tells the owner and withdraws the panel', async () => {
     api.apiGet.mockResolvedValue({ data: { items: [] } });
     api.apiPost.mockResolvedValue(reply({ status: 'off', segments: [] }));
@@ -235,7 +300,134 @@ describe('AssistantPanel (Store admin)', () => {
   });
 });
 
+describe('AssistantPanel: my recent changes survive a reload and a new chat', () => {
+  const recentItem = {
+    appliedId: 'a1',
+    appliedAt: Date.now() - 3_600_000,
+    undoUntil: Date.now() + 23 * 3_600_000,
+    summary: { ar: 'هعدّل السعر.', en: 'Update the price.' },
+    rows: [{ label: { ar: 'السعر', en: 'Price' }, before: '600 EGP', after: '650 EGP' }],
+  };
+  const serve = () =>
+    api.apiGet.mockImplementation(async (url: string) =>
+      url.endsWith('/applied')
+        ? { data: { items: [recentItem], now: Date.now() } }
+        : { data: { items: [] } }
+    );
+
+  it('a fresh mount (after a reload, no chat history) lists the change with its Undo, and Undo posts for that change', async () => {
+    serve();
+    api.apiPost.mockResolvedValue({ data: { status: 'undone' } });
+    mount();
+    const item = await screen.findByTestId('recent-change');
+    expect(item.textContent).toContain('650 EGP');
+    expect(api.apiGet).toHaveBeenCalledWith('/api/v1/stores/s1/assistant/applied');
+    fireEvent.click(screen.getByRole('button', { name: 'recent.undo' }));
+    await waitFor(() =>
+      expect(api.apiPost).toHaveBeenCalledWith('/api/v1/stores/s1/assistant/applied/a1/undo', {
+        locale: 'ar',
+      })
+    );
+  });
+  it('a new chat keeps the list', async () => {
+    serve();
+    api.apiPost.mockResolvedValue(reply());
+    mount();
+    await screen.findByTestId('recent-change');
+    ask();
+    await screen.findByText('الدومين');
+    // the answer gets the room: the list is folded to its title
+    expect(screen.queryByTestId('recent-change')).toBeNull();
+    expect(screen.getByTestId('recent-changes')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'newChat' }));
+    expect(screen.getByTestId('recent-change')).toBeTruthy();
+  });
+  describe('a card that waited when the page was refreshed', () => {
+    const history = () =>
+      api.apiGet.mockImplementation(async (url: string) =>
+        url.endsWith('/applied')
+          ? { data: { items: [], now: Date.now() } }
+          : { data: { items: [{ id: 'x', role: 'assistant', text: 'راجع الكارت', at: 1 }] } }
+      );
+    const card = {
+      previewId: 'p1',
+      approvalId: 'ap1',
+      summary: { ar: 'خصم', en: 'Discount' },
+      rows: [],
+      policy: 'confirm',
+      reasons: [],
+      undo: 'reversible',
+    };
+    const withCard = reply({
+      previews: [card],
+      approvals: [{ approvalId: 'ap1', token: 'tok-1' }],
+    });
+    const reload = async () => {
+      cleanup();
+      mount();
+      await screen.findByText('راجع الكارت');
+    };
+    it('the chat says that it is gone, until the next question; its token is never stored', async () => {
+      history();
+      api.apiPost.mockResolvedValue(withCard);
+      mount();
+      ask();
+      await screen.findByTestId('confirm-card');
+      expect(JSON.stringify({ ...sessionStorage })).not.toContain('tok-1');
+      await reload();
+      expect(screen.getByText('confirm.noToken')).toBeTruthy();
+      ask();
+      await waitFor(() => expect(screen.queryByText('confirm.noToken')).toBeNull());
+    });
+    it('a card that was answered with "no" leaves no such note', async () => {
+      history();
+      api.apiPost.mockResolvedValueOnce(withCard);
+      api.apiPost.mockResolvedValueOnce({ data: { status: 'rejected' } });
+      mount();
+      ask();
+      fireEvent.click(await screen.findByRole('button', { name: 'confirm.no' }));
+      await screen.findByText('confirm.rejected');
+      await reload();
+      expect(screen.queryByText('confirm.noToken')).toBeNull();
+    });
+  });
+  it('no changes, no section', async () => {
+    api.apiGet.mockResolvedValue({ data: { items: [], now: Date.now() } });
+    mount();
+    await waitFor(() =>
+      expect(api.apiGet).toHaveBeenCalledWith('/api/v1/stores/s1/assistant/applied')
+    );
+    expect(screen.queryByTestId('recent-changes')).toBeNull();
+  });
+});
+
 describe('AssistantDock', () => {
+  it('the button is only ever in the top bar: none before the bar, in it once it mounts, in the new one when it is replaced', async () => {
+    api.apiGet.mockResolvedValue({ data: { enabled: true } });
+    const page = (bar: string | null) => (
+      <>
+        <AssistantDock storeId="s1" />
+        {bar && (
+          <header key={bar} data-testid={bar}>
+            <div id="assistant-launcher-slot" />
+          </header>
+        )}
+      </>
+    );
+    const button = () => document.querySelectorAll('#assistant-launcher');
+    const { rerender } = render(page(null));
+    await waitFor(() => expect(api.apiGet).toHaveBeenCalled());
+    await act(async () => {});
+    expect(button()).toHaveLength(0);
+    for (const bar of ['first-bar', 'second-bar']) {
+      rerender(page(bar));
+      await waitFor(() => expect(button()).toHaveLength(1));
+      expect(screen.getByTestId(bar).contains(button()[0])).toBe(true);
+    }
+    rerender(page(null));
+    await waitFor(() => expect(button()).toHaveLength(0));
+  });
+
   it('renders nothing when the server says the assistant is off (or the status fails); shows the launcher when on; Ctrl/Cmd+J toggles', async () => {
     api.apiGet.mockResolvedValueOnce({ data: { enabled: false } });
     const off = render(<AssistantDock storeId="s1" />);
@@ -252,13 +444,19 @@ describe('AssistantDock', () => {
     api.apiGet.mockImplementation(async (url: string) =>
       url.endsWith('/status') ? { data: { enabled: true } } : { data: { items: [] } }
     );
-    render(<AssistantDock storeId="s1" />);
+    render(
+      <>
+        <div id="assistant-launcher-slot" />
+        <AssistantDock storeId="s1" />
+      </>
+    );
     const launcher = await screen.findByRole('button', { name: 'title' });
     expect(screen.queryByTestId('assistant-panel')).toBeNull();
     fireEvent.click(launcher);
     expect(await screen.findByTestId('assistant-panel')).toBeTruthy();
     fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
     await waitFor(() => expect(screen.queryByTestId('assistant-panel')).toBeNull());
+    expect(document.activeElement).toBe(launcher);
     fireEvent.keyDown(window, { key: 'j', metaKey: true });
     expect(await screen.findByTestId('assistant-panel')).toBeTruthy();
   });

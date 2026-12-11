@@ -4,12 +4,14 @@ import { useEffect, useState } from 'react';
 import { useToast } from '@ebda/ui';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPut } from '../../../../../lib/api';
+import { Toggle } from '../../../../../components/Toggle';
 
 /**
  * "Browser notifications for customers" switch. It used to sit in the branding theme tab, far from everything else
  * about notifications (UX:B-1); it still lives in `theme.storefrontWebPushEnabled`, so only that one key is sent.
+ * `bare` drops the frame: PushChannelCard shows it inside its own block, so the page has ONE push block, not two.
  */
-export function WebPushToggleCard({ storeId }: { storeId: string }) {
+export function WebPushToggleCard({ storeId, bare = false }: { storeId: string; bare?: boolean }) {
   const t = useT('notifications.webPush');
   const { success, error } = useToast();
   const [enabled, setEnabled] = useState<boolean | null>(null);
@@ -45,24 +47,37 @@ export function WebPushToggleCard({ storeId }: { storeId: string }) {
   }
 
   return (
-    <label className="flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-xl border border-border bg-card p-4">
-      <span className="min-w-0 flex-1">
+    <div
+      className={`flex min-h-11 items-center justify-between gap-4 ${
+        bare ? 'py-1' : 'rounded-md border border-border bg-card p-4'
+      }`}
+    >
+      {/* The text is a bigger tap area for the same switch (the switch itself is the labelled control). */}
+      <div
+        className="min-w-0 flex-1 cursor-pointer"
+        onClick={() => {
+          if (!busy) void onChange(!enabled);
+        }}
+      >
         <span
+          id="webpush-title"
           data-setting-id="branding.web-push"
           className="block text-sm font-semibold text-foreground"
         >
           {t('title')}
         </span>
-        <span className="mt-0.5 block text-xs text-muted-foreground">{t('hint')}</span>
-      </span>
-      <input
-        type="checkbox"
-        role="switch"
+        <span id="webpush-hint" className="mt-0.5 block text-xs text-muted-foreground">
+          {t('hint')}
+        </span>
+      </div>
+      <Toggle
+        id="webpush-switch"
         checked={enabled}
         disabled={busy}
-        onChange={e => void onChange(e.target.checked)}
-        className="h-5 w-9 cursor-pointer accent-primary"
+        onChange={val => void onChange(val)}
+        aria-labelledby="webpush-title"
+        aria-describedby="webpush-hint"
       />
-    </label>
+    </div>
   );
 }

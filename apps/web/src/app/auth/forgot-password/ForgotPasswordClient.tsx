@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuthFormSubmit } from '../../../hooks/useAuthFormSubmit';
 import Link from '../../../components/StoreLink';
 import { Button, Input } from '@ebda/ui';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { api } from '@/lib/api';
 import { MinimalChrome } from '../../../components';
 import { useStoreUrl, useStore } from '../../../contexts/StoreContext';
@@ -88,7 +89,7 @@ export default function ForgotPasswordClient() {
 
             <Link
               href={storeUrl('/auth/login')}
-              className="inline-block text-sm text-primary hover:underline"
+              className="inline-flex min-h-11 items-center text-sm text-primary hover:underline"
             >
               &larr; {t('Back to sign in', 'العودة لتسجيل الدخول')}
             </Link>
@@ -123,7 +124,7 @@ export default function ForgotPasswordClient() {
               </div>
             )}
 
-            <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
+            <ReadyForm ref={formRef} onSubmit={handleSubmit} className="space-y-6">
               <Input
                 label={t('Email address', 'البريد الإلكتروني')}
                 type="email"
@@ -137,13 +138,13 @@ export default function ForgotPasswordClient() {
               <Button type="submit" className="w-full" size="lg" isLoading={isLoading}>
                 {t('Send reset link', 'إرسال رابط إعادة التعيين')}
               </Button>
-            </form>
+            </ReadyForm>
           </div>
 
           <p className="text-center text-sm">
             <Link
               href={storeUrl('/auth/login')}
-              className="text-primary underline underline-offset-2"
+              className="inline-flex min-h-11 items-center text-primary underline underline-offset-2"
             >
               &larr; {t('Back to sign in', 'العودة لتسجيل الدخول')}
             </Link>
