@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { isExternalScriptEvent, tagExternalScriptEvent } from '../utils/sentry-external-script-tag';
+import {
+  EXTERNAL_SCRIPT_TAG,
+  EXTERNAL_SCRIPT_TAG_VALUE,
+  isExternalScriptEvent,
+  tagExternalScriptEvent,
+} from '../utils/sentry-external-script-tag';
+import { scrubSentryEvent } from '../utils/sentry-url-scrub';
 
 const event = (filenames: Array<string | undefined>, tags?: Record<string, unknown>) => ({
   exception: {
@@ -46,5 +52,15 @@ describe('tagExternalScriptEvent', () => {
       tags: { [EXTERNAL_SCRIPT_TAG]: EXTERNAL_SCRIPT_TAG_VALUE },
     });
     expect(out.exception.values[0].stacktrace.frames).toHaveLength(2);
+  });
+
+  it('the tag survives scrubSentryEvent, in the beforeSend order the apps use', () => {
+    const out = scrubSentryEvent(
+      tagExternalScriptEvent(event(['<anonymous>'], { area: 'products' }))
+    );
+    expect(out.tags).toMatchObject({
+      area: 'products',
+      [EXTERNAL_SCRIPT_TAG]: EXTERNAL_SCRIPT_TAG_VALUE,
+    });
   });
 });
