@@ -14,8 +14,11 @@
  * on purpose (issue 2008: provenance unknown).
  *
  * Narrow on purpose: one frame in a shipped chunk, a page path, or a frame
- * with no filename keeps the event untagged, so an error of ours can never
- * carry the tag.
+ * with no filename keeps the event untagged.
+ *
+ * The tag is a hint, not proof: code our page itself runs from a string (a
+ * third-party loader using `eval`/`new Function`) also shows as `<anonymous>`.
+ * Don't mute alerts on this tag alone.
  */
 
 interface FrameLike {
