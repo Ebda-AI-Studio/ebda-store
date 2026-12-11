@@ -28,7 +28,7 @@ import type {
   CardBadge,
 } from '../looks/types';
 import { getLook } from '../looks/registry';
-import { resolveLookFonts } from '../looks/fonts';
+import { latinBodyFace, resolveLookFonts } from '../looks/fonts';
 import { mockCssVars } from '../looks/mock-tokens';
 import { mapRetiredTemplate } from '../templates/legacy-skin-map';
 
@@ -1043,6 +1043,13 @@ export function lookCssVars(
   // Same value under a name no skin rule redefines (dahab sets --font-display on <body>).
   v['--look-font-display'] = v['--font-display'];
   v['--font-body'] = `"${body}", var(--font-arabic), var(--font-sans)`;
+  // A Latin page paints body copy in the look's face only when that face is a Latin one; an
+  // Arabic-first body face (IBM Plex Sans Arabic and friends) would paint the Latin text itself and
+  // pull its Latin subsets down for it. `globals.css` applies this under html[lang='en'].
+  const bodyLatin = latinBodyFace(body);
+  v['--font-body-latin'] = bodyLatin
+    ? `"${bodyLatin}", var(--font-sans)`
+    : 'var(--font-sans), system-ui, sans-serif';
   v['--font-latin'] = `"${latin}", var(--font-sans)`;
   if (theme.density) v['--space-unit'] = LOOK_SPACE_UNIT[theme.density];
   if (theme.imageRatio) v['--image-ratio'] = theme.imageRatio.replace('/', ' / ');
