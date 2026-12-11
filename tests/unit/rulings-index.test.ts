@@ -61,8 +61,22 @@ describe('docs index (docs/README.md)', () => {
       .trim()
       .split('\n')
       .filter(f => /\.(md|html|json|yaml)$/.test(f))
-      .filter(f => !f.startsWith('docs/rulings/') && f !== 'docs/README.md');
+      .filter(f => !f.startsWith('docs/rulings/') && f !== 'docs/README.md')
+      // plans are indexed by the folder (PLANS-INDEX-1): only plans/README.md is listed by hand
+      .filter(f => !f.startsWith('docs/plans/') || f === 'docs/plans/README.md');
     expect(tracked.filter(f => !readme.includes(`(${f.slice(5)})`))).toEqual([]);
+  });
+  it('plans are indexed by their folder: every plan has a # heading and no plan line is in docs/README.md', () => {
+    const plans = execSync('git ls-files docs/plans', { cwd: ROOT, encoding: 'utf8' })
+      .trim()
+      .split('\n')
+      .filter(f => f.endsWith('.md') && f !== 'docs/plans/README.md');
+    const noHeading = plans.filter(
+      f => !/^# \S/.test(readFileSync(path.join(ROOT, f), 'utf8').split('\n')[0] ?? '')
+    );
+    expect(noHeading).toEqual([]);
+    expect(readme.split('\n').filter(l => /^- \[plans\/(?!README)/.test(l))).toEqual([]);
+    expect(readme).toContain('(plans/README.md)');
   });
   it('every link in the docs index resolves', () => {
     const missing = [...readme.matchAll(/\]\(([^)#]+)\)/g)]

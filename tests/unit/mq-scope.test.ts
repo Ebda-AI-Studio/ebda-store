@@ -107,30 +107,96 @@ describe('CI-CAPACITY-1: the marketing dry-run only runs for a group that can mo
     expect(marketing(['apps/api/src/a.ts'], ['ci:full'])).toBe(true);
     expect(marketing([])).toBe(true);
   });
-  it('the gate accepts a skipped worker-dry-run only when marketing=false, and never a failed one', () => {
+  it('the gate accepts a skipped worker-dry-run only when marketing, web AND admin are all false, and never a failed one', () => {
     const ids = ['guards', 'worker-dry-run', 'security'];
     const n = (dry: string) =>
       Object.fromEntries(ids.map(i => [i, { result: i === 'worker-dry-run' ? dry : 'success' }]));
-    expect(verdict('merge_group', n('skipped'), { heavy: 'true', marketing: 'false' }).ok).toBe(
-      true
-    );
-    expect(verdict('merge_group', n('skipped'), { heavy: 'true', marketing: 'true' }).ok).toBe(
-      false
-    );
+    const none = { heavy: 'true', marketing: 'false', web: 'false', admin: 'false' };
+    expect(verdict('merge_group', n('skipped'), none).ok).toBe(true);
+    expect(verdict('merge_group', n('skipped'), { ...none, marketing: 'true' }).ok).toBe(false);
+    expect(verdict('merge_group', n('skipped'), { ...none, web: 'true' }).ok).toBe(false);
+    expect(verdict('merge_group', n('skipped'), { ...none, admin: 'true' }).ok).toBe(false);
     expect(verdict('merge_group', n('skipped'), { heavy: 'true' }).ok).toBe(false);
-    expect(verdict('merge_group', n('failure'), { heavy: 'true', marketing: 'false' }).ok).toBe(
-      false
+    expect(verdict('merge_group', n('skipped'), { heavy: 'true', marketing: 'false' }).ok).toBe(
+      false // web / admin outputs missing: fails closed
     );
-    expect(verdict('merge_group', n('cancelled'), { heavy: 'true', marketing: 'false' }).ok).toBe(
-      false
-    );
+    expect(verdict('merge_group', n('failure'), none).ok).toBe(false);
+    expect(verdict('merge_group', n('cancelled'), none).ok).toBe(false);
   });
   it('ci.yml: the dry-run waits on the scope output for a merge group only, and tested-tree exports it', () => {
     const ci = readFileSync(path.resolve(__dirname, '../../.github/workflows/ci.yml'), 'utf8');
     expect(ci).toContain('marketing: ${{ steps.scope.outputs.marketing }}');
     expect(ci).toContain(
-      "(github.event_name != 'merge_group' || needs.tested-tree.outputs.marketing != 'false')"
+      "(github.event_name != 'merge_group' || needs.tested-tree.outputs.dry_run_apps != '[]')"
     );
+  });
+});
+
+describe('MQ-WEB-DRYRUN-1: the merge group dry-runs web / admin from its own diff', () => {
+  const ci = readFileSync(path.resolve(__dirname, '../../.github/workflows/ci.yml'), 'utf8');
+  const apps = (files: string[], labels: string[] = []) =>
+    decideScope({ files, labels }).dryRunApps;
+
+  // A synthetic merge-group diff: two PRs that each touch one storefront file, plus an unrelated api file.
+  it('selects web for a synthetic merge-group diff that touches apps/web (dry run of the selection logic)', () => {
+    const diff = ['apps/web/src/app/page.tsx', 'apps/api/src/routes/a.ts', 'docs/x.md'];
+    expect(apps(diff)).toEqual(['web']);
+    expect(decideScope({ files: diff })).toMatchObject({ web: true, admin: false });
+  });
+  it('selects admin for apps/admin and both for a shared package that both import', () => {
+    expect(apps(['apps/admin/src/app/page.tsx'])).toEqual(['admin']);
+    expect(apps(['packages/ui/src/button.tsx'])).toEqual(expect.arrayContaining(['web', 'admin']));
+    expect(apps(['packages/shared/src/a.ts'])).toEqual(['marketing', 'web', 'admin']);
+  });
+  it.each([
+    'scripts/ci/worker-startup-budget.mjs',
+    'scripts/ci/worker-startup-budget-web.json',
+    'scripts/ci/worker-startup-budget-admin.json',
+    'scripts/ci/esbuild-utf8.cjs',
+    'scripts/cf-build.sh',
+    '.github/workflows/ci.yml',
+  ])('budget / generator / workflow file %s selects web and admin', f => {
+    expect(apps(['apps/api/src/a.ts', f])).toEqual(expect.arrayContaining(['web', 'admin']));
+  });
+  it('an api-only or docs-only group selects neither web nor admin (the scope stays cheap)', () => {
+    expect(apps(['apps/api/src/routes/a.ts'])).toEqual([]);
+    expect(apps(['docs/a.md'])).toEqual([]);
+    expect(apps(['apps/marketing/src/a.ts'])).toEqual(['marketing']);
+  });
+  it('fails closed: the ci:full label and an empty diff select every app', () => {
+    expect(apps(['apps/api/src/a.ts'], ['ci:full'])).toEqual(['marketing', 'web', 'admin']);
+    expect(apps([])).toEqual(['marketing', 'web', 'admin']);
+  });
+  it('GUARD: ci.yml feeds the merge-group matrix from mq-scope and tested-tree exports web, admin and dry_run_apps (fails if web is dropped)', () => {
+    expect(ci).toContain('dry_run_apps: ${{ steps.scope.outputs.dry_run_apps }}');
+    expect(ci).toContain('web: ${{ steps.scope.outputs.web }}');
+    expect(ci).toContain('admin: ${{ steps.scope.outputs.admin }}');
+    expect(ci).toContain(
+      "(github.event_name == 'merge_group' && needs.tested-tree.outputs.dry_run_apps || '[\"marketing\"]')"
+    );
+    // the same budget steps that gate a pull request gate a merge group, relative to main
+    for (const app of ['web', 'admin'])
+      expect(ci).toMatch(
+        new RegExp(
+          `\\[ "\\$\\{\\{ github\\.event_name \\}\\}" = "merge_group" \\]; then\\n\\s+node scripts/ci/worker-startup-budget\\.mjs --app ${app} --runs 5 --baseline-ref origin/main`
+        )
+      );
+    // main push also measures both
+    expect(ci).toContain('[{"app":"web"},{"app":"admin"}]');
+  });
+  it('GUARD: the gate needs the dry-run job, so a failed web / admin leg fails the Merge queue gate', () => {
+    expect(ci).toMatch(/\n {2}merge-queue-gate:[\s\S]*?\n {8}worker-dry-run,/);
+    const ids = ['guards', 'worker-dry-run'];
+    const n = (dry: string) =>
+      Object.fromEntries(ids.map(i => [i, { result: i === 'worker-dry-run' ? dry : 'success' }]));
+    expect(
+      verdict('merge_group', n('failure'), {
+        heavy: 'true',
+        marketing: 'true',
+        web: 'true',
+        admin: 'false',
+      }).ok
+    ).toBe(false);
   });
 });
 

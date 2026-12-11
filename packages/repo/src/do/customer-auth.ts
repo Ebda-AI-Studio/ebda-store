@@ -1,4 +1,6 @@
+import { likeTerm } from '../../../shared/src/search/like-term';
 import type { SyncSql } from './sync-sql';
+import { ERASURE_LEDGER_DDL } from './erase-shopper';
 
 /**
  * Storefront CUSTOMER authentication on the StoreDO (NEON-ZERO-1 N-9, Ruling NZ-A3). One DO = one store, so every row here
@@ -147,6 +149,20 @@ const userById = (db: SyncSql, id: string): Row | undefined =>
 const str = (v: unknown, max = 256): string | null =>
   typeof v === 'string' && v.length > 0 && v.length <= max ? v : null;
 
+/**
+ * Store the language of the page a person signed in on. Only for a completed sign-in: a request that proves nothing (forgotten
+ * password, the link again) must never change what is stored for an address. Anything but 'ar' / 'en' changes nothing.
+ */
+function rememberLanguage(db: SyncSql, userId: string, page: unknown, now: number): void {
+  if (page !== 'ar' && page !== 'en') return;
+  db.run(`UPDATE _cauth_users SET language = ?, updated_at = ? WHERE id = ? AND language <> ?`, [
+    page,
+    now,
+    userId,
+    page,
+  ]);
+}
+
 /** Revoke every live refresh row of a user. Returns the count. */
 function revokeLive(db: SyncSql, userId: string, reason: string, now: number): number {
   return db.run(
@@ -220,7 +236,15 @@ export function register(
   });
 }
 
-/** Redeem an email-verification token: single use, expiring. */
+/**
+ * Redeem an email-verification token: single use, expiring, and IDEMPOTENT for the account it verified.
+ *
+ * A redeemed token presented again (the link opened twice, an in-app browser handing off to Safari, a mail client preview that
+ * runs the page's script first) answers `already: true` while it is unexpired and its account is verified, never TOKEN_INVALID:
+ * an "Invalid link" page for an account that IS verified sent a real shopper to resend (STORE-QA, 2026-12-01). It signs nobody
+ * in (this op issues no session) and says nothing an unknown or expired token could learn: those keep TOKEN_INVALID /
+ * TOKEN_EXPIRED.
+ */
 export function verifyEmail(
   db: SyncSql,
   a: { tokenHash: string },
@@ -232,12 +256,15 @@ export function verifyEmail(
   return db.transactionSync(() => {
     const t = one(
       db,
-      `SELECT id, user_id, expires_at FROM _cauth_tokens WHERE token = ? AND type = 'email' AND used_at IS NULL`,
+      `SELECT id, user_id, expires_at, used_at FROM _cauth_tokens WHERE token = ? AND type = 'email'`,
       [a.tokenHash]
     );
     if (!t) return no('TOKEN_INVALID', 400, 'Invalid verification token');
     const u = userById(db, t.user_id as string);
     if (!u) return no('TOKEN_INVALID', 400, 'Invalid verification token');
+    // a redeemed token only ever confirms an account it verified; one whose account is no longer verified is dead
+    if (t.used_at !== null && !bool(u.email_verified))
+      return no('TOKEN_INVALID', 400, 'Invalid verification token');
     if (Number(t.expires_at) < now) {
       db.run(`DELETE FROM _cauth_tokens WHERE id = ?`, [t.id]);
       // the delete must commit even though the answer is a refusal: this function returns, it does not throw
@@ -350,13 +377,13 @@ export function credentialById(
  */
 export function loginSucceeded(
   db: SyncSql,
-  a: { id: string; hash: string; tokenVersion: number },
+  a: { id: string; hash: string; tokenVersion: number; language?: string },
   now = Date.now()
 ): Res<{ user: CustomerPublic; mfa: boolean }> {
   return db.transactionSync(() => {
     const r = one(
       db,
-      `SELECT password_hash, token_version, deleted_at, mfa_enabled, mfa_secret FROM _cauth_users WHERE id = ?`,
+      `SELECT password_hash, token_version, deleted_at, status, email_verified, mfa_enabled, mfa_secret FROM _cauth_users WHERE id = ?`,
       [a.id]
     );
     if (
@@ -367,7 +394,11 @@ export function loginSucceeded(
     )
       return no('INVALID_CREDENTIALS', 401, 'Invalid email or password');
     db.run(`UPDATE _cauth_users SET last_login_at = ? WHERE id = ?`, [now, a.id]);
-    return ok({ user: toPublic(userById(db, a.id)!), mfa: bool(r.mfa_enabled) && !!r.mfa_secret });
+    const mfa = bool(r.mfa_enabled) && !!r.mfa_secret;
+    // the caller still refuses a suspended or unconfirmed account and one with TOTP on: no sign-in, nothing stored
+    if (r.status === 'active' && bool(r.email_verified) && !mfa)
+      rememberLanguage(db, a.id, a.language, now);
+    return ok({ user: toPublic(userById(db, a.id)!), mfa });
   });
 }
 
@@ -584,12 +615,13 @@ export function search(db: SyncSql, a: { q: string; limit?: number }): Res<Custo
     .slice(0, 100);
   if (q.length < 3) return ok([]);
   const limit = Math.min(Math.max(1, (a.limit ?? 10) | 0), 25);
-  const like = `%${q.replace(/[\\%_]/g, m => `\\${m}`)}%`;
+  const byEmail = likeTerm('lower(email)', 'contains', q);
+  const byPhone = likeTerm("coalesce(phone, '')", 'contains', q);
   return ok(
     db
       .all(
-        `SELECT ${PUBLIC_COLS} FROM _cauth_users WHERE deleted_at IS NULL AND (email = ? OR lower(email) LIKE ? ESCAPE '\\' OR coalesce(phone, '') LIKE ? ESCAPE '\\') ORDER BY created_at DESC LIMIT ?`,
-        [q, like, like, limit]
+        `SELECT ${PUBLIC_COLS} FROM _cauth_users WHERE deleted_at IS NULL AND (email = ? OR ${byEmail.sql} OR ${byPhone.sql}) ORDER BY created_at DESC LIMIT ?`,
+        [q, ...byEmail.params, ...byPhone.params, limit]
       )
       .map(toPublic)
   );
@@ -630,6 +662,61 @@ export function expiredDeleted(db: SyncSql, a: { before: number; limit: number }
       )
       .map(r => r.id as string)
   );
+}
+
+// ---- stuck closures: the identity half of a shopper erasure that did not land -------------------------------------------------
+/** A ledger row younger than this may belong to a closure still in flight; the sweep leaves it alone. */
+const PENDING_ERASURE_MIN_AGE_MS = 10 * 60 * 1000;
+const ERASURE_RETRY_DDL = `CREATE TABLE IF NOT EXISTS erasure_retry (
+  user_id TEXT PRIMARY KEY, tries INTEGER NOT NULL, next_at INTEGER NOT NULL)`;
+
+/**
+ * Accounts whose store half is erased (a ledger row exists) but whose sign-in record is not (`erased_at` NULL), and whose retry
+ * backoff has elapsed. The sweep re-runs the whole erasure for each (idempotent), locking any still-active one first. Ids, try count, status only.
+ */
+export function pendingErasures(
+  db: SyncSql,
+  a: { limit: number },
+  now = Date.now()
+): Res<Array<{ userId: string; tries: number; status: string }>> {
+  db.run(ERASURE_LEDGER_DDL, []);
+  db.run(ERASURE_RETRY_DDL, []);
+  return ok(
+    db
+      .all(
+        `SELECT u.id AS id, COALESCE(r.tries, 0) AS tries, u.status AS status
+           FROM erasure_ledger l JOIN _cauth_users u ON u.id = l.user_id
+           LEFT JOIN erasure_retry r ON r.user_id = u.id
+          WHERE u.erased_at IS NULL AND l.created_at < ? AND COALESCE(r.next_at, 0) <= ?
+          LIMIT ?`,
+        [now - PENDING_ERASURE_MIN_AGE_MS, now, Math.min(Math.max(1, a.limit | 0), 500)]
+      )
+      .map(r => ({ userId: r.id as string, tries: Number(r.tries), status: String(r.status) }))
+  );
+}
+
+/** Record one sweep attempt: success clears the row, failure counts a try and doubles the wait (1h, 2h, 4h ... capped at 24h). */
+export function noteErasureRetry(
+  db: SyncSql,
+  a: { userId: string; ok: boolean },
+  now = Date.now()
+): Res<{ tries: number }> {
+  db.run(ERASURE_RETRY_DDL, []);
+  if (a.ok) {
+    db.run('DELETE FROM erasure_retry WHERE user_id = ?', [a.userId]);
+    return ok({ tries: 0 });
+  }
+  const prev = Number(
+    db.all('SELECT tries FROM erasure_retry WHERE user_id = ?', [a.userId])[0]?.tries ?? 0
+  );
+  const tries = prev + 1;
+  const wait = Math.min(24 * 3_600_000, 3_600_000 * 2 ** (tries - 1));
+  db.run(
+    `INSERT INTO erasure_retry (user_id, tries, next_at) VALUES (?, ?, ?)
+       ON CONFLICT (user_id) DO UPDATE SET tries = excluded.tries, next_at = excluded.next_at`,
+    [a.userId, tries, now + wait]
+  );
+  return ok({ tries });
 }
 
 export function updateProfile(
@@ -971,15 +1058,19 @@ export function passkeyLookup(
 /** Advance the sign count by compare-and-set: two racing assertions cannot both advance it. */
 export function passkeyTouch(
   db: SyncSql,
-  a: { id: string; userId: string; counter: number; backedUp: boolean },
+  a: { id: string; userId: string; counter: number; backedUp: boolean; language?: string },
   now = Date.now()
 ): Res<{ touched: boolean }> {
-  const n = db.run(
-    `UPDATE _cauth_passkeys SET counter = ?, last_used_at = ?, backed_up = ?
+  return db.transactionSync(() => {
+    const n = db.run(
+      `UPDATE _cauth_passkeys SET counter = ?, last_used_at = ?, backed_up = ?
        WHERE id = ? AND user_id = ? AND (? = 0 OR counter < ?)`,
-    [a.counter, now, a.backedUp ? 1 : 0, a.id, a.userId, a.counter, a.counter]
-  ).changes;
-  return ok({ touched: n === 1 });
+      [a.counter, now, a.backedUp ? 1 : 0, a.id, a.userId, a.counter, a.counter]
+    ).changes;
+    // the last step of a passkey sign-in: every other check passed before this call
+    if (n === 1) rememberLanguage(db, a.userId, a.language, now);
+    return ok({ touched: n === 1 });
+  });
 }
 
 // ---- erasure / export / retention -----------------------------------------------------------------------------------------
@@ -1003,7 +1094,7 @@ export function softDelete(
   });
 }
 
-/** PDPL erasure of the AUTH side of one customer: anonymise the account row, delete tokens and passkeys. Idempotent. */
+/** PDPL erasure of the AUTH side of one customer: anonymise the account row, delete tokens, passkeys and the closure-retry row. Idempotent. */
 export function eraseCustomer(
   db: SyncSql,
   a: { userId: string },
@@ -1023,6 +1114,9 @@ export function eraseCustomer(
     db.run(`DELETE FROM _cauth_refresh WHERE user_id = ?`, [a.userId]);
     db.run(`DELETE FROM _cauth_tokens WHERE user_id = ?`, [a.userId]);
     db.run(`DELETE FROM _cauth_passkeys WHERE user_id = ?`, [a.userId]);
+    // The stuck-closure retry state names the subject: every erasure path (sweep, manual re-run, merchant erasure, retention) ends here, so the row goes here.
+    db.run(ERASURE_RETRY_DDL, []);
+    db.run(`DELETE FROM erasure_retry WHERE user_id = ?`, [a.userId]);
     return ok({
       erased: true,
       tokenVersion: Number(
@@ -1136,6 +1230,22 @@ export function markLive(db: SyncSql, now = Date.now()): void {
   db.run(`INSERT INTO _cauth_state (k, v) VALUES ('live', ?) ON CONFLICT (k) DO NOTHING`, [
     String(now),
   ]);
+}
+
+/**
+ * Was this store CREATED in this Durable Object, or moved into it? A created store has its `store_profile` row and not one trace of
+ * the data move (packages/cf-migrate store-admin.mjs writes a `cf_import_ledger` row per page and `cf_import_state` at the seal), so
+ * its customers were never anywhere else. No profile row (never bootstrapped, or wiped by `__unseal`) is NOT "created here".
+ */
+export function origin(db: SyncSql): Res<{ createdHere: boolean }> {
+  const movedIn = ['cf_import_ledger', 'cf_import_state'].some(
+    t =>
+      !!one(db, `SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = '${t}'`) &&
+      !!one(db, `SELECT 1 AS x FROM ${t} LIMIT 1`)
+  );
+  return ok({
+    createdHere: !movedIn && !!one(db, 'SELECT 1 AS x FROM store_profile LIMIT 1'),
+  });
 }
 
 /** Idempotent upsert of one page, one section. Refused once live. */

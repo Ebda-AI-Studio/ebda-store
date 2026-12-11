@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Input, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useConfirm } from '@/hooks/useConfirm';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import type { ProductModelViewerHandle } from '@ebda/ui/model3d';
 import {
   DEFAULT_THEME,
@@ -207,6 +208,14 @@ export function Product3dModelCard({ storeId, productId }: { storeId: string; pr
   const [notice, setNotice] = useState<string | null>(null);
   const [localUrl, setLocalUrl] = useState<string | null>(null);
   const [previewValueId, setPreviewValueId] = useState<string | null>(null);
+  // Typed alt text / AR switch are protected once the saved values have loaded; every adopt() (load or save) is a new baseline.
+  const { markClean } = useInlineFormGuard(!loading, { altText, altTextAr, arEnabled });
+  // Only an adopt() is a new baseline. A USDZ upload changes `model` too, but not the typed alt text: marking clean on every
+  // `model` change would drop unsaved alt text without a warning.
+  const [baselineTick, setBaselineTick] = useState(0);
+  useEffect(() => {
+    markClean();
+  }, [baselineTick, markClean]);
   const viewerRef = useRef<ProductModelViewerHandle>(null);
   const glbInput = useRef<HTMLInputElement>(null);
   const usdzInput = useRef<HTMLInputElement>(null);
@@ -218,6 +227,7 @@ export function Product3dModelCard({ storeId, productId }: { storeId: string; pr
     setAltTextAr(m?.altTextAr ?? '');
     setArEnabled(m?.arEnabled ?? true);
     setRows(prev => (opts ? rowsFrom(m, opts) : prev));
+    setBaselineTick(n => n + 1);
   }, []);
 
   useEffect(() => {

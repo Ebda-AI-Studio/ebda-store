@@ -263,12 +263,14 @@ describe('money guards on the generic writer and the new ops (Ruling NZ-FEAT-1, 
     expect(
       await r.proc('affiliateReferralLink', { id: 'r1', storeId: S, orderId: 'o1', convertedAt: 1 })
     ).toBe(1);
-    expect(r.money('affiliateCommission', { referralId: 'r1', commissionAmount: 250 })).toEqual({
+    // order o1: subtotal 4000, no discount; 10% of the goods = 400 (the DO computes it, AFFILIATE-BASE-1)
+    expect(r.money('affiliateCommission', { referralId: 'r1', rate: 10 })).toEqual({
       claimed: true,
+      commissionAmount: 400,
     });
     expect(await r.proc('affiliateDeleteIfClean', { id: 'af1', storeId: S })).toBe(0);
     expect(r.q(`SELECT pending_balance, total_earned FROM affiliates WHERE id = 'af1'`)).toEqual([
-      { pending_balance: 250, total_earned: 250 },
+      { pending_balance: 400, total_earned: 400 },
     ]);
     expect(r.q(`SELECT status FROM affiliate_referrals WHERE id = 'r1'`)[0].status).toBe(
       'commission_paid'
@@ -325,13 +327,20 @@ describe('money guards on the generic writer and the new ops (Ruling NZ-FEAT-1, 
     expect(r.q(`SELECT order_id, status FROM affiliate_referrals WHERE id = 'r1'`)).toEqual([
       { order_id: 'o1', status: 'converted' },
     ]);
+    // a repeated link of the SAME order never takes a second click
+    r.raw.exec(
+      `INSERT INTO affiliate_referrals (id, store_id, affiliate_id, referral_code, cookie_expires_at) VALUES ('r2', 's1', 'af1', 'A1', 4102444800000)`
+    );
+    expect(
+      await r.proc('affiliateReferralLink', { id: 'r2', storeId: S, orderId: 'o1', convertedAt: 3 })
+    ).toBe(0);
   });
 
   it('I-2: a double reversal takes the commission back once', async () => {
     const r = writer();
     await r.proc('affiliateReferralLink', { id: 'r1', storeId: S, orderId: 'o1', convertedAt: 1 });
-    r.money('affiliateCommission', { referralId: 'r1', commissionAmount: 300 });
-    expect(r.money('affiliateReverse', { orderId: 'o1' })).toEqual({ amount: 300 });
+    r.money('affiliateCommission', { referralId: 'r1', rate: 10 });
+    expect(r.money('affiliateReverse', { orderId: 'o1' })).toEqual({ amount: 400 });
     expect(r.money('affiliateReverse', { orderId: 'o1' })).toEqual({ amount: null });
     expect(r.q(`SELECT pending_balance, total_earned FROM affiliates WHERE id = 'af1'`)).toEqual([
       { pending_balance: 0, total_earned: 0 },

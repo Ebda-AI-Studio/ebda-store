@@ -6,6 +6,8 @@ import { useNumerals } from '../../hooks/useNumerals';
 import { useStore, useStoreContact } from '../../contexts/StoreContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { formatDate } from '../../lib/format-date';
+import { useStorePaymentConfig } from '../../hooks/useStorePaymentConfig';
+import { takesOnlinePayments } from '../../lib/accepted-payment-badges';
 
 // This fallback copy's content last materially changed in commit 9364a5c3
 // ("fix: remediate builder reality audit findings ... legal", 2026-07-09,
@@ -14,7 +16,7 @@ import { formatDate } from '../../lib/format-date';
 // page load regardless, a false attestation that the terms are currently
 // under review (C1-2 in the 2026-09-22 AEO audit). Update this constant in
 // the SAME commit as any future edit to the copy below.
-const TERMS_FALLBACK_LAST_UPDATED = new Date('2026-07-09T00:00:00Z');
+const TERMS_FALLBACK_LAST_UPDATED = new Date('2026-12-09T00:00:00Z');
 
 /**
  * Legacy hardcoded Terms of Service. Used as fallback when the merchant
@@ -26,6 +28,8 @@ function TermsFallback() {
   // Days in the store's digits, the same as the PDP trust line (review M8).
   const { localize } = useNumerals();
   const { store } = useStore();
+  // The standard text follows the shop's own facts: a payment gateway is named only when the shop has one.
+  const hasGateway = takesOnlinePayments(useStorePaymentConfig());
   const legalEmail = email || t('our support team', 'فريق الدعم');
   const brandName = (language === 'ar' ? store.nameAr : store.name) || store.name || store.nameAr;
   return (
@@ -179,12 +183,14 @@ function TermsFallback() {
                   'ستدفع جميع الرسوم بالأسعار السارية وقت الاستحقاق'
                 )}
               </li>
-              <li>
-                {t(
-                  'All payments are processed securely through our payment gateway',
-                  'تتم معالجة جميع المدفوعات بأمان عبر بوابة الدفع'
-                )}
-              </li>
+              {hasGateway && (
+                <li>
+                  {t(
+                    'All online payments are processed securely through our payment gateway',
+                    'تتم معالجة جميع المدفوعات الإلكترونية بأمان عبر بوابة الدفع'
+                  )}
+                </li>
+              )}
             </ul>
           </section>
 
@@ -200,12 +206,6 @@ function TermsFallback() {
             </p>
             <ul className="mt-2 list-disc space-y-1 ps-5 text-muted-foreground">
               <li>{t('Shipping carrier delays', 'تأخيرات شركة الشحن')}</li>
-              <li>
-                {t(
-                  'Customs processing for international orders',
-                  'إجراءات الجمارك للطلبات الدولية'
-                )}
-              </li>
               <li>{t('Incorrect shipping information provided', 'معلومات شحن غير صحيحة')}</li>
               <li>
                 {t('Weather or other unforeseen circumstances', 'الطقس أو ظروف أخرى غير متوقعة')}

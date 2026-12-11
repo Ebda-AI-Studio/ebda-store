@@ -113,8 +113,6 @@ describe('middleware — the Host alone picks the store', () => {
 
   // Upcoming products: Ebda AI Studio's coming-soon page (200 + noindex), still no store and nothing cacheable.
   it.each([
-    'crm.ebda.app',
-    'erp.ebda.app',
     'invite.ebda.app',
     'ads.ebda.app',
     'quote.ebda.app',
@@ -128,6 +126,18 @@ describe('middleware — the Host alone picks the store', () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(forwarded(res, 'x-store-domain')).toBeNull();
   });
+
+  // crm and erp are not announced any more: a temporary forward to the platform home, never a store (CRM-ERP-FORWARD-1).
+  it.each(['crm.ebda.app', 'erp.ebda.app'])(
+    '%s forwards (302) to the platform home, never a store',
+    host => {
+      const res = middleware(at(host, '/'));
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe('https://ebda.app/');
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(forwarded(res, 'x-store-domain')).toBeNull();
+    }
+  );
 
   // Ebda Chat is LIVE at wa.ebda.app (Ruling WHATSAPP-HOST-REDIRECT-1): whatsapp.ebda.app is a 301 there, path and
   // query kept, and never a "coming soon" page again.
@@ -187,21 +197,14 @@ describe('middleware — the Host alone picks the store', () => {
   // SUBDOMAIN-SOON-2: every coming-soon software product has its page, named as in BRAND.comingProducts. invite/ads/quote
   // used to reach the store lookup (500s and the store's 404); now none of them ever looks up a store. Public copy lists
   // only CRM and ERP as coming soon (this PR), so invite/ads/quote render the generic page: covered by the host test above.
-  it.each([
-    ['crm.ebda.app', 'ابدأ CRM', 'Ebda CRM'],
-    ['erp.ebda.app', 'ابدأ ERP', 'Ebda ERP'],
-  ])(
-    '%s is its coming-soon page, Arabic by default and English on ?lang=en',
-    async (host, ar, en) => {
-      const resAr = middleware(at(host, '/'));
-      expect(resAr.status).toBe(200);
-      expect(forwarded(resAr, 'x-store-domain')).toBeNull();
-      const tAr = await resAr.text();
-      expect(tAr).toContain(`<h1>${ar}</h1>`);
-      expect(tAr).toContain(`<title>${ar} جاي قريب.`);
-      const tEn = await middleware(at(host, '/?lang=en')).text();
-      expect(tEn).toContain(`<h1>${en}</h1>`);
-      expect(tEn).toContain(`<title>${en} is coming soon.`);
+  it.each(['crm.ebda.app', 'erp.ebda.app'])(
+    '%s forwards to the platform home whatever the language (CRM-ERP-FORWARD-1)',
+    host => {
+      for (const path of ['/', '/?lang=en']) {
+        const res = middleware(at(host, path));
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location')).toBe('https://ebda.app/');
+      }
     }
   );
 

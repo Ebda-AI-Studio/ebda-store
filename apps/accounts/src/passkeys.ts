@@ -16,6 +16,11 @@ import type { UserRow } from './data';
 import { b64urlDecode, b64urlEncode, csv, iso, nowMs } from './util';
 
 const CHALLENGE_TTL_MS = 5 * 60_000;
+/** A step-up assertion is asked for and answered in one sitting: a shorter window than a sign-in (Plan 2026-12-01-step-up-scope-and-passkey). */
+const STEP_UP_CHALLENGE_TTL_MS = 2 * 60_000;
+/** Challenge kinds: a challenge issued for one purpose is refused by the other (the row is only ever taken by its own kind). */
+const KIND_LOGIN = 'passkey-login';
+const KIND_STEP_UP = 'passkey-step-up';
 export const MAX_PASSKEYS = 10;
 const RP_NAME = 'Ebda AI Studio';
 
@@ -42,13 +47,14 @@ async function putChallenge(
   kind: string,
   challenge: string,
   data: object,
-  userId?: string
+  userId?: string,
+  ttlMs = CHALLENGE_TTL_MS
 ) {
   // opportunistic cleanup: expired ceremonies never accumulate
   await db.prepare(`DELETE FROM challenges WHERE expires_at < ?1`).bind(nowMs()).run();
   await db
     .prepare(`INSERT INTO challenges (id, kind, user_id, data, expires_at) VALUES (?1,?2,?3,?4,?5)`)
-    .bind(challenge, kind, userId ?? null, JSON.stringify(data), nowMs() + CHALLENGE_TTL_MS)
+    .bind(challenge, kind, userId ?? null, JSON.stringify(data), nowMs() + ttlMs)
     .run();
 }
 
@@ -179,18 +185,40 @@ export async function finishRegistration(
 export async function beginAuthentication(
   db: D1Database,
   env: { PASSKEY_ORIGINS: string },
-  origin: string | null
+  origin: string | null,
+  /** Step-up: a ceremony for ONE signed-in user, only with their own credentials, with its own kind and a shorter TTL. */
+  bind?: { userId: string }
 ) {
   const ctx = ceremonyOrigin(env, origin);
+  let allowCredentials: Array<{ id: string; transports?: never }> | undefined;
+  if (bind) {
+    const mine = await db
+      .prepare(
+        `SELECT credential_id, transports FROM passkey_credentials WHERE user_id = ?1 AND rp_id = ?2`
+      )
+      .bind(bind.userId, ctx.rpId)
+      .all<{ credential_id: string; transports: string }>();
+    // No passkey usable on this host: the person confirms another way (password), never a ceremony that cannot succeed.
+    if (mine.results.length === 0) throw new PasskeyError(409, 'NO_PASSKEY_HERE');
+    allowCredentials = mine.results.map(c => ({
+      id: c.credential_id,
+      transports: JSON.parse(c.transports) as never,
+    }));
+  }
   const options = await generateAuthenticationOptions({
     rpID: ctx.rpId,
     userVerification: 'required',
-    timeout: CHALLENGE_TTL_MS,
+    timeout: bind ? STEP_UP_CHALLENGE_TTL_MS : CHALLENGE_TTL_MS,
+    ...(allowCredentials ? { allowCredentials } : {}),
   });
-  await putChallenge(db, 'passkey-login', options.challenge, {
-    origin: ctx.origin,
-    rpId: ctx.rpId,
-  });
+  await putChallenge(
+    db,
+    bind ? KIND_STEP_UP : KIND_LOGIN,
+    options.challenge,
+    { origin: ctx.origin, rpId: ctx.rpId },
+    bind?.userId,
+    bind ? STEP_UP_CHALLENGE_TTL_MS : CHALLENGE_TTL_MS
+  );
   return options;
 }
 
@@ -199,12 +227,19 @@ export async function finishAuthentication(
   db: D1Database,
   env: { PASSKEY_ORIGINS: string },
   origin: string | null,
-  response: AuthenticationResponseJSON
+  response: AuthenticationResponseJSON,
+  bind?: { userId: string }
 ): Promise<{ user: UserRow } | { fail: string }> {
   const challenge = challengeOf(response as never);
   if (!challenge) return { fail: 'malformed' };
-  const rec = await takeChallenge<{ origin: string; rpId: string }>(db, 'passkey-login', challenge);
+  const rec = await takeChallenge<{ origin: string; rpId: string }>(
+    db,
+    bind ? KIND_STEP_UP : KIND_LOGIN,
+    challenge
+  );
   if (!rec) return { fail: 'challenge' };
+  // Step-up: the challenge was issued to THIS user, and only their credential may answer it.
+  if (bind && rec._userId !== bind.userId) return { fail: 'challenge_user' };
   if (origin !== rec.origin) return { fail: 'origin_mismatch' };
   try {
     ceremonyOrigin(env, origin);
@@ -223,6 +258,7 @@ export async function finishAuthentication(
       rp_id: string;
     }>();
   if (!stored) return { fail: 'unknown_credential' };
+  if (bind && stored.user_id !== bind.userId) return { fail: 'credential_owner' };
   if (stored.rp_id !== rec.rpId) return { fail: 'rp_mismatch' };
   const user = await db
     .prepare(`SELECT * FROM users WHERE id = ?1 AND deleted_at IS NULL`)

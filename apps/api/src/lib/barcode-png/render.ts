@@ -21,7 +21,40 @@ import {
   resolveBarcodeShape,
   scanCodeFor,
 } from '@ebda/shared';
-import { SHAPE_MASKS } from './shape-masks.generated';
+
+type ShapeMasks = Record<string, { w: number; h: number; z: string }>;
+let masksPromise: Promise<ShapeMasks> | undefined;
+/**
+ * The silhouette masks (94 KB of base64 that does not compress) ship as their own Worker module (design note docs/design/api-bundle-barcode-masks-lazy-module.md:
+ * apps/api/src/cf/modules/barcode-shape-masks.mjs, built by scripts/gen-barcode-masks.mjs, uploaded by the `rules` entry of
+ * wrangler.jsonc), loaded on the first shaped barcode and cached per isolate. A variable specifier is left alone by the bundler:
+ * on the Worker it resolves to the uploaded module (named relative to src/), in Node to the file next to the sources. A missing
+ * module rejects (the caller falls back to the number as text); it never renders a wrong shape.
+ */
+function loadShapeMasks(): Promise<ShapeMasks> {
+  masksPromise ??= (async () => {
+    // Variable specifiers are left alone by the bundler. In the deployed bundle render.ts lives inside the root-level worker.js,
+    // so the module is './cf/modules/...'; unbundled (node, the vitest workers pool) it is relative to this file. Try both
+    // (no user-agent sniffing); a missing module fails both and rejects with the first error.
+    const specs = [
+      './cf/modules/barcode-shape-masks.mjs',
+      '../../cf/modules/barcode-shape-masks.mjs',
+    ];
+    let first: unknown;
+    for (const spec of specs) {
+      try {
+        return ((await import(/* @vite-ignore */ spec)) as { default: ShapeMasks }).default;
+      } catch (err) {
+        first ??= err;
+      }
+    }
+    throw first;
+  })().catch(err => {
+    masksPromise = undefined; // a failed load is retried, not cached
+    throw err;
+  });
+  return masksPromise;
+}
 
 /** Pixel width of a shaped PNG (shown at BARCODE_DISPLAY_PX.email = half of it, i.e. 2x). */
 export const EMAIL_PNG_WIDTH = BARCODE_DISPLAY_PX.email * 2;
@@ -134,11 +167,14 @@ function unpackMask(z: string, w: number, h: number): Uint8Array {
   return m;
 }
 
-export function renderBarcodePng(opts: { value: string; shape?: string }): BarcodePng {
+export async function renderBarcodePng(opts: {
+  value: string;
+  shape?: string;
+}): Promise<BarcodePng> {
   const mods = code128Modules(scanCodeFor(opts.value));
   const shape = resolveBarcodeShape(opts.shape ?? 'plain', opts.value, BARCODE_DISPLAY_PX.email);
   const data = shape === 'plain' ? undefined : barcodeShapeData(shape);
-  const mask = data ? SHAPE_MASKS[shape] : undefined;
+  const mask = data ? (await loadShapeMasks())[shape] : undefined;
   if (!data || !mask) return plainPng(mods);
 
   const { w: width, h: height } = mask;

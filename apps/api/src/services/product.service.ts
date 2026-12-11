@@ -8,7 +8,34 @@ import {
   withMoneyTx,
   SlugEntityType,
   withStore,
+  ambientScope,
 } from '@ebda/database';
+
+/**
+ * INV-AUDIT-3: a Postgres-store stock write records its movement row, the same row the StoreDO op writes (type, reason, actor =
+ * the request's user). A change that changes nothing writes nothing.
+ */
+async function recordPgStockMovements(
+  storeId: string,
+  moves: Array<{ productId: string; previous: number; next: number }>,
+  opts: { type?: 'initial' | 'adjustment'; reason?: string } = {}
+): Promise<void> {
+  const rows = moves.filter(m => m.previous !== m.next);
+  if (rows.length === 0) return;
+  await prisma.inventoryHistory.createMany({
+    data: rows.map(m => ({
+      productId: m.productId,
+      storeId,
+      type: opts.type ?? 'adjustment',
+      quantity: m.next - m.previous,
+      previousStock: m.previous,
+      newStock: m.next,
+      reason: opts.reason ?? 'Bulk inventory update',
+      reference: null,
+      createdBy: ambientScope().userId ?? null,
+    })),
+  });
+}
 import { assertBarcodeAvailable, ensureBarcode, parseBarcodeOrThrow } from './barcode.service';
 import { AppError } from '../middleware/error-handler';
 import { effectiveInventory, enrichStockFlags } from '../lib/effective-inventory';
@@ -17,6 +44,7 @@ import {
   slugifyWithFallback,
   cleanSearchTerms,
   AI_AUTOFILL_FIELD_NAMES,
+  orderOptionValues,
   type ProductFact,
   type PersonalisationConfig,
 } from '@ebda/shared';
@@ -44,6 +72,7 @@ import {
 } from './size-chart.service';
 import { stampHumanEdits, enqueueRecommendationsSweepForNewProduct } from './ai-autofill.service';
 import { recordSlugRedirect } from './slug-redirect.service';
+import { heldByImportCurrency } from '../lib/import-currency-hold';
 import { assertWithinLimit } from './plan-limit.service';
 import {
   buildProductSearchWhere,
@@ -131,6 +160,8 @@ function stampManualProvenance(
 export { enrichStockFlags };
 
 interface CreateProductData {
+  /** Caller-allocated id (the Shopify importer pre-allocates it so a retried step can find its half-made draft). */
+  id?: string;
   name: string;
   /** `name` is the untranslated copy of `nameAr` (Ruling NAME-PAIR-1): never stamped as typed, so the autofill fills it. */
   namePlaceholder?: boolean;
@@ -169,6 +200,8 @@ interface CreateProductData {
   /** BARCODE-1: typed/scanned code; `''`/`null` clears (update), omitted = auto-generate on create. */
   barcode?: string | null;
   inventory?: number;
+  /** The stock the merchant saw: with `inventory`, a compare: written only while the stock still is that number, else 409 STOCK_CHANGED. */
+  expectedInventory?: number;
   /** Per-product threshold for the LOW STOCK badge / merchant alerts. */
   lowStockThreshold?: number;
   status?: 'draft' | 'active' | 'archived';
@@ -370,7 +403,10 @@ async function computeFacets(
 
   // Merge duplicate option names (same option may appear on many products).
   const facetMap = new Map<string, ProductFacet>();
+  const positions = new Map<string, number>();
+  const optionRowsPerName = new Map<string, number>();
   for (const opt of rows) {
+    optionRowsPerName.set(opt.name, (optionRowsPerName.get(opt.name) ?? 0) + 1);
     if (!facetMap.has(opt.name)) {
       facetMap.set(opt.name, { name: opt.name, nameAr: opt.nameAr, values: [] });
     }
@@ -380,11 +416,28 @@ async function computeFacets(
       if (!existingValues.has(v.value)) {
         existingValues.add(v.value);
         facet.values.push({ value: v.value, valueAr: v.valueAr });
+        positions.set(`${opt.name}\u0000${v.value}`, v.position);
       }
     }
   }
 
-  return Array.from(facetMap.values()).filter(f => f.values.length > 0);
+  // The filter lists values in the same order as the product page: a merchant's order, else natural for plain sizes. A hand
+  // order belongs to ONE product: when several products share the option name their positions are not comparable (a hand
+  // order of 1000+ would put plain values of another product first), so only natural order applies then.
+  return Array.from(facetMap.values())
+    .map(f => ({
+      ...f,
+      values: orderOptionValues(
+        f.values.map(v => ({
+          ...v,
+          position:
+            (optionRowsPerName.get(f.name) ?? 1) > 1
+              ? 0
+              : (positions.get(`${f.name}\u0000${v.value}`) ?? 0),
+        }))
+      ).map(({ value, valueAr }) => ({ value, valueAr })),
+    }))
+    .filter(f => f.values.length > 0);
 }
 
 // Order statuses that represent a realized sale (units that actually left
@@ -945,6 +998,7 @@ export class ProductService {
     const openingStockOnDo = data.inventory ? await storeStock(storeId) : null;
     const product = await w.product.create({
       data: {
+        ...(data.id ? { id: data.id } : {}),
         storeId,
         name: data.name,
         nameAr: data.nameAr,
@@ -1012,6 +1066,8 @@ export class ProductService {
           productIds: [product.id],
           mode: 'set',
           value: data.inventory,
+          type: 'initial',
+          reason: 'Opening stock',
         });
         (product as { inventory?: number }).inventory = data.inventory;
       } catch (err) {
@@ -1020,6 +1076,13 @@ export class ProductService {
         throw err;
       }
     }
+
+    if (data.inventory && !openingStockOnDo)
+      await recordPgStockMovements(
+        storeId,
+        [{ productId: product.id, previous: 0, next: data.inventory }],
+        { type: 'initial', reason: 'Opening stock' }
+      );
 
     // BARCODE-1: no barcode typed -> the store's next in-store EAN-13 (when inventory.barcode is on).
     // A product that later gets variants carries its codes on the variants.
@@ -1072,6 +1135,17 @@ export class ProductService {
     await this.assertCategoriesInStore(storeId, data.categories);
     await assertSizeChartInStore(storeId, data.sizeChartId);
     const product = await this.getById(storeId, productId);
+
+    // A checked stock change (the stock the merchant saw is `expectedInventory`, which may be below zero: backorder). It is
+    // taken out of the patch here, so the row write never sees stock, and written LAST (just before the row batch), after every
+    // check that can refuse the save. A stock that moved (a sale) refuses the whole save with the live number, nothing written.
+    let checkedStock: { value: number; expected: number } | null = null;
+    if (data.expectedInventory !== undefined) {
+      const { expectedInventory, ...rest } = data;
+      if (data.inventory !== undefined && data.inventory !== expectedInventory)
+        checkedStock = { value: data.inventory, expected: expectedInventory };
+      data = { ...rest, inventory: undefined };
+    }
 
     // QA-PRICE-ZERO-1: judge the status/price the row will HAVE after this update. A gold-rate row is exempt (only the
     // repricer writes its price) and a variant product is judged on its variants.
@@ -1236,6 +1310,8 @@ export class ProductService {
 
     // Wrap image/category replacement and product update in a transaction
     // so that a failure mid-way does not leave orphaned or missing relations.
+    if (checkedStock)
+      await this.setStockChecked(storeId, productId, checkedStock.value, checkedStock.expected);
     const repoForWrite = await storeRepo(storeId);
     const updatedProduct =
       repoForWrite.backend === 'do'
@@ -1463,8 +1539,129 @@ export class ProductService {
     );
   }
 
+  /**
+   * Undo a soft delete (the admin's "Undo" toast). `delete` keeps the row, images and child rows. (storeId, slug) is a
+   * full unique key, so clearing `deletedAt` cannot collide on slug; SKU and barcode are PARTIAL uniques
+   * (`WHERE deleted_at IS NULL`, Postgres and the DO schema), so a merchant may have reused them since: both are checked
+   * here and answered 409 (SKU_TAKEN / BARCODE_TAKEN) instead of a raw unique violation. A deleted product stops counting
+   * toward `maxProducts`, so the plan ceiling is re-checked. Returns the name for the audit row.
+   */
+  static async restore(storeId: string, productId: string): Promise<{ name: string }> {
+    const writer = await storeWriter(storeId);
+    const existing = await writer.product.findFirst({
+      where: { id: productId, storeId, deletedAt: { not: null } },
+      select: { id: true, name: true, sku: true, barcode: true },
+    });
+    if (!existing) throw new AppError(404, 'NOT_FOUND', 'Product not found or not deleted');
+    await assertWithinLimit(storeId, 'maxProducts');
+
+    if (existing.sku) {
+      const liveSku = await writer.product.findFirst({
+        where: { storeId, sku: existing.sku, deletedAt: null },
+        select: { id: true },
+      });
+      if (liveSku) {
+        throw new AppError(
+          409,
+          'SKU_TAKEN',
+          'Another product now uses this SKU, so this one cannot be restored',
+          {
+            messageEn: `Another product now uses the SKU ${existing.sku}. Change that SKU first, then restore this product.`,
+            messageAr: `منتج تاني بياخد رمز المنتج ${existing.sku} دلوقتي. غيّر الرمز ده الأول وبعدين رجّع المنتج.`,
+          }
+        );
+      }
+    }
+    if (existing.barcode) {
+      try {
+        await assertBarcodeAvailable(storeId, existing.barcode, { productId });
+      } catch (err) {
+        if (err instanceof AppError && err.code === 'BARCODE_IN_USE') {
+          throw new AppError(
+            409,
+            'BARCODE_TAKEN',
+            'Another item now uses this barcode, so this product cannot be restored',
+            {
+              messageEn: `Another item now uses the barcode ${existing.barcode}. Change that barcode first, then restore this product.`,
+              messageAr: `حاجة تانية بتاخد الباركود ${existing.barcode} دلوقتي. غيّر الباركود ده الأول وبعدين رجّع المنتج.`,
+            }
+          );
+        }
+        throw err;
+      }
+    }
+
+    await writer.product.update({
+      where: { id: productId, storeId },
+      data: { deletedAt: null },
+    });
+
+    await this.invalidateStoreProductCache(storeId);
+    await requestStoreReindex(storeId, 'product-restore');
+    await sendEventAfterCommit(
+      'product.restore',
+      {
+        name: 'product.upserted',
+        data: { storeId, productId, op: 'update', changedFields: ['deletedAt'] },
+      },
+      { ifUnhookable: 'send' }
+    );
+    return { name: existing.name };
+  }
+
+  /** Stock of a product without sizes, written only while it still is `expected`; see `update`. */
+  private static async setStockChecked(
+    storeId: string,
+    productId: string,
+    value: number,
+    expected: number
+  ) {
+    const conflict = await this.trySetStockChecked(storeId, productId, value, expected);
+    if (conflict)
+      throw new AppError(
+        409,
+        'STOCK_CHANGED',
+        'The stock of this product changed since you opened the page. Check the number and enter it again.',
+        { current: conflict.current }
+      );
+  }
+
+  /** The compare itself: null = written (or already the typed number), else the LIVE stock that stopped it. */
+  private static async trySetStockChecked(
+    storeId: string,
+    productId: string,
+    value: number,
+    expected: number
+  ): Promise<{ current: number } | null> {
+    const doStock = await storeStock(storeId);
+    if (doStock) {
+      const r = await doStock.bulkSetInventory({
+        productIds: [productId],
+        mode: 'set',
+        value,
+        expected,
+      });
+      return r.conflicts?.[0] ? { current: r.conflicts[0].current } : null;
+    }
+    const w = await storeWriter(storeId);
+    const { count } = await w.product.updateMany({
+      where: { id: productId, storeId, inventory: expected },
+      data: { inventory: value },
+    });
+    if (count > 0) {
+      if (value !== expected)
+        await recordPgStockMovements(storeId, [{ productId, previous: expected, next: value }]);
+      return null;
+    }
+    const live = await w.product.findFirst({
+      where: { id: productId, storeId },
+      select: { inventory: true },
+    });
+    return live && live.inventory !== value ? { current: live.inventory } : null;
+  }
+
   static async updateInventory(storeId: string, productId: string, quantity: number) {
-    await this.getById(storeId, productId);
+    const before = await this.getById(storeId, productId);
 
     const doStock = await storeStock(storeId);
     if (doStock) {
@@ -1476,6 +1673,9 @@ export class ProductService {
       where: { id: productId, storeId },
       data: { inventory: quantity },
     });
+    await recordPgStockMovements(storeId, [
+      { productId, previous: (before as { inventory: number }).inventory, next: quantity },
+    ]);
 
     await this.invalidateStoreProductCache(storeId);
 
@@ -1527,21 +1727,32 @@ export class ProductService {
       isNew?: boolean;
       isBestSeller?: boolean;
       price?: { mode: 'set' | 'adjustPct'; value: number };
-      inventory?: { mode: 'set' | 'adjust'; value: number };
+      /**
+       * `seen` (mode 'set' only) = the stock the merchant saw per product id. A product with an entry is a COMPARE: the typed
+       * stock is written only while the live stock still is that number, else it is left alone and named in `stockChanged`
+       * with the live number. A product without an entry is written as before.
+       */
+      inventory?: { mode: 'set' | 'adjust'; value: number; seen?: Record<string, number> };
     }
-  ): Promise<{ updated: number; skippedVariantProducts: number }> {
+  ): Promise<{
+    updated: number;
+    skippedVariantProducts: number;
+    refused?: string[];
+    stockChanged?: Array<{ productId: string; name: string; current: number }>;
+  }> {
     const w = await storeWriter(storeId); // pg today; the store's Durable Object once its flag says 'do' (CF-WRITES-2)
     const safeIds = productIds.filter(id => typeof id === 'string' && id.length > 0);
     if (safeIds.length === 0) return { updated: 0, skippedVariantProducts: 0 };
 
     // Resolve ids that actually belong to this store and are not deleted.
-    const existing = await w.product.findMany({
+    const found = await w.product.findMany({
       where: { storeId, id: { in: safeIds }, deletedAt: null },
       // The real variant ROWS, never the `hasVariants` column (it can drift): a
       // bulk price/stock write on a variant product would break the inventory
       // invariant (the parent column stays 0, variant row XOR product row).
       select: {
         id: true,
+        name: true,
         price: true,
         status: true,
         inventory: true,
@@ -1550,7 +1761,23 @@ export class ProductService {
       },
     });
 
-    if (existing.length === 0) return { updated: 0, skippedVariantProducts: 0 };
+    // A draft of an import whose prices are not confirmed yet cannot go live (the store database refuses it): only THAT product
+    // is refused, and named; the rest of the selection goes through.
+    const heldIds =
+      fields.status === 'active'
+        ? await heldByImportCurrency(
+            storeId,
+            found.filter(p => p.status !== 'active').map(p => p.id)
+          )
+        : new Set<string>();
+    const existing = found.filter(p => !heldIds.has(p.id));
+    const refusedHeld = found
+      .filter(p => heldIds.has(p.id))
+      .map(p => `${p.name}: its prices came from an import and are not confirmed yet`);
+    const withRefused = <T extends object>(r: T) =>
+      refusedHeld.length ? { ...r, refused: refusedHeld } : r;
+
+    if (existing.length === 0) return withRefused({ updated: 0, skippedVariantProducts: 0 });
 
     // QA-PRICE-ZERO-1: refuse the WHOLE batch when any simple product would end up ACTIVE at price 0 (an activation of a
     // 0-priced draft, or a price write that lands on 0). Gold-rate and variant products are exempt inside the helper.
@@ -1684,27 +1911,51 @@ export class ProductService {
     }
 
     // --- 4. Inventory (simple products only) ---
+    const stockChanged: Array<{ productId: string; name: string; current: number }> = [];
     if (fields.inventory && simpleIds.length > 0) {
-      const { mode, value } = fields.inventory;
+      const { mode, value, seen } = fields.inventory;
+      const checked = mode === 'set' && seen ? simpleProducts.filter(p => p.id in seen) : [];
+      if (checked.length > 0) {
+        const qty = Math.max(0, Math.round(value));
+        for (const p of checked) {
+          const c = await this.trySetStockChecked(storeId, p.id, qty, seen![p.id]);
+          if (c) stockChanged.push({ productId: p.id, name: p.name, current: c.current });
+        }
+      }
+      const blind =
+        checked.length > 0 ? simpleProducts.filter(p => !checked.includes(p)) : simpleProducts;
+      const blindIds = blind.map(p => p.id);
       const doStock = await storeStock(storeId);
-      if (doStock) {
+      if (blind.length === 0) {
+        // every product was compared above
+      } else if (doStock) {
         // Durable Object path (Ruling CF-R7-1): set / adjust, floored at 0, ONE section (no history row, like Postgres).
-        await doStock.bulkSetInventory({ productIds: simpleIds, mode, value });
+        await doStock.bulkSetInventory({ productIds: blindIds, mode, value });
       } else if (mode === 'set') {
         const qty = Math.max(0, Math.round(value));
         await prisma.product.updateMany({
-          where: { storeId, id: { in: simpleIds }, deletedAt: null },
+          where: { storeId, id: { in: blindIds }, deletedAt: null },
           data: { inventory: qty },
         });
+        await recordPgStockMovements(
+          storeId,
+          blind.map(p => ({ productId: p.id, previous: p.inventory, next: qty }))
+        );
       } else {
         // adjust: add delta, floor at 0.
         // Run in chunks of 20 to avoid pool exhaustion.
-        await runChunked(simpleProducts, 20, p => {
+        await runChunked(blind, 20, p => {
           const newQty = Math.max(0, p.inventory + Math.round(value));
-          return prisma.product.update({
-            where: { id: p.id, storeId },
-            data: { inventory: newQty },
-          });
+          return prisma.product
+            .update({
+              where: { id: p.id, storeId },
+              data: { inventory: newQty },
+            })
+            .then(() =>
+              recordPgStockMovements(storeId, [
+                { productId: p.id, previous: p.inventory, next: newQty },
+              ])
+            );
         });
       }
     }
@@ -1727,10 +1978,16 @@ export class ProductService {
       ? allIds.length
       : new Set([
           ...(fields.price ? priceable.map(p => p.id) : []),
-          ...(fields.inventory ? simpleIds : []),
+          ...(fields.inventory
+            ? simpleIds.filter(id => !stockChanged.some(c => c.productId === id))
+            : []),
         ]).size;
 
-    return { updated: actuallyUpdated, skippedVariantProducts };
+    return withRefused({
+      updated: actuallyUpdated,
+      skippedVariantProducts,
+      ...(stockChanged.length ? { stockChanged } : {}),
+    });
   }
 
   // Public methods (no store scope required)
@@ -2291,7 +2548,20 @@ export class ProductService {
     options: {
       orderBy: { position: 'asc' },
       include: {
-        values: { orderBy: { position: 'asc' } },
+        // `position` is named on purpose: the order of the values (a merchant's own order) is read from it, and a missing
+        // column would silently fall back to the stored order.
+        values: {
+          orderBy: { position: 'asc' },
+          select: {
+            id: true,
+            optionId: true,
+            value: true,
+            valueAr: true,
+            swatchHex: true,
+            swatchImageUrl: true,
+            position: true,
+          },
+        },
       },
     },
     // ALL variants, with `isActive` — NOT pre-filtered (issue 2147). A
@@ -2396,7 +2666,9 @@ export class ProductService {
       id: o.id,
       name: o.name,
       nameAr: o.nameAr,
-      values: o.values.map(v => ({
+      values: orderOptionValues(
+        o.values.map(v => ({ ...v, position: (v as { position?: number }).position ?? 0 }))
+      ).map(v => ({
         id: v.id,
         value: v.value,
         valueAr: v.valueAr ?? undefined,
@@ -3193,6 +3465,8 @@ export class ProductService {
       where: {
         storeId,
         deletedAt: null,
+        // a hidden collection (an import's, until it is published) is not suggested
+        isActive: true,
         id: { in: categoryIds },
         // A suggestion that opens an empty page is a dead end (QA-B2, lib/storefront-categories.ts).
         products: {

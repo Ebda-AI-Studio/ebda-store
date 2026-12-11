@@ -73,7 +73,8 @@ export function ProviderCard({
       }`}
       style={form.isEnabled ? { borderInlineStartColor: provider.color } : undefined}
     >
-      <div className="flex items-center justify-between p-4">
+      {/* Name and controls need about 330 px: on a phone the controls take their own line, the card would cut them off. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 p-4">
         <div className="flex items-center gap-3">
           <ProviderLogo code={provider.id} name={isAr ? provider.nameAr : provider.name} />
           <div>
@@ -81,14 +82,12 @@ export function ProviderCard({
             <h3 className="font-semibold text-foreground">
               {isAr ? provider.nameAr : provider.name}
             </h3>
-            <p className="text-xs text-muted-foreground" lang={isAr ? 'en' : 'ar'}>
-              {isAr ? provider.name : provider.nameAr}
-            </p>
+            {/* STORE-QA-26/32: one script per locale. The other language's name ("Cash on delivery" in AR, Arabic in EN) was a duplicate. */}
           </div>
         </div>
 
         {
-          <div className="flex items-center gap-4">
+          <div className="ms-auto flex shrink-0 items-center gap-4">
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">
                 {form.isEnabled ? t('toggle.enabled') : t('toggle.disabled')}
@@ -309,6 +308,8 @@ function InstapayFields({
           </label>
           <input
             type="tel"
+            inputMode="tel"
+            autoComplete="tel"
             dir="ltr"
             value={settingString(form, 'phone')}
             onChange={e => setSetting('phone', e.target.value)}

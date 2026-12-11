@@ -69,11 +69,15 @@ describe('logSweepRun', () => {
 
 describe('an empty run of each stuck sweep still logs its summary line', () => {
   it.each([
-    ['order-created-stuck-sweep', orderCreatedStuckSweep, { swept: 0, resent: 0, alerted: 0 }],
+    [
+      'order-created-stuck-sweep',
+      orderCreatedStuckSweep,
+      { swept: 0, resent: 0, alerted: 0, journalsRepaired: 0, codReceiptsRepaired: 0 },
+    ],
     [
       'order-status-fanout-stuck-sweep',
       orderStatusFanoutStuckSweep,
-      { swept: 0, resent: 0, alerted: 0 },
+      { swept: 0, resent: 0, alerted: 0, campaignsStopped: 0 },
     ],
     ['payment-webhook-stuck-sweep', paymentWebhookStuckSweep, { swept: 0, resent: 0, alerted: 0 }],
     ['payment-reconcile-sweep', paymentReconcileSweep, { scanned: 0, alerted: 0 }],

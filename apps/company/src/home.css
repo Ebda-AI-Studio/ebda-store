@@ -1,0 +1,401 @@
+/* The home page (v3, 2026-12-07). Large type, one real product, hairlines. No cards, pills, icons or glows. Gold appears on the hero button, the strike lines and one link.
+   The only motion: the scattered customer messages line up as the reader scrolls (mess becomes order). Without scroll timelines or with reduced motion they stay as written. */
+:root {
+  --wrap: 1360px;
+}
+.btn-quiet {
+  border-color: currentColor;
+  color: inherit;
+}
+.btn-quiet:hover {
+  text-decoration: underline;
+}
+/* the very large section headings are the foundation .ebda-sec-large (steps, products, contact); the hero and the two sections with their own padding keep this local rule */
+.hero-home h1,
+.cases h2,
+.offer h2 {
+  font-size: clamp(2.25rem, 5.4vw, 4.75rem);
+  line-height: 1.35;
+  letter-spacing: 0;
+}
+html[lang='en'] :is(.hero-home h1, .cases h2, .offer h2) {
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+/* hero */
+.hero-home {
+  background: var(--t-canvas);
+  color: var(--t-fg);
+  padding-top: clamp(28px, 2.8vw, 44px);
+  overflow: hidden;
+}
+.hero-home :focus-visible,
+.products :focus-visible,
+.film :focus-visible {
+  outline-color: var(--t-lift);
+}
+.hero-home h1 {
+  font-size: clamp(2.5rem, 5.9vw, 5.75rem);
+}
+.hero-say {
+  display: flex;
+  align-items: center;
+  gap: 24px 64px;
+  margin-top: clamp(16px, 2.2vw, 32px);
+}
+.hero-say p {
+  max-width: 46ch;
+  color: #d5dad8;
+  font-size: clamp(1.125rem, 1.6vw, 1.4375rem);
+  line-height: 1.7;
+  text-wrap: pretty;
+}
+.hero-say .btn {
+  flex: none;
+  min-height: 56px;
+  padding-inline: 32px;
+  font-size: 1.125rem;
+}
+.show {
+  max-width: var(--wrap);
+  margin: clamp(20px, 2vw, 32px) auto 0;
+  padding-inline: var(--gut);
+}
+.show figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 24px;
+  color: var(--t-muted);
+  font-size: 0.9375rem;
+}
+.show figcaption a {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 44px;
+  color: var(--t-fg);
+}
+
+/* the demo store, look dahab.worn: page #fff, ink #121212, muted #5a5a5a, line #e8e8e8, square corners */
+.sf {
+  background: #fff;
+  color: #121212;
+  line-height: 1.6;
+}
+.sf p {
+  margin: 0;
+}
+.sf-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  min-height: 60px;
+  padding-inline: clamp(16px, 4vw, 56px);
+  font-size: 0.875rem;
+}
+.sf-nav {
+  display: flex;
+  gap: 28px;
+}
+.sf-name {
+  font-size: 1.625rem;
+  font-weight: 600;
+}
+.sf-bag {
+  text-align: end;
+}
+.sf-hero {
+  position: relative;
+  block-size: clamp(380px, 31vw, 450px);
+  overflow: hidden;
+}
+.sf-hero img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: 50% 100%;
+}
+.sf-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to left,
+    rgb(255 255 255 / 0.97) 14%,
+    rgb(255 255 255 / 0.6) 36%,
+    transparent 60%
+  );
+}
+[dir='ltr'] .sf-hero::after {
+  background: linear-gradient(
+    to right,
+    rgb(255 255 255 / 0.97) 14%,
+    rgb(255 255 255 / 0.6) 36%,
+    transparent 60%
+  );
+}
+.sf-copy {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: clamp(32px, 3.4vw, 52px);
+  inset-inline-start: clamp(16px, 4vw, 56px);
+}
+.sf-h {
+  font-size: clamp(2rem, 4vw, 3.5rem);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.sf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding-inline: 28px;
+  background: #121212;
+  color: #fff;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.sf .sf-btn {
+  margin-top: 24px;
+}
+.sf-row {
+  padding: clamp(28px, 4vw, 56px) clamp(16px, 4vw, 56px);
+}
+.sf-h2 {
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e8e8e8;
+  font-size: clamp(1.375rem, 2.2vw, 2rem);
+  font-weight: 600;
+}
+.sf-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px 20px;
+  margin-top: 24px;
+}
+.sf-card img {
+  inline-size: 100%;
+  aspect-ratio: 4 / 5;
+  margin-bottom: 12px;
+  object-fit: cover;
+}
+.sf-card {
+  font-size: 0.9375rem;
+}
+.sf-price {
+  font-variant-numeric: tabular-nums;
+}
+
+/* situations: what happens now, in the owner's words, and what it becomes */
+.cases {
+  padding-block: clamp(72px, 10vw, 152px) clamp(48px, 7vw, 96px);
+}
+.case {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: 40px clamp(32px, 6vw, 96px);
+  align-items: end;
+  padding-block: clamp(48px, 6vw, 88px);
+  border-bottom: 1px solid var(--hair);
+}
+.case h3 {
+  font-size: clamp(1.25rem, 1.8vw, 1.625rem);
+}
+.msgs,
+.struck,
+.again {
+  color: var(--muted);
+}
+.case-result {
+  font-size: clamp(1.75rem, 3vw, 2.625rem);
+  font-weight: 600;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+.case-after p + p {
+  max-width: 44ch;
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 1.125rem;
+  text-wrap: pretty;
+}
+.msgs,
+.struck {
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.msgs li,
+.struck li,
+.again p {
+  font-size: clamp(1.5rem, 3.4vw, 2.875rem);
+  line-height: 1.6;
+}
+.msgs {
+  --d: 1;
+}
+[dir='ltr'] .msgs {
+  --d: -1;
+}
+.msgs li {
+  inline-size: fit-content;
+  transform: translateX(calc(var(--x) * var(--d) * -1));
+}
+.msgs li:nth-child(1) {
+  --x: 4vw;
+}
+.msgs li:nth-child(2) {
+  --x: 17vw;
+}
+.msgs li:nth-child(3) {
+  --x: 1vw;
+}
+.msgs li:nth-child(4) {
+  --x: 12vw;
+}
+.msgs li:nth-child(5) {
+  --x: 24vw;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .msgs {
+      view-timeline: --msgs block;
+    }
+    .msgs li {
+      animation: line-up linear both;
+      animation-timeline: --msgs;
+      animation-range: cover 38% cover 62%;
+    }
+  }
+}
+@keyframes line-up {
+  to {
+    transform: none;
+  }
+}
+.struck s {
+  text-decoration-color: var(--gold);
+  text-decoration-thickness: 3px;
+}
+.again {
+  margin-top: 24px;
+}
+.again p {
+  line-height: 1.45;
+}
+.again p:nth-child(2) {
+  opacity: 0.5;
+}
+.again p:nth-child(3) {
+  opacity: 0.28;
+}
+.again p:nth-child(4) {
+  opacity: 0.15;
+}
+.again p:nth-child(5) {
+  opacity: 0.07;
+}
+/* four steps */
+/* the four steps are the foundation .ebda-rules; local: this list's text is muted and a little narrower */
+.steps-home .ebda-rules > li p {
+  max-width: 52ch;
+  color: var(--muted);
+}
+.steps-ai {
+  max-width: 40ch;
+  margin-top: 40px;
+  font-size: clamp(1.25rem, 1.8vw, 1.5rem);
+  font-weight: 500;
+}
+.steps-how {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+/* contact */
+.contact-home {
+  scroll-margin-top: 60px;
+}
+.contact-p {
+  color: #d5dad8;
+  font-size: clamp(1.125rem, 1.6vw, 1.4375rem);
+}
+.ways {
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 3fr) minmax(0, 4fr);
+  gap: 40px clamp(24px, 4vw, 64px);
+  margin-top: clamp(40px, 5vw, 72px);
+  padding-top: 32px;
+  border-top: 1px solid var(--t-line);
+}
+.ways h3 {
+  color: var(--t-muted);
+  font-size: 1rem;
+  font-weight: 500;
+}
+.ways a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.way-main a {
+  font-size: clamp(1.75rem, 3.6vw, 3.25rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  text-decoration: none;
+}
+.way-main a:hover {
+  color: var(--t-lift);
+}
+
+@media (max-width: 800px) {
+  .hero-say {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .show {
+    padding-inline: 0;
+  }
+  .show figcaption {
+    padding: 0 var(--gut) 8px;
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+  .sf-nav {
+    display: none;
+  }
+  .sf-bar {
+    grid-template-columns: 1fr auto;
+    min-height: 56px;
+  }
+  /* as on the live store: on a phone the copy sits under the photo, never over the piece */
+  .sf-hero {
+    block-size: auto;
+  }
+  .sf-hero img {
+    block-size: 280px;
+    object-position: 12% 80%;
+  }
+  .sf-hero::after {
+    display: none;
+  }
+  .sf-copy {
+    position: static;
+    padding: 20px 16px 0;
+  }
+  .sf-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 12px;
+  }
+  .case,
+  .pdp,
+  .cv,
+  .ways {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

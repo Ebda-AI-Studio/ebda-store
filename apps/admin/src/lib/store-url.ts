@@ -5,10 +5,10 @@
 // on the apex. This module is the single place admin code turns a store into a
 // URL/display host — it delegates to the shared brand helpers so the format
 // can never drift from the storefront's own host routing.
-import { BRAND, storeHost, storefrontOrigin } from '@ebda/shared';
+import { canonicalStoreSuffix, storeHost, storefrontOrigin } from '@ebda/shared';
 
-/** The suffix the free store address ends with, e.g. `.ebda.app`. */
-export const STORE_HOST_SUFFIX: string = BRAND.domains.storeSuffix;
+/** The suffix the free store address ends with, e.g. `.ebda.app` (flag off) or `.myebda.com` (EBDA_STORE_ZONE_ENABLED). A function: the flag is read per call, never at module load. */
+export const storeHostSuffix = (): string => canonicalStoreSuffix();
 
 type StoreUrlInput = { slug: string; domain?: string | null; domainStatus?: string | null };
 

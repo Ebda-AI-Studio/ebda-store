@@ -281,7 +281,7 @@ export default function PurchaseOrderDetailPage() {
     >
       <PageState loading={!po && !error} error={error} onRetry={loadPO}>
         {po && (
-          <div className="max-w-4xl space-y-6">
+          <div className="page-reading space-y-6">
             {/* Header summary */}
             <div className="flex flex-wrap gap-4 items-start">
               <OrderStatusBadge family="purchaseOrder" status={po.status} />

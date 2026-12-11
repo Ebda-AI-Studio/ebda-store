@@ -39,7 +39,7 @@ vi.mock('../../../lib/slug-redirect', async importOriginal => {
 
 // Imported AFTER the mocks above so it picks up the mocked navigation +
 // slug-redirect modules.
-import { ProductDetailBody, fetchInitialProduct } from './ProductDetailBody';
+import { ProductDetailBody, buildProductMetadata, fetchInitialProduct } from './ProductDetailBody';
 import { STORE_UNAVAILABLE_DIGEST } from '../../../lib/store-unavailable';
 
 const mockedPermanentRedirect = vi.mocked(permanentRedirect);
@@ -215,5 +215,63 @@ describe('fetchInitialProduct under API load shedding (audit UI-7)', () => {
     global.fetch = fetchMock as unknown as typeof fetch;
     await expect(fetchInitialProduct('x', store)).rejects.toThrow('product fetch failed: 500');
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('buildProductMetadata og:type (STORE-QA-49)', () => {
+  const product = { id: 'p1', name: 'Ring', slug: 'ring', price: 5000 } as Parameters<
+    typeof buildProductMetadata
+  >[0];
+  const store = { name: 'Amelia', slug: 'amelia', domain: 'amelia.example' };
+  it.each(['en', 'ar'] as const)(
+    '%s: no website type, and no name= og:type (the page writes the property tag)',
+    locale => {
+      const m = buildProductMetadata(product, store, locale);
+      expect((m.other as Record<string, unknown>)['og:type']).toBeUndefined();
+      expect((m.openGraph as { type?: string } | undefined)?.type).toBeUndefined();
+    }
+  );
+  it('the rendered product page carries <meta property="og:type" content="product">', async () => {
+    global.fetch = vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (url.includes('/public/products/'))
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: { product: { id: 'p1', name: 'Ring', slug: 'ring', price: 5000, images: [] } },
+          }),
+        };
+      if (url.includes('/layout')) return LAYOUT_RESPONSE;
+      return { ok: false, status: 404, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+    const storeForBody = {
+      id: 'store1',
+      slug: 'amelia',
+      domain: undefined,
+    } as unknown as ResolvedStore;
+    const tree = await ProductDetailBody({
+      store: storeForBody,
+      slug: 'ring',
+      draftToken: undefined,
+    });
+    const found: Array<Record<string, unknown>> = [];
+    const walk = (n: unknown): void => {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) return n.forEach(walk);
+      const el = n as { type?: unknown; props?: Record<string, unknown> };
+      if (el.type === 'meta' && el.props) found.push(el.props);
+      if (el.props) walk(el.props.children);
+    };
+    walk(tree);
+    expect(found).toContainEqual({ property: 'og:type', content: 'product' });
+  });
+  it('the OpenGraph locale follows the page language', () => {
+    expect(
+      (buildProductMetadata(product, store, 'ar').openGraph as { locale?: string }).locale
+    ).toBe('ar_EG');
+    expect(
+      (buildProductMetadata(product, store, 'en').openGraph as { locale?: string }).locale
+    ).toBe('en_US');
   });
 });

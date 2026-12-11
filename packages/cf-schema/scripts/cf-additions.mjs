@@ -53,14 +53,28 @@ export const LATE_COLUMN_MIGRATIONS = {
   3: 'late_columns',
   7: 'billing_eta_fields',
   10: 'store_template_original',
+  14: 'billing_reminder_notice_sent',
+  18: 'trust_requests_decided_at',
   19: 'pending_billing_interval',
+  20: 'subscription_cancel_requested_at',
 };
 
 // Columns that ARE in schema.prisma but reached production D1 after 0001 was applied: the generator flags them `since: n`
 // (0001 is emitted without them, the numbered migration adds each once), exactly like an `extraColumns` entry. `{ Model: { field: n } }`.
 export const latePrismaColumns = {
   // Ruling BILLING-INTERVAL-PENDING-1: the interval an active store picked at checkout, applied when its payment is recorded.
-  StoreSubscription: { pendingBillingInterval: 19 },
+  // Ruling RECEIPT-THEN-CANCEL-1: when the merchant last pressed cancel (before or after an InstaPay receipt).
+  StoreSubscription: { pendingBillingInterval: 19, cancelRequestedAt: 20 },
+  // G19: when a super admin (or the reactivation close) moved a request out of `open`. 0012 may already be applied, so the
+  // column arrives as its own numbered migration (0018, renumbered from 0013, Ruling D1-0013-2). NULL = still open, or decided before it.
+  TrustRequest: { decidedAt: 18 },
+};
+
+// The same for the store's own database (one Durable Object per store): numbers of `migrations/store`, each applied once by the StoreDO.
+export const STORE_LATE_COLUMN_MIGRATIONS = { 13: 'order_delivery_unset' };
+export const lateStorePrismaColumns = {
+  // "No delivery price was set", recorded when the order is placed. NULL = placed before it was kept.
+  Order: { deliveryUnset: 13 },
 };
 
 export const extraColumns = {
@@ -116,6 +130,23 @@ export const extraColumns = {
       optional: true,
       since: 7,
       note: 'ETA rejection text for a rejected submission; an operator reads it',
+    }),
+  ],
+  BillingReminder: [
+    f('noticeSentAt', 'DateTime', {
+      optional: true,
+      since: 14,
+      note: 'BILL-NOTICE-3 outbox: NULL = claimed, notice not yet confirmed sent',
+    }),
+    f('noticeLeaseUntil', 'DateTime', {
+      optional: true,
+      since: 14,
+      note: 'BILL-NOTICE-3 outbox: a resend worker holds the row until this moment (created_at stays immutable)',
+    }),
+    f('noticeAttempts', 'Int', {
+      default: '0',
+      since: 14,
+      note: 'BILL-NOTICE-3 outbox: resend attempts taken; capped so a notice that keeps failing stops',
     }),
   ],
   Store: [

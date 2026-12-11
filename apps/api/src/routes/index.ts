@@ -23,6 +23,7 @@ import analyticsRoutes from './analytics.routes';
 import answerEngineRoutes from './answer-engine.routes';
 import productFeedsRoutes from './product-feeds.routes';
 import returnRoutes from './return.routes';
+import customerOrderRoutes from './customer-order.routes';
 import publicRoutes from './public.routes';
 import paymentRoutes from './payment.routes';
 import paymentSettingsRoutes from './payment-settings.routes';
@@ -38,6 +39,8 @@ import shippingRoutes from './shipping.routes';
 import taxRoutes from './tax.routes';
 import etaRoutes from './eta.routes';
 import { fiscalArchiveRoutes, fiscalDocumentRoutes } from './fiscal-document.routes';
+import { adminDoColoRoutes } from './admin-do-colo.routes';
+import { adminDoMetricsRoutes } from './admin-do-metrics.routes';
 import customerGroupRoutes from './customer-groups.routes';
 import priceTierRoutes from './price-tier.routes';
 import { publicWholesaleRouter, merchantWholesaleRouter } from './wholesale.routes';
@@ -54,6 +57,7 @@ import barcodeLabelRoutes from './barcode-labels.routes';
 import inventoryRoutes from './inventory.routes';
 import bulkRoutes from './bulk.routes';
 import catalogImportRoutes from './catalog-import.routes';
+import shopifyImportRoutes from './shopify-import.routes';
 import supportRoutes from './support.routes';
 import variantRoutes from './variant.routes';
 import productModelRoutes from './product-model.routes';
@@ -206,6 +210,10 @@ router.use('/admin', tenantContext, adminAnswerEngineRoutes);
 // carries its own authenticate → requireMfaEnrolled → authorize('super_admin').
 router.use('/admin', platformTaxRoutes);
 router.use('/admin', fiscalArchiveRoutes);
+// Super-admin placement echo (Ruling PERF-AUTHSTATE-1, off unless DO_COLO_ECHO=on): own auth chain, BEFORE adminRoutes' catch-all gate.
+router.use('/admin', adminDoColoRoutes);
+// Super-admin DO metrics (Ruling DO-METRICS-1, off unless DO_METRICS_ENABLED=true): own auth chain, BEFORE adminRoutes' catch-all gate.
+router.use('/admin', adminDoMetricsRoutes);
 
 // Super-admin policy updates (Ruling LEGAL-4). BEFORE adminRoutes' catch-all MFA gate; it
 // carries its own authenticate -> MFA -> super_admin chain.
@@ -337,6 +345,8 @@ router.use('/stores/:storeId/analytics', tenantContext, analyticsRoutes);
 router.use('/stores/:storeId/answer-engine', tenantContext, answerEngineRoutes);
 router.use('/stores/:storeId/product-feeds', tenantContext, productFeedsRoutes);
 router.use('/stores/:storeId/returns', tenantContext, returnRoutes);
+// The shopper's own order actions (cancel): a shopper write, so under /stores/:storeId like returns and reviews, never /public (Ruling T01-CANCEL-1).
+router.use('/stores/:storeId/my-orders', tenantContext, customerOrderRoutes);
 
 // Store-scoped routes mounted under /stores (storeId in sub-route params).
 //
@@ -388,6 +398,7 @@ router.use('/stores', tenantContext, barcodeLabelRoutes);
 router.use('/stores', tenantContext, inventoryRoutes);
 router.use('/stores', tenantContext, bulkRoutes);
 router.use('/stores', tenantContext, catalogImportRoutes);
+router.use('/stores', tenantContext, shopifyImportRoutes);
 // Merchant to Ebda staff: support request, suspension reason + appeal (SELF-SERVICE A13/A14)
 router.use('/stores', tenantContext, supportRoutes);
 router.use('/stores', tenantContext, variantRoutes);

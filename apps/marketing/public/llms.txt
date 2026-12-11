@@ -6,25 +6,26 @@ Ebda AI Studio — ابدأ ستوديو للذكاء الاصطناعي (ebda.a
 
 Ebda Store — ابدأ ستور, by Ebda AI Studio (ebda.app).
 
-> Ebda Store, from Ebda AI Studio — Your doorway to business. A self-serve online store builder for sellers in Egypt; a product of Ebda AI Studio (ابدأ ستوديو للذكاء الاصطناعي). Arabic-first (RTL) with English. Merchants sign up, build and run their own store; every store gets a free <slug>.ebda.app address and can attach a custom domain.
+> Ebda Store, from Ebda AI Studio — Your doorway to business. A self-serve online store builder for sellers in Egypt; a product of Ebda AI Studio (ابدأ ستوديو للذكاء الاصطناعي). Arabic-first (RTL) with English. Merchants sign up, build and run their own store; every store gets a free address of its own on the store domain of Ebda AI Studio and can attach a custom domain.
+
+AI in the product (what works today): the AI writes a product's Google title in Arabic and English and the merchant reviews it before saving; search understands Egyptian Arabic and letter variants; an AI assistant that supports MCP can search a store's products in Arabic or English, including by meaning, without a key. Ordering through an assistant needs a key the store issues.
 
 Five templates (Qamar for fashion, Souq for electronics and retail, Jasmine for beauty and care, Lamma for groceries and food, Dahab for jewellery), three looks each, and a visual editor that edits the real storefront on a phone-sized canvas. Every template has a live demo store you can open and shop without signing up.
 
-Pricing (EGP per month): Basic 1,490, Growth 3,490, Business 9,990; yearly billing saves 25%; 14-day free Growth trial; 0% commission on orders on every plan. Full plan comparison (orders, team, stores, winning back abandoned carts, removing the Ebda Store badge, running the store from an AI assistant, 3D product models, analytics, support) is on the home page.
+Pricing (EGP per month): Basic 1,490, Growth 3,490, Business 9,990; yearly billing saves 25%; 14-day free Growth trial; 0% commission on orders on every plan. Full plan comparison (orders, team, stores, winning back abandoned carts, removing the Ebda Store badge, 3D product models, analytics, support) is on the home page (https://ebda.app/en/#pricing).
 
 ## What Ebda AI Studio does
-Besides its two products, Ebda AI Studio offers services in three categories: software (full software development); artificial intelligence; consulting and training (AI adoption workshops, training teams on AI tools and automation, technical and architecture advisory). Details: https://ebda.app/en/ (section "What we do") and https://ebda.app/en/about/. Enquiries: https://ebda.app/en/contact/
+Besides its two products, Ebda AI Studio offers services in three categories: software (full software development); artificial intelligence; consulting and training (AI adoption workshops, training teams on AI tools and automation, technical and architecture advisory). Details: https://ebdaaistudio.com/en/ (the company site) and https://ebdaaistudio.com/en/about/. Enquiries: https://ebda.app/en/contact/. Help setting up an Ebda Store and moving products over from another store is free, with no condition on the plan; merchants can also upload products themselves from an export file of another platform or an Excel or CSV sheet.
 
 ## Pages
 - [Features (Arabic)](https://ebda.app/features/) ([English](https://ebda.app/en/features/)): every capability Ebda Store has today, with the plans that include it, and a FAQ
-- [Ebda Chat (Arabic)](https://ebda.app/whatsapp/) ([English](https://ebda.app/en/whatsapp/)): Ebda Chat, the second product of Ebda AI Studio: a shared WhatsApp inbox, orders and cash-on-delivery confirmations linked to Ebda Store, consent-based campaigns and an AI agent, on Meta's official WhatsApp Business Platform; one Ebda AI Studio sign-in for both products; app at https://wa.ebda.app
-- [Ebda Store vs Zid](https://ebda.app/en/compare/zid/) ([Arabic](https://ebda.app/compare/zid/)), [vs Shopify](https://ebda.app/en/compare/shopify/) ([Arabic](https://ebda.app/compare/shopify/)), [vs Wuilt](https://ebda.app/en/compare/wuilt/) ([Arabic](https://ebda.app/compare/wuilt/)), [vs YouCan](https://ebda.app/en/compare/youcan/) ([Arabic](https://ebda.app/compare/youcan/)), [vs EasyOrders](https://ebda.app/en/compare/easyorders/) ([Arabic](https://ebda.app/compare/easyorders/)), [vs ExpandCart](https://ebda.app/en/compare/expandcart/) ([Arabic](https://ebda.app/compare/expandcart/)): balanced comparisons for a seller in Egypt, including what Ebda Store does not have yet (as of November 2026; Wuilt, YouCan and ExpandCart figures read from their public pages on 2 November 2026, including where they are cheaper; EasyOrders prices could not be verified and are not shown)
+- [Ebda Chat (Arabic)](https://ebda.app/whatsapp/) ([English](https://ebda.app/en/whatsapp/)): Ebda Chat, the second product of Ebda AI Studio: sell and support your customers on WhatsApp from one place; one Ebda AI Studio sign-in for both products; app at https://chat.ebda.app
+- [Comparisons with other platforms (Arabic)](https://ebda.app/compare/) ([English](https://ebda.app/en/compare/)): six dated, sourced comparisons of Ebda Store with other store platforms, including what Ebda Store does not have yet
 - [Full capability list for AI assistants](https://ebda.app/llms-full.txt)
-- [Ebda AI Studio home (Arabic)](https://ebda.app/) ([English](https://ebda.app/en/)): the studio and its two products, Ebda Store and Ebda Chat, each with its own sign-up
-- [Ebda Store landing (Arabic, Egyptian colloquial)](https://ebda.app/store/): how it works in four steps, five templates with three looks each as working phone previews (open a product, add to cart), features, payments and shipping, pricing and plan comparison, FAQ
-- [Ebda Store landing (English)](https://ebda.app/en/store/): the same in English
-- [About Ebda AI Studio](https://ebda.app/about/) ([English](https://ebda.app/en/about/)): the company behind Ebda Store, the Ebda AI Studio story, contact
-- [Contact Ebda AI Studio](https://ebda.app/contact/) ([English](https://ebda.app/en/contact/)): email, WhatsApp, office address, enquiry form
+- [Ebda AI Studio home (English)](https://ebda.app/en/): the same page in English; /store and /en/store redirect to the home
+- [Ebda AI Studio home = the Ebda Store page (Arabic, Egyptian colloquial)](https://ebda.app/): how it works in four steps, five templates with three looks each as working phone previews (open a product, add to cart), features, payments and shipping, pricing and plan comparison, FAQ
+- [About Ebda AI Studio](https://ebdaaistudio.com/about/) ([English](https://ebdaaistudio.com/en/about/)): the company behind Ebda Store, the Ebda AI Studio story, contact
+- [Contact Ebda AI Studio](https://ebda.app/contact/) ([English](https://ebda.app/en/contact/)): email, WhatsApp, enquiry form, and the Cairo office address (visits are by appointment only, booked in advance)
 - [Credits](https://ebda.app/credits/) ([English](https://ebda.app/en/credits/)): photo and 3D model credits
 - [Fashion store](https://ebda.app/for/fashion/)
 - [Electronics store](https://ebda.app/for/electronics/)
@@ -37,6 +38,7 @@ Besides its two products, Ebda AI Studio offers services in three categories: so
 - [Merchant agreement](https://ebda.app/merchant-agreement/)
 - [Acceptable use](https://ebda.app/acceptable-use/)
 - [Refund and cancellation policy](https://ebda.app/refund/)
+- [Cookie notice](https://ebda.app/cookies/)
 - [Data deletion and export](https://ebda.app/legal/data-deletion/)
 - [Ebda Chat terms](https://ebda.app/legal/whatsapp-terms/)
 - [Ebda Chat privacy](https://ebda.app/legal/whatsapp-privacy/)
@@ -44,30 +46,25 @@ Besides its two products, Ebda AI Studio offers services in three categories: so
 
 <!-- capabilities:start (generated by npm run llms-full; do not edit by hand) -->
 ## Capabilities
-### AI inside everything, not a button on the side.
-- AI that writes, translates and optimises (Included in every paid plan, within fair-use limits.)
-- Search that understands Egyptian Arabic and Franco
-- Run your store from an AI assistant (Growth and Business plans)
-- Your books close faster (Receipt reading is on the Growth and Business plans.)
-- Your stock tells you what to do (The low-stock warning email is on the Growth and Business plans.)
-- Your numbers explain themselves
-- InstaPay receipts read themselves
-- SEO and visibility in AI answers
 ### Your store and its design
 - Templates, ready-made looks and a page builder
 - A free address and your own domain
+### Run the store
+- Payments and shipping the Egyptian market expects
+- Multiple warehouses and purchase orders (Business plan)
+- Order barcodes and a packing slip
+- Wholesale selling (Business plan)
+- Connect your store to your other tools (Growth and Business plans)
 ### Sell and market
 - Abandoned-cart recovery (Growth and Business plans)
 - Order emails that send themselves
 - Email campaigns to your subscribers (Growth and Business plans)
 - Loyalty points, referral rewards and affiliates (Points are on Growth and Business, the affiliate programme on Business.)
 - Customer reviews
-### Run the store
-- Payments and shipping the Egyptian market expects
-- Multiple warehouses and purchase orders (Business plan)
-- Order barcodes and a packing slip
-- Wholesale selling (B2B) (Business plan)
-- Connect your store to your other tools (Growth and Business plans)
+### AI in Ebda Store
+- The AI writes your product’s Google title (Included in every paid plan, within fair-use limits.)
+- Search that understands Egyptian Arabic
+- Ready for Google and AI assistants
 ### Pricing with no surprises
 - 0% commission on your orders
 
@@ -77,7 +74,7 @@ Besides its two products, Ebda AI Studio offers services in three categories: so
 - Point of sale (POS): There is no in-store point of sale.
 - Multiple currencies: The store sells in Egyptian pounds only.
 - Size of platform and community: A newer platform, so fewer integrations and a smaller community.
-Ebda Store is a newer platform than Zid or Shopify, with fewer integrations.
+Ebda Store is a newer platform, with fewer integrations.
 
 <!-- capabilities:end -->
 

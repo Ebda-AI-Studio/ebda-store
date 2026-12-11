@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useToast } from '@ebda/ui';
+import { useUndoToast } from '@/hooks/useUndoToast';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { PlanLimitNotice } from '@/components/billing/PlanLimitNotice';
 import { useAuth } from '../../../../lib/auth';
@@ -78,7 +79,8 @@ export default function StoreProductsPage() {
   const [selectedMap, setSelectedMap] = useState<Map<string, Product>>(new Map());
   const selectedIds = useMemo(() => new Set(selectedMap.keys()), [selectedMap]);
   const [isMassEditOpen, setIsMassEditOpen] = useState(false);
-  const { success: toastSuccess, error: toastError } = useToast();
+  const { error: toastError } = useToast();
+  const { undoableDelete } = useUndoToast();
 
   // Overlapping list requests (search typed mid-flight, a filter change)
   // resolve in either order; only the newest may write (#2234 class).
@@ -240,10 +242,14 @@ export default function StoreProductsPage() {
       );
 
       if (!deleteError) {
-        toastSuccess(
-          t('toast.deletedTitle'),
-          t('toast.deletedDescription', { name: productToDelete.name })
-        );
+        // Products are soft-deleted: offer a short Undo (POST .../restore).
+        undoableDelete({
+          title: t('toast.deletedTitle'),
+          message: t('toast.deletedDescription', { name: productToDelete.name }),
+          name: productToDelete.name,
+          restoreEndpoint: `/api/v1/stores/${storeId}/products/${productToDelete.id}/restore`,
+          onRestored: () => setRefreshKey(k => k + 1),
+        });
         setRefreshKey(k => k + 1);
       } else {
         toastError(t('toast.deleteFailedTitle'), t('toast.deleteFailedDescription'));
@@ -355,6 +361,7 @@ export default function StoreProductsPage() {
         onClose={() => setIsMassEditOpen(false)}
         storeId={storeId}
         selectedProducts={Array.from(selectedMap.values())}
+        onRefresh={() => setRefreshKey(k => k + 1)}
         onSuccess={() => {
           clearSelection();
           setRefreshKey(k => k + 1);

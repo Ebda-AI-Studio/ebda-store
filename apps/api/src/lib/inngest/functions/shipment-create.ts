@@ -21,11 +21,13 @@ import { OneSignalService } from '../../../services/onesignal.service';
  *    our reference, so a retry after a lost response books no second parcel.
  *  - A refusal retrying cannot fix (bad address, bad credentials, COD not supported) is not
  *    retried: the merchant is told at once and the shipment row says why.
+ *  - Booking by itself happens ONLY for a default courier switched on for it (`settings.autoBook === true`, off by default).
  *  - An order that must not ship yet (InstaPay awaiting confirmation, an order the state
  *    machine will not ship) is skipped quietly: that is not a failure.
  *  - When the retries run out the merchant is pushed; the order page shows the failed booking
  *    with a Retry button (the row is `creation_failed`).
  */
+const UNSURE_CODES = ['CASH_UNCLEAR', 'PARCEL_MAY_EXIST', 'PARCEL_LOOKUP_FAILED'];
 type Data = { storeId: string; orderId: string; carrier?: string };
 
 async function notifyMerchant(data: Data, reason: string) {
@@ -71,15 +73,23 @@ export async function bookShipment(data: Data) {
   return runInStoreCtx(data.storeId, async () => {
     const enabled = await featureService.isFeatureEnabled(data.storeId, 'shipping_carriers');
     if (!enabled) return { skipped: 'feature_off' as const };
+    // COURIER-BOOK-BY-HAND-1: no parcel without a press. Only a default courier whose settings say `autoBook: true`
+    // (read fresh, off by default) is booked here; the courier is that one, never another and never a fallback.
+    const auto = await shippingCarrierService.autoBookCarrier(data.storeId);
+    if (!auto) return { skipped: 'auto_book_off' as const };
+    if (data.carrier && data.carrier !== auto)
+      return { skipped: 'auto_book_other_courier' as const };
     try {
       const shipment = await shippingCarrierService.createShipmentForOrder(
         data.storeId,
         data.orderId,
-        data.carrier as CarrierCode | undefined
+        auto
       );
       return { shipmentId: shipment.id, status: shipment.status };
     } catch (err) {
       if (err instanceof AppError && err.statusCode < 500) {
+        // the system was not sure (cash, a parcel the courier may already hold): the merchant is told, nothing is booked
+        if (UNSURE_CODES.includes(err.code)) await notifyMerchant(data, err.message);
         // not ready to ship (InstaPay awaiting, order status) or nothing to book with:
         // not an outage and not worth a retry
         return { skipped: err.code };

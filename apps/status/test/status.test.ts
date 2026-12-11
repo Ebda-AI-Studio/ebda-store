@@ -2,8 +2,13 @@ import { env } from 'cloudflare:workers';
 import { runInDurableObject } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import worker, { alertOnOutcome, runProbes, thresholdsFrom } from '../src/index';
-import { SITE_NAV_JS } from '../../../packages/shared/src/brand/index';
-import { COMPONENTS, DEFAULT_TIMEOUT_MS, SLOW_THRESHOLD_MS } from '../src/config';
+import { BRAND, SITE_NAV_JS } from '../../../packages/shared/src/brand/index';
+import {
+  COMPONENTS,
+  DEFAULT_TIMEOUT_MS,
+  SLOW_THRESHOLD_MS,
+  DEGRADED_LABEL_MS,
+} from '../src/config';
 import { probe, probeErrorAr, type Fetcher } from '../src/probe';
 import type { ProbeResult, Snapshot } from '../src/types';
 
@@ -25,6 +30,7 @@ const res = (
 
 /** Wipe all rows (Durable Object storage persists across tests in a file). */
 beforeEach(async () => {
+  await caches.default.delete('https://status.ebda.app/__snapshot');
   await runInDurableObject(stub(), (_i, state) => {
     for (const t of ['component_state', 'daily', 'incidents', 'incident_updates']) {
       state.storage.sql.exec(`DELETE FROM ${t}`);
@@ -162,10 +168,52 @@ describe('slow is degraded, not down (quiet-hour cold renders, 8 s < t <= 15 s)'
     const en = await (await get('/en')).text();
     const ar = await (await get('/')).text();
     expect(has(en, 'Response time:')).toBe(true);
-    expect(has(en, '(slow: over 8 s)')).toBe(true);
+    expect(has(en, '(slow: over 8 s, counted against uptime)')).toBe(true);
     expect(has(en, 'Degraded')).toBe(true);
     expect(has(ar, 'زمن الاستجابة:')).toBe(true);
     expect(has(ar, 'بطيء: أكتر من 8 ثواني')).toBe(true);
+  });
+});
+
+describe('STATUS-PROBE-1: the status reflects what a shopper feels', () => {
+  it('a slow answer (over 8 s) is not an available check in the daily uptime; a fast one is', async () => {
+    const s = stub();
+    const now = Date.now();
+    await s.record([{ ...res('docs', true), latencyMs: 9000, slow: true }], now, T);
+    await s.record([{ ...res('docs', true), latencyMs: 200, slow: false }], now + 1000, T);
+    const docs = (await s.snapshot(now + 2000)).components.find(c => c.id === 'docs')!;
+    expect(docs.days.at(-1)).toMatchObject({ checks: 2, ok: 1 });
+    expect(docs.uptime).toBe(50);
+  });
+
+  it('a slow answer still opens no incident on its own (degraded, not down)', async () => {
+    const s = stub();
+    const out = await s.record(
+      [{ ...res('docs', true), latencyMs: 9000, slow: true }],
+      Date.now(),
+      T
+    );
+    expect(out).toEqual({ opened: [], resolved: [] });
+  });
+
+  it('the page labels a 3-8 s answer "slower than usual" in both languages and still counts it available', async () => {
+    const s = stub();
+    const now = Date.now();
+    await s.record(
+      [{ ...res('docs', true), latencyMs: DEGRADED_LABEL_MS + 1500, slow: false }],
+      now,
+      T
+    );
+    const docs = (await s.snapshot(now + 1)).components.find(c => c.id === 'docs')!;
+    expect(docs.days.at(-1)).toMatchObject({ checks: 1, ok: 1 });
+    const en = await (await get('/en')).text();
+    const ar = await (await get('/')).text();
+    expect(has(en, 'slower than usual: over 3 s')).toBe(true);
+    expect(has(ar, 'أبطأ من المعتاد: أكتر من 3 ثواني')).toBe(true);
+  });
+
+  it('constants: hard abort 15 s, slow line 8 s, label line 3 s', () => {
+    expect([DEFAULT_TIMEOUT_MS, SLOW_THRESHOLD_MS, DEGRADED_LABEL_MS]).toEqual([15000, 8000, 3000]);
   });
 });
 
@@ -536,6 +584,7 @@ describe('master brand, products and discovery files (BRAND-ARCH-1, 6c)', () => 
     const ar = await (await get('/')).text();
     expect(ar).toContain('حالة خدمات ابدأ ستوديو');
     expect(ar).toContain('ابدأ ستور</h3>');
+    // nothing on the page is announced as coming, the shared header included (SITES-NO-CRM-ERP-1)
     expect(ar).not.toMatch(/قريب|coming soon/i);
   });
 
@@ -630,6 +679,30 @@ describe('human alerting (OPS-5)', () => {
   it('probes the orders and accounts Workers too (M-070)', () => {
     const ids = COMPONENTS.map(c => c.id);
     expect(ids).toEqual(expect.arrayContaining(['orders', 'accounts']));
+  });
+});
+
+describe('probes of the shop address, the company site and the Chat host people open (finding 10)', () => {
+  it.each([
+    ['storefront-zone', `https://storedemo-souq.${BRAND.hosts.storeZone}/ar`, 'store'],
+    ['company', 'https://ebdaaistudio.com/', 'studio'],
+    ['chat-site', 'https://chat.ebda.app/', 'chat'],
+  ])(
+    '%s is probed at %s and reports a failure when the page is wrong',
+    async (id, url, product) => {
+      const c = COMPONENTS.find(x => x.id === id)!;
+      expect(c.url).toBe(url);
+      expect(c.product).toBe(product);
+      const good = c.expectBody === 'data-zone=' ? '<div data-zone="x">' : 'ebda';
+      expect((await probe(c, async () => new Response(good))).ok).toBe(true);
+      expect((await probe(c, async () => new Response('nothing here'))).ok).toBe(false);
+      expect((await probe(c, async () => new Response(good, { status: 503 }))).ok).toBe(false);
+    }
+  );
+  it('words a slow streak in Arabic as slow, not unknown', () => {
+    expect(probeErrorAr('slow 2 probes in a row (12347ms)')).toBe(
+      'فحصين ورا بعض كانوا بطيئين (حوالي 12 ثانية)'
+    );
   });
 });
 

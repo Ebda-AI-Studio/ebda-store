@@ -1,27 +1,25 @@
 import { PageLink } from './PageLink';
 import {
-  SITE_NAV_ICONS,
+  BRAND,
   productBar,
   siteNavCta,
   siteNavLabels,
   siteNavLogin,
+  siteNavBar,
   siteNavProducts,
-  siteNavServices,
   siteNavResources,
   siteNavStudio,
   studioHomeLink,
   type NavLink,
-  type SiteNavProductId,
 } from '@ebda/shared/brand';
 import { COPY } from '../lib/content';
-import { serviceLinesPublished } from '../lib/service-lines';
-import { SERVICES_PAGE } from '../lib/services-page';
-import { comingSoonItems, comingSoonLabels } from '../lib/coming-soon';
+import { NOT_FOUND } from '../lib/not-found-copy';
+import { questionUrl } from '../lib/setup-help';
 import { NavBehavior } from './NavBehavior';
 import { SiteLink } from './SiteLink';
 import { WhatsApp } from './WhatsApp';
 import { HeaderSearch } from './HeaderSearch';
-import { absoluteUrl, productOfPage, pagePath, type Locale, type PageSlug } from '../lib/site';
+import { productOfPage, pagePath, type Locale, type PageSlug } from '../lib/site';
 
 type Page = PageSlug;
 
@@ -33,14 +31,18 @@ function NavA({
   l,
   locale,
   current = false,
+  section = false,
   className,
 }: {
   l: NavLink;
   locale: Locale;
+  /** This link is the page itself. */
   current?: boolean;
+  /** This link is the product the page belongs to. */
+  section?: boolean;
   className?: string;
 }) {
-  const aria = current ? ({ 'aria-current': 'page' } as const) : {};
+  const aria = current || section ? ({ 'aria-current': current ? 'page' : 'true' } as const) : {};
   return l.path ? (
     <PageLink href={l.path} className={className} {...aria}>
       {l.label}
@@ -52,48 +54,25 @@ function NavA({
   );
 }
 
-/** The product icon (shared paths from the brand module, so docs/help/status draw the same one). */
-function ProductIcon({ id, mirror = false }: { id: SiteNavProductId; mirror?: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="22"
-      height="22"
-      aria-hidden="true"
-      focusable="false"
-      style={mirror ? { transform: 'scaleX(-1)' } : undefined}
-    >
-      {SITE_NAV_ICONS[id].map(p =>
-        p.fill ? (
-          <path key={p.d} d={p.d} fill="currentColor" />
-        ) : (
-          <path
-            key={p.d}
-            d={p.d}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )
-      )}
-    </svg>
-  );
-}
-
 /**
- * The ONE header (public sites audit 2026-11-03, section 4): the studio bar on every page (wordmark to the studio home,
- * Products, Resources, About, Contact, language, Log in, the studio CTA) and, only on a product page, the product bar
- * under it. Its data is the brand module's (`siteNav*`, `productBar`), the same that docs, help and status render.
- * `offHome` is kept for the 404 call site: every link is absolute now, so it changes nothing.
+ * The ONE header (public sites audit 2026-11-03, section 4; slimmed 2026-11-30, Ruling MKT-1130-NAV-1): the studio bar on every page
+ * (wordmark to the studio home, then Products first, Resources, Studio (About, Contact), search, language, Log in and ONE primary
+ * action, "Open your store") and, only on a product page, the product bar under it. Its data is the brand module's (`siteNav*`,
+ * `productBar`), the same that docs, help and status render. `offHome` is the 404: its WhatsApp message says "from the site", not "from the home page".
  *
- * The CTA: "Choose a product" (Ruling NAV-CTA-1) everywhere except a service page, where it asks for the conversation
- * and opens the contact form with that service preselected (Ruling NAV-CTA-2). In the Menu the CTA and WhatsApp are one
- * block, the LAST item, pinned to the panel's bottom edge by CSS (chrome.css, Ruling NAV-MENU-ACTIONS-1). Which items
- * sit in the bar and which in the Menu at each width is CSS too (chrome.css, Ruling NAV-BAR-FIT-1): both are rendered.
+ * On an Ebda Store page the header's own CTA is the Store action, so the product bar carries no second copy; on an Ebda Chat page the
+ * bar's CTA is the one action (a phone has it in the Menu). The Menu is the sheet of Ruling SITES-MENU-1, shared with help, docs and
+ * status; which items sit in the bar and which in the Menu at each width is CSS (chrome.css, Ruling NAV-BAR-FIT-1): both are rendered.
  */
-export function Header({ locale, page = '' }: { locale: Locale; page?: Page; offHome?: boolean }) {
+export function Header({
+  locale,
+  page = '',
+  offHome = false,
+}: {
+  locale: Locale;
+  page?: Page;
+  offHome?: boolean;
+}) {
   const c = COPY[locale];
   const lang = locale;
   const other: Locale = locale === 'ar' ? 'en' : 'ar';
@@ -103,34 +82,18 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
   const products = siteNavProducts(lang);
   const resources = siteNavResources(lang);
   const studio = siteNavStudio(lang);
+  const navBar = siteNavBar(lang);
   const login = siteNavLogin(lang, kind);
   const cta = siteNavCta(lang);
   const bar = kind === 'studio' ? null : productBar(kind, lang);
   const here = pagePath(locale, page).replace(/\/?$/, '/');
+  // the address the site itself serves: a link without the slash costs a redirect (308, and 307 for /en) on every click
+  const switchHref = pagePath(other, page).replace(/\/?$/, '/');
   const cur = (l: NavLink) => !!l.path && l.path === here;
-  // Services dropdown + coming-soon Products items (SERVICES-IA-1): present only when the service lines are published
-  // (build flag EBDA_SERVICE_LINES=on); when off, both are absent and the header is exactly the studio's.
-  const services = serviceLinesPublished() ? siteNavServices(lang) : null;
-  const servicesLabel = SERVICES_PAGE[locale].nav;
-  const soon = comingSoonItems(locale);
-  const soonLabel = comingSoonLabels(locale).label;
-  const svcHere = page === 'services' || page.startsWith('services/');
-  const svcCur = (l: NavLink) =>
-    l.id === 'all' ? page === 'services' : l.id === 'core' ? false : page === `services/${l.id}`;
-  // A service page asks for the conversation, not for a product (Ruling NAV-CTA-2): the same link as the page's own
-  // hero button, so the contact form opens with this service preselected. The label is the short one: the hero says
-  // the full sentence, the bar has room for two words.
-  const line = page.startsWith('services/') ? page.slice('services/'.length) : '';
-  const contact = `${line ? `?topic=${line}` : ''}#form`;
-  const primary: NavLink =
-    services && svcHere
-      ? {
-          id: 'cta',
-          label: SERVICES_PAGE[locale].headerCta,
-          path: `${pagePath(locale, 'contact')}/${contact}`,
-          href: `${absoluteUrl(pagePath(locale, 'contact'))}${contact}`,
-        }
-      : cta;
+  const productId = kind === 'store' ? 'store' : kind === 'chat' ? 'whatsapp' : null;
+  const search = NOT_FOUND[locale];
+  const primary: NavLink = cta;
+  const headerCta = !bar || kind === 'store';
   return (
     <header className="site-header">
       <div className="wrap header-row">
@@ -140,78 +103,27 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
         </PageLink>
         <nav aria-label={t.nav} className="nav">
           <ul className="nav-links">
-            <li className="nav-products">
-              <details>
-                <summary>{t.products}</summary>
-                <ul>
-                  {products.map(p => (
-                    <li key={p.id}>
-                      <PageLink href={p.path!}>
-                        <span className="np-ico">
-                          <ProductIcon id={p.id} mirror={locale === 'ar' && p.id === 'whatsapp'} />
-                        </span>
-                        <span className="np-txt">
-                          <b>{p.label}</b>
-                          <span>{p.blurb}</span>
-                        </span>
-                      </PageLink>
-                    </li>
-                  ))}
-                  {soon.map(it => (
-                    <li key={it.id} className="np-soon" data-coming-soon={it.id}>
-                      <span className="np-txt">
-                        <b>
-                          {it.name} <em className="np-badge">{soonLabel}</em>
-                        </b>
-                        <span>{it.short}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            </li>
-            {services && (
-              <li className="nav-products nav-services">
-                <details>
-                  <summary aria-current={svcHere ? 'page' : undefined}>{servicesLabel}</summary>
-                  <ul>
-                    {services.map(sv => (
-                      <li key={sv.id}>
-                        <PageLink href={sv.path!} aria-current={svcCur(sv) ? 'page' : undefined}>
-                          <span className="np-txt">
-                            <b>{sv.label}</b>
-                            <span>{sv.blurb}</span>
-                          </span>
-                        </PageLink>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              </li>
-            )}
-            <li className="nav-products">
-              <details>
-                <summary>{t.resources}</summary>
-                <ul>
-                  {resources.map(r => (
-                    <li key={r.id}>
-                      <NavA locale={locale} l={r} />
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            </li>
-            {studio.map(s => (
-              <li key={s.id}>
-                <NavA locale={locale} l={s} current={cur(s)} />
+            {navBar.map(l => (
+              <li key={l.id}>
+                <NavA locale={locale} l={l} current={cur(l)} section={l.id === productId} />
               </li>
             ))}
           </ul>
           <details className="nav-menu">
-            <summary>
+            {/* the static nav script sets aria-expanded on this summary before React hydrates it */}
+            <summary suppressHydrationWarning>
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
                 <path
+                  className="nm-bars"
                   d="M4 7h16M4 12h16M4 17h16"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+                <path
+                  className="nm-x"
+                  d="M6 6l12 12M18 6L6 18"
                   stroke="currentColor"
                   strokeWidth="1.8"
                   strokeLinecap="round"
@@ -221,35 +133,32 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
               <span className="menu-label">{t.menu}</span>
             </summary>
             <ul>
+              {/* a phone's bar has no room for search: a plain GET form to the help search, no script needed */}
+              <li className="menu-search">
+                <form
+                  role="search"
+                  action={`https://${BRAND.domains.help}${locale === 'ar' ? '' : '/en'}/search/`}
+                >
+                  <input
+                    name="q"
+                    type="search"
+                    aria-label={search.helpSearchLabel}
+                    placeholder={search.helpSearchLabel}
+                    enterKeyHint="search"
+                  />
+                  <button type="submit">{search.searchButton}</button>
+                </form>
+              </li>
               <li className="menu-group">
                 <p>{t.products}</p>
                 <ul>
                   {products.map(p => (
                     <li key={p.id}>
-                      <NavA locale={locale} l={p} />
-                    </li>
-                  ))}
-                  {soon.map(it => (
-                    <li key={it.id} className="np-soon" data-coming-soon={it.id}>
-                      <span>
-                        {it.name} <em className="np-badge">{soonLabel}</em>
-                      </span>
+                      <NavA locale={locale} l={p} current={cur(p)} />
                     </li>
                   ))}
                 </ul>
               </li>
-              {services && (
-                <li className="menu-group">
-                  <p>{servicesLabel}</p>
-                  <ul>
-                    {services.map(sv => (
-                      <li key={sv.id}>
-                        <NavA locale={locale} l={sv} current={svcCur(sv)} />
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              )}
               <li className="menu-group">
                 <p>{t.resources}</p>
                 <ul>
@@ -281,13 +190,18 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
                 </ul>
               </li>
               <li className="menu-lang">
-                <a href={pagePath(other, page)} hrefLang={other} lang={other}>
+                <a href={switchHref} hrefLang={other} lang={other}>
                   {c.nav.switchTo}
                 </a>
               </li>
-              <li className="menu-actions">
+              <li className={headerCta ? 'menu-actions' : 'menu-actions menu-own-cta'}>
                 <NavA locale={locale} l={bar ? bar.cta : primary} className="nav-cta menu-start" />
-                <WhatsApp label={c.whatsapp.label} ariaLabel={c.whatsapp.aria} locale={locale} />
+                <WhatsApp
+                  label={c.whatsapp.label}
+                  ariaLabel={c.whatsapp.aria}
+                  locale={locale}
+                  href={questionUrl(locale, offHome ? '404' : page)}
+                />
               </li>
             </ul>
           </details>
@@ -297,7 +211,7 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
           {/* Plain anchor on purpose (LANG-SWITCH-1): a locale change swaps <html lang/dir>, fonts and metadata, so it is
               always a full document load and never depends on the client router (RSC fetch / prefetch cache). */}
           <a
-            href={pagePath(other, page)}
+            href={switchHref}
             hrefLang={other}
             lang={other}
             className="lang-toggle"
@@ -314,7 +228,7 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
           ) : (
             <div className="nav-products login-menu">
               <details>
-                <summary>{login.label}</summary>
+                <summary suppressHydrationWarning>{login.label}</summary>
                 <ul>
                   {login.items.map(i => (
                     <li key={i.id}>
@@ -325,8 +239,9 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
               </details>
             </div>
           )}
-          <WhatsApp label={c.whatsapp.label} ariaLabel={c.whatsapp.aria} locale={locale} compact />
-          {!bar && <NavA locale={locale} l={primary} className="btn btn-primary header-start" />}
+          {headerCta && (
+            <NavA locale={locale} l={primary} className="btn btn-primary header-start" />
+          )}
         </div>
       </div>
       {bar && (
@@ -346,7 +261,9 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
                 </li>
               ))}
             </ul>
-            <NavA locale={locale} l={bar.cta} className="btn btn-primary btn-sm product-cta" />
+            {kind !== 'store' && (
+              <NavA locale={locale} l={bar.cta} className="btn btn-primary btn-sm product-cta" />
+            )}
           </div>
         </div>
       )}

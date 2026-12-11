@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { LangToggle } from '@/components/LangToggle';
 import { BRAND } from '@ebda/shared';
+import { ReadyForm, ReadySubmit } from '@ebda/ui/ready-form';
 import { signInErrorText } from '@/lib/sign-in-error';
 
 const loginSchema = z.object({
@@ -25,6 +26,7 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [signInAgain, setSignInAgain] = useState(false);
   // When the account has 2FA, login() returns a challenge token and we switch
   // to a code-entry step instead of failing.
   const [mfaChallengeToken, setMfaChallengeToken] = useState<string | null>(null);
@@ -40,6 +42,10 @@ export default function LoginPage() {
   useEffect(() => {
     if (!isLoading && isAuthenticated) router.replace('/orders');
   }, [isLoading, isAuthenticated, router]);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('ended')) setSignInAgain(true);
+  }, []);
 
   // On mount: prefill email + check box if a remembered email exists.
   useEffect(() => {
@@ -138,7 +144,7 @@ export default function LoginPage() {
           </div>
 
           {mfaChallengeToken ? (
-            <form onSubmit={handleMfaSubmit} className="space-y-4">
+            <ReadyForm onSubmit={handleMfaSubmit} className="space-y-4">
               <div>
                 <label
                   htmlFor="mfa-code"
@@ -168,13 +174,12 @@ export default function LoginPage() {
                 </p>
               )}
 
-              <button
-                type="submit"
+              <ReadySubmit
                 disabled={submitting}
                 className="h-12 w-full rounded-xl bg-primary text-base font-semibold text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background active:opacity-90 disabled:opacity-60"
               >
                 {submitting ? t.login.submitting : t.login.mfaVerify}
-              </button>
+              </ReadySubmit>
               <button
                 type="button"
                 onClick={() => {
@@ -186,9 +191,17 @@ export default function LoginPage() {
               >
                 {t.login.back}
               </button>
-            </form>
+            </ReadyForm>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <ReadyForm onSubmit={handleSubmit} className="space-y-4">
+              {signInAgain && !error && (
+                <p
+                  role="status"
+                  className="rounded-lg border border-border bg-muted px-3 py-2 text-sm text-foreground"
+                >
+                  {t.login.signInAgain}
+                </p>
+              )}
               <div>
                 <label htmlFor="email" className="mb-1 block text-sm font-medium text-foreground">
                   {t.login.email}
@@ -245,14 +258,13 @@ export default function LoginPage() {
                 </p>
               )}
 
-              <button
-                type="submit"
+              <ReadySubmit
                 disabled={submitting}
                 className="h-12 w-full rounded-xl bg-primary text-base font-semibold text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background active:opacity-90 disabled:opacity-60"
               >
                 {submitting ? t.login.submitting : t.login.submit}
-              </button>
-            </form>
+              </ReadySubmit>
+            </ReadyForm>
           )}
         </div>
       </div>

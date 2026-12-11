@@ -66,6 +66,13 @@
     --input: 220 13% 91%;
     --ring: 36 36% 52%;
 
+    /* Payment mark plate (STOREFRONT-PAYMENT-LOGOS-1): the SAME white plate on every look and in dark mode, so a
+       coloured logo reads on any ground. Not themed on purpose; allowed only in PaymentIcons.tsx
+       (tests/unit/purchase-path-gates.test.ts). */
+    --payment-plate: 0 0% 100%;
+    --payment-plate-ink: 0 0% 9%;
+    --payment-plate-border: 0 0% 0% / 0.1;
+
     /* Border Radius */
     --radius: 0.75rem;
 
@@ -1065,14 +1072,15 @@ html {
   height: var(--logo-mh, 56px);
   max-height: var(--logo-mh, 56px);
   width: auto;
-  max-width: var(--logo-mw, 150px);
+  /* never wider than the room its header gives it (a wordmark must not cover the menu or icons) */
+  max-width: min(var(--logo-mw, 150px), 100%);
   object-fit: contain;
 }
 @media (min-width: 768px) {
   .store-logo {
     height: var(--logo-mh-d, 80px);
     max-height: var(--logo-mh-d, 80px);
-    max-width: var(--logo-mw-d, 210px);
+    max-width: min(var(--logo-mw-d, 210px), 100%);
   }
 }
 
@@ -1940,10 +1948,11 @@ h1:where([data-zone='productName']) {
 [data-zone='footer'] a:not([data-part='logo']) {
   display: inline-flex;
   align-items: center;
-  min-block-size: 28px;
+  /* 44 px at EVERY pointer (rule 28, tap-target leftovers 2026-12-01): the old 28 px floor applied to a mouse desktop, and
+     this selector out-ranks the `min-h-11` utility on the links, so the desktop footer measured 28 px live. */
+  min-block-size: 44px;
 }
 @media (pointer: coarse) {
-  [data-zone='footer'] a:not([data-part='logo']),
   nav[aria-label] ol a {
     min-block-size: 44px;
   }

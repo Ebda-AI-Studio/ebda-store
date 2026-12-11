@@ -9,12 +9,12 @@ import { BrandPreview } from './BrandPreview';
 import { ImageUpload } from '../../../../../components/ImageUpload';
 import { ColorField } from '../../../../../components/ColorField';
 import { hexToHsl, hslToHex } from '../../../../../lib/color';
-import type { StoreBranding, StoreTheme } from './types';
+import type { StoreBranding, StoreTheme, BrandingSetter } from './types';
 import type { StoreTheme as SharedStoreTheme } from '@ebda/shared';
 
 interface ThemeTabProps {
   branding: StoreBranding;
-  onChange: (branding: StoreBranding) => void;
+  onChange: BrandingSetter;
   storeId: string;
 }
 
@@ -321,16 +321,16 @@ export function ThemeTab({ branding, onChange, storeId }: ThemeTabProps) {
             <ImageUpload
               value={branding.theme.footerLogo}
               onUpload={url =>
-                onChange({
-                  ...branding,
-                  theme: { ...branding.theme, footerLogo: url },
-                })
+                onChange(prev => ({
+                  ...prev,
+                  theme: { ...prev.theme, footerLogo: url },
+                }))
               }
               onRemove={() =>
-                onChange({
-                  ...branding,
-                  theme: { ...branding.theme, footerLogo: undefined },
-                })
+                onChange(prev => ({
+                  ...prev,
+                  theme: { ...prev.theme, footerLogo: undefined },
+                }))
               }
               folder="logos"
               storeId={storeId}

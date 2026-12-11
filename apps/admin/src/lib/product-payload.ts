@@ -1,3 +1,4 @@
+import { readWhole } from '@ebda/shared';
 import { textFieldValue, type TextFieldIntent } from './form-text';
 
 /**
@@ -76,4 +77,28 @@ export function barcodeField(
   if (intent === 'create') return value ? { barcode: value } : {};
   if (value === (loaded ?? '')) return {};
   return { barcode: value || null };
+}
+
+/**
+ * The parent stock slice of a product update. A product WITH sizes keeps its stock on the sizes (the quantity shown is
+ * their sum), so the parent column is never sent. Without sizes the stock goes out only when the merchant changed it,
+ * as a change against the number they saw (`expectedInventory`). A typed value that is not a number is `invalid`:
+ * the page must say so, not save over it.
+ */
+export function parentStockField(
+  hasSizes: boolean,
+  typed: string,
+  seen: number
+):
+  | { invalid: true }
+  | { invalid: false; fields: { inventory?: number; expectedInventory?: number } } {
+  if (hasSizes) return { invalid: false, fields: {} };
+  const read = readWhole(typed, { negative: true });
+  if (read.kind === 'invalid') return { invalid: true };
+  const value = read.kind === 'ok' ? read.value : 0;
+  // stock may not go below 0 by typing; a backorder shown as it is (-3) stays as it is
+  if (value < 0 && value !== seen) return { invalid: true };
+  return value === seen
+    ? { invalid: false, fields: {} }
+    : { invalid: false, fields: { inventory: value, expectedInventory: seen } };
 }

@@ -29,6 +29,7 @@ const BUILT_IN_SLUGS: Array<{ slug: string; en: string; ar: string }> = [
   { slug: 'privacy', en: 'Privacy Policy', ar: 'سياسة الخصوصية' },
   { slug: 'terms', en: 'Terms of Service', ar: 'الشروط والأحكام' },
   { slug: 'shipping', en: 'Shipping Policy', ar: 'سياسة الشحن' },
+  { slug: 'returns', en: 'Returns and exchanges', ar: 'الإرجاع والاستبدال' },
   { slug: 'faq', en: 'FAQ', ar: 'الأسئلة الشائعة' },
 ];
 
@@ -89,7 +90,7 @@ export default function ContentListPage() {
       return;
     }
     setNewPageOpen(false);
-    router.push(`/stores/${storeId}/content/${encodeURIComponent(slug)}`);
+    router.push(`/stores/${storeId}/content/${encodeURIComponent(slug)}?new=1`);
   };
 
   const pagesBySlug = new Map(pages.map(p => [p.slug, p]));
@@ -146,7 +147,7 @@ export default function ContentListPage() {
           </div>
         </form>
       </Modal>
-      <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
+      <div className="mx-auto page-reading px-4 py-6 sm:px-6">
         <p className="mb-6 rounded-md bg-muted/40 p-4 text-sm text-muted-foreground">
           {t('emptyHint')}{' '}
           <Link

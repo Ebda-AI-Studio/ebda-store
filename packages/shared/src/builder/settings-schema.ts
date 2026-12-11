@@ -353,6 +353,20 @@ export const THEME_SETTINGS_SCHEMA: readonly ThemeSettingsGroup[] = [
         shownFor: { templates: ['qamar', 'souq', 'jasmine', 'lamma'] },
       },
       {
+        // Same setting as Settings > Logo and colors > Theme & Colors (`theme.logoSize`): one source of truth.
+        id: 'logoSize',
+        type: 'select',
+        labelEn: 'Logo size',
+        labelAr: 'حجم الشعار',
+        default: 'auto',
+        options: [
+          opt('auto', 'Automatic', 'تلقائي'),
+          opt('sm', 'Small', 'صغير'),
+          opt('md', 'Medium', 'متوسط'),
+          opt('lg', 'Large', 'كبير'),
+        ],
+      },
+      {
         id: 'headerSearch',
         type: 'select',
         labelEn: 'Search',

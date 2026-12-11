@@ -17,7 +17,7 @@ import { useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPost } from '../../../../../lib/api';
-import { withNumerals } from '@ebda/shared';
+import { pushBroadcastTooLong, withNumerals, type PushBroadcastInput } from '@ebda/shared';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 import { usePushStatus } from './usePushStatus';
 
@@ -92,20 +92,20 @@ export function BroadcastComposerCard({ storeId }: { storeId: string }) {
     form.bodyEn.trim().length > 0 &&
     form.bodyAr.trim().length > 0;
 
+  const payload: PushBroadcastInput = {
+    titleEn: form.titleEn.trim(),
+    titleAr: form.titleAr.trim(),
+    bodyEn: form.bodyEn.trim(),
+    bodyAr: form.bodyAr.trim(),
+    ...(form.url.trim() ? { url: form.url.trim() } : {}),
+  };
+  const tooLong = pushBroadcastTooLong(payload);
+
   const handleSend = async () => {
-    if (!formValid || sending) return;
+    if (!formValid || tooLong || sending) return;
     setSending(true);
     try {
-      const payload: Record<string, string> = {
-        titleEn: form.titleEn.trim(),
-        titleAr: form.titleAr.trim(),
-        bodyEn: form.bodyEn.trim(),
-        bodyAr: form.bodyAr.trim(),
-      };
-      const trimmedUrl = form.url.trim();
-      if (trimmedUrl) payload.url = trimmedUrl;
-
-      const { data, error } = await apiPost<{ id: string; recipients: number }>(
+      const { data, error } = await apiPost<{ id: string; recipients: number; delivered: number }>(
         `/api/v1/admin/stores/${storeId}/push/broadcast`,
         payload
       );
@@ -119,11 +119,26 @@ export function BroadcastComposerCard({ storeId }: { storeId: string }) {
           showError(t('channelOffTitle'), t('channelOffDescription'));
           return;
         }
+        if (error.code === 'PUSH_TOO_LONG') {
+          showError(t('tooLongTitle'), t('tooLong'));
+          return;
+        }
         showError(tToast('errorTitle'), error.message || t('sendFailed'));
         return;
       }
 
-      toastSuccess(t('sentTitle'), t('sentDescription', { count: data?.recipients ?? 0 }));
+      const recipients = data?.recipients ?? 0;
+      const delivered = data?.delivered ?? 0;
+      if (delivered === 0) {
+        // Nothing arrived: keep the text so the merchant can send it again.
+        showError(
+          t('nothingArrivedTitle'),
+          recipients === 0 ? t('noDevices') : t('nothingArrived', { total: recipients })
+        );
+        fetchRecent();
+        return;
+      }
+      toastSuccess(t('sentTitle'), t('sentToDevices', { count: delivered, total: recipients }));
       setForm(EMPTY);
       // Refresh the recent list so the merchant immediately sees what they sent
       fetchRecent();
@@ -252,10 +267,16 @@ export function BroadcastComposerCard({ storeId }: { storeId: string }) {
         </div>
       </div>
 
+      {tooLong && (
+        <p role="alert" className="mb-4 text-sm text-destructive-ink">
+          {t('tooLong')}
+        </p>
+      )}
+
       <div className="flex items-center gap-3">
         <Button
           onClick={handleSend}
-          disabled={!formValid || sending || pushStatus.available !== true}
+          disabled={!formValid || tooLong || sending || pushStatus.available !== true}
           size="sm"
         >
           {sending && (

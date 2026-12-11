@@ -5,8 +5,12 @@ import { AppError } from './error-handler';
 import { redis } from '../services/redis.service';
 import { getUserState } from '../lib/definer';
 import { getAccountState } from '../lib/identity-client';
-import { withIdentityTimeout } from '../lib/identity-timeout';
-import { accountStateCached } from '../lib/identity-live-cache';
+import {
+  withIdentityTimeout,
+  identityFailureCause,
+  identityFailureFields,
+} from '../lib/identity-timeout';
+import { accountChangesSeen, accountStateCached } from '../lib/identity-live-cache';
 import { needsLiveIdentity } from '../lib/auth-sensitivity';
 import logger from '../lib/logger';
 import { runWithImpersonation } from '../lib/impersonation-context';
@@ -177,6 +181,8 @@ export function accountsUser(c: AccountsClaims, profileRole?: string): AuthPaylo
 
 export interface LiveIdentityMemo {
   key?: string;
+  /** {@link accountChangesSeen} when the answers were stored; an account change since then makes them unusable. */
+  changes?: number;
   value?: { revoked: boolean; account: Awaited<ReturnType<typeof getAccountState>> };
 }
 const LIVE_MEMO = Symbol('ebda.liveIdentityMemo');
@@ -235,36 +241,62 @@ export async function authenticateAccounts(
   const memoKey = `${claims.sid}|${claims.sub}`;
   const identityStart = performance.now();
   try {
-    if (opts.memo?.key === memoKey && opts.memo.value) {
+    if (
+      opts.memo?.key === memoKey &&
+      opts.memo.value &&
+      opts.memo.changes === accountChangesSeen()
+    ) {
       // The pre-check made moments ago in THIS request (tenantContext, before its transaction opened): same answers, no
       // second round trip while a pooled client is leased.
       ({ revoked, account } = opts.memo.value);
     } else {
       // 3 s budget per RPC. Revocation is asked every time; the account state is shared by concurrent requests and kept 30 s
       // when positive (lib/identity-live-cache.ts documents the NEVER-stale class and the cross-isolate residual).
-      const [r, a] = await Promise.all([
-        withIdentityTimeout(sessionRevoked(claims.sid), 'isRevoked'),
-        // A platform admin skips the shared 30 s account-state cache: a demotion made on another isolate must not be hidden by it.
-        platformAdmin
-          ? withIdentityTimeout(getAccountState(claims.sub), 'getAccountState')
-          : accountStateCached(
-              claims.sub,
-              () => withIdentityTimeout(getAccountState(claims.sub), 'getAccountState'),
-              v => v?.status === 'active'
-            ),
-      ]);
-      revoked = r;
-      account = a;
+      const ask = () =>
+        Promise.all([
+          withIdentityTimeout(sessionRevoked(claims.sid), 'isRevoked'),
+          // A platform admin skips the shared 30 s account-state cache: a demotion made on another isolate must not be hidden by it.
+          platformAdmin
+            ? withIdentityTimeout(getAccountState(claims.sub), 'getAccountState')
+            : accountStateCached(
+                claims.sub,
+                () => withIdentityTimeout(getAccountState(claims.sub), 'getAccountState'),
+                v => v?.status === 'active'
+              ),
+        ]);
+      const before = accountChangesSeen();
+      [revoked, account] = await ask();
+      // An account changed on this isolate while the answers were on their way (suspended, deleted, signed out everywhere): they
+      // may be from before the change, so ask both again. The change dropped that account's shared read, so this one is new.
+      if (accountChangesSeen() !== before) [revoked, account] = await ask();
       if (opts.memo) {
         opts.memo.key = memoKey;
+        opts.memo.changes = accountChangesSeen();
         opts.memo.value = { revoked, account };
       }
     }
     if (opts.timing) opts.timing.identityMs = performance.now() - identityStart;
   } catch (err) {
     // Cannot confirm the session is alive: refuse, but as an outage (503), not as a bad credential (401 would log users out).
-    logger.error({ err: (err as Error).message }, '[auth] identity live check failed');
-    throw new AppError(503, 'IDENTITY_UNAVAILABLE', 'Sign-in service unavailable, try again');
+    const f = identityFailureFields(err);
+    logger.error(
+      {
+        err: (err as Error).message,
+        errName: f.errName,
+        call: f.call,
+        elapsedMs: f.elapsedMs,
+        budgetMs: f.budgetMs,
+        timedOut: f.timedOut,
+      },
+      '[auth] identity live check failed'
+    );
+    throw new AppError(
+      503,
+      'IDENTITY_UNAVAILABLE',
+      'Sign-in service unavailable, try again',
+      undefined,
+      { cause: identityFailureCause('live check', err) }
+    );
   }
   if (revoked) throw new AppError(401, 'TOKEN_REVOKED', 'Session has been revoked');
   // Unknown (or erased) user = BLOCKED, never a default (Ruling NZ-D2).
@@ -296,7 +328,13 @@ export async function assertImpersonatorLive(p: {
     ]);
   } catch (err) {
     logger.error({ err: (err as Error).message }, '[auth] impersonator live check failed');
-    throw new AppError(503, 'IDENTITY_UNAVAILABLE', 'Sign-in service unavailable, try again');
+    throw new AppError(
+      503,
+      'IDENTITY_UNAVAILABLE',
+      'Sign-in service unavailable, try again',
+      undefined,
+      { cause: identityFailureCause('impersonator check', err) }
+    );
   }
   if (revoked || !account || account.status !== 'active' || account.role !== 'super_admin')
     throw new AppError(401, 'TOKEN_REVOKED', 'Session has been revoked');

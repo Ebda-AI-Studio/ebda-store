@@ -13,6 +13,7 @@
     "PUT .../options/:optionId",
     "DELETE .../options/:optionId",
     "POST .../options/:optionId/values",
+    "PUT /stores/:storeId/products/:productId/options/:optionId/values/reorder",
     "POST .../variants/generate",
     "PUT .../variants/:variantId",
     "DELETE .../variants/:variantId",
@@ -36,11 +37,15 @@
     ],
     "en": ["How do I add sizes and colours?", "Different price per size"]
   },
-  "steps": ["Variants page: add option (Size), values, generate combos, set stock/price."],
+  "steps": [
+    "Variants page: add option (Size), values, generate combos, set stock/price.",
+    "Product edit page, Sizes card: price and stock of each size, and the order of the sizes (arrows or drag); saved after the product."
+  ],
   "edgeCases": [
     "Combination explosion (options product limit)",
     "Deleting a variant with open orders",
     "SKU/barcode duplicates",
+    "Stock saved from the page is written only if the stock still is the number the merchant saw; a sale in between answers 409 STOCK_CHANGED with the live number and nothing is written",
     "Mobile: admin pages are responsive; Arabic/RTL: numbers and mixed Arabic/English text must render correctly (Arabic-Indic digits normalised on input)",
     "Concurrency: preview carries the etag/version read; if data changed before apply the assistant re-previews instead of applying",
     "Suspended store is read-only (billing suspension): writes fail, assistant must explain and link Billing",

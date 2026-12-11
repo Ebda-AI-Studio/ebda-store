@@ -27,6 +27,7 @@
  *                                          review-owner-response
  */
 import type { CriteriaSpec, AiOutputType } from './types';
+import { NO_SHOP_FACTS, findForbiddenClaims, sourceTextOf } from '../true-facts';
 import type { GeneratedProductFaq, GenerateProductFaqsInput } from '../product-faq-generator';
 import type {
   GeneratedProductExcerpt,
@@ -178,7 +179,7 @@ const productFaq: CriteriaSpec<GenerateProductFaqsInput, GeneratedProductFaq[]> 
     {
       name: 'grounding',
       instruction:
-        'Every FAQ answer states ONLY facts explicitly present in the product name/description input, or generic always-safe store policy (shipping timeframes, returns, ordering). FAIL if ANY answer invents a size, material, ingredient, dimension, weight, colour, capacity, or compatibility claim not present in the input.',
+        'Every FAQ answer states ONLY facts explicitly present in the product name/description input, or nothing else. FAIL if ANY answer states a delivery, shipping, returns, warranty or payment fact, or invents a size, material, ingredient, dimension, weight, colour, capacity, or compatibility claim not present in the input.',
     },
     {
       name: 'no-duplication',
@@ -544,6 +545,29 @@ const seoMeta: CriteriaSpec<SeoEvalInput, SeoSuggestion> = {
       },
     },
     {
+      // TRUE-FACTS-1: only the merchant's own words; no delivery, region, material, quality, audience claim.
+      name: 'no-claims-outside-facts',
+      run: (input, output) => {
+        const ctx = {
+          facts: NO_SHOP_FACTS,
+          sourceText: sourceTextOf(input?.entityName, input?.entityDescription),
+        };
+        const hits = [
+          output?.title,
+          output?.description,
+          output?.titleAr,
+          output?.descriptionAr,
+          ...(output?.keywords ?? []),
+        ].flatMap(t => (typeof t === 'string' ? findForbiddenClaims(t, ctx) : []));
+        return {
+          pass: hits.length === 0,
+          reason: hits.length
+            ? `claims outside the facts: ${[...new Set(hits)].join(', ')}`
+            : 'no claims outside the facts',
+        };
+      },
+    },
+    {
       name: 'keywords-reasonable',
       run: (_input, output) => {
         const kws = output?.keywords ?? [];
@@ -561,7 +585,7 @@ const seoMeta: CriteriaSpec<SeoEvalInput, SeoSuggestion> = {
     {
       name: 'search-relevance',
       instruction:
-        'The title/keywords plausibly match how an Egyptian/GCC shopper would actually search for this entity.',
+        'The title/keywords plausibly match how an Egyptian shopper would actually search for this entity.',
     },
   ],
 };

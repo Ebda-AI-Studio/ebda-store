@@ -180,6 +180,34 @@ describe('AffiliateService', () => {
     });
   });
 
+  it('the Postgres link itself refuses an order that already has a referral', async () => {
+    vi.mocked(prisma.affiliate.findUnique).mockResolvedValue({
+      ...mockAffiliate,
+      status: 'approved',
+    } as any);
+    vi.mocked(prisma.affiliateReferral.findFirst)
+      .mockResolvedValueOnce(null) // the order has no referral yet when it is read
+      .mockResolvedValueOnce({ id: 'click-2' } as any);
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: 'order-1',
+      customerId: null,
+      shippingAddress: {},
+      billingAddress: {},
+      createdAt: new Date(),
+    } as any);
+    vi.mocked(prisma.affiliateReferral.updateMany).mockResolvedValue({ count: 0 } as any);
+    expect(
+      await affiliateService.linkOrderToReferral(STORE_ID, 'order-1', 'jane1234', 'visitor')
+    ).toBeNull();
+    expect(vi.mocked(prisma.affiliateReferral.updateMany).mock.calls[0]![0]!.where).toEqual({
+      id: 'click-2',
+      storeId: STORE_ID,
+      status: 'clicked',
+      orderId: null,
+      affiliate: { referrals: { none: { storeId: STORE_ID, orderId: 'order-1' } } },
+    });
+  });
+
   // ---- 2. Commission: 10% of 1000 piastres = 100 piastres ----
 
   describe('commission calculation', () => {
@@ -194,7 +222,14 @@ describe('AffiliateService', () => {
         affiliate: { ...mockAffiliate, commissionRate: null },
       };
 
-      const order = { id: 'order-1', storeId: STORE_ID, total: 1000 };
+      const order = {
+        id: 'order-1',
+        storeId: STORE_ID,
+        subtotal: 1000,
+        discount: 0,
+        shipping: 300,
+        total: 1300,
+      };
 
       vi.mocked(prisma.affiliateReferral.findFirst).mockResolvedValue(referral as any);
       vi.mocked(prisma.order.findUnique).mockResolvedValue(order as any);
@@ -203,7 +238,7 @@ describe('AffiliateService', () => {
       const result = await affiliateService.processCommission(STORE_ID, 'order-1');
 
       expect(result).not.toBeNull();
-      expect(result!.commissionAmount).toBe(100); // 10% of 1000
+      expect(result!.commissionAmount).toBe(100); // 10% of the 1000 goods, not of the 1300 total (shipping excluded)
       expect(result!.rate).toBe(10);
     });
 
@@ -220,7 +255,14 @@ describe('AffiliateService', () => {
         affiliate: { ...mockAffiliate, commissionRate: 20 }, // custom 20%
       };
 
-      const order = { id: 'order-2', storeId: STORE_ID, total: 1000 };
+      const order = {
+        id: 'order-2',
+        storeId: STORE_ID,
+        subtotal: 1000,
+        discount: 0,
+        shipping: 300,
+        total: 1300,
+      };
 
       vi.mocked(prisma.affiliateReferral.findFirst).mockResolvedValue(referral as any);
       vi.mocked(prisma.order.findUnique).mockResolvedValue(order as any);
@@ -228,7 +270,7 @@ describe('AffiliateService', () => {
 
       const result = await affiliateService.processCommission(STORE_ID, 'order-2');
 
-      expect(result!.commissionAmount).toBe(200); // 20% of 1000
+      expect(result!.commissionAmount).toBe(200); // 20% of the 1000 goods, not of the 1300 total (shipping excluded)
       expect(result!.rate).toBe(20);
     });
   });
@@ -395,7 +437,12 @@ describe('AffiliateService', () => {
         commissionAmount: null,
         affiliate: { ...mockAffiliate, commissionRate: null },
       } as any);
-      vi.mocked(prisma.order.findUnique).mockResolvedValue({ id: 'o', total: 1000 } as any);
+      vi.mocked(prisma.order.findUnique).mockResolvedValue({
+        id: 'o',
+        subtotal: 1000,
+        discount: 0,
+        total: 1000,
+      } as any);
       const tx = txClient();
       await affiliateService.processCommission(STORE_ID, 'o');
       expect(auditOn(tx, 'commission_recorded')).toBeDefined();

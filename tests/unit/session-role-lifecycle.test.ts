@@ -66,7 +66,10 @@ describe('TEN-2: the impersonation token is only as alive as the impersonator', 
   });
   it('fails closed (503) when the identity service cannot answer', async () => {
     h.down = true;
-    await expect(assertImpersonatorLive(tok)).rejects.toMatchObject({ statusCode: 503 });
+    await expect(assertImpersonatorLive(tok)).rejects.toMatchObject({
+      statusCode: 503,
+      cause: { name: 'IdentityFailure', message: expect.stringMatching(/^impersonator check: /) },
+    });
   });
   it('is a no-op for an ordinary token', async () => {
     h.accounts.clear();
@@ -134,6 +137,8 @@ const STEP_UP: Array<[string, string, string]> = [
   ['payment-settings.routes.ts', 'post', '/store/:storeId'],
 ];
 const NO_IMPERSONATION: Array<[string, string, string]> = [
+  ['staff.routes.ts', 'delete', '/:userId'],
+  ['staff.routes.ts', 'delete', '/invites/:inviteId'],
   ['notification.routes.ts', 'put', NOTIF],
   ['notification.routes.ts', 'delete', NOTIF],
   ['merchant-key.routes.ts', 'put', '/:id/integrations/merchant-mcp/write-switch'],

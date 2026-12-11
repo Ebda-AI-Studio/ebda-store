@@ -33,6 +33,7 @@ import { redis } from './redis.service';
 import { withSavepoint } from '../lib/savepoint';
 import { analyticsMoney } from '../lib/analytics-backend';
 import { storeHasNoDataHere } from '../lib/store-pg-gone';
+import { isStoreClosedError, noteClosedStoreSkipped } from '../lib/jobs/store-gone';
 
 const dayMs = (day: string): number => Date.parse(`${day}T00:00:00Z`);
 
@@ -221,7 +222,7 @@ export async function purgeSearchLog(storeId: string, now: Date = new Date()): P
  */
 export async function purgeSearchLogAcrossStores(
   opts: { storeIds?: string[]; now?: Date } = {}
-): Promise<{ purged: number; failedStores: number }> {
+): Promise<{ purged: number; failedStores: number; skippedClosed: number }> {
   // Ruling NZ-AN-1: every store, Durable Object stores included (a DO store is purged in its own DO once its analytics moved,
   // else in Postgres like any store). `runInStoreCtx` opens the Postgres tenant transaction only for a Postgres store.
   const storeIds =
@@ -230,6 +231,7 @@ export async function purgeSearchLogAcrossStores(
       s => s.id
     );
   let failedStores = 0;
+  let skippedClosed = 0;
   let purged = 0;
   // bounded parallelism (8 stores at a time): serial over every store made the daily run O(stores) round trips
   let next = 0;
@@ -242,13 +244,19 @@ export async function purgeSearchLogAcrossStores(
           if (await storeHasNoDataHere(storeId)) continue;
           purged += await runInStoreCtx(storeId, () => purgeSearchLog(storeId, opts.now));
         } catch (err) {
+          // a closed store (deleted, its DO kept as a legal record) refuses writes by design: an expected skip, counted
+          if (isStoreClosedError(err)) {
+            skippedClosed += 1;
+            noteClosedStoreSkipped('search-log-purge', storeId);
+            continue;
+          }
           failedStores += 1;
           logger.error({ storeId, code: errCode(err) }, '[SEARCH-LOG] purge failed for store');
         }
       }
     })
   );
-  return { purged, failedStores };
+  return { purged, failedStores, skippedClosed };
 }
 
 export type SearchInsightsDays = 7 | 30 | 90;

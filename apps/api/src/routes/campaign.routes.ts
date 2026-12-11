@@ -25,16 +25,14 @@ import {
   CAMPAIGN_LIST_SELECT,
   CAMPAIGN_STORE_SELECT,
   CampaignQueueUnreachable,
-  audienceCount,
+  campaignReach,
   cancelCampaign,
   createCampaignDraft,
   draftData,
   findCampaignOr404,
   requestCampaignSend,
-  storeCampaignDailyCap,
   pickCampaignContent,
   renderCampaignEmail,
-  sentInLast24h,
   type CampaignStoreContext,
 } from '../services/campaign.service';
 
@@ -100,23 +98,23 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   }
 });
 
-// GET /stores/:storeId/campaigns/audience — who a campaign would reach now.
+const audienceQuery = z.object({ campaignId: z.string().uuid().optional() });
+
+// GET /stores/:storeId/campaigns/audience — who a campaign would reach now. With ?campaignId=, `left` is who a Send of THAT
+// campaign would still mail: fewer than `count` once it has started.
 router.get('/audience', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { storeId } = req.params;
-    // #1953: count-only — this route never used the actual rows.
-    const [count, sent24h, cap] = await Promise.all([
-      audienceCount(storeId),
-      sentInLast24h(storeId),
-      storeCampaignDailyCap(storeId),
-    ]);
+    const { campaignId } = audienceQuery.parse(req.query);
+    const r = await campaignReach(storeId, campaignId);
     res.json({
       success: true,
       data: {
-        count,
-        dailyCap: cap,
-        sentLast24h: sent24h,
-        remainingToday: Math.max(0, cap - sent24h),
+        count: r.audience,
+        left: r.left,
+        dailyCap: r.dailyCap,
+        sentLast24h: r.sentLast24h,
+        remainingToday: r.remaining,
       },
     });
   } catch (error) {

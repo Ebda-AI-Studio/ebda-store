@@ -4,13 +4,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { useToast } from '@ebda/ui';
 import { useT } from '@/i18n/useT';
 import { apiPut } from '../../../../../lib/api';
-import { useCurrentStore } from '../../../../../hooks/useCurrentStore';
+import { isForbiddenError, useCurrentStore } from '../../../../../hooks/useCurrentStore';
 import type { MarketingPixels, StoreData } from '../_components/types';
 
 interface UseMarketingPixelsResult {
   store: StoreData | null;
   pixels: MarketingPixels;
   isLoading: boolean;
+  /** The store read was refused (403): a not-permitted message, not "store not found". */
+  forbidden: boolean;
   isSaving: boolean;
   save: () => Promise<void>;
   updatePixel: (platformId: string, field: string, value: string | boolean) => void;
@@ -24,7 +26,7 @@ interface UseMarketingPixelsResult {
  * needs to plumb success/error flags into a status-bar render.
  */
 export function useMarketingPixels(storeId: string): UseMarketingPixelsResult {
-  const { store: fetchedStore, isLoading } = useCurrentStore(storeId);
+  const { store: fetchedStore, isLoading, error: storeError } = useCurrentStore(storeId);
   const toast = useToast();
   const tSave = useT('marketingPixels.save');
   const [pixels, setPixels] = useState<MarketingPixels>({});
@@ -92,6 +94,7 @@ export function useMarketingPixels(storeId: string): UseMarketingPixelsResult {
     store,
     pixels,
     isLoading,
+    forbidden: isForbiddenError(storeError),
     isSaving,
     save,
     updatePixel,

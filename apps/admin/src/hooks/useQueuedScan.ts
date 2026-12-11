@@ -28,6 +28,13 @@ export async function pollForNewStamp(opts: {
   return false;
 }
 
+/**
+ * The hourly limit and a check that is not in the shop's plan are answers, not failures: "could not start, try again" over
+ * "try again later" (or over the upgrade card) contradicts itself.
+ */
+export const isScanRefusal = (error: { code?: string }): boolean =>
+  error.code === 'RATE_LIMITED' || error.code === 'FEATURE_DISABLED';
+
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
 /** Shared by the stock scan pages. `t` reads the page's namespace: scanQueued, scanDone, scanNoChange, scanFailed. */
@@ -48,7 +55,8 @@ export function useQueuedScan(opts: {
     try {
       const { error } = await apiPost(path, {});
       if (error) {
-        toast.error(t('scanFailed'), error.message || '');
+        if (isScanRefusal(error)) toast.info(error.message);
+        else toast.error(t('scanFailed'), error.message || '');
         return;
       }
       toast.info(t('scanQueued'));

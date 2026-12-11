@@ -32,7 +32,8 @@ vi.mock('../../../../../lib/auth', () => ({ useAuth: () => ({ user: { role: 'own
 vi.mock('@/hooks/useFeatures', () => ({
   useFeatures: () => ({ isEnabled: () => false, isLoading: false }),
 }));
-vi.mock('@/hooks/useConfirm', () => ({ useConfirm: () => vi.fn() }));
+const askConfirm = vi.fn(async (_o: { consequence: string }) => false);
+vi.mock('@/hooks/useConfirm', () => ({ useConfirm: () => askConfirm }));
 vi.mock('@/components/ArrowStart', () => ({ ArrowStart: () => null }));
 vi.mock('./_components/DeliveryCard', () => ({ DeliveryCard: () => null }));
 vi.mock('./_components/SummaryCard', () => ({ SummaryCard: () => null }));
@@ -52,7 +53,10 @@ vi.mock('./_components/PaymentCard', () => ({
 }));
 vi.mock('./_components/ActionFooter', () => ({
   ActionFooter: ({ onStatusChange }: { onStatusChange: (s: string) => void }) => (
-    <button onClick={() => onStatusChange('delivered')}>deliver</button>
+    <>
+      <button onClick={() => onStatusChange('delivered')}>deliver</button>
+      <button onClick={() => onStatusChange('cancelled')}>cancel-order</button>
+    </>
   ),
 }));
 
@@ -86,5 +90,51 @@ describe('order detail: status write re-syncs the order', () => {
     fireEvent.click(screen.getByText('deliver'));
     await waitFor(() => expect(screen.getByTestId('pay').textContent).toBe('paid'));
     expect(apiGet).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('order detail: cancelling an order whose parcel is still with the courier', () => {
+  const cancelWith = async (shipment: unknown) => {
+    apiGet.mockImplementation(async (url: string) =>
+      url.endsWith('/shipment')
+        ? { data: { shipment }, error: null }
+        : { data: order('shipped', 'pending'), error: null }
+    );
+    render(<OrderDetailPage />);
+    fireEvent.click(await screen.findByText('cancel-order'));
+    await waitFor(() => expect(askConfirm).toHaveBeenCalled());
+    return askConfirm.mock.calls[0][0].consequence;
+  };
+
+  it('says before confirming that the parcel is still with the courier (nothing is cancelled for them)', async () => {
+    const text = await cancelWith({ status: 'in_transit', carrier: 'bosta', carrierName: 'Bosta' });
+    expect(text).toContain('cancelDialog.parcelStillOut');
+    expect(apiPut).not.toHaveBeenCalled();
+  });
+
+  it.each(['cancelled', 'creation_failed', 'returned', 'delivered'])(
+    'a %s parcel adds nothing to the question',
+    async status => {
+      const text = await cancelWith({ status, carrier: 'bosta', carrierName: null });
+      expect(text).not.toContain('parcelStillOut');
+    }
+  );
+
+  it('no shipment at all adds nothing to the question', async () => {
+    const text = await cancelWith(null);
+    expect(text).not.toContain('parcelStillOut');
+    expect(text).not.toContain('parcelUnchecked');
+  });
+
+  it('a look that failed is said plainly, never read as "no parcel"', async () => {
+    apiGet.mockImplementation(async (url: string) =>
+      url.endsWith('/shipment')
+        ? { data: null, error: { message: 'down' } }
+        : { data: order('shipped', 'pending'), error: null }
+    );
+    render(<OrderDetailPage />);
+    fireEvent.click(await screen.findByText('cancel-order'));
+    await waitFor(() => expect(askConfirm).toHaveBeenCalled());
+    expect(askConfirm.mock.calls[0][0].consequence).toContain('parcelUnchecked');
   });
 });

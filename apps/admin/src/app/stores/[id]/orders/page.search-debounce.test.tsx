@@ -6,6 +6,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import ar from '../../../../i18n/messages/ar.json';
+import en from '../../../../i18n/messages/en.json';
 
 const api = vi.hoisted(() => ({
   apiGet: vi.fn(),
@@ -59,6 +61,21 @@ afterEach(() => {
 });
 
 describe('orders list search', () => {
+  it('a search that matches too many orders is answered in the language of the screen', async () => {
+    api.apiGet.mockResolvedValue({
+      data: null,
+      error: { code: 'ORDER_SEARCH_TOO_BROAD', message: 'That search matches too many orders' },
+    });
+    render(
+      <ToastProvider>
+        <OrdersPage />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('errors.searchTooBroad')).toBeTruthy();
+    expect(screen.queryByText(/That search matches/)).toBeNull();
+    for (const m of [ar, en]) expect(m.orders.list.errors.searchTooBroad).toBeTruthy();
+  });
+
   it('sends one request for a burst of keystrokes, with the final text', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(

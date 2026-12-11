@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseWorkflow, requiredChecks } from '../../../scripts/ci/merge-gate-required.mjs';
@@ -9,10 +9,17 @@ const ROOT = join(__dirname, '../../..');
 const GATE = join(ROOT, 'scripts/ci/merge-gate.sh');
 const WF = join(ROOT, '.github/workflows');
 const REQ = [
+  // Ruling PR-TARGET-1: the review request and the three PR quality checks; an absent one keeps the gate waiting, never green
+  'AI review request',
+  'Capability baselines',
+  'PR body sections',
+  'Slop baselines',
   'API Worker boots on workerd',
   'App builds (affected)',
   'Deploy workflow changes need the deploy-change label',
   'Detect affected workspaces',
+  // Decision 8 (D07-021): the expand-only migration guard, a required check on every PR (.github/workflows/migration-guard.yml)
+  'Expand-only migrations (Decision 8)',
   'Repo guards',
   'Scan for leaked secrets',
   // MERGE-QUEUE-1 part B: always reports on a pull request (skip=false at once), so the drain waits for it like any always-on check
@@ -74,6 +81,7 @@ const run = (
       env: {
         ...process.env,
         MERGE_GATE_VIEW_CMD: `cat ${view}`,
+        MERGE_GATE_SKIP_RED_MAIN: '1', // no-network seam: opt out of the red-main probe explicitly
         // derive: the gate derives the list from the real workflows itself, as it does in production
         ...(over.derive ? {} : { MERGE_GATE_REQUIRED_JSON: JSON.stringify(REQ) }),
         MERGE_GATE_MAX_WAIT_S: '86400',
@@ -90,6 +98,7 @@ const run = (
       env: {
         ...process.env,
         MERGE_GATE_VIEW_CMD: `cat ${view}`,
+        MERGE_GATE_SKIP_RED_MAIN: '1', // no-network seam: opt out of the red-main probe explicitly
         // derive: the gate derives the list from the real workflows itself, as it does in production
         ...(over.derive ? {} : { MERGE_GATE_REQUIRED_JSON: JSON.stringify(REQ) }),
         MERGE_GATE_MAX_WAIT_S: '86400',
@@ -107,6 +116,58 @@ const run = (
   };
 };
 const green = REQ.map(name => ({ name }));
+
+describe('merge-gate.sh default merge step (main has a merge queue)', () => {
+  it('with MERGE_GATE_MERGE_CMD unset the wrapper ENQUEUES pinned to the verified head (never gh pr merge)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mg-enq-'));
+    const view = join(dir, 'view.json');
+    writeFileSync(
+      view,
+      JSON.stringify({
+        headRefOid: SHA,
+        mergeable: 'MERGEABLE',
+        statusCheckRollup: REQ.map(name => ({
+          __typename: 'CheckRun',
+          name,
+          status: 'COMPLETED',
+          conclusion: 'SUCCESS',
+        })),
+      })
+    );
+    const log = join(dir, 'gh.log');
+    const stub = join(dir, 'gh-stub.sh');
+    writeFileSync(
+      stub,
+      `#!/usr/bin/env bash\necho "$@" >> ${log}\n[ "$1" = pr ] && echo NODEID\nexit 0\n`,
+      { mode: 0o755 }
+    );
+    const env = {
+      ...process.env,
+      MERGE_GATE_VIEW_CMD: `cat ${view}`,
+      MERGE_GATE_SKIP_RED_MAIN: '1',
+    } as Record<string, string>;
+    delete env.MERGE_GATE_MERGE_CMD;
+    const r = spawnSync(
+      'bash',
+      [GATE, '7', SHA, '--polls', '3', '--interval', '0', '--repo', 'o/r'],
+      {
+        env: {
+          ...env,
+          MERGE_GATE_REQUIRED_JSON: JSON.stringify(REQ),
+          MERGE_GATE_MAX_WAIT_S: '86400',
+          MERGE_GATE_MAX_TICKS: String(MAX_POLLS),
+          MERGE_QUEUE_GH: stub,
+        },
+        encoding: 'utf8',
+      }
+    );
+    const calls = readFileSync(log, 'utf8');
+    expect(r.status).toBe(0);
+    expect(calls).toContain('enqueuePullRequest');
+    expect(calls).toContain(`oid=${SHA}`);
+    expect(calls).not.toContain('pr merge');
+  });
+});
 
 describe('merge-gate.sh', () => {
   it('no checks at all -> refuses (never merges "nothing reported yet")', () => {
@@ -262,6 +323,103 @@ describe('merge-gate.sh', () => {
   it('needs the full streak: --polls 3 does not merge on the first green poll', () => {
     const r = run(green);
     expect(r.out.match(/green poll/g)?.length).toBe(3);
+  });
+});
+
+describe('a PR that edits the review gate needs a controller stamp (Ruling PR-TARGET-1)', () => {
+  const stamp = (over = {}) => ({
+    context: 'controller/review',
+    state: 'success',
+    created_at: '2026-12-08T10:00:00Z',
+    creator: { login: 'voidengineer-911' },
+    ...over,
+  });
+  const gate = (files: string, statuses: unknown) => {
+    const dir = mkdtempSync(join(tmpdir(), 'mg-edit-'));
+    try {
+      const view = {
+        headRefOid: SHA,
+        mergeable: 'MERGEABLE',
+        statusCheckRollup: REQ.map(name => ({
+          __typename: 'CheckRun',
+          name,
+          status: 'COMPLETED',
+          conclusion: 'SUCCESS',
+        })),
+      };
+      writeFileSync(join(dir, 'view.json'), JSON.stringify(view));
+      writeFileSync(join(dir, 'files'), files);
+      writeFileSync(join(dir, 'statuses.json'), JSON.stringify(statuses));
+      return spawnSync('bash', [GATE, '1', SHA, '--polls', '1', '--interval', '0', '--dry-run'], {
+        env: {
+          ...process.env,
+          MERGE_GATE_VIEW_CMD: `cat ${join(dir, 'view.json')}`,
+          MERGE_GATE_SKIP_RED_MAIN: '1',
+          MERGE_GATE_GATE_FILES_CMD: `cat ${join(dir, 'files')}`,
+          MERGE_GATE_STATUSES_CMD: `cat ${join(dir, 'statuses.json')}`,
+          MERGE_GATE_MAX_TICKS: '2',
+        },
+        encoding: 'utf8',
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  it.each([
+    '.github/workflows/pr-quality.yml',
+    '.github/workflows/ai-review.yml',
+    '.github/workflows/ai-review-request.yml',
+    '.github/pr-quality/slop-guard.mjs',
+    '.github/ai-review/prompt.md',
+    'scripts/ci/merge-gate.sh',
+    'scripts/ci/pr-quality-on-head.mjs',
+    // every workflow file needs the stamp, ci.yml and new ones included
+    '.github/workflows/ci.yml',
+    '.github/workflows/a-new-one.yaml',
+    '.github/actions/npm-ci/action.yml',
+    '.pr-quality.json',
+    'scripts/foundation/merge-gate.sh',
+    'scripts/foundation/merge-gate-required.mjs',
+    'scripts/ci/merge-gate-required.mjs',
+    'scripts/ci/merge-queue-gate.mjs',
+    'scripts/ci/merge-queue-enqueue.sh',
+    'scripts/ci/mq-scope.mjs',
+    'scripts/ci/tested-tree.mjs',
+    'scripts/ci-affected.mjs',
+    'tests/unit/ops/merge-gate.test.ts',
+    'tests/unit/pr-target-retired.test.ts',
+    'tests/unit/review-gate-api.test.ts',
+    'tests/unit/merge-queue-gate.test.ts',
+    'tests/unit/ai-review-size-stamp.test.mjs',
+  ])('%s without a stamp is refused although every check is green', file => {
+    const r = gate(`apps/web/src/x.ts\n${file}\n`, []);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(file);
+  });
+  it('passes with the stamp; a stamp by someone else or a newer red one does not count', () => {
+    const file = '.github/workflows/pr-quality.yml\n';
+    expect(gate(file, [stamp()]).status).toBe(0);
+    expect(gate(file, [stamp({ creator: { login: 'github-actions[bot]' } })]).status).toBe(1);
+    const red = stamp({ state: 'failure', created_at: '2026-12-08T11:00:00Z' });
+    expect(gate(file, [stamp(), red]).status).toBe(1);
+  });
+  it('ordinary PRs need no stamp: product code, its tests, docs, baselines, budgets', () => {
+    const ordinary = [
+      'apps/web/src/x.ts',
+      'apps/api/src/.github/x.ts',
+      'tests/unit/order-id-gate.test.ts',
+      'docs/ebda/ci.md',
+      'package-lock.json',
+      '.pr-quality-baseline.json', // may only shrink, judged by the base branch's guard
+      'scripts/ci/worker-startup-budget.json',
+    ];
+    expect(gate(`${ordinary.join('\n')}\n`, []).status).toBe(0);
+  });
+  it('an unreadable or cut file list is never "no gate file"', () => {
+    expect(gate('', [stamp()]).status).toBe(2);
+    const many = Array.from({ length: 3000 }, (_, i) => `apps/web/src/${i}.ts`).join('\n');
+    expect(gate(many, []).status).toBe(1);
+    expect(gate(many, [stamp()]).status).toBe(0);
   });
 });
 
