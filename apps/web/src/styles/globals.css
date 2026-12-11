@@ -1970,7 +1970,16 @@ h1:where([data-zone='productName']) {
    --image-ratio/--motion-duration.
    ========================================================================== */
 [data-look] {
-  font-family: var(--font-body, var(--font-arabic), var(--font-sans));
+  /* Body copy, locale-aware: the look's own face by default, and on a Latin page the look's Latin face
+     when it has one (--font-body-latin), otherwise the platform Latin family. Without this a Latin page
+     painted body text in the look's Arabic-first face - which carries Latin glyphs, so nothing looked
+     broken - and downloaded that family's Latin subsets to do it (4 files, ~130 KB, measured). A custom
+     property carries it so the heading rules below keep their own font-family. */
+  --font-body-locale: var(--font-body, var(--font-arabic), var(--font-sans));
+  font-family: var(--font-body-locale);
+}
+html[lang='en'] [data-look] {
+  --font-body-locale: var(--font-body-latin, var(--font-sans));
 }
 /* Rule (g), W4: the display face is for display text: page and section titles (h1, h2) and an
    explicit `.font-display`. h3 (card names, captions, small headings) reads in the body face, and
@@ -1981,7 +1990,7 @@ h1:where([data-zone='productName']) {
   font-family: var(--font-display);
 }
 html[lang] [data-look] [data-transactional] :is(h2, h3, h4) {
-  font-family: var(--font-body, var(--font-arabic), var(--font-sans));
+  font-family: var(--font-body-locale, var(--font-body, var(--font-arabic), var(--font-sans)));
 }
 /* Section rhythm: only sections whose spacing is UNSET (sectionSpacingClasses adds
    sp-top-default / sp-bottom-default, and only for a store with a look) scale by
