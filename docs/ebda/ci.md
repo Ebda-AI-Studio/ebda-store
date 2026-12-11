@@ -39,6 +39,22 @@ Measured: ~11 approved PRs queued behind two heavy Mac runners. Changes (all in 
 Heavy-runner jobs per PR, COMPUTED (not measured runs) by running `scripts/ci-affected.mjs --files` on each PR's real file list and counting the jobs the workflow would start, before -> after: docs-only (#759) 1 -> 0 (+1 seconds-long skip pass);
 api-only (#758) 8 -> 4; web-only (#722) 7 -> 2 (+1 skip pass).
 
+## Ruling CI-LEAN-1 (2026-11-30): PR pushes run RELATED tests; the full required checks run once in the merge queue
+
+Plan with the measurements: `docs/plans/2026-11-30-ci-lean-pr-checks.md`. The queue (`merge_group`) already ran the full lane on
+latest main; the PR lane still ran all of `tests/unit` (1.6k cross-app pin files) on every code PR, and a `packages/shared` or
+`packages/database` change fanned out to the whole suite on 3 shards. Now:
+
+- **`scripts/ci/pr-unit-select.mjs`** (run in the `changes` job) picks, for `vitest related`, the changed source files plus every test
+  file that references a changed path by text (pins read workflows/scripts/sources with fs, which the import graph cannot see:
+  full path, extensionless path, parent dir of a file 3+ deep). One shard. It FAILS CLOSED to the previous full affected-paths run
+  (`unit_mode=full`, 3 shards when `all`) for any root file, `package.json`/`tsconfig*`/`vitest*`/`*.config.*`, prisma schema or
+  migration, an empty or unreadable diff, a git error, or more than 400 referencing tests. Check names are unchanged.
+- **Red main blocks merges except its fix.** `scripts/ci/merge-gate.sh` refuses (exit 3) while an issue labelled `ci-main-red` is open,
+  unless the PR carries the label `fixes-main-red`; an unreadable state refuses (exit 2). `MERGE_GATE_SKIP_RED_MAIN=1` bypasses it.
+  Residual: a human enqueueing through the GitHub UI is not stopped by this (the merge-group run itself still is).
+- Unchanged: `merge_group`, push-to-main and the nightly (every required check), the ruleset, runner variables, deploy workflows.
+
 ## Ruling CI-SLIM-1 (2026-11-12): 3 unit shards + an opt-in pre-merge full tier
 
 Measured on the Mac (10 cores, 16 GB, load ~10.7, heavy jobs serialised by `heavy-lock.sh`): a code PR push runs 15-20 jobs;
@@ -132,22 +148,22 @@ Delete the variable to go back to hosted `ubuntu-24.04`. Never the Umbra VM.
   review's `CLAUDE_OUTPUT` and its CLI install live there, never `npm install --global`); gitleaks installs the darwin binary into
   `$RUNNER_TEMP/bin` without sudo. Pinned by `tests/unit/ci-lean-structure.test.ts` ("the Mac runner shape").
 
-## Per-PR runner routing (Ruling CI-ROUTE-1)
+## Runner routing (Rulings NO-HOSTED-RUNNERS-1, HOST-RUNNERS-2)
 
-A pull request labelled `ci-umbra` runs every job of every PR workflow on the Umbra runners; unlabelled PRs and all
-push/schedule events use `vars.EBDA_RUNS_ON` (unset = GitHub-hosted `ubuntu-24.04`). One PR never splits across runners, and
-the setup-node remote cache is used only when the job really runs hosted. Add the label before the push, or re-run the
-workflow after labelling (`labeled` is not a trigger, so label changes cost no minutes). If Umbra is down, remove the label.
+Every job runs on the Mac pool: light jobs on `vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]'`, heavy and deploy jobs on
+`vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]'`. There is no GitHub-hosted fallback (Ahmad 2026-11-16) and no per-PR label route: the old
+`ci-umbra` label (Ruling CI-ROUTE-1) went with Umbra on 2026-11-14. No setup-node step uses the remote Actions cache; `~/.npm` is local on the runners.
+`tests/unit/workflow-hosted-runners-only.test.ts` pins all of this.
 
 ## Lanes
 
-| Trigger                     | Runs                                                                                                                                                                                                                                                                                                                                                                                          |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pull_request` to main      | `changes`, `guards` (migration order, action pins, client secret scan, no-Ebda Store-branding test, prettier on changed files), `lint`, `typecheck`, `unit` (affected paths), `worker-dry-run` (see below); plus gitleaks, blast-radius                                                                                                                                                       |
-| push to `main`              | the FULL lane except mutation: `guards`, `build` (full lint, typecheck, format, build), `test-unit` (full, with coverage), `orphan-tests`, `test-integration`, `api-workerd-smoke` (the whole `apps/api/workers-test` suite, route-sweep included), `workerd-integration`, `test-e2e`, `builder-e2e`, `security`, `notify-failure`; a newer push cancels a superseded main run; plus gitleaks |
-| nightly cron, Mon-Sat 01:17 | the full lane (same as a main push)                                                                                                                                                                                                                                                                                                                                                           |
-| weekly cron, Sun 01:17      | the full lane + `mutation`; semgrep at 01:47                                                                                                                                                                                                                                                                                                                                                  |
-| `workflow_dispatch`         | the full lane; mutation only if the `mutation` input is ticked                                                                                                                                                                                                                                                                                                                                |
+| Trigger                     | Runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pull_request` to main      | `changes`, `guards` (migration order, action pins, client secret scan, no-Ebda Store-branding test, prettier on changed files), `lint`, `typecheck`, `unit` (affected paths), `worker-dry-run` (see below); plus gitleaks, blast-radius                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| push to `main`              | the FULL lane except mutation: `guards`, `build` (full lint, typecheck, format, build), `test-unit` (full, with coverage), `orphan-tests`, `test-integration`, `api-workerd-smoke` (the whole `apps/api/workers-test` suite, route-sweep included; on a PR the same job runs the same whole suite (since 2026-12-01 `workers-test/full-lane-only.txt` is empty and `tests/unit/workers-test-lane.test.ts` pins it), so route-sweep gates every PR: serial, strict by default, per-request Postgres-reach assertion against `route-sweep-pg-allowlist.json`), `workerd-integration`, `test-e2e`, `builder-e2e`, `security`, `notify-failure`; a newer push cancels a superseded main run; plus gitleaks |
+| nightly cron, Mon-Sat 01:17 | the full lane (same as a main push)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| weekly cron, Sun 01:17      | the full lane + `mutation`; semgrep at 01:47                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `workflow_dispatch`         | the full lane; mutation only if the `mutation` input is ticked                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 `scripts/ci-affected.mjs` decides what a PR touches. A changed file maps to its
 workspace plus every workspace that depends on it (from `package.json`); a
@@ -283,7 +299,7 @@ failure alerts on main and cron runs; without them the notify jobs skip.
 
 ## G56: PR head with no `CI` / gitleaks / blast-radius run
 
-Symptom: `AI review` and `PR quality` (both `pull_request_target`) ran on a head, but nothing triggered by `pull_request` did, so
+Symptom: a head has no run of any `pull_request` workflow (since PR-TARGET-1 that includes `PR quality` and `AI review request`), so
 `ops/merge-gate.sh` waits for required checks that never report. Seen on #776, #804, #865, #872. Config is not the cause (the
 workflows' triggers, paths and concurrency are fine; every missing run is a `pull_request` event, none a `push` or target event),
 so GitHub dropped the `pull_request` event for that push. Closing and reopening always emits a fresh one.
@@ -302,3 +318,17 @@ closed to full. Unit shards, Security Audit, the marketing dry-run, `Repo guards
 ## The slop guard runs before the push, in CI form (SLOP-PREPUSH-1)
 
 The pre-push hook runs `bash scripts/ci/pre-push-slop.sh origin/main HEAD` (also the command to run by hand) whenever a `.ts`/`.tsx` file differs from the merge base. It runs the BASE branch's `slop-guard.mjs` exactly as `.github/workflows/pr-quality.yml` does: `--root` the pushed head, `--base-root` the base, and `--merge-base-root` with the merge-base tree built by the base's `merge-base-tree.sh` (a throwaway `--shared --no-checkout` clone supplies the git checkout that script needs, so nothing is copied and this repo's refs are untouched). About 4 s. An export that only a test file imports is NOT a use, locally as in CI. Evidence: `tests/unit/pre-push-slop.test.ts`.
+
+## Ratchets fail only on growth (Ruling RATCHET-ADDONLY-1, 2026-11-30)
+
+A ratchet (a baseline or allowlist of known debt) fails a PR or merge group only when it GROWS: a new violation id, a count above its baseline. A STALE entry (the violation is gone) is a notice, because forcing the fixing PR to delete it made every PR edit the same shared file (the rebase race). One helper, `tests/helpers/ratchet.ts` (`staleIsFailure()`, `expectNoStale()`); slop-guard takes `--strict-stale`; both read `RATCHET_STRICT_STALE=1`. ESLint runs with `--pass-on-unpruned-suppressions`. `.github/workflows/baseline-shrink.yml` runs nightly (02:17 UTC) and on dispatch with strict-stale on, rewrites the machine-written baselines (slop, capability, assistant coverage, admin design tokens, prisma-in-routes, eslint suppressions), refuses to continue if any baseline grew (`scripts/ci/baseline-shrink-check.mjs`), and keeps ONE PR open on `chore/baseline-shrink`. Hand-edited in-source allowlists are only reported in that run's summary, so the push step runs with `RATCHET_STRICT_STALE=0` (the pre-push hook runs the scanner tests and must not fail on them; pinned in `tests/unit/baseline-shrink-builds-packages.test.ts`). Set repo secret `BASELINE_SHRINK_TOKEN` so the PR gets CI (a PR opened by `github.token` starts no workflows; close + reopen it). To clean up locally: `RATCHET_STRICT_STALE=1 npx vitest run <file>`.
+
+## AI review credential: subscription or API credit (Ruling AI-REVIEW-CI-1)
+
+The AI review uses the secret `CLAUDE_CODE_OAUTH_TOKEN` (subscription) unless the repo variable `AI_REVIEW_CREDENTIAL` is `api`, which uses the secret `ANTHROPIC_API_KEY` (API credit). Unset, empty or `subscription` is today's behaviour; any other value fails. Only the chosen credential reaches `claude`, there is no fallback, and a missing secret of the chosen mode fails the review (nothing merges).
+
+- On: `gh secret set ANTHROPIC_API_KEY -R <owner>/<repo>` (asks for the value), then `gh variable set AI_REVIEW_CREDENTIAL --body api -R <owner>/<repo>`.
+- Check: the review log line `AI review credential mode: api` (mode only, never a value).
+- Back: `gh variable set AI_REVIEW_CREDENTIAL --body subscription -R <owner>/<repo>`.
+
+Details and the cost if wrong: `docs/rulings/AI-REVIEW-CI-1.md`. Pinned by `tests/unit/ai-review-credential.test.ts`.

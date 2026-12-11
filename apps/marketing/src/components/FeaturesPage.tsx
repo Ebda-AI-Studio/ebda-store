@@ -2,15 +2,17 @@ import { SiteLink } from './SiteLink';
 import { PageLink } from './PageLink';
 import { featuresFaq, FEATURES_PAGE, MORE, THEMES, THEME_COPY } from '../lib/capabilities';
 import { COPY } from '../lib/content';
-import { COMPARE } from '../lib/compare';
+import { COMPARE_HUB } from '../lib/compare';
 import { jsonLd } from '../lib/seo';
-import { COMPARE_PAGES, SIGNUP_URL, pagePath, type Locale } from '../lib/site';
+import { SIGNUP_URL, pagePath, type Locale } from '../lib/site';
 import { CapabilityGrid, withHost } from './Capabilities';
 import { Footer } from './Footer';
 import { Header } from './Header';
-import { WhatsAppTeaser } from './WhatsAppPage';
+import { WhatsAppTeaser } from './WhatsAppTeaser';
+import { Product3D } from './Product3D';
 import { WHATSAPP_PAGE } from '../lib/whatsapp-page';
 import { JsonLd } from './JsonLd';
+import { SetupHelp } from './SetupHelp';
 
 export function FeaturesPage({ locale }: { locale: Locale }) {
   const p = FEATURES_PAGE[locale];
@@ -32,6 +34,7 @@ export function FeaturesPage({ locale }: { locale: Locale }) {
               {p.cta}
             </SiteLink>
           </p>
+          <SetupHelp locale={locale} place="features" />
         </header>
         {THEMES.map(theme => (
           <section
@@ -45,6 +48,11 @@ export function FeaturesPage({ locale }: { locale: Locale }) {
             <CapabilityGrid locale={locale} ids={theme.ids} />
           </section>
         ))}
+        <section id="model3d" className="page-sec model3d" aria-labelledby="model3d-h">
+          <h2 id="model3d-h">{COPY[locale].model3d.title}</h2>
+          <p className="lead">{COPY[locale].model3d.lead}</p>
+          <Product3D copy={COPY[locale].model3d} locale={locale} />
+        </section>
         <section className="page-sec" aria-labelledby="more-h">
           <h2 id="more-h">{more.title}</h2>
           <ul className="more-list">
@@ -67,23 +75,11 @@ export function FeaturesPage({ locale }: { locale: Locale }) {
         <section className="page-sec" aria-label={WHATSAPP_PAGE[locale].teaser.h}>
           <WhatsAppTeaser locale={locale} />
         </section>
-        <section className="page-sec" aria-labelledby="cmp-h">
-          <h2 id="cmp-h">{p.compareTitle}</h2>
-          <ul className="cmp-links">
-            {COMPARE_PAGES.map(page => {
-              const slug = page.split('/')[1] as keyof typeof COMPARE;
-              return (
-                <li key={page}>
-                  <PageLink href={pagePath(locale, page)}>
-                    {COMPARE[slug][locale].linkText}
-                  </PageLink>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+        <p className="muted small page-quiet">
+          <PageLink href={pagePath(locale, 'compare')}>{COMPARE_HUB[locale].linkText}</PageLink>
+        </p>
       </main>
-      <Footer locale={locale} />
+      <Footer locale={locale} page="features" />
     </>
   );
 }

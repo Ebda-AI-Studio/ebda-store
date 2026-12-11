@@ -1,5 +1,6 @@
 'use client';
 
+import { invalidateSuspension } from '@/lib/suspension-read';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { Modal, useToast } from '@ebda/ui';
@@ -220,6 +221,7 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
   // refreshed after every write below so a toggle shows up without a reload.
   const { refresh: refreshFeatureContext } = useFeatures();
   const t = useT('features.matrix');
+  const tLifted = useT('settings.superadmin');
   const tCommon = useT('common');
   const locale = useLocale();
   // ONE plan source: billing's effective plan (name + feature tier). `stores.plan` is a legacy column and disagreed with it.
@@ -309,12 +311,19 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
     if (!storeInfo) return;
     setStatusChanging(true);
     const newStatus = storeInfo.status === 'suspended' ? 'active' : 'suspended';
-    const { error: apiErr } = await apiPatch(`/api/v1/stores/${storeId}/status`, {
-      status: newStatus,
-    });
+    const { data, error: apiErr } = await apiPatch<{ status: string }>(
+      `/api/v1/stores/${storeId}/status`,
+      { status: newStatus }
+    );
     if (apiErr) {
       toastError(t('toasts.statusChangeFailed'), apiErr.message);
+    } else if (data?.status === 'inactive') {
+      // suspended while closed: lifting it gives back a closed store, which its owner publishes
+      invalidateSuspension(storeId);
+      toastSuccess(tLifted('liftedClosed'), tLifted('liftedClosedBody', { name: storeInfo.name }));
+      await fetchStore();
     } else {
+      invalidateSuspension(storeId);
       toastSuccess(
         newStatus === 'suspended' ? t('toasts.storeSuspended') : t('toasts.storeReactivated'),
         t('toasts.storeStatusDescription', {
@@ -327,7 +336,7 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
     }
     setStatusChanging(false);
     setSuspendModalOpen(false);
-  }, [storeInfo, storeId, fetchStore, toastSuccess, toastError, t]);
+  }, [storeInfo, storeId, fetchStore, toastSuccess, toastError, t, tLifted]);
 
   // ── Reset overrides ────────────────────────────────────────────────────────
   const handleReset = useCallback(async () => {

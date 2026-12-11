@@ -5,9 +5,11 @@ import { Prisma, prisma, runInStoreScope } from '@ebda/database';
 import { GeminiFailoverClient } from '../../ai/gemini-keys';
 import { config } from '../../../config';
 import { assertAiQuota, isAiQuotaCapError } from '../../ai-quota';
+import { TRUE_FACTS_RULE } from '../../ai/true-facts';
 import logger from '../../logger';
 import { callWithRetry } from '../ai-retry';
 import { inngest } from '../client';
+import { aiRunTotal, productScope } from '../../ai-run-estimate';
 import { parseAiJson } from '../../ai/parse-ai-json';
 import { rethrowAsAppError } from '../../ai/gemini-errors';
 import { recordUsage } from '../../../services/ai.service';
@@ -289,7 +291,7 @@ const bulkAiRecommendationsFn = inngest.createFunction(
       // batch boundaries never shift across retries.
       const catalogIndex = await step.run('load-items', async () => {
         const products = await sdb.product.findMany({
-          where: { storeId, status: 'active', deletedAt: null },
+          where: productScope.active(storeId),
           select: {
             id: true,
             name: true,
@@ -299,7 +301,9 @@ const bulkAiRecommendationsFn = inngest.createFunction(
 
         await sw.bulkAiJob.update({
           where: { id: jobId, storeId },
-          data: { total: products.length },
+          data: {
+            total: aiRunTotal('recommendations', { products: products.length, categories: 0 }),
+          },
         });
 
         return products.map(p => ({
@@ -447,7 +451,7 @@ Ranking priority:
 2. Genuine complements that pair with the source product's use (accessories, consumables, items completing a set/recipe/outfit).
 3. Avoid substitutes (another item that REPLACES the source) and avoid near-identical products.
 
-Output ONLY a JSON array, no prose.
+Output ONLY a JSON array, no prose. The reason is shown to shoppers: base it only on the data below and on the co-purchase signal; ${TRUE_FACTS_RULE}
 
 Source product:
   id: ${product.id}

@@ -93,6 +93,8 @@ const createProductSchema = z.object({
   /** BARCODE-1: EAN-13 / UPC-A (check digit verified) or Code 128 text; '' / null clears. */
   barcode: z.string().max(100).optional().nullable(),
   inventory: z.number().int().min(0).optional(),
+  // The stock the merchant saw: with `inventory`, the stock is written only while it still is this number (else 409 STOCK_CHANGED).
+  expectedInventory: z.number().int().optional(),
   // Per-product threshold for the LOW STOCK badge / merchant alerts.
   // Default lives on the schema (5). Without this in Zod, the createProductSchema
   // strips it and merchant edits silently no-op.
@@ -301,7 +303,8 @@ router.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
-      const { page, limit, status, category, search, featured, ids, withSalesQuantity } = req.query;
+      const { page, limit, status, category, search, featured, ids, withSalesQuantity, has3d } =
+        req.query;
       const idsParam =
         typeof ids === 'string' && ids.length > 0
           ? ids
@@ -320,6 +323,7 @@ router.get(
         // Tri-state: absent -> undefined, so the default list does not add
         // `WHERE featured = false` and hide featured products.
         featured: parseOptionalBooleanQuery(featured, 'featured'),
+        has3d: parseOptionalBooleanQuery(has3d, 'has3d'),
         ids: idsParam,
         // Inventory page opts in to the per-product sold-units aggregate.
         withSalesQuantity: withSalesQuantity === 'true',
@@ -802,6 +806,9 @@ const bulkUpdateSchema = z.object({
           mode: z.enum(['set', 'adjust']),
           // Clamp to int4 range; negative set values are clamped to 0 by the service.
           value: z.number().int().min(-2_147_483_647).max(2_147_483_647),
+          // mode 'set' only: the stock the merchant saw, per product id. A product with an entry is written only while its stock
+          // still is that number; the others come back in `stockChanged` with the live number. Without it: today's behaviour.
+          seen: z.record(z.string().uuid(), z.number().int()).optional(),
         })
         .optional(),
     })
@@ -940,6 +947,33 @@ router.delete(
         success: true,
         data: { message: 'Product deleted successfully' },
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// POST /stores/:storeId/products/:id/restore - Undo a delete (the admin's "Undo" toast)
+router.post(
+  '/:id/restore',
+  authenticate,
+  requirePermission('products:delete'),
+  requireStoreAccess,
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, id } = req.params;
+      const { name } = await ProductService.restore(storeId, id);
+      await auditLog({
+        action: 'product.restored',
+        userId: req.user!.userId,
+        resourceType: 'product',
+        resourceId: id,
+        details: { name },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      res.json({ success: true, data: { message: 'Product restored successfully' } });
     } catch (error) {
       next(error);
     }

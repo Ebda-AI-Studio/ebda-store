@@ -24,6 +24,8 @@ vi.mock('@api/services/auth.service', () => ({
 }));
 vi.mock('@ebda/database', () => ({ prisma: {} }));
 vi.mock('@api/middleware/security', () => ({
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
+  adminReadLimiter: (_q: any, _s: any, n: any) => n(),
   authLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   authIpFailureLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   authIpAllLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
@@ -31,6 +33,7 @@ vi.mock('@api/middleware/security', () => ({
   refreshLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   refreshIpLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   resetEmailLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
+  adminReadLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   authEmailAddressLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   auditLog: vi.fn(),
   generateCsrfToken: vi.fn(() => 'csrf'),

@@ -232,7 +232,7 @@ export default function LoyaltyTransactionsPage() {
 
   return (
     <AdminLayout mode="store_admin" storeId={storeId} title={t('title')} subtitle={t('subtitle')}>
-      <div className="mx-auto max-w-7xl px-4 pb-12 pt-4 sm:px-6">
+      <div className="mx-auto page-full px-4 pb-12 pt-4 sm:px-6">
         {/* Breadcrumb */}
         <nav className="mb-5 flex items-center gap-2 text-sm text-muted-foreground">
           <Link

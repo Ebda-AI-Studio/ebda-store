@@ -20,7 +20,7 @@ import { ConsentGatedMarketingPixels } from './ConsentGatedMarketingPixels';
  * `cookies()` calls — so it participates in Next's Full Route Cache instead
  * of unconditionally forcing every route dynamic.
  *
- * `[locale]` is resolved by the middleware (from the `force-language`
+ * `[locale]` is resolved by the middleware (from the `ebda-language`
  * cookie, before the rewrite) and baked into the path — this layout doesn't
  * need to read it as a cookie itself; Next hands it in as `params.locale`.
  *

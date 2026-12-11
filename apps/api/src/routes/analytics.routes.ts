@@ -354,10 +354,12 @@ router.get(
           where: { storeId, id: { in: productIds } },
           select: {
             id: true,
+            nameAr: true,
             allowBackorder: true,
             variants: { select: { allowBackorder: true, isActive: true } },
           },
         });
+        const nameArById = new Map(productFlags.map(p => [p.id, p.nameAr]));
         const allowBackorderById = new Map(
           productFlags.map(p => [
             p.id,
@@ -368,13 +370,18 @@ router.get(
 
         enriched = products.map(p => ({
           ...p,
+          nameAr: nameArById.get(p.id) ?? null,
           openBackorderCount: backorderCountById.get(p.id) ?? 0,
           acceptsBackorder: allowBackorderById.get(p.id) ?? false,
           reorderRule: reorderRuleById.get(p.id) ?? null,
         }));
       }
 
-      res.json({ success: true, data: { products: enriched } });
+      // `products` is cut at 20: a screen that shows a number takes `total`.
+      res.json({
+        success: true,
+        data: { products: enriched, total: products[0]?.totalMatches ?? 0 },
+      });
     } catch (error) {
       next(error);
     }
@@ -394,11 +401,14 @@ router.get(
       if (!parsedRange) return;
       const dateRange = parsedRange.range;
 
-      const paymentStats = await AnalyticsService.getRevenueByPaymentStatus(storeId, dateRange);
+      const [paymentStats, waiting] = await Promise.all([
+        AnalyticsService.getRevenueByPaymentStatus(storeId, dateRange),
+        AnalyticsService.getWaitingForPayment(storeId, dateRange),
+      ]);
 
       res.json({
         success: true,
-        data: { payments: paymentStats },
+        data: { payments: paymentStats, waiting },
       });
     } catch (error) {
       next(error);
@@ -459,7 +469,7 @@ router.get(
         success: true,
         data: {
           performance,
-          glGrossProfit: glThisMonth.grossProfit,
+          glGrossProfit: glThisMonth.costsStatus === 'unknown' ? null : glThisMonth.grossProfit,
         },
       });
     } catch (error) {

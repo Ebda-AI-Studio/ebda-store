@@ -19,10 +19,11 @@ Rulings LEGAL-4, LEGAL-5, LEGAL-6. The policy TEXT lives in `apps/marketing/src/
      termination, new obligations). Typos and formatting are `false`.
    - `feeChange`: `true` only if fees change (implies `material: true`).
    - `summary.ar` / `summary.en`: one or two plain sentences on WHAT changed.
-3. Do NOT publish a follow-up version of a document while its previous material notice is still
-   being acknowledged: only the CURRENT version can be pending, so a newer version (even a
-   non-material typo fix) silently ends the older notice for everyone who has not pressed
-   "Got it" yet (Ruling LEGAL-5(k)). Wait for the notice window (its `effectiveAt`) to pass.
+3. A follow-up version (even a non-material typo fix) does NOT end an earlier sent material
+   notice (Ruling LEGAL-5(k), superseded by LEGAL-NOTICE-MATERIAL-1): a merchant still owes a
+   "Got it" while any SENT material version is newer than the last version they accepted, and the
+   banner shows every owed summary. "Send notice" announces the newest material version, even
+   when a minor one follows it.
 4. If the change adds a sub-processor, update the Privacy Policy first (Ruling LEGAL-3).
 5. `npx vitest run packages/shared/src/__tests__/legal-policies.test.ts tests/unit/marketing-site.test.tsx`.
 
@@ -52,6 +53,8 @@ Merge. `cf-marketing-deploy.yml` republishes ebda.app. The API must also run the
     curl -s https://api.ebda.app/health   # commit == main tip
 
 ## 3. Announce (material versions only) — the SAME day it deploys
+
+The page has no "publish a version" control on purpose (no policy CMS): the version is the code you just deployed. A version with `material: false` shows no **Send notice** button; if you decide to announce it, set `material: true` in `LEGAL_POLICIES` and redeploy the API. The page explains this in a card at its top (QA-80).
 
 Super admin -> **Policy updates** (`store.ebda.app/policy-updates`) -> the document shows the new
 version with **Send notice** -> confirm. This emails every store owner once (owners of non-deleted,
@@ -133,9 +136,9 @@ its mail, and `sending`/`sent` rows are never touched.
    owner who did not get it, contact them directly. The banner still reaches them.
 5. Refresh until the counts settle; a new failure raises a new P1.
 
-Resume and Retry failed only work on a document's CURRENT version: for a superseded version the
-API answers 409 `NOT_CURRENT` and the page says so. A superseded notice cannot be acknowledged by
-merchants any more, so it is not re-mailed.
+Resume and Retry failed only work on a document's current version or its newest material version:
+for any other version the API answers 409 `NOT_CURRENT` and the page says so. A notice superseded
+by a newer MATERIAL version cannot be acknowledged any more, so it is not re-mailed.
 
 Only if the admin UI is unavailable: the same, by hand. Use the OWNER connection (under the app
 role RLS shows no rows), `neonctl connection-string … --role-name <owner>`:

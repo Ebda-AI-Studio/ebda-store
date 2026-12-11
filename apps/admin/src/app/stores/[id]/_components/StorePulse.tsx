@@ -16,6 +16,7 @@ import {
   type Slice,
   type StorePulse as PulseData,
 } from '../_hooks/useStorePulse';
+import { formatRate, RATE_MIN_DENOMINATOR } from '@ebda/shared/change';
 import { sparkBars, toDelta, type Delta } from './pulse-format';
 
 const CARD = 'rounded-md border bg-card shadow-sm';
@@ -46,7 +47,7 @@ export function PeriodSwitch({
           aria-checked={value === p}
           onClick={() => onChange(p)}
           className={cn(
-            'min-h-10 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+            'min-h-11 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
             value === p
               ? 'bg-card text-foreground shadow-sm'
               : 'text-muted-foreground hover:text-foreground'
@@ -63,7 +64,8 @@ export function PeriodSwitch({
 
 function DeltaPill({ delta, label }: { delta: Delta | null; label: string }) {
   const t = useT('stores.dashboard.pulse');
-  if (!delta) return null;
+  // A small base is shown in words by the caller, never as a green or red pill (UIUX F6).
+  if (!delta || delta.tone === 'small') return null;
   const tone =
     delta.tone === 'up' || delta.tone === 'new'
       ? 'bg-success/10 text-success-ink'
@@ -179,6 +181,8 @@ export function SalesHero({
   const delta = toDelta(stats.revenueChange, {
     previous: stats.previousRevenue,
     current: stats.totalRevenue,
+    previousCount: stats.previousOrders,
+    currentCount: stats.totalOrders,
   });
   const periodLabel = t(`period.${period}`);
   const points = Array.isArray(sales) ? sales : [];
@@ -189,9 +193,10 @@ export function SalesHero({
           <p className="text-sm font-medium text-muted-foreground">
             {t('salesLabel')} · {periodLabel}
           </p>
-          <p className="mt-1 text-4xl font-bold text-foreground" dir="ltr">
+          <p className="mt-1 text-4xl font-bold text-foreground">
             {formatPrice(stats.totalRevenue)}
           </p>
+          <p className="mt-1 text-sm text-muted-foreground">{t('salesBasis')}</p>
           {empty ? (
             <div className="mt-3" data-testid="hero-empty">
               <p className="text-sm text-muted-foreground">{t('emptyBody')}</p>
@@ -205,6 +210,8 @@ export function SalesHero({
               <span>
                 {t(`sentence.${delta?.tone ?? 'unknown'}`, {
                   percent: delta?.percent ?? 0,
+                  previousN: delta?.previousCount ?? 0,
+                  previous: count(delta?.previousCount ?? 0),
                   orders: count(stats.totalOrders),
                   ordersN: stats.totalOrders,
                 })}
@@ -239,9 +246,7 @@ function Kpi({
   const body = (
     <>
       <p className="text-sm font-medium text-muted-foreground sm:text-sm">{label}</p>
-      <p className="mt-1 text-2xl font-bold text-foreground" dir="ltr">
-        {value}
-      </p>
+      <p className="mt-1 text-2xl font-bold text-foreground">{value}</p>
       <div className="mt-1 flex min-h-5 items-center gap-2 text-xs text-muted-foreground">
         {delta ? <DeltaPill delta={delta} label={t('vsPrevious')} /> : null}
         {hint ? <span>{hint}</span> : null}
@@ -264,10 +269,12 @@ function Kpi({
 export function KpiRow({
   stats,
   unpaid,
+  period,
   storeId,
 }: {
   stats: Slice<PulseStats>;
   unpaid: Slice<PulseUnpaid>;
+  period: PulsePeriod;
   storeId: string;
 }) {
   const t = useT('stores.dashboard.pulse');
@@ -283,16 +290,36 @@ export function KpiRow({
   // The hero already shows the stats failure with a retry; a second banner would only repeat it.
   if (stats === 'error') return null;
   const conv = stats.conversionRate;
+  const views = stats.conversionViews;
+  const lang = typeof document !== 'undefined' ? document.documentElement.lang : 'en';
+  // UIUX F6: a rate needs 30+ visits behind it; below that the raw counts, never a percentage.
+  const convValue =
+    conv === null
+      ? t('notSet')
+      : typeof views === 'number' && views < RATE_MIN_DENOMINATOR
+        ? formatRate(Math.round((conv * views) / 100), views, lang)
+        : `${conv}%`;
+  const ordersDelta = toDelta(stats.ordersChange, {
+    previous: stats.previousOrders,
+    current: stats.totalOrders,
+    previousCount: stats.previousOrders,
+    currentCount: stats.totalOrders,
+  });
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Kpi
         testId="kpi-orders"
         label={t('orders')}
         value={count(stats.totalOrders)}
-        delta={toDelta(stats.ordersChange, {
-          previous: stats.previousOrders,
-          current: stats.totalOrders,
-        })}
+        delta={ordersDelta}
+        hint={
+          ordersDelta?.tone === 'small'
+            ? t('ordersSmall', {
+                previousN: ordersDelta.previousCount ?? 0,
+                previous: count(ordersDelta.previousCount ?? 0),
+              })
+            : undefined
+        }
         href={`/stores/${storeId}/orders`}
       />
       <Kpi
@@ -304,7 +331,7 @@ export function KpiRow({
       <Kpi
         testId="kpi-conversion"
         label={t('conversion')}
-        value={conv === null ? '—' : `${conv}%`}
+        value={convValue}
         hint={conv === null ? t('conversionNone') : t('conversionHint')}
       />
       {unpaid === 'error' ? (
@@ -316,8 +343,12 @@ export function KpiRow({
           testId="kpi-unpaid"
           label={t('unpaid')}
           value={count(unpaid.orders)}
-          hint={unpaid.orders > 0 ? formatPrice(unpaid.revenue) : t('unpaidNone')}
-          href={`/stores/${storeId}/orders?paymentStatus=pending`}
+          hint={
+            unpaid.orders > 0
+              ? t('unpaidHint', { amount: formatPrice(unpaid.revenue) })
+              : t('unpaidNone')
+          }
+          href={`/stores/${storeId}/orders?status=waiting_payment&period=${period}`}
         />
       )}
     </div>
@@ -375,7 +406,7 @@ export function TopProductsCard({
                 <span className="text-xs text-muted-foreground" dir="ltr">
                   {t('sold', { count: count(p.quantity) })}
                 </span>
-                <span className="text-sm font-semibold text-foreground" dir="ltr">
+                <span className="text-sm font-semibold text-foreground">
                   {formatPrice(p.revenue)}
                 </span>
               </Link>
@@ -427,7 +458,7 @@ export function StorePulseBlock({
         onRetry={onRetry}
         onShare={() => void share()}
       />
-      <KpiRow stats={pulse.stats} unpaid={pulse.unpaid} storeId={storeId} />
+      <KpiRow stats={pulse.stats} unpaid={pulse.unpaid} period={period} storeId={storeId} />
     </section>
   );
 }

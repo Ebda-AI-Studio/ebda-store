@@ -48,6 +48,10 @@ const frames = [
   scr => {
     for (const s of scr.querySelectorAll('.x-hero,.eng,.ft')) s.style.display = 'none';
     [...scr.querySelectorAll('.g2 > *')].slice(4).forEach(n => (n.style.display = 'none'));
+    // before the owner picks colours: a plain slate, so that step 3 (gold and black) is a change you can see
+    scr.style.setProperty('--ac', '#4A5A66');
+    const on = scr.querySelector('.chip.on');
+    on.style.background = on.style.borderColor = '#4A5A66';
   },
   scr => {
     for (const s of scr.querySelectorAll('.eng,.ft')) s.style.display = 'none';

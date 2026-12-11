@@ -5,6 +5,7 @@ import { useAuthFormSubmit } from '../../../hooks/useAuthFormSubmit';
 import { useSearchParams } from 'next/navigation';
 import Link from '../../../components/StoreLink';
 import { Button, Input } from '@ebda/ui';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { api } from '@/lib/api';
 import { MinimalChrome } from '../../../components';
 import { passwordPolicyError } from '../register/validate-registration';
@@ -143,7 +144,7 @@ function ResetPasswordForm() {
                   </div>
                 )}
 
-                <form onSubmit={handleSubmit} className="space-y-6">
+                <ReadyForm onSubmit={handleSubmit} className="space-y-6">
                   <Input
                     label={t('New Password', 'كلمة المرور الجديدة')}
                     type="password"
@@ -173,7 +174,7 @@ function ResetPasswordForm() {
                   >
                     {t('Reset Password', 'إعادة تعيين كلمة المرور')}
                   </Button>
-                </form>
+                </ReadyForm>
 
                 <div className="mt-4 text-center">
                   <Link

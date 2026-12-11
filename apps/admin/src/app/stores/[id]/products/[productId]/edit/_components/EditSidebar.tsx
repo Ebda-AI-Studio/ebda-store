@@ -1,6 +1,7 @@
 'use client';
 
-import { Input, Select } from '@ebda/ui';
+import { Select } from '@ebda/ui';
+import { BilingualField, type BilingualLang } from '@/components/ui/BilingualField';
 import { PRODUCT_BADGE_LABEL_MAX_LENGTH } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { AICategorySuggestions } from '../../../../../../../components/AICategorySuggestions';
@@ -33,6 +34,8 @@ interface EditSidebarProps {
   onBadgeLabelChange: (value: string) => void;
   badgeLabelAr: string;
   onBadgeLabelArChange: (value: string) => void;
+  /** Which language of the card badge shows first (the store's primary content language). */
+  primaryLang?: BilingualLang;
   /** Tenant scope for AI calls. */
   storeId: string;
   /** Product name + description, fed to category-suggest endpoint. */
@@ -57,6 +60,7 @@ export function EditSidebar({
   onBadgeLabelChange,
   badgeLabelAr,
   onBadgeLabelArChange,
+  primaryLang = 'en',
   storeId,
   productName,
   productDescription,
@@ -65,8 +69,8 @@ export function EditSidebar({
   const tFields = useT('products.edit.fields');
 
   return (
-    <div className="space-y-6">
-      <div className="rounded-md border bg-card p-6 shadow-sm">
+    <div className="space-y-4 lg:sticky lg:top-24 lg:self-start">
+      <div className="rounded-lg border border-border bg-card p-6">
         <h2 className="text-lg font-semibold text-foreground mb-4">{tSections('status')}</h2>
         <Select
           label={tFields('productStatus')}
@@ -76,7 +80,7 @@ export function EditSidebar({
         />
       </div>
 
-      <div className="rounded-md border bg-card p-6 shadow-sm">
+      <div className="rounded-lg border border-border bg-card p-6">
         <h2 className="text-lg font-semibold text-foreground mb-4">{tSections('organization')}</h2>
         <Select
           label={tFields('category')}
@@ -93,10 +97,10 @@ export function EditSidebar({
         />
       </div>
 
-      <div className="rounded-md border bg-card p-6 shadow-sm">
+      <div className="rounded-lg border border-border bg-card p-6">
         <h2 className="text-lg font-semibold text-foreground mb-4">{tSections('flags')}</h2>
         <div className="space-y-3">
-          <label className="flex items-center gap-3 cursor-pointer">
+          <label className="flex min-h-11 cursor-pointer items-center gap-3">
             <input
               type="checkbox"
               checked={isFeatured}
@@ -105,7 +109,7 @@ export function EditSidebar({
             />
             <span className="text-sm text-foreground">{tFields('featured')}</span>
           </label>
-          <label className="flex items-center gap-3 cursor-pointer">
+          <label className="flex min-h-11 cursor-pointer items-center gap-3">
             <input
               type="checkbox"
               checked={isNew}
@@ -114,7 +118,7 @@ export function EditSidebar({
             />
             <span className="text-sm text-foreground">{tFields('newArrival')}</span>
           </label>
-          <label className="flex items-center gap-3 cursor-pointer">
+          <label className="flex min-h-11 cursor-pointer items-center gap-3">
             <input
               type="checkbox"
               checked={isBestSeller}
@@ -129,23 +133,23 @@ export function EditSidebar({
             no badge at all (that is the feature's off switch: there is no
             separate toggle by design). */}
         <div className="mt-4 space-y-3 border-t border-border pt-4">
-          <Input
+          <BilingualField
             label={tFields('badgeLabel')}
-            value={badgeLabel}
-            onChange={e => onBadgeLabelChange(e.target.value)}
-            placeholder={tFields('badgeLabelPlaceholder')}
-            maxLength={PRODUCT_BADGE_LABEL_MAX_LENGTH}
+            primary={primaryLang}
+            ar={{
+              value: badgeLabelAr,
+              onChange: onBadgeLabelArChange,
+              placeholder: tFields('badgeLabelArPlaceholder'),
+              maxLength: PRODUCT_BADGE_LABEL_MAX_LENGTH,
+            }}
+            en={{
+              value: badgeLabel,
+              onChange: onBadgeLabelChange,
+              placeholder: tFields('badgeLabelPlaceholder'),
+              maxLength: PRODUCT_BADGE_LABEL_MAX_LENGTH,
+            }}
+            hint={tFields('badgeLabelHint')}
           />
-          <Input
-            label={tFields('badgeLabelAr')}
-            value={badgeLabelAr}
-            onChange={e => onBadgeLabelArChange(e.target.value)}
-            placeholder={tFields('badgeLabelArPlaceholder')}
-            maxLength={PRODUCT_BADGE_LABEL_MAX_LENGTH}
-            lang="ar"
-            dir="rtl"
-          />
-          <p className="text-xs text-muted-foreground">{tFields('badgeLabelHint')}</p>
         </div>
       </div>
     </div>

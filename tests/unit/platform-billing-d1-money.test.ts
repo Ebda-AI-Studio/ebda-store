@@ -12,6 +12,11 @@ vi.mock('../../apps/api/src/services/alerts.service', () => ({
 vi.mock('../../apps/api/src/services/billing/billing-notify', () => ({
   runBillingEffects: vi.fn(async () => undefined),
 }));
+const bustMock = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('../../apps/api/src/services/store.service', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  bustStoreCachesById: bustMock,
+}));
 const storeUpdateMock = vi.hoisted(() => vi.fn(async () => ({})));
 const captured = vi.hoisted(() => ({
   guard: undefined as undefined | ((m: string, o: string) => void),
@@ -236,6 +241,24 @@ describe('BILLING-INTERVAL-PENDING-1: a settled card payment drops the InstaPay 
     );
     expect(pendingOf(db)).toEqual({ i: 'yearly', p: null });
   });
+  it('a dunning downgrade to free (past_due -> canceled) clears it', async () => {
+    const db = rig();
+    const end = Date.now() - 86_400_000;
+    db.prepare(
+      `INSERT INTO store_subscriptions (id, store_id, plan_code, status, billing_interval, pending_billing_interval, current_period_start, current_period_end) VALUES ('s1', ?, 'basic', 'past_due', 'yearly', 'monthly', ?, ?)`
+    ).run(STORE, end - 364 * 86_400_000, end);
+    ledger(db, { type: 'renewal', billing_interval: 'yearly', for_period_end: end, attempt: 2 });
+    await settleInTx(
+      prisma as never,
+      EV,
+      { status: 'failed', providerRef: 'r', failureReason: 'declined' } as never,
+      new Date(),
+      []
+    );
+    expect(
+      db.prepare('SELECT status s, pending_billing_interval p FROM store_subscriptions').get()
+    ).toEqual({ s: 'canceled', p: null });
+  });
   it('saving a card (card_setup) clears it: a card store renews at its stored interval', async () => {
     const db = rig();
     db.prepare(
@@ -282,6 +305,30 @@ describe('settle lease', () => {
     ).toBe(startedBefore);
     expect(storeUpdateMock).toHaveBeenCalledTimes(1); // the Postgres tier is repeated (idempotent), not skipped
     expect(effects).toContainEqual(expect.objectContaining({ kind: 'payment_recorded' }));
+  });
+
+  it('a renewal that carried a plan change and crashed after it still clears the shop (RESOLVE-SWR-2)', async () => {
+    const db = rig();
+    const oldEnd = Date.now() - 1000;
+    db.prepare(
+      `INSERT INTO store_subscriptions (id, store_id, plan_code, status, current_period_start, current_period_end) VALUES ('s1', ?, 'basic', 'active', ?, ?)`
+    ).run(STORE, oldEnd, oldEnd + 30 * 86_400_000);
+    ledger(db, {
+      type: 'renewal',
+      for_period_end: oldEnd,
+      failure_reason: 'settling',
+      updated_at: Date.now() - 600_000,
+    });
+    const effects: Array<{ kind: string }> = [];
+    await settleInTx(
+      prisma as never,
+      EV,
+      { status: 'succeeded', providerRef: 'r', amountSource: 'charge_request' } as never,
+      new Date(),
+      effects as never
+    );
+    expect(storeUpdateMock).toHaveBeenCalledTimes(1);
+    expect(effects.map(x => x.kind)).toEqual(['plan_changed', 'payment_recorded']);
   });
 
   it('expireStaleCheckouts leaves a row that holds the lease alone', async () => {
@@ -576,6 +623,7 @@ describe('stuck leases and tier reconciliation', () => {
       where: { id: STORE },
       data: { plan: 'professional' },
     });
+    expect(bustMock).toHaveBeenCalledWith(STORE); // the storefront must not keep the old plan (RESOLVE-SWR-2)
     expect(vi.mocked(sendAlert).mock.calls[0][0]).toMatchObject({ level: 'p1' });
   });
 

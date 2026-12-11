@@ -29,6 +29,7 @@ import type { ProductCardProps } from '../types';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useStore } from '../../contexts/StoreContext';
 import { lookImageAspectClass } from '../shared/card-size';
+import { useImageShapes } from '../shared/image-shapes';
 import { useNumerals } from '../../hooks/useNumerals';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
 import { getProductPricing, getDiscountBadgeText, isOnSale } from '../../lib/product-pricing';
@@ -37,6 +38,7 @@ import { getCustomBadgeText } from '../shared/custom-badge';
 import { cx, BagIcon } from './ui';
 import { SwatchDots } from '../../components/commerce/SwatchDots';
 import { FactChips } from '../../components/commerce/FactChips';
+import { Model3dChip } from '../../components/commerce/Model3dChip';
 import { useRenderNow } from '../../contexts/RenderClockContext';
 import { MissingImage } from '../shared/MissingImage';
 import { CARD_GRID_SIZES } from '../../lib/image-sizes';
@@ -60,6 +62,7 @@ export default function DahabProductCard({
 }: DahabProductCardProps) {
   const { isRtl: ctxIsRtl, t } = useLanguage();
   const { store } = useStore();
+  const photoShape = useImageShapes().product;
   const renderNow = useRenderNow();
   const { numerals } = useNumerals();
   const formatPrice = useLocalePrice();
@@ -126,9 +129,11 @@ export default function DahabProductCard({
           <div
             data-part="card-image"
             className={cx(
-              lookImageAspectClass(store.look)
-                ? `relative w-full ${lookImageAspectClass(store.look)}`
-                : 'relative aspect-[4/5] w-full',
+              photoShape
+                ? `relative w-full ${photoShape}`
+                : lookImageAspectClass(store.look)
+                  ? `relative w-full ${lookImageAspectClass(store.look)}`
+                  : 'relative aspect-[4/5] w-full',
               !orderable && 'opacity-60'
             )}
           >
@@ -208,12 +213,16 @@ export default function DahabProductCard({
 
       <div className="mt-3 flex flex-1 flex-col gap-1.5">
         {nameVisible && (
-          <h3 className="line-clamp-2 text-[15px] leading-snug text-foreground [overflow-wrap:anywhere]">
+          <h3 className="-my-3 line-clamp-2 py-3 text-[15px] leading-snug text-foreground [overflow-wrap:anywhere]">
             <Link
               href={href}
               prefetch={false}
               tabIndex={-1}
-              className="transition-colors hover:text-primary"
+              // 22px of text is the visible size. line-clamp clips overflow, so the h3 carries 12px of padding (cancelled by a
+              // -12px margin: no layout shift) and the invisible ::before fills it: a 44px+ tap target, 8px sideways (a one-word
+              // title stays wide enough). The ::before reaches 12px up (the mt-3 gap above) and 8px down (the 6px gap-1.5 below plus
+              // 2px onto the non-interactive price line), measured at 44px; never into another control. py-1 widens the padding box.
+              className="relative py-1 transition-colors before:absolute before:-inset-x-2 before:-top-3 before:-bottom-2 before:content-[''] hover:text-primary"
             >
               {name}
             </Link>
@@ -235,6 +244,7 @@ export default function DahabProductCard({
         )}
         <SwatchDots product={product} max={5} />
         <FactChips product={product} className="mt-1" />
+        <Model3dChip product={product} className="mt-1" />
       </div>
     </article>
   );

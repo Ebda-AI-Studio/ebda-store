@@ -195,13 +195,20 @@ export function qrModuleCount(url: string): number {
   return 17 + 4 * v;
 }
 
-/** Narrowest bar a thermal head (203 dpi, ~0.125 mm/dot) prints reliably: 1.5 dots. */
+/**
+ * Narrowest bar a thermal head (203 dpi, ~0.125 mm/dot) prints reliably: 1.5 dots = 0.19 mm.
+ * A label is flagged only when `moduleMm = barcodeWidthMm / modules < MIN_MODULE_MM`, where
+ * modules = bars + quiet zones (EAN-13: 95 + 18 = 113, Code 128 of 13 digits: ~132) and the width
+ * is the label's printable width minus 2 x PAD. Plain bars on the narrowest preset (a4-5x13,
+ * 35.1 mm) give 0.31 mm (EAN-13) and 0.27 mm (Code 128): never flagged, so the warning is real.
+ */
 export const MIN_MODULE_MM = 0.19;
 const PAD = 1.5;
 
 function priceText(minor: number, lang: 'ar' | 'en'): string {
   const v = (minor / 100).toFixed(minor % 100 === 0 ? 0 : 2);
-  return lang === 'ar' ? `${v} ج.م` : `EGP ${v}`;
+  // No-break space: the amount and the currency can never wrap onto separate lines.
+  return lang === 'ar' ? `${v}\u00a0ج.م` : `EGP\u00a0${v}`;
 }
 
 /** EAN-13 digits grouped as printed: 1 | 6 | 6. */
@@ -380,6 +387,42 @@ export function layoutLabel(
     dropped,
     printable: moduleMm >= MIN_MODULE_MM && barH >= 5 && !qrRefused,
   };
+}
+
+export type ShapePrintability = {
+  printable: boolean;
+  /** Smallest label height (mm, 0.5 steps) on which this shape prints; null = height cannot fix it. */
+  minHeightMm: number | null;
+};
+
+/**
+ * Can `shape` print on `preset` for this item? Runs the real layout (same `printable` rule as the
+ * preview). When it cannot, finds the shortest label height that works; a continuous roll grows
+ * to fit, so more height never helps there (minHeightMm = null). The picker asks this for every
+ * style on every change, so the height is bisected (a style that prints at one height prints at
+ * every larger one): at most 10 layouts per style. Trying each step took up to 6,450 per change.
+ */
+export function shapePrintability(
+  preset: LabelPreset,
+  item: LabelItem,
+  settings: Pick<LabelSettings, 'shape' | 'lang' | 'content'>,
+  shape: string
+): ShapePrintability {
+  const s = { ...settings, shape };
+  if (layoutLabel(preset, item, s).printable) return { printable: true, minHeightMm: null };
+  if (preset.continuous) return { printable: false, minHeightMm: null };
+  const heightAt = (step: number) => preset.heightMm + step * 0.5;
+  const fits = (step: number) =>
+    layoutLabel({ ...preset, heightMm: heightAt(step) }, item, s).printable;
+  let no = 0;
+  let yes = Math.floor((150 - preset.heightMm) / 0.5);
+  if (yes < 1 || !fits(yes)) return { printable: false, minHeightMm: null };
+  while (yes - no > 1) {
+    const mid = (no + yes) >> 1;
+    if (fits(mid)) yes = mid;
+    else no = mid;
+  }
+  return { printable: false, minHeightMm: heightAt(yes) };
 }
 
 /** Left/top of cell `index` (0-based, row-major) on an A4 sheet preset, mm. */

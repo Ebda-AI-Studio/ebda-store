@@ -10,6 +10,7 @@ import { WaMeCodConfirmButton, useOrderQuestionHref } from '../../../templates/s
 import { useDeliveryWindow } from '../../../components/commerce/DeliveryChip';
 import { InstapayCard } from './InstapayCard';
 import { FawryReferenceCard } from './FawryReferenceCard';
+import { WhatHappensNext } from './WhatHappensNext';
 import { useStore, useStoreUrl } from '../../../contexts/StoreContext';
 import { useCart } from '../../../contexts/CartContext';
 import { trackPurchase } from '../../../components/MarketingPixels';
@@ -193,10 +194,18 @@ function SuccessContent() {
                   'Your order has been placed. Please have the payment ready when your order is delivered.',
                   'طلبك اتسجل. جهّز المبلغ لما الطلب يوصلك.'
                 )
-              : t(
-                  'Your payment is confirmed and your order will be shipped soon.',
-                  'دفعتك اتأكدت وطلبك هيتشحن قريب.'
-                );
+              : paymentState === 'paid'
+                ? t(
+                    'Your payment is confirmed and the store has your order.',
+                    'دفعتك اتأكدت وطلبك عند المتجر.'
+                  )
+                : paymentState === 'verifying'
+                  ? t('We are checking your payment now.', 'بنراجع دفعتك دلوقتي.')
+                  : // `unknown`: nothing was checked, so nothing is claimed about the money.
+                    t(
+                      'You can check the status of your order and payment from your account.',
+                      'تقدر تتابع حالة طلبك ودفعتك من حسابك.'
+                    );
 
   // The receipt printer owns the confirmation moment (Task 10 ruling): while
   // it renders (loading or loaded) the hero icon and the COD banner step aside,
@@ -348,6 +357,9 @@ function SuccessContent() {
               </Button>
             </Link>
           </div>
+
+          {/* after the order answered: it brings the order link, and the receipt above has its height */}
+          {!isLoading && <WhatHappensNext paymentState={paymentState} statusToken={statusToken} />}
 
           <p className="mt-8 text-sm text-muted-foreground">
             {t('Questions about your order?', 'عندك سؤال عن طلبك؟')}{' '}

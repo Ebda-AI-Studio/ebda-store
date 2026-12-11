@@ -309,7 +309,15 @@ async function state(w: World) {
     product: await db.product.findFirst({ where: { id: w.product }, select: { inventory: true } }),
   };
 }
-async function parity(paid: boolean, act: (w: World) => Promise<unknown>) {
+/**
+ * `diverge` states a KNOWN, intended difference: the legacy Postgres trace is rewritten into what the DO must answer, and
+ * everything else must still be equal. Used once: the DO always names the amount of a provider refund (money group 2).
+ */
+async function parity(
+  paid: boolean,
+  act: (w: World) => Promise<unknown>,
+  diverge: (pg: any) => unknown = pg => pg
+) {
   const run = async (on: typeof onPg, mirror: boolean) => {
     const w = await world(mirror, paid);
     const out = await settle(() => on(() => act(w)));
@@ -318,7 +326,7 @@ async function parity(paid: boolean, act: (w: World) => Promise<unknown>) {
   };
   const pg = await run(onPg, false);
   const dobj = await run(onDo, true);
-  expect(dobj).toEqual(pg);
+  expect(dobj).toEqual(diverge(pg));
   return pg as any;
 }
 const delivery = (w: World, extra: Record<string, unknown> = {}) => {
@@ -399,22 +407,30 @@ describe.skipIf(!hasDb)(
     });
 
     it('a full refund calls the provider once, refunds the payment and the order, restores the stock', async () => {
-      const t = await parity(true, async w => {
-        const r = await inStore(() =>
-          PaymentService.refund(
-            { transactionId: w.ref, reason: 'customer' },
-            'paymob' as never,
-            STORE
-          )
-        );
-        await settleWork();
-        // Postgres reverses the whole order in the order/refunded fanout (the DO did it in the refund section): run it inline
-        if ((await storeMoney(STORE)) === null)
-          await handleOrderRefunded(w.order, STORE, true, false, {
-            run: <T>(_id: string, fn: () => Promise<T>) => fn(),
-          });
-        return { success: r.success, status: r.status, amount: r.amount };
-      });
+      const t = await parity(
+        true,
+        async w => {
+          const r = await inStore(() =>
+            PaymentService.refund(
+              { transactionId: w.ref, reason: 'customer' },
+              'paymob' as never,
+              STORE
+            )
+          );
+          await settleWork();
+          // Postgres reverses the whole order in the order/refunded fanout (the DO did it in the refund section): run it inline
+          if ((await storeMoney(STORE)) === null)
+            await handleOrderRefunded(w.order, STORE, true, false, {
+              run: <T>(_id: string, fn: () => Promise<T>) => fn(),
+            });
+          return { success: r.success, status: r.status, amount: r.amount };
+        },
+        pg => ({
+          ...pg,
+          // the legacy Postgres code asks for "all that is left"; the DO names the whole payment: 3 x 1000
+          calls: [{ kind: 'partial', amountMinor: 3_000 }],
+        })
+      );
       expect(t.calls).toEqual([{ kind: 'full' }]);
       expect(t.state.order.status).toBe('refunded');
       expect(t.state.product.inventory).toBe(20);

@@ -76,10 +76,12 @@ describe('pickByName', () => {
     expect(pickByName(zones, names, 'nasr city')?.id).toBe(3);
   });
 
-  it('a unique partial match is accepted, an ambiguous one is not guessed', () => {
-    expect(pickByName(zones, names, 'Extension')?.id).toBe(4);
-    expect(pickByName(zones, names, 'التجمع')).toBeNull(); // 2 candidates
-    expect(pickByName(zones, names, 'Settlement')).toBeNull(); // 2 candidates
+  it('a part of a name is never a match, also when only one item contains it', () => {
+    expect(pickByName(zones, names, 'Extension')).toBeNull();
+    expect(pickByName(zones, names, 'التجمع')).toBeNull();
+    expect(pickByName(zones, names, 'Settlement')).toBeNull();
+    const oct = [{ id: 1, name: 'Palm Hills - October City' }];
+    expect(pickByName(oct, names, '6th of October City')).toBeNull();
   });
 
   it('an unknown or empty query is null (NEEDS_MAPPING), never the first item', () => {

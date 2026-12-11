@@ -6,6 +6,12 @@ export interface WelcomeData {
 }
 
 export const welcomeTemplate = {
+  /** Inbox preview line (hidden preheader): friendly, never the recipient's address. */
+  preheader: {
+    en: (storeName: string) => `Your ${storeName} account is ready. Come see what's new.`,
+    ar: (storeName: string) => `حسابك في ${storeName} جاهز. تعالى شوف الجديد.`,
+  },
+
   subject: {
     en: (_d: WelcomeData, storeName: string) => `Welcome to ${storeName}`,
     ar: (_d: WelcomeData, storeName: string) => `أهلاً بيك في ${storeName}`,

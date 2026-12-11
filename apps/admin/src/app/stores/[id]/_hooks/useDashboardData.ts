@@ -1,11 +1,13 @@
 'use client';
 
+import { invalidateSuspension } from '@/lib/suspension-read';
 import { useCallback, useEffect, useState } from 'react';
 import { apiPatch, apiPut } from '../../../../lib/api';
-import { useCurrentStore } from '../../../../hooks/useCurrentStore';
+import { StoreFetchError, useCurrentStore } from '../../../../hooks/useCurrentStore';
 import type { Store, StoreEditForm, StoreFormErrors } from '../_components/types';
 
-export type StoreLoadError = 'not_found' | 'network' | null;
+/** `forbidden`: the API refused the read (403, e.g. staff on an owner-only page); `not_found`: a real 404. */
+export type StoreLoadError = 'not_found' | 'forbidden' | 'network' | null;
 
 export interface DashboardData {
   store: Store | null;
@@ -23,7 +25,19 @@ export interface DashboardData {
   fetchStore: () => Promise<void>;
   handleSave: (translateError: (key: string) => string) => Promise<void>;
   handleStatusChange: (newStatus: string) => Promise<void>;
+  /** Why the last suspend / activate was refused, in the admin's language. */
+  statusError: { code?: string; message: string } | null;
   resetEditForm: () => void;
+}
+
+/** The dashboard's error kind for a failed store read: 404 -> not found, 403 -> forbidden, anything else -> retryable. */
+// pq-allow(unused-export): test seam, imported by __tests__/store-load-error.test.tsx
+export function storeLoadErrorFor(error: Error): Exclude<StoreLoadError, null> {
+  if (error instanceof StoreFetchError) {
+    if (error.status === 403) return 'forbidden';
+    if (error.status === 404) return 'not_found';
+  }
+  return 'network';
 }
 
 // Keeps the fetch + form state for the store dashboard in one place so
@@ -42,6 +56,7 @@ export function useDashboardData(storeId: string): DashboardData {
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isChangingStatus, setIsChangingStatus] = useState(false);
+  const [statusError, setStatusError] = useState<DashboardData['statusError']>(null);
   const [editForm, setEditForm] = useState<StoreEditForm>({
     name: '',
     slug: '',
@@ -70,12 +85,10 @@ export function useDashboardData(storeId: string): DashboardData {
     }
   }, [fetchedStore, isFetchingStore]);
 
-  // Translate the hook's Error into the 'not_found' | 'network' discriminant
-  // so the page can render the existing not-found UI.
+  // Translate the hook's Error into the 'not_found' | 'forbidden' | 'network' discriminant by HTTP status, so a 403
+  // (staff refused an owner-only read) is a not-permitted message and never the store-not-found screen.
   useEffect(() => {
-    if (fetchError) {
-      setStoreError(fetchError.message === 'Store not found' ? 'not_found' : 'network');
-    }
+    if (fetchError) setStoreError(storeLoadErrorFor(fetchError));
   }, [fetchError]);
 
   const fetchStore = useCallback(async () => {
@@ -123,7 +136,8 @@ export function useDashboardData(storeId: string): DashboardData {
           }
         );
         if (data?.store) {
-          setStore(data.store);
+          // a save changes nothing about the owner, and its answer does not say whether the address is confirmed
+          setStore(prev => ({ ...data.store, owner: prev?.owner ?? data.store.owner }));
           setIsEditing(false);
           setFormErrors({});
         } else if (apiError) {
@@ -146,7 +160,12 @@ export function useDashboardData(storeId: string): DashboardData {
     async (newStatus: string) => {
       setIsChangingStatus(true);
       try {
-        await apiPatch(`/api/v1/stores/${storeId}/status`, { status: newStatus });
+        const { error } = await apiPatch(`/api/v1/stores/${storeId}/status`, {
+          status: newStatus,
+        });
+        setStatusError(error ? { code: error.code, message: error.message } : null);
+        if (error) return;
+        invalidateSuspension(storeId);
         await fetchStore();
       } finally {
         setIsChangingStatus(false);
@@ -183,6 +202,7 @@ export function useDashboardData(storeId: string): DashboardData {
     fetchStore,
     handleSave,
     handleStatusChange,
+    statusError,
     resetEditForm,
   };
 }

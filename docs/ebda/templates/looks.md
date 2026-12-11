@@ -101,7 +101,7 @@ The skin baseline still paints its brand-colour section bands on a look store, s
 
 ## Brand surfaces outside the storefront
 
-Store emails, invoices (printable and email), campaign mail and the setup guide read the brand through `storeBrandTheme({ template, look, theme })` (`apps/api/src/lib/store-brand-theme.ts`, Ruling LOOKS-14). A look store is composed with `composeStoreTheme`, so it gets the look's primary unless the merchant stored their own; a legacy store reads its stored theme exactly as before. The setup guide's brand step is complete for a store with a logo, a registered look, or a stored `primaryColor`.
+Store emails, invoices (printable and email), campaign mail and the setup guide read the brand through `storeBrandTheme({ template, look, theme })` (`apps/api/src/lib/store-brand-theme.ts`, Ruling LOOKS-14). A look store is composed with `composeStoreTheme`, so it gets the look's primary unless the merchant stored their own; a legacy store reads its stored theme exactly as before. The setup guide's brand step ("add your logo and pick your colours") is complete only for a store with a logo (Ahmad 2026-12-09); a registered look or a stored `primaryColor` alone does not tick it.
 
 ## Override badges and reset
 

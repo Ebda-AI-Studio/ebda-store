@@ -4,13 +4,10 @@
   "area": "platform",
   "version": 1,
   "versionDate": "2026-11-14",
-  "titleAr": "تشغيل الفحوصات الان",
-  "titleEn": "Run reorder/low-stock/deadstock scans and insight rollups now",
+  "titleAr": "تحديث ملخص التقارير الان",
+  "titleEn": "Run the insight rollups now",
   "screens": ["(none)"],
-  "api": [
-    "POST /stores/:id/stock/reorder-scan|low-stock-scan|deadstock-scan/run-now",
-    "POST .../insights/rollup/run-now"
-  ],
+  "api": ["POST /stores/:storeId/insights/rollup/run-now"],
   "mcpTool": null,
   "planGate": null,
   "roles": ["super_admin"],
@@ -20,18 +17,18 @@
     "note": "n/a"
   },
   "operatorReason": {
-    "code": null,
-    "text": "ops convenience",
+    "code": "platform-config",
+    "text": "ops convenience: run a scan or rollup now",
     "validUnderRule": false
   },
   "helpArticle": null,
   "questions": {
     "ar": [
-      "ازاي اشغل فحص المخزون دلوقتي؟",
       "شغل تحديث التقارير يدوي",
-      "فين اشغل فحص البضاعة الراكدة؟"
+      "ازاي اشغل ملخص التقارير الان؟",
+      "ازاي احدث ارقام التقارير دلوقتي؟"
     ],
-    "en": ["How do I run the stock scans now?"]
+    "en": ["How do I refresh the report figures now?"]
   },
   "steps": ["Super-admin console only."],
   "edgeCases": [

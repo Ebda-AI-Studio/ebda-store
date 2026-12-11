@@ -62,7 +62,7 @@ export function FiscalDocumentViewer({ endpoint, backHref }: FiscalDocumentViewe
   }, [t, toastError]);
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-4 sm:px-6">
+    <div className="mx-auto page-full px-4 py-4 sm:px-6">
       <div className="sticky top-0 z-10 mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/95 p-2 backdrop-blur print:hidden">
         <Button
           variant="secondary"
@@ -135,6 +135,10 @@ export function FiscalDocumentViewer({ endpoint, backHref }: FiscalDocumentViewe
             ref={iframeRef}
             title={t('title')}
             srcDoc={html}
+            // The document is inert markup: NO allow-scripts, so nothing in it can execute. `allow-same-origin` lets the
+            // parent call contentWindow.print() (cross-origin print() throws); it is safe because scripts stay off.
+            // `allow-modals` is what the browser requires for print() inside a sandboxed frame. Nothing else is granted.
+            sandbox="allow-same-origin allow-modals"
             className="w-full"
             style={{ height: '85vh', border: 0 }}
           />

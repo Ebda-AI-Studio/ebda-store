@@ -1,5 +1,5 @@
 import { InstapayReceiptService } from '../../../services/payment-providers/instapay-receipt.service';
-import { customerAuthRoute } from '../../customer-auth';
+import { CUSTOMER_ACCOUNTS_NOT_MOVED, customerAuthRoute } from '../../customer-auth';
 import { doStoreIdList } from '../../store-backend';
 import type { JobDef } from '../../jobs/types';
 import { prisma, withStore, acrossStores, acrossStoresFlat } from '@ebda/database';
@@ -10,7 +10,9 @@ import { postgresRemovedOnThisWorker } from '../../postgres-present';
 import logger from '../../logger';
 import { shippingAddressNotAnonymized } from './order-anonymize-where';
 import { inngest } from '../client';
+import { sweepPendingErasures } from '../../../services/pending-erasure-sweep';
 import { auditLog } from '../../../middleware/security';
+import { purgeReplaceBackupsAcrossStores } from '../../../services/catalogue-replace-backup.service';
 import {
   purgeSearchLogAcrossStores,
   SEARCH_LOG_RETENTION_DAYS,
@@ -123,22 +125,38 @@ export const abandonedCartPurge: JobDef = inngest.createFunction(
 export const searchLogPurge: JobDef = inngest.createFunction(
   {
     id: 'search-log-purge-daily',
-    name: `Purge storefront search log rows older than ${SEARCH_LOG_RETENTION_DAYS} days`,
+    name: `Purge storefront search log rows and AI replace undo history older than ${SEARCH_LOG_RETENTION_DAYS} days`,
     retries: 1,
     triggers: [{ cron: '30 4 * * *' }],
   },
   async ({ step }) => {
     // Every store, soft-deleted ones included; one failing store never stops the rest.
-    const { purged, failedStores } = await step.run('purge', () => purgeSearchLogAcrossStores());
+    const { purged, failedStores, skippedClosed } = await step.run('purge', () =>
+      purgeSearchLogAcrossStores()
+    );
     logger.info(
-      { purged, failedStores, retentionDays: SEARCH_LOG_RETENTION_DAYS },
+      { purged, failedStores, skippedClosed, retentionDays: SEARCH_LOG_RETENTION_DAYS },
       'search-log-purge: completed'
     );
+    // The AI replace undo history rides this daily run (Ruling AITOOLS-5, 90 days, batch-bounded per store).
+    const replace = await step.run('purge-ai-replace-backups', () =>
+      purgeReplaceBackupsAcrossStores()
+    );
+    logger.info(
+      {
+        purged: replace.purged,
+        failedStores: replace.failedStores,
+        skippedClosed: replace.skippedClosed,
+      },
+      'ai-replace-backups-purge: completed'
+    );
     // Loud, after every other store was purged: the run fails, so the failure watch sees it.
-    if (failedStores > 0) {
-      throw new Error(`search-log-purge: ${failedStores} store(s) failed; see the per-store log`);
+    if (failedStores > 0 || replace.failedStores > 0) {
+      throw new Error(
+        `search-log-purge: ${failedStores} search-log and ${replace.failedStores} replace-backup store(s) failed; see the per-store log`
+      );
     }
-    return { purged };
+    return { purged, replaceBackupsPurged: replace.purged };
   }
 );
 
@@ -204,8 +222,12 @@ export const softDeletedUserAnonymize: JobDef = inngest.createFunction(
       // N-9: customers of stores served by their StoreDO are that DO's; their Postgres rows are stale copies.
       for (const storeId of await doStoreIdList()) {
         if (found.length >= USER_ANONYMIZE_BATCH_CAP) break;
-        const route = await customerAuthRoute(storeId, { write: false });
-        if (route.kind !== 'do') continue;
+        // a store whose accounts were never moved is skipped as before (the route raised its P1); it never stops the other stores
+        const route = await customerAuthRoute(storeId, { write: false }).catch(err => {
+          if ((err as { code?: unknown }).code === CUSTOMER_ACCOUNTS_NOT_MOVED) return null;
+          throw err;
+        });
+        if (route?.kind !== 'do') continue;
         const ids = await route.client.call<string[]>('expiredDeleted', {
           before: cutoff.getTime(),
           limit: USER_ANONYMIZE_BATCH_CAP - found.length,
@@ -377,4 +399,48 @@ export const orderAnonymizeAtFiveYears: JobDef = inngest.createFunction(
     );
     return { anonymized, failed };
   }
+);
+
+/**
+ * Shopper closures that stopped after the store half (the identity step failed twice and the account was locked): retried
+ * daily until the sign-in record is erased, with per-user backoff and a P1 from the third failed sweep (PDPL: nothing may wait on
+ * a human noticing). The same erasure the closure and the retention cron run; every step is idempotent.
+ */
+export const pendingErasureSweep: JobDef = inngest.createFunction(
+  {
+    id: 'pending-erasure-sweep-daily',
+    name: 'Finish shopper closures that stopped half-way',
+    retries: 1,
+    triggers: [{ cron: '30 3 * * *' }],
+  },
+  async ({ step }) =>
+    step.run('sweep', () =>
+      sweepPendingErasures({
+        storeIds: () => doStoreIdList(),
+        list: async storeId => {
+          const route = await customerAuthRoute(storeId, { write: false });
+          return route.kind === 'do'
+            ? route.client.call<Array<{ userId: string; tries: number; status: string }>>(
+                'pendingErasures',
+                {
+                  limit: 100,
+                }
+              )
+            : [];
+        },
+        lock: (storeId, userId) => AuthService.lockStuckShopper(userId, storeId),
+        erase: (storeId, userId) =>
+          AuthService.eraseAccount(userId, {
+            actorId: 'system',
+            storeHint: storeId,
+            refuseOpen: true,
+          }),
+        note: async (storeId, userId, ok) => {
+          const route = await customerAuthRoute(storeId, { write: true });
+          return route.kind === 'do'
+            ? route.client.call<{ tries: number }>('noteErasureRetry', { userId, ok })
+            : { tries: 0 };
+        },
+      })
+    )
 );

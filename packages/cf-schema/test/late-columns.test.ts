@@ -58,7 +58,9 @@ const snapshot = (db: DatabaseSync) => ({
 const TABLES: Record<string, string> = {
   Store: 'stores',
   BillingEvent: 'billing_events',
+  BillingReminder: 'billing_reminders',
   StoreSubscription: 'store_subscriptions',
+  TrustRequest: 'trust_requests',
 };
 const tableOf = (model: string) => {
   const t = TABLES[model];

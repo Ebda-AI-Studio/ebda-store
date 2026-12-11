@@ -12,6 +12,7 @@ import { getLook, getProductCardTextSizes, resolveColor } from '@ebda/shared';
 import { cn } from '@ebda/ui';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useStore } from '../../contexts/StoreContext';
+import { useImageShapes } from './image-shapes';
 import { useNumerals } from '../../hooks/useNumerals';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
 import { getPackStyles } from './pack-styles';
@@ -56,6 +57,7 @@ import { fromMinor } from '@ebda/shared';
 import { REGION } from '@ebda/shared';
 import { SwatchDots } from '../../components/commerce/SwatchDots';
 import { FactChips } from '../../components/commerce/FactChips';
+import { Model3dChip } from '../../components/commerce/Model3dChip';
 import { useRenderNow } from '../../contexts/RenderClockContext';
 import { MissingImage } from './MissingImage';
 import { CARD_GRID_SIZES } from '../../lib/image-sizes';
@@ -148,7 +150,10 @@ function StorefrontProductCardImpl({
   const [isAdding, setIsAdding] = useState(false);
 
   // Item 8 — per-card image aspect + radius overrides.
-  const imgAspectCls = cardImageAspectClass(cardImageAspect);
+  // Page settings > Image shapes > Product photos sits under the card's own Photo ratio.
+  const photoShape = useImageShapes().product;
+  const imgAspectCls =
+    cardImageAspectClass(cardImageAspect) || (shape.radius === 'rounded-full' ? '' : photoShape);
   const imgRadiusCls = cardImageRadiusClass(cardImageRadius);
 
   // Items 6 / 9 — price visibility: store-level master toggle + per-card flag.
@@ -607,6 +612,7 @@ function StorefrontProductCardImpl({
             {priceVisible && <TaxInclusiveLabel className="block text-xs text-muted-foreground" />}
             <SwatchDots product={product} max={5} className="mt-1" />
             <FactChips product={product} className="mt-1" />
+            <Model3dChip product={product} className="mt-1" />
           </>
         )}
 

@@ -27,6 +27,7 @@ import {
 } from '../shared/card-size';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useStore } from '../../contexts/StoreContext';
+import { useImageShapes } from '../shared/image-shapes';
 import {
   resolveColor,
   getProductCardTextSizes,
@@ -55,6 +56,7 @@ import {
 import { cn } from '@ebda/ui';
 import { SwatchDots } from '../../components/commerce/SwatchDots';
 import { FactChips } from '../../components/commerce/FactChips';
+import { Model3dChip } from '../../components/commerce/Model3dChip';
 import { useRenderNow } from '../../contexts/RenderClockContext';
 import { MissingImage } from '../shared/MissingImage';
 import { CARD_GRID_SIZES } from '../../lib/image-sizes';
@@ -115,7 +117,10 @@ function MinimalProductCard({
   const aspectOverride = shape.aspect || cardAspectClass(cardAspect);
 
   // Item 8 — per-card image aspect + radius.
-  const imgAspectCls = cardImageAspectClass(cardImageAspect);
+  // Page settings > Image shapes > Product photos sits under the card's own Photo ratio.
+  const photoShape = useImageShapes().product;
+  const imgAspectCls =
+    cardImageAspectClass(cardImageAspect) || (shape.radius === 'rounded-full' ? '' : photoShape);
   const imgRadiusCls = cardImageRadiusClass(cardImageRadius);
   // Items 6 / 9 — price + name visibility.
   // Single price-visibility control: productCardDefaults.showCardPrice
@@ -395,7 +400,7 @@ function MinimalProductCard({
                   'max-w-full overflow-hidden text-ellipsis bg-transparent text-xs tracking-[0.14em] uppercase font-normal text-foreground',
                   'underline underline-offset-4 decoration-foreground/30 hover:decoration-foreground',
                   'hover:bg-transparent hover:text-foreground transition-colors duration-300',
-                  'py-1 h-auto cursor-pointer'
+                  'min-h-11 min-w-11 py-1 h-auto cursor-pointer'
                 )}
                 labels={{
                   addToCart: isRtl ? 'أضف للسلة' : 'Add to cart',
@@ -478,6 +483,7 @@ function MinimalProductCard({
             )}
             <SwatchDots product={product} max={5} />
             <FactChips product={product} className="mt-1" />
+            <Model3dChip product={product} className="mt-1" />
           </div>
         )}
       </Link>

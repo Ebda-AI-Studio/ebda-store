@@ -15,17 +15,18 @@ import { StoreService } from '../../services/store.service';
 import { applyStorePaymentConfigUpdate } from '../../services/store-payment-config.service';
 import { change, egp, f, pair, row, shape } from './kit';
 import { readStoreRow } from './store-settings.tools';
+import { poundsToPiasters } from '../money';
 
 type Rec = Record<string, unknown>;
 const STORE_ROLES = ['store_admin'] as const;
-const toMinor = (x: number) => Math.round(x * 100);
+const toMinor = poundsToPiasters;
 
 // ---- payment.methods-cod ------------------------------------------------------------------------------------------------------------------
 type CodArgs = { enabled?: boolean; feeEgp?: number; percentBps?: number };
 const codBase = shape<CodArgs>(
   {
     enabled: f.bool('true turns cash on delivery on at checkout, false turns it off.'),
-    feeEgp: f.num(
+    feeEgp: f.pounds(
       'Fixed cash-on-delivery fee added to the order, in EGP (decimal, e.g. 20). 0 means no fee.',
       {
         max: 100_000,
@@ -157,7 +158,7 @@ const instBase = shape<InstArgs>(
     enabled: f.bool('true shows the instalment line on product pages.'),
     months: f.int('Number of monthly instalments, 3 to 60.', { min: 3, max: 60 }),
     markupPct: f.num('Markup percentage added to the price, 0 to 100.', { max: 100 }),
-    minPriceEgp: f.num(
+    minPriceEgp: f.pounds(
       'Products cheaper than this (EGP, decimal) show no instalment line. 0 = no minimum.',
       {
         max: 10_000_000,

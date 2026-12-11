@@ -8,7 +8,7 @@ import { LaunchReadinessChip } from './LaunchReadinessChip';
 import AdminLanguageSwitcher from '../AdminLanguageSwitcher';
 import { DocumentTitle } from '../DocumentTitle';
 import { useT } from '@/i18n/useT';
-import { ArrowStart } from '../ArrowStart';
+import { PageBackControl } from './PageBackControl';
 
 interface TopBarProps {
   title: string;
@@ -57,7 +57,7 @@ export function TopBar({
           (see the mobile-only second row) and inline on desktop. The
           header is no longer fixed-height: it absorbs whatever the
           actions strip needs without clipping wrapped buttons. */}
-      <div className="flex h-14 items-center justify-between gap-2 px-4 lg:h-16 lg:px-6">
+      <div className="flex min-h-14 items-center justify-between gap-2 px-4 py-1 lg:min-h-16 lg:px-6">
         <div className="flex min-w-0 items-center gap-2 lg:gap-4">
           <Button
             variant="ghost"
@@ -84,48 +84,43 @@ export function TopBar({
               />
             </svg>
           </Button>
-          {showBackButton && (
-            <Button
-              variant="ghost"
-              size="icon"
-              type="button"
-              onClick={onBack}
-              className="shrink-0 justify-center text-muted-foreground"
-              aria-label={t('goBack')}
-            >
-              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M15 19l-7-7 7-7"
-                />
-              </svg>
-            </Button>
-          )}
-          <div className="min-w-0">
-            {parent && (
-              <Link
-                href={parent.href}
-                className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-              >
-                <ArrowStart className="h-3 w-3" />
-                {parent.label}
-              </Link>
-            )}
-            <TitleTag className="truncate text-xl font-semibold text-foreground">{title}</TitleTag>
-            {/* Subtitle hides on mobile — repeats info that's already
-                clear from the page context and ate header height when
-                actions had to share the row. */}
+          {/* ONE back control (PAGE-HEADER-BACK-1), in its own leading column and never inside the title
+              block: the parent link when there is a parent, else the icon button. Its 44px box cannot
+              overlap the title. */}
+          <PageBackControl
+            parent={parent}
+            showBackButton={showBackButton}
+            onBack={onBack}
+            goBackLabel={t('goBack')}
+          />
+          <div className="min-w-0" data-header-title-block>
+            {/* Vertical rhythm (PAGE-HEADER-BACK-1): title 28 + 2 + subtitle 20 = 50, plus py-1 = 58 px,
+                inside the 56/64 min bar, so nothing clips. */}
+            {/* On a phone the title may take two lines (a whole order number such as ORD-TPQ30Y-9V0L8 must never be
+                cut); <bdi> keeps a Latin number's own direction inside an Arabic bar. */}
+            <TitleTag className="line-clamp-2 text-base leading-5 font-semibold text-foreground [overflow-wrap:anywhere] sm:truncate sm:text-xl sm:leading-7">
+              <bdi>{title}</bdi>
+            </TitleTag>
+            {/* The subtitle stays on every width (self-service merchants need the explanation); it is clamped to ONE
+                line, with the full text in the title attribute. */}
             {subtitle && (
-              <p className="hidden truncate text-sm text-muted-foreground lg:block">{subtitle}</p>
+              <p
+                data-header-subtitle
+                title={subtitle}
+                className="mt-0.5 line-clamp-1 text-sm leading-5 text-muted-foreground"
+              >
+                {subtitle}
+              </p>
             )}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2 lg:gap-3">
           <LaunchReadinessChip />
-          <AdminLanguageSwitcher />
+          {/* Below 640 px the switch lives in the menu (the Assistant takes its place); the bar keeps its room for the title. */}
+          <AdminLanguageSwitcher className="max-sm:hidden" />
           <NotificationBell />
+          {/* AssistantDock puts its button here (empty while the assistant is off). In the bar it can cover no control. */}
+          <div id="assistant-launcher-slot" className="contents" />
 
           {viewStoreUrl && (
             <Link

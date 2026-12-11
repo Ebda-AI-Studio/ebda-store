@@ -147,7 +147,8 @@ describe('Chat sign-in page: the sign-up link', () => {
       returnTo: 'https://wa.ebda.app/inbox',
       showChatSignup: true,
     });
-    expect(html).toContain('معاك دعوة؟ اعمل حسابك.');
+    expect(html).toContain('معاك دعوة؟');
+    expect(html).toContain('>اعمل حسابك</a>');
     expect(html).toContain('/signup?product=chat&amp;return=https%3A%2F%2Fwa.ebda.app%2Finbox');
     expect(html).not.toContain('store.ebda.app/signup');
   });

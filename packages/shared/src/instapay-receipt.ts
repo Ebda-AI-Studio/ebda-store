@@ -38,6 +38,8 @@ export const INSTAPAY_RECEIPT_FLAGS = [
   'SAME_IMAGE_USED_BEFORE',
   'AI_UNAVAILABLE',
   'SUSPICIOUS_TEXT',
+  /** A plan-change (downgrade) payment that is not due yet: the transfer is recorded and held for the operator. */
+  'PAYMENT_NOT_DUE',
 ] as const;
 export type InstapayReceiptFlag = (typeof INSTAPAY_RECEIPT_FLAGS)[number];
 
@@ -169,6 +171,8 @@ export interface InstapayReceiptView {
   reviewNote: string | null;
   submittedAt: string | null;
   reviewedAt: string | null;
+  /** Set once the screenshot was deleted on purpose (approval, retention): there is no picture to ask for. */
+  imageDeletedAt?: string | null;
   createdAt: string;
 }
 

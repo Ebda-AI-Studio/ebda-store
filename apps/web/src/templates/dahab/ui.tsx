@@ -17,6 +17,7 @@ import type { ReactNode, SVGProps } from 'react';
 import Link from '../../components/StoreLink';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { settingMarker, useEditorMode } from '../../builder/render/editor-mode';
+import { headingAlign } from '../shared/pack-styles';
 
 /** Primary action: the look's primary fill with its on-primary ink. */
 export const DAHAB_BTN_PRIMARY =
@@ -51,21 +52,25 @@ export function DahabSectionHeading({
   subtitle,
   actionLabel,
   actionHref,
-  align = 'start',
+  align,
+  sectionType,
   id,
 }: {
   title: string;
   subtitle?: string;
   actionLabel?: string;
   actionHref?: string;
+  /** Only a merchant override or a moment section passes this; otherwise the pack decides. */
   align?: 'start' | 'center';
+  /** Builder section type; a moment section (MOMENT_SECTIONS) may centre by default. */
+  sectionType?: string;
   id?: string;
 }) {
   // Canvas only: the title is the section's `title` setting (see SectionHeading).
   const editorMode = useEditorMode();
   const { isRtl } = useLanguage();
   if (!title && !subtitle) return null;
-  const centered = align === 'center';
+  const centered = headingAlign('dahab', sectionType, align) === 'center';
   return (
     <div className={cx('mb-8 sm:mb-10', centered && 'text-center')}>
       <div

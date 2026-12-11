@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Input, useToast } from '@ebda/ui';
+import { isPlausiblePhone } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { AccountsError, accountsFetch, accountsToken } from '../../lib/accounts';
+import { tokenForThisPage } from '@ebda/ui/session-watch';
 import { useT } from '../../i18n/useT';
 
 /**
@@ -23,7 +25,7 @@ export function PhonePanel({ mfaEnabled }: { mfaEnabled: boolean }) {
 
   const load = useCallback(async () => {
     try {
-      const grant = await accountsToken();
+      const grant = await tokenForThisPage(accountsToken);
       const me = await accountsFetch<{ user: { phone: string | null } }>('/me', {
         bearer: grant.access_token,
       });
@@ -45,10 +47,15 @@ export function PhonePanel({ mfaEnabled }: { mfaEnabled: boolean }) {
   };
 
   const save = async () => {
+    // The input is type="tel", which never validates: an e-mail typed here used to reach the server (G12).
+    if (!isPlausiblePhone(phone)) {
+      setError(t('errorInvalid'));
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const grant = await accountsToken();
+      const grant = await tokenForThisPage(accountsToken);
       const r = await accountsFetch<{ phone: string }>('/phone', {
         json: { phone, password, ...(mfaEnabled && code ? { code } : {}) },
         bearer: grant.access_token,
@@ -87,6 +94,7 @@ export function PhonePanel({ mfaEnabled }: { mfaEnabled: boolean }) {
           autoComplete="tel"
           placeholder={t('newPlaceholder')}
           value={phone}
+          aria-invalid={error === t('errorInvalid') ? true : undefined}
           onChange={e => setPhone(e.target.value)}
         />
         <label className="text-sm" htmlFor="phone-password">

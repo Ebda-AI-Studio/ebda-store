@@ -43,11 +43,14 @@ const USED = [
 
 /**
  * @param {import('@ebda/shared').PageDefinition} base the store's current home document
- * @param {{ img(f: string): string, video?: string | null, productIdBySlug: Map<string, string> }} ctx
+ * @param {{ img(f: string): string, video?: string | null, videoMobile?: string | null, productIdBySlug: Map<string, string> }} ctx
  *   `productIdBySlug` feeds the shop-the-look blocks (Task 7).
  */
 export function buildQamarHome(base, ctx) {
   const { img, video, productIdBySlug } = ctx;
+  // The 540 p clip: from the context when its url is content-hashed (Ruling DEMO-REGEN-1), else derived from the 1080 p name.
+  const videoMobile =
+    ctx.videoMobile ?? (video ? video.replace(/hero-1080\.mp4$/, 'hero-540.mp4') : null);
   const node = (type, id, settings, blocks, lookTag) => {
     const n = sectionFromPreset(type, 0, id);
     n.settings = { ...n.settings, ...settings };
@@ -67,7 +70,7 @@ export function buildQamarHome(base, ctx) {
         image: img(QAMAR_PAGE_IMAGES.heroAtelier),
         // The model stands at the top of the still: keep her head in the wide desktop crop (B1-32).
         focus: 'top',
-        ...(video ? { video, videoMobile: video.replace(/hero-1080\.mp4$/, 'hero-540.mp4') } : {}),
+        ...(video ? { video, videoMobile } : {}),
         alt: 'A woman in a dusty rose linen abaya beside a clothing rail',
         headline: 'Linen for the Cairo summer',
         headlineAr: 'كتان لصيف القاهرة',

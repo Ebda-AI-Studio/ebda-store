@@ -15,6 +15,7 @@ vi.mock('@ebda/database', () => ({
   withStore: async (_id: string, fn: (tx: unknown) => unknown) =>
     fn({
       storeFeature: { findMany: async () => [] },
+      billingEvent: { findMany: async () => [] }, // no paid add-ons (FeatureService reads them since the add-on stack)
       storeSubscription: { findUnique: async () => null },
       plan: { findUnique: async () => null },
       store: { findUnique: async () => ({ plan: h.mirror }) },

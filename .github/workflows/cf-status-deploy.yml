@@ -66,6 +66,13 @@ jobs:
         run: |
           npm run typecheck -w apps/status
           npm test -w apps/status
+      - name: Require configured runtime secrets
+        # Without these two the Worker runs but every incident and backup alarm is silent (Ruling BACKUP-WATCH-1). Names only, never
+        # values; the same check as cf-web-deploy.yml. tests/unit/status-deploy-secrets.test.ts runs this step.
+        working-directory: apps/status
+        run: |
+          npx wrangler secret list --name ebda-status > "$RUNNER_TEMP/ebda-status-secret-names.json"
+          node -e 'const names = new Set(require(process.argv[1]).map(x => x.name)); for (const name of process.argv.slice(2)) { if (!names.has(name)) throw new Error(`Missing Worker secret on ebda-status: ${name}`); }' "$RUNNER_TEMP/ebda-status-secret-names.json" TELEGRAM_BOT_TOKEN TELEGRAM_ALERT_CHAT_ID
       - name: Record the version serving production (rollback target)
         id: previous
         working-directory: apps/status
@@ -74,8 +81,7 @@ jobs:
         # Ruling DEPLOY-TIMEOUT-1: a hung wrangler/OpenNext R2 populate must fail the step, not hold the runner.
         timeout-minutes: 10
         working-directory: apps/status
-        # SERVICES-IA-1: the Services dropdown follows the same repo variable as ebda.app (unset = off); status renders at request time, so it is a Worker var
-        run: npx wrangler deploy --var EBDA_SERVICE_LINES:"${{ vars.EBDA_SERVICE_LINES || 'off' }}"
+        run: npx wrangler deploy
       - name: Verify the live host, roll back automatically if it is unhealthy
         # Ruling DEPLOY-SAFETY-2: poll 90s; any non-200 or 5xx -> wrangler rollback to the recorded
         # version, confirm it serves, fail the job.

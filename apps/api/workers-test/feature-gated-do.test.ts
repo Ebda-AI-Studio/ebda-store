@@ -43,7 +43,6 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
-  'customer_auth_cutover.__all',
 ];
 
 let ip = 0;
@@ -416,20 +415,33 @@ describe.skipIf(e.E2E_DB === '1')('feature-gated subsystems on a DO store, Postg
     });
     expect(made.status, made.text).toBe(201);
     const id = made.json.data.id;
-    expect(
-      (
-        await api(`/stores/${storeId}/suppliers/${id}`, {
-          method: 'PATCH',
-          body: { phone: '0100' },
-        })
-      ).status
-    ).toBe(200);
+    // a business line: a landline typed the way people do is stored normalised
+    const patched = await api(`/stores/${storeId}/suppliers/${id}`, {
+      method: 'PATCH',
+      body: { phone: '(02) 2345-6789' },
+    });
+    expect(patched.status, patched.text).toBe(200);
+    expect(patched.json.data.phone).toBe('0223456789');
+    // a short hotline number is a real supplier phone
+    const hotline = await api(`/stores/${storeId}/suppliers/${id}`, {
+      method: 'PATCH',
+      body: { phone: '19123' },
+    });
+    expect(hotline.status, hotline.text).toBe(200);
+    expect(hotline.json.data.phone).toBe('19123');
+    // junk is a clean 4xx on the phone path, never a 500
+    const junk = await api(`/stores/${storeId}/suppliers/${id}`, {
+      method: 'PATCH',
+      body: { phone: 'call me' },
+    });
+    expect(junk.status, junk.text).toBe(422);
+    expect(junk.text).toMatch(/phone/);
     expect(
       (await api(`/stores/${storeId}/suppliers/${id}`, { method: 'DELETE' })).status
     ).toBeLessThan(300);
     const gone = await api(`/stores/${storeId}/suppliers/${id}`, {
       method: 'PATCH',
-      body: { phone: '0100' },
+      body: { phone: '0100 123 4567' },
     });
     expect(gone.status, gone.text).toBe(404);
     const exp = await api(`/stores/${storeId}/expenses/${crypto.randomUUID()}/approve`, {

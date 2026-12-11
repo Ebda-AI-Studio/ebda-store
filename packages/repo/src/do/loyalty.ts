@@ -366,7 +366,9 @@ export interface EarnResult {
 /**
  * Award points for a purchase, at most once per order (unique `earn_purchase` ledger row). The order total is read
  * from the order row (never client-sent) and the order must belong to this store and customer. Auto-creates the
- * customer's points row like the original, writes a `tier_changed` audit row on a tier flip.
+ * customer's points row like the original, writes a `tier_changed` audit row on a tier flip. Nothing is earned while the
+ * merchant's switch is off (the same `loadLoyaltyConfig().enabled` the redeem reads); the reversals below ignore the switch,
+ * so points earned while it was on are still taken back.
  */
 export function earnPointsFromPurchase(
   db: SyncSql,
@@ -389,7 +391,7 @@ export function earnPointsFromPurchase(
       throw new MoneyError('ORDER_NOT_FOUND', 'order not found', 404);
 
     const cfg = loadLoyaltyConfig(db, a.storeId);
-    if (!cfg || a.featureEnabled !== true)
+    if (!cfg || !cfg.enabled || a.featureEnabled !== true)
       return { pointsEarned: 0, newBalance: 0, replayed: false };
     const settings = cfg.settings;
 
@@ -538,8 +540,8 @@ export function reverseEarnedPointsFromOrder(
 function partialRevoked(db: SyncSql, storeId: string, orderId: string, earnId: string): number {
   const r = db.all(
     `SELECT COALESCE(-SUM(points), 0) AS s FROM loyalty_transactions
-      WHERE store_id = ? AND order_id = ? AND type = 'adjust' AND description LIKE ? ESCAPE '\\'`,
-    [storeId, orderId, `refund-revoke:${earnId}:p:%`]
+      WHERE store_id = ? AND order_id = ? AND type = 'adjust' AND substr(description, 1, length(?)) = ?`,
+    [storeId, orderId, `refund-revoke:${earnId}:p:`, `refund-revoke:${earnId}:p:`]
   )[0];
   return Number(r?.s ?? 0);
 }
@@ -733,7 +735,8 @@ function ensurePointsRow(db: SyncSql, storeId: string, customerId: string, now: 
  * THE one gate for every loyalty write that is not an order step (award, init, review bonus, history import, import flag):
  * a store has loyalty on the DO exactly when its `store_config` row EXISTS. `loyalty_enabled` (the merchant's switch) is
  * deliberately not part of it: importing history is data, not enablement, and every write op uses this same predicate, so
- * the import and the ops that write after it cannot drift (a write is never possible before the import is).
+ * the import and the ops that write after it cannot drift (a write is never possible before the import is). What a shopper
+ * earns (purchase, welcome, review, birthday) checks the switch on top; the owner's own award or correction does not.
  */
 export function loyaltyStoreConfig(db: SyncSql, storeId: string) {
   return loadLoyaltyConfig(db, storeId);
@@ -830,6 +833,9 @@ export function initializeCustomerPoints(
   const now = a.now ?? Date.now();
   return db.transactionSync(() => {
     const cfg = requireConfig(db, a.storeId, a.featureEnabled);
+    // a shopper cannot join (and take the welcome bonus) while the merchant's switch is off
+    if (!cfg.enabled)
+      throw new MoneyError('LOYALTY_DISABLED', 'Loyalty program is not enabled', 400);
     const existing = db.all(
       'SELECT id FROM loyalty_points WHERE store_id = ? AND customer_id = ?',
       [a.storeId, a.customerId]

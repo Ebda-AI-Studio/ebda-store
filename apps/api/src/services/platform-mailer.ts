@@ -18,7 +18,7 @@ import { config } from '../config';
 import logger from '../lib/logger';
 import { maskEmail } from '../lib/pii-mask';
 import { isMailTransportConfigured } from './mail-transport';
-import { EmailService, renderBrandedShell } from './email.service';
+import { EmailService, byLang, renderBrandedShell } from './email.service';
 import { emailVerificationTemplate } from './email-templates/email-verification';
 import { passwordResetTemplate } from './email-templates/password-reset';
 import { staffInviteTemplate, type StaffInviteData } from './email-templates/staff-invite';
@@ -42,6 +42,7 @@ import {
   factorEnrolCodeTemplate,
   type FactorEnrolCodeData,
 } from './email-templates/factor-enrol-code';
+import { loginCodeTemplate, type LoginCodeData } from './email-templates/login-code';
 import { legalNoticeTemplate, type LegalNoticeEmailData } from './email-templates/legal-notice';
 import { passkeyNoticeTemplate, type PasskeyNoticeData } from './email-templates/passkey-notice';
 import { escapeHtml } from './email-templates/_util';
@@ -147,13 +148,19 @@ async function deliver(
 type Lang = 'en' | 'ar';
 
 export async function sendMerchantVerificationEmail(
-  data: { email: string; name: string; verificationUrl: string; expiresInHours: number },
+  data: {
+    email: string;
+    name: string;
+    verificationUrl: string;
+    expiresInHours: number;
+    expiresInMinutes?: number;
+  },
   language?: Lang,
   /** Sent on behalf of the shared identity service: master brand (Ebda AI Studio), never the product name. */
   studio = false
 ): Promise<void> {
   const lang: Lang = language ?? resolveDefaultLanguage(undefined);
-  const content = emailVerificationTemplate[lang](
+  const content = byLang(emailVerificationTemplate, lang)(
     data,
     studio ? (lang === 'ar' ? BRAND.nameAr : BRAND.name) : productName(lang)
   );
@@ -171,7 +178,7 @@ export async function sendMerchantVerificationEmail(
   });
   await deliver({
     to: data.email,
-    subject: emailVerificationTemplate.subject[lang](data, ''),
+    subject: byLang(emailVerificationTemplate.subject, lang)(data, ''),
     html,
     ...(studio ? { fromName: BRAND.name } : {}),
   });
@@ -399,6 +406,32 @@ export async function sendChatMemberAddedEmail(
     fromName: BRAND.name,
     replyTo: BRAND.supportEmail,
   });
+}
+
+/** Merchant sign-in code (canon decision 46); sent for the shared identity service, so the master brand. */
+export async function sendLoginCodeEmail(data: LoginCodeData, language?: Lang): Promise<void> {
+  const lang: Lang = language ?? resolveDefaultLanguage(undefined);
+  const html = renderBrandedShell(loginCodeTemplate[lang](data), {
+    name: BRAND.name,
+    nameAr: BRAND.nameAr,
+    logo: BRAND_EMAIL_LOGO_URL,
+    theme: null,
+    email: null,
+    phone: null,
+    address: null,
+    defaultLanguage: lang,
+    hidePoweredBy: true,
+  });
+  await deliver(
+    {
+      to: data.email,
+      subject: loginCodeTemplate.subject[lang](data),
+      html,
+      fromName: BRAND.name,
+      replyTo: BRAND.supportEmail,
+    },
+    { redactLinkInLog: true }
+  );
 }
 
 /** Platform-administrator first-factor enrolment code (Ruling ID-15). */

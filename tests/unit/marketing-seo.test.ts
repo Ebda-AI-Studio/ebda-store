@@ -11,25 +11,16 @@ vi.mock('next/font/google', () => {
   return { Geist: font, Geist_Mono: font, IBM_Plex_Sans_Arabic: font };
 });
 
-import { readdirSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import path from 'node:path';
+import { publicPageFiles } from './helpers/marketing-public-pages';
 import sitemap from '../../apps/marketing/src/app/sitemap';
 import robots, { AI_CRAWLERS } from '../../apps/marketing/src/app/robots';
 import { jsonLd } from '../../apps/marketing/src/lib/seo';
 import { PLANS } from '../../apps/marketing/src/lib/plans';
-import {
-  SERVICE_PAGES,
-  SITE_PAGES,
-  pagePath,
-  productOfPage,
-} from '../../apps/marketing/src/lib/site';
+import { SITE_PAGES, pagePath, productOfPage } from '../../apps/marketing/src/lib/site';
 
 const APP = path.resolve(__dirname, '../../apps/marketing/src/app');
-const walk = (d: string): string[] =>
-  readdirSync(d).flatMap(f => {
-    const p = path.join(d, f);
-    return statSync(p).isDirectory() ? walk(p) : [p];
-  });
 
 describe('sitemap', () => {
   const entries = sitemap();
@@ -83,19 +74,20 @@ describe('JSON-LD', () => {
       const g = JSON.parse(JSON.stringify(jsonLd(locale)))['@graph'];
       const byType = Object.fromEntries(g.map((n: { '@type': string }) => [n['@type'], n]));
       const byId = Object.fromEntries(g.map((n: { '@id'?: string }) => [n['@id'], n]));
-      // the studio is the organization / publisher; "Ebda Store" is the product brand organization
-      // whose parent is the studio; the site and the app are the product
-      byType.Organization = byId['https://ebda.app/#organization'];
+      // the studio is the ONE organization / publisher; "Ebda Store" is its product Brand (MKT-1130-SCHEMA-1);
+      // the site and the app are the product
+      byType.Organization = byId['https://ebdaaistudio.com/#organization'];
       expect(byType.Organization.sameAs).toEqual(SOCIAL_SAME_AS); // the official profiles, from the foundation's EBDA.social
       expect(byType.Organization.name).toBe('Ebda AI Studio');
       const brand = byId['https://ebda.app/#store'];
-      expect(brand['@type']).toBe('Organization');
+      expect(brand['@type']).toBe('Brand');
       expect(brand.name).toBe('Ebda Store');
-      expect(brand.parentOrganization['@id']).toBe(byType.Organization['@id']);
+      expect(byType.Organization.brand['@id']).toBe(brand['@id']);
+      expect(g.filter((n: { '@type': string }) => n['@type'] === 'Organization')).toHaveLength(1);
       expect(brand.alternateName).toContain('ابدأ ستور');
       expect(brand.alternateName).toContain('Ebda Store — ابدأ ستور, by Ebda AI Studio (ebda.app)');
       expect(brand['@id']).toBe('https://ebda.app/#store');
-      expect(brand.url).toBe(`https://ebda.app/${locale === 'en' ? 'en/' : ''}store/`);
+      expect(brand.url).toBe(`https://ebda.app/${locale === 'en' ? 'en/' : ''}`);
       expect(byType.SoftwareApplication.brand['@id']).toBe(brand['@id']);
       expect(byType.SoftwareApplication.featureList.length).toBeGreaterThan(10);
       const product = locale === 'ar' ? 'ابدأ ستور' : 'Ebda Store';
@@ -124,9 +116,8 @@ describe('JSON-LD', () => {
 });
 
 describe('every page exports metadata with a canonical', () => {
-  const pages = walk(APP).filter(f => /[\\/]page\.tsx$/.test(f) && !f.includes('_not-found'));
-  // the /services pages are always BUILT as routes (SERVICES-IA-1) but only in SITE_PAGES (the sitemap) when published
-  const ROUTES = [...new Set([...SITE_PAGES, ...SERVICE_PAGES])];
+  const pages = publicPageFiles();
+  const ROUTES = [...SITE_PAGES];
   it('finds every page, once per locale', () => expect(pages).toHaveLength(ROUTES.length * 2));
   for (const file of pages) {
     const rel = path.relative(APP, file);
@@ -147,7 +138,7 @@ describe('every page exports metadata with a canonical', () => {
       // the studio's own pages (the home, About, Contact, Credits, the studio-level legal pages) say Ebda AI Studio, never
       // Ebda Store (NAV-PRODUCT-OF-PAGE-1); /store and its family say Ebda Store; Chat and its documents say Ebda Chat
       const studio = kind === 'studio';
-      const landing = page === '' || page === 'store';
+      const landing = page === '';
       const product = wa
         ? isEn
           ? 'Ebda Chat'
@@ -160,7 +151,8 @@ describe('every page exports metadata with a canonical', () => {
             ? 'Ebda Store'
             : 'ابدأ ستور';
       expect(meta.title).toContain(product);
-      expect(meta.openGraph.title).not.toMatch(/Ebda AI Studio\s*$/);
+      // a PRODUCT page's title never ends in the studio name; a studio page's title now ends in it (no domain suffix, G6)
+      if (!studio) expect(meta.openGraph.title).not.toMatch(/Ebda AI Studio\s*$/);
       expect(meta.openGraph.title).toBe(meta.title);
       // brand disambiguation (not ebda3i.com or any other "Ebda"): the one brand line is in the OG
       // description; inner titles end in the short tail and stay SERP-length
@@ -170,11 +162,11 @@ describe('every page exports metadata with a canonical', () => {
             ? 'Ebda Chat — ابدأ شات, by Ebda AI Studio (ebda.app)'
             : 'Ebda Store — ابدأ ستور, by Ebda AI Studio (ebda.app)'
         );
-      // inner titles end in the domain tail; a studio page never carries the Store tail, a Store page always does
-      if (!landing) expect(meta.title.endsWith('(ebda.app)')).toBe(true);
-      if (!landing && !studio) expect(meta.title.endsWith(`| ${product} (ebda.app)`)).toBe(true);
+      // MKT-1130 (audit G6): no title carries the " (ebda.app)" suffix; an inner title ends in its product name
+      expect(meta.title).not.toContain('(ebda.app)');
+      if (!landing && !studio) expect(meta.title.endsWith(`| ${product}`)).toBe(true);
       if (studio && page !== '') expect(meta.title).not.toMatch(/Ebda Store|ابدأ ستور/);
-      expect(meta.title.length).toBeLessThanOrEqual(landing ? 60 : 90);
+      expect(meta.title.length).toBeLessThanOrEqual(landing ? 60 : 75);
       expect(meta.twitter.title).toBe(meta.title);
       expect(meta.openGraph.siteName).toBe(product);
       expect(meta.description).toBeTruthy();
@@ -183,25 +175,8 @@ describe('every page exports metadata with a canonical', () => {
       // the five /for/<vertical>/ pages carry their own card (scripts/make-og-verticals.mjs): 1200x630 PNG under 300 KB
       const vertical = page?.match(/^for\/(fashion|electronics|beauty|food|jewellery)$/)?.[1];
       const card = vertical ? `/og/${vertical}.png` : wa ? '/og-whatsapp.png' : '/og.png';
-      // electronics leads with the lantern ad poster and carries the video; the vertical card follows
-      if (vertical === 'electronics') {
-        expect(meta.openGraph.images.map((i: { url: string }) => i.url)).toEqual([
-          '/ads/lantern-poster.png',
-          card,
-        ]);
-        expect(meta.openGraph.videos[0].url).toBe('/ads/lantern-1080x1350.mp4');
-        expect(
-          statSync(path.resolve(__dirname, '../../apps/marketing/public/ads/lantern-poster.png'))
-            .size
-        ).toBeLessThan(300 * 1024);
-        expect(
-          statSync(path.resolve(__dirname, '../../apps/marketing/public/ads/lantern-1080x1350.mp4'))
-            .size
-        ).toBeLessThan(4 * 1024 * 1024);
-      } else {
-        expect(meta.openGraph.images[0].url).toBe(card);
-        expect(meta.openGraph.videos).toBeUndefined();
-      }
+      expect(meta.openGraph.images[0].url).toBe(card);
+      expect(meta.openGraph.videos).toBeUndefined();
       expect(meta.twitter.images[0]).toBe(meta.openGraph.images[0].url);
       if (vertical) {
         const file = path.resolve(__dirname, `../../apps/marketing/public/og/${vertical}.png`);
@@ -210,4 +185,12 @@ describe('every page exports metadata with a canonical', () => {
       expect(meta.twitter.card).toBe('summary_large_image');
     });
   }
+});
+
+describe('plans are on sale today', () => {
+  it('no offer says PreOrder, and the plan offers say InStock', () => {
+    expect(JSON.stringify(jsonLd('ar'))).not.toContain('PreOrder');
+    expect(JSON.stringify(jsonLd('en'))).not.toContain('PreOrder');
+    expect(JSON.stringify(jsonLd('en'))).toContain('https://schema.org/InStock');
+  });
 });

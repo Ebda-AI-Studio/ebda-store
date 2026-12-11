@@ -49,10 +49,7 @@ describe('per-vertical ad landing pages (/for/<vertical>/)', () => {
         for (const lk of looks) {
           expect(html).toContain(lk.idea);
           expect(html).toContain(
-            `https://${DEMO_STORES[VERTICALS[s].template].host}.ebda.app/?look=${lk.id}`.replace(
-              /&/g,
-              '&amp;'
-            )
+            `https://${DEMO_STORES[VERTICALS[s].template].host}.myebda.com/${l}?look=${lk.id}`
           );
         }
         expect(html).toContain(`utm_campaign=for-${s}`);
@@ -68,6 +65,21 @@ describe('per-vertical ad landing pages (/for/<vertical>/)', () => {
           /shopify|salla|zid|wuilt|youcan|easyorders|expandcart|cloudflare|gemini|سلة|شوبيفاي/i
         );
         expect(t, `${s} ${l}`).not.toMatch(/\d/); // no numbers: nothing to substantiate
+      }
+  });
+
+  it('design v2.1: the hero is the system journey (4-5 steps), never a raster of a demo store, Arabic copy in Western digits', () => {
+    for (const s of FOR_SLUGS)
+      for (const l of LOCALES) {
+        const html = renderToStaticMarkup(<VerticalPage locale={l} slug={s} />);
+        const steps = html.match(/<li style="--i:\d+/g) ?? [];
+        expect(steps.length, `${s} ${l}`).toBeGreaterThanOrEqual(4);
+        expect(steps.length).toBeLessThanOrEqual(5);
+        expect(html).not.toMatch(/<img[^>]+(dahab|qamar|souq|jasmine|lamma|shots?\/|demo)/i);
+        expect((html.match(/<(img|source)[^>]*>/g) ?? []).join(' ')).not.toMatch(
+          /\.(webp|avif|jpe?g)/i
+        );
+        expect(html).not.toMatch(/[\u0660-\u0669]/);
       }
   });
 });

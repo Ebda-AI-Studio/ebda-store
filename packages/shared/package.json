@@ -41,6 +41,15 @@
       "types": "./src/brand/index.ts",
       "default": "./src/brand/index.ts"
     },
+    "./facts": {
+      "types": "./src/foundation/facts.ts",
+      "default": "./src/foundation/facts.ts"
+    },
+    "./search-franco": {
+      "types": "./src/search/franco-query.ts",
+      "require": "./dist/search/franco-query.js",
+      "default": "./src/search/franco-query.ts"
+    },
     "./contact-enquiry": {
       "types": "./src/contact-enquiry.ts",
       "require": "./dist/contact-enquiry.js",
@@ -81,6 +90,12 @@
       "require": "./dist/qr/links.js",
       "default": "./src/qr/links.ts"
     },
+    "./change": {
+      "types": "./src/foundation/change.ts",
+      "import": "./dist/foundation/change.js",
+      "require": "./dist/foundation/change.js",
+      "default": "./src/foundation/change.ts"
+    },
     "./request-guard": {
       "types": "./src/foundation/request-guard.ts",
       "import": "./dist/foundation/request-guard.js",
@@ -111,7 +126,7 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "lint": "eslint src --ext .ts",
+    "lint": "eslint src --ext .ts --pass-on-unpruned-suppressions",
     "lint:fix": "eslint src --ext .ts --fix",
     "clean": "rm -rf dist node_modules"
   },

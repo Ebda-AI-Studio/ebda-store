@@ -54,7 +54,7 @@ export function StoresTable({ stores, onDelete }: StoresTableProps) {
             className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${status.bg} ${status.text}`}
           >
             <span className={`h-1.5 w-1.5 rounded-full ${status.dot}`} />
-            {t(`status.${store.status}`)}
+            <span className="capitalize">{t(`status.${store.status}`)}</span>
           </span>
         );
       },

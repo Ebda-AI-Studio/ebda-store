@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { Button, Input } from '@ebda/ui';
 import { api } from '../lib/api';
-import { useStore } from '../contexts/StoreContext';
+import { useStore, useStoreUrl } from '../contexts/StoreContext';
+import Link from './StoreLink';
 import { useLanguage } from '../contexts/LanguageContext';
 
 /** sessionStorage key register uses to hand the address to check-email. */
@@ -15,9 +16,17 @@ export const PENDING_VERIFICATION_EMAIL_KEY = 'ebda:pending-verification-email';
  * confirmation copy never claims an account exists. When the page does not know the address
  * (check-email opened in a fresh tab) it asks for it instead of posting an empty body.
  */
-export default function ResendVerification({ email: knownEmail }: { email: string }) {
+export default function ResendVerification({
+  email: knownEmail,
+  signInLink = true,
+}: {
+  email: string;
+  /** Off on the sign-in page itself, where the form is already the way in. */
+  signInLink?: boolean;
+}) {
   const { t } = useLanguage();
   const { store } = useStore();
+  const storeUrl = useStoreUrl();
   const [typed, setTyped] = useState('');
   const [state, setState] = useState<'idle' | 'busy' | 'sent' | 'failed'>('idle');
   const email = (knownEmail || typed).trim();
@@ -25,7 +34,7 @@ export default function ResendVerification({ email: knownEmail }: { email: strin
   const resend = async () => {
     if (!email) return;
     setState('busy');
-    const res = await api.post('/auth/resend-verification', { email, storeId: store?.id });
+    const res = await api.resendVerification(email, store?.id);
     setState(res.success ? 'sent' : 'failed');
   };
 
@@ -50,13 +59,24 @@ export default function ResendVerification({ email: knownEmail }: { email: strin
       >
         {t('Resend the verification link', 'ابعتلي رابط التأكيد تاني')}
       </Button>
+      {/* ONE neutral line for every account state: the API answers unknown / unverified / verified identically. */}
       {state === 'sent' && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {t(
-            'If this address needs verifying, a new link is on its way. Check your inbox and spam folder.',
-            'لو البريد ده محتاج تأكيد، هيوصلك رابط جديد. بص في الوارد وفي الرسائل المزعجة.'
+        <div className="space-y-3">
+          <p role="status" className="text-sm text-muted-foreground">
+            {t(
+              "If this email needs verifying, we've sent a new link. Already verified? Just sign in.",
+              'لو الإيميل ده محتاج تأكيد، بعتنالك رابط جديد. لو اتأكد قبل كده، سجّل دخولك على طول.'
+            )}
+          </p>
+          {signInLink && (
+            <Link
+              href={storeUrl('/auth/login')}
+              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-primary px-6 py-3 font-medium text-primary-foreground transition hover:bg-primary/90"
+            >
+              {t('Sign in', 'تسجيل الدخول')}
+            </Link>
           )}
-        </p>
+        </div>
       )}
       {state === 'failed' && (
         <p role="alert" className="text-sm text-destructive-ink">

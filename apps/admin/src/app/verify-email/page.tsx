@@ -3,10 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { CODE_TRIES_WAIT_MINUTES, EMAIL_CONFIRM_LINK_TIME, promisedTime } from '@ebda/shared';
 import { Input } from '@ebda/ui';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { Button } from '@/components/ui/Button';
+import { ResendConfirmation } from '@/components/auth/ResendConfirmation';
+import { useResendConfirmation } from '@/components/auth/useResendConfirmation';
 import { PublicShell } from '../../components/onboarding/PublicShell';
-import { apiPost } from '../../lib/api';
 import { AccountsError, accountsFetch } from '../../lib/accounts';
 import { useAuth } from '../../lib/auth';
 import { useT } from '@/i18n/useT';
@@ -27,9 +30,7 @@ export default function VerifyEmailPage() {
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [wrongPassword, setWrongPassword] = useState(false);
-  const [resending, setResending] = useState(false);
-  const [resent, setResent] = useState(false);
-  const [resendError, setResendError] = useState<'rateLimited' | 'generic' | null>(null);
+  const resend = useResendConfirmation(email);
   // The token is single-use: React strict mode runs effects twice in dev, and
   // the second POST would answer "already used" over the first one's success.
   const started = useRef(false);
@@ -40,8 +41,10 @@ export default function VerifyEmailPage() {
     // The emailed link is `/verify-email?email=…#code=…`: the code lives in the fragment, which no server, Referer header or
     // analytics pageview ever sees. Take both out of the address bar before anything records the URL.
     // Read once and kept for this visit (lib/emailed-link.ts): the page is re-created after the address bar is cleaned.
+    const address = new URLSearchParams(window.location.search).get('email') ?? '';
     const link = takeEmailedLink();
     if (!link) {
+      setEmail(address); // half a link still names the address a new one goes to
       setPhase({ kind: 'error', reason: 'missing' });
       return;
     }
@@ -67,8 +70,13 @@ export default function VerifyEmailPage() {
         setPhase({ kind: 'form' });
       } else {
         const rateLimited = err instanceof AccountsError && err.status === 429;
-        if (!rateLimited) forgetEmailedLink(); // a used or expired code: never reused this visit
-        setPhase({ kind: 'error', reason: rateLimited ? 'rateLimited' : 'invalid' });
+        // only a refusal says something about the link; a lost connection or a service fault does not
+        const refused = err instanceof AccountsError && err.status < 500 && !rateLimited;
+        if (refused) forgetEmailedLink(); // a used or expired code: never reused this visit
+        setPhase({
+          kind: 'error',
+          reason: rateLimited ? 'rateLimited' : refused ? 'invalid' : 'generic',
+        });
       }
     }
   }
@@ -77,24 +85,22 @@ export default function VerifyEmailPage() {
     router.push(isAuthenticated ? '/onboarding' : '/login?returnTo=%2Fonboarding');
   }
 
-  async function handleResend(e: React.FormEvent) {
-    e.preventDefault();
-    if (!email.trim()) return;
-    setResending(true);
-    setResent(false);
-    setResendError(null);
-    const { error } = await apiPost('/api/v1/auth/merchant/resend-verification', {
-      email: email.trim(),
-    });
-    setResending(false);
-    setResendError(error ? (error.status === 429 ? 'rateLimited' : 'generic') : null);
-    setResent(!error);
-  }
+  // A link opened again after it worked is refused like a wrong one. Shown to everybody, so it says nothing about the address.
+  const alreadyConfirmed = (
+    <p className="text-center text-sm">
+      <Link
+        href="/login"
+        className="inline-flex min-h-11 items-center text-primary-ink underline underline-offset-4"
+      >
+        {t('alreadyConfirmed')}
+      </Link>
+    </p>
+  );
 
   if (phase.kind === 'form') {
     return (
       <PublicShell title={t('passwordTitle')} subtitle={t('passwordBody')}>
-        <form className="space-y-4" onSubmit={handleVerify}>
+        <ReadyForm className="space-y-4" onSubmit={handleVerify}>
           <Input
             id="verify-password"
             type="password"
@@ -102,11 +108,18 @@ export default function VerifyEmailPage() {
             autoComplete="current-password"
             value={password}
             onChange={e => setPassword(e.target.value)}
-            error={wrongPassword ? t('wrongPassword') : undefined}
+            error={wrongPassword ? t('wrongPassword', EMAIL_CONFIRM_LINK_TIME) : undefined}
           />
           <Button type="submit" className="w-full" disabled={!password}>
             {t('verifyButton')}
           </Button>
+          {/* The service gives ONE answer for an expired code, a used one and a wrong password, so the ways out stand here. */}
+          {wrongPassword && (
+            <>
+              <ResendConfirmation resend={resend} />
+              {alreadyConfirmed}
+            </>
+          )}
           <p className="text-center text-sm">
             <Link href="/forgot-password" className="text-primary-ink hover:underline">
               {t('forgotPassword')}
@@ -120,7 +133,7 @@ export default function VerifyEmailPage() {
           >
             {t('passwordHint')}
           </p>
-        </form>
+        </ReadyForm>
       </PublicShell>
     );
   }
@@ -145,9 +158,19 @@ export default function VerifyEmailPage() {
     );
   }
 
+  const time =
+    phase.reason === 'rateLimited'
+      ? promisedTime(CODE_TRIES_WAIT_MINUTES)
+      : EMAIL_CONFIRM_LINK_TIME;
   return (
-    <PublicShell title={t('failedTitle')} subtitle={t(phase.reason)}>
-      <form className="space-y-4" onSubmit={handleResend}>
+    <PublicShell title={t('failedTitle')} subtitle={t(phase.reason, time)}>
+      <ReadyForm
+        className="space-y-4"
+        onSubmit={e => {
+          e.preventDefault();
+          void resend.send();
+        }}
+      >
         <h2 className="text-sm font-medium text-foreground">{t('resendTitle')}</h2>
         <Input
           id="verify-email-address"
@@ -158,25 +181,18 @@ export default function VerifyEmailPage() {
           value={email}
           onChange={e => setEmail(e.target.value)}
         />
-        <Button type="submit" className="w-full" disabled={resending || !email.trim()}>
-          {resending ? t('resending') : t('resend')}
-        </Button>
-        {resendError && (
-          <p role="alert" className="text-center text-sm text-destructive-ink">
-            {t(resendError)}
-          </p>
-        )}
-        {resent && (
-          <p role="status" className="text-center text-sm text-muted-foreground">
-            {t('resent')}
-          </p>
-        )}
-        <p className="text-center text-sm">
-          <Link href="/login" className="text-primary-ink hover:underline">
-            {t('backToLogin')}
+        <ResendConfirmation resend={resend} submitsForm />
+        <p className="text-center text-sm text-foreground">
+          <Link
+            href="/forgot-password"
+            className="inline-flex min-h-11 items-center font-medium text-primary-ink underline underline-offset-4"
+          >
+            {t('otherWay')}
           </Link>
+          <span className="block">{t('otherWayHint')}</span>
         </p>
-      </form>
+        {alreadyConfirmed}
+      </ReadyForm>
     </PublicShell>
   );
 }

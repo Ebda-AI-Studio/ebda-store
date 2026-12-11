@@ -3,12 +3,12 @@
 import { useT } from '@/i18n/useT';
 import { LogoUploader } from './LogoUploader';
 import { AITranslateMissingButton } from '../../../../../components/AITranslateMissingButton';
-import type { StoreBranding } from './types';
+import type { StoreBranding, BrandingSetter } from './types';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 
 interface BrandingIdentityTabProps {
   branding: StoreBranding;
-  onChange: (branding: StoreBranding) => void;
+  onChange: BrandingSetter;
   /** Tenant scope, threaded into the logo uploader for per-store R2 keys. */
   storeId: string;
 }
@@ -30,16 +30,16 @@ export function BrandingIdentityTab({ branding, onChange, storeId }: BrandingIde
               en: branding.name,
               ar: branding.nameAr || '',
               kind: 'store-name',
-              onEnFilled: v => onChange({ ...branding, name: v }),
-              onArFilled: v => onChange({ ...branding, nameAr: v }),
+              onEnFilled: v => onChange(prev => ({ ...prev, name: v })),
+              onArFilled: v => onChange(prev => ({ ...prev, nameAr: v })),
             },
             {
               key: 'description',
               en: branding.description || '',
               ar: branding.descriptionAr || '',
               kind: 'store-description',
-              onEnFilled: v => onChange({ ...branding, description: v }),
-              onArFilled: v => onChange({ ...branding, descriptionAr: v }),
+              onEnFilled: v => onChange(prev => ({ ...prev, description: v })),
+              onArFilled: v => onChange(prev => ({ ...prev, descriptionAr: v })),
             },
           ]}
         />

@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 import { useEffect, useState } from 'react';
 import { Modal, useToast } from '@ebda/ui';
@@ -46,17 +47,22 @@ const KNOWN_ERRORS = new Set([
  */
 export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
   const t = useT('returns.newReturn');
+  const tOrderErrors = useT('orders.list.errors');
   const tCommon = useT('common');
   const toast = useToast();
   const [term, setTerm] = useState('');
   const [searching, setSearching] = useState(false);
   const [found, setFound] = useState<FoundOrder[] | null>(null);
+  const [searchFailure, setSearchFailure] = useState<'searchTooBroad' | 'fetchFailed' | null>(null);
   const [order, setOrder] = useState<FoundOrder | null>(null);
   const [sel, setSel] = useState<Selection | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [attemptKey, setAttemptKey] = useState(() => crypto.randomUUID());
+  // The open-effect resets the fields after the first open render: arm the guard once that reset landed.
+  const [armed, setArmed] = useState(false);
+  useInlineFormGuard(open && armed, { term, orderId: order?.id ?? null, reason });
 
   const { quote, loading, errorCode } = useOrderRefundQuote(storeId, order?.id ?? null, sel);
   useEffect(() => {
@@ -64,14 +70,19 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
   }, [quote, sel]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setArmed(false);
+      return;
+    }
     setTerm('');
     setFound(null);
+    setSearchFailure(null);
     setOrder(null);
     setSel(null);
     setReason('');
     setFailure(null);
     setAttemptKey(crypto.randomUUID());
+    setArmed(true);
   }, [open]);
 
   const search = async () => {
@@ -79,14 +90,22 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
     if (!n) return;
     setSearching(true);
     setFound(null);
+    setSearchFailure(null);
     try {
       const { params, headers } = moveSearchToHeader(
         new URLSearchParams({ search: n, limit: '8', page: '1' })
       );
-      const { data } = await apiGet<{ orders: FoundOrder[] }>(
+      const { data, error } = await apiGet<{ orders: FoundOrder[] }>(
         `/api/v1/stores/${storeId}/orders?${params}`,
         headers
       );
+      // A search that failed is not "no order": the merchant is told what to do instead.
+      if (error) {
+        setSearchFailure(
+          error.code === 'ORDER_SEARCH_TOO_BROAD' ? 'searchTooBroad' : 'fetchFailed'
+        );
+        return;
+      }
       setFound((data?.orders ?? []).filter(o => o.status === 'delivered'));
     } finally {
       setSearching(false);
@@ -167,6 +186,11 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
                 {t('search')}
               </Button>
             </form>
+            {searchFailure && (
+              <p role="alert" className="text-sm text-destructive-ink">
+                {tOrderErrors(searchFailure)}
+              </p>
+            )}
             {found && found.length === 0 && (
               <p role="status" className="text-sm text-muted-foreground">
                 {t('noDeliveredOrder')}
