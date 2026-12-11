@@ -590,7 +590,10 @@ export default function CartClient() {
               <CartSkeleton
                 dahab={getLook(store?.look)?.id?.startsWith('dahab') ?? false}
                 coupons={isEnabled('coupons')}
-                taxRow={(store.taxRatePercent ?? 0) > 0}
+                // The loaded summary's VAT shape comes from the same store config, so the placeholder
+                // reserves the row or the note the answer will actually produce.
+                taxRow={(store.taxRatePercent ?? 0) > 0 && !store.taxIncludedInPrice}
+                taxNote={(store.taxRatePercent ?? 0) > 0 && !!store.taxIncludedInPrice}
               />
             ) : cartItems.length === 0 && cartBundles.length === 0 ? (
               T?.EmptyState ? (
