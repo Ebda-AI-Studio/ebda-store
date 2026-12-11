@@ -43,7 +43,7 @@ import { gateOf, needsStepUp } from '../smart-layer/tools/kit';
 import { hasRecentLogin, stepUpAppError, type SessionTurnCtx } from '../smart-layer/step-up';
 import { getAuthUser } from '../utils/store-helpers';
 import { StoreService } from '../services/store.service';
-import { questionLocale } from '../smart-layer/ai-guard';
+import { turnText, withMerchantWords } from '../smart-layer/follow-up';
 import { dropStrayPointer, tidyDanglingLeadIn } from '../smart-layer/tidy-segments';
 import { storeAdapter, type StoreAdapterDeps } from '../smart-layer/adapter';
 import { withOffChangeNote } from '../smart-layer/off-change-note';
@@ -236,24 +236,26 @@ assistantRoutes.post(
     try {
       const body = turnBody.parse(req.body);
       let failed = false;
-      const { adapter, forUndo, ctx } = await engineFor(
-        req,
-        // The failure sentence follows the question, not the admin UI language (ASSISTANT-LANG-1).
-        questionLocale(body.text, body.locale),
-        ownConversation(getAuthUser(req).userId, body.conversationId),
-        () => {
-          failed = true;
-        }
-      );
+      const conversation = ownConversation(getAuthUser(req).userId, body.conversationId);
+      // "and yesterday?" goes to the engine with the question it continues; the language follows the question, not the admin UI (ASSISTANT-LANG-1).
+      const turn = await turnText(body.text, body.locale, async () => {
+        await assertOn(req.params.storeId!);
+        const call = await storeSmartLayer(req.params.storeId!);
+        return (await call('loadTurns', [req.params.storeId, conversation, 12])) as never;
+      });
+      // `forUndo` is main's: the undo journal keeps the tools as the merchant saw them, not the joined text's.
+      const { adapter, forUndo, ctx } = await engineFor(req, turn.locale, conversation, () => {
+        failed = true;
+      });
       const approvals: ApprovalToken[] = [];
       // Where the time goes: the milliseconds each engine stage took (stage names and numbers only, never a message), one log line per turn.
       const stages: Array<[string, number]> = [];
       let mark = Date.now();
       let current = 'start';
-      const turn = await runTurn(
-        adapter,
+      const result = await runTurn(
+        turn.text === body.text ? adapter : withMerchantWords(adapter, body.text),
         ctx,
-        { text: body.text },
+        { text: turn.text },
         {
           onApprovalToken: t => approvals.push(t),
           stageHook: name => {
@@ -267,7 +269,7 @@ assistantRoutes.post(
       stages.push([current, Date.now() - mark]);
       const on = new Set(adapter.tools().map(t => t.name));
       const r = withOffChangeNote(
-        turn,
+        result,
         body.text,
         ctx.locale,
         forUndo.tools(),
@@ -290,7 +292,7 @@ assistantRoutes.post(
         data: {
           // an answer that is only the "could not answer" sentence is a failed turn, not an answered one
           status: failed && r.status === 'answered' ? 'limited' : r.status,
-          segments: tidyDanglingLeadIn(dropStrayPointer(r.segments, body.text)),
+          segments: tidyDanglingLeadIn(dropStrayPointer(r.segments, turn.text)),
           previews: r.previews,
           turnId: r.turnId,
           approvals: approvalsOut(approvals),
