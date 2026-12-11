@@ -59,6 +59,7 @@ import { CART_CHECKOUT_CTA } from '../../lib/checkout-cta';
 import { couponErrorCopy } from '../../lib/coupon-errors';
 import { ArrowIcon } from '../../templates/shared/icons';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
+import { CartSkeleton } from './CartSkeleton';
 
 export default function CartClient() {
   const {
@@ -581,7 +582,16 @@ export default function CartClient() {
               </div>
             )}
 
-            {cartItems.length === 0 && cartBundles.length === 0 ? (
+            {/* CLS (storefront speed 3): the server cannot see a browser's cart, so the first paint used
+                to be the empty state and the loaded cart replaced it, moving the page below by up to
+                800 px on a phone (0.0799 measured at 390x844). Draw the cart's own box until the cart is
+                known, so the swap changes pixels inside the box. */}
+            {!cartIsReady ? (
+              <CartSkeleton
+                dahab={getLook(store?.look)?.id?.startsWith('dahab') ?? false}
+                coupons={isEnabled('coupons')}
+              />
+            ) : cartItems.length === 0 && cartBundles.length === 0 ? (
               T?.EmptyState ? (
                 <div className="mt-6 min-h-[50svh] sm:mt-16">
                   <T.EmptyState
