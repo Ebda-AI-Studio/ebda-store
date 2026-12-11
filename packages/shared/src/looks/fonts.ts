@@ -54,7 +54,7 @@ const FONT_STYLE_DISPLAY: Record<string, string> = {
  * Latin subsets to do it. On a storefront that is 4 extra font files (~130 KB) and a Latin page that
  * reads in a face the merchant never chose for Latin.
  */
-export const LATIN_BODY_FONTS = new Set([
+const LATIN_BODY_FONTS = new Set([
   'Archivo',
   'IBM Plex Sans',
   'Manrope',

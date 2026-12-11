@@ -11,7 +11,7 @@
 import { describe, it, expect } from 'vitest';
 import { LOOKS } from '../../packages/shared/src/looks/registry';
 import { lookCssVars } from '../../packages/shared/src/types/store-theme';
-import { LATIN_BODY_FONTS, latinBodyFace } from '../../packages/shared/src/looks/fonts';
+import { latinBodyFace } from '../../packages/shared/src/looks/fonts';
 import { buildThemeStyleTag } from '../../apps/web/src/lib/theme-css';
 
 const familyOf = (stack: string | undefined): string | null => {
@@ -25,9 +25,7 @@ describe('look body face on a Latin page', () => {
       const vars = lookCssVars({}, look.id);
       const latin = familyOf(vars['--font-body-latin']);
       if (latin !== null) {
-        expect(LATIN_BODY_FONTS.has(latin), `${look.id} paints "${latin}" as Latin body`).toBe(
-          true
-        );
+        expect(latinBodyFace(latin), `${look.id} paints "${latin}" as Latin body`).toBe(latin);
       }
     }
   });
