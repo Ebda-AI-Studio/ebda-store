@@ -9,6 +9,8 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 
 let slug = 'returns';
 let search = '';
+// the editor redirects to the list after a delete, so the mock has to expose useRouter like the real module does
+const push = vi.fn();
 vi.mock('next-intl', () => {
   const t = Object.assign((key: string) => key, { has: () => true });
   return { useTranslations: () => t, useLocale: () => 'en' };
@@ -16,6 +18,7 @@ vi.mock('next-intl', () => {
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: 's1', slug }),
   useSearchParams: () => new URLSearchParams(search),
+  useRouter: () => ({ push }),
 }));
 vi.mock('next/link', () => ({
   default: (p: { href: string; children: React.ReactNode }) => <a href={p.href}>{p.children}</a>,
