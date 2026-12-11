@@ -102,7 +102,16 @@ router.put('/settings', writeLimiter, async (req: Request, res: Response, next: 
   }
 });
 
-router.use(requireAiEnabled);
+/**
+ * The merchant's OWN usage history is a read of data they already own: it stays readable while the switch is off (or the store
+ * is suspended), so the admin shows "AI is off" next to the past usage instead of a 403 in the console. Nothing here spends AI.
+ * An exact allowlist (method + path), never a prefix, so a future `/usage/...` route that does spend stays behind the switch.
+ */
+const USAGE_READS = new Set(['/usage/summary', '/usage/log']);
+router.use((req: Request, res: Response, next: NextFunction) => {
+  if (req.method === 'GET' && USAGE_READS.has(req.path)) return next();
+  return requireAiEnabled(req, res, next);
+});
 
 const translateSchema = z.object({
   text: z.string().min(1).max(10_000),

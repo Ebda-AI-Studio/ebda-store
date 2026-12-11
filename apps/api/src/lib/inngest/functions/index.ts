@@ -69,6 +69,7 @@ import { storeUsageSnapshot } from './store-usage-snapshot';
 import { addonOverlapReconcile } from './addon-overlap-reconcile';
 import { billingRenewalDaily } from './billing-renewal';
 import { domainClaimSweep } from './domain-claim-sweep';
+import { closedStorePurge } from './closed-store-purge';
 import { legalEvidenceRetention } from './legal-evidence-retention';
 import { r2OrphanSweep } from './r2-orphan-sweep';
 import { paymentAbandonmentSweep } from './payment-abandonment-sweep';
@@ -201,6 +202,7 @@ const allInngestFunctions: JobDef[] = [
   addonOverlapReconcile,
   billingRenewalDaily,
   domainClaimSweep,
+  closedStorePurge,
   legalEvidenceRetention,
   // Weekly R2 orphan sweep: lists bucket vs DB references and reports
   // orphans via logger + Telegram. Deletion gated on R2_ORPHAN_SWEEP_APPLY=true.
