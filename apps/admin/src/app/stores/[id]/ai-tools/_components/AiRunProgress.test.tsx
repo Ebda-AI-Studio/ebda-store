@@ -36,6 +36,21 @@ describe('ActiveJobCard', () => {
     expect(screen.getByRole('button', { name: 'activeJob.cancel' })).toBeTruthy();
   });
 
+  // The crash of 2026-12-11: POST /ai/bulk/* answers with `{ id, status, kind, createdAt }` and no counts, and the card formatted
+  // `undefined` ("Cannot read properties of undefined (reading 'toLocaleString')"), taking the whole admin page down.
+  it('a job the API has just created, with no counts yet, renders instead of crashing', () => {
+    render(
+      <ActiveJobCard
+        job={{ id: 'new', kind: 'seo', status: 'queued' } as unknown as RunJob}
+        storeId="s1"
+        onClose={vi.fn()}
+        t={t}
+      />
+    );
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('0');
+    expect(screen.getByText('0 / 0')).toBeTruthy();
+  });
+
   it('completed: plain-language summary, results link, no Stop button', () => {
     render(
       <ActiveJobCard

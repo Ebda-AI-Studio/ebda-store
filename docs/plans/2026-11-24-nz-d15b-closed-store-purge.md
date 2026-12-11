@@ -27,6 +27,12 @@ Counsel has NOT verified 5 vs 7 years or the Egyptian article numbers; the rulin
 - Archive and ledger are per closure (`fiscal-<closedAt>.ndjson`, `ledger-<closedAt>.json`); a ledger of another closure is ignored.
 - Runbook `docs/runbooks/closed-store-purge.md` incl. the R2 retention lock on `closed-store-archive/` (written, NOT applied).
 
+## Follow-up before the first live run
+
+- Payment-proof files (receipt images, legacy claim proofs) are deleted before the tombstone (`lib/store-proof-files.ts`); no existing sweep covered claim proofs and the receipt retention sweep only runs on its own schedule.
+- Classification completeness: every column of every store-keyed kept D1 table is now listed (personal in `piiColumns`, reviewed in `reviewedNotPii`), enforced by a test; the review added personal columns on billing_events (raw, buyer_tax_id), webhook_events (payload, raw_body, last_error), store_subscriptions (provider_payment_method_ref), trust_requests and others, all cleared by the tombstone.
+- Review corrections: (1) `billing_events.buyer_tax_id` is KEPT (a company's B2B e-invoice record needs it for the whole retention period; not a natural person's data). (2) Only `billing_events.raw` (the gateway payload) is cleared: verified write-only, `grep` finds no reader (the only writers are `services/platform/billing-d1.ts` and the Prisma create); refunds and reconciliation use `amount_minor`, `currency`, `provider_ref` (gateway transaction id), `status` and the dates, all separate columns. `webhook_events.raw_body` is read only by `payment-webhook-process` for events still `received`; a purge runs years after closure. (3) `platform_audit_log.meta` is classified PERSONAL: the known keys (`lib/audit-meta-redact.ts`: email, phone, ip, name, before/after diffs, free-text reason, ...) are removed on a user erasure (rows the user acted on or was the target of) and at store purge; action, target, time and other keys stay. Known limit: a personal value under an unlisted key is not found.
+
 ## Changes
 
 1. `apps/api/src/lib/closed-store-purge.ts` (rules + ports), `closed-store-purge-adapters.ts` (D1 directory, StoreDO RPC, private bucket, mailer), job `closed-store-purge` (daily 02:17 UTC).

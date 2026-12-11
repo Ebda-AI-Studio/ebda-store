@@ -32,16 +32,16 @@ describe('barcode error copy', () => {
   });
 });
 
-describe('the variants form lets a merchant set the barcode the scan page looks up', () => {
-  it('renders a barcode input and sends it through barcodeField', () => {
-    const src = readFileSync(
-      resolve(
-        __dirname,
-        '../../app/stores/[id]/products/[productId]/variants/_components/SimpleVariantsForm.tsx'
-      ),
-      'utf8'
-    );
-    expect(src).toContain("t('colBarcode')");
-    expect(src).toContain('...barcodeField(row.barcode, row.barcodeLoaded');
+describe('the product forms expose the barcode (scan page needs it set from the UI)', () => {
+  const root = resolve(__dirname, '../../app/stores/[id]/products');
+  const read = (rel: string) => readFileSync(resolve(root, rel), 'utf8');
+  it.each([
+    ['new/page.tsx', "t('fields.barcode')"],
+    ['[productId]/edit/page.tsx', "tFields('barcode')"],
+    ['[productId]/variants/_components/SimpleVariantsForm.tsx', "t('colBarcode')"],
+  ])('%s renders a barcode input and sends it through barcodeField', (file, label) => {
+    const src = read(file);
+    expect(src).toContain(label);
+    expect(src).toContain('barcodeField(');
   });
 });

@@ -9,6 +9,8 @@ import { StorageService } from '../services/storage.service';
 import { sendClosedStorePurgeNoticeEmail } from '../services/platform-mailer';
 import { sendAlert } from '../services/alerts.service';
 import { PLATFORM_RECORDS_LAST_AT_SQL, tombstoneStatements } from './store-tombstone';
+import { deleteStoreProofFiles } from './store-proof-files';
+import { r2KeyBelongsToStore, urlToR2Key } from '../services/r2-cleanup.service';
 import { storeDo } from './store-backend';
 import { getAccountsBrief } from './identity-client';
 import logger from './logger';
@@ -152,11 +154,43 @@ export function closedStorePurgePorts(): PurgePorts {
     async wipe(storeId, expect) {
       must(await stub(storeId).purgeClosedStore(storeId, expect), 'store wipe');
     },
+    async deleteProofFiles(storeId) {
+      await deleteStoreProofFiles(storeId, {
+        d1All,
+        d1Run,
+        deletePrivate: key => StorageService.deletePrivate(key),
+        deletePublic: key => StorageService.delete(key),
+        urlToKey: urlToR2Key,
+        belongsToStore: r2KeyBelongsToStore,
+        onForeignKey: async info => {
+          logger.error(
+            { storeId: info.storeId, table: info.table, rowId: info.id, key: info.key },
+            '[closed-store-purge] a proof key outside the store prefix was NOT deleted'
+          );
+          await sendAlert({
+            level: 'p1',
+            source: 'closed-store-purge',
+            title: 'Closed-store purge skipped a proof file outside the store prefix',
+            body: `store ${info.storeId}: ${info.table} ${info.id} points at ${info.key}; nothing was deleted for it, check by hand.`,
+          });
+        },
+      });
+    },
     async deleteDirectory(storeId) {
       // TOMBSTONE, never DELETE: billing_events, instapay_receipts, manual_payment_claims ... reference stores(id) ON DELETE CASCADE
       for (const st of tombstoneStatements(storeId)) await d1Run(st.sql, ...st.params);
     },
     alert: (title, body) => sendAlert({ level: 'p1', source: 'closed-store-purge', title, body }),
-    log: (msg, fields) => logger.info(fields ?? {}, msg),
+    // explicit fields only (the core passes the store id, a row count, an archive key and a reason code: none is personal data)
+    log: (msg, fields) =>
+      logger.info(
+        {
+          storeId: fields?.storeId,
+          rows: fields?.rows,
+          archive: fields?.archive,
+          reason: fields?.reason,
+        },
+        msg
+      ),
   };
 }

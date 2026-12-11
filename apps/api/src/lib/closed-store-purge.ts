@@ -19,9 +19,8 @@
 import { RETENTION_YEARS } from '../config/retention';
 
 const DAY_MS = 86_400_000;
-// pq-allow(unused-export): test seam / public type, imported by tests/unit/closed-store-purge.test.ts
-export const PURGE_NO_FISCAL_DAYS = 90;
-// pq-allow(unused-export): test seam / public type, imported by tests/unit/closed-store-purge.test.ts
+const PURGE_NO_FISCAL_DAYS = 90;
+// pq-allow(unused-export): test seam, imported by tests/unit/closed-store-purge.test.ts
 export const PURGE_NOTICE_DAYS = 30;
 /** First 30 days after Ruling NZ-D15B (2026-11-24): dry run only, whatever the flag says. */
 export const PURGE_DRY_RUN_UNTIL = Date.UTC(2026, 11, 24);
@@ -31,8 +30,7 @@ export interface ClosedStore {
   /** epoch ms the store was deleted/closed */
   closedAt: number;
 }
-// pq-allow(unused-export): test seam / public type, imported by tests/unit/closed-store-purge.test.ts
-export interface FiscalSummary {
+interface FiscalSummary {
   count: number;
   lastIssuedAt: number | null;
 }
@@ -67,6 +65,8 @@ export interface PurgePorts {
   readBack(key: string): Promise<{ rows: number; sha256: string } | null>;
   /** `resume`: a previous run started the wipe; an already-empty Durable Object counts as wiped. */
   wipe(storeId: string, expect: { fiscalDocuments: number; resume?: boolean }): Promise<void>;
+  /** Deletes the payment-proof OBJECTS (receipt images, legacy claim proofs) of the store; runs BEFORE the tombstone, which clears the pointers. */
+  deleteProofFiles(storeId: string): Promise<void>;
   /** Tombstones the directory row (never deletes it: billing records reference it). */
   deleteDirectory(storeId: string): Promise<void>;
   alert(title: string, body: string): Promise<unknown> | unknown;
@@ -81,8 +81,7 @@ export function ledgerForClosure(
   return stored && stored.closedAt === s.closedAt ? stored : {};
 }
 
-// pq-allow(unused-export): test seam / public type, imported by tests/unit/closed-store-purge.test.ts
-export type PurgeOutcome =
+type PurgeOutcome =
   | 'not_due'
   | 'notice_sent'
   | 'notice_would_send'
@@ -90,8 +89,7 @@ export type PurgeOutcome =
   | 'dry_run_verified'
   | 'purged'
   | 'aborted';
-// pq-allow(unused-export): test seam / public type, imported by tests/unit/closed-store-purge.test.ts
-export interface PurgeResult {
+interface PurgeResult {
   storeId: string;
   outcome: PurgeOutcome;
   reason?: string;
@@ -104,7 +102,7 @@ const addYears = (t: number, years: number) => {
 };
 
 /** When a closed store becomes purgeable (epoch ms): 7 years after the later of its last fiscal document and its last platform billing record. */
-// pq-allow(unused-export): test seam / public type, imported by tests/unit/closed-store-purge.test.ts
+// pq-allow(unused-export): test seam, imported by tests/unit/closed-store-purge.test.ts
 export function purgeDueAt(
   s: ClosedStore,
   fiscal: FiscalSummary,
@@ -121,7 +119,7 @@ export function purgeIsLive(env: { CLOSED_STORE_PURGE_LIVE?: string }, now: numb
   return env.CLOSED_STORE_PURGE_LIVE === 'true' && now >= PURGE_DRY_RUN_UNTIL;
 }
 
-// pq-allow(unused-export): test seam / public type, imported by tests/unit/closed-store-purge.test.ts
+// pq-allow(unused-export): test seam, imported by tests/unit/closed-store-purge.test.ts
 export async function purgeOneClosedStore(
   p: PurgePorts,
   s: ClosedStore,
@@ -138,6 +136,7 @@ export async function purgeOneClosedStore(
     const ledger = await p.ledger.get(s);
     // a wiped store whose directory step failed last time: finish that step only (its DO can no longer be read)
     if (ledger.wipedAt) {
+      await p.deleteProofFiles(s.storeId);
       await p.deleteDirectory(s.storeId);
       return { storeId: s.storeId, outcome: 'purged' };
     }
@@ -145,6 +144,7 @@ export async function purgeOneClosedStore(
     if (ledger.wipeStartedAt !== undefined && ledger.archive) {
       await p.wipe(s.storeId, { fiscalDocuments: ledger.archive.rows, resume: true });
       await p.ledger.put(s, { wipedAt: now });
+      await p.deleteProofFiles(s.storeId);
       await p.deleteDirectory(s.storeId);
       return { storeId: s.storeId, outcome: 'purged' };
     }
@@ -195,6 +195,7 @@ export async function purgeOneClosedStore(
     await p.ledger.put(s, { wipeStartedAt: now });
     await p.wipe(s.storeId, { fiscalDocuments: fiscal.count });
     await p.ledger.put(s, { wipedAt: now });
+    await p.deleteProofFiles(s.storeId);
     await p.deleteDirectory(s.storeId);
     p.log('[closed-store-purge] purged', { storeId: s.storeId, rows: manifest.rows });
     return { storeId: s.storeId, outcome: 'purged' };
