@@ -7,26 +7,20 @@
  * they need their own confirmation step. Everything is plain text; row text that came from a customer or an outside page carries a label.
  */
 import { CircleCheck, Undo2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { Button } from '@/components/ui/Button';
-import type { ApplyData, PreviewCardData, PreviewRowData, UndoData } from '@/lib/assistant';
+import type { ApplyData, PreviewCardData, UndoData } from '@/lib/assistant';
+import { CARD_FOOT, CardRows } from './CardRows';
+import { ConfirmCard } from './ConfirmCard';
 
 type Phase =
   | { k: 'idle' }
   | { k: 'busy' }
-  | { k: 'applied'; appliedId: string; until: number }
+  | { k: 'applied'; appliedId: string; until: number; undoFailed?: boolean }
   | { k: 'undone' }
-  | { k: 'failed'; why: 'forbidden' | 'expired' | 'killed' | 'error' };
-
-export const show = (v: unknown): string => {
-  if (v === null || v === undefined || v === '') return '—';
-  if (typeof v === 'string') return v.length > 300 ? `${v.slice(0, 300)}…` : v;
-  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
-  const j = JSON.stringify(v);
-  return j.length > 300 ? `${j.slice(0, 300)}…` : j;
-};
+  | { k: 'failed'; why: 'forbidden' | 'expired' | 'off' | 'killed' | 'error' };
 
 const hoursLeft = (until: number, now: number): number =>
   Math.max(0, Math.ceil((until - now) / 3_600_000));
@@ -36,8 +30,10 @@ export function PreviewCard({
   mode,
   onApply,
   onUndo,
+  onConfirm,
+  onReject,
   now = () => Date.now(),
-}: {
+}: Pick<ComponentProps<typeof ConfirmCard>, 'onConfirm' | 'onReject'> & {
   card: PreviewCardData;
   mode: 'answer-only' | 'suggest' | 'act';
   onApply: (
@@ -52,6 +48,8 @@ export function PreviewCard({
   const lang = useLocale() === 'en' ? 'en' : 'ar';
   const [card, setCard] = useState(first);
   const [phase, setPhase] = useState<Phase>({ k: 'idle' });
+  /** The undo of this change needs its own confirmation (it deletes what was added): that card takes this one's place, with its buttons. */
+  const [ask, setAsk] = useState<{ card: PreviewCardData; token?: string } | null>(null);
   const [stale, setStale] = useState(false);
   const [tick, setTick] = useState(now());
 
@@ -69,9 +67,11 @@ export function PreviewCard({
           ? 'forbidden'
           : code === 'EXPIRED'
             ? 'expired'
-            : code === 'ASSISTANT_OFF'
-              ? 'killed'
-              : 'error',
+            : code === 'ASSISTANT_CHANGE_OFF'
+              ? 'off'
+              : code === 'ASSISTANT_OFF'
+                ? 'killed'
+                : 'error',
     });
 
   const apply = async () => {
@@ -92,13 +92,17 @@ export function PreviewCard({
     const was = phase;
     setPhase({ k: 'busy' });
     const r = await onUndo(was.appliedId);
-    if (r.error || !r.data) {
-      setPhase(was);
-      return failWith(r.error?.code);
-    }
+    // the change is still there: never back to "apply" for something already done
+    if (r.error || !r.data) return setPhase({ ...was, undoFailed: true });
     if (r.data.status === 'undone') return setPhase({ k: 'undone' });
     // changed by hand since (or needs its own confirmation): show what undo would do as a fresh card, nothing was written
-    setCard(r.data.card);
+    const { card: next, approvals } = r.data;
+    if (next.policy === 'confirm')
+      return setAsk({
+        card: next,
+        token: approvals?.find(a => a.approvalId === next.approvalId)?.token,
+      });
+    setCard(next);
     setStale(true);
     setPhase({ k: 'idle' });
   };
@@ -111,6 +115,16 @@ export function PreviewCard({
     card.undo !== 'irreversible' &&
     card.undo !== 'none';
 
+  if (ask)
+    return (
+      <ConfirmCard
+        card={ask.card}
+        token={ask.token}
+        onConfirm={onConfirm}
+        onReject={onReject}
+        onUndo={onUndo}
+      />
+    );
   return (
     <article
       data-testid="preview-card"
@@ -126,74 +140,61 @@ export function PreviewCard({
           {t('card.stale')}
         </p>
       )}
-      <ul className="m-0 grid list-none gap-1.5 p-0">
-        {card.rows.map((r: PreviewRowData, i) => (
-          <li key={i} className="grid gap-0.5 rounded-lg bg-muted/60 px-2.5 py-1.5">
-            <span className="text-xs text-muted-foreground">{r.label[lang]}</span>
-            <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
-              <span className="text-xs text-muted-foreground">{t('card.before')}</span>
-              <span dir="auto" className="break-words line-through decoration-muted-foreground/60">
-                {show(r.before)}
-              </span>
-              <span className="text-xs text-muted-foreground">{t('card.after')}</span>
-              <span dir="auto" className="break-words font-medium">
-                {show(r.after)}
-              </span>
-            </span>
-            {r.source === 'untrusted' && (
-              <span className="text-xs text-muted-foreground">{t('card.untrusted')}</span>
+      <CardRows rows={card.rows} />
+
+      <div className={CARD_FOOT}>
+        {phase.k === 'applied' && (
+          <p role="status" className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <CircleCheck className="h-4 w-4" aria-hidden="true" />
+            {canUndo ? t('card.applied') : t('card.appliedNoUndo')}
+          </p>
+        )}
+        {phase.k === 'applied' && phase.undoFailed && (
+          <p role="alert" className="text-sm text-destructive-ink">
+            {t('card.undoFailed')}
+          </p>
+        )}
+        {phase.k === 'undone' && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t('card.undone')}
+          </p>
+        )}
+        {phase.k === 'failed' && (
+          <p role="alert" className="text-sm text-destructive-ink">
+            {t(`card.failed.${phase.why}`)}
+          </p>
+        )}
+
+        {confirmClass ? (
+          <p role="note" className="text-sm text-muted-foreground">
+            {t('card.needsConfirm')}
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            {(phase.k === 'idle' || phase.k === 'busy' || phase.k === 'failed') && (
+              <Button
+                type="button"
+                disabled={phase.k === 'busy' || mode !== 'act'}
+                aria-describedby={mode !== 'act' ? `${card.previewId}-mode` : undefined}
+                onClick={() => void apply()}
+              >
+                {phase.k === 'busy' ? t('card.applying') : t('card.apply')}
+              </Button>
             )}
-          </li>
-        ))}
-      </ul>
-
-      {phase.k === 'applied' && (
-        <p role="status" className="flex items-center gap-1.5 text-sm text-muted-foreground">
-          <CircleCheck className="h-4 w-4" aria-hidden="true" />
-          {canUndo ? t('card.applied') : t('card.appliedNoUndo')}
-        </p>
-      )}
-      {phase.k === 'undone' && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {t('card.undone')}
-        </p>
-      )}
-      {phase.k === 'failed' && (
-        <p role="alert" className="text-sm text-destructive-ink">
-          {t(`card.failed.${phase.why}`)}
-        </p>
-      )}
-
-      {confirmClass ? (
-        <p role="note" className="text-sm text-muted-foreground">
-          {t('card.needsConfirm')}
-        </p>
-      ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          {(phase.k === 'idle' || phase.k === 'busy' || phase.k === 'failed') && (
-            <Button
-              type="button"
-              size="sm"
-              disabled={phase.k === 'busy' || mode !== 'act'}
-              aria-describedby={mode !== 'act' ? `${card.previewId}-mode` : undefined}
-              onClick={() => void apply()}
-            >
-              {phase.k === 'busy' ? t('card.applying') : t('card.apply')}
-            </Button>
-          )}
-          {canUndo && (
-            <Button type="button" size="sm" variant="outline" onClick={() => void undo()}>
-              <Undo2 className="h-4 w-4" aria-hidden="true" />
-              {t('card.undo', { hours: left })}
-            </Button>
-          )}
-        </div>
-      )}
-      {!confirmClass && mode !== 'act' && phase.k !== 'applied' && (
-        <p id={`${card.previewId}-mode`} className="text-sm text-muted-foreground">
-          {t('card.suggestionMode')}
-        </p>
-      )}
+            {canUndo && (
+              <Button type="button" variant="outline" onClick={() => void undo()}>
+                <Undo2 className="h-4 w-4" aria-hidden="true" />
+                {t('card.undo', { hours: left })}
+              </Button>
+            )}
+          </div>
+        )}
+        {!confirmClass && mode !== 'act' && phase.k !== 'applied' && (
+          <p id={`${card.previewId}-mode`} className="text-sm text-muted-foreground">
+            {t('card.suggestionMode')}
+          </p>
+        )}
+      </div>
     </article>
   );
 }

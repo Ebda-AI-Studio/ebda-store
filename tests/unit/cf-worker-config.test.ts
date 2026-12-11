@@ -93,6 +93,8 @@ describe('wrangler.jsonc', () => {
       'pino',
       'multer',
       '@sentry/node',
+      'pg',
+      '@prisma/adapter-pg',
     ]) {
       expect(alias[pkg], pkg).toBeTruthy();
     }

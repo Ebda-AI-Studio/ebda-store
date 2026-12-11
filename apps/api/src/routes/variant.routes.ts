@@ -73,6 +73,8 @@ const updateVariantSchema = z.object({
   compareAtPrice: z.number().int().min(0).optional().nullable(),
   costPrice: z.number().int().min(0).optional().nullable(),
   inventory: z.number().int().min(0).optional(),
+  // The stock the merchant saw: with it `inventory` is applied as a change to today's stock (a sale in between stays counted).
+  expectedInventory: z.number().int().optional(),
   weight: z.number().min(0).optional().nullable(),
   imageUrl: z.string().url().nullable().optional(),
   isActive: z.boolean().optional(),
@@ -92,6 +94,10 @@ const bulkInventorySchema = z.object({
 
 const reorderSchema = z.object({
   ids: z.array(z.string().uuid()).min(1).max(100),
+});
+
+const reorderValuesSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(50),
 });
 
 // GET /stores/:storeId/products/:productId/variants - Get product variants
@@ -227,6 +233,26 @@ router.post(
         success: true,
         data: { value },
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// PUT /stores/:storeId/products/:productId/options/:optionId/values/reorder - the merchant's order of the values (sizes)
+router.put(
+  '/:storeId/products/:productId/options/:optionId/values/reorder',
+  authenticate,
+  authorize('store_admin', 'super_admin', 'staff'),
+  requireStoreAccess,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, productId, optionId } = req.params;
+      const { ids } = reorderValuesSchema.parse(req.body);
+
+      await VariantService.reorderOptionValues(storeId, productId, optionId, ids);
+
+      res.json({ success: true, data: { message: 'Option values reordered successfully' } });
     } catch (error) {
       next(error);
     }

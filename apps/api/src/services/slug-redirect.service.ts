@@ -19,6 +19,12 @@ async function slugRedirectDb(
  * Record a slug rename so the old URL 301s to the new one.
  * Call inside the same transaction as the entity write. Ordering matters:
  * reuse-guard, then chain-collapse, then upsert.
+ *
+ * WHERE it is written follows `resolveSlugRedirect` (the storefront's reader): the platform D1 for a store served by its Durable
+ * Object, the caller's `tx` for every other store. Callers pass the Postgres `prisma`/`tx` unconditionally; on a DO store that
+ * handle is routed by the platform cutover marker, so with the `platform` family not on D1 the write went to retired Postgres
+ * (a POSTGRES_REMOVED throw on the Worker, swallowed by the bulk importer's catch) while the reader looked in D1: the old URL
+ * 404'd instead of 301. Resolving the target here fixes every call site at once.
  */
 export async function recordSlugRedirect(
   tx: DbClient,
@@ -28,22 +34,54 @@ export async function recordSlugRedirect(
   newSlug: string
 ): Promise<void> {
   if (!oldSlug || !newSlug || oldSlug === newSlug) return;
+  const db = (await storeWritesToDo(storeId)) ? await slugRedirectDb(storeId) : tx;
 
   // 1. Reuse guard — the new slug is live again, it must never redirect.
-  await tx.slugRedirect.deleteMany({ where: { storeId, entityType, fromSlug: newSlug } });
+  await db.slugRedirect.deleteMany({ where: { storeId, entityType, fromSlug: newSlug } });
 
   // 2. Chain-collapse — any redirect pointing at the old slug now points at the new one.
-  await tx.slugRedirect.updateMany({
+  await db.slugRedirect.updateMany({
     where: { storeId, entityType, toSlug: oldSlug },
     data: { toSlug: newSlug },
   });
 
   // 3. Upsert old -> new.
-  await tx.slugRedirect.upsert({
+  await db.slugRedirect.upsert({
     where: { storeId_entityType_fromSlug: { storeId, entityType, fromSlug: oldSlug } },
     create: { storeId, entityType, fromSlug: oldSlug, toSlug: newSlug },
     update: { toSlug: newSlug },
   });
+}
+
+/**
+ * Write ONE redirect row and nothing else: no reuse guard, no chain-collapse, no overwrite. For a bulk importer, whose rows must
+ * never change a redirect the merchant already has. Returns false when a row from `oldSlug`, a row TO `oldSlug` (the reader would follow it on to our slug) or a row from
+ * `newSlug` (a loop) already exists, and nothing was written.
+ */
+export async function createSlugRedirectIfAbsent(
+  storeId: string,
+  entityType: SlugEntityType,
+  oldSlug: string,
+  newSlug: string
+): Promise<boolean> {
+  if (!oldSlug || !newSlug || oldSlug === newSlug) return false;
+  const db = await slugRedirectDb(storeId);
+  // The reader follows chains: a row that already points TO the old slug would lead the merchant's old link on to our draft.
+  const leadsHere = await db.slugRedirect.findFirst({
+    where: { storeId, entityType, toSlug: oldSlug },
+    select: { id: true },
+  });
+  if (leadsHere) return false;
+  for (const fromSlug of [oldSlug, newSlug]) {
+    const row = await db.slugRedirect.findUnique({
+      where: { storeId_entityType_fromSlug: { storeId, entityType, fromSlug } },
+    });
+    if (row) return false;
+  }
+  await db.slugRedirect.create({
+    data: { storeId, entityType, fromSlug: oldSlug, toSlug: newSlug },
+  });
+  return true;
 }
 
 /**

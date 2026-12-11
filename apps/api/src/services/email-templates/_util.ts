@@ -1,4 +1,4 @@
-import { formatMoney, formatPrice, REGION } from '@ebda/shared';
+import { moneyInMessage } from '@ebda/shared';
 
 /**
  * HTML escape for safe interpolation of user-controlled strings in email templates.
@@ -17,23 +17,8 @@ export function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
-/**
- * Money in an email, in the ORDER's currency (issue 1705). EGP keeps its
- * number-then-symbol layout (`450 ج.م` / `450 EGP`) with Western digits and no
- * zero fraction (`1,299.50` keeps its piastres) — Ruling NUMERALS-1; any other
- * currency goes through the shared `formatPrice` the storefront and admin use.
- */
-export function emailMoney(
-  minor: number,
-  currency: string | null | undefined,
-  locale: 'en' | 'ar'
-): string {
-  const code = currency || REGION.currency;
-  if (code === REGION.currency) {
-    return `${formatMoney(minor, locale, { hideSymbol: true })} ${REGION.currencySymbol[locale]}`;
-  }
-  return formatPrice(minor, { currency: code });
-}
+/** Money in an email, in the ORDER's currency (issue 1705): the one customer-message formatter, shared with SMS and push. */
+export const emailMoney = moneyInMessage;
 
 /**
  * A money amount as HTML for a printed document, with Arabic placement: the locale's symbol («ج.م», never

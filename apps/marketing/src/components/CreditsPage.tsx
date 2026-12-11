@@ -1,3 +1,4 @@
+import '@/app/credits.css';
 import { SiteLink } from './SiteLink';
 import { PageLink } from './PageLink';
 import { COPY } from '../lib/content';
@@ -78,7 +79,7 @@ export function CreditsPage({ locale }: { locale: Locale }) {
           </p>
         </article>
       </main>
-      <Footer locale={locale} />
+      <Footer locale={locale} page="credits" />
     </>
   );
 }

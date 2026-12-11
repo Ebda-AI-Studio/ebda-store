@@ -4,7 +4,13 @@ import logger from '../../logger';
 import { inngest } from '../client';
 import { storeFilter } from '../../jobs/store-scope';
 import { sendAlert } from '../../../services/alerts.service';
-import { storeMoney } from '../../repo-factory';
+import { alertCodParked, alertCodRepost } from '../../accounting/cod-repost-alerts';
+import {
+  alertRefundOvercharge,
+  alertRefundSweepIncomplete,
+  OVERCHARGE_ALERT_SHOWN,
+} from '../../accounting/refund-overcharge-alerts';
+import { storeMoney, storeStock } from '../../repo-factory';
 
 import { REGION } from '@ebda/shared';
 /**
@@ -72,9 +78,104 @@ export const accountingDailyClose: JobDef = inngest.createFunction(
           })
         );
       }
+
+      // Courier remittance lines an import booked but could not post (a failed posting): post them now, idempotent and
+      // bounded per store (Ruling PAYOUT-COD-1). A line that is still not in the ledger is alerted, never dropped.
+      await step.run(`cod-repost-${store.id}`, async () => {
+        const stock = await storeStock(store.id);
+        if (!stock) return null;
+        const r = await stock.repostCodRemittances();
+        await alertCodRepost({ id: store.id, name: store.name, slug: store.slug ?? undefined }, r);
+        return r;
+      });
+
+      // Receipts still parked on 2170 whose order is now paid: apply them (idempotent by ledger recompute); what an order's
+      // open 1020 cannot absorb stays parked and is reported when it changed (Rule 19).
+      await step.run(`cod-parked-sweep-${store.id}`, async () => {
+        const stock = await storeStock(store.id);
+        if (!stock) return null;
+        const r = await stock.sweepCodUnappliedReceipts();
+        await alertCodParked({ id: store.id, name: store.name, slug: store.slug ?? undefined }, r);
+        return r;
+      });
     }
 
-    logger.info({ stores: stores.length, drifts }, 'accounting-daily-close completed');
+    // Refund-over-charge reconcile (MONEY-FACT-STORE-1 follow-up, canon M13): EVERY store, accounting on or off (it reads
+    // payments and orders, never the ledger). Pages P1 only for a NEW or CHANGED overshoot; an unchanged one is only counted
+    // in the digest line below. Never throws: a failed step or alert is logged and the close carries on.
+    const allStores = await step.run('list-stores-for-refund-sweep', () =>
+      storeDirectory(storeFilter(event)).then(list =>
+        list.map(s => ({ id: s.id, name: s.name, slug: s.slug }))
+      )
+    );
+    let overOpen = 0;
+    let overNew = 0;
+    let overCapped = 0;
+    // stores whose sweep errored, threw or never ran: unknown is not empty, they are named in ONE alert below
+    const incompleteStores: string[] = [];
+    for (const store of allStores) {
+      const r = await step.run(`refund-overcharge-${store.id}`, async () => {
+        try {
+          const money = await storeMoney(store.id);
+          if (!money) return null;
+          const out = await money.refundOverchargeSweep();
+          if (out.errors.length > 0 || out.capped)
+            logger.warn(
+              { storeId: store.id, errors: out.errors.slice(0, 5), capped: out.capped },
+              'refund-overcharge sweep incomplete'
+            );
+          return {
+            found: out.found,
+            changed: out.changed.length,
+            shown: out.changed.slice(0, OVERCHARGE_ALERT_SHOWN),
+            incomplete: out.errors.length > 0,
+            capped: out.capped,
+          };
+        } catch (err) {
+          logger.warn({ err, storeId: store.id }, 'refund-overcharge sweep failed');
+          return null;
+        }
+      });
+      if (!r) {
+        incompleteStores.push(store.id);
+        continue;
+      }
+      // A step of its own: the store already remembers the finding as reported, so the page is retried without the sweep.
+      if (r.changed > 0)
+        try {
+          await step.run(`refund-overcharge-alert-${store.id}`, () =>
+            alertRefundOvercharge(
+              { id: store.id, name: store.name, slug: store.slug ?? undefined },
+              r.shown,
+              r.changed
+            )
+          );
+        } catch (err) {
+          logger.error({ err, storeId: store.id }, 'refund-overcharge alert failed');
+        }
+      overOpen += r.found;
+      overNew += r.changed;
+      if (r.incomplete) incompleteStores.push(store.id);
+      if (r.capped) overCapped += 1; // resumes after its saved cursor tomorrow: counted, not an alert
+    }
+    if (incompleteStores.length > 0)
+      await step.run('refund-overcharge-incomplete-alert', () =>
+        alertRefundSweepIncomplete(incompleteStores).catch(err =>
+          logger.warn({ err }, 'refund-overcharge incomplete alert failed')
+        )
+      );
+
+    logger.info(
+      {
+        stores: stores.length,
+        drifts,
+        refundOverchargeOpen: overOpen,
+        refundOverchargeNew: overNew,
+        refundOverchargeIncompleteStores: incompleteStores.length,
+        refundOverchargeCappedStores: overCapped,
+      },
+      'accounting-daily-close completed'
+    );
     return { stores: stores.length, drifts };
   }
 );

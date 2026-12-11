@@ -411,15 +411,22 @@ export class InstapayService {
       if (!order || !payment)
         throw new AppError(404, 'NOT_FOUND', 'No InstaPay payment for this order');
       const latest = money
-        ? await money.receiptList({ orderId }).then(rows => {
-            const r = rows[0];
-            return r
+        ? await Promise.all([
+            money.receiptList({ orderId }),
+            money.receiptList({ orderId, draftsOnly: true }),
+          ]).then(([sent, drafts]) => {
+            // The newest receipt wins. An UNSENT draft newer than the last decided one is named too (status 'draft'), so the
+            // shopper's page can pick it up again after a reload instead of asking for a second upload.
+            const r = sent[0];
+            const d = drafts[0];
+            const row = d && (!r || d.createdAt > r.createdAt) ? d : r;
+            return row
               ? {
-                  id: r.id,
-                  status: r.status,
-                  reviewNote: r.reviewNote,
-                  submittedAt: r.submittedAt === null ? null : new Date(r.submittedAt),
-                  reviewedAt: r.reviewedAt === null ? null : new Date(r.reviewedAt),
+                  id: row.id,
+                  status: row.status,
+                  reviewNote: row.reviewNote,
+                  submittedAt: row.submittedAt === null ? null : new Date(row.submittedAt),
+                  reviewedAt: row.reviewedAt === null ? null : new Date(row.reviewedAt),
                 }
               : null;
           })
@@ -1257,6 +1264,13 @@ export class InstapayService {
   }
 
   static async notifyMerchantAwaiting(storeId: string, orderId: string): Promise<void> {
+    // The owner's new-order mail (functions/owner-new-order-mail.ts): `order/created` only exists once the transfer is confirmed, and the
+    // owner is the one who confirms it. Not awaited, like the cash order's event: the shopper never waits for a mail.
+    void inngest
+      .send({ name: 'order/placed', data: { orderId, storeId } })
+      .catch((err: unknown) =>
+        logger.error({ err, orderId }, '[INSTAPAY] failed to enqueue order/placed')
+      );
     await this.notifyMerchant(storeId, orderId, 'awaiting');
   }
 

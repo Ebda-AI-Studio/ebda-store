@@ -44,10 +44,11 @@ vi.mock('../../../components/commerce/ReceiptPrinter', () => ({
   ),
 }));
 const getOrder = vi.fn();
+const verifyOrderPayment = vi.fn();
 vi.mock('@/lib/api', () => ({
   api: {
     getOrder: (...a: unknown[]) => getOrder(...a),
-    verifyOrderPayment: vi.fn(),
+    verifyOrderPayment: (...a: unknown[]) => verifyOrderPayment(...a),
   },
 }));
 
@@ -67,8 +68,34 @@ const order = {
 beforeEach(() => {
   params = new URLSearchParams('orderId=o1&cod=1');
   getOrder.mockReset();
+  verifyOrderPayment.mockReset();
 });
 afterEach(cleanup);
+
+describe('the page says "payment confirmed" only after the provider said paid (PAID-MAIL-1)', () => {
+  const CONFIRMED = 'دفعتك اتأكدت وطلبك عند المتجر.';
+
+  it('while the payment is being checked it says so, and confirms only once it is paid', async () => {
+    params = new URLSearchParams('orderId=o1');
+    getOrder.mockResolvedValue({ success: true, data: { order } });
+    let answer: (v: unknown) => void = () => {};
+    verifyOrderPayment.mockReturnValue(new Promise(r => (answer = r)));
+    render(<SuccessClient />);
+    expect(screen.queryByText(CONFIRMED)).toBeNull();
+    expect(screen.getByText('بنراجع دفعتك دلوقتي.')).toBeTruthy();
+    answer({ success: true, data: { paymentStatus: 'paid' } });
+    await waitFor(() => expect(screen.getByText(CONFIRMED)).toBeTruthy());
+  });
+
+  it('opened without an order it claims nothing about the money', async () => {
+    params = new URLSearchParams('');
+    render(<SuccessClient />);
+    await waitFor(() =>
+      expect(screen.getByText('تقدر تتابع حالة طلبك ودفعتك من حسابك.')).toBeTruthy()
+    );
+    expect(screen.queryByText(CONFIRMED)).toBeNull();
+  });
+});
 
 describe('SuccessClient hero vs receipt', () => {
   it('receipt renders: no hero icon, no duplicated COD banner; title and sub-copy stay', async () => {
@@ -92,6 +119,10 @@ describe('SuccessClient hero vs receipt', () => {
     const link = screen.getByText(/View order status|عرض حالة الطلب/).closest('a');
     expect(link?.getAttribute('href')).toContain('/o/sid.oid.123.sig');
     expect(link?.getAttribute('href')).not.toContain('/account/orders');
+    // the next steps are on the page and carry the same order link, to keep without an account or an email
+    const next = screen.getByTestId('what-happens-next');
+    expect(next.querySelector('a[href="/o/sid.oid.123.sig"]')).toBeTruthy();
+    expect(next.textContent).toContain('انسخ لينك الطلب');
   });
 
   it('a signed-in customer (no token) keeps /account/orders', async () => {
@@ -110,6 +141,8 @@ describe('SuccessClient hero vs receipt', () => {
     expect(screen.getByTestId('receipt').getAttribute('data-loading')).toBe('true');
     expect(screen.queryByTestId('success-hero-icon')).toBeNull();
     expect(screen.queryByTestId('success-cod-banner')).toBeNull();
+    // the next steps wait for the receipt's height and the order link: they never jump
+    expect(screen.queryByTestId('what-happens-next')).toBeNull();
   });
 
   it('order fails to load: no receipt, so the hero icon and COD banner come back', async () => {

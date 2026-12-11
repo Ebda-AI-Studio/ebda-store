@@ -6,6 +6,7 @@ import { type TurnCtx, type ToolSpec } from '@ebda/shared/smart-layer';
 import { AppError } from '../../middleware/error-handler';
 import { OrderService } from '../../services/order.service';
 import { shippingCarrierService } from '../../services/shipping-carrier.service';
+import { readDestination } from '../../services/carriers/destination';
 import { CARRIER_CODES } from '../../services/carriers/types';
 import { listOpenBackorders, cancelBackorder } from '../../services/accounting/backorder.service';
 import { InstapayService } from '../../services/payment-providers/instapay.service';
@@ -16,11 +17,7 @@ import {
 } from '../../services/order-provider-refund.service';
 import { change, egp, f, pair, row, shape } from './kit';
 import { EtaReceiptService } from '../../services/eta-receipt.service';
-import {
-  invoiceEmailSubject,
-  invoiceRecipient,
-  queueInvoiceEmail,
-} from '../../services/order-invoice-email.service';
+import { invoiceRecipient, queueInvoiceEmail } from '../../services/order-invoice-email.service';
 import { OWNER, OWNER_OR_STAFF, iso, notFound, untrusted, type Rec } from './ops-shared';
 
 const orderRefs = (a: { orderId: string }) => [{ kind: 'order', id: a.orderId }];
@@ -52,6 +49,7 @@ const refundOrder = change<{ orderId: string; reason?: string }>({
   policy: 'confirm',
   undo: 'irreversible',
   money: true,
+  stepUp: true, // TEN-4: same step-up as its HTTP twin / money-out rule (smart-layer/step-up.ts)
   messagesCustomers: true,
   // order.routes.ts POST /:orderId/refund-via-provider: authorize('store_admin','staff') + requirePermission('orders:refund') (staff lack it). Owner only in practice.
   gate: { roles: OWNER_OR_STAFF, permission: 'orders:refund' },
@@ -344,12 +342,15 @@ async function readShipment(ctx: TurnCtx, orderId: string) {
     trackingNumber?: string | null;
   } | null;
   const addr = (o.shippingAddress ?? {}) as Rec;
+  const place = readDestination(addr);
   return {
     orderId,
     orderNumber: o.orderNumber,
     orderStatus: d.orderStatus,
     canBook: d.canBook,
     codMinor: d.codAmount as number,
+    // the one cash rule: when it is unclear the card refuses instead of showing 0.00
+    cashRefusal: d.cash && !d.cash.ok ? { code: d.cash.code, message: d.cash.message } : null,
     carriers: (d.carriers as Array<{ code: string }>).map(c => c.code),
     // the carrier the service picks when none is named (getDefaultCarrierCode: the enabled default config)
     defaultCarrier:
@@ -363,7 +364,8 @@ async function readShipment(ctx: TurnCtx, orderId: string) {
     shipmentId: shipment?.id ?? null,
     shipmentStatus: shipment?.status ?? null,
     shipmentCarrier: shipment?.carrier ?? null,
-    city: (addr.city as string | undefined) ?? null,
+    // governorate and area, read the way the booking reads them (a shop order has no `city`)
+    city: [place.state, place.area].filter(Boolean).join(' - ') || null,
     street: ((addr.address1 ?? addr.street) as string | undefined) ?? null,
   };
 }
@@ -427,10 +429,12 @@ const bookShipment = change<{
         'MANUAL_NEEDS_DETAILS',
         'A manual shipment needs the courier name and the tracking number.'
       );
+    if (who !== 'manual' && s.cashRefusal)
+      throw new AppError(409, s.cashRefusal.code, s.cashRefusal.message);
     return {
       summary: pair(
-        `هحجز شحنة للأوردر ${s.orderNumber} مع ${who}${s.codMinor ? `، والكوريير هيحصّل ${egp(s.codMinor)} ج.م` : ''}. الحجز بيتكلف رسوم شحن.`,
-        `Book a shipment for order ${s.orderNumber} with ${who}${s.codMinor ? `; the courier collects ${egp(s.codMinor)} EGP` : ''}. Booking costs a shipping fee.`
+        `هحجز شحنة للأوردر ${s.orderNumber} مع ${who}${who === 'manual' ? '' : s.codMinor ? `، والكوريير هيحصّل ${egp(s.codMinor)} ج.م` : '، ومفيش فلوس هيحصّلها الكوريير لأن الأوردر مدفوع'}. الحجز بيتكلف رسوم شحن.`,
+        `Book a shipment for order ${s.orderNumber} with ${who}${who === 'manual' ? '' : s.codMinor ? `; the courier collects ${egp(s.codMinor)} EGP` : '; the courier collects nothing because the order is paid'}. Booking costs a shipping fee.`
       ),
       rows: [
         row('الأوردر', 'Order', s.orderNumber, s.orderNumber),
@@ -459,7 +463,8 @@ const bookShipment = change<{
       carrier as never,
       carrier === 'manual' && a.carrierName && a.trackingNumber
         ? { manual: { carrierName: a.carrierName, trackingNumber: a.trackingNumber } }
-        : {}
+        : // the cash the merchant saw in the confirm text: a changed amount is refused (409), as on the order page
+          { expectedCod: (st as ShipState).codMinor }
     )) as { id: string; status: string };
     return { shipmentId: shipment.id, status: shipment.status };
   },
@@ -529,7 +534,7 @@ const invoiceEmail = change<{ orderId: string }>({
   refs: orderRefs,
   state: (ctx, a) => invoiceRecipient(ctx.storeId, a.orderId),
   describe: (_ctx, _a, st) => {
-    const s = st as { to: string | null; orderNumber: string };
+    const s = st as { to: string | null; orderNumber: string; subject: string };
     if (!s.to) throw new AppError(400, 'NO_EMAIL', 'Order has no customer email on file');
     return {
       summary: pair(
@@ -539,7 +544,7 @@ const invoiceEmail = change<{ orderId: string }>({
       rows: [
         row('الأوردر', 'Order', s.orderNumber, s.orderNumber),
         untrusted(row('المستلم', 'Recipient', null, s.to)),
-        row('عنوان الرسالة', 'Subject', null, invoiceEmailSubject(s.orderNumber)),
+        row('عنوان الرسالة', 'Subject', null, s.subject),
       ],
       affectedCount: 1,
     };

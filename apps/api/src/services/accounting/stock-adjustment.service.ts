@@ -37,6 +37,11 @@ export interface CreateAdjustmentInput {
     variantId?: string;
     newQty: number;
     /**
+     * The stock the merchant SAW when they typed `newQty`. With it the draft is made only while the live stock still is that
+     * number; else 409 STOCK_CHANGED (details.items = the live number of each changed line) and nothing is drafted.
+     */
+    seenQty?: number;
+    /**
      * Cycle-count reconcile: the signed change the count measured (counted minus the system
      * quantity at scan time). When set, `newQty` is ignored and recomputed as the CURRENT stock plus
      * this delta, so a sale that landed mid-count is preserved. Pair with postAdjustment's
@@ -132,6 +137,24 @@ export async function createAdjustment(input: CreateAdjustmentInput): Promise<Ad
   ]);
   const variantById = new Map(variantRows.map(v => [v.id, v]));
   const productById = new Map(productRows.map(p => [p.id, p]));
+
+  // A line with the stock the merchant saw is a compare (see `seenQty`): a sale since then refuses the whole draft.
+  const changedLines = input.items.flatMap(item => {
+    if (item.seenQty === undefined) return [];
+    const live = item.variantId
+      ? variantById.get(item.variantId)?.inventory
+      : productById.get(item.productId)?.inventory;
+    return live !== undefined && live !== item.seenQty
+      ? [{ productId: item.productId, variantId: item.variantId ?? null, current: live }]
+      : [];
+  });
+  if (changedLines.length > 0)
+    throw new AppError(
+      409,
+      'STOCK_CHANGED',
+      'The stock changed since you opened the page. Check the numbers and enter them again.',
+      { items: changedLines }
+    );
 
   // STORE-QA-59: a product with variants keeps its stock on the variants;
   // `Product.inventory` is not sellable stock. A product-only line would be

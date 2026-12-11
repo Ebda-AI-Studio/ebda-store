@@ -28,7 +28,7 @@ const h = vi.hoisted(() => {
       storeSubscription: { findUnique: vi.fn() },
     } as Record<string, Record<string, ReturnType<typeof vi.fn>>>,
     doDb: {
-      order: { findUnique: vi.fn(), findFirst: vi.fn(), count: vi.fn() },
+      order: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), count: vi.fn() },
       review: { findUnique: vi.fn() },
       product: { count: vi.fn() },
       shippingZone: { count: vi.fn() },
@@ -87,6 +87,11 @@ vi.mock('@api/lib/repo-factory', () => ({
 vi.mock('@api/lib/definer', async orig => ({
   ...(await orig<typeof import('@api/lib/definer')>()),
   lookupStore: async ({ id }: { id: string }) => ({ id, status: 'active' }),
+  // no order here was typed in by the shop (the record is read from the platform D1)
+  auditLogExists: async () => false,
+}));
+vi.mock('@api/services/owner-mails-switch.service', () => ({
+  getOwnerMailsSwitch: async () => ({ enabled: true }),
 }));
 vi.mock('@api/lib/store-backend', async orig => ({
   ...(await orig<typeof import('@api/lib/store-backend')>()),
@@ -239,6 +244,32 @@ describe('review-request on a DO store', () => {
       orderId: 'o1',
       stamp: 'reviewRequestSentAt',
     });
+  });
+
+  it.each([
+    ['the order, not the account', 'en', 'ar', 'ar', 'en'],
+    ['an Arabic account when the order has none', null, 'ar', 'en', 'ar'],
+    ['an old account holding English, in an Arabic shop: the shop default', null, 'en', 'ar', 'ar'],
+    ['the shop default when neither has one', null, null, 'ar', 'ar'],
+    ['the shop default (English shop)', null, null, 'en', 'en'],
+  ])('language: %s, and the link opens in it', async (_n, locale, account, shop, expected) => {
+    h.doDb.order.findUnique.mockResolvedValue({ ...order, locale });
+    h.money.orderStamp.mockResolvedValue({ stamped: true });
+    h.platform.store.findUnique.mockResolvedValue({
+      slug: 'demo',
+      domain: null,
+      settings: { defaultLanguage: shop },
+    });
+    const buyer = { id: 'u1', firstName: 'Mona', lastName: 'A', email: 'mona@example.com' };
+    h.platform.user.findMany.mockResolvedValue([{ ...buyer, phone: null, language: account }]);
+    await call(reviewRequest, event);
+    const [, data, language] = h.emailReview.mock.calls[0] as unknown as [
+      string,
+      { items: Array<{ reviewLink: string }> },
+      string,
+    ];
+    expect(language).toBe(expected);
+    expect(new URL(data.items[0].reviewLink).pathname).toBe(`/${expected}/review/o1/p1`);
   });
 
   it('double-fire: the second delivery sees the stamp and sends nothing', async () => {
@@ -426,6 +457,15 @@ describe('order-capi-conversion on a DO store', () => {
   });
 });
 
+// the owner's state comes from the identity service: a DO store's record has none
+vi.mock('../../apps/api/src/lib/identity-client', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../apps/api/src/lib/identity-client')>()),
+  getAccountState: async (id: string) =>
+    id === 'life-owner'
+      ? { id, email: 'owner@example.com', status: 'active', emailVerified: true }
+      : null,
+}));
+
 describe('lifecycle first-order email on a DO store', () => {
   it('reads setup state and the order from the DO, records the (store, kind) row once, sends once', async () => {
     h.platform.store.findUnique.mockResolvedValue({
@@ -435,7 +475,7 @@ describe('lifecycle first-order email on a DO store', () => {
       status: 'active',
       settings: {},
       createdAt: new Date(),
-      owner: { email: 'owner@example.com', status: 'active' },
+      ownerId: 'life-owner',
     });
     h.platform.storeSubscription.findUnique.mockResolvedValue({
       status: 'trialing',
@@ -454,7 +494,9 @@ describe('lifecycle first-order email on a DO store', () => {
       status: 'pending',
       shippingAddress: { email: 'buyer@example.com' },
       customerId: null,
+      createdAt: new Date(),
     });
+    h.doDb.order.findMany.mockResolvedValue([]);
     const ev = { name: 'order/created', data: { storeId: DO_STORE, orderId: 'o1' } };
     const first = (await call(lifecycleFirstOrder, ev)) as { status: string };
     const second = (await call(lifecycleFirstOrder, ev)) as { status: string };

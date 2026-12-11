@@ -1,5 +1,5 @@
-import { BRAND } from '../brand';
-import { isReservedSlug } from './reserved-slugs';
+import { BRAND, isUntrustedStoreHost, matchStoreSuffix } from '../brand';
+import { isLegacyReservedSlug, isReservedSlug } from './reserved-slugs';
 import { validateStoreSlugFormat } from './slug';
 
 /** Platform surfaces (never a store) that live on, or in front of, a host. */
@@ -12,19 +12,23 @@ export type PlatformApp =
   | 'help'
   | 'status'
   | 'whatsapp'
-  | 'preview';
+  | 'preview'
+  /** The bare store zone (`myebda.com`): not a store, redirected to `BRAND.hosts.storeZoneApexRedirect`. */
+  | 'storeZoneApex';
 
 /**
  * What a request `Host` is for.
  *
- *  - `subdomain` — a store's free address, `<slug>.ebda.app`.
+ *  - `subdomain` — a store's free address, `<slug>` under ANY accepted store suffix (`BRAND.hosts.acceptedStoreSuffixes`:
+ *                  `.ebda.app` always, `.myebda.com` while EBDA_STORE_ZONE_ENABLED; exactly ONE label before the suffix; the slug is
+ *                  the identity, the suffix never is).
  *  - `custom`    — anything else that is a well-formed public hostname: a merchant
  *                  custom domain candidate. The resolver still has to find it in the
  *                  database; a miss is a 404.
  *  - `platform`  — one of OUR hosts (apex, app., api., …) or a hosting-provider
  *                  preview host. These never render a store.
  *  - `invalid`   — empty, malformed, an IP, `localhost`, a reserved label that has no
- *                  platform surface, or a multi-label name under `.ebda.app`. 404.
+ *                  platform surface, or a multi-label name under a store suffix. 404.
  */
 export type ParsedStoreHost =
   | { kind: 'subdomain'; slug: string }
@@ -96,9 +100,16 @@ function storeLabel(host: string, suffix: string): string | null {
   return host.endsWith(suffix) ? host.slice(0, -suffix.length) : null;
 }
 
-function classifyLabel(label: string): ParsedStoreHost {
-  if (label.includes('.')) return { kind: 'invalid' }; // x.y.ebda.app
-  if (isReservedSlug(label)) {
+/**
+ * `zone` = the label sits under the STORE ZONE (`<label>.myebda.com`): every reserved word (the FULL list) is refused with
+ * no platform surface, because `store.myebda.com` is not the store app (that lives on ebda.app) and `admin.myebda.com` must
+ * 404, never fall through to a store or the platform. Under the legacy suffix the pre-myebda list applies, unchanged.
+ */
+function classifyLabel(label: string, zone = false): ParsedStoreHost {
+  if (label.includes('.')) return { kind: 'invalid' }; // x.y.<suffix>: only ONE label before the suffix is a store
+  if (zone) {
+    if (isReservedSlug(label)) return { kind: 'invalid' };
+  } else if (isLegacyReservedSlug(label)) {
     const app = PLATFORM_LABELS[label];
     return app ? { kind: 'platform', app } : { kind: 'invalid' };
   }
@@ -123,11 +134,20 @@ export function parseStoreHost(
   const apex = BRAND.domains.marketing;
   if (host === apex) return { kind: 'platform', app: 'marketing' };
 
-  const brandLabel = storeLabel(host, BRAND.domains.storeSuffix);
+  // Under an accepted store suffix that is not trusted yet (the store zone flag is off), or the bare store base
+  // domain: never a store and never a custom domain. Fail closed, no database lookup (Ruling DOMAINS-1).
+  if (isUntrustedStoreHost(host)) return { kind: 'invalid' };
+  // The bare store zone (trusted: flag on) is ours but is never a store: the web Worker redirects it to
+  // BRAND.hosts.storeZoneApexRedirect. (The legacy base domain is the platform apex, handled above.)
+  if (host === BRAND.hosts.storeZone) return { kind: 'platform', app: 'storeZoneApex' };
+
+  const matchedSuffix = matchStoreSuffix(host);
+  const brandLabel = matchedSuffix === null ? null : storeLabel(host, matchedSuffix);
   if (brandLabel !== null) {
-    // `www.ebda.app` is the marketing site's alias, not a reserved-and-dead label.
-    if (brandLabel === 'www') return { kind: 'platform', app: 'marketing' };
-    return classifyLabel(brandLabel);
+    const inZone = matchedSuffix === `.${BRAND.hosts.storeZone}`;
+    // `www.ebda.app` is the marketing site's alias, not a reserved-and-dead label. `www.myebda.com` is reserved: no surface.
+    if (brandLabel === 'www' && !inZone) return { kind: 'platform', app: 'marketing' };
+    return classifyLabel(brandLabel, inZone);
   }
 
   if (host === 'localhost' || host.endsWith('.localhost')) {

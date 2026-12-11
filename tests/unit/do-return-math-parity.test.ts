@@ -55,6 +55,14 @@ describe('the engine copies equal the originals', () => {
         thisAdjustment: rnd(3) === 0 ? rnd(200) : 0,
       };
       expect(aCopy(input)).toEqual(aOrig(input));
+      // the same order with a discount recorded per line
+      const own = lines.map(l => ({ ...l, discountShare: rnd(l.price * l.quantity + 1) }));
+      const recorded = {
+        ...input,
+        lines: own,
+        discount: own.reduce((s, l) => s + l.discountShare, 0),
+      };
+      expect(aCopy(recorded)).toEqual(aOrig(recorded));
       const split = {
         cashCredit: rnd(5000),
         prevCash: rnd(5000),

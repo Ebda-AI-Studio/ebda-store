@@ -21,7 +21,11 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
   'gmail-alert-poller',
   'alerts-failure-watch',
   'audit-log-archive-weekly',
+  // storefront cache purge by store id over the service binding: no store table is read (#663)
+  'storefront-order-purge',
   'billing-renewal-daily',
+  // platform billing rows only (the paid add-on terms in the ledger); no store table is opened
+  'addon-overlap-reconcile',
   // reads the webhook inbox (a platform table) and re-sends events; it never opens a store table (Ruling CF-JOBS-4)
   'payment-webhook-stuck-sweep',
   // Ruling CF-JOBS-4: platform tables only (the ad-attribution ledger `BillingEvent` and the identity `User`; the legal
@@ -30,6 +34,8 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
   'legal-notice-send',
   // identity rows only (the erasure itself already reaches the DO half)
   'soft-deleted-user-anonymize-monthly',
+  // touches DO store data only through the per-store customer-auth route (each call keyed by an explicit store id); the same erasure the monthly job runs
+  'pending-erasure-sweep-daily',
   // Ruling CF-JOBS-4: jobs that touch only platform (D1) rows or third parties, never a store-do table
   // third-party erasure (OneSignal, PostHog) + the CI bucket in R2, keyed by ids the event carries; the DO erasure scope is finalized by its last step (Ruling CF-OPUS-1)
   'account-erased-propagation',
@@ -47,6 +53,8 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
 ]);
 
 export const PORTED_JOBS: ReadonlySet<string> = new Set([
+  // reads through storeDb, links through the DO procedure, pays through the DO money op (AffiliateService.retryLink)
+  'affiliate-link-retry',
   // STORE-EDGE-4: reads the store's bundle windows through withStoreDb (storeDb), then POSTs the storefront purge
   'storefront-bundle-boundary',
   'wholesale-pending-nudge-cron',
@@ -156,6 +164,8 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   'accounting-post-stock-adjustment-journal',
   'shipment-create',
   'order-created-fanout',
+  // reads its order through `storeDb`, the owner's account from the identity service (workers-test/owner-new-order-mail.test.ts)
+  'owner-new-order-mail',
   'order-status-changed-fanout',
   'order-refunded-fanout',
   // Ruling NZ-AN-1: the GSC ingest and the search-log purge read and write the store's analytics tables, which live in its
@@ -167,6 +177,7 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   // `storeWriter` / `storeMoney.importBatch` (tests/unit/integ-1-on-do.test.ts)
   'catalog-import-run',
   'catalog-import-create-drafts',
+  'shopify-import-run',
   'ci-hint-calibration-weekly',
 ]);
 

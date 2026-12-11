@@ -40,7 +40,7 @@
 </svg>
 </a>
 <button type="button" aria-label="Switch to English" lang="en">EN</button>
-<button type="button" aria-label="السلة، قطعتين">
+<a aria-label="السلة، قطعتين" href="/cart">
 <svg fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true">
 <path d="M5 8h14l-1.2 12.2a1 1 0 0 1-1 .8H7.2a1 1 0 0 1-1-.8L5 8Z">
 </path>
@@ -48,7 +48,7 @@
 </path>
 </svg>
 <span>2</span>
-</button>
+</a>
 </div>
 </div>
 <div id="dahab-search" hidden="">
@@ -105,7 +105,15 @@
 </li>
 <li>
 <span aria-hidden="true">·</span>
+<a href="/shipping">الشحن</a>
+</li>
+<li>
+<span aria-hidden="true">·</span>
 <a href="/returns">الإرجاع</a>
+</li>
+<li>
+<span aria-hidden="true">·</span>
+<a href="/cookies">الكوكيز</a>
 </li>
 </ul>
 </nav>
@@ -213,7 +221,7 @@
 <span>المجموع الفرعي</span>
 <span>6,000 ج.م</span>
 </div>
-<p>التوصيل وطرق الدفع (عند الاستلام، إنستاباي، الكروت) في الخطوة الجاية.</p>
+<p>التوصيل وطرق الدفع في الخطوة الجاية.</p>
 <div>
 <a href="/checkout">إتمام الطلب</a>
 <a href="/cart">عرض السلة</a>
@@ -263,7 +271,7 @@
 </svg>
 </a>
 <button type="button" aria-label="التبديل إلى العربية" lang="ar">عربي</button>
-<button type="button" aria-label="Bag, 2 items">
+<a aria-label="Bag, 2 items" href="/cart">
 <svg fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true">
 <path d="M5 8h14l-1.2 12.2a1 1 0 0 1-1 .8H7.2a1 1 0 0 1-1-.8L5 8Z">
 </path>
@@ -271,7 +279,7 @@
 </path>
 </svg>
 <span>2</span>
-</button>
+</a>
 </div>
 </div>
 <div id="dahab-search" hidden="">
@@ -328,7 +336,15 @@
 </li>
 <li>
 <span aria-hidden="true">·</span>
+<a href="/shipping">Shipping</a>
+</li>
+<li>
+<span aria-hidden="true">·</span>
 <a href="/returns">Returns</a>
+</li>
+<li>
+<span aria-hidden="true">·</span>
+<a href="/cookies">Cookies</a>
 </li>
 </ul>
 </nav>
@@ -436,7 +452,7 @@
 <span>Subtotal</span>
 <span>EGP 6,000</span>
 </div>
-<p>Delivery and payment options (cash on delivery, InstaPay, cards) at checkout.</p>
+<p>Delivery and payment options at checkout.</p>
 <div>
 <a href="/checkout">Checkout</a>
 <a href="/cart">View bag</a>

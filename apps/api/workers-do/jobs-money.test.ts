@@ -213,14 +213,20 @@ describe('StoreDO.moneyOp job operations', () => {
     });
     const pay = await Promise.all(
       Array.from({ length: 20 }, () =>
+        // an older Worker also sends `commissionAmount`: the DO ignores it and computes its own (AFFILIATE-BASE-1)
         op(stub, 'job-affiliate', 'affiliateCommission', {
           referralId: 'rf1',
-          commissionAmount: 300,
+          rate: 10,
+          commissionAmount: 999999,
         })
       )
     );
     expect(pay.filter(a => a.ok && val(a).claimed)).toHaveLength(1);
-    expect(await num(stub, `SELECT total_earned AS n FROM affiliates`)).toBe(300);
+    const expected = Math.round(
+      (await num(stub, `SELECT subtotal - discount AS n FROM orders`)) / 10
+    );
+    expect(expected).toBeGreaterThan(0);
+    expect(await num(stub, `SELECT total_earned AS n FROM affiliates`)).toBe(expected);
     await Promise.all(
       Array.from({ length: 20 }, () =>
         op(stub, 'job-affiliate', 'affiliateReverse', { orderId: o.orderId })

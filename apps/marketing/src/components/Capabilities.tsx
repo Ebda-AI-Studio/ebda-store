@@ -1,14 +1,18 @@
 import { PageLink } from './PageLink';
-import { WhatsAppTeaser } from './WhatsAppPage';
-import { CAPABILITIES, FEATURES_PAGE, type CardId } from '../lib/capabilities';
+import { CAPABILITIES, FEATURES_PAGE, FREE_STORE_HOST, type CardId } from '../lib/capabilities';
 import { COMING_LABEL, REGISTRY } from '../lib/capability-registry';
 import { pagePath, type Locale } from '../lib/site';
 
 /** Renders the free-address example in a left-to-right isolate so it never reverses inside Arabic text. */
 export function withHost(text: string) {
-  const parts = text.split(/(yourname\.ebda\.app)/);
+  const pieces = text.split(FREE_STORE_HOST);
+  const parts: string[] = [];
+  pieces.forEach((piece, i) => {
+    if (i > 0) parts.push(FREE_STORE_HOST);
+    parts.push(piece);
+  });
   return parts.map((t, i) =>
-    t === 'yourname.ebda.app' ? (
+    i % 2 === 1 ? (
       <bdi key={i} dir="ltr">
         {t}
       </bdi>
@@ -61,18 +65,14 @@ export function CapabilityGrid({
   );
 }
 
-/** Home closing line before pricing: no capability list (each capability lives in one section), a link to every feature. */
+/** Home: no capability list (each capability lives in one section), one link to every feature. */
 export function HomeCapabilities({ locale }: { locale: Locale }) {
   const p = FEATURES_PAGE[locale];
   return (
-    <>
-      <p className="lead">{p.homeLead}</p>
-      <p className="cap-more">
-        <PageLink href={pagePath(locale, 'features')} className="btn btn-ghost">
-          {p.homeAll}
-        </PageLink>
-      </p>
-      <WhatsAppTeaser locale={locale} />
-    </>
+    <p className="cap-more">
+      <PageLink href={pagePath(locale, 'features')} className="btn btn-ghost">
+        {p.homeAll}
+      </PageLink>
+    </p>
   );
 }

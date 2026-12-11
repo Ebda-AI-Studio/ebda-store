@@ -9,12 +9,16 @@ const h = vi.hoisted(() => ({
   copy: vi.fn(async () => undefined),
   invalidate: vi.fn(async () => undefined),
   bust: vi.fn(async () => undefined),
+  bustByAddress: vi.fn(async (): Promise<void> => undefined),
 }));
 vi.mock('@api/lib/repo-factory', () => ({ copyStoreSettings: h.copy, storeDb: vi.fn() }));
 vi.mock('@api/services/feature.service', () => ({
   featureService: { invalidateCache: h.invalidate },
 }));
-vi.mock('@api/services/store.service', () => ({ bustStoreCachesById: h.bust }));
+vi.mock('@api/services/store.service', () => ({
+  bustStoreCachesById: h.bust,
+  bustStoreCaches: h.bustByAddress,
+}));
 vi.mock('@api/lib/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -24,7 +28,10 @@ vi.mock('@api/lib/store-backend', () => ({ hasStoresOnBackend: vi.fn() }));
 vi.mock('@api/cf/bindings', () => ({ cfBindings: () => ({}) }));
 vi.mock('@ebda/database', () => ({ storeDirectory: vi.fn(), withStore: vi.fn() }));
 
-import { repairDoMirror } from '../../apps/api/src/lib/store-directory-reconcile';
+import {
+  reconcileStoreDirectory,
+  repairDoMirror,
+} from '../../apps/api/src/lib/store-directory-reconcile';
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -61,5 +68,53 @@ describe('repairDoMirror', () => {
       /entitlement caches could not be cleared \(2 tries\): kv down/
     );
     expect(h.copy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a store the reconciler closes (Ruling RESOLVE-SWR-2)', () => {
+  const row = {
+    id: 's1',
+    slug: 'alpha',
+    domain: 'alpha.example',
+    status: 'active',
+    deleted: 0,
+    backend: 'do',
+  };
+  const updates: unknown[][] = [];
+  const d1 = {
+    prepare: () => ({
+      bind: (...v: unknown[]) => ({
+        all: async <T>() => ({ results: [row] as T[] }),
+        run: async () => void updates.push(v),
+      }),
+    }),
+  };
+  const run = () =>
+    reconcileStoreDirectory({
+      d1,
+      doRecord: async () => ({ slug: 'alpha', status: 'suspended' }) as never,
+      alert: () => undefined,
+    });
+
+  it('is purged from the storefront by its address, after the row is closed', async () => {
+    h.bustByAddress.mockImplementationOnce(async () => {
+      expect(updates).toHaveLength(1);
+    });
+    const report = await run();
+    expect(report.corrected.map(c => c.id)).toEqual(['s1']);
+    expect(h.bustByAddress).toHaveBeenCalledTimes(1);
+    expect(h.bustByAddress).toHaveBeenCalledWith('s1', 'alpha', 'alpha.example');
+  });
+
+  it('a failed purge is tried again, and never stops the tick', async () => {
+    h.bustByAddress
+      .mockRejectedValueOnce(new Error('kv down'))
+      .mockRejectedValueOnce(new Error('kv down'));
+    const report = await run();
+    expect(report.corrected).toHaveLength(1);
+    expect(h.bustByAddress).toHaveBeenCalledTimes(2);
+    expect(report.alertOnly).toEqual([
+      { id: 's1', why: expect.stringMatching(/could not be purged .*kv down/) },
+    ]);
   });
 });

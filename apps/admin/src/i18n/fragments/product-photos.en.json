@@ -1,0 +1,28 @@
+{
+  "components": {
+    "imageUpload": {
+      "retry": "Try again",
+      "dismiss": "Remove",
+      "waiting": "Waiting to upload…"
+    }
+  },
+  "products": {
+    "edit": {
+      "photosUploading": "Photos are still uploading. Wait until they finish, then save.",
+      "photosFailedObject": "Save without the photos that did not upload?",
+      "photosFailedConsequence": "{count} photos did not upload. The product is saved without them.",
+      "photosFailedConfirm": "Save without them"
+    },
+    "new": {
+      "photosUploading": "Photos are still uploading. Wait until they finish, then save.",
+      "photosFailedObject": "Create without the photos that did not upload?",
+      "photosFailedConsequence": "{count} photos did not upload. The product is created without them.",
+      "photosFailedConfirm": "Create without them"
+    }
+  },
+  "categories": {
+    "form": {
+      "photoUploading": "The picture is still uploading. Wait until it finishes, then save."
+    }
+  }
+}

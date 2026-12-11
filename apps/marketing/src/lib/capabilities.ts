@@ -1,3 +1,4 @@
+import { BRAND } from '@ebda/shared/brand';
 import type { Locale } from './site';
 import {
   isLive,
@@ -7,15 +8,18 @@ import {
   type ThemeId,
 } from './capability-registry';
 
+/** The free store address shown in copy: the store zone is the ONE setting (BRAND.hosts.storeZone). */
+export const FREE_STORE_HOST = `yourname.${BRAND.hosts.storeZone}`;
+
 /**
  * What Ebda Store can do, for /features and the home capabilities section. Every entry is
  * backed by code (evidence paths in .superpowers/marketing-report.md); anything not provable
  * from the repo is left out. Plan notes follow the one plan catalogue (plans.ts /
  * packages/shared plan-limits + plan-baselines): custom domain is on every plan, cart recovery,
- * loyalty and the AI assistant start at Growth, multi-warehouse and affiliates are Business.
+ * loyalty starts at Growth, multi-warehouse and affiliates are Business.
  *
  * ONE ITEM PER CAPABILITY: a capability appears once on the whole page. Search (Egyptian/Franco
- * understanding, AI search words, search insights) is one item; so are AI writing, the assistant and
+ * understanding, AI search words, search insights) is one item; so are AI writing and
  * cart recovery. tests/unit/marketing-capability-registry.test.tsx fails on a repeated title/concept.
  */
 export interface CapabilityCopy {
@@ -49,8 +53,8 @@ export const CAPABILITY_IDS: readonly CardId[] = THEMES.flatMap(t => t.ids);
 export const THEME_COPY: Record<Locale, Record<ThemeId, ThemeCopy>> = {
   ar: {
     ai: {
-      title: 'ذكاء اصطناعي جوه كل حاجة، مش زرار على الجنب.',
-      lead: 'ابدأ ستور بيشتغل جنبك في المتجر والبحث والحسابات والمخزون والأرقام. إنت اللي بتقرر، والذكاء الاصطناعي بيجهّز لك الشغل.',
+      title: 'الذكاء الاصطناعي في ابدأ ستور',
+      lead: 'بيكتب عنوان منتجك في جوجل، والبحث بيفهم المعنى. وإنت اللي بتراجع وتحفظ.',
     },
     store: {
       title: 'متجرك وشكله',
@@ -71,8 +75,8 @@ export const THEME_COPY: Record<Locale, Record<ThemeId, ThemeCopy>> = {
   },
   en: {
     ai: {
-      title: 'AI inside everything, not a button on the side.',
-      lead: 'Ebda Store works alongside you in your store, search, accounts, stock and numbers. You decide, and the AI prepares the work.',
+      title: 'AI in Ebda Store',
+      lead: 'It writes your product’s Google title, and search understands meaning. You review and save.',
     },
     store: {
       title: 'Your store and its design',
@@ -96,40 +100,17 @@ export const THEME_COPY: Record<Locale, Record<ThemeId, ThemeCopy>> = {
 export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
   ar: {
     ai: {
-      t: 'كتابة وترجمة وتحسين بالذكاء الاصطناعي',
-      d: 'بيكتب وصف المنتجات ويترجمها عربي وإنجليزي، ويجهّز عناوين وأوصاف لمحركات البحث، وأسئلة شائعة، وتصنيفات ووسوم (تاجات)، ونص بديل للصور، لمنتج واحد أو لمتجرك كله. إنت اللي بتراجع وتنشر.',
+      t: 'الذكاء الاصطناعي بيكتب عنوان منتجك في جوجل',
+      d: 'بضغطة واحدة بيكتب عنوان المنتج ووصفه في جوجل بالعربي والإنجليزي، وبيترجم نص المنتج بين العربي والإنجليزي. بتقرا اللي اتكتب وتعدّله لو محتاج، وبعدين تحفظه.',
       note: 'مشمول في كل الباقات المدفوعة، في حدود الاستخدام العادل.',
     },
     search: {
-      t: 'بحث بيفهم المصري والفرانكو',
-      d: 'عميلك بيكتب زي ما بيتكلم: بالعامية المصرية، أو بالفرانكو زي "gazma" و"kotshy"، أو بالإنجليزي، والبحث بيفهم أشكال الحروف زي أ وا وه وة، وبيلاقي المنتج حتى لو الكتابة مش مظبوطة. كل منتج بياخد لوحده كلمات بحث بالمصري والفرانكو والإنجليزي وأشهر أخطاء الكتابة، وتقدر تعدّلها. وتشوف عملاءك بحثوا عن إيه، وإيه اللي مالقوش له نتيجة، عشان تضيف المنتج الناقص.',
-    },
-    assistant: {
-      t: 'شغّل متجرك من مساعد ذكاء اصطناعي',
-      d: 'وصّل مساعدك المفضل بمتجرك، واطلب منه يضيف منتجات ويعدّل أسعار ويراجع الطلبات بدل ما تفتح لوحة التحكم.',
-      plan: 'باقتَي النمو والأعمال',
-    },
-    accounting: {
-      t: 'حساباتك بتخلص أسرع',
-      d: 'صوّر إيصال المورّد وارفعه، فيتحوّل لمصروف مسودة جاهز تراجعه. ولما هامش الربح ينزل أو التكاليف تقفز أو الإيرادات تقع أو المرتجعات تزيد، بيجيلك تنبيه مع شرح بالعربي والإنجليزي.',
-      note: 'قراءة إيصالات المورّدين في باقتَي النمو والأعمال.',
-    },
-    inventory: {
-      t: 'مخزونك بيقولك تعمل إيه',
-      d: 'اقتراحات إعادة الطلب: بيحسب سرعة بيع كل منتج وبيقولك إمتى تطلب وكام، ومعاه السبب. والمنتجات الراكدة بتتعلّم لوحدها ومعاها نص جاهز لعرض تصفية.',
-      note: 'إيميل التنبيه لما منتج يقرب يخلص في باقتَي النمو والأعمال.',
-    },
-    analytics: {
-      t: 'أرقام متجرك بتتشرح',
-      d: 'اعرف إيه اللي بيتباع وإيراداتك، وسطرين بالعربي والإنجليزي فوق لوحة الأرقام بيشرحوا إيه اللي اتغيّر. والمنتجات اللي بتتباع مع بعض بتظهر للعميل في صفحة المنتج والسلة. مستوى التفاصيل بيزيد مع الباقة.',
-    },
-    instapay: {
-      t: 'إيصال إنستاباي بيتقري لوحده',
-      d: 'الإيصال اللي العميل بيرفعه بيتقري لوحده، فمحدش يضطر يكتب بيانات التحويل.',
+      t: 'بحث بيفهم المصري',
+      d: 'عميلك بيكتب زي ما بيتكلم: بالعامية المصرية أو بالإنجليزي، والبحث بيفهم أشكال الحروف زي أ وا وه وة، وبيلاقي المنتج حتى لو الكتابة مش مظبوطة. كل منتج بياخد لوحده كلمات بحث بالمصري والإنجليزي وأشهر أخطاء الكتابة، وتقدر تعدّلها. وتشوف عملاءك بحثوا عن إيه، وإيه اللي مالقوش له نتيجة، عشان تضيف المنتج الناقص.',
     },
     seo: {
-      t: 'SEO وظهور في إجابات الذكاء الاصطناعي',
-      d: 'عناوين وأوصاف لمحركات البحث، وتحويلات للينكات القديمة، وأسئلة شائعة منظّمة. ومتجرك بيظهر لمساعدات الذكاء الاصطناعي: بنجهّزلهم تعريف بمتجرك وقائمة منتجات محدّثة دايمًا يقدروا يقروها. وكمان تقدر تتابع هل مساعدات الذكاء الاصطناعي بتذكر متجرك.',
+      t: 'متجرك جاهز لجوجل ولمساعدي الذكاء الاصطناعي',
+      d: 'اللينكات القديمة بتودّي للجديدة، والأسئلة الشائعة منظّمة. وكل متجر ليه ملف عن نفسه وقائمة منتجات محدّثة، يقراهم مساعد الذكاء الاصطناعي.',
     },
     builder: {
       t: 'قوالب وأشكال جاهزة ومحرر صفحات',
@@ -137,11 +118,11 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
     },
     domain: {
       t: 'لينك مجاني ودومين خاص بيك',
-      d: 'كل متجر بيطلع على لينك مجاني بالشكل ده: yourname.ebda.app، وتقدر تربط دومينك الخاص من لوحة التحكم، وده متاح في كل الباقات.',
+      d: `كل متجر بيطلع على لينك مجاني بالشكل ده: ${FREE_STORE_HOST}، وتقدر تربط دومينك الخاص من لوحة التحكم، وده متاح في كل الباقات.`,
     },
     cart: {
       t: 'استرجاع السلات المتروكة',
-      d: 'لو عميل ساب منتجات في السلة، المتجر بيفكّره على خطوات ويرجّعه للسلة بلينك مباشر، بإشعار أو بإيميل. والـSMS في باقة الأعمال، بحساب SMS خاص بيك. الإيميل والـSMS بيوصلوا بس لو العميل وافق وهو بيدفع، حتى لو زائر من غير حساب.',
+      d: 'لو عميل ساب منتجات في السلة، المتجر بيفكّره على خطوات ويرجّعه للسلة بلينك مباشر، بإشعار أو بإيميل. الإيميل بيوصل بس لو العميل وافق وهو بيدفع، حتى لو زائر من غير حساب.',
       plan: 'باقتَي النمو والأعمال',
     },
     emails: {
@@ -173,10 +154,10 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
     },
     barcodes: {
       t: 'باركود للطلبات وبوليصة تغليف',
-      d: 'كل طلب ليه باركود تمسحه فيفتح الطلب على طول، وبييجي في 23 شكل مميز. وفيه بوليصة تغليف عليها الباركود وطباعة بالجملة.',
+      d: 'كل طلب ليه باركود تمسحه فيفتح الطلب على طول، وبتختار شكله من أشكال مميزة. وفيه بوليصة تغليف عليها الباركود وطباعة بالجملة.',
     },
     b2b: {
-      t: 'بيع بالجملة (B2B)',
+      t: 'بيع بالجملة',
       d: 'أسعار بتقل مع زيادة الكمية، ومجموعات عملاء، وحد أدنى للطلب، وموافقة منك على تاجر الجملة قبل ما يشتري.',
       plan: 'باقة الأعمال',
     },
@@ -192,40 +173,17 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
   },
   en: {
     ai: {
-      t: 'AI that writes, translates and optimises',
-      d: 'It writes product descriptions and translates them between Arabic and English, and drafts search-engine titles and descriptions, FAQs, categories, tags and image alt text, for one product or your whole store. You review and publish.',
+      t: 'The AI writes your product’s Google title',
+      d: 'With one click it writes a product’s Google title and description in Arabic and English, and translates the product’s text between Arabic and English. You read what it wrote, edit it if needed, then save it.',
       note: 'Included in every paid plan, within fair-use limits.',
     },
     search: {
-      t: 'Search that understands Egyptian Arabic and Franco',
-      d: 'Your shoppers type the way they talk: in Egyptian Arabic, in Franco like "gazma" or "kotshy", or in English. Search understands letter variants such as أ/ا and ه/ة, and still finds the product when the spelling is not exact. Every product gets its own search words in Egyptian Arabic, Franco and English plus the common misspellings, and you can edit them. You also see what shoppers searched for and found nothing, so you can add the missing product.',
-    },
-    assistant: {
-      t: 'Run your store from an AI assistant',
-      d: 'Connect your favourite assistant to your store and ask it to add products, change prices and review orders instead of opening the dashboard.',
-      plan: 'Growth and Business plans',
-    },
-    accounting: {
-      t: 'Your books close faster',
-      d: 'Snap a photo of a supplier receipt and upload it, and it becomes a draft expense for you to review. When your margin drops, costs jump, revenue falls or refunds rise, you get an alert explained in Arabic and English.',
-      note: 'Receipt reading is on the Growth and Business plans.',
-    },
-    inventory: {
-      t: 'Your stock tells you what to do',
-      d: 'Reorder suggestions: it works out how fast each product sells and tells you when to reorder and how much, with the reason. Slow-moving products are flagged on their own, with ready-made clearance copy.',
-      note: 'The low-stock warning email is on the Growth and Business plans.',
-    },
-    analytics: {
-      t: 'Your numbers explain themselves',
-      d: 'See what sells and your revenue, with two lines in Arabic and English above your numbers explaining what changed. Products that sell together show up for shoppers on the product page and in the cart. The level of detail grows with the plan.',
-    },
-    instapay: {
-      t: 'InstaPay receipts read themselves',
-      d: 'The receipt a customer uploads is read automatically, so nobody types the transfer details.',
+      t: 'Search that understands Egyptian Arabic',
+      d: 'Your shoppers type the way they talk: in Egyptian Arabic or in English. Search understands letter variants such as أ/ا and ه/ة, and still finds the product when the spelling is not exact. Every product gets its own search words in Egyptian Arabic and English plus the common misspellings, and you can edit them. You also see what shoppers searched for and found nothing, so you can add the missing product.',
     },
     seo: {
-      t: 'SEO and visibility in AI answers',
-      d: 'Search-engine titles and descriptions, redirects for old links and structured FAQs. Your store also shows up for AI assistants: we prepare an always-current store profile (llms.txt) and product feed they can read. You can also track whether AI assistants mention your store.',
+      t: 'Ready for Google and AI assistants',
+      d: 'Old links lead to the new ones, and common questions are laid out clearly. Every store also has a file about itself and an up-to-date product list that AI assistants can read.',
     },
     builder: {
       t: 'Templates, ready-made looks and a page builder',
@@ -233,11 +191,11 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
     },
     domain: {
       t: 'A free address and your own domain',
-      d: 'Every store gets a free yourname.ebda.app address, and you can connect your own domain from the dashboard. A custom domain is available on every plan.',
+      d: `Every store gets a free ${FREE_STORE_HOST} address, and you can connect your own domain from the dashboard. A custom domain is available on every plan.`,
     },
     cart: {
       t: 'Abandoned-cart recovery',
-      d: 'When a shopper leaves items in the cart, the store reminds them in steps and sends them back to the cart with a direct link, by notification or by email. SMS is on the Business plan, through your own SMS account. Email and SMS only go out when the shopper agreed at checkout, guests included.',
+      d: 'When a shopper leaves items in the cart, the store reminds them in steps and sends them back to the cart with a direct link, by notification or by email. Emails only go out when the shopper agreed at checkout, guests included.',
       plan: 'Growth and Business plans',
     },
     emails: {
@@ -269,10 +227,10 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
     },
     barcodes: {
       t: 'Order barcodes and a packing slip',
-      d: 'Every order has a barcode you scan to open it straight away, in 23 fun shapes. A packing slip carries the barcode, and you can print slips in bulk.',
+      d: 'Every order has a barcode you scan to open it straight away, in a choice of fun shapes. A packing slip carries the barcode, and you can print slips in bulk.',
     },
     b2b: {
-      t: 'Wholesale selling (B2B)',
+      t: 'Wholesale selling',
       d: 'Prices that drop as quantity grows, customer groups, minimum orders, and your approval of a wholesale buyer before they can order.',
       plan: 'Business plan',
     },
@@ -296,8 +254,8 @@ export const MORE: Record<Locale, { title: string; items: string[] }> = {
       'كوبونات وعروض، وتقدر تستهدف بيها مجموعات عملاء',
       'مرتجعات من لوحة التحكم',
       'حسابات للفريق بصلاحيات',
-      'استيراد المنتجات بالجملة من ملف CSV أو Excel',
-      'تتبع إعلانات Meta وTikTok من جهة السيرفر',
+      'تدخّل منتجاتك كلها مرة واحدة من ملف إكسيل',
+      'تركّب بيكسل Meta وTikTok على متجرك',
       'موديلات 3D والواقع المعزز لمنتجاتك في كل الباقات',
       'لوحة تحكم بتتثبّت على الموبايل وتبعتلك إشعار مع كل طلب',
     ],
@@ -308,8 +266,8 @@ export const MORE: Record<Locale, { title: string; items: string[] }> = {
       'Coupons and promotions, which can target customer groups',
       'Returns handled from the dashboard',
       'Team accounts with roles',
-      'Bulk product import from CSV or Excel',
-      'Server-side Meta and TikTok ad conversion tracking',
+      'Add all your products at once from an Excel sheet',
+      'Add your Meta and TikTok pixels to your store',
       '3D product models and AR on every plan',
       'A dashboard you install on your phone that notifies you of every order',
     ],
@@ -334,18 +292,18 @@ const FAQ_ITEMS: Record<Locale, FeaturesFaqItem[]> = {
     },
     {
       q: 'أقدر أربط دومين خاص بيا؟',
-      a: 'أيوه، في كل الباقات. ولو مش عايز دلوقتي، متجرك بيشتغل على لينك مجاني yourname.ebda.app.',
+      a: `أيوه، في كل الباقات. ولو مش عايز دلوقتي، متجرك بيشتغل على لينك مجاني ${FREE_STORE_HOST}.`,
     },
     {
-      q: 'البحث بيفهم العامية المصرية والفرانكو؟',
-      a: 'أيوه. العميل يكتب "gazma" أو "كوتشي" أو بالإنجليزي، والبحث بيفهم أشكال الحروف، وكل منتج بياخد كلمات بحث بالذكاء الاصطناعي تقدر تعدّلها.',
+      q: 'البحث بيفهم العامية المصرية؟',
+      a: 'أيوه. العميل يكتب "كوتشي" أو "جزمة" أو بالإنجليزي، والبحث بيفهم أشكال الحروف، وكل منتج بياخد كلمات بحث بالذكاء الاصطناعي تقدر تعدّلها.',
     },
     {
       q: 'فيه استرجاع للسلات المتروكة؟',
       needs: 'cart',
-      a: 'أيوه، في باقتَي النمو والأعمال. المتجر بيفكّر العميل على خطوات بالإيميل (لو وافق وهو بيدفع، حتى كزائر)، وبإشعار. والـSMS في باقة الأعمال، بحساب SMS خاص بيك، ولو العميل وافق عليها.',
+      a: 'أيوه، في باقتَي النمو والأعمال. المتجر بيفكّر العميل على خطوات بالإيميل (لو وافق وهو بيدفع، حتى كزائر)، وبإشعار.',
       aSoon:
-        'أيوه، في باقتَي النمو والأعمال. المتجر بيفكّر العميل على خطوات بإشعار. والـSMS في باقة الأعمال، بحساب SMS خاص بيك، ولو العميل وافق عليها. والتذكير بالإيميل جاي قريبًا.',
+        'أيوه، في باقتَي النمو والأعمال. المتجر بيفكّر العميل على خطوات بإشعار. والتذكير بالإيميل جاي قريبًا.',
     },
     {
       q: 'فيه نقاط ولاء وبرنامج إحالة؟',
@@ -368,9 +326,9 @@ const FAQ_ITEMS: Record<Locale, FeaturesFaqItem[]> = {
     {
       q: 'فيه باركود للطلبات؟',
       needs: 'barcodes',
-      a: 'أيوه. كل طلب ليه باركود في 23 شكل مبتكر، وبوليصة تغليف عليها الباركود وطباعة بالجملة.',
+      a: 'أيوه. كل طلب ليه باركود بأشكال مميزة تختار منها، وبوليصة تغليف عليها الباركود وطباعة بالجملة.',
       aSoon:
-        'جاي قريبًا: باركود لكل طلب في 23 شكل مبتكر، وبوليصة تغليف عليها الباركود وطباعة بالجملة.',
+        'جاي قريبًا: باركود لكل طلب بأشكال مميزة تختار منها، وبوليصة تغليف عليها الباركود وطباعة بالجملة.',
     },
     {
       q: 'أقدر أبيع بالجملة لتجار؟',
@@ -389,7 +347,7 @@ const FAQ_ITEMS: Record<Locale, FeaturesFaqItem[]> = {
     },
     {
       q: 'إيه اللي لسه مش موجود؟',
-      a: 'مفيش متجر تطبيقات، ولا محرر أكواد مخصص، ولا نقطة بيع POS، ولا متجر بعملات متعددة. وفي صفحات المقارنة مع سلة وزد وشوبيفاي هتلاقي التفاصيل.',
+      a: 'مفيش متجر تطبيقات، ولا محرر أكواد مخصص، ولا نقطة بيع POS، ولا متجر بعملات متعددة.',
     },
   ],
   en: [
@@ -399,18 +357,18 @@ const FAQ_ITEMS: Record<Locale, FeaturesFaqItem[]> = {
     },
     {
       q: 'Can I connect my own domain?',
-      a: 'Yes, on every plan. If you would rather wait, your store runs on a free yourname.ebda.app address.',
+      a: `Yes, on every plan. If you would rather wait, your store runs on a free ${FREE_STORE_HOST} address.`,
     },
     {
-      q: 'Does search understand Egyptian Arabic and Franco?',
-      a: 'Yes. A shopper can type "gazma", "كوتشي" or English, search understands letter variants, and every product gets AI search words that you can edit.',
+      q: 'Does search understand Egyptian Arabic?',
+      a: 'Yes. A shopper can type "كوتشي", "جزمة" or English, search understands letter variants, and every product gets AI search words that you can edit.',
     },
     {
       q: 'Does it recover abandoned carts?',
       needs: 'cart',
-      a: 'Yes, on the Growth and Business plans. The store reminds shoppers in steps by email (when they opted in at checkout, guests included), by notification. SMS is on the Business plan, through your own SMS account, when the shopper agreed to it.',
+      a: 'Yes, on the Growth and Business plans. The store reminds shoppers in steps by email (when they opted in at checkout, guests included) and by notification.',
       aSoon:
-        'Yes, on the Growth and Business plans. The store reminds shoppers in steps by notification. SMS is on the Business plan, through your own SMS account, when the shopper agreed to it. Reminder emails are coming soon.',
+        'Yes, on the Growth and Business plans. The store reminds shoppers in steps by notification. Reminder emails are coming soon.',
     },
     {
       q: 'Is there loyalty and a referral programme?',
@@ -433,9 +391,9 @@ const FAQ_ITEMS: Record<Locale, FeaturesFaqItem[]> = {
     {
       q: 'Are there order barcodes?',
       needs: 'barcodes',
-      a: 'Yes. Every order has a barcode in 23 fun shapes, and a packing slip carries it, with bulk printing.',
+      a: 'Yes. Every order has a barcode in a choice of fun shapes, and a packing slip carries it, with bulk printing.',
       aSoon:
-        'Coming soon: a barcode on every order in 23 fun shapes, and a packing slip that carries it, with bulk printing.',
+        'Coming soon: a barcode on every order in a choice of fun shapes, and a packing slip that carries it, with bulk printing.',
     },
     {
       q: 'Can I sell wholesale to businesses?',
@@ -454,7 +412,7 @@ const FAQ_ITEMS: Record<Locale, FeaturesFaqItem[]> = {
     },
     {
       q: 'What is not there yet?',
-      a: 'There is no app marketplace, no custom code editor, no point-of-sale and no multi-currency store. The comparison pages for Zid and Shopify go through the details.',
+      a: 'There is no app marketplace, no custom code editor, no point-of-sale and no multi-currency store.',
     },
   ],
 };
@@ -476,7 +434,6 @@ export const FEATURES_PAGE: Record<
     lead: string;
     planLabel: string;
     faqTitle: string;
-    compareTitle: string;
     cta: string;
     homeTitle: string;
     homeLead: string;
@@ -485,12 +442,11 @@ export const FEATURES_PAGE: Record<
 > = {
   ar: {
     title: 'مميزات ابدأ ستور',
-    desc: 'قوالب ومحرر صفحات، دومين خاص، ذكاء اصطناعي، بحث بالعامية والفرانكو، SEO، استرجاع سلات، نقاط ولاء، تقييمات، تحليلات، ودفع وشحن للسوق المصري. صفر عمولة.',
+    desc: 'قوالب ومحرر صفحات، دومين خاص، ذكاء اصطناعي، بحث بالعامية المصرية، متجر جاهز لجوجل، استرجاع سلات، نقاط ولاء، تقييمات، تحليلات، ودفع وشحن للسوق المصري. صفر عمولة.',
     h1: 'كل اللي ابدأ ستور بيعمله.',
-    lead: 'ده اللي موجود فعلًا النهاردة في ابدأ ستور من ابدأ ستوديو للذكاء الاصطناعي. وكل حاجة لسه مش موجودة مكتوبة بصراحة في صفحات المقارنة.',
+    lead: 'ده اللي موجود فعلًا النهاردة في ابدأ ستور من ابدأ ستوديو للذكاء الاصطناعي. وكل حاجة لسه مش موجودة مكتوبة بصراحة تحت.',
     planLabel: 'متاح في',
     faqTitle: 'أسئلة عن المميزات',
-    compareTitle: 'قارن ابدأ ستور بغيره',
     cta: 'افتح متجرك',
     homeTitle: 'مش متجر بسيط وبس.',
     homeLead:
@@ -501,10 +457,9 @@ export const FEATURES_PAGE: Record<
     title: 'Ebda Store features',
     desc: 'Templates, page builder, custom domain, AI tools, Egyptian Arabic search, SEO, cart recovery, loyalty, reviews, analytics, payments and shipping. 0% commission.',
     h1: 'Everything Ebda Store does.',
-    lead: 'This is what exists in Ebda Store today, from Ebda AI Studio. What is not there yet is listed honestly on the comparison pages.',
+    lead: 'This is what exists in Ebda Store today, from Ebda AI Studio. What is not there yet is listed honestly below.',
     planLabel: 'Available on',
     faqTitle: 'Questions about features',
-    compareTitle: 'Compare Ebda Store',
     cta: 'Open your store',
     homeTitle: 'More than a simple store.',
     homeLead:

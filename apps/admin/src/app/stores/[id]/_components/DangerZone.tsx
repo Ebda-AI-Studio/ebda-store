@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 
@@ -10,6 +11,9 @@ interface DangerZoneProps {
   isChangingStatus: boolean;
   onRequestSuspend: () => void;
   onActivate: () => void;
+  /** Why the last suspend / activate was refused. */
+  error?: { code?: string; message: string } | null;
+  storeId?: string;
 }
 
 // Visually distinct red-bordered card. Rendered only for super_admin
@@ -20,6 +24,8 @@ export function DangerZone({
   isChangingStatus,
   onRequestSuspend,
   onActivate,
+  error = null,
+  storeId,
 }: DangerZoneProps) {
   const t = useT('stores.dashboard.dangerZone');
   const tq = useT('stores.dashboard.quickActions');
@@ -38,6 +44,19 @@ export function DangerZone({
             <p className="mt-1 text-sm text-muted-foreground">
               {status === 'active' ? tq('suspendDescription') : tq('activateDescription')}
             </p>
+            {error && (
+              <div role="alert" className="mt-2 text-sm text-destructive-ink">
+                <p>{error.message}</p>
+                {error.code === 'DELIVERY_PRICE_REQUIRED' && (
+                  <Link
+                    href={`/stores/${storeId}/shipping`}
+                    className="inline-flex min-h-11 items-center font-medium underline"
+                  >
+                    {tq('openDelivery')}
+                  </Link>
+                )}
+              </div>
+            )}
           </div>
           <div className="shrink-0">
             <Button

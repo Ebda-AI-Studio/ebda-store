@@ -39,11 +39,11 @@ export function StoreNotOperationalNotice() {
       setOpen(true);
       const storeId = storeIdFromPath();
       if (!storeId) return;
-      void apiGetQuiet<{ kind: 'policy' | 'billing' }>(`/api/v1/stores/${storeId}/suspension`).then(
-        res => {
-          if (res.data) setTarget({ kind: res.data.kind, storeId });
-        }
-      );
+      void apiGetQuiet<{ suspended: boolean; kind?: 'policy' | 'billing' }>(
+        `/api/v1/stores/${storeId}/suspension`
+      ).then(res => {
+        if (res.data?.suspended && res.data.kind) setTarget({ kind: res.data.kind, storeId });
+      });
     };
     window.addEventListener(STORE_NOT_OPERATIONAL_EVENT, on);
     return () => window.removeEventListener(STORE_NOT_OPERATIONAL_EVENT, on);

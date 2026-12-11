@@ -11,6 +11,7 @@ import { auditLog } from '../middleware/security';
 import { PaymentService } from '../services/payment.service';
 import { getAuthUser } from '../utils/store-helpers';
 import { paymentSettingsRouteContext } from '../middleware/tenant-context';
+import { providerTurnedOff, refuseUnconfirmedEnable } from '../lib/provider-confirm-gate';
 
 import { REGION, PAYMENT_PROVIDER_CODES, getProviderEntry } from '@ebda/shared';
 import { AppError } from '../middleware/error-handler';
@@ -27,8 +28,13 @@ import {
 } from '../services/payment-providers/provider-connection.service';
 import {
   applyStorePaymentConfigUpdate,
+  forcePaymentOff,
   normalizeProviderSettings,
 } from '../services/store-payment-config.service';
+import {
+  assertProviderMayTurnOn,
+  enableWithBlockCheck,
+} from '../services/provider-activation.service';
 
 // Re-exported: the settings normaliser moved to the service the assistant tools share (tests and callers keep this import path).
 export { normalizeProviderSettings };
@@ -329,6 +335,7 @@ router.post(
       refuseLegacyGatewayCredentials(data.provider, req.body ?? {});
       // A gateway created enabled has no tested credentials yet: the gate refuses it.
       if (data.isEnabled) {
+        await assertProviderMayTurnOn(storeId, data.provider);
         assertEnableAllowed({
           provider: data.provider,
           testMode: data.testMode,
@@ -500,6 +507,10 @@ router.put(
       }
 
       refuseLegacyGatewayCredentials(provider, req.body ?? {});
+      // The confirm rule on this route's off -> on transition (the enable test gate runs inside the shared writer).
+      if (data.isEnabled === true && !existing.isEnabled) {
+        refuseUnconfirmedEnable(getAuthUser(req).role, provider);
+      }
       const config = await applyStorePaymentConfigUpdate(
         storeId,
         provider,
@@ -683,19 +694,39 @@ router.post(
       // successful Test connection of the credentials stored now (PROVIDERS-2 + plan 4.2/5).
       if (enabled === true) {
         assertEnableAllowed(existing);
+        // Checkout-visible: a merchant turns a provider ON through /provider-activation/.../activate (confirm step).
+        refuseUnconfirmedEnable(user.role, provider);
       } else if (enabled !== false) {
         throw new AppError(400, 'VALIDATION_ERROR', '`enabled` must be true or false');
       }
 
-      const config = await (
-        await storeWriter(storeId)
-      ).paymentConfig.update({
-        where: { id: existing.id, storeId },
-        data: {
-          isEnabled: enabled,
-          updatedBy: userId,
-        },
-      });
+      const writeEnabled = async () =>
+        (await storeWriter(storeId)).paymentConfig.update({
+          where: { id: existing.id, storeId },
+          data: {
+            isEnabled: enabled,
+            updatedBy: userId,
+          },
+        });
+      // The block rule lives at the OFF -> ON write (an admin-blocked provider stays off until an admin unblocks it).
+      let config: Awaited<ReturnType<typeof writeEnabled>>;
+      if (enabled === true && !existing.isEnabled) {
+        config = await enableWithBlockCheck(storeId, provider, writeEnabled, () =>
+          forcePaymentOff(storeId, provider)
+        );
+      } else if (enabled === true) {
+        // Read as already ON: this never sets the switch. The write only proceeds while the row is still on; otherwise 409.
+        const touched = await (
+          await storeWriter(storeId)
+        ).paymentConfig.updateMany({
+          where: { id: existing.id, storeId, isEnabled: true },
+          data: { updatedBy: userId },
+        });
+        if (touched.count < 1) throw providerTurnedOff(provider);
+        config = existing;
+      } else {
+        config = await writeEnabled();
+      }
 
       await auditLog({
         action: enabled ? 'store_payment_config.enabled' : 'store_payment_config.disabled',

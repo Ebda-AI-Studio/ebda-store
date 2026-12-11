@@ -27,6 +27,10 @@ import {
 
 const ADMIN = join(__dirname, '../../apps/admin');
 const css = readFileSync(join(ADMIN, 'src/styles/globals.css'), 'utf8');
+const vendoredTokens = readFileSync(
+  join(__dirname, '../../packages/shared/src/foundation/tokens.css'),
+  'utf8'
+);
 const layout = readFileSync(join(ADMIN, 'src/app/layout.tsx'), 'utf8');
 const req = createRequire(import.meta.url);
 const tw = req('tailwindcss/defaultTheme') as { fontSize: Record<string, [string, unknown]> };
@@ -71,12 +75,26 @@ describe('admin consumes the foundation tokens', () => {
       expect(t.px, name).toBe(fdn.px);
       expect(t.leading, name).toEqual(fdn.leading);
       const cls = t.cls.replace('text-', '');
-      expect(parseFloat(tw.fontSize[cls]![0]) * 16, `tailwind ${t.cls}`).toBe(fdn.px);
+      const cfg = req('../../apps/admin/tailwind.config.js') as {
+        theme: { extend: { fontSize?: Record<string, [string, unknown]> } };
+      };
+      const fluid = cfg.theme.extend.fontSize?.[cls];
+      let px: number;
+      if (fluid) {
+        // FLUID-SIZING-1: the admin size is a foundation fluid token whose minimum (rem) is the foundation px size.
+        const name = /var\((--ebda-fluid-text-[a-z-]+)\)/.exec(fluid[0])![1]!;
+        const v = new RegExp(`${name}:\\s*([^;]+);`).exec(vendoredTokens)![1]!;
+        const min = /^clamp\(\s*([\d.]+)rem/.exec(v)?.[1] ?? /^([\d.]+)rem/.exec(v)![1]!;
+        px = parseFloat(min) * 16;
+      } else px = parseFloat(tw.fontSize[cls]![0]) * 16;
+      expect(px, `tailwind ${t.cls}`).toBe(fdn.px);
       const m = css.match(
-        new RegExp(`\\[dir='rtl'\\] \\.${t.cls} \\{\\s*line-height: ([\\d.]+)rem;`)
+        new RegExp(`\\[dir='rtl'\\] \\.${t.cls} \\{\\s*line-height: ([\\d.]+)(rem)?;`)
       );
       expect(m, `rtl leading for ${t.cls}`).not.toBeNull();
-      expect(parseFloat(m![1]!) * 16, `rtl leading ${t.cls}`).toBe(fdn.leading[1]);
+      // rem value (xs) or a unitless ratio of the size (sm..3xl): both equal the foundation Arabic leading at the minimum size
+      const lead = m![2] ? parseFloat(m![1]!) * 16 : parseFloat(m![1]!) * fdn.px;
+      expect(Math.abs(lead - fdn.leading[1]), `rtl leading ${t.cls}`).toBeLessThan(0.15);
     }
   });
 
@@ -87,7 +105,7 @@ describe('admin consumes the foundation tokens', () => {
       Number(from.match(new RegExp(`(?:^| )${cls}-(\\d+)(?= |$)`))![1]) * 4;
     expect(px('min-h', navItemClasses({ kind: 'sidebar', active: false }))).toBe(NAV.sidebar);
     expect(
-      px('min-h', navItemClasses({ kind: 'tab', active: false }).replace('md:min-h-10', ''))
+      px('min-h', navItemClasses({ kind: 'tab', active: false }).replace('md:min-h-11', ''))
     ).toBe(NAV.tabPhone);
     expect(navItemClasses({ kind: 'tab', active: false })).toContain(`md:min-h-${NAV.tab / 4}`);
     expect(px('min-h', navItemClasses({ kind: 'rail', active: false }))).toBe(NAV.rail);
@@ -120,10 +138,11 @@ describe('admin consumes the foundation tokens', () => {
 });
 
 describe('shared field classes', () => {
-  it('FIELD_CLASSES sit on the control scale: 44 on phones, 40 from sm, control radius, 16px text on phones', async () => {
+  it('FIELD_CLASSES sit on the control scale: 44 at every width, control radius, 16px text on phones', async () => {
     const { FIELD_CLASSES } = await import('../../apps/admin/src/components/ui/tokens');
     expect(FIELD_CLASSES).toContain(`h-${CONTROL.mdPhone / 4}`);
-    expect(FIELD_CLASSES).toContain(`sm:h-${CONTROL.md / 4}`);
+    expect(CONTROL.md).toBe(CONTROL.mdPhone); // foundation v0.4.6: no desktop shrink
+    expect(FIELD_CLASSES).not.toMatch(/\bsm:h-\d+/);
     expect(FIELD_CLASSES).toContain('rounded-md');
     expect(FIELD_CLASSES).toContain('text-base');
   });

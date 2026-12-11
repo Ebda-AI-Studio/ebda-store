@@ -65,7 +65,7 @@ const at = (w: number) => rules.filter(r => w >= r.min && w <= r.max);
 
 describe('marketing: the Menu start button display never depends on stylesheet order', () => {
   it('finds the rules it guards', () => {
-    expect(rules.length).toBeGreaterThanOrEqual(2);
+    expect(rules.length).toBeGreaterThanOrEqual(1);
   });
 
   it('no two display rules for .menu-start overlap at any width', () => {
@@ -76,10 +76,9 @@ describe('marketing: the Menu start button display never depends on stylesheet o
       ).toHaveLength(1);
   });
 
-  it('it is a flex button in the Menu up to 799px and hidden from 800px', () => {
-    for (const w of [320, 360, 390, 440, 520, 680, 799])
-      expect(at(w)[0].display, `${w}px`).toBe('flex');
-    for (const w of [800, 1200, 1480]) expect(at(w)[0].display, `${w}px`).toBe('none');
+  it('the Menu carries no second copy of the CTA: hidden at every width (MKT-1130-NAV-2, the gold CTA is in the bar)', () => {
+    for (const w of [320, 360, 390, 440, 520, 680, 799, 800, 1200, 1480])
+      expect(at(w)[0].display, `${w}px`).toBe('none');
   });
 
   it('the button is an <a>, so no rule may make it a list row', () => {

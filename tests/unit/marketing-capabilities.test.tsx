@@ -14,9 +14,11 @@ import { jsonLd, brandLine } from '../../apps/marketing/src/lib/seo';
 import { ComparePage } from '../../apps/marketing/src/components/ComparePage';
 import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
 import { Home } from '../../apps/marketing/src/components/Home';
+import { withHost } from '../../apps/marketing/src/components/Capabilities';
 import {
   CAPABILITIES,
   CAPABILITY_IDS,
+  FREE_STORE_HOST,
   featuresFaq,
 } from '../../apps/marketing/src/lib/capabilities';
 import {
@@ -55,7 +57,7 @@ const routeFile = (locale: 'ar' | 'en', page: string) =>
 
 describe('every /features and /compare page exists in ar + en', () => {
   for (const locale of LOCALES) {
-    for (const page of ['features', ...COMPARE_SLUGS.map(s => `compare/${s}`)]) {
+    for (const page of ['features', 'compare', ...COMPARE_SLUGS.map(s => `compare/${s}`)]) {
       it(`${locale} ${page}: route file, sitemap entry, hreflang`, () => {
         expect(existsSync(routeFile(locale, page))).toBe(true);
         const url = `https://ebda.app${pagePath(locale, page as never)}/`.replace('//', '//');
@@ -77,8 +79,8 @@ describe('/features', () => {
       for (const id of CAPABILITY_IDS) expect(html).toContain(`data-capability="${id}"`);
       expect(html.match(/<h1/g)).toHaveLength(1);
       for (const f of featuresFaq(locale)) expect(html).toContain(f.q);
-      for (const s of COMPARE_SLUGS)
-        expect(html).toContain(`href="${pagePath(locale, `compare/${s}` as never)}"`);
+      // COMPARE-OFF-MAIN-1: one quiet link to the hub, not six links to the comparisons
+      expect(html).toContain(`href="${pagePath(locale, 'compare' as never)}"`);
       expect(html).not.toMatch(BAD);
     });
     it(`${locale}: JSON-LD has a FAQPage with the features FAQ`, () => {
@@ -88,10 +90,10 @@ describe('/features', () => {
       expect(faq.mainEntity).toHaveLength(featuresFaq(locale).length);
     });
   }
-  it('home shows the capabilities section in both locales and links to /features', () => {
+  it('home folds the capabilities line into the features section and links to /features', () => {
     for (const locale of LOCALES) {
       const html = renderToStaticMarkup(<Home locale={locale} />);
-      expect(html).toMatch(/<section id="capabilities"/);
+      expect(html).toMatch(/<section id="features"/);
       expect(html).toContain(`href="${pagePath(locale, 'features')}"`);
     }
   });
@@ -172,7 +174,7 @@ describe('sourced compare pages (Wuilt, YouCan, EasyOrders, ExpandCart)', () => 
   it('COMPARE-1 (2 November 2026): corrected figures, EGP for ExpandCart, nothing unverifiable for EasyOrders', () => {
     const yc = COMPARE.youcan.cells;
     expect(yc.currency.text.en).toContain('Premium $149');
-    expect(yc.currency.text.en).toContain('Unlimited plan (up to 5 stores) at $229');
+    expect(yc.currency.text.en).toContain('Unlimited plan (up to 3 stores) at $229');
     expect(yc.currency.text.en).not.toContain('$187');
     expect(yc.commission.text.en).toContain('$0 in transaction fees');
     expect(yc.commission.text.en).toContain('pay-as-you-go');
@@ -194,11 +196,11 @@ describe('sourced compare pages (Wuilt, YouCan, EasyOrders, ExpandCart)', () => 
 describe('llms.txt and llms-full.txt', () => {
   const llms = pub('llms.txt');
   const full = pub('llms-full.txt');
-  it('llms.txt links every features and compare page in both locales and llms-full.txt', () => {
+  it('llms.txt links features and the compare hub in both locales, and llms-full.txt', () => {
     for (const locale of LOCALES) {
       expect(llms).toContain(`https://ebda.app${pagePath(locale, 'features')}/`);
-      for (const s of COMPARE_SLUGS)
-        expect(llms).toContain(`https://ebda.app${pagePath(locale, `compare/${s}` as never)}/`);
+      // the hub, not each comparison (COMPARE-OFF-MAIN-1); llms-full.txt carries the comparisons
+      expect(llms).toContain(`https://ebda.app${pagePath(locale, 'compare' as never)}/`);
     }
     expect(llms).toContain('https://ebda.app/llms-full.txt');
     expect(llms).toMatch(/^# Ebda AI Studio/);
@@ -218,15 +220,40 @@ describe('brand disambiguation', () => {
   it('brandLine is the one agreed string', () => {
     expect(brandLine()).toBe('Ebda Store — ابدأ ستور, by Ebda AI Studio (ebda.app)');
   });
-  it('JSON-LD names Ebda Store with Ebda AI Studio as parent, url ebda.app', () => {
+  it('JSON-LD names Ebda Store as a Brand of the one studio Organization (MKT-1130-SCHEMA-1)', () => {
     for (const locale of LOCALES) {
       const g = jsonLd(locale)['@graph'] as {
         '@type': string;
+        '@id'?: string;
         name?: string;
-        parentOrganization?: unknown;
+        brand?: { '@id': string };
       }[];
-      const brand = g.find(n => n.name === 'Ebda Store' && n['@type'] === 'Organization');
-      expect(brand?.parentOrganization).toBeTruthy();
+      const brand = g.find(n => n.name === 'Ebda Store' && n['@type'] === 'Brand');
+      expect(brand?.['@id']).toBeTruthy();
+      const orgs = g.filter(n => n['@type'] === 'Organization');
+      expect(orgs).toHaveLength(1);
+      expect(orgs[0]!.brand?.['@id']).toBe(brand!['@id']);
     }
+  });
+});
+
+describe('withHost isolates the free store address without a regular expression', () => {
+  const html = (text: string) => renderToStaticMarkup(<>{withHost(text)}</>);
+  const bdi = `<bdi dir="ltr">${FREE_STORE_HOST}</bdi>`;
+
+  it('leaves text without the address alone', () => {
+    expect(html('no address here')).toBe('no address here');
+  });
+  it('wraps one address, also at the start or the end', () => {
+    expect(html(`see ${FREE_STORE_HOST} now`)).toBe(`see ${bdi} now`);
+    expect(html(`${FREE_STORE_HOST} now`)).toBe(`${bdi} now`);
+    expect(html(`see ${FREE_STORE_HOST}`)).toBe(`see ${bdi}`);
+  });
+  it('wraps two addresses', () => {
+    expect(html(`${FREE_STORE_HOST} or ${FREE_STORE_HOST}`)).toBe(`${bdi} or ${bdi}`);
+  });
+  it('does not treat the dot as a wildcard', () => {
+    const lookalike = FREE_STORE_HOST.replace('.', 'x');
+    expect(html(`a ${lookalike} b`)).toBe(`a ${lookalike} b`);
   });
 });

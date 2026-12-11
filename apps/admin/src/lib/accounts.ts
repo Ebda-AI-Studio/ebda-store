@@ -32,7 +32,12 @@ type Envelope<T> = { success?: boolean; data?: T; error?: { code?: string; messa
 
 export async function accountsFetch<T>(
   path: string,
-  init: { method?: 'GET' | 'POST'; json?: unknown; bearer?: string } = {}
+  init: {
+    method?: 'GET' | 'POST';
+    json?: unknown;
+    bearer?: string;
+    signal?: AbortSignal;
+  } = {}
 ): Promise<T> {
   const res = await fetch(`${accountsUrl()}${path}`, {
     method: init.method ?? (init.json !== undefined ? 'POST' : 'GET'),
@@ -42,6 +47,7 @@ export async function accountsFetch<T>(
       ...(init.bearer ? { Authorization: `Bearer ${init.bearer}` } : {}),
     },
     body: init.json !== undefined ? JSON.stringify(init.json) : undefined,
+    signal: init.signal,
   });
   let body: Envelope<T> = {};
   try {
@@ -76,31 +82,69 @@ export type LoginResult =
   /** A platform admin with a passkey signing in by password alone: the server created NO session. */
   | { secondFactorRequired: true; mfaRequired?: false };
 
-export const accountsLogin = (email: string, password: string): Promise<LoginResult> =>
-  accountsFetch('/login', { json: { email, password, aud: 'store' } });
+export const accountsLogin = (
+  email: string,
+  password: string,
+  signal: AbortSignal
+): Promise<LoginResult> =>
+  accountsFetch('/login', { json: { email, password, aud: 'store' }, signal });
+
+/**
+ * E-mail sign-in code (canon decision 46). The request is blind: the same 202 whether or not the address is a merchant owner.
+ * Verify answers exactly like password sign-in: a session, or an MFA challenge when the account has an authenticator.
+ */
+export const accountsLoginCodeRequest = (email: string): Promise<unknown> =>
+  accountsFetch('/login/code/request', { json: { email, aud: 'store' } });
+
+export const accountsLoginCodeVerify = (
+  email: string,
+  code: string,
+  signal: AbortSignal
+): Promise<LoginResult> =>
+  accountsFetch('/login/code/verify', {
+    json: { email, code: code.trim(), aud: 'store' },
+    signal,
+  });
 
 /** A 6 digit value is a TOTP code, anything else is treated as a backup code. */
-export const accountsLoginMfa = (challenge: string, value: string): Promise<AccessGrant> =>
+export const accountsLoginMfa = (
+  challenge: string,
+  value: string,
+  signal: AbortSignal
+): Promise<AccessGrant> =>
   accountsFetch('/login/mfa', {
     json: /^\d{6}$/.test(value.trim())
       ? { challenge, code: value.trim() }
       : { challenge, backupCode: value.trim() },
+    signal,
   });
 
 /** A fresh Store access token for the current accounts session, or throws AccountsError(401 NO_SESSION) when signed out. */
-export const accountsToken = (): Promise<AccessGrant> => accountsFetch('/token?aud=store');
+export const accountsToken = (signal: AbortSignal): Promise<AccessGrant> =>
+  accountsFetch('/token?aud=store', { signal });
 
-export const accountsLogout = (bearer?: string): Promise<unknown> =>
-  accountsFetch('/logout', { json: {}, bearer });
+export const accountsLogout = (bearer?: string, signal?: AbortSignal): Promise<unknown> =>
+  accountsFetch('/logout', { json: {}, bearer, signal });
+
+/**
+ * Revoke the session the given bearer belongs to (accounts POST /revoke with no sid = that bearer's own session). Used only to
+ * discard a sign-in that turned out to be for a different account than the one on screen; never for the current session.
+ */
+export const accountsRevokeOwnSession = (bearer: string): Promise<unknown> =>
+  accountsFetch('/revoke', { json: {}, bearer });
 
 /** Exchange an access token for the Store API cookie; resolves to the Store profile and the token's expiry. */
-export async function establishApiSession<U = unknown>(accessToken: string): Promise<U> {
+export async function establishApiSession<U = unknown>(
+  accessToken: string,
+  signal: AbortSignal
+): Promise<U> {
   const res = await fetch(
     `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/auth/session`,
     {
       method: 'POST',
       credentials: 'include',
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal,
     }
   );
   if (res.status === 429)

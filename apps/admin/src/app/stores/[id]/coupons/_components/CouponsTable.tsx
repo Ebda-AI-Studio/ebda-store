@@ -15,6 +15,9 @@ interface CouponsTableProps {
   onDelete: (couponId: string) => void;
   onToggleActive: (couponId: string) => void;
   onCreateFirst: () => void;
+  /** A search or a status is set: an empty list means "nothing matches", not "no coupons yet". */
+  filtered: boolean;
+  onClearFilters: () => void;
 }
 
 interface CouponStatus {
@@ -65,6 +68,8 @@ export function CouponsTable({
   onDelete,
   onToggleActive,
   onCreateFirst,
+  filtered,
+  onClearFilters,
 }: CouponsTableProps) {
   const tTable = useT('coupons.table');
   const tStatus = useT('coupons.status');
@@ -174,7 +179,15 @@ export function CouponsTable({
     },
   ];
 
-  const emptyState = (
+  const emptyState = filtered ? (
+    <EmptyState
+      card
+      icon="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+      title={tEmpty('noMatchTitle')}
+      description={tEmpty('noMatchDescription')}
+      action={{ label: tEmpty('showAll'), onClick: onClearFilters }}
+    />
+  ) : (
     <EmptyState
       card
       icon="M15 5v2m0 4v2m0 4v2M5 5a2 2 0 00-2 2v3a2 2 0 110 4v3a2 2 0 002 2h14a2 2 0 002-2v-3a2 2 0 110-4V7a2 2 0 00-2-2H5z"

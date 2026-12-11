@@ -19,7 +19,8 @@ export interface AnswerEngineTrendPoint {
   weekStart: string;
   totalChecks: number;
   citedCount: number;
-  citedRate: number;
+  /** `null` for a week with no checks. */
+  citedRate: number | null;
 }
 
 export interface AnswerEngineSummaryPrompt {
@@ -67,8 +68,9 @@ export interface GscTrendPoint {
   date: string;
   impressions: number;
   clicks: number;
-  ctr: number;
-  position: number;
+  /** `null` when the day had no impressions. */
+  ctr: number | null;
+  position: number | null;
 }
 
 export interface GscTopQuery {
@@ -80,8 +82,9 @@ export interface GscTopQuery {
 export interface GscDashboardTotals {
   impressions: number;
   clicks: number;
-  ctr: number;
-  avgPosition: number;
+  /** `null` with no impressions: unknown, not 0%. */
+  ctr: number | null;
+  avgPosition: number | null;
 }
 
 export interface GscDashboard {
@@ -96,11 +99,13 @@ export interface GscDashboard {
 }
 
 /**
- * Average position, or an em dash when there is NO data. A position is 1 or more, so 0 (what the API reports for zero impressions) is
+ * Average position, or an em dash when there is NO data. `null` (no impressions, so no position at all) is unknown, and so is 0
+ * (an older payload) or a non-finite value. A position is 1 or more, so 0 (what the API reports for zero impressions) is
  * "unknown", never "position 0.0" (live: the Search Console card showed 0.0 with 0 impressions). `impressions` is optional: pass it
  * wherever it is known, a zero count also means no data.
  */
-export function formatPosition(position: number, impressions?: number): string {
-  if (impressions === 0 || !Number.isFinite(position) || position <= 0) return '\u2014';
+export function formatPosition(position: number | null, impressions?: number): string {
+  if (position === null || impressions === 0 || !Number.isFinite(position) || position <= 0)
+    return '—';
   return position.toFixed(1);
 }

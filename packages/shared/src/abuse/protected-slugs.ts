@@ -43,6 +43,7 @@ export const PROTECTED_BRAND_NAMES: readonly string[] = [
   'accept-paymob',
   'fawry',
   'fawrypay',
+  'kashier',
   'geidea',
   'instapay',
   'vodafone-cash',

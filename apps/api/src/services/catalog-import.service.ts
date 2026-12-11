@@ -31,6 +31,7 @@ import {
 } from '../lib/catalogue/page-ledger';
 import { StorageService } from './storage.service';
 import { ProductService } from './product.service';
+import { heldByImportCurrency } from '../lib/import-currency-hold';
 import { BulkService, createVariantsForProductTx, type VariantImportRow } from './bulk.service';
 
 const RETENTION_DAYS = 30;
@@ -907,13 +908,25 @@ export async function publishItems(storeId: string, jobId: string, itemIds: stri
       if (p.images.length === 0) warnings.push({ itemId: id, code: 'NO_IMAGE' });
     }
   }
+  let published = 0;
   if (ok.length) {
-    await BulkService.bulkUpdateStatus(
+    // a product of an unconfirmed foreign-currency import is refused by name, the rest go live
+    const held = await heldByImportCurrency(
       storeId,
-      ok.map(o => o.productId),
-      'active'
+      ok.map(o => o.productId)
     );
+    for (const o of ok.filter(o => held.has(o.productId)))
+      refused.push({ itemId: o.itemId, code: 'IMPORT_PRICES_NOT_CONFIRMED' });
+    const go = ok.filter(o => !held.has(o.productId));
+    if (go.length) {
+      const r = await BulkService.bulkUpdateStatus(
+        storeId,
+        go.map(o => o.productId),
+        'active'
+      );
+      published = r.updated;
+    }
     await invalidateStoreProductCaches(storeId);
   }
-  return { published: ok.length, refused, warnings };
+  return { published, refused, warnings };
 }

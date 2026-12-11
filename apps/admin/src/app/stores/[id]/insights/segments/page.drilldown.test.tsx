@@ -25,7 +25,10 @@ vi.mock('next/link', () => ({
 vi.mock('@/components/AdminLayout', () => ({
   AdminLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
-vi.mock('@/lib/api', () => ({ apiGet: h.apiGet }));
+vi.mock('@/lib/api', () => ({
+  apiGet: h.apiGet,
+  apiGetQuiet: async () => ({ data: { narration: null }, error: null }),
+}));
 
 import SegmentsPage from './page';
 

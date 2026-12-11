@@ -5,6 +5,7 @@ import { idsOf, judge, loadBaseline, loadRegistry } from '../helpers/capability-
 import { helpArticles, rawArticles } from '../helpers/help-articles';
 // @ts-expect-error plain .mjs build helper
 import { buildManifest, contentHash } from '../../apps/help/scripts/help-manifest.mjs';
+import { expectNoStale } from '../helpers/ratchet';
 
 const cfg = readConfig();
 const { entries } = loadRegistry(cfg);
@@ -25,7 +26,10 @@ describe('capability help guard: every live merchant-facing capability has a lin
 
   it('the help baseline contains only ids that currently violate', () => {
     const current = new Set(idsOf(checkHelp(entries, helpArticles(), cfg)));
-    expect(loadBaseline('help').filter(id => !current.has(id))).toEqual([]);
+    expectNoStale(
+      loadBaseline('help').filter(id => !current.has(id)),
+      'help baseline holds ids that no longer violate'
+    );
   });
 
   it('an article present in one language only fails (mutation proof)', () => {

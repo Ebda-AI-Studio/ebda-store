@@ -1,4 +1,5 @@
 import { normalizePhoneForStorage } from '../../../shared/src/region';
+import { SAME_CONTACT, sameContactParams } from './checkout';
 import { MoneyError, type SyncSql } from './sync-sql';
 import { freshOrderNumber } from './order-number';
 import { issueSaleDocument } from './fiscal';
@@ -11,6 +12,7 @@ import {
   matchesTargeting,
   resolveCustomerContext,
 } from './promotions';
+import { recordDiscountSplit } from './order-discount';
 import { calculateShipping } from './shipping';
 import { computeOrderAmounts, frozenTaxInvoiceFields, resolveActiveTaxRate } from './tax';
 
@@ -199,20 +201,47 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
     // ---- shipping: computed, never fatal; a negotiated fee replaces it ----------------------------------------------
     const addr = input.shippingAddress;
     const area = str(addr.area) || str(addr.city);
+    // Ruling T01-SHIP-1: a failed lookup (a corrupt zone row, an over-long area) is refused, never booked as free delivery. A
+    // negotiated `shippingOverride` does not need the lookup. A lookup that simply matched nothing (no rates configured, a free
+    // threshold) is a normal answer of 0, not a failure.
     let shipping = 0;
-    try {
-      const q = calculateShipping(db, storeId, area, subtotal, str(addr.governorate) || undefined);
-      shipping = q.freeShipping ? 0 : q.shippingCost;
-    } catch {
-      shipping = 0;
+    let deliveryUnset = false; // kept on the order: no price was found and the merchant typed none
+    if (typeof input.shippingOverride === 'number') {
+      shipping = input.shippingOverride;
+    } else {
+      try {
+        const q = calculateShipping(
+          db,
+          storeId,
+          area,
+          subtotal,
+          str(addr.governorate) || undefined
+        );
+        shipping = q.freeShipping ? 0 : q.shippingCost;
+        deliveryUnset = !q.matched;
+      } catch (err) {
+        console.error(
+          JSON.stringify({
+            level: 'error',
+            msg: '[T01-SHIP-1] shipping lookup failed on an admin order; refused, not booked as free delivery',
+            storeId,
+            code: (err as { code?: string } | null)?.code ?? 'UNKNOWN',
+          })
+        );
+        throw new MoneyError(
+          'SHIPPING_UNAVAILABLE',
+          'delivery could not be calculated; the order was not created',
+          503
+        );
+      }
     }
-    if (typeof input.shippingOverride === 'number') shipping = input.shippingOverride;
 
     // ---- coupon: its rules are enforced unless a permitted override says otherwise (Ruling M-OVR-1) ----------------
     const override = !!input.couponCode && input.overrideCouponRules === true;
     const violations: string[] = [];
     let couponDiscount = 0;
     let couponCode: string | null = null;
+    let couponDiscountId: string | null = null;
     let coupon: Record<string, unknown> | undefined;
     if (input.couponCode) {
       coupon = db.all(
@@ -254,8 +283,10 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
       if (!targeting.eligible) violations.push('COUPON_NOT_ELIGIBLE');
       if (violations.length > 0 && !override)
         throw new MoneyError(violations[0], violations[0], 400);
-      if (freeShip) shipping = 0;
-      else
+      if (freeShip) {
+        shipping = 0;
+        deliveryUnset = false;
+      } else
         couponDiscount = couponCartDiscount(
           {
             ...t,
@@ -267,6 +298,7 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
           { override, overrideBase: priced.couponBasisSubtotal }
         ).discount;
       couponCode = coupon.code as string;
+      couponDiscountId = coupon.id as string;
 
       // per-customer limit (identity: the customer, else the guest's phone / e-mail)
       const perUser = (coupon.usage_limit_per_user as number | null) || 0;
@@ -284,12 +316,10 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
             );
           violations.push('COUPON_NEEDS_CONTACT');
         } else {
-          const where = input.customerId
-            ? 'customer_id = ?'
-            : `((? IS NOT NULL AND json_extract(shipping_address, '$.phone') = ?) OR (? IS NOT NULL AND lower(json_extract(shipping_address, '$.email')) = ?))`;
+          const where = input.customerId ? 'customer_id = ?' : SAME_CONTACT;
           const params = input.customerId
             ? [input.customerId]
-            : [who.phone, who.phone, who.email, who.email];
+            : sameContactParams(who.phone, who.email);
           const used = db.all(
             `SELECT count(*) AS n FROM orders WHERE store_id = ? AND deleted_at IS NULL AND ${LIVE} AND coupon_code = ? AND ${where}`,
             [storeId, coupon.code, ...params]
@@ -329,8 +359,8 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
     const num = freshOrderNumber(db, now);
     const shippingAddress = withStoredPhone(addr);
     db.run(
-      `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, tax, tax_included_in_price, tax_rate_bps, taxable_amount, seller_tax_registration_number, seller_tax_legal_name, price_group_name, shipping, discount, total, currency, coupon_code, notes, shipping_address, billing_address, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'pending', 'unpaid', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, tax, tax_included_in_price, tax_rate_bps, taxable_amount, seller_tax_registration_number, seller_tax_legal_name, price_group_name, shipping, delivery_unset, discount, total, currency, coupon_code, notes, shipping_address, billing_address, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'pending', 'unpaid', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         orderId,
         storeId,
@@ -345,6 +375,7 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
         frozen.sellerTaxLegalName,
         priced.groupPriceApplied ? priced.priceGroupName : null,
         shipping,
+        deliveryUnset ? 1 : 0,
         couponDiscount,
         total,
         input.currency ?? 'EGP',
@@ -402,6 +433,22 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
       );
     // #633: this order took NO stock; the cancel / refund restock reads this and puts back only what was taken
     event(STOCK_NOT_TAKEN_EVENT, { items: notTaken });
+    recordDiscountSplit(db, {
+      storeId,
+      orderId,
+      lines: priced.lines.map((l, i) => ({
+        orderItemId: notTaken[i].orderItemId,
+        productId: l.productId,
+        total: l.resolved.unitMinor * l.qty,
+        base: l.couponEligible,
+        bundle: false,
+      })),
+      primary: couponDiscount,
+      promotionId: null,
+      couponId: couponDiscountId,
+      loyalty: 0,
+      now,
+    });
     if (override && couponCode)
       event(COUPON_OVERRIDE_EVENT, {
         couponCode,

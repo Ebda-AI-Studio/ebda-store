@@ -11,6 +11,7 @@ import { usePinnedLightTheme } from '@/lib/use-pinned-light-theme';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/lib/auth';
 import { maskEmail } from '@/lib/mask-email';
+import { ConfirmHost } from '@/hooks/useConfirm';
 
 /**
  * A signed-in person on a setup/gate page (onboarding with no store yet, a refused invite, verify-email) must never be stuck on the wrong
@@ -23,11 +24,14 @@ function SignedInStrip() {
   return (
     <div
       data-testid="signed-in-strip"
-      className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-muted-foreground"
+      className="flex min-w-0 grow items-center justify-between gap-3 text-xs text-muted-foreground sm:justify-end"
     >
       {user?.email && (
-        <span>
-          {t('signedInAs')} <bdi dir="ltr">{maskEmail(user.email)}</bdi>
+        <span className="min-w-0">
+          {t('signedInAs')}{' '}
+          <bdi dir="ltr" className="inline-block max-w-full truncate align-bottom">
+            {maskEmail(user.email)}
+          </bdi>
         </span>
       )}
       <Button type="button" variant="outline" size="sm" onClick={() => void logout()}>
@@ -54,11 +58,25 @@ export function PublicShell({
   const isAr = useLocale() === 'ar';
   usePinnedLightTheme();
   return (
-    <main id="admin-main-content" className="min-h-dvh bg-background px-4 py-5 sm:px-6">
+    // The docked cookie bar (`#ebda-consent`) publishes its height as --ebda-consent-h (0 once answered): the page keeps that much
+    // room at the bottom, so the bar never sits on a form action or the footer links (same contract as AuthShell). A setup step also
+    // fixes its 56 px button row above the bar on phones (StepFrame, `data-step-footer`): room for that too.
+    <main
+      id="admin-main-content"
+      className="min-h-dvh bg-background px-4 pt-5 pb-[calc(1.25rem+var(--ebda-consent-h,0px))] max-sm:has-[[data-step-footer]]:pb-[calc(4.75rem+env(safe-area-inset-bottom)+var(--ebda-consent-h,0px))] sm:px-6"
+    >
       <DocumentTitle title={title} />
-      <div className="mx-auto flex min-h-[calc(100dvh-2.5rem)] max-w-6xl flex-col">
-        <header className="flex items-center justify-between gap-4 border-b border-border pb-4">
-          <a href={BRAND_MARKETING_URL} aria-label={t('back')} className="flex items-center gap-3">
+      {/* This surface has no AdminLayout, so it hosts the confirm dialog itself: the unsaved-changes warning (Back, links)
+          opens through it, and without a host the first Back press was a dead press. */}
+      <ConfirmHost />
+      <div className="mx-auto flex min-h-[calc(100dvh-2.5rem-var(--ebda-consent-h,0px))] max-w-6xl flex-col">
+        {/* On a phone the brand keeps one line and the account row goes under it. */}
+        <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-border pb-4">
+          <a
+            href={BRAND_MARKETING_URL}
+            aria-label={t('back')}
+            className="flex items-center gap-3 whitespace-nowrap"
+          >
             <Image
               src="/logo-on-light.svg"
               alt={tb('ebdaAlt')}
@@ -82,13 +100,14 @@ export function PublicShell({
             <span aria-hidden="true" className="h-4 w-px bg-border" />
             <span className="text-sm font-semibold">{tb('brandAlt')}</span>
           </a>
-          <div className="flex flex-wrap items-center justify-end gap-3">
+          <div className="flex min-w-0 grow items-center justify-end gap-3">
             <SignedInStrip />
             <AdminLanguageSwitcher />
           </div>
         </header>
-        <div className="grid flex-1 items-center gap-8 py-8 lg:grid-cols-[0.85fr_1.15fr] lg:gap-16">
-          <aside className="mx-auto w-full max-w-xl lg:mx-0">
+        {/* minmax(0, …): a strip that scrolls inside itself (the look tabs) must not stretch the column past the screen. */}
+        <div className="grid flex-1 grid-cols-[minmax(0,1fr)] items-start gap-8 py-8 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-16">
+          <aside className="mx-auto w-full max-w-xl lg:sticky lg:top-8 lg:mx-0">
             <p className="mb-3 text-xs font-medium text-primary-ink">{t('eyebrow')}</p>
             <h2 className="text-3xl font-semibold leading-tight text-foreground sm:text-4xl">
               {t('title')}

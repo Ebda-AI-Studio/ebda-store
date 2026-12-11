@@ -1,5 +1,4 @@
 import { BRAND, BRAND_STORE_APP_URL, BRAND_MARKETING_URL } from '@ebda/shared/brand';
-import { serviceLinesPublished } from './service-lines';
 
 export type Locale = 'ar' | 'en';
 export const LOCALES: readonly Locale[] = ['ar', 'en'] as const;
@@ -21,14 +20,18 @@ export const DEMO_STORES = {
 } as const;
 export type DemoTemplate = keyof typeof DEMO_STORES;
 export const isDemoTemplate = (id: string): id is DemoTemplate => id in DEMO_STORES;
-export const demoLookUrl = (template: DemoTemplate, look: string) =>
-  `https://${DEMO_STORES[template].host}${BRAND.domains.storeSuffix}/?look=${template}.${look}`;
+/**
+ * A demo store's address in the reader's language: shops live in the store zone (BRAND.hosts.storeZone, the ONE setting).
+ * The bare host answers with a redirect to Arabic, so the language is always in the path.
+ */
+export const demoStoreUrl = (template: DemoTemplate, locale: Locale) =>
+  `https://${DEMO_STORES[template].host}.${BRAND.hosts.storeZone}/${locale}`;
+export const demoLookUrl = (template: DemoTemplate, look: string, locale: Locale) =>
+  `${demoStoreUrl(template, locale)}?look=${template}.${look}`;
 export const SECURITY_EMAIL = `security@${BRAND.domains.marketing}`;
 
 /** Home path per locale. Arabic is the default and lives at the root. */
 export const HOME: Record<Locale, string> = { ar: '/', en: '/en' };
-/** The Ebda Store landing (Ruling MKT-HOME-1): `/` is the Ebda AI Studio home, the Store landing lives here, unchanged. */
-export const STORE_HOME: Record<Locale, string> = { ar: '/store', en: '/en/store' };
 
 export const LEGAL_SLUGS = [
   'legal',
@@ -49,6 +52,7 @@ export const LEGAL_EXTRA_SLUGS = [
   'legal/whatsapp-privacy',
   'legal/whatsapp-dpa',
   'refund',
+  'cookies',
 ] as const;
 export type LegalExtraSlug = (typeof LEGAL_EXTRA_SLUGS)[number];
 export const COMPARE_SLUGS = [
@@ -66,23 +70,14 @@ export type ForSlug = (typeof FOR_SLUGS)[number];
 export type ForPage = `for/${ForSlug}`;
 export const FOR_PAGES: readonly ForPage[] = FOR_SLUGS.map(s => `for/${s}` as const);
 export type ComparePage = `compare/${CompareSlug}`;
-/** The Services index and the three service-line pages (Ruling SERVICES-IA-1). They are in SITE_PAGES (so the sitemap) only when published (lib/service-lines.ts). */
-export type ServiceLinePage = `services/${'marketing' | 'design' | 'events'}`;
-export const SERVICE_PAGES: readonly (ServiceLinePage | 'services')[] = [
-  'services',
-  ...BRAND.serviceLines.map(l => `services/${l.id}` as const),
-];
 export type PageSlug =
   | ''
-  | 'services'
-  | ServiceLinePage
-  | 'about'
   | 'contact'
   | 'credits'
   | 'support'
   | 'features'
-  | 'store'
   | 'whatsapp'
+  | 'compare'
   | ComparePage
   | ForPage
   | LegalSlug
@@ -96,13 +91,11 @@ export const COMPARE_PAGES: readonly ComparePage[] = COMPARE_SLUGS.map(
 /** Every public marketing page (same set in both locales). The sitemap is generated from this. */
 export const SITE_PAGES = [
   '',
-  'store',
   'features',
   'whatsapp',
+  'compare',
   ...COMPARE_PAGES,
   ...FOR_PAGES,
-  ...(serviceLinesPublished() ? SERVICE_PAGES : []),
-  'about',
   'contact',
   'credits',
   'support',
@@ -120,18 +113,14 @@ export function pagePath(locale: Locale, page: PageSlug): string {
 export const absoluteUrl = (p: string) =>
   `${SITE_URL}${p === '/' ? '/' : p + '/'}`.replace(/\/\/$/, '/');
 
-/** Section ids, in page order. Ruling MKT-1 (2026-10-14): the hero is rendered by Home itself. Ruling MKT-14
- *  (Ahmad, 2026-10-14; it reversed MKT-1's looks-first order): the story scroll first (the four steps, shown
- *  once, the Dahab look building itself), then the looks to use, the live 3D product page (MKT-2), payments,
- *  features, pricing, FAQ, close. The studio story lives on /about, not on the home page. */
+/** Section ids of the home (the Ebda Store page, Ruling HOME-IS-STORE-1), in page order (approved audit S3, 2026-11-30): hero + fact strip are rendered by
+ *  Home itself, then how it works (the story: the Dahab store assembling in an iPhone, Ruling STORE-IPHONE-1), the templates, everything to sell
+ *  (features + capabilities), the AI band, pricing, FAQ, close. The 3D product page lives on /features only (book audit 2026-12-08, row 13). */
 export const SECTION_ORDER = [
   'story',
   'looks',
-  'model3d',
-  'payments',
   'features',
   'ainative',
-  'capabilities',
   'pricing',
   'faq',
   'start',
@@ -142,14 +131,15 @@ export type SectionId = (typeof SECTION_ORDER)[number];
 export type PageKind = 'studio' | 'store' | 'chat';
 /**
  * Which product a page belongs to (Ruling NAV-PRODUCT-OF-PAGE-1; it replaced MKT-WA-CHROME-1's "everything that is not
- * Chat is Store"). The Store family is an explicit list (the Store landing, /features, /compare/*, /for/*), Chat is its
+ * Chat is Store"). The Store family is an explicit list (the home, which is the Store page, /features, /compare/*, /for/*), Chat is its
  * page and its three documents, and the default is `studio`: a new page is never silently Store.
  */
 export const productOfPage = (page: string): PageKind =>
   page === 'whatsapp' || page.startsWith('legal/whatsapp-')
     ? 'chat'
-    : page === 'store' ||
+    : page === '' ||
         page === 'features' ||
+        page === 'compare' ||
         page.startsWith('compare/') ||
         page.startsWith('for/')
       ? 'store'

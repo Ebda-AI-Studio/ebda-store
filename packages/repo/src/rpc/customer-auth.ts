@@ -35,9 +35,12 @@ const SYNC_OPS = {
   newest: A.newest,
   search: A.search,
   expiredDeleted: A.expiredDeleted,
+  pendingErasures: A.pendingErasures,
+  noteErasureRetry: A.noteErasureRetry,
   exportCustomer: A.exportCustomer,
   importRows: A.importRows,
   exportRowsPage: A.exportRowsPage,
+  origin: A.origin,
 } as const;
 export type AuthOpName =
   | keyof typeof SYNC_OPS

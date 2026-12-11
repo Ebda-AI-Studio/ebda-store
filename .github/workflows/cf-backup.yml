@@ -6,13 +6,17 @@ name: Cloudflare data backup
 # R2 `ebda-media` is copied incrementally (new/changed etag only, encrypted) to media/ (ICEBERG-BK-2). The bucket is in the same
 # Cloudflare account; the off-account copy is the Mac pull scripts/ops/pull-cf-backups.mjs (ICEBERG-BK-3).
 # The legacy Postgres job (db-backup.yml) stays disabled.
+# Ruling BACKUP-WATCH-1: GitHub starts a scheduled run hours late or drops it (12-02: none), so there are eight slots a day. The script
+# copies the databases only when today has no complete set yet or it is 12 hours old; the other slots end after the media check. The
+# alarm for "no new backup" is NOT here (a run that never starts cannot page): apps/status/src/backup-watch.ts reads the bucket itself.
 on:
   schedule:
-    - cron: '17 2 * * *'
+    - cron: '17 2,5,8,11,14,17,20,23 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read # when did the restore drill last pass (noted in cf/drill.json for the status Worker)
 
 concurrency:
   group: ebda-cf-backup
@@ -54,12 +58,15 @@ jobs:
             echo "### WARNING: failure alerts are not configured (TELEGRAM_BOT_TOKEN, TELEGRAM_ALERT_CHAT_ID)" >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Export, compress, encrypt, upload, read back
+        env:
+          BACKUP_ONLY_IF_DUE: ${{ github.event_name == 'schedule' }}
+          DRILL_READ_TOKEN: ${{ github.token }}
         run: node scripts/ops/backup-cf.mjs
 
   notify-failure:
     name: Notify on backup failure
     needs: [backup]
-    if: always() && needs.backup.result == 'failure'
+    if: always() && (needs.backup.result == 'failure' || needs.backup.result == 'cancelled')
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
     timeout-minutes: 2
     # Environment secrets are only visible to a job that names the environment: without this line the alert saw no
