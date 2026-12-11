@@ -82,6 +82,8 @@ import {
   postAmountOnlyRefundJournal,
   postPartialReturnJournal,
   quoteOrderRefund,
+  returnFigures,
+  returnMoney,
   releaseReturn,
   setReturnStatus,
   setReturnTracking,
@@ -106,6 +108,7 @@ import {
   type ImportVariantRow,
 } from './catalog-import';
 import { ensureBarcode, generateMissingBarcodes } from './barcode';
+import { runDoMetric } from './do-metrics';
 import {
   analyticsCashflowOp,
   analyticsCustomersOp,
@@ -141,6 +144,7 @@ import {
   codMarkPaidOp,
   codReceiptRepairOp,
   codReceiptPendingOp,
+  codReceiptPendingListOp,
   codReceiptStaleCountOp,
   r2ReferencesOp,
   usageCountsOp,
@@ -172,6 +176,7 @@ import {
   affiliatePayoutOp,
   trialBalanceOp,
 } from './job-ops';
+import { refundOverchargeSweepOp } from './refund-reconcile';
 import {
   journalExpenseOp,
   journalPoReceiveOp,
@@ -251,8 +256,10 @@ export type MoneyOpName =
   | 'codMarkPaid'
   | 'codReceiptRepair'
   | 'codReceiptPending'
+  | 'codReceiptPendingList'
   | 'codReceiptStaleCount'
   | 'trialBalance'
+  | 'refundOverchargeSweep'
   | 'periodGlCredits'
   | 'accountTotals'
   | 'ciOrderStamp'
@@ -336,6 +343,8 @@ export type MoneyOpName =
   | 'analyticsPeriod'
   | 'analyticsNetRevenue'
   | 'analyticsRefundQuote'
+  | 'analyticsReturnFigures'
+  | 'analyticsReturnMoney'
   | 'analyticsNetRevenueDays'
   | 'analyticsProductDays'
   | 'analyticsSales'
@@ -344,6 +353,7 @@ export type MoneyOpName =
   | 'analyticsCustomers'
   | 'analyticsBuyerIdentities'
   | 'analyticsLowStock'
+  | 'doMetric'
   | 'analyticsStock'
   | 'analyticsCashflow'
   | 'taxReportLines'
@@ -405,8 +415,10 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'codMarkPaid',
   'codReceiptRepair',
   'codReceiptPending',
+  'codReceiptPendingList',
   'codReceiptStaleCount',
   'trialBalance',
+  'refundOverchargeSweep',
   'periodGlCredits',
   'accountTotals',
   'ciOrderStamp',
@@ -490,6 +502,8 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'analyticsPeriod',
   'analyticsNetRevenue',
   'analyticsRefundQuote',
+  'analyticsReturnFigures',
+  'analyticsReturnMoney',
   'analyticsNetRevenueDays',
   'analyticsProductDays',
   'analyticsSales',
@@ -498,6 +512,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'analyticsCustomers',
   'analyticsBuyerIdentities',
   'analyticsLowStock',
+  'doMetric',
   'analyticsStock',
   'analyticsCashflow',
   'taxReportLines',
@@ -528,7 +543,7 @@ const id = (v: unknown, what: string): string =>
 
 type Args = Record<string, unknown>;
 const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknown> = {
-  /** LoyaltyService.earnPointsFromPurchase: `featureEnabled` is the platform `loyalty` flag, resolved by the caller. */
+  /** LoyaltyService.earnPointsFromPurchase: `featureEnabled` is the platform `loyalty` flag, resolved by the caller; the merchant's switch is read in the store. */
   loyaltyEarn: (db, storeId, a) =>
     earnPointsFromPurchase(db, {
       storeId,
@@ -1019,14 +1034,31 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
     const dayStart = Date.parse(`${day}T00:00:00Z`);
     if (!day || Number.isNaN(dayStart)) throw new MoneyError('BAD_ARGS', 'day', 400);
     const maxAgeHours = ms(a.maxAgeHours, 'maxAgeHours');
+    // One counter that throws (a bad row, a schema gap) must not take the others down: each runs alone and a failure is
+    // NAMED in `counterErrors` (the sweep pages on it), never read as "0 found".
+    const counterErrors: string[] = [];
+    const guarded = <T>(name: string, fn: () => T): T | undefined => {
+      try {
+        return fn();
+      } catch {
+        counterErrors.push(name);
+        return undefined;
+      }
+    };
     return {
-      missing: countStaleMissingSaleJournals(db, {
-        storeId,
-        paidBeforeMs: dayStart - maxAgeHours * 3_600_000,
-      }),
-      refundExcess: countRefundJournalExcess(db, storeId),
-      refundMissing: countRefundJournalMissing(db, storeId),
-      refundLoyaltyMissing: countRefundLoyaltyMissing(db, storeId),
+      missing:
+        guarded('missing', () =>
+          countStaleMissingSaleJournals(db, {
+            storeId,
+            paidBeforeMs: dayStart - maxAgeHours * 3_600_000,
+          })
+        ) ?? 0,
+      refundExcess: guarded('refundExcess', () => countRefundJournalExcess(db, storeId)),
+      refundMissing: guarded('refundMissing', () => countRefundJournalMissing(db, storeId)),
+      refundLoyaltyMissing: guarded('refundLoyaltyMissing', () =>
+        countRefundLoyaltyMissing(db, storeId)
+      ),
+      ...(counterErrors.length > 0 ? { counterErrors } : {}),
       countedAt: Date.now(),
     };
   },
@@ -1073,11 +1105,17 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
   paymentEventRecord: (db, storeId, a) => recordPaymentEventOp(db, storeId, a),
   abandonStamp: (db, storeId, a) => abandonStampOp(db, storeId, a),
   trialBalance: (db, storeId) => trialBalanceOp(db, storeId),
+  /** Nightly over-charge reconcile (MONEY-FACT-STORE-1 follow-up): see `refund-reconcile.ts`. */
+  refundOverchargeSweep: (db, storeId, a) =>
+    refundOverchargeSweepOp(db, storeId, Date.now(), {
+      cap: typeof a.cap === 'number' ? a.cap : undefined,
+    }),
   /** Non-money jobs (Ruling CF-JOBS-4): see `job-ops-b.ts`. */
   orderStamp: (db, storeId, a) => orderStampOp(db, storeId, a),
   codMarkPaid: (db, storeId, a) => codMarkPaidOp(db, storeId, a),
   codReceiptRepair: (db, storeId, a) => codReceiptRepairOp(db, storeId, a),
   codReceiptPending: (db, storeId, a) => codReceiptPendingOp(db, storeId, a),
+  codReceiptPendingList: (db, storeId, a) => codReceiptPendingListOp(db, storeId, a),
   codReceiptStaleCount: (db, storeId, a) => codReceiptStaleCountOp(db, storeId, a),
   usageCounts: (db, storeId, a) => usageCountsOp(db, storeId, a),
   /** Per-store analytics on the DO (Ruling NZ-AN-1): see `analytics-ops.ts`. */
@@ -1097,9 +1135,25 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
     quoteOrderRefund(db, {
       storeId,
       orderId: id(a.orderId, 'orderId'),
+      walletFeature: a.walletFeature === true,
       items: Array.isArray(a.items)
         ? (a.items as { orderItemId: string; quantity: number }[])
         : undefined,
+    }),
+  /** What completing a return pays back per way of paying back (the Returns screen). A read. */
+  analyticsReturnFigures: (db, storeId, a) =>
+    returnFigures(db, {
+      storeId,
+      returnId: id(a.returnId, 'returnId'),
+      refundOverrides: a.refundOverrides,
+      walletFeature: a.walletFeature === true,
+    }),
+  /** What returns gave or will give back, outside the customer wallet and to it (list, drawer, messages). A read. */
+  analyticsReturnMoney: (db, storeId, a) =>
+    returnMoney(db, {
+      storeId,
+      returnIds: a.returnIds as string[] | undefined,
+      orderId: a.orderId === undefined ? undefined : id(a.orderId, 'orderId'),
     }),
   analyticsNetRevenueDays: (db, storeId, a) => analyticsNetRevenueDaysOp(db, storeId, a),
   analyticsProductDays: (db, storeId, a) => analyticsProductDaysOp(db, storeId, a),
@@ -1109,6 +1163,8 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
   analyticsCustomers: (db, storeId, a) => analyticsCustomersOp(db, storeId, a),
   analyticsBuyerIdentities: (db, storeId, a) => analyticsBuyerIdentitiesOp(db, storeId, a),
   analyticsLowStock: (db, storeId, a) => analyticsLowStockOp(db, storeId, a),
+  /** Operator metric (do-metrics.ts, Ruling DO-METRICS-1): read-only, count-only, allow-listed by NAME. */
+  doMetric: (db, _storeId, a) => runDoMetric(db, a),
   analyticsStock: (db, storeId) => analyticsStockOp(db, storeId),
   analyticsCashflow: (db, storeId, a) => analyticsCashflowOp(db, storeId, a),
   taxReportLines: (db, storeId, a) => taxReportLinesOp(db, storeId, a),
@@ -1188,7 +1244,12 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       storeId,
       orderId: id(a.orderId, 'orderId'),
       refundRef: id(a.refundRef, 'refundRef'),
-      amount: a.amount === 'remaining' ? 'remaining' : typeof a.amount === 'number' ? a.amount : 0,
+      amount:
+        a.amount === 'remaining' || a.amount === 'refunded'
+          ? a.amount
+          : typeof a.amount === 'number'
+            ? a.amount
+            : 0,
       reason: typeof a.reason === 'string' ? a.reason : null,
       now: Date.now(),
       onRefundWithoutDocument: x => (refundWithoutDocument = x),

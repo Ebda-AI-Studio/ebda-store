@@ -1,12 +1,17 @@
 import {
   BRAND,
+  FOUNDER,
+  FOUNDER_TEXT,
+  ORGANIZATION_ID,
   brandMarkSvg,
   officeInfo,
   SOCIAL_SAME_AS,
   officePostalAddress,
   whatsappDisplay,
+  whatsappFromPage,
   whatsappUrl,
 } from '@ebda/shared/brand';
+import { LOCKED_PUBLIC_PLANS } from '@ebda/shared/plan-limits';
 import {
   CONTACT_TOPIC_IDS,
   CONTACT_TOPIC_LABELS,
@@ -16,6 +21,7 @@ import {
 } from '@ebda/shared/contact-enquiry';
 import { COPY } from './copy';
 import { chatVisual } from './chat-visual';
+import { fontPreloads } from './fonts';
 import { HERO_MEDIA, filmHtml, type HeroMedia } from './hero-media';
 import { HOME } from './home-copy';
 import { DEMO_STORE_URL, RING_URL, productPage, storefront } from './storefront';
@@ -40,8 +46,6 @@ const esc = (s: string) =>
     /[&<>"']/g,
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!
   );
-const FONTS =
-  'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap';
 const SERVICE_META = {
   ar: {
     marketing: [
@@ -88,13 +92,15 @@ const SOCIAL_NAME = {
     whatsapp: 'WhatsApp',
   },
 } as const;
-function socialLinks(l: Locale): string {
+/** Our WhatsApp with a ready message that names this site and page. */
+const waFrom = (l: Locale, id: PageId) => whatsappFromPage(l, absoluteUrl(pagePath(l, id)));
+function socialLinks(l: Locale, page: PageId): string {
   const items: { id: keyof typeof SOCIAL_ICONS; url: string }[] = [];
   for (const [host, id] of SOCIAL_HOST) {
     const url = SOCIAL_SAME_AS.find(u => new URL(u).hostname.endsWith(host));
     if (url) items.push({ id, url });
   }
-  if (BRAND.contact.whatsapp) items.push({ id: 'whatsapp', url: whatsappUrl() });
+  if (BRAND.contact.whatsapp) items.push({ id: 'whatsapp', url: waFrom(l, page) });
   const link = ({ id, url }: (typeof items)[number]) => {
     const ic = SOCIAL_ICONS[id];
     const label =
@@ -115,7 +121,7 @@ export interface Page {
 function jsonLd(data: unknown) {
   return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`;
 }
-const ORG = `${SITE_URL}/#organization`;
+const ORG = ORGANIZATION_ID;
 function orgNode(l: Locale) {
   return {
     '@type': 'Organization',
@@ -127,6 +133,7 @@ function orgNode(l: Locale) {
     logo: `${SITE_URL}/icon-512.png`,
     address: officePostalAddress(),
     foundingDate: BRAND.company.foundedOn,
+    founder: FOUNDER,
     sameAs: SOCIAL_SAME_AS,
     email: BRAND.supportEmail,
     // STUDIO-SERVICES-1: the studio offers software (online stores included), AI (training and advice included) and marketing, nothing else.
@@ -162,7 +169,7 @@ function head(l: Locale, id: PageId, title: string, desc: string, ld: unknown[],
 ${noindex ? '<meta name="robots" content="noindex">' : ''}
 <meta property="og:type" content="website"><meta property="og:site_name" content="${esc(BRAND.company.shortNameEn)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${self}"><meta property="og:locale" content="${l === 'ar' ? 'ar_EG' : 'en_US'}"><meta property="og:image" content="${SITE_URL}/og.png"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="${BRAND.colors.night}"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="${FONTS}"><link rel="stylesheet" href="/site.css">
+${fontPreloads(l)}<link rel="stylesheet" href="/site.css">
 ${jsonLd({ '@context': 'https://schema.org', '@graph': ld })}</head>`;
 }
 
@@ -183,14 +190,14 @@ function header(l: Locale, id: PageId) {
 </div></header>`;
 }
 
-function footer(l: Locale) {
+function footer(l: Locale, page: PageId) {
   const c = COPY[l].footer;
   const nav = COPY[l].nav;
   const col = (h: string, items: [string, string][]) =>
     `<div><h2>${h}</h2><ul>${items.map(([t, u]) => `<li><a href="${u}">${esc(t)}</a></li>`).join('')}</ul></div>`;
   const year = new Date().getUTCFullYear();
   return `<footer class="foot"><div class="wrap foot-in">
-<div class="foot-brand"><p class="foot-name">${esc(l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn)}</p><p>${c.tag}</p><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p>${socialLinks(l)}</div>
+<div class="foot-brand"><p class="foot-name">${esc(l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn)}</p><p>${c.tag}</p><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p>${socialLinks(l, page)}</div>
 ${col(c.studio, [
   [nav.about, pagePath(l, 'about')],
   [nav.contact, pagePath(l, 'contact')],
@@ -205,7 +212,7 @@ ${col(c.legal, [
   [c.privacy, legalUrl(l, 'privacy')],
   [c.terms, legalUrl(l, 'terms')],
 ])}
-</div><div class="wrap foot-base"><p>© ${year} ${esc(l === 'ar' ? BRAND.company.legalNameAr : BRAND.company.legalNameEn)}. ${c.rights}.</p></div></footer>`;
+</div><div class="wrap foot-base"><p>© ${year} ${esc(l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn)}. ${c.rights}.</p></div></footer>`;
 }
 
 function shell(
@@ -219,8 +226,13 @@ function shell(
 ) {
   const links = (opts.css ?? []).map(href => `<link rel="stylesheet" href="${href}">`).join('');
   return `<!doctype html><html lang="${l}" dir="${l === 'ar' ? 'rtl' : 'ltr'}">${head(l, id, title, desc, ld, opts.noindex).replace('</head>', `${links}</head>`)}<body>
-<a class="skip" href="#main">${COPY[l].skip}</a>${header(l, id)}<main id="main">${main}</main>${footer(l)}${opts.script ? '<script src="/contact.js" defer></script>' : ''}${(opts.scripts ?? []).map(src => `<script src="${src}" defer></script>`).join('')}</body></html>`;
+<a class="skip" href="#main">${COPY[l].skip}</a>${header(l, id)}<main id="main">${main}</main>${footer(l, id)}${opts.script ? '<script src="/contact.js" defer></script>' : ''}${(opts.scripts ?? []).map(src => `<script src="${src}" defer></script>`).join('')}</body></html>`;
 }
+
+/** The lowest monthly Ebda Store price ("1,490"), from the plan catalogue. */
+const STORE_FROM = (
+  Math.min(...LOCKED_PUBLIC_PLANS.flatMap(p => p.priceMonthlyMinor || [])) / 100
+).toLocaleString('en-US');
 
 /** Home, for a business owner: what we do for you, what it looks like, how to start. No builders' words (home-copy.ts). */
 export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
@@ -248,6 +260,8 @@ export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
 <article class="case case-repeat"><div class="case-before"><h3>${esc(h.repeat.before)}</h3><div class="again"><p>${esc(h.repeat.line)}</p>${`<p aria-hidden="true">${esc(h.repeat.line)}</p>`.repeat(4)}</div></div>${result(h.repeat)}</article>
 </div></section>
 <section class="offer" id="services"><div class="wrap"><h2>${esc(h.offerH)}</h2>
+<p class="offer-which">${esc(h.which.store(STORE_FROM))} <a class="link-arrow" href="${storePageUrl(l)}">${esc(h.storeLink)}</a></p>
+<p class="offer-which">${esc(h.which.software)} <a class="link-arrow" href="${pagePath(l, 'contact')}">${esc(h.which.tell)}</a></p>
 <ul class="ebda-rules">${(Object.keys(offerUrl) as (keyof typeof offerUrl)[])
     .map(k => {
       const o = h.offer[k];
@@ -264,7 +278,7 @@ export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
 <ol class="ebda-rules">${h.steps.map(([t, d]) => `<li><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('')}</ol>
 <p class="steps-ai">${esc(h.ai)}</p></div></section>
 <section class="contact-home ebda-sec-large ebda-band-tint" id="contact"><div class="wrap"><h2>${esc(h.contactH)}</h2><p class="contact-p">${esc(h.contactP)}</p>
-<div class="ways"><div class="way-main"><h3>${esc(h.whatsapp)}</h3><p><a href="${esc(whatsappUrl())}" target="_blank" rel="noopener" dir="ltr">${esc(whatsappDisplay())}</a></p></div>
+<div class="ways"><div class="way-main"><h3>${esc(h.whatsapp)}</h3><p><a href="${esc(waFrom(l, 'home'))}" target="_blank" rel="noopener" dir="ltr">${esc(whatsappDisplay())}</a></p></div>
 <div><h3>${esc(h.write)}</h3><p><a href="${pagePath(l, 'contact')}">${esc(h.writeLink)}</a></p><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p></div>
 <div><h3>${esc(h.officeH)}</h3><p>${esc(h.officeP)}</p><p><a href="${esc(office.mapUrl)}" target="_blank" rel="noopener">${esc(office.address)}</a></p></div></div></div></section>`;
   const ld = [
@@ -399,11 +413,16 @@ function linePage(l: Locale, id: LineId): Page {
 function about(l: Locale): Page {
   const c = COPY[l],
     a = c.about,
+    who = FOUNDER_TEXT[l],
     o = officeInfo(l);
   const main = `<section class="page-hero"><div class="wrap"><h1>${esc(a.h1)}</h1><p class="lead">${esc(a.lead)}</p></div></section>
+<section class="sec" data-founder><div class="wrap founder"><picture><source type="image/avif" srcset="/founder/founder-640.avif"><source type="image/webp" srcset="/founder/founder-640.webp"><img src="/founder/founder-640.jpg" alt="${esc(who.alt)}" width="640" height="800" decoding="async"></picture><div><h2>${esc(who.name)}</h2><p class="sub">${esc(who.role)}</p><p class="sub">${esc(who.text)}</p>
+<p class="actions"><a class="btn btn-gold" href="${esc(whatsappUrl(l === 'ar' ? 'أهلًا، عندي سؤال. (من صفحة عن الاستوديو)' : 'Hi, I have a question. (from the company about page)'))}" target="_blank" rel="noopener">${esc(who.link)}</a></p></div></div></section>
 <section class="sec"><div class="wrap"><h2>${a.doH}</h2><ul class="rows rows-static">${BRAND.services.map(s => `<li><span class="row-t">${esc(l === 'ar' ? s.ar : s.en)}</span><span class="row-d">${esc(l === 'ar' ? s.benefitAr : s.benefitEn)}</span></li>`).join('')}
 ${LINE_IDS.map(id => `<li><span class="row-t">${esc(lineName(l, id))}</span><span class="row-d">${esc(SERVICE_LINE_CONTENT[id][l].summary)}</span></li>`).join('')}
 <li><span class="row-t">${a.productsH}</span><span class="row-d">${esc(a.productsP)}</span></li></ul></div></section>
+<section class="sec"><div class="wrap"><h2>${a.storyH}</h2>${a.story.map(t => `<p class="sub">${esc(t)}</p>`).join('')}<p class="sub"><span lang="ar">${esc(a.storyClose)}</span>${a.storyGloss ? ` ${esc(a.storyGloss)}` : ''}</p></div></section>
+<section class="sec"><div class="wrap"><h2>${a.howH}</h2><ul class="rows rows-static">${a.how.map(i => `<li><span class="row-t">${esc(i.t)}</span><span class="row-d">${esc(i.d)}</span></li>`).join('')}</ul></div></section>
 <section class="sec sec-tint"><div class="wrap"><h2>${a.factsH}</h2><dl class="kv">
 <div><dt>${a.legal}</dt><dd>${esc(l === 'ar' ? BRAND.company.legalNameAr : BRAND.company.legalNameEn)}</dd></div>
 <div><dt>${a.founded}</dt><dd dir="ltr">${BRAND.company.foundedOn}</dd></div>
@@ -463,7 +482,7 @@ function contact(l: Locale): Page {
 <div class="cf-hp" aria-hidden="true"><input type="text" name="${CONTACT_HONEYPOT_FIELD}" tabindex="-1" autocomplete="off"></div>
 <div class="cf-row cf-consent"><input id="cf-consent" name="consent" type="checkbox" required><label for="cf-consent">${f.consentBefore}<a href="${legalUrl(l, 'privacy')}">${f.consentLink}</a>${f.consentAfter}</label></div>
 <button class="btn btn-gold" type="submit">${f.submit}</button><p class="cf-reply">${f.replyNote}</p></form></div>
-<aside class="contact-side"><h2>${c.whatsappH}</h2><p><a href="${esc(whatsappUrl())}" dir="ltr" rel="noopener" target="_blank">${esc(BRAND.contact.whatsapp)}</a></p><h2>${c.emailLead}</h2><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p><h2>${c.officeH}</h2><p>${esc(o.address)}</p><p class="muted">${esc(o.meeting)}</p></aside></div></section>`;
+<aside class="contact-side"><h2>${c.whatsappH}</h2><p><a href="${esc(waFrom(l, 'contact'))}" dir="ltr" rel="noopener" target="_blank">${esc(BRAND.contact.whatsapp)}</a></p><h2>${c.emailLead}</h2><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p><h2>${c.officeH}</h2><p>${esc(o.address)}</p><p class="muted">${esc(o.meeting)}</p></aside></div></section>`;
   const ld = [
     orgNode(l),
     {
@@ -494,7 +513,7 @@ export function notFound(l: Locale): string {
   return shell(
     l,
     'home',
-    n.title,
+    `${n.title} | ${l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn}`,
     n.title,
     [],
     `<section class="page-hero"><div class="wrap"><h1>${n.title}</h1><p class="lead">${n.p}</p><p class="actions"><a class="btn btn-gold" href="${pagePath(l, 'home')}">${n.cta}</a></p></div></section>`,

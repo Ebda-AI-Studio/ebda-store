@@ -13,13 +13,13 @@ import { ErrorState } from '@/components/ErrorState';
 // rendered blank or 0 (2026-09-30 audit, finding 2).
 import type { ProductVelocityResponse, ProductVelocityRow } from '@ebda/shared';
 
-import { minorToDecimalString } from '@ebda/shared';
+import { formatPrice } from '@/lib/format';
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 // Unknown (null) renders as "—", never as a fabricated 0.
 function major(piastres: number | null | undefined): string {
   if (typeof piastres !== 'number' || !Number.isFinite(piastres)) return '—';
-  return minorToDecimalString(piastres);
+  return formatPrice(piastres);
 }
 
 function num(v: number | null | undefined, digits = 2): string {

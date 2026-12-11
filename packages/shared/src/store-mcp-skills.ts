@@ -84,17 +84,18 @@ export const STORE_MCP_TOOL_SKILLS: readonly StoreMcpToolSkill[] = [
     steps: [
       'Give the returned `checkoutUrl` to the shopper. They open it, see the total with delivery, choose cash or InstaPay and confirm.',
       'Never put names, phones or addresses in the arguments. Nothing is reserved and the link works for 6 hours.',
-      'The link shows no price: quote prices from `get_product`; the store sets the real prices and delivery when the shopper opens the link.',
+      'The link shows no price: quote `price_text` from `get_product`; the store sets the real prices and delivery when the shopper opens the link.',
     ],
   },
   {
     name: 'place_order',
     kind: 'write',
     summary: 'Place a guest order from a cart, cash on delivery or online payment.',
-    args: '`cartId`, `paymentMethod` ("cod" | "online"), `customer` (name, phone, email, address, country), `acknowledgePrices` (optional)',
+    args: '`cartId`, `paymentMethod` ("cod" | "online"), `customer` (name, phone, email, address, city, country), `acknowledgePrices` (optional)',
     steps: [
       'WRITE tool: needs the `x-agent-key` header, as for `add_to_cart`.',
       'Confirm the cart and the shopper details with the human first; this commits money and stock.',
+      'Always send `customer.city` (and the phone): delivery is priced from the city, and an unknown city can refuse the order.',
       '"cod" completes at once if the store offers it. "online" returns a `paymentUrl` that a human must open to pay; never open or pay it yourself.',
       'If the order is refused with PRICE_CHANGED (gold-rate items), show the new price from `view_cart` and retry with `acknowledgePrices: true` only after the shopper agrees.',
     ],

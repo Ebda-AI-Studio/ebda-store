@@ -19,6 +19,7 @@ import { SIGNUP_URL, pagePath, type CompareSlug, type Locale } from '../lib/site
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { JsonLd } from './JsonLd';
+import { SetupHelp } from './SetupHelp';
 
 function Table({
   locale,
@@ -59,10 +60,8 @@ function Table({
                     {r.ebda[locale]}
                   </td>
                   <td data-label={def[locale].name}>
-                    {cell.text[locale]}
-                    {cell.v !== 'even' && (
-                      <span className="cmp-verdict"> · {k.verdict[cell.v]}</span>
-                    )}
+                    {cell.text[locale]}{' '}
+                    {cell.v !== 'even' && <span className="cmp-verdict">{k.verdict[cell.v]}</span>}
                   </td>
                 </tr>
               );
@@ -100,7 +99,7 @@ export function ComparePage({ locale, slug }: { locale: Locale; slug: CompareSlu
           <h1>{d.h1}</h1>
           <p className="lead">{d.intro}</p>
         </header>
-        <section className="page-sec choose cmp-box" aria-label={d.h1}>
+        <section className="page-sec cmp-box" aria-label={d.h1}>
           <div className="cmp-box-ebda">
             <h2>{d.chooseEbdaH}</h2>
             <ul className="more-list">
@@ -137,7 +136,7 @@ export function ComparePage({ locale, slug }: { locale: Locale; slug: CompareSlu
         </p>
         <Table locale={locale} slug={slug} rows={rows.strength} heading={k.strongH} id="strong-h" />
         <Table locale={locale} slug={slug} rows={rows.gap} heading={k.gapH} id="gap-h" />
-        <p className="muted small">{k.evenNote}</p>
+        <p className="muted small cmp-note">{k.evenNote}</p>
         <p className="muted small">{k.verify}</p>
         <p className="actions">
           <SiteLink href={SIGNUP_URL} locale={locale} className="btn btn-primary btn-lg">
@@ -150,13 +149,14 @@ export function ComparePage({ locale, slug }: { locale: Locale; slug: CompareSlu
             {COMPARE_HUB[locale].title}
           </PageLink>
         </p>
+        <SetupHelp locale={locale} place={`compare/${slug}`} />
       </main>
       <div className="cmp-sticky">
         <SiteLink href={SIGNUP_URL} locale={locale} className="btn btn-primary btn-lg">
           {k.cta}
         </SiteLink>
       </div>
-      <Footer locale={locale} />
+      <Footer locale={locale} page={`compare/${slug}`} />
     </>
   );
 }

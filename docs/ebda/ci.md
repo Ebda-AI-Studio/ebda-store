@@ -148,12 +148,12 @@ Delete the variable to go back to hosted `ubuntu-24.04`. Never the Umbra VM.
   review's `CLAUDE_OUTPUT` and its CLI install live there, never `npm install --global`); gitleaks installs the darwin binary into
   `$RUNNER_TEMP/bin` without sudo. Pinned by `tests/unit/ci-lean-structure.test.ts` ("the Mac runner shape").
 
-## Per-PR runner routing (Ruling CI-ROUTE-1)
+## Runner routing (Rulings NO-HOSTED-RUNNERS-1, HOST-RUNNERS-2)
 
-A pull request labelled `ci-umbra` runs every job of every PR workflow on the Umbra runners; unlabelled PRs and all
-push/schedule events use `vars.EBDA_RUNS_ON` (unset = GitHub-hosted `ubuntu-24.04`). One PR never splits across runners, and
-the setup-node remote cache is used only when the job really runs hosted. Add the label before the push, or re-run the
-workflow after labelling (`labeled` is not a trigger, so label changes cost no minutes). If Umbra is down, remove the label.
+Every job runs on the Mac pool: light jobs on `vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]'`, heavy and deploy jobs on
+`vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]'`. There is no GitHub-hosted fallback (Ahmad 2026-11-16) and no per-PR label route: the old
+`ci-umbra` label (Ruling CI-ROUTE-1) went with Umbra on 2026-11-14. No setup-node step uses the remote Actions cache; `~/.npm` is local on the runners.
+`tests/unit/workflow-hosted-runners-only.test.ts` pins all of this.
 
 ## Lanes
 
@@ -299,7 +299,7 @@ failure alerts on main and cron runs; without them the notify jobs skip.
 
 ## G56: PR head with no `CI` / gitleaks / blast-radius run
 
-Symptom: `AI review` and `PR quality` (both `pull_request_target`) ran on a head, but nothing triggered by `pull_request` did, so
+Symptom: a head has no run of any `pull_request` workflow (since PR-TARGET-1 that includes `PR quality` and `AI review request`), so
 `ops/merge-gate.sh` waits for required checks that never report. Seen on #776, #804, #865, #872. Config is not the cause (the
 workflows' triggers, paths and concurrency are fine; every missing run is a `pull_request` event, none a `push` or target event),
 so GitHub dropped the `pull_request` event for that push. Closing and reopening always emits a fresh one.
@@ -321,4 +321,14 @@ The pre-push hook runs `bash scripts/ci/pre-push-slop.sh origin/main HEAD` (also
 
 ## Ratchets fail only on growth (Ruling RATCHET-ADDONLY-1, 2026-11-30)
 
-A ratchet (a baseline or allowlist of known debt) fails a PR or merge group only when it GROWS: a new violation id, a count above its baseline. A STALE entry (the violation is gone) is a notice, because forcing the fixing PR to delete it made every PR edit the same shared file (the rebase race). One helper, `tests/helpers/ratchet.ts` (`staleIsFailure()`, `expectNoStale()`); slop-guard takes `--strict-stale`; both read `RATCHET_STRICT_STALE=1`. ESLint runs with `--pass-on-unpruned-suppressions`. `.github/workflows/baseline-shrink.yml` runs nightly (02:17 UTC) and on dispatch with strict-stale on, rewrites the machine-written baselines (slop, capability, assistant coverage, admin design tokens, prisma-in-routes, eslint suppressions), refuses to continue if any baseline grew (`scripts/ci/baseline-shrink-check.mjs`), and keeps ONE PR open on `chore/baseline-shrink`. Hand-edited in-source allowlists are only reported in that run's summary. Set repo secret `BASELINE_SHRINK_TOKEN` so the PR gets CI (a PR opened by `github.token` starts no workflows; close + reopen it). To clean up locally: `RATCHET_STRICT_STALE=1 npx vitest run <file>`.
+A ratchet (a baseline or allowlist of known debt) fails a PR or merge group only when it GROWS: a new violation id, a count above its baseline. A STALE entry (the violation is gone) is a notice, because forcing the fixing PR to delete it made every PR edit the same shared file (the rebase race). One helper, `tests/helpers/ratchet.ts` (`staleIsFailure()`, `expectNoStale()`); slop-guard takes `--strict-stale`; both read `RATCHET_STRICT_STALE=1`. ESLint runs with `--pass-on-unpruned-suppressions`. `.github/workflows/baseline-shrink.yml` runs nightly (02:17 UTC) and on dispatch with strict-stale on, rewrites the machine-written baselines (slop, capability, assistant coverage, admin design tokens, prisma-in-routes, eslint suppressions), refuses to continue if any baseline grew (`scripts/ci/baseline-shrink-check.mjs`), and keeps ONE PR open on `chore/baseline-shrink`. Hand-edited in-source allowlists are only reported in that run's summary, so the push step runs with `RATCHET_STRICT_STALE=0` (the pre-push hook runs the scanner tests and must not fail on them; pinned in `tests/unit/baseline-shrink-builds-packages.test.ts`). Set repo secret `BASELINE_SHRINK_TOKEN` so the PR gets CI (a PR opened by `github.token` starts no workflows; close + reopen it). To clean up locally: `RATCHET_STRICT_STALE=1 npx vitest run <file>`.
+
+## AI review credential: subscription or API credit (Ruling AI-REVIEW-CI-1)
+
+The AI review uses the secret `CLAUDE_CODE_OAUTH_TOKEN` (subscription) unless the repo variable `AI_REVIEW_CREDENTIAL` is `api`, which uses the secret `ANTHROPIC_API_KEY` (API credit). Unset, empty or `subscription` is today's behaviour; any other value fails. Only the chosen credential reaches `claude`, there is no fallback, and a missing secret of the chosen mode fails the review (nothing merges).
+
+- On: `gh secret set ANTHROPIC_API_KEY -R <owner>/<repo>` (asks for the value), then `gh variable set AI_REVIEW_CREDENTIAL --body api -R <owner>/<repo>`.
+- Check: the review log line `AI review credential mode: api` (mode only, never a value).
+- Back: `gh variable set AI_REVIEW_CREDENTIAL --body subscription -R <owner>/<repo>`.
+
+Details and the cost if wrong: `docs/rulings/AI-REVIEW-CI-1.md`. Pinned by `tests/unit/ai-review-credential.test.ts`.

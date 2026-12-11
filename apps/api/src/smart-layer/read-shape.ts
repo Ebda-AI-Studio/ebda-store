@@ -299,6 +299,36 @@ export function shapeProducts(result: unknown): Rec {
   };
 }
 
+/**
+ * admin_get_product -> numbers, status, ids and the NAMES (product and variant) only. The description, facts, personalisation, SKU, barcode and
+ * category text of a product can have been written by an import or a third party, so none of it is in a result that counts as store data.
+ */
+export function shapeProduct(result: unknown): Rec {
+  const x = rec(result);
+  return {
+    id: x.id,
+    name: x.name,
+    nameAr: x.nameAr ?? null,
+    status: x.status,
+    price: x.price,
+    compareAtPrice: x.compareAtPrice ?? null,
+    costPrice: x.costPrice ?? null,
+    inventory: x.inventory,
+    trackInventory: x.trackInventory,
+    hasVariants: x.hasVariants === true,
+    variants: arr(x.variants).map(v => {
+      const y = rec(v);
+      return {
+        id: y.id,
+        name: y.name,
+        price: y.price,
+        inventory: y.inventory,
+        isActive: y.isActive !== false,
+      };
+    }),
+  };
+}
+
 /** The free-text side of one order (product names, delivery place): text a shopper or an import wrote, so the read that returns it stays untrusted. */
 export function shapeOrderDetails(result: unknown): Rec {
   const r = rec(result);

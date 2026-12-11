@@ -18,6 +18,8 @@
  * generic "Card" one that overclaims a capability they didn't turn on.
  */
 
+import { goldPrepaidOnlyFrom, paymentOptionOffered } from './gold-display';
+
 export interface PaymentMethodEntry {
   code: string;
   name?: string;
@@ -25,9 +27,13 @@ export interface PaymentMethodEntry {
 }
 
 export interface PaymentConfigResponse {
+  /** The online providers the store has switched on (card / wallet), by id. */
+  providers?: string[];
   methods?: Record<string, PaymentMethodEntry[]>;
   cod?: { displayName?: string | null; displayNameAr?: string | null } | null;
   instapay?: { displayName?: string | null; displayNameAr?: string | null } | null;
+  /** SHARIA-GOLD-1: absent means true (gold is paid in full online). */
+  goldPrepaidOnly?: boolean;
 }
 
 export interface PaymentBadge {
@@ -46,13 +52,36 @@ const METHOD_BADGES: Record<string, PaymentBadge> = {
   payatfawry: { code: 'payatfawry', label: 'Pay at Fawry', labelAr: 'ادفع في فوري' },
 };
 
-export function deriveAcceptedPaymentBadges(config: PaymentConfigResponse): PaymentBadge[] {
+/**
+ * True only when the store's own config shows an online way to pay (a card / wallet provider). Cash on delivery and
+ * InstaPay are not a gateway. Unknown (`null`) is false: a standard legal text then makes no claim about one.
+ */
+export function takesOnlinePayments(config: PaymentConfigResponse | null): boolean {
+  if (!config) return false;
+  if ((config.providers ?? []).length > 0) return true;
+  return Object.values(config.methods ?? {}).some(
+    entries => Array.isArray(entries) && entries.length > 0
+  );
+}
+
+/**
+ * The ways to pay THIS cart can use: the store's enabled methods, minus what checkout hides for this cart
+ * (`paymentOptionOffered`, the one rule checkout's picker uses too). `cart.hasGold` is false for a cart without gold.
+ */
+export function deriveAcceptedPaymentBadges(
+  config: PaymentConfigResponse,
+  cart: { hasGold: boolean } = { hasGold: false }
+): PaymentBadge[] {
+  const ctx = {
+    hasGold: cart.hasGold,
+    goldPrepaidOnly: goldPrepaidOnlyFrom(config.goldPrepaidOnly),
+  };
   const badges: PaymentBadge[] = [];
   const seen = new Set<string>();
   const methodsByProvider =
     config.methods && typeof config.methods === 'object' ? config.methods : {};
 
-  for (const entries of Object.values(methodsByProvider)) {
+  for (const [provider, entries] of Object.entries(methodsByProvider)) {
     if (!Array.isArray(entries)) continue;
     for (const entry of entries) {
       const code = entry?.code;
@@ -61,12 +90,13 @@ export function deriveAcceptedPaymentBadges(config: PaymentConfigResponse): Paym
         ? METHOD_BADGES[code]
         : undefined;
       if (!badge) continue; // unknown/future code — never guess a label
+      if (!paymentOptionOffered(`${provider}:${code}`, ctx)) continue;
       seen.add(code);
       badges.push(badge);
     }
   }
 
-  if (config.cod)
+  if (config.cod && paymentOptionOffered('cod', ctx))
     badges.push({
       code: 'cod',
       label: config.cod.displayName || 'Cash on Delivery',

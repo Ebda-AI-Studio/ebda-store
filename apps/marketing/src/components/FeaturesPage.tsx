@@ -8,10 +8,11 @@ import { SIGNUP_URL, pagePath, type Locale } from '../lib/site';
 import { CapabilityGrid, withHost } from './Capabilities';
 import { Footer } from './Footer';
 import { Header } from './Header';
-import { WhatsAppTeaser } from './WhatsAppPage';
+import { WhatsAppTeaser } from './WhatsAppTeaser';
 import { Product3D } from './Product3D';
 import { WHATSAPP_PAGE } from '../lib/whatsapp-page';
 import { JsonLd } from './JsonLd';
+import { SetupHelp } from './SetupHelp';
 
 export function FeaturesPage({ locale }: { locale: Locale }) {
   const p = FEATURES_PAGE[locale];
@@ -33,6 +34,7 @@ export function FeaturesPage({ locale }: { locale: Locale }) {
               {p.cta}
             </SiteLink>
           </p>
+          <SetupHelp locale={locale} place="features" />
         </header>
         {THEMES.map(theme => (
           <section
@@ -77,7 +79,7 @@ export function FeaturesPage({ locale }: { locale: Locale }) {
           <PageLink href={pagePath(locale, 'compare')}>{COMPARE_HUB[locale].linkText}</PageLink>
         </p>
       </main>
-      <Footer locale={locale} />
+      <Footer locale={locale} page="features" />
     </>
   );
 }

@@ -3,7 +3,12 @@
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
-import type { EventConfig } from './types';
+import { BRAND, brandUrl } from '@ebda/shared';
+import { CHAT_SENT_EVENTS, type EventConfig, type WhatsAppStatus } from './types';
+
+const CHAT_URL = brandUrl(BRAND.hosts.chat);
+
+const chipBase = 'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium';
 
 // Event keys that have a translation entry in notifications.events.labels.
 // Any event key outside this set falls back to the server-provided label.
@@ -28,9 +33,42 @@ interface EventConfigTableProps {
   events: EventConfig[];
   smsEnabled: boolean;
   pushEnabled: boolean;
+  whatsapp: WhatsAppStatus;
   saving: boolean;
   onToggleEventChannel: (eventIndex: number, channel: 'sms' | 'push_notifications') => void;
   onSave: () => void;
+}
+
+/**
+ * A 20 px checkbox with a 44 x 44 touch area: the span around it is the hit box (a tap on it toggles the box) and its side margin gives the extra width back,
+ * so the 44 px height makes each row 44 px, which keeps neighbouring touch areas from overlapping.
+ */
+function TapBox({
+  checked,
+  onToggle,
+  label,
+}: {
+  checked: boolean;
+  onToggle: () => void;
+  label: string;
+}) {
+  return (
+    <span
+      data-tap-box
+      onClick={e => {
+        if (e.target === e.currentTarget) onToggle();
+      }}
+      className="-mx-3 inline-flex h-11 w-11 cursor-pointer items-center justify-center"
+    >
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={onToggle}
+        className="h-5 w-5 rounded-md border-input text-primary focus:ring-primary"
+        aria-label={label}
+      />
+    </span>
+  );
 }
 
 /**
@@ -43,6 +81,7 @@ export function EventConfigTable({
   events,
   smsEnabled,
   pushEnabled,
+  whatsapp,
   saving,
   onToggleEventChannel,
   onSave,
@@ -68,12 +107,10 @@ export function EventConfigTable({
           {
             header: tShared('channelNames.sms'),
             cell: (ev: EventConfig, idx: number) => (
-              <input
-                type="checkbox"
+              <TapBox
                 checked={ev.sms}
-                onChange={() => onToggleEventChannel(idx, 'sms')}
-                className="h-5 w-5 rounded-md border-input text-primary focus:ring-primary"
-                aria-label={tShared('channelNames.sms')}
+                onToggle={() => onToggleEventChannel(idx, 'sms')}
+                label={tShared('channelNames.sms')}
               />
             ),
           },
@@ -84,17 +121,19 @@ export function EventConfigTable({
           {
             header: tShared('channelNames.pushShort'),
             cell: (ev: EventConfig, idx: number) => (
-              <input
-                type="checkbox"
+              <TapBox
                 checked={ev.push_notifications}
-                onChange={() => onToggleEventChannel(idx, 'push_notifications')}
-                className="h-5 w-5 rounded-md border-input text-primary focus:ring-primary"
-                aria-label={tShared('channelNames.pushShort')}
+                onToggle={() => onToggleEventChannel(idx, 'push_notifications')}
+                label={tShared('channelNames.pushShort')}
               />
             ),
           },
         ]
       : []),
+    {
+      header: t('whatsapp.header'),
+      cell: (ev: EventConfig) => <WhatsAppCell eventKey={ev.event} status={whatsapp} />,
+    },
   ];
 
   return (
@@ -108,6 +147,9 @@ export function EventConfigTable({
             {t('title')}
           </h2>
           <p className="text-sm text-muted-foreground mt-0.5">{t('subtitle')}</p>
+          <p data-testid="whatsapp-explainer" className="mt-2 text-sm text-muted-foreground">
+            {t('whatsapp.explainer')}
+          </p>
         </div>
       </div>
 
@@ -132,5 +174,57 @@ export function EventConfigTable({
         </Button>
       </div>
     </div>
+  );
+}
+
+/**
+ * Read-only WhatsApp status for one event. There is deliberately no control here: the messages come from Ebda
+ * Chat (Ruling NT1-A-DEFAULT), so the chip only says who sends it.
+ */
+function WhatsAppCell({ eventKey, status }: { eventKey: string; status: WhatsAppStatus }) {
+  const t = useT('notifications.events.whatsapp');
+  const link =
+    'inline-flex min-h-11 items-center text-sm font-medium text-primary-ink underline underline-offset-2';
+  if (status.kind === 'loading') {
+    return <span className="text-sm text-muted-foreground">{t('loading')}</span>;
+  }
+  if (status.kind === 'error') {
+    return (
+      <span data-whatsapp-status="unknown" className={`${chipBase} bg-muted text-muted-ink`}>
+        {t('unknown')}
+      </span>
+    );
+  }
+  if (!CHAT_SENT_EVENTS.has(eventKey)) {
+    return (
+      <span data-whatsapp-status="none" className={`${chipBase} bg-muted text-muted-ink`}>
+        {t('none')}
+      </span>
+    );
+  }
+  if (!status.active) {
+    return (
+      <span className="flex flex-wrap items-center gap-2">
+        <span
+          data-whatsapp-status="not-connected"
+          className={`${chipBase} bg-muted text-muted-ink`}
+        >
+          {t('notConnected')}
+        </span>
+        <a href={CHAT_URL} target="_blank" rel="noopener noreferrer" className={link}>
+          {t('connect')}
+        </a>
+      </span>
+    );
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <span data-whatsapp-status="sent" className={`${chipBase} bg-success/10 text-success-ink`}>
+        {t('sent')}
+      </span>
+      <a href={CHAT_URL} target="_blank" rel="noopener noreferrer" className={link}>
+        {t('open')}
+      </a>
+    </span>
   );
 }

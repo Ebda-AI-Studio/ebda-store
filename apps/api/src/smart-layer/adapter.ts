@@ -35,7 +35,9 @@ import {
 import { storeQuota } from './quota';
 import { storeRegistry } from './registry';
 import { doStorage } from './storage-do';
+import { isProven } from './proven-changes';
 import { changeTools } from './tools/change-tools';
+import { forUndoing } from './tools/kit';
 import { readTools, type ToolDeps } from './tools/read.tools';
 
 // pq-allow(unused-export): imported by tests/unit/assistant-adapter.test.ts
@@ -64,7 +66,11 @@ export type StoreAdapterDeps = {
   ai?: AiBinding;
   /** The turn's language from the merchant's question (`questionLocale`); the model guard answers and validates in it. */
   locale?: 'ar' | 'en';
-  tools?: Partial<Pick<ToolDeps, 'read' | 'plans' | 'setupGuide' | 'deliveryRates'>>;
+  tools?: Partial<
+    Pick<ToolDeps, 'read' | 'plans' | 'setupGuide' | 'deliveryRates' | 'findProducts'>
+  >;
+  /** Undo only: every change tool, so a change made by a tool that is off now can still be put back. A turn or a new card never sets it. */
+  undoing?: boolean;
   /** Test seam: replaces the write tools (production never sets it). */
   changeTools?: ToolSpec[];
   quota?: Parameters<typeof storeQuota>[1];
@@ -115,7 +121,11 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
       assistantCapability: ASSISTANT_CAPABILITY,
       ...(d.tools ?? {}),
     }),
-    ...(d.changeTools ?? changeTools()),
+    // Off by default: only the changes on the proven list exist for a turn, a card and a confirm (proven-changes.ts).
+    ...(d.changeTools ??
+      (d.undoing
+        ? changeTools().map(forUndoing)
+        : changeTools().filter(t => t.policy === 'free' || isProven(t.name)))),
   ];
   const finish = async (
     text: string,

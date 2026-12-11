@@ -97,8 +97,8 @@
     "access": "staff",
     "en": "Pages",
     "ar": "الصفحات",
-    "synEn": "static pages about contact policy",
-    "synAr": "صفحات من نحن سياسة اتصل"
+    "synEn": "static pages about contact policy returns exchange",
+    "synAr": "صفحات من نحن سياسة اتصل ارجاع استبدال"
   },
   {
     "id": "page:/content/faqs",
@@ -1236,14 +1236,26 @@
     "pageAr": "التوصيل عند الدفع"
   },
   {
+    "id": "delivery.new-order-email",
+    "kind": "setting",
+    "route": "/delivery",
+    "access": "owner",
+    "en": "Email me every new order",
+    "ar": "ابعتلي إيميل مع كل طلب جديد",
+    "synEn": "email me every new order new order email alert owner notification",
+    "synAr": "ابعتلي ايميل مع كل طلب جديد تنبيه طلب جديد",
+    "pageEn": "Checkout Delivery",
+    "pageAr": "التوصيل عند الدفع"
+  },
+  {
     "id": "shipping.area-rates",
     "kind": "setting",
     "route": "/shipping",
     "access": "owner",
     "en": "Delivery areas & fees",
     "ar": "مناطق التوصيل والرسوم",
-    "synEn": "shipping fees delivery price governorate cities zones rates free shipping threshold free delivery over amount",
-    "synAr": "رسوم الشحن سعر التوصيل المحافظات المدن مناطق شحن مجاني حد الشحن المجاني توصيل مجاني",
+    "synEn": "shipping fees delivery price governorate cities zones rates free shipping threshold free delivery over amount switch off all areas governorate stop delivery",
+    "synAr": "رسوم الشحن سعر التوصيل المحافظات المدن مناطق شحن مجاني حد الشحن المجاني توصيل مجاني قفل كل المناطق وقف التوصيل",
     "pageEn": "Shipping",
     "pageAr": "الشحن"
   },
@@ -1569,6 +1581,19 @@
     "pageAr": "المحرر"
   },
   {
+    "id": "builder.header-logo-size",
+    "kind": "setting",
+    "route": "/builder",
+    "access": "staff",
+    "en": "Logo size",
+    "ar": "حجم الشعار",
+    "synEn": "logo size bigger smaller large small header wordmark",
+    "synAr": "حجم الشعار اللوجو تكبير تصغير الهيدر",
+    "query": "select=theme",
+    "pageEn": "Editor",
+    "pageAr": "المحرر"
+  },
+  {
     "id": "builder.card-brand-badge",
     "kind": "setting",
     "route": "/builder",
@@ -1838,6 +1863,19 @@
     "synEn": "hero video background mp4 clip slide",
     "synAr": "فيديو خلفية البانر مقطع شريحة",
     "query": "select=hero&block=slide",
+    "pageEn": "Editor",
+    "pageAr": "المحرر"
+  },
+  {
+    "id": "builder.footer-contacts",
+    "kind": "setting",
+    "route": "/builder",
+    "access": "staff",
+    "en": "Contacts in the footer",
+    "ar": "وسائل التواصل في الفوتر",
+    "synEn": "footer contacts email phone whatsapp number social icons show hide duplicate",
+    "synAr": "اتصال التذييل ايميل تليفون واتساب رقم ايقونات التواصل اظهار اخفاء تكرار",
+    "query": "select=footer",
     "pageEn": "Editor",
     "pageAr": "المحرر"
   },

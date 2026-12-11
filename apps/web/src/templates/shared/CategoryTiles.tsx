@@ -2,6 +2,7 @@
 import Image from 'next/image';
 import Link from '../../components/StoreLink';
 import { useStore } from '../../contexts/StoreContext';
+import { useImageShapes } from './image-shapes';
 import { SectionHeading } from './SectionHeading';
 import { pickLocalizedName } from './display-helpers';
 import type { CategoryStripProps } from '../types';
@@ -70,6 +71,8 @@ export function CategoryTiles({
   aisles?: readonly string[];
 }) {
   const { store } = useStore();
+  // Page settings > Image shapes > Category photos.
+  const photoShape = useImageShapes().category;
   if (!categories || categories.length === 0)
     return <StarterSlot section="categories" pack={pack} />;
   const overlay = captionPosition === 'overlay';
@@ -120,7 +123,7 @@ export function CategoryTiles({
                     className="group flex min-h-11 flex-col gap-2 rounded-[var(--radius)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     <span
-                      className="relative block aspect-square w-full overflow-hidden rounded-[var(--radius)] bg-card"
+                      className={`relative block ${photoShape || 'aspect-square'} w-full overflow-hidden rounded-[var(--radius)] bg-card`}
                       data-part="tile"
                       data-aisle={wash ? index % (aisles?.length ?? 1) : undefined}
                       style={wash ? { backgroundColor: wash } : undefined}

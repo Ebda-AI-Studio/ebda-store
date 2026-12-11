@@ -197,7 +197,9 @@ describe('admin search registry: control ratchet', () => {
 describe('admin search registry: every visual-editor control (Task 11)', () => {
   // The controls Tasks 1-10 put in the editor. A forgotten control names itself here.
   const EDITOR_CONTROLS = [
+    'builder.footer-contacts',
     'builder.header-logo',
+    'builder.header-logo-size',
     'builder.header-search',
     'builder.header-wordmark',
     'builder.hero-ratio',

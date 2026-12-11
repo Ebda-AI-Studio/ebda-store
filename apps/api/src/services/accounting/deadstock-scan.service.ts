@@ -31,6 +31,7 @@ import { prisma, withStore, Prisma } from '@ebda/database';
 import { activeVariants, effectiveInventory } from '../../lib/effective-inventory';
 import logger from '../../lib/logger';
 import { callGemini } from './gemini-ai.service';
+import { promptData } from '../../smart-layer/money';
 import { AppError } from '../../middleware/error-handler';
 import { withSavepointOn } from '../../lib/savepoint';
 import { storeDb, storeRepo, storeWriter } from '../../lib/repo-factory';
@@ -193,14 +194,18 @@ export function deadStockValueFils(product: {
 // Helper: build Gemini prompt for a chunk of candidates
 // ---------------------------------------------------------------------------
 
-function buildGeminiPrompt(candidates: DeadstockCandidate[]): string {
+// pq-allow(unused-export): tests/unit/ai-prompt-money-guard.test.ts reads the prompt a model gets
+export function buildGeminiPrompt(
+  candidates: DeadstockCandidate[],
+  currency?: string | null
+): string {
   const products = candidates.map(c => ({
     productId: c.productId,
     name: c.name,
     nameAr: c.nameAr,
     daysSinceSale: c.daysSinceSale,
     stockOnHand: c.stockOnHand,
-    stockValueFils: c.stockValueFils,
+    stockValue: c.stockValueFils,
     costPrice: c.costPrice,
   }));
 
@@ -211,7 +216,7 @@ write a short bilingual campaign copy (<=80 chars each, English + Arabic).
 Return STRICT JSON:
 { "items": [{ "productId": "...", "discountPercent": 25, "copyEn": "...", "copyAr": "..." }] }
 
-Products: ${JSON.stringify(products)}`;
+Products: ${promptData(products, currency)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -356,6 +361,10 @@ export async function runDeadstockScan(storeId: string): Promise<DeadstockScanRe
     { discountPercent: number; copyEn: string; copyAr: string | null }
   >();
 
+  const storeRow = await withStore(storeId, tx =>
+    tx.store.findUnique({ where: { id: storeId }, select: { currency: true } })
+  );
+
   const chunks: DeadstockCandidate[][] = [];
   for (let i = 0; i < candidates.length; i += GEMINI_CHUNK_SIZE) {
     chunks.push(candidates.slice(i, i + GEMINI_CHUNK_SIZE));
@@ -368,7 +377,7 @@ export async function runDeadstockScan(storeId: string): Promise<DeadstockScanRe
     const chunk = chunks[ci];
     try {
       const response = await callGemini<GeminiClearanceResponse>({
-        prompt: buildGeminiPrompt(chunk),
+        prompt: buildGeminiPrompt(chunk, storeRow?.currency),
         feature: 'deadstock-scan',
         storeId,
       });

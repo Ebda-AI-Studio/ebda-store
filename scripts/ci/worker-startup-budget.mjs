@@ -177,8 +177,20 @@ export const BANNED_BUNDLE_INPUTS = [
     why: 'the barcode shape masks (94 KB of base64) bundled into worker.js; they ship as apps/api/src/cf/modules/barcode-shape-masks.mjs, loaded on first use (design note docs/design/api-bundle-barcode-masks-lazy-module.md)',
   },
   {
+    re: /\/cf\/modules\/invoice-font\.mjs$/,
+    why: 'the invoice font (about 430 KB of hex) bundled into worker.js; it ships as apps/api/src/cf/modules/invoice-font.mjs, loaded on the first Arabic invoice (apps/api/src/lib/invoice-font.ts)',
+  },
+  {
     re: /\/cf\/modules\/assistant-registry\.mjs$/,
     why: 'the assistant capability registry (about 100 KB) bundled into worker.js; it ships as apps/api/src/cf/modules/assistant-registry.mjs, loaded on first use (design note docs/design/api-bundle-registry-lazy-module.md)',
+  },
+  {
+    re: /node_modules\/\.prisma\/client\/query_compiler_bg\.js$/,
+    why: 'the Prisma Postgres engine (schema, data model, query compiler; about 52 KB gzip) in worker.js; `npm run db:generate` takes it out (scripts/ci/slim-prisma-client.mjs, design note docs/design/api-bundle-prisma-engine-out.md)',
+  },
+  {
+    re: /node_modules\/(pg|pg-pool|pg-protocol|@prisma\/adapter-pg)\//,
+    why: 'the Postgres driver in worker.js, which has no Postgres; the alias block maps it to apps/api/src/cf/stubs/pg.ts (design note docs/design/api-bundle-prisma-engine-out.md)',
   },
 ];
 
@@ -266,11 +278,11 @@ async function profileOnce(outdir, compat) {
 }
 
 /**
- * The env wrangler runs under: the storefront/admin deploys load scripts/ci/esbuild-utf8.cjs so the bundle carries UTF-8 text
- * instead of \uXXXX escapes (see that file); the measurement must build the bundle the way the deploy does.
+ * The env wrangler runs under: the storefront, admin and API deploys load scripts/ci/esbuild-utf8.cjs so the bundle carries
+ * UTF-8 text instead of \uXXXX escapes (see that file); the measurement must build the bundle the way the deploy does.
  */
 function wranglerEnv() {
-  if (APP_NAME !== 'web' && APP_NAME !== 'admin') return process.env;
+  if (APP_NAME !== 'web' && APP_NAME !== 'admin' && APP_NAME !== 'api') return process.env;
   const preload = `--require ${path.join(ROOT, 'scripts/ci/esbuild-utf8.cjs')}`;
   return {
     ...process.env,
@@ -379,8 +391,8 @@ async function main() {
       JSON.parse(readFileSync(path.join(outdir, 'meta.json'), 'utf8')),
       BUNDLE_NAME
     );
-    // web + admin must be built with scripts/ci/esbuild-utf8.cjs: no silent fall back to the ~550 KB bigger escaped bundle.
-    if (APP_NAME === 'web' || APP_NAME === 'admin') {
+    // web, admin and api must be built with scripts/ci/esbuild-utf8.cjs: no silent fall back to the ~300-550 KB bigger escaped bundle.
+    {
       const esc = utf8EscapeProblems(readFileSync(bundle, 'utf8'), BUNDLE_NAME);
       if (esc.length > 0) throw new Error(esc.join('\n'));
     }

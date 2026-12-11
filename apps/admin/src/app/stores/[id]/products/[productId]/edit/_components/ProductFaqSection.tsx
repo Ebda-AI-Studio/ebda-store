@@ -311,7 +311,7 @@ export const ProductFaqSection = forwardRef<ProductFaqSectionHandle, Props>(
     return (
       <div className="rounded-md border bg-card p-6 shadow-sm">
         {/* Section header with collapse toggle */}
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <Button
             type="button"
             variant="ghost"

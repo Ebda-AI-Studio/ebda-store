@@ -30,6 +30,12 @@ select gen_random_uuid()::text, s.id, 'bundles', true, now(), now()
   from stores s where s.slug like 'storedemo%' and s.is_demo = true
 on conflict (store_id, feature_key) do update set enabled = true, updated_at = now();
 
+-- `affiliate` is not in the showroom's plan: without this row /affiliate has no form for shop-forms-ready.e2e.ts to check.
+insert into store_features (id, store_id, feature_key, enabled, enabled_at, updated_at)
+select gen_random_uuid()::text, s.id, 'affiliate', true, now(), now()
+  from stores s where s.slug = 'storedemo' and s.is_demo = true
+on conflict (store_id, feature_key) do update set enabled = true, updated_at = now();
+
 -- One active bundle per showroom (the two alphabetically first products, 10% off), so the guard walks /bundles, the bundle
 -- detail page and a cart that holds a bundle (BundleLine remove button, bundle card Add to Cart). Fixed slug 'tap-bundle'.
 insert into bundles (id, store_id, name, name_ar, slug, description, description_ar, pricing_type, pricing_value, is_active, updated_at)

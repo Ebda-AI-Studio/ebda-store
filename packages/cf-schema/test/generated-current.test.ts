@@ -4,7 +4,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { build, emitSql, emitStoreMigrationsTs, MAX_COLUMNS } from '../scripts/generate.mjs';
+import {
+  build,
+  emitLateColumnsSql,
+  emitSql,
+  emitStoreMigrationsTs,
+  MAX_COLUMNS,
+} from '../scripts/generate.mjs';
 import { PKG } from './helpers';
 
 const { out, manifest } = build();
@@ -30,6 +36,7 @@ describe('generated schema is current', () => {
       'cf-0010_shopify_import',
       'cf-0011_shopify_import_limits',
       'cf-0012_shopify_import_currency_gate',
+      'cf-0013_order_delivery_unset',
     ]);
     expect(STORE_MIGRATIONS[0].sql).toBe(read('migrations/store/0001_init.sql'));
     expect(STORE_MIGRATIONS[1].sql).toBe(read('migrations/store/0002_invariants.sql'));
@@ -41,6 +48,10 @@ describe('generated schema is current', () => {
     expect(STORE_MIGRATIONS[9].sql).toBe(read('migrations/store/0011_shopify_import_limits.sql'));
     expect(STORE_MIGRATIONS[10].sql).toBe(
       read('migrations/store/0012_shopify_import_currency_gate.sql')
+    );
+    expect(STORE_MIGRATIONS[11].sql).toBe(read('migrations/store/0013_order_delivery_unset.sql'));
+    expect(read('migrations/store/0013_order_delivery_unset.sql')).toBe(
+      emitLateColumnsSql(out['store-do'], 13, 'StoreDO: columns added after 0001 (migration 13)')
     );
     expect(typeof emitStoreMigrationsTs).toBe('function');
   });

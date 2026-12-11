@@ -250,7 +250,8 @@ export interface StockClient {
   setVariantInventory(
     a: {
       productId: string;
-      updates: Array<{ variantId: string; inventory: number }>;
+      /** `expected` = the stock the caller saw: a compare, the typed stock is written only while the stock still is that number */
+      updates: Array<{ variantId: string; inventory: number; expected?: number }>;
       /** movement row (INV-AUDIT-3): who and why; opening stock passes type 'initial' */
       userId?: string;
       reason?: string;
@@ -260,7 +261,12 @@ export interface StockClient {
   ): Promise<{
     updated: number;
     failed: number;
-    results: Array<{ variantId: string; success: boolean }>;
+    results: Array<{
+      variantId: string;
+      success: boolean;
+      reason?: 'STOCK_CHANGED';
+      current?: number;
+    }>;
   }>;
   /** Disable / re-enable a variant; a variant holding units gets its stock-history row in the same DO transaction. */
   setVariantActive(
@@ -304,7 +310,13 @@ export interface StockClient {
       evidenceUrl?: string | null;
       createdBy?: string | null;
       importKey?: string | null;
-      items: Array<{ productId: string; variantId?: string | null; newQty: number }>;
+      items: Array<{
+        productId: string;
+        variantId?: string | null;
+        newQty: number;
+        /** the stock the merchant saw: the draft is made only while the live stock still is that number (else 409 STOCK_CHANGED) */
+        seenQty?: number;
+      }>;
     },
     key?: string
   ): Promise<{
@@ -388,6 +400,8 @@ export interface StockClient {
     productId: string;
     variantId?: string | null;
     countedQty: number;
+    /** the stock the screen showed when the item was scanned: the line is taken only while the live stock still is that number */
+    seenQty?: number;
   }): Promise<{
     id: string;
     sessionId: string;
@@ -493,11 +507,13 @@ export interface StockClient {
     productIds: string[];
     mode: 'set' | 'adjust';
     value: number;
+    /** mode 'set' only: the stock the caller saw; the value is written only while the stock still is that number */
+    expected?: number;
     /** movement row (INV-AUDIT-3) */
     userId?: string;
     reason?: string;
     type?: 'initial';
-  }): Promise<{ updated: number }>;
+  }): Promise<{ updated: number; conflicts?: Array<{ productId: string; current: number }> }>;
   reconcileWarehouseAll(a: { limit?: number; afterKey?: string | null }): Promise<{
     skusReconciled: number;
     skusFailed: number;
@@ -886,6 +902,8 @@ export interface MoneyClient {
   journalRepairSales(a: { paidAfterMs: number; paidBeforeMs: number; take?: number }): Promise<{
     repaired: Array<{ orderId: string; orderNumber: string; entries: number }>;
     failed: Array<{ orderId: string; orderNumber: string; error: string }>;
+    /** the sale posted but the parked courier receipt could not be applied (stays on 2170) */
+    applyFailed?: Array<{ orderId: string; orderNumber: string; error: string }>;
   }>;
   /** Paid orders with no sale entry, older than the repair window (JOURNAL-RECONCILE-1); keyed per UTC day. */
   journalStaleCount(
@@ -899,6 +917,8 @@ export interface MoneyClient {
     refundMissing?: { returns: number; sample: string[] };
     /** completed refunds of orders that earned points with no loyalty clawback row (daily reconcile) */
     refundLoyaltyMissing?: { orders: number; sample: string[] };
+    /** counters that threw (the others still answered); a failed counter is not "0 found" */
+    counterErrors?: string[];
     countedAt: number;
   }>;
   journalRefund(
@@ -911,7 +931,12 @@ export interface MoneyClient {
   goldRepriceProduct(a: { productId: string }, key?: string): Promise<{ repriced: number }>;
   /** The credit note / refund receipt of a refund event, keyed per refund (Ruling CF-R2-1); `document` is null when nothing is left to credit. */
   fiscalRefund(
-    a: { orderId: string; refundRef: string; amount: number | 'remaining'; reason?: string | null },
+    a: {
+      orderId: string;
+      refundRef: string;
+      amount: number | 'remaining' | 'refunded';
+      reason?: string | null;
+    },
     key?: string
   ): Promise<{
     document: { number: string; docType: string } | null;
@@ -936,6 +961,7 @@ export interface MoneyClient {
     role: string;
     email: string | null;
     phone: string | null;
+    emailVerified?: boolean;
     smsPhoneKey: string | null;
     provenBuyerKey: string | null;
     actorId: string;
@@ -1034,7 +1060,23 @@ export interface MoneyClient {
   ): Promise<{ missing: number; countedAt: number }>;
   /** Issue the receipts of COD orders collected since `paidAfterMs` that hold no sale document (COD-RECEIPT-ATOMIC-1); idempotent per order. */
   /** Which of these orders (at most 90) are paid COD orders whose receipt is still pending. Read only. */
-  codReceiptPending(a: { orderIds: string[] }): Promise<{ pending: string[] }>;
+  codReceiptPending(a: {
+    orderIds: string[];
+    /** ask also which of them a repair from this moment on still reaches */
+    retryAfterMs?: number;
+  }): Promise<{ pending: string[]; retryable?: string[] }>;
+  /** Every order whose receipt is pending, newest first, and which of them a repair since `retryAfterMs` reaches. Read only. */
+  codReceiptPendingList(a: { retryAfterMs: number; take?: number }): Promise<{
+    total: number;
+    retryable: number;
+    orders: Array<{
+      id: string;
+      orderNumber: string;
+      total: number;
+      paidAt: number;
+      canRetry: boolean;
+    }>;
+  }>;
   codReceiptRepair(a: { paidAfterMs: number; take?: number }): Promise<{
     repaired: CodReceiptResult[];
     failed: CodReceiptResult[];
@@ -1087,7 +1129,20 @@ export interface MoneyClient {
   analyticsRefundQuote(a: {
     orderId: string;
     items?: Array<{ orderItemId: string; quantity: number }>;
+    walletFeature?: boolean;
   }): Promise<import('@ebda-src/repo').OrderRefundQuote>;
+  /** What completing this return pays back per way of paying back, and how much of it goes to the customer wallet. A read. */
+  analyticsReturnFigures(a: {
+    returnId: string;
+    refundOverrides?: Record<string, { amountMinor: number; reason: string }>;
+    walletFeature?: boolean;
+  }): Promise<import('@ebda-src/repo').RefundFigures>;
+  /** What these returns (or an order's completed ones) gave or will give back, and how much of it to the customer wallet. A read. */
+  analyticsReturnMoney(a: { returnIds?: string[]; orderId?: string }): Promise<{
+    returns: Record<string, import('@ebda-src/repo').ReturnMoney>;
+    /** all that went to the customer wallet on this order (0 without `orderId`) */
+    orderWalletBack: number;
+  }>;
   analyticsNetRevenue(a: {
     startMs?: number;
     endMs?: number;
@@ -1164,6 +1219,7 @@ export interface MoneyClient {
       isSale: boolean;
     }>
   >;
+  doMetric(a: { name: string }): Promise<{ n: number }>;
   analyticsLowStock(a: { threshold: number }): Promise<
     Array<{
       id: string;
@@ -1172,6 +1228,7 @@ export interface MoneyClient {
       sku: string | null;
       inventory: number;
       imageUrl: string | null;
+      totalMatches: number;
     }>
   >;
   analyticsImportStatus(a: Record<string, never>): Promise<{
@@ -1248,6 +1305,22 @@ export interface MoneyClient {
   orderAnonymize(a: { cutoffMs: number; limit: number }): Promise<{ anonymized: number }>;
   /** Posted debit / credit totals of the store (accounting daily close). */
   trialBalance(): Promise<{ debit: number; credit: number }>;
+  /** Nightly over-charge reconcile: new or changed overshoots come back in `changed` (the job pages P1 for those only). */
+  refundOverchargeSweep(): Promise<{
+    scanned: number;
+    found: number;
+    unchanged: number;
+    changed: Array<{
+      orderId: string;
+      orderNumber: string;
+      level: 'payment' | 'order';
+      overMinor: number;
+      chargedMinor: number;
+      refundedMinor: number;
+    }>;
+    errors: string[];
+    capped: boolean;
+  }>;
   /** Revenue-side GL credits posted since `sinceMs` (accounting period reconciliation). */
   periodGlCredits(a: { sinceMs: number }): Promise<{ total: number }>;
   /** Per-account totals of the counted journal entries in an optional posted-at window (reports, profit-anomaly scan). */
@@ -1708,7 +1781,8 @@ interface QueryStub {
     argsJson: string,
     key?: string
   ): Promise<
-    { ok: true; json: string } | { ok: false; code: string; status: number; message: string }
+    | { ok: true; json: string }
+    | { ok: false; code: string; status: number; message: string; meta?: Record<string, unknown> }
   >;
   moneyOp(
     storeId: string,
@@ -1845,8 +1919,10 @@ export function makeMoneyClient(
     codMarkPaid: a => call('codMarkPaid', a),
     codReceiptRepair: a => call('codReceiptRepair', a),
     codReceiptPending: a => call('codReceiptPending', a),
+    codReceiptPendingList: a => call('codReceiptPendingList', a),
     codReceiptStaleCount: (a, key) => call('codReceiptStaleCount', a, key),
     trialBalance: () => call('trialBalance', {}),
+    refundOverchargeSweep: () => call('refundOverchargeSweep', {}),
     orderStamp: a => call('orderStamp', a),
     orderAnonymize: a => call('orderAnonymize', a),
     lastPaidSales: a => call('lastPaidSales', a),
@@ -1862,6 +1938,8 @@ export function makeMoneyClient(
     analyticsPeriod: a => call('analyticsPeriod', a),
     analyticsNetRevenue: a => call('analyticsNetRevenue', a),
     analyticsRefundQuote: a => call('analyticsRefundQuote', a),
+    analyticsReturnFigures: a => call('analyticsReturnFigures', a),
+    analyticsReturnMoney: a => call('analyticsReturnMoney', a),
     analyticsNetRevenueDays: a => call('analyticsNetRevenueDays', a),
     analyticsProductDays: a => call('analyticsProductDays', a),
     analyticsSales: a => call('analyticsSales', a),
@@ -1870,6 +1948,7 @@ export function makeMoneyClient(
     analyticsCustomers: a => call('analyticsCustomers', a),
     analyticsBuyerIdentities: a => call('analyticsBuyerIdentities', a),
     analyticsLowStock: a => call('analyticsLowStock', a),
+    doMetric: a => call('doMetric', a),
     analyticsStock: a => call('analyticsStock', a),
     analyticsCashflow: a => call('analyticsCashflow', a),
     taxReportLines: a => call('taxReportLines', a),
@@ -1932,6 +2011,16 @@ export function makeMoneyClient(
   };
 }
 
+/** The `owner` fields a Durable Object store read serves; any other is refused. */
+// pq-allow(unused-export): tests/unit/store-owner-fields.test.ts holds every owner select in the API against it
+export const DO_STORE_OWNER_FIELDS: readonly string[] = [
+  'id',
+  'email',
+  'firstName',
+  'lastName',
+  'emailVerified',
+];
+
 /**
  * `db.store` for a store served by its Durable Object (NEON-ZERO-1). `Store` is split (D1 directory columns, DO profile +
  * config), so no table serves a whole `Store` read. This delegate answers the shape every storefront and gate read uses:
@@ -1970,6 +2059,18 @@ export function doStoreDelegate(
     if (includeKeys.some(k => k !== 'owner'))
       throw new AppError(501, 'STORE_READ_UNSUPPORTED', 'Store include is not served by the DO');
     const includeOwner = includeKeys.includes('owner');
+    // An owner field this read does not serve came back `undefined`, silently: the lifecycle mails asked for `status` and were
+    // all skipped. The account's state is asked with `getAccountState(ownerId)`.
+    const ownerArg = a.select?.owner ?? a.include?.owner;
+    const unserved = Object.keys(ownerArg?.select ?? {}).filter(
+      k => ownerArg.select[k] && !DO_STORE_OWNER_FIELDS.includes(k)
+    );
+    if (unserved.length)
+      throw new AppError(
+        501,
+        'STORE_READ_UNSUPPORTED',
+        `Store owner fields not served by the DO: ${unserved.join(', ')}`
+      );
     const { id, ...rest } = (a.where ?? {}) as Record<string, any>;
     if (id !== undefined && id !== storeId) return null;
     const requested: string[] | undefined = a.select
@@ -2023,7 +2124,10 @@ export function doStoreDelegate(
           ? Object.fromEntries(
               Object.keys(ownerSel)
                 .filter(k => ownerSel[k])
-                .map(k => [k, (full as Record<string, unknown>)[k]])
+                .map(k => [
+                  k,
+                  k === 'emailVerified' ? acc?.emailVerified : (full as Record<string, unknown>)[k],
+                ])
             )
           : full;
     }
@@ -2108,7 +2212,7 @@ async function doClients(storeId: string): Promise<{
   const { createDoClient, encodeRpc, decodeRpc } = await import('@ebda-src/repo');
   const call = async (op: string, args: unknown, key?: string) => {
     const r = await stub.stockOp(storeId, op, encodeRpc(args), key);
-    if (!r.ok) throw new AppError(r.status, r.code, r.message);
+    if (!r.ok) throw new AppError(r.status, r.code, r.message, r.meta);
     // a courier statement import can mark COD orders paid (S3-O7): the revenue caches must not keep the old figures (STORE-QA-74)
     if (op === 'importCodRemittances' || op === 'undoCodImport')
       await invalidateStoreRevenueCaches(storeId);

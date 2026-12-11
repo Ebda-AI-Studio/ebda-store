@@ -108,7 +108,7 @@ const AR_ROWS: Row[] = [
   ['add_product', 'ضيف أول منتج', 'بصورة وسعر.', 'ضيف منتج'],
   ['brand', 'حط اللوجو واختار ألوانك', 'عشان متجرك يبان بتاعك.', 'افتح الشكل'],
   ['shipping', 'حدد أسعار التوصيل', 'لكل محافظة سعرها.', 'حدد الأسعار'],
-  ['payment', 'اختار طرق الدفع', 'الدفع عند الاستلام وإنستاباي.', 'اختار'],
+  ['payment', 'اختار طرق الدفع', 'الدفع عند الاستلام شغّال. ضيف طرق الدفع التانية.', 'اختار'],
   ['domain', 'اربط دومين باسمك', 'اختياري. متجرك شغال على لينك ابدأ ستور.', 'اربط'],
   ['test_order', 'جرّب طلب بنفسك', 'اطلب من متجرك وشوف اللي العميل بيشوفه.', 'افتح المتجر'],
   ['share', 'ابعت لينك متجرك', 'على واتساب أو إنستجرام.', 'انسخ اللينك'],
@@ -117,7 +117,12 @@ const EN_ROWS: Row[] = [
   ['add_product', 'Add your first product', 'With a photo and a price.', 'Add product'],
   ['brand', 'Add your logo and pick your colours', 'So the store looks like yours.', 'Open look'],
   ['shipping', 'Set delivery prices', 'Each governorate has its price.', 'Set prices'],
-  ['payment', 'Choose payment methods', 'Cash on delivery and InstaPay.', 'Choose'],
+  [
+    'payment',
+    'Choose payment methods',
+    'Cash on delivery is on. Add the other ways your customers pay.',
+    'Choose',
+  ],
   [
     'domain',
     'Connect your own domain',
@@ -148,13 +153,22 @@ describe('copy table (B3.1), Arabic and English', () => {
   ] as const)('%s', (_l, msgs, rows, title, progress, dismiss, optional) => {
     const sg = (msgs as unknown as { onboarding: { setupGuide: Record<string, unknown> } })
       .onboarding.setupGuide;
-    const items = sg.items as Record<string, { title: string; desc: string; action: string }>;
+    const items = sg.items as Record<
+      string,
+      { title: string; desc: string; descInstapay?: string; action: string }
+    >;
+    // The payment line names InstaPay only when it is on: that wording is its own key, the default line does not name it.
+    expect(items.payment.descInstapay).toBe(
+      _l === 'ar' ? 'الدفع عند الاستلام وإنستاباي.' : 'Cash on delivery and InstaPay.'
+    );
+    expect(items.payment.desc).not.toMatch(/InstaPay|إنستاباي/);
     expect(sg.title).toBe(title);
     expect(sg.progress).toBe(progress);
     expect(sg.dismiss).toBe(dismiss);
     expect(sg.optional).toBe(optional);
     for (const [key, t, line, button] of rows) {
-      expect(items[key], key).toEqual({ title: t, desc: line, action: button });
+      const { descInstapay: _unused, ...own } = items[key]!;
+      expect(own, key).toEqual({ title: t, desc: line, action: button });
     }
   });
   it('the chip says only "{done} من {total} خطوات" / "{done} of {total} steps"', () => {

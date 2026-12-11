@@ -22,6 +22,8 @@ export interface SavedCheckout {
   apartment: string;
   landmark: string;
   notes: string;
+  /** The account that was signed in when the copy was saved; a guest's copy has none. Only that account sees it again. */
+  ownerId?: string;
 }
 
 function storageKey(storeId: string): string {
@@ -65,6 +67,19 @@ export function clearCheckoutInfo(storeId: string): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.removeItem(storageKey(storeId));
+  } catch {
+    // Non-fatal.
+  }
+}
+
+/**
+ * The shopper signed out or deleted the account: drop the saved copy AND this tab's unfinished checkout form (CheckoutClient),
+ * so the next person on this device does not see them. An expired session is not a sign-out, and a guest never gets here.
+ */
+export function forgetCheckoutOnSignOut(storeId: string): void {
+  clearCheckoutInfo(storeId);
+  try {
+    window.sessionStorage.removeItem(`force-checkout-form-${storeId}`);
   } catch {
     // Non-fatal.
   }

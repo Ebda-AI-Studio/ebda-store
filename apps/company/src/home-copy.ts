@@ -45,6 +45,11 @@ export const HOME = {
       body: 'يجهّز الردود ويكتب وصف المنتجات ويرتّب المعلومات، وفريقك يفضى للي محتاج بني آدم.',
     },
     offerH: 'نقدر نعملّك إيه',
+    which: {
+      store: (from: string) => `عايز متجر؟ ${STORE.nameAr} جاهز، من ${from} جنيه في الشهر.`,
+      software: 'عايز برنامج مخصوص لشغلك؟',
+      tell: 'احكيلنا',
+    },
     example: 'مثلًا:',
     // one entry per service the site really offers (OFFER_IDS in render.ts); examples are of work we could do, never of a past client
     offer: {
@@ -81,24 +86,14 @@ export const HOME = {
     chatH: `${CHAT.nameAr}: واتساب شغلك في مكان واحد.`,
     chatP: 'فريقك كله يرد من نفس الشاشة، بدل ما الموبايل يلف بينكم.',
     chatCap: 'مثال للتوضيح، مش محادثة حقيقية.',
-    // every line names a function that exists in ebda-whatsapp (capability ids in the PR); nothing here says a merchant can start by himself
+    // every line names a function that exists in ebda-whatsapp (capability ids in the PR); nothing here says a merchant can start by himself.
+    // The AI assistant for shoppers and offers on WhatsApp come back when they are seen working with a connected number.
     chat: [
       [
         'كل محادثة ليها صاحب',
         'تشوف مين من فريقك ماسك كل عميل، وتكتبوا لبعض ملاحظات العميل مش شايفها.',
       ],
-      [
-        'الطلب جنب الكلام',
-        `لو متجرك على ${STORE.nameAr}، طلبات العميل تظهر وانت بترد عليه. وأول ما العميل يعمل طلب دفع عند الاستلام، بيوصله على واتساب زرّين: تأكيد الطلب أو رفضه، والنتيجة بترجع لمتجرك.`,
-      ],
-      [
-        'مساعد ذكي، لو شغّلته',
-        'بيرد على عملائك من المعلومات اللي إنت كاتبها عن متجرك، ويدوّر في الكتالوج، ويسلّم لفريقك لما العميل يطلب حد. وتستلم منه في أي وقت.',
-      ],
-      [
-        'عروض للي وافق بس',
-        'عرضك يوصل للعملاء اللي وافقوا يستقبلوه، واللي يكتب «وقف» ما يوصلوش تاني.',
-      ],
+      ['الطلب جنب الكلام', `لو متجرك على ${STORE.nameAr}، طلبات العميل تظهر وانت بترد عليه.`],
     ],
     chatCta: `كلّمنا عن ${CHAT.nameAr}`,
     chatLink: `تفاصيل ${CHAT.nameAr}`,
@@ -110,7 +105,7 @@ export const HOME = {
       ['تجرّبها في شغلك', 'انت وفريقك تستخدموها بإيديكم، واللي يضايقكم نعدّله.'],
       ['نشغّلها ونفضل معاك', 'انت تقول نبدأ إمتى. وبعدها تكلّمنا لما تحتاج سؤال أو تعديل.'],
     ],
-    ai: 'الذكاء الاصطناعي بيسرّع شغلنا، فتشوف النتيجة أبدري. والقرار دايمًا لبني آدم.',
+    ai: 'الذكاء الاصطناعي بيسرّع شغلنا، فتشوف النتيجة ابدر. والقرار دايمًا لبني آدم.',
     contactH: 'احكيلنا عن شغلك.',
     contactP: 'بكلامك العادي، من غير أي كلام تقني.',
     whatsapp: 'على واتساب',
@@ -149,11 +144,16 @@ export const HOME = {
     },
     repeat: {
       before: 'Someone types the same reply every day.',
-      line: 'Hello, here are the price and sizes',
+      line: 'Hi, price and sizes below',
       after: 'AI writes it. You check it.',
       body: 'It prepares replies, writes product descriptions and sorts information, so your team has time for what needs a person.',
     },
     offerH: 'What we can do for you',
+    which: {
+      store: (from: string) => `Need a shop? ${STORE.nameEn} is ready, from EGP ${from} a month.`,
+      software: 'Need custom software?',
+      tell: 'Tell us',
+    },
     example: 'For example:',
     offer: {
       store: {
@@ -196,15 +196,7 @@ export const HOME = {
       ],
       [
         'The order beside the chat',
-        `If your shop is on ${STORE.nameEn}, you see the customer’s orders while you reply. When a customer places a cash-on-delivery order, they get a WhatsApp message with two buttons: confirm the order or refuse it. The result goes back to your store.`,
-      ],
-      [
-        'An AI assistant, if you turn it on',
-        'It answers from the information you write about your store, searches the catalog, and hands over when a customer asks for a person. You can take over at any time.',
-      ],
-      [
-        'Offers only to people who agreed',
-        'Your offer goes to customers who said yes to receiving it. Anyone who replies “stop” gets no more.',
+        `If your shop is on ${STORE.nameEn}, you see the customer’s orders while you reply.`,
       ],
     ],
     chatCta: `Talk to us about ${CHAT.nameEn}`,

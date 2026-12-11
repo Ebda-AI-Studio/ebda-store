@@ -31,6 +31,7 @@ import {
 } from './admin-layout/buildPaletteItems';
 import { SidebarHeader } from './admin-layout/SidebarHeader';
 import { CommandPalette } from './CommandPalette';
+import AdminLanguageSwitcher from './AdminLanguageSwitcher';
 import { SidebarNav } from './admin-layout/SidebarNav';
 import { useAttention } from '../hooks/useAttention';
 import { SidebarFooter } from './admin-layout/SidebarFooter';
@@ -439,6 +440,9 @@ export function AdminLayout({
           </kbd>
         </bdi>
       </Button>
+      {/* On a phone the top bar has no room for the language switch: it sits here, under the search, named in its own
+          language. From 640 px it is back in the bar. */}
+      <AdminLanguageSwitcher className="mx-3 mt-2 min-h-11 w-[calc(100%-1.5rem)] shrink-0 justify-start gap-2 sm:hidden" />
       <SidebarNav
         navItems={navItems}
         pathname={pathname}
@@ -583,10 +587,8 @@ export function AdminLayout({
             hubs (Dashboard, Analytics, Settings). */}
         {hubTabs.length > 0 && <HubTabs items={hubTabs} />}
 
-        {/* Page Content. `pb-20` on mobile reserves room for the
-            fixed bottom-nav so primary actions / save buttons aren't
-            hidden behind it; the sidebar shell already absorbs that
-            on desktop so the padding is mobile-scoped. */}
+        {/* Page Content. `pb-20` on mobile clears the fixed bottom-nav; the Assistant lives in the top bar, so nothing
+            floats over the page's end. */}
         {showSettingsRail ? (
           <div className="flex gap-6 p-4 pb-20 lg:p-6 lg:pb-6">
             <SettingsRail storeId={navStoreId} />

@@ -46,7 +46,8 @@ Ebda Chat / WhatsApp is a separate repo and Worker (`ebda-whatsapp`, `wa.ebda.ap
 3. **Sentry** (error tracker for api/web/admin/orders) → alert bridge → Telegram.
 4. **GitHub Actions**: a red `cf-<app>-deploy.yml` means that Worker still serves the OLD build; `cf-api-deploy.yml`
    auto-rolls back when `/health` or the unknown-store probe fail after deploy. A red `cf-backup.yml` /
-   `cf-backup-drill.yml` pages Telegram (no nightly backup).
+   `cf-backup-drill.yml` pages Telegram (no nightly backup); one that never started is paged by the status Worker
+   (`DB-BACKUP-RESTORE.md` "Backup alarm").
 5. **Merchant report** (WhatsApp / email, see escalation.md): treat as P1 until ruled out.
 
 ## P0 triage (in order; stop at the root cause)

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { patchLoadManifest } from '../../scripts/ci/patch-opennext-preview-props.mjs';
 import { PROBES } from '../../scripts/ci/next-worker-smoke.mjs';
+import { unknownShopProbes } from '../../scripts/ci/deploy-guard.mjs';
 
 const GLOB_1_19_11 = `    const manifests = await glob(join(dotNextDir, "**/{*-manifest,required-server-files,prefetch-hints}.json"), {
         windowsPathsNoEscape: true,
@@ -29,7 +30,9 @@ describe('next-worker-smoke probes mirror the deploy probes', () => {
     ['orders', 'orders'],
   ] as const) {
     it(`${app}: every smoke path+status is a --probe in cf-${wf}-deploy.yml`, () => {
-      const yml = readFileSync(`.github/workflows/cf-${wf}-deploy.yml`, 'utf8');
+      let yml = readFileSync(`.github/workflows/cf-${wf}-deploy.yml`, 'utf8');
+      // the storefront's unknown-shop probes come from deploy-guard (the smoke boots without the old-address redirect)
+      if (yml.includes('--unknown-shop ')) yml += unknownShopProbes('false', 'true').join('\n');
       for (const [p, want] of PROBES[app].paths) {
         expect(yml).toContain(`${PROBES[app].host}${p}|${want}`);
       }

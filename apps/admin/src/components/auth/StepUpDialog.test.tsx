@@ -59,6 +59,12 @@ import { requestStepUp, resetStepUpForTests } from '../../lib/step-up';
 
 const jwt = (sub: string) => `h.${btoa(JSON.stringify({ sub })).replace(/=/g, '')}.s`;
 const grant = (sub: string) => ({ access_token: jwt(sub), expires_at: Date.now() + 900_000 });
+/** The prompt was answered: the last step, which makes the session, gives a grant for this account. */
+const passkeyGives = (sub: string) =>
+  m.passkeyStepUpAssertion.mockImplementation(
+    (_bearer: string, finish: (verify: () => Promise<unknown>) => unknown) =>
+      finish(async () => grant(sub))
+  );
 
 beforeEach(() => {
   resetStepUpForTests();
@@ -115,7 +121,11 @@ describe('StepUpDialog', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'auth.stepUp.confirm' }));
     await expect(outcome).resolves.toBe('confirmed');
-    expect(m.accountsLogin).toHaveBeenCalledWith('owner@shop.co', 'pw-123456');
+    expect(m.accountsLogin).toHaveBeenCalledWith(
+      'owner@shop.co',
+      'pw-123456',
+      expect.any(AbortSignal)
+    );
     expect(m.establishApiSession).toHaveBeenCalledTimes(1);
     expect(m.rememberGrant).toHaveBeenCalledTimes(1);
     expect(m.accountsLogout).not.toHaveBeenCalled();
@@ -134,7 +144,7 @@ describe('StepUpDialog', () => {
     fireEvent.change(code, { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: 'auth.stepUp.confirm' }));
     await expect(outcome).resolves.toBe('confirmed');
-    expect(m.accountsLoginMfa).toHaveBeenCalledWith('ch1', '123456');
+    expect(m.accountsLoginMfa).toHaveBeenCalledWith('ch1', '123456', expect.any(AbortSignal));
     expect(m.accountsLogout).not.toHaveBeenCalled();
   });
 
@@ -245,12 +255,15 @@ describe('StepUpDialog', () => {
 
     it('confirming with the passkey replaces the Store session for the same account (no password, no logout)', async () => {
       m.hasPasskeyHere.mockResolvedValue(true);
-      m.passkeyStepUpAssertion.mockResolvedValue(grant('u1'));
+      passkeyGives('u1');
       m.establishApiSession.mockResolvedValue({});
       const outcome = open();
       fireEvent.click(await screen.findByRole('button', { name: 'auth.stepUp.confirmPasskey' }));
       await expect(outcome).resolves.toBe('confirmed');
-      expect(m.passkeyStepUpAssertion).toHaveBeenCalledWith(grant('u1').access_token);
+      expect(m.passkeyStepUpAssertion).toHaveBeenCalledWith(
+        grant('u1').access_token,
+        expect.any(Function)
+      );
       expect(m.accountsLogin).not.toHaveBeenCalled();
       expect(m.establishApiSession).toHaveBeenCalledTimes(1);
       expect(m.accountsLogout).not.toHaveBeenCalled();
@@ -258,7 +271,7 @@ describe('StepUpDialog', () => {
 
     it('a passkey grant for a DIFFERENT account is refused and discarded', async () => {
       m.hasPasskeyHere.mockResolvedValue(true);
-      m.passkeyStepUpAssertion.mockResolvedValue(grant('someone-else'));
+      passkeyGives('someone-else');
       m.accountsRevokeOwnSession.mockResolvedValue({});
       open();
       fireEvent.click(await screen.findByRole('button', { name: 'auth.stepUp.confirmPasskey' }));

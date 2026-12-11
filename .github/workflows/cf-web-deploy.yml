@@ -65,6 +65,11 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
+      - name: The two store address settings fit together (prints what the live check will expect)
+        env:
+          STORE_ZONE: ${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}
+          LEGACY_REDIRECT: ${{ vars.LEGACY_STORE_HOST_REDIRECT || 'false' }}
+        run: node scripts/ci/deploy-guard.mjs unknown-shop --unknown-shop "$LEGACY_REDIRECT" --store-zone "$STORE_ZONE"
       - run: npm ci
       - run: npm run db:generate
       - run: npm run -w packages/shared build
@@ -89,6 +94,8 @@ jobs:
           NEXT_PUBLIC_ONESIGNAL_APP_ID: ${{ vars.NEXT_PUBLIC_ONESIGNAL_APP_ID }}
           # Web Push (VAPID) public key for shopper push subscriptions (PushNotificationPrompt); private half is the ebda-api secret VAPID_PRIVATE_KEY.
           NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${{ vars.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
+          # Smaller photos (Ruling PREMIUM-2): unset = off. Set it to 1 only after the backfill (docs/ENVIRONMENT.md).
+          NEXT_PUBLIC_IMAGE_VARIANTS: ${{ vars.NEXT_PUBLIC_IMAGE_VARIANTS }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT_WEB }}
@@ -134,17 +141,22 @@ jobs:
         # exists only in this build's assets; the page probe must not 5xx. On failure within 120s:
         # `wrangler rollback <recorded version>`, confirm the old version serves, fail the job.
         # --resolve-ip pins the zone's edge IP so a probe never depends on the runner's DNS cache.
+        # --unknown-shop + --store-zone: an unknown shop ends in 404 on every address in use, and with the old-address redirect on the
+        # redirect itself is checked (table in deploy-guard.mjs). Same two variables and defaults as the Worker vars above; with the store
+        # zone off (the documented way back) the zone is not asked, neither here nor after an automatic rollback.
         env:
           PREVIOUS_VERSION: ${{ steps.previous.outputs.previous }}
+          STORE_ZONE: ${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}
+          LEGACY_REDIRECT: ${{ vars.LEGACY_STORE_HOST_REDIRECT || 'false' }}
         run: |
           ip=$(dig +short api.ebda.app | head -1)
           test -n "$ip" || { echo "::error::could not resolve the ebda.app edge IP"; exit 1; }
           node scripts/ci/deploy-guard.mjs verify --name ebda-web --cwd apps/web \
             --previous "$PREVIOUS_VERSION" --sha "$GITHUB_SHA" --window 120 --resolve-ip "$ip" \
             --probe "https://ebda-deploy-probe.ebda.app/_next/static/$BUILD_ID/_buildManifest.js|200" \
-            --probe "https://ebda-deploy-probe.ebda.app/|404" \
+            --unknown-shop "$LEGACY_REDIRECT" --store-zone "$STORE_ZONE" \
             --probe "https://ebda-deploy-probe.ebda.app/health|200|commit=$GITHUB_SHA" \
-            --rollback-probe "https://ebda-deploy-probe.ebda.app/|404"
+            --rollback-probe "https://ebda-deploy-probe.ebda.app/health|200"
       - name: Warm the storefront (home, listing and one product page per demo store and language, never fails the deploy)
         # Ruling WEB-COLD-1. After a deploy the first storefront render pays the cold costs together (new isolate, empty
         # per-build caches, cold API reads): measured 10-13 s against 0.7-3.8 s warm. Since WEB-COLD-2 the API data cache
@@ -155,6 +167,9 @@ jobs:
         # the deploy is already verified. The cap covers the worst case; tests/unit/web-deploy-warm.test.ts pins both.
         timeout-minutes: 22
         continue-on-error: true
+        env:
+          # warm the address shoppers use: the store zone while it is on
+          EBDA_STORE_ZONE_ENABLED: ${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}
         run: node scripts/ci/warm-storefront.mjs
 
   # OPS-5: a failed deploy used to be silent (the storefront stayed on an old build for days). Alerts the Telegram bridge;

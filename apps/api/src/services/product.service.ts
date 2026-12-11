@@ -44,6 +44,7 @@ import {
   slugifyWithFallback,
   cleanSearchTerms,
   AI_AUTOFILL_FIELD_NAMES,
+  orderOptionValues,
   type ProductFact,
   type PersonalisationConfig,
 } from '@ebda/shared';
@@ -199,6 +200,8 @@ interface CreateProductData {
   /** BARCODE-1: typed/scanned code; `''`/`null` clears (update), omitted = auto-generate on create. */
   barcode?: string | null;
   inventory?: number;
+  /** The stock the merchant saw: with `inventory`, a compare: written only while the stock still is that number, else 409 STOCK_CHANGED. */
+  expectedInventory?: number;
   /** Per-product threshold for the LOW STOCK badge / merchant alerts. */
   lowStockThreshold?: number;
   status?: 'draft' | 'active' | 'archived';
@@ -400,7 +403,10 @@ async function computeFacets(
 
   // Merge duplicate option names (same option may appear on many products).
   const facetMap = new Map<string, ProductFacet>();
+  const positions = new Map<string, number>();
+  const optionRowsPerName = new Map<string, number>();
   for (const opt of rows) {
+    optionRowsPerName.set(opt.name, (optionRowsPerName.get(opt.name) ?? 0) + 1);
     if (!facetMap.has(opt.name)) {
       facetMap.set(opt.name, { name: opt.name, nameAr: opt.nameAr, values: [] });
     }
@@ -410,11 +416,28 @@ async function computeFacets(
       if (!existingValues.has(v.value)) {
         existingValues.add(v.value);
         facet.values.push({ value: v.value, valueAr: v.valueAr });
+        positions.set(`${opt.name}\u0000${v.value}`, v.position);
       }
     }
   }
 
-  return Array.from(facetMap.values()).filter(f => f.values.length > 0);
+  // The filter lists values in the same order as the product page: a merchant's order, else natural for plain sizes. A hand
+  // order belongs to ONE product: when several products share the option name their positions are not comparable (a hand
+  // order of 1000+ would put plain values of another product first), so only natural order applies then.
+  return Array.from(facetMap.values())
+    .map(f => ({
+      ...f,
+      values: orderOptionValues(
+        f.values.map(v => ({
+          ...v,
+          position:
+            (optionRowsPerName.get(f.name) ?? 1) > 1
+              ? 0
+              : (positions.get(`${f.name}\u0000${v.value}`) ?? 0),
+        }))
+      ).map(({ value, valueAr }) => ({ value, valueAr })),
+    }))
+    .filter(f => f.values.length > 0);
 }
 
 // Order statuses that represent a realized sale (units that actually left
@@ -1113,6 +1136,17 @@ export class ProductService {
     await assertSizeChartInStore(storeId, data.sizeChartId);
     const product = await this.getById(storeId, productId);
 
+    // A checked stock change (the stock the merchant saw is `expectedInventory`, which may be below zero: backorder). It is
+    // taken out of the patch here, so the row write never sees stock, and written LAST (just before the row batch), after every
+    // check that can refuse the save. A stock that moved (a sale) refuses the whole save with the live number, nothing written.
+    let checkedStock: { value: number; expected: number } | null = null;
+    if (data.expectedInventory !== undefined) {
+      const { expectedInventory, ...rest } = data;
+      if (data.inventory !== undefined && data.inventory !== expectedInventory)
+        checkedStock = { value: data.inventory, expected: expectedInventory };
+      data = { ...rest, inventory: undefined };
+    }
+
     // QA-PRICE-ZERO-1: judge the status/price the row will HAVE after this update. A gold-rate row is exempt (only the
     // repricer writes its price) and a variant product is judged on its variants.
     assertActiveProductPrice({
@@ -1276,6 +1310,8 @@ export class ProductService {
 
     // Wrap image/category replacement and product update in a transaction
     // so that a failure mid-way does not leave orphaned or missing relations.
+    if (checkedStock)
+      await this.setStockChecked(storeId, productId, checkedStock.value, checkedStock.expected);
     const repoForWrite = await storeRepo(storeId);
     const updatedProduct =
       repoForWrite.backend === 'do'
@@ -1573,6 +1609,57 @@ export class ProductService {
     return { name: existing.name };
   }
 
+  /** Stock of a product without sizes, written only while it still is `expected`; see `update`. */
+  private static async setStockChecked(
+    storeId: string,
+    productId: string,
+    value: number,
+    expected: number
+  ) {
+    const conflict = await this.trySetStockChecked(storeId, productId, value, expected);
+    if (conflict)
+      throw new AppError(
+        409,
+        'STOCK_CHANGED',
+        'The stock of this product changed since you opened the page. Check the number and enter it again.',
+        { current: conflict.current }
+      );
+  }
+
+  /** The compare itself: null = written (or already the typed number), else the LIVE stock that stopped it. */
+  private static async trySetStockChecked(
+    storeId: string,
+    productId: string,
+    value: number,
+    expected: number
+  ): Promise<{ current: number } | null> {
+    const doStock = await storeStock(storeId);
+    if (doStock) {
+      const r = await doStock.bulkSetInventory({
+        productIds: [productId],
+        mode: 'set',
+        value,
+        expected,
+      });
+      return r.conflicts?.[0] ? { current: r.conflicts[0].current } : null;
+    }
+    const w = await storeWriter(storeId);
+    const { count } = await w.product.updateMany({
+      where: { id: productId, storeId, inventory: expected },
+      data: { inventory: value },
+    });
+    if (count > 0) {
+      if (value !== expected)
+        await recordPgStockMovements(storeId, [{ productId, previous: expected, next: value }]);
+      return null;
+    }
+    const live = await w.product.findFirst({
+      where: { id: productId, storeId },
+      select: { inventory: true },
+    });
+    return live && live.inventory !== value ? { current: live.inventory } : null;
+  }
+
   static async updateInventory(storeId: string, productId: string, quantity: number) {
     const before = await this.getById(storeId, productId);
 
@@ -1640,9 +1727,19 @@ export class ProductService {
       isNew?: boolean;
       isBestSeller?: boolean;
       price?: { mode: 'set' | 'adjustPct'; value: number };
-      inventory?: { mode: 'set' | 'adjust'; value: number };
+      /**
+       * `seen` (mode 'set' only) = the stock the merchant saw per product id. A product with an entry is a COMPARE: the typed
+       * stock is written only while the live stock still is that number, else it is left alone and named in `stockChanged`
+       * with the live number. A product without an entry is written as before.
+       */
+      inventory?: { mode: 'set' | 'adjust'; value: number; seen?: Record<string, number> };
     }
-  ): Promise<{ updated: number; skippedVariantProducts: number; refused?: string[] }> {
+  ): Promise<{
+    updated: number;
+    skippedVariantProducts: number;
+    refused?: string[];
+    stockChanged?: Array<{ productId: string; name: string; current: number }>;
+  }> {
     const w = await storeWriter(storeId); // pg today; the store's Durable Object once its flag says 'do' (CF-WRITES-2)
     const safeIds = productIds.filter(id => typeof id === 'string' && id.length > 0);
     if (safeIds.length === 0) return { updated: 0, skippedVariantProducts: 0 };
@@ -1814,26 +1911,40 @@ export class ProductService {
     }
 
     // --- 4. Inventory (simple products only) ---
+    const stockChanged: Array<{ productId: string; name: string; current: number }> = [];
     if (fields.inventory && simpleIds.length > 0) {
-      const { mode, value } = fields.inventory;
+      const { mode, value, seen } = fields.inventory;
+      const checked = mode === 'set' && seen ? simpleProducts.filter(p => p.id in seen) : [];
+      if (checked.length > 0) {
+        const qty = Math.max(0, Math.round(value));
+        for (const p of checked) {
+          const c = await this.trySetStockChecked(storeId, p.id, qty, seen![p.id]);
+          if (c) stockChanged.push({ productId: p.id, name: p.name, current: c.current });
+        }
+      }
+      const blind =
+        checked.length > 0 ? simpleProducts.filter(p => !checked.includes(p)) : simpleProducts;
+      const blindIds = blind.map(p => p.id);
       const doStock = await storeStock(storeId);
-      if (doStock) {
+      if (blind.length === 0) {
+        // every product was compared above
+      } else if (doStock) {
         // Durable Object path (Ruling CF-R7-1): set / adjust, floored at 0, ONE section (no history row, like Postgres).
-        await doStock.bulkSetInventory({ productIds: simpleIds, mode, value });
+        await doStock.bulkSetInventory({ productIds: blindIds, mode, value });
       } else if (mode === 'set') {
         const qty = Math.max(0, Math.round(value));
         await prisma.product.updateMany({
-          where: { storeId, id: { in: simpleIds }, deletedAt: null },
+          where: { storeId, id: { in: blindIds }, deletedAt: null },
           data: { inventory: qty },
         });
         await recordPgStockMovements(
           storeId,
-          simpleProducts.map(p => ({ productId: p.id, previous: p.inventory, next: qty }))
+          blind.map(p => ({ productId: p.id, previous: p.inventory, next: qty }))
         );
       } else {
         // adjust: add delta, floor at 0.
         // Run in chunks of 20 to avoid pool exhaustion.
-        await runChunked(simpleProducts, 20, p => {
+        await runChunked(blind, 20, p => {
           const newQty = Math.max(0, p.inventory + Math.round(value));
           return prisma.product
             .update({
@@ -1867,10 +1978,16 @@ export class ProductService {
       ? allIds.length
       : new Set([
           ...(fields.price ? priceable.map(p => p.id) : []),
-          ...(fields.inventory ? simpleIds : []),
+          ...(fields.inventory
+            ? simpleIds.filter(id => !stockChanged.some(c => c.productId === id))
+            : []),
         ]).size;
 
-    return withRefused({ updated: actuallyUpdated, skippedVariantProducts });
+    return withRefused({
+      updated: actuallyUpdated,
+      skippedVariantProducts,
+      ...(stockChanged.length ? { stockChanged } : {}),
+    });
   }
 
   // Public methods (no store scope required)
@@ -2431,7 +2548,20 @@ export class ProductService {
     options: {
       orderBy: { position: 'asc' },
       include: {
-        values: { orderBy: { position: 'asc' } },
+        // `position` is named on purpose: the order of the values (a merchant's own order) is read from it, and a missing
+        // column would silently fall back to the stored order.
+        values: {
+          orderBy: { position: 'asc' },
+          select: {
+            id: true,
+            optionId: true,
+            value: true,
+            valueAr: true,
+            swatchHex: true,
+            swatchImageUrl: true,
+            position: true,
+          },
+        },
       },
     },
     // ALL variants, with `isActive` — NOT pre-filtered (issue 2147). A
@@ -2536,7 +2666,9 @@ export class ProductService {
       id: o.id,
       name: o.name,
       nameAr: o.nameAr,
-      values: o.values.map(v => ({
+      values: orderOptionValues(
+        o.values.map(v => ({ ...v, position: (v as { position?: number }).position ?? 0 }))
+      ).map(v => ({
         id: v.id,
         value: v.value,
         valueAr: v.valueAr ?? undefined,

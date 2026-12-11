@@ -34,6 +34,8 @@ export interface Store {
     email: string;
     firstName: string;
     lastName: string;
+    /** False = the owner has not confirmed the address, so no order is mailed to it. Absent = not known. */
+    emailVerified?: boolean;
     /** Super-admin only: how the owner found Ebda (null = no consented tracking at signup). */
     acquisition?: StoreAcquisition | null;
   };

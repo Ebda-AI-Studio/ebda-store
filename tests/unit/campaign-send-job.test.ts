@@ -449,6 +449,21 @@ describe('campaign-send', () => {
     expect(campaign().lastError).toBe('DAILY_CAP_EXCEEDED');
   });
 
+  it('a resume needs room only for those it will mail: not for a failed row or one that may have the mail', async () => {
+    // cap 6, 4 sent today -> remaining 2; of the 8 people 1 failed and 1 is marked as started -> 2 left -> go.
+    process.env.CAMPAIGN_DAILY_SEND_CAP = '6';
+    const emails = Array.from({ length: 8 }, (_, i) => `u${i}@x.test`);
+    seed(emails);
+    for (const e of emails.slice(0, 4)) db.recipients.push(sentRow(campaignId, e));
+    const open = (email: string, status: string, error: string) =>
+      db.recipients.push({ ...sentRow(campaignId, email), status, error, sentAt: null });
+    open('u4@x.test', 'failed', 'rejected');
+    open('u5@x.test', 'queued', 'SEND_STARTED');
+    await runJob();
+    expect(sentTo()).toEqual(['u6@x.test', 'u7@x.test']);
+    expect(campaign()).toMatchObject({ status: 'sent', sentCount: 6, failedCount: 2 });
+  });
+
   it('skips a subscriber who unsubscribed after the campaign was queued', async () => {
     seed(['a@x.test', 'b@x.test']);
     // Unsubscribe b between materialize and the batch.

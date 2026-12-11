@@ -6553,6 +6553,13 @@
           "optional": false,
           "default": "0"
         },
+        "deliveryUnset": {
+          "kind": "scalar",
+          "type": "Boolean",
+          "column": "delivery_unset",
+          "list": false,
+          "optional": true
+        },
         "discount": {
           "kind": "scalar",
           "type": "Int",
@@ -8624,19 +8631,6 @@
           "column": "source",
           "list": false,
           "optional": false
-        },
-        "user": {
-          "kind": "relation",
-          "type": "User",
-          "list": false,
-          "optional": false,
-          "external": true,
-          "owner": true,
-          "from": ["user_id"],
-          "fromProps": ["userId"],
-          "to": ["id"],
-          "toProps": ["id"],
-          "onDelete": "Cascade"
         }
       }
     },
@@ -8759,19 +8753,6 @@
           "list": false,
           "optional": false,
           "updatedAt": true
-        },
-        "user": {
-          "kind": "relation",
-          "type": "User",
-          "list": false,
-          "optional": false,
-          "external": true,
-          "owner": true,
-          "from": ["user_id"],
-          "fromProps": ["userId"],
-          "to": ["id"],
-          "toProps": ["id"],
-          "onDelete": "Cascade"
         }
       }
     },
@@ -19471,6 +19452,13 @@
           "list": false,
           "optional": false,
           "default": "false"
+        },
+        "cancelRequestedAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "cancel_requested_at",
+          "list": false,
+          "optional": true
         },
         "provider": {
           "kind": "scalar",

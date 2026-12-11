@@ -30,7 +30,8 @@ export interface ReturnRecord {
   status: string;
   reason: string;
   reasonDetail?: string;
-  refundAmount: number;
+  /** where the money goes or went, from the server; null = it could not be read. Never show the bookkeeping `refundAmount`. */
+  refund: { outside: number; wallet: number } | null;
   refundMethod?: string;
   trackingNumber?: string;
   customerNotes?: string;

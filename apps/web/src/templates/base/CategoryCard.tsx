@@ -5,6 +5,7 @@ import Link from '../../components/StoreLink';
 import type { CategoryCardProps } from '../types';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { categorySizeClass, cardShapeClasses } from '../shared/card-size';
+import { useImageShapes } from '../shared/image-shapes';
 import { responsiveFontSize } from '../shared/section-typography';
 import { MissingImage } from '../shared/MissingImage';
 import Image from 'next/image';
@@ -26,7 +27,12 @@ export default function MinimalCategoryCard({
   // Named shape overrides minimal's default aspect-square sm:aspect-[4/3]
   // + rounded-md (added 2026-05-16). Falls back to minimal defaults.
   const shape = cardShapeClasses(cardShape);
-  const aspectClass = shape.aspect || 'aspect-square sm:aspect-[4/3]';
+  // Page settings > Image shapes > Category photos (a round tile stays round).
+  const photoShape = useImageShapes().category;
+  const aspectClass =
+    (shape.radius === 'rounded-full' ? '' : photoShape) ||
+    shape.aspect ||
+    'aspect-square sm:aspect-[4/3]';
   const radiusClass = shape.radius || 'rounded-md';
 
   return (

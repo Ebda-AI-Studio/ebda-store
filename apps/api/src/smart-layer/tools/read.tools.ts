@@ -5,6 +5,7 @@
  * (`refs` + the adapter's `checkRefs`), so another store's id is simply "not found".
  */
 import { z } from 'zod/v3';
+import { freeOverAmount } from '@ebda/shared';
 import {
   foldArabic,
   type HelpHit,
@@ -17,7 +18,10 @@ import { planService } from '../../services/plan.service';
 import { ShippingService } from '../../services/shipping.service';
 import { SetupGuideService } from '../../services/setup-guide.service';
 import { readInStoreContext } from '../../lib/store-scoped-read';
+import { searchProducts, variantsOfProduct } from '../product-lookup';
 import { guideTools } from './guide.tools';
+import { subjectOf, type ProductSubject } from '../product-subject';
+import { moneyText } from '../money';
 import { ReadForbidden, callMerchantRead, type ReadToolName } from '../merchant-read';
 import { ASSISTANT_PERIODS, windowArgs } from '../periods';
 import { resolveOrderRef } from '../order-lookup';
@@ -30,6 +34,7 @@ import {
   shapeOrdersList,
   namedWindow,
   ORDER_STATUS_WORDS,
+  shapeProduct,
   shapeProducts,
 } from '../read-shape';
 
@@ -61,6 +66,11 @@ export type ToolDeps = {
   setupGuide?: (storeId: string) => Promise<unknown>;
   /** Test seam: the store's area rates (piasters), read from the shipping screen's own table. */
   deliveryRates?: (storeId: string) => Promise<DeliveryRateRow[]>;
+  /** Test seam: the store's own product search (the admin list's search), one query at a time. */
+  findProducts?: (
+    storeId: string,
+    query: string
+  ) => Promise<{ products: Array<Record<string, unknown>>; total: number }>;
 };
 
 type DeliveryRateRow = {
@@ -77,6 +87,11 @@ type DeliveryRateRow = {
 const MAX_RATE_ROWS = 40;
 
 const MAX_ITEMS = 10;
+const MAX_FIND = 5;
+/** Variants listed for the one product found (about 90 characters each, inside the 4000-character result limit of a read). */
+const MAX_FIND_VARIANTS = 30;
+/** How many matches one name search reads, so "is exactly one of them this exact name" is decided over the store's matches, not the first few shown. */
+const MAX_FIND_SCAN = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_STR = 160;
 /** Smallest useful copy of an answer: lists cut, long strings cut. (The MCP handlers already mask e-mails and addresses.) */
@@ -120,7 +135,7 @@ export function readTools(d: ToolDeps): ToolSpec[] {
     read(ctx, name, (args ?? {}) as Record<string, unknown>);
   const t = (s: ToolSpec<Args>): ToolSpec => s as unknown as ToolSpec;
   const base = { policy: 'free' as const, undo: 'none' as const };
-  const need = (ctx: TurnCtx, perm: 'store:settings'): void => {
+  const need = (ctx: TurnCtx, perm: 'store:settings' | 'products:read'): void => {
     if (!hasPermission(ctx.role as Role, perm)) throw new ReadForbidden(perm);
   };
   return [
@@ -241,6 +256,101 @@ export function readTools(d: ToolDeps): ToolSpec[] {
     }),
     t({
       ...base,
+      name: 'find_product',
+      capabilityId: 'product.list-search',
+      resultTrust: 'store-data',
+      // the change tools that take the id this tool returns: offering the find tool offers them too (a pick-one reply like "the first one" matches no change word)
+      pairsWith: ['product_update_fields', 'variant_update', 'product_set_status'],
+      description:
+        'Find a product BY NAME (no id needed) with the store\'s own product search. ALWAYS call this first when the merchant names a product ("the plain ring", "الخاتم السادة", "el khatem el sada") and a change tool needs its productId. ' +
+        'Pass `query` as the merchant wrote it; if it is Franco (Arabic in Latin letters), ALSO pass `alternatives` with the same name spelled in Arabic and in English (up to 3). ' +
+        'Returns `matches` (id, name, photo, price now, variantCount and, when exactly ONE product is returned and it has variants, `variants` (for a list of several: ask which one, then search again with that name) with each variant id, title (for example "Size 7") and price; a null variant price means it sells at the product price) and `count`. If `needsChoice` is true (more than one fits, or none is exact), list the matches (name and price) and ask the merchant which one: NEVER pick one yourself and never use a product id the merchant did not pick or that this tool did not return. If `count` is 0 say nothing matched and ask for another spelling. Only after the merchant picks (or exactly one matches) call the change tool with that id; its preview shows the product, its photo and its price so the merchant can check it. ' +
+        'ALSO call it when the merchant answers your "which one?" with a pick ("the first one", "the second", "the gold one", "الأول", "التاني", "الأخير", "الدهب", "el awel", "el tany"): search again with the name of the product they picked, then prepare the change.',
+      args: z
+        .object({
+          query: z.string().trim().min(1).max(200),
+          alternatives: z.array(z.string().trim().min(1).max(200)).max(3).optional(),
+        })
+        .strict(),
+      jsonSchema: js(
+        {
+          query: { type: 'string', description: 'the product name, as the merchant wrote it' },
+          alternatives: {
+            type: 'array',
+            maxItems: 3,
+            items: { type: 'string' },
+            description: 'the same name in Arabic and in English (use when the query is Franco)',
+          },
+        },
+        ['query']
+      ),
+      read: async (ctx, a) => {
+        need(ctx, 'products:read');
+        const run =
+          d.findProducts ??
+          ((storeId: string, q: string) => searchProducts(storeId, q, MAX_FIND_SCAN));
+        const queries = [String(a.query), ...((a.alternatives as string[] | undefined) ?? [])];
+        const seen = new Map<string, ProductSubject>();
+        // every query is read to the end: `looked` is false when the store has more matches than we fetched
+        let looked = true;
+        for (const q of queries) {
+          const r = await run(ctx.storeId, q);
+          if (r.total > r.products.length) looked = false;
+          for (const p of r.products)
+            if (!seen.has(String(p.id))) seen.set(String(p.id), subjectOf(p));
+        }
+        const all = [...seen.values()];
+        const folded = (x: string) => foldArabic(x).toLowerCase().trim();
+        // EXACT = the product's NAME (either language) equals what was asked, over ALL matches of the store, not only the first few shown. A hit by
+        // description, SKU or search words is never exact.
+        const exact = all.filter(m =>
+          queries.some(q => folded(q) === folded(m.name) || folded(q) === folded(m.nameAr ?? ''))
+        );
+        // No question only for ONE exact name among everything that matched (and we saw every match); then that product alone is returned.
+        // Anything else (several fit, none is exact, a description-only hit) is the merchant's choice, never ours.
+        const needsChoice = !(exact.length === 1 && looked);
+        const shownMatches = needsChoice ? all.slice(0, MAX_FIND) : exact;
+        // The product list carries only the NUMBER of variants. A product with variants gets each variant's id, title ("Size 7") and own price (words; null =
+        // sells at the product price) here, for the few matches that are returned, so "set size 7 to 650" can name the variant.
+        const matches = await Promise.all(
+          shownMatches.map(async m => {
+            // only for the ONE product the merchant is about to change: a list of several would be cut by the 4000-character result limit and lose variants
+            if (!m.variantCount || needsChoice) return m;
+            try {
+              const vs = await variantsOfProduct(ctx.storeId, m.id);
+              return {
+                ...m,
+                // the reason a product-level price change is refused for this product, given up front (a refused preview reaches the model only as "tool_failed")
+                ...(vs.some(v => v.price !== null)
+                  ? {
+                      priceHint:
+                        'The variants of this product have their own prices: change one variant with variant_update (this productId + the variant id); a price on the product itself does not move them.',
+                    }
+                  : {}),
+                variants: vs.slice(0, MAX_FIND_VARIANTS).map(v => ({
+                  id: v.id,
+                  title: v.title,
+                  price: moneyText(v.price),
+                  ...(v.isActive ? {} : { active: false }),
+                })),
+                ...(vs.length > MAX_FIND_VARIANTS ? { variantsShown: MAX_FIND_VARIANTS } : {}),
+              };
+            } catch {
+              return { ...m, variantsUnavailable: true };
+            }
+          })
+        );
+        return {
+          count: needsChoice ? all.length : 1,
+          shown: matches.length,
+          needsChoice,
+          matches,
+          note: all.length === 0 ? 'nothing matched' : undefined,
+        };
+      },
+    }),
+    t({
+      ...base,
       name: 'get_product',
       capabilityId: 'product.list-search',
       resultTrust: 'store-data',
@@ -248,7 +358,8 @@ export function readTools(d: ToolDeps): ToolSpec[] {
       args: id('productId'),
       jsonSchema: js({ productId: { type: 'string' } }, ['productId']),
       refs: a => [{ kind: 'product', id: String(a.productId) }],
-      read: (ctx, a) => mcp('admin_get_product')(ctx, a),
+      // slim shape: the description, facts and personalisation text of a product (which an import may have written) never reach the model of a store-data read
+      read: async (ctx, a) => compact(shapeProduct(await raw('admin_get_product', ctx, a))),
     }),
     t({
       ...base,
@@ -440,7 +551,7 @@ export function readTools(d: ToolDeps): ToolSpec[] {
             governorate: { ar: r.governorateAr, en: r.governorate },
             area: { ar: r.areaAr, en: r.area },
             deliveryFeeEgp: egp(r.deliveryFee),
-            freeShippingOverEgp: egp(r.freeShippingThreshold),
+            freeShippingOverEgp: egp(freeOverAmount(r.freeShippingThreshold)),
             active: r.isActive,
           })),
         };

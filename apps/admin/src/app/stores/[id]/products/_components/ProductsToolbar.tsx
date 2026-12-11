@@ -13,8 +13,8 @@ interface ProductsToolbarProps {
 }
 
 /**
- * Placement standard rules 1-3: one primary ("Add product") and a "..." menu for the rest. No "back to store" (the
- * hub tab strip is the way back).
+ * Placement standard rules 1-3: one primary ("Add product"), one visible secondary ("Import & export") and a "..."
+ * menu for the rest. No "back to store" (the hub tab strip is the way back).
  */
 export function ProductsToolbar({ storeId, listUrl }: ProductsToolbarProps) {
   const t = useT('products.list.toolbar');
@@ -23,11 +23,13 @@ export function ProductsToolbar({ storeId, listUrl }: ProductsToolbarProps) {
       <RowActions
         menuLabel={t('more')}
         items={[
-          { href: `/stores/${storeId}/bulk`, label: t('bulkImport') },
           { href: `/stores/${storeId}/products/new-arrivals/order`, label: t('orderNewArrivals') },
           { href: `/stores/${storeId}/products/best-sellers/order`, label: t('orderBestSellers') },
         ]}
       />
+      <Link href={`/stores/${storeId}/bulk`} className={buttonVariants({ variant: 'outline' })}>
+        {t('importExport')}
+      </Link>
       <Link
         href={`/stores/${storeId}/products/new?returnTo=${encodeURIComponent(listUrl)}`}
         className={buttonVariants()}

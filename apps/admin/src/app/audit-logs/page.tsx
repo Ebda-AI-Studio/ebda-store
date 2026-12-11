@@ -10,12 +10,15 @@ import { apiGet } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useStore } from '../../contexts/StoreContext';
 import { useT } from '@/i18n/useT';
+import { ErrorState } from '@/components/ErrorState';
 
 interface AuditLog {
   id: string;
   action: string;
-  entityType: 'store' | 'user' | 'product' | 'order' | 'setting';
-  entityId: string;
+  /** The API names these `resourceType` / `resourceId` (the page used to read non-existent `entityType`). */
+  resourceType: string;
+  resourceId: string | null;
+  storeId?: string | null;
   details: Record<string, unknown>;
   ipAddress: string;
   userAgent: string;
@@ -41,6 +44,7 @@ interface Pagination {
 
 import { formatDateTime } from '@/lib/format';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { auditActionLabel, auditActorName, auditEntityLabel } from '@/lib/audit-labels';
 
 const actionColors: Record<string, 'default' | 'secondary' | 'destructive'> = {
   create: 'default',
@@ -84,6 +88,7 @@ export default function AuditLogsPage() {
     totalPages: 0,
   });
   const [isLoading, setIsLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [entityFilter, setEntityFilter] = useState<string>('all');
   const [actionFilter, setActionFilter] = useState<string>('all');
   const [expandedLog, setExpandedLog] = useState<string | null>(null);
@@ -94,20 +99,23 @@ export default function AuditLogsPage() {
         page: pagination.page.toString(),
         limit: pagination.limit.toString(),
       });
-      if (entityFilter !== 'all') params.append('entityType', entityFilter);
+      if (entityFilter !== 'all') params.append('resourceType', entityFilter);
       if (actionFilter !== 'all') params.append('action', actionFilter);
       if (selectedStoreId !== 'all') params.append('storeId', selectedStoreId);
 
-      const { data } = await apiGet<{
+      const { data, error } = await apiGet<{
         logs: AuditLog[];
         meta: Pagination;
       }>(`/api/v1/admin/audit-logs?${params}`);
+      // A failed read is not an empty log.
+      setLoadFailed(!!error || !data);
       if (data) {
         setLogs(data.logs || []);
         setPagination(prev => ({ ...prev, ...data.meta }));
       }
     } catch (error) {
       console.error('Failed to fetch audit logs:', error);
+      setLoadFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -188,6 +196,8 @@ export default function AuditLogsPage() {
                 <div className="h-4 w-32 bg-muted rounded-md animate-pulse" />
               </div>
             ))
+          ) : loadFailed ? (
+            <ErrorState message={t('loadFailed')} onRetry={() => void fetchLogs()} />
           ) : logs.length > 0 ? (
             logs.map(log => (
               <div key={log.id} className="p-4">
@@ -204,7 +214,7 @@ export default function AuditLogsPage() {
                         strokeLinecap="round"
                         strokeLinejoin="round"
                         strokeWidth={1.5}
-                        d={entityIcons[log.entityType] || entityIcons.setting}
+                        d={entityIcons[log.resourceType] || entityIcons.setting}
                       />
                     </svg>
                   </div>
@@ -212,9 +222,11 @@ export default function AuditLogsPage() {
                   {/* Log Content */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <Badge variant={getActionColor(log.action)}>{log.action}</Badge>
-                      <span className="text-sm text-muted-foreground capitalize">
-                        {log.entityType}
+                      <Badge variant={getActionColor(log.action)}>
+                        {auditActionLabel(log.action, t)}
+                      </Badge>
+                      <span className="text-sm text-muted-foreground">
+                        {auditEntityLabel(log.resourceType, t)}
                       </span>
                       {log.store && (
                         <Link
@@ -231,25 +243,30 @@ export default function AuditLogsPage() {
                           href={`/users/${log.user.id}`}
                           className="font-medium hover:text-primary"
                         >
-                          {log.user.firstName} {log.user.lastName}
+                          {auditActorName(log.user)}
                         </Link>
                       ) : (
                         <span className="font-medium text-muted-foreground">{t('system')}</span>
                       )}{' '}
-                      {log.action.toLowerCase()} {log.entityType}
-                      {log.entityId && (
+                      {auditActionLabel(log.action, t)}
+                      {log.resourceId && (
                         <span className="text-muted-foreground">
                           {' '}
-                          ({t('idPrefix')} {log.entityId.slice(0, 8)}...)
+                          ({t('idPrefix')} {log.resourceId.slice(0, 8)})
                         </span>
                       )}
                     </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {log.ipAddress} | {log.userAgent?.slice(0, 50)}...
+                    <p className="mt-1 text-sm text-muted-foreground sm:hidden">
+                      {formatDateTime(log.createdAt)}
+                    </p>
+                    <p className="mt-1 text-start text-xs text-muted-foreground" dir="ltr">
+                      {[log.ipAddress, log.userAgent ? log.userAgent.slice(0, 50) : null]
+                        .filter(Boolean)
+                        .join(' | ')}
                     </p>
 
                     {/* Expandable Details */}
-                    {Object.keys(log.details || {}).length > 0 && (
+                    {(Object.keys(log.details || {}).length > 0 || log.action) && (
                       <Button
                         variant="link"
                         size="sm"
@@ -262,15 +279,15 @@ export default function AuditLogsPage() {
                     )}
                     {expandedLog === log.id && (
                       <pre className="mt-2 p-3 bg-muted rounded-lg text-xs text-foreground overflow-x-auto">
-                        {JSON.stringify(log.details, null, 2)}
+                        {JSON.stringify({ action: log.action, ...(log.details || {}) }, null, 2)}
                       </pre>
                     )}
                   </div>
 
-                  {/* Timestamp */}
-                  <div className="text-end flex-shrink-0">
-                    <p className="text-sm text-muted-foreground">{formatDateTime(log.createdAt)}</p>
-                  </div>
+                  {/* Timestamp: beside the text from sm up, inside it on a phone (it took half the width there) */}
+                  <p className="hidden flex-shrink-0 text-end text-sm text-muted-foreground sm:block">
+                    {formatDateTime(log.createdAt)}
+                  </p>
                 </div>
               </div>
             ))

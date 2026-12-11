@@ -58,6 +58,7 @@ export interface StockoutRow {
   name: string;
   nameAr: string | null;
   variantName: string | null;
+  variantNameAr: string | null;
   stock: number;
   /** Cairo date (YYYY-MM-DD) the shelf is expected to be empty */
   stockoutDate: string;
@@ -76,6 +77,9 @@ interface StockoutForecast {
   notEnoughSales: number;
   /** products that could be forecast and are not expected to run out within the listed window */
   fineForNow: number;
+  /** more products sold than the forecast covers: only the best sellers are forecast */
+  capped: boolean;
+  maxProducts: number;
 }
 
 function cairoDays(now: Date, count: number): { starts: Date[]; ends: Date[]; startDow: number } {
@@ -136,18 +140,18 @@ export async function productDemandDays(storeId: string, now: Date) {
   const { starts, ends, startDow } = cairoDays(now, SKU_WINDOW_DAYS);
   const money = await storeMoney(storeId);
   if (!money) throw new Error(`forecast: store ${storeId} is not on its Durable Object`);
-  const products = await money.analyticsProductDays({
+  const all = await money.analyticsProductDays({
     windows: starts.map((from, i) => ({ fromMs: from.getTime(), toMs: ends[i]!.getTime() })),
-    limit: MAX_SKUS,
+    limit: MAX_SKUS + 1, // one more than shown: tells "exactly 300" from "more than 300"
   });
-  return { starts, startDow, products };
+  return { starts, startDow, products: all.slice(0, MAX_SKUS), capped: all.length > MAX_SKUS };
 }
 
 export async function stockoutForecast(
   storeId: string,
   now: Date = new Date()
 ): Promise<StockoutForecast> {
-  const { starts, startDow, products: candidates } = await productDemandDays(storeId, now);
+  const { starts, startDow, products: candidates, capped } = await productDemandDays(storeId, now);
   const db = await storeDb(storeId);
   const productIds = [...new Set(candidates.map(c => c.productId))];
   const [products, variants] = productIds.length
@@ -159,7 +163,7 @@ export async function stockoutForecast(
           }),
           db.productVariant.findMany({
             where: { productId: { in: productIds } },
-            select: { id: true, productId: true, title: true, inventory: true },
+            select: { id: true, productId: true, title: true, titleAr: true, inventory: true },
           }),
         ])
       )
@@ -199,6 +203,7 @@ export async function stockoutForecast(
       name: p.name,
       nameAr: p.nameAr ?? null,
       variantName: v?.title ?? null,
+      variantNameAr: v?.titleAr ?? null,
       stock,
       stockoutDate: zonedIsoDay(regionDayStartOffset(now, idx, REGION.timezone), REGION.timezone),
       daysOfCover: idx,
@@ -209,5 +214,12 @@ export async function stockoutForecast(
     });
   }
   rows.sort((a, b) => a.daysOfCover - b.daysOfCover || a.productId.localeCompare(b.productId));
-  return { asOf, rows: rows.slice(0, 10), notEnoughSales, fineForNow };
+  return {
+    asOf,
+    rows: rows.slice(0, 10),
+    notEnoughSales,
+    fineForNow,
+    capped,
+    maxProducts: MAX_SKUS,
+  };
 }

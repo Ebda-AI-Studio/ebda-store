@@ -15,6 +15,7 @@ import { generateProductSearchTerms } from '../lib/ai/product-search-terms-gener
 import { requestStoreReindex, touchesEmbedDoc } from '../lib/search/reindex';
 import { invalidateStoreProductCaches } from '../lib/public-cache';
 import { isStoreAiEnabled } from '../lib/store-ai-switch';
+import { claimsRefillMode, claimsRefillStore } from './ai-claims-refill.service';
 
 /**
  * Diff incoming admin-form values against the stored values and update the
@@ -289,15 +290,22 @@ export async function generateFill(plan: FillPlan): Promise<FillGeneration> {
       // "translation" in nameAr (a swapped pair, onboarding 2026-11-10, Ruling NAME-PAIR-1).
       const wrongScript = from === 'en' ? isArabicText(text) : isLatinText(text);
       if (canWrite(target, product[target]) && text?.trim() && !wrongScript) {
-        const { translation, cached } = await AIService.translate({
-          storeId,
-          text,
-          from,
-          to: from === 'ar' ? 'en' : 'ar',
-          kind,
-        });
-        spent(cached);
-        if (translation) writes[target] = translation;
+        let result: { translation: string; cached: boolean };
+        try {
+          result = await AIService.translate({
+            storeId,
+            text,
+            from,
+            to: from === 'ar' ? 'en' : 'ar',
+            kind,
+          });
+        } catch (err) {
+          // An empty model reply fails that one field (nothing is written or cached); the rest of the fill goes on.
+          if ((err as { code?: string })?.code === 'AI_EMPTY_RESPONSE') continue;
+          throw err;
+        }
+        spent(result.cached);
+        if (result.translation) writes[target] = result.translation;
       }
     }
 
@@ -812,6 +820,16 @@ export async function balanceProductLanguages(
   const sides: { name?: 'en' | 'ar'; description?: 'en' | 'ar' } = {};
   const changed: { name?: boolean; description?: boolean } = {};
 
+  // An empty reply skips that one pair: a good name translation is kept when the description comes back empty.
+  const translateOrEmpty = async (input: Parameters<typeof AIService.translate>[0]) => {
+    try {
+      return await AIService.translate(input);
+    } catch (err) {
+      if ((err as { code?: string })?.code !== 'AI_EMPTY_RESPONSE') throw err;
+      return { translation: '', cached: false };
+    }
+  };
+
   // ── Language-aware pair balancer ──────────────────────────────────────
   //
   // Returns true if anything was written.
@@ -858,7 +876,7 @@ export async function balanceProductLanguages(
         newEn = englishText ?? (enVal?.trim() || null);
       } else {
         // Either English is missing, OR force:true requests a fresh translation
-        const { translation, cached } = await AIService.translate({
+        const { translation, cached } = await translateOrEmpty({
           storeId,
           text: arabicText,
           from: 'ar',
@@ -877,7 +895,7 @@ export async function balanceProductLanguages(
     } else {
       // Only English exists
       newEn = englishText!;
-      const { translation, cached } = await AIService.translate({
+      const { translation, cached } = await translateOrEmpty({
         storeId,
         text: englishText!,
         from: 'en',
@@ -1061,6 +1079,8 @@ export interface SweepStoreResult {
   rateLimitStopped: boolean;
   /** active products WITHOUT search words when the run started: the gap this run tries to close (visible in the sweep log) */
   searchTermGaps: number;
+  /** TRUE-FACTS-1: counts of the claims clean-up (only when AI_CLAIMS_REFILL is dry or on) */
+  claims?: import('./ai-claims-refill.service').ClaimsRefillResult;
 }
 
 interface SweepDeps {
@@ -1101,6 +1121,16 @@ export async function sweepStore(storeId: string, deps: SweepDeps = {}): Promise
     searchTermGaps: 0,
   };
   if (!(await isAutopilotEnabled(storeId))) return out;
+
+  // TRUE-FACTS-1: clear AI texts that state a claim outside the facts and refill them (off unless AI_CLAIMS_REFILL is set).
+  const claimsMode = claimsRefillMode();
+  if (claimsMode !== 'off') {
+    try {
+      out.claims = await claimsRefillStore(storeId, { mode: claimsMode, fill });
+    } catch (err) {
+      logger.warn({ err, storeId }, '[ai-claims-refill] store failed, sweep goes on');
+    }
+  }
 
   const products = await (
     await storeDb(storeId)

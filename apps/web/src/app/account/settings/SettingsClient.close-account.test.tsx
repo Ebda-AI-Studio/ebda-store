@@ -29,7 +29,10 @@ vi.mock('../../../contexts/LanguageContext', () => ({
   }),
   translations: new Proxy({}, { get: (_t, k) => String(k) }),
 }));
-vi.mock('../../../contexts/StoreContext', () => ({ useStoreUrl: () => (p: string) => p }));
+vi.mock('../../../contexts/StoreContext', () => ({
+  useStoreUrl: () => (p: string) => p,
+  useStore: () => ({ store: { id: 'store-1' } }),
+}));
 vi.mock('../../../hooks/useLocalePrice', () => ({
   useLocalePrice: () => (n: number) => `EGP ${n}`,
 }));
@@ -124,5 +127,30 @@ describe('SettingsClient close account', () => {
     await openDialog();
     await screen.findByRole('alert');
     expect(confirmBtn().disabled).toBe(true);
+  });
+  it.each([
+    ['a deleted account removes the saved checkout details', true, null],
+    ['a refused deletion keeps them', false, '{"phone":"1"}'],
+  ] as const)('%s', async (_name, success, left) => {
+    const m = new Map([['force:checkout:store-1', '{"phone":"1"}']]);
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => m.get(k) ?? null,
+      removeItem: (k: string) => void m.delete(k),
+    });
+    try {
+      h.get.mockResolvedValue({ success: true, data: { walletBalance: 0 } });
+      h.post.mockResolvedValue({ success });
+      await openDialog();
+      await waitFor(() => expect(confirmBtn().disabled).toBe(false));
+      fireEvent.click(confirmBtn());
+      await waitFor(() => expect(h.post).toHaveBeenCalledWith('/auth/me/erase', {}));
+      // the dialog closes once the answer has been handled
+      await waitFor(() =>
+        expect(screen.getAllByRole('button', { name: /delete account/i })).toHaveLength(1)
+      );
+      expect(localStorage.getItem('force:checkout:store-1')).toBe(left);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

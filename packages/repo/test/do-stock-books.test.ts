@@ -404,6 +404,31 @@ describe('scan flows', () => {
   });
 });
 
+describe('count reconcile applies the variance as a delta (NZ-COUNT-DELTA-1)', () => {
+  it('a sale that lands mid-count is preserved: stock 10, count 8, sale of 3 -> 5', () => {
+    const r = rig();
+    const s = r.op('openCountSession', { createdBy: 'u1' });
+    expect(inv(r, 'p1')).toBe(10);
+    r.op('submitCountLine', { sessionId: s.id, productId: 'p1', countedQty: 8 });
+    r.q('UPDATE products SET inventory = inventory - 3 WHERE id = ?', 'p1');
+    r.op('closeCountSession', { sessionId: s.id });
+    r.op('reconcileCountSession', { sessionId: s.id, reconciledBy: 'u1' });
+    expect(inv(r, 'p1')).toBe(5); // absolute 8 would be wrong: it returns the 3 sold units
+  });
+
+  it('refuses, never goes below zero, when the sale already took more than the variance leaves', () => {
+    const r = rig();
+    const s = r.op('openCountSession', { createdBy: 'u1' });
+    r.op('submitCountLine', { sessionId: s.id, productId: 'p1', countedQty: 4 }); // variance -6
+    r.q('UPDATE products SET inventory = 2 WHERE id = ?', 'p1');
+    r.op('closeCountSession', { sessionId: s.id });
+    // main refuses (the count must be redone on the live quantity) instead of flooring: stock and session stay untouched
+    expect(r.code('reconcileCountSession', { sessionId: s.id })).toMatch(/\/409$/);
+    expect(inv(r, 'p1')).toBe(2);
+    expect(r.q('SELECT status FROM count_sessions')[0].status).toBe('closed');
+  });
+});
+
 describe('bulk inventory', () => {
   it('sets or adjusts simple products only, floored at 0, and writes one movement row per change with actor and reason (INV-AUDIT-3)', () => {
     const r = rig();
@@ -434,6 +459,35 @@ describe('bulk inventory', () => {
       created_by: 'u1',
     });
     expect(rows[1]).toMatchObject({ quantity: 12, previous_stock: 0, new_stock: 12 });
+  });
+});
+
+describe('bulk inventory with `expected` (a product without sizes saved from the page)', () => {
+  it('writes the typed stock only while the stock still is the seen one; a sale in between is a conflict with the live number', () => {
+    const r = rig();
+    r.q('UPDATE products SET inventory = 8 WHERE id = ?', 'p1'); // seen 10, two sold
+    const before = r.q('SELECT count(*) AS n FROM inventory_history')[0].n;
+    expect(
+      r.op('bulkSetInventory', { productIds: ['p1'], mode: 'set', value: 15, expected: 10 })
+    ).toEqual({ updated: 0, conflicts: [{ productId: 'p1', current: 8 }] });
+    expect(inv(r, 'p1')).toBe(8);
+    expect(r.q('SELECT count(*) AS n FROM inventory_history')[0].n).toBe(before);
+    // seen 8: written, one row
+    expect(
+      r.op('bulkSetInventory', { productIds: ['p1'], mode: 'set', value: 15, expected: 8 })
+    ).toEqual({ updated: 1, conflicts: [] });
+    expect(inv(r, 'p1')).toBe(15);
+  });
+
+  it('the same save twice: the second finds the typed number already there and writes nothing', () => {
+    const r = rig();
+    const save = () =>
+      r.op('bulkSetInventory', { productIds: ['p1'], mode: 'set', value: 15, expected: 10 });
+    save();
+    const rows = r.q('SELECT count(*) AS n FROM inventory_history')[0].n;
+    expect(save()).toEqual({ updated: 1, conflicts: [] });
+    expect(inv(r, 'p1')).toBe(15);
+    expect(r.q('SELECT count(*) AS n FROM inventory_history')[0].n).toBe(rows);
   });
 });
 
