@@ -201,12 +201,14 @@ export default function ContentEditorPage() {
   const t = useT('content.editor');
   const router = useRouter();
   const askConfirm = useConfirm();
+  // One read of the query string: the hook has to run the same number of times on every render, so it is never
+  // called inside the short-circuit below.
+  const searchParams = useSearchParams();
   // Name-first creation hands the typed title over here; Arabic text fills the Arabic title, anything else the English one.
-  const startTitle = useSearchParams()?.get('title')?.trim() ?? '';
+  const startTitle = searchParams?.get('title')?.trim() ?? '';
   // "Add a page" opens a slug that has no row yet; any other slug with no row (and not a standard page) is not a page.
   // The name-first link carries ?title= instead of ?new=1, so both open a page that has no row yet.
-  const startedNew =
-    useSearchParams()?.get('new') === '1' || useSearchParams()?.get('title')?.trim() !== '';
+  const startedNew = searchParams?.get('new') === '1' || startTitle !== '';
   const { success: toastSuccess, error: toastError } = useToast();
 
   const [data, setData] = useState<StorePageData>({
