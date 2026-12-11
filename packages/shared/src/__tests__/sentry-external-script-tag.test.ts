@@ -13,14 +13,17 @@ const event = (filenames: Array<string | undefined>, tags?: Record<string, unkno
 describe('tagExternalScriptEvent', () => {
   it('tags the EBDA-ADMIN-2 shape (every frame <anonymous>)', () => {
     const out = tagExternalScriptEvent(event(['<anonymous>', '<anonymous>']));
-    expect(out.tags).toEqual({ script_origin: 'external' });
+    expect(out.tags).toEqual({ [EXTERNAL_SCRIPT_TAG]: EXTERNAL_SCRIPT_TAG_VALUE });
   });
 
   it('tags browser-extension frames and keeps existing tags', () => {
     const out = tagExternalScriptEvent(
       event(['chrome-extension://abc/content.js', 'moz-extension://x/a.js'], { area: 'products' })
     );
-    expect(out.tags).toEqual({ area: 'products', script_origin: 'external' });
+    expect(out.tags).toEqual({
+      area: 'products',
+      [EXTERNAL_SCRIPT_TAG]: EXTERNAL_SCRIPT_TAG_VALUE,
+    });
   });
 
   it('leaves an event with ONE frame in a shipped chunk untagged', () => {
@@ -35,7 +38,13 @@ describe('tagExternalScriptEvent', () => {
     expect(isExternalScriptEvent({})).toBe(false);
   });
 
-  it('never drops an event', () => {
-    expect(tagExternalScriptEvent(event(['<anonymous>']))).not.toBeNull();
+  it('never drops an event: the tagged event keeps its exception and frames', () => {
+    const original = event(['<anonymous>', '<anonymous>']);
+    const out = tagExternalScriptEvent(original);
+    expect(out).toMatchObject({
+      exception: original.exception,
+      tags: { [EXTERNAL_SCRIPT_TAG]: EXTERNAL_SCRIPT_TAG_VALUE },
+    });
+    expect(out.exception.values[0].stacktrace.frames).toHaveLength(2);
   });
 });
