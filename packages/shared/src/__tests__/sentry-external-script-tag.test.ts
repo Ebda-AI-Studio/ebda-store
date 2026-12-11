@@ -30,6 +30,11 @@ describe('tagExternalScriptEvent', () => {
     });
   });
 
+  it("tags Safari's masked extension frames (webkit-masked-url)", () => {
+    const out = tagExternalScriptEvent(event(['webkit-masked-url://hidden/', '<anonymous>']));
+    expect(out.tags).toEqual(TAG);
+  });
+
   it('leaves an event with ONE frame in a shipped chunk untagged', () => {
     const e = event(['<anonymous>', 'app:///_next/static/chunks/2z79i_s78-0t3.js']);
     expect(tagExternalScriptEvent(e)).toBe(e);

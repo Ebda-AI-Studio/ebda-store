@@ -31,7 +31,7 @@ const EXTERNAL_SCRIPT_TAG = 'script_origin';
 const EXTERNAL_SCRIPT_TAG_VALUE = 'external';
 
 const EXTENSION_SCHEME =
-  /^(chrome-extension|moz-extension|safari-extension|safari-web-extension):\/\//i;
+  /^(chrome-extension|moz-extension|safari-extension|safari-web-extension|webkit-masked-url):\/\//i;
 
 function isExternalFrame(frame: FrameLike): boolean {
   const name = frame.filename || frame.abs_path || '';
