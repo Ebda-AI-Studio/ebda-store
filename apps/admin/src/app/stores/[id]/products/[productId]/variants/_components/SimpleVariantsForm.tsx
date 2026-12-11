@@ -689,17 +689,6 @@ export function SimpleVariantsForm({
                   )}
                 </div>
                 <div>
-                  <label htmlFor={`variant-barcode-${row.rowId}`} className={labelClass}>
-                    {t('colBarcode')}
-                  </label>
-                  <Input
-                    id={`variant-barcode-${row.rowId}`}
-                    dir="ltr"
-                    value={row.barcode}
-                    onChange={e => updateRow(row.rowId, { barcode: e.target.value })}
-                  />
-                </div>
-                <div>
                   <span className={labelClass}>{t('colImage')}</span>
                   <ImageUpload
                     value={row.imageUrl || undefined}
