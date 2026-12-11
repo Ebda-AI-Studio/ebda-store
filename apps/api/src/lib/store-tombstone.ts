@@ -14,8 +14,10 @@
  * wa-plan: not-plan-state (the store_subscriptions UPDATE below clears only the card reference and the provider customer id; plan,
  * status and period are untouched, so the WhatsApp plan observer has nothing to be told).
  */
+// pq-allow(unused-export): test seam, imported by tests/unit/store-tombstone.test.ts
 export const PURGED_SLUG_PREFIX = '~purged~';
 
+// pq-allow(unused-export): test seam, imported by tests/unit/store-tombstone.test.ts
 export const isPurgedSlug = (slug: string | null | undefined): boolean =>
   typeof slug === 'string' && slug.startsWith(PURGED_SLUG_PREFIX);
 
