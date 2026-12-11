@@ -205,10 +205,7 @@ export default function AiToolsPage() {
         const { data, error: apiError } = await apiPost<{
           masterRunId: string;
           jobs: CreatedBulkAiJob[];
-        }>(
-          `/api/v1/stores/${storeId}/ai${endpoint}`,
-          payload
-        );
+        }>(`/api/v1/stores/${storeId}/ai${endpoint}`, payload);
         if (apiError || !data) {
           setError(apiError?.message || t('errorFailed'));
           return;
