@@ -22,9 +22,12 @@
 export function CartSkeleton({
   dahab = false,
   coupons = false,
+  taxRow = false,
 }: {
   dahab?: boolean;
   coupons?: boolean;
+  /** This shop charges VAT, so the loaded summary always carries that row: reserve it here too. */
+  taxRow?: boolean;
 }) {
   const bar = 'rounded bg-muted';
   const row = (
@@ -80,6 +83,7 @@ export function CartSkeleton({
             <div className="mt-6 space-y-3">
               {row}
               {row}
+              {taxRow && row}
               <div className="flex items-baseline justify-between border-t border-border pt-4">
                 <div className={`h-6 w-24 ${bar}`} />
                 <div className={`h-7 w-24 ${bar}`} />
@@ -94,6 +98,7 @@ export function CartSkeleton({
             <div className="space-y-4">
               {row}
               {row}
+              {taxRow && row}
               {totalRow}
             </div>
             {coupons && couponBlock}

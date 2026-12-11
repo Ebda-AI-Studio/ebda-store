@@ -590,6 +590,7 @@ export default function CartClient() {
               <CartSkeleton
                 dahab={getLook(store?.look)?.id?.startsWith('dahab') ?? false}
                 coupons={isEnabled('coupons')}
+                taxRow={(store.taxRatePercent ?? 0) > 0}
               />
             ) : cartItems.length === 0 && cartBundles.length === 0 ? (
               T?.EmptyState ? (
