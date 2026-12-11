@@ -59,6 +59,7 @@ import { CART_CHECKOUT_CTA } from '../../lib/checkout-cta';
 import { couponErrorCopy } from '../../lib/coupon-errors';
 import { ArrowIcon } from '../../templates/shared/icons';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
+import { CartSkeleton } from './CartSkeleton';
 
 export default function CartClient() {
   const {
@@ -581,7 +582,20 @@ export default function CartClient() {
               </div>
             )}
 
-            {cartItems.length === 0 && cartBundles.length === 0 ? (
+            {/* CLS (storefront speed 3): the server cannot see a browser's cart, so the first paint used
+                to be the empty state and the loaded cart replaced it, moving the page below by up to
+                800 px on a phone (0.0799 measured at 390x844). Draw the cart's own box until the cart is
+                known, so the swap changes pixels inside the box. */}
+            {!cartIsReady ? (
+              <CartSkeleton
+                dahab={getLook(store?.look)?.id?.startsWith('dahab') ?? false}
+                coupons={isEnabled('coupons')}
+                // The loaded summary's VAT shape comes from the same store config, so the placeholder
+                // reserves the row or the note the answer will actually produce.
+                taxRow={(store.taxRatePercent ?? 0) > 0 && !store.taxIncludedInPrice}
+                taxNote={(store.taxRatePercent ?? 0) > 0 && !!store.taxIncludedInPrice}
+              />
+            ) : cartItems.length === 0 && cartBundles.length === 0 ? (
               T?.EmptyState ? (
                 <div className="mt-6 min-h-[50svh] sm:mt-16">
                   <T.EmptyState
@@ -955,6 +969,12 @@ export default function CartClient() {
                           // Never an amount inside the total here: the row says what the server answered,
                           // and stays neutral ("Calculated at checkout") without an answer.
                           shippingPending
+                          // The VAT row is drawn from the first paint when this shop charges VAT, because the
+                          // live rate only arrives with the delivery answer ~0.7 s later; without it the row
+                          // appeared under the shopper and moved the checkout button down (CLS).
+                          taxPending={
+                            !deliverySummary && subtotal > 0 && (store.taxRatePercent ?? 0) > 0
+                          }
                           shippingText={deliveryText}
                           totalLabel={totalLabel}
                           tax={tax}
