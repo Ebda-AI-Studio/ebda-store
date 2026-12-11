@@ -30,7 +30,8 @@ interface EventLike {
 export const EXTERNAL_SCRIPT_TAG = 'script_origin';
 export const EXTERNAL_SCRIPT_TAG_VALUE = 'external';
 
-const EXTENSION_SCHEME = /^(chrome-extension|moz-extension|safari-extension|safari-web-extension):\/\//i;
+const EXTENSION_SCHEME =
+  /^(chrome-extension|moz-extension|safari-extension|safari-web-extension):\/\//i;
 
 function isExternalFrame(frame: FrameLike): boolean {
   const name = frame.filename || frame.abs_path || '';

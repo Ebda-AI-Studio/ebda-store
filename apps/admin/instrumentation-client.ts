@@ -49,7 +49,9 @@ if (dsn) {
     beforeSend(event) {
       const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
       // Outside-script errors (DevTools paste, extension) are tagged script_origin:external, never dropped.
-      return isHostInjectedScriptEvent(event, ua) ? null : scrubSentryEvent(tagExternalScriptEvent(event));
+      return isHostInjectedScriptEvent(event, ua)
+        ? null
+        : scrubSentryEvent(tagExternalScriptEvent(event));
     },
     // Free-text query values (?search=, ?q=, ?email=, ?phone=) never leave in an event,
     // a transaction or a breadcrumb (@ebda/shared sentry-url-scrub).

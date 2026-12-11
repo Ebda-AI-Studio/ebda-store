@@ -1,8 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  isExternalScriptEvent,
-  tagExternalScriptEvent,
-} from '../utils/sentry-external-script-tag';
+import { isExternalScriptEvent, tagExternalScriptEvent } from '../utils/sentry-external-script-tag';
 
 const event = (filenames: Array<string | undefined>, tags?: Record<string, unknown>) => ({
   exception: {
