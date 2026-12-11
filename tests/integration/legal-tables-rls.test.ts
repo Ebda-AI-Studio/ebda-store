@@ -7,7 +7,7 @@
  *     only by a super_admin; legal_acceptances inserts are the user's own only; deliveries are
  *     written only by the operator;
  *   - deleting a user does NOT delete their legal rows (Ruling NZ-N27B: consent evidence outlives the person; erasure pseudonymises
- *     the user id, and the FK to users was dropped in 20261124100000_legal_evidence_no_user_fk).
+ *     the user id, and the FK to users was dropped in 20261211120000_legal_evidence_no_user_fk).
  * Raw SQL on purpose: it proves the DATABASE layer (the guard allows raw SQL under a scope).
  * The contextless read uses an UNGUARDED ebda_app client (as rls-ebda-app.test.ts does): the
  * guarded client throws TenantScopeViolation for user-keyed models, and RLS is what this proves.

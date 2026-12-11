@@ -210,13 +210,14 @@ describe('platform D1: user export + erasure covers every personal table', () =>
       const exp = await exportPlatformSubject(d1, { userId: U, email: null });
       expect(exp[table]).toHaveLength(1);
       expect(JSON.stringify(exp[table])).not.toContain(B);
-      await erasePlatformSubject(
+      const done = await erasePlatformSubject(
         d1,
         { userId: U, email: null },
         Date.now(),
         platformPlan(),
         'erased:fixed-test'
       );
+      expect(done.pseudonym).toBe('erased:fixed-test'); // returned so the erasure record can name it
       expect(count(db, table, `"${p.userColumns[0]}" = ?`, U)).toBe(0);
       expect(count(db, table, `"${p.userColumns[0]}" = ?`, 'erased:fixed-test')).toBe(1); // the row is KEPT, under the pseudonym
       expect(count(db, table, `"${p.userColumns[0]}" = ?`, B)).toBe(1);

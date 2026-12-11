@@ -164,7 +164,7 @@ export async function erasePlatformSubject(
   plan: PlatformPlan = platformPlan(),
   /** One opaque value for every evidence row of this erasure (NZ-N27B); a fresh random one unless a test pins it. */
   pseudonym: string = `erased:${crypto.randomUUID()}`
-): Promise<{ changed: number }> {
+): Promise<{ changed: number; pseudonym: string }> {
   const stmts: unknown[] = [];
   // Evidence rows first: the user id is replaced, never deleted, so the consent proof survives the person.
   for (const [table, p] of Object.entries(plan.pseudonymise)) {
@@ -204,7 +204,7 @@ export async function erasePlatformSubject(
   const res = await d1.batch(stmts);
   const left = await countPlatformSubject(d1, s, plan);
   if (left !== 0) throw new Error(`platform erasure incomplete: ${left} row(s) remain`);
-  return { changed: res.reduce((n, r) => n + Number(r?.meta?.changes ?? 0), 0) };
+  return { changed: res.reduce((n, r) => n + Number(r?.meta?.changes ?? 0), 0), pseudonym };
 }
 
 /**

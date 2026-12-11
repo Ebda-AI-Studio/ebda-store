@@ -113,4 +113,23 @@ describe('legal evidence retention', () => {
     expect(RETENTION_YEARS).toBeGreaterThanOrEqual(7);
     expect(yearsAgo(now, 7)).toBeLessThan(monthsAgo(now, 83));
   });
+
+  it('a classification asking for LESS than RETENTION_YEARS is refused: a 3 year old row survives a 1 year rule (fails if Math.max is removed)', async () => {
+    const db = platform();
+    db.prepare(
+      'INSERT INTO legal_acceptances (id, user_id, doc_key, version, accepted_at, ip, user_agent, source) VALUES (?,?,?,?,?,?,?,?)'
+    ).run('three', 'u1', 'terms', 'v1', yearsAgo(now, 3), null, null, 'signup');
+    await runLegalEvidenceRetention(now, runOn(db), {
+      legal_acceptances: { ageColumn: 'accepted_at', deleteAfterYears: 1 },
+    });
+    expect(db.prepare('SELECT id FROM legal_acceptances WHERE id = ?').get('three')).toEqual({
+      id: 'three',
+    });
+    await runLegalEvidenceRetention(now + 5 * 366 * 86_400_000, runOn(db), {
+      legal_acceptances: { ageColumn: 'accepted_at', deleteAfterYears: 1 },
+    });
+    expect(
+      db.prepare('SELECT id FROM legal_acceptances WHERE id = ?').get('three')
+    ).toBeUndefined(); // 8 years old now: past the 7 year floor
+  });
 });

@@ -55,10 +55,11 @@ interface RetentionResult {
 
 export async function runLegalEvidenceRetention(
   now: number = Date.now(),
-  run: (sql: string, ...params: unknown[]) => Promise<number> = d1Run
+  run: (sql: string, ...params: unknown[]) => Promise<number> = d1Run,
+  plan: Record<string, Retention> = legalEvidenceRetentionPlan()
 ): Promise<RetentionResult> {
   const result: RetentionResult = { nulled: {}, deleted: {} };
-  for (const [table, r] of Object.entries(legalEvidenceRetentionPlan())) {
+  for (const [table, r] of Object.entries(plan)) {
     if (r.nullColumns?.length && r.nullAfterMonths) {
       const sets = r.nullColumns.map(c => `${ident(c)} = NULL`).join(', ');
       const anySet = r.nullColumns.map(c => `${ident(c)} IS NOT NULL`).join(' OR ');

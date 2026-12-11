@@ -22,7 +22,7 @@ Counsel has NOT verified the 12-month ip/user-agent window or the legal basis; t
 1. `packages/cf-schema/erasure-classification.json`: both entries `action: scrub`, new `pseudonymiseColumns`, `scrubOnErasure`, `retention` blocks.
 2. `apps/api/src/cf/erasure/platform-subject.ts`: plan gains `pseudonymise`; export, count and erase handle it (one UPDATE per table in the existing atomic batch; one random pseudonym per erasure).
 3. `apps/api/src/services/legal-evidence-retention.ts` + job `legal-evidence-retention` (daily 03:41 UTC), registered in the jobs map / job data.
-4. Prisma: relation to `User` removed from `LegalAcceptance` and `LegalNoticeDelivery`; migration `20261124100000_legal_evidence_no_user_fk` (+ rollback.sql); generated tenant-guard schema and cf-schema meta regenerated.
+4. Prisma: relation to `User` removed from `LegalAcceptance` and `LegalNoticeDelivery`; migration `20261211120000_legal_evidence_no_user_fk` (+ rollback.sql); generated tenant-guard schema and cf-schema meta regenerated.
 5. Tests: classification accounting group, coverage test (export, pseudonymise, bystander, idempotent), retention test, jobs-map count, the PG integration test now asserts the row is KEPT after a hard delete.
 
 ## Cost if wrong / rollback
