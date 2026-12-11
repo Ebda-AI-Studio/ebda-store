@@ -648,13 +648,15 @@ async function helpfulFallback(
       .map(m => links?.capOfTool?.(String(m.name)))
       .filter((x): x is string => !!x)
       .at(-1);
-    return cap ? FALLBACK.screen[locale](cap) : null;
+    // A static call target per locale: the scanner cannot see that `locale` is one of two keys, and a map index it
+    // cannot bound is a dynamic dispatch. Both keys exist in the `as const` literal, so behaviour is identical.
+    return cap ? (locale === 'ar' ? FALLBACK.screen.ar : FALLBACK.screen.en)(cap) : null;
   }
   const asked = msgs.filter(m => m?.role === 'user' && typeof m.content === 'string').at(-1);
   const id = offeredLinks(inputs).help[0];
   if (!id || !links?.stepsOf || !isHowTo(questionPart(String(asked?.content ?? '')))) return null;
   const steps = await links.stepsOf(id, inputs, locale).catch(() => null);
-  return steps ? FALLBACK.steps[locale](steps, id) : null;
+  return steps ? (locale === 'ar' ? FALLBACK.steps.ar : FALLBACK.steps.en)(steps, id) : null;
 }
 
 export function guardAssistantAi(
