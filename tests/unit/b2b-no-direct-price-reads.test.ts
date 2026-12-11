@@ -44,7 +44,7 @@ const ALLOW: Record<string, AllowEntry> = {
     category: 'writer',
     reason:
       'Shopify cloner: previewImport shows the SOURCE store sample price strings (read from the source feed, never a store price); importOneProduct and variantRows hand the mapped source prices (integer minor units, parsed by parsePriceCell in the mapper) to ProductService.create and the DO variant batch as DRAFTS. No Ebda price is read and no charged price is decided; the merchant reviews prices before publishing',
-    reads: { previewImport: 1, importOneProduct: 1, variantRows: 2 },
+    reads: { previewImport: 1, importOneProduct: 1, variantRows: 1 },
   },
   'lib/shopify/mappers.ts': {
     category: 'writer',
@@ -238,7 +238,7 @@ const ALLOW: Record<string, AllowEntry> = {
     category: 'unrelated',
     reason:
       'DELIVERY prices only (what the checkout resolver answers for a place), shown before the checkout; no product price is read and nothing is charged from here',
-    reads: { summarizeDelivery: 6 },
+    reads: { summarizeDelivery: 5 },
   },
   'services/shipping-carrier.service.ts': {
     category: 'persisted',
