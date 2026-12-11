@@ -393,6 +393,8 @@ export default defineConfig(async () => {
                 STOREFRONT_REVALIDATE_URL: 'https://storefront-stub.test',
               },
               kvNamespaces: { KV_CACHE: 'kv-cache' },
+              // Cloudflare Images, as deployed with EBDA_IMAGES_BINDING=true: upload variants (workers-test/merchant-journey.test.ts).
+              ...(name === 'api' ? { images: { binding: 'IMAGES' } } : {}),
               // The private bucket of the nightly backup sweep (cf/ops/backup-sweep.ts, G8).
               r2Buckets: { STORE_BACKUPS: 'store-backups' },
               d1Databases: { PLATFORM_DB: 'platform-db' },
