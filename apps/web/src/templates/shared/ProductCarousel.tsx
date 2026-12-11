@@ -422,7 +422,6 @@ function SharedProductCarousel({
                       pack={pack}
                       onAddToCart={onAddToCart}
                       urlPrefix={urlPrefix}
-                      priority={i < 4}
                       cardImageAspect={cardImageAspect}
                       cardImageRadius={cardImageRadius}
                       showCardName={showCardName}
@@ -586,7 +585,6 @@ function SharedProductCarousel({
                               src={img}
                               alt={product.images?.[0]?.alt || name}
                               fill
-                              priority={i < 4}
                               sizes={CARD_CAROUSEL_SIZES}
                               // Only fade out on hover when there's a second
                               // image to crossfade IN. Without this guard,

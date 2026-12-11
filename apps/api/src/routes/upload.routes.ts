@@ -550,6 +550,9 @@ router.post(
           storeId: resolved.storeId,
         });
 
+        // PREMIUM-2: the same WebP variants as POST /image; the multi-select gallery upload had none.
+        await Promise.all(uploaded.map((u, i) => generateImageVariants(u.key, capped[i]!.buffer)));
+
         await auditLog({
           storeId: resolved.storeId ?? undefined,
           action: 'files.uploaded',

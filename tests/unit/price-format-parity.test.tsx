@@ -57,8 +57,8 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('next/image', () => ({
   __esModule: true,
-  default: ({ src, alt }: { src: string; alt?: string }) =>
-    React.createElement('img', { src, alt }),
+  default: ({ src, alt, priority }: { src: string; alt?: string; priority?: boolean }) =>
+    React.createElement('img', { src, alt, 'data-priority': priority ? 'true' : undefined }),
 }));
 vi.mock('@ebda/ui', async importOriginal => {
   const real = await importOriginal<Record<string, unknown>>();
@@ -201,6 +201,22 @@ describe('one price format on every card path (B1-28)', () => {
         />
       );
       expect(priceTexts(container)).toContain(EXPECTED[lang]);
+    });
+
+  // Storefront speed: a carousel sits below the hero, so none of its photos may be fetched ahead of it (next/image
+  // `priority` = eager + a <head> preload of the full upload). Both card paths: the plain strip and the look-store card.
+  for (const look of [null, 'qamar.atelier'])
+    it(`shared/ProductCarousel photos load lazily (look=${look})`, async () => {
+      setStore('en');
+      ctx.store = { ...ctx.store, look };
+      const { ProductCarousel } =
+        await import('../../apps/web/src/templates/shared/ProductCarousel');
+      const { container } = render(
+        <ProductCarousel products={[cardProduct] as never} title="T" isRtl={false} currency="EGP" />
+      );
+      const photos = [...container.querySelectorAll('img')];
+      expect(photos.length).toBeGreaterThan(0);
+      expect(photos.filter(i => i.hasAttribute('data-priority'))).toEqual([]);
     });
 });
 
