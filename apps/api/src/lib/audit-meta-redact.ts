@@ -40,9 +40,17 @@ const DIRECT_IDENTIFIERS = AUDIT_META_PII_KEYS.filter(k => !EVIDENCE_KEYS.includ
 export const redactedMetaSql = (column = 'meta'): string =>
   `json_remove("${column}", ${AUDIT_META_PII_KEYS.map(k => `'$."${k}"'`).join(', ')})`;
 
+/** D1 allows at most 32 arguments per SQL function call, so the paths are removed in nested calls of at most this many. */
+const JSON_REMOVE_CHUNK = 30;
+
 /** User erasure: direct identifiers go, before / after / reason / note stay (identifiers nested in before / after go). */
-export const userErasureMetaSql = (column = 'meta'): string =>
-  `json_remove("${column}", ${[
+export const userErasureMetaSql = (column = 'meta'): string => {
+  const paths = [
     ...DIRECT_IDENTIFIERS.map(k => `'$."${k}"'`),
     ...['before', 'after'].flatMap(w => DIRECT_IDENTIFIERS.map(k => `'$."${w}"."${k}"'`)),
-  ].join(', ')})`;
+  ];
+  let sql = `"${column}"`;
+  for (let i = 0; i < paths.length; i += JSON_REMOVE_CHUNK)
+    sql = `json_remove(${sql}, ${paths.slice(i, i + JSON_REMOVE_CHUNK).join(', ')})`;
+  return sql;
+};

@@ -7,7 +7,11 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import classification from '../../packages/cf-schema/erasure-classification.json';
-import { AUDIT_META_PII_KEYS, redactedMetaSql } from '../../apps/api/src/lib/audit-meta-redact';
+import {
+  AUDIT_META_PII_KEYS,
+  redactedMetaSql,
+  userErasureMetaSql,
+} from '../../apps/api/src/lib/audit-meta-redact';
 import { tombstoneStatements } from '../../apps/api/src/lib/store-tombstone';
 import { erasePlatformSubject, type D1Like } from '../../apps/api/src/cf/erasure/platform-subject';
 
@@ -165,5 +169,21 @@ describe('audit log meta is personal and is redacted', () => {
         .prepare(`SELECT ${redactedMetaSql().replace('"meta"', '\'{"email":"a","k":1}\'')} AS m`)
         .get()
     ).toEqual({ m: '{"k":1}' });
+  });
+
+  it('every json_remove call stays inside the D1 limit of 32 function arguments', () => {
+    // collapse the innermost call to a token, count its arguments, repeat outward
+    const argCounts = (sql: string) => {
+      const counts: number[] = [];
+      let rest = sql;
+      for (;;) {
+        const m = /json_remove\(([^()]*)\)/.exec(rest);
+        if (!m) return counts;
+        counts.push(m[1]!.split(',').length);
+        rest = rest.replace(m[0], '"x"');
+      }
+    };
+    for (const sql of [userErasureMetaSql(), redactedMetaSql()])
+      for (const n of argCounts(sql)) expect(n).toBeLessThanOrEqual(32);
   });
 });
