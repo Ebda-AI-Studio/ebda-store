@@ -258,12 +258,7 @@ export function truncate(str: string, maxLength: number, suffix = '...'): string
   return str.slice(0, maxLength - suffix.length) + suffix;
 }
 export { isHostInjectedScriptEvent } from './sentry-host-injected-filter';
-export {
-  isExternalScriptEvent,
-  tagExternalScriptEvent,
-  EXTERNAL_SCRIPT_TAG,
-  EXTERNAL_SCRIPT_TAG_VALUE,
-} from './sentry-external-script-tag';
+export { tagExternalScriptEvent } from './sentry-external-script-tag';
 export {
   redactSensitiveQuery,
   redactPathSecrets,

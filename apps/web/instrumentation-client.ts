@@ -81,9 +81,9 @@ if (dsn) {
     // Errors thrown INSIDE a script the host app injected (Chrome for iOS's
     // WKUserScripts — FORCE-WEB-K/M/Q/N/P), not by our bundle. Narrow by
     // design: see @ebda/shared sentry-host-injected-filter for the evidence.
+    // Outside-script errors (DevTools paste, extension) are tagged script_origin:external, never dropped.
     beforeSend(event) {
       const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
-      // Outside-script errors (DevTools paste, extension) are tagged script_origin:external, never dropped.
       return isHostInjectedScriptEvent(event, ua)
         ? null
         : scrubSentryEvent(tagExternalScriptEvent(event));

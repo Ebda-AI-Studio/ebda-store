@@ -46,9 +46,9 @@ if (dsn) {
     environment: process.env.NEXT_PUBLIC_VERCEL_ENV || process.env.NODE_ENV || 'development',
     // Errors thrown inside a script the host app injected (Chrome for iOS),
     // not by our bundle — see @ebda/shared sentry-host-injected-filter.
+    // Outside-script errors (DevTools paste, extension) are tagged script_origin:external, never dropped.
     beforeSend(event) {
       const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
-      // Outside-script errors (DevTools paste, extension) are tagged script_origin:external, never dropped.
       return isHostInjectedScriptEvent(event, ua)
         ? null
         : scrubSentryEvent(tagExternalScriptEvent(event));
