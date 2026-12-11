@@ -206,7 +206,15 @@ export default function AiToolsPage() {
           masterRunId: data.masterRunId,
           jobIds: data.jobs.map(j => j.id),
           label: endpoint.includes('aeo') ? t('masterSweep.runAllAeo') : t('masterSweep.runAllGeo'),
-          jobs: data.jobs.map(j => ({ ...j, errors: null })) as BulkAiJobDetail[],
+          jobs: data.jobs.map(j => ({
+            total: 0,
+            processed: 0,
+            filled: 0,
+            skipped: 0,
+            failed: 0,
+            ...j,
+            errors: null,
+          })) as BulkAiJobDetail[],
         });
       } else {
         const { data, error: apiError } = await apiPost<{ job: BulkAiJob }>(
@@ -217,7 +225,17 @@ export default function AiToolsPage() {
           setError(apiError?.message || t('errorFailed'));
           return;
         }
-        setActiveJob({ ...data.job, errors: null } as BulkAiJobDetail);
+        // A create answers with `{ id, status, kind, createdAt }` only: the counts start at 0 until the poll brings the real ones.
+        // Without them the card formatted `undefined` and the page crashed (2026-12-11).
+        setActiveJob({
+          total: 0,
+          processed: 0,
+          filled: 0,
+          skipped: 0,
+          failed: 0,
+          ...data.job,
+          errors: null,
+        } as BulkAiJobDetail);
       }
       await fetchJobs();
     } catch {
