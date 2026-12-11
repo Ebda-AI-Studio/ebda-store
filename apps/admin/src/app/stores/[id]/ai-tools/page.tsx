@@ -49,6 +49,14 @@ import { SparkleIcon } from '@/components/SparkleIcon';
 type BulkAiJob = RunJob & { createdAt: string };
 type BulkAiJobDetail = BulkAiJob;
 
+/**
+ * What a CREATE answers with: `POST /ai/bulk/*` selects `{ id, status, kind, createdAt }` and nothing else
+ * (`services/bulk-ai-job.service.ts`), so the five counts are absent until the first poll returns the full row. Typed as optional
+ * so the page cannot pretend otherwise: the card formatted one of them with `toLocaleString` and the admin page crashed (2026-12-11).
+ */
+type CreatedBulkAiJob = Omit<BulkAiJob, 'total' | 'processed' | 'filled' | 'skipped' | 'failed'> &
+  Partial<Pick<BulkAiJob, 'total' | 'processed' | 'filled' | 'skipped' | 'failed'>>;
+
 /** Jobs launched by a master button, tracked as a unit. */
 interface MasterSweep {
   masterRunId: string;
@@ -194,7 +202,10 @@ export default function AiToolsPage() {
       const isMaster = endpoint.includes('sweep-all');
       const payload = force ? { force: true, ...body } : { ...body };
       if (isMaster) {
-        const { data, error: apiError } = await apiPost<{ masterRunId: string; jobs: BulkAiJob[] }>(
+        const { data, error: apiError } = await apiPost<{
+          masterRunId: string;
+          jobs: CreatedBulkAiJob[];
+        }>(
           `/api/v1/stores/${storeId}/ai${endpoint}`,
           payload
         );
@@ -217,7 +228,7 @@ export default function AiToolsPage() {
           })) as BulkAiJobDetail[],
         });
       } else {
-        const { data, error: apiError } = await apiPost<{ job: BulkAiJob }>(
+        const { data, error: apiError } = await apiPost<{ job: CreatedBulkAiJob }>(
           `/api/v1/stores/${storeId}/ai${endpoint}`,
           payload
         );
