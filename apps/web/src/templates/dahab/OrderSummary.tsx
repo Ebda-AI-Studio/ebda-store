@@ -17,6 +17,7 @@ export default function DahabOrderSummary({
   freeShipping = false,
   shippingPending = false,
   shippingText,
+  taxPending = false,
   totalLabel,
   tax = 0,
   taxRatePercent = 0,
@@ -99,13 +100,13 @@ export default function DahabOrderSummary({
             )}
           </dd>
         </div>
-        {tax > 0 && !taxIncludedInPrice && (
+        {(tax > 0 || taxPending) && !taxIncludedInPrice && (
           <div className={row}>
             <dt className="text-muted-foreground" style={typography?.label}>
               {taxLabel}
             </dt>
             <dd className="tabular-nums text-foreground" style={typography?.price}>
-              {fmt(tax)}
+              {tax > 0 ? fmt(tax) : <span className="text-muted-foreground">{'\u2014'}</span>}
             </dd>
           </div>
         )}
@@ -124,9 +125,9 @@ export default function DahabOrderSummary({
           </dd>
         </div>
       </dl>
-      {tax > 0 && taxIncludedInPrice && (
+      {(tax > 0 || taxPending) && taxIncludedInPrice && (
         <p className="mt-2 text-xs text-muted-foreground">
-          {taxLabel} {fmt(tax)}
+          {tax > 0 ? `${taxLabel} ${fmt(tax)}` : taxLabel}
         </p>
       )}
       {children && <div className="mt-6">{children}</div>}

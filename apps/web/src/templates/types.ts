@@ -1010,6 +1010,13 @@ export interface OrderSummaryProps {
   shippingPending?: boolean;
   /** With `shippingPending`: the server's delivery answer ("EGP 50 to EGP 90") instead of "Calculated at checkout". */
   shippingText?: string | null;
+  /**
+   * If true, this shop charges VAT but the server's delivery answer (which carries the live rate) has
+   * not arrived yet. The VAT row is drawn now with a neutral placeholder so its height is already
+   * taken when the answer lands (CLS: the row used to appear 0.7 s after the cart, moving the
+   * checkout button down ~36 px). Default false.
+   */
+  taxPending?: boolean;
   /** Name of the total row when it is not the final amount ("Total before delivery"). */
   totalLabel?: string;
   tax?: number;

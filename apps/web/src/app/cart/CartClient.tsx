@@ -965,6 +965,12 @@ export default function CartClient() {
                           // Never an amount inside the total here: the row says what the server answered,
                           // and stays neutral ("Calculated at checkout") without an answer.
                           shippingPending
+                          // The VAT row is drawn from the first paint when this shop charges VAT, because the
+                          // live rate only arrives with the delivery answer ~0.7 s later; without it the row
+                          // appeared under the shopper and moved the checkout button down (CLS).
+                          taxPending={
+                            !deliverySummary && subtotal > 0 && (store.taxRatePercent ?? 0) > 0
+                          }
                           shippingText={deliveryText}
                           totalLabel={totalLabel}
                           tax={tax}
