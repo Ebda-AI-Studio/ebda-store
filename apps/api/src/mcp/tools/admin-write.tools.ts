@@ -6,12 +6,13 @@ import { ProductService } from '../../services/product.service';
 import { InventoryService } from '../../services/inventory.service';
 import { CouponService } from '../../services/coupon.service';
 import { ReturnService, REFUND_METHODS } from '../../services/return.service';
-import { isGatewayRefundMethod } from '../../lib/refund-methods';
+import { isGatewayRefundMethod, refundOfMethod } from '../../lib/refund-methods';
 import { createProductSchemaChecked, updateProductSchema } from '../../routes/product.routes';
 import { createCouponSchema, updateCouponSchema } from '../../routes/coupon.routes';
 import { adjustInventorySchema, setInventorySchema } from '../../routes/inventory.routes';
 import { hasPermission, type Role } from '../../middleware/rbac';
 import type { InventoryChangeType } from '@ebda/database';
+import { couponValueText, moneyText } from '../../smart-layer/money';
 import { registerMerchantWriteTool, type WriteToolSpec } from '../merchant-write';
 
 /**
@@ -83,7 +84,7 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
     summarize: async (a, ctx) => {
       const o: any = await ctx.inStore(() => OrderService.getById(ctx.store.id, a.orderId));
       return (
-        `Cancel order ${o.orderNumber} (status ${o.status}, total ${o.total}). ` +
+        `Cancel order ${o.orderNumber} (status ${o.status}, total ${moneyText(o.total, o.currency ?? ctx.store.currency)}). ` +
         `Stock ${a.restoreInventory ? 'WILL' : 'will NOT'} be returned to inventory.`
       );
     },
@@ -234,7 +235,8 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
     // coupon.routes.ts POST — authorize(store_admin, super_admin) + coupons
     name: 'admin_create_coupon',
     description:
-      'Create a discount coupon (code, type percentage/fixed/free_shipping, value, limits, dates).',
+      'Create a discount coupon (code, type percentage/fixed/free_shipping, value, limits, dates). ' +
+      'A percentage value is 0-100, not an amount.',
     input: { coupon: createCouponSchema },
     roles: ['store_admin', 'super_admin'],
     feature: 'coupons',
@@ -305,7 +307,7 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
     },
     summarize: async (a, ctx) => {
       const c: any = await ctx.inStore(() => CouponService.getById(ctx.store.id, a.couponId));
-      return `Delete coupon ${c.code} (${c.type} ${c.value}). Shoppers can no longer use it.`;
+      return `Delete coupon ${c.code} (${couponValueText(c, ctx.store.currency)}). Shoppers can no longer use it.`;
     },
     run: async (a, ctx) => {
       const c: any = await ctx.inStore(() => CouponService.getById(ctx.store.id, a.couponId));
@@ -413,10 +415,17 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
       const preview: any = await ctx.inStore(() =>
         ReturnService.refundPreview(ctx.store.id, a.returnId)
       );
+      const back = refundOfMethod(preview, a.refundMethod);
+      const text = (minor: number) => moneyText(minor, ctx.store.currency);
       return (
         `Complete return ${a.returnId} and refund via "${a.refundMethod}". ` +
-        `Gateway refund available: ${preview?.gateway?.available ?? 'unknown'}, ` +
-        `gateway amount: ${preview?.gateway?.amount ?? 'n/a'}. This may move real money and cannot be undone.`
+        (back
+          ? `The customer gets ${text(back.outside + back.wallet)} back` +
+            (back.wallet > 0
+              ? `: ${text(back.wallet)} to the customer's wallet and ${text(back.outside)} outside it. `
+              : '. ')
+          : 'The original payment method cannot be refunded for this return. ') +
+        'This may move real money and cannot be undone.'
       );
     },
     run: async (a, ctx) => {

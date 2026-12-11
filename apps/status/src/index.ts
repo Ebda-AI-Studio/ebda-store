@@ -1,8 +1,9 @@
 import { composeAlert, mirrorToBrain, sendTelegram, type SendFetch } from './alert';
+import { runBackupWatch } from './backup-watch';
 import { BRAND, BRAND_MARKETING_URL, SITE_NAV_JS } from '../../../packages/shared/src/brand/index';
 import {
   pickStudioLang,
-  renderStudioPage,
+  renderStudioPageLive,
   HSTS_VALUE,
   STUDIO_PAGE_HEADERS,
 } from '../../../packages/shared/src/studio-pages/index';
@@ -265,9 +266,11 @@ export default {
     }
     // A person who mistyped a status URL gets the studio's calm 404 (search + a map); API clients keep the JSON.
     if (!path.startsWith('/api/') && (req.headers.get('accept') ?? '').includes('text/html')) {
-      const lang = pickStudioLang(req.headers.get('accept-language'), url.searchParams.get('lang'));
+      // an address under /en/ is an English page, whatever the browser's language
+      const asked = url.searchParams.get('lang') ?? (path.startsWith('/en/') ? 'en' : null);
+      const lang = pickStudioLang(req.headers.get('accept-language'), asked);
       return new Response(
-        req.method === 'HEAD' ? null : renderStudioPage({ lang, kind: 'not-found' }),
+        req.method === 'HEAD' ? null : renderStudioPageLive({ lang, kind: 'not-found' }),
         {
           status: 404,
           headers: STUDIO_PAGE_HEADERS,
@@ -282,6 +285,12 @@ export default {
       runProbes(env)
         .then(outcome => alertOnOutcome(env, outcome))
         .catch(err => logFailure('probe round failed', err))
+    );
+    // its own promise: a failed probe round must not stop the backup watch, or the other way round
+    ctx.waitUntil(
+      runBackupWatch(env, store(env), {
+        onUndelivered: what => logFailure('backup alarm NOT delivered, retried next round', what),
+      }).catch(err => logFailure('backup watch failed', err))
     );
   },
 } satisfies ExportedHandler<Cloudflare.Env>;

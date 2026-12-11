@@ -72,6 +72,7 @@ vi.mock('@api/middleware/security', () => ({
   auditLog: vi.fn(async () => undefined),
   writeLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
   assistantActionLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
+  adminReadLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
 }));
 vi.mock('@api/lib/repo-factory', async () => {
   const { AppError } = await import('@api/middleware/error-handler');
@@ -123,7 +124,7 @@ vi.mock('@api/lib/store-scoped-read', () => ({
 
 import { assistantRoutes, configureAssistant } from '@api/routes/assistant.routes';
 import { errorHandler } from '@api/middleware/error-handler';
-import { change, f, shape, row, pair } from '@api/smart-layer/tools/kit';
+import { change, f, forField, shape, row, pair } from '@api/smart-layer/tools/kit';
 
 const makeAnnounce = (over: Record<string, unknown> = {}) =>
   change<{ text: string }>({
@@ -137,7 +138,7 @@ const makeAnnounce = (over: Record<string, unknown> = {}) =>
     state: async () => ({ ...h.store }),
     describe: (_c, a, st) => ({
       summary: pair('هغيّر شريط الإعلان.', 'I will change the announcement bar.'),
-      rows: [row('نص الشريط', 'Bar text', (st as typeof h.store).text, a.text)],
+      rows: [forField('text', row('نص الشريط', 'Bar text', (st as typeof h.store).text, a.text))],
       affectedCount: 1,
       restore: { text: (st as typeof h.store).text },
     }),
@@ -249,6 +250,22 @@ describe('assistant route: apply and undo (B7)', () => {
     expect((h.audit[0]!.details as Record<string, unknown>).actor).toBe('assistant');
   });
 
+  it('a change recorded without an inverse offers no undo window (undoUntil 0)', async () => {
+    configureAssistant({
+      ai: scripted('new'),
+      controls: controls(),
+      changeTools: [makeAnnounce({ inverse: () => null })],
+    } as never);
+    const turn = await request(app)
+      .post(`/stores/${A}/assistant/turn`)
+      .send({ conversationId: CONV, text: 'set announcement bar text', locale: 'ar' });
+    const res = await apply(turn.body.data.previews[0].previewId);
+    expect(res.status).toBe(200);
+    expect(res.body.data.status).toBe('applied');
+    expect(res.body.data.undoUntil).toBe(0);
+    expect(h.store.text).toBe('new');
+  });
+
   it('with the assistant switched off, apply and undo are refused (403 ASSISTANT_OFF) and read nothing', async () => {
     const card = await propose();
     configureAssistant({
@@ -297,6 +314,92 @@ describe('assistant route: apply and undo (B7)', () => {
     const res = await request(app).post(`/stores/${A}/assistant/applied/${applied}/undo`).send({});
     expect(res.body.data.status).toBe('stale');
     expect(h.store.text).toBe('newer hand edit');
+  });
+
+  describe('recent changes survive a reload (GET /applied)', () => {
+    const recent = (store = A) => request(app).get(`/stores/${store}/assistant/applied`);
+    const applyOne = async (text = 'new') =>
+      (await apply((await propose(text))!.previewId)).body.data.appliedId as string;
+
+    it('lists what changed (old and new value), when, and until when it can be undone; no stored arguments', async () => {
+      const id = await applyOne();
+      const res = await recent();
+      expect(res.status).toBe(200);
+      expect(res.headers['cache-control']).toContain('no-store');
+      expect(res.body.data.items).toHaveLength(1);
+      const [first] = res.body.data.items;
+      expect(first).toMatchObject({ appliedId: id, rows: [{ before: 'old', after: 'new' }] });
+      expect(first.undoUntil).toBe(first.appliedAt + 24 * 3600_000);
+      expect(JSON.stringify(res.body)).not.toContain('"inverse"');
+      expect(JSON.stringify(res.body)).not.toContain('"args"');
+    });
+    it('is the same list in a new chat and after a reload (it does not depend on the conversation)', async () => {
+      await applyOne();
+      configureAssistant({
+        ai: scripted('x'),
+        controls: controls(),
+        changeTools: [announce],
+      } as never);
+      expect((await recent()).body.data.items).toHaveLength(1);
+    });
+    it('only this person: another member of the store sees none of it', async () => {
+      await applyOne();
+      h.user = { userId: 'u-staff', role: 'staff', storeId: A };
+      expect((await recent()).body.data.items).toEqual([]);
+    });
+    it('only this store: a member of another store is refused', async () => {
+      await applyOne();
+      expect((await recent(B)).status).toBe(403);
+    });
+    it('an undone change is gone from the list', async () => {
+      const id = await applyOne();
+      await request(app).post(`/stores/${A}/assistant/applied/${id}/undo`).send({});
+      expect((await recent()).body.data.items).toEqual([]);
+    });
+    it('a person who may no longer run the undo does not see the change', async () => {
+      await applyOne();
+      h.user = { userId: 'u-owner', role: 'staff', storeId: A }; // the same person, role lowered inside the 24 hours
+      configureAssistant({
+        ai: scripted('x'),
+        controls: controls(),
+        changeTools: [makeAnnounce({ gate: { permission: 'products:delete' } })],
+      } as never);
+      expect((await recent()).body.data.items).toEqual([]);
+    });
+    it('a change with NO undo is hidden too once the person lost the right to the tool that made it', async () => {
+      configureAssistant({
+        ai: scripted('new'),
+        controls: controls(),
+        changeTools: [makeAnnounce({ inverse: () => null })],
+      } as never);
+      const turn = await request(app)
+        .post(`/stores/${A}/assistant/turn`)
+        .send({ conversationId: CONV, text: 'set announcement bar text', locale: 'ar' });
+      expect((await apply(turn.body.data.previews[0].previewId)).body.data.undoUntil).toBe(0);
+      expect((await recent()).body.data.items).toHaveLength(1); // still the owner: shown, without a button
+      h.user = { userId: 'u-owner', role: 'staff', storeId: A }; // the same person, role lowered inside the 24 hours
+      configureAssistant({
+        ai: scripted('x'),
+        controls: controls(),
+        changeTools: [
+          makeAnnounce({ inverse: () => null, gate: { permission: 'products:delete' } }),
+        ],
+      } as never);
+      expect((await recent()).body.data.items).toEqual([]);
+    });
+    it('with the assistant off it is refused like every other assistant route', async () => {
+      await applyOne();
+      h.mode = 'off';
+      expect((await recent()).status).toBe(403);
+    });
+    it('after a hand edit the list still shows it and Undo answers with the new situation, writing nothing', async () => {
+      const id = await applyOne();
+      h.store = { text: 'hand', v: 9 };
+      expect((await recent()).body.data.items).toHaveLength(1);
+      const res = await request(app).post(`/stores/${A}/assistant/applied/${id}/undo`).send({});
+      expect(res.body.data.status).toBe('stale');
+      expect(h.store.text).toBe('hand');
+    });
   });
 
   it('another member of the same store cannot apply or undo a card they did not get', async () => {
@@ -353,4 +456,76 @@ describe('assistant route: apply and undo (B7)', () => {
     expect(h.store.text).toBe('old');
     expect(rowsOf('sl_applied')).toEqual([]);
   });
+});
+
+// announcement_set is not on the proven list: with the seam it is on, without it the adapter reads the list, as production does.
+const all = vi.hoisted(() => ({ tools: [] as unknown[] }));
+vi.mock('@api/smart-layer/tools/change-tools', () => ({ changeTools: () => all.tools }));
+describe('a change tool that is off (smart-layer/proven-changes.ts)', () => {
+  const switchOff = () => {
+    all.tools = [announce];
+    configureAssistant({ ai: scripted('new'), controls: controls() } as never);
+  };
+  const undo = (id: string) =>
+    request(app).post(`/stores/${A}/assistant/applied/${id}/undo`).send({});
+
+  it('makes no card even when the model calls it, and the answer links the screen', async () => {
+    switchOff();
+    const res = await request(app)
+      .post(`/stores/${A}/assistant/turn`)
+      .send({ conversationId: CONV, text: 'change the announcement bar text', locale: 'en' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.previews).toEqual([]);
+    expect(rowsOf('sl_previews')).toEqual([]);
+    expect(res.body.data.segments).toContainEqual(
+      expect.objectContaining({ kind: 'cap', capabilityId: 'store.announcement' })
+    );
+  });
+
+  it('a card made before it was switched off is refused and nothing changes', async () => {
+    const card = await propose();
+    switchOff();
+    const res = await apply(card!.previewId);
+    expect([res.status, res.body.error.code]).toEqual([409, 'ASSISTANT_CHANGE_OFF']);
+    expect(h.store.text).toBe('old');
+  });
+
+  it('a change it already made can still be undone, also after an edit by hand', async () => {
+    const first = (await apply((await propose())!.previewId)).body.data.appliedId;
+    switchOff();
+    const list = await request(app).get(`/stores/${A}/assistant/applied`);
+    expect(list.body.data.items).toHaveLength(1);
+    expect((await undo(first)).body.data).toMatchObject({ status: 'undone' });
+    expect(h.store.text).toBe('old');
+
+    const second = (await apply((await propose())!.previewId)).body.data.appliedId;
+    h.store = { text: 'by hand', v: 99 };
+    switchOff();
+    const stale = await undo(second);
+    expect(stale.body.data.status).toBe('stale');
+    expect(h.store.text).toBe('by hand');
+    expect((await apply(stale.body.data.card.previewId)).body.data.status).toBe('applied');
+    expect(h.store.text).toBe('old');
+  });
+});
+
+it('a read that fails after the write still reports the change as made: a second press writes nothing', async () => {
+  let writes = 0;
+  const tool = makeAnnounce({
+    state: async () => {
+      if (writes) throw new Error('read failed');
+      return { ...h.store };
+    },
+    run: async () => {
+      writes++;
+    },
+  });
+  configureAssistant({ ai: scripted('new'), controls: controls(), changeTools: [tool] } as never);
+  const turn = await request(app)
+    .post(`/stores/${A}/assistant/turn`)
+    .send({ conversationId: CONV, text: 'set announcement bar text', locale: 'ar' });
+  const id = turn.body.data.previews[0].previewId;
+  expect((await apply(id)).body.data.status).toBe('applied');
+  expect((await apply(id)).status).toBe(404);
+  expect(writes).toBe(1);
 });

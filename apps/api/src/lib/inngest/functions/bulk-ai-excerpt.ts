@@ -11,6 +11,7 @@ import { callWithRetry } from '../ai-retry';
 import { inngest } from '../client';
 import { aiRunTotal, productScope } from '../../ai-run-estimate';
 import { generateProductExcerpt } from '../../ai/product-excerpt-generator';
+import { withoutEmpty } from '../../ai/true-facts';
 import { AppError } from '../../../middleware/error-handler';
 import { BULK_AI_BATCH_SIZE, chunk } from '../batch-utils';
 import { invalidateStoreProductCaches } from '../../public-cache';
@@ -233,7 +234,7 @@ const bulkAiExcerptFn = inngest.createFunction(
                   storeId,
                   product.id,
                   product,
-                  { excerpt: result.excerpt, excerptAr: result.excerptAr },
+                  withoutEmpty({ excerpt: result.excerpt, excerptAr: result.excerptAr }),
                   { overwrite: force && hasExcerpt }
                 );
                 bFilled++;

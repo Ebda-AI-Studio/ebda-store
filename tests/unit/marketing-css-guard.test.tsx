@@ -5,25 +5,50 @@
  */
 import { describe, it, expect } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Home } from '../../apps/marketing/src/components/Home';
 import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
 
 const dir = path.resolve(__dirname, '../../apps/marketing/src/app');
-// the stylesheets /store and /features load: global, the site chrome (header/footer nav), the 3D viewer
-const css = ['globals.css', 'chrome.css', 'm3d.css']
-  .map(f => readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''))
+// the stylesheets the home (the Store page) and /features load: global, the site chrome (header/footer nav), the 3D viewer, the home's own night hero and AI consoles
+const foundation = path.resolve(__dirname, '../../packages/shared/src/foundation');
+// plus the foundation tech language the home loads (tech.css, vendored)
+// plus every stylesheet imported by the two pages or by a component they render directly (story.css comes with StoryPlay, m3d.css with Product3D)
+const comp = path.resolve(__dirname, '../../apps/marketing/src/components');
+const pageSources = ['RootShell.tsx', 'Home.tsx', 'FeaturesPage.tsx'].flatMap(p => {
+  const src = readFileSync(path.join(comp, p), 'utf8');
+  const local = [...src.matchAll(/from '\.\/([A-Za-z0-9]+)'/g)].map(m => `${m[1]}.tsx`);
+  return [
+    src,
+    ...local
+      .filter(f => existsSync(path.join(comp, f)))
+      .map(f => readFileSync(path.join(comp, f), 'utf8')),
+  ];
+});
+const imported = new Set(
+  pageSources.flatMap(s => [...s.matchAll(/import '@\/app\/([\w-]+\.css)'/g)].map(m => m[1]!))
+);
+const css = [
+  path.join(dir, 'globals.css'),
+  ...[...imported].map(f => path.join(dir, f)),
+  path.join(foundation, 'tech.css'),
+]
+  .map(f => readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''))
   .join('\n');
 const hasRule = (cls: string) => new RegExp(`\\.${cls}(?![\\w-])`).test(css);
 
 describe('marketing: rendered classes keep their CSS', () => {
   for (const locale of ['ar', 'en'] as const) {
-    it(`/store ${locale}: 3D viewer section exists and is styled; no logo strip`, () => {
+    it(`/store ${locale}: 3D viewer section exists and is styled; no provider rail`, () => {
       const html = renderToStaticMarkup(<Home locale={locale} />);
-      expect(html).not.toContain('class="rails"'); // the provider logo strip was removed (Ahmad 2026-11-30)
-      expect(html).toContain('id="model3d"');
-      expect(html).toContain('m3d-wrap');
+      expect(html).not.toContain('class="rails"'); // the old `.rails` provider rail stays gone; the payment and shipping strap is `.ebda-strip` (MKT-PROVIDER-STRIP-2, Ahmad 2026-12-07)
+      // 3D lives on /features only (book audit 2026-12-08, row 13: a shorter home)
+      expect(html).not.toContain('id="model3d"');
+      expect(html).not.toContain('m3d-wrap');
+      const features = renderToStaticMarkup(<FeaturesPage locale={locale} />);
+      expect(features).toContain('id="model3d"');
+      expect(features).toContain('m3d-wrap');
       for (const c of ['m3d-wrap']) expect(hasRule(c), `.${c}`).toBe(true);
     });
     it(`/features ${locale}: the "and more" list exists and is styled`, () => {

@@ -9,6 +9,9 @@
  * (cache-worker-entry.js). Measured on main: ~138,000 escapes, ~550 KB of the raw bundle. Both passes load esbuild through
  * Node's CJS loader (the OpenNext one via ESM `import`, which goes through Module._load too), so one hook covers both.
  *
+ * The API Worker uses it too (wrangler's bundler only): worker.js held ~68,600 escapes, ~273 KB. CI dry-run + budget, the workerd boot smoke
+ * and the deploy all set it (tests/unit/esbuild-utf8-preload.test.ts pins that); the bundle re-printed with ascii escapes is identical.
+ *
  * Semantics: only an unset `charset` is defaulted; a caller that sets one keeps it. The JS meaning is identical (esbuild escapes
  * U+2028/2029 and lone surrogates itself); Workers read module source as UTF-8. Without the preload the build is unchanged
  * (bigger, still correct), so forgetting it is never a correctness problem.

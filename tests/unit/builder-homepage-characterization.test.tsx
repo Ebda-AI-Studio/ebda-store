@@ -225,6 +225,14 @@ describe('PageRenderer: document-only sections and the editor canvas markers', (
       presetIndex: 0,
       index: 1,
     }).doc;
+    // the preset's sample sentence is never shown to shoppers; the merchant wrote theirs
+    for (const key of ['body', 'bodyAr'])
+      def = reduceDocument(def, {
+        type: 'setSectionSetting',
+        id: 'image-text-1',
+        key,
+        value: key === 'body' ? 'Handmade in Cairo.' : 'صناعة يدوية في القاهرة.',
+      }).doc;
     def = reduceDocument(def, {
       type: 'addSection',
       list: 'template',

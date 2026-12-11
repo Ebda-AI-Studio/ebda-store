@@ -61,3 +61,54 @@ export function identityFailureFields(err: unknown): Record<string, unknown> {
     timedOut: /timed out/.test(e.message ?? ''),
   };
 }
+
+/** The runtime's own error for waiting on work whose request is over. Matched by text: it has no code or class. */
+export const isEndedRequestError = (err: unknown): boolean =>
+  /request that has since ended|different request/i.test(
+    String((err as { message?: unknown } | undefined)?.message ?? '')
+  );
+
+/** Why an identity call failed, in fixed words only (see {@link identityFailureCause}). */
+class IdentityFailure extends Error {
+  readonly call: string;
+  readonly reason: string;
+  constructor(step: string, call: string, reason: string, timing: string) {
+    super(`${step}: ${call} ${reason}${timing}`);
+    this.name = 'IdentityFailure';
+    this.call = call;
+    this.reason = reason;
+  }
+}
+
+/**
+ * The SAFE reason behind a "Sign-in service unavailable" 503, attached as the AppError's `cause`: logs and error tracking show
+ * it, the HTTP answer never does. Built from fixed words, the call name, the error class and the elapsed time; the upstream
+ * message is only matched, never copied. `unknown` as the call means the error did not come from one of this request's own
+ * timed calls, so it came out of the shared account-state read (lib/identity-live-cache.ts).
+ */
+export function identityFailureCause(step: string, err: unknown, callName?: string): Error {
+  const f = identityFailureFields(err) as {
+    errName: string;
+    call: string;
+    elapsedMs?: number;
+    budgetMs?: number;
+    timedOut: boolean;
+  };
+  const inner = (err as { cause?: unknown } | undefined)?.cause;
+  const message = String((err as { message?: unknown } | undefined)?.message ?? '');
+  const kind = f.timedOut
+    ? 'timed out'
+    : isEndedRequestError(err)
+      ? 'request ended'
+      : /is not (configured|available)$/.test(message)
+        ? 'not configured'
+        : 'failed';
+  const errName = err && /^[A-Za-z_]\w{0,39}$/.test(f.errName) ? f.errName : 'Error';
+  const known = inner instanceof IdentityFailure ? inner : undefined;
+  return new IdentityFailure(
+    step,
+    callName ?? (known && f.call === 'unknown' ? known.call : f.call),
+    known?.reason ?? `${kind} (${errName})`,
+    f.elapsedMs === undefined ? '' : `, ${f.elapsedMs} of ${f.budgetMs} ms`
+  );
+}

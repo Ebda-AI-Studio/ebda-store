@@ -136,7 +136,6 @@ export function LooksShowcase({
   }, [active, activeFrag]);
 
   const liveTpl = isDemoTemplate(active) ? active : null;
-  const tpl = copy.templates.find(t => t.id === active) ?? copy.templates[0];
   const items = copy.items[active];
   const frag = frags[active];
 
@@ -173,7 +172,6 @@ export function LooksShowcase({
         aria-busy={!frag && failed !== active}
         className="looks-panel"
       >
-        <p className="looks-kind">{tpl.kind}</p>
         <div className="looks-switch" role="group" aria-label={copy.switchLabel}>
           {items.map((it, i) => (
             <button
@@ -211,14 +209,15 @@ export function LooksShowcase({
                     </span>
                     {it.name}
                   </h3>
-                  <p className="look-who">{it.who}</p>
-                  <p className="look-idea">
-                    <b>{copy.ideaLabel}:</b> {it.idea}
-                  </p>
+                  <p className="look-idea">{it.idea}</p>
                   {liveTpl && (
                     <p className="look-live">
                       <SiteLink
-                        href={demoLookUrl(liveTpl, DEMO_STORES[liveTpl].looks[i])}
+                        href={demoLookUrl(
+                          liveTpl,
+                          DEMO_STORES[liveTpl].looks[i],
+                          rtl ? 'ar' : 'en'
+                        )}
                         locale={rtl ? 'ar' : 'en'}
                       >
                         {copy.live.link}
@@ -244,7 +243,6 @@ export function LooksShowcase({
           </div>
         )}
       </div>
-      {copy.bilingualNote && <p className="muted looks-note">{copy.bilingualNote}</p>}
     </div>
   );
 }

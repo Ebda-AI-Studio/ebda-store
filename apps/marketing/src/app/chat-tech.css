@@ -1,0 +1,53 @@
+/* The Ebda Chat page: only what the foundation tech pieces and home-tech.css do not have, the assistant's conversation inside .ebda-screen. */
+.chat-visual .ebda-screen {
+  inline-size: min(100%, 460px);
+  margin: 0;
+}
+.chat-card {
+  gap: 14px;
+}
+.chat-card p {
+  margin: 0;
+}
+.chat-q {
+  justify-self: end;
+  max-inline-size: 85%;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: #0a0b0c;
+  color: #f3f5f4;
+}
+.chat-a {
+  justify-self: start;
+  max-inline-size: 100%;
+}
+.chat-figures {
+  display: grid;
+  margin: 8px 0 0;
+  font-size: 1.0625rem;
+}
+.chat-figures > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 48px;
+  padding-block: 8px;
+  border-block-start: 1px solid var(--ebda-screen-line);
+}
+.chat-figures dt {
+  color: var(--ebda-screen-muted);
+}
+.chat-figures dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+div.chat-a,
+.chat-confirm {
+  justify-self: stretch;
+}
+.chat-confirm {
+  display: grid;
+  gap: 12px;
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--ebda-screen-line);
+}

@@ -74,9 +74,9 @@ const ALLOW: Record<string, { count: number; reason: string }> = {
     reason: 'the counts paired with the four findMany reads above (same `where`)',
   },
   'services/product.service.ts :: product.findFirst': {
-    count: 8,
+    count: 9,
     reason:
-      'getById / getBySlug / create / update: merchant surface; plus the two reads in readPublicDetail, whose `where` is built by getPublicBySlug / getPublicById WITH the audience filter; plus the two id-only reads in restore (merchant undo of a soft delete, behind authenticate + products:delete + store access: the deleted row by id + storeId, and the live-SKU collision check)',
+      'getById / getBySlug / create / update: merchant surface; plus setStockChecked (merchant save of a product without sizes: the live stock by id + storeId after a refused compare, to name it in the 409); plus the two reads in readPublicDetail, whose `where` is built by getPublicBySlug / getPublicById WITH the audience filter; plus the two id-only reads in restore (merchant undo of a soft delete, behind authenticate + products:delete + store access: the deleted row by id + storeId, and the live-SKU collision check)',
   },
 };
 

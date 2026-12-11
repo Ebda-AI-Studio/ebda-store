@@ -22,6 +22,7 @@
 import { prisma, withStore, type StoreStatus } from '@ebda/database';
 import { cfBindings } from '../../cf/bindings';
 import { AppError } from '../../middleware/error-handler';
+import logger from '../../lib/logger';
 import { platformFamilyOnD1 } from './cutover';
 import { erasePlatformSubject, type D1Like } from '../../cf/erasure/platform-subject';
 
@@ -289,7 +290,14 @@ export async function acceptInviteWithinCap(input: {
  */
 export async function eraseUserAccess(userId: string, email: string | null): Promise<void> {
   try {
-    await erasePlatformSubject(raw() as unknown as D1Like, { userId, email });
+    const { pseudonym } = await erasePlatformSubject(raw() as unknown as D1Like, { userId, email });
+    // NZ-N27B: the kept consent evidence now names `pseudonym`. Record it beside a hash of the user id (never the id itself), so a later
+    // claim can tie the evidence back to the person (hash the known id, match) without the erasure having kept the person.
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(userId));
+    const subjectHash = [...new Uint8Array(digest)]
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
+    logger.info({ pseudonym, subjectHash }, '[erasure] consent evidence pseudonym recorded');
   } catch {
     throw new AppError(
       503,

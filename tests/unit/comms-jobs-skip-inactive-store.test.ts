@@ -131,7 +131,7 @@ describe('lifecycle-emails job', () => {
   it('stops, not fails, when the store is no longer active at a send time', async () => {
     h.lookupStore.mockResolvedValue(null);
     const r = await h.handlers['lifecycle-emails']({
-      event: { name: 'store/self-serve-provisioned', data: { storeId: 's1' } },
+      event: { name: 'store/went-live', data: { storeId: 's1' } },
       step: step(),
     });
     expect(r).toMatchObject({ reason: 'store_not_active' });

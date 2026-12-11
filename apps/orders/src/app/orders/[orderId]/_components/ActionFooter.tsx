@@ -58,6 +58,7 @@ export function ActionFooter({
   // Shared with the admin ActionFooter — one gating rule for both surfaces.
   const {
     showMarkPaid,
+    showPaymentLink,
     showManualMarkPaid,
     showConfirmInstapay,
     showRefundViaProvider,
@@ -127,7 +128,7 @@ export function ActionFooter({
           </button>
         )}
 
-        {showMarkPaid && (
+        {showPaymentLink && (
           <PaymentLinkButton
             storeId={storeId}
             orderId={order.id}

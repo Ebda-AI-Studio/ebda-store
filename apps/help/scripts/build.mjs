@@ -4,26 +4,40 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BRAND, BRAND_STORE_APP_URL, siteMedalHtml, siteNavMap } from '@ebda/shared/brand';
+import { BRAND, BRAND_STORE_APP_URL, siteNavMap } from '@ebda/shared/brand';
 import { renderMdx } from '@ebda/site-kit/build/mdx';
 import {
   esc,
+  renderChatGuideStart,
   renderFooter,
   renderPage,
   renderSearchMain,
   render404Main,
   renderSidebar,
   renderToc,
+  renderTopics,
+  searchForm,
   writeSeoFiles,
   writeSiteCss,
 } from '@ebda/site-kit/build/shell';
 import { assertNoBrokenLinks } from '@ebda/site-kit/build/links';
 import { writeSearchAssets } from '@ebda/site-kit/build/search';
-import { loadContent, resetOut, writePage } from '@ebda/site-kit/build/site';
+import { loadContent as loadContentRaw, resetOut, writePage } from '@ebda/site-kit/build/site';
 import { buildManifest } from './help-manifest.mjs';
+import { isHiddenArticle } from './hidden.mjs';
+
+// `{{STORE_ZONE}}` in content stands for the store zone host: the ONE setting is BRAND.hosts.storeZone.
+const withStoreZone = page => {
+  const fill = s => (typeof s === 'string' ? s.replaceAll('{{STORE_ZONE}}', BRAND.hosts.storeZone) : s);
+  return { ...page, body: fill(page.body), data: Object.fromEntries(Object.entries(page.data).map(([k, v]) => [k, fill(v)])) };
+};
+// `hidden: true` articles are dropped here, before anything is built from them (see hidden.mjs).
+const loadContent = dir => loadContentRaw(dir).filter(a => !isHiddenArticle(a)).map(withStoreZone);
+
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const out = path.join(root, 'out');
+const out = process.env.HELP_OUT_DIR ?? path.join(root, 'out');
+const contentDir = process.env.HELP_CONTENT_DIR ?? path.join(root, 'content'); // the env overrides exist for the hidden-article test (tests/unit/help-hidden-articles.test.ts)
 const ORIGIN = `https://${BRAND.domains.help}`;
 
 const L = {
@@ -36,6 +50,7 @@ const L = {
       'إجابات واضحة وصادقة عن إنشاء متجرك وإدارته. اللي لسه مش جاهز في المنصة مكتوب عليه «قريباً».',
     homeCta: 'أنشئ متجرك',
     cardsTitle: 'المواضيع',
+    restOfGuides: 'باقي الأدلة',
     soon: 'قريباً',
     openApp: 'افتح لوحة التحكم',
     tocLabel: 'في هذه الصفحة',
@@ -63,6 +78,7 @@ const L = {
       'Straight answers about creating and running your store. Anything not built yet is marked "Coming soon".',
     homeCta: 'Create your store',
     cardsTitle: 'Topics',
+    restOfGuides: 'More guides',
     soon: 'Coming soon',
     openApp: 'Open the dashboard',
     tocLabel: 'On this page',
@@ -83,6 +99,18 @@ const L = {
   },
 };
 
+/**
+ * Where "Open the dashboard" leads. This site does not know the reader's shop, so a path with a placeholder (/stores/[id]/loyalty,
+ * /stores/:id/shipping) opens the list of shops; a Chat guide opens the Chat app, not the Store app.
+ */
+const appUrl = a => {
+  const origin = a.product === 'whatsapp' ? `https://${BRAND.hosts.chat}` : BRAND_STORE_APP_URL;
+  return origin + (/[:[]/.test(a.data.appPath) ? '/stores' : a.data.appPath);
+};
+
+/** How many articles of a product stay open on the help home. */
+const FIRST_STEPS = 5;
+
 const homeUrl = lang => (lang === 'ar' ? '/' : '/en/');
 const articleUrl = (lang, slug) => `${L[lang].prefix}/${slug}/`;
 
@@ -102,14 +130,14 @@ const PRODUCT_NAME = {
   ...Object.fromEntries(PRODUCT_FOLDERS.map(f => [f.id, f.name])),
 };
 const loadLang = lang => [
-  ...loadContent(path.join(root, 'content', lang)).map(a => ({
+  ...loadContent(path.join(contentDir, lang)).map(a => ({
     ...a,
     product: 'store',
     path: a.slug,
   })),
   ...PRODUCT_FOLDERS.flatMap(f =>
-    existsSync(path.join(root, 'content', lang, f.id))
-      ? loadContent(path.join(root, 'content', lang, f.id)).map(a => ({
+    existsSync(path.join(contentDir, lang, f.id))
+      ? loadContent(path.join(contentDir, lang, f.id)).map(a => ({
           ...a,
           product: f.id,
           path: `${f.id}/${a.slug}`,
@@ -125,6 +153,27 @@ if (slugs(content.ar) !== slugs(content.en)) {
     `Article sets differ between ar and en:\n ar: ${slugs(content.ar)}\n en: ${slugs(content.en)}`
   );
 }
+
+// The English front matter decides the topic of an article in BOTH languages: the Arabic files put nearly everything under «البيع».
+const SECTION_AR = {
+  'Getting started': 'البداية',
+  Selling: 'البيع',
+  Customers: 'العملاء',
+  Marketing: 'التسويق',
+  Finance: 'الحسابات',
+  Content: 'المحتوى',
+  Storefront: 'شكل المتجر',
+  SEO: 'الظهور في البحث',
+  AI: 'الذكاء الاصطناعي',
+  Notifications: 'الإشعارات',
+  Settings: 'الإعدادات',
+  ...Object.fromEntries(PRODUCT_FOLDERS.map(f => [f.name.en, f.name.ar])),
+};
+content.ar.forEach((a, i) => {
+  const section = SECTION_AR[content.en[i].data.section];
+  if (!section) throw new Error(`No Arabic name for the help topic "${content.en[i].data.section}" (${a.path})`);
+  a.data.section = section;
+});
 
 const searchDocs = [];
 const urls = [];
@@ -157,7 +206,7 @@ const base = lang => {
     search: c.search,
     skipLabel: c.skip,
     footer: renderFooter({ lang }),
-    langSwitch: { label: L[other].switch.label, lang: other },
+    langSwitch: { label: L[lang].switch.label, lang: other },
   };
 };
 
@@ -172,25 +221,37 @@ for (const lang of ['ar', 'en']) {
   const other = lang === 'ar' ? 'en' : 'ar';
 
   // Home
-  const cardsFor = product =>
-    content[lang]
-      .filter(a => a.product === product)
-      .map(
-        a =>
-          `<li><a href="${articleUrl(lang, a.path)}">${esc(a.data.title)}</a>${a.data.status === 'soon' ? ` <span class="badge">${esc(c.soon)}</span>` : ''}<p class="muted">${esc(a.data.description)}</p></li>`
-      )
-      .join('');
-  // One section per product (BRAND-ARCH-1). Ebda Store is the only live product; the others get their own
-  // section the day they ship, never a "coming soon" card.
-  const homeMain = `<div class="prose"><h1>${esc(c.homeTitle)}</h1><p>${esc(c.homeIntro)}</p><p><a class="btn" href="${BRAND_STORE_APP_URL}/signup">${esc(c.homeCta)}</a></p>${Object.keys(
-    PRODUCT_NAME
-  )
+  const topics = articles =>
+    renderTopics(
+      articles.map(a => ({
+        href: articleUrl(lang, a.path),
+        title: a.data.title,
+        text: a.data.description,
+        badge: a.data.status === 'soon' ? c.soon : undefined,
+      }))
+    );
+  // The first five articles stay open; the rest is folded by topic, so the page is a short list and not 143 rows.
+  const topicsFor = product => {
+    const all = content[lang].filter(a => a.product === product);
+    const bySection = Map.groupBy(all.slice(FIRST_STEPS), a => a.data.section);
+    const order = lang === 'ar' ? Object.values(SECTION_AR) : Object.keys(SECTION_AR);
+    const sorted = [...bySection].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
+    const folds = sorted.map(([section, articles]) => {
+      const name = bySection.size === 1 ? c.restOfGuides : section;
+      return `<details class="fold"><summary>${esc(name)} <span class="muted">(${articles.length})</span></summary>${topics(articles)}</details>`;
+    });
+    return topics(all.slice(0, FIRST_STEPS)) + folds.join('');
+  };
+  // The night band: the name, one line and the search (so the header carries no second search box on this page).
+  const hero = `<div class="band band-dark"><div class="wrap"><h1>${esc(c.homeTitle)}</h1><p>${esc(c.homeIntro)}</p>${searchForm(base(lang), 'q', 'search')}<p class="band-more"><a href="${BRAND_STORE_APP_URL}/signup">${esc(c.homeCta)}</a></p></div></div>`;
+  // One section per product (BRAND-ARCH-1). A product gets its own section the day it ships, never a "coming soon" card.
+  const homeMain = Object.keys(PRODUCT_NAME)
     .filter(id => content[lang].some(a => a.product === id))
     .map(
       id =>
-        `${siteMedalHtml(id === 'whatsapp' ? 'm12' : 'm8')}<section aria-labelledby="p-${id}"><h2 id="p-${id}">${esc(PRODUCT_NAME[id][lang])}</h2><ul class="cards">${cardsFor(id)}</ul></section>`
+        `<section class="group" aria-labelledby="p-${id}"><h2 id="p-${id}">${esc(PRODUCT_NAME[id][lang])}</h2>${topicsFor(id)}</section>`
     )
-    .join('')}</div>`;
+    .join('');
   writePage(
     out,
     homeUrl(lang),
@@ -201,8 +262,9 @@ for (const lang of ['ar', 'en']) {
       canonical: ORIGIN + homeUrl(lang),
       alternates: alternates('/', '/en/'),
       langSwitch: { ...base(lang).langSwitch, href: homeUrl(other) },
+      hero,
+      noHeaderSearch: true,
       main: homeMain,
-      tess: true,
     })
   );
   urls.push(homeUrl(lang));
@@ -211,10 +273,12 @@ for (const lang of ['ar', 'en']) {
   for (const a of content[lang]) {
     const { html, headings } = await renderMdx(a.body, { tableLabel: a.data.title });
     const soon = a.data.status === 'soon' ? `<p><span class="badge">${esc(c.soon)}</span></p>` : '';
+    // Drawn here, never in a.body: the guide is a pinned copy and help-manifest.json hashes its body.
+    const chatStart = a.product === 'whatsapp' ? renderChatGuideStart(lang, a.data.title) : '';
     const appLink = a.data.appPath
-      ? `<p><a class="btn btn-ghost" href="${esc(BRAND_STORE_APP_URL + a.data.appPath)}">${esc(c.openApp)}</a></p>`
+      ? `<p><a class="btn btn-ghost" href="${esc(appUrl(a))}">${esc(c.openApp)}</a></p>`
       : '';
-    const main = `<article class="prose"><p class="muted small">${esc(PRODUCT_NAME[a.product][lang])}</p><h1>${esc(a.data.title)}</h1>${soon}${renderToc(headings, c.tocLabel)}${html}${appLink}</article>`;
+    const main = `<article class="prose"><p class="muted small">${esc(PRODUCT_NAME[a.product][lang])}</p><h1>${esc(a.data.title)}</h1>${soon}${chatStart}${renderToc(headings, c.tocLabel)}${html}${appLink}</article>`;
     writePage(
       out,
       articleUrl(lang, a.path),
@@ -275,7 +339,7 @@ writeFileSync(
           lang,
           path: a.path,
           body: a.body,
-          raw: readFileSync(path.join(root, 'content', lang, `${a.path}.mdx`), 'utf8'),
+          raw: readFileSync(path.join(contentDir, lang, `${a.path}.mdx`), 'utf8'),
         }))
       )
     ),

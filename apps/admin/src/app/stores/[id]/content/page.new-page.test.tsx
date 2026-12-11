@@ -19,8 +19,10 @@ vi.mock('next/navigation', () => ({
 vi.mock('next/link', () => ({
   default: (p: { children: React.ReactNode }) => <a>{p.children}</a>,
 }));
+// one stable toast object: a new one per render would refetch the list on every render and it would never settle
+const toast = { error: vi.fn() };
 vi.mock('@ebda/ui', () => ({
-  useToast: () => ({ error: vi.fn(), success: vi.fn() }),
+  useToast: () => toast,
   Modal: ({ isOpen, children }: { isOpen: boolean; children: React.ReactNode }) =>
     isOpen ? <div role="dialog">{children}</div> : null,
 }));
@@ -38,12 +40,21 @@ vi.mock('../../../../lib/api', () => ({
   apiGet: vi.fn().mockResolvedValue({ data: { pages: [] }, error: null }),
 }));
 
+import { apiGet } from '../../../../lib/api';
 import ContentListPage from './page';
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   push.mockReset();
+});
+
+describe('content list: standard pages', () => {
+  it('offers "Returns and exchanges" with the other standard pages', async () => {
+    vi.mocked(apiGet).mockResolvedValue({ data: { pages: [] }, error: null } as never);
+    render(<ContentListPage />);
+    expect(await screen.findByText('Returns and exchanges')).toBeTruthy();
+  });
 });
 
 describe('content list: add page', () => {

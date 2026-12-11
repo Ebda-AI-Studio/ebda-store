@@ -55,7 +55,6 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
-  'customer_auth_cutover.__all',
 ];
 let ip = 0;
 const freshIp = () => `10.79.${(ip >> 8) & 255}.${ip++ & 255}`;
@@ -476,6 +475,61 @@ describe.skipIf(e.E2E_DB === '1')(
       expect((await order(other.orderId)).paymentStatus).not.toBe('paid');
       expect(reachReport(await pgReaches())).toBe('');
     }, 120_000);
+
+    describe('INSTAPAY-RECEIPT-AT-PAYMENT-1: the RCT- number of an InstaPay order is issued when the merchant confirms the money', () => {
+      const docsOf = (orderId: string) =>
+        doRead<Array<{ number: string; docType: string; issuedAt: unknown }>>(
+          storeId,
+          'FiscalDocument',
+          { where: { storeId, orderId } }
+        );
+      const confirm = (orderId: string) =>
+        api(`/stores/${storeId}/orders/${orderId}/confirm-instapay`, {
+          method: 'POST',
+          headers: merchant,
+          body: JSON.stringify({}),
+        });
+      const serialOf = (n: string) => Number(/(\d+)$/.exec(n)![1]);
+
+      it('placement issues NO number; the confirmation issues exactly one; repeats add nothing; the next order gets the next serial', async () => {
+        const a = await checkout('instapay');
+        expect(
+          await docsOf(a.orderId),
+          'placed and awaiting the transfer: no receipt number'
+        ).toEqual([]);
+        expect((await confirm(a.orderId)).status).toBe(200);
+        const docs = await docsOf(a.orderId);
+        expect(docs).toHaveLength(1);
+        expect(docs[0].docType).toBe('receipt');
+        expect(docs[0].number).toMatch(/^RCT-\d{6}$/);
+        // a double confirmation (double click, retried request): still one document, same number
+        expect((await confirm(a.orderId)).status).toBe(200);
+        expect(await docsOf(a.orderId)).toEqual(docs);
+        // gapless: the next confirmed order takes the very next serial
+        const b = await checkout('instapay');
+        await confirm(b.orderId);
+        const next = await docsOf(b.orderId);
+        expect(next).toHaveLength(1);
+        expect(serialOf(next[0].number)).toBe(serialOf(docs[0].number) + 1);
+        expect(reachReport(await pgReaches())).toBe('');
+      }, 120_000);
+
+      it('an order the merchant cancels before payment never gets a number and burns none (expiry: workers-do/instapay-receipt-number)', async () => {
+        const last = async () => {
+          const o = await checkout('instapay');
+          await confirm(o.orderId);
+          return serialOf((await docsOf(o.orderId))[0].number);
+        };
+        const before = await last();
+        const cancelled = await checkout('instapay');
+        expect(
+          (await setStatus(cancelled.orderId, 'cancelled')).status,
+          'merchant cancels before payment'
+        ).toBeLessThan(300);
+        expect(await docsOf(cancelled.orderId)).toEqual([]);
+        expect(await last()).toBe(before + 1);
+      }, 120_000);
+    });
 
     it('J2b InstaPay: reading the order or the receipt never shares the paying budget (10 / min); writes stay limited', async () => {
       const { orderId, viewToken } = await checkout('instapay');

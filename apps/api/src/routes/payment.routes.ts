@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { cfWaitUntil } from '../cf/bindings';
 import { storeDb, storeMoney } from '../lib/repo-factory';
+import { ORDER_ALREADY_PAID, paymentRefusal } from '../lib/order-payable';
 import {
   requestHoldsOrderStatusLink,
   requestHoldsOrderViewToken,
@@ -448,6 +449,16 @@ router.post(
         return;
       }
 
+      // A cancelled or refunded order is closed: no invoice, link or COD row may be minted for it (a later capture on one
+      // is still recorded and alerted in payments.ts, so no money fact is lost). The code InstaPay already answers for the
+      // same state; the checkout tells the shopper to place a new order. A paid order answers ORDER_ALREADY_PAID, which the
+      // checkout turns into the order's confirmation.
+      const refusal = paymentRefusal(order);
+      if (refusal) {
+        res.status(409).json({ success: false, error: refusal });
+        return;
+      }
+
       // Idempotent create (adversarial audit P2): this route used to have NO
       // existing-payment guard — every COD replay re-added the COD fee to
       // `order.total` and minted another `cod_pending` row (a plain
@@ -469,13 +480,7 @@ router.post(
           existingPayment.status
         );
         if (settled) {
-          res.status(409).json({
-            success: false,
-            error: {
-              code: 'ORDER_ALREADY_PAID',
-              message: 'This order already has a settled payment',
-            },
-          });
+          res.status(409).json({ success: false, error: ORDER_ALREADY_PAID });
           return;
         }
         if (existingPayment.provider === 'cod' && data.provider === 'cod') {

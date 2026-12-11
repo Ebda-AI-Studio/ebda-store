@@ -1,5 +1,12 @@
 import { MoneyError, type SyncSql } from './sync-sql';
-import { MANUAL_RETURN_METHODS, recordClampedRefundJournal, refundableBalance } from './refundable';
+import {
+  MANUAL_RETURN_METHODS,
+  offWalletStoreCredit,
+  recordClampedRefundJournal,
+  refundableBalance,
+} from './refundable';
+import { replayRefundJournals, resolveReturnRefundLegs } from './returns';
+import { mulDivRound } from './tax';
 
 /**
  * General ledger on the StoreDO (INFRA-CF-1 PR D2b-3, Ruling CF-LEDGER-1). Port of
@@ -275,9 +282,10 @@ export function postOrderSaleJournal(
     if (!cfg || !cfg.accounting_enabled)
       return { posted: false, skipped: 'accounting_disabled', entries: 0 };
 
+    // a sale booked late may already be partly refunded: its payment still says which cash account the money went to
     const provider =
       (db.all(
-        "SELECT provider FROM payments WHERE order_id = ? AND status = 'completed' ORDER BY created_at LIMIT 1",
+        "SELECT provider FROM payments WHERE order_id = ? AND status IN ('completed', 'partially_refunded', 'refunded') ORDER BY created_at LIMIT 1",
         [a.orderId]
       )[0]?.provider as string | undefined) ?? 'cod';
     const cash = systemAccountId(db, a.storeId, PROVIDER_TO_CASH_CODE[provider] ?? '1000');
@@ -587,9 +595,12 @@ export function repairMissingSaleJournals(
 ): {
   repaired: Array<{ orderId: string; orderNumber: string; entries: number }>;
   failed: Array<{ orderId: string; orderNumber: string; error: string }>;
+  /** the sale posted but the parked courier receipt could not be applied (the receipt stays on 2170) */
+  applyFailed?: Array<{ orderId: string; orderNumber: string; error: string }>;
 } {
   const repaired: Array<{ orderId: string; orderNumber: string; entries: number }> = [];
   const failed: Array<{ orderId: string; orderNumber: string; error: string }> = [];
+  const applyFailed: Array<{ orderId: string; orderNumber: string; error: string }> = [];
   const cfg = db.all('SELECT accounting_enabled FROM store_config WHERE store_id = ?', [
     a.storeId,
   ])[0];
@@ -619,8 +630,26 @@ export function repairMissingSaleJournals(
     const orderId = c.id as string;
     const orderNumber = c.order_number as string;
     try {
-      const r = postOrderSaleJournal(db, { storeId: a.storeId, orderId, now: a.now });
+      // Same order as the live job and the backfill: the sale, then the refunds made before it existed (their journals were
+      // skipped, and they credit 1020), then the parked courier receipt against what 1020 still holds. ONE transaction: once the
+      // sale exists this repair no longer finds the order, so a refund that cannot be booked rolls the sale back with it
+      // (reported in `failed`, tried again next tick) instead of leaving the sale overstated for good.
+      const r = db.transactionSync(() => {
+        const sale = postOrderSaleJournal(db, {
+          storeId: a.storeId,
+          orderId,
+          now: a.now,
+          deferCodApply: true,
+        });
+        if (!sale.posted) return sale;
+        replayRefundJournals(db, { storeId: a.storeId, orderId, now: a.now });
+        const applied = postOrderSaleJournal(db, { storeId: a.storeId, orderId, now: a.now });
+        return { ...sale, codReceiptApplyError: applied.codReceiptApplyError };
+      });
       if (r.posted && r.entries > 0) repaired.push({ orderId, orderNumber, entries: r.entries });
+      // the sale posted but the parked courier receipt could not be applied: reported, not swallowed
+      if (r.codReceiptApplyError)
+        applyFailed.push({ orderId, orderNumber, error: r.codReceiptApplyError });
     } catch (err) {
       failed.push({
         orderId,
@@ -629,7 +658,7 @@ export function repairMissingSaleJournals(
       });
     }
   }
-  return { repaired, failed };
+  return applyFailed.length > 0 ? { repaired, failed, applyFailed } : { repaired, failed };
 }
 
 /**
@@ -728,12 +757,181 @@ function splitPro(amount: number, weights: number[]): number[] {
   return parts;
 }
 
+/** What the sale credited to each income / tax account (`booked`) and what no refund entry has taken back yet (`left`). */
+function saleCredits(
+  db: SyncSql,
+  storeId: string,
+  orderId: string
+): { booked: Map<string, number>; left: Map<string, number> } {
+  const booked = new Map<string, number>();
+  for (const l of db.all(
+    `SELECT a.code AS code, SUM(l.credit) AS credit FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id
+       JOIN accounts a ON a.id = l.account_id AND a.store_id = e.store_id
+      WHERE e.store_id = ?1 AND e.source = 'order' AND e.source_id = ?2 AND l.credit > 0 GROUP BY a.code`,
+    [storeId, orderId]
+  ))
+    booked.set(l.code as string, Number(l.credit));
+  const left = new Map(booked);
+  for (const l of db.all(
+    `SELECT a.code AS code, SUM(l.debit - l.credit) AS s FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id
+       JOIN accounts a ON a.id = l.account_id AND a.store_id = e.store_id
+      WHERE e.store_id = ?1 AND e.source = 'order' AND e.status = 'posted' AND substr(e.source_id, 1, length(?2)) = ?2
+        AND e.source_id NOT LIKE '%:cogs' AND e.source_id NOT LIKE '%:reversal' GROUP BY a.code`,
+    [storeId, `${orderId}:partial:`]
+  ))
+    if (left.has(l.code as string))
+      left.set(l.code as string, Math.max(0, left.get(l.code as string)! - Number(l.s)));
+  return { booked, left };
+}
+
 /**
- * A whole-order refund event for an order that is NOT reversed (every line came back, but shipping was kept). It books each
+ * The VAT a refund of `amount` takes back, as its document states it (fiscal.ts issueRefundDocument): the sale's VAT pro rata to
+ * the amount, and the refund that uses up the sale takes exactly what is left. Shipping is in the VAT base, so a return that
+ * keeps the shipping keeps the shipping's VAT on 2100.
+ */
+export function refundVat(
+  db: SyncSql,
+  a: { storeId: string; orderId: string; amount: number }
+): number {
+  const { booked, left } = saleCredits(db, a.storeId, a.orderId);
+  const h = refundJournalHeadroom(db, a);
+  const vatLeft = left.get('2100') ?? 0;
+  if (a.amount <= 0 || h.booked <= 0) return 0;
+  if (a.amount >= h.headroom) return Math.min(a.amount, vatLeft);
+  return Math.min(vatLeft, mulDivRound(a.amount, booked.get('2100') ?? 0, h.booked));
+}
+
+/**
+ * The debit side of a goods refund of `amount`: its VAT, then the item revenue still booked, then the shipping income. The sale
+ * takes all VAT off the item revenue, the shipping's too, so returning every line reaches 4010 by just that VAT.
+ */
+export function refundDebitLines(
+  db: SyncSql,
+  a: { storeId: string; orderId: string; amount: number; revenueMemo: string }
+): JournalLine[] {
+  const { left } = saleCredits(db, a.storeId, a.orderId);
+  const vat = refundVat(db, a);
+  const sales = Math.min(a.amount - vat, left.get('4000') ?? 0);
+  const shipping = Math.min(a.amount - vat - sales, left.get('4010') ?? 0);
+  // nothing booked is left for the rest (an entry written under older rules): it is still a sales return
+  const rest = a.amount - vat - sales - shipping;
+  return (
+    [
+      ['4000', sales + rest, a.revenueMemo],
+      ['2100', vat, 'Tax reversed (pro-rata)'],
+      ['4010', shipping, 'Shipping income reversed'],
+    ] as const
+  )
+    .filter(([, debit]) => debit > 0)
+    .map(([code, debit, lineMemo]) => ({
+      accountId: systemAccountId(db, a.storeId, code),
+      debit,
+      credit: 0,
+      lineMemo,
+      refTable: 'orders',
+      refId: a.orderId,
+    }));
+}
+
+/** Every unit of the order came back through completed returns. */
+export function everyUnitReturned(db: SyncSql, storeId: string, orderId: string): boolean {
+  const r = db.all(
+    `SELECT COUNT(*) AS lines, COALESCE(SUM(oi.quantity > COALESCE((SELECT SUM(ri.quantity) FROM return_items ri JOIN returns r ON r.id = ri.return_id
+              WHERE ri.order_item_id = oi.id AND r.store_id = ?2 AND r.status = 'completed' AND r.type IN ('return', 'refund')), 0)), 0) AS still_out
+       FROM order_items oi WHERE oi.order_id = ?1`,
+    [orderId, storeId]
+  )[0];
+  return Number(r?.lines ?? 0) > 0 && Number(r?.still_out ?? 0) === 0;
+}
+
+/** The sale entry's own cash account: its first debit that is not the customer wallet (undefined: paid from the wallet only). */
+export function saleCashAccount(db: SyncSql, storeId: string, saleId: string): string | undefined {
+  return db.all(
+    `SELECT l.account_id AS id FROM journal_lines l JOIN accounts a ON a.id = l.account_id AND a.store_id = ?1
+      WHERE l.entry_id = ?2 AND l.debit > 0 AND a.code <> '2150' ORDER BY l.rowid LIMIT 1`,
+    [storeId, saleId]
+  )[0]?.id as string | undefined;
+}
+
+/**
+ * A whole-order reversal mirrors the sale, so it gives everything back to the tender the customer PAID with, and undoes the
+ * 2150 / 2160 credit of earlier returns with their entries. What was refunded as store credit is still owed to the customer and
+ * that cash never left: one correcting entry moves it. The target is the wallet ledger itself (2150 = every wallet row of this
+ * order, 2160 = the store credit kept outside the wallet), compared with what the order's entries hold, so a replay finds
+ * nothing to post. Keyed outside `<order>:partial:`: it is no refund of its own and a replayed reversal must not undo it.
+ */
+function settleRefundTender(
+  db: SyncSql,
+  a: { storeId: string; orderId: string; now: number }
+): void {
+  const { storeId, orderId, now } = a;
+  const sale = db.all(
+    `SELECT id, status FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id = ?2`,
+    [storeId, orderId]
+  )[0];
+  if (!sale || sale.status !== 'reversed') return;
+  const held = (code: string): number =>
+    Number(
+      db.all(
+        `SELECT COALESCE(SUM(l.credit - l.debit), 0) AS s FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id
+           JOIN accounts a ON a.id = l.account_id AND a.store_id = ?1
+          WHERE e.store_id = ?1 AND e.source = 'order' AND a.code = ?4
+            AND (e.source_id = ?2 OR substr(e.source_id, 1, length(?3)) = ?3)`,
+        [storeId, orderId, `${orderId}:`, code]
+      )[0]?.s ?? 0
+    );
+  const wallet =
+    Number(
+      db.all(
+        `SELECT COALESCE(SUM(amount), 0) AS s FROM wallet_transactions
+          WHERE store_id = ?1 AND order_id = ?2 AND type IN ('order_payment', 'order_payment_reversal', 'refund_credit')`,
+        [storeId, orderId]
+      )[0]?.s ?? 0
+    ) - held('2150');
+  const credit = offWalletStoreCredit(db, storeId, orderId) - held('2160');
+  if (wallet === 0 && credit === 0) return;
+  const prefix = `${orderId}:refund-tender:`;
+  const n = Number(
+    db.all(
+      `SELECT COUNT(*) AS n FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND substr(source_id, 1, length(?2)) = ?2`,
+      [storeId, prefix]
+    )[0]?.n ?? 0
+  );
+  const line = (accountId: string, toCredit: number): JournalLine => ({
+    accountId,
+    debit: Math.max(0, -toCredit),
+    credit: Math.max(0, toCredit),
+    lineMemo: 'Refunded as store credit, not in cash',
+    refTable: 'orders',
+    refId: orderId,
+  });
+  const lines: JournalLine[] = [];
+  if (wallet !== 0) lines.push(line(healableAccountId(db, storeId, '2150', now), wallet));
+  if (credit !== 0) lines.push(line(healableAccountId(db, storeId, '2160', now), credit));
+  if (wallet + credit !== 0)
+    lines.push(
+      line(
+        saleCashAccount(db, storeId, sale.id as string) ?? systemAccountId(db, storeId, '1000'),
+        -(wallet + credit)
+      )
+    );
+  postEntry(db, {
+    storeId,
+    source: 'order',
+    sourceId: `${prefix}${n + 1}`,
+    memo: 'Refund tender: store credit owed to the customer',
+    memoAr: 'تصحيح طريقة الاسترداد: رصيد متجر مستحق للعميل',
+    lines,
+    now,
+  });
+}
+
+/**
+ * A whole-order refund event for an order that is NOT reversed (every line came back, the status did not change). It books each
  * completed return of the order that has no journal entry yet, with ITS OWN refund amount, under the same key the
  * item-level path uses (`<orderId>:partial:<returnId>`), so every refund is booked exactly once whichever event runs first
  * and a refund whose own event is still queued is never counted here (events run concurrently with retries). Each amount
- * is split by what the sale booked (item revenue and tax pro rata, shipping only for what exceeds the item side) and
+ * is split by `refundDebitLines` (the document's VAT, the item revenue, shipping only for what exceeds them) and
  * clamped to the sale's headroom (record + alert, never abort). Then the COGS comes back once every unit is returned.
  * Refunds that are not returns (provider / dashboard amounts) are booked by their own amount-only event, never here.
  */
@@ -753,44 +951,51 @@ function postExactRefundJournal(
       storeId,
     ])[0]?.order_number as string | undefined) ?? orderId;
   // COGS (and so the whole booking) only when every unit is back: the whole-order stock restore ran for this event
-  const stillOut = Number(
-    db.all(
-      `SELECT COUNT(*) AS n FROM order_items oi
-        WHERE oi.order_id = ?1
-          AND oi.quantity > COALESCE((SELECT SUM(ri.quantity) FROM return_items ri JOIN returns r ON r.id = ri.return_id
-                WHERE ri.order_item_id = oi.id AND r.store_id = ?2 AND r.status = 'completed' AND r.type IN ('return', 'refund')), 0)`,
-      [orderId, storeId]
-    )[0]?.n ?? 0
-  );
-  if (stillOut > 0) return { reversed: 0 };
+  if (!everyUnitReturned(db, storeId, orderId)) return { reversed: 0 };
   let posted = 0;
-  const credits = new Map<string, number>();
-  for (const l of db.all(
-    `SELECT a.code AS code, l.credit AS credit FROM journal_lines l JOIN accounts a ON a.id = l.account_id
-      WHERE l.entry_id = ?1 AND l.credit > 0`,
-    [sale.id]
-  ))
-    credits.set(l.code as string, (credits.get(l.code as string) ?? 0) + Number(l.credit));
-  const shipBooked = credits.get('4010') ?? 0;
-  const itemCodes = [...credits.keys()].filter(c => c !== '4010');
-  const itemBooked = itemCodes.reduce((s, c) => s + (credits.get(c) ?? 0), 0);
-  const debitAccounts = db
-    .all(`SELECT account_id FROM journal_lines WHERE entry_id = ?1 AND debit > 0 ORDER BY rowid`, [
-      sale.id,
-    ])
-    .map(r => r.account_id as string);
-  const wallet = db.all(`SELECT id FROM accounts WHERE store_id = ?1 AND code = '2150'`, [
-    storeId,
-  ])[0]?.id as string | undefined;
-  const cashAccountId = debitAccounts.find(x => x !== wallet) ?? debitAccounts[0];
-  for (const ret of db.all(
-    `SELECT id, refund_amount FROM returns
+  const cashAccountId =
+    saleCashAccount(db, storeId, sale.id as string) ??
+    (db.all(
+      'SELECT account_id FROM journal_lines WHERE entry_id = ?1 AND debit > 0 ORDER BY rowid',
+      [sale.id]
+    )[0]?.account_id as string);
+  const refunds = db
+    .all(
+      `SELECT id, refund_amount FROM returns
       WHERE store_id = ?1 AND order_id = ?2 AND status = 'completed' AND type IN ('return', 'refund')
       ORDER BY created_at, id`,
-    [storeId, orderId]
-  )) {
-    const amount = Number(ret.refund_amount ?? 0);
-    const key = `${orderId}:partial:${ret.id as string}`;
+      [storeId, orderId]
+    )
+    .map(r => ({
+      id: r.id as string,
+      amount: Number(r.refund_amount ?? 0),
+      legs: resolveReturnRefundLegs(db, { storeId, orderId, returnId: r.id as string }),
+    }));
+  // what the order had spent from the customer wallet and the full return gave back: it has no event of its own
+  const walletBack = Number(
+    db.all(
+      `SELECT COALESCE(SUM(amount), 0) AS s FROM wallet_transactions
+        WHERE store_id = ?1 AND order_id = ?2 AND type = 'order_payment_reversal' AND amount > 0`,
+      [storeId, orderId]
+    )[0]?.s ?? 0
+  );
+  // it belongs to the return of every line, which is then the only one: one refund document, one entry, one VAT figure
+  if (walletBack > 0 && refunds.length === 1) {
+    const r = refunds[0];
+    const paid = r.legs ?? { gateway: r.amount, wallet: 0, storeCredit: 0 };
+    refunds[0] = {
+      id: r.id,
+      amount: r.amount + walletBack,
+      legs: { ...paid, wallet: paid.wallet + walletBack },
+    };
+  } else
+    refunds.push({
+      id: 'wallet-payment',
+      amount: walletBack,
+      legs: { gateway: 0, wallet: walletBack, storeCredit: 0 },
+    });
+  for (const { id, amount, legs } of refunds) {
+    const key = `${orderId}:partial:${id}`;
     if (amount <= 0) continue;
     if (
       db.all(
@@ -807,45 +1012,44 @@ function postExactRefundJournal(
         orderId,
         wanted: amount,
         posted: post,
-        source: `return:${ret.id as string}`,
+        source: `return:${id}`,
         now,
       });
     if (post <= 0) continue;
-    const toShip = Math.min(Math.max(0, post - itemBooked), shipBooked);
-    const itemParts = splitPro(
-      post - toShip,
-      itemCodes.map(c => credits.get(c) ?? 0)
-    );
-    const lines: JournalLine[] = [];
-    itemCodes.forEach((c, i) => {
-      if (itemParts[i] > 0)
+    const lines = refundDebitLines(db, {
+      storeId,
+      orderId,
+      amount: post,
+      revenueMemo: 'Sales return',
+    });
+    const total = post;
+    // where the money went, as the partial-return path books it: the gateway/cash leg to the cash account, a wallet
+    // refund to 2150, store credit to 2160 (a return paid as store credit is a liability, not a cash payout)
+    const legTotal = legs ? legs.gateway + legs.wallet + legs.storeCredit : 0;
+    const parts =
+      legs && legTotal > 0
+        ? splitPro(total, [legs.gateway, legs.wallet, legs.storeCredit])
+        : [total, 0, 0];
+    const legMemo = [
+      `Order ${orderNumber} refund`,
+      `Order ${orderNumber} refund to customer wallet`,
+      `Order ${orderNumber} refund as store credit`,
+    ];
+    const legAccounts = [
+      cashAccountId,
+      parts[1] > 0 ? healableAccountId(db, storeId, '2150', now) : cashAccountId,
+      parts[2] > 0 ? healableAccountId(db, storeId, '2160', now) : cashAccountId,
+    ];
+    parts.forEach((p, i) => {
+      if (p > 0)
         lines.push({
-          accountId: systemAccountId(db, storeId, c),
-          debit: itemParts[i],
-          credit: 0,
-          lineMemo: c === '4000' ? 'Sales return' : 'Refunded (pro-rata)',
+          accountId: legAccounts[i],
+          debit: 0,
+          credit: p,
+          lineMemo: legMemo[i],
           refTable: 'orders',
           refId: orderId,
         });
-    });
-    if (toShip > 0)
-      lines.push({
-        accountId: systemAccountId(db, storeId, '4010'),
-        debit: toShip,
-        credit: 0,
-        lineMemo: 'Shipping refunded',
-        refTable: 'orders',
-        refId: orderId,
-      });
-    const total = lines.reduce((s, l) => s + l.debit, 0);
-    if (total <= 0) continue;
-    lines.push({
-      accountId: cashAccountId,
-      debit: 0,
-      credit: total,
-      lineMemo: `Order ${orderNumber} refund`,
-      refTable: 'orders',
-      refId: orderId,
     });
     if (
       postEntry(db, {
@@ -876,6 +1080,35 @@ function postExactRefundJournal(
         l.account_id as string,
         (net.get(l.account_id as string) ?? 0) + Number(l.debit) - Number(l.credit)
       );
+    // Units the merchant chose NOT to restock never came back into inventory: their COGS stays expensed (the partial path
+    // posts no reversal for them), so the settle must not put their cost back into inventory value either.
+    const writtenOff = Number(
+      db.all(
+        `SELECT COALESCE(SUM(COALESCE(oi.cost_price, 0) * ri.quantity), 0) AS s
+           FROM return_items ri JOIN returns r ON r.id = ri.return_id JOIN order_items oi ON oi.id = ri.order_item_id
+          WHERE r.store_id = ?1 AND r.order_id = ?2 AND r.status = 'completed' AND r.type IN ('return', 'refund')
+            AND ri.condition = 'no_restock'`,
+        [storeId, orderId]
+      )[0]?.s ?? 0
+    );
+    if (writtenOff > 0) {
+      const code = (c: string) =>
+        db.all(`SELECT id FROM accounts WHERE store_id = ?1 AND code = ?2`, [storeId, c])[0]?.id as
+          | string
+          | undefined;
+      const cogsId = code('5000');
+      const invId = code('1200');
+      if (cogsId && invId) {
+        // clamp: never take more off than is still booked (record-and-clamp, never abort)
+        const w = Math.min(
+          writtenOff,
+          Math.max(0, net.get(cogsId) ?? 0),
+          Math.max(0, -(net.get(invId) ?? 0))
+        );
+        net.set(cogsId, (net.get(cogsId) ?? 0) - w);
+        net.set(invId, (net.get(invId) ?? 0) + w);
+      }
+    }
     const lines: JournalLine[] = [];
     for (const [accountId, n] of net)
       if (n !== 0)
@@ -907,10 +1140,11 @@ function postExactRefundJournal(
  * Reverse the sale, the COGS and any partial-return adjustment entries of an order (postRefundJournal). Idempotent.
  *
  * Whole-order reversal runs for an order that is cancelled / refunded / refunded in full, or one with no refund money
- * recorded (a cancel). An order that still stands with SOME refund recorded (a return of every line that kept the
- * shipping, 0 < refunded < paid) posts only the refunded amount (`postExactRefundJournal`): reversing the whole sale
- * there moved the books by more than the refund and left the later shipping refund nothing to reverse (live defect,
- * ledger 16000 vs refund 10000).
+ * recorded (a cancel); credit the customer still holds then goes back on 2150 / 2160 (`settleRefundTender`). An order that
+ * still stands after a return of every line posts each return for its own amount and tender (`postExactRefundJournal`), also
+ * when the refunds reach the whole total: reversing the whole sale there moved the books by more than the refund and left
+ * the later shipping refund nothing to reverse (live defect, ledger 16000 vs refund 10000), counted a card refund the
+ * provider could still refuse, and credited cash for a refund paid as store credit.
  */
 export function postRefundJournal(
   db: SyncSql,
@@ -924,7 +1158,7 @@ export function postRefundJournal(
     ])[0];
     if (o && o.status !== 'cancelled' && o.status !== 'refunded') {
       const b = refundableBalance(db, a.storeId, a.orderId);
-      if (b.refunded > 0 && b.refunded < b.paid)
+      if (b.refunded > 0 && (b.refunded < b.paid || everyUnitReturned(db, a.storeId, a.orderId)))
         return postExactRefundJournal(db, {
           storeId: a.storeId,
           orderId: a.orderId,
@@ -951,6 +1185,7 @@ export function postRefundJournal(
       )
         reversed++;
     }
+    settleRefundTender(db, { storeId: a.storeId, orderId: a.orderId, now });
     return { reversed };
   });
 }
@@ -1087,6 +1322,7 @@ const HEALABLE_ACCOUNTS: Record<string, { nameEn: string; nameAr: string; type: 
     nameAr: 'التزامات رصيد العملاء',
     type: 'liability',
   },
+  '2160': { nameEn: 'Store Credit Liability', nameAr: 'التزام رصيد المتجر', type: 'liability' },
   '4100': { nameEn: 'Unused Store Credit', nameAr: 'رصيد متجر غير مستخدم', type: 'revenue' },
   '5950': { nameEn: 'Customer Goodwill', nameAr: 'مجاملة العملاء', type: 'expense' },
   // Courier remittance / gateway payout postings (Ruling PAYOUT-ACCT-1): the names equal COA_TEMPLATE's (a test pins it), and a

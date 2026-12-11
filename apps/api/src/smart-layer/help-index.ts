@@ -159,12 +159,18 @@ export async function helpSearch(
 }
 
 /** Figures the guides state (72 hours, 24 hours ...): typed sources for the binding-claim rail. A sentence may repeat a documented figure; an invented one is replaced by a pointer. */
-export async function helpFigureSources(
-  corpus?: HelpCorpus
-): Promise<
-  Array<{ kind: 'limit'; key: string; text: { ar: string; en: string }; values: string[] }>
-> {
+type FigureSource = {
+  kind: 'limit';
+  key: string;
+  text: { ar: string; en: string };
+  values: string[];
+};
+/** The figures of one corpus never change while it is loaded: scanning 288 guides on every turn was time spent for nothing (measured per turn by the route's timing log). */
+const figuresByCorpus = new WeakMap<HelpCorpus, FigureSource[]>();
+export async function helpFigureSources(corpus?: HelpCorpus): Promise<FigureSource[]> {
   corpus ??= await helpCorpus();
+  const cached = figuresByCorpus.get(corpus);
+  if (cached) return cached;
   const by = new Map<string, { title: string; values: Set<string> }>();
   for (const d of corpus.docs) {
     const e = by.get(d.articleId) ?? { title: d.title, values: new Set<string>() };
@@ -172,10 +178,12 @@ export async function helpFigureSources(
       for (const m of foldArabic(c).matchAll(/\d+(?:[.,]\d+)*/g)) e.values.add(m[0]);
     by.set(d.articleId, e);
   }
-  return [...by].map(([key, e]) => ({
+  const out = [...by].map(([key, e]) => ({
     kind: 'limit' as const,
     key: `help:${key}`,
     text: { ar: e.title, en: e.title },
     values: [...e.values],
   }));
+  figuresByCorpus.set(corpus, out);
+  return out;
 }

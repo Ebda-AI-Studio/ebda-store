@@ -62,13 +62,8 @@ export function SidebarHeader({
         ) : (
           <>
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary">
-              <Image
-                src="/logo-white.svg"
-                alt={tb('brandAlt')}
-                width={12}
-                height={22}
-                unoptimized
-              />
+              {/* Decorative: the name is written beside it, so a screen reader says it once. */}
+              <Image src="/logo-white.svg" alt="" width={12} height={22} unoptimized />
             </div>
             <span className="min-w-0 flex-1 truncate text-base font-semibold">
               <span className="text-primary-ink">{tb('brandAlt')}</span>
@@ -85,7 +80,7 @@ export function SidebarHeader({
           <Link
             href="/stores"
             data-ui="row"
-            className="flex h-8 w-full items-center gap-2 rounded-md bg-muted px-3 text-sm text-muted-ink transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            className="flex h-11 w-full items-center gap-2 rounded-md bg-muted px-3 text-sm text-muted-ink transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             <ArrowStart className="h-4 w-4" />
             {t('allStores')}

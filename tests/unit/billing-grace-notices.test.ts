@@ -34,6 +34,7 @@ vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn() }));
 vi.mock('@api/lib/repo-factory', () => ({ storeUpdate: vi.fn() }));
 
 const tx = {
+  manualPaymentClaim: { findMany: async () => [] }, // no receipt sent (RECEIPT-KEEPS-SHOP-OPEN-1 has its own test)
   storeSubscription: {
     findUnique: async () => h.sub,
     updateMany: async ({

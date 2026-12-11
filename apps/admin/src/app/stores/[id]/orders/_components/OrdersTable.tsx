@@ -122,7 +122,7 @@ export function OrdersTable({
         return (
           <Link
             href={`/stores/${storeId}/orders/${order.id}`}
-            className="font-mono text-xs font-medium text-primary hover:underline break-all"
+            className="-my-2.5 inline-flex min-h-11 items-center font-mono text-xs font-medium text-primary hover:underline break-all"
             onClick={(e: React.MouseEvent) => e.stopPropagation()}
             title={full}
           >

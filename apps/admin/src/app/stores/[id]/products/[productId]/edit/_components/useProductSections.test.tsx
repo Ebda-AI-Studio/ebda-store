@@ -20,7 +20,7 @@ describe('defaultOpenSections (B7.4)', () => {
   it('opens basics, photos, price and stock; everything else starts closed', () => {
     const open = defaultOpenSections();
     expect(SECTION_IDS.filter(id => open[id]).sort()).toEqual(
-      ['basic', 'inventory', 'media', 'pricing'].sort()
+      ['basic', 'inventory', 'media', 'pricing', 'sizes'].sort()
     );
   });
 

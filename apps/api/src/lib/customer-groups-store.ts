@@ -1,6 +1,7 @@
 import { storeDb } from './repo-factory';
 import { CustomerGroups, type GuestIdentity } from './customer-groups';
 import logger from './logger';
+import { SharedFlight } from './shared-flight';
 
 /** Same bound as the Customers list scan (customer-aggregate.service MAX_ORDERS_SCANNED). */
 const MAX_ORDERS_SCANNED = 20000;
@@ -12,7 +13,9 @@ const PAGE = 500;
  * is shared and a result is reused for 10 s, so a load scans the store once. A new guest order shows in the grouping within 10 s.
  */
 const TTL_MS = 10_000;
-const memo = new Map<string, { at: number; groups: Promise<CustomerGroups> }>();
+const memo = new Map<string, { at: number; groups: CustomerGroups }>();
+// the scan itself is a SharedFlight (CANCELLED-LEADER-1): it outlives a disconnecting first request, nobody joins a dead one
+const flight = new SharedFlight<CustomerGroups>();
 
 function toIdentity(email: unknown, phone: unknown): GuestIdentity | null {
   const e = typeof email === 'string' ? email.toLowerCase() : '';
@@ -62,13 +65,12 @@ async function scanGroups(storeId: string): Promise<CustomerGroups> {
 export function loadCustomerGroups(storeId: string): Promise<CustomerGroups> {
   const now = Date.now();
   const hit = memo.get(storeId);
-  if (hit && now - hit.at < TTL_MS) return hit.groups;
-  const groups = scanGroups(storeId);
-  memo.set(storeId, { at: now, groups });
+  if (hit && now - hit.at < TTL_MS) return Promise.resolve(hit.groups);
   // a failed scan is never reused
-  groups.catch(() => {
-    if (memo.get(storeId)?.groups === groups) memo.delete(storeId);
+  return flight.run(storeId, async () => {
+    const groups = await scanGroups(storeId);
+    memo.set(storeId, { at: now, groups });
+    if (memo.size > 500) for (const [k, v] of memo) if (now - v.at >= TTL_MS) memo.delete(k);
+    return groups;
   });
-  if (memo.size > 500) for (const [k, v] of memo) if (now - v.at >= TTL_MS) memo.delete(k);
-  return groups;
 }

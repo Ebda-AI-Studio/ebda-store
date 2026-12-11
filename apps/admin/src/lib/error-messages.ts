@@ -36,6 +36,8 @@ export const ERROR_AR: Record<string, string> = {
   UNAUTHORIZED: 'الجلسة خلصت. سجّل دخول تاني وكمّل.',
   CONFLICT: 'فيه حاجة تانية بنفس البيانات دي. غيّر اللي كتبته وجرّب تاني.',
   CARD_BILLING_DISABLED: 'الدفع بالكارت مش متاح على «ابدأ ستور» دلوقتي. ادفع بإنستاباي بدل كده.',
+  BARCODE_IN_USE: 'الباركود ده مستخدم في منتج أو متغير تاني في متجرك. اكتب باركود مختلف.',
+  BARCODE_INVALID: 'الباركود مش صحيح. اكتب EAN-13 أو UPC-A صحيح، أو كود حروف وأرقام لحد 100 خانة.',
 };
 
 export const ERROR_EN: Record<string, string> = {
@@ -66,6 +68,10 @@ export const ERROR_EN: Record<string, string> = {
   CONFLICT: 'Something with these details already exists. Change them and try again.',
   CARD_BILLING_DISABLED:
     'Card payments are not available on Ebda Store right now. Pay by InstaPay instead.',
+  BARCODE_IN_USE:
+    'This barcode already belongs to another product or variant in your store. Use a different one.',
+  BARCODE_INVALID:
+    'That barcode is not valid. Use a correct EAN-13 or UPC-A, or a Code 128 text of up to 100 characters.',
 };
 
 const ARABIC_LETTERS = /[؀-ۿ]/;

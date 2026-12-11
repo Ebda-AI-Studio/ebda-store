@@ -85,10 +85,17 @@ export default function StoresPage() {
   return (
     <AdminLayout
       title={t('title')}
+      // No count before the first answer: the state starts at 0, so the page said "0 stores" over a list that was still loading.
       subtitle={
-        statusFilter === 'all'
-          ? t('subtitleCount', { count: pagination.total })
-          : t('subtitleFiltered', { count: pagination.total, status: t(`status.${statusFilter}`) })
+        isLoading || error
+          ? undefined
+          : statusFilter === 'all'
+            ? // "on the platform" is the platform owner's view; a merchant counts their own stores
+              t(isSuperAdmin ? 'subtitleCount' : 'subtitleCountOwn', { count: pagination.total })
+            : t('subtitleFiltered', {
+                count: pagination.total,
+                status: t(`status.${statusFilter}`),
+              })
       }
       actions={
         <Link href="/stores/new">

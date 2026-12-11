@@ -4,9 +4,16 @@ import { useState } from 'react';
 import { useLocale } from 'next-intl';
 import { Check, Circle, CircleDot } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { BRAND, formatMoney, LOCKED_PUBLIC_PLANS } from '@ebda/shared';
+import {
+  BRAND,
+  formatMoney,
+  LOCKED_PUBLIC_PLANS,
+  TRIAL_LENGTH_DAYS,
+  trialEndText,
+} from '@ebda/shared';
 import { apiPut } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
+import { trialEndMethod } from '../../../components/billing/format';
 import { isTrialPlanCode, storePlan } from '../../../components/billing/types';
 import { planLabel, TRIAL_PLAN_CODE } from '@/lib/plan-labels';
 import type { BillingInfo, PlanOption, PlanSelection } from '../../../components/billing/types';
@@ -164,7 +171,8 @@ export function PlanStep({
                 className="peer sr-only"
               />
               <span
-                className={`flex h-full flex-col rounded-lg border p-6 text-start transition-colors duration-150 motion-reduce:transition-none peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background ${
+                data-testid="plan-face"
+                className={`flex h-full flex-col rounded-lg border p-5 text-start md:p-4 transition-colors duration-150 motion-reduce:transition-none peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background ${
                   chosen
                     ? 'border-primary bg-primary/5 ring-1 ring-primary'
                     : 'border-border bg-card hover:bg-accent/50'
@@ -180,14 +188,19 @@ export function PlanStep({
                     aria-hidden="true"
                   />
                 </span>
-                <span className="mt-2 text-2xl font-semibold tabular-nums text-foreground">
+                <span
+                  data-testid="plan-price"
+                  className="mt-2 text-2xl font-semibold tabular-nums text-foreground md:text-xl"
+                >
                   {price === null ? (
                     <span className="text-base font-normal text-muted-foreground">
                       {t('priceTbd')}
                     </span>
                   ) : (
                     <>
-                      {formatMoney(price, locale, { fixedDecimals: true })}{' '}
+                      <span data-testid="plan-amount" className="whitespace-nowrap">
+                        {formatMoney(price, locale)}
+                      </span>{' '}
                       <span className="text-sm font-normal text-muted-foreground">
                         {selection.interval === 'yearly' ? t('perYear') : t('perMonth')}
                       </span>
@@ -216,9 +229,21 @@ export function PlanStep({
           );
         })}
       </div>
-      <p className="text-sm text-muted-foreground">
-        {t('trialNote', { trialPlan: planLabel(TRIAL_PLAN_CODE, locale) })}
-      </p>
+      {/* An extra store, or an owner whose trial was used, has no trial: it gets no trial promise. */}
+      {billing?.trialEndsAt && (
+        <p className="text-sm text-muted-foreground">
+          {t('trialNote', {
+            days: String(TRIAL_LENGTH_DAYS),
+            trialPlan: planLabel(TRIAL_PLAN_CODE, locale),
+          })}{' '}
+          <span data-testid="trial-end">
+            {trialEndText(
+              { method: trialEndMethod(billing), trialEndsAt: billing.trialEndsAt },
+              locale
+            )}
+          </span>
+        </p>
+      )}
       <BillingStep
         storeId={storeId}
         billing={billing}

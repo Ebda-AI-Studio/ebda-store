@@ -38,6 +38,13 @@ export const LOOK_FONT_SPECS: Record<string, string> = {
   Italiana: '',
 };
 
+/** The heading face each non-default "Font style" stands for; all are in `LOOK_FONT_SPECS`. */
+const FONT_STYLE_DISPLAY: Record<string, string> = {
+  serif: 'Playfair Display',
+  modern: 'Manrope',
+  rounded: 'Nunito',
+};
+
 /** True for a family the looks system can load (it has an entry in `LOOK_FONT_SPECS`). */
 export function isLookFont(family: unknown): family is string {
   return (
@@ -55,10 +62,17 @@ export function isLookFont(family: unknown): family is string {
  */
 export function resolveLookFonts(
   look: LookDefinition,
-  theme: { headingFont?: unknown; bodyFont?: unknown } = {}
+  theme: { headingFont?: unknown; bodyFont?: unknown; fontFamily?: unknown } = {}
 ): { display: string; body: string; latin: string } {
   const { fonts } = look.tokens;
-  const display = isLookFont(theme.headingFont) ? theme.headingFont : fonts.display;
+  // The editor's "Font style" (serif / modern / rounded) is a merchant choice too: with no heading
+  // font of their own it sets the heading face. 'default' (or nothing) is no choice: the look's own.
+  const styled =
+    typeof theme.fontFamily === 'string' &&
+    Object.prototype.hasOwnProperty.call(FONT_STYLE_DISPLAY, theme.fontFamily)
+      ? FONT_STYLE_DISPLAY[theme.fontFamily]
+      : undefined;
+  const display = isLookFont(theme.headingFont) ? theme.headingFont : (styled ?? fonts.display);
   const body = isLookFont(theme.bodyFont) ? theme.bodyFont : fonts.body;
   const latin = display === fonts.display ? fonts.latin : display;
   return { display, body, latin };
@@ -70,7 +84,7 @@ export function resolveLookFonts(
  */
 export function lookFontsHref(
   look: LookDefinition,
-  theme: { headingFont?: unknown; bodyFont?: unknown } = {}
+  theme: { headingFont?: unknown; bodyFont?: unknown; fontFamily?: unknown } = {}
 ): string {
   const fams = [...new Set(Object.values(resolveLookFonts(look, theme)))];
   const q = fams.map(f => {

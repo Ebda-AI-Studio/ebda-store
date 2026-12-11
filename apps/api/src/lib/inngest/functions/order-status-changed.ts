@@ -19,7 +19,7 @@ import { affiliateService } from '../../../services/affiliate.service';
 import logger from '../../logger';
 import { inngest } from '../client';
 import { resolveOrderInvoiceRecipient } from '../../order-notification-address';
-import { orderContact } from '../../order-contact';
+import { orderContact, orderMailLanguage } from '../../order-contact';
 
 /**
  * Fans out the post-purchase side effects of an order STATUS transition
@@ -115,7 +115,7 @@ export async function handleOrderStatusChanged(
     return { skipped: 'order-not-found', ran: [] };
   }
 
-  const orderLocale = (order.locale ?? undefined) as 'en' | 'ar' | undefined;
+  const orderLocale = orderMailLanguage(order, order.customer);
   // A guest order has no customer row: the checkout address carries the email and the name (see order-contact.ts).
   const { email: customerEmail, name: customerName } = orderContact(order);
   const shippingAddrFull = order.shippingAddress as {
@@ -152,18 +152,16 @@ export async function handleOrderStatusChanged(
   const jobs: Array<Promise<unknown>> = [];
   const ran: string[] = [];
   // Ruling SUSPEND-OUT-1: the shipped email is not sent for a store that is not `active` (the SMS / push dispatchers check
-  // it themselves). The payment-success mail is a receipt (SUSPEND-OUT-1b): sent when the money was taken OR the store is
-  // operational. Read in a step of its own, only for the statuses that mail a customer.
+  // it themselves). Read in a step of its own, only for the status that needs it.
   const storeMailOk =
-    status === 'shipped' || status === 'confirmed'
+    status === 'shipped'
       ? await step.run('check-store-operational', () => storeOperational(storeId))
       : false;
-  // Unchanged rule for a registered customer (an active store sends the payment-success mail whatever the payment status).
-  // A GUEST never got that mail (no address was read for them), so it is NOT switched on for them unless the money was
-  // taken: the text says "payment received" and an unpaid cash-on-delivery guest must not be told that.
-  // `Order.paymentStatus` is unpaid|paid|...; `isPaidForReceipt` speaks the Payment enum, so 'paid' is checked here too.
-  const orderPaid = order.paymentStatus === 'paid' || isPaidForReceipt(order.paymentStatus);
-  const receiptMailOk = (storeMailOk || orderPaid) && (!!order.customer?.email || orderPaid);
+  // Ruling PAID-MAIL-1: the payment-success mail says "payment received", so it goes out only when the money was taken,
+  // for a guest and a registered customer alike (an unpaid cash-on-delivery order at Confirmed gets no such mail), and
+  // for a suspended store too (SUSPEND-OUT-1b: a receipt). `Order.paymentStatus` is unpaid|paid|...; `isPaidForReceipt`
+  // speaks the Payment enum, so 'paid' is checked here too.
+  const receiptMailOk = order.paymentStatus === 'paid' || isPaidForReceipt(order.paymentStatus);
   // A customer mail with nobody to send to is a skip, never a silent drop: named in the result and logged (ids only).
   const noRecipientSteps: string[] = [];
   const noRecipient = (id: string) => {
@@ -200,7 +198,7 @@ export async function handleOrderStatusChanged(
         customerPhone,
         customerId: order.customerId ?? undefined,
         orderNumber: order.orderNumber,
-        total: order.total,
+        total: { minor: order.total, currency: order.currency },
         storeId,
         storeName,
         locale: orderLocale,
@@ -279,7 +277,7 @@ export async function handleOrderStatusChanged(
         customerPhone,
         customerId: order.customerId ?? undefined,
         orderNumber: order.orderNumber,
-        total: order.total,
+        total: { minor: order.total, currency: order.currency },
         storeId,
         storeName,
         locale: orderLocale,
@@ -292,7 +290,7 @@ export async function handleOrderStatusChanged(
         customerPhone,
         customerId: order.customerId ?? undefined,
         orderNumber: order.orderNumber,
-        total: order.total,
+        total: { minor: order.total, currency: order.currency },
         storeId,
         storeName,
         locale: orderLocale,

@@ -11,7 +11,9 @@
     "POST /admin/stores",
     "POST /admin/stores/:id/repair-product-names",
     "POST /admin/images/backfill-variants",
-    "GET /admin/export/orders"
+    "GET /admin/export/orders",
+    "GET /admin/do-colo",
+    "GET /admin/do-metrics"
   ],
   "mcpTool": null,
   "planGate": null,

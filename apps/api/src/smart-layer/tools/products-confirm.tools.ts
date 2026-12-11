@@ -5,12 +5,12 @@
 import { z } from 'zod/v3';
 import type { PreviewRow, ToolSpec } from '@ebda/shared/smart-layer';
 import { ProductService } from '../../services/product.service';
-import { change, egp, f, pair, row, shape } from './kit';
+import { change, egp, f, pair, row, shape, forProduct } from './kit';
+import { poundsToPiasters } from '../money';
 
 type Obj = Record<string, unknown>;
 const productRef = (id: string) => ({ kind: 'product', id });
 const MAX_PRODUCTS = 200;
-const SAMPLE = 10;
 const MAX_INT4 = 2_147_483_647;
 
 // ---- product_delete --------------------------------------------------------------------------------------------------------------------------
@@ -20,7 +20,14 @@ const deleteProduct = change<DelArgs>({
   capabilityId: 'product.delete',
   description:
     'Delete ONE product (it disappears from the store). Cannot be undone from the assistant; offer product_set_status draft (hide it) first when the merchant only wants it off the store.',
-  schema: shape<DelArgs>({ productId: f.id('The product id') }, ['productId']),
+  schema: shape<DelArgs>(
+    {
+      productId: f.id(
+        'The product id (from find_product when the merchant named the product; never guess it)'
+      ),
+    },
+    ['productId']
+  ),
   policy: 'confirm',
   deletes: true,
   undo: 'irreversible', // ProductService.restore exists (the admin's 8 s Undo toast), but it is not an assistant tool: the assistant gets no undo
@@ -125,7 +132,7 @@ function plan(a: BulkArgs, items: Item[]) {
     const src: Obj = mode === 'exact' ? (exact.get(p.id) ?? {}) : a;
     if (mode === 'exact') {
       if (typeof src.price === 'number' && p.priceable)
-        set.price = Math.round((src.price as number) * 100);
+        set.price = poundsToPiasters(src.price as number);
     } else if (a.pricePercent !== undefined && p.priceable)
       set.price = afterPrice(p, a.pricePercent);
     for (const k of FLAG_KEYS) if (src[k] !== undefined) set[k] = src[k];
@@ -211,7 +218,7 @@ const bulkUpdate = change<BulkArgs>({
   capabilityId: 'product.bulk-update',
   description:
     'Change many products at once (up to 200): raise or lower prices by a percentage (pricePercent, e.g. -10 for 10% off), or set status / featured / new / best-seller flags. ' +
-    'Target them with productIds or with categoryName. Variant products and gold-rate products keep their price. Always shows a count and a sample first and needs approval.',
+    'Target them with productIds or with categoryName. Variant products and gold-rate products keep their price. Always shows the count and EVERY product with its new value on the card first, and needs approval. A different price per product (exact) is for a few products (at most 50); for more, prepare smaller groups.',
   schema: shape<BulkArgs>(
     {
       productIds: f.list(f.id(), { min: 1, max: MAX_PRODUCTS, description: 'Products to change' }),
@@ -236,7 +243,7 @@ const bulkUpdate = change<BulkArgs>({
         f.obj(
           {
             productId: f.id(),
-            price: f.num('Exact price in EGP'),
+            price: f.pounds('Exact price in EGP'),
             status: f.enum(['draft', 'active', 'archived']),
             isFeatured: f.bool(),
             isNew: f.bool(),
@@ -263,6 +270,12 @@ const bulkUpdate = change<BulkArgs>({
   describe: (_ctx, a, state) => {
     const st = state as BulkState;
     const planned = plan(a, st.items);
+    // An exact price on a product priced by its options or the gold rate would be dropped in silence: no card.
+    const fixed = new Set((a.exact ?? []).filter(e => 'price' in e).map(e => e.productId));
+    if (st.items.some(i => fixed.has(i.id) && !i.priceable))
+      throw new Error(
+        'PRICE_NOT_SET_HERE: one of these products is priced by its options or by the gold rate. Change the option price or the gold rate instead.'
+      );
     const touched = planned.filter(x => Object.keys(x.changed).length > 0);
     if (a.pricePercent !== undefined && (a.pricePercent < -90 || a.pricePercent > 200))
       throw new Error('pricePercent must be between -90 and 200');
@@ -282,29 +295,46 @@ const bulkUpdate = change<BulkArgs>({
           skipped
         )
       );
-    for (const x of touched.slice(0, SAMPLE)) {
+    // One rule over many products: the rule, the exact count and the lowest and highest resulting price lead the card.
+    if (a.exact === undefined && a.pricePercent !== undefined) {
+      const after = touched.flatMap(x => ('price' in x.changed ? [x.changed.price as number] : []));
+      rows.push(row('نسبة تغيير السعر', 'Price change', null, `${a.pricePercent}%`));
+      if (after.length)
+        rows.push(
+          row(
+            'أقل سعر بعد التغيير (جنيه)',
+            'Lowest price after the change (EGP)',
+            null,
+            egp(Math.min(...after))
+          ),
+          row(
+            'أعلى سعر بعد التغيير (جنيه)',
+            'Highest price after the change (EGP)',
+            null,
+            egp(Math.max(...after))
+          )
+        );
+    }
+    // EVERY changed product is on the card, one row per changed value (a confirm writes exactly what the card showed; nothing is cut to a sample).
+    const shownIds = new Set<string>();
+    for (const x of touched) {
+      shownIds.add(x.p.id);
       for (const [k, v] of Object.entries(x.changed)) {
         const [ar, en] = LABELS[k] ?? [k, k];
         const cur = (x.p as unknown as Obj)[k];
         rows.push(
-          row(
-            `${ar} · ${x.p.name}`,
-            `${en} · ${x.p.name}`,
-            k === 'price' ? egp(cur as number) : cur,
-            k === 'price' ? egp(v as number) : v
+          forProduct(
+            row(
+              `${ar} · ${x.p.name}`,
+              `${en} · ${x.p.name}`,
+              k === 'price' ? egp(cur as number) : cur,
+              k === 'price' ? egp(v as number) : v
+            ),
+            x.p.id
           )
         );
       }
     }
-    if (touched.length > SAMPLE)
-      rows.push(
-        row(
-          'وفيه منتجات تانية بنفس التغيير',
-          'More products change the same way',
-          null,
-          touched.length - SAMPLE
-        )
-      );
     const restoreKeys = (x: (typeof planned)[number]) => Object.keys(x.set);
     const restore = {
       exact: planned.map(x => ({
@@ -322,6 +352,7 @@ const bulkUpdate = change<BulkArgs>({
       ),
       rows,
       affectedCount: touched.length,
+      items: { shown: shownIds.size, written: touched.length },
       restore,
       ...(touched.some(x => 'price' in x.changed) ? { changesPrice: true } : {}),
     };

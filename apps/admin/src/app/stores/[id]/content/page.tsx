@@ -32,6 +32,7 @@ const BUILT_IN_SLUGS: Array<{ slug: string; en: string; ar: string }> = [
   { slug: 'privacy', en: 'Privacy Policy', ar: 'سياسة الخصوصية' },
   { slug: 'terms', en: 'Terms of Service', ar: 'الشروط والأحكام' },
   { slug: 'shipping', en: 'Shipping Policy', ar: 'سياسة الشحن' },
+  { slug: 'returns', en: 'Returns and exchanges', ar: 'الإرجاع والاستبدال' },
   { slug: 'faq', en: 'FAQ', ar: 'الأسئلة الشائعة' },
 ];
 

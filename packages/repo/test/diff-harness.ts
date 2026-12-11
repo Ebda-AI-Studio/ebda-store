@@ -14,10 +14,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const META = JSON.parse(
   fs.readFileSync(path.join(here, '../../cf-schema/generated/prisma-meta.json'), 'utf8')
 ) as Meta;
-const STORE_SQL = fs.readFileSync(
-  path.join(here, '../../cf-schema/migrations/store/0001_init.sql'),
-  'utf8'
-);
+// 0001 plus the columns added after it (an order insert names them)
+const STORE_SQL = ['0001_init.sql', '0013_order_delivery_unset.sql']
+  .map(f => fs.readFileSync(path.join(here, '../../cf-schema/migrations/store', f), 'utf8'))
+  .join('\n');
 
 export const PG_URL = process.env.PRISMALITE_PG_URL;
 

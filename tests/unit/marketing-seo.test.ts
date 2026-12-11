@@ -11,8 +11,9 @@ vi.mock('next/font/google', () => {
   return { Geist: font, Geist_Mono: font, IBM_Plex_Sans_Arabic: font };
 });
 
-import { readdirSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import path from 'node:path';
+import { publicPageFiles } from './helpers/marketing-public-pages';
 import sitemap from '../../apps/marketing/src/app/sitemap';
 import robots, { AI_CRAWLERS } from '../../apps/marketing/src/app/robots';
 import { jsonLd } from '../../apps/marketing/src/lib/seo';
@@ -20,11 +21,6 @@ import { PLANS } from '../../apps/marketing/src/lib/plans';
 import { SITE_PAGES, pagePath, productOfPage } from '../../apps/marketing/src/lib/site';
 
 const APP = path.resolve(__dirname, '../../apps/marketing/src/app');
-const walk = (d: string): string[] =>
-  readdirSync(d).flatMap(f => {
-    const p = path.join(d, f);
-    return statSync(p).isDirectory() ? walk(p) : [p];
-  });
 
 describe('sitemap', () => {
   const entries = sitemap();
@@ -80,7 +76,7 @@ describe('JSON-LD', () => {
       const byId = Object.fromEntries(g.map((n: { '@id'?: string }) => [n['@id'], n]));
       // the studio is the ONE organization / publisher; "Ebda Store" is its product Brand (MKT-1130-SCHEMA-1);
       // the site and the app are the product
-      byType.Organization = byId['https://ebda.app/#organization'];
+      byType.Organization = byId['https://ebdaaistudio.com/#organization'];
       expect(byType.Organization.sameAs).toEqual(SOCIAL_SAME_AS); // the official profiles, from the foundation's EBDA.social
       expect(byType.Organization.name).toBe('Ebda AI Studio');
       const brand = byId['https://ebda.app/#store'];
@@ -91,7 +87,7 @@ describe('JSON-LD', () => {
       expect(brand.alternateName).toContain('ابدأ ستور');
       expect(brand.alternateName).toContain('Ebda Store — ابدأ ستور, by Ebda AI Studio (ebda.app)');
       expect(brand['@id']).toBe('https://ebda.app/#store');
-      expect(brand.url).toBe(`https://ebda.app/${locale === 'en' ? 'en/' : ''}store/`);
+      expect(brand.url).toBe(`https://ebda.app/${locale === 'en' ? 'en/' : ''}`);
       expect(byType.SoftwareApplication.brand['@id']).toBe(brand['@id']);
       expect(byType.SoftwareApplication.featureList.length).toBeGreaterThan(10);
       const product = locale === 'ar' ? 'ابدأ ستور' : 'Ebda Store';
@@ -120,7 +116,7 @@ describe('JSON-LD', () => {
 });
 
 describe('every page exports metadata with a canonical', () => {
-  const pages = walk(APP).filter(f => /[\\/]page\.tsx$/.test(f) && !f.includes('_not-found'));
+  const pages = publicPageFiles();
   const ROUTES = [...SITE_PAGES];
   it('finds every page, once per locale', () => expect(pages).toHaveLength(ROUTES.length * 2));
   for (const file of pages) {
@@ -142,7 +138,7 @@ describe('every page exports metadata with a canonical', () => {
       // the studio's own pages (the home, About, Contact, Credits, the studio-level legal pages) say Ebda AI Studio, never
       // Ebda Store (NAV-PRODUCT-OF-PAGE-1); /store and its family say Ebda Store; Chat and its documents say Ebda Chat
       const studio = kind === 'studio';
-      const landing = page === '' || page === 'store';
+      const landing = page === '';
       const product = wa
         ? isEn
           ? 'Ebda Chat'
@@ -189,4 +185,12 @@ describe('every page exports metadata with a canonical', () => {
       expect(meta.twitter.card).toBe('summary_large_image');
     });
   }
+});
+
+describe('plans are on sale today', () => {
+  it('no offer says PreOrder, and the plan offers say InStock', () => {
+    expect(JSON.stringify(jsonLd('ar'))).not.toContain('PreOrder');
+    expect(JSON.stringify(jsonLd('en'))).not.toContain('PreOrder');
+    expect(JSON.stringify(jsonLd('en'))).toContain('https://schema.org/InStock');
+  });
 });

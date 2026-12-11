@@ -24,6 +24,7 @@ import { requireStoreAccess, checkStoreAccess } from '../middleware/store-access
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
 import { requireFeature } from '../middleware/feature-gate';
 import { featureService } from '../services/feature.service';
+import { markCashOnDelivery } from '../services/order-cash-on-delivery';
 import {
   OrderService,
   assertValidTransition,
@@ -52,7 +53,7 @@ const CUSTOMER_HIDDEN_AUDIT_ACTIONS = new Set<string>([
 import { InvoiceService } from '../services/invoice.service';
 import { hasPermission, requirePermission, type Role } from '../middleware/rbac';
 import { hasCapturedPayment } from '../services/order-refund-gating';
-import { auditLog, writeLimiter, exportLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter, exportLimiter } from '../middleware/security';
 import { getAuthUser } from '../utils/store-helpers';
 import { prisma } from '@ebda/database';
 import { inngest } from '../lib/inngest/client';
@@ -62,6 +63,11 @@ import { PaymentService } from '../services/payment-providers/payment.factory';
 import { settleRefundEvent, matchRefundToClaim } from '../services/payment-providers/refund-settle';
 import { recordPaymentEvent, recordPaymentEventForStore } from '../services/payment-event.service';
 import { storeDb, storeMoney } from '../lib/repo-factory';
+import {
+  COD_RECEIPT_REPAIR_MAX_AGE_DAYS,
+  codReceiptRepairWindowStart,
+  receiptPendingList,
+} from '../lib/order-receipt-state';
 import { listAuditWithActors } from '../lib/audit-actors';
 import { InstapayService } from '../services/payment-providers/instapay.service';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
@@ -977,6 +983,48 @@ router.post(
 );
 
 // ==========================================
+// Cash on delivery: the merchant says the courier collects the cash (a phone order)
+// ==========================================
+
+/**
+ * POST /stores/:storeId/orders/:orderId/cash-on-delivery
+ * Makes the one cash row of an unpaid order that has none; the amount is worked out here (total minus the wallet part),
+ * never sent. Who may: as "Mark paid". Pressing twice answers the same row.
+ */
+router.post(
+  '/:orderId/cash-on-delivery',
+  authenticate,
+  authorize('store_admin', 'staff'),
+  requireStoreAccess,
+  requirePermission('orders:manage'),
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, orderId } = req.params;
+      const user = getAuthUser(req);
+      const { orderNumber, amount, replayed } = await markCashOnDelivery(
+        storeId,
+        orderId,
+        user.userId
+      );
+      if (!replayed)
+        await auditLog({
+          action: 'order.cash_on_delivery_set',
+          userId: user.userId,
+          resourceType: 'order',
+          resourceId: orderId,
+          details: { orderNumber, amount },
+          ip: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+      res.json({ success: true, data: { orderNumber, amount, changed: !replayed } });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// ==========================================
 // InstaPay: the merchant confirms the transfer arrived (SP6a)
 // ==========================================
 
@@ -1307,6 +1355,81 @@ router.post(
           receiptsPending: pending.map(p => ({ orderId: p.orderId, orderNumber: p.orderNumber })),
         },
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * GET /stores/:storeId/orders/receipts/pending
+ * The paid orders that have no receipt yet, and which of them a retry can still reach. When the state cannot be read the
+ * answer carries no number and no list (unknown is never 0).
+ */
+router.get(
+  '/receipts/pending',
+  ...adminMiddleware,
+  requirePermission('orders:read'),
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const list = await receiptPendingList(req.params.storeId);
+      res.json({
+        success: true,
+        data: { retryWindowDays: COD_RECEIPT_REPAIR_MAX_AGE_DAYS, ...(list ?? {}) },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * POST /stores/:storeId/orders/receipts/retry
+ * The merchant runs the hourly receipt repair now, with the job's own window. No body: the store's Durable Object selects the
+ * orders. Idempotent per order (an order that holds a receipt is never selected), so a second press issues nothing.
+ */
+router.post(
+  '/receipts/retry',
+  authenticate,
+  // As bulk-mark-paid: a store's order documents are the merchant's, never Ebda's super-admin's.
+  authorize('store_admin', 'staff'),
+  requireStoreAccess,
+  requirePermission('orders:manage'),
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = req.params;
+      const money = await storeMoney(storeId);
+      if (!money)
+        throw new AppError(
+          409,
+          'RECEIPT_RETRY_UNAVAILABLE',
+          'Receipts cannot be retried for this store right now'
+        );
+      const { repaired, failed } = await money.codReceiptRepair({
+        paidAfterMs: codReceiptRepairWindowStart(Date.now()),
+      });
+      if (failed.length > 0)
+        logger.warn(
+          { storeId, failed: failed.length },
+          '[order] merchant receipt retry: some receipts are still pending'
+        );
+      await auditLog({
+        action: 'order.receipts_retried',
+        userId: getAuthUser(req).userId,
+        storeId,
+        resourceType: 'order',
+        details: {
+          issued: repaired.length,
+          failed: failed.length,
+          orderNumbers: repaired.map(r => r.orderNumber).join(', '),
+        },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      // The reason of a failure is the operator's (the hourly job alerts on it); the merchant gets the counts.
+      res.json({ success: true, data: { issued: repaired.length, failed: failed.length } });
     } catch (error) {
       next(error);
     }
@@ -2055,7 +2178,8 @@ router.get(
       const money = await storeMoney(storeId);
       if (!money)
         throw new AppError(409, 'RETURNS_NEED_DO_STORE', 'Refunds by line are not available here');
-      const quote = await money.analyticsRefundQuote({ orderId, items });
+      const walletFeature = await featureService.isFeatureEnabled(storeId, 'customer_wallet');
+      const quote = await money.analyticsRefundQuote({ orderId, items, walletFeature });
       res.json({
         success: true,
         data: {
@@ -2120,6 +2244,7 @@ router.post(
           returnNumber: ret.returnNumber,
           refundMethod: data.refundMethod,
           refundAmount: ret.refundAmount,
+          refund: ret.refund ?? null,
           items: data.items,
           reason: data.reason,
         },

@@ -1,7 +1,11 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { orderActionVisibility, refundViaProviderRemaining } from '@ebda/shared';
+import {
+  orderActionVisibility,
+  orderPaymentSummary,
+  refundViaProviderRemaining,
+} from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { statusOptionsForRole } from '../../_components/types';
 import { PaymentLinkButton } from './PaymentLinkButton';
@@ -87,6 +91,7 @@ export function ActionFooter({
   //     net for a missed refund webhook.
   const {
     showMarkPaid,
+    showPaymentLink,
     showManualMarkPaid,
     showConfirmInstapay,
     showRefundViaProvider,
@@ -121,7 +126,7 @@ export function ActionFooter({
             disabled={isUpdating}
             data-testid="confirm-instapay"
             variant="ghost"
-            className="flex-1 min-w-0 justify-center gap-2 text-center font-semibold"
+            className="flex-1 min-w-fit justify-center gap-2 text-center font-semibold"
           >
             {isUpdating ? '…' : t('confirmInstapay')}
           </Button>
@@ -132,7 +137,7 @@ export function ActionFooter({
             onClick={() => onStatusChange(nextStatus)}
             disabled={isUpdating}
             variant="ghost"
-            className="flex-1 min-w-0 justify-center gap-2 text-center font-semibold"
+            className="flex-1 min-w-fit justify-center gap-2 text-center font-semibold"
           >
             {isUpdating ? (
               '…'
@@ -161,7 +166,7 @@ export function ActionFooter({
             order already has one (WhatsApp-origin orders mint a link
             at creation), otherwise open the issue-new modal. Picks the
             most recent non-paid Payment row with a usable URL. */}
-        {showMarkPaid && (
+        {showPaymentLink && (
           <PaymentLinkButton
             storeId={storeId}
             orderId={order.id}
@@ -184,7 +189,7 @@ export function ActionFooter({
             onClick={onMarkPaid}
             disabled={isUpdating}
             variant="outline"
-            className="flex-1 min-w-0 justify-center gap-2 text-center font-semibold"
+            className="flex-1 min-w-fit justify-center gap-2 text-center font-semibold"
           >
             <svg
               className="h-4 w-4 shrink-0"
@@ -203,6 +208,9 @@ export function ActionFooter({
             <span className="min-w-0">{t('markPaid')}</span>
           </Button>
         )}
+        {/* The menu opens over the bar's first row on a phone: it needs a solid ground. `bg-card` is solid in both themes;
+            `popover` is no colour of this app, so a popover background class painted nothing and the page showed through
+            (tests/unit/no-missing-theme-colours.test.ts). */}
         <div className="relative ms-auto" ref={menuRef}>
           <Button
             type="button"
@@ -220,11 +228,15 @@ export function ActionFooter({
               <circle cx="19" cy="12" r="1.6" />
             </svg>
           </Button>
-          {menuOpen && (
-            <div
-              role="menu"
-              className="absolute end-0 bottom-full mb-2 w-64 overflow-hidden rounded-md border border-border bg-popover py-1 shadow-md"
-            >
+          {/* The menu element is ALWAYS mounted and only hidden while closed: the refund dialogs belong to the
+              buttons in it (their open state lives there) and are portalled to <body>, so a press inside a dialog counts
+              as "outside the menu" and closes it. Unmounting the menu would unmount the open dialog with it. */}
+          <div
+            role="menu"
+            hidden={!menuOpen}
+            className="absolute end-0 bottom-full mb-2 w-64 overflow-hidden rounded-md border border-border bg-card py-1 shadow-md"
+          >
+            {menuOpen && (
               <button
                 type="button"
                 role="menuitem"
@@ -236,101 +248,106 @@ export function ActionFooter({
               >
                 {t('printInvoice')}
               </button>
-              {/* Money + diagnostic actions: reachable in one tap, never beside the primary (rule 7). */}
-              <div className="flex flex-col gap-2 p-2">
-                {/* Refresh payment — diagnostic. Re-check provider status when
+            )}
+            {/* Money + diagnostic actions: reachable in one tap, never beside the primary (rule 7). */}
+            <div className="flex flex-col gap-2 p-2">
+              {/* Refresh payment — diagnostic. Re-check provider status when
                     webhook didn't fire (provider portal misconfigured /
                     signature mismatch / network blip). Same fanout as the
                     real webhook so notifications catch up. */}
-                {showMarkPaid && (
-                  <RefreshPaymentButton
-                    storeId={storeId}
-                    orderId={order.id}
-                    disabled={isUpdating}
-                    onRefreshed={onPaymentRefreshed}
-                  />
-                )}
-                {/* Refund via provider — actually moves money back to the
+              {showMarkPaid && (
+                <RefreshPaymentButton
+                  storeId={storeId}
+                  orderId={order.id}
+                  disabled={isUpdating}
+                  onRefreshed={onPaymentRefreshed}
+                />
+              )}
+              {showMarkPaid && order.status === 'cancelled' && (
+                <p className="px-2 text-sm text-muted-foreground">{t('refreshPaidLate')}</p>
+              )}
+              {/* Refund via provider — actually moves money back to the
                     customer's card. Distinct from the "Refunded" status menu
                     entry, which is only DB bookkeeping for already-refunded
                     COD / bank-transfer cases. */}
-                {showInstapayRefund && instapayRemaining > 0 && (
-                  <InstapayRefundButton
-                    storeId={storeId}
-                    orderId={order.id}
-                    orderNumber={order.orderNumber}
-                    remainingMinor={instapayRemaining}
-                    disabled={isUpdating}
-                    onRecorded={onPaymentRefreshed}
-                  />
-                )}
-                {/* Partial refund (STORE-QA-76): chosen lines + quantities, per-line restock, any method. Delivered + paid orders;
+              {showInstapayRefund && instapayRemaining > 0 && (
+                <InstapayRefundButton
+                  storeId={storeId}
+                  orderId={order.id}
+                  orderNumber={order.orderNumber}
+                  remainingMinor={instapayRemaining}
+                  disabled={isUpdating}
+                  onRecorded={onPaymentRefreshed}
+                />
+              )}
+              {/* Partial refund (STORE-QA-76): chosen lines + quantities, per-line restock, any method. Delivered + paid orders;
                     the server re-checks everything (refundable balance, line quantities, permission per method). */}
-                {canRefund &&
-                  order.status === 'delivered' &&
-                  (order.paymentStatus === 'paid' ||
-                    order.paymentStatus === 'partially_refunded') && (
-                    <PartialRefundButton
-                      storeId={storeId}
-                      orderId={order.id}
-                      orderNumber={order.orderNumber}
-                      currency={order.currency}
-                      disabled={isUpdating}
-                      onRefunded={onPaymentRefreshed}
-                    />
-                  )}
-                {showRefundViaProvider && canRefund && (
-                  <RefundButton
+              {canRefund &&
+                order.status === 'delivered' &&
+                // A refund through a return leaves paymentStatus "paid": the recorded money says when nothing is left.
+                orderPaymentSummary(order).state !== 'refunded' &&
+                (order.paymentStatus === 'paid' ||
+                  order.paymentStatus === 'partially_refunded') && (
+                  <PartialRefundButton
                     storeId={storeId}
                     orderId={order.id}
                     orderNumber={order.orderNumber}
-                    // What the PROVIDER refunds (#2069): the refundable remainder of the
-                    // payment row the route picks — after a partial refund that is less
-                    // than the order value. Older payloads without the figures fall back
-                    // to the order value less any customer-wallet spend (D1).
-                    total={
-                      refundViaProviderRemaining(order) ?? order.total - (order.walletAmount ?? 0)
-                    }
                     currency={order.currency}
                     disabled={isUpdating}
                     onRefunded={onPaymentRefreshed}
                   />
                 )}
-                {/* Refresh refund status — diagnostic. Re-check provider status
+              {showRefundViaProvider && canRefund && (
+                <RefundButton
+                  storeId={storeId}
+                  orderId={order.id}
+                  orderNumber={order.orderNumber}
+                  // What the PROVIDER refunds (#2069): the refundable remainder of the
+                  // payment row the route picks — after a partial refund that is less
+                  // than the order value. Older payloads without the figures fall back
+                  // to the order value less any customer-wallet spend (D1).
+                  total={
+                    refundViaProviderRemaining(order) ?? order.total - (order.walletAmount ?? 0)
+                  }
+                  currency={order.currency}
+                  disabled={isUpdating}
+                  onRefunded={onPaymentRefreshed}
+                />
+              )}
+              {/* Refresh refund status — diagnostic. Re-check provider status
                     for an already-submitted refund. A gateway may queue refunds
                     for 1-3 days; this button confirms when the finance team
                     has actually executed the refund (so the customer's card
                     reflects the credit). Same safety-net pattern as Refresh
                     Payment — autonomous webhook handles the common case, this
                     covers missed webhooks. */}
-                {showRefreshRefundStatus && (
-                  <RefreshRefundStatusButton
-                    storeId={storeId}
-                    orderId={order.id}
-                    disabled={isUpdating}
-                    onRefreshed={onPaymentRefreshed}
-                  />
-                )}
-              </div>
-              {canCancel && !isFinal && (
-                <>
-                  <div role="separator" className="my-1 h-px bg-border" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onStatusChange('cancelled');
-                    }}
-                    disabled={isUpdating}
-                    className="flex min-h-11 w-full items-center px-4 text-start text-sm font-medium text-destructive-ink hover:bg-destructive/5 disabled:opacity-60 cursor-pointer"
-                  >
-                    {t('cancel')}
-                  </button>
-                </>
+              {showRefreshRefundStatus && (
+                <RefreshRefundStatusButton
+                  storeId={storeId}
+                  orderId={order.id}
+                  disabled={isUpdating}
+                  onRefreshed={onPaymentRefreshed}
+                />
               )}
             </div>
-          )}
+            {menuOpen && canCancel && !isFinal && (
+              <>
+                <div role="separator" className="my-1 h-px bg-border" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onStatusChange('cancelled');
+                  }}
+                  disabled={isUpdating}
+                  className="flex min-h-11 w-full items-center px-4 text-start text-sm font-medium text-destructive-ink hover:bg-destructive/5 disabled:opacity-60 cursor-pointer"
+                >
+                  {t('cancel')}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>

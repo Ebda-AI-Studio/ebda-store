@@ -49,10 +49,7 @@ describe('per-vertical ad landing pages (/for/<vertical>/)', () => {
         for (const lk of looks) {
           expect(html).toContain(lk.idea);
           expect(html).toContain(
-            `https://${DEMO_STORES[VERTICALS[s].template].host}.ebda.app/?look=${lk.id}`.replace(
-              /&/g,
-              '&amp;'
-            )
+            `https://${DEMO_STORES[VERTICALS[s].template].host}.myebda.com/${l}?look=${lk.id}`
           );
         }
         expect(html).toContain(`utm_campaign=for-${s}`);

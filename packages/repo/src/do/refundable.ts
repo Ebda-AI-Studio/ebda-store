@@ -11,6 +11,8 @@ import { MoneyError, type SyncSql } from './sync-sql';
  *   refunded  = provider + InstaPay + recorded manual refunds   SUM(payments.refunded_amount)   (open claims included:
  *                                                               a claimed refund is money that may already have left)
  *             + store credit and wallet give-backs             wallet_transactions refund_credit / order_payment_reversal
+ *             + store credit kept off the platform              completed store_credit returns with no wallet row (the store has
+ *                                                               no wallet feature, the merchant owes the credit: 2160)
  *             + manual return payouts                          completed returns with cash / bank_transfer / manual
  *   refundable = paid - refunded
  *
@@ -30,6 +32,24 @@ interface RefundableBalance {
 }
 
 const n = (v: unknown): number => (typeof v === 'number' ? v : Number(v ?? 0)) || 0;
+
+/**
+ * Store credit of the order's completed returns that is NOT in the customer wallet (wallet feature off): the return row is its
+ * only record. A return whose credit landed in the wallet is counted from its wallet row, never here too.
+ */
+export function offWalletStoreCredit(db: SyncSql, storeId: string, orderId: string): number {
+  return n(
+    db.all(
+      `SELECT COALESCE(SUM(r.refund_amount), 0) AS s FROM returns r
+        WHERE r.store_id = ?1 AND r.order_id = ?2 AND r.status = 'completed' AND r.type <> 'exchange'
+          AND r.refund_method = 'store_credit'
+          AND NOT EXISTS (SELECT 1 FROM wallet_transactions w WHERE w.store_id = r.store_id AND w.order_id = r.order_id
+                           AND w.type = 'refund_credit'
+                           AND (w.return_id = r.id OR w.idempotency_key = 'return-credit:' || r.id))`,
+      [storeId, orderId]
+    )[0]?.s
+  );
+}
 
 export function refundableBalance(
   db: SyncSql,
@@ -57,13 +77,14 @@ export function refundableBalance(
       [storeId, orderId]
     )[0]?.s
   );
-  const storeCredit = n(
-    db.all(
-      `SELECT COALESCE(SUM(amount), 0) AS s FROM wallet_transactions
+  const storeCredit =
+    n(
+      db.all(
+        `SELECT COALESCE(SUM(amount), 0) AS s FROM wallet_transactions
         WHERE store_id = ?1 AND order_id = ?2 AND amount > 0 AND type IN ('refund_credit', 'order_payment_reversal')`,
-      [storeId, orderId]
-    )[0]?.s
-  );
+        [storeId, orderId]
+      )[0]?.s
+    ) + offWalletStoreCredit(db, storeId, orderId);
   const manualReturn = n(
     db.all(
       `SELECT COALESCE(SUM(refund_amount), 0) AS s FROM returns

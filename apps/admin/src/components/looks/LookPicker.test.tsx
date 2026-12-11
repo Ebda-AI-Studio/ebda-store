@@ -18,22 +18,23 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
   it('renders one tab per BUILT template, in registry order, with the registry labels', () => {
     render(<LookPicker value={null} onChange={() => {}} locale="en" />);
     expect(screen.getByRole('tablist')).toBeTruthy();
-    expect(tabs()).toHaveLength(builtLookTemplates().length + 1);
-    // Brief B6: «All» first, then the business-type tabs (tabEn), registry order (Qamar stays first).
+    expect(tabs()).toHaveLength(builtLookTemplates().length);
+    // Ahmad (SETUP-LOOK-NO-ALL-1): no «All» tab here; the business-type tabs (tabEn) in registry order.
     expect(tabs().map(t => t.textContent)).toEqual([
-      'tabAll',
       'Fashion',
       'Retail and electronics',
       'Beauty',
       'Food',
       'Jewellery',
     ]);
-    expect(activeTab()).toBe(tabs()[0]); // no look yet: All
+    expect(activeTab()).toBe(tabs()[0]); // no look yet: the first kind of business
   });
 
   it('offers only built looks under the active tab', () => {
     render(<LookPicker value={null} onChange={() => {}} locale="en" />);
-    expect(screen.getAllByRole('radio')).toHaveLength(builtLooks().length); // All
+    expect(screen.getAllByRole('radio')).toHaveLength(
+      builtLooks().filter(l => l.template === FIRST).length
+    ); // opens on the first kind
     fireEvent.click(screen.getByRole('tab', { name: 'Fashion' }));
     const built = builtLooks().filter(l => l.template === FIRST);
     expect(screen.getAllByRole('radio')).toHaveLength(built.length);
@@ -67,6 +68,18 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
 
   // Builder e2e (ar/en x 390/820/1280) picks a look as `label` > real radio named by the look name.
   // This fails if a card stops being a native radio inside its label, or loses its exact name.
+  it('never offers an All tab and the tab strip needs no scroll bar on a desktop card', () => {
+    for (const value of [null, 'qamar.vitrine' as const]) {
+      render(<LookPicker value={value} onChange={() => {}} locale="en" />);
+      expect(screen.queryByRole('tab', { name: 'tabAll' })).toBeNull();
+      const cls = screen.getByRole('tablist').className;
+      expect(cls).toMatch(/\bsm:flex-wrap\b/);
+      expect(cls).toMatch(/\bsm:overflow-visible\b/);
+      expect(cls).toContain('[scrollbar-width:none]');
+      cleanup();
+    }
+  });
+
   it('every look card is a native radio inside a label, in a named radiogroup, named by the look name', () => {
     for (const locale of ['en', 'ar'] as const) {
       render(<LookPicker value={null} onChange={() => {}} locale={locale} />);
@@ -75,7 +88,7 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
           group.getAttribute('aria-label') ?? group.getAttribute('aria-labelledby')
         ).toBeTruthy();
       const cards = screen.getAllByRole('radio');
-      expect(cards).toHaveLength(builtLooks().length);
+      expect(cards).toHaveLength(builtLooks().filter(l => l.template === FIRST).length);
       for (const c of cards) {
         const look = LOOKS.find(l => l.id === c.getAttribute('data-look'))!;
         expect(c.tagName).toBe('INPUT');
@@ -131,7 +144,7 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
         (screen.getByRole('radio', { name: new RegExp(current.name.en) }) as HTMLInputElement)
           .checked
       ).toBe(true);
-      expect(tabs()).toHaveLength(builtTemplates + 1);
+      expect(tabs()).toHaveLength(builtTemplates);
     } finally {
       (current as { status: string }).status = before;
     }
@@ -168,7 +181,7 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
       (dahab[0] as { status: string }).status = 'built';
       render(<LookPicker value={null} onChange={() => {}} locale="en" />);
       expect(screen.getByRole('tab', { name: 'Jewellery' })).toBeTruthy();
-      expect(tabs()).toHaveLength(builtLookTemplates().length + 1);
+      expect(tabs()).toHaveLength(builtLookTemplates().length);
     } finally {
       dahab.forEach((l, i) => ((l as { status: string }).status = before[i]!));
     }

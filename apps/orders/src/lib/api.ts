@@ -14,6 +14,18 @@
  */
 
 import { hasSessionHintCookie, sessionHintCookieClears } from '@ebda/shared';
+import {
+  isAccountRefused,
+  isClearSessionRefusal,
+  isNotLastAccount,
+  PENDING_LOGOUT_KEY,
+  readMe,
+  renewalOutcome,
+  renewInTurn,
+  requestsOfThisPage,
+  sendPendingLogout,
+  startLogout,
+} from '@ebda/ui/session-watch';
 import { AccountsError, accountsLogout, accountsToken, establishApiSession } from './accounts';
 
 export interface ApiResponse<T = unknown> {
@@ -72,12 +84,7 @@ export type RefreshOutcome = 'refreshed' | 'rejected' | 'throttled';
 
 /** Run a refresh and name what it proved. */
 export async function refreshSession(): Promise<RefreshOutcome> {
-  try {
-    return (await refreshAccessToken()) !== null ? 'refreshed' : 'rejected';
-  } catch (error) {
-    if (error instanceof RefreshThrottledError) return 'throttled';
-    return 'rejected';
-  }
+  return renewalOutcome(refreshAccessToken());
 }
 
 /**
@@ -98,6 +105,15 @@ export function clearStoredSession(): void {
   localStorage.removeItem('csrfToken');
   if (typeof document !== 'undefined') {
     for (const c of sessionHintCookieClears()) document.cookie = c;
+  }
+}
+
+/** Remove what this browser keeps for the person before, so the next one does not inherit it. */
+export function forgetPerson(): void {
+  try {
+    for (const key of ['csrfToken', 'force-orders-selectedStoreId']) localStorage.removeItem(key);
+  } catch {
+    /* storage unavailable: nothing was kept */
   }
 }
 
@@ -128,9 +144,9 @@ export function clearStoredSession(): void {
  * outcome, so once the window turns over the user signs back in without a
  * password — on the next full page load of a protected route, or now also on
  * /login itself (previously a dead end; see #1814 and the login page's
- * already-signed-in redirect). Making this automatic without any reload —
- * re-checking on focus or `visibilitychange` — is the more durable fix and is
- * deliberately still not in this PR; see Ruling P2-B2-7.
+ * already-signed-in redirect). No reload is needed for it: while the answer stays
+ * unknown, AuthProvider keeps asking with growing pauses (`useSessionWatch`) and
+ * never routes to /login for it.
  */
 export const THROTTLE_RETRY_DELAYS_MS = [1_500] as const;
 
@@ -184,6 +200,10 @@ export interface SessionCheckOptions {
   /** The caller's own staleness signal (e.g. "a newer check has started").
    *  Combined with the session generation. */
   isCurrent?: () => boolean;
+  /** One renewal at most: the caller (the session watch) has its own pauses. */
+  once?: boolean;
+  /** False = only read who is signed in (the retries on /login): nothing is renewed and nothing stored is removed. */
+  mayRenew?: boolean;
 }
 
 /**
@@ -202,8 +222,6 @@ export interface SessionCheckOptions {
  * cookie path, where the server reads the cookie) — the same value that was
  * already in localStorage a moment earlier.
  */
-const PENDING_LOGOUT_KEY = 'pendingLogout';
-
 export function isLogoutPending(): boolean {
   return typeof window !== 'undefined' && localStorage.getItem(PENDING_LOGOUT_KEY) !== null;
 }
@@ -211,31 +229,6 @@ export function isLogoutPending(): boolean {
 export function clearPendingLogout(): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(PENDING_LOGOUT_KEY);
-}
-
-async function postLogout(apiUrl: string, refreshToken: string | null): Promise<boolean> {
-  // BOTH ends must confirm: the identity service (revokes the session for every Ebda product) and the Store API (clears its
-  // cookie). A logout that reached only one is "pending" and is re-sent.
-  const results = await Promise.all([
-    accountsLogout().then(
-      () => true,
-      () => false
-    ),
-    (async () => {
-      try {
-        const res = await fetch(`${apiUrl}/auth/logout`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken }),
-        });
-        return res.ok;
-      } catch {
-        return false;
-      }
-    })(),
-  ]);
-  return results.every(Boolean);
 }
 
 /**
@@ -246,37 +239,7 @@ async function postLogout(apiUrl: string, refreshToken: string | null): Promise<
  */
 export async function performLogout(apiUrl: string, refreshToken: string | null): Promise<boolean> {
   bumpSessionGeneration();
-  if (typeof window !== 'undefined') localStorage.setItem(PENDING_LOGOUT_KEY, refreshToken ?? '');
-  const confirmed = await postLogout(apiUrl, refreshToken);
-  if (confirmed) clearPendingLogout();
-  return confirmed;
-}
-
-async function retryPendingLogout(apiUrl: string): Promise<void> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem(PENDING_LOGOUT_KEY) : null;
-  if (await postLogout(apiUrl, token || null)) clearPendingLogout();
-}
-
-/**
- * A 404 on `/auth/me` that our API itself sent (`{ error: { code: 'NOT_FOUND' } }`):
- * the authenticated user no longer exists (#2283). Any other 404 — an edge or
- * platform page with no API envelope — says nothing about the identity.
- */
-async function isAccountGone(res: Response): Promise<boolean> {
-  if (res.status !== 404) return false;
-  try {
-    const body = (await res.json()) as { error?: { code?: unknown } } | null;
-    return body?.error?.code === 'NOT_FOUND';
-  } catch {
-    return false;
-  }
-}
-
-async function fetchMe(apiUrl: string): Promise<Response> {
-  const accessToken = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
-  const headers: Record<string, string> = {};
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-  return fetch(`${apiUrl}/auth/me`, { credentials: 'include', headers });
+  return startLogout(apiUrl, refreshToken, signal => accountsLogout(undefined, signal));
 }
 
 /**
@@ -301,16 +264,17 @@ export async function checkSession(
     generation !== sessionGeneration || (options.isCurrent ? !options.isCurrent() : false);
 
   if (isLogoutPending()) {
-    await retryPendingLogout(apiUrl);
+    await sendPendingLogout(apiUrl, signal => accountsLogout(undefined, signal));
     return stale() ? { status: 'superseded' } : { status: 'signed-out' };
   }
 
-  const first = await fetchMe(apiUrl);
+  const first = await readMe(apiUrl);
   if (stale()) return { status: 'superseded' };
-  if (first.ok) {
-    const data = await first.json();
+  // The Store cookie is not the one of the last sign-in in this browser: the identity service decides who it is.
+  const isLeftover = first.user !== null && isNotLastAccount(first.user);
+  if (first.user && !isLeftover) {
     markSessionEvidence();
-    return { status: 'authenticated', user: data.data.user };
+    return { status: 'authenticated', user: first.user };
   }
   // No session was ever here: nothing to wait out and nothing to refresh, so
   // neither the mount ladder nor a credential-less /auth/refresh runs (#2163).
@@ -321,25 +285,26 @@ export async function checkSession(
   // gone — a definitive answer about the identity, not an outage (#2283).
   // Nothing is left to refresh, so the session ends here. A mis-routed 404
   // from the edge carries no API error body and stays `unavailable`.
-  if (await isAccountGone(first)) {
+  // A 403 with our own error body (the account may not be used) is as definitive.
+  if (isAccountRefused(first)) {
     clearStoredSession();
     return { status: 'signed-out' };
   }
-  if (first.status !== 401) return { status: 'unavailable' };
+  if (first.status !== 401 && !isLeftover) return { status: 'unavailable' };
+  if (options.mayRenew === false) return { status: 'signed-out' };
   if (!hasSessionEvidence() && !claimSessionProbe()) return { status: 'signed-out' };
 
-  const outcome = await refreshSessionWaitingOutThrottle();
+  const outcome = await (options.once ? refreshSession() : refreshSessionWaitingOutThrottle());
   if (stale()) return { status: 'superseded' };
   if (outcome === 'refreshed') {
-    const retry = await fetchMe(apiUrl);
+    const retry = await readMe(apiUrl);
     if (stale()) return { status: 'superseded' };
-    if (retry.ok) {
-      const data = await retry.json();
+    if (retry.user) {
       markSessionEvidence();
-      return { status: 'authenticated', user: data.data.user };
+      return { status: 'authenticated', user: retry.user };
     }
     if (retry.status === 429) return { status: 'throttled' };
-    if (retry.status !== 401 && !(await isAccountGone(retry))) return { status: 'unavailable' };
+    if (retry.status !== 401 && !isAccountRefused(retry)) return { status: 'unavailable' };
     clearStoredSession();
     return { status: 'signed-out' };
   }
@@ -362,10 +327,10 @@ export async function checkSession(
  *
  * `isLoading` stays true across this whole call (see `auth.tsx`'s
  * `checkAuth`), so the redirect-to-/login effect cannot fire mid-retry. If
- * every attempt is still throttled after the budget, the caller falls back to
- * the pre-existing behaviour: land on /login with the credential intact —
- * where a full reload now actually re-checks instead of being a dead end
- * (#1814), rather than this loop growing to cover the full 15-minute window.
+ * every attempt is still throttled after the budget, the caller keeps the
+ * session as "unknown" and goes on with the session watch (growing pauses, one
+ * tab at a time) instead of landing on /login, rather than this loop growing to
+ * cover the full 15-minute window.
  */
 export const MOUNT_RETRY_DELAYS_MS = [5_000, 5_000, 5_000] as const;
 
@@ -458,6 +423,13 @@ function claimSessionProbe(): boolean {
   }
 }
 
+/** Told when a request or a renewal got no clear answer, so AuthProvider can check the session while a page is open. */
+let sessionDoubtListener: (() => void) | null = null;
+
+export function setSessionDoubtListener(listener: (() => void) | null): void {
+  sessionDoubtListener = listener;
+}
+
 export function refreshAccessToken(): Promise<string | null> {
   if (refreshInFlight) return refreshInFlight;
 
@@ -467,15 +439,22 @@ export function refreshAccessToken(): Promise<string | null> {
     // Store token with its own HttpOnly cookie, then exchange the token for the Store API's cookie. Nothing credential-like
     // is kept in JS. (The evidence / per-tab-probe gate for anonymous visitors (#2163) stays in the callers, as before.)
     try {
-      const grant = await accountsToken();
-      await establishApiSession(grant.access_token);
-      markSessionEvidence();
-      return grant.access_token;
+      // Both steps in one turn: no sign-in of this browser can come in between, and no answer of this renewal after it.
+      const grant = await renewInTurn({
+        token: signal => accountsToken(signal),
+        exchange: (token, signal) => establishApiSession(token, signal),
+        done: markSessionEvidence,
+      });
+      return grant ? grant.access_token : null;
     } catch (error) {
-      // A throttle / outage is not "signed out": it must reach the caller or the credential-clear fires anyway.
-      if (error instanceof AccountsError && (error.status === 429 || error.status === 503))
-        throw new RefreshThrottledError();
-      return null;
+      // A clear refusal means there is no session to keep.
+      if (error instanceof AccountsError && isClearSessionRefusal(error.status, error.code)) {
+        return null;
+      }
+      // A throttle, an outage or no answer at all (offline, DNS, aborted fetch) is not "signed out": it must reach the caller
+      // or the credential-clear fires anyway.
+      sessionDoubtListener?.();
+      throw new RefreshThrottledError();
     }
   })().finally(() => {
     refreshInFlight = null;
@@ -490,6 +469,7 @@ export async function apiRequest<T = unknown>(
 ): Promise<{ data: T | null; error: ApiError | null }> {
   const url = endpoint.startsWith('http') ? endpoint : `${getApiUrl()}${endpoint}`;
 
+  const requests = requestsOfThisPage();
   const buildHeaders = (): Record<string, string> => {
     const method = (options.method || 'GET').toUpperCase();
     const csrfHeaders: Record<string, string> = {};
@@ -513,7 +493,7 @@ export async function apiRequest<T = unknown>(
   };
 
   try {
-    let response = await fetch(url, {
+    let response = await requests.send(url, {
       ...options,
       credentials: 'include',
       headers: buildHeaders(),
@@ -521,6 +501,7 @@ export async function apiRequest<T = unknown>(
 
     if (
       response.status === 401 &&
+      requests.mayAct() &&
       !endpoint.startsWith('/auth/') &&
       typeof window !== 'undefined'
     ) {
@@ -534,7 +515,7 @@ export async function apiRequest<T = unknown>(
         if (!(error instanceof RefreshThrottledError)) throw error;
       }
       if (newToken) {
-        response = await fetch(url, {
+        response = await requests.send(url, {
           ...options,
           credentials: 'include',
           headers: buildHeaders(),
@@ -572,6 +553,8 @@ export async function apiRequest<T = unknown>(
 
     return { data: data.data as T, error: null };
   } catch (error) {
+    // A request its own page cancelled says nothing about the connection.
+    if (!options.signal?.aborted) sessionDoubtListener?.();
     return {
       data: null,
       error: {

@@ -24,7 +24,12 @@ type Envelope<T> = { success?: boolean; data?: T; error?: { code?: string; messa
 
 export async function accountsFetch<T>(
   path: string,
-  init: { method?: 'GET' | 'POST'; json?: unknown; bearer?: string } = {}
+  init: {
+    method?: 'GET' | 'POST';
+    json?: unknown;
+    bearer?: string;
+    signal?: AbortSignal;
+  } = {}
 ): Promise<T> {
   const res = await fetch(`${accountsUrl()}${path}`, {
     method: init.method ?? (init.json !== undefined ? 'POST' : 'GET'),
@@ -34,6 +39,7 @@ export async function accountsFetch<T>(
       ...(init.bearer ? { Authorization: `Bearer ${init.bearer}` } : {}),
     },
     body: init.json !== undefined ? JSON.stringify(init.json) : undefined,
+    signal: init.signal,
   });
   let body: Envelope<T> = {};
   try {
@@ -58,31 +64,45 @@ export type LoginResult =
   | ({ mfaRequired?: false } & AccessGrant)
   | { mfaRequired: true; challenge: string };
 
-export const accountsLogin = (email: string, password: string): Promise<LoginResult> =>
-  accountsFetch('/login', { json: { email, password, aud: 'store' } });
+export const accountsLogin = (
+  email: string,
+  password: string,
+  signal: AbortSignal
+): Promise<LoginResult> =>
+  accountsFetch('/login', { json: { email, password, aud: 'store' }, signal });
 
 /** A 6 digit value is a TOTP code, anything else is treated as a backup code. */
-export const accountsLoginMfa = (challenge: string, value: string): Promise<AccessGrant> =>
+export const accountsLoginMfa = (
+  challenge: string,
+  value: string,
+  signal: AbortSignal
+): Promise<AccessGrant> =>
   accountsFetch('/login/mfa', {
     json: /^\d{6}$/.test(value.trim())
       ? { challenge, code: value.trim() }
       : { challenge, backupCode: value.trim() },
+    signal,
   });
 
 /** A fresh Store access token for the current accounts session, or throws AccountsError(401 NO_SESSION) when signed out. */
-export const accountsToken = (): Promise<AccessGrant> => accountsFetch('/token?aud=store');
+export const accountsToken = (signal: AbortSignal): Promise<AccessGrant> =>
+  accountsFetch('/token?aud=store', { signal });
 
-export const accountsLogout = (bearer?: string): Promise<unknown> =>
-  accountsFetch('/logout', { json: {}, bearer });
+export const accountsLogout = (bearer?: string, signal?: AbortSignal): Promise<unknown> =>
+  accountsFetch('/logout', { json: {}, bearer, signal });
 
 /** Exchange an access token for the Store API cookie; resolves to the Store profile and the token's expiry. */
-export async function establishApiSession<U = unknown>(accessToken: string): Promise<U> {
+export async function establishApiSession<U = unknown>(
+  accessToken: string,
+  signal: AbortSignal
+): Promise<U> {
   const res = await fetch(
     `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/v1/auth/session`,
     {
       method: 'POST',
       credentials: 'include',
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal,
     }
   );
   if (res.status === 429) throw new AccountsError(429, 'THROTTLED', 'Rate limited');

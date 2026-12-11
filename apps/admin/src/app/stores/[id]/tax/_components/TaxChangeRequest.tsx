@@ -219,7 +219,7 @@ export function TaxChangeRequest({ storeId }: { storeId: string }) {
               <input
                 type="file"
                 accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                className="text-sm"
+                className="block w-full min-w-0 text-sm file:me-3 file:min-h-11 file:cursor-pointer file:rounded-lg file:border file:border-border file:bg-background file:px-3 file:text-sm"
                 disabled={busy}
                 onChange={e => pickFile(e.target.files?.[0] ?? null)}
               />
