@@ -1430,7 +1430,7 @@ html[dir='rtl'] [data-pack='qamar'] .font-display {
    Playfair were painting 16-18px labels; Ruqaa the Arabic ones). Out-specifies the look's
    `html[lang] [data-look] h3` display rule. */
 html[lang] [data-pack='qamar'] [data-zone='filters'] :is(h2, h3, h4, legend) {
-  font-family: var(--font-body, inherit);
+  font-family: var(--font-body-locale, var(--font-body, inherit));
 }
 /* Every heading a look paints in its display face ([data-look] h1-h3) is reset too, not only
    `.font-display`: a tall display face (Lookbook's Lalezar) under the Arabic 0.5 adjust rendered
@@ -1595,7 +1595,7 @@ html[dir='rtl'] [data-look='souq.catalogue'] span.line-through {
   text-transform: uppercase;
 }
 html[lang] [data-pack='souq'] [data-zone='filters'] :is(h2, h3, h4, legend) {
-  font-family: var(--font-body, inherit);
+  font-family: var(--font-body-locale, var(--font-body, inherit));
 }
 [data-pack='souq'] :is(h1, h2, h3, .font-display) {
   font-size-adjust: none;
@@ -1637,7 +1637,7 @@ html[dir='rtl'] [data-pack='jasmine'] .font-display {
   text-transform: uppercase;
 }
 html[lang] [data-pack='jasmine'] [data-zone='filters'] :is(h2, h3, h4, legend) {
-  font-family: var(--font-body, inherit);
+  font-family: var(--font-body-locale, var(--font-body, inherit));
 }
 [data-pack='jasmine'] :is(h1, h2, h3, .font-display) {
   font-size-adjust: none;
@@ -1678,7 +1678,7 @@ html[dir='rtl'] [data-pack='lamma'] .font-display {
   text-transform: uppercase;
 }
 html[lang] [data-pack='lamma'] [data-zone='filters'] :is(h2, h3, h4, legend) {
-  font-family: var(--font-body, inherit);
+  font-family: var(--font-body-locale, var(--font-body, inherit));
 }
 [data-pack='lamma'] :is(h1, h2, h3, .font-display) {
   font-size-adjust: none;

@@ -65,6 +65,14 @@ export const LATIN_BODY_FONTS = new Set([
   'Lora',
   'Nunito',
   'Libre Caslon Text',
+  // Latin display faces: a merchant may set one as their body face, and then it stays theirs on an
+  // English page too. Leaving them out silently swapped a merchant's own choice for the platform face.
+  'Cormorant Garamond',
+  'Playfair Display',
+  'Fraunces',
+  'Bodoni Moda',
+  'Italiana',
+  'Lalezar',
 ]);
 
 /**

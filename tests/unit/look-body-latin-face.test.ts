@@ -12,6 +12,7 @@ import { describe, it, expect } from 'vitest';
 import { LOOKS } from '../../packages/shared/src/looks/registry';
 import { lookCssVars } from '../../packages/shared/src/types/store-theme';
 import { LATIN_BODY_FONTS, latinBodyFace } from '../../packages/shared/src/looks/fonts';
+import { buildThemeStyleTag } from '../../apps/web/src/lib/theme-css';
 
 const familyOf = (stack: string | undefined): string | null => {
   const m = stack?.match(/^"([^"]+)"/);
@@ -59,5 +60,30 @@ describe('look body face on a Latin page', () => {
     expect(latinBodyFace('DM Sans')).toBe('DM Sans');
     expect(latinBodyFace('IBM Plex Sans Arabic')).toBeNull();
     expect(latinBodyFace('Cairo')).toBeNull();
+  });
+});
+
+describe('the emitted :root carries the Latin body stack', () => {
+  it('never sanitizes --font-body-latin into a colour', () => {
+    for (const look of LOOKS) {
+      const css = buildThemeStyleTag({}, look.id);
+      const m = css.match(/--font-body-latin: ([^;]+);/);
+      expect(m, `${look.id}: --font-body-latin missing from the emitted :root`).toBeTruthy();
+      const value = m![1].trim();
+      // sanitizeThemeColor would emit a colour here (hex or "hsl(...)" / "0 0% 0%"), which makes
+      // `font-family: var(--font-body-locale)` invalid at computed-value time.
+      expect(value, look.id).not.toMatch(/^#/);
+      expect(value, look.id).not.toMatch(/^\d+\s+\d+%/);
+      expect(value, look.id).toMatch(/font-sans/);
+    }
+  });
+
+  it('a Latin body face reaches the page as the first family', () => {
+    const look = LOOKS.find(l => l.tokens.fonts.body === 'IBM Plex Sans') ?? LOOKS[0];
+    const css = buildThemeStyleTag({}, look.id);
+    const m = css.match(/--font-body-latin: ([^;]+);/);
+    expect(m![1].trim()).toMatch(
+      /^(?:"[A-Za-z0-9 '\-]+", var\(--font-sans\)|var\(--font-sans\), system-ui, sans-serif)$/
+    );
   });
 });
