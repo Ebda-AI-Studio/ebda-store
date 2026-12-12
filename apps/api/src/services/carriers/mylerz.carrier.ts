@@ -55,6 +55,7 @@ import {
 } from '../../lib/carrier-http';
 import { IdempotencyCache } from '../payment-providers/gateway-http';
 import { canonicalGovernorate, normalizeName, pickByName } from './egypt-areas';
+import { requestInflight } from '../../lib/request-memo';
 
 export const MYLERZ_BASE_URLS = {
   // Mylerz publishes no sandbox. Empty = "no host": sandbox mode refuses unless MYLERZ_BASE_URL is set.
@@ -143,7 +144,6 @@ export class MylerzCarrier implements ShippingCarrierProvider {
   // Keyed by sha256(username + password + host): never the raw credentials, never shared
   // between two merchants.
   private readonly tokens = new Map<string, { token: string; expiresAt: number }>();
-  private readonly logins = new Map<string, Promise<string>>();
   private readonly zones = new Map<string, { at: number; list: Body[] }>();
   private readonly created = new IdempotencyCache<CarrierShipmentResponse>();
 
@@ -196,9 +196,8 @@ export class MylerzCarrier implements ShippingCarrierProvider {
   ): Promise<string> {
     const hit = this.tokens.get(key);
     if (!force && hit && hit.expiresAt > Date.now()) return hit.token;
-    const inflight = this.logins.get(key);
-    if (inflight) return inflight;
-    const run = (async () => {
+    // one login per merchant key at a time within this request; never a promise another request made (EBDA-API-2H)
+    const run = async (): Promise<string> => {
       const body = new URLSearchParams({
         grant_type: 'password',
         username: c.username,
@@ -249,13 +248,8 @@ export class MylerzCarrier implements ShippingCarrierProvider {
       this.tokens.set(key, { token, expiresAt: Date.now() + ttl * 1000 - TOKEN_SKEW_MS });
       cap(this.tokens);
       return token;
-    })();
-    this.logins.set(key, run);
-    try {
-      return await run;
-    } finally {
-      this.logins.delete(key);
-    }
+    };
+    return requestInflight(`mylerz-login:${key}`, run);
   }
 
   /**

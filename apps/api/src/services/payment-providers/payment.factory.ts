@@ -3,6 +3,7 @@ import { customersById, runInStoreCtx, withStoreDb } from '../../lib/jobs/store-
 import { currentStoreId, prisma, Prisma, runInTenantContext, withStore } from '@ebda/database';
 import { AppError } from '../../middleware/error-handler';
 import logger from '../../lib/logger';
+import { requestInflight } from '../../lib/request-memo';
 import { OrderService, assertValidTransition } from '../order.service';
 import {
   claimOrderFailed,
@@ -129,7 +130,6 @@ class PaymentFactory {
   // Cache providers by storeId (null = global)
   private cache: Map<string | null, CachedProviders> = new Map();
   private cacheTimeout = 5 * 60 * 1000; // 5 minutes
-  private initializationPromises: Map<string | null, Promise<void>> = new Map();
 
   /**
    * Get or initialize providers for a store (or global if storeId is null)
@@ -143,23 +143,12 @@ class PaymentFactory {
       return cached;
     }
 
-    // Check if already initializing to prevent concurrent initialization
-    const existingPromise = this.initializationPromises.get(cacheKey);
-    if (existingPromise) {
-      await existingPromise;
-      return this.cache.get(cacheKey)!;
-    }
-
-    // Initialize providers
-    const initPromise = this.initializeProviders(cacheKey);
-    this.initializationPromises.set(cacheKey, initPromise);
-
-    try {
-      await initPromise;
-      return this.cache.get(cacheKey)!;
-    } finally {
-      this.initializationPromises.delete(cacheKey);
-    }
+    // Concurrent callers of the SAME request share one load; another request never awaits it (a promise is bound to the
+    // request that made it on the Worker, EBDA-API-2H). The settled providers are still cached for the whole isolate above.
+    await requestInflight(`payment-providers:${cacheKey ?? '__platform__'}`, () =>
+      this.initializeProviders(cacheKey)
+    );
+    return this.cache.get(cacheKey)!;
   }
 
   /**

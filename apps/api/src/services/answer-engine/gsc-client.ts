@@ -40,6 +40,7 @@
 import jwt from 'jsonwebtoken';
 import logger from '../../lib/logger';
 import { fetchWithTimeout } from '../../lib/fetch-timeout';
+import { requestInflight } from '../../lib/request-memo';
 
 const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 const GSC_SCOPE = 'https://www.googleapis.com/auth/webmasters.readonly';
@@ -178,12 +179,10 @@ export async function mintGscWriteToken(): Promise<string> {
 
 const SITES_CACHE_TTL_MS = 10 * 60 * 1000;
 let sitesCache: { at: number; sites: string[] } | null = null;
-let sitesInflight: Promise<string[]> | null = null;
 
 /** Test hook: drop the cached `sites.list` result. */
 export function resetGscSitesCache(): void {
   sitesCache = null;
-  sitesInflight = null;
 }
 
 async function fetchAccessibleSites(): Promise<string[]> {
@@ -217,17 +216,12 @@ async function fetchAccessibleSites(): Promise<string[]> {
  */
 export async function listAccessibleGscSites(): Promise<string[]> {
   if (sitesCache && Date.now() - sitesCache.at < SITES_CACHE_TTL_MS) return sitesCache.sites;
-  if (!sitesInflight) {
-    sitesInflight = fetchAccessibleSites()
-      .then(sites => {
-        sitesCache = { at: Date.now(), sites };
-        return sites;
-      })
-      .finally(() => {
-        sitesInflight = null;
-      });
-  }
-  return sitesInflight;
+  // one list per request at a time; never a promise another request made (EBDA-API-2H)
+  return requestInflight('gsc-sites', async () => {
+    const sites = await fetchAccessibleSites();
+    sitesCache = { at: Date.now(), sites };
+    return sites;
+  });
 }
 
 /** Resolves the GSC property (+ optional page filter) for a store host, or null when no accessible property covers it. */
