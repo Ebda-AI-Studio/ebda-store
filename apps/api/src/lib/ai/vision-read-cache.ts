@@ -8,16 +8,17 @@
  * are the key and nothing else is: a store whose receivers changed gets its own key, and a receiver yes / no is never
  * reused across stores.
  *
- * WHAT IS STORED: the model's own JSON answer, i.e. the fields the readers already persist on the receipt / tax-change
- * row. The readers drop every personal field the model is not asked for; the image itself is never stored, and neither is
- * the prompt or the store id.
+ * WHAT IS STORED: the reader's OWN finished extraction - the same fields it persists on the receipt / tax-change row,
+ * after its zod strip and its clean step - never the model's raw text. So a volunteered name, mobile or bank cannot sit
+ * in the cache, and an answer the reader could not use (truncated, no JSON, nothing readable in it) is never stored: a
+ * broken read is retried, never replayed for a day. The image itself is never stored, and neither is the prompt.
  *
  * STALENESS CLASS: BOUNDED by the key (the model id and the prompt text are in it) and by VISION_CACHE_TTL_SECONDS. What
  * can change under an unchanged key is the provider's model behind the same id, and the TTL bounds that window. A model
  * or prompt change changes the key.
  *
- * A hit spends nothing, so it skips the quota charge and the usage row with the call. A failed call caches nothing. No KV
- * binding (Node dev, tests, a Worker without the namespace) = no cache: every read calls the model, exactly as before.
+ * A hit spends nothing, so the reader skips the quota charge and the usage row with the call. No KV binding (Node dev,
+ * tests, a Worker without the namespace) = no cache: every read calls the model, exactly as before.
  */
 import { createHash } from 'node:crypto';
 import { cfBindings, type KVNamespaceLike } from '../../cf/bindings';
@@ -43,6 +44,16 @@ export function visionCacheKey(read: VisionRead): string {
   return `ai:vision:${read.storeId}:${h(read.model)}:${h(read.prompt)}:${h(read.imageBase64)}`;
 }
 
+/** One model-id rule for both readers: the binding var, then the env var, then the default. */
+export function resolveVisionModelId(
+  fromBinding: unknown,
+  fromEnv: unknown,
+  fallback: string
+): string {
+  const pick = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  return pick(fromBinding) || pick(fromEnv) || fallback;
+}
+
 let testKv: KVNamespaceLike | null | undefined;
 
 // pq-allow(unused-export): used by apps/api/src/lib/ai/vision-read-cache.test.ts
@@ -54,13 +65,14 @@ function visionKv(): KVNamespaceLike | undefined {
   return testKv !== undefined ? (testKv ?? undefined) : cfBindings()?.KV_CACHE;
 }
 
-async function readAnswer(key: string): Promise<unknown | undefined> {
+/** The stored extraction for this image, or undefined when there is none (or it cannot be read). */
+export async function readVisionAnswer<T>(read: VisionRead): Promise<T | undefined> {
   const kv = visionKv();
   if (!kv) return undefined;
   try {
-    const raw = await kv.get(key);
+    const raw = await kv.get(visionCacheKey(read));
     if (!raw) return undefined;
-    return JSON.parse(raw) as unknown;
+    return JSON.parse(raw) as T;
   } catch (err) {
     // A cache that cannot be read is a miss, never a failed read.
     logger.warn({ err }, '[vision-cache] read failed, calling the model');
@@ -68,32 +80,16 @@ async function readAnswer(key: string): Promise<unknown | undefined> {
   }
 }
 
-async function writeAnswer(key: string, answer: unknown): Promise<void> {
+/** Store a finished extraction. Callers pass only a value their own parse produced and accepted. */
+export async function writeVisionAnswer(read: VisionRead, value: unknown): Promise<void> {
   const kv = visionKv();
   if (!kv) return;
   try {
-    await kv.put(key, JSON.stringify(answer), { expirationTtl: VISION_CACHE_TTL_SECONDS });
+    await kv.put(visionCacheKey(read), JSON.stringify(value), {
+      expirationTtl: VISION_CACHE_TTL_SECONDS,
+    });
   } catch (err) {
     // The caller already has its answer; a cache that cannot be written is not its problem.
     logger.warn({ err }, '[vision-cache] write failed');
   }
-}
-
-/**
- * The cached answer when there is one, else `call()`, whose answer is cached. Only a well-formed (non-null, non-undefined)
- * answer is cached: a failure must be re-tried, never replayed.
- */
-export async function cachedVisionAnswer(
-  read: VisionRead,
-  call: () => Promise<unknown>
-): Promise<unknown> {
-  const key = visionCacheKey(read);
-  const hit = await readAnswer(key);
-  if (hit !== undefined) {
-    logger.info({ model: read.model }, '[vision-cache] hit');
-    return hit;
-  }
-  const answer = await call();
-  if (answer !== undefined && answer !== null) await writeAnswer(key, answer);
-  return answer;
 }

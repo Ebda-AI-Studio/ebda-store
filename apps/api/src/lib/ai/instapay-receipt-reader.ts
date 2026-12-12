@@ -27,7 +27,7 @@ import {
 import { cfBindings } from '../../cf/bindings';
 import { assertAiQuota } from '../ai-quota';
 import { recordUsage } from '../../services/ai.service';
-import { cachedVisionAnswer } from './vision-read-cache';
+import { readVisionAnswer, resolveVisionModelId, writeVisionAnswer } from './vision-read-cache';
 
 export const INSTAPAY_RECEIPT_AI_TIMEOUT_MS = 25_000;
 /** A vision-capable Workers AI model with JSON output; override per deployment with INSTAPAY_RECEIPT_AI_MODEL. */
@@ -325,10 +325,13 @@ export function unwrapWorkersAiAnswer(out: unknown): unknown {
   return pick(out);
 }
 
-/** The model id a read would use: the binding var, then the env var, then the default. */
+/** The model id a read would use (the one rule lives in vision-read-cache, shared with the tax-document reader). */
 function receiptModelId(): string {
-  const override = cfBindings()?.INSTAPAY_RECEIPT_AI_MODEL ?? process.env.INSTAPAY_RECEIPT_AI_MODEL;
-  return (typeof override === 'string' ? override.trim() : '') || INSTAPAY_RECEIPT_AI_MODEL_DEFAULT;
+  return resolveVisionModelId(
+    cfBindings()?.INSTAPAY_RECEIPT_AI_MODEL,
+    process.env.INSTAPAY_RECEIPT_AI_MODEL,
+    INSTAPAY_RECEIPT_AI_MODEL_DEFAULT
+  );
 }
 
 const defaultCall: ReceiptModelCall = async ({
@@ -345,53 +348,45 @@ const defaultCall: ReceiptModelCall = async ({
       code: 'AI_UNAVAILABLE',
     });
   }
+  await assertAiQuota({ storeId });
   const model = receiptModelId();
-  const prompt = buildReceiptPrompt(expectedReceivers);
-  // The same image, model and prompt cost ONE call (vision-read-cache): a re-upload of the same screenshot, or a caller
-  // that retries, reads the cached answer and spends nothing, so the quota charge and the usage row are skipped with it.
-  return cachedVisionAnswer({ storeId, model, prompt, imageBase64 }, async () => {
-    await assertAiQuota({ storeId });
-    const out = await ai.run(
+  const out = await ai.run(
+    model,
+    {
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: buildReceiptPrompt(expectedReceivers) },
+            { type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBase64}` } },
+          ],
+        },
+      ],
+      // Workers AI's name for a JSON schema on this model family (workers-types: `guided_json`)
+      guided_json: receiptJsonSchema(
+        expectedReceivers.some(r => normalizeInstapayReceiver(r) !== null)
+      ),
+      // room for the four printed copies: an answer cut off in the middle is no JSON, and the payer types it all
+      max_tokens: 500,
+      temperature: 0,
+    },
+    { signal }
+  );
+  // Count the read against the store / platform AI caps (assertAiQuota above counts these rows). Workers AI reports
+  // token usage on most models; when it does not, the call still counts as one use.
+  const usage = (out as { usage?: { prompt_tokens?: number; completion_tokens?: number } } | null)
+    ?.usage;
+  await recordUsage(
+    storeId,
+    'instapay-receipt',
+    usage?.prompt_tokens ?? 0,
+    usage?.completion_tokens ?? 0,
+    false,
+    {
       model,
-      {
-        messages: [
-          {
-            role: 'user',
-            content: [
-              { type: 'text', text: prompt },
-              {
-                type: 'image_url',
-                image_url: { url: `data:${mimeType};base64,${imageBase64}` },
-              },
-            ],
-          },
-        ],
-        // Workers AI's name for a JSON schema on this model family (workers-types: `guided_json`)
-        guided_json: receiptJsonSchema(
-          expectedReceivers.some(r => normalizeInstapayReceiver(r) !== null)
-        ),
-        // room for the four printed copies: an answer cut off in the middle is no JSON, and the payer types it all
-        max_tokens: 500,
-        temperature: 0,
-      },
-      { signal }
-    );
-    // Count the read against the store / platform AI caps (assertAiQuota above counts these rows). Workers AI reports
-    // token usage on most models; when it does not, the call still counts as one use.
-    const usage = (out as { usage?: { prompt_tokens?: number; completion_tokens?: number } } | null)
-      ?.usage;
-    await recordUsage(
-      storeId,
-      'instapay-receipt',
-      usage?.prompt_tokens ?? 0,
-      usage?.completion_tokens ?? 0,
-      false,
-      {
-        model,
-      }
-    ).catch(() => undefined);
-    return unwrapWorkersAiAnswer(out);
-  });
+    }
+  ).catch(() => undefined);
+  return unwrapWorkersAiAnswer(out);
 };
 
 let modelCall: ReceiptModelCall = defaultCall;
@@ -407,6 +402,18 @@ export async function readInstapayReceipt(args: {
   timeoutMs?: number;
   expectedReceivers?: string[];
 }): Promise<InstapayReceiptExtraction> {
+  const expectedReceivers = args.expectedReceivers ?? [];
+  const imageBase64 = args.image.toString('base64');
+  // One image, one model, one prompt = one read (vision-read-cache). The cache holds the finished extraction, so a hit
+  // spends nothing (no call, no quota charge, no usage row) and a broken answer is never what gets stored.
+  const read = {
+    storeId: args.storeId,
+    model: receiptModelId(),
+    prompt: buildReceiptPrompt(expectedReceivers),
+    imageBase64,
+  };
+  const cached = await readVisionAnswer<InstapayReceiptExtraction>(read);
+  if (cached) return cached;
   const timeoutMs = args.timeoutMs ?? INSTAPAY_RECEIPT_AI_TIMEOUT_MS;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const ctl = new AbortController();
@@ -420,18 +427,21 @@ export async function readInstapayReceipt(args: {
     const raw = await Promise.race([
       modelCall({
         storeId: args.storeId,
-        imageBase64: args.image.toString('base64'),
+        imageBase64,
         mimeType: args.mimeType,
         signal: ctl.signal,
-        expectedReceivers: args.expectedReceivers ?? [],
+        expectedReceivers,
       }),
       timeout,
     ]);
     const out = normalizeReceiptExtraction(raw);
     // with nothing to compare against, a model's yes / no is not a check
-    if (!(args.expectedReceivers ?? []).some(r => normalizeInstapayReceiver(r) !== null)) {
+    if (!expectedReceivers.some(r => normalizeInstapayReceiver(r) !== null)) {
       out.receiverMatch = null;
     }
+    // Only a read that produced something the payer can use is cached: an unreadable answer is retried next time.
+    if (out.amountMinor !== null || out.reference !== null || out.transferDate !== null)
+      await writeVisionAnswer(read, out);
     return out;
   } finally {
     if (timer) clearTimeout(timer);

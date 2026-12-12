@@ -8,7 +8,8 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const recordUsage = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
-vi.mock('@api/lib/ai-quota', () => ({ assertAiQuota: vi.fn().mockResolvedValue(undefined) }));
+const assertAiQuota = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+vi.mock('@api/lib/ai-quota', () => ({ assertAiQuota }));
 vi.mock('@api/services/ai.service', () => ({ recordUsage }));
 
 import {
@@ -335,5 +336,48 @@ describe('QA-120 Arabic-UI receipts: digits, markers and printed text are normal
   it('the prompt carries the digit table and the status-bar rule', () => {
     expect(INSTAPAY_RECEIPT_PROMPT).toContain('4:31 with م is 16:31');
     expect(INSTAPAY_RECEIPT_PROMPT).toMatch(/status bar/);
+  });
+});
+
+describe('VISION-CACHE-1: the same image costs one read', () => {
+  const kv = () => {
+    const store = new Map<string, string>();
+    return {
+      get: async (k: string) => store.get(k) ?? null,
+      put: async (k: string, v: string) => {
+        store.set(k, v);
+      },
+      delete: async (k: string) => {
+        store.delete(k);
+      },
+      list: async () => ({ keys: [], list_complete: true }),
+    };
+  };
+
+  it('a second read of the same bytes skips the model, the quota charge and the usage row', async () => {
+    const run = vi.fn().mockResolvedValue({ response: JSON.stringify(ANSWER) });
+    setCfBindings({ AI: { run }, KV_CACHE: kv() } as never);
+    const quotaBefore = assertAiQuota.mock.calls.length;
+    const usageBefore = recordUsage.mock.calls.length;
+
+    const first = await readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' });
+    const second = await readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' });
+
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(second).toEqual(first);
+    expect(assertAiQuota.mock.calls.length - quotaBefore).toBe(1);
+    expect(recordUsage.mock.calls.length - usageBefore).toBe(1);
+  });
+
+  it('an unreadable answer is not cached, so the next upload really reads again', async () => {
+    const run = vi.fn().mockResolvedValue({ response: 'no json here' });
+    setCfBindings({ AI: { run }, KV_CACHE: kv() } as never);
+    await expect(
+      readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' })
+    ).rejects.toThrow();
+    await expect(
+      readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' })
+    ).rejects.toThrow();
+    expect(run).toHaveBeenCalledTimes(2);
   });
 });

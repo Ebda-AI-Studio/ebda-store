@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cachedVisionAnswer, setVisionCacheKvForTests, visionCacheKey } from './vision-read-cache';
+import {
+  readVisionAnswer,
+  setVisionCacheKvForTests,
+  visionCacheKey,
+  writeVisionAnswer,
+} from './vision-read-cache';
 
 /** The slice of KVNamespaceLike the cache touches, with the store exposed so a test can seed it. */
 function fakeKv() {
@@ -23,6 +28,12 @@ const read = {
   prompt: 'read this receipt',
   imageBase64: 'QUJD',
 };
+/** What a reader stores: its own finished extraction, never the model's raw text. */
+const extraction = {
+  amountMinor: 125050,
+  reference: '241026123456789',
+  transferDate: '2026-10-26',
+};
 
 afterEach(() => setVisionCacheKvForTests(undefined));
 
@@ -36,60 +47,39 @@ describe('vision-read-cache', () => {
     expect(visionCacheKey({ ...read, imageBase64: 'REVG' })).not.toBe(base);
   });
 
-  it('reads the model once for the same image and reuses the answer', async () => {
-    const kv = fakeKv();
-    setVisionCacheKvForTests(kv);
-    const call = vi.fn(async () => ({ amount: 1200, reference: '123456789012' }));
-
-    const first = await cachedVisionAnswer(read, call);
-    const second = await cachedVisionAnswer(read, call);
-
-    expect(call).toHaveBeenCalledTimes(1);
-    expect(second).toEqual(first);
-    expect(kv.put).toHaveBeenCalledTimes(1);
-  });
-
-  it('calls the model again for a different image of the same store', async () => {
+  it('returns what was stored for the same image and nothing for another', async () => {
     setVisionCacheKvForTests(fakeKv());
-    const call = vi.fn(async () => ({ ok: true }));
+    await writeVisionAnswer(read, extraction);
 
-    await cachedVisionAnswer(read, call);
-    await cachedVisionAnswer({ ...read, imageBase64: 'REVG' }, call);
-
-    expect(call).toHaveBeenCalledTimes(2);
+    await expect(readVisionAnswer(read)).resolves.toEqual(extraction);
+    await expect(readVisionAnswer({ ...read, imageBase64: 'REVG' })).resolves.toBeUndefined();
   });
 
-  it('caches nothing when the read fails, so the next attempt really calls the model', async () => {
-    const kv = fakeKv();
-    setVisionCacheKvForTests(kv);
-    const call = vi.fn(async () => {
-      throw new Error('AI_TIMEOUT');
-    });
-
-    await expect(cachedVisionAnswer(read, call)).rejects.toThrow('AI_TIMEOUT');
-    await expect(cachedVisionAnswer(read, call)).rejects.toThrow('AI_TIMEOUT');
-
-    expect(call).toHaveBeenCalledTimes(2);
-    expect(kv.put).not.toHaveBeenCalled();
-  });
-
-  it('calls the model every time when there is no KV namespace (Node dev, tests)', async () => {
+  it('is a miss when there is no KV namespace (Node dev, tests)', async () => {
     setVisionCacheKvForTests(null);
-    const call = vi.fn(async () => ({ ok: true }));
-
-    await cachedVisionAnswer(read, call);
-    await cachedVisionAnswer(read, call);
-
-    expect(call).toHaveBeenCalledTimes(2);
+    await writeVisionAnswer(read, extraction);
+    await expect(readVisionAnswer(read)).resolves.toBeUndefined();
   });
 
   it('treats an unreadable entry as a miss instead of failing the read', async () => {
     const kv = fakeKv();
     kv.store.set(visionCacheKey(read), 'not json');
     setVisionCacheKvForTests(kv);
-    const call = vi.fn(async () => ({ ok: true }));
+    await expect(readVisionAnswer(read)).resolves.toBeUndefined();
+  });
 
-    await expect(cachedVisionAnswer(read, call)).resolves.toEqual({ ok: true });
-    expect(call).toHaveBeenCalledTimes(1);
+  it('never throws when the namespace itself fails', async () => {
+    setVisionCacheKvForTests({
+      get: async () => {
+        throw new Error('KV down');
+      },
+      put: async () => {
+        throw new Error('KV down');
+      },
+      delete: async () => undefined,
+      list: async () => ({ keys: [], list_complete: true }),
+    });
+    await expect(readVisionAnswer(read)).resolves.toBeUndefined();
+    await expect(writeVisionAnswer(read, extraction)).resolves.toBeUndefined();
   });
 });
