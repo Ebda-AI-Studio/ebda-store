@@ -8,7 +8,6 @@ import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { useLocale } from 'next-intl';
 import { productLabel } from '@/lib/product-label';
 import { useT } from '@/i18n/useT';
-import { useLocale } from 'next-intl';
 import { Button } from '@/components/ui/Button';
 import Link from 'next/link';
 import { useConfirm } from '@/hooks/useConfirm';
@@ -490,7 +489,6 @@ export default function NewStockAdjustmentPage() {
   const locale = useLocale();
   const t = useT('stock.adjustments');
   const tNew = useT('stock.adjustments.new');
-  const locale = useLocale();
   const askConfirm = useConfirm();
 
   // Pre-fill from query params (linked from inventory page)

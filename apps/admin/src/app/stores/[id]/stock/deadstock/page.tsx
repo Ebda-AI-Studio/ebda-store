@@ -67,7 +67,6 @@ function FlagCard({
   t: (k: string, p?: Record<string, string | number>) => string;
   tc: (k: string) => string;
 }) {
-  const locale = useLocale();
   const [running, setRunning] = useState(false);
   const [dismissing, setDismissing] = useState(false);
   const discountPct = Math.round(item.suggestedDiscountBps / 100);

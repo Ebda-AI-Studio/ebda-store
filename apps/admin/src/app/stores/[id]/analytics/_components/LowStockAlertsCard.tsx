@@ -18,7 +18,6 @@ interface LowStockAlertsCardProps {
 export function LowStockAlertsCard({ products }: LowStockAlertsCardProps) {
   const locale = useLocale();
   const t = useT('analytics.lowStock');
-  const locale = useLocale();
 
   return (
     <div className="bg-card rounded-md border p-6 shadow-sm">
