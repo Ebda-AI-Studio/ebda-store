@@ -203,12 +203,6 @@ export class MylerzCarrier implements ShippingCarrierProvider {
   ): Promise<string> {
     const hit = this.tokens.get(key);
     if (!force && hit && hit.expiresAt > Date.now()) return hit.token;
-    const started = this.loginStartedAt.get(key);
-    if (started !== undefined && Date.now() - started < LOGIN_WAIT_MS) {
-      const fresh = await this.tokenFromOtherLogin(key, hit?.token);
-      if (fresh) return fresh;
-    }
-    // one login per merchant key at a time within this request; never a promise another request made (EBDA-API-2H)
     const run = async (): Promise<string> => {
       const body = new URLSearchParams({
         grant_type: 'password',
@@ -261,23 +255,36 @@ export class MylerzCarrier implements ShippingCarrierProvider {
       cap(this.tokens);
       return token;
     };
+    // Callers in THIS request share one wait-or-login; another request's login is only ever seen as a start time and a settled
+    // token, never as its promise (EBDA-API-2H).
     return requestInflight(`mylerz-login:${key}`, async () => {
-      this.loginStartedAt.set(key, Date.now());
+      const started = this.loginStartedAt.get(key);
+      if (started !== undefined && Date.now() - started < LOGIN_WAIT_MS) {
+        const fresh = await this.tokenFromOtherLogin(key, started, hit?.token);
+        if (fresh) return fresh;
+      }
+      const mine = Date.now();
+      this.loginStartedAt.set(key, mine);
       try {
         return await run();
       } finally {
-        this.loginStartedAt.delete(key);
+        if (this.loginStartedAt.get(key) === mine) this.loginStartedAt.delete(key);
       }
     });
   }
 
-  /** Wait (bounded) for a login another request started; its token if one landed that is not `stale`, else undefined. */
+  /**
+   * Wait for a login another request started at `started`; its token if one landed that is not `stale`, else undefined. The
+   * wait ends LOGIN_WAIT_MS after that login STARTED, not after this caller arrived: a request cancelled mid-login never clears
+   * its start time, and a caller that finds an old one must not wait the full window again.
+   */
   private async tokenFromOtherLogin(
     key: string,
+    started: number,
     stale: string | undefined
   ): Promise<string | undefined> {
-    const until = Date.now() + LOGIN_WAIT_MS;
-    while (this.loginStartedAt.has(key) && Date.now() < until) {
+    const until = started + LOGIN_WAIT_MS;
+    while (this.loginStartedAt.get(key) === started && Date.now() < until) {
       await new Promise(r => setTimeout(r, LOGIN_POLL_MS));
     }
     const t = this.tokens.get(key);

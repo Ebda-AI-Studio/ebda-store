@@ -136,6 +136,9 @@ class PaymentFactory {
   // lets a follower read again past its limit, so a later request never waits on a promise whose request has ended
   // (CANCELLED-LEADER-1; Sentry EBDA-API-2H was the plain Map<key, Promise> this replaces).
   private readonly flight = new SharedFlight<CachedProviders>();
+  // Bumped by every clearCache. A read that started before a clear still answers its own callers, but it must not write its
+  // result to the cache: a fresher read may already have cached the new config, and the stale one would win for 5 minutes.
+  private generation = 0;
 
   /**
    * Get or initialize providers for a store (or global if storeId is null)
@@ -158,6 +161,7 @@ class PaymentFactory {
    * Initialize providers from database configuration
    */
   private async initializeProviders(storeId: string | null): Promise<CachedProviders> {
+    const startedAt = this.generation;
     const providers = new Map<PaymentProvider, IPaymentProvider>();
     const configs = new Map<PaymentProvider, ProviderConfig>();
     let defaultProvider: PaymentProvider | null = null;
@@ -294,7 +298,7 @@ class PaymentFactory {
         defaultProvider,
         timestamp: Date.now(),
       };
-      this.cache.set(storeId, loaded);
+      if (this.generation === startedAt) this.cache.set(storeId, loaded);
       return loaded;
     } catch (error) {
       // A failed read is cached for 5 s only (not the full window): a transient error must
@@ -306,7 +310,7 @@ class PaymentFactory {
         defaultProvider: null,
         timestamp: Date.now() - this.cacheTimeout + 5_000,
       };
-      this.cache.set(storeId, failed);
+      if (this.generation === startedAt) this.cache.set(storeId, failed);
       return failed;
     }
   }
@@ -399,7 +403,9 @@ class PaymentFactory {
    * Clear cache for a store (call when config changes)
    */
   clearCache(storeId?: string | null): void {
-    // a read already in flight began before the change: a later caller must start a new one, not join it
+    // a read already in flight began before the change: a later caller must start a new one, not join it, and the old
+    // read must not cache what it built
+    this.generation++;
     if (storeId === undefined) {
       this.cache.clear();
       this.flight.clear();
