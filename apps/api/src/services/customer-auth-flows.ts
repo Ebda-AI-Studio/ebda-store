@@ -9,7 +9,7 @@
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import { PASSWORD_RESET_TTL_MINUTES } from '@ebda/shared';
+import { PASSWORD_RESET_TTL_MINUTES, resolveDefaultLanguage } from '@ebda/shared';
 import { AppError } from '../middleware/error-handler';
 import { cfWaitUntil } from '../cf/bindings';
 import logger from '../lib/logger';
@@ -107,6 +107,17 @@ export const CustomerAuthFlows = {
   ): Promise<{ emailVerificationSent: true }> {
     // Always hash, even when the account exists: skipping it would make the existing-email path measurably faster.
     const passwordHash = await bcrypt.hash(d.password, SALT_ROUNDS);
+    // Read for new and existing addresses alike (equal timing): the shop's default counts when the page named no language.
+    const store = await storeDb(c.storeId)
+      .then(db =>
+        db.store.findUnique({ where: { id: c.storeId }, select: { name: true, settings: true } })
+      )
+      .catch(() => null);
+    const language =
+      lang(d.language) ??
+      resolveDefaultLanguage(
+        (store?.settings as { defaultLanguage?: string } | null | undefined)?.defaultLanguage
+      );
     const t = mintScopedToken(c.storeId);
     const r = await c.call<
       | { created: true; user: DoCustomer }
@@ -120,7 +131,7 @@ export const CustomerAuthFlows = {
       passwordHash,
       firstName: d.firstName,
       lastName: d.lastName,
-      language: d.language,
+      language,
       verification: {
         tokenHash: t.hash,
         expiresAt: Date.now() + EMAIL_VERIFICATION_EXPIRY_HOURS * 60 * 60 * 1000,
@@ -137,11 +148,6 @@ export const CustomerAuthFlows = {
         )
       );
     } else {
-      const storeName = (
-        await storeDb(c.storeId)
-          .then(db => db.store.findUnique({ where: { id: c.storeId }, select: { name: true } }))
-          .catch(() => null)
-      )?.name;
       const ex = r.existing;
       void deferAfterTenantCommit('customer-auth.duplicate-registration-notice', () =>
         EmailService.sendDuplicateRegistrationNotice(
@@ -149,9 +155,9 @@ export const CustomerAuthFlows = {
           {
             email: ex.email,
             name: `${ex.firstName} ${ex.lastName}`.trim() || ex.email,
-            storeName: storeName ?? undefined,
+            storeName: store?.name ?? undefined,
           },
-          lang(ex.language)
+          lang(d.language) ?? lang(ex.language)
         )
       ).catch(err =>
         logger.error(
@@ -192,7 +198,8 @@ export const CustomerAuthFlows = {
    */
   async resend(
     c: CustomerAuthClient,
-    email: string
+    email: string,
+    language?: 'en' | 'ar'
   ): Promise<typeof GENERIC_RESEND_VERIFICATION_RESULT> {
     const t = mintScopedToken(c.storeId);
     const r = await c.call<
@@ -216,9 +223,13 @@ export const CustomerAuthFlows = {
       expiresAt: Date.now() + EMAIL_VERIFICATION_EXPIRY_HOURS * 60 * 60 * 1000,
     });
     // after the response, as register does: an awaited send made the one state that mails measurably slower
+    // the page's language counts for this mail only: whoever asked did not prove to be the person, so nothing is stored
     if (r.kind === 'issued')
       cfWaitUntil(
-        sendVerification(c, t.token, r.user).catch(err =>
+        sendVerification(c, t.token, {
+          ...r.user,
+          language: language ?? r.user.language,
+        }).catch(err =>
           logger.error({ err, userId: r.user.id }, 'Failed to send verification email on resend')
         )
       );
@@ -257,7 +268,13 @@ export const CustomerAuthFlows = {
     };
   },
 
-  async login(c: CustomerAuthClient, email: string, password: string, ip?: string) {
+  async login(
+    c: CustomerAuthClient,
+    email: string,
+    password: string,
+    ip?: string,
+    language?: 'en' | 'ar'
+  ) {
     const lockoutKey = loginGate.lockoutKey(email, c.storeId);
     // The compare runs HERE, in the Worker (bcrypt cost 12 in the single-threaded store DO would let a login flood starve that
     // store's checkout / stock). Unknown account: a dummy compare keeps the timing equal. The DO re-validates the hash it handed
@@ -273,7 +290,10 @@ export const CustomerAuthFlows = {
       cred && good
         ? {
             valid: true,
-            ...(await c.call<{ user: DoCustomer; mfa: boolean }>('loginSucceeded', cred)),
+            ...(await c.call<{ user: DoCustomer; mfa: boolean }>('loginSucceeded', {
+              ...cred,
+              language,
+            })),
           }
         : { valid: false };
     if (!r.valid || !r.user) {
@@ -369,7 +389,8 @@ export const CustomerAuthFlows = {
   async requestReset(
     c: CustomerAuthClient,
     email: string,
-    onIssued?: (found: { userId: string }) => Promise<void> | void
+    onIssued?: (found: { userId: string }) => Promise<void> | void,
+    language?: 'en' | 'ar'
   ): Promise<null> {
     cfWaitUntil(
       (async () => {
@@ -398,7 +419,8 @@ export const CustomerAuthFlows = {
             resetPath: `/auth/reset-password?token=${t.token}`,
             expiresInMinutes: PASSWORD_RESET_TTL_MINUTES,
           },
-          lang(u.language)
+          // this mail only, never stored (see `resend`)
+          language ?? lang(u.language)
         ).catch(err => logger.error({ err, userId: u.id }, 'password-reset mail failed'));
         await onIssued?.({ userId: u.id });
       })().catch(err => logger.error({ err }, 'password-reset request failed'))

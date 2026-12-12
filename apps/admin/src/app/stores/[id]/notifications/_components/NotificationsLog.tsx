@@ -121,7 +121,7 @@ export function NotificationsLog({
   return (
     <div className="space-y-4">
       <div className="bg-card rounded-md border border-border overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4">
+        <div className="flex flex-col gap-3 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
             <p className="text-sm text-muted-foreground mt-0.5">{t('subtitle', { limit })}</p>

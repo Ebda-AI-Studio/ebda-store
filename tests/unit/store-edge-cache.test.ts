@@ -122,7 +122,7 @@ describe('hit path', () => {
     await get(`https://${HOST}/`);
     expect((await get(`https://${HOST}/products/abaya`)).state).toBe('MISS');
     expect((await get(`https://${OTHER}/`)).state).toBe('MISS');
-    expect((await get(`https://${HOST}/`, { cookie: 'force-language=en' })).state).toBe('MISS');
+    expect((await get(`https://${HOST}/`, { cookie: 'ebda-language=en' })).state).toBe('MISS');
     expect((await get(`https://${HOST}/`)).state).toBe('HIT');
   });
 });
@@ -213,8 +213,8 @@ describe('windows', () => {
 
 describe('what is never cached', () => {
   it.each([
-    ['any other cookie', `https://${HOST}/`, { cookie: 'force-cookie-consent=1' }],
-    ['language cookie plus another', `https://${HOST}/`, { cookie: 'force-language=ar; x=1' }],
+    ['any other cookie', `https://${HOST}/`, { cookie: 'ebda-cookie-consent=1' }],
+    ['language cookie plus another', `https://${HOST}/`, { cookie: 'ebda-language=ar; x=1' }],
     ['authorization', `https://${HOST}/`, { authorization: 'Bearer x' }],
     ['a query string', `https://${HOST}/?_preview=1`, {}],
     ['a paging query', `https://${HOST}/products?page=2`, {}],
@@ -316,7 +316,7 @@ const ALL = parseAllowlist('all');
 const html = (body: string, headers: Record<string, string> = {}) =>
   new Response(body, { status: 200, headers: { 'content-type': 'text/html', ...headers } });
 const LANG_AR =
-  'force-language=ar; Path=/; Expires=Tue, 09 Nov 2027 10:03:22 GMT; Max-Age=31536000; Secure; SameSite=lax';
+  'ebda-language=ar; Path=/; Expires=Tue, 09 Nov 2027 10:03:22 GMT; Max-Age=31536000; Secure; SameSite=lax';
 
 describe('switches: all, none, off', () => {
   it('`all` keys every well-formed store host; `none`, empty and the OFF secret key nothing', () => {
@@ -361,7 +361,7 @@ describe('cache key includes the store: no cross-tenant HTML', () => {
 describe('first visitor on a /ar|/en page (the viral path)', () => {
   const langOrigin = async (r: Request) => {
     renders++;
-    const hasAr = (r.headers.get('cookie') ?? '') === 'force-language=ar';
+    const hasAr = (r.headers.get('cookie') ?? '') === 'ebda-language=ar';
     return html(page, hasAr ? {} : { 'set-cookie': LANG_AR });
   };
   const serve = async (url: string, headers: Record<string, string> = {}) => {
@@ -372,27 +372,27 @@ describe('first visitor on a /ar|/en page (the viral path)', () => {
   it('a cookie-less render is stored without its cookie and re-issues it per visitor', async () => {
     const first = await serve(`https://${HOST}/ar`);
     expect(first.headers.get('x-store-edge')).toBe('MISS');
-    expect(first.headers.get('set-cookie')).toContain('force-language=ar');
+    expect(first.headers.get('set-cookie')).toContain('ebda-language=ar');
     const stored = cache.m.get(`https://${HOST}/ar?__edge=store&__build=${BUILD}`);
     expect(stored?.headers.get('set-cookie')).toBeNull();
     const second = await serve(`https://${HOST}/ar`);
     expect(second.headers.get('x-store-edge')).toBe('HIT');
     expect(second.headers.get('set-cookie')).toMatch(
-      /^force-language=ar; Path=\/; Max-Age=31536000; Secure; SameSite=lax$/
+      /^ebda-language=ar; Path=\/; Max-Age=31536000; Secure; SameSite=lax$/
     );
-    const withCookie = await serve(`https://${HOST}/ar`, { cookie: 'force-language=ar' });
+    const withCookie = await serve(`https://${HOST}/ar`, { cookie: 'ebda-language=ar' });
     expect(withCookie.headers.get('x-store-edge')).toBe('HIT');
     expect(withCookie.headers.get('set-cookie')).toBeNull();
-    const otherLang = await serve(`https://${HOST}/ar`, { cookie: 'force-language=en' });
+    const otherLang = await serve(`https://${HOST}/ar`, { cookie: 'ebda-language=en' });
     expect(otherLang.headers.get('x-store-edge')).toBe('HIT');
-    expect(otherLang.headers.get('set-cookie')).toContain('force-language=ar');
+    expect(otherLang.headers.get('set-cookie')).toContain('ebda-language=ar');
     expect(renders).toBe(1);
   });
   it('/en and /ar of one page are separate entries; the cookie is not part of a prefixed key', () => {
-    expect(storeEdgeKey(req(`https://${HOST}/en/faq`, { cookie: 'force-language=ar' }), ALL)).toBe(
+    expect(storeEdgeKey(req(`https://${HOST}/en/faq`, { cookie: 'ebda-language=ar' }), ALL)).toBe(
       `https://${HOST}/en/faq?__edge=store`
     );
-    expect(storeEdgeKey(req(`https://${HOST}/faq`, { cookie: 'force-language=ar' }), ALL)).toBe(
+    expect(storeEdgeKey(req(`https://${HOST}/faq`, { cookie: 'ebda-language=ar' }), ALL)).toBe(
       `https://${HOST}/faq?__edge=store&__lang=ar`
     );
   });
@@ -432,8 +432,8 @@ describe('no Set-Cookie / private / personalised response is ever cached', () =>
   });
   it('a request with an auth or consent cookie, or Authorization, bypasses even on /ar', () => {
     for (const headers of [
-      { cookie: 'force-language=ar; token=x' },
-      { cookie: 'force-cookie-consent=%7B%7D' },
+      { cookie: 'ebda-language=ar; token=x' },
+      { cookie: 'ebda-cookie-consent=%7B%7D' },
       { authorization: 'Bearer x' },
     ])
       expect(storeEdgeKey(req(`https://${HOST}/ar`, headers), ALL)).toBeNull();

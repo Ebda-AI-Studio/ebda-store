@@ -5,10 +5,12 @@ import { bulkImportProducts } from './bulk-import';
 import { catalogImportRun } from './catalog-import-run';
 import { catalogImportCreateDrafts } from './catalog-import-create-drafts';
 import { catalogImportUploadsSweep } from './catalog-import-uploads-sweep';
+import { shopifyImportRun } from './shopify-import-run';
 import { bulkImportOrphanCleanup } from './bulk-import-orphan-cleanup';
 import { invoiceEmail } from './invoice-email';
 import { heartbeat } from './heartbeat';
 import { storefrontPurgeRetry, storefrontBundleBoundary } from './storefront-purge';
+import { affiliateLinkRetry } from './affiliate-link-retry';
 import { auditLogArchive } from './audit-log-archive';
 import { storefrontOrderPurge } from './storefront-order-purge';
 import { bulkAiTranslate } from './bulk-ai-translate';
@@ -57,6 +59,7 @@ import { aiAutofillCleanup } from './ai-autofill-cleanup';
 import { aiAutofillSweep } from './ai-autofill-sweep';
 import { searchProductIndex, searchIndexBackstop } from './search-product-index';
 import { orderCapiConversion } from './order-capi-conversion';
+import { ownerNewOrderMail } from './owner-new-order-mail';
 import { ebdaAdsConversion } from './ebda-ads-conversion';
 import { etaReceiptEnqueue, etaReceiptRedrive, etaReceiptSubmit } from './eta-receipt';
 import { orderAutoCancelUnpaid } from './order-auto-cancel-unpaid';
@@ -66,6 +69,8 @@ import { storeUsageSnapshot } from './store-usage-snapshot';
 import { addonOverlapReconcile } from './addon-overlap-reconcile';
 import { billingRenewalDaily } from './billing-renewal';
 import { domainClaimSweep } from './domain-claim-sweep';
+import { closedStorePurge } from './closed-store-purge';
+import { legalEvidenceRetention } from './legal-evidence-retention';
 import { r2OrphanSweep } from './r2-orphan-sweep';
 import { paymentAbandonmentSweep } from './payment-abandonment-sweep';
 import { paymentWebhookProcess } from './payment-webhook-process';
@@ -116,11 +121,13 @@ const allInngestFunctions: JobDef[] = [
   catalogImportRun,
   catalogImportCreateDrafts,
   catalogImportUploadsSweep,
+  shopifyImportRun,
   bulkImportOrphanCleanup,
   invoiceEmail,
   heartbeat,
   storefrontPurgeRetry,
   storefrontBundleBoundary,
+  affiliateLinkRetry,
   auditLogArchive,
   storefrontOrderPurge,
   bulkAiTranslate,
@@ -179,6 +186,8 @@ const allInngestFunctions: JobDef[] = [
   searchIndexBackstop,
   // Server-side conversion API: Meta CAPI + TikTok Events API on purchase
   orderCapiConversion,
+  // "Email me every new order": one durable run per order, to the shop owner
+  ownerNewOrderMail,
   // Ebda's OWN acquisition funnel: Meta CAPI for registration / store created / first paid sub.
   ebdaAdsConversion,
   // Egypt ETA e-receipts (Ruling ETA-1): enqueue on order created/refunded, submit + verdict poll, durable timer.
@@ -194,6 +203,8 @@ const allInngestFunctions: JobDef[] = [
   addonOverlapReconcile,
   billingRenewalDaily,
   domainClaimSweep,
+  closedStorePurge,
+  legalEvidenceRetention,
   // Weekly R2 orphan sweep: lists bucket vs DB references and reports
   // orphans via logger + Telegram. Deletion gated on R2_ORPHAN_SWEEP_APPLY=true.
   r2OrphanSweep,

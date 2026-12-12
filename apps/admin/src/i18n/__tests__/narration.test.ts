@@ -17,8 +17,8 @@ describe('pickNarration', () => {
     expect(pickNarration(narration, 'ar')).toBe('ارتفعت المبيعات بنسبة 12%.');
   });
 
-  it('falls back to English on ar locale when no Arabic variant exists yet (legacy row)', () => {
-    expect(pickNarration({ en: 'Sales are up 12%.', ar: '' }, 'ar')).toBe('Sales are up 12%.');
+  it('shows no sentence on an Arabic page when there is no Arabic one', () => {
+    expect(pickNarration({ en: 'Sales are up 12%.', ar: '' }, 'ar')).toBeUndefined();
   });
 
   it('shows an ar-only row on the en locale instead of hiding the insight (issue 2179)', () => {

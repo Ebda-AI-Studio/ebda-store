@@ -118,6 +118,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [cf/neon-zero-routes-b.md](cf/neon-zero-routes-b.md) - NEON-ZERO routes group B (per-store admin): sweep before/after and what is left
 - [cf/orders-on-do.md](cf/orders-on-do.md) - Orders on the store Durable Object: create, confirm, cancel, expire hold (INFRA-CF-1 PR D2b-2)
 - [cf/loyalty-do-migration.md](cf/loyalty-do-migration.md) - Loyalty on Durable Object stores: one-off ledger migration (Ruling FP-2)
+- [runbooks/closed-store-purge.md](runbooks/closed-store-purge.md) - Closed-store purge (NZ-D15B): before the first live run, the R2 lock on the archive, what to do when it alerts
 - [runbooks/customer-auth-cutover.md](runbooks/customer-auth-cutover.md) - Customer auth cutover to the store Durable Object: copy, verify, flip (N-9)
 - [cf/default-category-backfill.md](cf/default-category-backfill.md) - Default category Arabic name: backfill for DO stores
 - [cf/opus-review-closure.md](cf/opus-review-closure.md) - Opus review of #356 closed item by item with the proving test and its result, the leftovers closed, and the merge point for feat/cf-r6b (INFRA-CF-1)
@@ -135,6 +136,8 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 ## design - Design and UI work
 
 - [design/DESIGNER-ONBOARDING.md](design/DESIGNER-ONBOARDING.md) - Designer onboarding: redesign branch workflow, running the marketing site, brand rules
+- [design/api-bundle-prisma-engine-out.md](design/api-bundle-prisma-engine-out.md) - Design note: the Postgres engine and driver leave the API worker.js (gzip headroom)
+- [design/api-bundle-registry-lazy-module.md](design/api-bundle-registry-lazy-module.md) - Design note: the assistant capability registry leaves the API worker.js as a lazy Worker module (raw-size headroom)
 - [design/api-bundle-barcode-masks-lazy-module.md](design/api-bundle-barcode-masks-lazy-module.md) - Design note: barcode shape masks leave the API worker.js as a lazy Worker module (gzip headroom)
 
 ## decisions - Decision logs
@@ -175,6 +178,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [ebda/plans/sp4-stores-rls-followup.md](ebda/plans/sp4-stores-rls-followup.md) - SP4 follow-up: strict RLS on `stores`
 - [ebda/research/2026-10-24-provider-docs-reverify.md](ebda/research/2026-10-24-provider-docs-reverify.md) - Provider docs re-verification, 2026-10-24
 - [ebda/research/README.md](ebda/research/README.md) - Ebda research (SP10, 2026-10-03)
+- [ebda/research/shopify-public-endpoints.md](ebda/research/shopify-public-endpoints.md) - Shopify public storefront endpoints: measured facts, 2026-12-07
 - [ebda/research/egypt-payment-providers.md](ebda/research/egypt-payment-providers.md) - Egypt Payment Providers: Research Brief for Ebda
 - [ebda/research/egypt-shipping-carriers.md](ebda/research/egypt-shipping-carriers.md) - Egypt Shipping Carriers: Research Brief for Ebda
 - [ebda/research/pricing-and-packaging.md](ebda/research/pricing-and-packaging.md) - Ebda pricing and packaging research

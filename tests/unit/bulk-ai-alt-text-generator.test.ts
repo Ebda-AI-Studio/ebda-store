@@ -89,7 +89,7 @@ describe('generateProductAltText', () => {
       headers: new Headers({ 'content-type': 'image/jpeg' }),
       arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
     });
-    mockGenerateContent.mockResolvedValue(respond('"Blue cotton t-shirt on a hanger"  '));
+    mockGenerateContent.mockResolvedValue(respond('"Blue t-shirt on a hanger"  '));
 
     const alt = await generateProductAltText(
       { imageUrl: 'https://example.com/a.jpg', product: { name: 'T-Shirt', nameAr: 'قميص' } },
@@ -97,7 +97,7 @@ describe('generateProductAltText', () => {
       'gemini-flash-lite-latest'
     );
 
-    expect(alt).toBe('Blue cotton t-shirt on a hanger');
+    expect(alt).toBe('Blue t-shirt on a hanger');
   });
 
   it('caps the returned alt text at ALT_TEXT_MAX_LENGTH', async () => {

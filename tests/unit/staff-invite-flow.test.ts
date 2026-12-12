@@ -616,7 +616,13 @@ describe('POST /staff-invites/accept: the explicit accept step', () => {
     h.account.mockResolvedValue(goodAccount({ email: 'other@example.com' }));
     expect((await accept(token)).body.error.code).toBe('INVITE_EMAIL_MISMATCH');
     h.account.mockResolvedValue(goodAccount({ role: 'super_admin' }));
-    expect((await accept(token)).status).toBe(409);
+    const sa = await accept(token);
+    expect(sa.status).toBe(409);
+    expect(sa.body.error.code).toBe('ROLE_CONFLICT');
+    h.account.mockResolvedValue(goodAccount({ role: 'customer' }));
+    const cu = await accept(token);
+    expect(cu.body).toEqual(sa.body); // S2-16: same answer whichever kind of account this is
+    expect(JSON.stringify(sa.body)).not.toMatch(/admin|platform|customer/i);
     expect(h.staffCreates).toEqual([]);
     expect(h.invites[0].status).toBe('pending');
   });

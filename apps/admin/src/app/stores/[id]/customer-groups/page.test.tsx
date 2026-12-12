@@ -15,7 +15,10 @@ vi.mock('@/i18n/useT', () => ({
 }));
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 's1' }) }));
 vi.mock('next-intl', () => ({ useLocale: () => 'ar' }));
-vi.mock('@/hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
+vi.mock('@/hooks/useConfirm', () => ({
+  useConfirm: () => async () => true,
+  requestConfirm: vi.fn(async () => true),
+}));
 vi.mock('../../../../components/AdminLayout', () => ({
   AdminLayout: ({
     children,

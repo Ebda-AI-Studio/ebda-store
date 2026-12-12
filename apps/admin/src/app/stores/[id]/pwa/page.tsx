@@ -77,6 +77,10 @@ export default function PWASettingsPage() {
               <span className="mt-0.5 block text-xs text-muted-foreground">
                 {pwaEnabled ? tActions('enabled') : tActions('disabled')}
               </span>
+              {/* Switching off removes the worker, and with it every customer's push subscription (F4 of the #938 review) */}
+              <span className="mt-1 block text-xs text-muted-foreground">
+                {tActions('offWarning')}
+              </span>
             </span>
             <input
               type="checkbox"

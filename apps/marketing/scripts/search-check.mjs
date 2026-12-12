@@ -10,14 +10,14 @@ await runSearchCheck({
   name: 'marketing',
   cases: [],
   typeahead: [
-    { page: '/no-such-page/', q: 'م', expect: '/features/', status: 404, input: '#q-ar' },
-    { page: '/no-such-page/', q: 'المميزات', expect: '/features/', status: 404, input: '#q-ar' },
+    { page: '/no-such-page/', q: 'م', expect: '/features/', status: 404, input: '#nf-q' },
+    { page: '/no-such-page/', q: 'المميزات', expect: '/features/', status: 404, input: '#nf-q' },
     {
       page: '/en/no-such-page/',
       q: 'features',
       expect: '/en/features/',
       status: 404,
-      input: '#q-en',
+      input: '#nf-q',
     },
     // the header search (icon -> panel), on a normal page
     { page: '/', q: 'المميزات', expect: '/features/', input: '#hs-q-ar', click: '.hs-btn' },

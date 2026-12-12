@@ -45,11 +45,11 @@ cost, caching) is what closes it. Until it is met, every Telegram probe alert is
 
 ## 4. data protection
 
-| Objective          | Target                                               | Measurement                                                         |
-| ------------------ | ---------------------------------------------------- | ------------------------------------------------------------------- |
-| RPO (nightly dump) | **≤ 24 h** (D1 Time Travel / DO PITR: seconds, 30 d) | `cf-backup.yml` green every night; failure pages Telegram           |
-| Restore proven     | weekly                                               | `cf-backup-drill.yml` (D1 platform + identity + StoreDO round-trip) |
-| Off-account copy   | ≤ 2 days old                                         | Mac launchd `app.ebda.cf-backup-pull` (alerts when older)           |
+| Objective          | Target                                               | Measurement                                                       |
+| ------------------ | ---------------------------------------------------- | ----------------------------------------------------------------- |
+| RPO (nightly dump) | **≤ 24 h** (D1 Time Travel / DO PITR: seconds, 30 d) | status Worker pages when the newest complete set is over 26 h old |
+| Restore proven     | weekly                                               | `cf-backup-drill.yml` twice a week; pages when over 8 days old    |
+| Off-account copy   | ≤ 2 days old                                         | Mac launchd `app.ebda.cf-backup-pull` (alerts when older)         |
 
 ## 5. Error budget policy
 

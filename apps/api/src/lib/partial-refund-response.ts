@@ -7,6 +7,8 @@ export interface PartialRefundResult {
   id: string;
   returnNumber: string;
   refundAmount: number;
+  /** where the money went; absent on a replayed answer stored by an older version */
+  refund?: { outside: number; wallet: number } | null;
   needsAttention?: boolean;
   attentionReason?: string;
 }
@@ -15,7 +17,9 @@ export function partialRefundBody(ret: PartialRefundResult, replayed: boolean) {
   return {
     returnId: ret.id,
     returnNumber: ret.returnNumber,
-    refundAmount: ret.refundAmount,
+    // all that went back to the customer, and how much of it to the customer wallet
+    refundAmount: ret.refund ? ret.refund.outside + ret.refund.wallet : ret.refundAmount,
+    walletAmount: ret.refund?.wallet ?? 0,
     replayed,
     ...(ret.needsAttention ? { needsAttention: true, attentionReason: ret.attentionReason } : {}),
   };

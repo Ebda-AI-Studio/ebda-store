@@ -35,8 +35,13 @@ import { AdminLayout } from '../../../../../components/AdminLayout';
 import { OrderStatusBadge } from '../../../../../components/OrderStatusBadge';
 import { apiDelete, apiGet, apiPost, apiPut } from '../../../../../lib/api';
 import { useRequireFeature } from '../../../../../hooks/useRequireFeature';
-import { CAMPAIGN_ERROR_KEYS } from '../_components/campaignErrorKeys';
+import {
+  CAMPAIGN_ERROR_KEYS,
+  CAMPAIGN_LAST_ERROR_KEYS,
+  CAMPAIGN_RECIPIENT_REASON_KEYS,
+} from '../_components/campaignErrorKeys';
 import { ConfirmDialog } from '../_components/ConfirmDialog';
+import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 
@@ -82,6 +87,8 @@ interface Recipient {
 
 interface AudienceInfo {
   count: number;
+  /** Who a Send of THIS campaign would still mail: fewer than `count` once it has started. */
+  left: number;
   dailyCap: number;
   sentLast24h: number;
   remainingToday: number;
@@ -115,6 +122,9 @@ function snapshotOf(f: FormState): string {
 
 type PendingAction = 'sendNow' | 'schedule' | 'delete' | 'cancel' | null;
 
+/** The message is at the top and Send at the bottom: bring it on the screen when it appears. */
+const showAlert = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'center' });
+
 export default function CampaignDetailPage() {
   const { gate } = useRequireFeature('email_campaigns');
 
@@ -126,6 +136,7 @@ export default function CampaignDetailPage() {
   const tD = useT('campaigns.detail');
   const tErr = useT('campaigns.errors');
   const tRecipientStatus = useT('campaigns.recipientStatus');
+  const tReason = useT('campaigns.recipientReason');
   const tc = useT('common');
 
   const [campaign, setCampaign] = useState<CampaignDetail | null>(null);
@@ -137,6 +148,7 @@ export default function CampaignDetailPage() {
   const [form, setForm] = useState<FormState | null>(null);
   const [savedSnapshot, setSavedSnapshot] = useState<string>('');
   const [audience, setAudience] = useState<AudienceInfo | null>(null);
+  const [checkingAudience, setCheckingAudience] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -191,9 +203,23 @@ export default function CampaignDetailPage() {
   }, [storeId, campaignId, tD]);
 
   const fetchAudience = useCallback(async () => {
-    const { data } = await apiGet<AudienceInfo>(`/api/v1/stores/${storeId}/campaigns/audience`);
+    const { data } = await apiGet<AudienceInfo>(
+      `/api/v1/stores/${storeId}/campaigns/audience?campaignId=${campaignId}`
+    );
     if (data) setAudience(data);
-  }, [storeId]);
+    return data;
+  }, [storeId, campaignId]);
+
+  // The number in the dialog is asked for when it opens: the page may have been open since before the campaign stopped.
+  const openSend = async (action: 'sendNow' | 'schedule') => {
+    setError(null);
+    setCheckingAudience(true);
+    const known = await fetchAudience();
+    setCheckingAudience(false);
+    if (!known) setError(t('audienceLoadFailed'));
+    else if (known.count > 0 && known.left === 0) setError(tErr('nobodyLeft'));
+    else setPendingAction(action);
+  };
 
   const fetchRecipients = useCallback(
     async (opts: {
@@ -434,7 +460,64 @@ export default function CampaignDetailPage() {
     );
   }
 
+  const lastErrorText = (code: string) =>
+    CAMPAIGN_LAST_ERROR_KEYS[code] ? tErr(CAMPAIGN_LAST_ERROR_KEYS[code]) : code;
   const isDraft = campaign.status === 'draft';
+
+  // Cards on a phone: in a wide table the reason was off the screen.
+  const recipientColumns: DataTableColumn<Recipient>[] = [
+    {
+      header: tD('colEmail'),
+      primaryOnMobile: true,
+      cell: r => <span className="break-all font-mono text-sm md:break-normal">{r.email}</span>,
+    },
+    { header: tD('colLocale'), cell: r => <span className="uppercase">{r.locale}</span> },
+    {
+      header: tD('colStatus'),
+      cell: r => <OrderStatusBadge status={r.status} family="campaignRecipient" />,
+    },
+    {
+      header: tD('colSentAt'),
+      cell: r => (
+        <span className="text-muted-foreground">
+          {r.unsubscribedAt
+            ? tD('unsubscribedAtValue', { date: formatDateTime(r.unsubscribedAt) })
+            : formatDateTime(r.sentAt)}
+        </span>
+      ),
+    },
+    {
+      header: tD('colError'),
+      cell: r => {
+        if (!r.error) return '—';
+        const known = CAMPAIGN_RECIPIENT_REASON_KEYS[r.error];
+        return (
+          <div className="text-sm text-destructive-ink">
+            <p>{tReason(known ?? 'notSent')}</p>
+            {!known && (
+              <p className="text-muted-foreground">
+                <bdi dir="ltr">{r.error}</bdi>
+              </p>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
+
+  // A campaign that stopped half-way goes on with the rest; its texts name them, never the whole list again.
+  const left = audience?.left ?? audience?.count ?? 0;
+  const resuming = !!audience && audience.left < audience.count;
+  const scheduleDate = scheduleInput ? formatDateTime(new Date(scheduleInput).toISOString()) : '';
+  const sendDescription =
+    pendingAction === 'schedule'
+      ? t(resuming ? 'confirmResumeScheduleDescription' : 'confirmScheduleDescription', {
+          count: left,
+          date: scheduleDate,
+        })
+      : t(resuming ? 'confirmResumeNowDescription' : 'confirmSendNowDescription', {
+          count: left,
+        });
 
   return (
     <AdminLayout
@@ -451,6 +534,7 @@ export default function CampaignDetailPage() {
 
         {error && (
           <div
+            ref={showAlert}
             role="alert"
             className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
           >
@@ -460,6 +544,15 @@ export default function CampaignDetailPage() {
 
         {isDraft ? (
           <div className="space-y-5">
+            {/* "Press Send to continue with the rest": not when there is no rest */}
+            {campaign.lastError && !(resuming && left === 0) && (
+              <p
+                role="status"
+                className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground"
+              >
+                {lastErrorText(campaign.lastError)}
+              </p>
+            )}
             <label className="block">
               <span className="mb-1 block text-sm font-medium">{t('name')}</span>
               <input
@@ -649,7 +742,9 @@ export default function CampaignDetailPage() {
             {audience && (
               <div className="rounded-md border border-border bg-muted/30 p-3 text-sm">
                 <p className="font-medium text-foreground">
-                  {t('audienceCount', { count: audience.count })}
+                  {resuming
+                    ? t('audienceLeft', { count: audience.left })
+                    : t('audienceCount', { count: audience.count })}
                 </p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {t('audienceRemaining', {
@@ -708,8 +803,8 @@ export default function CampaignDetailPage() {
                 variant="default"
                 size="md"
                 type="button"
-                onClick={() => setPendingAction('sendNow')}
-                disabled={!sendable}
+                onClick={() => void openSend('sendNow')}
+                disabled={!sendable || checkingAudience}
               >
                 {t('sendNow')}
               </Button>
@@ -724,8 +819,8 @@ export default function CampaignDetailPage() {
                   variant="outline"
                   size="md"
                   type="button"
-                  onClick={() => setPendingAction('schedule')}
-                  disabled={!sendable || !scheduleInput}
+                  onClick={() => void openSend('schedule')}
+                  disabled={!sendable || !scheduleInput || checkingAudience}
                 >
                   {t('scheduleButton')}
                 </Button>
@@ -759,7 +854,7 @@ export default function CampaignDetailPage() {
               {campaign.lastError && (
                 <p className="text-destructive-ink">
                   <span className="font-medium">{tD('lastError')}: </span>
-                  {campaign.lastError}
+                  {lastErrorText(campaign.lastError)}
                 </p>
               )}
             </div>
@@ -805,9 +900,10 @@ export default function CampaignDetailPage() {
 
             {/* Per-recipient table */}
             <div>
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-sm font-semibold">{tD('recipientsHeading')}</h3>
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <h3 className="shrink-0 text-sm font-semibold">{tD('recipientsHeading')}</h3>
                 <select
+                  aria-label={tD('colStatus')}
                   value={statusFilter}
                   onChange={e =>
                     setStatusFilter(e.target.value as '' | CampaignRecipientStatusValue)
@@ -830,40 +926,12 @@ export default function CampaignDetailPage() {
                   {tD('noRecipients')}
                 </p>
               ) : (
-                <div className="overflow-x-auto rounded-md border">
-                  <table className="w-full text-sm">
-                    <thead className="bg-muted/50">
-                      <tr>
-                        <th className="px-3 py-2 text-start font-medium">{tD('colEmail')}</th>
-                        <th className="px-3 py-2 text-start font-medium">{tD('colLocale')}</th>
-                        <th className="px-3 py-2 text-start font-medium">{tD('colStatus')}</th>
-                        <th className="px-3 py-2 text-start font-medium">{tD('colSentAt')}</th>
-                        <th className="px-3 py-2 text-start font-medium">{tD('colError')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {recipients.map(r => (
-                        <tr key={r.id} className="border-t">
-                          <td className="px-3 py-2 font-mono text-sm">{r.email}</td>
-                          <td className="px-3 py-2 uppercase">{r.locale}</td>
-                          <td className="px-3 py-2">
-                            <OrderStatusBadge status={r.status} family="campaignRecipient" />
-                          </td>
-                          <td className="px-3 py-2 text-muted-foreground">
-                            {r.unsubscribedAt
-                              ? tD('unsubscribedAtValue', {
-                                  date: formatDateTime(r.unsubscribedAt),
-                                })
-                              : formatDateTime(r.sentAt)}
-                          </td>
-                          <td className="px-3 py-2 text-sm text-destructive-ink">
-                            {r.error || '—'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable<Recipient>
+                  ariaLabel={tD('recipientsHeading')}
+                  columns={recipientColumns}
+                  rows={recipients}
+                  rowKey={r => r.id}
+                />
               )}
 
               {recipientsCursor && (
@@ -917,14 +985,7 @@ export default function CampaignDetailPage() {
       {(pendingAction === 'sendNow' || pendingAction === 'schedule') && (
         <ConfirmDialog
           title={t('confirmSendTitle')}
-          description={
-            pendingAction === 'sendNow'
-              ? t('confirmSendNowDescription', { count: audience?.count ?? 0 })
-              : t('confirmScheduleDescription', {
-                  count: audience?.count ?? 0,
-                  date: scheduleInput ? formatDateTime(new Date(scheduleInput).toISOString()) : '',
-                })
-          }
+          description={sendDescription}
           confirmLabel={sendSubmitting ? t('sending') : t('confirmSendButton')}
           cancelLabel={tc('cancel')}
           saving={sendSubmitting}

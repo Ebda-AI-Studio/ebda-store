@@ -277,7 +277,7 @@ interface StoreProviderProps {
   initialStore?: StoreData;
   /**
    * Page-builder preview-draft token (resolved server-side in layout.tsx from
-   * the `?_layoutDraft=` param / `force-preview-draft` httpOnly cookie). When
+   * the `?_layoutDraft=` param / `ebda-preview-draft` httpOnly cookie). When
    * present, the lazy layout fetch requests the DRAFT layout so "preview unsaved
    * changes" reflects per-page settings (cart / checkout / categories bg +
    * typography) — not just the homepage. Absent for normal visitors.

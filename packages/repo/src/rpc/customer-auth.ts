@@ -40,6 +40,7 @@ const SYNC_OPS = {
   exportCustomer: A.exportCustomer,
   importRows: A.importRows,
   exportRowsPage: A.exportRowsPage,
+  origin: A.origin,
 } as const;
 export type AuthOpName =
   | keyof typeof SYNC_OPS

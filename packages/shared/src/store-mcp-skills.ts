@@ -77,13 +77,25 @@ export const STORE_MCP_TOOL_SKILLS: readonly StoreMcpToolSkill[] = [
     ],
   },
   {
+    name: 'create_checkout_link',
+    kind: 'read',
+    summary: 'Get a checkout link for the shopper. No key needed. You never place the order.',
+    args: '`items` (1-20 lines of `productId`, `variantId` if the product has variants, `quantity` 1-99)',
+    steps: [
+      'Give the returned `checkoutUrl` to the shopper. They open it, see the total with delivery, choose cash or InstaPay and confirm.',
+      'Never put names, phones or addresses in the arguments. Nothing is reserved and the link works for 6 hours.',
+      'The link shows no price: quote `price_text` from `get_product`; the store sets the real prices and delivery when the shopper opens the link.',
+    ],
+  },
+  {
     name: 'place_order',
     kind: 'write',
     summary: 'Place a guest order from a cart, cash on delivery or online payment.',
-    args: '`cartId`, `paymentMethod` ("cod" | "online"), `customer` (name, phone, email, address, country), `acknowledgePrices` (optional)',
+    args: '`cartId`, `paymentMethod` ("cod" | "online"), `customer` (name, phone, email, address, city, country), `acknowledgePrices` (optional)',
     steps: [
       'WRITE tool: needs the `x-agent-key` header, as for `add_to_cart`.',
       'Confirm the cart and the shopper details with the human first; this commits money and stock.',
+      'Always send `customer.city` (and the phone): delivery is priced from the city, and an unknown city can refuse the order.',
       '"cod" completes at once if the store offers it. "online" returns a `paymentUrl` that a human must open to pay; never open or pay it yourself.',
       'If the order is refused with PRICE_CHANGED (gold-rate items), show the new price from `view_cart` and retry with `acknowledgePrices: true` only after the shopper agrees.',
     ],
@@ -158,7 +170,7 @@ function renderWorkflowSkill(ctx: SkillStoreCtx): StoreMcpSkill {
     `2. \`search_products\`, then \`get_product\` for the chosen item.\n` +
     `3. \`add_to_cart\` (write), keep the \`cartId\`.\n` +
     `4. \`view_cart\`, confirm with the shopper.\n` +
-    `5. \`place_order\` (write), then \`get_order_status\`.\n\n` +
+    `5. No key: \`create_checkout_link\`, give the link to the shopper, who confirms. With a key: \`place_order\` (write), then \`get_order_status\`.\n\n` +
     `Each tool has its own skill with exact arguments.\n`;
   return { name: STORE_SHOPPING_SKILL_NAME, description, body };
 }

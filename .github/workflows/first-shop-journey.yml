@@ -1,0 +1,66 @@
+name: first-shop-journey
+# A new person signs up, opens a shop and sells, in a real browser against the four real Workers in local workerd
+# (playwright.first-shop.config.ts). Nothing is deployed and nothing outside the runner is reached; no secret is used.
+# Runs on a PR that touches the path, and on every merge group (called by ci.yml, job `first-shop`, needed by the `Merge queue gate`).
+on:
+  workflow_call:
+  pull_request:
+    paths:
+      - 'apps/accounts/**'
+      - 'apps/api/**'
+      - 'apps/admin/**'
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/cf-build.sh'
+      - 'scripts/cf-setup-local.sh'
+      - 'scripts/cf-routes.cjs'
+      - 'scripts/ci/**'
+      - 'tests/first-shop-e2e/**'
+      - 'playwright.first-shop.config.ts'
+      - '.github/actions/npm-ci/**'
+      - '.github/workflows/cf-web-deploy.yml'
+      - '.github/workflows/first-shop-journey.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only a newer push to the same PR stops a run. In the queue and on main each run counts: a cancelled journey fails the gate.
+concurrency:
+  group: first-shop-journey-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  journey:
+    name: First shop journey
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        uses: ./.github/actions/npm-ci
+      - run: npm run db:generate
+      - run: npm run build -w packages/database
+      - run: npm run build -w packages/shared
+      - name: Build the four Workers as their deploys do
+        run: bash tests/first-shop-e2e/build.sh
+      - name: Install Chromium
+        timeout-minutes: 10
+        run: bash scripts/ci/install-chromium.sh
+      # Logs of a public repo are public: no trace, screenshot or page dump is uploaded, and every address is printed without its query part
+      # (a mailed link carries its code there). To see a trace, run the suite locally. `shell: bash` gives pipefail, so a red run stays red.
+      - name: Walk the path
+        shell: bash
+        env: # the repo variables cf-web-deploy.yml deploys with; stack.mjs stops when one is missing here
+          SHOW_DEMO_STORE_LINK: ${{ vars.SHOW_DEMO_STORE_LINK }}
+          STOREFRONT_LOCALE_PATHS: ${{ vars.STOREFRONT_LOCALE_PATHS }}
+          STOREFRONT_LOCALE_PATHS_STORES: ${{ vars.STOREFRONT_LOCALE_PATHS_STORES }}
+          EBDA_STORE_ZONE_ENABLED: ${{ vars.EBDA_STORE_ZONE_ENABLED }}
+          LEGACY_STORE_HOST_REDIRECT: ${{ vars.LEGACY_STORE_HOST_REDIRECT }}
+          STOREFRONT_HTML_EDGE_HOSTS: ${{ vars.STOREFRONT_HTML_EDGE_HOSTS }}
+        run: npx playwright test -c playwright.first-shop.config.ts 2>&1 | sed -uE 's/\?[^[:space:]]*=[^[:space:]]*/?…/g'

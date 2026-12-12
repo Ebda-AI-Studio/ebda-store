@@ -7,3 +7,27 @@
  * forwarded or intercepted email to take over the account.
  */
 export const PASSWORD_RESET_TTL_MINUTES = 15;
+
+/**
+ * How long the emailed sign-in code works, as the admin pages promise it. The identity service owns the behaviour
+ * (`LOGIN_CODE_TTL_MINUTES`, apps/accounts/src/login-code.ts); tests/unit/promised-link-times.test.ts fails when the two
+ * differ.
+ */
+export const SIGN_IN_CODE_TTL_MINUTES = 10;
+
+/** How long the identity service refuses after too many tries on the confirmation page (`CODE_GUESS`, apps/accounts/src/throttle.ts), pinned by the same test. */
+export const CODE_TRIES_WAIT_MINUTES = 15;
+
+/**
+ * How a promised time is said on screen: "{n} minutes" below 60 minutes, "{n} hours" from 60 on (whole hours, rounded
+ * down so a page never promises more than the link gives). The message picks the word and the plural form from
+ * `unit` and `n`; pages pass these two values, never a typed number.
+ */
+export function promisedTime(minutes: number): { unit: 'minutes' | 'hours'; n: number } {
+  return minutes < 60
+    ? { unit: 'minutes', n: minutes }
+    : { unit: 'hours', n: Math.floor(minutes / 60) };
+}
+
+/** How long the "confirm your email" link works, as every page says it (`OTP_TTL_MINUTES.email`, apps/accounts/src/otp.ts), pinned by the same test. */
+export const EMAIL_CONFIRM_LINK_TIME = promisedTime(24 * 60);

@@ -42,6 +42,12 @@ export function redirectTarget(host: string, pathname: string, search: string): 
 }
 
 /**
+ * Reserved names that are NOT announced any more (CRM-ERP-FORWARD-1, Ahmad 2026-12-08): the host forwards to the platform home with a
+ * TEMPORARY redirect (302). The names stay reserved (`studioHostPlan` / reserved slugs are untouched), so no shop can take them.
+ */
+const FORWARDED_TO_HOME: ReadonlySet<string> = new Set(['crm', 'erp']);
+
+/**
  * The branded studio response for a host nobody serves, or `null` when it is not a studio label. A label that
  * names a live product elsewhere (`whatsapp` → wa.ebda.app) is a 301 there, keeping the path and query; the target
  * host is FIXED (see `redirectTarget`), so a request path can never steer the redirect to another site.
@@ -52,9 +58,22 @@ export function studioHostResponse(
   queryLang: string | null,
   pathname = '/',
   search = ''
-): { response: NextResponse; plan: StudioHostPlan } | null {
+): {
+  response: NextResponse;
+  plan: StudioHostPlan | { status: 302; kind: 'forward'; host: string };
+} | null {
   const label = studioLabel(hostname);
   if (label === null) return null;
+  if (FORWARDED_TO_HOME.has(label)) {
+    const host = BRAND.domains.marketing;
+    return {
+      response: new NextResponse(null, {
+        status: 302,
+        headers: { Location: `https://${host}/`, 'Cache-Control': 'no-store' },
+      }),
+      plan: { status: 302, kind: 'forward', host },
+    };
+  }
   const plan = studioHostPlan(label);
   if (plan.kind === 'redirect') {
     const response = new NextResponse(null, {

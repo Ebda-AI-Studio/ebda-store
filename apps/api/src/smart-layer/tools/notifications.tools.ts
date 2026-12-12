@@ -146,6 +146,7 @@ const notificationSettings = change<Args>({
       ),
       rows,
       affectedCount: a.events.length,
+      items: { shown: restore.length, written: a.events.length },
       restore: { events: restore },
     };
   },

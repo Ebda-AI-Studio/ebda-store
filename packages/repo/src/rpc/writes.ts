@@ -112,6 +112,9 @@ export const DO_WRITABLE_MODELS: ReadonlySet<string> = new Set([
   'CatalogImportJob',
   'CatalogImportFile',
   'CatalogImportItem',
+  // Shopify cloner job + item rows (written by the import job inside the store's scope)
+  'ShopifyImportJob',
+  'ShopifyImportItem',
   'CiHintLog',
   'CiStoreGate',
   // the per-store audit trail (NEON-ZERO N-10d): appended by services/audit-sink.ts, which only ever `create`s
@@ -381,7 +384,8 @@ export const DO_PROCS: Record<string, Proc> = {
   },
   /**
    * The order link of a referral (Ruling NZ-FEAT-1): only a still-`clicked`, still-unlinked referral of this store becomes
-   * `converted` for `orderId`. Returns rows changed (0 = someone else linked it first).
+   * `converted` for `orderId`, and only while that order has no referral yet (a repeated link must not take a second click).
+   * Returns rows changed (0 = someone else linked it first).
    */
   affiliateReferralLink(sql, a) {
     const { id, storeId, orderId, convertedAt } = a as Record<string, unknown>;
@@ -392,8 +396,9 @@ export const DO_PROCS: Record<string, Proc> = {
       throw procErr('convertedAt');
     sql.run(
       `UPDATE affiliate_referrals SET order_id = ?, status = 'converted', converted_at = ?
-        WHERE id = ? AND store_id = ? AND status = 'clicked' AND order_id IS NULL`,
-      [orderId, convertedAt, id, storeId]
+        WHERE id = ? AND store_id = ? AND status = 'clicked' AND order_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM affiliate_referrals r WHERE r.store_id = ? AND r.order_id = ?)`,
+      [orderId, convertedAt, id, storeId, storeId, orderId]
     );
     return sql.all('SELECT changes() AS n', [])[0]?.n ?? 0;
   },

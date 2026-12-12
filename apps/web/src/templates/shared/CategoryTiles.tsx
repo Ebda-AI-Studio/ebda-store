@@ -2,6 +2,7 @@
 import Image from 'next/image';
 import Link from '../../components/StoreLink';
 import { useStore } from '../../contexts/StoreContext';
+import { useImageShapes } from './image-shapes';
 import { SectionHeading } from './SectionHeading';
 import { pickLocalizedName } from './display-helpers';
 import type { CategoryStripProps } from '../types';
@@ -70,6 +71,8 @@ export function CategoryTiles({
   aisles?: readonly string[];
 }) {
   const { store } = useStore();
+  // Page settings > Image shapes > Category photos.
+  const photoShape = useImageShapes().category;
   if (!categories || categories.length === 0)
     return <StarterSlot section="categories" pack={pack} />;
   const overlay = captionPosition === 'overlay';
@@ -120,7 +123,7 @@ export function CategoryTiles({
                     className="group flex min-h-11 flex-col gap-2 rounded-[var(--radius)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     <span
-                      className="relative block aspect-square w-full overflow-hidden rounded-[var(--radius)] bg-card"
+                      className={`relative block ${photoShape || 'aspect-square'} w-full overflow-hidden rounded-[var(--radius)] bg-card`}
                       data-part="tile"
                       data-aisle={wash ? index % (aisles?.length ?? 1) : undefined}
                       style={wash ? { backgroundColor: wash } : undefined}
@@ -145,12 +148,12 @@ export function CategoryTiles({
                       )}
                       {overlay && c.image && (
                         <span className="absolute inset-x-0 bottom-0 bg-background px-3 py-2 text-sm font-medium leading-snug text-foreground">
-                          {name}
+                          <span className="line-clamp-2 text-balance pb-[0.15em]">{name}</span>
                         </span>
                       )}
                     </span>
                     {!overlay && c.image && (
-                      <span className="line-clamp-2 text-sm font-medium leading-snug text-foreground">
+                      <span className="line-clamp-2 min-h-[calc(2lh+0.15em)] text-balance pb-[0.15em] text-sm font-medium leading-snug text-foreground">
                         {name}
                       </span>
                     )}

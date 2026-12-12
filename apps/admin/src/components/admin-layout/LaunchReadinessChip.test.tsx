@@ -77,6 +77,7 @@ describe('<LaunchReadinessChip>', () => {
     expect(chip.textContent).toBe('stepsLabel {"done":1,"total":6}');
     expect(chip.querySelector('svg')).toBeNull();
     expect(chip.className).toContain('border');
+    expect(chip.className).toContain('max-sm:hidden'); // the phone bar keeps its room for the title (browser test)
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(screen.queryByText(/dismiss|hide/i)).toBeNull();
   });

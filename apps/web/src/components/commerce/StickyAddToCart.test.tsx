@@ -65,15 +65,21 @@ describe('StickyAddToCart', () => {
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockReturnValue({ height: 103 } as DOMRect);
     try {
-      render(<Harness />);
+      const { unmount } = render(<Harness />);
       expect(ioOptions?.rootMargin).toBe('0px 0px -103px 0px');
-      // fully inside the reachable area, so a half-covered button still gets the bar
-      expect(ioOptions?.threshold).toBe(1);
+      // inside the reachable area but for a rounding error (Chrome: 0.9999993), so a half-covered button still gets the bar
+      expect(ioOptions?.threshold).toBe(0.99);
+      // a header that sticks covers the top the same way
+      unmount();
+      document.documentElement.style.setProperty('--header-h', '92px');
+      render(<Harness />);
+      expect(ioOptions?.rootMargin).toBe('-92px 0px -103px 0px');
       // the button sits in the covered band: the observer reports it outside the shrunken root
       act(() => ioCallback([{ isIntersecting: false, boundingClientRect: { top: 780 } }]));
       expect(screen.getByTestId('sticky-atc')).toBeTruthy();
     } finally {
       rect.mockRestore();
+      document.documentElement.style.removeProperty('--header-h');
     }
   });
 

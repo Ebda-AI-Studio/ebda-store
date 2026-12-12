@@ -21,7 +21,7 @@ import { AppError } from '../../middleware/error-handler';
 import { auditLog } from '../../middleware/security';
 import logger from '../../lib/logger';
 import { getEntitlements } from '../plan-entitlements';
-import { bustStoreCaches } from '../store.service';
+import { bustStoreCaches, bustStoreCachesById } from '../store.service';
 import { featureService } from '../feature.service';
 import {
   FREE_PLAN_CODE,
@@ -47,7 +47,7 @@ import { StorageService } from '../storage.service';
 import { runBillingEffects } from './billing-notify';
 import { getEntityStoreId, lookupStore } from '../../lib/definer';
 import { withSavepoint } from '../../lib/savepoint';
-import { loadPayablePlan } from './subscription-billing.service';
+import { cancellationAfterRejection, loadPayablePlan } from './subscription-billing.service';
 import { instapayHandle, instapayMobile, instapayPayees, instapayQrUrl } from './manual-config';
 import { sendAlert } from '../alerts.service';
 import {
@@ -59,6 +59,13 @@ import {
 import { platformFamilyOnD1 } from '../platform/cutover';
 import { cfBindings } from '../../cf/bindings';
 import { updateOpenClaim } from './claim-cas';
+import {
+  cancellationStays,
+  manualPaymentKey,
+  pauseDateAfterRejection,
+  receiptHolds,
+  receiptReview,
+} from './receipt-hold';
 import { billingParentOf, childCoverage, isBillableStore, sortOwnerStores } from './billing-parent';
 import { goLiveVerdict } from './go-live-verdict';
 import {
@@ -149,6 +156,35 @@ export async function restoreFromBilling(
   return true;
 }
 
+/**
+ * Take back an `unpaid` pause THIS run just made (a receipt arrived while it ran): the store and the child stores that went
+ * down with it. No "your store is back" notice: the merchant was never told it paused.
+ */
+export async function undoUnpaidPause(storeId: string): Promise<void> {
+  const store = await withStore(storeId, tx =>
+    tx.store.findUnique({ where: { id: storeId }, select: { ownerId: true } })
+  );
+  const owned = store?.ownerId ? await ownerStores(store.ownerId) : [];
+  const children = billingParentOf(owned) === storeId ? owned.slice(1) : [];
+  for (const id of [storeId, ...children.map(c => c.id)]) {
+    const { count } = await withStore(id, tx =>
+      storeUpdateMany(tx, {
+        where: { id, status: 'suspended', billingSuspendedReason: 'unpaid' },
+        data: { status: 'active', billingSuspendedReason: null, billingSuspendedAt: null },
+      })
+    );
+    if (count === 0) continue;
+    await afterStatusChange(id);
+    await auditLog({
+      action: 'billing.store_restored',
+      resourceType: 'store',
+      resourceId: id,
+      storeId: id,
+      details: { reason: 'receipt_waiting' },
+    });
+  }
+}
+
 async function afterStatusChange(storeId: string): Promise<void> {
   const store = await withStore(storeId, tx =>
     tx.store.findUnique({
@@ -162,6 +198,22 @@ async function afterStatusChange(storeId: string): Promise<void> {
   await featureService.invalidateCache(storeId).catch(() => undefined);
   // ...and Ebda Chat's spend gate (STORE-STANDING-1, #839). The write observer sends it too; same job, it re-reads the standing.
   await notifyStandingChanged(storeId);
+}
+
+/**
+ * After a committed write of `stores.plan`: the feature map, then the public store answers that list it (Ruling
+ * RESOLVE-SWR-2). Never throws: the payment or plan is already recorded, so a failed clear is tried twice and logged.
+ */
+async function afterPlanChange(storeId: string): Promise<void> {
+  await featureService.invalidateCache(storeId).catch(() => undefined);
+  await bustStoreCachesById(storeId)
+    .catch(() => bustStoreCachesById(storeId))
+    .catch(err =>
+      logger.error(
+        { err, storeId },
+        '[billing] plan changed, but the store caches could not be cleared (2 tries)'
+      )
+    );
 }
 
 // ─────────────────────────── store allowance ──────────────────────────────
@@ -307,7 +359,7 @@ export async function syncChildSubscriptions(ownerId: string, now: Date = new Da
         return r;
       });
       if (count > 0) {
-        await featureService.invalidateCache(child.id).catch(() => undefined);
+        await afterPlanChange(child.id);
         logger.info({ childId: child.id }, '[billing] child plan lapsed with its parent');
       }
     }
@@ -356,7 +408,7 @@ export async function syncChildSubscriptions(ownerId: string, now: Date = new Da
       return r;
     });
     if (count > 0) {
-      await featureService.invalidateCache(child.id).catch(() => undefined);
+      await afterPlanChange(child.id);
       logger.info({ childId: child.id, planCode: parent.planCode }, '[billing] child plan synced');
     }
   }
@@ -598,6 +650,7 @@ export async function chooseInstapayPlan(args: {
             }
           : { billingInterval: args.interval, pendingBillingInterval: null }),
         cancelAtPeriodEnd: false,
+        cancelRequestedAt: null, // also on an ended plan: choosing one is their last word now
       },
     });
   });
@@ -668,11 +721,29 @@ export async function paymentNotDueYet(
   );
 }
 
+/** When the payment of a live subscription is (or was) due; null = canceled or granted, nothing is due. */
+function paymentDueAt(sub: {
+  status: string;
+  trialEndsAt: Date | null;
+  currentPeriodEnd: Date | null;
+}): Date | null {
+  if (sub.status === 'trialing') return sub.trialEndsAt ?? sub.currentPeriodEnd;
+  return sub.status === 'active' || sub.status === 'past_due' ? sub.currentPeriodEnd : null;
+}
+
+/**
+ * Ruling RECEIPT-PERIOD-START-1: the most waiting days a merchant pays for. A longer wait is our own slowness and costs the
+ * merchant nothing; it also keeps every new period (a month or more) from being over at the approval.
+ */
+const MAX_PAID_WAITING_DAYS = 7;
+
 /**
  * Where a manually paid period starts (audit M2): never before the time the store
  * already has. Paying early (reminders start 7 days ahead) starts at the current period
  * end; paying during the trial starts at the trial end; paying late, or from canceled,
- * starts now. Pure: unit-tested and mutation-checked.
+ * starts now. Ruling RECEIPT-PERIOD-START-1: `stayedOpen` (`receiptWaitedOpen`) = the store was open while the receipt
+ * waited, so a late period starts at the old due date and the waiting days are paid days, at most MAX_PAID_WAITING_DAYS of them.
+ * Pure: unit-tested and mutation-checked.
  */
 export function manualPeriodFor(
   sub: {
@@ -682,10 +753,15 @@ export function manualPeriodFor(
     billingAnchorDay?: number | null;
   } | null,
   interval: BillingInterval,
-  now: Date
+  now: Date,
+  stayedOpen = false
 ): { periodStart: Date; periodEnd: Date } {
   let start = now;
-  if (sub?.status === 'trialing' && sub.trialEndsAt && sub.trialEndsAt > now) {
+  const dueAt = sub && paymentDueAt(sub);
+  if (stayedOpen && dueAt && dueAt <= now) {
+    const earliest = addDays(now, -MAX_PAID_WAITING_DAYS);
+    start = dueAt > earliest ? dueAt : earliest;
+  } else if (sub?.status === 'trialing' && sub.trialEndsAt && sub.trialEndsAt > now) {
     start = sub.trialEndsAt;
   } else if (
     (sub?.status === 'active' || sub?.status === 'past_due') &&
@@ -716,10 +792,30 @@ export async function suggestManualPeriod(
   interval: BillingInterval,
   now: Date = new Date()
 ) {
-  const sub = await withStore(storeId, tx =>
-    tx.storeSubscription.findUnique({ where: { storeId } })
+  return withStore(storeId, async tx =>
+    manualPeriodFor(
+      await tx.storeSubscription.findUnique({ where: { storeId } }),
+      interval,
+      now,
+      await receiptWaitedOpen(tx, storeId)
+    )
   );
-  return manualPeriodFor(sub, interval, now);
+}
+
+const isOpen = (s: { status: string; billingSuspendedReason: string | null } | null) =>
+  s?.status === 'active' && !s.billingSuspendedReason;
+
+/** RECEIPT-PERIOD-START-1: a plan payment of this store waits for our review and the store is open, not paused. */
+async function receiptWaitedOpen(tx: Tx, storeId: string): Promise<boolean> {
+  const store = await tx.store.findUnique({
+    where: { id: storeId },
+    select: { status: true, billingSuspendedReason: true },
+  });
+  if (!isOpen(store)) return false;
+  const waiting = await tx.manualPaymentClaim.count({
+    where: { storeId, status: 'pending', NOT: { planCode: { startsWith: 'addon:' } } },
+  });
+  return waiting > 0;
 }
 
 // ───────────────────────────── claims ─────────────────────────────────────
@@ -989,17 +1085,30 @@ export async function listClaimsForAdmin(status: 'pending' | 'confirmed' | 'reje
       }),
       prisma.storeSubscription.findMany({ where: { storeId: { in: ids } } }),
     ]);
+    const stayedOpen = (c: ClaimRow) =>
+      c.status === 'pending' && !c.planCode.startsWith('addon:') && isOpen(c.store);
+    // What our answer does to an overdue open store; read once per store, only for the stores it matters to.
+    const holds = new Map<string, 'keeps_open' | 'no_more_time'>();
+    for (const sub of subs) {
+      const dueAt = paymentDueAt(sub);
+      if (!dueAt || dueAt > now || !claims.some(c => c.storeId === sub.storeId && stayedOpen(c)))
+        continue;
+      const review = await receiptReview(sub.storeId, dueAt);
+      if (receiptHolds(sub, review)) holds.set(sub.storeId, 'keeps_open');
+      else if (review.rejected?.last) holds.set(sub.storeId, 'no_more_time');
+    }
     return claims.map(c => {
       const r = receipts.find(x => x.claimId === c.id);
       const sub = subs.find(x => x.storeId === c.storeId) ?? null;
       const interval: BillingInterval = isInterval(c.billingInterval)
         ? c.billingInterval
         : 'monthly';
-      const period = manualPeriodFor(sub, interval, now);
+      const period = manualPeriodFor(sub, interval, now, stayedOpen(c));
       return {
         claim: c,
         receipt: r ? toReceiptView(r) : null,
         period,
+        receiptHold: stayedOpen(c) ? (holds.get(c.storeId) ?? null) : null,
         subStatus: sub?.status ?? null,
       };
     });
@@ -1038,7 +1147,7 @@ export async function listClaimsForAdmin(status: 'pending' | 'confirmed' | 'reje
   return parts
     .flatMap(p => p.value)
     .sort((a, b) => a.claim.createdAt.getTime() - b.claim.createdAt.getTime())
-    .map(({ claim: c, receipt, period, subStatus }) => ({
+    .map(({ claim: c, receipt, period, subStatus, receiptHold }) => ({
       id: c.id,
       storeId: c.storeId,
       storeName: c.store.name,
@@ -1058,6 +1167,8 @@ export async function listClaimsForAdmin(status: 'pending' | 'confirmed' | 'reje
       reviewNote: c.reviewNote,
       createdAt: c.createdAt,
       receipt,
+      /** Overdue and open: this receipt keeps the store open until we answer, or (after two rejections) no longer does. */
+      receiptHold,
       /** The period an approval would record (audit M2: never burns paid days). */
       suggestedPeriodStart: period.periodStart,
       suggestedPeriodEnd: period.periodEnd,
@@ -1077,7 +1188,7 @@ async function rejectClaimInner(args: {
   const note = args.note.trim();
   if (note.length < 3)
     throw new AppError(400, 'REASON_REQUIRED', 'Write why the payment is rejected');
-  await withStore(args.storeId, async tx => {
+  const isPlan = await withStore(args.storeId, async tx => {
     const claim = await tx.manualPaymentClaim.findFirst({
       where: { id: args.claimId, storeId: args.storeId, status: 'pending' },
     });
@@ -1116,8 +1227,19 @@ async function rejectClaimInner(args: {
         args.actorId
       );
     }
+    return !claim.planCode.startsWith('addon:');
   });
-  await runBillingEffects([{ kind: 'payment_rejected', storeId: args.storeId, note }]);
+  const planEnds = isPlan ? await cancellationAfterRejection(args.storeId) : null;
+  const time = isPlan && !planEnds ? await pauseDateAfterRejection(args.storeId) : null;
+  await runBillingEffects([
+    {
+      kind: 'payment_rejected',
+      storeId: args.storeId,
+      note,
+      ...time,
+      ...(planEnds ? { planEnds } : {}),
+    },
+  ]);
 }
 
 // ─────────────────────────── manual payment ───────────────────────────────
@@ -1161,14 +1283,60 @@ export type ManualPaymentResult = {
   periodEnd?: Date;
   /** @internal receipts approved by this payment; consumed (and stripped) by recordManualPayment */
   approvedReceiptIds?: string[];
+  /** @internal what became of the merchant's cancellation, for their message; stripped like the one above */
+  cancellation?: 'stays' | 'removed';
+  /** @internal a repeated approval opened the plan again (`reopenPaidPlan`); stripped too */
+  reopened?: boolean;
 };
+
+/**
+ * A repeated approval of a payment we already recorded: if the plan was closed inside the very period that payment bought, and
+ * no money went back, the plan runs again for that same period (no new days). Once it runs there is nothing to repair.
+ */
+async function reopenPaidPlan(
+  tx: Tx,
+  paid: {
+    id: string;
+    storeId: string;
+    type: string;
+    status: string;
+    planCode: string | null;
+    billingInterval: string | null;
+    forPeriodEnd: Date | null;
+    createdAt: Date;
+  },
+  now: Date
+): Promise<boolean> {
+  const { storeId, forPeriodEnd, planCode } = paid;
+  if (paid.type !== 'manual_payment' || paid.status !== 'succeeded') return false;
+  if (!planCode || !forPeriodEnd || forPeriodEnd <= now) return false;
+  const closed = { storeId, status: 'canceled' as const, currentPeriodEnd: forPeriodEnd };
+  const sub = await tx.storeSubscription.findFirst({ where: closed });
+  if (!sub) return false;
+  const refund = await tx.billingEvent.findFirst({
+    where: { storeId, relatedEventId: paid.id, type: 'refund', status: 'succeeded' },
+    select: { id: true },
+  });
+  if (refund) return false;
+  const claim = await tx.manualPaymentClaim.findFirst({
+    where: { storeId, billingEventId: paid.id },
+    select: { createdAt: true },
+  });
+  const { count } = await tx.storeSubscription.updateMany({
+    where: closed,
+    data: {
+      planCode,
+      status: 'active',
+      ...(paid.billingInterval ? { billingInterval: paid.billingInterval } : {}),
+      billingAnchorDay: (sub.currentPeriodStart ?? forPeriodEnd).getUTCDate(),
+      cancelAtPeriodEnd: cancellationStays(sub, claim?.createdAt ?? paid.createdAt),
+    },
+  });
+  return count > 0;
+}
 
 /** An explicit manual period longer than this many intervals is refused outright (a typo or abuse, not a prepay). */
 const MAX_MANUAL_PERIOD_INTERVALS = 120;
-
-/** The idempotency key of a manual payment: one per (method, payer reference). */
-export const manualPaymentKey = (method: ManualMethod, reference: string) =>
-  `manual:${method}:${(method === 'instapay' ? (normalizeInstapayReference(reference) ?? reference) : reference).trim().toLowerCase()}`;
 
 /**
  * Super-admin "Record manual payment & activate". ONE store-scoped transaction:
@@ -1302,14 +1470,17 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       // D1: the ledger row is committed BEFORE the Postgres half, so a replay may be the retry of a request whose
       // Postgres half failed. Repeat it (idempotent) while the subscription is still on this payment's plan, never
       // after the store moved on (a stale replay must not drag stores.plan back).
-      if (await onD1()) {
+      const reopened = existing.planCode === plan.code && (await reopenPaidPlan(tx, existing, now));
+      if (reopened) {
+        await pgHalf(tx, existing.id);
+      } else if (await onD1()) {
         const current = await tx.storeSubscription.findUnique({
           where: { storeId: input.storeId },
         });
         if (current?.planCode === plan.code && current.status === 'active')
           await pgHalf(tx, existing.id);
       }
-      return { duplicate: true, billingEventId: existing.id } as ManualPaymentResult;
+      return { duplicate: true, billingEventId: existing.id, reopened } as ManualPaymentResult;
     }
     // Ruling BILLING-AMOUNT-GUARD-1 - AFTER the replay check above, so a retry of an already recorded payment returns
     // `duplicate` even when the price has moved since. The expected amount is what the merchant was told and the receipt
@@ -1328,13 +1499,14 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
               },
             }),
       },
-      select: { amountMinor: true, billingInterval: true },
+      select: { amountMinor: true, billingInterval: true, createdAt: true },
     });
     // Ruling BILLING-AMOUNT-GUARD-1 + PERIOD-INTERVALS-1. Row lock first: a free-month grant (grants.service) moves
     // currentPeriodEnd under the same lock, so the period computed below is never from a read a grant is about to change.
     await lockSubscription(tx, input.storeId);
     const sub = await tx.storeSubscription.findUnique({ where: { storeId: input.storeId } });
-    const rule = manualPeriodFor(sub, input.interval, now);
+    const stayedOpen = await receiptWaitedOpen(tx, input.storeId);
+    const rule = manualPeriodFor(sub, input.interval, now, stayedOpen);
     const { periodStart, periodEnd } = explicit
       ? { periodStart: input.periodStart!, periodEnd: input.periodEnd! }
       : rule;
@@ -1407,7 +1579,11 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       paidAt: input.paidAt.toISOString(),
       periodStart: periodStart.toISOString(),
       periodEnd: periodEnd.toISOString(),
-      periodRule: explicit ? 'operator_override' : 'max(now, current_end)',
+      periodRule: explicit
+        ? 'operator_override'
+        : stayedOpen
+          ? `max(current_end, now - ${MAX_PAID_WAITING_DAYS} days) (receipt waited, store open)`
+          : 'max(now, current_end)',
       previousPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,
       previousStatus: sub?.status ?? null,
       recordedBy: input.actorId,
@@ -1434,7 +1610,9 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       trialEndsAt: null,
       pendingPlanCode: null,
       pendingBillingInterval: null, // the paid interval is now the current one (BILLING-INTERVAL-PENDING-1)
-      cancelAtPeriodEnd: false,
+      // RECEIPT-THEN-CANCEL-1: receipt first, cancel second = the paid period runs, then the plan ends. Cancel first, or a
+      // payment recorded by hand without a receipt = the plan goes on, as before.
+      cancelAtPeriodEnd: cancellationStays(sub, claim?.createdAt),
       dunningAttempts: 0,
       nextRetryAt: null,
       billingMethod,
@@ -1465,6 +1643,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
         raw: ledgerRaw,
         anchorDay: data.billingAnchorDay,
         billingMethod,
+        cancelAtPeriodEnd: data.cancelAtPeriodEnd,
         expectedSubUpdatedAt: sub?.updatedAt ?? null,
         now,
       });
@@ -1551,13 +1730,19 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       periodStart,
       periodEnd,
       approvedReceiptIds,
+      cancellation: data.cancelAtPeriodEnd
+        ? ('stays' as const)
+        : sub?.cancelAtPeriodEnd
+          ? ('removed' as const)
+          : undefined,
     };
   });
 
+  // Also for a replay: it may just have written the plan that the first try could not (the heal above).
+  await afterPlanChange(input.storeId);
   if (!result.duplicate) {
     // the approved receipts' screenshots are deleted now that the approval has committed (M-003; a miss is retried weekly)
     await InstapayReceiptService.deleteImages(input.storeId, result.approvedReceiptIds ?? []);
-    await featureService.invalidateCache(input.storeId).catch(() => undefined);
     await reconcileStoreAccess(input.storeId);
     await runBillingEffects([
       {
@@ -1566,11 +1751,19 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
         planCode: plan.code,
         periodEnd: result.periodEnd!,
         billingEventId: result.billingEventId,
+        ...(result.cancellation ? { cancellation: result.cancellation } : {}),
       },
       { kind: 'subscription_paid', storeId: input.storeId, billingEventId: result.billingEventId },
     ]);
   }
-  const { approvedReceiptIds: _internal, ...publicResult } = result;
+  // Caches and store access follow the plan; the merchant already got the message that the payment arrived.
+  if (result.reopened) await runBillingEffects([{ kind: 'plan_changed', storeId: input.storeId }]);
+  const {
+    approvedReceiptIds: _internal,
+    cancellation: _told,
+    reopened: _reopened,
+    ...publicResult
+  } = result;
   return publicResult;
 }
 

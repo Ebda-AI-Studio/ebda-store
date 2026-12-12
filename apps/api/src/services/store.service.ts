@@ -39,6 +39,7 @@ import {
   ownerStores,
   storeCreateOnDo,
 } from '../lib/store-create-do';
+import { newStoreSettings } from '../lib/new-store-settings';
 import { assertMediaOriginOrUnchanged } from '../lib/media-url-guard';
 import { config as appConfig } from '../config';
 import { archiveFiscalRecords, assertNoMoneyInFlight } from './store-closure.service';
@@ -55,6 +56,7 @@ import {
   NEW_STORE_LAYOUT_SETTINGS,
   getLook,
   LOOK_OWNED_THEME_KEYS,
+  clientSettingsPatch,
   stripServerOwnedSettings,
   isRetiredTemplate,
   normalizeLegacyTemplate,
@@ -96,6 +98,7 @@ import {
 import { sortOwnerStores } from './billing/billing-parent';
 import { NEW_STORE_LEGACY_PLAN, syncSubscriptionFromLegacyPlan } from './plan-sync';
 import { startSignupTrial } from './billing/trial';
+import { guardStatusChange } from './store-opening';
 import {
   claimOwnerTrial,
   ownerEmailOf,
@@ -592,13 +595,15 @@ export class StoreService {
    * path does.
    */
   static async setStatus(storeId: string, status: StoreStatus) {
+    const change = await guardStatusChange(storeId, status);
     const store = await updateStoreThrough(storeId, tx =>
       tx.store.update({
         where: { id: storeId },
-        data: { status },
+        data: { status: change.status },
       })
     );
     await bustStoreCaches(store.id, store.slug, store.domain);
+    await change.written();
     return store;
   }
 
@@ -606,7 +611,9 @@ export class StoreService {
     // Inside the store's own scope: the payload names the owner, whose `users` row is visible from
     // there (owner of the current store) and from nowhere else under strict RLS.
     // `includeAcquisition` (super-admin only, set by the route): how the owner found Ebda
-    // (utm / fbclid / landing). Never part of a merchant's own view of their store.
+    // (utm / fbclid / landing). Never part of a merchant's own view of their store. Not asked on a Durable Object store: the
+    // identity service has no such field, so the super admin sees none there (as before, when it came back empty).
+    const acquisition = opts.includeAcquisition === true && !(await storeWritesToDo(storeId));
     const store = await withStore(storeId, tx =>
       tx.store.findUnique({
         where: { id: storeId },
@@ -617,7 +624,9 @@ export class StoreService {
               email: true,
               firstName: true,
               lastName: true,
-              ...(opts.includeAcquisition ? { acquisition: true } : {}),
+              // the dashboard says so while the owner cannot be mailed about orders
+              emailVerified: true,
+              ...(acquisition ? { acquisition: true } : {}),
             },
           },
         },
@@ -799,7 +808,8 @@ export class StoreService {
         slug,
         domain: data.domain ?? null,
         ownerId,
-        status: merchantCreate ? 'inactive' : 'active',
+        // Closed for everyone: opening goes through store-opening.ts (DELIVERY-PRICE-BEFORE-OPEN-1).
+        status: 'inactive',
         plan,
         settings: newSettings as Record<string, unknown>,
         theme: newTheme,
@@ -835,13 +845,12 @@ export class StoreService {
           // Same fresh-store default as provisioning: no trust strip until the
           // merchant writes items (empty `items` = merchant-owned, hidden).
           layoutSettings: NEW_STORE_LAYOUT_SETTINGS,
-          ...(merchantCreate
-            ? {
-                status: 'inactive' as const,
-                plan: merchantPlan!,
-              }
-            : {}),
-          settings: newSettings,
+          // Closed for everyone: opening goes through store-opening.ts (DELIVERY-PRICE-BEFORE-OPEN-1).
+          status: 'inactive' as const,
+          ...(merchantCreate ? { plan: merchantPlan! } : {}),
+          settings: newStoreSettings(
+            newSettings as Record<string, unknown>
+          ) as Prisma.InputJsonObject,
           // 2026-07-12 design structural batch: new stores get the card-frame dedup
           // ON by default (Ahmad-approved for NEW
           // stores only — every existing store keeps these flags undefined/false
@@ -940,18 +949,19 @@ export class StoreService {
         ? (data.settings as Record<string, unknown>)
         : undefined;
     const onDo = incoming ? await storeWritesToDo(storeId) : false;
-    const atomicPatch = incoming && !onDo ? stripServerOwnedSettings(incoming) : undefined;
+    const settingsSet = incoming ? clientSettingsPatch(store.settings, incoming) : undefined;
+    const atomicPatch = onDo ? undefined : settingsSet;
 
     const updatedStore = await updateStoreThrough(storeId, async tx => {
       const mergedSettings = incoming && !onDo ? undefined : data.settings; // an incoming object is written by the atomic path
       const write = (args: Parameters<typeof tx.store.update>[0]) => {
-        if (!incoming || !onDo) return tx.store.update(args);
+        if (!settingsSet || !onDo) return tx.store.update(args);
         // BE:F-2: a DO store merges ONLY the sent keys inside the DO (StoreDO `patchSettings`), never a read-merge-write here.
         const fields: Record<string, unknown> = { ...(args.data as Record<string, unknown>) };
         delete fields.settings;
         return storePatchOnDo(
           storeId,
-          { fields, json: { settings: { set: stripServerOwnedSettings(incoming) } } },
+          { fields, json: { settings: { set: settingsSet } } },
           { include: { owner: true } }
         );
       };
@@ -2015,7 +2025,7 @@ export class StoreService {
       if (parts.social) json.socialLinks = { set: parts.social.set, remove: parts.social.remove };
       if (parts.settings && typeof parts.settings === 'object' && !Array.isArray(parts.settings))
         json.settings = {
-          set: stripServerOwnedSettings(parts.settings as Record<string, unknown>),
+          set: clientSettingsPatch(before.settings, parts.settings as Record<string, unknown>),
         };
       if (contactPatch)
         json.settings = { ...(json.settings ?? {}), merge: { contact: contactPatch } };

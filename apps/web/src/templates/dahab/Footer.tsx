@@ -22,17 +22,14 @@ import {
   resolveFooterBranches,
   resolveFooterSections,
 } from '../shared/display-helpers';
-import { getSocialLinks, SocialGlyph } from '../shared/icons';
+import { SocialGlyph } from '../shared/icons';
+import { resolveFooterContactView } from '../shared/footer-contacts';
 import { DAHAB_CONTAINER, cx } from './ui';
 import { ResponsiveImg } from '../../components/ResponsiveImg';
 
 const LINK =
   'inline-flex min-h-11 min-w-11 items-center justify-center text-sm text-foreground/70 transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm';
 const HEAD = 'font-display mb-4 text-lg text-foreground rtl:text-xl';
-
-export function DahabPaymentMarks({ className }: { className?: string }) {
-  return <AcceptedPaymentBadges variant="dahab" className={className} />;
-}
 
 export default function DahabFooter({
   branding,
@@ -60,7 +57,11 @@ export default function DahabFooter({
   const address = isRtl && contact.addressAr ? contact.addressAr : contact.address;
   const addressHref = resolveAddressHref(address, contact.addressUrl, contact.addressLink);
   const sections = resolveFooterSections(footerLinks, isRtl);
-  const socialLinks = getSocialLinks(socials, contact, theme?.socialOrder);
+  const view = resolveFooterContactView({ contact, socials, theme, phone });
+  const socialLinks = view.socialLinks;
+  const showPhone = !!phone && view.phone;
+  const showWhatsapp = !!contact.whatsapp && view.whatsappLine;
+  const showEmail = !!contact.email && view.email;
   const branches = resolveFooterBranches(locations, theme, isRtl);
 
   return (
@@ -149,23 +150,24 @@ export default function DahabFooter({
             </div>
           )}
 
-          {(contact.email || phone || address || contact.whatsapp) && (
-            <div>
+          {(showEmail || showPhone || address || showWhatsapp) && (
+            // The full width on a phone: half of it is less than "WhatsApp" and a full number, which widened the whole page.
+            <div className="col-span-2 min-w-0 sm:col-span-1">
               <h2 className={HEAD}>{t('Visit and contact', 'زورونا وتواصلوا')}</h2>
               <ul className="space-y-1 text-sm">
-                {phone && (
+                {showPhone && (
                   <li>
                     <a href={`tel:${contact.phone}`} dir="ltr" className={LINK}>
                       {phone}
                     </a>
                   </li>
                 )}
-                {contact.whatsapp && (
+                {showWhatsapp && (
                   <li>
                     <FooterWhatsApp whatsapp={contact.whatsapp} className={LINK} />
                   </li>
                 )}
-                {contact.email && (
+                {showEmail && (
                   <li>
                     <a href={`mailto:${contact.email}`} className={cx(LINK, 'break-all')}>
                       {contact.email}
@@ -226,7 +228,7 @@ export default function DahabFooter({
             'flex flex-col gap-5 py-6 md:flex-row md:items-center md:justify-between'
           )}
         >
-          <DahabPaymentMarks />
+          <AcceptedPaymentBadges variant="footer" />
           {/* Legal row (S-01): privacy · terms · returns · ©, from resolveBottomBar.
               Dahab's bar already has its hairline above. */}
           <FooterLegalRow
@@ -236,7 +238,7 @@ export default function DahabFooter({
             isRtl={isRtl}
             urlPrefix={urlPrefix}
             hairline={false}
-            className="text-xs text-foreground/70"
+            className="text-xs text-foreground/70 md:ms-auto"
           />
         </div>
         <div className={DAHAB_CONTAINER}>

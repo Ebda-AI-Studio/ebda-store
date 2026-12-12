@@ -1,6 +1,11 @@
 import { escapeHtml, emailMoney } from './_util';
 import type { OrderRefundEmailData } from '../email.service';
 
+const toWallet = (d: OrderRefundEmailData) => Math.min(d.walletAmount ?? 0, d.refundAmount);
+const outside = (d: OrderRefundEmailData) => d.refundAmount - toWallet(d);
+/** the provider is named only when money really went through it */
+const viaProvider = (d: OrderRefundEmailData) => !d.paidByShop && outside(d) > 0;
+
 export const orderRefundedTemplate = {
   subject: {
     en: (d: OrderRefundEmailData) => `Refund Requested — Order #${d.orderNumber}`,
@@ -12,10 +17,21 @@ export const orderRefundedTemplate = {
     <p>Hi ${escapeHtml(d.customerName)},</p>
     <p>
       A refund of <strong>${emailMoney(d.refundAmount, d.currency, 'en')}</strong>
-      for order <strong>#${escapeHtml(d.orderNumber)}</strong> has been submitted to the
+      for order <strong>#${escapeHtml(d.orderNumber)}</strong> has been ${
+        viaProvider(d)
+          ? `submitted to the
       payment provider. The amount will appear on your original payment method within
-      5–10 business days, depending on the provider and your bank.
+      5–10 business days, depending on the provider and your bank.`
+          : 'recorded by the store.'
+      }
     </p>
+    ${
+      toWallet(d) > 0
+        ? `<p>${emailMoney(toWallet(d), d.currency, 'en')} of it went to your wallet in this store${
+            outside(d) > 0 ? ` and ${emailMoney(outside(d), d.currency, 'en')} outside it` : ''
+          }.</p>`
+        : ''
+    }
 
     ${
       d.reason
@@ -44,9 +60,20 @@ export const orderRefundedTemplate = {
     <p>أهلاً ${escapeHtml(d.customerName)}،</p>
     <p>
       رجعنالك <strong>${emailMoney(d.refundAmount, d.currency, 'ar')}</strong>
-      للطلب رقم <strong>${escapeHtml(d.orderNumber)}</strong>. المبلغ هيظهر في طريقة الدفع
-      الأصلية خلال 5–10 أيام عمل حسب بنكك.
+      للطلب رقم <strong>${escapeHtml(d.orderNumber)}</strong>.${
+        viaProvider(d)
+          ? ` المبلغ هيظهر في طريقة الدفع
+      الأصلية خلال 5–10 أيام عمل حسب بنكك.`
+          : ''
+      }
     </p>
+    ${
+      toWallet(d) > 0
+        ? `<p>منهم ${emailMoney(toWallet(d), d.currency, 'ar')} رجعوا لمحفظتك في المتجر${
+            outside(d) > 0 ? `، و${emailMoney(outside(d), d.currency, 'ar')} برّه المحفظة` : ''
+          }.</p>`
+        : ''
+    }
 
     ${
       d.reason

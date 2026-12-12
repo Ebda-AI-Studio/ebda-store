@@ -4,13 +4,14 @@ import { SiteLink } from './SiteLink';
 import { CookieSettingsButton } from './CookieSettingsButton';
 import { COPYRIGHT_YEAR } from '../lib/copyright-year';
 import { footerExploreColumns } from '../lib/footer-explore';
-import type { Locale, PageSlug } from '../lib/site';
+import { questionUrl } from '../lib/setup-help';
+import { absoluteUrl, pagePath, type Locale, type PageSlug } from '../lib/site';
 
 /**
  * The ONE footer, identical on every marketing page and on help, docs and status: the brand column and six link
  * columns (Products, Compare, A store for, Resources, Studio, Legal), drawn from the brand module's `siteFooter` (which the support sites
- * render through `siteFooterHtml`; tests/unit/studio-nav-footer.test.ts keeps them equal). `page` is accepted for the
- * existing call sites and changes nothing: the footer no longer varies by product.
+ * render through `siteFooterHtml`; tests/unit/studio-nav-footer.test.ts keeps them equal). `page` only names the
+ * page in the ready WhatsApp message: the footer does not vary by product.
  */
 /** A social icon (shared paths from the brand module, so docs/help/status draw the same one). */
 function SocialIcon({ id }: { id: string }) {
@@ -35,8 +36,29 @@ function SocialIcon({ id }: { id: string }) {
   );
 }
 
-export function Footer({ locale }: { locale: Locale; page?: PageSlug }) {
-  const f = siteFooter(locale);
+/** The contact list; on the 404 the WhatsApp number carries the "from the site" message. */
+function brandContacts(
+  contacts: ReturnType<typeof siteFooter>['brand']['contacts'],
+  locale: Locale,
+  offHome: boolean
+) {
+  return offHome
+    ? contacts.map(c => (c.id === 'whatsapp' ? { ...c, href: questionUrl(locale, '404') } : c))
+    : contacts;
+}
+
+/** `offHome` is the 404: it has no page of its own, so its WhatsApp message says "from the site", not "from the home page". */
+export function Footer({
+  locale,
+  page = '',
+  offHome = false,
+}: {
+  locale: Locale;
+  page?: PageSlug;
+  offHome?: boolean;
+}) {
+  const f = siteFooter(locale, absoluteUrl(pagePath(locale, page)));
+  const contacts = brandContacts(f.brand.contacts, locale, offHome);
   const A = ({ l }: { l: NavLink }) =>
     l.path ? (
       <PageLink href={l.path}>{l.label}</PageLink>
@@ -56,7 +78,7 @@ export function Footer({ locale }: { locale: Locale; page?: PageSlug }) {
             </p>
             <p className="sf-mission">{f.brand.mission}</p>
             <dl className="sf-contact">
-              {f.brand.contacts.map(c => (
+              {contacts.map(c => (
                 <div key={c.id}>
                   <dt>{c.label}</dt>
                   <dd>

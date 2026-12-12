@@ -19,7 +19,9 @@ interface StepPrimary {
 /**
  * B2.1: the one frame every onboarding step sits in. Header: "Step n of 6", a 6-segment progress bar, the step title
  * and one subtitle line (copy from `onboarding.flow.<step>.title|subtitle`). Footer: Back (ghost, start side, hidden on
- * step 1) and the gold primary (end side); on phones the footer is fixed to the bottom, 56 px + safe area.
+ * step 1) and the gold primary (end side); on phones the footer is fixed to the bottom, 56 px + safe area, above the cookie bar
+ * while that is open (`--ebda-consent-h`). PublicShell keeps the room for it. With a third action, Back is only its arrow on
+ * phones (its name stays for screen readers), so the row fits 360 px.
  */
 export function StepFrame({
   step,
@@ -40,7 +42,7 @@ export function StepFrame({
   const total = STEP_ORDER.length;
   const stepLabel = t('stepOf', { current: String(index + 1), total: String(total) });
   return (
-    <div className="pb-[calc(3.5rem+env(safe-area-inset-bottom))] sm:pb-0">
+    <div>
       <header className="mb-6">
         <p className="text-sm tabular-nums text-muted-foreground">{stepLabel}</p>
         <div
@@ -61,23 +63,36 @@ export function StepFrame({
             />
           ))}
         </div>
-        <h2 className="mt-5 text-xl font-semibold text-foreground">{t(`${step}.title`)}</h2>
+        <h2
+          tabIndex={-1}
+          data-step-heading=""
+          className="mt-5 text-xl font-semibold text-foreground outline-none"
+        >
+          {t(`${step}.title`)}
+        </h2>
         <p className="mt-1 text-base text-muted-foreground">{t(`${step}.subtitle`)}</p>
       </header>
       <div className="space-y-4">{children}</div>
       <footer
         data-testid="step-footer"
-        className="fixed inset-x-0 bottom-0 z-20 box-content flex h-14 items-center justify-between gap-3 border-t border-border bg-background px-5 pb-[env(safe-area-inset-bottom)] sm:static sm:mt-8 sm:h-auto sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0"
+        data-step-footer=""
+        className="fixed inset-x-0 bottom-[var(--ebda-consent-h,0px)] z-20 box-content flex h-14 items-center justify-between gap-2 border-t border-border bg-background px-4 pb-[env(safe-area-inset-bottom)] sm:static sm:mt-8 sm:gap-3 sm:h-auto sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0"
       >
         <div>
           {onBack && (
-            <Button type="button" variant="ghost" size="lg" onClick={onBack}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="lg"
+              className={secondary ? 'max-sm:w-11 max-sm:px-0' : undefined}
+              onClick={onBack}
+            >
               <ChevronLeft
                 className="h-5 w-5 rtl:-scale-x-100"
                 strokeWidth={1.75}
                 aria-hidden="true"
               />
-              {t('back')}
+              <span className={secondary ? 'max-sm:sr-only' : undefined}>{t('back')}</span>
             </Button>
           )}
         </div>

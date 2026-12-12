@@ -44,7 +44,11 @@ const verifiedNoStore = {
   store: null,
   productCount: 0,
   codEnabled: false,
+  delivery: { mode: 'none' },
 };
+/** The payment step also asks what delivery costs; a store cannot be published without an answer. */
+const answerFreeDelivery = () =>
+  fireEvent.click(screen.getByRole('radio', { name: 'onboarding.flow.payment.delivery.free' }));
 const inactiveStore = {
   id: 's1',
   name: 'My shop',
@@ -173,13 +177,36 @@ describe('onboarding stepper', () => {
       ['look picked, no product', { store: done, productCount: 0, codEnabled: true }, 'product'],
       ['product, no payment', { store: done, productCount: 1, codEnabled: false }, 'payment'],
       [
+        'a draft from before the delivery question',
+        { store: done, productCount: 1, codEnabled: true, billing: paid },
+        'payment',
+      ],
+      [
+        // this page live before the API that answers `delivery`, or that API rolled back
+        'an API that does not know the delivery question',
+        { store: done, productCount: 1, codEnabled: true, billing: paid, delivery: undefined },
+        'payment',
+      ],
+      [
         'all but billing',
-        { store: done, productCount: 1, codEnabled: true, billing: billingFixture() },
+        {
+          store: done,
+          productCount: 1,
+          codEnabled: true,
+          delivery: { mode: 'one_price', feeMinor: 6000 },
+          billing: billingFixture(),
+        },
         'plan',
       ],
       [
         'everything done',
-        { store: done, productCount: 1, codEnabled: true, billing: paid },
+        {
+          store: done,
+          productCount: 1,
+          codEnabled: true,
+          delivery: { mode: 'free' },
+          billing: paid,
+        },
         'live',
       ],
     ];
@@ -264,8 +291,9 @@ describe('onboarding stepper', () => {
     fireEvent.change(await toStoreStep(), {
       target: { value: 'Taken One' },
     });
+    // a taken address now comes with "try one of these" suggestions, so the line says takenTry
     expect(
-      await screen.findByText('onboarding.flow.store.taken', {}, { timeout: 2000 })
+      await screen.findByText('onboarding.flow.store.takenTry', {}, { timeout: 2000 })
     ).toBeTruthy();
     expect(apiPost).not.toHaveBeenCalled();
   });
@@ -296,6 +324,69 @@ describe('onboarding stepper', () => {
         .getAttribute('aria-checked')
     ).toBe('true');
     document.documentElement.dir = '';
+  });
+
+  it('a click on Next while the address check runs is kept: the button is busy, one store is made when the check says free', async () => {
+    mockState(verifiedNoStore);
+    // hold the address check open so the click lands while it runs
+    let answer: (v: unknown) => void = () => undefined;
+    const base = apiGet.getMockImplementation()!;
+    apiGet.mockImplementation((url: string) =>
+      url.startsWith('/api/v1/onboarding/slug-check')
+        ? new Promise(resolve => {
+            answer = resolve;
+          })
+        : base(url)
+    );
+    apiPost.mockResolvedValueOnce({ data: { store: inactiveStore }, error: null });
+    render(<OnboardingFlow />);
+    fireEvent.change(await toStoreStep(), { target: { value: 'My Shop' } });
+    await waitFor(() => expect(slugChecks()).toHaveLength(1), { timeout: 2000 });
+    // the check is in flight: the button is not dead, and a double click is still one click
+    expect(primary().disabled).toBe(false);
+    fireEvent.click(primary());
+    fireEvent.click(primary());
+    expect(apiPost).not.toHaveBeenCalled();
+    expect(primary().getAttribute('aria-busy')).toBe('true');
+    answer({ data: { available: true, slug: 'my-shop', host: 'my-shop.ebda.app' }, error: null });
+    await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(1));
+    expect(apiPost).toHaveBeenCalledWith(
+      '/api/v1/onboarding/store',
+      expect.objectContaining({ name: 'My Shop', slug: 'my-shop' })
+    );
+    expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
+    expect(apiPost).toHaveBeenCalledTimes(1);
+  });
+
+  it('a click kept while the check runs is dropped when the check says the address is taken', async () => {
+    mockState(verifiedNoStore);
+    let answer: (v: unknown) => void = () => undefined;
+    const base = apiGet.getMockImplementation()!;
+    apiGet.mockImplementation((url: string) =>
+      url.startsWith('/api/v1/onboarding/slug-check')
+        ? new Promise(resolve => {
+            answer = resolve;
+          })
+        : base(url)
+    );
+    render(<OnboardingFlow />);
+    fireEvent.change(await toStoreStep(), { target: { value: 'Taken One' } });
+    await waitFor(() => expect(slugChecks()).toHaveLength(1), { timeout: 2000 });
+    fireEvent.click(primary());
+    answer({
+      data: {
+        available: false,
+        slug: 'taken-one',
+        host: 'taken-one.ebda.app',
+        reason: 'SLUG_TAKEN',
+      },
+      error: null,
+    });
+    expect(
+      await screen.findByText('onboarding.flow.store.takenTry', {}, { timeout: 2000 })
+    ).toBeTruthy();
+    expect(apiPost).not.toHaveBeenCalled();
+    expect(primary().getAttribute('aria-busy')).not.toBe('true');
   });
 
   it('walks look -> product -> payment -> plan -> launch with the right requests', async () => {
@@ -361,6 +452,7 @@ describe('onboarding stepper', () => {
     const cod = screen.getByRole('switch', { name: 'onboarding.flow.payment.cod' });
     expect(cod.getAttribute('aria-checked')).toBe('true');
     expect(screen.getByText('onboarding.flow.payment.moreLater')).toBeTruthy();
+    answerFreeDelivery();
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
     await waitFor(() =>
       expect(apiPut).toHaveBeenCalledWith('/api/v1/onboarding/stores/s1/payment-methods', {
@@ -454,6 +546,34 @@ describe('onboarding stepper', () => {
     expect(apiPut).not.toHaveBeenCalled();
   });
 
+  it('every step opens at the top with focus on its heading, also after Back', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    try {
+      mockState({ ...verifiedNoStore, store: inactiveStore, codEnabled: true });
+      render(<OnboardingFlow />);
+      const heading = async (key: string) => {
+        const h = (await screen.findByText(`onboarding.flow.${key}.title`)) as HTMLElement;
+        await waitFor(() => expect(document.activeElement).toBe(h));
+        expect(h.tagName).toBe('H2');
+        expect(h.getAttribute('tabindex')).toBe('-1');
+        return h;
+      };
+      await heading('template');
+      expect(scrollTo).toHaveBeenCalled();
+      scrollTo.mockClear();
+      // the page had been scrolled down by the long look list: the next step must not keep that position
+      fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
+      await heading('product');
+      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+      scrollTo.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.back' }));
+      await heading('template');
+      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    } finally {
+      scrollTo.mockRestore();
+    }
+  });
+
   it('blocks Continue when COD is switched off (a store needs one payment method)', async () => {
     mockState({ ...verifiedNoStore, store: inactiveStore, codEnabled: true });
     render(<OnboardingFlow />);
@@ -485,6 +605,7 @@ describe('onboarding stepper', () => {
       target: { value: ' amelia@instapay ' },
     });
     expect(next().disabled).toBe(false);
+    answerFreeDelivery();
     fireEvent.click(next());
     await waitFor(() =>
       expect(apiPut).toHaveBeenCalledWith('/api/v1/onboarding/stores/s1/payment-methods', {
@@ -506,6 +627,7 @@ describe('onboarding stepper', () => {
     fireEvent.change(screen.getByLabelText('onboarding.flow.payment.phoneLabel'), {
       target: { value: '01012345678' },
     });
+    answerFreeDelivery();
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
     await waitFor(() =>
       expect(apiPut).toHaveBeenCalledWith('/api/v1/onboarding/stores/s1/payment-methods', {
@@ -534,6 +656,7 @@ describe('onboarding stepper', () => {
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
     fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.product.later' }));
     await screen.findByText('onboarding.flow.payment.title');
+    answerFreeDelivery();
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
     await screen.findByText('onboarding.flow.plan.title');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));

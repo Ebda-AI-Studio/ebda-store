@@ -200,7 +200,8 @@ describe.skipIf(!hasDb)('store creation under the tenant guard + strict RLS (ebd
     expect(res.status).toBe(201);
     const owner = await prisma.user.findFirstOrThrow({ where: { email: ownerEmail } });
     const store = await storeOf(res.body.data.store.id);
-    expect(store).toMatchObject({ ownerId: owner.id, slug, status: 'active' });
+    // closed until it has a delivery price (DELIVERY-PRICE-BEFORE-OPEN-1), also when a super admin makes it
+    expect(store).toMatchObject({ ownerId: owner.id, slug, status: 'inactive' });
     await vi.waitFor(() =>
       expect(send).toHaveBeenCalledWith(
         res.body.data.store.id,

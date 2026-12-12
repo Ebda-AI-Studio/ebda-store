@@ -12,10 +12,11 @@ import type { InstapayReceiptView } from '@ebda/shared';
 import { Button } from '@ebda/ui';
 import { api } from '@/lib/api';
 import { useLanguage } from '../../../contexts/LanguageContext';
+import { useLocalePrice } from '../../../hooks/useLocalePrice';
 
 export interface InstapayProof {
   receiptId: string;
-  status: 'submitted' | 'approved' | 'rejected' | 'voided';
+  status: 'draft' | 'submitted' | 'approved' | 'rejected' | 'voided';
   reviewNote: string | null;
   submittedAt: string | null;
   reviewedAt: string | null;
@@ -38,6 +39,8 @@ interface FormState {
   receiverMobile: string;
   note: string;
 }
+
+type FieldErrors = Partial<Record<keyof FormState, string>>;
 
 const EMPTY: FormState = {
   amount: '',
@@ -80,14 +83,18 @@ function prefill(r: InstapayReceiptView | null): FormState {
 export function InstapayReceiptUploader({
   orderId,
   proof,
+  expectedAmountMinor,
   onSubmitted,
 }: {
   orderId: string;
   proof: InstapayProof | null;
+  /** What the order costs, so a receipt for another amount is pointed out kindly before it is sent. */
+  expectedAmountMinor?: number;
   /** Called once the receipt is sent, so the card reloads the order view. */
   onSubmitted: () => void;
 }) {
   const { t } = useLanguage();
+  const formatPrice = useLocalePrice();
   const [receipt, setReceipt] = useState<InstapayReceiptView | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY);
   const [uploading, setUploading] = useState(false);
@@ -95,8 +102,12 @@ export function InstapayReceiptUploader({
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const polls = useRef(0);
+  const [pollTick, setPollTick] = useState(0);
   const prefilledFor = useRef<string | null>(null);
+  const resumedFor = useRef<string | null>(null);
+  const [resumed, setResumed] = useState(false);
 
   const base = `/payments/instapay/${orderId}/receipt`;
 
@@ -144,12 +155,35 @@ export function InstapayReceiptUploader({
         const res = await api.get<{ receipt: InstapayReceiptView }>(`${base}/${receiptId}`);
         if (res.success && res.data?.receipt) setReceipt(res.data.receipt);
       } catch {
-        // Network blip: the next tick retries until the cap.
+        // Network blip: the next poll is scheduled below, until the cap.
       }
       if (polls.current >= MAX_POLLS) setTimedOut(true);
+      // A refused (429) or failed poll leaves `receipt` unchanged, so without this the effect never re-ran and the page
+      // stayed on "reading" for good (QA 2026-12-07). Every attempt schedules the next one.
+      else setPollTick(n => n + 1);
     }, POLL_MS);
     return () => clearTimeout(timer);
-  }, [receiptId, pending, base, receipt]);
+  }, [receiptId, pending, base, receipt, pollTick]);
+
+  // A receipt uploaded but never sent (the shopper reloaded, or came back from the WhatsApp link): pick it up again,
+  // so the form and its Send button are back and the shopper is not asked to upload twice.
+  const draftId = proof?.status === 'draft' ? proof.receiptId : null;
+  useEffect(() => {
+    if (!draftId || receipt || resumedFor.current === draftId) return;
+    resumedFor.current = draftId;
+    void (async () => {
+      try {
+        const res = await api.get<{ receipt: InstapayReceiptView }>(`${base}/${draftId}`);
+        if (res.success && res.data?.receipt && res.data.receipt.status === 'draft') {
+          polls.current = 0;
+          setResumed(true);
+          setReceipt(res.data.receipt);
+        }
+      } catch {
+        // Could not fetch it: the upload box stays, the shopper can upload again.
+      }
+    })();
+  }, [draftId, receipt, base]);
 
   // Fill the form once, when the read settles.
   useEffect(() => {
@@ -190,32 +224,45 @@ export function InstapayReceiptUploader({
     }
   }
 
-  const set = (k: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement>) =>
+  const set = (k: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement>) => {
     setForm(f => ({ ...f, [k]: e.target.value }));
+    setFieldErrors(prev => ({ ...prev, [k]: undefined }));
+  };
+
+  /** Each message stands at its field and the first one gets the focus, so pressing Send never looks dead. */
+  function showFieldErrors(errors: FieldErrors) {
+    setFieldErrors(errors);
+    const first = (Object.keys(EMPTY) as (keyof FormState)[]).find(k => errors[k]);
+    if (first) document.getElementById(`ip-${first}`)?.focus();
+  }
 
   async function submit() {
     if (!receipt) return;
     setError(null);
     const amountMinor = tryToMinor(toAsciiDigits(form.amount).replace(/[\s,]/g, ''));
     const reference = normalizeInstapayReference(form.reference);
-    if (!amountMinor || amountMinor <= 0 || !reference) {
-      setError(
-        t(
-          'Check the amount and the transfer reference (8 to 20 digits).',
-          'راجع المبلغ ومرجع التحويل (من 8 لـ 20 رقم).'
-        )
+    const errors: FieldErrors = {};
+    if (!amountMinor || amountMinor <= 0)
+      errors.amount = t('Write the amount you transferred.', 'اكتب المبلغ اللي حوّلته.');
+    if (!reference)
+      errors.reference = t(
+        'The transfer reference is 8 to 20 digits, with no letters.',
+        'مرجع التحويل من 8 لـ 20 رقم، من غير حروف.'
       );
+    if (!form.transferDate)
+      errors.transferDate = t('Choose the transfer date.', 'اختار تاريخ التحويل.');
+    if (!form.transferTime)
+      errors.transferTime = t('Choose the transfer time.', 'اختار وقت التحويل.');
+    if (!form.payerName.trim())
+      errors.payerName = t(
+        'Write the sender name as shown on the receipt.',
+        'اكتب اسم المُحوِّل زي ما هو مكتوب في الإيصال.'
+      );
+    if (!amountMinor || !reference || Object.keys(errors).length > 0) {
+      showFieldErrors(errors);
       return;
     }
-    if (!form.transferDate || !form.transferTime || !form.payerName.trim()) {
-      setError(
-        t(
-          'Fill in the date, time and the sender name as shown on the receipt.',
-          'املا التاريخ والوقت واسم المُحوِّل زي ما هو مكتوب في الإيصال.'
-        )
-      );
-      return;
-    }
+    setFieldErrors({});
     const opt = (v: string) => (v.trim() ? v.trim() : null);
     setSubmitting(true);
     try {
@@ -237,6 +284,8 @@ export function InstapayReceiptUploader({
         setSent(true);
         setReceipt(null);
         onSubmitted();
+      } else if (res.error?.code === 'DUPLICATE_REFERENCE') {
+        showFieldErrors({ reference: errorCopy('DUPLICATE_REFERENCE') });
       } else {
         setError(errorCopy(res.error?.code));
       }
@@ -257,6 +306,12 @@ export function InstapayReceiptUploader({
         <p className="mt-1 text-sm text-muted-foreground">
           {t('The store owner will review your transfer.', 'صاحب المتجر هيراجع التحويل')}
         </p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {t(
+            'The store checks the transfer and confirms your order. There is nothing else to do, and your order stays held for you until the store confirms.',
+            'المتجر هيتأكد من التحويل ويأكد طلبك. مفيش حاجة تانية مطلوبة منك، وطلبك هيفضل محجوز ليك لحد ما المتجر يتأكد.'
+          )}
+        </p>
       </div>
     );
   }
@@ -272,14 +327,28 @@ export function InstapayReceiptUploader({
         value={form[key]}
         onChange={set(key)}
         dir={opts?.dir}
-        className="mt-1 min-h-11 w-full rounded-md border border-input bg-background px-3 text-base sm:text-sm"
+        aria-invalid={fieldErrors[key] ? true : undefined}
+        aria-describedby={fieldErrors[key] ? `ip-${key}-error` : undefined}
+        className="mt-1 min-h-11 w-full scroll-mt-24 rounded-md border border-input bg-background px-3 text-base aria-[invalid=true]:border-destructive sm:text-sm"
       />
+      {fieldErrors[key] && (
+        <p id={`ip-${key}-error`} className="mt-1 text-sm text-destructive-ink">
+          {fieldErrors[key]}
+        </p>
+      )}
     </div>
   );
 
   const reading = !!receipt && receipt.extractionStatus === 'pending' && !timedOut;
   const showForm = !!receipt && !reading;
   const readFailed = showForm && (receipt.extractionStatus !== 'done' || !receipt.extracted);
+  const typedMinor = tryToMinor(toAsciiDigits(form.amount).replace(/[\s,]/g, ''));
+  const amountDiffers =
+    showForm &&
+    !readFailed &&
+    expectedAmountMinor !== undefined &&
+    !!typedMinor &&
+    typedMinor !== expectedAmountMinor;
 
   return (
     <div className="mt-4" data-testid="instapay-receipt">
@@ -333,6 +402,24 @@ export function InstapayReceiptUploader({
         </>
       )}
 
+      {receipt && (
+        <p
+          className="mb-2 rounded-lg border bg-muted/40 p-3 text-sm text-foreground"
+          role="status"
+          data-testid={resumed ? 'instapay-draft-notice' : 'instapay-received'}
+        >
+          {resumed
+            ? t(
+                'You uploaded a receipt but it is not sent to the store yet. Check the details and press Send receipt.',
+                'رفعت إيصال قبل كده بس لسه مااتبعتش للمتجر. راجع البيانات واضغط «أرسل الإيصال».'
+              )
+            : t(
+                'We received your receipt. It is not sent to the store yet.',
+                'وصلنا الإيصال بتاعك. لسه مااتبعتش للمتجر.'
+              )}
+        </p>
+      )}
+
       {reading && (
         <p className="text-sm text-muted-foreground" data-testid="instapay-reading">
           {t('Reading your receipt…', 'بنقرا الإيصال…')}
@@ -352,7 +439,25 @@ export function InstapayReceiptUploader({
                   'راجع البيانات دي على الإيصال وصحّح أي حاجة غلط.'
                 )}
           </p>
+          <p className="text-sm text-muted-foreground" data-testid="instapay-next-steps">
+            {t(
+              'Then press Send receipt before the time shown above. The store confirms your order after it checks the transfer, and once you have sent it your order stays held for you until the store decides.',
+              'وبعدها اضغط «أرسل الإيصال» قبل الميعاد اللي فوق. المتجر هيتأكد من التحويل ويأكد طلبك، ولما تبعته طلبك هيفضل محجوز ليك لحد ما المتجر يقرر.'
+            )}
+          </p>
           {field('amount', t('Amount (EGP)', 'المبلغ (ج.م)'), { dir: 'ltr' })}
+          {amountDiffers && expectedAmountMinor !== undefined && typedMinor && (
+            <p
+              className="rounded-md border border-warning/40 bg-warning/10 p-2 text-sm text-warning-ink"
+              role="status"
+              data-testid="instapay-amount-note"
+            >
+              {t(
+                `The amount on the receipt (${formatPrice(typedMinor)}) is different from the order amount (${formatPrice(expectedAmountMinor)}). Check the amount above. If it is right, you can still send it and the store will check it.`,
+                `المبلغ المكتوب في الإيصال (${formatPrice(typedMinor)}) مختلف عن مبلغ الطلب (${formatPrice(expectedAmountMinor)}). راجع خانة المبلغ فوق. لو هو صح تقدر تبعته برضه والمتجر هيراجعه.`
+              )}
+            </p>
+          )}
           {field('reference', t('Transfer reference', 'مرجع التحويل'), { dir: 'ltr' })}
           <div className="grid grid-cols-2 gap-2">
             {field('transferDate', t('Date', 'التاريخ'), { type: 'date', dir: 'ltr' })}
@@ -370,7 +475,12 @@ export function InstapayReceiptUploader({
           })}
           {field('receiverMobile', t('Receiver mobile', 'موبايل المستلم'), { dir: 'ltr' })}
           {field('note', t('Note', 'ملاحظة'))}
-          <Button type="button" onClick={() => void submit()} disabled={submitting}>
+          <Button
+            type="button"
+            className="min-h-11 w-full"
+            onClick={() => void submit()}
+            disabled={submitting}
+          >
             {t('Send receipt', 'أرسل الإيصال')}
           </Button>
         </div>

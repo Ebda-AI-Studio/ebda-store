@@ -227,11 +227,16 @@ describe('setup guide: the brand step', () => {
     const g = await SetupGuideService.get('s1');
     return g.items.find(i => i.key === 'brand')!.done;
   };
-  it('is complete for a look store with no logo and no stored colour', async () => {
-    expect(await brandDone({ look: LOOK, theme: {} })).toBe(true);
+  // Ahmad 2026-12-09: the step is "add your logo"; a chosen look or a main colour alone does not tick it.
+  it('is NOT complete for a look store with no logo', async () => {
+    expect(await brandDone({ look: LOOK, theme: {} })).toBe(false);
   });
-  it('is complete for a stored primaryColor', async () => {
-    expect(await brandDone({ look: null, theme: { primaryColor: MERCHANT } })).toBe(true);
+  it('is NOT complete for a stored primaryColor alone', async () => {
+    expect(await brandDone({ look: null, theme: { primaryColor: MERCHANT } })).toBe(false);
+  });
+  it('is complete once there is a logo, with or without a look', async () => {
+    expect(await brandDone({ look: LOOK, theme: {}, logo: 'https://cdn.test/l.png' })).toBe(true);
+    expect(await brandDone({ look: null, theme: {}, logo: 'https://cdn.test/l.png' })).toBe(true);
   });
   it('is not complete for a legacy store with neither (nor an unknown look id)', async () => {
     expect(await brandDone({ look: null, theme: {} })).toBe(false);

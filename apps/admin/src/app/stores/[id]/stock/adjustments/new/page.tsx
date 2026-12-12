@@ -23,6 +23,8 @@ interface ProductOption {
   name: string;
   nameAr?: string | null;
   sku: string | null;
+  /** the stock the list showed when the page loaded: sent with a line so a sale since then refuses the line */
+  inventory?: number;
 }
 
 interface ProductsResponse {
@@ -509,6 +511,59 @@ export default function NewStockAdjustmentPage() {
   // STORE-QA-59: a product with variants keeps its stock on the variants, so
   // each line must name a variant. Rows are loaded when the product is chosen.
   const [variantsByProduct, setVariantsByProduct] = useState<Record<string, VariantOption[]>>({});
+  // The live stock the server named after a refused line (409 STOCK_CHANGED), by "productId:variantId". It replaces the number
+  // the merchant saw, so the next save compares against what they now see.
+  const [liveNow, setLiveNow] = useState<Record<string, number>>({});
+  const lineKey = (productId: string, variantId?: string | null) =>
+    `${productId}:${variantId ?? ''}`;
+
+  /** The stock the merchant saw for a line (undefined when the screen never showed one: then no compare is sent). */
+  function seenOf(it: ItemDraft): number | undefined {
+    const live = liveNow[lineKey(it.productId, it.variantId)];
+    if (live !== undefined) return live;
+    if (it.variantId)
+      return variantsByProduct[it.productId]?.find(v => v.id === it.variantId)?.inventory;
+    return products.find(p => p.id === it.productId)?.inventory;
+  }
+
+  function itemsPayload(validItems: ItemDraft[]) {
+    return validItems.map(it => {
+      const seen = seenOf(it);
+      return {
+        productId: it.productId,
+        ...(it.variantId ? { variantId: it.variantId } : {}),
+        newQty: Math.max(0, parseInt(it.newQty) || 0),
+        ...(seen !== undefined ? { seenQty: seen } : {}),
+      };
+    });
+  }
+
+  /** A refused line: show the live numbers (kept for the next save) and say which lines changed. */
+  function showStockChanged(details: Record<string, unknown> | undefined): boolean {
+    const lines = (details?.items ?? []) as Array<{
+      productId: string;
+      variantId: string | null;
+      current: number;
+    }>;
+    if (!Array.isArray(lines) || lines.length === 0) return false;
+    setLiveNow(cur => {
+      const next = { ...cur };
+      for (const l of lines) next[lineKey(l.productId, l.variantId)] = l.current;
+      return next;
+    });
+    const names = lines
+      .map(l => {
+        const p = products.find(x => x.id === l.productId);
+        const v = l.variantId
+          ? variantsByProduct[l.productId]?.find(x => x.id === l.variantId)
+          : undefined;
+        const base = p ? productLabel(p, locale) : l.productId.slice(0, 8);
+        return `${base}${v ? ` (${v.title ?? v.sku ?? ''})` : ''}: ${l.current}`;
+      })
+      .join(', ');
+    setError(tNew('stockChanged', { names }));
+    return true;
+  }
 
   async function loadVariants(productId: string) {
     if (!productId || variantsByProduct[productId]) return;
@@ -587,14 +642,23 @@ export default function NewStockAdjustmentPage() {
       alignEnd: true,
       className: 'w-36',
       cell: (item, i) => (
-        <input
-          type="number"
-          min="0"
-          step="1"
-          value={item.newQty}
-          onChange={e => updateItem(i, { newQty: e.target.value })}
-          className={`${FIELD_CLASSES} text-end font-mono`}
-        />
+        <>
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={item.newQty}
+            onChange={e => updateItem(i, { newQty: e.target.value })}
+            className={`${FIELD_CLASSES} text-end font-mono`}
+          />
+          {liveNow[lineKey(item.productId, item.variantId)] !== undefined && (
+            <p className="mt-1 text-end text-sm text-muted-foreground">
+              {tNew('liveNow', {
+                current: String(liveNow[lineKey(item.productId, item.variantId)]),
+              })}
+            </p>
+          )}
+        </>
       ),
     },
     {
@@ -637,17 +701,14 @@ export default function NewStockAdjustmentPage() {
         reason: reason || undefined,
         reasonAr: reasonAr || undefined,
         evidenceUrl: evidenceUrl || undefined,
-        items: validItems.map(it => ({
-          productId: it.productId,
-          ...(it.variantId ? { variantId: it.variantId } : {}),
-          newQty: Math.max(0, parseInt(it.newQty) || 0),
-        })),
+        items: itemsPayload(validItems),
       };
       const { error: apiError } = await apiPost<AdjustmentCreated>(
         `/api/v1/stores/${storeId}/stock-adjustments`,
         payload
       );
       if (apiError) {
+        if (apiError.code === 'STOCK_CHANGED' && showStockChanged(apiError.details)) return;
         setError(apiError.message);
         return;
       }
@@ -688,17 +749,14 @@ export default function NewStockAdjustmentPage() {
         reason: reason || undefined,
         reasonAr: reasonAr || undefined,
         evidenceUrl: evidenceUrl || undefined,
-        items: validItems.map(it => ({
-          productId: it.productId,
-          ...(it.variantId ? { variantId: it.variantId } : {}),
-          newQty: Math.max(0, parseInt(it.newQty) || 0),
-        })),
+        items: itemsPayload(validItems),
       };
       const { data, error: createError } = await apiPost<AdjustmentCreated>(
         `/api/v1/stores/${storeId}/stock-adjustments`,
         payload
       );
       if (createError) {
+        if (createError.code === 'STOCK_CHANGED' && showStockChanged(createError.details)) return;
         setError(createError.message);
         return;
       }

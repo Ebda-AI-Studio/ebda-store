@@ -12,6 +12,7 @@ import { getCached } from '../lib/public-cache';
 import { analyticsDashboardPrefix } from '../lib/revenue-cache';
 import { netRevenue } from './revenue.service';
 import { topCustomersNet } from '../lib/order-refunds';
+import { waitingForPayment } from '../lib/waiting-for-payment';
 import {
   netLinesInnerSql,
   netLinesWrapSql,
@@ -216,6 +217,8 @@ interface DashboardStats {
    */
   conversionRate: number | null;
   conversionRateBasis: 'orders_per_product_view';
+  /** Product views behind `conversionRate` (its denominator), so a client can apply the small-base rule (UIUX F6). `null` when unknown. */
+  conversionViews: number | null;
   revenueChange: number;
   ordersChange: number;
   customersChange: number;
@@ -411,16 +414,15 @@ export class AnalyticsService {
     const prevEndDate = new Date(startDate.getTime() - 1);
 
     // Current period stats
-    const [currentStats, prevStats, totalCustomers, totalProducts, conversionRate] =
-      await Promise.all([
-        this.getPeriodStats(storeId, startDate, endDate),
-        this.getPeriodStats(storeId, prevStartDate, prevEndDate),
-        this.getAllTimeCustomers(storeId),
-        (await storeDb(storeId)).product.count({
-          where: { storeId, status: 'active' },
-        }),
-        this.getViewsConversionRate(storeId, startDate, endDate),
-      ]);
+    const [currentStats, prevStats, totalCustomers, totalProducts, conversion] = await Promise.all([
+      this.getPeriodStats(storeId, startDate, endDate),
+      this.getPeriodStats(storeId, prevStartDate, prevEndDate),
+      this.getAllTimeCustomers(storeId),
+      (await storeDb(storeId)).product.count({
+        where: { storeId, status: 'active' },
+      }),
+      this.getViewsConversion(storeId, startDate, endDate),
+    ]);
     // Same population on both sides of customersChange (it compared users of
     // ANY order status against order groups that excluded cancelled/refunded).
     const customerCount = currentStats.customers;
@@ -474,8 +476,9 @@ export class AnalyticsService {
       allTimeCustomers: totalCustomers,
       totalProducts,
       averageOrderValue: currentStats.orders > 0 ? currentStats.revenue / currentStats.orders : 0,
-      conversionRate,
+      conversionRate: conversion.rate,
       conversionRateBasis: 'orders_per_product_view',
+      conversionViews: conversion.views,
       revenueChange: Math.round(revenueChange * 10) / 10,
       ordersChange: Math.round(ordersChange * 10) / 10,
       customersChange: Math.round(customersChange * 10) / 10,
@@ -554,11 +557,11 @@ export class AnalyticsService {
    * rounded to 2 dp. `null` (unknown) when no snapshot rows fall in the
    * window or none recorded a view — never a fabricated 0.
    */
-  static async getViewsConversionRate(
+  static async getViewsConversion(
     storeId: string,
     startDate: Date,
     endDate: Date
-  ): Promise<number | null> {
+  ): Promise<{ rate: number | null; views: number | null }> {
     const agg = await (
       await storeDb(currentStoreId())
     ).funnelSnapshot.aggregate({
@@ -566,9 +569,9 @@ export class AnalyticsService {
       _sum: { productViews: true, ordersCompleted: true },
     });
     const views = agg._sum.productViews ?? 0;
-    if (views <= 0) return null;
+    if (views <= 0) return { rate: null, views: null };
     const orders = agg._sum.ordersCompleted ?? 0;
-    return Math.round((orders / views) * 10000) / 100;
+    return { rate: Math.round((orders / views) * 10000) / 100, views };
   }
 
   private static async getPeriodStats(storeId: string, startDate: Date, endDate: Date) {
@@ -1171,7 +1174,7 @@ export class AnalyticsService {
   }
 
   /**
-   * Get low stock products
+   * The 20 products with the least stock at or under the threshold; `totalMatches` on each row is how many there are in all.
    */
   static async getLowStockProducts(storeId: string, threshold = 10) {
     // Variant-aware. This filtered and sorted on `products.inventory`, which
@@ -1182,26 +1185,35 @@ export class AnalyticsService {
     //
     // Raw SQL because the filter and the sort both need the computed on-hand.
     const money = await storeMoney(storeId);
-    if (money)
-      return (await money.analyticsLowStock({ threshold })).map(r => ({
+    if (money) {
+      type LowStockRow = Awaited<ReturnType<typeof money.analyticsLowStock>>[number];
+      const low: Array<LowStockRow & { nameAr?: string | null }> = await money.analyticsLowStock({
+        threshold,
+      });
+      return low.map(r => ({
         id: r.id,
         name: r.name,
+        nameAr: r.nameAr ?? null,
         slug: r.slug,
         sku: r.sku,
         inventory: r.inventory,
         images: r.imageUrl ? [{ url: r.imageUrl }] : [],
+        totalMatches: r.totalMatches,
       }));
+    }
     const rows = await prisma.$queryRaw<
       Array<{
         id: string;
         name: string;
+        name_ar: string | null;
         slug: string;
         sku: string | null;
         inventory: bigint | number;
         image_url: string | null;
+        total_matches: bigint | number;
       }>
     >`
-      SELECT p.id, p.name, p.slug, p.sku, ${ON_HAND_SQL} AS inventory,
+      SELECT p.id, p.name, p.name_ar, p.slug, p.sku, ${ON_HAND_SQL} AS inventory, COUNT(*) OVER () AS total_matches,
              (SELECT pi.url FROM public.product_images pi
                WHERE pi.product_id = p.id ORDER BY pi.position ASC LIMIT 1) AS image_url
       FROM public.products p
@@ -1217,11 +1229,25 @@ export class AnalyticsService {
     return rows.map(r => ({
       id: r.id,
       name: r.name,
+      nameAr: r.name_ar,
       slug: r.slug,
       sku: r.sku,
       inventory: Number(r.inventory),
       images: r.image_url ? [{ url: r.image_url }] : [],
+      totalMatches: Number(r.total_matches),
     }));
+  }
+
+  /** The dashboard's "waiting for payment" figure (lib/waiting-for-payment.ts). Not a revenue figure. */
+  static async getWaitingForPayment(
+    storeId: string,
+    dateRange?: DateRange
+  ): Promise<{ orders: number; amount: number }> {
+    const now = new Date();
+    return waitingForPayment(await storeDb(storeId), storeId, {
+      from: dateRange?.startDate || currentMonthStart(now),
+      to: dateRange?.endDate || now,
+    });
   }
 
   /**
