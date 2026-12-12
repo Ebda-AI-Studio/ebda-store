@@ -66,6 +66,15 @@ export async function buildAssets(contentRoot = join(ROOT, 'apps/help/content'))
     .sort()
     .map(f => capabilitySchema.parse(JSON.parse(readFileSync(join(dir, f), 'utf8'))));
 
+  // chunkHelp cuts a paragraph over 800 characters at the character, in the middle of a word, and a list of steps is one paragraph: the coupon guide
+  // reached the model with half a step. A long paragraph is handed over line by line, so a cut falls between two steps.
+  const wholeLines = d => ({
+    ...d,
+    body: d.body
+      .split(/\n{2,}/)
+      .map(p => (p.length > 800 ? p.replace(/\n/g, '\n\n') : p))
+      .join('\n\n'),
+  });
   // `hidden: true` articles are published nowhere: not in the corpus, and no capability points the assistant at them
   // (the capability file keeps its helpArticle for the guard; only this generated registry drops the dead pointer).
   const docs = [];
@@ -90,7 +99,7 @@ export async function buildAssets(contentRoot = join(ROOT, 'apps/help/content'))
           /^## (Steps|الخطوات)$/m,
           h => `${h}\n${start.text} ${start.href}`
         );
-      docs.push(doc);
+      docs.push(wholeLines(doc));
     }
   }
   // uiLabels are derived from the titles when the registry is read (registry.ts), so they are not stored twice.

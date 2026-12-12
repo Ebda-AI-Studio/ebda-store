@@ -25,6 +25,7 @@ const store = {
 vi.mock('@api/lib/repo-factory', () => ({
   storeDb: vi.fn(async () => ({
     store: { findUnique: async () => store },
+    product: { count: async () => 1 },
     shipment: { findMany: async () => [], findFirst: async () => null },
     orderEvent: { findMany: async () => [] },
   })),

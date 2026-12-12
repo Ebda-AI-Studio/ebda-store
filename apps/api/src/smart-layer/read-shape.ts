@@ -292,6 +292,8 @@ export function shapeProducts(result: unknown): Rec {
   return {
     productCount: total ?? rows.length,
     countIsExact: total !== null,
+    // the whole store's products per status, counted in its database (merchant-read.ts); the rows are only one page
+    ...(r.countsByStatus ? { countsByStatus: r.countsByStatus } : {}),
     shown: rows.length,
     products: rows,
   };

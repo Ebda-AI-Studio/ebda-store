@@ -30,7 +30,11 @@
       "اعرضلي المنتجات اللي خلصت",
       "المنتجات المسودة"
     ],
-    "en": ["Show my products that are out of stock", "Find a product by SKU"]
+    "en": [
+      "Show my products that are out of stock",
+      "Find a product by SKU",
+      "What is the count of products in my store?"
+    ]
   },
   "steps": ["Products page: search, filters, status."],
   "edgeCases": [

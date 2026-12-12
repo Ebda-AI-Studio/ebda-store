@@ -158,6 +158,50 @@ export async function helpSearch(
     });
 }
 
+const GUIDE_MAX = 2600;
+/**
+ * A guide is indexed in pieces of at most 800 characters, and the model was given only the piece that matched: the middle of a list without its first
+ * step. Each guide now comes once, as its whole section (from the heading above the match to the next one), with the guide's steps in front when the
+ * match is in another section. A corpus that cannot be read leaves the hits as they are.
+ */
+export async function wholeGuides(
+  hits: HelpHit[],
+  locale: Locale,
+  corpus?: HelpCorpus
+): Promise<HelpHit[]> {
+  if (!hits.length) return hits;
+  const docs = await (corpus ? Promise.resolve(corpus) : helpCorpus()).then(
+    c => c.docs,
+    () => null
+  );
+  if (!docs) return hits;
+  const seen = new Set<string>();
+  return hits.flatMap(h => {
+    if (seen.has(h.articleId)) return [];
+    seen.add(h.articleId);
+    const chunks = docs.find(x => x.articleId === h.articleId && x.locale === locale)?.chunks ?? [];
+    const at = chunks.indexOf(h.text);
+    if (at < 0) return [h]; // the index is older than the corpus: the piece it holds
+    const section = (i: number): string[] => {
+      let from = i;
+      while (from > 0 && !/^#{1,6}\s/.test(chunks[from]!)) from--;
+      let to = i + 1;
+      while (to < chunks.length && !/^#{1,6}\s/.test(chunks[to]!)) to++;
+      return chunks.slice(from, to);
+    };
+    const own = section(at);
+    const steps = chunks.findIndex(c => /^1\.\s/m.test(c));
+    const parts = steps >= 0 && !own.includes(chunks[steps]!) ? [...section(steps), ...own] : own;
+    let text = '';
+    // whole pieces only: a piece that does not fit is left out, never cut
+    for (const p of parts) {
+      if (text && text.length + p.length + 2 > GUIDE_MAX) break;
+      text += (text ? '\n\n' : '') + p;
+    }
+    return [{ ...h, text }];
+  });
+}
+
 /** Figures the guides state (72 hours, 24 hours ...): typed sources for the binding-claim rail. A sentence may repeat a documented figure; an invented one is replaced by a pointer. */
 type FigureSource = {
   kind: 'limit';

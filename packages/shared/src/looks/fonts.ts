@@ -45,6 +45,44 @@ const FONT_STYLE_DISPLAY: Record<string, string> = {
   rounded: 'Nunito',
 };
 
+/**
+ * The families designed for Latin text, so a Latin page may paint body copy in them.
+ *
+ * Everything else in `LOOK_FONT_SPECS` is an Arabic-first face (IBM Plex Sans Arabic, Cairo, Tajawal,
+ * Noto Sans Arabic, ...) or a display-only Latin serif. An Arabic-first face carries Latin glyphs, which
+ * is why it "worked" on English pages: it painted the Latin text itself, and the browser downloaded its
+ * Latin subsets to do it. On a storefront that is 4 extra font files (~130 KB) and a Latin page that
+ * reads in a face the merchant never chose for Latin.
+ */
+const LATIN_BODY_FONTS = new Set([
+  'Archivo',
+  'IBM Plex Sans',
+  'Manrope',
+  'Inter Tight',
+  'Rubik',
+  'DM Sans',
+  'Figtree',
+  'Lora',
+  'Nunito',
+  'Libre Caslon Text',
+  // Latin display faces: a merchant may set one as their body face, and then it stays theirs on an
+  // English page too. Leaving them out silently swapped a merchant's own choice for the platform face.
+  'Cormorant Garamond',
+  'Playfair Display',
+  'Fraunces',
+  'Bodoni Moda',
+  'Italiana',
+  'Lalezar',
+]);
+
+/**
+ * The face a Latin page paints body copy in: the look's own when it is a Latin body face, otherwise the
+ * platform Latin family (`--font-sans`, Plus Jakarta Sans) rather than the look's Arabic-first face.
+ */
+export function latinBodyFace(body: string): string | null {
+  return LATIN_BODY_FONTS.has(body) ? body : null;
+}
+
 /** True for a family the looks system can load (it has an entry in `LOOK_FONT_SPECS`). */
 export function isLookFont(family: unknown): family is string {
   return (

@@ -216,7 +216,18 @@ describe('qamar type rules in globals.css (decision (a), T-02)', () => {
   });
   it('filter group headings take the body face on qamar stores', () => {
     expect(css).toMatch(
-      /html\[lang\] \[data-pack='qamar'\] \[data-zone='filters'\] :is\(h2, h3, h4, legend\) \{\s*font-family: var\(--font-body, inherit\);/
+      /html\[lang\] \[data-pack='qamar'\] \[data-zone='filters'\] :is\(h2, h3, h4, legend\) \{\s*font-family: var\(--font-body-locale, var\(--font-body, inherit\)\);/
+    );
+  });
+  // A Latin page paints body copy in a Latin face, so every rule that reads the body face reads the
+  // locale-aware one. It only works if `--font-body-locale` is actually defined: without these two the
+  // rules above fall back to the look's Arabic-first face and the fix is invisible.
+  it('the locale-aware body face is defined on a look and again for English', () => {
+    expect(css).toMatch(
+      /\[data-look\] \{[^}]*--font-body-locale: var\(--font-body, var\(--font-arabic\), var\(--font-sans\)\);/
+    );
+    expect(css).toMatch(
+      /html\[lang='en'\] \[data-look\] \{[^}]*--font-body-locale: var\(--font-body-latin, var\(--font-sans\)\);/
     );
   });
 });
