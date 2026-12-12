@@ -9,6 +9,8 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 
 let slug = 'returns';
 let search = '';
+// the editor redirects to the list after a delete, so the mock has to expose useRouter like the real module does
+const push = vi.fn();
 vi.mock('next-intl', () => {
   const t = Object.assign((key: string) => key, { has: () => true });
   return { useTranslations: () => t, useLocale: () => 'en' };
@@ -16,6 +18,7 @@ vi.mock('next-intl', () => {
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: 's1', slug }),
   useSearchParams: () => new URLSearchParams(search),
+  useRouter: () => ({ push }),
 }));
 vi.mock('next/link', () => ({
   default: (p: { href: string; children: React.ReactNode }) => <a href={p.href}>{p.children}</a>,
@@ -84,5 +87,26 @@ describe('content editor: a page that does not exist', () => {
     render(<ContentEditorPage />);
     await waitFor(() => expect(screen.getByText('loadError')).toBeTruthy());
     expect(screen.queryByText('notFoundTitle')).toBeNull();
+  });
+});
+
+describe('content editor: delete', () => {
+  it('a page just started with "Add a page" has no row yet, so it offers no Delete', async () => {
+    slug = 'our-story';
+    search = 'new=1';
+    apiGet.mockResolvedValue(notFound);
+    render(<ContentEditorPage />);
+    await waitFor(() => expect(screen.getAllByText('save').length).toBeGreaterThan(0));
+    expect(screen.queryByText('deletePage')).toBeNull();
+  });
+
+  it('a saved custom page offers Delete', async () => {
+    slug = 'our-story';
+    apiGet.mockResolvedValue({
+      data: { page: { slug, title: 'Our story', contentBlocks: [], contentBlocksAr: [] } },
+      error: null,
+    });
+    render(<ContentEditorPage />);
+    await waitFor(() => expect(screen.getByText('deletePage')).toBeTruthy());
   });
 });
