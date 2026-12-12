@@ -81,7 +81,6 @@ async function defaultCall({
     throw Object.assign(new Error('Workers AI binding is not available'), {
       code: 'AI_UNAVAILABLE',
     });
-  await assertAiQuota({ storeId });
   const model = taxModelId();
   const out = await ai.run(
     model,
@@ -129,8 +128,13 @@ export async function readTaxDocument(args: {
   mimeType: string;
 }): Promise<TaxDocumentExtraction | null> {
   if (args.mimeType !== 'image/jpeg' && args.mimeType !== 'image/png') return null;
+  // The gates come FIRST, on a hit as much as on a miss: assertAiQuota is the merchant's own AI switch, the plan
+  // entitlement and the store's daily cap (never-stale permissions, and this route carries no requireAiEnabled), and it
+  // only counts and throws, so a hit still charges nothing while a store that is switched off, suspended or over its cap
+  // is refused the same way whether the bytes are cached or not.
+  await assertAiQuota({ storeId: args.storeId });
   // One document, one model, one prompt = one read (vision-read-cache). The cache holds the finished extraction, so a
-  // hit spends nothing (no call, no quota charge, no usage row) and an unreadable answer is never what gets stored.
+  // hit spends nothing and an unreadable answer is never what gets stored.
   const read = {
     storeId: args.storeId,
     model: taxModelId(),

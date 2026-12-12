@@ -365,8 +365,26 @@ describe('VISION-CACHE-1: the same image costs one read', () => {
 
     expect(run).toHaveBeenCalledTimes(1);
     expect(second).toEqual(first);
-    expect(assertAiQuota.mock.calls.length - quotaBefore).toBe(1);
+    // the gate runs on both reads (a switched-off or suspended store is refused on a hit too), the charge only on the miss
+    expect(assertAiQuota.mock.calls.length - quotaBefore).toBe(2);
     expect(recordUsage.mock.calls.length - usageBefore).toBe(1);
+  });
+
+  it('refuses a store the gate rejects even when the bytes are already cached', async () => {
+    const run = vi.fn().mockResolvedValue({ response: JSON.stringify(ANSWER) });
+    setCfBindings({ AI: { run }, KV_CACHE: kv() } as never);
+    await readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' });
+    const modelCalls = run.mock.calls.length;
+
+    // the merchant switched AI off (or the store is suspended, or the plan lapsed, or the day's cap is spent)
+    assertAiQuota.mockRejectedValueOnce(
+      Object.assign(new Error('AI_DISABLED'), { code: 'AI_DISABLED' })
+    );
+    await expect(
+      readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' })
+    ).rejects.toThrow('AI_DISABLED');
+    // the refused read served nothing at all: not the cache, not the model
+    expect(run.mock.calls.length).toBe(modelCalls);
   });
 
   it('an unreadable answer is not cached, so the next upload really reads again', async () => {

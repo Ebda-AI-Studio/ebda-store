@@ -348,7 +348,6 @@ const defaultCall: ReceiptModelCall = async ({
       code: 'AI_UNAVAILABLE',
     });
   }
-  await assertAiQuota({ storeId });
   const model = receiptModelId();
   const out = await ai.run(
     model,
@@ -372,7 +371,7 @@ const defaultCall: ReceiptModelCall = async ({
     },
     { signal }
   );
-  // Count the read against the store / platform AI caps (assertAiQuota above counts these rows). Workers AI reports
+  // Count the read against the store / platform AI caps (readInstapayReceipt's assertAiQuota counts these rows). Workers AI reports
   // token usage on most models; when it does not, the call still counts as one use.
   const usage = (out as { usage?: { prompt_tokens?: number; completion_tokens?: number } } | null)
     ?.usage;
@@ -402,10 +401,15 @@ export async function readInstapayReceipt(args: {
   timeoutMs?: number;
   expectedReceivers?: string[];
 }): Promise<InstapayReceiptExtraction> {
+  // The gates come FIRST, on a hit as much as on a miss: assertAiQuota is the merchant's own AI switch, the plan
+  // entitlement and the store's daily cap (never-stale permissions, and neither caller has a router-level guard), and it
+  // only counts and throws, so a hit still charges nothing - no model call, no usage row - while a store that is
+  // switched off, suspended or over its cap is refused the same way whether the bytes are cached or not.
+  await assertAiQuota({ storeId: args.storeId });
   const expectedReceivers = args.expectedReceivers ?? [];
   const imageBase64 = args.image.toString('base64');
   // One image, one model, one prompt = one read (vision-read-cache). The cache holds the finished extraction, so a hit
-  // spends nothing (no call, no quota charge, no usage row) and a broken answer is never what gets stored.
+  // spends nothing and a broken answer is never what gets stored.
   const read = {
     storeId: args.storeId,
     model: receiptModelId(),
