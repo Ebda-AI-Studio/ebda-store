@@ -313,7 +313,7 @@ class FeatureService {
    * `bustStoreCaches`'s own error handling: a Redis outage here must not
    * fail the admin write that already committed.
    */
-  private async bustPublicStoreCache(storeId: string): Promise<void> {
+  async bustPublicStoreCache(storeId: string): Promise<void> {
     try {
       // `stores` is under RLS (R-EBDA-005): read in the store's own scope.
       const store = await withStore(storeId, tx =>

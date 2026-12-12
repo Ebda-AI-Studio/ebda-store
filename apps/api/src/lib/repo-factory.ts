@@ -250,7 +250,8 @@ export interface StockClient {
   setVariantInventory(
     a: {
       productId: string;
-      updates: Array<{ variantId: string; inventory: number }>;
+      /** `expected` = the stock the caller saw: a compare, the typed stock is written only while the stock still is that number */
+      updates: Array<{ variantId: string; inventory: number; expected?: number }>;
       /** movement row (INV-AUDIT-3): who and why; opening stock passes type 'initial' */
       userId?: string;
       reason?: string;
@@ -260,7 +261,12 @@ export interface StockClient {
   ): Promise<{
     updated: number;
     failed: number;
-    results: Array<{ variantId: string; success: boolean }>;
+    results: Array<{
+      variantId: string;
+      success: boolean;
+      reason?: 'STOCK_CHANGED';
+      current?: number;
+    }>;
   }>;
   /** Disable / re-enable a variant; a variant holding units gets its stock-history row in the same DO transaction. */
   setVariantActive(
@@ -304,7 +310,13 @@ export interface StockClient {
       evidenceUrl?: string | null;
       createdBy?: string | null;
       importKey?: string | null;
-      items: Array<{ productId: string; variantId?: string | null; newQty: number }>;
+      items: Array<{
+        productId: string;
+        variantId?: string | null;
+        newQty: number;
+        /** the stock the merchant saw: the draft is made only while the live stock still is that number (else 409 STOCK_CHANGED) */
+        seenQty?: number;
+      }>;
     },
     key?: string
   ): Promise<{
@@ -388,6 +400,8 @@ export interface StockClient {
     productId: string;
     variantId?: string | null;
     countedQty: number;
+    /** the stock the screen showed when the item was scanned: the line is taken only while the live stock still is that number */
+    seenQty?: number;
   }): Promise<{
     id: string;
     sessionId: string;
@@ -493,11 +507,13 @@ export interface StockClient {
     productIds: string[];
     mode: 'set' | 'adjust';
     value: number;
+    /** mode 'set' only: the stock the caller saw; the value is written only while the stock still is that number */
+    expected?: number;
     /** movement row (INV-AUDIT-3) */
     userId?: string;
     reason?: string;
     type?: 'initial';
-  }): Promise<{ updated: number }>;
+  }): Promise<{ updated: number; conflicts?: Array<{ productId: string; current: number }> }>;
   reconcileWarehouseAll(a: { limit?: number; afterKey?: string | null }): Promise<{
     skusReconciled: number;
     skusFailed: number;
@@ -1212,6 +1228,7 @@ export interface MoneyClient {
       sku: string | null;
       inventory: number;
       imageUrl: string | null;
+      totalMatches: number;
     }>
   >;
   analyticsImportStatus(a: Record<string, never>): Promise<{
@@ -1764,7 +1781,8 @@ interface QueryStub {
     argsJson: string,
     key?: string
   ): Promise<
-    { ok: true; json: string } | { ok: false; code: string; status: number; message: string }
+    | { ok: true; json: string }
+    | { ok: false; code: string; status: number; message: string; meta?: Record<string, unknown> }
   >;
   moneyOp(
     storeId: string,
@@ -1993,6 +2011,16 @@ export function makeMoneyClient(
   };
 }
 
+/** The `owner` fields a Durable Object store read serves; any other is refused. */
+// pq-allow(unused-export): tests/unit/store-owner-fields.test.ts holds every owner select in the API against it
+export const DO_STORE_OWNER_FIELDS: readonly string[] = [
+  'id',
+  'email',
+  'firstName',
+  'lastName',
+  'emailVerified',
+];
+
 /**
  * `db.store` for a store served by its Durable Object (NEON-ZERO-1). `Store` is split (D1 directory columns, DO profile +
  * config), so no table serves a whole `Store` read. This delegate answers the shape every storefront and gate read uses:
@@ -2031,6 +2059,18 @@ export function doStoreDelegate(
     if (includeKeys.some(k => k !== 'owner'))
       throw new AppError(501, 'STORE_READ_UNSUPPORTED', 'Store include is not served by the DO');
     const includeOwner = includeKeys.includes('owner');
+    // An owner field this read does not serve came back `undefined`, silently: the lifecycle mails asked for `status` and were
+    // all skipped. The account's state is asked with `getAccountState(ownerId)`.
+    const ownerArg = a.select?.owner ?? a.include?.owner;
+    const unserved = Object.keys(ownerArg?.select ?? {}).filter(
+      k => ownerArg.select[k] && !DO_STORE_OWNER_FIELDS.includes(k)
+    );
+    if (unserved.length)
+      throw new AppError(
+        501,
+        'STORE_READ_UNSUPPORTED',
+        `Store owner fields not served by the DO: ${unserved.join(', ')}`
+      );
     const { id, ...rest } = (a.where ?? {}) as Record<string, any>;
     if (id !== undefined && id !== storeId) return null;
     const requested: string[] | undefined = a.select
@@ -2172,7 +2212,7 @@ async function doClients(storeId: string): Promise<{
   const { createDoClient, encodeRpc, decodeRpc } = await import('@ebda-src/repo');
   const call = async (op: string, args: unknown, key?: string) => {
     const r = await stub.stockOp(storeId, op, encodeRpc(args), key);
-    if (!r.ok) throw new AppError(r.status, r.code, r.message);
+    if (!r.ok) throw new AppError(r.status, r.code, r.message, r.meta);
     // a courier statement import can mark COD orders paid (S3-O7): the revenue caches must not keep the old figures (STORE-QA-74)
     if (op === 'importCodRemittances' || op === 'undoCodImport')
       await invalidateStoreRevenueCaches(storeId);

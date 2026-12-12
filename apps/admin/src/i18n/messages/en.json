@@ -1,5 +1,12 @@
 {
   "common": {
+    "connection": {
+      "line": "No connection, we are trying again.",
+      "opensByItself": "This page opens by itself when the connection is back.",
+      "tryNow": "Try now",
+      "trying": "Trying…",
+      "signInAgain": "Sign in again"
+    },
     "dndA11y": {
       "instructions": "To pick up an item, press the space bar. While dragging, use the arrow keys to move it. Press space again to drop it, or Escape to cancel.",
       "pickedUp": "Picked up the item.",
@@ -221,7 +228,8 @@
         "topRfmSegment": "Top Customer Segment",
         "error": "Unable to load financial summary",
         "unknown": "Unknown",
-        "netPartial": "Partly calculated: {missing} of {total} sold items have no cost, so the real profit is lower."
+        "netPartial": "Partly calculated: {missing} of {total} sold items have no cost, so the real profit is lower.",
+        "revenueBasis": "From your books: orders count once they are paid, without tax."
       },
       "details": {
         "title": "Store Details",
@@ -367,7 +375,8 @@
         "allClear": "Nothing is waiting for you right now.",
         "loadFailed": "We could not load what needs your attention right now.",
         "retry": "Try again",
-        "seoMissing": "Store title and description for search engines are still empty"
+        "seoMissing": "Store title and description for search engines are still empty",
+        "lowStockUpTo": "Products running low ({limit, number, latn} or fewer left)"
       },
       "pulse": {
         "title": "Store pulse",
@@ -411,13 +420,15 @@
         "conversionHint": "visits that became orders",
         "conversionNone": "Not enough visits yet",
         "unpaid": "Waiting for payment",
-        "unpaidNone": "All paid",
+        "unpaidNone": "No cash or InstaPay to wait for in this period",
+        "unpaidHint": "{amount} in cash and unconfirmed InstaPay",
         "unpaidFailed": "Could not load",
         "topProducts": "Best sellers",
         "topProductsFailed": "We could not load your best sellers.",
         "topProductsEmpty": "Your best sellers show up here after the first sale.",
         "topProductsEmptyCta": "Add a product",
-        "sold": "{count} sold"
+        "sold": "{count} sold",
+        "salesBasis": "Orders placed in this period, including cash on delivery not collected yet, minus refunds."
       },
       "assistantMode": {
         "title": "Store assistant",
@@ -467,8 +478,8 @@
     },
     "list": {
       "title": "Stores",
-      "subtitleCount": "{count} stores on the platform",
-      "subtitleFiltered": "{count} stores ({status})",
+      "subtitleCount": "{count, plural, one {{count} store on the platform} other {{count} stores on the platform}}",
+      "subtitleFiltered": "{count, plural, one {{count} store ({status})} other {{count} stores ({status})}}",
       "createStore": "Create Store",
       "searchPlaceholder": "Search by name, slug, or owner…",
       "search": "Search",
@@ -511,7 +522,8 @@
       "emptyHintDefault": "Get started by creating your first store on the platform",
       "emptyCta": "Create Your First Store",
       "deleteStore": "Delete store",
-      "rowMenuLabel": "Options for store {name}"
+      "rowMenuLabel": "Options for store {name}",
+      "subtitleCountOwn": "{count, plural, one {{count} store} other {{count} stores}}"
     },
     "new": {
       "title": "Create New Store",
@@ -763,7 +775,16 @@
           "variantSuccessDescription": "Variant changes saved successfully.",
           "variantErrorTitle": "Variant save failed",
           "variantErrorDescription": "Some variant changes failed to save."
-        }
+        },
+        "applyToSizes": "Apply to all sizes",
+        "sizesBelowZero": "The stock can not go below 0: {names}. They were left as they are.",
+        "sizesChooseFirst": "Choose first for {names}: keep your number or use the current one. Then save again.",
+        "sizesNotLoaded": "The sizes of these products did not load, so they were not saved: {names}.",
+        "retrySizes": "Try again",
+        "applyToSizesCovers": "Covers {count} products",
+        "valueInvalid": "That number can not be read. Use digits only, like 1500 or 1,500.50 (up to 2 decimals).",
+        "sizesNoAnswer": "No answer from the server after 30 seconds. Nothing is marked as saved: your numbers stay, and the current stock is loaded again before the next save.",
+        "stockChangedSome": "These were sold since you opened the list, so their stock was not changed: {names}. The list shows the current stock."
       },
       "selectionBar": {
         "selected": "{count} selected",
@@ -849,7 +870,7 @@
       "notFoundTitle": "This product no longer exists",
       "notFound": "Product not found",
       "notFoundBody": "It may have been deleted or moved to another store. Use the button below to return to your catalogue.",
-      "loadFailed": "Failed to load product",
+      "loadFailed": "Check your connection and try again.",
       "updateFailed": "Failed to update product. Please try again.",
       "title": "Edit: {name}",
       "fallbackTitle": "Product",
@@ -889,6 +910,9 @@
         "discountOff": "{pct}% off",
         "sku": "SKU",
         "skuPlaceholder": "PROD-001",
+        "barcode": "Barcode",
+        "barcodePlaceholder": "6223001234567",
+        "barcodeHint": "What the scan page looks up. Leave empty to get one automatically. It must be unique in your store.",
         "quantity": "Quantity",
         "quantityPlaceholder": "0",
         "lowStockThreshold": "Low-Stock Threshold",
@@ -920,7 +944,10 @@
         "metaTitleGroup": "Google title",
         "metaDescriptionGroup": "Google description",
         "aeoGroup": "AEO description",
-        "nameRequired": "Enter the product name."
+        "nameRequired": "Enter the product name.",
+        "quantityInvalid": "The quantity must be a whole number, like 12.",
+        "quantityFromSizes": "The sum of the sizes",
+        "numberInvalid": "A number can not be read: {fields}. Use digits only, like 1500 or 1,500.50 (up to 2 decimals)."
       },
       "statusOptions": {
         "draft": "Draft",
@@ -1061,6 +1088,47 @@
         "leadDays": "{days, plural, one {{days, number, latn} day} other {{days, number, latn} days}} to prepare",
         "sizeFromCategory": "From the category",
         "seoEmpty": "Not filled yet"
+      },
+      "loadFailedTitle": "We could not open this product",
+      "retry": "Try again",
+      "photosUploading": "Photos are still uploading. Wait until they finish, then save.",
+      "photosFailedObject": "Save without the photos that did not upload?",
+      "photosFailedConsequence": "{count} photos did not upload. The product is saved without them.",
+      "photosFailedConfirm": "Save without them",
+      "sizes": {
+        "title": "Sizes and options",
+        "summary": "{count} sizes · {stock} in stock",
+        "loadFailed": "The sizes could not be loaded. Reload the page to try again.",
+        "samePrice": "Same price for all sizes",
+        "samePriceNote": "Every size is sold at the price above. Change that one price and every size follows when you save.",
+        "differentNote": "The sizes have different prices: from {min} to {max}. Change each one below, or tick the box to give them all the price above.",
+        "colPrice": "Price",
+        "colStock": "In stock",
+        "priceFor": "Price of {name}",
+        "stockFor": "Stock of {name}",
+        "totalStock": "Total in stock: {count}. It is the sum of the sizes.",
+        "orderTitle": "Order of {name}",
+        "orderHint": "The shop, the cart and the filters show them in this order. Use the arrows or drag.",
+        "moveUp": "Move {name} up",
+        "moveDown": "Move {name} down",
+        "moved": "{name} is now number {position} of {total}",
+        "fullPage": "Pictures, colours and barcodes of each size",
+        "fullPageHint": "Add or remove sizes there too.",
+        "priceInvalid": "Enter the price of {name} (a number, zero or more).",
+        "stockInvalid": "Enter the stock of {name} as a whole number.",
+        "stockChanged": "The stock of {names} changed since you opened this page (a sale?). The current number is shown beside yours: keep yours or use the current one, then save again.",
+        "off": "Switched off",
+        "conflictNow": "Now in stock: {count}",
+        "keepMine": "Keep my number",
+        "useCurrent": "Use the current number",
+        "notReady": "The sizes are still loading. Wait a moment and press Save again.",
+        "notSavedNames": "These sizes were not saved: {names}. Their numbers are still in the fields.",
+        "savedNames": "Saved: {names}.",
+        "orderNotSaved": "The order of {name} was not saved: {message}",
+        "productSavedSizesNot": "The product was saved, but the sizes were not. {detail}",
+        "productStockChanged": "The stock changed to {current} since you opened this page (a sale?). Nothing was saved. Your number {typed} is still in the field: save again to use it, or change it.",
+        "compareAtCleared": "Its old (struck-through) price is removed when you save, because the price changes.",
+        "followsProductPrice": "Follows the product price ({price})."
       }
     },
     "recommendations": {
@@ -1253,6 +1321,9 @@
         "discountOff": "{pct}% off",
         "sku": "SKU",
         "skuPlaceholder": "PROD-001",
+        "barcode": "Barcode",
+        "barcodePlaceholder": "6223001234567",
+        "barcodeHint": "What the scan page looks up. Leave empty to get one automatically. It must be unique in your store.",
         "quantity": "Quantity",
         "quantityPlaceholder": "0",
         "productStatus": "Status",
@@ -1274,11 +1345,16 @@
       },
       "errors": {
         "createFailed": "We could not add the product. Try again.",
-        "priceMin": "The price must be more than zero."
+        "priceMin": "The price must be more than zero.",
+        "numberInvalid": "A number can not be read: {fields}. Use digits only, like 1500 or 1,500.50 (up to 2 decimals)."
       },
       "toast": {
         "created": "Product added"
-      }
+      },
+      "photosUploading": "Photos are still uploading. Wait until they finish, then save.",
+      "photosFailedObject": "Create without the photos that did not upload?",
+      "photosFailedConsequence": "{count} photos did not upload. The product is created without them.",
+      "photosFailedConfirm": "Create without them"
     },
     "newArrivalsOrder": {
       "title": "New Arrivals Order",
@@ -1420,6 +1496,7 @@
         "all": "All Orders",
         "pending": "Pending",
         "awaiting_payment_confirmation": "Awaiting InstaPay",
+        "waiting_payment": "Waiting for payment",
         "confirmed": "Confirmed",
         "processing": "Processing",
         "shipped": "Shipped",
@@ -1533,7 +1610,8 @@
         "retry": "Retry",
         "confirmInstapay": "Could not confirm the InstaPay payment",
         "invoiceLoad": "Could not open the invoice",
-        "invoiceLoadHttp": "The server returned error {status}. Try again."
+        "invoiceLoadHttp": "The server returned error {status}. Try again.",
+        "searchTooBroad": "That search matches too many orders. Type more of the name, order number or phone."
       },
       "agentBadge": "Agent",
       "newOrder": "New phone order",
@@ -1690,7 +1768,8 @@
         "addNote": "Add Note",
         "refund": "Refund",
         "toolbarLabel": "Order actions",
-        "confirmInstapay": "Payment received"
+        "confirmInstapay": "Confirm the money arrived",
+        "refreshPaidLate": "Use this if the customer paid online after the order was cancelled."
       },
       "loading": "Loading order…",
       "loadErrorTitle": "Couldn’t open this order",
@@ -1764,6 +1843,33 @@
         "cancelled": "Shipment cancelled",
         "cod": "Cash on delivery: {amount}",
         "codWillCollect": "The courier will collect {amount} on delivery.",
+        "cashHigh": "This is a large cash amount. Ask the courier whether your account may collect this much before you book.",
+        "cashZero": "Nothing to collect on delivery: this order is already paid.",
+        "cashRefused": "We cannot tell how much cash the courier should collect for this order, so nothing will be booked. Choose Manual and book it with the courier yourself, or fix the payment first.",
+        "cashReason": {
+          "invalid": "The order amounts could not be read.",
+          "awaiting_transfer": "The InstaPay transfer is not confirmed yet.",
+          "transfer_waiting": "An InstaPay transfer for this order is still waiting.",
+          "no_cod_row": "The order is not paid and has no cash-on-delivery amount (for example a phone order).",
+          "cod_mismatch": "The cash-on-delivery amount does not match what the customer still owes.",
+          "backorder_cancelled": "A unit of this order was cancelled after it was placed, so the cash to collect cannot be worked out."
+        },
+        "cashChanged": "The cash to collect changed. The card now shows the new amount: check it and press again.",
+        "cashWarning": "This order was paid after the parcel was booked. The courier is still set to collect {booked}, but the order now needs {now}. Cancel the shipment and book it again, or tell the courier.",
+        "parcelMayExist": "The courier may already hold a parcel for this order. Look in the courier's dashboard first, then use Manual delivery.",
+        "parcelLookupFailed": "We could not check with the courier whether a parcel for this order already exists. Look in the courier's dashboard first. If there is none, try again later; otherwise use Manual delivery.",
+        "place": {
+          "title": "Delivery area",
+          "unsure": "We are not sure which area of {carrier} this address belongs to. Choose it, then book.",
+          "governorate": "Governorate",
+          "area": "Area",
+          "choose": "Choose…",
+          "likely": "Most likely",
+          "others": "All areas",
+          "loading": "Loading…",
+          "notServed": "{carrier} does not deliver to this address. Choose Manual and use another courier, or contact the customer.",
+          "failed": "Could not load {carrier}'s areas. Try again, or use Manual."
+        },
         "printLabel": "Print label",
         "refresh": "Refresh tracking",
         "cancel": "Cancel shipment",
@@ -1773,8 +1879,9 @@
         "timeline": "Tracking",
         "timelineEmpty": "No tracking updates yet.",
         "failedTitle": "The carrier could not book this shipment",
-        "failedHint": "The order is placed and unaffected. It was tried {attempts} time(s) and will be retried automatically; you can retry now or ship it another way.",
+        "failedHint": "The order is placed and unaffected. It was tried {attempts} time(s). Before you ship it another way, look in the courier's dashboard: a parcel may already be there. Then press Retry booking, or use Manual.",
         "creating": "Booking with the carrier…",
+        "stuck": "The last booking did not finish. Press \"Create shipment\": we ask the courier first and never book a second parcel.",
         "wasCancelled": "The previous shipment was cancelled. You can create a new one.",
         "blocked": {
           "instapay": "This InstaPay order cannot be shipped until you confirm the transfer arrived.",
@@ -1787,7 +1894,7 @@
         "create": "Create shipment",
         "retry": "Retry booking",
         "confirmCancelTitle": "Cancel this shipment?",
-        "confirmCancelDescription": "The carrier is asked to cancel the parcel and the order goes back to processing.",
+        "confirmCancelDescription": "The courier is asked to cancel the parcel and the order goes back to processing. You can cancel it yourself only while the parcel is still new. Once the courier has picked it up, it becomes a return, which can cost.",
         "forceCancelTitle": "The carrier did not cancel it",
         "forceCancelDescription": "The courier may already have the parcel. You can stop tracking it here anyway, but the parcel may still be delivered.",
         "forceCancel": "Cancel here anyway",
@@ -1829,7 +1936,19 @@
         "confirmReturnTitle": "Mark the parcel as returned to you?",
         "confirmReturnDescription": "The order will be cancelled and nothing is owed on cash on delivery.",
         "restockLabel": "Put the items back in stock",
-        "confirmReturn": "Mark as returned"
+        "confirmReturn": "Mark as returned",
+        "cashSet": "The courier collects the cash",
+        "cashSetHint": "If the customer pays the courier at the door, say so here. We work out the amount ourselves: the order total minus what the wallet covered.",
+        "cashSetDone": "Done. The courier will collect the cash.",
+        "cashSetError": {
+          "ALREADY_PAID": "This order is already paid, so the courier has no cash to collect.",
+          "ORDER_NOT_PAYABLE": "This order is cancelled, refunded or disputed, so no cash can be set up for it.",
+          "PAYMENT_WAITING": "A payment link or an InstaPay transfer is still waiting on this order. Wait until it is paid or expires, or use Manual delivery, otherwise the customer could pay twice.",
+          "PAYMENT_TAKEN": "Part of this order was already paid. Use Manual delivery for it.",
+          "NOTHING_OWED": "Nothing is owed on this order, so the courier has no cash to collect.",
+          "COD_NOT_AVAILABLE": "Cash on delivery is switched off in your payment settings. Switch it on, or use Manual delivery.",
+          "GOLD_PREPAID_ONLY": "This order has gold items, which are paid up front unless your store allows cash or instalments. Change that in your gold settings, or use Manual delivery."
+        }
       },
       "priceTier": "Wholesale price, {qty}+ units",
       "priceWholesale": "Wholesale price",
@@ -1838,7 +1957,9 @@
       "cancelDialog": {
         "object": "Order {number}",
         "consequence": "The order is cancelled and its status cannot be restored.",
-        "confirmLabel": "Cancel the order"
+        "confirmLabel": "Cancel the order",
+        "parcelStillOut": "The parcel is still with {carrier}. Cancelling the order does not cancel it. To stop it, cancel the shipment on this page first (before the courier picks it up).",
+        "parcelUnchecked": "We could not check whether a parcel is booked for this order. Look at the Shipment card on this page before you cancel: cancelling the order does not cancel a parcel."
       },
       "partialRefund": {
         "button": "Partial refund",
@@ -2954,7 +3075,10 @@
     "empty": {
       "title": "No coupons yet",
       "description": "Coupons let you offer percentage or fixed-amount discounts at checkout. Create one to run a promotion or reward repeat customers.",
-      "createFirst": "Create your first coupon"
+      "createFirst": "Create your first coupon",
+      "noMatchTitle": "No coupon matches",
+      "noMatchDescription": "Try another code or name, or show all your coupons.",
+      "showAll": "Show all coupons"
     },
     "modal": {
       "createTitle": "Create Coupon",
@@ -3453,6 +3577,12 @@
       "addCustomLocationHint": "Add a country, province and area that aren't in the list above.",
       "remove": "Remove",
       "deleteFailed": "Couldn't delete the area",
+      "noPrice": "No price",
+      "freeDelivery": "Free",
+      "activeWithoutFee": "Areas switched on without a delivery price: {count} ({areas}). Write the price, or write 0 if delivery there is free.",
+      "badAmount": "Amounts that cannot be saved: {count} ({areas}). A delivery price is 0 or more. “Free over” is above 0, or empty for none.",
+      "freeOverZero": "Customers now pay for delivery in areas that were saved with “Free over 0”: {count} ({areas}). If delivery there is free, write 0 as the delivery price and save.",
+      "importFreeOver": "“Free over” must be above 0. Leave it empty, or set the delivery price to 0 if delivery is free.",
       "incompleteRowsError": "These new zones need a delivery fee (or set them active) before they can be saved: {areas}",
       "areaNameEnSample": "Area name",
       "areaNameArSample": "اسم المنطقة",
@@ -3471,7 +3601,9 @@
       "firstRunFreeOverPlaceholder": "e.g. 1000",
       "firstRunSave": "Save this price for all of Egypt",
       "perGovernorateTitle": "Different prices per governorate",
-      "perGovernorateHint": "Open a governorate and set the price of each area in it."
+      "perGovernorateHint": "Open a governorate and set the price of each area in it.",
+      "allAreas": "All areas of this governorate",
+      "allAreasUnpriced": "{count, plural, one {{count} area has no price and stays off until you price it.} other {{count} areas have no price and stay off until you price them.}}"
     },
     "returnPolicy": {
       "title": "Return policy",
@@ -4063,7 +4195,8 @@
       "importProducts": "Import Products",
       "previewButton": "Preview Import",
       "previewing": "Checking file...",
-      "clear": "Clear"
+      "clear": "Clear",
+      "csvReadyWithSizes": "{products} products and {variants} sizes ready for import"
     },
     "preview": {
       "title": "Review before importing",
@@ -4580,7 +4713,10 @@
       "hasSendHistory": "This campaign already sent mail, so it is kept as send history and cannot be deleted.",
       "notCancellable": "Only a scheduled or sending campaign can be cancelled. Refresh to see its current status.",
       "noAdminEmail": "Your account has no email address to send the test to.",
-      "notEditable": "Only a draft campaign can be edited. Refresh to see its current status."
+      "notEditable": "Only a draft campaign can be edited. Refresh to see its current status.",
+      "sendStalled": "Sending stopped before it finished. Everyone who already got this email will not get it again. Press Send to continue with the rest.",
+      "storePaused": "Sending stopped because your store was not open. Press Send to continue with the rest once the store is open.",
+      "nobodyLeft": "This campaign has already gone through everyone on your list, so there is nobody left to send it to."
     },
     "editor": {
       "loadingTitle": "Campaign",
@@ -4625,7 +4761,11 @@
       "confirmSendNowDescription": "This will send to {count} people right now. It cannot be undone except by cancelling before it finishes.",
       "confirmScheduleDescription": "This will send to {count} people on {date}. It cannot be undone except by cancelling before it sends.",
       "confirmSendButton": "Send",
-      "sending": "Sending…"
+      "sending": "Sending…",
+      "audienceLeft": "{count, plural, one {{count, number, latn} person is} other {{count, number, latn} people are}} still to receive this campaign",
+      "audienceLoadFailed": "We could not work out how many people this campaign reaches. Nothing was sent. Try again.",
+      "confirmResumeNowDescription": "This will send right now to the {count, plural, one {{count, number, latn} person who is} other {{count, number, latn} people who are}} left. The rest of the list is done and will not be emailed again. It cannot be undone except by cancelling before it finishes.",
+      "confirmResumeScheduleDescription": "This will send on {date} to the {count, plural, one {{count, number, latn} person who is} other {{count, number, latn} people who are}} left. The rest of the list is done and will not be emailed again. It cannot be undone except by cancelling before it sends."
     },
     "detail": {
       "loadFailed": "Failed to load campaign",
@@ -4651,6 +4791,16 @@
       "confirmCancelDescription": "This stops it before it starts, or before its next batch if it is already sending. It cannot be resumed — you would need to send it again.",
       "confirmCancelButton": "Cancel campaign",
       "sendHistoryPermanent": "This campaign already sent mail — it is kept as send history and can't be deleted."
+    },
+    "recipientReason": {
+      "sendStarted": "We started sending this one and do not know the result yet.",
+      "outcomeUnknown": "Sending was interrupted at this person. The email may have arrived, so we did not send it again.",
+      "consentWithdrawn": "Unsubscribed before the email went out.",
+      "cartRemindersOnly": "Agreed to cart reminders only, not to campaigns.",
+      "cancelled": "The campaign was cancelled before their turn.",
+      "sendJobFailed": "Sending stopped before it finished.",
+      "windowExhausted": "The time for sending ran out before their turn.",
+      "notSent": "The email could not be sent."
     }
   },
   "abandonedCarts": {
@@ -5103,7 +5253,7 @@
       "newPage": "Add a page",
       "newPagePrompt": "Page slug (lowercase letters, digits, dashes):",
       "newPageTitle": "Add a page",
-      "newPageInvalid": "Use lowercase letters, digits and dashes only.",
+      "newPageInvalid": "Type a page title. The address can use letters (Arabic too), digits and dashes.",
       "newPageConfirm": "Create page",
       "newPageCancel": "Cancel",
       "openEditor": "Edit",
@@ -5116,7 +5266,18 @@
       "builtInsHeading": "Standard pages",
       "customHeading": "Custom pages",
       "customEmpty": "No custom pages yet.",
-      "faqsLink": "Frequently asked questions live here."
+      "faqsLink": "Frequently asked questions live here.",
+      "deletePage": "Delete",
+      "deleteObject": "The page «{name}»",
+      "deleteConsequence": "The page is removed and its link stops working. This cannot be undone.",
+      "deleteConfirm": "Delete the page",
+      "deleted": "Page deleted",
+      "deleteError": "We could not delete the page. Please try again.",
+      "newPageNameLabel": "Page title (Arabic or English)",
+      "newPageNamePlaceholder": "e.g. Our story",
+      "newPageAdvanced": "Advanced: page address",
+      "newPageSlugLabel": "Page address (optional, made from the title)",
+      "viewPage": "View page"
     },
     "editor": {
       "title": "Edit page",
@@ -5168,7 +5329,18 @@
       "aiHowToNote": "AI-generated How-To guides live in SEO Tools, not here.",
       "wrapperNote": "This editor controls the static page wrapper (cover image, intro paragraphs, etc.). The accordion content the storefront actually renders comes from a separate surface.",
       "openFaqInSeo": "Open FAQ items in SEO",
-      "openHowToInSeo": "Open How-To items in SEO"
+      "openHowToInSeo": "Open How-To items in SEO",
+      "deletePage": "Delete page",
+      "deleteObject": "The page «{name}»",
+      "deleteConsequence": "The page is removed and its link stops working. This cannot be undone.",
+      "deleteConfirm": "Delete the page",
+      "deleted": "Page deleted",
+      "deleteError": "We could not delete the page. Please try again.",
+      "notFoundTitle": "This page does not exist",
+      "notFoundBody": "There is no page with this address in your store. Pick one from the list, or add a new page there.",
+      "notFoundBack": "Back to pages",
+      "returnsWindowNote": "Who can ask for a return is decided only by the return window in your shipping settings. This text is what shoppers read on the returns page.",
+      "returnsWindowLink": "Open the return window in Shipping"
     },
     "faqsPage": {
       "title": "Questions and answers",
@@ -5367,7 +5539,13 @@
       "refreshing": "Refreshing…",
       "untitled": "(untitled)",
       "deliveredCount": "{count, number, latn} delivered",
-      "failedCount": "{count, number, latn} did not arrive"
+      "failedCount": "{count, number, latn} did not arrive",
+      "tooLongTitle": "The text is too long",
+      "tooLong": "This notification is too long for phones to accept. Shorten the English or the Arabic text. Arabic takes more room than English.",
+      "sentToDevices": "{count, plural, one {Reached 1 device} other {Reached {count, number, latn} devices}} out of {total, number, latn}.",
+      "nothingArrivedTitle": "The notification did not arrive",
+      "nothingArrived": "We tried {total, plural, one {1 device} other {{total, number, latn} devices}} and none of them got it. Your text is still here, so you can send it again.",
+      "noDevices": "No customer has allowed notifications from your store yet, so there was nobody to send to."
     },
     "events": {
       "title": "Event Configuration",
@@ -5651,10 +5829,10 @@
       "phonePlaceholder": "01012345678",
       "accountNameLabel": "Account name shown on the transfer",
       "expiryLabel": "Hold the order for (hours)",
-      "expiryHelp": "If you have not confirmed the transfer by then, the order is cancelled, the stock goes back on sale and the customer is told. Default 48.",
+      "expiryHelp": "If you have not confirmed the transfer by then, the order is cancelled, the stock goes back on sale and the customer is told. Default 24.",
       "noteEnLabel": "Note to the customer (English)",
       "noteArLabel": "Note to the customer (Arabic)",
-      "infoBanner": "InstaPay has no merchant API. The customer transfers to your address or number and quotes the order number; you confirm \"Payment received\" on the order (admin or the Orders app). Until then the order is held, does not ship and does not count as revenue.",
+      "infoBanner": "InstaPay has no merchant API. The customer transfers to your address or number and quotes the order number; you press \"Confirm the money arrived\" on the order (admin or the Orders app). Until then the order is held, does not ship and does not count as revenue.",
       "needHandleOrPhone": "Add an InstaPay address or a phone number before turning InstaPay on."
     },
     "health": {
@@ -6299,7 +6477,8 @@
       "metaDescriptionArLabel": "Meta description AR ({count}/160)",
       "aeoIntro": "<b>AEO</b> — Conversational copy for AI answer engines. Auto-filled by the AEO sweep; you can edit here.",
       "aeoMetaEnLabel": "AEO meta EN ({count}/160)",
-      "aeoMetaArLabel": "AEO meta AR ({count}/160)"
+      "aeoMetaArLabel": "AEO meta AR ({count}/160)",
+      "photoUploading": "The picture is still uploading. Wait until it finishes, then save."
     },
     "table": {
       "label": "Categories",
@@ -6545,6 +6724,8 @@
     "login": {
       "stepUpRequired": "To confirm this change, sign in again. We will bring you back to the page afterwards.",
       "sessionEnded": "Your session ended because the password was changed or you signed out on another device. Please sign in again.",
+      "signInAgain": "Please sign in again to continue.",
+      "signInBusy": "Another open page of your store is still busy signing in. Wait a few seconds and try again.",
       "title": "Sign in",
       "subtitle": "Sign in and get back to your store.",
       "email": "Email",
@@ -6844,7 +7025,10 @@
         "refusedSize": "Over 10 MB, not uploaded: {files}",
         "filesNotUploaded": "Not uploaded: {files} ({reason})"
       },
-      "imageAlt": "Image {index}"
+      "imageAlt": "Image {index}",
+      "retry": "Try again",
+      "dismiss": "Remove",
+      "waiting": "Waiting to upload…"
     },
     "adminLayout": {
       "navDashboard": "Dashboard",
@@ -7921,7 +8105,9 @@
         "closeConsequence": "You cannot add more items to this count once it is closed.",
         "reconcileObject": "Approve count differences: {count} items differ, net {units} units",
         "reconcileConsequence": "Stock is adjusted for every item that differs and is recorded in the accounts. This cannot be undone.",
-        "reconcileAction": "Approve differences"
+        "reconcileAction": "Approve differences",
+        "stockChanged": "The stock of this item changed since you scanned it. It is now {current}. Count again and add the line.",
+        "stockChangedNoNumber": "The stock of this item changed since you scanned it. Scan it again and count again."
       },
       "cameraPermission": "Allow camera access to scan barcodes, or enter manually below.",
       "cameraNotSupported": "This device has no camera access for scanning. Use manual entry.",
@@ -8034,7 +8220,9 @@
         "postObject": "Stock adjustment on {count} products",
         "postConsequence": "Stock changes for real and cannot be undone once approved. Save as a draft first if you want to review.",
         "cancel": "Cancel",
-        "evidencePlaceholder": "https://… (link to a photo or file that proves the reason)"
+        "evidencePlaceholder": "https://… (link to a photo or file that proves the reason)",
+        "stockChanged": "The stock changed since you opened this page, so nothing was saved: {names}. The current numbers are shown next to each line. Check your quantities and save again.",
+        "liveNow": "Now {current}"
       },
       "searchPlaceholder": "Search adjustments…",
       "emptyState": "No stock adjustments yet. Create one with the button above.",
@@ -8415,7 +8603,8 @@
         "inDays": "in {days, plural, one {1 day} other {{days, number, latn} days}}",
         "cappedProducts": "Your store sold more than {count, number, latn} different items (each size or colour counts as its own item), so the forecast covers the {count, number, latn} best sellers.",
         "thinProducts": "{count, plural, one {1 product has too few sales to forecast.} other {{count, number, latn} products have too few sales to forecast.}}"
-      }
+      },
+      "mrr30dBasis": "Paid orders, minus refunds"
     },
     "cohorts": {
       "title": "Customer Cohorts",
@@ -9434,7 +9623,10 @@
       "no_order": "No order yet",
       "opted_out": "You unsubscribed",
       "store_not_active": "The store was not live when this was due (not activated yet or suspended), so it was skipped",
-      "no_recipient": "No owner email",
+      "no_recipient": "No confirmed owner email",
+      "moment_passed": "Its day had already passed, so it was not sent",
+      "orders_closed": "The store could not take orders then, so it was not sent",
+      "series_off": "These emails were stopped for all stores at that time",
       "ENQUEUE_FAILED": "The email could not be queued",
       "unsubscribed_by_link": "Unsubscribed from an email link"
     },
@@ -10527,7 +10719,7 @@
       "errors": {
         "nameRequired": "Enter your name",
         "emailInvalid": "Enter a valid email",
-        "phoneInvalid": "Enter a valid Egyptian mobile number, or leave it empty",
+        "phoneInvalid": "Enter a valid Egyptian mobile number",
         "emailDisposable": "Please use a permanent email address, not a temporary one",
         "tooFast": "Please wait a moment and submit again",
         "formExpired": "This form expired. Please submit again",
@@ -10645,7 +10837,8 @@
         "dailyLimit": "You have created several stores today. Try again tomorrow.",
         "limit": "You have reached the store limit for this account. Ask for a higher limit below.",
         "claimAddress": "Claim this address",
-        "takenTry": "This link is taken. Try one of these:"
+        "takenTry": "This link is taken. Try one of these:",
+        "creating": "Setting up your store. This can take a few seconds, please wait."
       },
       "template": {
         "title": "Choose your store's look",
@@ -10682,7 +10875,7 @@
         "moreLater": "Cards and wallets can be added later in Settings.",
         "saveFailed": "We could not save your payment settings. Please try again.",
         "needOne": "At least one payment method is required.",
-        "manualNote": "InstaPay transfers are confirmed manually by you: when the money reaches your InstaPay account, open the order and tap Payment received. Until then the order is held and does not ship.",
+        "manualNote": "InstaPay transfers are confirmed manually by you: when the money reaches your InstaPay account, open the order and tap “Confirm the money arrived”. Until then the order is held and does not ship.",
         "instapay": "InstaPay",
         "instapayDesc": "The customer transfers and you confirm from the screenshot.",
         "handleLabel": "InstaPay address (IPA)",
@@ -10840,7 +11033,8 @@
         },
         "payment": {
           "title": "Choose payment methods",
-          "desc": "Cash on delivery and InstaPay.",
+          "desc": "Cash on delivery is on. Add the other ways your customers pay.",
+          "descInstapay": "Cash on delivery and InstaPay.",
           "action": "Choose"
         },
         "domain": {
@@ -11560,6 +11754,20 @@
     "subtitle": "Settings that apply to the whole Ebda Store platform.",
     "loading": "Loading…",
     "loadFailed": "Could not load platform settings.",
+    "ownerMails": {
+      "title": "Setup and trial emails (all stores)",
+      "explain": "The emails that help a new store owner: the setup steps, the end of the trial and the first order. Payment, order and account emails are not affected.",
+      "enabled": "Send these emails",
+      "confirmOff": "No store owner gets these emails while this is off. Emails that fall due in that time are not sent later.",
+      "confirmOn": "Store owners get these emails again from now on. Emails that fell due while this was off are not sent.",
+      "turnOff": "Stop the emails",
+      "turnOn": "Send them again",
+      "savedOff": "The emails are stopped for all stores.",
+      "savedOn": "The emails are on for all stores.",
+      "saveFailed": "Could not save. {message}",
+      "loadFailed": "Could not read this setting. While it cannot be read, these emails wait.",
+      "retry": "Try again"
+    },
     "assistant": {
       "title": "Assistant controls (all stores)",
       "explain": "Platform switches for the merchant assistant. They apply to every store at once. Saving asks you to confirm your sign-in again.",
@@ -11853,7 +12061,23 @@
         "resetInherit": "Same as desktop",
         "hint": "The gap between two sections is the bottom of one plus the top of the next."
       },
-      "advanced": "Advanced: text styles and dividers"
+      "advanced": "Advanced: text styles and dividers",
+      "chromeContactsTitle": "Contacts in the footer",
+      "chromeContactsHint": "Every number is printed once. The phone line always shows. The WhatsApp line shows unless it would repeat the phone number; then WhatsApp is the icon. Your choice below wins.",
+      "chromeContactEmail": "Email",
+      "chromeContactPhone": "Phone line",
+      "chromeContactWhatsapp": "WhatsApp line",
+      "chromeContactIcon": "{name} icon",
+      "chromeSocial_instagram": "Instagram",
+      "chromeSocial_facebook": "Facebook",
+      "chromeSocial_twitter": "X (Twitter)",
+      "chromeSocial_tiktok": "TikTok",
+      "chromeSocial_youtube": "YouTube",
+      "chromeSocial_snapchat": "Snapchat",
+      "chromeSocial_whatsapp": "WhatsApp",
+      "chromeSocial_linkedin": "LinkedIn",
+      "chromeSocial_pinterest": "Pinterest",
+      "chromeSocial_telegram": "Telegram"
     },
     "theme": {
       "smartPalette": "Smart Palette",
@@ -11904,7 +12128,8 @@
       "resetAllYes": "Reset",
       "cancel": "Cancel",
       "searchEmpty": "Nothing matches that search.",
-      "draftNote": "Changes stay a draft until you publish."
+      "draftNote": "Changes stay a draft until you publish.",
+      "headerLogoSize": "Logo size"
     },
     "revisions": {
       "error": "History could not be loaded.",
@@ -12030,7 +12255,8 @@
       "bar": "This is a suggestion on a read-only preview. Apply it to your draft or discard it.",
       "on": "on",
       "off": "off"
-    }
+    },
+    "publishedClosed": "Published. Your shop is still closed: customers see the new page as soon as you open the shop."
   },
   "instapayReceipt": {
     "form": {
@@ -12103,6 +12329,10 @@
       "amountMismatch": "Amount on the receipt is {paid} but {expected} is due.",
       "imageLoading": "Loading the screenshot…",
       "imageFailed": "We could not load the screenshot.",
+      "imageRetry": "Try again",
+      "imageDeleted": "The screenshot was deleted to protect the sender. We only keep it for a limited time.",
+      "imageDeletedApproved": "The screenshot was deleted after you approved it, to protect your customer.",
+      "imageDeletedApprovedPlan": "The screenshot was deleted after the payment was approved, to protect the sender.",
       "openImage": "Open full size",
       "imageAlt": "InstaPay transfer receipt",
       "field": "Field",

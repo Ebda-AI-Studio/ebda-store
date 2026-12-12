@@ -16,6 +16,7 @@
  */
 import { withStore } from '@ebda/database';
 import { storeDb, storePatchOnDo, storeUpdate, storeWritesToDo } from '../lib/repo-factory';
+import { sendEventAfterCommit } from '../lib/inngest/send-after-commit';
 import { AppError } from '../middleware/error-handler';
 
 const MESSAGE_EN = 'Set a delivery price or choose free delivery before your store goes live';
@@ -60,12 +61,44 @@ export async function assertDeliveryBeforeOpening(storeId: string): Promise<void
 }
 
 /**
- * Call before every super admin write of a store's status, and write the status it RETURNS. To `active`: the check above; a
- * store suspended while closed gets `inactive`, because its owner never published it (and could not set a price while
- * suspended). To `suspended`: remember whether the store was closed, because the status alone forgets it. The note is written
- * BEFORE the status: it is read only while the store is suspended, so a suspension that then fails leaves nothing wrong.
+ * Call after EVERY write that opened a closed store, whoever opened it: starts the setup mails to its owner (lifecycle-emails
+ * job). The fixed id makes a double click one run.
+ */
+export async function announceOpening(storeId: string): Promise<void> {
+  await sendEventAfterCommit(
+    'store-went-live',
+    {
+      id: `went-live-${storeId}`,
+      name: 'store/went-live',
+      data: { storeId, liveAt: new Date().toISOString() },
+    },
+    { ifUnhookable: 'send' }
+  );
+}
+
+const nothing = async () => {};
+
+/**
+ * Call before every super admin write of a store's status, write the `status` it returns, and call `written` after that write:
+ * it announces the opening when a closed store was opened, and does nothing for an open store or the end of a suspension.
  */
 export async function guardStatusChange<S extends 'active' | 'inactive' | 'suspended'>(
+  storeId: string,
+  next: S
+): Promise<{ status: S | 'inactive'; written: () => Promise<void> }> {
+  const before = next === 'active' ? await readStatus(storeId) : null;
+  const status = await allowedStatus(storeId, next);
+  const opens = status === 'active' && before?.status === 'inactive';
+  return { status, written: opens ? () => announceOpening(storeId) : nothing };
+}
+
+/**
+ * To `active`: the check above; a store suspended while closed gets `inactive`, because its owner never published it (and could
+ * not set a price while suspended). To `suspended`: remember whether the store was closed, because the status alone forgets it.
+ * The note is written BEFORE the status: it is read only while the store is suspended, so a suspension that then fails leaves
+ * nothing wrong.
+ */
+async function allowedStatus<S extends 'active' | 'inactive' | 'suspended'>(
   storeId: string,
   next: S
 ): Promise<S | 'inactive'> {

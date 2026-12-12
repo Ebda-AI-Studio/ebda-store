@@ -116,6 +116,21 @@ describe('orders list deep link', () => {
     const call = listCall();
     expect(String(call?.[0])).toContain('status=pending');
   });
+  it('the dashboard figure "waiting for payment" opens its own orders, in its own period', async () => {
+    location.search = '?status=waiting_payment&period=today';
+    render(
+      <ToastProvider>
+        <OrdersPage />
+      </ToastProvider>
+    );
+    await waitFor(() => expect(api.apiGet).toHaveBeenCalled());
+    const qs = new URLSearchParams(String(listCall()?.[0]).split('?')[1]);
+    expect(qs.get('paymentStatus')).toBe('waiting');
+    expect(qs.get('status')).toBeNull();
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    expect(new Date(qs.get('startDate')!).getTime()).toBe(start.getTime());
+  });
   it('an unknown ?status= value is ignored (all orders)', async () => {
     location.search = '?status=bogus';
     render(

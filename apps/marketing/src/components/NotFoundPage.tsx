@@ -1,3 +1,4 @@
+import '@/app/not-found.css';
 import { BRAND } from '@ebda/shared/brand';
 import { NOT_FOUND, sourcesAttr } from '../lib/not-found-copy';
 import { demoLookUrl, type Locale } from '../lib/site';

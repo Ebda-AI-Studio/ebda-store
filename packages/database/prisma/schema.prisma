@@ -98,9 +98,7 @@ model User {
   triggeredAffiliateEvents AffiliateEvent[]        @relation("AffiliateEventTriggeredBy")
   triggeredOrderEvents     OrderEvent[]            @relation("OrderEventActor")
   staffMemberships         StoreStaff[]            @relation("StaffUser")
-  legalAcceptances         LegalAcceptance[]
   passkeyCredentials       PasskeyCredential[]
-  legalNoticeDeliveries    LegalNoticeDelivery[]
   wholesaleApplications    WholesaleApplication[]
 
   // Composite unique (storeId, email) — one customer account per email per
@@ -1768,6 +1766,9 @@ model Order {
   sellerTaxLegalName          String?            @map("seller_tax_legal_name")
   taxRateBps                  Int?               @map("tax_rate_bps")
   shipping                    Int                @default(0)
+  /// Frozen at creation: true = `shipping` is 0 because no delivery price was set for this order, false = there was an answer
+  /// (a 0 is free). NULL = placed before the column existed. Receipt and invoice read only this, never the prices of today.
+  deliveryUnset               Boolean?           @map("delivery_unset")
   discount                    Int                @default(0)
   // Cash-on-delivery fee frozen at creation (ruling MONEYB-3): quoted to the
   // shopper BEFORE the order is placed and already inside `total`. 0 = none
@@ -2500,8 +2501,8 @@ model LegalAcceptance {
   userAgent  String?  @map("user_agent")
   source     String
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
+  // NZ-N27B: NO relation to User. Erasure replaces `userId` with an opaque pseudonym and keeps the row as consent evidence, so the
+  // column must be able to hold a value that is not a user; the old `onDelete: Cascade` deleted the proof with the user.
   @@unique([userId, docKey, version])
   @@map("legal_acceptances")
 }
@@ -2558,8 +2559,7 @@ model LegalNoticeDelivery {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
+  // NZ-N27B: no relation to User (see LegalAcceptance): erasure pseudonymises `userId`, it never deletes the delivery record.
   @@unique([userId, docKey, version])
   @@index([docKey, version, status])
   @@map("legal_notice_deliveries")

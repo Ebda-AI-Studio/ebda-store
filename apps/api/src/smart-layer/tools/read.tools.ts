@@ -5,6 +5,7 @@
  * (`refs` + the adapter's `checkRefs`), so another store's id is simply "not found".
  */
 import { z } from 'zod/v3';
+import { freeOverAmount } from '@ebda/shared';
 import {
   foldArabic,
   type HelpHit,
@@ -552,7 +553,7 @@ export function readTools(d: ToolDeps): ToolSpec[] {
             governorate: { ar: r.governorateAr, en: r.governorate },
             area: { ar: r.areaAr, en: r.area },
             deliveryFeeEgp: egp(r.deliveryFee),
-            freeShippingOverEgp: egp(r.freeShippingThreshold),
+            freeShippingOverEgp: egp(freeOverAmount(r.freeShippingThreshold)),
             active: r.isActive,
           })),
         };

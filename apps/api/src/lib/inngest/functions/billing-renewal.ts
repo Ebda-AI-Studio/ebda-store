@@ -9,9 +9,12 @@ import { remindTeamOfWaitingReceipts } from '../../../services/billing/receipt-h
 import {
   findGraceEndingCandidates,
   findReminderCandidates,
+  findTrialMailCandidates,
   sendDueReminder,
   sendGraceEndingNotice,
+  sendTrialMail,
 } from '../../../services/billing/reminders.service';
+import logger from '../../logger';
 
 /**
  * Daily subscription billing cycle (SP5 task 3 + signup funnel) — 04:00 UTC
@@ -28,6 +31,8 @@ import {
  *    `renewSubscription` does one subscription. Each subscription is its own
  *    `step.run`, so one merchant's failure never blocks the rest and Inngest
  *    retries only that step.
+ * 3. The friendly trial mail, 4 days before a trial ends (`trial_recap`). Last, and a failure is only logged: a mail never
+ *    stops a renewal.
  *
  * Safe to re-run at any time (manual backfill, Inngest retry, double
  * delivery): the charge's idempotency key `sub:<id>:<periodEnd ISO>` (retries
@@ -81,6 +86,35 @@ export const billingRenewalDaily: JobDef = inngest.createFunction(
       });
       results.push(r);
     }
-    return { examined: ids.length, expiredCheckouts: expired, reminders, receiptsWaiting, results };
+    let trialIds = await step.run('find-trial-mails', () =>
+      findTrialMailCandidates(new Date(nowIso))
+    );
+    let trialMails = 0;
+    // 'later' = the platform switch of these mails could not be read: asked again an hour later, 3 times, all on this day.
+    for (let round = 0; trialIds.length > 0 && round <= 3; round++) {
+      if (round > 0) await step.sleep(`trial-mail-wait-${round}`, '1h');
+      const again = round > 0 ? `-again-${round}` : '';
+      const later: string[] = [];
+      for (const id of trialIds) {
+        try {
+          const r = await step.run(`trial-mail-${id}${again}`, () =>
+            sendTrialMail(id, new Date(nowIso))
+          );
+          if (r === 'sent') trialMails++;
+          if (r === 'later') later.push(id);
+        } catch (err) {
+          logger.error({ err, subscriptionId: id }, '[billing] trial mail failed');
+        }
+      }
+      trialIds = later;
+    }
+    return {
+      examined: ids.length,
+      expiredCheckouts: expired,
+      reminders,
+      receiptsWaiting,
+      results,
+      trialMails,
+    };
   }
 );

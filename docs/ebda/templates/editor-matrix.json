@@ -1,7 +1,7 @@
 {
   "version": 1,
   "summary": {
-    "wired": 1763,
+    "wired": 1768,
     "no-op": 0,
     "missing": 0,
     "pending-template": 0,
@@ -3910,6 +3910,19 @@
       "control": "heroRatio",
       "status": "wired",
       "evidence": "static (mock-tokens.ts)"
+    },
+    {
+      "id": "dahab|theme|logoSize",
+      "skin": "dahab",
+      "looks": [
+        "dahab.worn",
+        "dahab.workshop",
+        "dahab.giftbox"
+      ],
+      "surface": "theme",
+      "control": "logoSize",
+      "status": "wired",
+      "evidence": "static"
     },
     {
       "id": "dahab|theme|mutedColor",
@@ -8629,6 +8642,19 @@
       "control": "heroRatio",
       "status": "wired",
       "evidence": "static (mock-tokens.ts)"
+    },
+    {
+      "id": "jasmine|theme|logoSize",
+      "skin": "jasmine",
+      "looks": [
+        "jasmine.apothecary",
+        "jasmine.bloom",
+        "jasmine.clinic"
+      ],
+      "surface": "theme",
+      "control": "logoSize",
+      "status": "wired",
+      "evidence": "static"
     },
     {
       "id": "jasmine|theme|mutedColor",
@@ -13363,6 +13389,19 @@
       "evidence": "static (mock-tokens.ts)"
     },
     {
+      "id": "lamma|theme|logoSize",
+      "skin": "lamma",
+      "looks": [
+        "lamma.table",
+        "lamma.notebook",
+        "lamma.market"
+      ],
+      "surface": "theme",
+      "control": "logoSize",
+      "status": "wired",
+      "evidence": "static"
+    },
+    {
       "id": "lamma|theme|mutedColor",
       "skin": "lamma",
       "looks": [
@@ -18080,6 +18119,19 @@
       "control": "heroRatio",
       "status": "wired",
       "evidence": "static (mock-tokens.ts)"
+    },
+    {
+      "id": "qamar|theme|logoSize",
+      "skin": "qamar",
+      "looks": [
+        "qamar.atelier",
+        "qamar.lookbook",
+        "qamar.vitrine"
+      ],
+      "surface": "theme",
+      "control": "logoSize",
+      "status": "wired",
+      "evidence": "static"
     },
     {
       "id": "qamar|theme|mutedColor",
@@ -22812,6 +22864,19 @@
       "control": "heroRatio",
       "status": "wired",
       "evidence": "static (mock-tokens.ts)"
+    },
+    {
+      "id": "souq|theme|logoSize",
+      "skin": "souq",
+      "looks": [
+        "souq.catalogue",
+        "souq.night",
+        "souq.showroom"
+      ],
+      "surface": "theme",
+      "control": "logoSize",
+      "status": "wired",
+      "evidence": "static"
     },
     {
       "id": "souq|theme|mutedColor",

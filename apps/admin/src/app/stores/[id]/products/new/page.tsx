@@ -13,13 +13,22 @@ import {
   formatPrice,
   PRODUCT_BADGE_LABEL_MAX_LENGTH,
   roundToMinor,
+  DECIMAL_INPUT,
+  WHOLE_INPUT,
 } from '@ebda/shared';
 import { AdminLayout } from '../../../../../components/AdminLayout';
+import { useConfirm } from '@/hooks/useConfirm';
 import { MultiImageUpload } from '../../../../../components/ImageUpload';
 import { useAuth } from '../../../../../lib/auth';
 import { apiGet, apiPost } from '../../../../../lib/api';
-import { productTextFields } from '../../../../../lib/product-payload';
-import { sanitizeReturnTo } from '../../../../../lib/return-to';
+import { barcodeField, productTextFields } from '../../../../../lib/product-payload';
+import {
+  majorNumber,
+  numberFieldProblem,
+  percentNumber,
+  stockNumberField,
+} from '../../../../../lib/number-fields';
+import { sanitizeReturnTo, returnToShowing } from '../../../../../lib/return-to';
 import { primaryContentLang } from '../../../../../lib/primary-content-lang';
 import { useT } from '@/i18n/useT';
 import { useLocale } from 'next-intl';
@@ -39,6 +48,10 @@ export default function NewProductPage() {
   const storeId = params?.id as string;
   const { isAuthenticated } = useAuth();
   const t = useT('products.new');
+  // A photo still uploading is not in `images` yet: Save says so instead of leaving it out, silently.
+  const [photosBusy, setPhotosBusy] = useState(false);
+  const [photosFailed, setPhotosFailed] = useState(0);
+  const askConfirm = useConfirm();
   const toast = useToast();
   const uiLocale = useLocale();
 
@@ -80,6 +93,7 @@ export default function NewProductPage() {
     price: '',
     costPrice: '',
     sku: '',
+    barcode: '',
     inventory: '',
     /** Low-stock threshold — mirrors the edit form field. Absent here meant
      *  new products always fell back to the DB default (5) with no way to
@@ -135,19 +149,46 @@ export default function NewProductPage() {
     e.preventDefault();
     if (isLoading) return;
     setError(null);
+    if (photosBusy) {
+      setError(t('photosUploading'));
+      return;
+    }
+    // A photo that failed to upload is not in the list: ask before creating the product without it.
+    if (photosFailed > 0) {
+      const ok = await askConfirm({
+        object: t('photosFailedObject'),
+        consequence: t('photosFailedConsequence', { count: photosFailed }),
+        confirmLabel: t('photosFailedConfirm'),
+      });
+      if (!ok) return;
+    }
     // UX:PN-3 - a zero or negative price is rejected here, with the field named, before any request.
-    const priceNum = parseFloat(formData.price);
+    const priceNum = majorNumber(formData.price);
     if (!Number.isFinite(priceNum) || priceNum < 0.01) {
       setPriceError(t('errors.priceMin'));
       return;
     }
     setPriceError(null);
+    // Cost, discount and quantity: text that is not a number is refused here, never read as "empty" (which would drop the
+    // cost, the discount or the stock without a word).
+    const unreadable = [
+      numberFieldProblem(formData.costPrice, 'money') ? t('fields.costPrice') : null,
+      discountType !== 'none' &&
+      numberFieldProblem(discountValue, discountType === 'percentage' ? 'percent' : 'money')
+        ? t('fields.discountLabel')
+        : null,
+      numberFieldProblem(formData.inventory, 'whole') ? t('fields.quantity') : null,
+    ].filter(Boolean);
+    if (unreadable.length > 0) {
+      setError(t('errors.numberInvalid', { fields: unreadable.join(', ') }));
+      return;
+    }
     setIsLoading(true);
 
     try {
-      const regularPriceFils = roundToMinor(parseFloat(formData.price));
+      const regularPriceFils = roundToMinor(majorNumber(formData.price));
       const costPriceInFils = formData.costPrice
-        ? roundToMinor(parseFloat(formData.costPrice))
+        ? roundToMinor(majorNumber(formData.costPrice))
         : null;
 
       // Derive price + compareAtPrice from the discount input.
@@ -159,7 +200,7 @@ export default function NewProductPage() {
       if (discountType !== 'none' && discountValue !== '') {
         if (discountType === 'percentage') {
           // UI shows decimal percent (e.g. 12.5) → store as basis points (1250).
-          const pct = parseFloat(discountValue);
+          const pct = percentNumber(discountValue);
           if (Number.isFinite(pct) && pct > 0) {
             const basisPoints = Math.round(pct * 100);
             const result = applyDiscount(regularPriceFils, 'percentage', basisPoints);
@@ -170,7 +211,7 @@ export default function NewProductPage() {
           }
         } else {
           // Fixed EGP → piastres.
-          const fixedFils = roundToMinor(parseFloat(discountValue));
+          const fixedFils = roundToMinor(majorNumber(discountValue));
           if (Number.isFinite(fixedFils) && fixedFils > 0) {
             const result = applyDiscount(regularPriceFils, 'fixed', fixedFils);
             finalPrice = result.price;
@@ -189,12 +230,13 @@ export default function NewProductPage() {
         // entirely (`undefined`). The EDIT form sends `null` instead; see
         // lib/product-payload.ts.
         ...productTextFields(formData, 'create'),
+        ...barcodeField(formData.barcode, undefined, 'create'),
         price: finalPrice,
         compareAtPrice: finalCompareAtPrice,
         costPrice: costPriceInFils,
         discountType: apiDiscountType,
         discountValue: apiDiscountValue,
-        inventory: formData.inventory ? parseInt(formData.inventory, 10) : 0,
+        inventory: stockNumberField(formData.inventory),
         ...(formData.lowStockThreshold !== ''
           ? { lowStockThreshold: parseInt(formData.lowStockThreshold, 10) }
           : {}),
@@ -225,7 +267,7 @@ export default function NewProductPage() {
         router.push(
           newId
             ? `/stores/${storeId}/products/${newId}/edit?created=1&returnTo=${encodeURIComponent(returnTo)}`
-            : returnTo
+            : returnToShowing(returnTo, formData.status)
         );
         return;
       }
@@ -290,7 +332,7 @@ export default function NewProductPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <Input
                   label={t('fields.price')}
-                  type="number"
+                  {...DECIMAL_INPUT}
                   step="0.01"
                   min={0.01}
                   value={formData.price}
@@ -304,7 +346,7 @@ export default function NewProductPage() {
                 />
                 <Input
                   label={t('fields.quantity')}
-                  type="number"
+                  {...WHOLE_INPUT}
                   min={0}
                   value={formData.inventory}
                   onChange={e => updateField('inventory', e.target.value)}
@@ -338,6 +380,9 @@ export default function NewProductPage() {
             <MultiImageUpload
               values={images}
               onChange={setImages}
+              onBusyChange={setPhotosBusy}
+              onFailedChange={setPhotosFailed}
+              disabled={isLoading}
               folder="products"
               storeId={storeId}
               label={t('fields.mediaHint')}
@@ -435,7 +480,7 @@ export default function NewProductPage() {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Input
                       label={t('fields.costPrice')}
-                      type="number"
+                      {...DECIMAL_INPUT}
                       step="0.01"
                       min={0}
                       value={formData.costPrice}
@@ -462,7 +507,7 @@ export default function NewProductPage() {
                             ? t('fields.discountPercentage')
                             : t('fields.discountFixed')
                         }
-                        type="number"
+                        {...DECIMAL_INPUT}
                         step="0.01"
                         min={0}
                         max={discountType === 'percentage' ? 100 : undefined}
@@ -478,21 +523,21 @@ export default function NewProductPage() {
                   </div>
                   {(() => {
                     if (discountType === 'none' || !discountValue || !formData.price) return null;
-                    const regularFils = roundToMinor(parseFloat(formData.price));
+                    const regularFils = roundToMinor(majorNumber(formData.price));
                     if (!Number.isFinite(regularFils) || regularFils <= 0) return null;
 
                     let discountedFils = regularFils;
                     let pctOff = 0;
 
                     if (discountType === 'percentage') {
-                      const pct = parseFloat(discountValue);
+                      const pct = percentNumber(discountValue);
                       if (!Number.isFinite(pct) || pct <= 0) return null;
                       const basisPoints = Math.round(pct * 100);
                       const amount = computeDiscountAmount(regularFils, 'percentage', basisPoints);
                       discountedFils = regularFils - amount;
                       pctOff = pct;
                     } else {
-                      const fixedFils = roundToMinor(parseFloat(discountValue));
+                      const fixedFils = roundToMinor(majorNumber(discountValue));
                       if (!Number.isFinite(fixedFils) || fixedFils <= 0) return null;
                       const amount = computeDiscountAmount(regularFils, 'fixed', fixedFils);
                       discountedFils = regularFils - amount;
@@ -534,6 +579,18 @@ export default function NewProductPage() {
                       onChange={e => updateField('sku', e.target.value)}
                       placeholder={t('fields.skuPlaceholder')}
                     />
+                    <div>
+                      <Input
+                        label={t('fields.barcode')}
+                        value={formData.barcode}
+                        onChange={e => updateField('barcode', e.target.value)}
+                        placeholder={t('fields.barcodePlaceholder')}
+                        dir="ltr"
+                      />
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {t('fields.barcodeHint')}
+                      </p>
+                    </div>
                     <Input
                       label={t('fields.lowStockThreshold')}
                       type="number"

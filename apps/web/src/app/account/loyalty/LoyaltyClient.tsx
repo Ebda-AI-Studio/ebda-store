@@ -10,6 +10,8 @@ import { api, API_URL } from '../../../lib/api';
 import { formatDate as formatStoreDate } from '../../../lib/format-date';
 import { useToast } from '@ebda/ui';
 import { PointsBalance } from './PointsBalance';
+import { AccountLoadError, loadFailure, type LoadFailure } from '../AccountLoadError';
+import { saveErrorText } from '../save-error';
 
 interface LoyaltyPoints {
   points: number;
@@ -56,8 +58,10 @@ export default function LoyaltyClient() {
   const [transactions, setTransactions] = useState<LoyaltyTransaction[]>([]);
   const [isLoadingPoints, setIsLoadingPoints] = useState(true);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
-  const [pointsError, setPointsError] = useState<string | null>(null);
-  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [pointsError, setPointsError] = useState<LoadFailure | null>(null);
+  const [historyError, setHistoryError] = useState<LoadFailure | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt(n => n + 1);
   const [loyaltyDisabled, setLoyaltyDisabled] = useState(false);
   /** The shop switched its programme off, but this shopper has an account in it: the balance stays visible. */
   const [programmeOff, setProgrammeOff] = useState(false);
@@ -107,10 +111,10 @@ export default function LoyaltyClient() {
             setLoyaltyPoints(pointsData);
           }
         } else {
-          setPointsError(json.error?.message || 'Failed to load loyalty points.');
+          setPointsError(loadFailure(json.error?.code));
         }
       } catch {
-        setPointsError('Unable to load loyalty points. Please check your connection.');
+        setPointsError('offline');
       } finally {
         setIsLoadingPoints(false);
       }
@@ -132,10 +136,10 @@ export default function LoyaltyClient() {
           const txns = json.data?.transactions ?? json.data?.history ?? json.transactions ?? [];
           setTransactions(txns);
         } else {
-          setHistoryError(json.error?.message || 'Failed to load transaction history.');
+          setHistoryError(loadFailure(json.error?.code));
         }
       } catch {
-        setHistoryError('Unable to load transaction history. Please check your connection.');
+        setHistoryError('offline');
       } finally {
         setIsLoadingHistory(false);
       }
@@ -144,7 +148,7 @@ export default function LoyaltyClient() {
     fetchPoints();
     fetchHistory();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storeId, isEnabled]);
+  }, [storeId, isEnabled, attempt]);
 
   // Derive tier badge color
   function tierColor(tier?: string) {
@@ -199,10 +203,7 @@ export default function LoyaltyClient() {
       } else if (result.error?.code === 'LOYALTY_DISABLED') {
         setLoyaltyDisabled(true); // switched off since the page was opened
       } else {
-        const msg =
-          result.error?.message ||
-          t('Failed to join. Please try again.', 'الانضمام منفعش. جرّب تاني.');
-        toastError(t('Could not join', 'معرفناش نسجّلك'), msg);
+        toastError(t('Could not join', 'معرفناش نسجّلك'), saveErrorText(result.error?.code, t));
       }
     } catch {
       toastError(
@@ -409,9 +410,7 @@ export default function LoyaltyClient() {
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
         </div>
       ) : pointsError ? (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-destructive-ink">
-          {pointsError}
-        </div>
+        <AccountLoadError failure={pointsError} onRetry={retry} />
       ) : loyaltyPoints ? (
         <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
           <div className="bg-gradient-to-r from-primary/10 to-primary/5 p-6">
@@ -468,9 +467,7 @@ export default function LoyaltyClient() {
           </div>
         ) : historyError ? (
           <div className="p-6">
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-destructive-ink">
-              {historyError}
-            </div>
+            <AccountLoadError failure={historyError} onRetry={retry} />
           </div>
         ) : transactions.length === 0 ? (
           <div className="p-10 text-center">

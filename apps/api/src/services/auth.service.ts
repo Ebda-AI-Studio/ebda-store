@@ -12,6 +12,7 @@ import {
   revokeIdentityIfManaged,
   updateIdentityProfile,
 } from '../lib/identity-client';
+import { isDemoOwnerEmail } from './demo-owner-guard';
 import { postgresRemovedOnThisWorker } from '../lib/postgres-present';
 import { hubOnD1, hubOwnedStores } from '../lib/platform-hub';
 import { shopperOneSignalPlayerIds } from './shopper-push-ids';
@@ -499,7 +500,7 @@ export class AuthService {
               name: recipientName,
               storeName: storeName ?? undefined,
             },
-            (existingUser.language as 'en' | 'ar' | undefined) ?? undefined
+            data.language ?? (existingUser.language as 'en' | 'ar' | undefined) ?? undefined
           )
         ).catch(err =>
           logger.error(
@@ -537,6 +538,7 @@ export class AuthService {
           lastName: lastName || '',
           role: 'customer',
           emailVerified: false,
+          ...(data.language ? { language: data.language } : {}),
         },
         select: {
           id: true,
@@ -780,11 +782,12 @@ export class AuthService {
    */
   static async resendVerificationEmail(
     email: string,
-    storeId: string | null = null
+    storeId: string | null = null,
+    language?: 'en' | 'ar'
   ): Promise<{ success: boolean; message: string }> {
     if (typeof email !== 'string') throw new AppError(400, 'VALIDATION_ERROR', 'Email is required');
     const route = await customerAuthRoute(storeId, { write: true });
-    if (route.kind === 'do') return CustomerAuthFlows.resend(route.client, email);
+    if (route.kind === 'do') return CustomerAuthFlows.resend(route.client, email, language);
     // NEON-ZERO (Ruling NZ-ACCT-1): no store + no Postgres = a merchant/staff address (identity-managed, ID-1..ID-11);
     // there is no user row to read, so answer the same enumeration-safe generic success a missing user gets.
     if (postgresRemovedOnThisWorker()) return { ...GENERIC_RESEND_VERIFICATION_RESULT };
@@ -838,13 +841,19 @@ export class AuthService {
       user.email,
       `${user.firstName} ${user.lastName}`.trim() || user.email,
       user.storeId,
-      (user.language as 'en' | 'ar' | undefined) ?? undefined
+      language ?? (user.language as 'en' | 'ar' | undefined) ?? undefined
     );
 
     return { ...GENERIC_RESEND_VERIFICATION_RESULT };
   }
 
-  static async login(email: string, password: string, ip?: string, storeId: string | null = null) {
+  static async login(
+    email: string,
+    password: string,
+    ip?: string,
+    storeId: string | null = null,
+    language?: 'en' | 'ar'
+  ) {
     // Lockout key is scoped per tenant so a brute-force attempt against
     // Store A doesn't lock the same email out on Store B (or on the admin
     // app). Bare email is still used for admin (storeId NULL).
@@ -852,7 +861,8 @@ export class AuthService {
     // exact-case key let an attacker reset the 5-per-15-min budget by
     // re-casing the address (Ebda SP5 review).
     const route = await customerAuthRoute(storeId, { write: true });
-    if (route.kind === 'do') return CustomerAuthFlows.login(route.client, email, password, ip);
+    if (route.kind === 'do')
+      return CustomerAuthFlows.login(route.client, email, password, ip, language);
     // No store: the admin namespace (merchants, staff, super admins), whose credentials live in the identity service. The answer
     // does not depend on the email or the password, so it needs no Postgres lookup and reveals nothing about any account.
     if (storeId === null && (await hasStoresOnBackend('do')) && !(await hasStoresOnBackend('pg')))
@@ -2024,21 +2034,25 @@ export class AuthService {
   static async requestPasswordReset(
     email: string,
     storeId: string | null = null,
-    onIssued?: (found: { userId: string }) => Promise<void> | void
+    onIssued?: (found: { userId: string }) => Promise<void> | void,
+    pageLanguage?: 'en' | 'ar'
   ): Promise<{ userId: string } | null> {
     if (typeof email !== 'string') throw new AppError(400, 'VALIDATION_ERROR', 'Email is required');
     const route = await customerAuthRoute(storeId, { write: true });
     // DO store: the whole request (DO op + mail + `onIssued`) runs after the answer and the return is always null, so the
     // response time cannot tell a found address from an unknown one. The caller's audit row is `onIssued`, not the return.
-    if (route.kind === 'do') return CustomerAuthFlows.requestReset(route.client, email, onIssued);
+    if (route.kind === 'do')
+      return CustomerAuthFlows.requestReset(route.client, email, onIssued, pageLanguage);
     // NEON-ZERO (Ruling NZ-ACCT-1): no store + no Postgres = a merchant/staff address; the credential lives in the
     // identity service, which issues + mails its own code (and answers generically for an unknown address). Never
     // reach `withUser`; return null (the route's generic response) as a missing user does.
     if (postgresRemovedOnThisWorker()) {
+      // Ruling B1-13 / NZ-DEMO-OWNER-1: the demo owner's address is never handed over (it has no mailbox). The check runs inside
+      // the deferred job so the answer's timing does not depend on whether the address exists.
       cfWaitUntil(
-        forgotIdentityPassword(email).catch(err =>
-          logger.error({ err }, 'identity password-reset request failed')
-        )
+        isDemoOwnerEmail(email)
+          .then(demoOwner => (demoOwner ? undefined : forgotIdentityPassword(email)))
+          .catch(err => logger.error({ err }, 'identity password-reset request failed'))
       );
       return null;
     }
@@ -2080,7 +2094,7 @@ export class AuthService {
     const resetToken = await this.issuePasswordSetToken(user.id);
 
     const name = `${user.firstName} ${user.lastName}`.trim() || user.email;
-    const language = (user.language as 'en' | 'ar' | undefined) ?? undefined;
+    const language = pageLanguage ?? (user.language as 'en' | 'ar' | undefined) ?? undefined;
     if (user.storeId) {
       // Storefront customer: the store's branded sender, storefront page.
       cfWaitUntil(

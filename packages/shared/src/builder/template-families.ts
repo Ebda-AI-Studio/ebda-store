@@ -13,7 +13,7 @@ import type { TemplateId } from '../types/store-theme';
 import { getSectionDefinition } from './registry';
 import { layoutToDefinition, sectionFromPreset } from './adapter';
 import { resolveLayoutSettings } from '../types/store-layout';
-import { TEMPLATE_LAYOUT_BASELINES } from '../types/template-baselines';
+import { TEMPLATE_LAYOUT_BASELINES, getTemplateBaseline } from '../types/template-baselines';
 import { getLook } from '../looks/registry';
 import { uniqueSectionId } from './editor/document-reducer';
 import type { LookDefinition, LookSectionSpec } from '../looks/types';
@@ -460,7 +460,35 @@ export function applyTemplateFamily(
       });
     if (kept.length) doc = { ...doc, sections: [...doc.sections, ...kept] };
   }
-  return look?.id && getLook(look.id) ? withoutSkinCardRatio(doc, opts) : doc;
+  const shaped = look?.id && getLook(look.id) ? withoutSkinCardRatio(doc, opts) : doc;
+  return carrySizingBaseline(shaped, opts);
+}
+
+const SIZING_KEYS = ['heroAspect', 'productImageAspect', 'categoryImageAspect'] as const;
+
+/**
+ * Image shapes (hero banner, product and category photos) are stored in full, so a store that never
+ * chose one holds its OLD template's baseline. After a switch to another template that leftover
+ * would count as a choice and keep the old template's shape. A value equal to the OLD template's
+ * baseline becomes the NEW template's baseline (= no choice there); a real choice stays. Runs only
+ * on a switch that changes the skin; stored data of a store that does not switch is never touched.
+ */
+function carrySizingBaseline(doc: PageDefinition, opts: ApplyLookOptions): PageDefinition {
+  const from = opts.fromSkin?.skin;
+  const to = opts.toSkin?.skin;
+  const sizing = doc.siteSettings?.sizing as Record<string, unknown> | undefined;
+  if (!from || !to || !sizing || typeof sizing !== 'object') return doc;
+  const was = getTemplateBaseline(from).sizing;
+  const now = getTemplateBaseline(to).sizing;
+  let changed = false;
+  const next: Record<string, unknown> = { ...sizing };
+  for (const k of SIZING_KEYS) {
+    if (sizing[k] !== undefined && sizing[k] === was[k] && was[k] !== now[k]) {
+      next[k] = now[k];
+      changed = true;
+    }
+  }
+  return changed ? { ...doc, siteSettings: { ...doc.siteSettings, sizing: next } } : doc;
 }
 
 const CARD_RATIO_KEYS = ['cardShape', 'cardAspect'] as const;

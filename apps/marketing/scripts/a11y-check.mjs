@@ -12,8 +12,6 @@ const pages = [
   '/en/',
   '/whatsapp/',
   '/en/whatsapp/',
-  '/about/',
-  '/en/about/',
   '/legal/',
   '/privacy/',
   '/terms/',

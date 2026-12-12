@@ -13,6 +13,7 @@ import { apiGet } from '@/lib/api';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { isUntrackedForGuests } from '@/lib/guest-checkout';
 
+import { useNarration } from '@/hooks/useNarration';
 import { withNumerals } from '@ebda/shared';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -56,7 +57,6 @@ interface InsightsDashboard {
   // ISO date of the snapshot powering the velocity panel. Mirrors the
   // computedAt/snapshot date shown on the segments / cohorts / funnel panels.
   velocityAsOf?: string | null;
-  narration?: { en: string; ar: string } | null;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -86,6 +86,8 @@ export default function InsightsDashboardPage() {
   const tFunnel = useT('insights.funnel');
   const tGuest = useT('components.guestCheckout');
   const locale = useLocale();
+  const tSegment = useT('insights.segments.segment');
+  const aiText = useNarration(storeId, 'segment');
 
   const [data, setData] = useState<InsightsDashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -122,8 +124,17 @@ export default function InsightsDashboardPage() {
   const aovLast = data.aov?.lastPeriodFils ?? 0;
   const aovChange = aovLast > 0 ? ((aovThis - aovLast) / aovLast) * 100 : 0;
 
+  const hasNoFigures =
+    !data.yesterdayFunnel &&
+    data.topSkus.length === 0 &&
+    !data.topSegment &&
+    data.repeatPurchaseRate === null &&
+    !data.mrr30d &&
+    !aovThis &&
+    !aovLast;
+
   // Locale-aware AI narration body (#1933) — see segments/page.tsx.
-  const narration = pickNarration(data.narration, locale);
+  const narration = pickNarration(aiText, locale);
 
   const topSkusColumns: DataTableColumn<TopSku>[] = [
     {
@@ -165,8 +176,8 @@ export default function InsightsDashboardPage() {
           </div>
         )}
 
-        {/* No data notice */}
-        {!data.yesterdayFunnel && data.topSkus.length === 0 && (
+        {/* No data notice: only when the page really has no figure to show */}
+        {hasNoFigures && (
           <div className="rounded-md border border-border px-4 py-3 text-sm text-muted-foreground">
             {t('noDataYet')}
           </div>
@@ -177,7 +188,9 @@ export default function InsightsDashboardPage() {
           {/* AOV */}
           <div className="rounded-md border border-border p-4 space-y-1">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">{t('aov')}</p>
-            <p className="text-2xl font-semibold tabular-nums">{formatPrice(aovThis)}</p>
+            <p className="text-2xl font-semibold tabular-nums">
+              {formatPrice(Math.round(aovThis))}
+            </p>
             {aovChange !== 0 && (
               <p
                 className={`text-xs font-medium ${
@@ -195,6 +208,7 @@ export default function InsightsDashboardPage() {
             <p className="text-2xl font-semibold tabular-nums text-success-ink">
               {formatPrice(data.mrr30d ?? 0)}
             </p>
+            <p className="text-xs text-muted-foreground">{t('mrr30dBasis')}</p>
           </div>
 
           {/* Repeat purchase rate */}
@@ -217,9 +231,7 @@ export default function InsightsDashboardPage() {
             </p>
             {data.topSegment ? (
               <>
-                <p className="text-xl font-semibold capitalize">
-                  {data.topSegment.segment.replace(/_/g, ' ')}
-                </p>
+                <p className="text-xl font-semibold">{tSegment(data.topSegment.segment)}</p>
                 <p className="text-xs text-muted-foreground">
                   {t('topSegmentCustomers', { count: data.topSegment.count })} ·{' '}
                   {formatPrice(data.topSegment.revenueContributionFils)}

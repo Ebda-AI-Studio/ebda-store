@@ -37,9 +37,9 @@ for (const [host, pdp, looks] of SETS) {
       reducedMotion: process.env.NC ? 'no-preference' : 'reduce',
     });
     await ctx.addCookies([
-      { name: 'force-language', value: 'ar', url: origin },
+      { name: 'ebda-language', value: 'ar', url: origin },
       {
-        name: 'force-cookie-consent',
+        name: 'ebda-cookie-consent',
         value: encodeURIComponent(
           JSON.stringify({ marketing: false, v: 1, ts: '2026-10-07T00:00:00Z' })
         ),

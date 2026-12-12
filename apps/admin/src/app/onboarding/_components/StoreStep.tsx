@@ -20,13 +20,15 @@ import {
 import { RequestForm } from '@/components/support/RequestForm';
 import type { OnboardingStore, SlugCheck } from './types';
 
+// Every state that comes from a check names the address it is about, so "the answer is for what is typed now" is a plain compare.
 type SlugUi =
-  | { kind: 'idle' }
-  | { kind: 'checking' }
-  | { kind: 'available'; host: string }
+  | { kind: 'idle'; slug?: string }
+  | { kind: 'checking'; slug: string }
+  | { kind: 'available'; host: string; slug: string }
   | {
       kind: 'problem';
       key: 'taken' | 'reserved' | 'protected' | 'tooShort' | 'tooLong' | 'invalid';
+      slug: string;
     };
 
 const REASON_KEY = {
@@ -71,6 +73,10 @@ export function StoreStep({
   const [creating, setCreating] = useState(false);
   // Only the newest availability answer may update the UI.
   const latest = useRef(0);
+  // A click on Next while the address is still being checked is KEPT: the button shows busy, and the store is made the moment
+  // the check says free (or the click is dropped when it says taken). `makingRef` makes sure one click makes one store.
+  const [waiting, setWaiting] = useState(false);
+  const makingRef = useRef(false);
 
   useEffect(() => {
     if (!slug) {
@@ -81,22 +87,22 @@ export function StoreStep({
     // an obviously bad address never costs a request.
     const local = validateStoreSlug(slug);
     if (!local.ok) {
-      setSlugUi({ kind: 'problem', key: REASON_KEY[local.code] });
+      setSlugUi({ kind: 'problem', key: REASON_KEY[local.code], slug });
       return;
     }
     const ticket = ++latest.current;
-    setSlugUi({ kind: 'checking' });
+    setSlugUi({ kind: 'checking', slug });
     const timer = setTimeout(async () => {
       const { data, error } = await apiGet<SlugCheck>(
         `/api/v1/onboarding/slug-check?slug=${encodeURIComponent(slug)}`
       );
       if (ticket !== latest.current) return;
       if (error || !data) {
-        setSlugUi({ kind: 'idle' });
+        setSlugUi({ kind: 'idle', slug });
       } else if (data.available) {
-        setSlugUi({ kind: 'available', host: data.host });
+        setSlugUi({ kind: 'available', host: data.host, slug });
       } else {
-        setSlugUi({ kind: 'problem', key: REASON_KEY[data.reason] });
+        setSlugUi({ kind: 'problem', key: REASON_KEY[data.reason], slug });
       }
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
@@ -127,14 +133,40 @@ export function StoreStep({
     setSlug(value.toLowerCase().replace(/\s+/g, '-'));
   }
 
-  async function handleCreate(e: React.FormEvent) {
+  // The address is not settled while the answer on screen is not about what is typed now (the check runs, or has not started),
+  // or while the link still has to follow the name (the 300 ms debounce).
+  const settling =
+    slugUi.kind === 'checking' ||
+    (slug !== '' && slugUi.slug !== slug) ||
+    (!slugTouched && slug !== (suggestStoreLinks(name)[0] ?? ''));
+
+  function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    if (creating || waiting || makingRef.current) return;
     setFormError('');
     if (!name.trim()) {
       setNameError(t('nameRequired'));
       return;
     }
+    if (settling) {
+      setWaiting(true);
+      return;
+    }
     if (slugUi.kind !== 'available') return;
+    void createStore();
+  }
+
+  // The kept click goes on once the address is settled: free -> make the store, anything else -> stop waiting.
+  useEffect(() => {
+    if (!waiting || settling) return;
+    setWaiting(false);
+    if (slugUi.kind === 'available' && name.trim()) void createStore();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting, settling, slugUi.kind]);
+
+  async function createStore() {
+    if (makingRef.current) return;
+    makingRef.current = true;
     setCreating(true);
     const { data, error } = await apiPost<{ store: OnboardingStore; lookApplied?: boolean }>(
       '/api/v1/onboarding/store',
@@ -146,10 +178,13 @@ export function StoreStep({
       }
     );
     setCreating(false);
+    makingRef.current = false;
     if (error || !data) {
-      if (error?.code === 'SLUG_TAKEN') setSlugUi({ kind: 'problem', key: 'taken' });
-      else if (error?.code === 'SLUG_RESERVED') setSlugUi({ kind: 'problem', key: 'reserved' });
-      else if (error?.code === 'SLUG_PROTECTED') setSlugUi({ kind: 'problem', key: 'protected' });
+      if (error?.code === 'SLUG_TAKEN') setSlugUi({ kind: 'problem', key: 'taken', slug });
+      else if (error?.code === 'SLUG_RESERVED')
+        setSlugUi({ kind: 'problem', key: 'reserved', slug });
+      else if (error?.code === 'SLUG_PROTECTED')
+        setSlugUi({ kind: 'problem', key: 'protected', slug });
       else if (error?.code === 'STORE_DAILY_LIMIT') setFormError(t('dailyLimit'));
       else if (error?.code === 'STORE_LIMIT_REACHED') {
         // the per-account limit (3): staff can grant a higher one, so show the request form
@@ -170,11 +205,20 @@ export function StoreStep({
       step="store"
       primary={{
         formId: 'store-form',
-        disabled: creating || slugUi.kind !== 'available',
-        loading: creating,
+        // never dead while the check runs: the click is kept and the button shows busy
+        disabled: creating || slugUi.kind === 'problem' || (slugUi.kind === 'idle' && !settling),
+        loading: creating || waiting,
       }}
     >
       <form id="store-form" onSubmit={handleCreate} className="space-y-5" noValidate>
+        {/* Always mounted, so a screen reader announces the text when it appears. Making the store takes several seconds. */}
+        <p
+          role="status"
+          data-testid="store-creating"
+          className={creating ? 'text-sm text-muted-foreground' : 'sr-only'}
+        >
+          {creating ? t('creating') : ''}
+        </p>
         {formError && (
           <div
             role="alert"

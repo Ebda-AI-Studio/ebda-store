@@ -238,10 +238,18 @@ export function WhatsAppPage({ locale }: { locale: Locale }) {
           <div className="wrap">
             <h2 id="wa-account-h">{p.accountH}</h2>
             <ul className="ebda-rules">
-              {p.account.map(i => (
+              {p.account.map((i, n) => (
                 <li key={i.t}>
                   <h3>{i.t}</h3>
                   <p>{i.p}</p>
+                  {/* no shop yet: the way in is the message, not a sign-up that does not exist */}
+                  {n === 1 ? (
+                    <p>
+                      <SiteLink href={start.href} locale={locale} className="btn btn-ghost">
+                        {start.label}
+                      </SiteLink>
+                    </p>
+                  ) : null}
                 </li>
               ))}
             </ul>

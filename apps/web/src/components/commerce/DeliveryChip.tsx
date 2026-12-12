@@ -9,6 +9,7 @@ import {
 } from '@ebda/shared';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useStore } from '@/contexts/StoreContext';
+import { knownPlace, useDeliverySummary } from '@/hooks/useDeliverySummary';
 import { useStoreNumerals, useNumerals } from '@/hooks/useNumerals';
 import { formatDate } from '@/lib/format-date';
 import { fetchPublicShippingZones } from '@/lib/shipping-public';
@@ -129,7 +130,14 @@ export function useDeliveryWindow({
 export function DeliveryChip({ leadTimeDays }: { leadTimeDays?: number | null }) {
   const { language, t } = useLanguage();
   const { localize } = useNumerals();
-  const win = useDeliveryWindow({ leadTimeDays });
+  const { store } = useStore();
+  // The place this browser gave the checkout, read after mount: its own days, the ones the checkout and the receipt will name.
+  const [place, setPlace] = useState<DeliveryAddressLike | undefined>(undefined);
+  useEffect(() => setPlace(knownPlace(store.id) ?? undefined), [store.id]);
+  const win = useDeliveryWindow({ leadTimeDays, address: place });
+  // No arrival dates for a place the shop does not deliver to: wait for the answer the price line above asks for too.
+  const { summary, failed } = useDeliverySummary(store.id, { skip: !place });
+  if (place && (summary ? summary.state === 'unavailable' : !failed)) return null;
   if (!win) return null;
   const lead = typeof leadTimeDays === 'number' && leadTimeDays > 0 ? leadTimeDays : null;
   const { from, to } = win;

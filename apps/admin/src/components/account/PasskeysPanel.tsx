@@ -6,6 +6,7 @@ import { Input, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { withNumerals } from '@ebda/shared';
 import { AccountsError, accountsFetch, accountsToken } from '../../lib/accounts';
+import { tokenForThisPage } from '@ebda/ui/session-watch';
 import { isPasskeyCancel, passkeyRegistration, passkeysSupported } from '../../lib/passkeys';
 import { requestStepUp } from '../../lib/step-up';
 import { useT } from '../../i18n/useT';
@@ -24,7 +25,7 @@ interface ApiError {
 
 /** Authenticated call to the identity service: a fresh 15 minute token as Bearer. */
 async function acct<T>(path: string, json?: unknown): Promise<T> {
-  const grant = await accountsToken();
+  const grant = await tokenForThisPage(accountsToken);
   try {
     return await accountsFetch<T>(path, { json, bearer: grant.access_token });
   } catch (e) {

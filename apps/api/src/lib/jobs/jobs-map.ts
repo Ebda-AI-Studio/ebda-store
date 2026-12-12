@@ -62,6 +62,8 @@ export const JOBS_MAP: Readonly<Record<string, JobMapEntry>> = {
   },
   'catalog-import-uploads-sweep': { group: '2-housekeeping', kind: 'queue', trigger: 'cron' },
   'domain-claim-sweep': { group: '2-housekeeping', kind: 'queue', trigger: 'cron' },
+  'closed-store-purge': { group: '2-housekeeping', kind: 'queue', trigger: 'cron' },
+  'legal-evidence-retention': { group: '2-housekeeping', kind: 'queue', trigger: 'cron' },
   'instapay-receipt-retention-daily': {
     group: '2-housekeeping',
     kind: 'queue',
@@ -225,7 +227,7 @@ export const JOBS_MAP: Readonly<Record<string, JobMapEntry>> = {
   'invoice-email': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'legal-notice-send': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'lifecycle-emails': { group: '6-comms', kind: 'workflow', trigger: 'event' },
-  'lifecycle-first-order': { group: '6-comms', kind: 'queue', trigger: 'event' },
+  'lifecycle-first-order': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'order-created-fanout': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'affiliate-link-retry': { group: '7-money', kind: 'queue', trigger: 'event' },
   'owner-new-order-mail': { group: '6-comms', kind: 'workflow', trigger: 'event' },

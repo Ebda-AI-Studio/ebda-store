@@ -69,6 +69,7 @@ import { GovernorateAreaSelect } from './_components/GovernorateAreaSelect';
 import { checkoutPhoneError, serverPhoneError } from './_lib/phoneField';
 import { DeliverySection } from './_components/DeliverySection';
 import { saveCheckoutInfo, loadCheckoutInfo, clearCheckoutInfo } from './_lib/savedCheckout';
+import { isOtherPersonsCopy, mayShowStoredForm, useAccountPrefill } from './_lib/useAccountPrefill';
 import { handlePaymentCreateResult } from './_lib/paymentResult';
 import {
   resolveDeliverySelection,
@@ -91,7 +92,12 @@ import {
 } from '../../templates/shared/section-typography';
 import { OrderSummary } from './OrderSummary';
 import { PriceChangedNotice } from '../../components/commerce/PriceChangedNotice';
-import { priceChangedLines, isDeferredGoldOption } from '@/lib/gold-display';
+import {
+  cartHasGoldLine,
+  goldPrepaidOnlyFrom,
+  paymentOptionOffered,
+  priceChangedLines,
+} from '@/lib/gold-display';
 import { couponErrorCopy } from '../../lib/coupon-errors';
 import { estimateLoyaltyRedemption } from './_lib/loyaltyEstimate';
 import { repriceAfterCouponRemoval, isShippingSettled } from './_lib/repriceAfterCouponRemoval';
@@ -491,7 +497,7 @@ export default function CheckoutClient() {
   // toggles whether to apply points to THIS order; `pointsToRedeem` is the
   // number the customer chose. All money math is re-validated server-side at
   // order create — these values are display-only / a request.
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user, isLoading: authLoading } = useAuth();
   const [loyalty, setLoyalty] = useState<{
     points: number;
     pointsValue: number; // piastres per point
@@ -534,12 +540,12 @@ export default function CheckoutClient() {
   // SHARIA-GOLD-1: with a gold line in the cart (and the merchant not allowing it) COD and installments are
   // hidden. Display only: the API refuses them whatever this shows.
   const [goldPrepaidOnly, setGoldPrepaidOnly] = useState(true);
-  const cartHasGold = cartContextItems.some(i => !i.unavailable && Boolean(i.gold));
+  const cartHasGold = cartHasGoldLine(cartContextItems);
   const shownPaymentProviders = useMemo(
     () =>
-      cartHasGold && goldPrepaidOnly
-        ? paymentProviders.filter(o => !isDeferredGoldOption(o.id))
-        : paymentProviders,
+      paymentProviders.filter(o =>
+        paymentOptionOffered(o.id, { hasGold: cartHasGold, goldPrepaidOnly })
+      ),
     [cartHasGold, goldPrepaidOnly, paymentProviders]
   );
   // A gold cart on a store whose only online-capable options were hidden: nothing valid is left to pay with.
@@ -642,6 +648,7 @@ export default function CheckoutClient() {
     }
 
     if (!checkoutStorageKey) return;
+    if (!mayShowStoredForm(store.id, user?.id ?? null, authLoading)) return;
     try {
       const saved = window.sessionStorage.getItem(checkoutStorageKey);
       if (!saved) return;
@@ -656,7 +663,7 @@ export default function CheckoutClient() {
       // Corrupt JSON — drop it and start fresh.
       window.sessionStorage.removeItem(checkoutStorageKey);
     }
-  }, [checkoutStorageKey, store?.id]);
+  }, [checkoutStorageKey, store?.id, user?.id, authLoading]);
 
   // Persist form to sessionStorage on every change (skip empty default state).
   useEffect(() => {
@@ -673,10 +680,14 @@ export default function CheckoutClient() {
   // On mount: prefill from localStorage ("Save my info" persistence).
   // Runs once when the store id is known. If saved data exists, merge it
   // over the default form state and turn the saveInfo checkbox on.
+  const savedCopyReadFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!store?.id || typeof window === 'undefined') return;
+    // Once per store, when the sign-in is known: a copy of somebody else is never shown to a signed-in shopper.
+    if (!store?.id || typeof window === 'undefined' || authLoading) return;
+    if (savedCopyReadFor.current === store.id) return;
+    savedCopyReadFor.current = store.id;
     const saved = loadCheckoutInfo(store.id);
-    if (!saved) return;
+    if (!saved || isOtherPersonsCopy(saved, user)) return;
     setFormData(prev => ({
       ...prev,
       firstName: saved.firstName || prev.firstName,
@@ -694,7 +705,18 @@ export default function CheckoutClient() {
     }));
     if (saved.area) setSelectedArea(saved.area);
     setSaveInfo(true);
-  }, [store?.id]);
+  }, [store?.id, authLoading, user]);
+
+  // After the two reads above: the account fills what is still empty.
+  useAccountPrefill({
+    storeId: store?.id,
+    user,
+    authLoading,
+    area: formData.area,
+    setForm: setFormData,
+    setSelectedArea,
+    setSaveInfo,
+  });
 
   // Form validation errors
   // a11y re-audit P2-N8: one announcement for a failed submit; field errors are described, not alerts.
@@ -836,7 +858,7 @@ export default function CheckoutClient() {
           }
 
           setPaymentProviders(allProviders);
-          setGoldPrepaidOnly(paymentResult.data.goldPrepaidOnly !== false);
+          setGoldPrepaidOnly(goldPrepaidOnlyFrom(paymentResult.data.goldPrepaidOnly));
           if (paymentResult.data.defaultProvider) {
             // The default is a provider id; a provider shown as several methods starts on its first.
             const def = paymentResult.data.defaultProvider;
@@ -1556,6 +1578,7 @@ export default function CheckoutClient() {
           apartment: formData.apartment,
           landmark: formData.landmark,
           notes: formData.notes,
+          ...(user ? { ownerId: user.id } : {}),
         });
       } else {
         clearCheckoutInfo(store.id);

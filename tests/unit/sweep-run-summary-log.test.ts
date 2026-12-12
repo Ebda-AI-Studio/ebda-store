@@ -77,7 +77,7 @@ describe('an empty run of each stuck sweep still logs its summary line', () => {
     [
       'order-status-fanout-stuck-sweep',
       orderStatusFanoutStuckSweep,
-      { swept: 0, resent: 0, alerted: 0 },
+      { swept: 0, resent: 0, alerted: 0, campaignsStopped: 0 },
     ],
     ['payment-webhook-stuck-sweep', paymentWebhookStuckSweep, { swept: 0, resent: 0, alerted: 0 }],
     ['payment-reconcile-sweep', paymentReconcileSweep, { scanned: 0, alerted: 0 }],

@@ -87,6 +87,8 @@ export function Header({
   const cta = siteNavCta(lang);
   const bar = kind === 'studio' ? null : productBar(kind, lang);
   const here = pagePath(locale, page).replace(/\/?$/, '/');
+  // the address the site itself serves: a link without the slash costs a redirect (308, and 307 for /en) on every click
+  const switchHref = pagePath(other, page).replace(/\/?$/, '/');
   const cur = (l: NavLink) => !!l.path && l.path === here;
   const productId = kind === 'store' ? 'store' : kind === 'chat' ? 'whatsapp' : null;
   const search = NOT_FOUND[locale];
@@ -108,7 +110,8 @@ export function Header({
             ))}
           </ul>
           <details className="nav-menu">
-            <summary>
+            {/* the static nav script sets aria-expanded on this summary before React hydrates it */}
+            <summary suppressHydrationWarning>
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
                 <path
                   className="nm-bars"
@@ -187,7 +190,7 @@ export function Header({
                 </ul>
               </li>
               <li className="menu-lang">
-                <a href={pagePath(other, page)} hrefLang={other} lang={other}>
+                <a href={switchHref} hrefLang={other} lang={other}>
                   {c.nav.switchTo}
                 </a>
               </li>
@@ -208,7 +211,7 @@ export function Header({
           {/* Plain anchor on purpose (LANG-SWITCH-1): a locale change swaps <html lang/dir>, fonts and metadata, so it is
               always a full document load and never depends on the client router (RSC fetch / prefetch cache). */}
           <a
-            href={pagePath(other, page)}
+            href={switchHref}
             hrefLang={other}
             lang={other}
             className="lang-toggle"
@@ -225,7 +228,7 @@ export function Header({
           ) : (
             <div className="nav-products login-menu">
               <details>
-                <summary>{login.label}</summary>
+                <summary suppressHydrationWarning>{login.label}</summary>
                 <ul>
                   {login.items.map(i => (
                     <li key={i.id}>

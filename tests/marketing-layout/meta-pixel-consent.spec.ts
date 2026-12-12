@@ -76,7 +76,7 @@ test('no Meta request before consent, none after reject, no noscript pixel', asy
   expect(seen).toEqual([]);
   expect(await page.locator('noscript img[src*="facebook.com"]').count()).toBe(0);
   await answer(page, /^(رفض|Reject)/);
-  await page.goto('/about/', { waitUntil: 'networkidle' });
+  await page.goto('/contact/', { waitUntil: 'networkidle' });
   expect(seen).toEqual([]);
 });
 
@@ -90,7 +90,7 @@ test('after Accept: fbevents loads, one PageView per client-side route, never tw
   await expect.poll(() => pageViews(seen).length).toBe(1);
   const before = pageViews(seen).length;
   // client-side navigation (Next Link -> history.pushState): the stub would auto-fire a 2nd one if allowed
-  await clientNav(page, '/about/');
+  await clientNav(page, '/contact/');
   expect(pageViews(seen).length - before, 'exactly one PageView for the route change').toBe(1);
 });
 
@@ -107,7 +107,7 @@ test('sensitive query after consent: no Meta request carries email, a number or 
   // value-only leaks and key leaks, client-side from a clean page
   for (const q of ['?email=a@b.com&phone=01001234567&q=shoes', '?ref=a@b.com', '?x=01012345678']) {
     await clientNav(page, '/contact/' + q);
-    await clientNav(page, '/about/');
+    await clientNav(page, '/contact/');
     await page.goto('/contact/' + q, { waitUntil: 'networkidle' });
     await page.waitForTimeout(1500);
     await page.goto('/', { waitUntil: 'networkidle' });
@@ -135,6 +135,6 @@ test('withdraw through the on-page cookie settings, then navigate client-side: z
   await answer(page, /^(رفض|Reject)/);
   await page.waitForTimeout(500);
   const n = seen.length;
-  await clientNav(page, '/about/');
+  await clientNav(page, '/contact/');
   expect(seen.length, 'no Meta request after withdrawal').toBe(n);
 });

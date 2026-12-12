@@ -6,6 +6,8 @@ import { checkStoreAccess } from '../middleware/store-access';
 import { r2KeyBelongsToStore } from '../services/r2-cleanup.service';
 import { requirePermission } from '../middleware/rbac';
 import { StorageService } from '../services/storage.service';
+import { isVariantKey } from '@ebda/shared';
+import { orderMediaForPicker } from '../lib/media-order';
 import { assertStorageRoom } from '../services/plan-limit.service';
 import { releaseOnFailure } from '../lib/storage-usage';
 import { resizeToAspect, enforceMaxDimensions } from '../services/image-resize.service';
@@ -70,6 +72,10 @@ const upload = multer({
  * uploaded buffer or hit R2. `misc` is the default when callers don't pass
  * a folder hint at all.
  */
+/** The media picker: items per page, and how many 200-key R2 pages are read to order a store's pictures. */
+const PICKER_PAGE = 60;
+const PICKER_LIST_PAGES = 15;
+
 const ALLOWED_FOLDERS = new Set([
   'logos',
   'products',
@@ -197,9 +203,35 @@ router.get(
       }
       const prefix = `stores/${resolved.storeId}/${folderGiven ? `${resolved.folder}/` : ''}`;
       const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined;
-      const page = await StorageService.listByPrefix(prefix, { cursor, limit: 60 });
       res.setHeader('Cache-Control', 'private, no-store');
-      res.json({ success: true, data: page });
+      if (folderGiven) {
+        const page = await StorageService.listByPrefix(prefix, { cursor, limit: 60 });
+        res.json({
+          success: true,
+          data: { ...page, items: page.items.filter(i => !isVariantKey(i.key)) },
+        });
+        return;
+      }
+      // The picker over the whole store: each picture once, shop pictures before logos and icons,
+      // newest first. R2 lists in key order, so the order is made over the store's whole listing
+      // (capped) and the cursor is an offset into it.
+      const all: Awaited<ReturnType<typeof StorageService.listByPrefix>>['items'] = [];
+      let token: string | undefined;
+      for (let i = 0; i < PICKER_LIST_PAGES; i++) {
+        const page = await StorageService.listByPrefix(prefix, { cursor: token, limit: 200 });
+        all.push(...page.items);
+        if (!page.nextCursor) break;
+        token = page.nextCursor;
+      }
+      const ordered = orderMediaForPicker(all);
+      const start = Math.max(0, Number.parseInt(cursor ?? '0', 10) || 0);
+      res.json({
+        success: true,
+        data: {
+          items: ordered.slice(start, start + PICKER_PAGE),
+          nextCursor: start + PICKER_PAGE < ordered.length ? String(start + PICKER_PAGE) : null,
+        },
+      });
     } catch (error) {
       next(error);
     }
@@ -517,6 +549,9 @@ router.post(
           folder: resolved.folder,
           storeId: resolved.storeId,
         });
+
+        // PREMIUM-2: the same WebP variants as POST /image; the multi-select gallery upload had none.
+        await Promise.all(uploaded.map((u, i) => generateImageVariants(u.key, capped[i]!.buffer)));
 
         await auditLog({
           storeId: resolved.storeId ?? undefined,

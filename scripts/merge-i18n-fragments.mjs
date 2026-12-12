@@ -4,6 +4,7 @@
  *
  *   node scripts/merge-i18n-fragments.mjs            # write ar.json / en.json
  *   node scripts/merge-i18n-fragments.mjs --check    # exit 1 when a write would change anything
+ *   node scripts/merge-i18n-fragments.mjs --prune    # first drop fragment texts that were reworded later in the message files
  *
  * Fragments live at apps/admin/src/i18n/fragments/<track>.<locale>.json as nested objects shaped like the message
  * files. Rules (admin fix pass, plan section 1):
@@ -53,11 +54,36 @@ export function mergeFragments(base, fragments) {
   return { merged, conflicts };
 }
 
+/**
+ * `frag` without the leaves whose text in `base` was changed later (the live text is the newer one, a merge would put the
+ * old words back on the screen). Leaves that `base` does not have yet stay: those are still to be merged.
+ */
+export function pruneStale(frag, base) {
+  const out = {};
+  for (const [k, v] of Object.entries(frag)) {
+    const live = isObj(base) ? base[k] : undefined;
+    if (isObj(v)) {
+      const child = pruneStale(v, live);
+      if (Object.keys(child).length) out[k] = child;
+    } else if (live === undefined || live === v) out[k] = v;
+  }
+  return out;
+}
+
 function main() {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const i18n = join(root, 'apps/admin/src/i18n');
   const fragDir = join(i18n, 'fragments');
   const check = process.argv.includes('--check');
+  if (process.argv.includes('--prune')) {
+    for (const f of readdirSync(fragDir).filter(x => x.endsWith('.json'))) {
+      const locale = f.split('.').at(-2);
+      const base = JSON.parse(readFileSync(join(i18n, 'messages', `${locale}.json`), 'utf8'));
+      const prev = readFileSync(join(fragDir, f), 'utf8');
+      const next = JSON.stringify(pruneStale(JSON.parse(prev), base), null, 2) + '\n';
+      if (next !== prev) writeFileSync(join(fragDir, f), next);
+    }
+  }
   let failed = false;
   for (const locale of ['ar', 'en']) {
     const basePath = join(i18n, 'messages', `${locale}.json`);

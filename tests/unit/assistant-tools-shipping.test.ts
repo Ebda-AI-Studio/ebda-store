@@ -43,6 +43,7 @@ vi.mock('@api/lib/repo-factory', () => ({
 vi.mock('@api/services/store.service', () => ({ StoreService: { update: m.storeUpdate } }));
 vi.mock('@api/services/shipping.service', () => ({
   ShippingService: { getAreaRatesByIds: m.getAreaRatesByIds, updateAreaRate: m.updateAreaRate },
+  areaNeedsPrice: () => new Error('DELIVERY_FEE_REQUIRED'),
 }));
 vi.mock('@api/services/shipping-carrier.service', () => ({
   shippingCarrierService: {
@@ -200,6 +201,34 @@ describe('shipping tools', () => {
           ],
         }).success
       ).toBe(false);
+    });
+    it('"free over" is above 0 or null: 0 and less never become free delivery', async () => {
+      const t = tool('shipping_rate_set');
+      const ok = (v: unknown) =>
+        t.args.safeParse({ rates: [{ rateId: 'r1', freeShippingOverEgp: v }] }).success;
+      expect(['-500', -500, '0', 0].map(ok)).toEqual([false, false, false, false]);
+      expect([null, '500'].map(ok)).toEqual([true, true]);
+      // a 0 the old settings form stored is no amount, so undo writes none instead of a 0 that is refused
+      m.rates = [{ ...R1, freeShippingThreshold: 0 }];
+      const a = parse('shipping_rate_set', args);
+      const d = await t.preview!(ctx(), a);
+      expect(d.rows[1]!.before).toBeNull();
+      const inv = t.inverse!(ctx(), a, d, { ok: true, etagAfter: 'x' });
+      expect(inv!.args).toMatchObject({ rates: [{ freeShippingOverEgp: null }] });
+    });
+    it('an area without a price is not switched on as free; a free area that was switched off comes back free', async () => {
+      const t = tool('shipping_rate_set');
+      const set = (isActive: boolean, more = {}) =>
+        parse('shipping_rate_set', { rates: [{ rateId: 'r1', isActive, ...more }] });
+      m.rates = [{ ...R1, deliveryFee: 0, isActive: false }];
+      await expect(t.preview!(ctx(), set(true))).rejects.toThrow('DELIVERY_FEE_REQUIRED');
+      await expect(t.preview!(ctx(), set(true, { deliveryFeeEgp: 0 }))).resolves.toBeTruthy();
+      m.rates = [{ ...R1, deliveryFee: 0, isActive: true }];
+      const d = await t.preview!(ctx(), set(false));
+      const undo = t.inverse!(ctx(), set(false), d, { ok: true, etagAfter: 'x' })!.args;
+      expect(undo).toEqual({ rates: [{ rateId: 'r1', isActive: true, deliveryFeeEgp: 0 }] });
+      m.rates = [{ ...R1, deliveryFee: 0, isActive: false }];
+      await expect(t.preview!(ctx(), t.args.parse(undo) as never)).resolves.toBeTruthy();
     });
   });
 

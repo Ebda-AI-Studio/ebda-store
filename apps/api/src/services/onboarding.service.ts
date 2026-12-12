@@ -42,7 +42,7 @@ import { claimOwnerTrial, ownerHasUsedTrial, releaseOwnerTrial } from './billing
 import { MAX_SELF_SERVE_STORES_PER_OWNER, ownerStoreLimit } from './owner-store-limit';
 import { assertStoreCreationBudget, withStoreCreationLock } from './store-creation-limit';
 import { assertStoreMayGoLive } from './billing/go-live-gate';
-import { assertDeliveryBeforeOpening } from './store-opening';
+import { announceOpening, assertDeliveryBeforeOpening } from './store-opening';
 import { ShippingService, type DeliveryChoice } from './shipping.service';
 import {
   getSubscriptionBillingState,
@@ -458,6 +458,9 @@ export class OnboardingService {
         },
       });
     }
+    // loaded here: creating a store must not pull in every payment provider
+    const { PaymentService } = await import('./payment.service.js');
+    PaymentService.clearCache(storeId);
     await SetupGuideService.setManual(storeId, 'payment', true);
     await sendOnboardingStepToCi(storeId, 'payment_methods');
     return { cod: methods.cod };
@@ -492,6 +495,7 @@ export class OnboardingService {
       else await withStore(storeId, tx => storeUpdate(tx, statusArgs));
       await bustStoreCaches(store.id, store.slug, store.domain);
       await sendOnboardingStepToCi(store.id, 'went_live');
+      await announceOpening(store.id);
     }
     return {
       id: store.id,

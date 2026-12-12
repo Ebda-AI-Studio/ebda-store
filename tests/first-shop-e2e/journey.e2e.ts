@@ -1,5 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import sharp from 'sharp';
 import { ADMIN, ar, mailTo, person, refusedCalls, sql } from './helpers';
+import receipt from './receipt.json';
 
 /** One new shop, walked in order by one merchant and one shopper. A step needs the one before it, so the file is serial. */
 test.describe.configure({ mode: 'serial' });
@@ -45,8 +47,8 @@ async function signUp(page: Page, who: typeof owner) {
   await expect(page.getByRole('status').filter({ hasText: who.email })).toBeVisible();
 }
 
-async function mailedLink(address: string, since = 0): Promise<string> {
-  const mail = await mailTo(address, since);
+async function mailedLink(what: string, address: string, since = 0): Promise<string> {
+  const mail = await mailTo(what, address, since);
   const link = /href="(https:\/\/store\.ebda\.app\/verify-email[^"]+)"/.exec(mail.html ?? '')?.[1];
   expect(link, 'the mail carries the confirmation link').toBeTruthy();
   return link!.replace(/&amp;/g, '&');
@@ -87,7 +89,7 @@ test('a new person signs up and is told to look in the mailbox', async () => {
 });
 
 test('the mailed link and the chosen password confirm the address', async () => {
-  usedLink = await mailedLink(owner.email);
+  usedLink = await mailedLink('the sign-up mail', owner.email);
   await openLink(merchant, usedLink, owner.password);
   await button(merchant, 'onboarding.verify.continue').click();
   await expect(merchant).toHaveURL(/\/login/);
@@ -106,7 +108,7 @@ test('a link opened too late offers a new link, and the new one works', async ({
   const late = { ...owner, email: `late-${run}@first-shop.example`, phone: '01112345678' };
   const { page, context } = await person(browser, 'merchant', { width: 390, height: 844 });
   await signUp(page, late);
-  const link = await mailedLink(late.email);
+  const link = await mailedLink('the sign-up mail', late.email);
   // workerd's clock cannot be moved, so the stored end of the link's life is: one second ago
   const aged = await sql<{ id: string }>(
     'accounts',
@@ -119,7 +121,8 @@ test('a link opened too late offers a new link, and the new one works', async ({
   const dead = await openDeadLink(browser, link, late.password, 'a late link');
   const asked = Date.now();
   await dead.newLink.click();
-  await openLink(dead.page, await mailedLink(late.email, asked), late.password);
+  const fresh = await mailedLink('the mail with the new link', late.email, asked);
+  await openLink(dead.page, fresh, late.password);
   await expect(button(dead.page, 'onboarding.verify.continue')).toBeVisible();
   await dead.context.close();
 });
@@ -144,6 +147,7 @@ test('the shop gets a name, an address, a look, a first product, two ways to be 
 
   await merchant.locator('#product-name').fill('شنطة قماش');
   await merchant.locator('#product-price').fill('300');
+  // one piece for each order that stays (the cancelled one gives its piece back): a new order step needs one more here and in piecesOnHand
   await merchant.locator('#product-stock').fill('5');
   await button(merchant, 'onboarding.flow.product.add').click();
   await expect(merchant.getByText('شنطة قماش').first()).toBeVisible();
@@ -215,17 +219,29 @@ test('the delivery price answered in the setup is in the settings', async () => 
   ).toHaveValue(/^45(\.00)?$/);
 });
 
+/** From any page of the shop to the product, as a person on a phone goes: the menu, the list of products, the product. */
+async function openProduct(page: Page) {
+  await page.getByRole('button', { name: 'القائمة', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'القائمة', exact: true })
+    .or(page.getByRole('dialog', { name: 'القائمة', exact: true }))
+    .getByRole('link', { name: 'المنتجات', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/products$/);
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: /شنطة قماش/ })
+    .first()
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'شنطة قماش' })).toBeVisible();
+}
+
 test('a shopper on a phone finds the product in the new shop', async ({ browser }) => {
   shopper = (await person(browser, 'shopper', { width: 390, height: 844 })).page;
   const home = await shopper.goto(shop.origin);
   expect(home!.status()).toBe(200);
   await expect(shopper.locator('html')).toHaveAttribute('dir', 'rtl');
-  await shopper.goto(`${shop.origin}/products`);
-  await shopper
-    .getByRole('link', { name: /شنطة قماش/ })
-    .first()
-    .click();
-  await expect(shopper.getByRole('heading', { level: 1, name: 'شنطة قماش' })).toBeVisible();
+  await openProduct(shopper);
 });
 
 /** Exactly this amount in pounds, right after `label` if given; between the parts only spaces and invisible direction marks. */
@@ -241,23 +257,51 @@ async function pick(page: Page, placeholder: string, query: string) {
   await page.getByRole('option').first().click();
 }
 
-test('the shopper orders with cash on delivery and is asked for 300 + 45', async () => {
-  await shopper.getByTestId('pdp-add').click();
-  await shopper.goto(`${shop.origin}/cart`);
-  await shopper
+/** Adds the open product and follows the link of the confirmation, which works only once the server has the cart. */
+async function toCart(page: Page) {
+  await page.getByTestId('pdp-add').click();
+  await page.getByRole('link', { name: 'شوف السلة', exact: true }).click();
+  await expect(page).toHaveURL(/\/cart$/);
+}
+
+/** From the open cart to the filled-in address of one shopper in Cairo. */
+async function toAddress(page: Page, name: string, phone: string) {
+  await page
     .getByRole('link', { name: /إتمام|الدفع/ })
     .first()
     .click();
-  await expect(shopper).toHaveURL(/\/checkout/);
-  await shopper.locator('input[autocomplete="given-name"]').fill('Salma');
-  await shopper.locator('input[autocomplete="family-name"]').fill('Test');
-  await shopper.locator('input[autocomplete="tel"]').fill('01212345678');
-  await shopper.locator('input[autocomplete="email"]').fill(`shopper-${run}@first-shop.example`);
-  await pick(shopper, 'المحافظة', 'القاهرة');
-  await pick(shopper, 'المنطقة', 'المعادي');
-  await shopper.locator('input[autocomplete="address-line1"]').fill('Test Street');
-  await shopper.getByLabel(/رقم المبنى/).fill('12');
-  await shopper.getByRole('button', { name: 'المتابعة للدفع' }).click();
+  await expect(page).toHaveURL(/\/checkout/);
+  await page.locator('input[autocomplete="given-name"]').fill(name);
+  await page.locator('input[autocomplete="family-name"]').fill('Test');
+  await page.locator('input[autocomplete="tel"]').fill(phone);
+  await page
+    .locator('input[autocomplete="email"]')
+    .fill(`${name.toLowerCase()}-${run}@first-shop.example`);
+  await pick(page, 'المحافظة', 'القاهرة');
+  await pick(page, 'المنطقة', 'المعادي');
+  await page.locator('input[autocomplete="address-line1"]').fill('Test Street');
+  await page.getByLabel(/رقم المبنى/).fill('12');
+}
+
+const goOnToPayment = (page: Page) => page.getByRole('button', { name: 'المتابعة للدفع' }).click();
+
+/** From the open cart to the choice of payment. */
+async function toPayment(page: Page, name: string, phone: string) {
+  await toAddress(page, name, phone);
+  await goOnToPayment(page);
+}
+
+/** Another shopper with a phone of their own, on the page of the product. */
+async function anotherShopper(browser: Browser): Promise<Page> {
+  const { page } = await person(browser, 'shopper', { width: 390, height: 844 });
+  await page.goto(shop.origin);
+  await openProduct(page);
+  return page;
+}
+
+test('the shopper orders with cash on delivery and is asked for 300 + 45', async () => {
+  await toCart(shopper);
+  await toPayment(shopper, 'Salma', '01212345678');
   await expect(
     shopper.locator('input[name=paymentMethod][value=instapay]'),
     'the checkout offers InstaPay too'
@@ -267,7 +311,7 @@ test('the shopper orders with cash on delivery and is asked for 300 + 45', async
   await expect(shopper).toHaveURL(/\/checkout\/success/);
   const slip = shopper.getByRole('region', { name: 'فاتورة الطلب' });
   await expect(slip.getByRole('status')).toContainText('الدفع عند الاستلام');
-  await expect(slip).toContainText(egp(45, 'الشحن'));
+  await expect(slip).toContainText(egp(45, 'التوصيل'));
   await expect(slip).toContainText(egp(345, 'الإجمالي'));
 });
 
@@ -280,14 +324,37 @@ const orderIs = (status: string) =>
     `the order is ${status}`
   ).toBeVisible();
 
-test('the owner sees the order and takes it to delivered', async () => {
+const orderActions = () =>
+  merchant.getByRole('toolbar', { name: ar('orders.detail.actions.toolbarLabel') });
+
+/** The order the shopper has just been thanked for, opened by the owner from the list of orders. */
+async function ownerOpensOrder(number: string) {
   await merchant.goto(`${shop.admin}/orders`);
-  await merchant.getByRole('link', { name: /ORD-/ }).first().click();
+  await merchant.getByRole('link', { name: number }).first().click();
   await expect(merchant).toHaveURL(/\/orders\/[^/]+$/);
-  await expect(merchant.getByText(egp(345)).first()).toBeVisible();
-  const actions = merchant.getByRole('toolbar', { name: ar('orders.detail.actions.toolbarLabel') });
+  await expect(merchant.getByRole('heading', { level: 1, name: number })).toBeVisible();
+}
+
+async function orderNumberOn(page: Page): Promise<string> {
+  const number = page.getByText(/ORD-[A-Z0-9]+-[A-Z0-9]+/).first();
+  await expect(number).toBeVisible();
+  return /ORD-[A-Z0-9]+-[A-Z0-9]+/.exec(await number.innerText())![0];
+}
+
+/** Pieces on hand of the one product, as the owner reads them in the stock list. */
+async function piecesOnHand(pieces: number) {
+  await merchant.goto(`${shop.admin}/stock/inventory`);
+  const row = merchant.getByRole('row').filter({ hasText: 'شنطة قماش' });
+  await expect(row.getByRole('cell', { name: String(pieces), exact: true })).toBeVisible();
+}
+
+/** The open cash order, one press per status; delivered means the cash was taken. */
+async function ownerTakesItToDelivered() {
   for (const status of ['confirmed', 'processing', 'shipped', 'delivered']) {
-    const step = actions.getByRole('button', { name: ar(`orders.status.${status}`), exact: true });
+    const step = orderActions().getByRole('button', {
+      name: ar(`orders.status.${status}`),
+      exact: true,
+    });
     await saves(() => step.click(), /\/orders\/[^/]+\/status$/);
     await orderIs(status);
   }
@@ -295,11 +362,254 @@ test('the owner sees the order and takes it to delivered', async () => {
   await orderIs('delivered');
   // exact: the Arabic word for "unpaid" contains the one for "paid"
   await expect(merchant.getByText(ar('orders.detail.paid'), { exact: true })).toBeVisible();
+}
+
+test('the owner sees the order and takes it to delivered', async () => {
+  await ownerOpensOrder(await orderNumberOn(shopper));
+  await expect(merchant.getByText(egp(345)).first()).toBeVisible();
+  await ownerTakesItToDelivered();
 });
 
-test('nothing on the way called a host outside the local stack', async () => {
-  const hosts = new Set(
-    (await refusedCalls()).map(call => `${call.method} ${new URL(call.url).host}`)
+test('an order is cancelled from a phone: its piece is for sale again and no payment is asked for', async ({
+  browser,
+}) => {
+  await piecesOnHand(4);
+  const page = await anotherShopper(browser);
+  await toCart(page);
+  await toPayment(page, 'Heba', '01512345678');
+  await page.locator('input[name=paymentMethod][value=cod]').check();
+  await page.getByRole('button', { name: /^تأكيد الطلب · 345(\.00)? / }).click();
+  await expect(page).toHaveURL(/\/checkout\/success/);
+  const number = await orderNumberOn(page);
+  await page.context().close();
+  await piecesOnHand(3);
+
+  await merchant.setViewportSize({ width: 390, height: 844 });
+  await ownerOpensOrder(number);
+  await orderActions()
+    .getByRole('button', { name: ar('orders.detail.actions.more') })
+    .click();
+  await merchant.getByRole('menuitem', { name: ar('orders.detail.actions.cancel') }).click();
+  await merchant
+    .getByRole('dialog')
+    .getByRole('button', { name: ar('orders.detail.cancelDialog.confirmLabel'), exact: true })
+    .click();
+  await orderIs('cancelled');
+  await merchant.reload();
+  await orderIs('cancelled');
+  await expect(
+    button(merchant, 'orders.detail.actions.markPaid'),
+    'a cancelled order offers no "Mark Paid"'
+  ).toHaveCount(0);
+  await merchant.setViewportSize({ width: 1164, height: 800 });
+  await piecesOnHand(4);
+});
+
+test('an InstaPay order: the shopper sends the receipt, the owner confirms the transfer', async ({
+  browser,
+}) => {
+  const page = await anotherShopper(browser);
+  await toCart(page);
+  await toPayment(page, 'Nour', '01098765432');
+  await page.locator('input[name=paymentMethod][value=instapay]').check();
+  await page.getByRole('button', { name: /345(\.00)? / }).click();
+  await expect(page).toHaveURL(/\/checkout\/success/);
+  const number = await orderNumberOn(page);
+  const card = page.getByTestId('instapay-card');
+  await expect(card).toContainText(egp(345));
+  await expect(card).toContainText('first-shop-owner@instapay');
+  await card.locator('#instapay-receipt-file').setInputFiles({
+    name: 'receipt.png',
+    mimeType: 'image/png',
+    buffer: await sharp({
+      create: { width: 360, height: 640, channels: 3, background: '#dddddd' },
+    })
+      .png()
+      .toBuffer(),
+  });
+  // read from the picture by the fixed answer of the local stack, checked and completed by the shopper
+  await expect(card.locator('#ip-amount')).toHaveValue('345.00');
+  await expect(card.locator('#ip-reference')).toHaveValue(receipt.reference);
+  await expect(card.getByTestId('instapay-amount-note')).toHaveCount(0);
+  await card.locator('#ip-payerName').fill('Nour Test');
+  await card.getByRole('button', { name: 'أرسل الإيصال' }).click();
+  await expect(card.getByTestId('instapay-review-notice')).toBeVisible();
+
+  await ownerOpensOrder(number);
+  const review = merchant.getByTestId('instapay-receipt-review');
+  await expect(review).toContainText(receipt.reference);
+  await expect(
+    review.getByRole('img', { name: ar('instapayReceipt.review.imageAlt') })
+  ).toBeVisible();
+  await merchant.getByTestId('confirm-instapay').click();
+  await merchant
+    .getByRole('dialog')
+    .getByRole('button', { name: ar('orders.list.confirm.instapayLabel'), exact: true })
+    .click();
+  await expect(merchant.getByTestId('confirm-instapay')).toBeHidden();
+  await merchant.reload();
+  await expect(merchant.getByText(ar('orders.detail.paid'), { exact: true })).toBeVisible();
+  await orderIs('confirmed');
+
+  await page.reload();
+  await expect(card.getByRole('heading', { name: 'التحويل اتأكد' })).toBeVisible();
+  await page.context().close();
+});
+
+/** Every refused call with its path, repeated ones too. */
+const outsideCalls = async () =>
+  (await refusedCalls()).map(
+    call => `${call.method} ${new URL(call.url).host}${new URL(call.url).pathname}`
   );
-  expect([...hosts].sort(), 'refused outside calls').toEqual([]);
+/** The invoice carries its own font (apps/api/src/lib/invoice-font.ts): it calls nobody. */
+const INVOICE_CALLS: string[] = [];
+
+test('a cash order with a coupon: 300 - 30 + 45 = 315 on shop, mail, order, invoice and in the books', async ({
+  browser,
+}) => {
+  await merchant.goto(`${shop.admin}/coupons`);
+  await button(merchant, 'coupons.actions.create').first().click();
+  const form = merchant.getByRole('dialog');
+  await form.getByPlaceholder(ar('coupons.form.codePlaceholder')).fill('FIRST10');
+  // the required name; the optional Arabic name next to it has the same placeholder
+  await form.getByPlaceholder(ar('coupons.form.namePlaceholder')).first().fill('First ten');
+  await form.locator('#coupon-value').fill('10');
+  await form.getByRole('button', { name: ar('coupons.actions.create'), exact: true }).click();
+  await expect(merchant.getByText('FIRST10').first()).toBeVisible();
+
+  const page = await anotherShopper(browser);
+  await toCart(page);
+  await toPayment(page, 'Dina', '01187654321');
+  await page.locator('input[name=paymentMethod][value=cod]').check();
+  await page.getByLabel('كود الخصم').fill('FIRST10');
+  await page.getByRole('button', { name: 'تطبيق', exact: true }).click();
+  await page.getByRole('button', { name: /^تأكيد الطلب · 315(\.00)? / }).click();
+  await expect(page).toHaveURL(/\/checkout\/success/);
+  const slip = page.getByRole('region', { name: 'فاتورة الطلب' });
+  await expect(slip).toContainText(egp(45, 'التوصيل'));
+  await expect(slip).toContainText(egp(315, 'الإجمالي'));
+  const number = await orderNumberOn(page);
+  await page.context().close();
+
+  const mail = await mailTo('the order mail', `dina-${run}@first-shop.example`);
+  const mailText = (mail.html ?? '').replace(/<[^>]+>/g, ' ');
+  expect(mailText, 'the mail names this order').toContain(number);
+  expect(mailText, 'the total in the mail').toMatch(/(?<![\d.,])315(\.00)?(?![\d.,]*\d)/);
+
+  await ownerOpensOrder(number);
+  await expect(merchant.getByText(egp(315)).first()).toBeVisible();
+  await ownerTakesItToDelivered();
+  expect(await outsideCalls(), 'refused outside calls before the invoice').toEqual([]);
+  await merchant.goto(`${merchant.url()}/invoice`);
+  const invoice = merchant.locator('main iframe').contentFrame().locator('body');
+  await expect(invoice).toContainText(number);
+  await expect(invoice).toContainText(egp(315));
+  // before the next page: leaving the invoice would drop a call that is still on its way
+  await expect
+    .poll(outsideCalls, { message: 'refused outside calls of the invoice' })
+    .toEqual(INVOICE_CALLS);
+
+  await merchant.goto(`${shop.admin}/finance/journal`);
+  const entry = merchant.getByRole('row').filter({ hasText: number });
+  await expect(entry, 'one sale, booked once').toHaveCount(1);
+  // debit and credit
+  await expect(entry.getByRole('cell', { name: '315.00', exact: true })).toHaveCount(2);
+});
+
+test('the product page, the cart, the checkout and the order show the same delivery price', async ({
+  browser,
+}) => {
+  const shown = { useInnerText: true }; // what is on the screen, not what is hidden in the page
+  const page = await anotherShopper(browser);
+  await expect(
+    page.getByTestId('delivery-price'),
+    'the product page shows the delivery price'
+  ).toContainText(egp(45), shown);
+  await toCart(page);
+  await expect(page.getByRole('main'), 'the cart shows the delivery price').toContainText(
+    egp(45, 'الشحن'),
+    shown
+  );
+  // two answers of the server: one for the typed address, and the quote of the whole order beside the payment
+  await toAddress(page, 'Laila', '01155555555');
+  await expect(page.getByRole('main'), 'the address step shows the delivery price').toContainText(
+    egp(45, 'الشحن'),
+    shown
+  );
+  await goOnToPayment(page);
+  await page.locator('input[name=paymentMethod][value=cod]').check();
+  await expect(page.getByRole('main'), 'the payment step shows the delivery price').toContainText(
+    egp(45, 'الشحن'),
+    shown
+  );
+  await page.getByRole('button', { name: /^تأكيد الطلب · 345(\.00)? / }).click();
+  await expect(page).toHaveURL(/\/checkout\/success/);
+  await expect(page.getByRole('region', { name: 'فاتورة الطلب' })).toContainText(
+    egp(45, 'التوصيل'),
+    shown
+  );
+  await ownerOpensOrder(await orderNumberOn(page));
+  await expect(merchant.getByRole('main'), 'the order shows the delivery price').toContainText(
+    egp(45, ar('orders.detail.deliveryFee')),
+    shown
+  );
+  await page.context().close();
+});
+
+test('a shopper opens an account in the new shop, confirms it, signs in and orders', async ({
+  browser,
+}) => {
+  const byHand = await sql(
+    'platform',
+    `SELECT key FROM system_settings WHERE key = 'customer_auth_cutover.__all'`
+  );
+  expect(byHand, 'no platform setting written by hand makes the accounts work').toEqual([]);
+
+  const email = `mona-${run}@first-shop.example`;
+  const password = 'Sh0pper!Passw0rd-first-shop';
+  const { page, context } = await person(browser, 'shopper', { width: 390, height: 844 });
+  await page.goto(`${shop.origin}/auth/register`);
+  await page.locator('input[name=firstName]').fill('Mona');
+  await page.locator('input[name=lastName]').fill('Test');
+  await page.locator('input[name=email]').fill(email);
+  await page.locator('input[name=password]').fill(password);
+  await page.locator('input[name=confirmPassword]').fill(password);
+  await page.locator('#terms').check();
+  await page.getByRole('button', { name: 'إنشاء حساب', exact: true }).click();
+
+  await expect(page, 'a new shop accepts the sign-up of a shopper').toHaveURL(
+    /\/auth\/check-email/
+  );
+  const mail = await mailTo("the shopper's confirmation mail", email);
+  const link = /href="(https:\/\/[^"]+\/auth\/verify-email\?[^"]+)"/.exec(mail.html ?? '')?.[1];
+  expect(link, 'the mail carries the confirmation link').toBeTruthy();
+  expect(new URL(link!).origin, 'the link leads to this shop').toBe(shop.origin);
+  // the mail app opens a browser of its own; the language of that page is not part of this step
+  const mailApp = await person(browser, 'shopper', { width: 390, height: 844 });
+  await mailApp.page.goto(link!.replace(/&amp;/g, '&'));
+  await mailApp.page.getByRole('link', { name: /^(الذهاب لتسجيل الدخول|Go to Login)$/ }).click();
+  await expect(mailApp.page).toHaveURL(/\/auth\/login/);
+  await mailApp.context.close();
+
+  await page.goto(`${shop.origin}/auth/login`);
+  await page.locator('input[name=email]').fill(email);
+  await page.locator('input[name=password]').fill(password);
+  await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/auth\//);
+
+  await openProduct(page);
+  await toCart(page);
+  await toPayment(page, 'Mona', '01287654321');
+  await page.locator('input[name=paymentMethod][value=cod]').check();
+  await page.getByRole('button', { name: /^تأكيد الطلب · 345(\.00)? / }).click();
+  await expect(page).toHaveURL(/\/checkout\/success/);
+  const number = await orderNumberOn(page);
+  await page.goto(`${shop.origin}/account/orders`);
+  await expect(page.getByText(`#${number}`), 'the order is in the account').toBeVisible();
+  await ownerOpensOrder(number);
+  await context.close();
+});
+
+test('nothing on the way called a host outside the local stack, beyond the listed calls of the invoice', async () => {
+  expect(await outsideCalls(), 'refused outside calls').toEqual(INVOICE_CALLS);
 });

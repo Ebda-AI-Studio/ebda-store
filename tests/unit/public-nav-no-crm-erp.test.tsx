@@ -23,7 +23,7 @@ const NAMES = /\b(CRM|ERP)\b|\/\/(crm|erp)\./i;
 describe('Ebda CRM and Ebda ERP are not in the public navigation', () => {
   for (const lang of ['ar', 'en'] as const) {
     it(`${lang}: ebda.app header, menu and footer`, () => {
-      for (const page of ['', 'whatsapp', 'about', 'features', 'contact'] as PageSlug[])
+      for (const page of ['', 'whatsapp', 'features', 'contact'] as PageSlug[])
         expect(
           renderToStaticMarkup(<Header locale={lang} page={page} />),
           `header /${page}`

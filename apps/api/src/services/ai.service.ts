@@ -32,6 +32,12 @@ import { rethrowAsAppError } from '../lib/ai/gemini-errors';
 import { geminiInlineImage, GeminiImageUnsupported } from '../lib/ai/gemini-image';
 import { withSavepoint } from '../lib/savepoint';
 import { EGYPTIAN_ARABIC_REGISTER } from '../lib/ai/arabic-register';
+import {
+  TRUE_FACTS_RULE,
+  findForbiddenClaims,
+  guardFields,
+  seoClaimContext,
+} from '../lib/ai/true-facts';
 import { aiPatchSchema, type AiPatch } from '@ebda/shared';
 
 type Feature =
@@ -184,7 +190,8 @@ const TRANSLATE_INSTRUCTION =
   'You translate Egyptian e-commerce content between English and Arabic. ' +
   'Preserve brand names, product codes, sizes, units, and numbers exactly. ' +
   'Keep the same tone (formal/casual) as the source. ' +
-  'Output only the translation as plain text — no quotes, no labels, no commentary.';
+  'Output only the translation as plain text — no quotes, no labels, no commentary. ' +
+  'Translate only what the source says: add no delivery, material, quality, audience, discount or other claim that is not in the source.';
 
 const PROVIDER_CHECK_INSTRUCTION =
   'You help the owner of an Egyptian online store fix a failed payment or shipping connection test. ' +
@@ -203,8 +210,13 @@ const SEO_INSTRUCTION =
   '"title" and "description" MUST be written in ENGLISH. "titleAr" and "descriptionAr" MUST be written in ARABIC script. ' +
   'Never put Arabic text in "title" or "description", and never put English sentences in "titleAr" or "descriptionAr". ' +
   `Title under ${META_TITLE_MAX} characters. Description under ${META_DESCRIPTION_MAX} characters. ` +
-  'Keywords: 5-10 short Egypt + GCC search phrases. Do not mention prices ' +
-  'or out-of-stock status. Match how Egyptian shoppers actually search. ' +
+  'Keywords: 5-10 short search phrases a shopper would type for this product, in the languages of the facts. ' +
+  'Do not mention prices or out-of-stock status. Match how Egyptian shoppers actually search. ' +
+  // TRUE-FACTS-1: no delivery, material, quality or audience words that the facts do not give; the check after the
+  // model drops what slips through.
+  'Meta texts never mention delivery, shipping, returns or sizes (they change; the page owns them). ' +
+  TRUE_FACTS_RULE +
+  ' ' +
   EGYPTIAN_ARABIC_REGISTER;
 
 const SECTION_INSTRUCTION =
@@ -217,6 +229,8 @@ const SECTION_INSTRUCTION =
   'muted line below the title. ' +
   'Both fields must work alongside the merchant-chosen title without repeating it. ' +
   'Match how Egyptian shoppers actually talk (informal but professional, no fake hype). ' +
+  TRUE_FACTS_RULE +
+  ' ' +
   EGYPTIAN_ARABIC_REGISTER;
 
 const CAMPAIGN_INSTRUCTION =
@@ -229,6 +243,8 @@ const CAMPAIGN_INSTRUCTION =
   'brief does not give; if the brief gives none, write copy that needs none. Do not add ' +
   'an unsubscribe line (the platform adds one). The Arabic version is not a literal ' +
   'translation; match how Egyptian shoppers actually talk: warm, professional, no fake hype. ' +
+  TRUE_FACTS_RULE +
+  ' ' +
   EGYPTIAN_ARABIC_REGISTER;
 
 const STORE_CATEGORIES_INSTRUCTION =
@@ -241,6 +257,8 @@ const STORE_CATEGORIES_INSTRUCTION =
   'max 40 characters, plain words, no emoji. nameAr: the natural Arabic name shoppers use, max 40 characters. ' +
   'productIds: ONLY ids from the list; each product in at most one category; leave a product out if it fits ' +
   'none; never invent a product. Do not use brand names as categories. ' +
+  TRUE_FACTS_RULE +
+  ' ' +
   EGYPTIAN_ARABIC_REGISTER;
 
 const BUILDER_PATCH_INSTRUCTION =
@@ -264,6 +282,8 @@ const BUILDER_PATCH_INSTRUCTION =
   '{"summaryEn":"...explain briefly...","summaryAr":"...","ops":[]}. ' +
   'summaryEn / summaryAr: one plain sentence each saying what the patch changes, in Egyptian-friendly ' +
   'Arabic for summaryAr. ' +
+  TRUE_FACTS_RULE +
+  ' ' +
   EGYPTIAN_ARABIC_REGISTER;
 
 const CATEGORIZE_INSTRUCTION =
@@ -626,14 +646,13 @@ export class AIService {
     }. Kind: ${input.kind}.${lengthHint}\n\nSource:\n${trimmed}`;
 
     const model = getClient().getGenerativeModel({ model: MODEL, systemInstruction });
+    // A translation is never refused for claims: the instruction sentence above keeps the model from adding any.
     let res;
     try {
       res = await model.generateContent(userPrompt);
     } catch (err) {
       rethrowAsAppError(err, 'AI translation failed');
     }
-    const translation = res.response.text().trim();
-
     const usage = res.response.usageMetadata;
     await recordUsage(
       input.storeId,
@@ -642,6 +661,7 @@ export class AIService {
       usage?.candidatesTokenCount ?? 0,
       false
     );
+    const translation = res.response.text().trim();
 
     // An empty reply (a blocked or truncated answer) is a failure, never a translation: it is not cached and the
     // caller sees an error instead of an empty string that looks like success.
@@ -670,11 +690,31 @@ export class AIService {
   }): Promise<{ suggestion: SeoSuggestion; cached: boolean }> {
     ensureEnabled();
 
+    const seoCtx = seoClaimContext({
+      storeName: input.storeName,
+      storeNameAr: input.storeNameAr,
+      name: input.entityName,
+      nameAr: input.entityNameAr,
+      description: input.entityDescription,
+      descriptionAr: input.entityDescriptionAr,
+      categoryNames: input.categoryNames,
+    });
     const key = cacheKey('seo', input, SEO_INSTRUCTION);
     const hit = await redis.get(key);
     if (hit) {
-      await recordUsage(input.storeId, 'seo', 0, 0, true);
-      return { suggestion: JSON.parse(hit) as SeoSuggestion, cached: true };
+      const cachedSeo = JSON.parse(hit) as SeoSuggestion;
+      // An entry cached before the claim check existed is checked now; one that breaks it is not served.
+      const cachedClean = [
+        cachedSeo.title,
+        cachedSeo.titleAr,
+        cachedSeo.description,
+        cachedSeo.descriptionAr,
+        ...(cachedSeo.keywords ?? []),
+      ].every(t => !t || findForbiddenClaims(t, seoCtx).length === 0);
+      if (cachedClean) {
+        await recordUsage(input.storeId, 'seo', 0, 0, true);
+        return { suggestion: cachedSeo, cached: true };
+      }
     }
 
     await assertAiQuota({ storeId: input.storeId });
@@ -699,45 +739,74 @@ export class AIService {
       generationConfig: { responseMimeType: 'application/json' },
     });
     // One retry when the model puts the wrong language in a field (BE:F-4); every attempt is metered.
-    let parsed: SeoSuggestion | null = null;
-    for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
-      let res;
-      try {
-        res = await model.generateContent(userPrompt);
-      } catch (err) {
-        rethrowAsAppError(err, 'AI SEO generation failed');
-      }
-      const raw = stripJsonFences(res.response.text());
+    const generateOnce = async (retryNote?: string): Promise<SeoSuggestion> => {
+      const prompt = retryNote ? `${userPrompt}\n\n${retryNote}` : userPrompt;
+      let ok: SeoSuggestion | null = null;
+      for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+        let res;
+        try {
+          res = await model.generateContent(prompt);
+        } catch (err) {
+          rethrowAsAppError(err, 'AI SEO generation failed');
+        }
+        const raw = stripJsonFences(res.response.text());
 
-      const candidate: SeoSuggestion = parseAiJson(seoSuggestionSchema, raw, {
-        storeId: input.storeId,
-        kind: 'SEO',
-      });
+        const candidate: SeoSuggestion = parseAiJson(seoSuggestionSchema, raw, {
+          storeId: input.storeId,
+          kind: 'SEO',
+        });
 
-      const usage = res.response.usageMetadata;
-      await recordUsage(
-        input.storeId,
-        'seo',
-        usage?.promptTokenCount ?? 0,
-        usage?.candidatesTokenCount ?? 0,
-        false
-      );
-      if (seoLanguagesOk(candidate, [input.entityName, input.storeName])) parsed = candidate;
-      else
-        logger.warn(
-          { storeId: input.storeId, kind: input.kind, attempt },
-          '[AI] SEO suggestion had the wrong language in a field'
+        const usage = res.response.usageMetadata;
+        await recordUsage(
+          input.storeId,
+          'seo',
+          usage?.promptTokenCount ?? 0,
+          usage?.candidatesTokenCount ?? 0,
+          false
         );
-    }
-    if (!parsed) {
-      throw new AppError(
-        422,
-        'AI_WRONG_LANGUAGE',
-        'The AI answered in the wrong language. Try again.'
-      );
-    }
+        if (seoLanguagesOk(candidate, [input.entityName, input.storeName])) ok = candidate;
+        else
+          logger.warn(
+            { storeId: input.storeId, kind: input.kind, attempt },
+            '[AI] SEO suggestion had the wrong language in a field'
+          );
+      }
+      if (!ok) {
+        throw new AppError(
+          422,
+          'AI_WRONG_LANGUAGE',
+          'The AI answered in the wrong language. Try again.'
+        );
+      }
+      return ok;
+    };
+    // TRUE-FACTS-1: meta texts rest on the merchant's own words only and never carry delivery words (the facts
+    // change; the page owns them). A claim that survives one retry is not stored: that field stays empty.
+    let lastKeywords: string[] = [];
+    const guarded = await guardFields(
+      async retryNote => {
+        const r = await generateOnce(retryNote);
+        lastKeywords = r.keywords;
+        return {
+          title: r.title,
+          titleAr: r.titleAr,
+          description: r.description,
+          descriptionAr: r.descriptionAr,
+        };
+      },
+      seoCtx,
+      { beforeRetry: () => assertAiQuota({ storeId: input.storeId }) }
+    );
+    const parsed: SeoSuggestion = {
+      ...guarded.fields,
+      // each keyword is judged on its own: only the bad ones go, the rest stay
+      keywords: lastKeywords.filter(k => findForbiddenClaims(k, seoCtx).length === 0),
+    };
 
-    await redis.set(key, JSON.stringify(parsed), CACHE_TTL_SECONDS);
+    // A suggestion with a field the guard emptied is never cached: the next call asks the model again.
+    if (Object.keys(guarded.dropped).length === 0) {
+      await redis.set(key, JSON.stringify(parsed), CACHE_TTL_SECONDS);
+    }
     return { suggestion: parsed, cached: false };
   }
 

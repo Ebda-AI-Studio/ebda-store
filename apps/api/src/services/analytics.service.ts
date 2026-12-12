@@ -12,6 +12,7 @@ import { getCached } from '../lib/public-cache';
 import { analyticsDashboardPrefix } from '../lib/revenue-cache';
 import { netRevenue } from './revenue.service';
 import { topCustomersNet } from '../lib/order-refunds';
+import { waitingForPayment } from '../lib/waiting-for-payment';
 import {
   netLinesInnerSql,
   netLinesWrapSql,
@@ -1173,7 +1174,7 @@ export class AnalyticsService {
   }
 
   /**
-   * Get low stock products
+   * The 20 products with the least stock at or under the threshold; `totalMatches` on each row is how many there are in all.
    */
   static async getLowStockProducts(storeId: string, threshold = 10) {
     // Variant-aware. This filtered and sorted on `products.inventory`, which
@@ -1197,6 +1198,7 @@ export class AnalyticsService {
         sku: r.sku,
         inventory: r.inventory,
         images: r.imageUrl ? [{ url: r.imageUrl }] : [],
+        totalMatches: r.totalMatches,
       }));
     }
     const rows = await prisma.$queryRaw<
@@ -1208,9 +1210,10 @@ export class AnalyticsService {
         sku: string | null;
         inventory: bigint | number;
         image_url: string | null;
+        total_matches: bigint | number;
       }>
     >`
-      SELECT p.id, p.name, p.name_ar, p.slug, p.sku, ${ON_HAND_SQL} AS inventory,
+      SELECT p.id, p.name, p.name_ar, p.slug, p.sku, ${ON_HAND_SQL} AS inventory, COUNT(*) OVER () AS total_matches,
              (SELECT pi.url FROM public.product_images pi
                WHERE pi.product_id = p.id ORDER BY pi.position ASC LIMIT 1) AS image_url
       FROM public.products p
@@ -1231,7 +1234,20 @@ export class AnalyticsService {
       sku: r.sku,
       inventory: Number(r.inventory),
       images: r.image_url ? [{ url: r.image_url }] : [],
+      totalMatches: Number(r.total_matches),
     }));
+  }
+
+  /** The dashboard's "waiting for payment" figure (lib/waiting-for-payment.ts). Not a revenue figure. */
+  static async getWaitingForPayment(
+    storeId: string,
+    dateRange?: DateRange
+  ): Promise<{ orders: number; amount: number }> {
+    const now = new Date();
+    return waitingForPayment(await storeDb(storeId), storeId, {
+      from: dateRange?.startDate || currentMonthStart(now),
+      to: dateRange?.endDate || now,
+    });
   }
 
   /**

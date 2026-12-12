@@ -30,7 +30,8 @@ interface ProductsResponse {
 }
 
 interface LowStockResponse {
-  products: unknown[] | null;
+  products: unknown[] | null; // cut at 20
+  total?: number;
 }
 
 type BackordersArray = unknown[];
@@ -129,7 +130,7 @@ export default function StockDashboardPage() {
     apiGet<LowStockResponse>(`/api/v1/stores/${storeId}/analytics/low-stock`).then(
       ({ data, error: e }) => {
         if (e) setLowStockErr(e.message);
-        else if (data) setLowStockCount(data.products?.length ?? 0);
+        else if (data) setLowStockCount(data.total ?? data.products?.length ?? 0);
       }
     );
 

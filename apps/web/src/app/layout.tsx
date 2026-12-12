@@ -42,10 +42,21 @@ import { CookiePreferencesLink } from '../components/CookiePreferencesLink';
 import { type MarketingPixels, BRAND, lookTraitAttrs, resolveDefaultLanguage } from '@ebda/shared';
 import { buildThemeStyleTag } from '../lib/theme-css';
 import { lookHead } from '../lib/look-head';
+import { IMAGE_FALLBACK_SCRIPT } from '../lib/image-loader';
 import { DemoLookBar } from '../components/demo/DemoLookBar';
 import { jsonLdScriptContent } from '../lib/json-ld-script';
 import { isStorefrontPwaActive } from '../lib/pwa/pwa-active';
 import '../styles/globals.css';
+import {
+  CONSENT_COOKIE,
+  DRAFT_COOKIE,
+  LANG_COOKIE,
+  LEGACY_CONSENT_COOKIE,
+  LEGACY_DRAFT_COOKIE,
+  LEGACY_LANG_COOKIE,
+  asLang,
+  readEitherCookie,
+} from '../lib/cookie-names';
 import { RenderClockProvider } from '../contexts/RenderClockContext';
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -143,7 +154,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * Preview-draft fetcher 2026-05-21 — when the middleware has set the
- * force-preview-draft cookie (because the iframe loaded with ?_layoutDraft=
+ * ebda-preview-draft cookie (because the iframe loaded with ?_layoutDraft=
  * at any point in the past hour), fetch the draft bundle from the API and
  * return its typography + theme. Used to override the committed-store
  * values for the typography CSS emitter so EVERY page in the iframe
@@ -186,7 +197,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // saw mixed content. The cookie is set client-side in LanguageContext on
   // every setLanguage() call.
   const cookieStore = await cookies();
-  const cookieLang = cookieStore.get('force-language')?.value as 'en' | 'ar' | undefined;
+  const cookieLang = asLang(
+    readEitherCookie(n => cookieStore.get(n), LANG_COOKIE, LEGACY_LANG_COOKIE)
+  );
   const urlLang = (await headers()).get(LOCALE_PATH_HEADER);
   // Preview-draft propagation (set by middleware). Header wins for FIRST
   // load with ?_layoutDraft= in the URL (cookies set in the response
@@ -219,7 +232,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     redirect(target.location);
   }
   const draftToken =
-    headersList.get('x-preview-draft') ?? cookieStore.get('force-preview-draft')?.value;
+    headersList.get('x-preview-draft') ??
+    readEitherCookie(n => cookieStore.get(n), DRAFT_COOKIE, LEGACY_DRAFT_COOKIE);
   // Middleware already resolved platform-vs-custom-domain for this request
   // (`x-is-platform`) — hand it to StoreProvider so the FIRST render already
   // knows, instead of guessing `false` until a client `useEffect` corrects
@@ -250,7 +264,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // (see docs/privacy/data-map.md) require prior consent
   // BEFORE non-essential tracking scripts execute. Client-side gating
   // alone leaks the script on first paint; SSR gating prevents that.
-  const consentCookieRaw = cookieStore.get('force-cookie-consent')?.value;
+  const consentCookieRaw = readEitherCookie(
+    n => cookieStore.get(n),
+    CONSENT_COOKIE,
+    LEGACY_CONSENT_COOKIE
+  );
   let resolvedConsent: ConsentState | null = null;
   if (consentCookieRaw) {
     try {
@@ -582,6 +600,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <link key={url} rel="stylesheet" href={url} />
         ))}
         {combinedStyleTag && <style dangerouslySetInnerHTML={{ __html: combinedStyleTag }} />}
+        {process.env.NEXT_PUBLIC_IMAGE_VARIANTS === '1' && (
+          <script nonce={nonce} dangerouslySetInnerHTML={{ __html: IMAGE_FALLBACK_SCRIPT }} />
+        )}
         {/* Detect system dark mode preference and apply .dark class before paint */}
         <script
           nonce={nonce}
@@ -685,7 +706,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                           </ToastProvider>
                         </AuthProvider>
                         {/* Marketing pixels render ONLY when the visitor has
-                    consented (read from the `force-cookie-consent` cookie
+                    consented (read from the `ebda-cookie-consent` cookie
                     server-side). No consent → scripts never reach the
                     browser. GDPR/ePrivacy/applicable GCC data-protection
                     law compliance (see docs/privacy/data-map.md). */}

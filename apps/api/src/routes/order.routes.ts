@@ -24,6 +24,7 @@ import { requireStoreAccess, checkStoreAccess } from '../middleware/store-access
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
 import { requireFeature } from '../middleware/feature-gate';
 import { featureService } from '../services/feature.service';
+import { markCashOnDelivery } from '../services/order-cash-on-delivery';
 import {
   OrderService,
   assertValidTransition,
@@ -975,6 +976,48 @@ router.post(
         success: true,
         data: { message: 'Order marked as paid', orderNumber },
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// ==========================================
+// Cash on delivery: the merchant says the courier collects the cash (a phone order)
+// ==========================================
+
+/**
+ * POST /stores/:storeId/orders/:orderId/cash-on-delivery
+ * Makes the one cash row of an unpaid order that has none; the amount is worked out here (total minus the wallet part),
+ * never sent. Who may: as "Mark paid". Pressing twice answers the same row.
+ */
+router.post(
+  '/:orderId/cash-on-delivery',
+  authenticate,
+  authorize('store_admin', 'staff'),
+  requireStoreAccess,
+  requirePermission('orders:manage'),
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, orderId } = req.params;
+      const user = getAuthUser(req);
+      const { orderNumber, amount, replayed } = await markCashOnDelivery(
+        storeId,
+        orderId,
+        user.userId
+      );
+      if (!replayed)
+        await auditLog({
+          action: 'order.cash_on_delivery_set',
+          userId: user.userId,
+          resourceType: 'order',
+          resourceId: orderId,
+          details: { orderNumber, amount },
+          ip: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+      res.json({ success: true, data: { orderNumber, amount, changed: !replayed } });
     } catch (error) {
       next(error);
     }

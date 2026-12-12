@@ -326,6 +326,69 @@ describe('onboarding stepper', () => {
     document.documentElement.dir = '';
   });
 
+  it('a click on Next while the address check runs is kept: the button is busy, one store is made when the check says free', async () => {
+    mockState(verifiedNoStore);
+    // hold the address check open so the click lands while it runs
+    let answer: (v: unknown) => void = () => undefined;
+    const base = apiGet.getMockImplementation()!;
+    apiGet.mockImplementation((url: string) =>
+      url.startsWith('/api/v1/onboarding/slug-check')
+        ? new Promise(resolve => {
+            answer = resolve;
+          })
+        : base(url)
+    );
+    apiPost.mockResolvedValueOnce({ data: { store: inactiveStore }, error: null });
+    render(<OnboardingFlow />);
+    fireEvent.change(await toStoreStep(), { target: { value: 'My Shop' } });
+    await waitFor(() => expect(slugChecks()).toHaveLength(1), { timeout: 2000 });
+    // the check is in flight: the button is not dead, and a double click is still one click
+    expect(primary().disabled).toBe(false);
+    fireEvent.click(primary());
+    fireEvent.click(primary());
+    expect(apiPost).not.toHaveBeenCalled();
+    expect(primary().getAttribute('aria-busy')).toBe('true');
+    answer({ data: { available: true, slug: 'my-shop', host: 'my-shop.ebda.app' }, error: null });
+    await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(1));
+    expect(apiPost).toHaveBeenCalledWith(
+      '/api/v1/onboarding/store',
+      expect.objectContaining({ name: 'My Shop', slug: 'my-shop' })
+    );
+    expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
+    expect(apiPost).toHaveBeenCalledTimes(1);
+  });
+
+  it('a click kept while the check runs is dropped when the check says the address is taken', async () => {
+    mockState(verifiedNoStore);
+    let answer: (v: unknown) => void = () => undefined;
+    const base = apiGet.getMockImplementation()!;
+    apiGet.mockImplementation((url: string) =>
+      url.startsWith('/api/v1/onboarding/slug-check')
+        ? new Promise(resolve => {
+            answer = resolve;
+          })
+        : base(url)
+    );
+    render(<OnboardingFlow />);
+    fireEvent.change(await toStoreStep(), { target: { value: 'Taken One' } });
+    await waitFor(() => expect(slugChecks()).toHaveLength(1), { timeout: 2000 });
+    fireEvent.click(primary());
+    answer({
+      data: {
+        available: false,
+        slug: 'taken-one',
+        host: 'taken-one.ebda.app',
+        reason: 'SLUG_TAKEN',
+      },
+      error: null,
+    });
+    expect(
+      await screen.findByText('onboarding.flow.store.takenTry', {}, { timeout: 2000 })
+    ).toBeTruthy();
+    expect(apiPost).not.toHaveBeenCalled();
+    expect(primary().getAttribute('aria-busy')).not.toBe('true');
+  });
+
   it('walks look -> product -> payment -> plan -> launch with the right requests', async () => {
     mockState({ ...verifiedNoStore, store: inactiveStore, codEnabled: true });
     apiPost.mockImplementation(async (url: string) =>
@@ -481,6 +544,34 @@ describe('onboarding stepper', () => {
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
     await screen.findByText('onboarding.flow.product.title');
     expect(apiPut).not.toHaveBeenCalled();
+  });
+
+  it('every step opens at the top with focus on its heading, also after Back', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    try {
+      mockState({ ...verifiedNoStore, store: inactiveStore, codEnabled: true });
+      render(<OnboardingFlow />);
+      const heading = async (key: string) => {
+        const h = (await screen.findByText(`onboarding.flow.${key}.title`)) as HTMLElement;
+        await waitFor(() => expect(document.activeElement).toBe(h));
+        expect(h.tagName).toBe('H2');
+        expect(h.getAttribute('tabindex')).toBe('-1');
+        return h;
+      };
+      await heading('template');
+      expect(scrollTo).toHaveBeenCalled();
+      scrollTo.mockClear();
+      // the page had been scrolled down by the long look list: the next step must not keep that position
+      fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
+      await heading('product');
+      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+      scrollTo.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.back' }));
+      await heading('template');
+      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    } finally {
+      scrollTo.mockRestore();
+    }
   });
 
   it('blocks Continue when COD is switched off (a store needs one payment method)', async () => {

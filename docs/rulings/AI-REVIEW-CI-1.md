@@ -11,3 +11,13 @@ Fork PRs are never skipped and never reviewed with secrets: the check is red unt
 ## AI-REVIEW-LABEL-1 (2026-11-15)
 
 Ruling AI-REVIEW-LABEL-1 - the AI review workflow removes `ai-review-passed` only on a real review verdict with critical findings (`review.mjs` writes `verdict=critical`). The classify step no longer removes it, and the 400 KB refusal, a crashed or timed-out model call and any other infra failure leave every label untouched. Evidence: PR #803 lost the controller's label 3x on 2026-11-15 and the merge drain held it. Staleness against a new head is the drain's check (label set after the head), not this workflow's. Cost if wrong: a stale label from an older head survives until the drain's set-after-head check rejects it.
+
+## Credential switch: subscription or API credit (2026-12-09)
+
+The review can run on the subscription token or on API credit; it stays on the subscription until switched. The repo variable `AI_REVIEW_CREDENTIAL` picks: unset, empty or `subscription` = secret `CLAUDE_CODE_OAUTH_TOKEN` (unchanged); `api` = secret `ANTHROPIC_API_KEY`; any other value fails the review. The step "Require the Claude credential (fail closed)" checks the secret of the chosen mode and names it, with the command to set it, when it is missing. In "Review the diff" only the chosen credential reaches `claude`; the other is unset, and there is no fallback from one to the other. What is reviewed and what blocks a merge do not change.
+
+- Switch on: `gh secret set ANTHROPIC_API_KEY -R Ebda-AI-Studio/ebda-store` (it asks for the value; never put it in a command), then `gh variable set AI_REVIEW_CREDENTIAL --body api -R Ebda-AI-Studio/ebda-store`.
+- Check: re-run a review; its log shows `AI review credential mode: api` (the mode only, never a value). `gh variable list -R Ebda-AI-Studio/ebda-store` shows the setting.
+- Switch back: `gh variable set AI_REVIEW_CREDENTIAL --body subscription -R Ebda-AI-Studio/ebda-store` (or delete the variable).
+
+Pinned by `tests/unit/ai-review-credential.test.ts` (runs the real step shell with a fake `claude`). Cost if wrong: a typo in the variable, or `api` without the key, turns every risky PR red until fixed; nothing merges unreviewed.

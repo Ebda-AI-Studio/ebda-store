@@ -5,6 +5,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import init0001 from '../../cf-schema/migrations/store/0001_init.sql';
 import inv0002 from '../../cf-schema/migrations/store/0002_invariants.sql';
+import late0013 from '../../cf-schema/migrations/store/0013_order_delivery_unset.sql';
 import { INSTAPAY_RECEIPT_DDL } from '../../repo/src/do/instapay-receipts';
 import { handleStoreAdmin, authorizeCutover } from '../src/store-admin.mjs';
 
@@ -51,6 +52,7 @@ export class StoreDO extends DurableObject {
       for (const [name, text] of [
         ['0001_init', init0001],
         ['0002_invariants', inv0002],
+        ['0013_order_delivery_unset', late0013],
       ]) {
         if (sql.exec('SELECT 1 FROM cf_schema_applied WHERE name = ?', name).toArray().length)
           continue;

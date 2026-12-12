@@ -26,6 +26,8 @@ export interface Messages {
     tooManyAttempts: string;
     invalidCode: string;
     serverError: string;
+    signInBusy: string;
+    signInAgain: string;
     adminOnly: string;
     rememberMe: string;
     mfaTitle: string;
@@ -69,6 +71,7 @@ export interface Messages {
   };
   bulk: {
     selected: string;
+    selectAll: string;
     markPaid: string;
     markPaidConfirm: string;
     processing: string;
@@ -247,6 +250,13 @@ export interface Messages {
       manualRefundFailed: string;
     };
   };
+  connection: {
+    line: string;
+    opensByItself: string;
+    tryNow: string;
+    trying: string;
+    signInAgain: string;
+  };
   nav: {
     orders: string;
     logout: string;
@@ -296,6 +306,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       tooManyAttempts: 'Too many attempts. Wait a few minutes and try again.',
       invalidCode: 'That code is wrong or has expired. Try again.',
       serverError: 'Something went wrong on our side. Try again in a moment.',
+      signInBusy:
+        'Another open page of your store is still busy signing in. Wait a few seconds and try again.',
+      signInAgain: 'Please sign in again to continue.',
       adminOnly: 'This app is for store staff. Customer accounts cannot sign in here.',
       rememberMe: 'Remember me',
       mfaTitle: 'Two-factor authentication',
@@ -340,6 +353,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     bulk: {
       selected: '{count} selected',
+      selectAll: 'Select all unpaid cash orders ({count})',
       markPaid: 'Mark paid',
       markPaidConfirm: 'Mark {count} order(s) as paid?',
       processing: 'Processing…',
@@ -389,7 +403,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       disputed: 'Disputed',
     },
     instapay: {
-      confirm: 'Payment received',
+      confirm: 'Confirm the money arrived',
       sheetTitle: 'Did the transfer arrive?',
       sheetBody:
         'Confirm only if you can see {amount} in your InstaPay account. The order then becomes confirmed and can ship.',
@@ -551,6 +565,13 @@ export const MESSAGES: Record<Locale, Messages> = {
         manualRefundFailed: 'Could not record the refund. Please try again.',
       },
     },
+    connection: {
+      line: 'No connection, we are trying again.',
+      opensByItself: 'This page opens by itself when the connection is back.',
+      tryNow: 'Try now',
+      trying: 'Trying…',
+      signInAgain: 'Sign in again',
+    },
     nav: {
       orders: 'Orders',
       logout: 'Sign out',
@@ -599,6 +620,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       tooManyAttempts: 'محاولات كتير. استنى كام دقيقة وجرّب تاني.',
       invalidCode: 'الكود غلط أو خلص وقته. جرّب تاني.',
       serverError: 'حصلت مشكلة من عندنا. جرّب تاني بعد شوية.',
+      signInBusy: 'في صفحة تانية مفتوحة من متجرك لسه بتكمّل تسجيل الدخول. استنى ثواني وجرّب تاني.',
+      signInAgain: 'سجّل دخولك تاني عشان تكمّل.',
       adminOnly: 'التطبيق ده لفريق المتجر. حسابات العملاء مش بتدخل هنا.',
       rememberMe: 'تذكّرني',
       mfaTitle: 'المصادقة الثنائية',
@@ -642,6 +665,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     bulk: {
       selected: '{count} محدّد',
+      selectAll: 'اختار كل طلبات الكاش اللي لسه ما اتدفعتش ({count})',
       markPaid: 'تعليم كمدفوع',
       markPaidConfirm: 'تعليم {count} طلب/طلبات كمدفوعة؟',
       processing: 'جارٍ المعالجة…',
@@ -690,7 +714,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       refunded: 'مُسترد',
     },
     instapay: {
-      confirm: 'تم استلام المبلغ',
+      confirm: 'أكّد إن الفلوس وصلت',
       sheetTitle: 'هل وصل التحويل؟',
       sheetBody:
         'أكّد فقط إذا رأيت {amount} في حساب إنستاباي الخاص بك. سيصبح الطلب مؤكداً وجاهزاً للشحن.',
@@ -850,6 +874,13 @@ export const MESSAGES: Record<Locale, Messages> = {
         manualRefundReferencePlaceholder: 'رقم التحويل أو ملاحظة قصيرة',
         manualRefundFailed: 'تعذّر تسجيل الاسترداد. حاول مرة أخرى.',
       },
+    },
+    connection: {
+      line: 'مفيش اتصال، وبنحاول تاني.',
+      opensByItself: 'الصفحة هتفتح لوحدها أول ما الاتصال يرجع.',
+      tryNow: 'جرّب دلوقتي',
+      trying: 'بنحاول…',
+      signInAgain: 'سجّل دخولك تاني',
     },
     nav: {
       orders: 'الطلبات',

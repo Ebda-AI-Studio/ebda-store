@@ -3,7 +3,11 @@ import { z } from 'zod/v3';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { requireStoreAccess } from '../middleware/store-access';
-import { PagesService } from '../services/pages.service';
+import { PagesService, canDeletePage } from '../services/pages.service';
+import { auditLog, publicLimiter } from '../middleware/security';
+import { revalidateStorefront } from '../lib/revalidate-storefront';
+import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
+import logger from '../lib/logger';
 import { tenantContext } from '../middleware/tenant-context';
 
 const router = Router();
@@ -16,6 +20,17 @@ const router = Router();
 // RLS tenant context correctly here regardless of which surface is hit.
 // See F2, docs/plans/done/2026-07-02-rls-cutover.md.
 router.param('storeId', tenantContext);
+
+/**
+ * Drop the storefront's cached custom page and sitemap (both tagged pages:<storeId>) AFTER this request's write
+ * commits: a purge fired inside the handler lets a storefront refetch that races it re-cache the old row
+ * (60 s page TTL, 3600 s sitemap TTL). Same shape as PaymentService.clearCache.
+ */
+function purgePagesAfterCommit(storeId: string): void {
+  void deferAfterTenantCommit('pages.storefront-purge', async () =>
+    revalidateStorefront({ tags: [`pages:${storeId}`] })
+  );
+}
 
 // Empty strings from controlled admin inputs are coerced to null so an
 // explicit clear hits the DB column.
@@ -141,6 +156,8 @@ router.put(
       const { storeId, slug } = req.params;
       const payload = upsertSchema.parse(req.body);
       const page = await PagesService.upsert(storeId, slug, payload);
+      // Showing or editing a page (e.g. an imported hidden one) is visible at once, not after the TTL.
+      purgePagesAfterCommit(storeId);
       res.json({ success: true, data: { page } });
     } catch (error) {
       next(error);
@@ -148,21 +165,41 @@ router.put(
   }
 );
 
-// DELETE /stores/:storeId/pages/:slug - super_admin only.
-//
-// Keeps the platform from accidentally letting a store_admin nuke a
-// critical legal page (Privacy/Terms). Merchants edit content; only
-// platform staff delete shells.
+// DELETE /stores/:storeId/pages/:slug - a store_admin deletes their own CUSTOM pages; the standard
+// pages (home, legal, about...) stay (PROTECTED_PAGE_SLUGS), only platform staff remove those shells.
 router.delete(
   '/stores/:storeId/pages/:slug',
   authenticate,
   requireMfaEnrolled,
-  authorize('super_admin'),
+  authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, slug } = req.params;
+      if (!canDeletePage(req.user?.role, slug)) {
+        res.status(403).json({
+          success: false,
+          error: { code: 'PAGE_PROTECTED', message: 'Standard pages cannot be deleted' },
+        });
+        return;
+      }
       await PagesService.remove(storeId, slug);
+      // The delete is committed: a failing audit write must not turn it into an error answer.
+      try {
+        await auditLog({
+          action: 'page.deleted',
+          userId: req.user!.userId,
+          resourceType: 'page',
+          resourceId: slug,
+          details: { storeId, slug },
+          ip: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+      } catch (err) {
+        logger.error({ err, storeId, slug }, '[pages.delete] audit log failed after the delete');
+      }
+      // The storefront page and sitemap are tagged pages:<storeId>: drop them once the delete commits, not at the next TTL.
+      purgePagesAfterCommit(storeId);
       res.json({ success: true });
     } catch (error) {
       next(error);
@@ -173,6 +210,20 @@ router.delete(
 // ==========================================
 // Public Routes
 // ==========================================
+
+// GET /public/:storeId/pages - the store's published custom pages (slug + titles + updatedAt), for the sitemap.
+router.get(
+  '/public/:storeId/pages',
+  publicLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const pages = await PagesService.listPublicCustom(req.params.storeId);
+      res.json({ success: true, data: { pages } });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 // GET /public/:storeId/pages/:slug - storefront public read.
 //

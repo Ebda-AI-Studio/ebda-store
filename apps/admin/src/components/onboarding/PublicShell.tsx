@@ -106,8 +106,8 @@ export function PublicShell({
           </div>
         </header>
         {/* minmax(0, …): a strip that scrolls inside itself (the look tabs) must not stretch the column past the screen. */}
-        <div className="grid flex-1 grid-cols-[minmax(0,1fr)] items-center gap-8 py-8 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-16">
-          <aside className="mx-auto w-full max-w-xl lg:mx-0">
+        <div className="grid flex-1 grid-cols-[minmax(0,1fr)] items-start gap-8 py-8 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-16">
+          <aside className="mx-auto w-full max-w-xl lg:sticky lg:top-8 lg:mx-0">
             <p className="mb-3 text-xs font-medium text-primary-ink">{t('eyebrow')}</p>
             <h2 className="text-3xl font-semibold leading-tight text-foreground sm:text-4xl">
               {t('title')}

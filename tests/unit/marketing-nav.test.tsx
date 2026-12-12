@@ -11,7 +11,6 @@ import { ContactPage } from '../../apps/marketing/src/components/ContactPage';
 import { WhatsAppPage } from '../../apps/marketing/src/components/WhatsAppPage';
 import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
 import { ComparePage } from '../../apps/marketing/src/components/ComparePage';
-import { AboutPage } from '../../apps/marketing/src/components/AboutPage';
 import { CreditsPage } from '../../apps/marketing/src/components/CreditsPage';
 import { LegalPage } from '../../apps/marketing/src/components/LegalPage';
 import { COMPARE_SLUGS, LOCALES, pagePath } from '../../apps/marketing/src/lib/site';
@@ -35,7 +34,6 @@ function pagesFor(l: 'ar' | 'en'): Record<string, string> {
     '': renderToStaticMarkup(<Home locale={l} />),
     features: renderToStaticMarkup(<FeaturesPage locale={l} />),
     whatsapp: renderToStaticMarkup(<WhatsAppPage locale={l} />),
-    about: renderToStaticMarkup(<AboutPage locale={l} />),
     contact: renderToStaticMarkup(<ContactPage locale={l} />),
     credits: renderToStaticMarkup(<CreditsPage locale={l} />),
   };

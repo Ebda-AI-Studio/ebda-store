@@ -1,3 +1,4 @@
+import '@/app/legal-toc.css';
 import { PageLink } from './PageLink';
 import { LEGAL_POLICIES, currentLegalVersion, formatLegalDate } from '@ebda/shared/legal';
 import { COPY } from '../lib/content';

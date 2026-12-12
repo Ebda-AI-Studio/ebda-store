@@ -192,6 +192,8 @@ async function mkOrder(s: { id: string }) {
     .prepare('UPDATE orders SET subtotal = 20000, total = 20000 WHERE id = ?')
     .run(created.orderId);
   w.sqlite.prepare('DELETE FROM payments WHERE order_id = ?').run(created.orderId);
+  // really paid: the booking never guesses a 0 for an unpaid order
+  w.sqlite.prepare("UPDATE orders SET payment_status = 'paid' WHERE id = ?").run(created.orderId);
   return { id: created.orderId };
 }
 

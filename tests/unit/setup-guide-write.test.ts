@@ -139,3 +139,57 @@ describe('SetupGuideService.get paidOrders (launch chip goal)', () => {
     expect(orderCount).toHaveBeenCalledWith({ where: paidOrDeliveredCodWhere('s1') });
   });
 });
+
+describe('SetupGuideService.get brand step and the InstaPay flag', () => {
+  /** A store with the given logo / look / theme and the given enabled gateways, read through the real service. */
+  async function guide(
+    store: { logo?: string | null; look?: string | null; theme?: unknown },
+    enabled: string[] = []
+  ) {
+    vi.restoreAllMocks();
+    h.getDb = {
+      store: {
+        findUnique: async () => ({
+          settings: {},
+          logo: store.logo ?? null,
+          theme: store.theme ?? null,
+          look: store.look ?? null,
+          domain: null,
+        }),
+      },
+      product: { count: async () => 0 },
+      shippingZone: { count: async () => 0 },
+      shippingAreaRate: { count: async () => 0 },
+      order: { count: async () => 0 },
+      paymentConfig: {
+        count: async (a: { where: { provider: string | { not: string } } }) =>
+          typeof a.where.provider === 'string'
+            ? enabled.filter(p => p === a.where.provider).length
+            : enabled.filter(p => p !== 'cod').length,
+      },
+    };
+    return SetupGuideService.get('s1');
+  }
+  const brandDone = (g: Awaited<ReturnType<typeof guide>>) => g.items.find(i => i.key === 'brand')!;
+
+  it('a logo ticks the logo and colours step', async () => {
+    const item = brandDone(await guide({ logo: 'https://cdn.test/logo.png' }));
+    expect(item.done).toBe(true);
+    expect(item.fromData).toBe(true);
+  });
+  it('a chosen look alone does NOT tick it', async () => {
+    expect(brandDone(await guide({ look: 'qamar.vitrine' })).done).toBe(false);
+  });
+  it('a main colour alone does NOT tick it either', async () => {
+    expect(brandDone(await guide({ theme: { primaryColor: '#B08D57' } })).done).toBe(false);
+  });
+  it('a look and a logo together tick it', async () => {
+    expect(
+      brandDone(await guide({ look: 'qamar.vitrine', logo: 'https://cdn.test/l.png' })).done
+    ).toBe(true);
+  });
+  it('reports InstaPay as on only when its gateway is switched on', async () => {
+    expect((await guide({}, ['cod'])).instapayOn).toBe(false);
+    expect((await guide({}, ['cod', 'instapay'])).instapayOn).toBe(true);
+  });
+});

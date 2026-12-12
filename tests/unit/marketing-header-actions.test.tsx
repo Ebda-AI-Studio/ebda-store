@@ -79,7 +79,7 @@ describe('header: the Menu ends with one actions block', () => {
 describe('header: ONE primary action, Open your store (Ruling MKT-1130-NAV-1)', () => {
   for (const l of LOCALES) {
     it(`${l}: every studio page has the one CTA in the bar and in the Menu, to the Store sign-up`, async () => {
-      for (const page of ['', 'about', 'contact', 'store'] as PageSlug[]) {
+      for (const page of ['', 'contact', 'store'] as PageSlug[]) {
         const html = await render(l, page);
         for (const cls of ['menu-start', 'header-start']) {
           const a = link(html, cls);

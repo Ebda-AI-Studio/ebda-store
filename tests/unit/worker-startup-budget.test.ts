@@ -113,6 +113,11 @@ describe('banned bundle inputs (Ruling BUNDLE-BUDGET-9)', () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/barcode shape masks/);
   });
+  it('the invoice font may not enter worker.js', () => {
+    const problems = bannedInputProblems(meta(['src/cf/modules/invoice-font.mjs']));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/invoice font/);
+  });
   it('a metafile without worker.js never passes', () => {
     expect(bannedInputProblems({ outputs: {} })).toHaveLength(1);
   });

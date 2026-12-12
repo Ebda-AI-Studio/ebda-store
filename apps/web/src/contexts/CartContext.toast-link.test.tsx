@@ -26,7 +26,7 @@ vi.mock('./StoreContext', () => ({ useStore: () => ({ store: { id: 'store-1' } }
 import { ToastProvider } from '@ebda/ui';
 import { CartProvider, useCart } from './CartContext';
 
-const KEY = 'force-store-cart:store-1';
+const KEY = 'ebda-store-cart:store-1';
 const LINK = 'شوف السلة';
 const ADDING = 'بنضيف…';
 const product = (id: string) => ({ id, name: id, nameAr: `منتج ${id}`, price: 100, slug: id });
