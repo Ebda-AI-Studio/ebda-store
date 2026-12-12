@@ -11,15 +11,14 @@ vi.mock('@api/lib/logger', () => ({
 vi.mock('@api/services/platform/billing-d1', () => ({ onD1: vi.fn() }));
 
 import { moneyInFlight, assertNoMoneyInFlight } from '@api/services/store-closure.service';
+import { fakeRawSql } from '../helpers/campaign-fake-db';
 
 function txReturning(row: Record<string, bigint>) {
   const sql: string[] = [];
-  const tx = {
-    $queryRaw: async (strings: TemplateStringsArray) => {
-      sql.push(strings.join('?'));
-      return [row];
-    },
-  };
+  const tx = fakeRawSql<Record<string, bigint>>(async (strings: TemplateStringsArray) => {
+    sql.push(strings.join('?'));
+    return [row];
+  });
   return { tx: tx as never, sql };
 }
 const zero = {

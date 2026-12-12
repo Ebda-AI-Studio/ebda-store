@@ -16,11 +16,11 @@ const h = vi.hoisted(() => ({
   clientFailures: 0,
 }));
 
-vi.mock('@ebda/database', () => {
+vi.mock('@ebda/database', async () => {
+  const { fakeRawSql } = await import('../helpers/campaign-fake-db');
   const tx: any = new Proxy(
     {
-      $executeRaw: async () => 0,
-      $queryRaw: async () => [],
+      ...fakeRawSql(),
       user: {
         findUnique: async () => ({
           id: 'owner-1',
