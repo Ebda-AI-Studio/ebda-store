@@ -82,6 +82,7 @@ import {
   storeMoney,
   storeRepo,
   type MoneyClient,
+  type DoLateRefund,
   type DoWebhookInput,
 } from '../../lib/repo-factory';
 // ==========================================
@@ -2978,6 +2979,38 @@ export class PaymentService {
     if (r.postCommit.includes('order_reversed'))
       // the money steps ran in the DO section (idempotent); the fan-out sends the GL reversal and the notifications
       await OrderService.applyRefundEffects(storeId, r.orderId);
+    if (r.lateRefund)
+      await PaymentService.sendAmountRefund(storeId, r.paymentId, r.orderId, r.lateRefund);
+  }
+
+  /** The document and ledger entry of a partial refund no return owns (idempotent per provider refund id); a failure is alerted. */
+  private static async sendAmountRefund(
+    storeId: string,
+    paymentId: string,
+    orderId: string,
+    refund: DoLateRefund
+  ): Promise<void> {
+    const { claimId, refundId, amount } = refund;
+    try {
+      await OrderService.recordRefundOutsideReturn(
+        storeId,
+        orderId,
+        { providerRefundId: refundId, amount },
+        { sendNow: true }
+      );
+    } catch (sendError) {
+      logger.error(
+        { err: sendError, paymentId, orderId },
+        '[PAYMENT] partial refund outside a return: order/refunded not sent - the GL entry is missing'
+      );
+      await alertUnbookedRefund({
+        kind: 'partial_no_gl',
+        store: { id: storeId, name: storeId },
+        orderRef: orderId,
+        body: `A partial refund of ${amount} piastres was sent to the provider outside a return, but its ledger event could not be queued: book it by hand.`,
+        context: { paymentId, orderId, claimId },
+      });
+    }
   }
 
   /**
@@ -3110,7 +3143,7 @@ export class PaymentService {
         await release('provider_rejected', providerError);
         throw providerError;
       }
-      await money
+      const marked = await money
         .refundIndeterminate({
           claimId: claim.claimId,
           error: providerError instanceof Error ? providerError.message : String(providerError),
@@ -3121,6 +3154,14 @@ export class PaymentService {
             '[PAYMENT] failed to record an indeterminate refund - the claim stands, reconcile manually'
           )
         );
+      // the provider's confirmation arrived before its answer was lost
+      if (marked?.lateRefund)
+        await PaymentService.sendAmountRefund(
+          storeId,
+          payment.id,
+          payment.orderId,
+          marked.lateRefund
+        );
       throw markRefundMayHaveExecuted(
         new AppError(
           502,
@@ -3130,13 +3171,16 @@ export class PaymentService {
       );
     }
     // The provider moved the money: an EXTERNAL fact. Record it; a failure here is told to the caller as "may have executed".
+    let flipped = claim.flipsOrder;
     try {
-      await money.refundComplete({
+      const done = await money.refundComplete({
         claimId: claim.claimId,
         refundId: response.refundId as string,
         providerStatus: response.status,
         reason: request.reason,
       });
+      // not when another payment of the order still holds money: then this refund was booked as a part of the order
+      flipped = done?.flipped ?? flipped;
       await invalidateCustomersCache(storeId);
     } catch (txError) {
       logger.error(
@@ -3150,7 +3194,7 @@ export class PaymentService {
       );
       throw markRefundMayHaveExecuted(txError);
     }
-    if (claim.flipsOrder) {
+    if (flipped) {
       try {
         // `refundComplete` already reversed the whole order in its own section (Ruling CF-OPUS-4); this keyed call is an
         // idempotent no-op that only finishes a claim completed before that change, then the fan-out
@@ -3160,28 +3204,13 @@ export class PaymentService {
         throw markRefundMayHaveExecuted(effectsError);
       }
     } else if (!request.refundKey && response.refundId) {
-      try {
-        await OrderService.recordRefundOutsideReturn(
-          storeId,
-          payment.orderId,
-          { providerRefundId: response.refundId, amount: claim.amount },
-          { sendNow: true }
-        );
-      } catch (sendError) {
-        logger.error(
-          { err: sendError, paymentId: payment.id, orderId: payment.orderId },
-          '[PAYMENT] partial refund outside a return: order/refunded not sent - the GL entry is missing'
-        );
-        await alertUnbookedRefund({
-          kind: 'partial_no_gl',
-          store: { id: storeId, name: storeId },
-          orderRef: payment.orderId,
-          body: `A partial refund of ${claim.amount} piastres was sent to the provider outside a return, but its ledger event could not be queued: book it by hand.`,
-          context: { paymentId: payment.id, orderId: payment.orderId, claimId: claim.claimId },
-        });
-      }
+      await PaymentService.sendAmountRefund(storeId, payment.id, payment.orderId, {
+        claimId: claim.claimId,
+        refundId: response.refundId,
+        amount: claim.amount,
+      });
     }
-    return { ...response, wholeOrderEffectsApplied: claim.flipsOrder };
+    return { ...response, wholeOrderEffectsApplied: flipped };
   }
 
   /**

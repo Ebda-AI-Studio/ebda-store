@@ -12,6 +12,8 @@ import { applyWalletEntry, refundOrder, reverseOrderEffects, walletSpendLeft } f
 import {
   assertRefundable,
   assertWithinPaid,
+  availableToRefund,
+  heldBack,
   MANUAL_RETURN_METHODS,
   recordTrimmedCredit,
   refundableBalance,
@@ -1250,24 +1252,20 @@ function refundFigure(
           0,
           Math.min(
             walletSpendLeft(db, storeId, plan.orderId),
-            refundableBalance(db, storeId, plan.orderId).refundable - afterPaying
+            availableToRefund(db, storeId, plan.orderId) - afterPaying
           )
         )
       : 0;
   if (plan.isGatewayRefund) {
     if (!plan.orderId) return null;
-    const onCard = num(
-      db.all(
-        `SELECT p.amount - COALESCE(p.refunded_amount, 0) AS n FROM payments p JOIN orders o ON o.id = p.order_id
-          WHERE o.store_id = ?1 AND p.order_id = ?2 AND p.status IN ('completed', 'partially_refunded') AND p.transaction_id IS NOT NULL
-          ORDER BY p.created_at DESC LIMIT 1`,
-        [storeId, plan.orderId]
-      )[0]?.n
-    );
-    const outside = Math.max(
-      0,
-      Math.min(onCard, refundableBalance(db, storeId, plan.orderId).refundable)
-    );
+    const card = db.all(
+      `SELECT p.id, p.amount - COALESCE(p.refunded_amount, 0) AS n FROM payments p JOIN orders o ON o.id = p.order_id
+        WHERE o.store_id = ?1 AND p.order_id = ?2 AND p.status IN ('completed', 'partially_refunded') AND p.transaction_id IS NOT NULL
+        ORDER BY p.created_at DESC LIMIT 1`,
+      [storeId, plan.orderId]
+    )[0];
+    const onCard = card ? num(card.n) - heldBack(db, storeId, plan.orderId, card.id as string) : 0;
+    const outside = Math.max(0, Math.min(onCard, availableToRefund(db, storeId, plan.orderId)));
     return { outside, wallet: giveBack(outside) };
   }
   if (plan.walletCreditAmount !== null)
@@ -1630,10 +1628,7 @@ export function finishReturn(
     // the gateway already paid its leg (an external fact, never refused): the wallet share is capped at what is left
     const walletShare =
       plan.walletShare > 0 && plan.orderId
-        ? Math.max(
-            0,
-            Math.min(plan.walletShare, refundableBalance(db, a.storeId, plan.orderId).refundable)
-          )
+        ? Math.max(0, Math.min(plan.walletShare, availableToRefund(db, a.storeId, plan.orderId)))
         : 0;
     if (plan.orderId && walletShare < plan.walletShare)
       recordTrimmedCredit(db, {
@@ -2156,6 +2151,8 @@ export interface OrderRefundQuote {
   refunded: number;
   /** the ONE refundable balance across every channel (#624), never below 0 */
   refundable: number;
+  /** not in `refundable`: an earlier refund without proof from the provider may still take it (`heldBack`) */
+  held: number;
   /** the provider of the newest captured payment (null: COD / unpaid), so the admin offers only the methods that can work */
   paymentProvider: string | null;
   /** can a return be opened for this order right now (delivered; a guest order is fine, GUEST-RET-1)? `reason` says why not */
@@ -2203,6 +2200,7 @@ export function quoteOrderRefund(
   )[0];
   const paymentStatus = String(head?.payment_status ?? '');
   const bal = refundableBalance(db, storeId, orderId);
+  const held = Math.min(heldBack(db, storeId, orderId), Math.max(0, bal.refundable));
   const lines = orderLines(db, storeId, orderId);
   const claimed = backorderCancelled(db, storeId, orderId).qty;
   for (const r of db.all(
@@ -2269,7 +2267,9 @@ export function quoteOrderRefund(
       }
     );
     const goods = figures.outside;
-    estimate = goods ? Math.min(goods.outside + goods.wallet, Math.max(0, bal.refundable)) : 0;
+    estimate = goods
+      ? Math.min(goods.outside + goods.wallet, Math.max(0, bal.refundable - held))
+      : 0;
   }
   return {
     orderId,
@@ -2281,7 +2281,8 @@ export function quoteOrderRefund(
     total: order.total,
     paid: bal.paid,
     refunded: bal.refunded,
-    refundable: Math.max(0, bal.refundable),
+    refundable: Math.max(0, bal.refundable - held),
+    held,
     paymentProvider: provider,
     returnable:
       order.status !== 'delivered' ? { ok: false, reason: 'NOT_DELIVERED' } : { ok: true },

@@ -1969,6 +1969,7 @@
         "paid": "Paid",
         "alreadyRefunded": "Already refunded",
         "remaining": "Can still be refunded",
+        "held": "{amount} {currency} is held back. The payment provider did not answer an earlier refund, and a refund confirmed later may be a different one. Check the refunds in the provider dashboard so the customer is not paid twice.",
         "blocked": {
           "NOT_DELIVERED": "Only a delivered order can be partly refunded here. Mark it delivered first.",
           "GUEST_ORDER": "This order was placed as a guest, so a partial refund by line is not available for it yet."
@@ -2001,6 +2002,7 @@
         "confirm": "Refund now",
         "errors": {
           "REFUND_EXCEEDS_ORDER": "This would refund more than the customer paid. Nothing was refunded.",
+          "REFUND_HELD_UNTIL_CONFIRMED": "An earlier refund of this order is not settled yet, so part of the amount is held back. Nothing was refunded. Check the refunds in the payment provider dashboard.",
           "NOTHING_REFUNDABLE": "This order has nothing left to refund.",
           "INVALID_QUANTITY": "One of the quantities is more than what is still open on that line. Reopen this window and try again.",
           "FULL_RETURN_RESTOCK_ALL": "Refunding every line puts every line back on the shelf. Leave one unit out, or keep restocking on.",
@@ -5009,6 +5011,7 @@
         "ALREADY_REFUNDED": "This payment has already been refunded in full.",
         "REFUND_EXCEEDS_REMAINING": "The refund is more than what is left un-refunded on this payment. Refresh the page — part of it was refunded elsewhere.",
         "REFUND_EXCEEDS_ORDER": "This would refund more than the customer paid for the order. Earlier refunds (card, InstaPay, store credit or a cash return) already cover part of it, so nothing was changed.",
+        "REFUND_HELD_UNTIL_CONFIRMED": "An earlier refund of this order is not settled yet, so part of the amount is held back. Nothing was changed. Check the refunds in the payment provider dashboard.",
         "ORDER_ALREADY_REFUNDED": "This order is already refunded in full, so this return cannot refund the customer again.",
         "INVALID_REFUND_AMOUNT": "This return has no refund amount. Set the refund amount before completing it.",
         "AMBIGUOUS_PAYMENT": "This payment reference matches more than one payment, so nothing was refunded and the return was not completed. Refund it from the payment provider dashboard and use Contact Ebda Store.",
@@ -12378,7 +12381,8 @@
         "done": "Refund recorded.",
         "duplicate": "This refund reference was already recorded. Nothing changed.",
         "failed": "We could not record this refund.",
-        "exceedsOrder": "This would refund more than the customer paid for the order. Earlier refunds (card, InstaPay, store credit or a cash return) already cover part of it, so nothing was recorded."
+        "exceedsOrder": "This would refund more than the customer paid for the order. Earlier refunds (card, InstaPay, store credit or a cash return) already cover part of it, so nothing was recorded.",
+        "held": "An earlier card refund of this order is not settled yet, so part of the amount is held back. Nothing was recorded. Check the refunds in the payment provider dashboard."
       }
     }
   },

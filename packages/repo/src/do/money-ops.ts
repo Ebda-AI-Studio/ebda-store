@@ -884,12 +884,12 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       error: typeof a.error === 'string' ? a.error : undefined,
     }),
   refundIndeterminate: (db, storeId, a) => {
-    markRefundIndeterminate(db, {
+    const lateRefund = markRefundIndeterminate(db, {
       storeId,
       claimId: id(a.claimId, 'claimId'),
       error: typeof a.error === 'string' ? a.error : 'unknown',
     });
-    return { ok: true };
+    return lateRefund ? { ok: true, lateRefund } : { ok: true };
   },
   /** Full refund (`neither lines nor amount`) or a partial / store-credit refund (`refundKey` required): see `refundOrder`. */
   refundBook: (db, storeId, a) =>

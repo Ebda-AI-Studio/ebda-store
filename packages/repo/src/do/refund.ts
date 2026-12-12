@@ -5,7 +5,13 @@ import {
   reverseEarnedPointsPartial,
   reverseRedeemedPointsFromOrder,
 } from './loyalty';
-import { recordTrimmedCredit, refundableBalance } from './refundable';
+import {
+  availableToRefund,
+  heldBack,
+  recordTrimmedCredit,
+  refundableBalance,
+  refundHeld,
+} from './refundable';
 import { recordMovement, restock } from './stock';
 import { MoneyError, type SyncSql } from './sync-sql';
 
@@ -218,7 +224,7 @@ export function reverseOrderPayment(
     const left = walletSpendLeft(db, a.storeId, a.orderId);
     // #624: never give back more than the order's one refundable balance leaves (a card / InstaPay / cash refund of the
     // same order may already have covered part of the wallet share)
-    const refundable = refundableBalance(db, a.storeId, a.orderId).refundable;
+    const refundable = availableToRefund(db, a.storeId, a.orderId);
     if (earlier.n > 0 && (left <= 0 || refundable <= 0)) {
       const w = db.all(
         'SELECT balance FROM customer_wallets WHERE store_id = ? AND customer_id = ?',
@@ -793,6 +799,9 @@ export function refundOrder(
           { captured, prior: priorAmount, refundable: Math.max(0, bal.refundable) }
         );
     }
+    // money that may already have left without being counted limits what we give, never what the provider reports (external)
+    const held = a.external || adds <= 0 ? 0 : heldBack(db, a.storeId, a.orderId);
+    if (held > 0 && adds > bal.refundable - held) throw refundHeld(held, bal.refundable - held);
 
     const restored: Array<{ orderItemId: string; quantity: number }> = [];
     // REFUNDED quantities per line (what the customer is given back), independent of restock: a line the merchant

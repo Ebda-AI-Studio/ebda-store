@@ -62,6 +62,7 @@ export const COMPLETE_ERROR_CODES = new Set([
   'REFUND_EXCEEDS_REMAINING',
   // One refundable balance per order across every channel (#624): refused before any money moves.
   'REFUND_EXCEEDS_ORDER',
+  'REFUND_HELD_UNTIL_CONFIRMED',
   'ORDER_ALREADY_REFUNDED',
   'INVALID_REFUND_AMOUNT',
   'AMBIGUOUS_PAYMENT',

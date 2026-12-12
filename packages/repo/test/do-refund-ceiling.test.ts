@@ -5,7 +5,8 @@ import { openSqlite } from './diff-harness';
 import { nodeSyncSql } from './node-sync-sql';
 import { ensureMoneyOpsSchema, runMoneyOp } from '../src/do/money-ops';
 import { ensurePaymentSchema } from '../src/do/payments';
-import { refundableBalance } from '../src/do/refundable';
+import { reverseOrderPayment } from '../src/do/refund';
+import { heldRefunds, refundableBalance } from '../src/do/refundable';
 import { MoneyError } from '../src/do/sync-sql';
 
 const DAY = 86_400_000;
@@ -117,6 +118,91 @@ const ALL: Array<[string, string, number]> = [
   ['i1', 'p1', 2],
   ['i2', 'p2', 1],
 ];
+
+describe('a refund matched by its amount only is held back on every channel', () => {
+  /** 12000 sent without an answer, then a confirmation of 12000 that may be another refund: 12000 counted, 12000 held */
+  const held = (f = fixture()) => {
+    const c = f.op('refundBegin', { paymentId: 'pay1', amount: 12000 });
+    f.op('refundIndeterminate', { claimId: c.claimId, error: 'timeout' });
+    f.op('paymentWebhook', {
+      input: {
+        storeId: 's1',
+        provider: 'paymob',
+        providerRef: 'pay1',
+        eventId: 'rw-1',
+        kind: 'refund',
+        refund: { refundId: 'dash-1', status: 'completed', amount: 12000 },
+      },
+    });
+    expect(refundableBalance(f.db, 's1', 'o1').refunded).toBe(12000);
+    return f;
+  };
+  const HELD = 'REFUND_HELD_UNTIL_CONFIRMED';
+
+  for (const refundMethod of ['cash', 'bank_transfer', 'manual', 'store_credit'])
+    it(`a return paid back by ${refundMethod}: refused before anything is written, and at the finish`, () => {
+      const f = held();
+      const r = f.returnFor([['i2', 'p2', 1]]); // 5130: fits what is not refunded (13650), not what is available (1650)
+      const claim = () => f.op('returnClaim', { returnId: r, refundMethod, walletFeature: true });
+      expect(refusal(claim).code).toBe(HELD);
+      // the hold appears between the claim and the finish
+      const g = fixture();
+      const late = g.returnFor([['i2', 'p2', 1]]);
+      g.op('returnClaim', { returnId: late, refundMethod, walletFeature: true });
+      held(g);
+      expect(
+        refusal(() =>
+          g.op('returnFinish', {
+            returnId: late,
+            refundMethod,
+            walletFeature: true,
+            userId: 'u1',
+          })
+        ).code
+      ).toBe(HELD);
+      expect(g.paidOut()).toBe(12000);
+    });
+
+  it('an InstaPay refund of a second payment, after cash took part of the order', () => {
+    const f = fixture();
+    f.x(`UPDATE payments SET amount = 15650 WHERE id = 'pay1'`);
+    f.x(
+      `INSERT INTO payments (id, order_id, provider, status, amount, created_at, updated_at) VALUES ('pay2', 'o1', 'instapay', 'completed', 10000, 1, 1)`
+    );
+    held(f);
+    f.op('refundBook', { orderId: 'o1', amount: 5000, refundKey: 'cash-1' });
+    const record = (amountMinor: number) =>
+      f.op('instapayRefundRecord', { orderId: 'o1', referenceKey: 'REF', amountMinor });
+    // held: what is left on the card payment, 3650. 25650 - 12000 - 5000 - 3650 = 5000
+    expect(refusal(() => record(5001)).code).toBe(HELD);
+    expect(record(5000)).toMatchObject({ duplicate: false });
+  });
+
+  it('"I refunded it outside a provider" records what is available, not what is held', () => {
+    const f = held();
+    expect(
+      f.op('manualRefundRecord', {
+        orderId: 'o1',
+        method: 'cash',
+        reference: null,
+        actorUserId: 'u1',
+      })
+    ).toEqual({ recorded: TOTAL - 24000, payments: 1 });
+  });
+
+  it('the wallet give-back of a reversed order stops at what is available', () => {
+    const f = held(fixture({ walletAmount: 4000 }));
+    f.op('refundBook', { orderId: 'o1', amount: 1000, refundKey: 'cash-1' });
+    // card 21650: 12000 counted, 9650 held; 25650 - 21650 - 1000 = 3000 of the 4000 the wallet paid
+    expect(reverseOrderPayment(f.db, { storeId: 's1', orderId: 'o1' })?.amount).toBe(3000);
+  });
+
+  it('belongs to its store: another store asking about the same order id sees no hold', () => {
+    const f = held();
+    expect(heldRefunds(f.db, 's1', 'o1')).toHaveLength(1);
+    expect(heldRefunds(f.db, 's2', 'o1')).toEqual([]);
+  });
+});
 
 describe('refundableBalance: one ceiling, every channel (#624)', () => {
   it('a full provider refund, then a store-credit return of the same goods, is refused (was 2x the order)', () => {
