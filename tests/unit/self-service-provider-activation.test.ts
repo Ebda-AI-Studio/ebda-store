@@ -485,6 +485,16 @@ describe('step 2: confirm', () => {
     expect(m.state.ledger).toHaveLength(0);
   });
 
+  it('a replay whose ledger append fails leaves a live gateway ON: this request never turned it on', async () => {
+    const token = (await preview()).body.data.confirmToken;
+    expect((await confirm(token, 'attempt-eeeeeeee')).status).toBe(200);
+    m.state.ledgerFails = true; // the append throws something that is not a duplicate key
+    const replay = await confirm(token, 'attempt-ffffffff');
+    expect(replay.status).toBeGreaterThanOrEqual(500);
+    // guarantee 3: a provider this request did not switch on is never switched off by its failure path
+    expect(m.state.row!.isEnabled).toBe(true);
+  });
+
   it('an edited payload is refused: a token from an older test run no longer matches', async () => {
     const first = (await preview()).body.data.confirmToken;
     await preview(); // a new test run replaces the proven payload

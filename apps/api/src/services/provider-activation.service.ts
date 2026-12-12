@@ -1090,7 +1090,10 @@ export async function confirmSelfActivation(
       const ownClaim = Boolean(
         claimant && openClaim?.status === 'activated' && openClaim.claimToken === claimant
       );
-      if (rowEnabled(conn) && !ownClaim) {
+      // The provider's state as this request met it. A provider that is ALREADY on is not this request's doing, so its failure
+      // path must never switch it off (a replay of the same token, or a re-enable that found it on again).
+      const wasOn = rowEnabled(conn);
+      if (wasOn && !ownClaim) {
         throw new AppError(
           409,
           'ALREADY_ACTIVE',
@@ -1154,8 +1157,10 @@ export async function confirmSelfActivation(
       const { requestId, healing } = await claimActivation(storeId, provider, actor, claimant);
       let enabled = false;
       try {
-        // marked BEFORE the call: whatever the enable did before it threw, the catch below forces the provider off
-        enabled = true;
+        // Armed BEFORE the call - whatever the enable did before it threw, the catch below forces the provider off - but only
+        // when this request is the one turning it on. A no-op enable on a provider that was already on (a replay of the same
+        // token, an idempotent re-enable) leaves the flag false, so a failed ledger append cannot take a live gateway offline.
+        enabled = !wasOn;
         await setProviderEnabled(storeId, provider, entry.kind, true, actor);
         // A block that landed since the enable: refuse here, so the catch below switches it off and fails the request
         // (this append never reads like a decision that overrides the block: `activated_self` lifts nothing).
