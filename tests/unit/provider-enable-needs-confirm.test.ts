@@ -22,8 +22,9 @@ const { mockPrisma, mockClearCache, mockAuditLog, currentUser, decryptSpy } = vi
       delete: vi.fn(),
     },
     store: { findUnique: vi.fn() },
-    // the block check at the OFF -> ON write reads the activation ledger: nothing blocked here
-    providerVerificationEvent: { findMany: vi.fn(async () => []) },
+    // the block check at the OFF -> ON write reads the activation ledger (nothing blocked here); a
+    // super-admin enable also APPENDS its activation row
+    providerVerificationEvent: { findMany: vi.fn(async () => []), create: vi.fn() },
     $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
   },
   mockClearCache: vi.fn(),
@@ -135,6 +136,7 @@ beforeEach(() => {
   currentUser.userId = 'admin-1';
   currentUser.role = 'store_admin';
   mockPrisma.store.findUnique.mockResolvedValue({ id: STORE_ID, ownerId: 'admin-1' });
+  mockPrisma.providerVerificationEvent.create.mockReset().mockResolvedValue({});
   mockPrisma.paymentConfig.update.mockImplementation(async ({ data }: any) => ({
     ...row('kashier', false),
     ...data,
@@ -279,14 +281,108 @@ describe('legacy enable routes need the confirm step', () => {
       expect((await toggle('kashier', true)).status).toBe(200);
     });
   });
-  it('the carrier PUT is wired to the same gate', () => {
+  it('the carrier PUT is wired to the same gate, on the one "was it on" answer the ledger row obeys too', () => {
     const src = readFileSync(
       join(__dirname, '../../apps/api/src/routes/shipping-carrier.routes.ts'),
       'utf8'
     );
-    // gated on the off -> on transition only: behaviour is proven in carrier-put-enable-transition.test.ts
+    // gated on the off -> on transition only, and the row is read ONCE: the confirm gate and the ledger row below both use
+    // that answer, so a re-send for a carrier that is already on is neither refused nor ledgered.
+    expect(src).toMatch(/const wasOn =[\s\S]{0,160}?isCarrierOnNow\(storeId, carrier\)/);
     expect(src).toMatch(
-      /isCarrierOnNow\(storeId, carrier\)\)\)\s+refuseUnconfirmedEnable\(req\.user\?\.role, carrier\)/
+      /if \(body\.enabled === true && !wasOn\) refuseUnconfirmedEnable\(req\.user\?\.role, carrier\)/
     );
+  });
+});
+
+describe('adminEnableNeedsLedger', () => {
+  it('is true only for a super_admin enabling a non-manual provider', async () => {
+    const { adminEnableNeedsLedger } = await import('@api/lib/provider-confirm-gate');
+    expect(adminEnableNeedsLedger('super_admin', 'kashier')).toBe(true);
+    expect(adminEnableNeedsLedger('store_admin', 'kashier')).toBe(false);
+    expect(adminEnableNeedsLedger('super_admin', 'cod')).toBe(false);
+    expect(adminEnableNeedsLedger('super_admin', 'no-such-provider')).toBe(false);
+  });
+});
+
+describe('a super-admin enable leaves its activation ledger row (the #782 override)', () => {
+  const ledgerCreate = () => mockPrisma.providerVerificationEvent.create;
+  beforeEach(() => {
+    currentUser.role = 'super_admin';
+    mockPrisma.paymentConfig.findFirst.mockResolvedValue(row('kashier', false));
+    // the block check reads the ledger; a case above leaves that read rejecting (503), so start from "nothing blocked"
+    mockPrisma.providerVerificationEvent.findMany.mockReset().mockResolvedValue([]);
+  });
+
+  it('the toggle leaves an activation.activated_admin ledger row', async () => {
+    expect((await toggle('kashier', true)).status).toBe(200);
+    expect(ledgerCreate()).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        provider: 'kashier',
+        sourceStoreId: STORE_ID,
+        op: 'activation.activated_admin',
+        mode: 'sandbox',
+      }),
+    });
+  });
+  it('the payment PUT override (off -> on) leaves a ledger row too', async () => {
+    mockPrisma.$transaction.mockImplementation(async (ops: Promise<unknown>[]) => Promise.all(ops));
+    mockPrisma.paymentConfig.updateMany.mockResolvedValue({ count: 0 });
+    const res = await request(app)
+      .put(`${BASE}/store/${STORE_ID}/kashier`)
+      .send({ provider: 'kashier', isEnabled: true });
+    expect(res.status).toBe(200);
+    expect(ledgerCreate()).toHaveBeenCalledWith({
+      data: expect.objectContaining({ op: 'activation.activated_admin' }),
+    });
+  });
+  it('turning OFF, or enabling a manual provider, writes no ledger row', async () => {
+    mockPrisma.paymentConfig.findFirst.mockResolvedValue(row('kashier', true));
+    await toggle('kashier', false);
+    mockPrisma.paymentConfig.findFirst.mockResolvedValue(row('cod', false));
+    await toggle('cod', true);
+    expect(ledgerCreate()).not.toHaveBeenCalled();
+  });
+  it('a failed ledger write switches the provider off again and answers an error', async () => {
+    ledgerCreate().mockRejectedValue(new Error('db down'));
+    const res = await toggle('kashier', true);
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    expect(mockPrisma.paymentConfig.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: { isEnabled: false } })
+    );
+  });
+  it('re-sending enabled:true for a provider that is already on writes no ledger row', async () => {
+    mockPrisma.paymentConfig.findFirst.mockResolvedValue(row('kashier', true));
+    mockPrisma.paymentConfig.updateMany.mockResolvedValue({ count: 1 });
+    expect((await toggle('kashier', true)).status).toBe(200);
+    // a no-op enable must not cover an unledgered one: the reconcile job reads "covered" from any activation row
+    expect(ledgerCreate()).not.toHaveBeenCalled();
+  });
+  it('a broken ledger on that re-enable leaves the provider ON (nothing to revert)', async () => {
+    mockPrisma.paymentConfig.findFirst.mockResolvedValue(row('kashier', true));
+    mockPrisma.paymentConfig.updateMany.mockResolvedValue({ count: 1 });
+    ledgerCreate().mockRejectedValue(new Error('db down'));
+    const res = await toggle('kashier', true);
+    expect(res.status).toBe(200);
+    // the request never turned this provider on, so a failed ledger write must not switch it off
+    expect(mockPrisma.paymentConfig.update).not.toHaveBeenCalled();
+  });
+  it('`activate` (mode switch) cannot turn a carrier on', () => {
+    // The ledger row itself is behaviour, not text: carrier-put-enable-transition.test.ts proves it on the route with a
+    // super_admin override and with a re-send for a carrier that is already on. What is left here is the mode switch.
+    const route = readFileSync(
+      join(__dirname, '../../apps/api/src/routes/shipping-carrier.routes.ts'),
+      'utf8'
+    );
+    // `activate` only picks the ACTIVE mode. The row's enabled flag is
+    // `input.enabled ?? (existing.enabled && !mustDisable)`, so a mode switch can keep or clear it, never set it.
+    const svc = readFileSync(
+      join(__dirname, '../../apps/api/src/services/shipping-carrier.service.ts'),
+      'utf8'
+    );
+    expect(svc).toContain(
+      'const nextEnabled = input.enabled ?? (Boolean(existing?.enabled) && !mustDisable);'
+    );
+    expect(route).not.toMatch(/enabled:\s*body\.activate/);
   });
 });

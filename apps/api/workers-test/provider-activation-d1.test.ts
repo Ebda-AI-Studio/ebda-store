@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:workers';
 import { applyD1Migrations } from 'cloudflare:test';
 import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
+import { createHmac, hkdfSync, randomUUID } from 'node:crypto';
 import { authState, identityAccessToken } from './helpers';
 import { bootstrapMerchant, call, type Merchant } from './merchant-fixture';
 
@@ -27,11 +28,28 @@ const e = env as unknown as {
   E2E_DB: string;
   PLATFORM_DB: D1Database;
   TEST_PLATFORM_MIGRATIONS: unknown[];
+  ENCRYPTION_KEY: string;
   STORE_DO: {
     idFromName(n: string): unknown;
     get(id: unknown): { query(storeId: string, q: unknown[]): Promise<DoAnswer> };
   };
 };
+
+/**
+ * A second REAL confirm token for the SAME confirmation, minted exactly as `signConfirmToken` does (HKDF key from the Worker's
+ * ENCRYPTION_KEY under the label `ebda:mcp-confirm-mac:v1`, HMAC-SHA256 over the base64url payload, a fresh jti and expiry).
+ * Importing the Worker's own module into the test isolate overflows the stack, so the recipe is repeated here.
+ */
+function mintConfirmToken(subject: Record<string, string>): string {
+  const key = Buffer.from(
+    hkdfSync('sha256', e.ENCRYPTION_KEY, 'ebda:derived-secret', 'ebda:mcp-confirm-mac:v1', 32)
+  );
+  const body = Buffer.from(
+    JSON.stringify({ ...subject, exp: Date.now() + 120_000, jti: randomUUID() }),
+    'utf8'
+  ).toString('base64url');
+  return `${body}.${createHmac('sha256', key).update(body).digest('hex')}`;
+}
 
 const MARKER_KEYS = [
   'platform_cutover.billing',
@@ -43,6 +61,7 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
+  'customer_auth_cutover.__all',
 ];
 const PROVIDER = 'kashier';
 const A = '/provider-activation/store';
@@ -166,6 +185,11 @@ describe.skipIf(e.E2E_DB === '1')('provider activation on workerd + D1', () => {
     expect(await isEnabled(m.storeId)).toBe(true);
     expect(await ledger(m.storeId, 'activated_self')).toBe(1);
     expect(await requestStatuses(m.storeId)).toEqual(['activated']);
+    // the claim row records WHO claimed it: the jti of this very token (identity-keyed healing reads it)
+    const claim = await one<{ claim_token: string | null }>(
+      `SELECT claim_token FROM provider_activation_requests WHERE store_id = '${m.storeId}' AND status = 'activated'`
+    );
+    expect(claim.claim_token).toBe(jtiOf(token));
     // the same Idempotency-Key replays the first answer and writes nothing again
     const again = await confirm(token, key);
     expect(again.status, again.text).toBe(200);
@@ -248,7 +272,11 @@ describe.skipIf(e.E2E_DB === '1')('provider activation on workerd + D1', () => {
     expect(await ledger(m.storeId, 'activated_self')).toBe(2);
   });
 
-  it('a confirm token is single-use and a concurrent double confirm enables once and writes ONE ledger row', async () => {
+  // WHAT MOVED: a LATER replay of the same token used to be refused as used. With PROVIDERS-ACTIVATION-3's amendment (2026-12-12)
+  // the row records the token that claimed it, so a later replay by the same claimant finishes the same activation idempotently -
+  // the same path that lets a merchant re-enable a provider an edit or a mode switch turned off. What does NOT move: two confirms
+  // racing before either has claimed still consume the token once, so one is refused, and the pair writes ONE ledger row.
+  it('a concurrent double confirm enables once and writes ONE ledger row, and a later replay by the same claimant is idempotent', async () => {
     const off = await call(`${ADMIN}/${m.storeId}/${PROVIDER}/deactivate`, {
       method: 'POST',
       token: su,
@@ -268,9 +296,225 @@ describe.skipIf(e.E2E_DB === '1')('provider activation on workerd + D1', () => {
     expect(codes[1], `${x.text} | ${y.text}`).toBeGreaterThanOrEqual(409);
     expect(await ledger(m.storeId, 'activated_self')).toBe(before + 1);
     expect(await isEnabled(m.storeId)).toBe(true);
-    // the same token again: used
+    // the same token again: the same claimant retrying, so it finishes the same activation and appends nothing
     const reuse = await confirm(token);
-    expect(reuse.status, reuse.text).toBeGreaterThanOrEqual(409);
+    expect(reuse.status, reuse.text).toBe(200);
     expect(await ledger(m.storeId, 'activated_self')).toBe(before + 1);
+  });
+
+  // THE CLAIM (#786): the database decides, whichever token confirms. The cases below put the store in the exact state a race leaves
+  // behind, so the claim itself is under test whatever the token and idempotency layers in front of it do.
+  const reset = async () => {
+    // the preview budget (10 per 10 min per store + provider) lives in AuthState and outlives a test run: open it for each case
+    const budget = `rl:provider-activation-preview:${m.storeId}:${PROVIDER}`;
+    await authState(budget, [['del', budget]]);
+    const off = await call(`${ADMIN}/${m.storeId}/${PROVIDER}/deactivate`, {
+      method: 'POST',
+      token: su,
+      body: { note: 'reset for the claim cases' },
+    });
+    expect([200, 409]).toContain(off.status); // 409 NOT_ACTIVE when nothing is on
+    await call(`${ADMIN}/${m.storeId}/${PROVIDER}/unblock`, {
+      method: 'POST',
+      token: su,
+      body: {},
+    });
+    expect(await isEnabled(m.storeId)).toBe(false);
+  };
+  // `ageMs`: how long ago the claim was made (a crash leaves an OLD claim; a winner still mid-flight leaves a fresh one)
+  // `claimToken`: the jti of the confirm token that made the claim (null = another confirm, unknown to the retry)
+  const seedActivated = (id: string, ageMs = 0, claimToken: string | null = null) =>
+    e.PLATFORM_DB.prepare(
+      "INSERT INTO provider_activation_requests (id, store_id, provider, status, decided_by_id, decided_at, claim_token) VALUES (?1, ?2, ?3, 'activated', 'racer', ?4, ?5)"
+    )
+      .bind(id, m.storeId, PROVIDER, Date.now() - ageMs, claimToken)
+      .run();
+  const jtiOf = (token: string) =>
+    (JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString('utf8')) as { jti: string })
+      .jti;
+  const activatedRows = async () =>
+    (
+      await e.PLATFORM_DB.prepare(
+        "SELECT id FROM provider_activation_requests WHERE store_id = ?1 AND provider = ?2 AND status = 'activated'"
+      )
+        .bind(m.storeId, PROVIDER)
+        .all<{ id: string }>()
+    ).results.map(r => r.id);
+
+  // WHAT THIS USED TO PIN: 409 ALREADY_ACTIVE. It moved with PROVIDERS-ACTIVATION-3's amendment (2026-12-12): a recorded
+  // activation is not final, because the same shape is what a merchant sees after editing a key or switching a mode disables
+  // the provider - and main ships that re-enable. The row is reused, the enable is idempotent, and the ledger's unique key
+  // still writes exactly one row, which is the guarantee that matters here.
+  it('CLAIM LOSER: another confirm already won the claim and recorded it, so this one reuses the row, enables idempotently and appends no second ledger row', async () => {
+    await reset();
+    const token = await readyToken(); // valid, taken before the other confirm won
+    await seedActivated('pact-won-req');
+    await e.PLATFORM_DB.prepare(
+      "INSERT INTO provider_verification_events (id, provider, source_store_id, op, ok, mode, ref) VALUES ('pact-won-ledger', ?1, ?2, 'activation.activated_self', 1, 'sandbox', 'pact-won-req')"
+    )
+      .bind(PROVIDER, m.storeId)
+      .run();
+    const before = await ledger(m.storeId, 'activated_self');
+    const r = await confirm(token);
+    expect(r.status, r.text).toBe(200);
+    expect(await isEnabled(m.storeId)).toBe(true);
+    // the winner's row already exists and the unique key makes this append a no-op: still exactly one row
+    expect(await ledger(m.storeId, 'activated_self')).toBe(before);
+    expect(await activatedRows()).toEqual(['pact-won-req']);
+  });
+
+  it('TWO DIFFERENT VALID TOKENS confirmed at the same moment: one activation, one ledger row, the other is 409 ALREADY_ACTIVE', async () => {
+    await reset();
+    const tokenA = await readyToken();
+    // A second REAL token for the same confirmation (same store, provider, actor and test run), with its own jti and expiry, minted
+    // with the Worker's own signing key: both verify and both can be consumed, so only the database claim can tell them apart.
+    const p = JSON.parse(Buffer.from(tokenA.split('.')[0], 'base64url').toString('utf8')) as {
+      tool: string;
+      storeId: string;
+      keyId: string;
+      userId: string;
+      argsHash: string;
+    };
+    const tokenB = mintConfirmToken({
+      tool: p.tool,
+      storeId: p.storeId,
+      keyId: p.keyId,
+      userId: p.userId,
+      argsHash: p.argsHash,
+    });
+    expect(tokenB).not.toBe(tokenA);
+    const before = await ledger(m.storeId, 'activated_self');
+    const [a, b] = await Promise.all([
+      confirm(tokenA, `pact-key-race-a-${++seq}`),
+      confirm(tokenB, `pact-key-race-b-${++seq}`),
+    ]);
+    expect([a.status, b.status].sort(), `${a.text} | ${b.text}`).toEqual([200, 409]);
+    const loser = a.status === 409 ? a : b;
+    expect(loser.json.error.code).toBe('ALREADY_ACTIVE');
+    expect(await ledger(m.storeId, 'activated_self')).toBe(before + 1);
+    expect((await activatedRows()).length).toBe(1);
+    expect(await isEnabled(m.storeId)).toBe(true); // the loser did not switch the winner's provider off
+  });
+
+  it('IN FLIGHT: a FRESH claim with no ledger row yet is a winner mid-flight, so the loser is 409 and does not heal it', async () => {
+    await reset();
+    const token = await readyToken();
+    // claimed just now BY ITS OWN TOKEN: the winner has not enabled or recorded yet. (A row with no claim token at all is
+    // an ADMIN activation, which the merchant's own confirm is allowed to finish - see the route test.)
+    await seedActivated('pact-inflight-req', 0, 'a-winner-jti-in-flight');
+    const before = await ledger(m.storeId, 'activated_self');
+    const r = await confirm(token);
+    expect(r.status, r.text).toBe(409);
+    expect(r.json.error.code).toBe('ALREADY_ACTIVE');
+    expect(await isEnabled(m.storeId)).toBe(false);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(before);
+    expect(await activatedRows()).toEqual(['pact-inflight-req']);
+  });
+
+  it('SAME CLAIMANT: a retry carrying the very token that claimed it finishes the half-done activation AT ONCE (no clock)', async () => {
+    await reset();
+    const token = await readyToken();
+    await seedActivated('pact-same-req', 0, jtiOf(token)); // claimed just now by THIS token, then the process died
+    const before = await ledger(m.storeId, 'activated_self');
+    const r = await confirm(token);
+    expect(r.status, r.text).toBe(200);
+    expect(await isEnabled(m.storeId)).toBe(true);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(before + 1);
+    expect(await activatedRows()).toEqual(['pact-same-req']);
+    const keyed = await one<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM provider_verification_events WHERE ref = 'pact-same-req' AND op = 'activation.activated_self'"
+    );
+    expect(keyed.n).toBe(1);
+  });
+
+  it('A DIFFERENT TOKEN is refused whatever the age of the claim, until the claim is an orphan: fresh and 10 minutes old are both 409', async () => {
+    for (const ageMs of [0, 10 * 60_000]) {
+      await reset();
+      const token = await readyToken();
+      await seedActivated(`pact-other-${ageMs}`, ageMs, `someone-elses-jti-${ageMs}`);
+      const before = await ledger(m.storeId, 'activated_self');
+      const r = await confirm(token);
+      expect(r.status, `${ageMs}: ${r.text}`).toBe(409);
+      expect(r.json.error.code).toBe('ALREADY_ACTIVE');
+      expect(await isEnabled(m.storeId)).toBe(false);
+      expect(await ledger(m.storeId, 'activated_self')).toBe(before);
+      expect(await activatedRows()).toEqual([`pact-other-${ageMs}`]);
+    }
+  });
+
+  it('ORPHAN: a claim older than 15 minutes whose claimant never came back is finished by the next confirm once (the request is reused, one ledger row keyed by it)', async () => {
+    await reset();
+    await seedActivated('pact-crash-req', 20 * 60_000); // an ORPHAN: claimed 20 min ago by a token that never came back, no enable, no ledger row
+    const before = await ledger(m.storeId, 'activated_self');
+    const token = await readyToken();
+    const r = await confirm(token);
+    expect(r.status, r.text).toBe(200);
+    expect(await isEnabled(m.storeId)).toBe(true);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(before + 1);
+    const keyed = await one<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM provider_verification_events WHERE ref = 'pact-crash-req' AND op = 'activation.activated_self'"
+    );
+    expect(keyed.n).toBe(1);
+    expect(await activatedRows()).toEqual(['pact-crash-req']); // no second request row was created
+    // and the activation is now finished: nothing can claim it again
+    const again = await preview();
+    expect(again.status, again.text).toBe(409);
+    expect(again.json.error.code).toBe('ALREADY_ACTIVE');
+  });
+
+  it('a merchant-requested activation is CLAIMED by one conditional update: the same request row becomes activated, no second row', async () => {
+    await reset();
+    await e.PLATFORM_DB.prepare(
+      "INSERT INTO provider_activation_requests (id, store_id, provider, status) VALUES ('pact-requested-req', ?1, ?2, 'requested')"
+    )
+      .bind(m.storeId, PROVIDER)
+      .run();
+    const before = await ledger(m.storeId, 'activated_self');
+    const ok = await confirm(await readyToken());
+    expect(ok.status, ok.text).toBe(200);
+    expect(await activatedRows()).toEqual(['pact-requested-req']);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(before + 1);
+    const total = await one<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM provider_activation_requests WHERE id = 'pact-requested-req'"
+    );
+    expect(total.n).toBe(1);
+  });
+
+  it('DEACTIVATE then ACTIVATE again is allowed: the slot of a finished activation is freed by the deactivate', async () => {
+    const off = await call(`${ADMIN}/${m.storeId}/${PROVIDER}/deactivate`, {
+      method: 'POST',
+      token: su,
+      body: { note: 'turned off, then back on' },
+    });
+    expect(off.status, off.text).toBeLessThan(300);
+    expect(await activatedRows()).toEqual([]);
+    await call(`${ADMIN}/${m.storeId}/${PROVIDER}/unblock`, {
+      method: 'POST',
+      token: su,
+      body: {},
+    });
+    const before = await ledger(m.storeId, 'activated_self');
+    const ok = await confirm(await readyToken());
+    expect(ok.status, ok.text).toBe(200);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(before + 1);
+    expect((await activatedRows()).length).toBe(1);
+  });
+
+  it('THE INDEXES: a second live activated request, or a second activation ledger row for the same request, is refused by D1', async () => {
+    const [live] = await activatedRows();
+    expect(live).toBeTruthy();
+    await expect(seedActivated('pact-second-live')).rejects.toThrow(/UNIQUE/);
+    const ins = (id: string, ref: string | null, op = 'activation.activated_self') =>
+      e.PLATFORM_DB.prepare(
+        "INSERT INTO provider_verification_events (id, provider, source_store_id, op, ok, mode, ref) VALUES (?1, ?2, ?3, ?4, 1, 'sandbox', ?5)"
+      )
+        .bind(id, PROVIDER, m.storeId, op, ref)
+        .run();
+    await ins('pact-key-1', 'pact-dup-ref');
+    await expect(ins('pact-key-2', 'pact-dup-ref')).rejects.toThrow(/UNIQUE/);
+    await ins('pact-key-3', 'pact-other-ref'); // a different activation
+    await ins('pact-key-4', null, 'activation.activated_admin'); // admin rows carry no ref and may repeat
+    await ins('pact-key-5', null, 'activation.activated_admin');
+    await ins('pact-key-6', 'pact-dup-ref', 'activation.deactivated'); // an event, not an activation: unconstrained
   });
 });

@@ -21066,6 +21066,13 @@
           "list": false,
           "optional": true
         },
+        "claimToken": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "claim_token",
+          "list": false,
+          "optional": true
+        },
         "createdAt": {
           "kind": "scalar",
           "type": "DateTime",

@@ -16,14 +16,18 @@ const ALLOWED: Record<string, Record<string, { count: number; why: string }>> = 
       count: 2,
       why: 'create: assertProviderMayTurnOn runs before an enabled create',
     },
+    'PUT /store/:storeId/:provider': {
+      count: 1,
+      why: 'the activation ledger revert: switches OFF only, when the ledger row cannot be written (#782)',
+    },
     'PUT /store/:storeId/:provider/credentials': {
       count: 3,
       why: 'the credentials save (the switch is never taken from the body; it only ever goes OFF here)',
     },
     'POST /store/:storeId/:provider/test': { count: 1, why: 'stores the test result only' },
     writeEnabled: {
-      count: 2,
-      why: 'the toggle: enableWithBlockCheck for on, a plain write for off, a conditional touch for already-on',
+      count: 3,
+      why: 'the toggle: enableWithBlockCheck for on, a plain write for off, a conditional touch for already-on, and the ledger revert (OFF only)',
     },
   },
   'services/payment-providers/provider-health.ts': {

@@ -5753,6 +5753,9 @@ model ProviderActivationRequest {
   requestedAt   DateTime  @default(now()) @map("requested_at")
   decidedById   String?   @map("decided_by_id")
   decidedAt     DateTime? @map("decided_at")
+  // The confirm token (its jti) that CLAIMED this activation: a retry carrying the same token finishes a half-done claim at once,
+  // any other claimant is refused (Ruling PROVIDERS-ACTIVATION-3). NULL = not claimed by a self-service confirm.
+  claimToken     String?   @map("claim_token")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 

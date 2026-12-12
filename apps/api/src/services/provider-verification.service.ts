@@ -29,6 +29,7 @@ import {
 import logger from '../lib/logger';
 import { AppError } from '../middleware/error-handler';
 import { sendAlert } from './alerts.service';
+import { flipProviderReady } from './provider-claims';
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 
 export type ProviderOp = 'create_payment' | 'payment_confirmed' | 'create_shipment';
@@ -187,11 +188,8 @@ export async function recordProviderOperation(input: ProviderOperation): Promise
         where: { provider: input.provider, counted: true },
       });
       if (stores.length >= autoVerifyAfter()) {
-        const flipped = await prisma.providerVerification.updateMany({
-          where: { provider: input.provider, readyAt: null },
-          data: { readyAt: new Date() },
-        });
-        if (flipped.count === 1) {
+        // ONE conditional statement (provider-claims.ts): only the caller that flips it raises the alert
+        if (await flipProviderReady(prisma, input.provider, new Date())) {
           await sendAlert({
             level: 'info',
             source: 'provider.ready_to_verify',

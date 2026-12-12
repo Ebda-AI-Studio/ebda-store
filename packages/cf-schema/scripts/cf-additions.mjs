@@ -57,6 +57,7 @@ export const LATE_COLUMN_MIGRATIONS = {
   18: 'trust_requests_decided_at',
   19: 'pending_billing_interval',
   20: 'subscription_cancel_requested_at',
+  21: 'provider_activation_claim_token',
 };
 
 // Columns that ARE in schema.prisma but reached production D1 after 0001 was applied: the generator flags them `since: n`
@@ -68,6 +69,8 @@ export const latePrismaColumns = {
   // G19: when a super admin (or the reactivation close) moved a request out of `open`. 0012 may already be applied, so the
   // column arrives as its own numbered migration (0018, renumbered from 0013, Ruling D1-0013-2). NULL = still open, or decided before it.
   TrustRequest: { decidedAt: 18 },
+  // Ruling PROVIDERS-ACTIVATION-3: the confirm token that claimed an activation (identity-keyed healing). Arrives as numbered migration 0021.
+  ProviderActivationRequest: { claimToken: 21 },
 };
 
 // The same for the store's own database (one Durable Object per store): numbers of `migrations/store`, each applied once by the StoreDO.

@@ -144,6 +144,8 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   'analytics-daily-rollup',
   // cross-store crons that cover every store from their ONE cron run (ALL_STORES_JOBS below)
   'agent-write-denied-watch',
+  // #782: lists every store and reads each one's enabled providers through storeDb (one daily cron run)
+  'provider-activation-ledger-reconcile',
   'ai-autofill-sweep',
   'answer-engine-citation-scan-cron',
   // Ruling CF-JOBS-4B (expense OCR): the draft is one DO op; accounts are read from the store's own chart
@@ -194,6 +196,8 @@ export const ALL_STORES_JOBS: ReadonlySet<string> = new Set([
   'r2-orphan-sweep',
   'agent-write-denied-watch',
   'ai-autofill-sweep',
+  // #782: the daily provider-ledger check lists the whole directory and reaches each DO store through its DO
+  'provider-activation-ledger-reconcile',
   'answer-engine-citation-scan-cron',
   // lists every store and resolves each one's open hint logs; the platform check ranks all stores' rows together (Ruling INTEG-1)
   'ci-hint-calibration-weekly',

@@ -1511,13 +1511,14 @@
     "action": "scrub",
     "piiColumns": ["requested_by_id", "decided_by_id", "note"],
     "subjectKeys": ["userId"],
-    "note": "staff/actor user ids nulled on user erasure or offboarding (OFFBOARD-1); the rows themselves are business records",
+    "note": "staff/actor user ids nulled on user erasure or offboarding (OFFBOARD-1); the rows themselves are business records. claim_token = the random jti (nonce) of the confirm token that claimed the activation, not personal data",
     "userIdColumns": ["requested_by_id", "decided_by_id"],
     "actorScrub": {
       "requested_by_id": null,
       "decided_by_id": null
     },
     "reviewedNotPii": [
+      "claim_token",
       "id",
       "store_id",
       "provider",
