@@ -403,7 +403,11 @@ export async function executeStoreDeletion(
   if (!req || req.id !== input.requestId) return { outcome: 'stale' };
   if (req.state === 'cancelled') return { outcome: 'cancelled' };
   if (req.state === 'executed') return { outcome: 'done' };
-  if (deps.now() < Date.parse(req.executeAfter)) return { outcome: 'not-due' };
+  // FAIL CLOSED on an unreadable date: `NaN` makes a plain `<` false, so an irreversible delete could run before its cooling-off
+  // window. Only a readable date that has passed lets the delete run; an unreadable one holds the job here indefinitely, and the
+  // request stays pending and visible rather than deleting a store on a date nobody can read.
+  const dueAt = Date.parse(req.executeAfter);
+  if (!(deps.now() >= dueAt)) return { outcome: 'not-due' };
   const nowIso = () => new Date(deps.now()).toISOString();
   // The requester must still own the store: a transfer during the 14 days means the new owner never asked for this.
   if (store.ownerId !== req.requestedBy) {

@@ -332,6 +332,19 @@ describe('execute (after the cooling-off)', () => {
     expect(o.outcome).toBe('not-due');
     expect(deps.deleteStore).not.toHaveBeenCalled();
   });
+  it('an unreadable executeAfter fails closed: the delete never runs on a date nobody can read', async () => {
+    const { deps, r } = await scheduled();
+    // the stored request is what the job reads back, so an unparsable date reaches this guard
+    const stored = (await deps.loadStore('store-a'))!;
+    await deps.transition(
+      'store-a',
+      { id: r.id, state: 'pending' },
+      { ...stored.deletionRequest!, executeAfter: 'not-a-date' }
+    );
+    const o = await executeStoreDeletion({ storeId: 'store-a', requestId: r.id }, deps);
+    expect(o.outcome).toBe('not-due');
+    expect(deps.deleteStore).not.toHaveBeenCalled();
+  });
   it('deletes exactly once after the window; a second run is a no-op', async () => {
     const { deps, advance, r } = await scheduled();
     advance(COOLING_OFF_MS + 1);
