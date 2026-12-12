@@ -140,7 +140,8 @@ vi.mock('@api/services/onesignal.service', () => ({
   OneSignalService: { notifyAdminsOfRefund: h.notifyAdminsOfRefund },
 }));
 vi.mock('@api/services/affiliate.service', () => ({
-  affiliateService: { reverseCommission: h.reverseCommission },
+  // every partial event in this file leaves items with the customer; the last part is tested on workerd (return-service-path)
+  affiliateService: { reverseCommission: h.reverseCommission, orderCameBack: async () => false },
 }));
 vi.mock('@api/services/warehouse.service', () => ({
   WarehouseService: { reconcileWarehouseStockToAggregate: h.reconcileWarehouseStockToAggregate },
@@ -640,6 +641,8 @@ describe('order-refunded fanout — two-tier failure policy (Task 4)', () => {
     expect(h.sendOrderRefunded).toHaveBeenCalledTimes(1);
     expect(h.dispatch).toHaveBeenCalledTimes(1);
     expect(h.notifyAdminsOfRefund).toHaveBeenCalledTimes(1);
+    // 5000 piastres = 50 pounds: stored units go out untouched, the template converts once
+    expect(h.dispatch.mock.calls[0]![2]).toMatchObject({ amount: { minor: 5000 } });
   });
 
   it('a reversal step throwing — handler REJECTS and notifications did NOT run', async () => {

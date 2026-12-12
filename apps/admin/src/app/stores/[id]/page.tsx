@@ -6,19 +6,21 @@ import { useParams, useRouter } from 'next/navigation';
 import { cn } from '@ebda/ui';
 import { buttonVariants } from '@/components/ui/Button';
 import Link from 'next/link';
-import { resolveDefaultLanguage } from '@ebda/shared';
 import { AdminLayout } from '../../../components/AdminLayout';
+import { PlanLimitNotice } from '@/components/billing/PlanLimitNotice';
+import { StoreOwnerUnconfirmedNotice } from '@/components/OwnerUnconfirmedNotice';
 import { useAuth } from '../../../lib/auth';
 import { getStoreDisplayUrl, getStoreHref } from '../../../lib/store-url';
 import { useT } from '@/i18n/useT';
 import { useDashboardData } from './_hooks/useDashboardData';
 // The setup guide (SetupGuideCard) replaces the old static OnboardingChecklist:
-// every row derives from real store data and the merchant can hide it.
+// every row derives from real store data and the merchant can hide it. It is the FIRST block of the body.
 import { SetupGuideCard } from './_components/SetupGuideCard';
 import { StorePulseBlock, TopProductsCard } from './_components/StorePulse';
-import { useStorePulse, type PulsePeriod } from './_hooks/useStorePulse';
+import { useStorePulse, usePulsePeriod } from './_hooks/useStorePulse';
 import { NeedsAction } from './_components/NeedsAction';
 import { NextStepSlot } from './_components/NextStepSlot';
+import { PwaInstallHint } from '../../../components/PwaInstallHint';
 import { OrderAlertsPromptCard } from '../../../components/OrderAlertsPromptCard';
 import { DashboardAccountingSummary } from './_components/DashboardAccountingSummary';
 import { StoreDetailsCard } from './_components/StoreDetailsCard';
@@ -63,11 +65,14 @@ export default function StoreDetailPage() {
     fetchStore,
     handleSave,
     handleStatusChange,
+    statusError,
     resetEditForm,
   } = useDashboardData(storeId);
 
   const [showSuspendModal, setShowSuspendModal] = useState(false);
-  const [period, setPeriod] = useState<PulsePeriod>('last_7');
+  // While the setup card is on screen it owns the page's one gold button; the header's editor link steps down.
+  const [setupCardVisible, setSetupCardVisible] = useState(false);
+  const [period, setPeriod] = usePulsePeriod();
   const { pulse, reload: reloadPulse } = useStorePulse(storeId, period);
   const { requestDelete, dialog: deleteDialog } = useDeleteStore(
     useCallback(() => router.push('/stores'), [router])
@@ -102,25 +107,35 @@ export default function StoreDetailPage() {
       subtitle={getStoreDisplayUrl(store)}
       actions={
         // One primary: the editor, the job a merchant opens this page for. "View store" is the TopBar's own button.
-        <Link href={`/stores/${store.id}/builder`} className={cn(buttonVariants({ size: 'sm' }))}>
+        <Link
+          href={`/stores/${store.id}/builder`}
+          className={cn(
+            buttonVariants({ size: 'sm', variant: setupCardVisible ? 'outline' : 'default' })
+          )}
+        >
           {t('openEditor')}
         </Link>
       }
     >
+      <PlanLimitNotice
+        storeId={store.id}
+        keys={['maxProducts', 'maxOrdersPerMonth', 'maxStaff', 'maxStorageMb', 'ai']}
+      />
+      <StoreOwnerUnconfirmedNotice store={store} />
+      {/* B3.1: the setup card is the first block of the body, outside the next-step slot. */}
+      <SetupGuideCard
+        storeId={store.id}
+        storeUrl={getStoreHref(store)}
+        closed={store.status === 'inactive'}
+        onVisibleChange={setSetupCardVisible}
+      />
       <NeedsAction storeId={store.id} />
 
-      {/* UX:D-5: one next step at a time: setup guide, else the order-alerts prompt, else the stale gold rate. */}
+      {/* UX:D-5: one next step at a time: the order-alerts prompt, else the stale gold rate, else (iPhone) the install hint. */}
       <NextStepSlot>
-        <SetupGuideCard
-          storeId={store.id}
-          storeUrl={getStoreHref(store)}
-          storeName={store.name}
-          locale={resolveDefaultLanguage(
-            (store.settings as { defaultLanguage?: string } | undefined)?.defaultLanguage
-          )}
-        />
         <OrderAlertsPromptCard storeId={store.id} />
         <GoldRateBanner storeId={store.id} />
+        <PwaInstallHint />
       </NextStepSlot>
 
       <StorePulseBlock
@@ -156,7 +171,7 @@ export default function StoreDetailPage() {
             setIsEditing(false);
             resetEditForm();
           }}
-          onActivate={() => setIsEditing(true)}
+          onActivate={() => router.push(`/stores/${store.id}/billing#go-live`)}
           onEdit={() => setIsEditing(true)}
         />
         <div className="space-y-6">
@@ -184,6 +199,8 @@ export default function StoreDetailPage() {
           isChangingStatus={isChangingStatus}
           onRequestSuspend={() => setShowSuspendModal(true)}
           onActivate={() => handleStatusChange('active')}
+          error={statusError}
+          storeId={store.id}
         />
       )}
 

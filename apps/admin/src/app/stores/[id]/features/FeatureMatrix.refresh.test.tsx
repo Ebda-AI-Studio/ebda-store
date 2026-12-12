@@ -107,3 +107,44 @@ describe('FeatureMatrix → hidden-from-merchants features (WHATSAPP-OFF-1)', ()
     expect(String(api.apiPut.mock.calls[0][0])).toContain('/features/whatsapp');
   });
 });
+
+describe('FeatureMatrix → lifting a suspension', () => {
+  const reactivate = async (answer: unknown, says: string) => {
+    api.apiGet.mockImplementation((url: string) =>
+      Promise.resolve(
+        url.endsWith('/features')
+          ? { data: { features: {}, metadata: [], registry: {} }, error: null }
+          : {
+              data: { store: { id: 's1', name: 'S', plan: 'starter', status: 'suspended' } },
+              error: null,
+            }
+      )
+    );
+    api.apiPatch.mockResolvedValue(answer);
+    render(
+      <ToastProvider>
+        <FeatureMatrix storeId="s1" />
+      </ToastProvider>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'dangerZone.reactivateTitle' }));
+    const dialog = await screen.findByRole('dialog');
+    const buttons = [...dialog.querySelectorAll('button')];
+    fireEvent.click(buttons[buttons.length - 1]!);
+    await screen.findByText(says);
+  };
+
+  it('a store that was open is reported as active again', async () => {
+    await reactivate({ data: { status: 'active' }, error: null }, 'toasts.storeReactivated');
+    expect(screen.queryByText('liftedClosed')).toBeNull();
+  });
+
+  it('a store suspended while closed is reported as closed, not as active', async () => {
+    await reactivate({ data: { status: 'inactive' }, error: null }, 'liftedClosed');
+    expect(screen.queryByText('toasts.storeReactivated')).toBeNull();
+  });
+
+  it('a refusal shows its reason', async () => {
+    const error = { code: 'FORBIDDEN', message: 'Not allowed' };
+    await reactivate({ data: null, error }, 'Not allowed');
+  });
+});

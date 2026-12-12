@@ -5,11 +5,11 @@ import { useAuthFormSubmit } from '../../../hooks/useAuthFormSubmit';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from '../../../components/StoreLink';
 import { Button, Input } from '@ebda/ui';
-import { api } from '@/lib/api';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { MinimalChrome } from '../../../components';
 import { safeInternalPath } from '@ebda/shared';
 import { useCart } from '../../../contexts/CartContext';
-import { useStoreUrl, useStore } from '../../../contexts/StoreContext';
+import { useStoreUrl } from '../../../contexts/StoreContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import ResendVerification from '../../../components/ResendVerification';
@@ -32,10 +32,9 @@ export default function LoginClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const storeUrl = useStoreUrl();
-  const { store } = useStore();
   const { syncCartToBackend } = useCart();
   const { t } = useLanguage();
-  const { loginWithPasskey } = useAuth();
+  const { login, loginWithPasskey } = useAuth();
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -104,10 +103,12 @@ export default function LoginClient() {
     setUnverified(false);
     await submit(
       async () => {
-        const result = await api.login(formData.email, formData.password, store?.id);
+        // Through the AuthProvider, never `api.login` directly: a sign-in it does not hear about leaves the
+        // account guard reading "guest" and bouncing the shopper back here (SHOPPER-SIGNOUT-1).
+        const result = await login(formData.email, formData.password);
 
         if (!result.success) {
-          if (result.error?.code === 'EMAIL_NOT_VERIFIED') {
+          if (result.refusal?.code === 'EMAIL_NOT_VERIFIED') {
             setUnverified(true);
             throw new Error(
               t(
@@ -117,8 +118,8 @@ export default function LoginClient() {
             );
           }
           throw new Error(
-            authRefusalText(result.error, t) ||
-              result.error?.message ||
+            authRefusalText(result.refusal, t) ||
+              result.refusal?.message ||
               t('Sign-in did not work. Try again.', 'تسجيل الدخول منفعش. جرّب تاني.')
           );
         }
@@ -169,11 +170,11 @@ export default function LoginClient() {
 
             {unverified && (
               <div className="mb-4">
-                <ResendVerification email={formData.email} />
+                <ResendVerification email={formData.email} signInLink={false} />
               </div>
             )}
 
-            <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
+            <ReadyForm ref={formRef} onSubmit={handleSubmit} className="space-y-6">
               <Input
                 label={t('Email address', 'البريد الإلكتروني')}
                 type="email"
@@ -201,10 +202,10 @@ export default function LoginClient() {
                   }}
                   required
                 />
-                <div className="mt-2 text-right">
+                <div className="mt-1 text-right">
                   <Link
                     href={storeUrl('/auth/forgot-password')}
-                    className="text-sm text-primary hover:underline"
+                    className="inline-flex min-h-11 items-center text-sm text-primary hover:underline"
                   >
                     {t('Forgot password?', 'نسيت كلمة المرور؟')}
                   </Link>
@@ -214,7 +215,7 @@ export default function LoginClient() {
               <Button type="submit" className="w-full" size="lg" isLoading={isLoading}>
                 {t('Sign in', 'تسجيل الدخول')}
               </Button>
-            </form>
+            </ReadyForm>
 
             {canUsePasskey && (
               <div className="mt-6 space-y-3">

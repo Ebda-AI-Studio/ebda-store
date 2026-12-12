@@ -1,25 +1,14 @@
 import { BRAND } from '@ebda/shared/brand';
-import {
-  HOME,
-  STORE_HOME,
-  LOGIN_URL,
-  SIGNUP_URL,
-  demoLookUrl,
-  pagePath,
-  type Locale,
-} from './site';
+import { HOME, LOGIN_URL, SIGNUP_URL, demoLookUrl, pagePath, type Locale } from './site';
 
 /**
- * The 404's words and links, both languages (Egyptian Arabic in full sentences). One static 404.html serves
- * every path, so the page carries both and a tiny inline script shows the one matching the URL (/en/...).
- * The map is grouped by PRODUCT (Ebda Store and Ebda Chat live; the coming-soon list is `BRAND.comingProducts`, never a
- * hand-written list, so it cannot drift from the home page and nav: content audit C1/C2), then help and contact.
- * Ebda Chat is LIVE at wa.ebda.app: never list it as coming soon.
+ * The 404's words and links, both languages (Egyptian Arabic in full sentences). Each language has its own page
+ * (out/404.html and out/en/404.html, see components/NotFoundPage.tsx).
+ * The map is grouped by PRODUCT (Ebda Store and Ebda Chat, the live ones only: SITES-NO-CRM-ERP-1), then help and contact.
  */
 export interface NotFoundLink {
   href: string;
   label: string;
-  soon?: boolean;
 }
 export interface NotFoundGroup {
   title: string;
@@ -31,8 +20,9 @@ export interface NotFoundCopy {
   searchLabel: string;
   searchPlaceholder: string;
   searchButton: string;
+  /** The Menu's search on a phone opens the help centre's results, so it says so. */
+  helpSearchLabel: string;
   mapLabel: string;
-  soon: string;
   phoneCaption: string;
   groups: NotFoundGroup[];
 }
@@ -40,22 +30,8 @@ export interface NotFoundCopy {
 const help = `https://${BRAND.domains.help}`;
 const docs = `https://${BRAND.domains.docs}`;
 const status = `https://${BRAND.domains.status}`;
-const demo = demoLookUrl('souq', 'catalogue');
-const chatApp = `https://${BRAND.domains.whatsappApp}/`;
-/**
- * The coming-soon list, from BRAND (names only; no page to link yet). "Coming soon" is for CRM and ERP ONLY (Ahmad,
- * 2026-11-11); the other BRAND.comingProducts are not shown here. The list ships three times in the page payload, so
- * it also keeps /en and /en/store inside their size budget.
- */
-const COMING_SOON_IDS: readonly string[] = ['crm', 'erp'];
-const comingSoon = (lang: Locale): NotFoundLink[] =>
-  BRAND.comingProducts
-    .filter(p => COMING_SOON_IDS.includes(p.id))
-    .map(p => ({
-      href: '',
-      label: lang === 'ar' ? p.nameAr : p.nameEn,
-      soon: true,
-    }));
+const demo = (locale: Locale) => demoLookUrl('souq', 'catalogue', locale);
+const chatApp = `https://${BRAND.hosts.chat}/`;
 
 export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
   ar: {
@@ -64,15 +40,14 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
     searchLabel: 'دوّر في الموقع',
     searchPlaceholder: 'دوّر في الموقع والمساعدة والوثائق',
     searchButton: 'بحث',
+    helpSearchLabel: 'دوّر في المساعدة',
     mapLabel: 'خريطة الموقع',
-    soon: 'قريبًا',
     phoneCaption: 'جرّب متجر تجريبي',
     groups: [
       {
         title: BRAND.company.shortNameAr,
         links: [
           { href: HOME.ar, label: 'الرئيسية' },
-          { href: pagePath('ar', 'about'), label: 'عن الستوديو' },
           { href: pagePath('ar', 'contact'), label: 'تواصل معنا' },
         ],
       },
@@ -80,10 +55,10 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
         title: BRAND.product.nameAr,
         links: [
           { href: pagePath('ar', 'features'), label: 'المميزات' },
-          { href: `${STORE_HOME.ar}#pricing`, label: 'الأسعار' },
+          { href: `${HOME.ar}#pricing`, label: 'الأسعار' },
           { href: SIGNUP_URL, label: 'افتح متجرك' },
           { href: LOGIN_URL, label: 'دخول' },
-          { href: demo, label: 'متجر تجريبي' },
+          { href: demo('ar'), label: 'متجر تجريبي' },
         ],
       },
       {
@@ -93,7 +68,6 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
           { href: chatApp, label: `ادخل على ${BRAND.productWhatsapp.nameAr}` },
         ],
       },
-      { title: 'قريبًا', links: comingSoon('ar') },
       {
         title: 'المساعدة',
         links: [
@@ -110,15 +84,14 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
     searchLabel: 'Search the site',
     searchPlaceholder: 'Search the site, help and docs',
     searchButton: 'Search',
+    helpSearchLabel: 'Search help',
     mapLabel: 'Site map',
-    soon: 'Coming soon',
     phoneCaption: 'Try a demo store',
     groups: [
       {
         title: BRAND.company.shortNameEn,
         links: [
           { href: HOME.en, label: 'Home' },
-          { href: pagePath('en', 'about'), label: 'About the studio' },
           { href: pagePath('en', 'contact'), label: 'Contact' },
         ],
       },
@@ -126,10 +99,10 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
         title: BRAND.product.nameEn,
         links: [
           { href: pagePath('en', 'features'), label: 'Features' },
-          { href: `${STORE_HOME.en}#pricing`, label: 'Pricing' },
+          { href: `${HOME.en}#pricing`, label: 'Pricing' },
           { href: SIGNUP_URL, label: 'Open your store' },
           { href: LOGIN_URL, label: 'Log in' },
-          { href: demo, label: 'Demo store' },
+          { href: demo('en'), label: 'Demo store' },
         ],
       },
       {
@@ -139,7 +112,6 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
           { href: chatApp, label: `Open ${BRAND.productWhatsapp.nameEn}` },
         ],
       },
-      { title: 'Coming soon', links: comingSoon('en') },
       {
         title: 'Help',
         links: [

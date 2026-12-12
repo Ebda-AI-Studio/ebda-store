@@ -183,7 +183,7 @@ export function buildJasmineHome(base, ctx) {
       titleAr: 'مكوّنات بتعرفها',
       subtitle: 'Short lists, every name you can say out loud.',
       subtitleAr: 'قوايم قصيرة، وكل اسم فيها سهل يتنطق.',
-      image: img('hero-apothecary.webp'),
+      image: img('hero-apothecary-2k.webp'),
       alt: 'Jade, clear and cobalt glass bottles on olive linen with leaves and oats',
       altAr: 'إزازات زجاج أخضر وشفاف وأزرق على قماش زيتوني مع ورق وشوفان',
       ctaText: 'Shop skincare',

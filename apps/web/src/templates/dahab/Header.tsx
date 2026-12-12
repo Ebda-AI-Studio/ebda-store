@@ -73,7 +73,10 @@ export default function DahabHeader({
   const wordmark = (
     <Link
       href={homeHref}
-      className="flex min-h-11 min-w-11 items-center justify-center rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className={cx(
+        'flex min-h-11 min-w-11 items-center justify-center rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        logo && 'min-w-0 max-w-full'
+      )}
       aria-label={name}
     >
       {logo ? (
@@ -104,7 +107,11 @@ export default function DahabHeader({
       <div
         className={cx(
           DAHAB_CONTAINER,
-          'grid h-16 grid-cols-[1fr_auto_1fr] items-center gap-4 lg:h-[76px]'
+          'grid h-16 items-center gap-4 lg:h-[76px]',
+          // a logo takes only the room the menu and icons leave; they never shrink below their content
+          logo
+            ? 'grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)]'
+            : 'grid-cols-[1fr_auto_1fr]'
         )}
       >
         {/* inline start */}
@@ -164,10 +171,16 @@ export default function DahabHeader({
           >
             {language === 'ar' ? 'EN' : 'عربي'}
           </button>
-          <button
-            type="button"
+          {/* A real link before the scripts run; with them the bag opens as a drawer. */}
+          <Link
+            href={`${urlPrefix}/cart`}
             className={cx(ICON_BTN, '-me-2.5')}
-            onClick={() => setBagOpen(true)}
+            onClick={e => {
+              // ctrl / cmd / shift / alt / middle click is the browser's own "open in a new tab".
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              setBagOpen(true);
+            }}
             aria-label={
               cartItemCount > 0
                 ? t(
@@ -183,7 +196,7 @@ export default function DahabHeader({
                 {localize(cartItemCount)}
               </span>
             )}
-          </button>
+          </Link>
         </div>
       </div>
 

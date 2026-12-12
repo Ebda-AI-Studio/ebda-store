@@ -45,6 +45,8 @@ vi.mock('@api/middleware/rbac', () => ({
       next(),
 }));
 vi.mock('@api/middleware/security', () => ({
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
+  adminReadLimiter: (_q: any, _s: any, n: any) => n(),
   auditLog: vi.fn().mockResolvedValue(undefined),
   writeLimiter: (_req: any, _res: any, next: any) => next(),
 }));

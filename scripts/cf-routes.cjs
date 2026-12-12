@@ -27,10 +27,15 @@ if (app === 'web') {
   // EVERY other hostname in the zone has its own explicit route: apex (ebda-marketing), accounts, api, store, orders, docs, help,
   // status, and media (Worker-less exclusion). tests/unit/cf-route-precedence.test.ts proves it for each; add a route there
   // before adding a hostname served by anything other than the storefront.
-  routes = [
-    { pattern: `*${BRAND.domains.storeSuffix}/*`, zone_name: zone },
-    { pattern: '*/*', zone_name: zone },
-  ];
+  // One wildcard per accepted store suffix, each in ITS OWN zone (Rulings DOMAINS-1130-B, MYEBDA-LAYOUT-1: `<slug>.ebda.app` keeps
+  // routing, `<slug>.myebda.com` is the new home; both come from BRAND.hosts, no literal here). A route naming a zone that is not in
+  // the account FAILS the deploy, so a zone other than the main one is emitted only once EBDA_STORE_ZONE_ENABLED=true (set after the
+  // zone is in the account). The wildcard only matches ONE-or-more labels at the edge; the Worker itself accepts exactly one label.
+  const storeZoneReady = process.env.EBDA_STORE_ZONE_ENABLED === 'true';
+  const storeRoutes = BRAND.hosts.acceptedStoreSuffixes
+    .map(suffix => ({ pattern: `*${suffix}/*`, zone_name: suffix.slice(1) }))
+    .filter(r => r.zone_name === zone || storeZoneReady);
+  routes = [...storeRoutes, { pattern: '*/*', zone_name: zone }];
 } else if (host) {
   routes = [
     { pattern: host, custom_domain: true },

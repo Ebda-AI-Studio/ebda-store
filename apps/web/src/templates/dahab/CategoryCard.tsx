@@ -7,6 +7,7 @@ import { useLanguage } from '../../contexts/LanguageContext';
 import { useNumerals } from '../../hooks/useNumerals';
 import { countText, PIECES } from '../../lib/plural';
 import { cx } from './ui';
+import { useImageShapes } from '../shared/image-shapes';
 import { MissingImage } from '../shared/MissingImage';
 import { CATEGORY_TILE_SIZES } from '../../lib/image-sizes';
 
@@ -39,6 +40,9 @@ export function DahabTile({
   sizes?: string;
 }) {
   const s = SHAPE[shape === 'circle' ? 'circle' : 'rectangle'];
+  // Page settings > Image shapes > Category photos: the rectangle follows, a circle stays a circle.
+  const photoShape = useImageShapes().category;
+  const aspect = shape !== 'circle' && photoShape ? photoShape : s.aspect;
   return (
     <Link
       href={href}
@@ -49,7 +53,7 @@ export function DahabTile({
         className={cx(
           'relative w-full overflow-hidden bg-card ring-1 ring-inset ring-primary/25',
           s.frame,
-          s.aspect
+          aspect
         )}
       >
         {image ? (
@@ -71,7 +75,7 @@ export function DahabTile({
           )}
         />
       </div>
-      <p className="font-display mt-4 text-[17px] leading-tight text-foreground transition-colors group-hover/tile:text-primary sm:text-lg rtl:text-xl">
+      <p className="font-display mt-4 line-clamp-2 min-h-[calc(2lh+0.15em)] text-balance pb-[0.15em] text-[17px] leading-tight text-foreground transition-colors group-hover/tile:text-primary sm:text-lg rtl:text-xl">
         {label}
       </p>
       {meta && <p className="mt-1 text-xs tabular-nums text-muted-foreground">{meta}</p>}

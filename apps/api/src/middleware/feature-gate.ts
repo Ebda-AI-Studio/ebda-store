@@ -10,6 +10,7 @@ import {
   upgradePlanFor,
   planIncludesMerchantMcp,
   upgradeTargetForDisabledFeature,
+  addonSkuForFeature,
 } from '@ebda/shared';
 
 /** Features whose availability comes from the plan's boolean limits. */
@@ -28,7 +29,7 @@ const PLAN_GATED_FEATURES: Record<
  * `error.details`, which every client reads first) and the flat legacy fields (`code`, `feature`, `upgradeTo`, `messageEn/Ar`)
  * the admin client still reads for the upsell. `error.code` was missing, so a caller of any gated route got `undefined`.
  */
-function featureDisabledBody(
+export function featureDisabledBody(
   featureKey: FeatureKey,
   extra: Record<string, unknown> = {}
 ): Record<string, unknown> {
@@ -44,6 +45,8 @@ function featureDisabledBody(
       message: 'Feature not available',
       details: {
         feature: featureKey,
+        // A feature the owner can buy from Settings -> Add-ons: the client shows "Get this add-on", not a dead end.
+        ...(addonSkuForFeature(featureKey) ? { addonSku: addonSkuForFeature(featureKey) } : {}),
         ...(upgradeTo ? { upgradeTo, messageEn, messageAr } : {}),
       },
     },

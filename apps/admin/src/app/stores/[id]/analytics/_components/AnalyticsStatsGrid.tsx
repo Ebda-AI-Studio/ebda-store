@@ -11,6 +11,9 @@ interface StatCardProps {
   /** `null` renders `unknownLabel` — a figure we cannot compute, never a 0. */
   value: number | null;
   change?: number | null;
+  /** Previous-period total; 0 = no baseline for a percentage. */
+  previous?: number | null;
+  newLabel?: string;
   icon: React.ReactNode;
   iconBg?: string;
   format?: 'number' | 'currency' | 'percentage';
@@ -24,6 +27,8 @@ function StatCard({
   title,
   value,
   change,
+  previous,
+  newLabel,
   icon,
   iconBg = 'bg-primary',
   format = 'number',
@@ -40,20 +45,32 @@ function StatCard({
           ? `${value.toFixed(1)}%`
           : formatNumber(value);
 
+  // Previous period was 0: the API's +100% is not a percentage. Say "New" when there are sales now, show nothing when both are 0.
+  const noBaseline = previous === 0;
+  const isNew = noBaseline && (value ?? 0) > 0;
+  const showChange = change != null && !noBaseline;
   const isPositive = change != null && change >= 0;
 
   return (
     <div className="force-stat-card group">
       <div className="flex items-start justify-between">
-        <div className="flex-1">
+        <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-muted-foreground">{title}</p>
-          <p className="mt-2 text-3xl font-bold tracking-tight text-foreground">{displayValue}</p>
-          {change != null && (
+          <p className="mt-2 text-2xl font-bold tracking-tight text-foreground">{displayValue}</p>
+          {isNew && (
+            <div className="mt-2 flex items-center gap-1">
+              <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-foreground">
+                {newLabel}
+              </span>
+              <span className="text-xs text-muted-foreground">{vsLastPeriodLabel}</span>
+            </div>
+          )}
+          {showChange && (
             <div className="mt-2 flex items-center gap-1">
               <span
                 className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-xs font-semibold ${
                   isPositive
-                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300'
+                    ? 'bg-success/10 text-success-ink'
                     : 'bg-destructive/5 text-destructive-ink dark:bg-destructive/20 dark:text-destructive-ink'
                 }`}
               >
@@ -73,7 +90,7 @@ function StatCard({
           {note && <div className="mt-2 text-xs text-muted-foreground">{note}</div>}
         </div>
         <div
-          className={`flex h-12 w-12 items-center justify-center rounded-2xl ${iconBg} text-white shadow-lg transition-transform duration-200 group-hover:scale-110`}
+          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-lg ${iconBg} text-white shadow-md transition-transform duration-200 group-hover:scale-110`}
         >
           {icon}
         </div>
@@ -93,6 +110,7 @@ interface AnalyticsStatsGridProps {
 export function AnalyticsStatsGrid({ stats }: AnalyticsStatsGridProps) {
   const t = useT('analytics.stats');
   const vsLabel = t('vsLastPeriod');
+  const newLabel = t('newVsPrevious');
   const params = useParams();
   const storeId = params?.id as string;
 
@@ -120,11 +138,13 @@ export function AnalyticsStatsGrid({ stats }: AnalyticsStatsGridProps) {
     ) : null;
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6 mb-8 stagger-animation">
+    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 mb-8 stagger-animation">
       <StatCard
         title={t('totalRevenue')}
         value={stats ? stats.totalRevenue : null}
         change={stats?.revenueChange}
+        previous={stats?.previousRevenue}
+        newLabel={newLabel}
         format="currency"
         iconBg="bg-primary"
         vsLastPeriodLabel={vsLabel}
@@ -143,8 +163,10 @@ export function AnalyticsStatsGrid({ stats }: AnalyticsStatsGridProps) {
         title={t('totalProfit')}
         value={stats ? stats.totalProfit : null}
         change={stats?.profitChange}
+        previous={stats?.previousProfit}
+        newLabel={newLabel}
         format="currency"
-        iconBg="bg-emerald-600"
+        iconBg="bg-success"
         vsLastPeriodLabel={vsLabel}
         // A missing cost price is a KNOWN reason; failed stats are just unknown.
         unknownLabel={stats ? t('profitUnknown') : undefined}
@@ -164,7 +186,9 @@ export function AnalyticsStatsGrid({ stats }: AnalyticsStatsGridProps) {
         title={t('totalOrders')}
         value={stats ? stats.totalOrders : null}
         change={stats?.ordersChange}
-        iconBg="bg-violet-500"
+        previous={stats?.previousOrders}
+        newLabel={newLabel}
+        iconBg="bg-primary"
         vsLastPeriodLabel={vsLabel}
         icon={<CartIcon className="w-5 h-5" />}
       />
@@ -172,7 +196,9 @@ export function AnalyticsStatsGrid({ stats }: AnalyticsStatsGridProps) {
         title={t('totalCustomers')}
         value={stats ? stats.totalCustomers : null}
         change={stats?.customersChange}
-        iconBg="bg-emerald-500"
+        previous={stats?.previousCustomers}
+        newLabel={newLabel}
+        iconBg="bg-success"
         vsLastPeriodLabel={vsLabel}
         icon={
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">

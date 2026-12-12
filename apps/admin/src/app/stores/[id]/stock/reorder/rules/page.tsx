@@ -1,8 +1,10 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
+import { productLabel } from '@/lib/product-label';
 import { Modal } from '@ebda/ui';
 import { AdminLayout } from '@/components/AdminLayout';
 import { DataTable } from '@/components/mobile/DataTable';
@@ -11,7 +13,6 @@ import { RowActions } from '@/components/RowActions';
 import { Button } from '@/components/ui/Button';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useT } from '@/i18n/useT';
-import { localizedName } from '@/lib/localized-name';
 import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api';
 
 interface Rule {
@@ -90,6 +91,7 @@ export default function ReorderRulesPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Rule | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
+  useInlineFormGuard(open, draft, editing?.id ?? null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -242,7 +244,7 @@ export default function ReorderRulesPage() {
       subtitle={t('description')}
       actions={<Button onClick={openCreate}>{t('newButton')}</Button>}
     >
-      <div className="max-w-4xl space-y-4">
+      <div className="page-reading space-y-4">
         <PageState
           loading={!rules && !error}
           error={error}
@@ -323,7 +325,7 @@ export default function ReorderRulesPage() {
                   {products.map(p => (
                     <option key={p.id} value={p.id}>
                       {p.sku ? `[${p.sku}] ` : ''}
-                      {localizedName(isAr ? 'ar' : 'en', p)}
+                      {productLabel(p, isAr ? 'ar' : 'en')}
                     </option>
                   ))}
                 </select>

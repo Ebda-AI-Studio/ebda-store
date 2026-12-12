@@ -116,6 +116,12 @@ function sectionOpAction(
           ? { type: 'setBlockHidden', sectionId, blockId, hidden: true }
           : { type: 'setSectionHidden', id: sectionId, hidden: true },
       };
+    case 'show':
+      return {
+        action: blockId
+          ? { type: 'setBlockHidden', sectionId, blockId, hidden: false }
+          : { type: 'setSectionHidden', id: sectionId, hidden: false },
+      };
     case 'aiFill':
       // Not a document action: the parent asks the API, then dispatches the fills (`aiFillActions`).
       return null;

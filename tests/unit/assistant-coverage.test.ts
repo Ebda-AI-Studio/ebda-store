@@ -28,8 +28,9 @@ vi.mock('@api/lib/search/embedding-provider', () => ({ getEmbeddingProvider: () 
 
 import { changeTools } from '@api/smart-layer/tools/change-tools';
 import { readTools } from '@api/smart-layer/tools/read.tools';
-import { storeRegistry } from '@api/smart-layer/registry';
+import { loadStoreRegistry, storeRegistry } from '@api/smart-layer/registry';
 import { DEEP_LINK_ONLY, OWNED_ELSEWHERE } from '@api/smart-layer/deep-link-only';
+import { expectNoStale } from '../helpers/ratchet';
 
 const BASELINE_PATH = 'apps/api/src/smart-layer/coverage-baseline.json';
 const ROOT = join(__dirname, '../..');
@@ -57,6 +58,7 @@ const asViolations = (ids: string[]): Violation[] =>
 const readBaseline = (): string[] =>
   (JSON.parse(readFileSync(join(ROOT, BASELINE_PATH), 'utf8')) as { ids: string[] }).ids;
 
+await loadStoreRegistry();
 const registry = storeRegistry();
 const tools = [
   ...readTools({
@@ -72,7 +74,7 @@ describe('assistant coverage guard (Store)', () => {
   it('every uncovered live capability is in the shrink-only baseline and every baseline id is still uncovered', () => {
     const r = applyBaseline(asViolations(real()), readBaseline());
     expect(r.fresh.map(violationId)).toEqual([]);
-    expect(r.stale).toEqual([]);
+    expectNoStale(r.stale, 'baseline ids no longer uncovered');
   });
 
   it('DEEP_LINK_ONLY and OWNED_ELSEWHERE name live capabilities that really have no tool (no stale or double-booked entry)', () => {

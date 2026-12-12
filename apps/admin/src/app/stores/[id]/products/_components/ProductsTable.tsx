@@ -7,7 +7,7 @@ import { RowActions } from '@/components/RowActions';
 import Image from 'next/image';
 import { formatPrice } from '../../../../../lib/format';
 import { useT } from '@/i18n/useT';
-import { localizedName } from '@/lib/localized-name';
+import { productLabel } from '@/lib/product-label';
 import { useLocale } from 'next-intl';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { StatusBadge } from './StatusBadge';
@@ -35,7 +35,7 @@ function IndeterminateCheckbox({
       type="checkbox"
       checked={checked}
       onChange={onChange}
-      className="rounded border-border accent-primary cursor-pointer"
+      className="rounded-md border-border accent-primary cursor-pointer"
       aria-label={ariaLabel}
     />
   );
@@ -79,7 +79,7 @@ export function ProductsTable({
     return (
       <div className="space-y-3">
         {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className="rounded-xl border border-border bg-card p-4 shadow-sm">
+          <div key={i} className="rounded-md border border-border bg-card p-4 shadow-sm">
             <div className="flex items-center gap-3">
               <div className="h-12 w-12 rounded-lg force-skeleton" />
               <div className="flex-1 space-y-2">
@@ -137,7 +137,7 @@ export function ProductsTable({
   const allSelected = allPageIds.length > 0 && allPageIds.every(id => selectedIds.has(id));
   const someSelected = allPageIds.some(id => selectedIds.has(id));
 
-  const columns: DataTableColumn<Product>[] = [
+  const allColumns: DataTableColumn<Product>[] = [
     {
       header: '',
       className: 'w-10',
@@ -148,8 +148,8 @@ export function ProductsTable({
           checked={selectedIds.has(product.id)}
           onChange={() => onToggleSelect(product.id)}
           onClick={e => e.stopPropagation()}
-          className="rounded border-border accent-primary cursor-pointer"
-          aria-label={t('selectProduct', { name: localizedName(locale, product) })}
+          className="rounded-md border-border accent-primary cursor-pointer"
+          aria-label={t('selectProduct', { name: productLabel(product, locale) })}
         />
       ),
     },
@@ -252,7 +252,7 @@ export function ProductsTable({
       cell: product => (
         <div className="flex items-center gap-2 md:justify-end">
           <RowActions
-            menuLabel={t('actions.menu', { name: localizedName(locale, product) })}
+            menuLabel={t('actions.menu', { name: productLabel(product, locale) })}
             primary={
               <Link
                 href={`/stores/${storeId}/products/${product.id}/edit?returnTo=${encodeURIComponent(listUrl)}`}
@@ -285,6 +285,13 @@ export function ProductsTable({
       ),
     },
   ];
+  // A column that is empty on every row of the page says nothing: it shows once one product has a value.
+  const hidden = new Set<unknown>();
+  if (products.length > 0) {
+    if (!products.some(p => p.sku)) hidden.add(t('table.sku'));
+    if (!products.some(p => p.costPrice != null)) hidden.add(t('table.profit'));
+  }
+  const columns = allColumns.filter(c => !hidden.has(c.header));
 
   return (
     <div className="relative">
@@ -295,7 +302,7 @@ export function ProductsTable({
           checked={allSelected}
           indeterminate={!allSelected && someSelected}
           onChange={() => onToggleSelectAll(allPageIds)}
-          ariaLabel="Select all on this page"
+          ariaLabel={t('selectAllOnPage')}
         />
       </div>
       <DataTable<Product>

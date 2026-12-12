@@ -32,6 +32,8 @@ export interface PlatformVatLine {
 
 export interface BillingInfo {
   billingInterval: BillingInterval;
+  /** Interval an ACTIVE store picked at InstaPay checkout; it replaces `billingInterval` only once that payment is recorded. */
+  pendingBillingInterval?: BillingInterval | null;
   /** Plan chosen at signup; billed when the trial ends. */
   pendingPlanCode: string | null;
   nextRetryAt: string | null;
@@ -54,6 +56,10 @@ export interface BillingInfo {
   instapay: {
     available: boolean;
     handle: string | null;
+    /** The same InstaPay account's mobile; null/absent = none. */
+    mobile?: string | null;
+    /** A pending downgrade that is not due yet: no payee/amount is sent, show the wait notice instead. */
+    notDue?: boolean;
     reference: string | null;
     amountMinor: number | null;
     /** VAT inside `amountMinor`; null/absent = no VAT line. */
@@ -63,9 +69,28 @@ export interface BillingInfo {
     pendingClaims: number;
   };
   dueSoon: { dueAt: string; daysLeft: number } | null;
+  /** B2: the next payment is within the 7-day reminder window (or past). Absent = treat as inside (older API). */
+  inRenewalWindow?: boolean;
+  /** B2: what the current term rests on; null/absent = none. */
+  termBasis?: 'paid' | 'assigned' | 'comped' | 'trial' | null;
   overdue: boolean;
   /** InstaPay: the store pauses at this time if unpaid. */
   suspendAt: string | null;
+  /** A plan receipt waits for our review, and whether it keeps the store open. Absent = none (older API). */
+  receiptReview?: {
+    waiting: boolean;
+    keepsOpen: boolean;
+    /** The plan ended and the store takes no orders: our approval opens it again. */
+    opensAgain?: boolean;
+    /** The merchant cancelled: the plan ends then, or with our answer while a receipt keeps it open. */
+    cancelAt?: string | null;
+    /** They sent the receipt after they cancelled: our approval removes the cancellation. */
+    goesOn?: boolean;
+    /** `dueMinor` = what we asked for; the receipt can show less. */
+    receipt?: { amountMinor: number; dueMinor?: number; sentAt: string } | null;
+    /** Our last answer for this due date was a rejection; `last` = a further receipt no longer delays the pause. */
+    rejected?: { note: string | null; last: boolean } | null;
+  };
   /** wa.me link, or null when support WhatsApp is not configured. */
   supportWhatsappUrl: string | null;
   /** Ebda support email: shown whenever there is no WhatsApp link. */

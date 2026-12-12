@@ -13,12 +13,17 @@
  *       --probe 'https://api.ebda.app/api/v1/public/stores/x|404' \
  *       --rollback-probe 'https://api.ebda.app/health|200' [--window 90] [--interval 5]
  *       [--resolve-ip 1.2.3.4] [--cwd apps/api] [--config c.jsonc]
+ *       [--unknown-shop <LEGACY_STORE_HOST_REDIRECT> --store-zone <EBDA_STORE_ZONE_ENABLED>]   adds the unknownShopProbes (storefront only)
  *       exit 0 = every probe passed inside the window.
  *       exit 1 = probes failed, rolled back, and the rollback probes pass (the deploy FAILED).
  *       exit 2 = probes failed and service is NOT confirmed restored (page a human).
  *
- * A probe is `url|expected-status[|commit=<sha>]`. A 5xx or an unreachable host never matches any
- * expected status; with `commit=` the body must be JSON `{status:"ok", commit:<sha>}`.
+ *   node scripts/ci/deploy-guard.mjs unknown-shop --unknown-shop <..> --store-zone <..>
+ *       before the deploy: prints what that check will expect; exit 2 when the two settings do not fit together.
+ *
+ * A probe is `url|expected-status[|commit=<sha>]` or `url|3xx|location=<https url>`. A 5xx or an unreachable host never matches
+ * any expected status; with `commit=` the body must be JSON `{status:"ok", commit:<sha>}`; a redirect is never followed and must
+ * point exactly at `location=`.
  *
  * Rolling code back does NOT undo database migrations: they must stay expand-then-contract
  * (Ruling CF-MIGRATE-1); the rollback path prints that warning.
@@ -26,6 +31,7 @@
 import { execFile } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { storeAddress } from './store-zone.mjs';
 
 export const MIGRATION_WARNING =
   'Rolling the Worker back does NOT undo database migrations. The schema stays at the new ' +
@@ -49,13 +55,61 @@ export function parseProbe(text) {
   if (!/^https?:\/\//.test(url ?? '') || !Number.isInteger(status) || status < 100 || status > 599)
     throw new Error(`bad probe "${text}" (want url|status[|commit=sha])`);
   const probe = { url, status };
-  if (extra !== undefined) {
+  if (extra?.startsWith('location=https://')) probe.location = extra.slice(9);
+  else if (extra !== undefined) {
     if (!extra.startsWith('commit=') || extra.length === 7)
-      throw new Error(`bad probe "${text}": third field must be commit=<sha>`);
+      throw new Error(
+        `bad probe "${text}": third field must be commit=<sha> or location=<https url>`
+      );
     probe.commit = extra.slice(7);
   }
+  if (status >= 300 && status < 400 && probe.location === undefined)
+    throw new Error(`bad probe "${text}": a redirect must name its location=<https url>`);
   return probe;
 }
+
+const PROBE_SHOP = 'ebda-deploy-probe';
+
+/**
+ * An unknown shop must end in 404 (Ruling OLD-SHOP-REDIRECT-1). Both values are read exactly like the Worker reads them:
+ * zone = EBDA_STORE_ZONE_ENABLED (`true` = on, anything else = off), mode = LEGACY_STORE_HOST_REDIRECT (`temporary` = 302, `true` = 301, else off).
+ *
+ *   zone  redirect    old address `<slug>.ebda.app`                        store zone
+ *   on    off         404                                                  404
+ *   on    temporary   302 to the same name, path and query on the zone     404
+ *   on    true        301 to the same                                      404
+ *   off   any         404 (the Worker has nowhere to redirect to)          not asked: the deploy takes its route away
+ *
+ * The last row is the documented way back (docs/DEPLOYMENT.md, Rollback): switching the zone off is enough, whatever the redirect says.
+ * With the zone on, a redirect value the Worker does not know would silently mean "off": refused. With it off the redirect is not read at
+ * all, so no value of it may stand in the way of the rollback.
+ */
+export function unknownShopProbes(mode, zone) {
+  if (mode === undefined || zone === undefined)
+    throw new Error('--unknown-shop and --store-zone are needed together');
+  const paths = ['/', '/products?probe=1'];
+  const oldHost = storeAddress(PROBE_SHOP, 'false');
+  if (zone !== 'true') return paths.map(p => `${oldHost}${p}|404`);
+  if (!['', 'false', 'temporary', 'true'].includes(mode))
+    throw new Error(
+      `LEGACY_STORE_HOST_REDIRECT is "${mode}": use false (off), temporary (302) or true (301)`
+    );
+  const newHost = storeAddress(PROBE_SHOP, 'true');
+  const status = mode === 'true' ? 301 : mode === 'temporary' ? 302 : null;
+  return [
+    ...paths.map(p =>
+      status ? `${oldHost}${p}|${status}|location=${newHost}${p}` : `${oldHost}${p}|404`
+    ),
+    ...paths.map(p => `${newHost}${p}|404`),
+  ];
+}
+
+/**
+ * After an automatic rollback the previous version carries its own two values, while the routes are those of the failed deploy. Zone on: the store
+ * zone is a 404 for an unknown shop in every mode. Zone off: the zone has no route any more, so a previous version that still redirects there is
+ * not a restored service; the old address must answer by itself.
+ */
+export const unknownShopRollbackProbes = zone => [`${storeAddress(PROBE_SHOP, zone)}/|404`];
 
 /** One probe, one verdict. Never throws: an unreachable host is a failed probe. */
 export async function runProbe(probe, deps) {
@@ -67,6 +121,11 @@ export async function runProbe(probe, deps) {
   }
   if (res.status >= 500 || res.status !== probe.status)
     return { ok: false, detail: `${probe.url} status=${res.status} want=${probe.status}` };
+  if (probe.location !== undefined && res.location !== probe.location)
+    return {
+      ok: false,
+      detail: `${probe.url} location=${res.location || 'none'} want=${probe.location}`,
+    };
   if (probe.commit !== undefined) {
     let body;
     try {
@@ -195,14 +254,17 @@ function realDeps(a) {
     error: m => console.log(`::error::${m}`),
     run: args => sh('npx', ['wrangler', ...args, ...wranglerBase], a.cwd),
     async fetchProbe(url) {
-      const args = ['--silent', '--max-time', '10', '--write-out', '\n__STATUS__%{http_code}'];
+      // never follows: redirect_url is the absolute form of the Location header, empty without one
+      const out = '\n__STATUS__%{http_code} %{redirect_url}';
+      const args = ['--silent', '--max-time', '10', '--write-out', out];
       if (a['resolve-ip'])
         args.push('--resolve', `${new URL(url).hostname}:443:${a['resolve-ip']}`);
       const r = await sh('curl', [...args, url]);
       const i = r.stdout.lastIndexOf('\n__STATUS__');
-      const status = i < 0 ? 0 : Number(r.stdout.slice(i + 11));
+      const [code, location = ''] = i < 0 ? ['0'] : r.stdout.slice(i + 11).split(' ');
+      const status = Number(code);
       if (!status) throw new Error(`curl exit ${r.code}`);
-      return { status, body: r.stdout.slice(0, i) };
+      return { status, location, body: r.stdout.slice(0, i) };
     },
   };
 }
@@ -210,6 +272,14 @@ function realDeps(a) {
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const a = parseArgs(rest);
+  if (cmd === 'unknown-shop') {
+    console.log(unknownShopProbes(a['unknown-shop'], a['store-zone']).join('\n'));
+    if (a['store-zone'] !== 'true' && !['', 'false'].includes(a['unknown-shop']))
+      console.log(
+        `::warning::LEGACY_STORE_HOST_REDIRECT is "${a['unknown-shop']}" but the store zone is off: no redirect now, it returns with the zone`
+      );
+    return 0;
+  }
   if (!a.name) throw new Error('--name is required');
   const deps = realDeps(a);
   if (cmd === 'previous') {
@@ -249,8 +319,16 @@ async function main() {
         name: a.name,
         previous: a.previous,
         sha: a.sha ?? process.env.GITHUB_SHA,
-        probes: a.probe,
-        rollbackProbes: a['rollback-probe'],
+        probes: [
+          ...a.probe,
+          ...(a['unknown-shop'] === undefined
+            ? []
+            : unknownShopProbes(a['unknown-shop'], a['store-zone'])),
+        ],
+        rollbackProbes: [
+          ...a['rollback-probe'],
+          ...(a['unknown-shop'] === undefined ? [] : unknownShopRollbackProbes(a['store-zone'])),
+        ],
         windowMs: Number(a.window ?? 90) * 1000,
         rollbackWindowMs: Number(a['rollback-window'] ?? 90) * 1000,
         intervalMs: Number(a.interval ?? 5) * 1000,
@@ -258,7 +336,7 @@ async function main() {
       deps
     );
   }
-  throw new Error('usage: deploy-guard.mjs previous|verify --name <worker> ...');
+  throw new Error('usage: deploy-guard.mjs unknown-shop|previous|verify --name <worker> ...');
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

@@ -28,6 +28,7 @@ const db = vi.hoisted(() => ({
   users: [] as U[],
   lp: [] as LP[],
   tx: [] as unknown[],
+  enabled: true, // the merchant's loyalty switch
   scoped: null as string | null, // store the RLS GUC is set to (null = no ambient scope)
 }));
 
@@ -101,7 +102,7 @@ vi.mock('@ebda/database', () => {
       try {
         return await fn({
           ...prisma,
-          store: { findUnique: async () => ({ loyaltySettings: {} }) },
+          store: { findUnique: async () => ({ loyaltySettings: {}, loyaltyEnabled: db.enabled }) },
         });
       } finally {
         db.scoped = prev;
@@ -128,6 +129,7 @@ beforeEach(() => {
   ];
   db.lp = [];
   db.tx = [];
+  db.enabled = true;
   h.isFeatureEnabled.mockResolvedValue(true);
 });
 
@@ -178,6 +180,14 @@ describe('LoyaltyService.awardBonusPoints', () => {
     ).rejects.toMatchObject({
       code: 'CUSTOMER_NOT_FOUND',
     });
+    expect(db.lp).toHaveLength(0);
+  });
+
+  it('initializeCustomerPoints gives no welcome bonus while the shop has its programme switched off', async () => {
+    db.enabled = false;
+    await expect(
+      LoyaltyService.initializeCustomerPoints(STORE_A, CUST_A, true)
+    ).rejects.toMatchObject({ code: 'LOYALTY_DISABLED' });
     expect(db.lp).toHaveLength(0);
   });
 });

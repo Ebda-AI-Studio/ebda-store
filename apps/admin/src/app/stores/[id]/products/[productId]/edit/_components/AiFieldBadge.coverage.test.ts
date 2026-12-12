@@ -21,7 +21,11 @@ import { join } from 'node:path';
 const source = readFileSync(join(__dirname, '../page.tsx'), 'utf-8');
 
 describe('EditProductPage AiFieldBadge coverage (#1577)', () => {
-  const badgedFields = [...source.matchAll(/<AiFieldBadge\s+field="([a-zA-Z]+)"/g)].map(m => m[1]);
+  // B7: the page renders each badge through its `aiBadge(field, resettable)` helper (one per bilingual side).
+  const badgedFields = [
+    ...source.matchAll(/<AiFieldBadge\s+field="([a-zA-Z]+)"/g),
+    ...source.matchAll(/aiBadge\('([a-zA-Z]+)',\s*(?:true|false)\)/g),
+  ].map(m => m[1]);
 
   it('shows the AI provenance badge for the English name field', () => {
     expect(badgedFields).toContain('name');
@@ -40,8 +44,10 @@ describe('EditProductPage AiFieldBadge coverage (#1577)', () => {
   it('shows the AI provenance badge (with the hand-back control) for the search words field', () => {
     // Search program P1: searchTerms is an AI_AUTOFILL_FIELDS entry the autopilot fills.
     expect(badgedFields).toContain('searchTerms');
+    expect(source).toMatch(/aiBadge\('searchTerms',\s*true\)/);
+    // `true` means resettable: the helper hands the badge the ids and the hand-back callback.
     expect(source).toMatch(
-      /<AiFieldBadge\s+field="searchTerms"[\s\S]*?storeId=\{storeId\}[\s\S]*?onReset=\{handleAiReset\}/
+      /<AiFieldBadge[\s\S]*?resettable \? \{ storeId, productId: product\?\.id, onReset: handleAiReset \}/
     );
   });
 });

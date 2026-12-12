@@ -20,6 +20,10 @@ import { useEffect, useState } from 'react';
 import { useLocale } from 'next-intl';
 import {
   FOOTER_COLUMNS,
+  FOOTER_CONTACT_FLAGS,
+  footerIconFlag,
+  footerSocialKeysOf,
+  resolveFooterContacts,
   MAX_FOOTER_LINKS_PER_COLUMN,
   MAX_NAV_ITEMS,
   MAX_UTILITY_LINKS,
@@ -28,6 +32,7 @@ import {
   type FooterColumn,
 } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { MediaPicker } from './MediaPicker';
 import { Toggle } from '../../../../../components/Toggle';
 import { apiGet } from '../../../../../lib/api';
 import { DEFAULT_MENU } from '../../../../../components/NavMenuEditor';
@@ -127,7 +132,7 @@ function LinkList({
   const input = fieldControlClasses();
   return (
     <fieldset className="space-y-2" data-testid={testId}>
-      <legend className="text-xs font-semibold text-foreground">{title}</legend>
+      <legend className="text-sm font-semibold text-foreground">{title}</legend>
       {rows.map((r, i) => {
         const bad = r.href !== '' && !isSafeUrl(r.href);
         return (
@@ -226,6 +231,62 @@ function LinkList({
   );
 }
 
+/** One logo (en or ar): the current value and a picker on the media library. Removal stays in Branding. */
+function LogoPicker({
+  storeId,
+  title,
+  testId,
+  value,
+  onPick,
+}: {
+  storeId: string;
+  title: string;
+  testId: string;
+  value: string;
+  onPick: (url: string) => void;
+}) {
+  const t = useT('builder.settings');
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex items-center gap-2" data-testid={testId}>
+      {value ? (
+        <img
+          src={value}
+          alt=""
+          className="h-12 w-12 rounded-md border border-border object-contain"
+        />
+      ) : (
+        <span
+          className="h-12 w-12 rounded-md border border-dashed border-border"
+          aria-hidden="true"
+        />
+      )}
+      <div className="flex flex-col items-start">
+        <span className="text-xs text-muted-foreground">{title}</span>
+        <Button
+          variant="link"
+          size="sm"
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={`${value ? t('changeImage') : t('chooseImage')}: ${title}`}
+        >
+          {value ? t('changeImage') : t('chooseImage')}
+        </Button>
+      </div>
+      {open && (
+        <MediaPicker
+          storeId={storeId}
+          onClose={() => setOpen(false)}
+          onPick={url => {
+            onPick(url);
+            setOpen(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 interface Props {
   storeId: string;
   kind: 'header' | 'footer';
@@ -234,22 +295,124 @@ interface Props {
   /** Changes when a publish/restore moved the live values, so they are re-read. */
   liveVersion: number | null;
   onChange: (patch: DraftChrome) => void;
+  /** The effective theme (live + draft) and a writer for ONE footer contact switch (a draft edit). */
+  theme?: Record<string, unknown>;
+  onTheme?: (patch: Record<string, boolean>) => void;
 }
 
-export function ChromeContentPanel({ storeId, kind, chrome, liveVersion, onChange }: Props) {
+/** What the live store has to show in the footer: the lines and the icons the switches act on. */
+interface StoreContacts {
+  email: string;
+  phone: string;
+  whatsapp: string;
+  socialLinks: Record<string, string | undefined>;
+}
+
+/**
+ * Footer contacts: one switch per line and per social icon the shop has. A switch shows what the footer
+ * shows now (the shared rule decides until the merchant chooses), and a click stores the choice.
+ */
+function FooterContactSwitches({
+  contacts,
+  theme,
+  onTheme,
+}: {
+  contacts: StoreContacts;
+  theme: Record<string, unknown>;
+  onTheme: (patch: Record<string, boolean>) => void;
+}) {
+  const t = useT('builder.settings');
+  const socialKeys = footerSocialKeysOf(contacts.socialLinks, contacts.whatsapp);
+  const shown = resolveFooterContacts({ ...contacts, socialKeys, theme });
+  const rows: Array<{ flag: string; label: string; on: boolean }> = [];
+  if (contacts.email.trim())
+    rows.push({ flag: FOOTER_CONTACT_FLAGS[0], label: t('chromeContactEmail'), on: shown.email });
+  if (contacts.phone.trim())
+    rows.push({ flag: FOOTER_CONTACT_FLAGS[1], label: t('chromeContactPhone'), on: shown.phone });
+  // The labelled line shows only for a number WhatsApp can open.
+  if (contacts.whatsapp.trim())
+    rows.push({
+      flag: FOOTER_CONTACT_FLAGS[2],
+      label: t('chromeContactWhatsapp'),
+      on: shown.whatsappLine,
+    });
+  for (const k of socialKeys)
+    rows.push({
+      flag: footerIconFlag(k),
+      label: t('chromeContactIcon', { name: t(`chromeSocial_${k}`) }),
+      on: shown.icons.includes(k),
+    });
+  if (rows.length === 0) return null;
+  return (
+    <fieldset
+      className="space-y-2"
+      data-testid="footer-contacts"
+      data-setting-id="builder.footer-contacts"
+    >
+      <legend className="text-sm font-semibold text-foreground">{t('chromeContactsTitle')}</legend>
+      <p className="text-sm text-muted-foreground">{t('chromeContactsHint')}</p>
+      {rows.map(r => (
+        <label
+          key={r.flag}
+          className="flex min-h-11 items-center justify-between gap-2 text-sm"
+          data-testid={`footer-contact-${r.flag}`}
+        >
+          <span>{r.label}</span>
+          <Toggle checked={r.on} onChange={on => onTheme({ [r.flag]: on })} label={r.label} />
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+export function ChromeContentPanel({
+  storeId,
+  kind,
+  chrome,
+  liveVersion,
+  onChange,
+  theme,
+  onTheme,
+}: Props) {
   const t = useT('builder.settings');
   const locale = useLocale();
   const [live, setLive] = useState<Settings | null>(null);
+  const [liveLogos, setLiveLogos] = useState({ logo: '', logoAr: '' });
+  const [contacts, setContacts] = useState<StoreContacts>({
+    email: '',
+    phone: '',
+    whatsapp: '',
+    socialLinks: {},
+  });
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setLive(null);
     setFailed(false);
-    void apiGet<{ store: { settings?: Settings } }>(`/api/v1/stores/${storeId}`).then(r => {
+    void apiGet<{
+      store: {
+        settings?: Settings;
+        logo?: string | null;
+        logoAr?: string | null;
+        email?: string | null;
+        phone?: string | null;
+        whatsapp?: string | null;
+        socialLinks?: Record<string, string | undefined> | null;
+      };
+    }>(`/api/v1/stores/${storeId}`).then(r => {
       if (cancelled) return;
       if (r.error || !r.data) setFailed(true);
-      else setLive(obj(r.data.store?.settings));
+      else {
+        setLiveLogos({ logo: r.data.store?.logo ?? '', logoAr: r.data.store?.logoAr ?? '' });
+        setContacts({
+          email: r.data.store?.email ?? '',
+          phone: r.data.store?.phone ?? '',
+          whatsapp: r.data.store?.whatsapp ?? '',
+          socialLinks: r.data.store?.socialLinks ?? {},
+        });
+        setLive(obj(r.data.store?.settings));
+      }
     });
     return () => {
       cancelled = true;
@@ -292,6 +455,25 @@ export function ChromeContentPanel({ storeId, kind, chrome, liveVersion, onChang
 
       {kind === 'header' && (
         <>
+          <div className="space-y-2" data-testid="chrome-logo">
+            <p className="text-sm font-semibold text-foreground">{t('chromeLogoTitle')}</p>
+            <LogoPicker
+              key={`logo-${liveVersion}`}
+              storeId={storeId}
+              title={t('chromeLogoEn')}
+              testId="chrome-logo-en"
+              value={current?.logo || liveLogos.logo}
+              onPick={url => onChange({ logo: url })}
+            />
+            <LogoPicker
+              key={`logoAr-${liveVersion}`}
+              storeId={storeId}
+              title={t('chromeLogoAr')}
+              testId="chrome-logo-ar"
+              value={current?.logoAr || liveLogos.logoAr}
+              onPick={url => onChange({ logoAr: url })}
+            />
+          </div>
           <LinkList
             key={`nav-${liveVersion}`}
             title={t('chromeMenuTitle')}
@@ -310,6 +492,7 @@ export function ChromeContentPanel({ storeId, kind, chrome, liveVersion, onChang
               <Toggle
                 checked={current?.utilityBar?.enabled ?? liveUtility.enabled !== false}
                 onChange={on => utility({ enabled: on })}
+                label={t('chromeUtilityEnabled')}
               />
             </label>
             <LinkList
@@ -351,8 +534,12 @@ export function ChromeContentPanel({ storeId, kind, chrome, liveVersion, onChang
                 current?.footerLinks?.newsletterEnabled ?? liveFooter.newsletterEnabled !== false
               }
               onChange={on => footer({ newsletterEnabled: on })}
+              label={t('chromeNewsletter')}
             />
           </label>
+          {onTheme && (
+            <FooterContactSwitches contacts={contacts} theme={theme ?? {}} onTheme={onTheme} />
+          )}
         </>
       )}
     </div>

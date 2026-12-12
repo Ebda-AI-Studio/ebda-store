@@ -33,7 +33,12 @@ vi.mock('@/i18n/useT', () => {
   return { useT };
 });
 
+import { EMAIL_CONFIRM_LINK_TIME } from '@ebda/shared';
 import SignupPage from './page';
+
+// What the page promises is computed from the constant, never typed here.
+const PROMISED = JSON.stringify(EMAIL_CONFIRM_LINK_TIME).slice(1, -1);
+import ar from '../../i18n/messages/ar.json';
 
 beforeEach(() => {
   apiGet.mockResolvedValue({ data: { token: 'tok-1' }, error: null });
@@ -83,16 +88,17 @@ describe('signup page', () => {
         'https://ebda.app/en/legal/',
       ])
     );
-    expect(screen.getByText('Terms of service')).toBeTruthy();
-    expect(screen.getByText('Legal notice')).toBeTruthy();
+    expect(screen.getByText('onboarding.signup.legal.docs.terms')).toBeTruthy();
+    expect(screen.getByText('onboarding.signup.legal.docs.legal')).toBeTruthy();
   });
 
-  it('links the Arabic documents with their Arabic titles in the ar locale', () => {
+  it('links the Arabic documents with their short labels in the ar locale', () => {
     localeRef.value = 'ar';
     render(<SignupPage />);
-    const links = screen
-      .getAllByRole('link')
-      .filter(a => LEGAL_PATHS.test(a.getAttribute('href') ?? ''));
+    // Only the consent row's five documents (the footer row also links Terms and Privacy).
+    const links = Array.from(
+      screen.getByRole('checkbox').closest('label')!.querySelectorAll('a')
+    ).filter(a => LEGAL_PATHS.test(a.getAttribute('href') ?? ''));
     expect(links.map(a => a.getAttribute('href'))).toEqual([
       'https://ebda.app/terms/',
       'https://ebda.app/privacy/',
@@ -100,11 +106,22 @@ describe('signup page', () => {
       'https://ebda.app/acceptable-use/',
       'https://ebda.app/legal/',
     ]);
-    expect(links.map(a => a.textContent)).toEqual([
+    // useT is mocked (keys); the Arabic strings themselves are pinned against ar.json (brief B1.6, glossary order).
+    const labelKeys = links.map(a =>
+      (a.textContent ?? '').replace(/\s*onboarding\.signup\.legal\.newTab$/, '').trim()
+    );
+    expect(labelKeys).toEqual([
+      'onboarding.signup.legal.docs.terms',
+      'onboarding.signup.legal.docs.privacy',
+      'onboarding.signup.legal.docs.merchant',
+      'onboarding.signup.legal.docs.acceptableUse',
+      'onboarding.signup.legal.docs.legal',
+    ]);
+    expect(Object.values(ar.onboarding.signup.legal.docs)).toEqual([
       'شروط الخدمة',
-      'سياسة الخصوصية',
+      'الخصوصية',
       'اتفاقية التاجر',
-      'سياسة الاستخدام المقبول',
+      'الاستخدام المقبول',
       'الإشعار القانوني',
     ]);
   });
@@ -122,7 +139,15 @@ describe('signup page', () => {
     fill({ name: 'Mona', email: 'nope', phone: '123', password: 'weak' });
     submit();
     expect(await screen.findByText('onboarding.signup.errors.emailInvalid')).toBeTruthy();
-    expect(screen.getByText('onboarding.signup.errors.passwordWeak')).toBeTruthy();
+    // The weak password is shown by the live rows (UIUX B1.5), not by a sentence: unmet rows turn failed after submit.
+    expect(
+      document
+        .querySelector('#signup-password-rules [data-rule="length"]')
+        ?.getAttribute('data-state')
+    ).toBe('failed');
+    expect(screen.getByLabelText('onboarding.signup.password').getAttribute('aria-invalid')).toBe(
+      'true'
+    );
     expect(screen.getByText('onboarding.signup.errors.phoneInvalid')).toBeTruthy();
     expect(apiPost).not.toHaveBeenCalled();
   });
@@ -139,7 +164,7 @@ describe('signup page', () => {
     });
     submit();
     expect(
-      await screen.findByText('onboarding.signup.sent.body:{"email":"mona@x.com"}')
+      await screen.findByText(`onboarding.signup.sent.body:{"email":"mona@x.com",${PROMISED}}`)
     ).toBeTruthy();
     // Required phone is sent, name is trimmed.
     expect(apiPost).toHaveBeenCalledWith('/api/v1/auth/merchant/signup', {
@@ -238,6 +263,17 @@ it('reports a failed resend without a success message', async () => {
   expect(screen.queryByText('onboarding.signup.sent.resent')).toBeNull();
 });
 
+it('the "check your email" step names the password and the spam folder, and confirms a resend', async () => {
+  apiPost.mockResolvedValue({ data: { emailVerificationSent: true }, error: null });
+  render(<SignupPage />);
+  fill({ name: 'Mona', email: 'mona@x.com', phone: '01012345678', password: 'Str0ng!Passw0rd' });
+  submit();
+  expect(await screen.findByText('onboarding.signup.sent.password')).toBeTruthy();
+  expect(screen.getByText('onboarding.signup.sent.spam')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'onboarding.signup.sent.resend' }));
+  expect(await screen.findByText(`onboarding.signup.sent.resent:{${PROMISED}}`)).toBeTruthy();
+});
+
 describe('signup plan hand-off from the marketing site', () => {
   const store = new Map<string, string>();
   beforeEach(() => {
@@ -284,5 +320,37 @@ describe('signup plan hand-off from the marketing site', () => {
     await act(async () => {});
     expect(screen.queryByTestId('selected-plan')).toBeNull();
     expect(window.localStorage.getItem('ebda.signup.plan')).toBeNull();
+  });
+});
+
+describe('signup consent row + honeypot (UIUX B1.6)', () => {
+  it('the whole row is one 44px label; unticked on submit shows the error under it and marks the box invalid', async () => {
+    render(<SignupPage />);
+    const box = screen.getByRole('checkbox');
+    const label = box.closest('label')!;
+    expect(label.className).toContain('min-h-11');
+    expect(label.getAttribute('for')).toBe('signup-legal');
+    fill({ name: 'Mona', email: 'mona@x.com', phone: '01012345678', password: 'Str0ng!Passw0rd' });
+    submit({ agree: false });
+    const err = await screen.findByText('onboarding.signup.errors.legalRequired');
+    expect(err.getAttribute('role')).toBe('alert');
+    expect(box.getAttribute('aria-invalid')).toBe('true');
+    expect(box.getAttribute('aria-describedby')).toBe(err.id);
+    expect(label.nextElementSibling).toBe(err);
+  });
+
+  it('the honeypot is not exposed to assistive tech (wrapper and input aria-hidden, not focusable)', () => {
+    render(<SignupPage />);
+    const trap = document.getElementById('signup-company-site')!;
+    expect(trap.getAttribute('aria-hidden')).toBe('true');
+    expect(trap.getAttribute('tabindex')).toBe('-1');
+    expect(trap.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'onboarding.signup.companyWebsite' })).toBeNull();
+  });
+
+  it('uses the AuthShell with the three sign-up steps in the night panel', () => {
+    render(<SignupPage />);
+    expect(document.querySelector('[data-testid="auth-shell"]')).not.toBeNull();
+    expect(document.querySelectorAll('[data-testid="nile-side-panel"] li')).toHaveLength(3);
   });
 });

@@ -102,7 +102,7 @@ vi.mock('@api/services/pages.service', () => ({ PagesService: { list: m.pages } 
 
 import { ToolForbidden, effectivePolicy } from '@ebda/shared/smart-layer';
 import { checkAdapterContract, type SmartLayerAdapter } from '@ebda/shared/smart-layer';
-import { storeRegistry } from '@api/smart-layer/registry';
+import { loadStoreRegistry, storeRegistry } from '@api/smart-layer/registry';
 import { storefrontTools } from '@api/smart-layer/tools/storefront.tools';
 import { applyOf, ctxOf, previewOf, toolNamed } from './helpers/assistant-tool-harness';
 import { applyThenUndo } from './helpers/undo-roundtrip';
@@ -123,7 +123,8 @@ beforeEach(() => {
 });
 
 describe('registry shape', () => {
-  it('agrees with the capability registry (policy and undo never looser, capabilities live)', () => {
+  it('agrees with the capability registry (policy and undo never looser, capabilities live)', async () => {
+    await loadStoreRegistry();
     const problems = checkAdapterContract({
       registry: () => storeRegistry(),
       tools: () => tools,
@@ -431,7 +432,7 @@ describe('branches', () => {
     m.loc.update.mockResolvedValue({ id: 'l1' });
     const args = { locationId: 'l1', hours: '10-6' };
     const { draft } = await applyOf(t, args);
-    expect(draft.rows[0]).toMatchObject({ before: '9-5', after: '10-6' });
+    expect(draft.rows[1]).toMatchObject({ before: '9-5', after: '10-6' });
     expect(m.loc.update).toHaveBeenCalledWith('s1', 'l1', { hours: '10-6' });
     expect(t.inverse!(ctxOf(), args as never, draft, { ok: true, etagAfter: 'x' })).toEqual({
       tool: 'location_update',
@@ -446,7 +447,7 @@ describe('branches', () => {
     expect(t.deletes).toBe(true);
     expect(t.inverse).toBeUndefined();
     const d = await previewOf(t, { locationId: 'l1' });
-    expect(d.rows[0]!.before).toContain('Maadi');
+    expect(d.rows[1]!.before).toContain('Maadi');
     expect(effectivePolicy(t, d, { cap: cap('preview', 'reversible') }).reasons).toEqual(
       expect.arrayContaining(['delete', 'irreversible'])
     );

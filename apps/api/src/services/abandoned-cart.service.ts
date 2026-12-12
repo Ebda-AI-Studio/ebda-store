@@ -137,18 +137,12 @@ async function primeAllMarkers(ids: readonly string[]): Promise<void> {
 async function storeIdsWithFeature(feature: 'abandoned_cart'): Promise<string[]> {
   // A store that is not `active` (suspended / inactive) gets no recovery message (Ruling SUSPEND-OUT-1).
   const stores = await storeDirectory(s => isStoreOperational(s.status));
-  const out: string[] = [];
-  const CHUNK = 20;
-  for (let i = 0; i < stores.length; i += CHUNK) {
-    const part = stores.slice(i, i + CHUNK);
-    const flags = await Promise.all(
-      part.map(st => featureService.isFeatureEnabled(st.id, feature).catch(() => false))
-    );
-    part.forEach((st, j) => {
-      if (flags[j]) out.push(st.id);
-    });
-  }
-  return out;
+  // Selection only: one batched entitlement prefetch for the run (no `store_features` / `store_subscriptions` read per store).
+  // `processReminders` re-reads the entitlement live (once per store) just before it sends.
+  return featureService.selectEnabled(
+    stores.map(st => st.id),
+    feature
+  );
 }
 
 // ==========================================
@@ -460,8 +454,23 @@ class AbandonedCartService {
       '[AbandonedCart] Processing due reminders'
     );
 
+    // Entitlements are NEVER-stale: a store downgraded after detection must not get a reminder. One live read per store, only
+    // for stores that have a reminder due now.
+    const stillEntitled = new Map<string, Promise<boolean>>();
     for (const abandonedCart of pending) {
       try {
+        let entitled = stillEntitled.get(abandonedCart.storeId);
+        if (!entitled) {
+          entitled = featureService.isFeatureEnabled(abandonedCart.storeId, 'abandoned_cart');
+          stillEntitled.set(abandonedCart.storeId, entitled);
+        }
+        if (!(await entitled)) {
+          logger.info(
+            { correlationId, storeId: abandonedCart.storeId },
+            '[AbandonedCart] abandoned_cart no longer entitled, reminder skipped'
+          );
+          continue;
+        }
         // Only carts still in the reminder sequence get their next step.
         if (
           abandonedCart.status === 'pending' ||
@@ -534,16 +543,16 @@ class AbandonedCartService {
     const customerName = abandonedCart.customer
       ? `${abandonedCart.customer.firstName} ${abandonedCart.customer.lastName}`.trim()
       : 'Customer';
-    const cartTotalFormatted = (abandonedCart.cartTotal / 1000).toFixed(3); // piastres → EGP
 
     const notificationData: NotificationData = {
       customerName,
       customerPhone: abandonedCart.customerPhone ?? undefined,
+      customerId: abandonedCart.customerId ?? undefined,
       orderNumber: abandonedCart.id, // no order number at abandonment stage; use record ID
       storeId,
       storeName: abandonedCart.store?.name ?? '',
       cartUrl,
-      cartTotal: cartTotalFormatted,
+      cartTotal: { minor: abandonedCart.cartTotal },
       cartItemCount: abandonedCart.cartItemCount,
       couponCode: couponCode ?? undefined,
     };

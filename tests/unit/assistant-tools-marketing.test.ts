@@ -16,6 +16,10 @@ const m = vi.hoisted(() => ({
   rec: { getRelations: vi.fn(), setProductRelations: vi.fn() },
   cart: { getConfig: vi.fn(), upsertConfig: vi.fn() },
 }));
+vi.mock(
+  '../../apps/api/src/smart-layer/identity-reads',
+  () => import('../helpers/assistant-identity-reads')
+);
 vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
@@ -27,6 +31,10 @@ vi.mock('@api/services/feature.service', () => ({
 vi.mock('@api/lib/store-scoped-read', () => ({
   runInStoreTenantContext: async (_s: string, fn: () => unknown) => fn(),
   readInStoreContext: async (_s: string, fn: () => unknown) => fn(),
+}));
+// the product reader of the card (it names every product of a change)
+vi.mock('@api/smart-layer/product-lookup', () => ({
+  productById: async (_s: string, id: string) => ({ id, name: `Product ${id}`, variants: [] }),
 }));
 vi.mock('@api/services/coupon.service', () => ({ CouponService: m.coupon }));
 vi.mock('@api/lib/repo-factory', () => ({ storeDb: m.storeDb }));
@@ -149,7 +157,7 @@ describe('coupon_toggle', () => {
     const t = T('coupon_toggle');
     const args = { couponId: 'c-1', active: false };
     const { draft, applied } = await applyOf(t, args);
-    expect(draft.rows[0]).toMatchObject({ before: true, after: false });
+    expect(draft.rows[1]).toMatchObject({ before: true, after: false });
     expect(draft.changesPrice).toBe(true);
     expect(m.coupon.toggleActive).toHaveBeenCalledWith('s1', 'c-1');
     expect(t.inverse!(ctxOf(), args as never, draft, applied)).toEqual({
@@ -183,7 +191,11 @@ describe('coupon_update', () => {
   const args = { couponId: 'c-1', value: 25, maxDiscountEgp: 50 };
   it('shows before/after rows for exactly the touched fields and a price flag', async () => {
     const d = await previewOf(T('coupon_update'), args);
-    expect(d.rows.map(r => r.label.en).sort()).toEqual(['Discount value', 'Maximum discount']);
+    expect(d.rows.map(r => r.label.en).sort()).toEqual([
+      'Coupon',
+      'Discount value',
+      'Maximum discount',
+    ]);
     expect(d.changesPrice).toBe(true);
     expect(d.payload).toMatchObject({ restore: { value: 10, maxDiscountEgp: null } });
   });

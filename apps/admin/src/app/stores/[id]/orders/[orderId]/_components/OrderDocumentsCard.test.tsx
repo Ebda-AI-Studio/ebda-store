@@ -5,10 +5,11 @@ import { cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
 const api = vi.hoisted(() => ({ apiGet: vi.fn() }));
+const lang = vi.hoisted(() => ({ v: 'en' }));
 
 vi.mock('next-intl', () => {
   const t = Object.assign((key: string) => key, { has: () => true });
-  return { useTranslations: () => t, useLocale: () => 'en' };
+  return { useTranslations: () => t, useLocale: () => lang.v };
 });
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => (
@@ -47,6 +48,15 @@ const row = (over: Record<string, unknown>) => ({
 });
 
 describe('OrderDocumentsCard', () => {
+  it('writes the currency in Arabic letters on the Arabic page', async () => {
+    lang.v = 'ar';
+    api.apiGet.mockResolvedValue({ data: { documents: [row({})] } });
+    render(<OrderDocumentsCard storeId="s1" orderId="o1" />);
+    expect(await screen.findByText('100.00 ج.م')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('EGP');
+    lang.v = 'en';
+  });
+
   it('lists number, type, status and total with a link to the viewer', async () => {
     api.apiGet.mockResolvedValue({
       data: {

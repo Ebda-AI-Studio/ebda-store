@@ -1,0 +1,37 @@
+{
+  "id": "shipping.rates-read",
+  "status": "live",
+  "area": "shipping",
+  "version": 1,
+  "versionDate": "2026-12-01",
+  "titleAr": "اسعار الشحن الحالية",
+  "titleEn": "Current delivery rates: fee per governorate/area and free-shipping thresholds",
+  "screens": ["/stores/[id]/shipping"],
+  "api": [],
+  "mcpTool": null,
+  "planGate": null,
+  "roles": ["owner", "super_admin"],
+  "policy": "free",
+  "undo": {
+    "class": "none",
+    "note": "n/a"
+  },
+  "helpArticle": "shipping",
+  "questions": {
+    "ar": [
+      "سعر الشحن كام؟",
+      "رسوم التوصيل للقاهرة كام؟",
+      "ايه اسعار الشحن عندي؟",
+      "إزاي أغيّر سعر الشحن؟"
+    ],
+    "en": ["What are my delivery rates?", "How much is shipping to Cairo?"]
+  },
+  "steps": ["Shipping page: the area rates table lists every governorate/area with its fee."],
+  "edgeCases": [
+    "Store with no area rates: say so and send the merchant to the shipping page to add them",
+    "Fee 0 vs free-shipping threshold: report both",
+    "Rates are read-only here; changing one is shipping.zones-rates (preview + confirm)",
+    "Team member lacking the permission gets 403: assistant states who can do it (store owner) instead of retrying"
+  ],
+  "gaps": []
+}

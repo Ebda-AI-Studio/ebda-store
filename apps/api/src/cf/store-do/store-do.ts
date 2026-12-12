@@ -23,6 +23,7 @@
  * and lock paths are not here (PR D2).
  */
 import { DurableObject } from 'cloudflare:workers';
+import { wipeClosedStoreStorage } from './closed-store-wipe';
 import { publishIndexHealth } from './index-health';
 import { handleStoreAdmin } from '../../../../../packages/cf-migrate/src/store-admin.mjs';
 import {
@@ -42,6 +43,7 @@ import {
   type MoneyAnswer,
   applyStoreSettings,
   patchStoreSettings,
+  casStoreFields,
   bootstrapStoreRows,
   readStoreRecord,
   encodeRpc,
@@ -84,6 +86,7 @@ import * as repo from './repo';
 import { StoreError } from './repo';
 import { runMigrations, SCHEMA_VERSION } from './migrations';
 import { exportOrder, storeTables } from './tables';
+import { exportFiscalPage, type FiscalSection } from './fiscal-export';
 import {
   countCustomerRows,
   eraseCustomerRows,
@@ -591,7 +594,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     }
     if (
       isStoreClosed(this.sync) &&
-      !/^(userState|getProfile|exportCustomer|exportRowsPage|counts|isLive)$/.test(op)
+      !/^(userState|getProfile|exportCustomer|exportRowsPage|counts|isLive|origin)$/.test(op)
     )
       return { ok: false, code: 'STORE_CLOSED', status: 410, message: 'store is closed' };
     return answerAuthOp(this.sync, op, argsJson);
@@ -664,6 +667,32 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
       if (e instanceof StoreMismatch) return { ok: false, code: 'STORE_MISMATCH', status: 403 };
       const err = e as { code?: string };
       return { ok: false, code: err.code ?? 'SETTINGS_REFUSED', status: 409 };
+    }
+  }
+
+  /**
+   * Compare-and-set of Store fields (issue #620): writes each field only while it still holds the expected value, in one synchronous
+   * transaction. Input is an RPC JSON string `{ expect, set }`.
+   */
+  async casStoreFields(
+    storeId: string,
+    inputJson: string
+  ): Promise<Result<{ written: string[]; stale: string[]; directoryOnly: string[] }>> {
+    try {
+      this.bind(storeId);
+      if (isStoreClosed(this.sync)) return { ok: false, code: 'STORE_CLOSED', status: 410 };
+      const meta = (await import('@ebda-src/prisma-meta')).default as unknown as Meta;
+      const input = decodeRpc<{ expect: Record<string, unknown>; set: Record<string, unknown> }>(
+        inputJson
+      );
+      return {
+        ok: true,
+        data: casStoreFields(doSqlRunner(this.ctx.storage), meta, storeId, input),
+      };
+    } catch (e) {
+      if (e instanceof StoreMismatch) return { ok: false, code: 'STORE_MISMATCH', status: 403 };
+      const err = e as { code?: string };
+      return { ok: false, code: err.code ?? 'CAS_REFUSED', status: 409 };
     }
   }
 
@@ -1080,6 +1109,22 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     return moneyInFlightOnDo(this.sync) as unknown as Record<string, number>;
   }
 
+  /**
+   * READ-ONLY page of this store's fiscal records for the platform fiscal archive (Ruling FISCAL-ARCHIVE-1). Allowed on a CLOSED
+   * store (a deletion exports AFTER the close, so the export cannot miss a late sale). Never writes; PII minimised (see fiscal-export.ts).
+   */
+  fiscalExportPage(
+    storeId: string,
+    section: FiscalSection,
+    after: string | null,
+    limit: number
+  ): Result<{ rows: Record<string, unknown>[]; next: string | null }> {
+    return run(() => {
+      this.bind(storeId);
+      return exportFiscalPage(this.ctx.storage.sql, section, after, limit);
+    });
+  }
+
   /** Merchant: wipe the whole DO (rows, alarm). Customer: delete/scrub the registry rows that match. */
   async eraseSubject(s: Subject): Promise<{
     erased: Record<string, number>;
@@ -1112,6 +1157,89 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
       },
       s.requestId
     );
+  }
+
+  /** True when the Durable Object holds no store at all (wiped): no profile row and no fiscal row; a missing table counts as empty. */
+  private storageIsEmpty(storeId: string): boolean {
+    try {
+      const sqlx = this.ctx.storage.sql;
+      const profile = Number(
+        sqlx.exec('SELECT count(*) AS n FROM store_profile').toArray()[0]?.n ?? 0
+      );
+      const fiscalRows = Number(
+        sqlx
+          .exec('SELECT count(*) AS n FROM fiscal_documents WHERE store_id = ?', storeId)
+          .toArray()[0]?.n ?? 0
+      );
+      return profile === 0 && fiscalRows === 0;
+    } catch {
+      return true;
+    }
+  }
+
+  /**
+   * NZ-D15B (read only): the fiscal records of a CLOSED store, paged by serial, for the verified archive export of the closed-store
+   * purge. Refuses a store that is not closed (an open store is never exported or wiped through here).
+   */
+  closedFiscalPage(
+    storeId: string,
+    afterSerial: number,
+    limit: number
+  ): Result<{ rows: Array<Record<string, unknown>>; count: number; lastIssuedAt: number | null }> {
+    return run(() => {
+      this.bind(storeId);
+      if (!isStoreClosed(this.sync)) throw new StoreError('STORE_NOT_CLOSED' as never, 409);
+      const sqlx = this.ctx.storage.sql;
+      const rows = sqlx
+        .exec(
+          'SELECT * FROM fiscal_documents WHERE store_id = ? AND serial > ? ORDER BY serial LIMIT ?',
+          storeId,
+          Number(afterSerial) || 0,
+          Math.min(Math.max(Number(limit) || 1, 1), 500)
+        )
+        .toArray();
+      const agg = sqlx
+        .exec(
+          'SELECT count(*) AS n, max(issued_at) AS last FROM fiscal_documents WHERE store_id = ?',
+          storeId
+        )
+        .toArray()[0];
+      return {
+        rows,
+        count: Number(agg?.n ?? 0),
+        lastIssuedAt: agg?.last == null ? null : Number(agg.last),
+      };
+    });
+  }
+
+  /**
+   * NZ-D15B: PHYSICAL wipe of a closed store, the only one in the code base (Ruling NZ-D15B, plan N-24). Refuses unless the store is
+   * closed AND its fiscal row count still equals the count of the export the caller verified (a store that changed since is stale:
+   * refuse, the next run exports again). IRREVERSIBLE: callers gate it behind the dry-run period and the live flag.
+   */
+  async purgeClosedStore(
+    storeId: string,
+    expect: { fiscalDocuments: number; resume?: boolean }
+  ): Promise<Result<{ wiped: true; alreadyEmpty?: true }>> {
+    // A crash after the wipe started: the storage is already empty (no store profile, no fiscal row), and only a caller that
+    // wrote `wipeStartedAt` may say `resume`. An open store always has a profile, so it can never pass as "already wiped".
+    if (expect.resume && this.storageIsEmpty(storeId))
+      return { ok: true, data: { wiped: true, alreadyEmpty: true } };
+    const checked = run(() => {
+      this.bind(storeId);
+      if (!isStoreClosed(this.sync)) throw new StoreError('STORE_NOT_CLOSED' as never, 409);
+      const n = Number(
+        this.ctx.storage.sql
+          .exec('SELECT count(*) AS n FROM fiscal_documents WHERE store_id = ?', storeId)
+          .toArray()[0]?.n ?? 0
+      );
+      if (n !== Number(expect.fiscalDocuments))
+        throw new StoreError('PURGE_EXPORT_STALE' as never, 409);
+      return true;
+    });
+    if (!checked.ok) return checked;
+    await wipeClosedStoreStorage(this.ctx.storage);
+    return { ok: true, data: { wiped: true } };
   }
 
   /** PITR bookmark for "now" (SQLite-backed DOs, 30 days). Returned so the drill can record availability. */

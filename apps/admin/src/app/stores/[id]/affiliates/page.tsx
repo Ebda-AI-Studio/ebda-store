@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import { useToast } from '@ebda/ui';
@@ -24,6 +25,7 @@ import { useLatestRequest } from '../../../../hooks/useLatestRequest';
 
 import { roundToMinor, REGION } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
+import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 type TabKey = 'affiliates' | 'config';
 
 // Narrow type for tolerant unwrapping of legacy `{ data: { ... } }` responses.
@@ -50,6 +52,7 @@ export default function AffiliatesPage() {
   const storeId = params?.id as string;
   const { success: toastSuccess, error: showError } = useToast();
   const tPage = useT('affiliates.page');
+  const tCloseLabel = useT('common');
   const tTabs = useT('affiliates.tabs');
   const tToasts = useT('affiliates.toasts');
 
@@ -87,6 +90,22 @@ export default function AffiliatesPage() {
   const [inviteTiktok, setInviteTiktok] = useState('');
   const [inviteNotes, setInviteNotes] = useState('');
   const [inviting, setInviting] = useState(false);
+  useInlineFormGuard(showInviteModal, {
+    inviteName,
+    inviteEmail,
+    invitePhone,
+    inviteInstagram,
+    inviteTiktok,
+    inviteNotes,
+  });
+  useInlineFormGuard(
+    showPayoutModal,
+    { payoutAmount, payoutMethod, payoutNotes },
+    payoutAffiliate?.id ?? null
+  );
+  // The Configuration tab edits `config` in place (rate 10 -> 12): once loaded, any difference from the loaded
+  // values is unsaved and must survive a sidebar click / tab close only after a confirm.
+  const { markClean: markConfigClean } = useInlineFormGuard(!loading, config, storeId);
   const inviteNameRef = useRef<HTMLInputElement>(null);
 
   // ---- Data Fetching ----
@@ -143,6 +162,7 @@ export default function AffiliatesPage() {
     try {
       const { error } = await apiPut(`/api/v1/stores/${storeId}/affiliates/config`, config);
       if (!error) {
+        markConfigClean();
         toastSuccess(tToasts('configSaved.title'), tToasts('configSaved.message'));
       } else {
         showError(tToasts('error.title'), tToasts('configError.message'));
@@ -354,6 +374,7 @@ export default function AffiliatesPage() {
               onPageChange={setPage}
               onStatusAction={handleStatusAction}
               onOpenPayout={openPayoutModal}
+              onInvite={openInviteModal}
             />
           )}
 
@@ -385,7 +406,7 @@ export default function AffiliatesPage() {
 
       {showInviteModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-xl bg-background shadow-xl border border-border">
+          <div className="w-full max-w-lg rounded-md bg-background shadow-xl border border-border">
             <div className="flex items-center justify-between px-6 py-4 border-b border-border">
               <div>
                 <h2 className="text-lg font-semibold">{tPage('inviteTitle')}</h2>
@@ -394,6 +415,7 @@ export default function AffiliatesPage() {
               <button
                 type="button"
                 onClick={closeInviteModal}
+                aria-label={tCloseLabel('close')}
                 className="text-muted-foreground hover:text-foreground"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -421,7 +443,7 @@ export default function AffiliatesPage() {
                     required
                     maxLength={100}
                     placeholder={tPage('inviteNamePlaceholder')}
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                    className={FIELD_CLASSES}
                   />
                 </div>
 
@@ -435,7 +457,7 @@ export default function AffiliatesPage() {
                     onChange={e => setInviteEmail(e.target.value)}
                     required
                     placeholder={tPage('inviteEmailPlaceholder')}
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                    className={FIELD_CLASSES}
                   />
                 </div>
 
@@ -445,11 +467,13 @@ export default function AffiliatesPage() {
                   </label>
                   <input
                     type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
                     value={invitePhone}
                     onChange={e => setInvitePhone(e.target.value)}
                     maxLength={30}
                     placeholder={REGION.phone.placeholderIntl}
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                    className={FIELD_CLASSES}
                   />
                 </div>
 
@@ -463,7 +487,7 @@ export default function AffiliatesPage() {
                     onChange={e => setInviteInstagram(e.target.value)}
                     maxLength={100}
                     placeholder="@username"
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                    className={FIELD_CLASSES}
                   />
                 </div>
 
@@ -477,7 +501,7 @@ export default function AffiliatesPage() {
                     onChange={e => setInviteTiktok(e.target.value)}
                     maxLength={100}
                     placeholder="@username"
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                    className={FIELD_CLASSES}
                   />
                 </div>
 
@@ -491,7 +515,7 @@ export default function AffiliatesPage() {
                     maxLength={1000}
                     rows={3}
                     placeholder={tPage('inviteNotesPlaceholder')}
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 resize-none"
+                    className={`${TEXTAREA_CLASSES} resize-none`}
                   />
                 </div>
               </div>

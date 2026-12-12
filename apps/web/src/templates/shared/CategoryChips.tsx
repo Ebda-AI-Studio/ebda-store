@@ -19,7 +19,7 @@ export function CategoryChips({
   if (!categories || categories.length === 0) return null;
   return (
     <nav aria-label={isRtl ? 'الأقسام' : 'Categories'} data-section="category-chips">
-      <ul className="mx-auto flex max-w-7xl snap-x gap-2 overflow-x-auto px-4 py-4 sm:px-6 lg:px-8 [scrollbar-width:none]">
+      <ul className="mx-auto flex max-w-7xl snap-x scroll-px-4 sm:scroll-px-6 lg:scroll-px-8 gap-2 overflow-x-auto px-4 py-4 sm:px-6 lg:px-8 [scrollbar-width:none]">
         {categories.map(c => (
           <li key={c.id} className="shrink-0 snap-start">
             <Link
