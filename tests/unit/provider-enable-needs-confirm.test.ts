@@ -367,13 +367,12 @@ describe('a super-admin enable leaves its activation ledger row (the #782 overri
     // the request never turned this provider on, so a failed ledger write must not switch it off
     expect(mockPrisma.paymentConfig.update).not.toHaveBeenCalled();
   });
-  it('the carrier PUT override is wired to the ledger, and `activate` (mode switch) cannot turn a carrier on', () => {
+  it('`activate` (mode switch) cannot turn a carrier on', () => {
+    // The ledger row itself is behaviour, not text: carrier-put-enable-transition.test.ts proves it on the route with a
+    // super_admin override and with a re-send for a carrier that is already on. What is left here is the mode switch.
     const route = readFileSync(
       join(__dirname, '../../apps/api/src/routes/shipping-carrier.routes.ts'),
       'utf8'
-    );
-    expect(route).toMatch(
-      /if \(\s+body\.enabled === true &&\s+result\.config\.enabled &&\s+adminEnableNeedsLedger\(req\.user\?\.role, carrier\)/
     );
     // `activate` only picks the ACTIVE mode. The row's enabled flag is
     // `input.enabled ?? (existing.enabled && !mustDisable)`, so a mode switch can keep or clear it, never set it.
