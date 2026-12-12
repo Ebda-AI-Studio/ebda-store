@@ -11,7 +11,7 @@
  *   MA-3 period rule: make `manualPeriodFor` always start at `now` -> "early payer" and
  *        "trial payer" go red.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
@@ -35,6 +35,11 @@ import {
 import { sniffImage } from '@api/lib/upload-sniff';
 import { manualPeriodFor } from '@api/services/billing/account.service';
 import { ordersOpenFor } from '@api/services/plan-limit.service';
+
+// The read now runs assertAiQuota (the merchant's AI switch, the plan gate and the store's cap) before anything else, on a
+// cache hit as much as on a miss. These cases inject a recorded model call and use a non-UUID store id, so the real quota
+// check would reach the tenant context and reject it: what is under test here is the read, not the gate.
+vi.mock('@api/lib/ai-quota', () => ({ assertAiQuota: vi.fn().mockResolvedValue(undefined) }));
 
 const FIX = path.resolve(__dirname, '../fixtures/instapay');
 const recorded = (name: string) =>
