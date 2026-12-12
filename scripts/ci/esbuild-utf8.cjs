@@ -32,6 +32,30 @@ function fail(why) {
   );
 }
 
+function withUtf8(fn) {
+  return function (options, ...rest) {
+    const next =
+      options && typeof options === 'object' && options.charset === undefined
+        ? { ...options, charset: 'utf8' }
+        : options;
+    return fn.call(this, next, ...rest);
+  };
+}
+
+function wrapObject(esbuild) {
+  const out = {};
+  for (const key of Object.keys(esbuild)) {
+    if (key === 'default') continue;
+    const value = esbuild[key];
+    out[key] = FN_SET.has(key) && typeof value === 'function' ? withUtf8(value) : value;
+  }
+  // `default` (when an interop layer added one) is esbuild again: wrap it the same way, so `esbuild.default.build` is covered too.
+  if (esbuild.default && typeof esbuild.default === 'object')
+    out.default = esbuild.default === esbuild ? out : wrapObject(esbuild.default);
+  else if ('default' in esbuild) out.default = esbuild.default;
+  return out;
+}
+
 function patch(esbuild, request) {
   if (cache.has(esbuild)) return cache.get(esbuild);
   for (const k of FNS)
@@ -42,20 +66,10 @@ function patch(esbuild, request) {
   // Behaviour probe: the option must still do what we rely on (cheap, once per esbuild copy).
   const probe = esbuild.transformSync('x="\u0633"', { charset: 'utf8' }).code;
   if (!probe.includes('\u0633')) fail(`esbuild ${esbuild.version} ignored charset: 'utf8'`);
-  // A Proxy, not an assignment: esbuild's exports are getter-only.
-  const wrapped = new Proxy(esbuild, {
-    get(target, key) {
-      const value = target[key];
-      if (!FN_SET.has(key) || typeof value !== 'function') return value;
-      return function (options, ...rest) {
-        const next =
-          options && typeof options === 'object' && options.charset === undefined
-            ? { ...options, charset: 'utf8' }
-            : options;
-        return value.call(this, next, ...rest);
-      };
-    },
-  });
+  // A plain object that forwards every export, not a Proxy: wrangler 4.17x bundles esbuild behind `__toESM(esbuild)`, which reads
+  // the property descriptors of what it is given and copies esbuild's own getters, so a Proxy's `get` trap is never consulted
+  // (measured: ~55,000 escapes came back). A plain object's descriptors ARE the wrapped functions, so any copy keeps them.
+  const wrapped = wrapObject(esbuild);
   cache.set(esbuild, wrapped);
   return wrapped;
 }

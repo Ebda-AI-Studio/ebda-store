@@ -22,7 +22,14 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Miniflare, Request as MfRequest, Response as MfResponse } from 'miniflare';
+// Miniflare 5 takes a new options shape; the stack is written in the v4 shape wrangler's unstable_getMiniflareWorkerOptions still
+// returns, so every instance goes through Miniflare's own converter.
+import {
+  Miniflare,
+  convertV4MiniflareOptions,
+  Request as MfRequest,
+  Response as MfResponse,
+} from 'miniflare';
 import { unstable_getMiniflareWorkerOptions as workerOptionsOf } from 'wrangler';
 import shared from '@ebda/shared';
 
@@ -211,7 +218,8 @@ function worker(app) {
       EMAIL: { name: 'mailbox', entrypoint: 'Mailbox' },
       STOREFRONT: request => toWorker('ebda-web', request),
     };
-    o.wrappedBindings = { ...o.wrappedBindings, AI: { scriptName: 'receipt-reader' } };
+    // Miniflare 5 has no wrappedBindings: AI is an RPC binding to the stand-in's entrypoint, so `env.AI.run(model, input)` still works.
+    o.serviceBindings.AI = { name: 'receipt-reader', entrypoint: 'ReceiptReader' };
   }
   return o;
 }
@@ -229,13 +237,16 @@ const receiptReader = () => ({
       date: new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }), // today, YYYY-MM-DD
     }),
   },
-  script: `export default env => ({
-    async run(model, input) {
-      const asked = JSON.stringify(input?.messages ?? '');
-      if (!asked.includes('data:image/png;base64,')) throw new Error('no AI in the local stack');
-      return { response: env.ANSWER };
-    },
-  });`,
+  compatibilityDate: '2026-08-01',
+  script: `import { WorkerEntrypoint } from 'cloudflare:workers';
+    export class ReceiptReader extends WorkerEntrypoint {
+      async run(model, input) {
+        const asked = JSON.stringify(input?.messages ?? '');
+        if (!asked.includes('data:image/png;base64,')) throw new Error('no AI in the local stack');
+        return { response: this.env.ANSWER };
+      }
+    }
+    export default { fetch: () => new Response(null, { status: 404 }) };`,
 });
 
 async function applyMigrations(workerName, binding, dir) {
@@ -339,21 +350,22 @@ async function control(req, res) {
 }
 
 async function main() {
-  mf = new Miniflare({
-    host: '127.0.0.1',
-    port: 0,
-    workers: [
-      {
-        name: 'mailbox',
-        modules: true,
-        compatibilityDate: '2026-08-01',
-        serviceBindings: {
-          KEEP: async request => {
-            mails.push({ at: Date.now(), ...(await request.json()) });
-            return new MfResponse('ok');
+  mf = new Miniflare(
+    convertV4MiniflareOptions({
+      host: '127.0.0.1',
+      port: 0,
+      workers: [
+        {
+          name: 'mailbox',
+          modules: true,
+          compatibilityDate: '2026-08-01',
+          serviceBindings: {
+            KEEP: async request => {
+              mails.push({ at: Date.now(), ...(await request.json()) });
+              return new MfResponse('ok');
+            },
           },
-        },
-        script: `import { WorkerEntrypoint } from 'cloudflare:workers';
+          script: `import { WorkerEntrypoint } from 'cloudflare:workers';
           export class Mailbox extends WorkerEntrypoint {
             async send(message) {
               await this.env.KEEP.fetch('https://mailbox.test/', { method: 'POST', body: JSON.stringify(message) });
@@ -361,17 +373,20 @@ async function main() {
             }
           }
           export default { fetch: () => new Response(null, { status: 404 }) };`,
-      },
-      receiptReader(),
-      edgeFor(['accounts', 'api', 'admin']),
-      ...['accounts', 'api', 'admin'].map(worker),
-    ],
-  });
-  mfWeb = new Miniflare({
-    host: '127.0.0.1',
-    port: 0,
-    workers: [edgeFor(['web']), worker('web')],
-  });
+        },
+        receiptReader(),
+        edgeFor(['accounts', 'api', 'admin']),
+        ...['accounts', 'api', 'admin'].map(worker),
+      ],
+    })
+  );
+  mfWeb = new Miniflare(
+    convertV4MiniflareOptions({
+      host: '127.0.0.1',
+      port: 0,
+      workers: [edgeFor(['web']), worker('web')],
+    })
+  );
   await Promise.all([mf.ready, mfWeb.ready]);
   await applyMigrations('ebda-accounts', 'DB', path.join(ROOT, 'apps/accounts/migrations'));
   await seedPlatform(
