@@ -202,15 +202,6 @@ const PROVIDER_CHECK_INSTRUCTION =
   '"en" is English, "ar" is Egyptian Arabic in full sentences with Western digits only. ' +
   EGYPTIAN_ARABIC_REGISTER;
 
-const PROVIDER_CHECK_INSTRUCTION =
-  'You help the owner of an Egyptian online store fix a failed payment or shipping connection test. ' +
-  'You are given the provider name, the mode and a machine CODE with a fixed reason. You never decide anything and you never see credentials. ' +
-  'Output only valid JSON matching this shape exactly: {"en": string, "ar": string}. ' +
-  'Each value is ONE or TWO plain sentences (max 240 characters) telling the owner what to check next, based ONLY on the code and the reason. ' +
-  'Do not invent URLs, field names, amounts or promises, and do not repeat any secret-looking value. ' +
-  '"en" is English, "ar" is Egyptian Arabic in full sentences with Western digits only. ' +
-  EGYPTIAN_ARABIC_REGISTER;
-
 const SEO_INSTRUCTION =
   'You write SEO meta for Egyptian e-commerce stores. Output only valid JSON ' +
   'matching this shape exactly: {"title": string, "titleAr": string, ' +
