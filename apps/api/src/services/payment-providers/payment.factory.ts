@@ -3,7 +3,7 @@ import { customersById, runInStoreCtx, withStoreDb } from '../../lib/jobs/store-
 import { currentStoreId, prisma, Prisma, runInTenantContext, withStore } from '@ebda/database';
 import { AppError } from '../../middleware/error-handler';
 import logger from '../../lib/logger';
-import { requestInflight } from '../../lib/request-memo';
+import { SharedFlight } from '../../lib/shared-flight';
 import { OrderService, assertValidTransition } from '../order.service';
 import {
   claimOrderFailed,
@@ -126,10 +126,16 @@ interface CachedProviders {
   timestamp: number;
 }
 
+const flightKey = (storeId: string | null): string => storeId ?? '__platform__';
+
 class PaymentFactory {
   // Cache providers by storeId (null = global)
   private cache: Map<string | null, CachedProviders> = new Map();
   private cacheTimeout = 5 * 60 * 1000; // 5 minutes
+  // One provider read per store at a time across the isolate. SharedFlight keeps the leader's read alive with waitUntil and
+  // lets a follower read again past its limit, so a later request never waits on a promise whose request has ended
+  // (CANCELLED-LEADER-1; Sentry EBDA-API-2H was the plain Map<key, Promise> this replaces).
+  private readonly flight = new SharedFlight<CachedProviders>();
 
   /**
    * Get or initialize providers for a store (or global if storeId is null)
@@ -143,18 +149,15 @@ class PaymentFactory {
       return cached;
     }
 
-    // Concurrent callers of the SAME request share one load; another request never awaits it (a promise is bound to the
-    // request that made it on the Worker, EBDA-API-2H). The settled providers are still cached for the whole isolate above.
-    await requestInflight(`payment-providers:${cacheKey ?? '__platform__'}`, () =>
-      this.initializeProviders(cacheKey)
-    );
-    return this.cache.get(cacheKey)!;
+    // The value the read built is returned, not a re-read of the cache: a clearCache between the read's cache.set and a
+    // re-read would otherwise hand back undefined.
+    return this.flight.run(flightKey(cacheKey), () => this.initializeProviders(cacheKey));
   }
 
   /**
    * Initialize providers from database configuration
    */
-  private async initializeProviders(storeId: string | null): Promise<void> {
+  private async initializeProviders(storeId: string | null): Promise<CachedProviders> {
     const providers = new Map<PaymentProvider, IPaymentProvider>();
     const configs = new Map<PaymentProvider, ProviderConfig>();
     let defaultProvider: PaymentProvider | null = null;
@@ -285,22 +288,26 @@ class PaymentFactory {
         '[PAYMENT] Initialized providers'
       );
 
-      this.cache.set(storeId, {
+      const loaded: CachedProviders = {
         providers,
         configs,
         defaultProvider,
         timestamp: Date.now(),
-      });
+      };
+      this.cache.set(storeId, loaded);
+      return loaded;
     } catch (error) {
       // A failed read is cached for 5 s only (not the full window): a transient error must
       // not hide every provider for five minutes, and there is no env fallback to cover it.
       logger.error({ err: error }, '[PAYMENT] Failed to initialize providers');
-      this.cache.set(storeId, {
+      const failed: CachedProviders = {
         providers: new Map(),
         configs: new Map(),
         defaultProvider: null,
         timestamp: Date.now() - this.cacheTimeout + 5_000,
-      });
+      };
+      this.cache.set(storeId, failed);
+      return failed;
     }
   }
 
@@ -392,10 +399,13 @@ class PaymentFactory {
    * Clear cache for a store (call when config changes)
    */
   clearCache(storeId?: string | null): void {
+    // a read already in flight began before the change: a later caller must start a new one, not join it
     if (storeId === undefined) {
       this.cache.clear();
+      this.flight.clear();
     } else {
       this.cache.delete(storeId);
+      this.flight.delete(flightKey(storeId));
     }
   }
 

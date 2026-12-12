@@ -57,6 +57,10 @@ import { IdempotencyCache } from '../payment-providers/gateway-http';
 import { canonicalGovernorate, normalizeName, pickByName } from './egypt-areas';
 import { requestInflight } from '../../lib/request-memo';
 
+// How long a request waits for another request's login to the same account before logging in itself.
+const LOGIN_WAIT_MS = 10_000;
+const LOGIN_POLL_MS = 50;
+
 export const MYLERZ_BASE_URLS = {
   // Mylerz publishes no sandbox. Empty = "no host": sandbox mode refuses unless MYLERZ_BASE_URL is set.
   sandbox: '',
@@ -144,6 +148,9 @@ export class MylerzCarrier implements ShippingCarrierProvider {
   // Keyed by sha256(username + password + host): never the raw credentials, never shared
   // between two merchants.
   private readonly tokens = new Map<string, { token: string; expiresAt: number }>();
+  // When a login for a key started in this isolate: a number, never a promise (a Worker promise belongs to the request
+  // that made it, EBDA-API-2H). Another request that finds one waits for the token to land instead of logging in again.
+  private readonly loginStartedAt = new Map<string, number>();
   private readonly zones = new Map<string, { at: number; list: Body[] }>();
   private readonly created = new IdempotencyCache<CarrierShipmentResponse>();
 
@@ -196,6 +203,11 @@ export class MylerzCarrier implements ShippingCarrierProvider {
   ): Promise<string> {
     const hit = this.tokens.get(key);
     if (!force && hit && hit.expiresAt > Date.now()) return hit.token;
+    const started = this.loginStartedAt.get(key);
+    if (started !== undefined && Date.now() - started < LOGIN_WAIT_MS) {
+      const fresh = await this.tokenFromOtherLogin(key, hit?.token);
+      if (fresh) return fresh;
+    }
     // one login per merchant key at a time within this request; never a promise another request made (EBDA-API-2H)
     const run = async (): Promise<string> => {
       const body = new URLSearchParams({
@@ -249,7 +261,27 @@ export class MylerzCarrier implements ShippingCarrierProvider {
       cap(this.tokens);
       return token;
     };
-    return requestInflight(`mylerz-login:${key}`, run);
+    return requestInflight(`mylerz-login:${key}`, async () => {
+      this.loginStartedAt.set(key, Date.now());
+      try {
+        return await run();
+      } finally {
+        this.loginStartedAt.delete(key);
+      }
+    });
+  }
+
+  /** Wait (bounded) for a login another request started; its token if one landed that is not `stale`, else undefined. */
+  private async tokenFromOtherLogin(
+    key: string,
+    stale: string | undefined
+  ): Promise<string | undefined> {
+    const until = Date.now() + LOGIN_WAIT_MS;
+    while (this.loginStartedAt.has(key) && Date.now() < until) {
+      await new Promise(r => setTimeout(r, LOGIN_POLL_MS));
+    }
+    const t = this.tokens.get(key);
+    return t && t.token !== stale && t.expiresAt > Date.now() ? t.token : undefined;
   }
 
   /**

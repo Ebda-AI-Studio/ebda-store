@@ -40,7 +40,7 @@
 import jwt from 'jsonwebtoken';
 import logger from '../../lib/logger';
 import { fetchWithTimeout } from '../../lib/fetch-timeout';
-import { requestInflight } from '../../lib/request-memo';
+import { SharedFlight } from '../../lib/shared-flight';
 
 const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 const GSC_SCOPE = 'https://www.googleapis.com/auth/webmasters.readonly';
@@ -179,10 +179,12 @@ export async function mintGscWriteToken(): Promise<string> {
 
 const SITES_CACHE_TTL_MS = 10 * 60 * 1000;
 let sitesCache: { at: number; sites: string[] } | null = null;
+const sitesFlight = new SharedFlight<string[]>();
 
 /** Test hook: drop the cached `sites.list` result. */
 export function resetGscSitesCache(): void {
   sitesCache = null;
+  sitesFlight.clear();
 }
 
 async function fetchAccessibleSites(): Promise<string[]> {
@@ -216,8 +218,8 @@ async function fetchAccessibleSites(): Promise<string[]> {
  */
 export async function listAccessibleGscSites(): Promise<string[]> {
   if (sitesCache && Date.now() - sitesCache.at < SITES_CACHE_TTL_MS) return sitesCache.sites;
-  // one list per request at a time; never a promise another request made (EBDA-API-2H)
-  return requestInflight('gsc-sites', async () => {
+  // one list at a time across the isolate, kept alive by waitUntil (CANCELLED-LEADER-1, EBDA-API-2H)
+  return sitesFlight.run('sites', async () => {
     const sites = await fetchAccessibleSites();
     sitesCache = { at: Date.now(), sites };
     return sites;
