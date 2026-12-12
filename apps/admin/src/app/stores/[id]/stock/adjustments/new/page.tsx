@@ -486,9 +486,9 @@ export default function NewStockAdjustmentPage() {
   const storeId = params?.id as string;
   const router = useRouter();
   const searchParams = useSearchParams();
+  const locale = useLocale();
   const t = useT('stock.adjustments');
   const tNew = useT('stock.adjustments.new');
-  const locale = useLocale();
   const askConfirm = useConfirm();
 
   // Pre-fill from query params (linked from inventory page)
