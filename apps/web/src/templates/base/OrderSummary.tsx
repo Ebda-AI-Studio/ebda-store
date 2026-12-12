@@ -14,6 +14,9 @@ export default function MinimalOrderSummary({
   shipping = 0,
   freeShipping = false,
   shippingPending = false,
+  shippingText,
+  taxPending = false,
+  totalLabel,
   tax = 0,
   taxRatePercent = 0,
   taxIncludedInPrice = false,
@@ -75,7 +78,7 @@ export default function MinimalOrderSummary({
           <dd className="text-foreground tabular-nums" style={typography?.price}>
             {shippingPending ? (
               <span className="text-muted-foreground">
-                {isRtl ? 'بيتحسب عند الدفع' : 'Calculated at checkout'}
+                {shippingText ?? (isRtl ? 'بيتحسب عند الدفع' : 'Calculated at checkout')}
               </span>
             ) : freeShipping ? (
               <span className="text-success-ink">{isRtl ? 'مجاني' : 'Free'}</span>
@@ -84,22 +87,25 @@ export default function MinimalOrderSummary({
             )}
           </dd>
         </div>
-        {tax > 0 && !taxIncludedInPrice && (
+        {(tax > 0 || taxPending) && !taxIncludedInPrice && (
           <div className="flex items-center justify-between">
             <dt className="text-muted-foreground" style={typography?.label}>
               {taxLabel}
             </dt>
             <dd className="text-foreground tabular-nums" style={typography?.price}>
-              {fmt(tax)}
+              {tax > 0 ? fmt(tax) : <span className="text-muted-foreground">{'\u2014'}</span>}
             </dd>
           </div>
         )}
-        <div className="flex items-baseline justify-between border-t border-border pt-5">
+        <div
+          data-cart-total=""
+          className="flex items-baseline justify-between border-t border-border pt-5"
+        >
           <dt
             className={`${summaryLabelBold ? 'font-bold' : 'font-normal'} text-foreground`}
             style={{ ...typography?.heading, ...totalColorStyle }}
           >
-            {isRtl ? 'الإجمالي' : 'Total'}
+            {totalLabel ?? (isRtl ? 'الإجمالي' : 'Total')}
           </dt>
           <dd
             className="text-lg text-foreground tabular-nums"
@@ -109,9 +115,9 @@ export default function MinimalOrderSummary({
           </dd>
         </div>
       </dl>
-      {tax > 0 && taxIncludedInPrice && (
+      {(tax > 0 || taxPending) && taxIncludedInPrice && (
         <p className="mt-2 text-xs text-muted-foreground">
-          {taxLabel} {'\u2014'} {fmt(tax)}
+          {tax > 0 ? `${taxLabel} \u2014 ${fmt(tax)}` : taxLabel}
         </p>
       )}
       {children && <div className="mt-6">{children}</div>}

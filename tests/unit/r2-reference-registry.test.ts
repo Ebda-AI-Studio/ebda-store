@@ -81,6 +81,14 @@ const NOT_R2_REFERENCES: Record<string, string> = {
     'the in-app path or https page a merchant was on when they contacted Ebda Store (starts with / or https://, at most 500 characters); never one of our uploads',
   'TrustRequest.evidenceUrl':
     'an https link the merchant pastes as proof for a slug claim or store cap request (validated https, at most 500 characters); an external page, never one of our uploads',
+  'ShopifyImportJob.sourceUrl':
+    'the https address of the shop the merchant is copying FROM (an external page, at most 2048 characters, checked by the fetch guard); never one of our uploads',
+  'ShopifyImportJob.options':
+    'JSON of the import choices the merchant ticked; flags and numbers only, never a URL',
+  'ShopifyImportJob.cursor':
+    'JSON { page, offset, counters } of the run position; numbers only, never a URL',
+  'ShopifyImportJob.counts':
+    'JSON { discovered, created, skipped, failed }; numbers only, never a URL',
   'CatalogImportItem.fileId':
     'foreign key to catalog_import_files.id (a uuid), never a URL; the stored original lives in CatalogImportFile.storageKey in the private bucket',
   'CatalogImportItem.variants':

@@ -21,3 +21,12 @@ export function adminEnableNeedsLedger(role: string | undefined, provider: strin
   const entry = getProviderEntry(provider);
   return role === 'super_admin' && Boolean(entry && !entry.manual);
 }
+
+/** A save or toggle that found the provider off since it was read: nothing turned it back on. The sentence is true for a blocked merchant too. */
+export function providerTurnedOff(provider: string): AppError {
+  return new AppError(
+    409,
+    'PROVIDER_TURNED_OFF',
+    `${provider} مقفولة دلوقتي ومتشغّلتش تاني. لو إنت مقفلتهاش، كلّم الدعم. / ${provider} is off now and was not turned on again. If you did not turn it off, contact support.`
+  );
+}

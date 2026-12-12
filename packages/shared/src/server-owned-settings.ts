@@ -25,6 +25,12 @@
  * `assistantMode` (Smart Layer rollout, default off) is the assistant's per-store stage: only a super admin sets it, through
  * `PUT /admin/assistant/stores/:storeId/mode` (`StoreService.setAssistantMode`), never the generic route: a merchant who could write it would
  * switch their own assistant on past the rollout and the release gate.
+ *
+ * `emailMeNewOrdersSince` is the moment "Email me every new order" was switched on, written by `clientSettingsPatch` below: the
+ * owner is mailed about orders placed from then on, never about older ones.
+ *
+ * `suspendedWhileClosed` (DELIVERY-PRICE-BEFORE-OPEN-1) says that a super admin suspended a store that was not open, so lifting
+ * the suspension publishes it and needs a delivery price: written only by `guardStatusChange` (apps/api store-opening.ts).
  */
 export const SERVER_OWNED_SETTINGS_KEYS = [
   'ebdaWhatsApp',
@@ -33,6 +39,8 @@ export const SERVER_OWNED_SETTINGS_KEYS = [
   'accountingLock',
   'assistantMode',
   'autoRecommendationsEnabled',
+  'emailMeNewOrdersSince',
+  'suspendedWhileClosed',
 ] as const;
 
 /**
@@ -46,6 +54,8 @@ export const ECHOED_SERVER_OWNED_KEYS: readonly string[] = [
   'accountingLock',
   'assistantMode',
   'autoRecommendationsEnabled',
+  'emailMeNewOrdersSince',
+  'suspendedWhileClosed',
 ];
 
 export function reservedSettingsKeys(settings: unknown): string[] {
@@ -58,6 +68,21 @@ export function stripServerOwnedSettings<T extends Record<string, unknown>>(sett
   const out: Record<string, unknown> = { ...settings };
   for (const k of SERVER_OWNED_SETTINGS_KEYS) delete out[k];
   return out as T;
+}
+
+/**
+ * The key patch of a settings save: the client's keys without the reserved ones, plus the moment `emailMeNewOrders` goes
+ * from off (or never set) to on. A save that repeats "on" keeps the first moment.
+ */
+export function clientSettingsPatch(
+  stored: unknown,
+  incoming: Record<string, unknown>
+): Record<string, unknown> {
+  const patch: Record<string, unknown> = stripServerOwnedSettings(incoming);
+  const wasOn = (stored as Record<string, unknown> | null | undefined)?.emailMeNewOrders === true;
+  if (patch.emailMeNewOrders === true && !wasOn)
+    patch.emailMeNewOrdersSince = new Date().toISOString();
+  return patch;
 }
 
 /**

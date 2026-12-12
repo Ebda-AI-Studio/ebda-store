@@ -23,7 +23,7 @@ import {
   requestPickup,
 } from '../services/shipment-pickup.service';
 import { assertMayConfigureCarrier } from '../services/carriers/carrier-connection.service';
-import { auditLog } from '../middleware/security';
+import { adminReadLimiter, auditLog } from '../middleware/security';
 import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { AppError } from '../middleware/error-handler';
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
@@ -68,6 +68,23 @@ const shipOrderSchema = z
         trackingNumber: z.string().trim().min(1).max(80),
       })
       .optional(),
+    // The cash (piastres) the card showed before the press; a changed amount answers 409.
+    expectedCod: z.number().int().min(0).max(100_000_000).optional(),
+    // The place the merchant chose from the courier's own list (checked against that list).
+    place: z
+      .object({
+        regionId: z.string().trim().min(1).max(80),
+        areaId: z.string().trim().min(1).max(80),
+      })
+      .optional(),
+  })
+  .refine(v => !v.place || !!v.carrier, {
+    message: 'a chosen place belongs to one carrier',
+    path: ['carrier'],
+  })
+  .refine(v => v.carrier === 'manual' || v.expectedCod !== undefined, {
+    message: 'say the cash you saw on the card',
+    path: ['expectedCod'],
   })
   .refine(v => v.carrier !== 'manual' || !!v.manual, {
     message: 'manual shipments need a carrier name and a tracking number',
@@ -118,7 +135,7 @@ function carrierErrorToHttp(err: unknown): unknown {
       return new AppError(
         502,
         'CARRIER_UNAVAILABLE',
-        'The carrier is not answering. The order is unchanged; booking is retried automatically, or try again shortly.'
+        'The carrier is not answering. The order is unchanged; try again shortly.'
       );
     case 'CARRIER_MISCONFIGURED':
       return new AppError(
@@ -128,6 +145,8 @@ function carrierErrorToHttp(err: unknown): unknown {
       );
     case 'COD_NOT_SUPPORTED':
       return new AppError(409, 'COD_NOT_SUPPORTED', err.message);
+    case 'NOT_SERVED':
+      return new AppError(422, 'NOT_SERVED', err.message);
     case 'NEEDS_MAPPING':
       return new AppError(422, 'NEEDS_MAPPING', err.message);
     default:
@@ -232,10 +251,9 @@ router.put(
       // Checkout-visible: a merchant turns a carrier ON through /provider-activation/.../activate (confirm step).
       // Only the OFF -> ON transition: re-sending enabled:true for a carrier that is already on (a settings save) is not an enable.
       if (body.enabled === true) {
-        const existing = (await shippingCarrierService.getPublicCarrierConfigs(storeId)).find(
-          c => c.carrier === carrier
-        );
-        if (!existing?.enabled) refuseUnconfirmedEnable(req.user?.role, carrier);
+        // the row as it is NOW, never the cached rows
+        if (!(await shippingCarrierService.isCarrierOnNow(storeId, carrier)))
+          refuseUnconfirmedEnable(req.user?.role, carrier);
       }
       const result = await shippingCarrierService.upsertCarrierConfig(storeId, carrier, {
         credentials: body.credentials
@@ -457,13 +475,13 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, orderId } = req.params;
-      const { carrier, manual } = shipOrderSchema.parse(req.body);
+      const { carrier, manual, place, expectedCod } = shipOrderSchema.parse(req.body);
 
       const shipment = await shippingCarrierService.createShipmentForOrder(
         storeId,
         orderId,
         carrier,
-        { manual }
+        { manual, expectedCod, place: place && carrier ? { carrier, ...place } : undefined }
       );
 
       res.status(201).json({ success: true, data: { shipment } });
@@ -525,6 +543,37 @@ router.get(
       res.json({ success: true, data });
     } catch (error) {
       next(error);
+    }
+  }
+);
+
+// ==========================================
+// GET /:storeId/orders/:orderId/shipment/places?carrier=bosta[&regionId=...]
+// The courier's own places for this order: the certain one, or the list to choose from.
+// ==========================================
+
+const placesQuerySchema = z.object({
+  carrier: z.enum(CARRIER_CODES),
+  regionId: z.string().trim().min(1).max(80).optional(),
+});
+
+router.get(
+  '/:storeId/orders/:orderId/shipment/places',
+  adminReadLimiter,
+  ...adminMiddleware,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, orderId } = req.params;
+      const { carrier, regionId } = placesQuerySchema.parse(req.query);
+      const places = await shippingCarrierService.getPlacesForOrder(
+        storeId,
+        orderId,
+        carrier,
+        regionId
+      );
+      res.json({ success: true, data: { places } });
+    } catch (error) {
+      next(carrierErrorToHttp(error));
     }
   }
 );

@@ -6,6 +6,7 @@
 import {
   BUDGET,
   resolveModels,
+  francoToArabic,
   type AiBinding,
   type BindingSource,
   type RefCheck,
@@ -18,20 +19,25 @@ import { storeHost } from '@ebda/shared';
 import { cfBindings } from '../cf/bindings';
 import { storeDb, storeSmartLayer } from '../lib/repo-factory';
 import { planService } from '../services/plan.service';
-import { guardAssistantAi } from './ai-guard';
+import { guardAssistantAi, hasEmptySlot, isFranco, plainAnswer, questionPart } from './ai-guard';
+import { evidenceOf, finishAnswer, guideSteps } from './answer-finish';
 import { storeControls } from './controls';
 import { storeHandoff } from './handoff';
 import {
+  helpCorpus,
   helpDeps,
   helpFigureSources,
   helpSearch,
+  wholeGuides,
   type HelpCorpus,
   type HelpDeps,
 } from './help-index';
 import { storeQuota } from './quota';
 import { storeRegistry } from './registry';
 import { doStorage } from './storage-do';
+import { isProven } from './proven-changes';
 import { changeTools } from './tools/change-tools';
+import { forUndoing } from './tools/kit';
 import { readTools, type ToolDeps } from './tools/read.tools';
 
 // pq-allow(unused-export): imported by tests/unit/assistant-adapter.test.ts
@@ -60,12 +66,18 @@ export type StoreAdapterDeps = {
   ai?: AiBinding;
   /** The turn's language from the merchant's question (`questionLocale`); the model guard answers and validates in it. */
   locale?: 'ar' | 'en';
-  tools?: Partial<Pick<ToolDeps, 'read' | 'plans' | 'setupGuide' | 'deliveryRates'>>;
+  tools?: Partial<
+    Pick<ToolDeps, 'read' | 'plans' | 'setupGuide' | 'deliveryRates' | 'findProducts'>
+  >;
+  /** Undo only: every change tool, so a change made by a tool that is off now can still be put back. A turn or a new card never sets it. */
+  undoing?: boolean;
   /** Test seam: replaces the write tools (production never sets it). */
   changeTools?: ToolSpec[];
   quota?: Parameters<typeof storeQuota>[1];
   controls?: Parameters<typeof storeControls>[1];
   checkRef?: (storeId: string, r: RefCheck) => Promise<boolean>;
+  /** The guard gave the plain "could not answer" sentence this turn (the route records the turn as failed). */
+  onFallback?: () => void;
 };
 
 const egp = (minor: number | null): string => String(Math.round(minor ?? 0) / 100);
@@ -88,8 +100,20 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
   const help = d.help ?? helpDeps();
   const registry = d.registry ?? storeRegistry();
   const storage = doStorage(async (op, args) => (await storeSmartLayer(d.storeId))(op, args));
-  const searchHelp = (q: string, locale: TurnCtx['locale'], k: number) =>
-    helpSearch(help, q, locale, k);
+  // A Franco question ("ezay aghayar sorat el montag") is embedded with its Arabic-letter reading beside it: the guides are Arabic and English, and
+  // a question in Latin letters found none (live 2026-12-07: "no confirmed answer in the help guide" for a guide that exists).
+  const searchHelp = async (q: string, locale: TurnCtx['locale'], k: number) =>
+    wholeGuides(
+      await helpSearch(
+        help,
+        // the first line is what the merchant typed (follow-up.ts may add the subject in Arabic letters below it)
+        isFranco(q.split('\n')[0]!) ? `${q}\n${q.split(/\s+/).map(francoToArabic).join(' ')}` : q,
+        locale,
+        k
+      ),
+      locale,
+      d.corpus
+    );
   const tools = [
     ...readTools({
       helpSearch: searchHelp,
@@ -97,9 +121,37 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
       assistantCapability: ASSISTANT_CAPABILITY,
       ...(d.tools ?? {}),
     }),
-    ...(d.changeTools ?? changeTools()),
+    // Off by default: only the changes on the proven list exist for a turn, a card and a confirm (proven-changes.ts).
+    ...(d.changeTools ??
+      (d.undoing
+        ? changeTools().map(forUndoing)
+        : changeTools().filter(t => t.policy === 'free' || isProven(t.name)))),
   ];
-  return {
+  const finish = async (
+    text: string,
+    inputs: Record<string, unknown>,
+    locale: TurnCtx['locale'],
+    truncated: boolean
+  ) => {
+    const msgs = (inputs.messages ?? []) as Array<Record<string, unknown>>;
+    const asked = msgs.filter(m => m.role === 'user').at(-1)?.content;
+    const ctx = { storeId: d.storeId } as TurnCtx;
+    // A source that cannot be read backs nothing (the engine takes the same view).
+    const [sources, domains] = await Promise.all([
+      adapter.bindingSources(ctx).catch(() => []),
+      adapter.merchantDomains(ctx).catch(() => []),
+    ]);
+    const trustOf = (name: string) => tools.find(t => t.name === name)?.resultTrust;
+    return finishAnswer(
+      text,
+      { registry, sources, domains },
+      evidenceOf(msgs, questionPart(typeof asked === 'string' ? asked : ''), trustOf),
+      locale,
+      hasEmptySlot,
+      truncated
+    );
+  };
+  const adapter: SmartLayerAdapter = {
     product: 'store',
     registry: () => registry,
     tools: () => tools,
@@ -163,9 +215,32 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
         },
       undefined,
       undefined,
-      d.locale
+      d.locale,
+      {
+        // The screens a cited guide belongs to (the guide's own capability ids) and the screen of a tool this turn called.
+        capsOfHelp: async ids => {
+          const docs = (d.corpus ?? (await helpCorpus())).docs;
+          // only screens the registry can open (a guide may list capabilities that have no screen of their own)
+          return [
+            ...new Set(ids.flatMap(id => docs.find(x => x.articleId === id)?.capabilityIds ?? [])),
+          ].filter(c => registry.caps.get(c)?.appPaths.length);
+        },
+        capOfTool: name => tools.find(t => t.name === name)?.capabilityId,
+        finish,
+        stepsOf: async (id, inputs, locale) => {
+          const doc = (d.corpus ?? (await helpCorpus())).docs.find(
+            x => x.articleId === id && x.locale === locale
+          );
+          const steps = doc && guideSteps(doc.chunks.join('\n\n'));
+          if (!steps) return null;
+          const out = await finish(plainAnswer(steps), inputs, locale, false);
+          return out.damaged ? null : out.text;
+        },
+        onFallback: d.onFallback,
+      }
     ),
     models: resolveModels(),
     storage,
   };
+  return adapter;
 }

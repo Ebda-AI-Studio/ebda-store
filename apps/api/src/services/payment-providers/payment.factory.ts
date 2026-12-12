@@ -22,7 +22,9 @@ import { alertUnbookedRefund } from './unbooked-refund-alert';
 import { alertOrphanedProviderInvoice } from './orphaned-invoice-alert';
 import { recordPaymentEvent } from '../payment-event.service';
 import { invalidateCustomersCache } from '../../lib/public-cache';
+import { revalidateStorefront } from '../../lib/revalidate-storefront';
 import { buildPaymentLineItems } from '../../lib/payment-line-items';
+import { paymentRefusal } from '../../lib/order-payable';
 import { storefrontReturnUrls } from '../../lib/storefront-auth-link';
 import { resolveDefaultLanguage } from '@ebda/shared';
 import {
@@ -575,6 +577,11 @@ function commitOnOwnTransaction<T>(storeId: string | undefined, fn: () => Promis
   return runInTenantContext(storeId, fn);
 }
 
+/** Does this event count for `refundKey`? A release names only its claim (no key): it is matched by claimId instead. */
+const isOfRefundKey = (row: { eventType: string; details: unknown }, refundKey: string): boolean =>
+  row.eventType === REFUND_RELEASED_EVENT ||
+  (row.details as Record<string, unknown> | null)?.refundKey === refundKey;
+
 /**
  * Claim ids for `refundKey` on this payment that were never released — each is
  * a refund that went out, or may have. A released claim (the provider refused,
@@ -585,18 +592,21 @@ export async function findOutstandingRefundClaims(
   refundKey: string,
   storeId: string
 ): Promise<string[]> {
-  const rows = await prisma.paymentEvent.findMany({
+  // the store's own database: the refund preview of a card order reads this before any claim exists
+  const rows = await (
+    await storeDb(storeId)
+  ).paymentEvent.findMany({
     where: {
       storeId,
       paymentId,
       eventType: { in: [REFUND_CLAIM_EVENT, REFUND_RELEASED_EVENT] },
-      details: { path: ['refundKey'], equals: refundKey },
     },
     select: { eventType: true, details: true },
   });
   const claimed = new Set<string>();
   const released = new Set<string>();
   for (const row of rows) {
+    if (!isOfRefundKey(row, refundKey)) continue;
     const id = (row.details as Record<string, unknown> | null)?.claimId;
     if (typeof id !== 'string') continue;
     (row.eventType === REFUND_CLAIM_EVENT ? claimed : released).add(id);
@@ -634,13 +644,13 @@ export async function reconcileOutstandingRefundClaims(input: {
           REFUND_RECONCILED_EVENT,
         ],
       },
-      details: { path: ['refundKey'], equals: input.refundKey },
     },
     select: { eventType: true, details: true, paymentId: true, provider: true },
   });
   const claims = new Map<string, { paymentId: string; provider: string | null; amount: unknown }>();
   const closed = new Set<string>();
   for (const row of rows) {
+    if (!isOfRefundKey(row, input.refundKey)) continue;
     const d = (row.details as Record<string, unknown> | null) ?? {};
     const id = d.claimId;
     if (typeof id !== 'string') continue;
@@ -785,6 +795,7 @@ export class PaymentService {
     provider?: PaymentProvider,
     storeId?: string
   ): Promise<PaymentResponse> {
+    if (storeId) await PaymentService.assertOrderPayableNow(storeId, request.orderId);
     const { providerName, response } = await PaymentService.requestProviderPayment(
       request,
       provider,
@@ -795,10 +806,26 @@ export class PaymentService {
       await runInStoreCtx(storeId, () =>
         PaymentService.recordProviderPayment(providerName, request, response, storeId)
       );
+      // The gateway can take seconds: an order closed or paid meanwhile gets no link. The opened payment is on record first, so money
+      // that still arrives on it is recognised.
+      await PaymentService.assertOrderPayableNow(storeId, request.orderId);
     } else {
       await PaymentService.recordProviderPayment(providerName, request, response, storeId);
     }
     return response;
+  }
+
+  /** Refuse (409) when the order is closed or already paid NOW: reads it again, never trusts a row the caller read earlier in the request. */
+  private static async assertOrderPayableNow(storeId: string, orderId: string): Promise<void> {
+    const order = await (
+      await storeDb(storeId)
+    ).order.findFirst({
+      where: { id: orderId, storeId, deletedAt: null },
+      select: { status: true, paymentStatus: true },
+    });
+    if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found');
+    const refusal = paymentRefusal(order);
+    if (refusal) throw new AppError(409, refusal.code, refusal.message);
   }
 
   /**
@@ -3005,8 +3032,6 @@ export class PaymentService {
         'INVALID_REFUND_AMOUNT',
         'Refund amount must be greater than zero. Omit it to refund the full payment.'
       );
-    const alreadyRefunded = payment.refundedAmount ?? 0;
-    const refundableRemaining = payment.amount - alreadyRefunded;
     let claim;
     try {
       claim = await money.refundBegin({
@@ -3041,6 +3066,29 @@ export class PaymentService {
         );
       }
     };
+    if (!Number.isSafeInteger(claim.amount) || claim.amount <= 0) {
+      const bad = new AppError(
+        500,
+        'REFUND_CLAIM_WITHOUT_AMOUNT',
+        'This refund has no valid amount, so nothing was sent to the payment provider.'
+      );
+      await release('claim_without_amount', bad);
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store: { id: storeId, name: storeId },
+        source: 'payment.refund.claim_without_amount',
+        title: 'A refund claim has no valid amount',
+        body: 'Nothing was sent to the payment provider. Check the payment timeline of the order.',
+        context: {
+          storeId,
+          paymentId: payment.id,
+          orderId: payment.orderId,
+          claimId: claim.claimId,
+        },
+      }).catch(() => undefined);
+      throw bad;
+    }
     let providerImpl: IPaymentProvider;
     try {
       providerImpl = await factory.getProvider(providerName, storeId);
@@ -3053,8 +3101,9 @@ export class PaymentService {
       response = await providerImpl.refund({
         transactionId: request.transactionId,
         reason: request.reason,
-        amount:
-          request.amount == null && alreadyRefunded > 0 ? refundableRemaining : request.amount,
+        // Always the claimed amount, as a number: no amount means "all that is left on the payment" to a provider, and the claim
+        // is capped by what is left on the ORDER (cash, store credit and wallet refunds count).
+        amount: claim.amount,
       });
     } catch (providerError) {
       if (providerError instanceof ProviderRejectedError) {
@@ -3232,9 +3281,17 @@ export class PaymentService {
 
   /**
    * Clear provider cache (call when config changes)
+   *
+   * Also purges the store's storefront pages: the product page says whether cash on delivery is offered, so a payment
+   * setting is part of what a cached page shows. Every payment-settings write ends here (Ruling RESOLVE-SWR-2).
    */
   static clearCache(storeId?: string): void {
     factory.clearCache(storeId);
+    // after the commit, so a page rendered in between cannot read the old row again
+    if (storeId)
+      void deferAfterTenantCommit('payment.storefront-purge', async () =>
+        revalidateStorefront({ tags: [`layout:${storeId}`] })
+      );
   }
 }
 

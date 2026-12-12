@@ -66,7 +66,13 @@ import {
   OWNER_HAS_BILLED_STORE_MESSAGE_AR,
 } from '../services/account-closure-guard';
 
-import { JWT_AUDIENCES_ACCEPTED, JWT_ISSUERS_ACCEPTED, phoneBlankClearsSchema } from '@ebda/shared';
+import {
+  JWT_AUDIENCES_ACCEPTED,
+  JWT_ISSUERS_ACCEPTED,
+  phoneBlankClearsSchema,
+  toE164,
+} from '@ebda/shared';
+import { requireStepUp } from '../services/passkey.service';
 import { omitUnchangedLegacyPhones } from '../lib/legacy-phone';
 const router = Router();
 
@@ -153,6 +159,14 @@ function clearSessionCookies(res: Response): void {
 }
 
 // Validation schemas
+/** The language of the page the request was made on: it picks the language of the mail, never a target. */
+const pageLanguageSchema = z.enum(['ar', 'en']);
+/** For the two lookup routes and the passkey sign-in: any other value is ignored, never a 400 (their answer must not vary). */
+export const pageLanguage = (value: unknown): 'ar' | 'en' | undefined => {
+  const parsed = pageLanguageSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+};
+
 const registerSchema = z
   .object({
     email: z.string().email('Invalid email address'),
@@ -169,6 +183,7 @@ const registerSchema = z
     // Storefront sends the current tenant's storeId so registrations
     // are isolated per store. Admin app omits it.
     storeId: z.string().uuid().optional(),
+    language: pageLanguageSchema.optional(),
   })
   .refine(data => data.name || data.firstName, {
     message: 'Name or firstName is required',
@@ -181,6 +196,7 @@ const loginSchema = z.object({
   // Same as registerSchema — storefront passes storeId so login finds
   // the right tenant's account.
   storeId: z.string().uuid().optional(),
+  language: pageLanguageSchema.optional(),
 });
 
 /**
@@ -341,7 +357,13 @@ router.post('/login', authLimiters, async (req: Request, res: Response, next: Ne
     // The storefront names its store by header / host as well as in the body; a login with neither is the admin namespace, which
     // signs in at the identity service (no Postgres lookup to find out).
     const loginStore = data.storeId ?? (await resolvePublicStoreId(req)) ?? null;
-    const result = await AuthService.login(data.email, data.password, req.ip, loginStore);
+    const result = await AuthService.login(
+      data.email,
+      data.password,
+      req.ip,
+      loginStore,
+      data.language
+    );
 
     // MFA challenge: return the challenge token without issuing a real session.
     // The client must POST /auth/mfa/verify with the challengeToken + TOTP code.
@@ -1243,12 +1265,25 @@ router.put(
       );
       const data = updateSchema.parse(body);
       // Protected identifier: a merchant / staff / admin session (identity token, `auth_time`) must have signed in recently to
-      // set, change or clear the phone; a name-only edit stays free. Shoppers (role customer) sign in on their store, not here.
-      if (data.phone !== undefined && req.user!.role !== 'customer') {
-        const current = await AuthService.getProfile(req.user!.userId, {
+      // set, change or clear the phone; a name-only edit stays free. A shopper (role customer) confirms the password (or has just
+      // signed in with a passkey) to change or clear a STORED number; adding a first one stays free (SHOPPER-PHONE-PROOF-1).
+      if (data.phone !== undefined) {
+        const { phone: stored } = await AuthService.getProfile(req.user!.userId, {
           storeId: req.user!.storeId,
         });
-        if (profilePhoneNeedsStepUp(data.phone, current.phone)) assertRecentLogin(req);
+        if (profilePhoneNeedsStepUp(data.phone, stored)) {
+          if (req.user!.role !== 'customer') assertRecentLogin(req);
+          // The same number in another spelling (010... / +2010...) is not a change.
+          else if (stored && !(toE164(data.phone) && toE164(data.phone) === toE164(stored)))
+            await requireStepUp(
+              {
+                userId: req.user!.userId,
+                sessionId: (req as unknown as { tokenJti?: string }).tokenJti,
+                storeId: req.user!.storeId,
+              },
+              'Confirm your password to change your phone number'
+            );
+        }
       }
       const user = await AuthService.updateProfile(req.user!.userId, data, {
         storeId: req.user!.storeId,
@@ -1379,7 +1414,12 @@ router.post(
             userAgent: req.headers['user-agent'],
           });
         // DO store: the service answers null at once and runs the audit itself (`auditIssued`) after the response.
-        const found = await AuthService.requestPasswordReset(parsed.data.email, scope, auditIssued);
+        const found = await AuthService.requestPasswordReset(
+          parsed.data.email,
+          scope,
+          auditIssued,
+          pageLanguage(req.body?.language)
+        );
         // Audit only when a link was actually issued: the row is internal (the
         // response below is identical either way), and logging every probe for
         // an unknown address would turn the audit trail into a spray log. The
@@ -1568,7 +1608,8 @@ router.post(
       const result = parsed.success
         ? await AuthService.resendVerificationEmail(
             parsed.data.email,
-            typeof storeId === 'string' ? storeId : ((await resolvePublicStoreId(req)) ?? null)
+            typeof storeId === 'string' ? storeId : ((await resolvePublicStoreId(req)) ?? null),
+            pageLanguage(req.body?.language)
           )
         : { ...GENERIC_RESEND_VERIFICATION_RESULT };
 

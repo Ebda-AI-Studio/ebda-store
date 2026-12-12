@@ -33,7 +33,6 @@ const MARKER_KEYS = [
   'platform_cutover.inbox',
   'platform_cutover.ai-usage',
   'platform_cutover.analytics',
-  'customer_auth_cutover.__all',
 ];
 let ip = 0;
 const freshIp = () => `10.9.${(ip >> 8) & 255}.${ip++ & 255}`;

@@ -1,0 +1,33 @@
+{
+  "builder": {
+    "theme": {
+      "headerLogoSize": "حجم الشعار"
+    },
+    "publishedClosed": "اتنشرت. متجرك لسه مقفول: العملاء هيشوفوا الصفحة الجديدة أول ما تفتح المتجر."
+  },
+  "shipping": {
+    "areaRates": {
+      "allAreas": "كل مناطق المحافظة دي",
+      "allAreasUnpriced": "{count} منطقة من غير سعر، هتفضل مقفولة لحد ما تحط لها سعر."
+    }
+  },
+  "products": {
+    "edit": {
+      "loadFailedTitle": "ما قدرناش نفتح المنتج",
+      "loadFailed": "اتأكد من النت وجرّب تاني.",
+      "retry": "جرّب تاني"
+    }
+  },
+  "bulk": {
+    "import": {
+      "csvReadyWithSizes": "{products} منتج و{variants} مقاس جاهزين للاستيراد"
+    }
+  },
+  "stores": {
+    "list": {
+      "subtitleCount": "{count} متجر على المنصة",
+      "subtitleCountOwn": "{count} متجر",
+      "subtitleFiltered": "{count} متجر ({status})"
+    }
+  }
+}

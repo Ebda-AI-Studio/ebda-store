@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../../lib/api';
 import { requestStepUp } from '../../lib/step-up';
 import { isImpersonationSession } from '../../lib/token-claims';
@@ -77,43 +77,50 @@ export async function postMultipart<T>(
  * Fetch a private image (a payment screenshot) with the session credentials and
  * expose it as an object URL. Never a public URL: the bytes are only ever held
  * in this tab. The URL is revoked when the endpoint changes or the view unmounts.
+ * `gone` = the server answered 410: the picture was deleted on purpose, which is not a fault and has nothing to retry.
  */
-export function useBlobUrl(endpoint: string | null): {
-  url: string | null;
-  loading: boolean;
-  failed: boolean;
-} {
-  const [state, setState] = useState<{ url: string | null; loading: boolean; failed: boolean }>({
-    url: null,
-    loading: !!endpoint,
-    failed: false,
-  });
+export function useBlobUrl(endpoint: string | null): BlobState & { retry: () => void } {
+  const [state, setState] = useState<BlobState>({ ...IDLE, loading: !!endpoint });
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt(n => n + 1), []);
 
   useEffect(() => {
     if (!endpoint) {
-      setState({ url: null, loading: false, failed: false });
+      setState(IDLE);
       return;
     }
     let cancelled = false;
     let objectUrl: string | null = null;
-    setState({ url: null, loading: true, failed: false });
+    setState({ ...IDLE, loading: true });
     (async () => {
       try {
         const res = await apiFetch(endpoint);
+        if (res.status === 410) {
+          if (!cancelled) setState({ ...IDLE, gone: true });
+          return;
+        }
         if (!res.ok) throw new Error(String(res.status));
         const blob = await res.blob();
         if (cancelled) return;
         objectUrl = URL.createObjectURL(blob);
-        setState({ url: objectUrl, loading: false, failed: false });
+        setState({ ...IDLE, url: objectUrl });
       } catch {
-        if (!cancelled) setState({ url: null, loading: false, failed: true });
+        if (!cancelled) setState({ ...IDLE, failed: true });
       }
     })();
     return () => {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [endpoint]);
+  }, [endpoint, attempt]);
 
-  return state;
+  return { ...state, retry };
 }
+
+interface BlobState {
+  url: string | null;
+  loading: boolean;
+  failed: boolean;
+  gone: boolean;
+}
+const IDLE: BlobState = { url: null, loading: false, failed: false, gone: false };

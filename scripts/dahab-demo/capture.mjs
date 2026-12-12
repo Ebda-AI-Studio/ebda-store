@@ -40,10 +40,10 @@ for (const lang of ['ar', 'en']) {
       locale: lang === 'ar' ? 'ar-EG' : 'en-US',
     });
     await ctx.addCookies([
-      { name: 'force-language', value: lang, url: BASE },
+      { name: 'ebda-language', value: lang, url: BASE },
       // Consent already given, so the banner does not cover the pages under review.
       {
-        name: 'force-cookie-consent',
+        name: 'ebda-cookie-consent',
         value: encodeURIComponent(
           JSON.stringify({ marketing: false, v: 1, ts: '2026-10-07T00:00:00Z' })
         ),

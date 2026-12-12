@@ -110,7 +110,13 @@ export default defineConfig(async () => {
             TEST_ACCOUNTS_PRIVATE_JWK: JSON.stringify(ACCOUNTS_PRIVATE_JWK),
           },
           d1Databases: { PLATFORM_DB: 'platform-db' },
-          serviceBindings: { API: 'api', API_ZONE: 'api-zone', S3_STUB: 'gateway-stub' },
+          serviceBindings: {
+            API: 'api',
+            API_ZONE: 'api-zone',
+            S3_STUB: 'gateway-stub',
+            ACCOUNTS_STUB: 'accounts-stub',
+            MAILBOX: 'mailbox',
+          },
           durableObjects: {
             // Defined in the test worker itself (workers-test/entry.ts): runDurableObjectAlarm needs that.
             TEST_SCHEDULE: { className: 'TestSchedule', useSQLite: true },
@@ -133,6 +139,39 @@ export default defineConfig(async () => {
           },
           workers: [
             {
+              // The mail provider (the EMAIL binding), the only replaced part of the mail path. It takes mail for
+              // '@owners.example.com' (workers-test/owner-new-order-mail.test.ts) and keeps it; GET /?to= lists it. Any other address
+              // fails as it did without a binding, so a test that watches the dead-letter list is unchanged.
+              // In the address: 'failonce' = the first send of a mail fails, 'dead' = every send fails, 'hang' = the first send hangs 15 s.
+              name: 'mailbox',
+              modules: true,
+              compatibilityDate: '2026-08-01',
+              script: `
+                import { WorkerEntrypoint } from 'cloudflare:workers';
+                const mails = [];
+                const tries = new Map();
+                export default class extends WorkerEntrypoint {
+                  async fetch(request) {
+                    const to = new URL(request.url).searchParams.get('to');
+                    return Response.json({ mails: mails.filter(m => m.to === to), tries: [...tries].filter(([k]) => k.startsWith(to + ' ')).map(([, n]) => n) });
+                  }
+                  async send(m) {
+                    const to = String(m.to);
+                    if (!to.endsWith('@owners.example.com')) throw new Error('EMAIL send_email binding missing');
+                    const key = to + ' ' + m.subject;
+                    const n = (tries.get(key) ?? 0) + 1;
+                    tries.set(key, n);
+                    if (to.includes('dead') || (to.includes('failonce') && n === 1)) throw new Error('provider down');
+                    if (to.includes('hang') && n === 1) {
+                      await new Promise(r => setTimeout(r, 15000));
+                      throw new Error('provider timed out');
+                    }
+                    mails.push({ to, subject: m.subject, html: m.html });
+                    return { messageId: crypto.randomUUID() };
+                  }
+                }`,
+            },
+            {
               name: 'accounts-stub',
               modules: true,
               compatibilityDate: '2026-08-01',
@@ -141,8 +180,23 @@ export default defineConfig(async () => {
                 // Sessions ended through revokeSession, for sids carrying 'revocable-' only (workers-test/identity-revoke-instant.test.ts),
                 // so no other test's shared sid can ever be revoked by accident.
                 const revoked = new Set();
+                const held = new Set();
+                const failing = new Map();
+                const unconfirmed = new Set();
                 export default class extends WorkerEntrypoint {
+                  // workers-test/owner-new-order-mail.test.ts: the next n state reads of this account fail (identity outage)
+                  async failNextStates(id, n) { failing.set(id, n); }
+                  async unconfirm(id) { unconfirmed.add(id); }
                   async getAccountState(id) {
+                    const left = failing.get(id) ?? 0;
+                    if (left > 0) { failing.set(id, left - 1); throw new Error('identity down'); }
+                    // 'mailowner-' accounts have an address that can receive mail ('.invalid' ones are dropped before the provider)
+                    if (String(id).startsWith('mailowner-'))
+                      return { id, email: id + '@owners.example.com', emailVerified: !unconfirmed.has(id), mfaEnabled: false,
+                        mfaEnrolledAt: null, status: 'active', role: 'store_admin', firstName: 'T', lastName: 'T', phone: null, language: 'ar' };
+                    if (String(id).startsWith('statefail-')) throw new TypeError('upstream text that must stay inside'); // identity-unavailable.test.ts
+                    // the first read of a 'heldstate-' account takes 1.5 s (identity-cancelled-request.test.ts)
+                    if (String(id).startsWith('heldstate-') && !held.has(id)) { held.add(id); await new Promise(r => setTimeout(r, 1500)); }
                     return { id, email: id + '@exit-test.invalid', emailVerified: true, mfaEnabled: id.startsWith('super-'),
                       mfaEnrolledAt: null, status: 'active', role: id.startsWith('super-') ? 'super_admin' : id.startsWith('role-staff-') ? 'staff' : 'store_admin',
                       firstName: 'T', lastName: 'T', phone: id.startsWith('phoned-') ? '+201001234567' : null, language: 'en' };
@@ -161,7 +215,7 @@ export default defineConfig(async () => {
                   // as the real inviteFor: an address that already has an account answers THAT account (created: false). Here an
                   // account's address is '<id>@exit-test.invalid' (getAccountState above), so a uuid local part is an existing one.
                   async inviteUser(i) {
-                    const m = /^([0-9a-f-]{36})@exit-test\.invalid$/.exec(i.email);
+                    const m = /^([0-9a-f-]{36})@exit-test\.invalid$/.exec(i.email) ?? /^(mailowner-.+)@owners\.example\.com$/.exec(i.email);
                     return m ? { id: m[1], created: false } : { id: i.id, created: true };
                   }
                   async updateProfile(id, _i, _r, actor) {
@@ -189,6 +243,8 @@ export default defineConfig(async () => {
                 // answers the XML error body of a failed call. GET /__calls reports what the API Worker sent.
                 const calls = [];
                 const telegram = [];
+                const purges = [];
+                let purgeMode = 'ok';
                 const XML = { headers: { 'content-type': 'application/xml' } };
                 async function s3(request, u) {
                   if (u.pathname === '/__calls') return Response.json(calls);
@@ -220,6 +276,60 @@ export default defineConfig(async () => {
                     }
                     if (u.hostname === 's3-stub.test' && u.pathname === '/__telegram') return Response.json(telegram);
                     if (u.hostname === 's3-stub.test') return s3(request, u);
+                    // Shopify cloner (workers-test/shopify-import-routes.test.ts): DoH answers a public address for a reserved
+                    // .test name only, and fake-shop.test is a made-up Shopify storefront (one EGP product, no real data).
+                    if (u.hostname === 'cloudflare-dns.com') {
+                      const n = u.searchParams.get('name') || '';
+                      if (n.endsWith('.test'))
+                        return Response.json({ Status: 0, Answer: u.searchParams.get('type') === 'A' ? [{ name: n, type: 1, TTL: 60, data: '93.184.216.34' }] : [] });
+                    }
+                    // A second made-up shop for the Workflow test: its first products.json answers 500 (the job pauses and the real
+                    // Workflow resumes it), then one product with one image; images are a 1x1 PNG.
+                    if (u.hostname === 'flow-shop.test') {
+                      if (u.pathname === '/meta.json') return Response.json({ id: 777002, name: 'Flow Shop', currency: 'EGP', published_products_count: 1 });
+                      if (u.pathname === '/products.json') {
+                        if (!globalThis.flowShopFailed) { globalThis.flowShopFailed = true; return Response.json({ error: 'boom' }, { status: 500 }); }
+                        const page = Number(u.searchParams.get('page'));
+                        return Response.json({ products: page === 1 ? [{ id: 5001, title: 'Flow Item', handle: 'flow-item', body_html: '<p>x</p>', product_type: '', tags: [], options: [{ name: 'Title', position: 1, values: ['Default Title'] }], variants: [{ id: 50011, option1: 'Default Title', sku: '', price: '10.00', compare_at_price: null, grams: 0, available: true }], images: [{ id: 50012, src: 'https://cdn.flow-shop.test/a.png', position: 1, variant_ids: [] }] }] : [] });
+                      }
+                      return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
+                    }
+                    // A third made-up shop: 61 products without images, so one import needs more steps than one Workflow instance runs.
+                    if (u.hostname === 'big-shop.test') {
+                      if (u.pathname === '/meta.json') return Response.json({ id: 777003, name: 'Big Shop', currency: 'EGP', published_products_count: 61 });
+                      if (u.pathname === '/products.json') {
+                        const items = [];
+                        if (Number(u.searchParams.get('page')) === 1)
+                          for (let i = 0; i < 61; i++) items.push({ id: 6000 + i, title: 'Big Item ' + i, handle: 'big-item-' + i, body_html: '<p>x</p>', product_type: '', tags: [], options: [{ name: 'Title', position: 1, values: ['Default Title'] }], variants: [{ id: 60000 + i, option1: 'Default Title', sku: '', price: '10.00', compare_at_price: null, grams: 0, available: true }], images: [] });
+                        return Response.json({ products: items });
+                      }
+                      return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
+                    }
+                    if (u.hostname === 'cdn.flow-shop.test') {
+                      const b = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+                      return new Response(b, { headers: { 'content-type': 'image/png' } });
+                    }
+                    if (u.hostname === 'fake-shop.test') {
+                      if (u.pathname === '/meta.json') return Response.json({ id: 777001, name: 'Made Up Shop', currency: 'EGP', published_products_count: 1 });
+                      if (u.pathname === '/products.json') return Response.json({ products: [] });
+                      return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
+                    }
+                    // The storefront's POST /api/revalidate as the API Worker's purge sees it (workers-test/pwa-switch-purge-d1.test.ts):
+                    // records the tags of every purge, GET /__purges reports them, POST /__mode?m=fail makes the next purges answer 500.
+                    if (u.hostname === 'storefront-stub.test') {
+                      if (u.pathname === '/__purges') return Response.json(purges);
+                      if (u.pathname === '/__mode') { purgeMode = u.searchParams.get('m') || 'ok'; return Response.json({ mode: purgeMode }); }
+                      if (u.pathname === '/api/revalidate' && request.method === 'POST') {
+                        const body = await request.json();
+                        purges.push(body.tags);
+                        return purgeMode === 'fail' ? new Response('', { status: 500 }) : Response.json({ ok: true });
+                      }
+                      return new Response('', { status: 404 });
+                    }
+                    // OneSignal (push): answered here with the refusal the real service gives a made-up key, in the same body shape, so no
+                    // test reaches the internet (a real round trip took the CPU and the clock of the timing tests, 2026-12-08). Only OneSignal.
+                    if (/(^|\\.)onesignal\\.com$/.test(u.hostname))
+                      return Response.json({ errors: ["Access denied.  Please include an 'Authorization: ...' header with a valid API key (https://documentation.onesignal.com/docs/en/keys-and-ids#api-keys)."] }, { status: 401 });
                     if (!GATEWAYS.test(u.hostname)) return fetch(request);
                     const m = u.pathname.match(/\\/v2\\/aggregator\\/transactions\\/([^/]+)$/);
                     if (m && u.hostname.endsWith('kashier.io')) {
@@ -287,8 +397,15 @@ export default defineConfig(async () => {
                 // the alert channel is configured so a P1 is really sent, to the recording stub above and nowhere else
                 TELEGRAM_BOT_TOKEN: 'workers-test-bot-token',
                 TELEGRAM_ALERT_CHAT_ID: '1',
+                // the hourly check looks at orders older than this (10 min in production): 0.6 s, so a test need not wait
+                // (owner-new-order-mail.test.ts, the only test that runs that check; the 10 min are in jobs-money-on-do.test.ts)
+                STUCK_ORDER_NOTIFY_MINUTES: '0.01',
+                // the storefront's purge endpoint, answered by gateway-stub (workers-test/pwa-switch-purge-d1.test.ts)
+                STOREFRONT_REVALIDATE_URL: 'https://storefront-stub.test',
               },
               kvNamespaces: { KV_CACHE: 'kv-cache' },
+              // Cloudflare Images, as deployed with EBDA_IMAGES_BINDING=true: upload variants (workers-test/merchant-journey.test.ts).
+              ...(name === 'api' ? { images: { binding: 'IMAGES' } } : {}),
               // The private bucket of the nightly backup sweep (cf/ops/backup-sweep.ts, G8).
               r2Buckets: { STORE_BACKUPS: 'store-backups' },
               d1Databases: { PLATFORM_DB: 'platform-db' },
@@ -307,7 +424,7 @@ export default defineConfig(async () => {
               },
               // The identity service (Service Binding ACCOUNTS): the route sweep needs the account facts (MFA enrolled, active)
               // that the real one answers from D1 `ebda-identity`. A user named `super-*` is an enrolled platform admin.
-              serviceBindings: { ACCOUNTS: 'accounts-stub' },
+              serviceBindings: { ACCOUNTS: 'accounts-stub', EMAIL: 'mailbox' },
               queueProducers: {
                 EMAIL_QUEUE: { queueName: 'ebda-email' },
                 SMS_QUEUE: { queueName: 'ebda-sms' },
@@ -351,6 +468,10 @@ export default defineConfig(async () => {
         {
           find: '@ebda/shared/request-guard',
           replacement: here('../../packages/shared/src/foundation/request-guard.ts'),
+        },
+        {
+          find: '@ebda/shared/search-franco',
+          replacement: here('../../packages/shared/src/search/franco-query.ts'),
         },
         { find: '@ebda/shared', replacement: here('../../packages/shared/src/index.ts') },
         // the same swap as wrangler.jsonc's alias block: the SDK's DOM-free XML parser (a Worker has no DOMParser).

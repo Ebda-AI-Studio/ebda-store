@@ -264,7 +264,7 @@ describe('governoratesOf', () => {
         governorate: 'Cairo',
         governorateAr: 'القاهرة',
         deliveryFee: 5000,
-        freeShippingThreshold: null,
+        freeShippingThreshold: 0, // the old settings form stored a typed -500 as 0: no amount
       },
     ]);
     expect(g).toEqual([

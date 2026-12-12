@@ -13,9 +13,10 @@ const data = (over: object = {}) =>
     orderNumber: 'ORD-1042',
     storeId: 's',
     storeName: 'وادي الجوز',
-    cartTotal: '55.00',
+    cartTotal: { minor: 5500 },
     cartUrl: 'https://shop.example.test/cart?r=abcdef0123',
-    amount: 120,
+    amount: { minor: 12_000 },
+    total: { minor: 12_000 },
     ...over,
   }) as never;
 
@@ -70,5 +71,28 @@ describe('payment_success SMS fits one segment', () => {
   it('<= 70 UCS-2 characters with realistic fills', () => {
     const body = renderSmsTemplate(SMS_TEMPLATES.payment_success.ar, data(), 'ar');
     expect(smsSegments(body)).toMatchObject({ encoding: 'ucs2', segments: 1 });
+  });
+});
+
+describe('the currency does not push an order message into one more SMS part', () => {
+  // ORD-XXXXXX-XXXXX is the real order number shape; 1,250.50 is a long everyday amount.
+  const fill = (over: object = {}) =>
+    data({
+      orderNumber: 'ORD-TPOVAM-OF5E7',
+      total: { minor: 125_050 },
+      amount: { minor: 125_050 },
+      ...over,
+    });
+  const parts = (event: 'order_confirmed' | 'refund_processed', lang: 'en' | 'ar') =>
+    smsSegments(
+      renderSmsTemplate(
+        SMS_TEMPLATES[event][lang],
+        fill(lang === 'en' ? { customerName: 'Sara' } : {}),
+        lang
+      )
+    );
+  it.each(['order_confirmed', 'refund_processed'] as const)('%s: en 1 part, ar 2 parts', event => {
+    expect(parts(event, 'en')).toMatchObject({ encoding: 'gsm7', segments: 1 });
+    expect(parts(event, 'ar')).toMatchObject({ encoding: 'ucs2', segments: 2 });
   });
 });

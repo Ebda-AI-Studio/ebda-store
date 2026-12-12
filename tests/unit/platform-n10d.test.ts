@@ -623,8 +623,7 @@ describe('payments reconcile (receipts without claim, claims against the ledger)
 
   it('confirms a pending claim whose payment is already in the ledger and approves its receipt', async () => {
     const db = world(['billing', 'payments']);
-    const { manualPaymentKey } =
-      await import('../../apps/api/src/services/billing/account.service');
+    const { manualPaymentKey } = await import('../../apps/api/src/services/billing/receipt-hold');
     const c = await prisma.manualPaymentClaim.create({
       data: { ...claim(A, '33334444'), updatedAt: old },
     });

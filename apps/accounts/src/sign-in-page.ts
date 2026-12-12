@@ -11,6 +11,7 @@
  */
 import { BRAND, brandMarkSvg } from '../../../packages/shared/src/brand/index';
 import { legalPolicyUrl } from '../../../packages/shared/src/legal/index';
+import { PAGE_NOT_READY_COPY } from '../../../packages/shared/src/utils/page-not-ready';
 import { safeSignInReturn } from '../../admin/src/lib/sign-in-return';
 
 export type SignInLang = 'ar' | 'en';
@@ -283,6 +284,7 @@ export function renderSignInPage({
 <h1>${esc(c.title)}</h1>
 <p class="sub">${esc(c.subtitle[product])}</p>
 <noscript><p class="alert">${esc(c.noscript)}</p></noscript>
+<p class="late" id="late">${esc(PAGE_NOT_READY_COPY[lang].waiting)}</p>
 <p class="alert" id="error" role="alert" tabindex="-1" hidden></p>
 <form id="password-form" method="post" novalidate>
 <div class="field"><label for="email">${esc(c.email)}</label>
@@ -333,9 +335,16 @@ export const SIGN_IN_PAGE_CSP = [
   "frame-ancestors 'none'",
 ].join('; ');
 
+/**
+ * For every HTML page of this Worker. `no-transform`: Cloudflare then does not add its Web Analytics script, which the page's CSP
+ * (rightly) blocks and the browser logs as an error. It also turns off edge compression for the page itself, a few KB; the
+ * script and style files are separate responses and stay compressed. Ruling ACCOUNTS-NO-BEACON-1.
+ */
+export const HTML_CACHE_CONTROL = 'no-store, no-transform';
+
 export const SIGN_IN_PAGE_HEADERS: Readonly<Record<string, string>> = {
   'Content-Type': 'text/html; charset=utf-8',
-  'Cache-Control': 'no-store',
+  'Cache-Control': HTML_CACHE_CONTROL,
   Vary: 'Accept-Language',
   'X-Robots-Tag': 'noindex, nofollow',
   'X-Frame-Options': 'DENY',
@@ -376,6 +385,9 @@ button[type=submit],.outline{display:inline-flex;align-items:center;justify-cont
 button[type=submit]{background:var(--gold);color:var(--night);border:0;cursor:pointer}
 button[type=submit]:hover{background:var(--lift)}
 button[disabled]{opacity:.5;cursor:progress}
+.late{visibility:hidden;max-height:0;margin:0;overflow:hidden;animation:late 1ms linear 6s forwards!important}
+.late[hidden]{display:none}
+@keyframes late{to{visibility:visible;max-height:20rem;margin-bottom:1rem}}
 .outline{border:1px solid var(--line);background:#fff;color:var(--fg)}
 .alt{margin:16px 0 0}
 .link{background:none;border:0;padding:0;color:var(--ink);font:inherit;text-decoration:underline;text-underline-offset:.22em;cursor:pointer;min-block-size:44px}
@@ -433,6 +445,7 @@ export const SIGN_IN_JS = `(function () {
   var challenge = null;
   var backup = false;
   var $ = function (id) { return document.getElementById(id); };
+  $('late').hidden = true;
 
   function go(url) {
     // The server validated the destination; this only refuses anything that is not an absolute https URL.

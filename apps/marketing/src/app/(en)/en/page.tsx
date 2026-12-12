@@ -1,11 +1,9 @@
-import { StudioHomePage } from '@/components/StudioHome';
+import { Home } from '@/components/Home';
 import { pageMetadata } from '@/lib/seo';
-import { STUDIO_HOME } from '@/lib/studio-home';
 
-const c = STUDIO_HOME['en'];
-
-export const metadata = pageMetadata('en', '', c.meta.title, c.meta.desc, 'studio');
+// The home is the Ebda Store page (Ruling HOME-IS-STORE-1); /en/store redirects here.
+export const metadata = pageMetadata('en', '');
 
 export default function Page() {
-  return <StudioHomePage locale="en" />;
+  return <Home locale="en" />;
 }

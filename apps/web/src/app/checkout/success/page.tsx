@@ -7,8 +7,10 @@ export const dynamic = 'force-dynamic';
 
 export function generateMetadata(): Promise<Metadata> {
   return localizedMetadata({
-    title: ['Order confirmed', 'طلبك اتأكد'],
-    description: ['Your order has been placed successfully.', 'طلبك وصلنا.'],
+    // The tab title is fixed at render time, before the payment is known: it must be true for a paid order, a
+    // cash-on-delivery order AND an InstaPay order that still waits for the transfer.
+    title: ['Order received', 'وصلنا طلبك'],
+    description: ['We received your order.', 'طلبك وصلنا.'],
     robots: { index: false, follow: false },
   });
 }

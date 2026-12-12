@@ -366,7 +366,7 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
       `position:fixed;inset-inline:0;bottom:0;z-index:2147483000;box-sizing:border-box;display:flex;align-items:center;gap:${compact ? '6px 12px' : '8px 16px'};` +
       `flex-wrap:${compact ? 'wrap' : 'nowrap'};padding:${compact ? '8px 16px' : '12px 24px'};padding-bottom:calc(${compact ? 8 : 12}px + env(safe-area-inset-bottom));` +
       `background:#121415;color:#F3F1EC;border-top:1px solid #2B2D2F;font:${compact ? '12px/1.4' : '14px/1.5'} ${BRAND.fonts.stacks.arabic}`;
-    const linkCss = `color:#CBA873;text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:7px 6px;margin:-7px -6px;font:inherit;cursor:pointer`; // 32px target, line box unchanged (tap-target floor)
+    const linkCss = `color:#CBA873;text-decoration:underline;text-underline-offset:3px;background:none;border:0;font:inherit;cursor:pointer`;
     const p = doc.createElement('p');
     p.style.cssText = `margin:0;flex:${compact ? '1 1 100%' : '1 1 auto'}`;
     p.textContent = `${t.text} `;
@@ -374,18 +374,17 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
       const a = doc.createElement('a');
       a.href = config.privacyUrl;
       a.textContent = t.more;
-      a.style.cssText = linkCss;
+      a.style.cssText = `${linkCss};padding:14px 6px;margin:0 -6px`; // 44px target inside the sentence; inline padding leaves the line box as it is
       p.appendChild(a);
-      p.append(' · ');
     }
+    // Customize stands beside the two buttons, at their height: inside the sentence it was a 31px target.
     const custom = doc.createElement('button');
     custom.type = 'button';
     custom.textContent = t.customize;
-    custom.style.cssText = linkCss;
-    p.appendChild(custom);
+    custom.style.cssText = `${linkCss};flex:none;min-height:44px;padding:0 6px`;
     const row = doc.createElement('div');
     row.style.cssText = compact
-      ? 'display:flex;gap:8px;flex:1 1 100%'
+      ? 'display:flex;gap:8px;flex:1 1 0'
       : 'display:flex;gap:8px;flex:0 0 auto';
     // The bar is fixed over the page, so page chrome that reaches the bottom of the screen (the
     // phone menu panel) has to stop above it. Publish the bar's height on the root element as
@@ -438,7 +437,7 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
       row.replaceChildren(an.l, mkt.l, save);
       custom.remove();
     });
-    bar.append(p, row);
+    bar.append(p, row, custom);
     doc.body.appendChild(bar);
     publishHeight();
     sizeWatch?.observe(bar);

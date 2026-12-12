@@ -20,15 +20,21 @@ interface StoreContextType {
 const StoreContext = createContext<StoreContextType | null>(null);
 
 const STORAGE_KEY = 'force-orders-selectedStoreId';
+const NO_STORES: Store[] = [];
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuth();
-  const [stores, setStores] = useState<Store[]>([]);
-  const [selectedStoreId, setSelectedStoreIdState] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  // This provider outlives a sign-in, so everything it holds carries the account it was loaded for and is shown to nobody else.
+  const [loaded, setLoaded] = useState<{
+    userId: string;
+    stores: Store[];
+    selectedStoreId: string | null;
+  } | null>(null);
+  const own = loaded && loaded.userId === userId ? loaded : null;
 
   const setSelectedStoreId = useCallback((id: string) => {
-    setSelectedStoreIdState(id);
+    setLoaded(now => now && { ...now, selectedStoreId: id });
     try {
       localStorage.setItem(STORAGE_KEY, id);
     } catch {
@@ -37,16 +43,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!userId) return;
+    const owner = userId;
     let cancelled = false;
 
     async function fetchStores() {
+      let storeList: Store[] = [];
+      let selected: string | null = null;
       try {
         const { data } = await apiGet<{ stores?: Store[] } | Store[]>('/api/v1/admin/stores');
         if (cancelled) return;
         const raw = (data as { stores?: Store[] })?.stores ?? data;
-        const storeList: Store[] = Array.isArray(raw) ? raw : [];
-        setStores(storeList);
+        storeList = Array.isArray(raw) ? raw : [];
 
         let persisted: string | null = null;
         try {
@@ -56,15 +64,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (persisted && storeList.some(s => s.id === persisted)) {
-          setSelectedStoreIdState(persisted);
+          selected = persisted;
         } else if (storeList.length > 0) {
           // Default to the first store (single-store merchants auto-select).
-          setSelectedStoreIdState(storeList[0].id);
+          selected = storeList[0].id;
         }
       } catch {
         // store fetch failed — empty state shown
       } finally {
-        if (!cancelled) setIsLoading(false);
+        if (!cancelled) setLoaded({ userId: owner, stores: storeList, selectedStoreId: selected });
       }
     }
 
@@ -72,8 +80,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated]);
+  }, [userId]);
 
+  const stores = own?.stores ?? NO_STORES;
+  const selectedStoreId = own?.selectedStoreId ?? null;
+  const isLoading = own === null;
   const selectedStore = stores.find(s => s.id === selectedStoreId);
 
   return (

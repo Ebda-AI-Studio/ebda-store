@@ -1,7 +1,6 @@
 'use client';
 
 import '@/app/m3d.css';
-import dynamic from 'next/dynamic';
 import {
   useEffect,
   useMemo,
@@ -20,12 +19,10 @@ import type { Locale } from '../lib/site';
 /**
  * The product's real viewer (packages/ui/src/model3d, the same component the storefront PDP
  * and the admin preview run), loaded as its own chunk and only once the section is near the
- * screen: three.js never lands in the initial bundle.
+ * screen (a plain import() from an effect, no next/dynamic wrapper, which adds its own loader
+ * script to the page): three.js never lands in the initial bundle.
  */
-const ProductModelViewer = dynamic(() => import('@ebda/ui/model3d'), {
-  ssr: false,
-  loading: () => null,
-});
+type ViewerComponent = typeof import('@ebda/ui/model3d').default;
 
 type Mode = 'pending' | 'auto' | 'manual' | 'still';
 
@@ -99,6 +96,7 @@ export function Product3D({ copy, locale }: { copy: Model3dCopy; locale: Locale 
   const [mode, setMode] = useState<Mode>('pending');
   const [live, setLive] = useState(false);
   const [ready, setReady] = useState(false);
+  const [Viewer, setViewer] = useState<ViewerComponent | null>(null);
   const [switched, setSwitched] = useState(false);
   const [arrived, setArrived] = useState(false); // landed from a QR scan
   const stageRef = useRef<HTMLDivElement>(null);
@@ -148,6 +146,22 @@ export function Product3D({ copy, locale }: { copy: Model3dCopy; locale: Locale 
     return () => io.disconnect();
   }, [mode]);
 
+  // The viewer chunk (three.js) is fetched only once the model is meant to run; the still stays until then.
+  useEffect(() => {
+    if (!live || mode === 'still' || Viewer) return;
+    let off = false;
+    import('@ebda/ui/model3d')
+      .then(m => {
+        if (!off) setViewer(() => m.default);
+      })
+      .catch(() => {
+        if (!off) setMode('still');
+      });
+    return () => {
+      off = true;
+    };
+  }, [live, mode, Viewer]);
+
   const select = (id: Model3dId, focus = false) => {
     if (focus) tabRefs.current[MODEL3D_IDS.indexOf(id)]?.focus();
     if (id === active) return; // the live model is already this one
@@ -194,7 +208,7 @@ export function Product3D({ copy, locale }: { copy: Model3dCopy; locale: Locale 
     '--fb': `'${def.skin.fb}'`,
   } as CSSProperties;
   const still = stillBase(active, activeVariant);
-  const showViewer = live && mode !== 'still';
+  const showViewer = live && mode !== 'still' && Viewer !== null;
   const absolute = (p: string) => new URL(p, window.location.href).href;
 
   return (
@@ -267,7 +281,7 @@ export function Product3D({ copy, locale }: { copy: Model3dCopy; locale: Locale 
             </header>
             <div className="m3d-media" data-ready={ready ? '' : undefined}>
               {showViewer ? (
-                <ProductModelViewer
+                <Viewer
                   src={absolute(def.glb)}
                   poster={`${still}.webp`}
                   alt={v.alt}
@@ -288,7 +302,7 @@ export function Product3D({ copy, locale }: { copy: Model3dCopy; locale: Locale 
               ) : (
                 <>
                   <Still base={still} alt={v.alt} priority={active === 'qamar' && !switched} />
-                  {mode === 'manual' && (
+                  {mode === 'manual' && !live && (
                     <button type="button" className="m3d-load" onClick={() => setLive(true)}>
                       {copy.load}
                     </button>

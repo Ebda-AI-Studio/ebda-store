@@ -82,20 +82,49 @@ describe('SalesHero', () => {
 });
 
 describe('KpiRow', () => {
-  it('unknown conversion is a dash, not 0%; unpaid links to the filtered orders', () => {
-    render(<KpiRow stats={stats} unpaid={{ orders: 3, revenue: 9000 }} storeId="s1" />);
-    expect(screen.getByTestId('kpi-conversion').textContent).toContain('—');
+  it('conversion on fewer than 30 visits shows the raw counts, never a percentage (UIUX F6)', () => {
+    render(
+      <KpiRow
+        stats={{ ...stats, conversionRate: 15, conversionViews: 20 }}
+        unpaid={null}
+        period="last_7"
+        storeId="s1"
+      />
+    );
+    const text = screen.getByTestId('kpi-conversion').textContent ?? '';
+    expect(text).toContain('3 of 20');
+    expect(text).not.toContain('15%');
+  });
+  it('conversion on 30 or more visits shows the percentage', () => {
+    render(
+      <KpiRow
+        stats={{ ...stats, conversionRate: 5, conversionViews: 200 }}
+        unpaid={null}
+        period="last_7"
+        storeId="s1"
+      />
+    );
+    expect(screen.getByTestId('kpi-conversion').textContent).toContain('5%');
+  });
+  it('unknown conversion is a labelled "not set", never a bare dash or 0%; unpaid links to the filtered orders', () => {
+    render(
+      <KpiRow stats={stats} unpaid={{ orders: 3, revenue: 9000 }} period="last_7" storeId="s1" />
+    );
+    expect(screen.getByTestId('kpi-conversion').textContent).toContain('notSet');
+    expect(screen.getByTestId('kpi-conversion').textContent).not.toContain('—');
     expect(screen.getByTestId('kpi-conversion').textContent).not.toContain('0%');
     expect(screen.getByTestId('kpi-unpaid').getAttribute('href')).toBe(
-      '/stores/s1/orders?paymentStatus=pending'
+      '/stores/s1/orders?status=waiting_payment&period=last_7'
     );
   });
   it('a failed unpaid read is a dash with a note, not zero', () => {
-    render(<KpiRow stats={stats} unpaid="error" storeId="s1" />);
+    render(<KpiRow stats={stats} unpaid="error" period="last_7" storeId="s1" />);
     expect(screen.getByTestId('kpi-unpaid').textContent).toContain('unpaidFailed');
   });
   it('stats error renders nothing (the hero owns the error)', () => {
-    const { container } = render(<KpiRow stats="error" unpaid={null} storeId="s1" />);
+    const { container } = render(
+      <KpiRow stats="error" unpaid={null} period="last_7" storeId="s1" />
+    );
     expect(container.firstChild).toBeNull();
   });
 });
@@ -127,6 +156,38 @@ describe('PeriodSwitch', () => {
   });
 });
 
+describe('small base (UIUX F6)', () => {
+  it('3 orders after 1 reads in words, with no pill and no 2003%', () => {
+    render(
+      <>
+        <SalesHero
+          stats={{
+            ...stats,
+            totalOrders: 3,
+            revenueChange: 2003,
+            previousRevenue: 100,
+            previousOrders: 1,
+          }}
+          sales={null}
+          period="last_7"
+          onRetry={noop}
+          onShare={noop}
+        />
+        <KpiRow
+          stats={{ ...stats, totalOrders: 3, ordersChange: 200, previousOrders: 1 }}
+          unpaid={null}
+          period="last_7"
+          storeId="s1"
+        />
+      </>
+    );
+    expect(screen.queryAllByTestId('delta')).toHaveLength(0);
+    expect(screen.getByText(/^sentence\.small\|/)).toBeTruthy();
+    expect(screen.getByTestId('kpi-orders').textContent).toContain('ordersSmall');
+    expect(document.body.textContent).not.toContain('2003');
+  });
+});
+
 describe('first sales (D1)', () => {
   it('shows a "new" pill and the first-sales sentence instead of "Up 100%"', () => {
     render(
@@ -148,6 +209,7 @@ describe('first sales (D1)', () => {
       <KpiRow
         stats={{ ...stats, totalOrders: 0, ordersChange: 0, previousOrders: 0 }}
         unpaid={{ orders: 0, revenue: 0 }}
+        period="last_7"
         storeId="s1"
       />
     );

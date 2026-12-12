@@ -39,21 +39,19 @@ describe('home: one flow, no repeats', () => {
         );
       }
     });
-    it(`${locale}: AI writing and analytics are only in the AI section`, () => {
+    it(`${locale}: the AI section carries only the proven claim (Google title), the features section carries no AI writing`, () => {
       const feat = sections.find(s => s.id === 'features')!;
       expect(feat.html).not.toContain('data-feature="ai"');
       const ai = sections.find(s => s.id === 'ainative')!;
       expect(ai.html).toContain('data-ai-area="ai"');
-      expect(ai.html).toContain('data-ai-area="analytics"');
       expect(feat.html).toContain(
         'href="' + (locale === 'ar' ? '/features' : '/en/features') + '"'
       );
     });
   }
-  it('ar: one spelling of "عشان" and the "كل اللي محتاجه" line only once', () => {
+  it('ar: one spelling of "عشان"', () => {
     const ar = textOf(renderToStaticMarkup(<Home locale="ar" />));
     expect(ar).not.toContain('علشان');
-    expect(ar.match(/كل اللي محتاجه/g) ?? []).toHaveLength(1);
   });
   it('the WhatsApp card claims only what exists: a prefilled message the customer sends, and a push', () => {
     const ar = textOf(renderToStaticMarkup(<Home locale="ar" />));

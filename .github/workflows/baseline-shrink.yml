@@ -5,6 +5,8 @@ name: Baseline shrink
 # (scripts/ci/baseline-shrink-check.mjs). docs/ebda/ci.md "Ratchets".
 # The PR is opened with secrets.BASELINE_SHRINK_TOKEN when it exists (a PR opened by the default token starts no pull_request workflows, so
 # it would have no checks and the merge gate would refuse it); otherwise with github.token and a close + reopen by a person starts CI.
+# The repository does not let Actions open PRs (a safety setting that stays off). Without the token the job therefore pushes the branch and
+# keeps ONE issue "Baseline shrink is ready" with the link from which a person opens the PR.
 on:
   schedule:
     - cron: '17 2 * * *'
@@ -28,6 +30,10 @@ jobs:
     timeout-minutes: 40
     # fork-guard-exempt: schedule / manual dispatch on main only; nothing from a fork runs here
     if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write # the one "ready" issue when Actions may not open the PR
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,10 +43,18 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
           echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
       - uses: ./.github/actions/npm-ci
+      # The vitest steps below import apps/api, which imports the BUILT @ebda/database (and @ebda/shared). Without these three the job failed
+      # at "Failed to resolve entry for package @ebda/database" every night from 2026-12-01 (same three steps as the unit job in ci.yml).
+      - name: Generate Prisma Client
+        run: npm run db:generate
+      - name: Build database package
+        run: npm run build -w packages/database
+      - name: Build shared package
+        run: npm run build -w packages/shared
       - name: Slop baseline (--update refuses to add an id)
         run: node .github/pr-quality/slop-guard.mjs --update
       - name: Capability baselines
@@ -77,7 +91,8 @@ jobs:
           git checkout -B chore/baseline-shrink
           git add -- $(git status --porcelain | cut -c4-)
           git commit -m "chore(ratchet): nightly baseline shrink" -m "Removes only stale ratchet entries (Ruling RATCHET-ADDONLY-1)."
-          git push --force origin chore/baseline-shrink
+          # the pre-push hook runs the scanner tests: strict-stale must not leak into it, or one stale hand-edited entry blocks the push
+          RATCHET_STRICT_STALE=0 git push --force origin chore/baseline-shrink
           cat > "$RUNNER_TEMP/body.md" <<'BODY'
           ## What
           Nightly baseline shrink (Ruling RATCHET-ADDONLY-1): removes ratchet entries whose violation no longer exists. Only removals; the job fails when any baseline would grow.
@@ -95,8 +110,16 @@ jobs:
           BODY
           if gh pr view chore/baseline-shrink --json state --jq '.state' 2>/dev/null | grep -qx OPEN; then
             echo "PR already open, branch force-updated"
+          elif gh pr create --base main --head chore/baseline-shrink --title "chore(ratchet): nightly baseline shrink" --body-file "$RUNNER_TEMP/body.md" 2> "$RUNNER_TEMP/pr-error.txt"; then
+            echo "PR opened"
           else
-            gh pr create --base main --head chore/baseline-shrink --title "chore(ratchet): nightly baseline shrink" --body-file "$RUNNER_TEMP/body.md"
+            cat "$RUNNER_TEMP/pr-error.txt"
+            # only the known refusal has this way out; every other error keeps the job red
+            grep -qi "not permitted to create or approve pull requests" "$RUNNER_TEMP/pr-error.txt" || exit 1
+            title="Baseline shrink is ready"
+            open="$(gh issue list --state open --limit 200 --json number,title | jq -r --arg t "$title" '[.[]|select(.title==$t)][0].number // empty')"
+            if [ -n "$open" ]; then echo "issue #$open is already open, branch force-updated"; exit 0; fi
+            gh issue create --title "$title" --body "The nightly job pushed only removals to chore/baseline-shrink, but Actions may not open a PR here. Open it from this link, then close this issue: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...chore/baseline-shrink?expand=1"
           fi
 
   notify-failure:

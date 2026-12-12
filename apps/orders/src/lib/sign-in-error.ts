@@ -7,7 +7,8 @@ export type SignInMessageKey =
   | 'emailNotVerified'
   | 'tooManyAttempts'
   | 'invalidCode'
-  | 'serverError';
+  | 'serverError'
+  | 'signInBusy';
 
 export function signInMessageKey(status: number, code: string | undefined): SignInMessageKey {
   if (code === 'EMAIL_NOT_VERIFIED') return 'emailNotVerified';
@@ -27,6 +28,7 @@ interface SignInTexts {
   tooManyAttempts: string;
   invalidCode: string;
   serverError: string;
+  signInBusy: string;
 }
 
 /** The page sentence for a code thrown by the auth provider; anything else (a raw message) becomes the generic failure. */
@@ -37,7 +39,8 @@ export function signInErrorText(code: string, texts: SignInTexts): string {
     code === 'emailNotVerified' ||
     code === 'tooManyAttempts' ||
     code === 'invalidCode' ||
-    code === 'serverError'
+    code === 'serverError' ||
+    code === 'signInBusy'
   ) {
     return texts[code];
   }

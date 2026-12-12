@@ -22,7 +22,8 @@ const { mockPrisma, mockClearCache, mockAuditLog, currentUser, decryptSpy } = vi
       delete: vi.fn(),
     },
     store: { findUnique: vi.fn() },
-    providerVerificationEvent: { create: vi.fn() },
+    // the block check at the OFF -> ON write reads the activation ledger: nothing blocked here
+    providerVerificationEvent: { create: vi.fn(), findMany: vi.fn(async () => []) },
     $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
   },
   mockClearCache: vi.fn(),

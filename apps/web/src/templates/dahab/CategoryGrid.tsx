@@ -76,7 +76,7 @@ export function DahabCategoryStrip({
         actionLabel={seeAllHref ? t('All collections', 'كل المجموعات') : undefined}
         actionHref={seeAllHref}
       />
-      <div className="-mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:-mx-6 sm:px-6 [&::-webkit-scrollbar]:hidden">
+      <div className="-mx-4 flex snap-x scroll-px-4 sm:scroll-px-6 gap-4 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:-mx-6 sm:px-6 [&::-webkit-scrollbar]:hidden">
         {categories.map(c => (
           <div key={c.id} className="w-[38%] shrink-0 snap-start sm:w-[24%] lg:w-[18%]">
             <DahabCategoryCard category={c} isRtl={isRtl} urlPrefix={urlPrefix} />
