@@ -47,18 +47,43 @@ describe('Settings search box (E23)', () => {
     expect(push).toHaveBeenCalledWith('/stores/store-1/delivery?setting=delivery.off-days');
   });
 
+  // Opens every logo-related result and returns where each one goes, so entries that share a label
+  // (the owner's Branding "Logo size" and the editor's own) are told apart by their target.
+  const logoOptions = () =>
+    screen.queryAllByRole('option', { name: /Logo size|Logo position|Footer logo/ });
+  const logoTargets = (): { name: string; href: string }[] => {
+    // choosing a result closes the list, so re-run the search for every result
+    const count = logoOptions().length;
+    const out: { name: string; href: string }[] = [];
+    for (let i = 0; i < count; i++) {
+      cleanup();
+      search('logo');
+      const option = logoOptions()[i];
+      push.mockClear();
+      fireEvent.mouseDown(option);
+      out.push({ name: option.textContent ?? '', href: String(push.mock.calls[0]?.[0]) });
+    }
+    return out;
+  };
+
   it('staff do not see owner-only settings', () => {
     // the owner finds the Branding logo settings by "logo" (so the assertion below can fail)
     search('logo');
     expect(
-      screen.queryAllByRole('option', { name: /Logo size|Footer logo/ }).length
-    ).toBeGreaterThan(0);
+      logoTargets().some(
+        t => /Logo size/.test(t.name) && t.href.includes('setting=branding.logo-size')
+      )
+    ).toBe(true);
     cleanup();
     role = 'staff';
     search('logo');
-    // staff still find the editor's own logo position (a staff control), never the owner-only ones
-    expect(screen.queryAllByRole('option', { name: /Logo size|Footer logo/ })).toHaveLength(0);
-    expect(screen.queryAllByRole('option', { name: /Logo position/ }).length).toBeGreaterThan(0);
+    const staff = logoTargets();
+    // no staff result comes from the owner-only Branding page, and "Footer logo" is absent
+    expect(staff.filter(t => t.href.includes('/branding'))).toEqual([]);
+    expect(staff.filter(t => /Footer logo/.test(t.name))).toEqual([]);
+    // exactly the editor's own "Logo size" and "Logo position"
+    const fields = staff.map(t => /field=([^&]+)/.exec(t.href)?.[1]).sort();
+    expect(fields).toEqual(['builder.header-logo', 'builder.header-logo-size']);
   });
 
   it('a feature the store lacks is not offered', () => {

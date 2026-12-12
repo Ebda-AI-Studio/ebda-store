@@ -89,21 +89,21 @@ function appWith(router: express.Router, globalMax = 200, batched = true) {
     passOnStoreError: true,
     skip: (req: Request) => ['GET', 'HEAD', 'OPTIONS'].includes(req.method),
   });
-  app.use(
-    batched
-      ? prefetchRequestLimits({
-          global,
-          router,
-          mount: '/api/v1',
-          jsonBody,
-          prepare: copy => {
-            if (copy.body && typeof copy.body === 'object')
-              copy.body = security.sanitizedBody(copy.body);
-            parseCookies(copy, {} as Response, () => undefined);
-          },
-        })
-      : global
-  );
+  if (batched)
+    app.use(
+      prefetchRequestLimits({
+        global,
+        router,
+        mount: '/api/v1',
+        jsonBody,
+        prepare: copy => {
+          if (copy.body && typeof copy.body === 'object')
+            copy.body = security.sanitizedBody(copy.body);
+          parseCookies(copy, {} as Response, () => undefined);
+        },
+      })
+    );
+  app.use(global);
   app.use(raiseHeldBodyError, jsonBody);
   app.use(parseCookies);
   app.use(security.sanitizeInput);

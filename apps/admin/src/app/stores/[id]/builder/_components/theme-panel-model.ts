@@ -18,6 +18,7 @@ export const TIER2_ORDER: readonly Tier2Id[] = ['header', 'cards', 'images', 'co
 /** Setting id -> tier 2 group. Not listed (and not in tier 1) = Advanced. */
 export const TIER2_OF: Record<string, Tier2Id> = {
   headerLogoPlacement: 'header',
+  logoSize: 'header',
   headerSearch: 'header',
   headerWordmark: 'header',
   tabBar: 'header',
@@ -27,6 +28,8 @@ export const TIER2_OF: Record<string, Tier2Id> = {
   cardHeart: 'cards',
   cardSwatches: 'cards',
   cardTags: 'cards',
+  // Price colour (accent or text colour): a card setting, so it sits with the cards, not in Advanced.
+  priceColour: 'cards',
   heroRatio: 'images',
   secondaryColor: 'colors',
   accentColor: 'colors',

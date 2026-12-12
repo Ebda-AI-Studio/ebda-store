@@ -26,6 +26,7 @@ export function buildDemoHome(spec, state, assets) {
   const definition = spec.buildHome(state.definition, {
     img: assets.img,
     video: assets.video,
+    videoMobile: assets.videoMobile ?? null,
     productIdBySlug: new Map(Object.entries(state.productIdBySlug ?? {})),
   });
   const unchanged =
@@ -63,6 +64,71 @@ export async function seedOne(spec, { http, apply, assets, demoSlugs }) {
     slug: spec.slug,
     status: 'published',
     line: `${head}: published rev ${put.rev} (${diff}), read back OK`,
+  };
+}
+
+/**
+ * Point a demo store's catalogue photo urls (product photos, swatches, category images) at the hashed files of `manifest`
+ * (Ruling DEMO-REGEN-1). `base` = the template's prod asset base, `resolve(name)` = hashed file of a logical name.
+ * A row whose url is not `<base>/<name>` (or an older hash of it) is left alone. Dry run unless `apply`.
+ * Returns { slug, status, updates, line }.
+ */
+export async function seedImages(spec, { http, apply, base, resolve, logicalName, demoSlugs }) {
+  if (!demoSlugs.has(spec.slug)) throw new Error(`refused: ${spec.slug} is not a demo store`);
+  const path = `/api/v1/internal/demo-home/${spec.slug}/images`;
+  const state = await http('GET', path);
+  // A live row naming a file the manifest does not know is reported and left alone; it never blocks the other rows.
+  const target = url => {
+    if (!url.startsWith(`${base}/`)) return null;
+    const name = logicalName(url.slice(base.length + 1));
+    if (!name) return null;
+    try {
+      return { to: `${base}/${resolve(name)}` };
+    } catch {
+      return { unmapped: name };
+    }
+  };
+  const updates = [];
+  const unmapped = new Set();
+  for (const r of state.rows) {
+    const t = target(r.url);
+    if (!t) continue;
+    if (t.unmapped) unmapped.add(t.unmapped);
+    else if (t.to !== r.url) updates.push({ kind: r.kind, id: r.id, from: r.url, to: t.to });
+  }
+  const un = unmapped.size ? `; unmapped (left unchanged): ${[...unmapped].sort().join(', ')}` : '';
+  const head = `${spec.slug}: ${state.rows.length} photo urls`;
+  if (updates.length === 0)
+    return {
+      slug: spec.slug,
+      status: 'unchanged',
+      updates,
+      unmapped: [...unmapped],
+      line: `${head}: unchanged${un}`,
+    };
+  if (!apply)
+    return {
+      slug: spec.slug,
+      status: 'would-change',
+      updates,
+      unmapped: [...unmapped],
+      line: `${head}: WOULD repoint ${updates.length}${un}`,
+    };
+  for (let i = 0; i < updates.length; i += 200)
+    await http('PUT', path, { updates: updates.slice(i, i + 200) });
+  const after = await http('GET', path);
+  const left = after.rows.filter(r => {
+    const t = target(r.url);
+    return t && t.to && t.to !== r.url;
+  });
+  if (left.length)
+    throw new Error(`${spec.slug}: ${left.length} photo urls still stale after the rewrite`);
+  return {
+    slug: spec.slug,
+    status: 'updated',
+    updates,
+    unmapped: [...unmapped],
+    line: `${head}: repointed ${updates.length}, read back OK${un}`,
   };
 }
 

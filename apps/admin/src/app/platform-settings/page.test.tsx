@@ -24,6 +24,9 @@ vi.mock('@ebda/ui', () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn() }),
 }));
 
+vi.mock('../../components/AssistantFlagsPanel', () => ({ AssistantFlagsPanel: () => null }));
+vi.mock('../../components/OwnerMailsPanel', () => ({ OwnerMailsPanel: () => null }));
+
 import PlatformSettingsPage from './page';
 
 const off = { enabled: false, rate: 14, mode: 'exclusive', trn: null, legalName: null };

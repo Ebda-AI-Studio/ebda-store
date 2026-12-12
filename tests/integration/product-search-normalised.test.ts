@@ -112,7 +112,11 @@ describe.skipIf(!hasDb)('normalised product search', () => {
     expect(await q('مكرونه')).toContain(ids.pasta);
   });
   it('Franco-Arabic via merchant search terms', async () => {
-    expect(await q('3abaya')).toEqual([ids.abaya]);
+    // admin search is literal (no Franco expansion, Ruling SEARCH-FRANCO-1): only the merchant's own search words match
+    expect(await q('3abaya', 'admin')).toEqual([ids.abaya]);
+  });
+  it('storefront: the typed hit stays first, the Arabic spelling of the Franco word is added after it', async () => {
+    expect(await q('3abaya')).toEqual([ids.abaya, ids.gulf]);
   });
   it('Arabic-Indic digits match Latin digits', async () => {
     expect(await q('مقاس ٤٢')).toEqual([ids.size]);

@@ -38,20 +38,29 @@ vi.mock('../../apps/web/src/hooks/useNumerals', () => ({
 const { InstalmentLine } = await import('../../apps/web/src/components/commerce/InstalmentLine');
 afterEach(cleanup);
 const on = { enabled: true, months: 12, markupPct: 0 };
+const offer = { gold: false };
 
 describe('InstalmentLine', () => {
   it('renders nothing with settings absent (the PDP markup is unchanged)', () => {
     ctx.settings = undefined;
-    expect(render(<InstalmentLine priceMinor={1_290_000} buyable />).container.innerHTML).toBe('');
+    expect(
+      render(<InstalmentLine priceMinor={1_290_000} buyable offer={offer} />).container.innerHTML
+    ).toBe('');
     ctx.settings = {};
-    expect(render(<InstalmentLine priceMinor={1_290_000} buyable />).container.innerHTML).toBe('');
+    expect(
+      render(<InstalmentLine priceMinor={1_290_000} buyable offer={offer} />).container.innerHTML
+    ).toBe('');
     ctx.settings = { instalments: null };
-    expect(render(<InstalmentLine priceMinor={1_290_000} buyable />).container.innerHTML).toBe('');
+    expect(
+      render(<InstalmentLine priceMinor={1_290_000} buyable offer={offer} />).container.innerHTML
+    ).toBe('');
   });
   it('renders the Arabic estimate when enabled; 12px muted inline text', () => {
     ctx.settings = { instalments: { ...on, months: 12 } };
     ctx.language = 'ar';
-    const { getByTestId } = render(<InstalmentLine priceMinor={15_480_000} buyable />);
+    const { getByTestId } = render(
+      <InstalmentLine priceMinor={15_480_000} buyable offer={offer} />
+    );
     const el = getByTestId('instalment-line');
     expect(el.textContent).toBe('تقسيط من EGP 1,290,000 في الشهر على 12 شهرًا · تقريبي');
     expect(el.className).toContain('text-xs');
@@ -61,28 +70,47 @@ describe('InstalmentLine', () => {
   it('English, and it follows the price it is given (a variant or the sale price)', () => {
     ctx.settings = { instalments: on };
     ctx.language = 'en';
-    const a = render(<InstalmentLine priceMinor={120_000} buyable />);
+    const a = render(<InstalmentLine priceMinor={120_000} buyable offer={offer} />);
     expect(a.getByTestId('instalment-line').textContent).toBe(
       'From EGP 10,000 / month for 12 months · estimate'
     );
-    a.rerender(<InstalmentLine priceMinor={240_000} buyable />);
+    a.rerender(<InstalmentLine priceMinor={240_000} buyable offer={offer} />);
     expect(a.getByTestId('instalment-line').textContent).toContain('EGP 20,000');
   });
   it('nothing when sold out, under the minimum, or disabled', () => {
     ctx.settings = { instalments: { ...on, minPrice: 500_000 } };
-    expect(render(<InstalmentLine priceMinor={499_999} buyable />).container.innerHTML).toBe('');
+    expect(
+      render(<InstalmentLine priceMinor={499_999} buyable offer={offer} />).container.innerHTML
+    ).toBe('');
     cleanup();
     expect(
-      render(<InstalmentLine priceMinor={900_000} buyable={false} />).container.innerHTML
+      render(<InstalmentLine priceMinor={900_000} buyable={false} offer={offer} />).container
+        .innerHTML
     ).toBe('');
     cleanup();
     ctx.settings = { instalments: { ...on, enabled: false } };
-    expect(render(<InstalmentLine priceMinor={900_000} buyable />).container.innerHTML).toBe('');
+    expect(
+      render(<InstalmentLine priceMinor={900_000} buyable offer={offer} />).container.innerHTML
+    ).toBe('');
+  });
+  it('nothing when the checkout offers no instalments, or none for a gold piece', () => {
+    ctx.settings = { instalments: on };
+    const line = (o: { gold: boolean } | null, gold: boolean) => {
+      cleanup();
+      const { container } = render(
+        <InstalmentLine priceMinor={120_000} buyable offer={o} gold={gold} />
+      );
+      return container.innerHTML !== '';
+    };
+    expect(line(null, false)).toBe(false);
+    expect(line({ gold: false }, true)).toBe(false);
+    expect(line({ gold: true }, true)).toBe(true);
+    expect(line({ gold: false }, false)).toBe(true);
   });
   it('a provider is a typed NAME, never an image', () => {
     ctx.settings = { instalments: { ...on, providerEn: 'Acme' } };
     ctx.language = 'en';
-    const { container } = render(<InstalmentLine priceMinor={120_000} buyable />);
+    const { container } = render(<InstalmentLine priceMinor={120_000} buyable offer={offer} />);
     expect(container.textContent).toContain('Instalments via Acme');
     expect(container.querySelector('img,svg')).toBeNull();
   });
@@ -112,7 +140,7 @@ describe('PDP only', () => {
       .map(f => path.relative(path.join(SRC, 'web/src'), f))
       .filter(
         f =>
-          !/^(lib\/instalment|lib\/plural|components\/commerce\/InstalmentLine|app\/products\/\[slug\]\/ProductDetailClient)/.test(
+          !/^(lib\/instalment|lib\/plural|components\/commerce\/InstalmentLine|app\/products\/\[slug\]\/ProductDetail(Client|Body))/.test(
             f
           )
       );
@@ -134,7 +162,12 @@ describe('PDP only', () => {
         .filter(ts.isJsxAttribute)
         .map(a => [a.name.getText(), a.initializer?.getText()])
     );
-    expect(attrs).toEqual({ priceMinor: '{displayPrice}', buyable: '{buyableNow}' });
+    expect(attrs).toEqual({
+      priceMinor: '{displayPrice}',
+      buyable: '{buyableNow}',
+      offer: '{instalmentOffer}',
+      gold: '{goldForSelection !== null}',
+    });
     const row = lines[0].parent as ts.JsxElement;
     expect(ts.isJsxElement(row)).toBe(true);
     const kids = row.children;

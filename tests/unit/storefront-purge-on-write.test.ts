@@ -23,6 +23,12 @@ vi.mock('../../apps/api/src/lib/revalidate-storefront', () => ({
   revalidateStorefront: (...args: unknown[]) => revalidateSpy(...args),
 }));
 
+// #663: every order also enqueues the durable trailing purge (its own tests: order-purge-durable.test.ts); a no-op here so this file keeps
+// counting only the in-request purge wiring (the waitUntil promises below are the coalescing window's, not the enqueue's).
+vi.mock('../../apps/api/src/lib/inngest/client', () => ({
+  inngest: { send: async () => undefined },
+}));
+
 // The cache layer itself is not under test here — only the purge wiring.
 vi.mock('../../apps/api/src/services/redis.service', () => ({
   redis: {

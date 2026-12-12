@@ -10,6 +10,7 @@ import type { HeroBannerProps } from '../types';
 import { HERO_TEXT_SCRIM, getPackStyles } from './pack-styles';
 import { heroHeadlineFontSize } from './section-typography';
 import { HeroBannerLink } from './HeroBannerLink';
+import { imageSrcSet } from '../../lib/image-loader';
 import { translations } from '../../contexts/LanguageContext';
 import { HeroVideo } from '../../components/commerce/HeroVideo';
 
@@ -57,6 +58,7 @@ export function HeroBanner({
   headingZone,
   urlPrefix,
   builderBlockId,
+  desktopAspect,
 }: HeroBannerProps) {
   const isFramed = presentation === 'framed';
   const drawFrame = isFramed && frameLine;
@@ -82,6 +84,8 @@ export function HeroBanner({
   // 1920×700 desktop images center-crop cleanly via object-cover.
   const mobileAspectStyle = {
     '--hero-m-aspect': `${HERO_MOBILE.width} / ${HERO_MOBILE.height}`,
+    // the merchant's banner shape from `sm` up; the class falls back to the standard 1920/700
+    ...(desktopAspect ? { '--hero-d-aspect': desktopAspect } : {}),
   } as React.CSSProperties;
 
   const text = storefrontText(isRtl ? (headlineAr ?? headline) : (headline ?? headlineAr), !!isRtl);
@@ -136,9 +140,13 @@ export function HeroBanner({
   // Full-bleed mode (default, pre-existing behavior): edge-to-edge,
   // object-cover. Both modes share the same aspect ratio wrappers.
   // A drawn frame (look stores, B1-41) takes the look's corner radius so frame and hairline agree.
+  // No shape picked: the original class string, byte for byte. A picked shape swaps in the variable.
+  const desktopAspectClass = desktopAspect
+    ? 'sm:aspect-[var(--hero-d-aspect)]'
+    : 'sm:aspect-[1920/700]';
   const containerBaseClass = isFramed
-    ? `relative w-full overflow-hidden ${drawFrame ? 'rounded-[var(--radius)]' : 'rounded-2xl'} bg-muted aspect-[var(--hero-m-aspect)] max-h-[45vh] sm:aspect-[1920/700] sm:max-h-none`
-    : 'relative w-full overflow-hidden bg-muted aspect-[var(--hero-m-aspect)] max-h-[45vh] sm:aspect-[1920/700] sm:max-h-none';
+    ? `relative w-full overflow-hidden ${drawFrame ? 'rounded-[var(--radius)]' : 'rounded-2xl'} bg-muted aspect-[var(--hero-m-aspect)] max-h-[45vh] ${desktopAspectClass} sm:max-h-none`
+    : `relative w-full overflow-hidden bg-muted aspect-[var(--hero-m-aspect)] max-h-[45vh] ${desktopAspectClass} sm:max-h-none`;
   // A drawn frame (Vitrine, B1-41) is a shop window: the photo fills the frame (cover + focus)
   // instead of letterboxing on the muted ground, and the hairline is the frame.
   const contain = isFramed && !drawFrame;
@@ -148,7 +156,13 @@ export function HeroBanner({
 
   const posterPicture = desktopSrc ? (
     <picture>
-      <source media="(max-width: 639px)" srcSet={mobileSrc} />
+      {/* Variants for the phone source too (as Dahab's hero does): a bare `srcSet={mobileSrc}` made every phone download the raw
+          upload (5280 px, 3.7 MB on the Yupa home) while the preload fetched the variant. */}
+      <source
+        media="(max-width: 639px)"
+        srcSet={imageSrcSet(mobileSrc, 1280) ?? mobileSrc}
+        sizes="100vw"
+      />
       <Image
         src={desktopSrc}
         alt={alt}

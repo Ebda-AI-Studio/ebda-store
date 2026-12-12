@@ -108,7 +108,13 @@ export function InstapayCard({
             {value}
           </p>
         </div>
-        <Button variant="outline" size="sm" type="button" onClick={() => void copy(key, value)}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="min-h-11 min-w-11"
+          type="button"
+          onClick={() => void copy(key, value)}
+        >
           {copied === key ? t('Copied', 'اتنسخ') : t('Copy', 'نسخ')}
         </Button>
       </div>
@@ -159,7 +165,7 @@ export function InstapayCard({
                 timezone: store.timezone,
                 language,
                 numerals: storeNumerals(store?.theme),
-                style: 'short',
+                style: 'datetime',
               })}
               {t(
                 '. After that the order is cancelled and the items go back on sale.',
@@ -171,6 +177,7 @@ export function InstapayCard({
           <InstapayReceiptUploader
             orderId={orderId}
             proof={view.proof ?? null}
+            expectedAmountMinor={ins.amountMinor}
             onSubmitted={() => void load()}
           />
         </>

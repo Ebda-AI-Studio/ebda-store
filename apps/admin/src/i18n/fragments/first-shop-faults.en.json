@@ -1,0 +1,33 @@
+{
+  "builder": {
+    "theme": {
+      "headerLogoSize": "Logo size"
+    },
+    "publishedClosed": "Published. Your shop is still closed: customers see the new page as soon as you open the shop."
+  },
+  "shipping": {
+    "areaRates": {
+      "allAreas": "All areas of this governorate",
+      "allAreasUnpriced": "{count, plural, one {{count} area has no price and stays off until you price it.} other {{count} areas have no price and stay off until you price them.}}"
+    }
+  },
+  "products": {
+    "edit": {
+      "loadFailedTitle": "We could not open this product",
+      "loadFailed": "Check your connection and try again.",
+      "retry": "Try again"
+    }
+  },
+  "bulk": {
+    "import": {
+      "csvReadyWithSizes": "{products} products and {variants} sizes ready for import"
+    }
+  },
+  "stores": {
+    "list": {
+      "subtitleCount": "{count, plural, one {{count} store on the platform} other {{count} stores on the platform}}",
+      "subtitleCountOwn": "{count, plural, one {{count} store} other {{count} stores}}",
+      "subtitleFiltered": "{count, plural, one {{count} store ({status})} other {{count} stores ({status})}}"
+    }
+  }
+}

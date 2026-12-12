@@ -472,9 +472,9 @@ describe('one section-heading alignment per page on qamar (T-03)', async () => {
         headingZone={align ? { textAlign: align } : undefined}
       />
     ).match(/<h2 class="([^"]*)"/)?.[1] ?? '';
-  it('qamar start-aligns by default; legacy skins stay centred; a merchant align wins', () => {
+  it('every pack start-aligns by default (B4.3); a merchant align wins', () => {
     expect(h2('qamar')).toMatch(/\btext-start\b/);
-    for (const p of ['base', 'dahab']) expect(h2(p)).toMatch(/\btext-center\b/);
+    for (const p of ['base', 'dahab']) expect(h2(p)).toMatch(/\btext-start\b/);
     expect(h2('qamar', 'center')).toMatch(/\btext-center\b/);
   });
 });

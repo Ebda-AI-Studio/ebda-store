@@ -1,4 +1,4 @@
-import { nonceScriptSrc } from '@ebda/shared';
+import { BRAND, nonceScriptSrc, storeSuffixes } from '@ebda/shared';
 
 /**
  * The admin's Content-Security-Policy (SEC-4 / M-067), built per request in middleware.ts.
@@ -72,7 +72,14 @@ export function buildAdminCsp({
   pathname,
   apiOrigin,
   accountsOrigin: accounts = 'https://accounts.ebda.app',
-  defaultFrameSrc = 'https://ebda.app https://*.ebda.app',
+  // The apex, platform hosts and every free store host (a store preview is framed): one `*` source per store suffix.
+  defaultFrameSrc = [
+    `https://${BRAND.domains.marketing}`,
+    `https://*.${BRAND.domains.marketing}`,
+    ...storeSuffixes().map(s => `https://*${s}`),
+  ]
+    .filter((v, i, a) => a.indexOf(v) === i)
+    .join(' '),
 }: AdminCspInput): string {
   const api = `${apiOrigin} ${apiOrigin.replace(/^http/, 'ws')}`;
   const framesForRoute = BUILDER_PREVIEW_PATH.test(pathname) ? PREVIEW_FRAME_SRC : defaultFrameSrc;

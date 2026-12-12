@@ -123,6 +123,41 @@ describe('StoreDO.moneyOp orders', () => {
     expect(await num(stub, `SELECT inventory AS n FROM products`)).toBe(48);
   });
 
+  it('one phone in two spellings is one shopper: for the hold cap and for a coupon limited per customer', async () => {
+    const place = (stub: ReturnType<typeof stubFor>, store: string, phone: string, over = {}) =>
+      op(
+        stub,
+        store,
+        'createOrder',
+        order({
+          paymentMethod: 'cod',
+          shippingAddress: { phone },
+          holdCaps: { manual: 1 },
+          ...over,
+        })
+      );
+    const stub = await seed('ord-spelling', 50);
+    const cap = [
+      await place(stub, 'ord-spelling', '00442079460958'),
+      await place(stub, 'ord-spelling', '+442079460958'),
+      await place(stub, 'ord-spelling', '+442079460959'),
+    ];
+    expect(cap.map(a => (a.ok ? 'ok' : a.code))).toEqual(['ok', 'TOO_MANY_OPEN_ORDERS', 'ok']);
+
+    const couponShop = await seed(
+      'ord-spelling-coupon',
+      50,
+      `INSERT INTO coupons (id, store_id, code, name, type, value, usage_limit_per_user, scope_product_ids, scope_category_ids) VALUES ('c1', '$S', 'ONCE', 'x', 'fixed', 100, 1, '[]', '[]')`
+    );
+    const once = { couponCode: 'ONCE', holdCaps: { manual: 9 } };
+    const coupon = [
+      await place(couponShop, 'ord-spelling-coupon', '00442079460958', once),
+      await place(couponShop, 'ord-spelling-coupon', '+442079460958', once),
+      await place(couponShop, 'ord-spelling-coupon', '+442079460959', once),
+    ];
+    expect(coupon.map(a => (a.ok ? 'ok' : a.code))).toEqual(['ok', 'COUPON_USER_LIMIT', 'ok']);
+  });
+
   it('20 concurrent calls with one key create one order; a cancel racing 20 cancels restores the stock once', async () => {
     const stub = await seed('ord-key', 10);
     const first = await Promise.all(

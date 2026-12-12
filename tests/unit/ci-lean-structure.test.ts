@@ -41,6 +41,7 @@ const MAIN_LANE = [
   'orphan-tests',
   'test-e2e',
   'builder-e2e',
+  'first-shop',
   'security',
   'mutation',
 ];
@@ -52,6 +53,9 @@ const PR_LANE = [
   'unit',
   'unit-gate',
   'worker-dry-run',
+  // TAP-TARGETS-PR-1: PR only, and only when the diff is on TAP_TARGETS_PATHS
+  'tap-targets',
+  'tap-targets-gate',
   'api-workerd-smoke',
   'workerd-integration',
   'app-build',
@@ -139,10 +143,10 @@ describe('ci.yml lanes', () => {
   it('Integration Tests: the full tier in the main lane, and on a PR only the files the planner selects (#227)', () => {
     const j = ci.jobs['test-integration'];
     const cond = j.if ?? '';
-    expect(([] as string[]).concat(j.needs ?? []).sort()).toEqual(['build', 'changes']);
-    // main lane: after a successful build, never on a PR
+    expect(([] as string[]).concat(j.needs ?? []).sort()).toEqual(['changes', 'tested-tree']);
+    // main lane: in parallel with Build (CRITICAL-PATH-1: it needs no Build artifact), never on a PR, skipped on a light merge group
     expect(cond).toMatch(
-      /github\.event_name != 'pull_request' && needs\.build\.result == 'success'/
+      /github\.event_name != 'pull_request' && needs\.tested-tree\.outputs\.skip != 'true' && needs\.tested-tree\.outputs\.heavy != 'false'/
     );
     // PR lane: only when the planner says so
     expect(cond).toMatch(
@@ -171,7 +175,12 @@ describe('ci.yml lanes', () => {
 
   // Ruling CI-FULL-MAIN-1: evaluate each job's `if:` for an event (a small, closed evaluator: anything it cannot
   // rewrite throws, so a new expression shape fails here instead of silently passing).
-  const runsOn = (event: string, schedule = '', seen = new Map<string, boolean>()) => {
+  const runsOn = (
+    event: string,
+    schedule = '',
+    seen = new Map<string, boolean>(),
+    treeProven = false
+  ) => {
     const run = (name: string): boolean => {
       if (seen.has(name)) return seen.get(name)!;
       const j = ci.jobs[name];
@@ -182,10 +191,12 @@ describe('ci.yml lanes', () => {
         const expr = j.if
           .replace(/^\$\{\{\s*|\s*\}\}$/g, '')
           .replace(/needs\.([\w-]+)\.result == 'success'/g, (_, n) => String(run(n)))
-          // MERGE-QUEUE-1 part B: `tested-tree` answers skip=false unless a merge group proved the tree, so the evaluator's world (no such evidence) is `true`
-          .replace(/needs\.tested-tree\.outputs\.skip != 'true'/g, 'true')
+          // MERGE-QUEUE-1 part B: `tested-tree` answers skip=false unless a merge group proved the tree (`treeProven`)
+          .replace(/needs\.tested-tree\.outputs\.skip != 'true'/g, String(!treeProven))
           // MQ-SCOPE-1: `heavy` is only ever 'false' on a light merge group; every other event (and the evaluator's world) is heavy
           .replace(/needs\.tested-tree\.outputs\.heavy != 'false'/g, 'true')
+          // CRITICAL-PATH-1: `docs_only` is only ever 'true' on a strictly docs-only merge group; every other event is not docs-only
+          .replace(/needs\.tested-tree\.outputs\.docs_only != 'true'/g, 'true')
           .replace(/needs\.[\w-]+\.outputs\.\w+ (==|!=) '[^']*'/g, (_, op) =>
             String(op === '!=' ? false : false)
           )
@@ -204,7 +215,18 @@ describe('ci.yml lanes', () => {
     };
     return Object.keys(ci.jobs).filter(run).sort();
   };
-  const PR_ONLY = ['changes', 'lint', 'typecheck', 'unit', 'unit-gate', 'app-build', 'app-builds'];
+  const PR_ONLY = [
+    'changes',
+    'lint',
+    'typecheck',
+    'unit',
+    'unit-gate',
+    'app-build',
+    'app-builds',
+    // TAP-TARGETS-PR-1: a pull-request-only guard on the storefront paths
+    'tap-targets',
+    'tap-targets-gate',
+  ];
   const FULL_LANE = Object.keys(ci.jobs)
     // merge-queue-gate (MERGE-QUEUE-1) runs on pull_request and merge_group only, never on push / schedule / dispatch
     .filter(j => !PR_ONLY.includes(j) && j !== 'mutation' && j !== 'merge-queue-gate')
@@ -227,12 +249,26 @@ describe('ci.yml lanes', () => {
       expect(runsOn('push'), j).toContain(j);
   });
 
+  it('the first-shop journey skips a push whose tree is proven, and never a merge group', () => {
+    const proven = (event: string) => runsOn(event, '', new Map(), true);
+    expect(proven('push')).not.toContain('first-shop');
+    expect(proven('merge_group')).toContain('first-shop');
+    for (const event of ['push', 'merge_group']) expect(runsOn(event)).toContain('first-shop');
+    expect(ci.jobs['first-shop'].needs).toEqual(['tested-tree']);
+  });
+
+  it('the failure alert names a red first-shop journey', () => {
+    expect(raw).toContain('FIRST_SHOP_RES: ${{ needs.first-shop.result }}');
+    expect(raw).toMatch(/for entry in [^\n]*"first-shop:\$FIRST_SHOP_RES"/);
+  });
+
   it('the full lane dry-runs marketing so its page-weight budget is proven on main (Ruling MKT-LEGAL-HTML-BUDGET-2)', () => {
     for (const ev of ['push', 'workflow_dispatch'])
       expect(runsOn(ev), ev).toContain('worker-dry-run');
     const job = ci.jobs['worker-dry-run'] as Job & { strategy: { matrix: { app: string } } };
+    // MQ-WEB-DRYRUN-1: a merge group's matrix comes from mq-scope (marketing + web + admin as its own diff needs), the push/dispatch default stays marketing
     expect(job.strategy.matrix.app).toContain(
-      `github.event_name == 'pull_request' && needs.changes.outputs.workers || '["marketing"]'`
+      `github.event_name == 'pull_request' && needs.changes.outputs.workers || (github.event_name == 'merge_group' && needs.tested-tree.outputs.dry_run_apps || '["marketing"]')`
     );
     expect(raw).toMatch(
       /name: Marketing page-weight budget\n\s+if: matrix\.app == 'marketing'\n\s+run: node scripts\/ci\/marketing-perf-budget\.mjs/
@@ -371,6 +407,7 @@ describe('scripts/ci-affected.mjs', () => {
     expect(run('apps/marketing/src/app/chrome.css').workers).toEqual(['marketing']);
     expect(run('apps/marketing/src/components/LegalPage.tsx').workers).toEqual(['marketing']);
     expect(run('scripts/ci/marketing-perf-budget.json').workers).toEqual(['marketing']);
+    expect(run('scripts/ci/install-chromium.sh').workers).toEqual(['marketing']);
     // the API is a Worker app since SP4 Stage 1 (apps/api/wrangler.jsonc)
     expect(run('apps/api/wrangler.jsonc').workers).toEqual(['api']);
     // root manifest / cf-* scripts hit every Worker app
@@ -588,7 +625,11 @@ describe('the Mac runner shape (CI-MAC-RUNNER-1)', () => {
   };
   const jobsWithServices = Object.entries(parsed.jobs).filter(([, j]) => j.services);
   it('finds the jobs with service containers', () =>
-    expect(jobsWithServices.map(([n]) => n).sort()).toEqual(['test-e2e', 'test-integration']));
+    expect(jobsWithServices.map(([n]) => n).sort()).toEqual([
+      'tap-targets',
+      'test-e2e',
+      'test-integration',
+    ]));
   it.each(jobsWithServices.map(([n, j]) => [n, j] as const))(
     '%s: images are skipped on the Mac and URLs come from ci-services.sh',
     (_n, j) => {
@@ -658,7 +699,7 @@ describe('the Mac runner shape (CI-MAC-RUNNER-1)', () => {
     expect(wf).toContain('> "$CLAUDE_OUTPUT"');
   });
   it('PR aggregator jobs skip on a cancelled run (else they hold a scarce runner after every superseded push)', () => {
-    for (const name of ['unit-gate', 'app-builds']) {
+    for (const name of ['unit-gate', 'app-builds', 'tap-targets-gate']) {
       expect((parsed.jobs[name] as unknown as { if: string }).if).toMatch(
         /^always\(\) && !cancelled\(\) && /
       );

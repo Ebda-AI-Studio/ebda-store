@@ -28,7 +28,7 @@ export const SUPPORT_PAGE: Record<
     intro: 'لو عندك سؤال أو مشكلة في ابدأ ستور أو ابدأ شات، دي طريقة الدعم عندنا.',
     hoursH: 'مواعيد الدعم',
     hoursP:
-      'الدعم شغال 24 ساعة في اليوم، 7 أيام في الأسبوع، بما فيها الجُمَع والأعياد. مساعد ابدأ ستوديو للذكاء الاصطناعي هو أول واحد بيرد عليك، في أي وقت.',
+      'الدعم شغال 24 ساعة في اليوم، 7 أيام في الأسبوع، بما فيها الجُمَع والأعياد. مساعد ابدأ ستوديو للذكاء الاصطناعي هو أول واحد بيرد عليك، في أي وقت. وأي موضوع محتاج إنسان، حد من الفريق بيرد خلال يوم عمل.',
     flowH: 'إزاي بنتعامل مع رسالتك',
     flow: [
       'تبعت رسالتك على الإيميل أو من صفحة التواصل.',
@@ -55,7 +55,7 @@ export const SUPPORT_PAGE: Record<
       'If you have a question or a problem with Ebda Store or Ebda Chat, this is how support works.',
     hoursH: 'Support hours',
     hoursP:
-      'Support runs 24 hours a day, 7 days a week, including Fridays and holidays. The Ebda AI Studio AI assistant is the first to reply, at any hour.',
+      'Support runs 24 hours a day, 7 days a week, including Fridays and holidays. The Ebda AI Studio AI assistant is the first to reply, at any hour. A person on the team replies within one working day.',
     flowH: 'How we handle your message',
     flow: [
       'You send your message by email or from the contact page.',

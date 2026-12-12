@@ -189,7 +189,7 @@ describe('LB-05 one link voice and one rule colour on qamar', () => {
 describe('LB-06 strip gutter', () => {
   it('the strip snaps with an inline-start scroll padding equal to its gutter', () => {
     const strip = readFileSync(path.join(web, 'templates/shared/CategoryStrip.tsx'), 'utf8');
-    expect(strip).toContain("snap-x snap-mandatory ${onLook ? 'scroll-ps-4 ' : ''}");
+    expect(strip).toContain("snap-x snap-mandatory scroll-px-4 ${onLook ? 'scroll-ps-4 ' : ''}");
     const look = getLook('qamar.lookbook')!;
     expect(look.sections!.find(s => s.type === 'category-grid')!.design).toMatchObject({
       paddingBottom: 'tight',

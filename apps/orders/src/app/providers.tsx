@@ -2,12 +2,11 @@
 
 import { useEffect } from 'react';
 import dynamic from 'next/dynamic';
-import { usePathname } from 'next/navigation';
 import { AuthProvider, useAuth } from '@/lib/auth';
-import { shouldRenderShell } from '@/lib/auth-gate';
 import { StoreProvider } from '@/contexts/StoreContext';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { ToastProvider } from '@/contexts/ToastContext';
+import { AuthGate } from '@/components/AuthGate';
 import { PostHogProvider } from '@/components/PostHogProvider';
 import { registerServiceWorker } from '@/pwa/register-sw';
 
@@ -31,24 +30,6 @@ function AuthedProviders({ children }: { children: React.ReactNode }) {
       {isAuthenticated && <OneSignalInit />}
       {children}
     </StoreProvider>
-  );
-}
-
-/** Holds the protected shell back until a session is known (Ruling AUTH-FLASH-1); /login always renders. */
-function AuthGate({ children }: { children: React.ReactNode }) {
-  const { user, isLoading } = useAuth();
-  const pathname = usePathname();
-  if (shouldRenderShell({ isLoading, hasUser: !!user, isPublic: pathname === '/login' })) {
-    return <>{children}</>;
-  }
-  return (
-    <div
-      role="status"
-      aria-busy="true"
-      className="flex min-h-screen items-center justify-center bg-background"
-    >
-      <div className="h-10 w-10 motion-safe:animate-spin rounded-full border-4 border-muted border-t-primary" />
-    </div>
   );
 }
 

@@ -1,0 +1,164 @@
+// @vitest-environment jsdom
+/**
+ * The returns page says only what the shop chose. Through the REAL CmsPageContent (fetch stubbed), for a window of
+ * none (not declared), 0 and 14 days, in English and Arabic, with and without the shop's own returns text:
+ *  - 0 days: one clear statement and how to reach the shop; no "hassle-free" line, no eligibility, steps or refund blocks
+ *  - 14 days: the standard blocks as before
+ *  - not declared: nothing promised that the shop did not choose
+ *  - an own text replaces the standard blocks (title + text), the request form stays for shops that accept returns
+ */
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import React from 'react';
+import { render, cleanup, waitFor } from '@testing-library/react';
+
+let lang: 'ar' | 'en' = 'en';
+let returnWindowDays: number | null | undefined = undefined;
+
+vi.mock('next/image', () => ({ default: () => null }));
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children?: React.ReactNode }) => (
+    <a href={href}>{children}</a>
+  ),
+}));
+vi.mock('../../components/StoreLink', () => ({
+  default: ({ href, children }: { href: string; children?: React.ReactNode }) => (
+    <a href={href}>{children}</a>
+  ),
+}));
+vi.mock('../../components', async () => ({
+  ShopChrome: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  CmsPageContent: (
+    await vi.importActual<typeof import('../../components/CmsPageContent')>(
+      '../../components/CmsPageContent'
+    )
+  ).CmsPageContent,
+}));
+vi.mock('../../contexts/StoreContext', () => ({
+  useStore: () => ({ store: { id: 'store-1', returnWindowDays } }),
+  useStoreContact: () => ({ email: 'shop@example.com' }),
+  useStoreUrl: () => (p: string) => p,
+}));
+vi.mock('../../contexts/LanguageContext', () => ({
+  useLanguage: () => ({
+    language: lang,
+    isRtl: lang === 'ar',
+    t: (en: string, ar: string) => (lang === 'ar' ? ar : en),
+  }),
+}));
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: false }) }));
+vi.mock('../../hooks/useNumerals', () => ({ useNumerals: () => ({ localize: String }) }));
+vi.mock('./GuestReturnForm', () => ({ default: () => null }));
+
+import ReturnsClient from './ReturnsClient';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  lang = 'en';
+  returnWindowDays = undefined;
+});
+
+const OWN = {
+  data: {
+    page: {
+      id: 'p',
+      storeId: 'store-1',
+      slug: 'returns',
+      title: 'Our own returns',
+      titleAr: 'إرجاعنا',
+      contentHtml: '<p>OWN TEXT EN</p>',
+      contentHtmlAr: '<p>نصنا بالعربي</p>',
+    },
+  },
+};
+
+function stubFetch(status: number, body: unknown) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ status, ok: status < 400, json: async () => body }))
+  );
+}
+
+async function show(l: 'ar' | 'en', days: number | null | undefined, own: boolean) {
+  lang = l;
+  returnWindowDays = days;
+  if (own) stubFetch(200, OWN);
+  else stubFetch(200, { data: { page: null } });
+  const { container } = render(<ReturnsClient />);
+  await waitFor(() => expect(container.querySelector('.animate-spin')).toBeNull());
+  return container.textContent ?? '';
+}
+
+const HASSLE = /hassle-free|سياسة إرجاع سهلة/;
+const BLOCKS =
+  /Return Eligibility|How to Return an Item|Refund Information|أهلية الإرجاع|كيفية إرجاع منتج|معلومات الاسترداد/;
+const FORM = /Request a Return|طلب إرجاع/;
+
+describe('window of 0: returns are not accepted', () => {
+  for (const l of ['en', 'ar'] as const) {
+    it(`${l}: one statement and how to reach the shop, no promises`, async () => {
+      const text = await show(l, 0, false);
+      expect(text).toMatch(l === 'en' ? /Returns Not Accepted/ : /الإرجاع غير متاح/);
+      expect(text).toMatch(
+        l === 'en' ? /damaged, faulty or not as described/ : /تالف أو معيب أو غير مطابق/
+      );
+      expect(text).toContain('shop@example.com');
+      expect(text).not.toMatch(HASSLE);
+      expect(text).not.toMatch(BLOCKS);
+      expect(text).not.toMatch(FORM);
+      expect(text).not.toMatch(/credited to your original|original shipping costs|we will help/i);
+    });
+  }
+});
+
+describe('window of 14 days: as before', () => {
+  for (const l of ['en', 'ar'] as const) {
+    it(`${l}: hassle-free line, eligibility, steps, refunds and the form`, async () => {
+      const text = await show(l, 14, false);
+      expect(text).toMatch(HASSLE);
+      expect(text).toMatch(/Return Eligibility|أهلية الإرجاع/);
+      expect(text).toMatch(/How to Return an Item|كيفية إرجاع منتج/);
+      expect(text).toMatch(/Refund Information|معلومات الاسترداد/);
+      expect(text).toMatch(FORM);
+      expect(text).toMatch(/14/);
+    });
+  }
+});
+
+describe('no window declared: nothing the shop did not choose', () => {
+  for (const l of ['en', 'ar'] as const) {
+    it(`${l}: the statutory right only, no easy-returns line, no steps, no refund method`, async () => {
+      const text = await show(l, undefined, false);
+      expect(text).toMatch(l === 'en' ? /181 of 2018/ : /181 لسنة 2018/);
+      expect(text).not.toMatch(HASSLE);
+      expect(text).not.toMatch(BLOCKS);
+      expect(text).toMatch(FORM);
+    });
+  }
+});
+
+describe('the shop wrote its own returns text', () => {
+  for (const l of ['en', 'ar'] as const) {
+    for (const days of [null, 0, 14] as const) {
+      it(`${l}, window ${days}: title and own text replace the standard blocks`, async () => {
+        const text = await show(l, days, true);
+        expect(text).toContain(l === 'en' ? 'Our own returns' : 'إرجاعنا');
+        expect(text).toContain(l === 'en' ? 'OWN TEXT EN' : 'نصنا بالعربي');
+        expect(text).not.toMatch(HASSLE);
+        expect(text).not.toMatch(BLOCKS);
+        expect(text).not.toMatch(/Returns Not Accepted|الإرجاع غير متاح|181/);
+        // the enforced window alone decides whether a request can be started
+        if (days === 0) expect(text).not.toMatch(FORM);
+        else expect(text).toMatch(FORM);
+      });
+    }
+  }
+
+  it('a page the shop switched off (410) shows "Page unavailable" and no request form', async () => {
+    returnWindowDays = 14;
+    stubFetch(410, {});
+    const { container } = render(<ReturnsClient />);
+    await waitFor(() => expect(container.textContent).toContain('Page unavailable'));
+    expect(container.textContent).not.toMatch(FORM);
+  });
+});

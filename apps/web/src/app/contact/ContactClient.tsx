@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button, Input, Textarea, useToast } from '@ebda/ui';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { ShopChrome } from '../../components';
 import { useStore } from '../../contexts/StoreContext';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
@@ -40,7 +41,8 @@ export default function ContactClient() {
   // dialers don't choke on the spaces merchants type into the input.
   const emailHref = store.email ? `mailto:${store.email}` : null;
   const phoneHref = store.phone ? `tel:${store.phone.replace(/\s+/g, '')}` : null;
-  const linkClass = 'underline-offset-4 hover:underline hover:text-foreground transition-colors';
+  const linkClass =
+    'inline-flex min-h-11 items-center underline-offset-4 hover:underline hover:text-foreground transition-colors';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,7 +96,7 @@ export default function ContactClient() {
         </div>
 
         <div className="mt-12 rounded-xl border bg-card p-6 shadow-sm sm:p-8">
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <ReadyForm onSubmit={handleSubmit} className="space-y-6">
             <div
               aria-hidden="true"
               style={{
@@ -150,117 +152,103 @@ export default function ContactClient() {
             <Button type="submit" className="w-full" isLoading={isSubmitting}>
               {t('Send Message', 'إرسال رسالة')}
             </Button>
-          </form>
+          </ReadyForm>
         </div>
 
-        {/* STORE-QA-48: a row with no value is hidden, never "Not available". */}
-        <div className="mt-12 grid gap-8 sm:grid-cols-3">
-          {emailHref && (
-            <div className="text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
-                <svg
-                  className="h-6 w-6 text-primary"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
-                  />
-                </svg>
-              </div>
-              <h3 className="mt-4 font-semibold text-foreground">
-                {t('Email', translations['Email'])}
-              </h3>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {emailHref ? (
-                  <a href={emailHref} className={linkClass}>
-                    {store.email}
-                  </a>
-                ) : (
-                  t('Not available', 'غير متوفر')
-                )}
-              </p>
+        {/* Only the details the owner filled in: an empty line tells the shopper nothing. */}
+        <div className="mt-12 flex flex-wrap justify-center gap-8">
+          <div className="w-full text-center sm:w-48" hidden={!emailHref}>
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
+              <svg
+                className="h-6 w-6 text-primary"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
+                />
+              </svg>
             </div>
-          )}
-          {phoneHref && (
-            <div className="text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
-                <svg
-                  className="h-6 w-6 text-primary"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"
-                  />
-                </svg>
-              </div>
-              <h3 className="mt-4 font-semibold text-foreground">
-                {t('Phone', translations['Phone'])}
-              </h3>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {phoneHref ? (
-                  <a href={phoneHref} className={linkClass} dir="ltr">
-                    {store.phone}
-                  </a>
-                ) : (
-                  t('Not available', 'غير متوفر')
-                )}
-              </p>
+            <h3 className="mt-4 font-semibold text-foreground">
+              {t('Email', translations['Email'])}
+            </h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {emailHref && (
+                <a href={emailHref} className={linkClass}>
+                  {store.email}
+                </a>
+              )}
+            </p>
+          </div>
+          <div className="w-full text-center sm:w-48" hidden={!phoneHref}>
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
+              <svg
+                className="h-6 w-6 text-primary"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"
+                />
+              </svg>
             </div>
-          )}
-          {store.address && (
-            <div className="text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
-                <svg
-                  className="h-6 w-6 text-primary"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
-                  />
-                </svg>
-              </div>
-              <h3 className="mt-4 font-semibold text-foreground">{t('Location', 'الموقع')}</h3>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {store.address ? (
-                  addressHref ? (
-                    <a
-                      href={addressHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={linkClass}
-                    >
-                      {store.address}
-                    </a>
-                  ) : (
-                    store.address
-                  )
-                ) : (
-                  t('Not available', 'غير متوفر')
-                )}
-              </p>
+            <h3 className="mt-4 font-semibold text-foreground">
+              {t('Phone', translations['Phone'])}
+            </h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {phoneHref && (
+                <a href={phoneHref} className={linkClass} dir="ltr">
+                  {store.phone}
+                </a>
+              )}
+            </p>
+          </div>
+          <div className="w-full text-center sm:w-48" hidden={!store.address}>
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
+              <svg
+                className="h-6 w-6 text-primary"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
+                />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
+                />
+              </svg>
             </div>
-          )}
+            <h3 className="mt-4 font-semibold text-foreground">{t('Location', 'الموقع')}</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {store.address && addressHref ? (
+                <a
+                  href={addressHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={linkClass}
+                >
+                  {store.address}
+                </a>
+              ) : (
+                store.address
+              )}
+            </p>
+          </div>
         </div>
       </div>
     </ShopChrome>

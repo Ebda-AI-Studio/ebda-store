@@ -1,0 +1,276 @@
+/// <reference types="@cloudflare/vitest-pool-workers/types" />
+/**
+ * SELF-SERVICE PROVIDER ACTIVATION (A7) on workerd, the BUILT Worker, the real platform D1 schema and a real StoreDO (Rule M11; the
+ * Postgres twin is tests/integration/provider-activation.test.ts). Postgres is absent. The only stub is the network edge: the
+ * `gateway-stub` outbound service answers Kashier's Test connection call (vitest.workers.config.mts).
+ *
+ * Over HTTP, asserted on the D1 rows and the StoreDO's payment config:
+ *   - Test and turn on: the SERVER runs the test with the stored credentials; a failing test returns no token and enables nothing;
+ *   - a pass returns a single-use confirm token; with it + an Idempotency-Key the provider is enabled in the StoreDO, ONE
+ *     `activation.activated_self` ledger row and ONE `activated` request row are written; the same key replays the first answer;
+ *     the token is single-use; a concurrent double confirm enables once and writes one ledger row;
+ *   - the activation ledger is append-only on D1: an UPDATE or DELETE of an `activation.*` row is refused by the trigger
+ *     (other ops stay editable);
+ *   - the super-admin OVERRIDE deactivate: switches the provider off, appends `activation.deactivated`, closes the request with the
+ *     note; the store is then BLOCKED (preview refuses 409 PROVIDER_BLOCKED, the owner cannot re-enable it);
+ *   - unblock lifts the block with an `activation.unblocked` row.
+ */
+import { describe, expect, it } from 'vitest';
+import { env } from 'cloudflare:workers';
+import { applyD1Migrations } from 'cloudflare:test';
+import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
+import { authState, identityAccessToken } from './helpers';
+import { bootstrapMerchant, call, type Merchant } from './merchant-fixture';
+
+type DoAnswer = { ok: true; json: string } | { ok: false; code: string; message?: string };
+const e = env as unknown as {
+  E2E_DB: string;
+  PLATFORM_DB: D1Database;
+  TEST_PLATFORM_MIGRATIONS: unknown[];
+  STORE_DO: {
+    idFromName(n: string): unknown;
+    get(id: unknown): { query(storeId: string, q: unknown[]): Promise<DoAnswer> };
+  };
+};
+
+const MARKER_KEYS = [
+  'platform_cutover.billing',
+  'platform_cutover.access',
+  'platform_cutover.platform',
+  'platform_cutover.inbox',
+  'platform_cutover.ai-usage',
+  'platform_cutover.analytics',
+  'platform_cutover.payments',
+  'platform_cutover.ops',
+  'platform_cutover.audit',
+];
+const PROVIDER = 'kashier';
+const A = '/provider-activation/store';
+const ADMIN = '/admin/provider-activation';
+
+const one = async <T>(sql: string, ...p: unknown[]) =>
+  (await e.PLATFORM_DB.prepare(sql)
+    .bind(...p)
+    .first()) as T;
+const ledger = async (storeId: string, op: string) =>
+  (
+    await one<{ n: number }>(
+      'SELECT COUNT(*) AS n FROM provider_verification_events WHERE source_store_id = ?1 AND provider = ?2 AND op = ?3',
+      storeId,
+      PROVIDER,
+      `activation.${op}`
+    )
+  ).n;
+const requestStatuses = async (storeId: string) =>
+  (
+    await e.PLATFORM_DB.prepare(
+      'SELECT status FROM provider_activation_requests WHERE store_id = ?1 AND provider = ?2 ORDER BY created_at'
+    )
+      .bind(storeId, PROVIDER)
+      .all<{ status: string }>()
+  ).results.map(r => r.status);
+async function isEnabled(storeId: string): Promise<boolean> {
+  const stub = e.STORE_DO.get(e.STORE_DO.idFromName(storeId));
+  const a = await stub.query(storeId, [
+    { model: 'PaymentConfig', op: 'findMany', args: { where: { provider: PROVIDER, storeId } } },
+  ]);
+  if (!a.ok) throw new Error(`DO refused: ${a.code}`);
+  const rows = (JSON.parse(a.json) as Array<Array<{ isEnabled: boolean }>>)[0];
+  expect(rows).toHaveLength(1);
+  return Boolean(rows[0].isEnabled);
+}
+
+describe.skipIf(e.E2E_DB === '1')('provider activation on workerd + D1', () => {
+  let m: Merchant;
+  let su = '';
+  let seq = 0;
+  const preview = (token = m.token) =>
+    call(`${A}/${m.storeId}/${PROVIDER}/activate/preview`, { method: 'POST', token, body: {} });
+  const confirm = (confirmToken: string, key = `pact-key-${++seq}`) =>
+    call(`${A}/${m.storeId}/${PROVIDER}/activate/confirm`, {
+      method: 'POST',
+      token: m.token,
+      headers: { 'idempotency-key': key },
+      body: { confirmToken },
+    });
+  // the real credentials route: write-only fields for one mode, sandbox made the active one; it runs the sandbox-first check itself
+  const saveCredentials = (secretKey: string) =>
+    call(`/payment-settings/store/${m.storeId}/${PROVIDER}/credentials`, {
+      method: 'PUT',
+      token: m.token,
+      body: {
+        mode: 'sandbox',
+        activate: true,
+        fields: { merchantId: 'MID-1234-567', paymentApiKey: 'kashier-api-key', secretKey },
+      },
+    });
+  const readyToken = async () => {
+    const p = await preview();
+    expect(p.status, p.text).toBe(200);
+    expect(p.json.data.outcome, p.text).toBe('ready');
+    return p.json.data.confirmToken as string;
+  };
+
+  it('fixture: a merchant with a store, a super admin, Kashier credentials saved through the real settings route', async () => {
+    await applyD1Migrations(e.PLATFORM_DB as never, e.TEST_PLATFORM_MIGRATIONS as never);
+    for (const p of DEFAULT_PLAN_SEEDS)
+      await e.PLATFORM_DB.prepare(
+        'INSERT OR IGNORE INTO plans (id, code, name_en, name_ar, feature_tier, limits, price_monthly_minor, price_yearly_minor) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)'
+      )
+        .bind(
+          `plan-${p.code}`,
+          p.code,
+          p.nameEn,
+          p.nameAr,
+          p.featureTier,
+          JSON.stringify(p.limits),
+          p.priceMonthlyMinor,
+          p.priceYearlyMinor
+        )
+        .run();
+    for (const [i, k] of MARKER_KEYS.entries())
+      await e.PLATFORM_DB.prepare(
+        'INSERT OR REPLACE INTO system_settings (id, key, value) VALUES (?1, ?2, \'{"on":true}\')'
+      )
+        .bind(`pact-marker-${i}`, k)
+        .run();
+    m = await bootstrapMerchant('pact', { live: false, look: false });
+    await authState(`user:tv:super-pact`, [['set', 'user:tv:super-pact', '0', {}]]);
+    su = await identityAccessToken({ sub: 'super-pact', stores: [], pa: 'super_admin' });
+    const saved = await saveCredentials('kashier-secret-key');
+    expect(saved.status, saved.text).toBeLessThan(300);
+    expect(await isEnabled(m.storeId)).toBe(false);
+  });
+
+  it('a failing test returns no token and enables nothing', async () => {
+    // the stored Secret key decides the stubbed Kashier answer: a key starting "reject" is refused
+    const put = await saveCredentials('reject-this-key');
+    expect(put.status, put.text).toBeLessThan(300);
+    const p = await preview();
+    expect(p.status, p.text).toBe(200);
+    expect(p.json.data.outcome).toBe('failed');
+    expect(p.json.data.confirmToken).toBeUndefined();
+    expect(await isEnabled(m.storeId)).toBe(false);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(0);
+    // put the good key back for the rest of the file
+    const fix = await saveCredentials('kashier-secret-key');
+    expect(fix.status, fix.text).toBeLessThan(300);
+  });
+
+  it('a passing test + the confirm token enables the provider: ONE ledger row, ONE activated request, enabled in the StoreDO', async () => {
+    const token = await readyToken();
+    const key = `pact-key-${++seq}`;
+    const r = await confirm(token, key);
+    expect(r.status, r.text).toBe(200);
+    expect(r.json.data).toMatchObject({ activated: true, provider: PROVIDER, replayed: false });
+    expect(await isEnabled(m.storeId)).toBe(true);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(1);
+    expect(await requestStatuses(m.storeId)).toEqual(['activated']);
+    // the same Idempotency-Key replays the first answer and writes nothing again
+    const again = await confirm(token, key);
+    expect(again.status, again.text).toBe(200);
+    expect(again.json.data.replayed).toBe(true);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(1);
+    expect(await requestStatuses(m.storeId)).toEqual(['activated']);
+  });
+
+  it('APPEND-ONLY: an UPDATE or a DELETE of an activation ledger row is refused by the D1 trigger; other ops stay editable', async () => {
+    const row = await one<{ id: string }>(
+      "SELECT id FROM provider_verification_events WHERE source_store_id = ?1 AND op = 'activation.activated_self'",
+      m.storeId
+    );
+    await expect(
+      e.PLATFORM_DB.prepare("UPDATE provider_verification_events SET mode = 'live' WHERE id = ?1")
+        .bind(row.id)
+        .run()
+    ).rejects.toThrow(/append-only/);
+    await expect(
+      e.PLATFORM_DB.prepare('DELETE FROM provider_verification_events WHERE id = ?1')
+        .bind(row.id)
+        .run()
+    ).rejects.toThrow(/append-only/);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(1);
+    // real-use evidence rows keep their old behaviour
+    await e.PLATFORM_DB.prepare(
+      "INSERT INTO provider_verification_events (id, provider, source_store_id, op, ok) VALUES ('pact-ev-1', ?1, ?2, 'charge', 1)"
+    )
+      .bind(PROVIDER, m.storeId)
+      .run();
+    await e.PLATFORM_DB.prepare(
+      "UPDATE provider_verification_events SET ok = 0 WHERE id = 'pact-ev-1'"
+    ).run();
+    await e.PLATFORM_DB.prepare(
+      "DELETE FROM provider_verification_events WHERE id = 'pact-ev-1'"
+    ).run();
+  });
+
+  it('DEACTIVATE (super-admin override): switches it off, appends the ledger row, closes the request, and the store is BLOCKED', async () => {
+    const r = await call(`${ADMIN}/${m.storeId}/${PROVIDER}/deactivate`, {
+      method: 'POST',
+      token: su,
+      body: { note: 'chargebacks on this store, contact support' },
+    });
+    expect(r.status, r.text).toBeLessThan(300);
+    expect(await isEnabled(m.storeId)).toBe(false);
+    expect(await ledger(m.storeId, 'deactivated')).toBe(1);
+    expect(await requestStatuses(m.storeId)).toEqual(['rejected']);
+    // blocked: the owner cannot start a new activation
+    const p = await preview();
+    expect(p.status, p.text).toBe(409);
+    expect(p.json.error.code).toBe('PROVIDER_BLOCKED');
+    // and the ledger is untouched by the refusal
+    expect(await ledger(m.storeId, 'activated_self')).toBe(1);
+  });
+
+  it('a deactivate of a provider that is not on is 409 NOT_ACTIVE and writes no ledger row', async () => {
+    const r = await call(`${ADMIN}/${m.storeId}/${PROVIDER}/deactivate`, {
+      method: 'POST',
+      token: su,
+      body: { note: 'second time, nothing to turn off' },
+    });
+    expect(r.status, r.text).toBe(409);
+    expect(r.json.error.code).toBe('NOT_ACTIVE');
+    expect(await ledger(m.storeId, 'deactivated')).toBe(1);
+  });
+
+  it('UNBLOCK lifts the block with an unblocked ledger row, and a fresh test + confirm can enable it again', async () => {
+    const r = await call(`${ADMIN}/${m.storeId}/${PROVIDER}/unblock`, {
+      method: 'POST',
+      token: su,
+      body: { note: 'resolved with the owner' },
+    });
+    expect(r.status, r.text).toBeLessThan(300);
+    expect(await ledger(m.storeId, 'unblocked')).toBe(1);
+    const token = await readyToken();
+    const ok = await confirm(token);
+    expect(ok.status, ok.text).toBe(200);
+    expect(await isEnabled(m.storeId)).toBe(true);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(2);
+  });
+
+  it('a confirm token is single-use and a concurrent double confirm enables once and writes ONE ledger row', async () => {
+    const off = await call(`${ADMIN}/${m.storeId}/${PROVIDER}/deactivate`, {
+      method: 'POST',
+      token: su,
+      body: { note: 'reset for the race' },
+    });
+    expect(off.status, off.text).toBeLessThan(300);
+    await call(`${ADMIN}/${m.storeId}/${PROVIDER}/unblock`, {
+      method: 'POST',
+      token: su,
+      body: { note: 'reset for the race' },
+    });
+    const before = await ledger(m.storeId, 'activated_self');
+    const token = await readyToken();
+    const [x, y] = await Promise.all([confirm(token), confirm(token)]);
+    const codes = [x.status, y.status].sort();
+    expect(codes[0], `${x.text} | ${y.text}`).toBe(200);
+    expect(codes[1], `${x.text} | ${y.text}`).toBeGreaterThanOrEqual(409);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(before + 1);
+    expect(await isEnabled(m.storeId)).toBe(true);
+    // the same token again: used
+    const reuse = await confirm(token);
+    expect(reuse.status, reuse.text).toBeGreaterThanOrEqual(409);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(before + 1);
+  });
+});

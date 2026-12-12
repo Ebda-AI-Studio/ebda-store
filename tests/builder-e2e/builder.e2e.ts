@@ -66,12 +66,27 @@ async function structure(page: Page) {
       .click();
   await expect(page.getByTestId('tree-group-template')).toBeVisible();
 }
-async function settings(page: Page) {
-  if (narrow(page) && !(await page.getByTestId('settings-panel').isVisible()))
+/**
+ * Bring the settings pane into view. Below 1024 px it is a drawer behind the "Settings" tab button. From 1024 px
+ * it is a side pane that starts FOLDED on a laptop-wide window (< 1440 px, desktop device, nothing selected,
+ * uiux M4 B5.3), so the visible "Open settings panel" button unfolds it; at 1440+ or once a section is
+ * selected the pane is already open and there is nothing to click.
+ */
+async function openSettingsPane(page: Page) {
+  if (narrow(page)) {
     await page
       .getByRole('button', { name: L('الإعدادات', 'Settings') })
       .first()
       .click();
+    return;
+  }
+  const open = page.getByRole('button', { name: L('افتح لوحة الإعدادات', 'Open settings panel') });
+  // A click on the canvas unfolds the pane by itself a moment after the section is selected, so the button can
+  // vanish between the check and the click: the callers assert the pane content right after, which is the check.
+  if (await open.isVisible()) await open.click({ timeout: 3_000 }).catch(() => undefined);
+}
+async function settings(page: Page) {
+  if (!(await page.getByTestId('settings-panel').isVisible())) await openSettingsPane(page);
   await expect(page.getByTestId('settings-panel')).toBeVisible();
 }
 const canvas = (page: Page): FrameLocator => page.frameLocator('[data-testid="builder-canvas"]');
@@ -106,29 +121,23 @@ test('add, reorder (keyboard + buttons), duplicate, hide, delete, autosave', asy
   await page.getByTestId('tree-select-image-text-1').press('Alt+ArrowUp');
   expect((await templateIds(page)).indexOf('image-text-1')).toBe(at - 1);
   // button reorder
-  await page
-    .getByRole('button', {
-      name: L('حرّك صورة مع نص لأعلى', 'Move Image with text up'),
-      exact: true,
-    })
-    .click();
+  await page.getByTestId('tree-row-image-text-1').getByTestId('tree-more').click();
+  await page.getByTestId('tree-menu-up').click();
   expect((await templateIds(page)).indexOf('image-text-1')).toBe(at - 2);
 
   // duplicate, hide, delete
-  await page
-    .getByRole('button', { name: L('تكرار صورة مع نص', 'Duplicate Image with text'), exact: true })
-    .first()
-    .click();
+  await page.getByTestId('tree-row-image-text-1').getByTestId('tree-more').click();
+  await page.getByTestId('tree-menu-duplicate').click();
   await structure(page);
   await expect(page.getByTestId('tree-row-image-text-2')).toBeVisible();
   await page
     .getByTestId('tree-row-image-text-2')
-    .getByRole('button', { name: L('إخفاء صورة مع نص', 'Hide Image with text'), exact: true })
+    .getByRole('button', { name: L('اخفي صورة مع نص', 'Hide Image with text'), exact: true })
     .click();
-  await page
-    .getByTestId('tree-row-image-text-1')
-    .getByRole('button', { name: L('حذف صورة مع نص', 'Remove Image with text'), exact: true })
-    .click();
+  // delete asks once, inline in the more menu
+  await page.getByTestId('tree-row-image-text-1').getByTestId('tree-more').click();
+  await page.getByTestId('tree-menu-delete').click();
+  await page.getByTestId('tree-menu-delete-confirm').click();
   await expect(page.getByTestId('tree-row-image-text-1')).toHaveCount(0);
 
   // autosave reaches the API as a validated draft
@@ -201,7 +210,7 @@ test('click on a hero slide selects the slide; header and footer select their se
   await expect(page.getByTestId('field-headline')).toHaveValue('Gift boxes');
   await structure(page);
   await expect(page.getByTestId('tree-block-hero-slide-2').getByRole('button').first()).toHaveClass(
-    /ring-primary/
+    /bg-primary\/15/
   );
 
   await canvas(page).locator('[data-zone="header"]').dispatchEvent('click');
@@ -512,7 +521,7 @@ test('publish flushes the draft and publishes it', async ({ page }) => {
   await structure(page);
   await page
     .getByTestId('tree-row-hero')
-    .getByRole('button', { name: L('إخفاء البانر الرئيسي', 'Hide Hero banner'), exact: true })
+    .getByRole('button', { name: L('اخفي البانر الرئيسي', 'Hide Hero banner'), exact: true })
     .click();
   await page.getByTestId('publish').click();
   await expect.poll(async () => (await state(page)).publishes).toBe(1);
@@ -616,7 +625,7 @@ test('a concurrent edit shows the conflict choice; "keep mine" saves over it exp
   await structure(page);
   await page
     .getByTestId('tree-row-hero')
-    .getByRole('button', { name: L('إخفاء البانر الرئيسي', 'Hide Hero banner'), exact: true })
+    .getByRole('button', { name: L('اخفي البانر الرئيسي', 'Hide Hero banner'), exact: true })
     .click();
   await expect(page.getByTestId('conflict-banner')).toBeVisible({ timeout: 15_000 });
   const savesBefore = (await state(page)).saves;
@@ -710,11 +719,11 @@ test('cart page: sections only, the main block is pinned, the canvas loads /cart
   // pinned: a lock, no hide and no remove on the main block; the other row keeps both
   const main = page.getByTestId('tree-row-cart-main');
   await expect(page.getByTestId('tree-pinned-cart-main')).toBeVisible();
-  await expect(main.getByRole('button', { name: /^(إخفاء|Hide) /u })).toHaveCount(0);
-  await expect(main.getByRole('button', { name: /^(حذف|Remove) /u })).toHaveCount(0);
+  await expect(main.getByRole('button', { name: /^(اخفي|Hide) /u })).toHaveCount(0);
+  await expect(main.getByTestId('tree-more')).toHaveCount(0);
   const recs = page.getByTestId('tree-row-cart-recommendations');
-  await expect(recs.getByRole('button', { name: /^(إخفاء|Hide) /u })).toHaveCount(1);
-  await expect(recs.getByRole('button', { name: /^(حذف|Remove) /u })).toHaveCount(1);
+  await expect(recs.getByRole('button', { name: /^(اخفي|Hide) /u })).toHaveCount(1);
+  await expect(recs.getByTestId('tree-more')).toHaveCount(1);
   // the theme belongs to the home document only
   // (sections, ai, history: the AI tab exists since #271) and no theme tab
   await expect(page.getByRole('tab')).toHaveCount(3);
@@ -773,6 +782,34 @@ test('switching page saves the unsaved edit first, and the URL carries the page'
   expect((await state(page, 'product')).draft!.definition.sections[4].id).toBe('product-related');
 });
 
+test('a page switch right after an edit happens even when the server answers the switch late', async ({
+  page,
+}) => {
+  await openBuilder(page);
+  await openPage(page, 'product');
+  // The unsaved-changes guard tidies the browser history 300 ms after a save. With the answer for the next page still
+  // on its way at that moment, its history.back() cancelled the switch and the merchant stayed on the old page.
+  let late = 0;
+  await page.route(
+    url => url.pathname.endsWith('/builder') && url.searchParams.has('_rsc'),
+    async route => {
+      late++;
+      await new Promise(r => setTimeout(r, 1_500));
+      await route.continue();
+    }
+  );
+  await page.getByTestId('tree-select-product-related').press('Alt+ArrowUp');
+  await openPage(page, 'cart');
+  expect(late).toBeGreaterThan(0);
+  const saved = await state(page, 'product');
+  expect(saved.saves).toBe(1);
+  expect(saved.draft!.definition.sections[4].id).toBe('product-related');
+  // the new page stays (nothing sets the old one again later) and can be left the same way
+  await page.waitForTimeout(600);
+  await expect(page).toHaveURL(/[?&]page=cart/);
+  await openPage(page, 'collection');
+});
+
 // ---- Page-type settings (Task 8e, Ruling VE-13) ----
 
 test("page settings: nothing selected shows the page's own settings; a change is a draft edit of that page only", async ({
@@ -781,11 +818,7 @@ test("page settings: nothing selected shows the page's own settings; a change is
   await openBuilder(page);
   await openPage(page, 'product');
   // the panel needs the end pane on a phone
-  if (narrow(page))
-    await page
-      .getByRole('button', { name: L('الإعدادات', 'Settings') })
-      .first()
-      .click();
+  await openSettingsPane(page);
   await expect(page.getByTestId('page-settings-panel')).toBeVisible();
   const group = page.getByTestId('page-settings-productDetailPage');
   await group.locator('#setting-density').selectOption('compact');
@@ -816,11 +849,7 @@ test('page settings: filters on the collection page start from the baseline, car
 }) => {
   await openBuilder(page);
   await openPage(page, 'collection');
-  if (narrow(page))
-    await page
-      .getByRole('button', { name: L('الإعدادات', 'Settings') })
-      .first()
-      .click();
+  await openSettingsPane(page);
   const filters = page.getByTestId('page-settings-filterSidebar');
   await filters.getByRole('button').first().click();
   await filters.getByRole('switch').first().click();
@@ -839,22 +868,14 @@ test('page settings: filters on the collection page start from the baseline, car
     .toEqual({ enabled: false, defaultOpen: true });
 
   await openPage(page, 'cart');
-  if (narrow(page))
-    await page
-      .getByRole('button', { name: L('الإعدادات', 'Settings') })
-      .first()
-      .click();
+  await openSettingsPane(page);
   await expect(page.getByTestId('page-settings-cartPage')).toBeVisible();
   await expect(page.getByTestId('page-settings-checkoutPage')).toBeVisible();
   // the cards belong to the home page: this page points there
   await page.getByTestId('page-settings-to-home').click();
   await expect(page).not.toHaveURL(/page=/);
   await expect(page.getByTestId('builder')).toBeVisible();
-  if (narrow(page))
-    await page
-      .getByRole('button', { name: L('الإعدادات', 'Settings') })
-      .first()
-      .click();
+  await openSettingsPane(page);
   await expect(page.getByTestId('page-settings-productCardDefaults')).toBeVisible();
   await expect(page.getByTestId('page-settings-sizing')).toBeVisible();
   await expect(page.getByTestId('page-settings-bottomBar')).toBeVisible();
@@ -897,11 +918,7 @@ test('look switch: the proposal shows in the same canvas, the real page is untou
     )
     .not.toBe(realDoc);
   // the report says the content stays; nothing was saved to the real page yet
-  if (narrow(page))
-    await page
-      .getByRole('button', { name: L('الإعدادات', 'Settings') })
-      .first()
-      .click();
+  await openSettingsPane(page);
   await expect(page.getByTestId('look-report')).toContainText(/(section|قسم)/);
   expect((await state(page)).look).toBeNull();
   expect((await state(page)).saves).toBe(0);
@@ -944,4 +961,45 @@ test('look switch: Apply writes the proposal and the editor reloads it; a moved 
   await page.getByTestId('confirm-ok').click();
   await expect(page.getByTestId('look-preview-bar')).toHaveCount(0);
   await expect.poll(async () => (await state(page)).look).toBe('qamar.vitrine');
+});
+
+// ---- Unsaved-changes guard (UX audit #6) ----
+
+test('leaving the editor with an unsaved edit asks first; staying keeps the editor', async ({
+  page,
+}, testInfo) => {
+  await openBuilder(page);
+  await openPage(page, 'product');
+  // hold every draft save so the edit stays unsaved for the whole test
+  await page.route(/\/draft(\?.*)?$/, route =>
+    route.request().method() === 'PUT' ? new Promise<void>(() => {}) : route.fallback()
+  );
+  await page.getByTestId('tree-select-product-related').press('Alt+ArrowUp');
+  // the draft is dirty, the exit link must ask
+  await page.getByRole('link', { name: L('العودة للوحة التحكم', 'Back to the dashboard') }).click();
+  const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+  await expect(dialog).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath(`guard-${testInfo.project.name}.png`) });
+  await testInfo.attach('unsaved-guard', {
+    path: testInfo.outputPath(`guard-${testInfo.project.name}.png`),
+    contentType: 'image/png',
+  });
+  // Stay: Escape closes the dialog and the editor is still here
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('builder')).toBeVisible();
+  await expect(page).toHaveURL(/\/builder/);
+});
+
+test('Leave in the unsaved-changes dialog really leaves the editor', async ({ page }) => {
+  await openBuilder(page);
+  await openPage(page, 'product');
+  await page.route(/\/draft(\?.*)?$/, route =>
+    route.request().method() === 'PUT' ? new Promise<void>(() => {}) : route.fallback()
+  );
+  await page.getByTestId('tree-select-product-related').press('Alt+ArrowUp');
+  await page.getByRole('link', { name: L('العودة للوحة التحكم', 'Back to the dashboard') }).click();
+  const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: L('اخرج من غير حفظ', 'Leave without saving') }).click();
+  await expect(page).not.toHaveURL(/\/builder/);
 });

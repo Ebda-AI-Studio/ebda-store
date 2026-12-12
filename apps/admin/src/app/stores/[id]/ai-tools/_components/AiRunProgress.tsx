@@ -88,7 +88,13 @@ export function StatusBadge({ status, t }: { status: string; t: TFn }) {
   );
 }
 
-const fmt = (n: number) => n.toLocaleString(undefined, withNumerals());
+/**
+ * A count the API has not sent yet must print as 0, never throw. A just-created job comes back from POST /ai/bulk/* as
+ * `{ id, status, kind, createdAt }` and nothing else, and the card reads totals from it; `undefined.toLocaleString` took the whole
+ * admin page down (the "Google titles and descriptions" tool, 2026-12-11). `null` arrives the same way from an older cached row.
+ */
+const fmt = (n: number | null | undefined) =>
+  (typeof n === 'number' && Number.isFinite(n) ? n : 0).toLocaleString(undefined, withNumerals());
 
 function Stat({
   label,
@@ -214,7 +220,7 @@ function StatsRow({ totals, t }: { totals: Totals; t: TFn }) {
   );
 }
 
-const SHELL = 'rounded-xl border-2 border-primary/30 bg-primary/5 p-4 sm:p-5';
+const SHELL = 'rounded-md border-2 border-primary/30 bg-primary/5 p-4 sm:p-5';
 
 export function ActiveJobCard({
   job,
@@ -253,7 +259,7 @@ export function ActiveJobCard({
             {title}
             <StatusBadge status={job.status} t={t} />
           </h3>
-          {dateText && <p className="mt-0.5 text-xs text-muted-foreground">{dateText}</p>}
+          {dateText && <p className="mt-0.5 text-sm text-muted-foreground">{dateText}</p>}
         </div>
         <div className="flex items-center gap-2">
           {!done && onCancel && (
@@ -412,7 +418,7 @@ export function MasterSweepCard({
         {jobs.map(j => (
           <li
             key={j.id}
-            className="flex items-center gap-1.5 rounded-full bg-card px-3 py-1 text-xs"
+            className="flex items-center gap-1.5 rounded-full bg-card px-3 py-1 text-sm"
           >
             <span className="font-medium">{jobKindLabel(j.kind, j.direction, t)}</span>
             <StatusBadge status={j.status} t={t} />

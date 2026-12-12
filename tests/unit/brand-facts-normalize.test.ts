@@ -10,7 +10,7 @@ describe('normalizeBrandFacts', () => {
     expect(
       normalizeBrandFacts({
         location: 'Egypt',
-        region: 'GCC',
+        region: 'Egypt',
         currency: 'EGP',
         languages: ['Arabic', 'English'],
         keyCategories: ['Nuts'],
@@ -18,7 +18,7 @@ describe('normalizeBrandFacts', () => {
       })
     ).toEqual({
       location: 'Egypt',
-      region: 'GCC',
+      region: 'Egypt',
       currency: 'EGP',
       languages: ['Arabic', 'English'],
       keyCategories: ['Nuts'],
@@ -54,7 +54,8 @@ describe('the brand-facts sweep persists the normalized object', () => {
       'utf8'
     );
     expect(src).toContain('normalizeBrandFacts(JSON.parse(raw))');
-    expect(src).toContain('data: { aboutJson: facts }');
-    expect(src).not.toContain('data: { aboutJson: parsed }');
+    // the write is the guarded fill-only Store write (NEVER-OVERWRITE-1), and what it carries is the NORMALIZED `facts`, nothing else
+    expect(src).toMatch(/writeBulkStoreFields\(\s*storeId,\s*store,\s*\{ aboutJson: facts \},/);
+    expect(src).not.toMatch(/aboutJson:\s*(parsed|raw)\b/);
   });
 });

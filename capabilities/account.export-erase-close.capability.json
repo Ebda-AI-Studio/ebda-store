@@ -11,6 +11,7 @@
     "GET /auth/me/export",
     "POST /auth/me/erase",
     "POST /auth/me/close-account",
+    "GET /auth/me/closure-preview",
     "DELETE /auth/me"
   ],
   "mcpTool": null,
@@ -21,7 +22,7 @@
     "class": "irreversible",
     "note": "no (irreversible)"
   },
-  "helpArticle": null,
+  "helpArticle": "download-your-data-or-close-account",
   "questions": {
     "ar": ["عايز اقفل حسابي", "ازاي امسح بياناتي؟", "عايز نسخة من بياناتي"],
     "en": ["How do I close my account?", "Can I export my data?"]

@@ -7,42 +7,45 @@ import { useT } from '@/i18n/useT';
 import { apiGetQuiet } from '../../../../lib/api';
 import { useFeatures } from '../../../../hooks/useFeatures';
 
-import { formatMoney, REGION } from '@ebda/shared';
+import { formatPrice } from '@/lib/format';
+import { ledgerCostsStatus, stockValueState } from '@/lib/money-truth';
 interface FinanceDashboard {
-  thisMonth: { revenue: number; expenses: number; net: number };
+  thisMonth: {
+    revenue: number;
+    expenses: number;
+    net: number;
+    costsStatus?: 'known' | 'partial' | 'unknown';
+    costsMissing?: number;
+    costsTotal?: number;
+  };
   cash: Array<{ id: string; code: string; nameEn: string; balance: number }>;
   stockValue: number;
+  stockedProducts?: number;
+  uncostedProducts?: number;
 }
 
 interface StockSnapshot {
   stockValue: number;
+  stockedProducts?: number;
+  uncostedProducts?: number;
   openBackorderCount: number;
   backorderedDemandValue: number;
   reorderRulesCount: number;
 }
 
+/** GET /insights/segments row (the field is `segment`: this card once read `name` and never showed its tile). */
 interface SegmentRow {
-  name: string;
+  segment: string;
   count: number;
-  revenue: number;
 }
-
-const SEGMENT_LABEL: Record<string, string> = {
-  vip: 'VIP',
-  loyal: 'Loyal',
-  potential: 'Active Buyer',
-  new_customer: 'New',
-  at_risk: 'At Risk',
-  hibernating: 'Dormant',
-  lost: 'Lost',
-};
 
 interface Props {
   storeId: string;
 }
 
+/** One money format (house style, lib/format.ts) — the symbol is part of the value, not a separate unit line. */
 function fmtMoney(minor: number) {
-  return formatMoney(minor, 'en', { hideSymbol: true, fixedDecimals: true });
+  return formatPrice(minor);
 }
 
 /**
@@ -52,6 +55,7 @@ function fmtMoney(minor: number) {
  */
 export function DashboardAccountingSummary({ storeId }: Props) {
   const t = useT('stores.dashboard.accountingSummary');
+  const tSegment = useT('insights.segments.segment');
   const [fin, setFin] = useState<FinanceDashboard | null>(null);
   const [stock, setStock] = useState<StockSnapshot | null>(null);
   const [topSegment, setTopSegment] = useState<string | null>(null);
@@ -98,7 +102,7 @@ export function DashboardAccountingSummary({ storeId }: Props) {
         if (segData?.segments?.length) {
           // Top segment = highest customer count
           const top = segData.segments.reduce((a, b) => (b.count > a.count ? b : a));
-          setTopSegment(top.name);
+          setTopSegment(top.segment);
         }
         if (!f && !s) setError(t('error'));
       })
@@ -114,27 +118,57 @@ export function DashboardAccountingSummary({ storeId }: Props) {
   if (!fin && !stock) return null;
 
   const netPositive = (fin?.thisMonth.net ?? 0) >= 0;
+  // Unknown is not zero/revenue (QA 2026-11-17 N1/N2): no booked cost of goods → profit unknown; no cost prices → stock unknown.
+  const costsStatus = fin
+    ? ledgerCostsStatus({
+        revenue: fin.thisMonth.revenue,
+        cogs: 0,
+        costsStatus: fin.thisMonth.costsStatus ?? 'known',
+      })
+    : 'known';
+  const netKnown = costsStatus !== 'unknown';
+  const stockSource = stock ?? fin;
+  const stockState = stockSource
+    ? stockValueState({
+        stockValue: stockSource.stockValue,
+        stockedProducts: stockSource.stockedProducts,
+        uncostedProducts: stockSource.uncostedProducts,
+      })
+    : null;
 
   const tiles = [
     fin && {
       href: `/stores/${storeId}/finance/dashboard`,
       label: t('revenueThisMonth'),
       value: fmtMoney(fin.thisMonth.revenue),
-      unit: REGION.currency,
+      unit: '',
+      note: t('revenueBasis'),
       tone: 'primary' as const,
     },
     fin && {
       href: `/stores/${storeId}/finance/dashboard`,
       label: t('netThisMonth'),
-      value: fmtMoney(fin.thisMonth.net),
-      unit: REGION.currency,
-      tone: netPositive ? ('success' as const) : ('danger' as const),
+      value: netKnown ? fmtMoney(fin.thisMonth.net) : t('unknown'),
+      unit: '',
+      note:
+        costsStatus === 'partial'
+          ? t('netPartial', {
+              missing: fin.thisMonth.costsMissing ?? 0,
+              total: fin.thisMonth.costsTotal ?? 0,
+            })
+          : undefined,
+      tone: !netKnown
+        ? ('muted' as const)
+        : netPositive
+          ? ('success' as const)
+          : ('danger' as const),
     },
     (fin || stock) && {
       href: `/stores/${storeId}/stock/dashboard`,
       label: t('stockValue'),
-      value: fmtMoney(stock?.stockValue ?? fin?.stockValue ?? 0),
-      unit: REGION.currency,
+      value:
+        !stockState || stockState.kind === 'unknown' ? t('unknown') : fmtMoney(stockState.value),
+      unit: '',
       tone: 'info' as const,
     },
     stock && {
@@ -147,7 +181,7 @@ export function DashboardAccountingSummary({ storeId }: Props) {
     topSegment && {
       href: `/stores/${storeId}/insights/segments`,
       label: t('topRfmSegment'),
-      value: SEGMENT_LABEL[topSegment] ?? topSegment,
+      value: tSegment(topSegment),
       unit: '',
       tone: 'primary' as const,
     },
@@ -156,6 +190,7 @@ export function DashboardAccountingSummary({ storeId }: Props) {
     label: string;
     value: string;
     unit: string;
+    note?: string;
     tone: 'primary' | 'success' | 'danger' | 'info' | 'warning' | 'muted';
   }>;
 
@@ -170,23 +205,22 @@ export function DashboardAccountingSummary({ storeId }: Props) {
 
   return (
     <section className="space-y-3">
-      <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-        {t('title')}
-      </h2>
+      <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {tiles.map(tile => (
           <Link
             key={tile.label}
             href={tile.href}
-            className={`block rounded-2xl border p-4 transition-colors bg-card ${toneClass[tile.tone]}`}
+            className={`block rounded-lg border p-4 transition-colors bg-card ${toneClass[tile.tone]}`}
           >
             <p className="text-xs font-medium text-muted-foreground">{tile.label}</p>
-            <p className="mt-2 text-2xl font-bold tracking-tight">
+            <p className="mt-2 text-2xl font-bold">
               {tile.value}
               {tile.unit && (
                 <span className="ms-1 text-sm font-medium text-muted-foreground">{tile.unit}</span>
               )}
             </p>
+            {tile.note && <p className="mt-1 text-sm text-muted-foreground">{tile.note}</p>}
           </Link>
         ))}
       </div>

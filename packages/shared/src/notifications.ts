@@ -1,5 +1,6 @@
 // Communication Hub — Notification Types and Templates
 
+import { moneyInMessage } from './region';
 import { countText, ITEMS } from './utils/plural';
 
 // ─── Channels ────────────────────────────────────────────────────────────────
@@ -22,18 +23,34 @@ export type NotificationEvent =
 
 // ─── Notification Data ────────────────────────────────────────────────────────
 
+/**
+ * An amount for a customer message. Never a bare number: a number does not say whether it is piastres or pounds (an order of
+ * 180 EGP was texted as "18000.00"). The template prints it as text with its currency, in the message's language.
+ */
+interface MessageMoney {
+  /** MINOR units (piastres), exactly as stored. */
+  minor: number;
+  /** Currency of `minor`; default the region's. */
+  currency?: string | null;
+}
+
 export interface NotificationData {
   customerName: string;
   customerPhone?: string;
+  /**
+   * The ONE shopper a promotional message (abandoned-cart steps, back-in-stock) addresses. Its push goes only to that
+   * shopper's own subscriptions; without it a promotional push is not sent (it is never broadcast to the store).
+   */
+  customerId?: string;
   orderNumber: string;
-  total?: number;
+  total?: MessageMoney;
   trackingNumber?: string;
   reason?: string;
-  amount?: number;
+  amount?: MessageMoney;
   storeId: string;
   storeName: string;
   cartUrl?: string;
-  cartTotal?: string;
+  cartTotal?: MessageMoney;
   cartItemCount?: number;
   couponCode?: string;
   productName?: string;
@@ -84,12 +101,12 @@ export const SMS_TEMPLATES: Record<NotificationEvent, SmsTemplate> = {
     ar: 'أهلاً {name}، طلبك رقم #{number} اتلغى. السبب: {reason}. كلّمنا لو محتاج مساعدة.',
   },
   refund_processed: {
-    en: 'Hi {name}, a refund of {amount} for order #{number} has been processed. It may take 5–10 business days.',
+    en: 'Hi {name}, a refund of {amount} for order #{number} has been processed. It may take 5-10 business days.',
     ar: 'أهلاً {name}، رجعنالك {amount} من الطلب رقم #{number}. ممكن ياخد 5–10 أيام عمل.',
   },
   cart_abandoned_step1: {
-    en: 'Hi {name}, you left {cartItems} ({cartTotal} EGP) in your cart at {storeName}. Complete your order: {cartUrl}',
-    ar: 'أهلاً {name}، سيبت {cartItems} ({cartTotal} ج.م) في سلتك في {storeName}. كمّل طلبك: {cartUrl}',
+    en: 'Hi {name}, you left {cartItems} ({cartTotal}) in your cart at {storeName}. Complete your order: {cartUrl}',
+    ar: 'أهلاً {name}، سيبت {cartItems} ({cartTotal}) في سلتك في {storeName}. كمّل طلبك: {cartUrl}',
   },
   cart_abandoned_step2: {
     en: 'Hi {name}, your items are still waiting! Complete your order now: {cartUrl}',
@@ -114,6 +131,8 @@ export function renderSmsTemplate(
   data: NotificationData,
   locale: 'en' | 'ar' = 'ar'
 ): string {
+  const money = (m: MessageMoney | undefined) =>
+    m ? moneyInMessage(m.minor, m.currency, locale) : '';
   return template
     .replace(
       '{cartItems}',
@@ -121,12 +140,12 @@ export function renderSmsTemplate(
     )
     .replace('{name}', data.customerName)
     .replace('{number}', data.orderNumber)
-    .replace('{total}', data.total !== undefined ? data.total.toFixed(2) : '')
+    .replace('{total}', money(data.total))
     .replace('{tracking}', data.trackingNumber ?? '')
     .replace('{reason}', data.reason ?? '')
-    .replace('{amount}', data.amount !== undefined ? data.amount.toFixed(2) : '')
+    .replace('{amount}', money(data.amount))
     .replace('{cartUrl}', data.cartUrl ?? '')
-    .replace('{cartTotal}', data.cartTotal ?? '')
+    .replace('{cartTotal}', money(data.cartTotal))
     .replace('{cartItemCount}', data.cartItemCount !== undefined ? String(data.cartItemCount) : '')
     .replace('{couponCode}', data.couponCode ? `${data.couponCode}` : '')
     .replace('{storeName}', data.storeName)
@@ -208,8 +227,8 @@ export const PUSH_TEMPLATES: Record<NotificationEvent, PushTemplate> = {
       ar: 'سيبت حاجة في السلة!',
     },
     body: {
-      en: 'Hi {name}, you have {cartItems} worth {cartTotal} EGP waiting in your cart.',
-      ar: 'أهلاً {name}، في سلتك {cartItems} بقيمة {cartTotal} ج.م.',
+      en: 'Hi {name}, you have {cartItems} worth {cartTotal} waiting in your cart.',
+      ar: 'أهلاً {name}، في سلتك {cartItems} بقيمة {cartTotal}.',
     },
   },
   cart_abandoned_step2: {

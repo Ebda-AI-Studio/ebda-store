@@ -152,11 +152,11 @@ export default function CreateStorePage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')}>
-      <div className="mx-auto max-w-3xl">
+      <div className="mx-auto page-reading">
         <StepIndicator currentStep={currentStep} onJumpTo={setCurrentStep} />
 
         {/* Step Content */}
-        <div className="rounded-xl border bg-card shadow-sm">
+        <div className="rounded-md border bg-card shadow-sm">
           {currentStep === 'store' && (
             <StoreDetailsStep
               formData={formData}

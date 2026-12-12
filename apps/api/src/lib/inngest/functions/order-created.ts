@@ -11,6 +11,7 @@ import { OneSignalService } from '../../../services/onesignal.service';
 import logger from '../../logger';
 import { inngest } from '../client';
 import { resolveOrderInvoiceRecipient } from '../../order-notification-address';
+import { orderMailLanguage } from '../../order-contact';
 
 /** The customer to mail: a DO-served store's customer comes from its DO and only when still active (N-9); else Postgres. */
 async function customerOf(storeId: string, id: string) {
@@ -118,7 +119,7 @@ export const orderCreated: JobDef = inngest.createFunction(
       });
     });
 
-    const emailLocale = (locale ?? order.locale ?? undefined) as 'en' | 'ar' | undefined;
+    const emailLocale = orderMailLanguage({ locale: locale ?? order.locale }, order.customer);
 
     const shippingAddress = order.shippingAddress as Record<string, unknown>;
     const guestFirstName =
@@ -236,8 +237,9 @@ export const orderCreated: JobDef = inngest.createFunction(
         await notificationDispatcher.dispatch(storeId, 'order_confirmed', {
           customerName,
           customerPhone: guestPhone || undefined,
+          customerId: order.customerId ?? undefined,
           orderNumber: order.orderNumber,
-          total: order.total,
+          total: { minor: order.total, currency: order.currency },
           storeId,
           storeName: store?.name ?? storeId,
           locale: emailLocale,

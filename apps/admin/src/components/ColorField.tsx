@@ -175,7 +175,7 @@ export function ColorField({
         aria-expanded={open}
         aria-controls={`${id}-panel`}
         onClick={() => setOpen(o => !o)}
-        className="flex h-11 w-full min-w-0 items-center gap-3 rounded-md border border-input bg-background px-3 text-start text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-10"
+        className="flex h-11 w-full min-w-0 items-center gap-3 rounded-md border border-input bg-background px-3 text-start text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Swatch color={shownSwatch} />
         <span id={`${id}-trigger`} className="min-w-0 flex-1 truncate">
@@ -218,7 +218,7 @@ export function ColorField({
                     setError(false);
                   }}
                   className={cn(
-                    'flex min-h-10 min-w-0 items-center gap-2 rounded-md border px-2 text-start text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'flex min-h-11 min-w-0 items-center gap-2 rounded-md border px-2 text-start text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     on
                       ? 'border-primary bg-primary/15 text-primary-ink'
                       : 'border-border hover:bg-accent'
@@ -276,7 +276,7 @@ export function ColorField({
                 if (pickerValue.current) setRecent(rememberRecent(pickerValue.current));
                 pickerValue.current = null;
               }}
-              className="h-11 w-11 shrink-0 cursor-pointer rounded-md border border-input bg-background p-0.5 sm:h-10 sm:w-10"
+              className="h-11 w-11 shrink-0 cursor-pointer rounded-md border border-input bg-background p-0.5"
               aria-label={t('colorPickerAriaLabel')}
             />
           </div>

@@ -1,0 +1,9 @@
+// www.ebdaaistudio.com -> ebdaaistudio.com. A one-function Worker; the custom_domain route creates the www DNS record and
+// certificate on deploy (the zone is in the personal/Whisky 11 Cloudflare account, like apps/company/wrangler.jsonc).
+{
+  "name": "ebda-company-www",
+  "main": "./src/www-redirect.ts",
+  "compatibility_date": "2025-08-16",
+  "routes": [{ "pattern": "www.ebdaaistudio.com", "custom_domain": true }],
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+}

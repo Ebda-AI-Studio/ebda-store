@@ -125,6 +125,7 @@ export function ShopTheLookSection({
     >
       <div className={spacing.innerContainerClass}>
         <SectionHeader
+          sectionType="shop-the-look"
           title={pick(settings.heading, settings.headingAr)}
           editTitle={
             editorMode ? { 'data-builder-setting': ar ? 'headingAr' : 'heading' } : undefined

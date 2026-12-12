@@ -52,7 +52,7 @@ describe('wiring: the id must exist in the Worker that ships, and reach both lay
     expect(entry).toContain('const build = edgeBuildId(env);');
     // store layer: a `build` dep; demo layer: the argument after the resolver callback.
     expect(entry).toMatch(/cache: edgeCache,\s+build,/);
-    expect(entry).toMatch(/isDemoStoreHost\(host, DEMO_EDGE_API_URL\),\s+build\s+\)/);
+    expect(entry).toMatch(/isDemoStoreHost\(host, DEMO_EDGE_API_URL, lookup\),\s+build\s+\)/);
   });
   it('the config generator gives every storefront config the version_metadata binding', () => {
     const gen = readFileSync(path.join(ROOT, 'scripts/cf-setup-local.sh'), 'utf8');

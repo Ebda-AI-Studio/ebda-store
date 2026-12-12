@@ -51,7 +51,10 @@ function AboutFallback() {
                   <span className="font-medium text-foreground">
                     {t('Email:', 'البريد الإلكتروني:')}
                   </span>{' '}
-                  <a href={`mailto:${store.email}`} className="text-primary hover:underline">
+                  <a
+                    href={`mailto:${store.email}`}
+                    className="inline-flex min-h-11 items-center text-primary hover:underline"
+                  >
                     {store.email}
                   </a>
                 </li>
@@ -61,7 +64,11 @@ function AboutFallback() {
                   <span className="font-medium text-foreground">
                     {t('Phone:', 'رقم الموبايل:')}
                   </span>{' '}
-                  <a href={`tel:${store.phone}`} className="text-primary hover:underline" dir="ltr">
+                  <a
+                    href={`tel:${store.phone}`}
+                    className="inline-flex min-h-11 items-center text-primary hover:underline"
+                    dir="ltr"
+                  >
                     {store.phone}
                   </a>
                 </li>
