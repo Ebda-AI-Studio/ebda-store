@@ -391,7 +391,9 @@ describe.skipIf(e.E2E_DB === '1')('provider activation on workerd + D1', () => {
   it('IN FLIGHT: a FRESH claim with no ledger row yet is a winner mid-flight, so the loser is 409 and does not heal it', async () => {
     await reset();
     const token = await readyToken();
-    await seedActivated('pact-inflight-req'); // claimed just now: the winner has not enabled or recorded yet
+    // claimed just now BY ITS OWN TOKEN: the winner has not enabled or recorded yet. (A row with no claim token at all is
+    // an ADMIN activation, which the merchant's own confirm is allowed to finish - see the route test.)
+    await seedActivated('pact-inflight-req', 0, 'a-winner-jti-in-flight');
     const before = await ledger(m.storeId, 'activated_self');
     const r = await confirm(token);
     expect(r.status, r.text).toBe(409);
