@@ -35,7 +35,7 @@ test('a merchant signs up, confirms the address and opens a shop', async ({ page
   });
 
   await test.step('mailed link and first sign-in', async () => {
-    const { html = '' } = await mailTo(email);
+    const { html = '' } = await mailTo('the address confirmation mail', email);
     const link = /href="(https:\/\/store\.ebda\.app\/verify-email[^"]+)"/.exec(html)?.[1];
     expect(link, 'the mail carries the confirmation link').toBeTruthy();
     await page.goto(link!.replace(/&amp;/g, '&'));
