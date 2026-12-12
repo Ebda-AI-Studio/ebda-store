@@ -250,11 +250,12 @@ router.put(
       }
       // Checkout-visible: a merchant turns a carrier ON through /provider-activation/.../activate (confirm step).
       // Only the OFF -> ON transition: re-sending enabled:true for a carrier that is already on (a settings save) is not an enable.
-      if (body.enabled === true) {
-        // the row as it is NOW, never the cached rows
-        if (!(await shippingCarrierService.isCarrierOnNow(storeId, carrier)))
-          refuseUnconfirmedEnable(req.user?.role, carrier);
-      }
+      // The row as it is NOW, never the cached rows - read ONCE, because the ledger row below must obey the same transition.
+      const wasOn =
+        body.enabled === true
+          ? await shippingCarrierService.isCarrierOnNow(storeId, carrier)
+          : false;
+      if (body.enabled === true && !wasOn) refuseUnconfirmedEnable(req.user?.role, carrier);
       const result = await shippingCarrierService.upsertCarrierConfig(storeId, carrier, {
         credentials: body.credentials
           ? { mode: body.mode!, fields: body.credentials }
@@ -268,8 +269,11 @@ router.put(
       });
 
       // The super-admin override leaves the same append-only ledger row as a self-activation (reverted if it cannot be written).
+      // Only the OFF -> ON transition (the same `wasOn` the confirm gate used): a re-send for a carrier that is already on writes
+      // no row, and its failure must never switch off a carrier this request did not turn on.
       if (
         body.enabled === true &&
+        !wasOn &&
         result.config.enabled &&
         adminEnableNeedsLedger(req.user?.role, carrier)
       ) {
