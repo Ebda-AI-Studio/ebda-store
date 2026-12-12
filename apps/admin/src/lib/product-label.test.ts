@@ -11,5 +11,7 @@ describe('productLabel', () => {
     expect(productLabel({ name: 'Ring', nameAr: null }, 'ar')).toBe('Ring');
     expect(productLabel({ name: '', nameAr: 'خاتم' }, 'en')).toBe('خاتم');
   });
+  it('treats a whitespace-only name as missing', () =>
+    expect(productLabel({ name: 'Ring', nameAr: '  ' }, 'ar')).toBe('Ring'));
   it('null-safe', () => expect(productLabel(null, 'ar')).toBe(''));
 });

@@ -351,8 +351,9 @@ async function piecesOnHand(pieces: number) {
 /** The open cash order, one press per status; delivered means the cash was taken. */
 async function ownerTakesItToDelivered() {
   for (const status of ['confirmed', 'processing', 'shipped', 'delivered']) {
+    // The action button names the move, not the status ("Mark as delivered"), so it is found by the verb.
     const step = orderActions().getByRole('button', {
-      name: ar(`orders.status.${status}`),
+      name: ar(`orders.action.${status}`),
       exact: true,
     });
     await saves(() => step.click(), /\/orders\/[^/]+\/status$/);
