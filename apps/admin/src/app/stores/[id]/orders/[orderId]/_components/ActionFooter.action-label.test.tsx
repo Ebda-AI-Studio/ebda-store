@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
+import { ToastProvider } from '@ebda/ui';
 import ar from '../../../../../../i18n/messages/ar.json';
 import en from '../../../../../../i18n/messages/en.json';
 import { orderActionKey } from '../../_components/order-action';
@@ -51,15 +52,18 @@ const order = {
 describe('order status action labels', () => {
   it('a delivered paid order offers "record as refunded", not the bare status, and no check icon', () => {
     render(
-      <ActionFooter
-        order={order}
-        storeId="s1"
-        isUpdating={false}
-        canRefund
-        onStatusChange={() => {}}
-        onMarkPaid={() => {}}
-        onPrintInvoice={() => {}}
-      />
+      // A footer child toasts on its own; the provider keeps this test about the action label.
+      <ToastProvider>
+        <ActionFooter
+          order={order}
+          storeId="s1"
+          isUpdating={false}
+          canRefund
+          onStatusChange={() => {}}
+          onMarkPaid={() => {}}
+          onPrintInvoice={() => {}}
+        />
+      </ToastProvider>
     );
     const btn = screen.getByText('سجّل إن الطلب اترد').closest('button')!;
     expect(btn.textContent).toBe('سجّل إن الطلب اترد');
