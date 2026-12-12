@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { PROTECTED_PAGE_SLUGS, canDeletePage, hasPageBody } from './pages.service';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PROTECTED_PAGE_SLUGS, PagesService, canDeletePage } from './pages.service';
 
 describe('canDeletePage', () => {
   it('a store admin deletes custom pages, Arabic slugs included', () => {
@@ -17,16 +17,29 @@ describe('canDeletePage', () => {
   });
 });
 
-describe('hasPageBody (the sitemap lists only pages the storefront serves)', () => {
-  it('a page with blocks in either language has a body', () => {
-    expect(hasPageBody([{ type: 'paragraph', text: 'Hello' }], [])).toBe(true);
-    expect(hasPageBody(null, [{ type: 'heading', text: 'أهلا' }])).toBe(true);
+describe('listPublicCustom (the sitemap lists only pages the storefront serves)', () => {
+  const row = (slug: string, blocks: unknown, blocksAr: unknown, isPublished = true) => ({
+    slug,
+    title: slug,
+    titleAr: null,
+    isPublished,
+    contentBlocks: blocks,
+    contentBlocksAr: blocksAr,
+    updatedAt: new Date('2026-12-01T00:00:00Z'),
   });
-  it('no blocks, or only blank ones, is no body: /pages/<slug> answers 404 for it', () => {
-    expect(hasPageBody(null, null)).toBe(false);
-    expect(hasPageBody([], [])).toBe(false);
-    expect(
-      hasPageBody([{ type: 'paragraph', text: '   ' }], [{ type: 'bullets', items: [' '] }])
-    ).toBe(false);
+  afterEach(() => vi.restoreAllMocks());
+
+  it('lists published custom pages with a body in either language, and nothing else', async () => {
+    vi.spyOn(PagesService, 'list').mockResolvedValue([
+      row('our-story', [{ type: 'paragraph', text: 'Hello' }], []),
+      row('قصتنا', null, [{ type: 'heading', text: 'أهلا' }]),
+      // no body: /pages/<slug> answers 404 for it, so it must not be advertised
+      row('empty', [], []),
+      row('blank', [{ type: 'paragraph', text: '   ' }], [{ type: 'bullets', items: [' '] }]),
+      row('draft', [{ type: 'paragraph', text: 'x' }], [], false),
+      row('privacy', [{ type: 'paragraph', text: 'x' }], []),
+    ] as never);
+    const pages = await PagesService.listPublicCustom('s1');
+    expect(pages.map(p => p.slug)).toEqual(['our-story', 'قصتنا']);
   });
 });

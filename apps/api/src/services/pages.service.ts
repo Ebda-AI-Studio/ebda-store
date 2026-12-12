@@ -169,7 +169,7 @@ function renderBlocksToHtml(blocks: unknown): string {
 }
 
 /** True when either language renders to a non-blank body: the same test the storefront applies before serving a page. */
-export function hasPageBody(blocks: unknown, blocksAr: unknown): boolean {
+function hasPageBody(blocks: unknown, blocksAr: unknown): boolean {
   return renderBlocksToHtml(blocks).trim() !== '' || renderBlocksToHtml(blocksAr).trim() !== '';
 }
 
