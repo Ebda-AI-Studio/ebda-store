@@ -242,6 +242,7 @@ export default defineConfig(async () => {
                 // An S3-compatible endpoint (R2) answering with the REAL XML shapes (workers-test/s3-xml.test.ts). Bucket 'broken'
                 // answers the XML error body of a failed call. GET /__calls reports what the API Worker sent.
                 const calls = [];
+                const telegram = [];
                 const purges = [];
                 let purgeMode = 'ok';
                 const XML = { headers: { 'content-type': 'application/xml' } };
@@ -267,6 +268,13 @@ export default defineConfig(async () => {
                 export default {
                   async fetch(request) {
                     const u = new URL(request.url);
+                    // The alert sender (workers-test/provider-admin-enable-d1.test.ts): every Telegram sendMessage the API Worker makes is
+                    // recorded and answered ok; GET https://s3-stub.test/__telegram reports them (it never reaches the internet)
+                    if (u.hostname === 'api.telegram.org') {
+                      telegram.push(await request.text());
+                      return Response.json({ ok: true, result: {} });
+                    }
+                    if (u.hostname === 's3-stub.test' && u.pathname === '/__telegram') return Response.json(telegram);
                     if (u.hostname === 's3-stub.test') return s3(request, u);
                     // Shopify cloner (workers-test/shopify-import-routes.test.ts): DoH answers a public address for a reserved
                     // .test name only, and fake-shop.test is a made-up Shopify storefront (one EGP product, no real data).
@@ -386,6 +394,9 @@ export default defineConfig(async () => {
                 STORAGE_SECRET_KEY: 's',
                 STORAGE_BUCKET: 'uploads',
                 STORAGE_PRIVATE_BUCKET: 'private',
+                // the alert channel is configured so a P1 is really sent, to the recording stub above and nowhere else
+                TELEGRAM_BOT_TOKEN: 'workers-test-bot-token',
+                TELEGRAM_ALERT_CHAT_ID: '1',
                 // the hourly check looks at orders older than this (10 min in production): 0.6 s, so a test need not wait
                 // (owner-new-order-mail.test.ts, the only test that runs that check; the 10 min are in jobs-money-on-do.test.ts)
                 STUCK_ORDER_NOTIFY_MINUTES: '0.01',
