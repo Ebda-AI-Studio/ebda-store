@@ -6,6 +6,7 @@ import { requireStoreAccess } from '../middleware/store-access';
 import { PagesService, canDeletePage } from '../services/pages.service';
 import { auditLog, publicLimiter } from '../middleware/security';
 import { revalidateStorefront } from '../lib/revalidate-storefront';
+import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import logger from '../lib/logger';
 import { tenantContext } from '../middleware/tenant-context';
 
@@ -19,6 +20,17 @@ const router = Router();
 // RLS tenant context correctly here regardless of which surface is hit.
 // See F2, docs/plans/done/2026-07-02-rls-cutover.md.
 router.param('storeId', tenantContext);
+
+/**
+ * Drop the storefront's cached custom page and sitemap (both tagged pages:<storeId>) AFTER this request's write
+ * commits: a purge fired inside the handler lets a storefront refetch that races it re-cache the old row
+ * (60 s page TTL, 3600 s sitemap TTL). Same shape as PaymentService.clearCache.
+ */
+function purgePagesAfterCommit(storeId: string): void {
+  void deferAfterTenantCommit('pages.storefront-purge', async () =>
+    revalidateStorefront({ tags: [`pages:${storeId}`] })
+  );
+}
 
 // Empty strings from controlled admin inputs are coerced to null so an
 // explicit clear hits the DB column.
@@ -145,7 +157,7 @@ router.put(
       const payload = upsertSchema.parse(req.body);
       const page = await PagesService.upsert(storeId, slug, payload);
       // Showing or editing a page (e.g. an imported hidden one) is visible at once, not after the TTL.
-      revalidateStorefront({ tags: [`pages:${storeId}`] });
+      purgePagesAfterCommit(storeId);
       res.json({ success: true, data: { page } });
     } catch (error) {
       next(error);
@@ -186,8 +198,8 @@ router.delete(
       } catch (err) {
         logger.error({ err, storeId, slug }, '[pages.delete] audit log failed after the delete');
       }
-      // The storefront page and sitemap are tagged pages:<storeId>: drop them now, not at the next TTL.
-      revalidateStorefront({ tags: [`pages:${storeId}`] });
+      // The storefront page and sitemap are tagged pages:<storeId>: drop them once the delete commits, not at the next TTL.
+      purgePagesAfterCommit(storeId);
       res.json({ success: true });
     } catch (error) {
       next(error);

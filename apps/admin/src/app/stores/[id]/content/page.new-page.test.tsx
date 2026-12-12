@@ -79,6 +79,15 @@ describe('content list: add page', () => {
     );
   });
 
+  it('an address typed with no title still opens a new page (?new=1), not "this page does not exist"', async () => {
+    render(<ContentListPage />);
+    fireEvent.click(screen.getByText('newPage'));
+    const inputs = (await screen.findByRole('dialog')).querySelectorAll('input');
+    fireEvent.change(inputs[1], { target: { value: 'our-story' } });
+    fireEvent.click(screen.getByText('newPageConfirm'));
+    expect(push).toHaveBeenCalledWith('/stores/s1/content/our-story?new=1');
+  });
+
   it('an English title is slugged and an empty title is refused inline', async () => {
     render(<ContentListPage />);
     fireEvent.click(screen.getByText('newPage'));

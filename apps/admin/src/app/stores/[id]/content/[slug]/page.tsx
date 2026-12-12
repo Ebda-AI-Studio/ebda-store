@@ -223,11 +223,14 @@ export default function ContentEditorPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [loadState, setLoadState] = useState<'ok' | 'missing' | 'failed'>('ok');
+  // A page opened from "Add a page" has no row until its first save: there is nothing to delete yet.
+  const [hasRow, setHasRow] = useState(false);
 
   const fetchPage = useCallback(async () => {
     if (!storeId || !slug) return;
     setIsLoading(true);
     setLoadState('ok');
+    setHasRow(false);
     const { data: payload, error } = await apiGet<{ page: StorePageData }>(
       `/api/v1/stores/${storeId}/pages/${encodeURIComponent(slug)}`
     );
@@ -247,6 +250,7 @@ export default function ContentEditorPage() {
         contentBlocksAr: [],
       }));
     } else if (payload?.page) {
+      setHasRow(true);
       setData({
         ...payload.page,
         title: payload.page.title ?? '',
@@ -296,6 +300,7 @@ export default function ContentEditorPage() {
     if (error) {
       toastError(t('saveError'));
     } else {
+      setHasRow(true);
       toastSuccess(t('saved'));
     }
   };
@@ -335,7 +340,7 @@ export default function ContentEditorPage() {
               {isSaving ? t('saving') : t('save')}
             </Button>
           )}
-          {loadState === 'ok' && !isProtectedPageSlug(slug) && (
+          {loadState === 'ok' && hasRow && !isProtectedPageSlug(slug) && (
             <Button
               type="button"
               variant="outline"

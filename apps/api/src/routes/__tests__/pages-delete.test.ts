@@ -38,14 +38,25 @@ vi.mock('../../lib/revalidate-storefront', () => ({
 vi.mock('../../lib/logger', () => ({
   default: { error: (...a: unknown[]) => logError(...a), warn: () => undefined },
 }));
-vi.mock('../../services/pages.service', async () => {
-  const shared = await import('@ebda/shared');
+// Only the store write is stubbed: the 403 PAGE_PROTECTED case runs the shipped canDeletePage guard, not a copy of it.
+vi.mock('../../services/pages.service', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../services/pages.service')>();
   return {
+    ...actual,
     PagesService: { remove: (...a: unknown[]) => remove(...a) },
-    canDeletePage: (r: string | undefined, slug: string) =>
-      r === 'super_admin' || (r === 'store_admin' && !shared.isProtectedPageSlug(slug)),
   };
 });
+// The purge must wait for the delete to commit: deferred tasks queue here and run only on drain().
+const deferred: Array<() => Promise<unknown>> = [];
+vi.mock('../../lib/after-tenant-commit', () => ({
+  deferAfterTenantCommit: (_name: string, run: () => Promise<unknown>) => {
+    deferred.push(run);
+    return Promise.resolve(null);
+  },
+}));
+async function drain() {
+  while (deferred.length) await deferred.shift()!();
+}
 
 async function app() {
   const router = (await import('../pages.routes.js')).default as unknown as express.Router;
@@ -69,6 +80,7 @@ beforeEach(() => {
   audit.mockReset().mockResolvedValue(undefined);
   purge.mockReset();
   logError.mockReset();
+  deferred.length = 0;
 });
 
 describe('DELETE /stores/:storeId/pages/:slug', () => {
@@ -77,6 +89,9 @@ describe('DELETE /stores/:storeId/pages/:slug', () => {
     expect(res.status).toBe(200);
     expect(remove).toHaveBeenCalledWith('s1', 'our-story');
     expect(audit).toHaveBeenCalledTimes(1);
+    // Not inside the handler: a storefront refetch racing the purge could re-cache the pre-delete page.
+    expect(purge).not.toHaveBeenCalled();
+    await drain();
     expect(purge).toHaveBeenCalledWith({ tags: ['pages:s1'] });
   });
 
@@ -86,6 +101,7 @@ describe('DELETE /stores/:storeId/pages/:slug', () => {
     expect(res.status).toBe(200);
     expect(remove).toHaveBeenCalledTimes(1);
     expect(logError).toHaveBeenCalledTimes(1);
+    await drain();
     expect(purge).toHaveBeenCalledWith({ tags: ['pages:s1'] });
   });
 
@@ -94,6 +110,7 @@ describe('DELETE /stores/:storeId/pages/:slug', () => {
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('PAGE_PROTECTED');
     expect(remove).not.toHaveBeenCalled();
+    await drain();
     expect(purge).not.toHaveBeenCalled();
   });
 
@@ -102,6 +119,7 @@ describe('DELETE /stores/:storeId/pages/:slug', () => {
     const res = await request(await app()).delete('/api/v1/stores/s1/pages/our-story');
     expect(res.status).toBe(500);
     expect(audit).not.toHaveBeenCalled();
+    await drain();
     expect(purge).not.toHaveBeenCalled();
   });
 });

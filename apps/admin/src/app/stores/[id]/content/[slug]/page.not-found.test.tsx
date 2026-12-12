@@ -89,3 +89,24 @@ describe('content editor: a page that does not exist', () => {
     expect(screen.queryByText('notFoundTitle')).toBeNull();
   });
 });
+
+describe('content editor: delete', () => {
+  it('a page just started with "Add a page" has no row yet, so it offers no Delete', async () => {
+    slug = 'our-story';
+    search = 'new=1';
+    apiGet.mockResolvedValue(notFound);
+    render(<ContentEditorPage />);
+    await waitFor(() => expect(screen.getAllByText('save').length).toBeGreaterThan(0));
+    expect(screen.queryByText('deletePage')).toBeNull();
+  });
+
+  it('a saved custom page offers Delete', async () => {
+    slug = 'our-story';
+    apiGet.mockResolvedValue({
+      data: { page: { slug, title: 'Our story', contentBlocks: [], contentBlocksAr: [] } },
+      error: null,
+    });
+    render(<ContentEditorPage />);
+    await waitFor(() => expect(screen.getByText('deletePage')).toBeTruthy());
+  });
+});

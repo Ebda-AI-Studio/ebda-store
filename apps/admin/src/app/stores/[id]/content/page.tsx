@@ -12,6 +12,7 @@ import { AdminLayout } from '../../../../components/AdminLayout';
 import { apiDelete, apiGet } from '../../../../lib/api';
 import { useConfirm } from '@/hooks/useConfirm';
 import { getStoreHref } from '@/lib/store-url';
+import { useCurrentStore } from '@/hooks/useCurrentStore';
 import { PAGE_SLUG_REGEX, isProtectedPageSlug, slugFromTitle } from './page-slug';
 
 interface StorePageRow {
@@ -59,7 +60,9 @@ export default function ContentListPage() {
 
   const [pages, setPages] = useState<StorePageRow[]>([]);
   // Where the store is served (custom domain, else <slug>.ebda.app): custom pages live at <origin>/pages/<slug>.
-  const [origin, setOrigin] = useState<string | null>(null);
+  // The shared, deduped store read (useCurrentStore), never a page-local fetch of /stores/:id.
+  const { store } = useCurrentStore(storeId);
+  const origin = store?.slug ? getStoreHref(store) : null;
   const [isLoading, setIsLoading] = useState(true);
 
   const fetchPages = useCallback(async () => {
@@ -80,16 +83,6 @@ export default function ContentListPage() {
     fetchPages();
   }, [fetchPages]);
 
-  useEffect(() => {
-    if (!storeId) return;
-    void apiGet<{ store?: { slug?: string; domain?: string | null } }>(
-      `/api/v1/stores/${storeId}`
-    ).then(({ data }) => {
-      const st = data?.store;
-      if (st?.slug) setOrigin(getStoreHref({ slug: st.slug, domain: st.domain }));
-    });
-  }, [storeId]);
-
   // In-app dialog, never window.prompt: a native prompt blocks the whole tab
   // (and every automation driver) until answered, which read as a freeze.
   const handleNewPage = () => {
@@ -107,7 +100,8 @@ export default function ContentListPage() {
       return;
     }
     setNewPageOpen(false);
-    const q = title ? `?title=${encodeURIComponent(title)}` : '';
+    // No title (only the advanced address): ?new=1 still marks the page as new, or the editor reads it as missing.
+    const q = title ? `?title=${encodeURIComponent(title)}` : '?new=1';
     router.push(`/stores/${storeId}/content/${encodeURIComponent(slug)}${q}`);
   };
 

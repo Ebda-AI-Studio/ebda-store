@@ -168,6 +168,11 @@ function renderBlocksToHtml(blocks: unknown): string {
   return out.join('\n');
 }
 
+/** True when either language renders to a non-blank body: the same test the storefront applies before serving a page. */
+export function hasPageBody(blocks: unknown, blocksAr: unknown): boolean {
+  return renderBlocksToHtml(blocks).trim() !== '' || renderBlocksToHtml(blocksAr).trim() !== '';
+}
+
 export interface StorePagePayload {
   title?: string | null;
   titleAr?: string | null;
@@ -213,12 +218,14 @@ export class PagesService {
 
   /**
    * Published CUSTOM pages (the standard slugs have their own storefront routes), for the sitemap. Slug + titles +
-   * updatedAt only: the public list never carries page content.
+   * updatedAt only: the public list never carries page content. A page with no body in either language is left out:
+   * the storefront's /pages/<slug> answers 404 for it (fetchCustomPage), so listing it would be a crawl error.
    */
   static async listPublicCustom(storeId: string) {
     const rows = await PagesService.list(storeId);
     return rows
       .filter(p => p.isPublished && !PROTECTED_PAGE_SLUGS.includes(p.slug))
+      .filter(p => hasPageBody(p.contentBlocks, p.contentBlocksAr))
       .map(p => ({
         slug: p.slug,
         title: p.title,
