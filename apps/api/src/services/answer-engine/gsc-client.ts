@@ -180,11 +180,14 @@ export async function mintGscWriteToken(): Promise<string> {
 const SITES_CACHE_TTL_MS = 10 * 60 * 1000;
 let sitesCache: { at: number; sites: string[] } | null = null;
 const sitesFlight = new SharedFlight<string[]>();
+// bumped by resetGscSitesCache: a list already running when the cache is reset must not write its result back
+let sitesGeneration = 0;
 
 /** Test hook: drop the cached `sites.list` result. */
 export function resetGscSitesCache(): void {
   sitesCache = null;
   sitesFlight.clear();
+  sitesGeneration++;
 }
 
 async function fetchAccessibleSites(): Promise<string[]> {
@@ -220,8 +223,9 @@ export async function listAccessibleGscSites(): Promise<string[]> {
   if (sitesCache && Date.now() - sitesCache.at < SITES_CACHE_TTL_MS) return sitesCache.sites;
   // one list at a time across the isolate, kept alive by waitUntil (CANCELLED-LEADER-1, EBDA-API-2H)
   return sitesFlight.run('sites', async () => {
+    const startedAt = sitesGeneration;
     const sites = await fetchAccessibleSites();
-    sitesCache = { at: Date.now(), sites };
+    if (sitesGeneration === startedAt) sitesCache = { at: Date.now(), sites };
     return sites;
   });
 }

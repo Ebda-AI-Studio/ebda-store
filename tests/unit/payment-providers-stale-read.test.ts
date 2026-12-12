@@ -126,4 +126,16 @@ describe('payment providers: a read that began before clearCache', () => {
     await expect(PaymentService.getDefaultProvider(STORE_ID)).resolves.toBe('paymob');
     expect(h.paymentConfigFindMany).toHaveBeenCalledTimes(1);
   });
+
+  it("a clear for another store does not stop this store's read from caching", async () => {
+    let finish!: (rows: unknown[]) => void;
+    h.paymentConfigFindMany.mockImplementationOnce(() => new Promise(r => (finish = r)));
+    const read = PaymentService.getDefaultProvider(STORE_ID);
+    await flush();
+    PaymentService.clearCache('another-store');
+    finish([paymobRow]);
+    await expect(read).resolves.toBe('paymob');
+    await expect(PaymentService.getDefaultProvider(STORE_ID)).resolves.toBe('paymob');
+    expect(h.paymentConfigFindMany).toHaveBeenCalledTimes(1);
+  });
 });
