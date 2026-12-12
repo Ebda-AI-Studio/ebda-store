@@ -47,8 +47,14 @@ jobs:
       # as in first-shop-journey.yml: the log is public, so addresses are printed without their query part and nothing is uploaded
       - name: Open a shop and buy in it
         shell: bash
-        env:
+        env: # the repo variables cf-web-deploy.yml deploys with; stack.mjs stops when one is missing here
           PW_TEST_CONNECT_WS_ENDPOINT: ws://127.0.0.1:4946/
+          SHOW_DEMO_STORE_LINK: ${{ vars.SHOW_DEMO_STORE_LINK }}
+          STOREFRONT_LOCALE_PATHS: ${{ vars.STOREFRONT_LOCALE_PATHS }}
+          STOREFRONT_LOCALE_PATHS_STORES: ${{ vars.STOREFRONT_LOCALE_PATHS_STORES }}
+          EBDA_STORE_ZONE_ENABLED: ${{ vars.EBDA_STORE_ZONE_ENABLED }}
+          LEGACY_STORE_HOST_REDIRECT: ${{ vars.LEGACY_STORE_HOST_REDIRECT }}
+          STOREFRONT_HTML_EDGE_HOSTS: ${{ vars.STOREFRONT_HTML_EDGE_HOSTS }}
         run: npx playwright test -c playwright.safari.config.ts 2>&1 | sed -uE 's/\?[^[:space:]]*=[^[:space:]]*/?…/g'
 
   notify-scheduled:
