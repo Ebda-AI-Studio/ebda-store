@@ -387,15 +387,26 @@ describe('VISION-CACHE-1: the same image costs one read', () => {
     expect(run.mock.calls.length).toBe(modelCalls);
   });
 
-  it('an unreadable answer is not cached, so the next upload really reads again', async () => {
-    const run = vi.fn().mockResolvedValue({ response: 'no json here' });
+  it('an answer the reader cannot use is not cached, so the next upload really reads again', async () => {
+    // a well-formed reply that carries no amount, no reference and no date: the payer types all three, so it must not
+    // be replayed for a day. Paired with the case above, this pins the write condition itself.
+    const run = vi.fn().mockResolvedValue({
+      response: JSON.stringify({
+        amount: null,
+        reference: null,
+        date: null,
+        time: null,
+        looksEdited: false,
+        confidence: 0,
+      }),
+    });
     setCfBindings({ AI: { run }, KV_CACHE: kv() } as never);
-    await expect(
-      readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' })
-    ).rejects.toThrow();
-    await expect(
-      readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' })
-    ).rejects.toThrow();
+
+    const first = await readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' });
+    const second = await readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' });
+
+    expect(first.amountMinor).toBeNull();
     expect(run).toHaveBeenCalledTimes(2);
+    expect(second).toEqual(first);
   });
 });

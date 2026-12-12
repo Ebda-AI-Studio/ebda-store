@@ -121,6 +121,9 @@ const clean = (v: unknown, max: number): string | null => {
   return s ? s.slice(0, max) : null;
 };
 
+/** Bump when the extraction shape or this reader's clean step changes: it is part of the cache key. */
+const TAX_EXTRACTION_VERSION = 'tax-1';
+
 /** Extract the two fields. `null` = could not read (PDF, AI off, quota, timeout, bad answer). */
 export async function readTaxDocument(args: {
   storeId: string;
@@ -128,21 +131,15 @@ export async function readTaxDocument(args: {
   mimeType: string;
 }): Promise<TaxDocumentExtraction | null> {
   if (args.mimeType !== 'image/jpeg' && args.mimeType !== 'image/png') return null;
-  // The gates come FIRST, on a hit as much as on a miss: assertAiQuota is the merchant's own AI switch, the plan
-  // entitlement and the store's daily cap (never-stale permissions, and this route carries no requireAiEnabled), and it
-  // only counts and throws, so a hit still charges nothing while a store that is switched off, suspended or over its cap
-  // is refused the same way whether the bytes are cached or not.
-  await assertAiQuota({ storeId: args.storeId });
   // One document, one model, one prompt = one read (vision-read-cache). The cache holds the finished extraction, so a
   // hit spends nothing and an unreadable answer is never what gets stored.
   const read = {
     storeId: args.storeId,
+    version: TAX_EXTRACTION_VERSION,
     model: taxModelId(),
     prompt: PROMPT,
     imageBase64: args.image.toString('base64'),
   };
-  const cached = await readVisionAnswer<TaxDocumentExtraction>(read);
-  if (cached) return cached;
   const ctl = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -152,6 +149,14 @@ export async function readTaxDocument(args: {
     }, TIMEOUT_MS);
   });
   try {
+    // The gates run on a hit as much as on a miss - the merchant's AI switch, the plan entitlement, billing and admin
+    // suspension, the store's cap - and they run INSIDE this try, because this reader is an advisory PRE-CHECK whose
+    // contract is "null when the AI is unavailable" (the tax change then simply goes to the reviewer un-checked). A
+    // switched-off, suspended or over-cap store therefore still gets its change through, without the pre-check, and is
+    // never served from the cache: exactly the behaviour before the cache existed.
+    await assertAiQuota({ storeId: args.storeId });
+    const cached = await readVisionAnswer<TaxDocumentExtraction>(read);
+    if (cached) return cached;
     const raw = await Promise.race([
       defaultCall({
         storeId: args.storeId,

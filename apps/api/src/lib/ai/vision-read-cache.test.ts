@@ -24,6 +24,7 @@ function fakeKv() {
 
 const read = {
   storeId: 'store-1',
+  version: 'receipt-1',
   model: '@cf/mistralai/mistral-small-3.1-24b-instruct',
   prompt: 'read this receipt',
   imageBase64: 'QUJD',
@@ -38,10 +39,12 @@ const extraction = {
 afterEach(() => setVisionCacheKvForTests(undefined));
 
 describe('vision-read-cache', () => {
-  it('keys on the store, the model, the prompt and the image, and nothing else', () => {
+  it('keys on the store, the extraction version, the model, the prompt and the image, and nothing else', () => {
     const base = visionCacheKey(read);
     expect(visionCacheKey({ ...read })).toBe(base);
     expect(visionCacheKey({ ...read, storeId: 'store-2' })).not.toBe(base);
+    // a deploy that changes the extraction shape or its normalisation bumps the version, so old objects stop being served
+    expect(visionCacheKey({ ...read, version: 'receipt-2' })).not.toBe(base);
     expect(visionCacheKey({ ...read, model: 'another-vision-model' })).not.toBe(base);
     expect(visionCacheKey({ ...read, prompt: 'read this tax card' })).not.toBe(base);
     expect(visionCacheKey({ ...read, imageBase64: 'REVG' })).not.toBe(base);

@@ -9,13 +9,18 @@
  * reused across stores.
  *
  * WHAT IS STORED: the reader's OWN finished extraction - the same fields it persists on the receipt / tax-change row,
- * after its zod strip and its clean step - never the model's raw text. So a volunteered name, mobile or bank cannot sit
- * in the cache, and an answer the reader could not use (truncated, no JSON, nothing readable in it) is never stored: a
- * broken read is retried, never replayed for a day. The image itself is never stored, and neither is the prompt.
+ * after its zod strip and its clean step - never the model's raw text. So a field the reader drops (a volunteered name,
+ * mobile or bank on a receipt) cannot sit in the cache, and an answer the reader could not use (truncated, no JSON,
+ * nothing readable in it) is never stored: a broken read is retried, never replayed for a day. The image itself is never
+ * stored, and neither is the prompt. The tax reader's own fields (the tax number, the legal name) ARE stored, because
+ * they are what it returns and what the tax-change row keeps; the key is store-scoped, so one store can never read
+ * another's.
  *
- * STALENESS CLASS: BOUNDED by the key (the model id and the prompt text are in it) and by VISION_CACHE_TTL_SECONDS. What
- * can change under an unchanged key is the provider's model behind the same id, and the TTL bounds that window. A model
- * or prompt change changes the key.
+ * STALENESS CLASS: BOUNDED by the key - the store, the reader's extraction version, the model id, the prompt text and
+ * the image - and by VISION_CACHE_TTL_SECONDS. What can change under an unchanged key is the provider's model behind the
+ * same id, and the TTL bounds that window. A model or prompt change changes the key; so does a change to the reader's
+ * own normalisation, which is what the version is for: bump it whenever the extraction shape or the code that fills it
+ * changes, and yesterday's objects stop being served.
  *
  * A hit spends nothing, so the reader skips the quota charge and the usage row with the call. No KV binding (Node dev,
  * tests, a Worker without the namespace) = no cache: every read calls the model, exactly as before.
@@ -30,6 +35,8 @@ const VISION_CACHE_TTL_SECONDS = 24 * 60 * 60;
 interface VisionRead {
   /** The store the read is for: one store never learns, from response timing, that another read the same image. */
   storeId: string;
+  /** The reader's extraction version: bump it when the shape or the normalisation changes, so old objects stop being served. */
+  version: string;
   /** The Workers AI model id the call would use. */
   model: string;
   /** The exact prompt the call would send. */
@@ -41,7 +48,7 @@ interface VisionRead {
 // pq-allow(unused-export): asserted by apps/api/src/lib/ai/vision-read-cache.test.ts
 export function visionCacheKey(read: VisionRead): string {
   const h = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
-  return `ai:vision:${read.storeId}:${h(read.model)}:${h(read.prompt)}:${h(read.imageBase64)}`;
+  return `ai:vision:${read.storeId}:${read.version}:${h(read.model)}:${h(read.prompt)}:${h(read.imageBase64)}`;
 }
 
 /** One model-id rule for both readers: the binding var, then the env var, then the default. */

@@ -325,6 +325,9 @@ export function unwrapWorkersAiAnswer(out: unknown): unknown {
   return pick(out);
 }
 
+/** Bump when the extraction shape or normalizeReceiptExtraction changes: it is part of the cache key. */
+const RECEIPT_EXTRACTION_VERSION = 'receipt-1';
+
 /** The model id a read would use (the one rule lives in vision-read-cache, shared with the tax-document reader). */
 function receiptModelId(): string {
   return resolveVisionModelId(
@@ -412,6 +415,7 @@ export async function readInstapayReceipt(args: {
   // spends nothing and a broken answer is never what gets stored.
   const read = {
     storeId: args.storeId,
+    version: RECEIPT_EXTRACTION_VERSION,
     model: receiptModelId(),
     prompt: buildReceiptPrompt(expectedReceivers),
     imageBase64,
@@ -444,7 +448,7 @@ export async function readInstapayReceipt(args: {
       out.receiverMatch = null;
     }
     // Only a read that produced something the payer can use is cached: an unreadable answer is retried next time.
-    if (out.amountMinor !== null || out.reference !== null || out.transferDate !== null)
+    if (out.amountMinor !== null || Boolean(out.reference) || out.transferDate !== null)
       await writeVisionAnswer(read, out);
     return out;
   } finally {
