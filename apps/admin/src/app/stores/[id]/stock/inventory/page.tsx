@@ -94,8 +94,8 @@ export default function StockInventoryPage() {
   const storeId = params?.id as string;
   const router = useRouter();
   const searchParams = useSearchParams();
-  const t = useT('stock.inventory');
   const locale = useLocale();
+  const t = useT('stock.inventory');
   const tc = useT('common');
 
   // ?filter= is set when navigating from a KPI card in InventoryStatsCards.

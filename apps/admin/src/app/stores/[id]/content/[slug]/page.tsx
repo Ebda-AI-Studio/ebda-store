@@ -3,14 +3,16 @@
 import { Button } from '@/components/ui/Button';
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useToast } from '@ebda/ui';
 import { recommendedSizeText } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../../components/AdminLayout';
 import { Toggle } from '../../../../../components/Toggle';
 import { ImageUpload } from '../../../../../components/ImageUpload';
-import { apiGet, apiPut } from '../../../../../lib/api';
+import { apiDelete, apiGet, apiPut } from '../../../../../lib/api';
+import { useConfirm } from '@/hooks/useConfirm';
+import { isProtectedPageSlug } from '../page-slug';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 
 // ---------- Block schema (mirrors apps/api/src/services/pages.service.ts) ----------
@@ -197,8 +199,16 @@ export default function ContentEditorPage() {
   const storeId = params?.id as string;
   const slug = decodeURIComponent((params?.slug as string) || '');
   const t = useT('content.editor');
+  const router = useRouter();
+  const askConfirm = useConfirm();
+  // One read of the query string: the hook has to run the same number of times on every render, so it is never
+  // called inside the short-circuit below.
+  const searchParams = useSearchParams();
+  // Name-first creation hands the typed title over here; Arabic text fills the Arabic title, anything else the English one.
+  const startTitle = searchParams?.get('title')?.trim() ?? '';
   // "Add a page" opens a slug that has no row yet; any other slug with no row (and not a standard page) is not a page.
-  const startedNew = useSearchParams()?.get('new') === '1';
+  // The name-first link carries ?title= instead of ?new=1, so both open a page that has no row yet.
+  const startedNew = searchParams?.get('new') === '1' || startTitle !== '';
   const { success: toastSuccess, error: toastError } = useToast();
 
   const [data, setData] = useState<StorePageData>({
@@ -213,11 +223,14 @@ export default function ContentEditorPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [loadState, setLoadState] = useState<'ok' | 'missing' | 'failed'>('ok');
+  // A page opened from "Add a page" has no row until its first save: there is nothing to delete yet.
+  const [hasRow, setHasRow] = useState(false);
 
   const fetchPage = useCallback(async () => {
     if (!storeId || !slug) return;
     setIsLoading(true);
     setLoadState('ok');
+    setHasRow(false);
     const { data: payload, error } = await apiGet<{ page: StorePageData }>(
       `/api/v1/stores/${storeId}/pages/${encodeURIComponent(slug)}`
     );
@@ -228,14 +241,16 @@ export default function ContentEditorPage() {
       setLoadState('missing');
     } else if (error) {
       const builtIn = BUILT_IN_TITLES[slug];
+      const isArabicTitle = /[؀-ۿ]/.test(startTitle);
       setData(prev => ({
         ...prev,
-        title: builtIn?.en ?? '',
-        titleAr: builtIn?.ar ?? '',
+        title: builtIn?.en ?? (isArabicTitle ? '' : startTitle),
+        titleAr: builtIn?.ar ?? (isArabicTitle ? startTitle : ''),
         contentBlocks: [],
         contentBlocksAr: [],
       }));
     } else if (payload?.page) {
+      setHasRow(true);
       setData({
         ...payload.page,
         title: payload.page.title ?? '',
@@ -246,11 +261,29 @@ export default function ContentEditorPage() {
       });
     }
     setIsLoading(false);
-  }, [storeId, slug, startedNew]);
+  }, [storeId, slug, startTitle, startedNew]);
 
   useEffect(() => {
     fetchPage();
   }, [fetchPage]);
+
+  const handleDelete = async () => {
+    const ok = await askConfirm({
+      object: t('deleteObject', { name: data.title?.trim() || data.titleAr?.trim() || slug }),
+      consequence: t('deleteConsequence'),
+      confirmLabel: t('deleteConfirm'),
+    });
+    if (!ok) return;
+    const { error } = await apiDelete(
+      `/api/v1/stores/${storeId}/pages/${encodeURIComponent(slug)}`
+    );
+    if (error) {
+      toastError(t('deleteError'));
+      return;
+    }
+    toastSuccess(t('deleted'));
+    router.push(`/stores/${storeId}/content`);
+  };
 
   const handleSave = async () => {
     if (!storeId || !slug) return;
@@ -267,6 +300,7 @@ export default function ContentEditorPage() {
     if (error) {
       toastError(t('saveError'));
     } else {
+      setHasRow(true);
       toastSuccess(t('saved'));
     }
   };
@@ -304,6 +338,16 @@ export default function ContentEditorPage() {
               className="gap-2 font-semibold"
             >
               {isSaving ? t('saving') : t('save')}
+            </Button>
+          )}
+          {loadState === 'ok' && hasRow && !isProtectedPageSlug(slug) && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleDelete()}
+              disabled={isSaving || isLoading}
+            >
+              {t('deletePage')}
             </Button>
           )}
         </div>
