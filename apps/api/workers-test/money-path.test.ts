@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/vitest-pool-workers/types" />
+// @runtime: workers
 /**
  * NEON-ZERO MONEY PATH (Postgres is gone from the Worker since 2026-11-05). The built Worker, Postgres absent (every Prisma
  * call throws POSTGRES_REMOVED), every cutover marker set, a store created on D1 + its StoreDO: drive the money routes the

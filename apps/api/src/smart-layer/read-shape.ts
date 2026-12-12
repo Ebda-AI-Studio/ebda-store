@@ -186,6 +186,7 @@ export function shapeCustomers(result: unknown, searched: boolean): Rec {
   const rows = arr(r.customers).map(c => {
     const x = rec(c);
     return {
+      customerRef: x.customerRef, // what get_customer takes; holds no email or phone (lib/customer-key.ts)
       name: x.name,
       isGuest: x.isGuest,
       orders: x.orderCount,

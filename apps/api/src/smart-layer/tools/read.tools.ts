@@ -470,11 +470,13 @@ export function readTools(d: ToolDeps): ToolSpec[] {
       name: 'get_customer',
       capabilityId: 'customers.list-detail',
       resultTrust: 'untrusted',
-      description: "One customer of the merchant's store by id (masked contact details).",
-      args: id('customerId'),
+      description:
+        "One customer of the merchant's store (masked contact details). `customerId` is the `customerRef` of a row of list_customers.",
+      // a guest's reference is `GUEST:` + 64 characters; the length is the one admin_get_customer takes
+      args: z.object({ customerId: z.string().trim().min(1).max(200) }).strict(),
       jsonSchema: js({ customerId: { type: 'string' } }, ['customerId']),
-      refs: a => [{ kind: 'customer', id: String(a.customerId) }],
-      read: (ctx, a) => mcp('admin_get_customer')(ctx, a),
+      refs: a => [{ kind: 'customer-ref', id: String(a.customerId) }],
+      read: (ctx, a) => mcp('admin_get_customer')(ctx, { customerRef: a.customerId }),
     }),
     t({
       ...base,

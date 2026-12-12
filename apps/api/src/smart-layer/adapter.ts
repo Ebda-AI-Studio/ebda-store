@@ -18,6 +18,9 @@ import {
 import { storeHost } from '@ebda/shared';
 import { cfBindings } from '../cf/bindings';
 import { storeDb, storeSmartLayer } from '../lib/repo-factory';
+import { readInStoreContext } from '../lib/store-scoped-read';
+import { customerRefOf } from '../mcp/tools/admin-read-customers-marketing.tools';
+import { aggregateCustomers } from '../services/customer-aggregate.service';
 import { planService } from '../services/plan.service';
 import { guardAssistantAi, hasEmptySlot, isFranco, plainAnswer, questionPart } from './ai-guard';
 import { evidenceOf, finishAnswer, guideSteps } from './answer-finish';
@@ -83,6 +86,12 @@ export type StoreAdapterDeps = {
 const egp = (minor: number | null): string => String(Math.round(minor ?? 0) / 100);
 
 async function refExists(storeId: string, r: RefCheck): Promise<boolean> {
+  // The reference list_customers gives (an account id or a guest's hash), not a CRM id. Looked up in this store's own customer list, the one
+  // admin_get_customer reads right after; both take it from the store's five-minute cache.
+  if (r.kind === 'customer-ref')
+    return readInStoreContext(storeId, async () =>
+      (await aggregateCustomers(storeId)).customers.some(c => customerRefOf(c) === r.id)
+    );
   const model = REF_MODELS[r.kind];
   if (!model) return false; // an unknown kind fails closed
   const db = await storeDb(storeId);

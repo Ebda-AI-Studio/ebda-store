@@ -148,10 +148,11 @@ Delete the variable to go back to hosted `ubuntu-24.04`. Never the Umbra VM.
   review's `CLAUDE_OUTPUT` and its CLI install live there, never `npm install --global`); gitleaks installs the darwin binary into
   `$RUNNER_TEMP/bin` without sudo. Pinned by `tests/unit/ci-lean-structure.test.ts` ("the Mac runner shape").
 
-## Runner routing (Rulings NO-HOSTED-RUNNERS-1, HOST-RUNNERS-2)
+## Runner routing (Rulings PR-FALLBACK-HOSTED-1, NO-HOSTED-RUNNERS-1, HOST-RUNNERS-2)
 
-Every job runs on the Mac pool: light jobs on `vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]'`, heavy and deploy jobs on
-`vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]'`. There is no GitHub-hosted fallback (Ahmad 2026-11-16) and no per-PR label route: the old
+The repo variables choose the machine: light jobs read `vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON`, heavy jobs `vars.EBDA_RUNS_ON`; both are
+`["ubuntu-24.04"]` (read 2026-12-08). When they are missing, a workflow that runs on pull requests falls back to `["ubuntu-24.04"]`, every other one to
+a Mac label (`["ebda-mac-light"]` light, `["self-hosted","ebda-mac"]` heavy). There is no per-PR label route: the old
 `ci-umbra` label (Ruling CI-ROUTE-1) went with Umbra on 2026-11-14. No setup-node step uses the remote Actions cache; `~/.npm` is local on the runners.
 `tests/unit/workflow-hosted-runners-only.test.ts` pins all of this.
 

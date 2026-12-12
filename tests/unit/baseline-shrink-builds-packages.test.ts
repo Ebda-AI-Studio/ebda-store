@@ -21,6 +21,16 @@ describe('baseline-shrink workflow', () => {
     expect(firstVitest).toBeGreaterThan(-1);
   });
 
+  it('the step that pushes does not hand the strict setting to the pre-push hook; every other step keeps it', () => {
+    const pushes = wf.jobs.shrink.steps.filter((s: { run?: string }) =>
+      /\bgit push\b/.test(String(s.run ?? ''))
+    );
+    expect(pushes).toHaveLength(1);
+    expect({ ...wf.env, ...pushes[0].env }.RATCHET_STRICT_STALE).not.toBe('1');
+    expect(wf.env.RATCHET_STRICT_STALE).toBe('1');
+    expect(runs.join('\n')).not.toMatch(/HUSKY=0|--no-verify/);
+  });
+
   it.each([
     'npm run db:generate',
     'npm run build -w packages/database',

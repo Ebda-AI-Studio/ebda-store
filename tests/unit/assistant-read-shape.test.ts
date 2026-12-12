@@ -32,7 +32,7 @@ const mcpCustomers = () =>
   formatMoneyFields(
     {
       customers: Array.from({ length: 10 }, (_, i) => ({
-        customerRef: `cus_${'x'.repeat(40)}${i}`,
+        customerRef: `GUEST:${String(i).repeat(64)}`, // the longest real reference (lib/customer-key.ts)
         isGuest: i % 3 === 0,
         name: `Customer Number ${i} With A Long Name`,
         email: `c${i}***@ex***.com`,

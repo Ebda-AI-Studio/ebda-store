@@ -1,0 +1,225 @@
+{
+  "sharedTablesWithoutStoreId": {
+    "stores": "the list of shops itself",
+    "plans": "price list, the same for every shop",
+    "system_settings": "settings of the platform, not of a shop",
+    "answer_engine_provider_configs": "platform settings, one row per engine",
+    "provider_verifications": "one row per payment provider, counts only",
+    "provider_verification_events": "the shop is in source_store_id",
+    "billing_grants": "the shop is in source_store_id, the receiver in beneficiary_id",
+    "billing_referrals": "both shops are named: referred_store_id, referrer_store_id",
+    "billing_webhook_events": "replay protection per provider event",
+    "ci_insights": "findings about groups of shops, not one shop",
+    "legal_acceptances": "belongs to a person (user_id)",
+    "legal_notice_deliveries": "belongs to a person (user_id)",
+    "legal_notice_sends": "one row per document version sent by the platform",
+    "onesignal_subscriptions": "device of a person (user_id)",
+    "SlugRedirect": "the shop is in storeId (older spelling)"
+  },
+  "reasons": {
+    "object": "code of a Durable Object or its backup and migrations: it works on the database of that one object",
+    "platform": "shared platform data (directory, access, billing, erasure, health); was there on 2026-12-08, its filters were not reviewed for this list",
+    "older": "a shop query that was there on 2026-12-08 and should move into packages/repo; its filter was not reviewed for this list",
+    "bundle": "a generated third-party bundle: the words match, it is no database code",
+    "foundation": "copied from ebda-foundation and pinned by its lock file; change it there",
+    "platform-after": "shared platform data added on main after 2026-12-08; its filter was read when it joined this list"
+  },
+  "rawSql": {
+    "apps/api/src/cf/auth-state-core.ts": {
+      "sites": 20,
+      "reason": "object"
+    },
+    "apps/api/src/cf/cutover.ts": {
+      "sites": 1,
+      "reason": "platform"
+    },
+    "apps/api/src/cf/erasure/merchant-anonymise.ts": {
+      "sites": 8,
+      "reason": "platform"
+    },
+    "apps/api/src/cf/erasure/platform-subject.ts": {
+      "sites": 12,
+      "reason": "platform"
+    },
+    "apps/api/src/cf/erasure/store-do-sql.ts": {
+      "sites": 8,
+      "reason": "object"
+    },
+    "apps/api/src/cf/job-gate.ts": {
+      "sites": 10,
+      "reason": "object"
+    },
+    "apps/api/src/cf/modules/exceljs.cjs": {
+      "sites": 2,
+      "reason": "bundle"
+    },
+    "apps/api/src/cf/ops/backup-sweep.ts": {
+      "sites": 9,
+      "reason": "platform"
+    },
+    "apps/api/src/cf/store-do/backup.ts": {
+      "sites": 12,
+      "reason": "object"
+    },
+    "apps/api/src/cf/store-do/index-health.ts": {
+      "sites": 2,
+      "reason": "platform"
+    },
+    "apps/api/src/cf/store-do/migrations.ts": {
+      "sites": 2,
+      "reason": "object"
+    },
+    "apps/api/src/cf/store-do/store-do.ts": {
+      "sites": 19,
+      "reason": "object"
+    },
+    "apps/api/src/cf/store-do/tables.ts": {
+      "sites": 2,
+      "reason": "object"
+    },
+    "apps/api/src/cf/store-realtime.ts": {
+      "sites": 4,
+      "reason": "object"
+    },
+    "apps/api/src/cf/store-schedule.ts": {
+      "sites": 14,
+      "reason": "object"
+    },
+    "apps/api/src/lib/customer-auth.ts": {
+      "sites": 1,
+      "reason": "older"
+    },
+    "apps/api/src/lib/definer.ts": {
+      "sites": 1,
+      "reason": "older"
+    },
+    "apps/api/src/lib/effective-inventory-sql.ts": {
+      "sites": 4,
+      "reason": "older"
+    },
+    "apps/api/src/lib/entity-index-health.ts": {
+      "sites": 5,
+      "reason": "platform"
+    },
+    "apps/api/src/lib/fiscal-archive-do.ts": {
+      "sites": 3,
+      "reason": "older"
+    },
+    "apps/api/src/lib/inngest/functions/bulk-ai-recommendations.ts": {
+      "sites": 1,
+      "reason": "older"
+    },
+    "apps/api/src/lib/instapay-ref-claim.ts": {
+      "sites": 3,
+      "reason": "platform"
+    },
+    "apps/api/src/lib/order-search-ids.ts": {
+      "sites": 1,
+      "reason": "older"
+    },
+    "apps/api/src/lib/platform-directory.ts": {
+      "sites": 8,
+      "reason": "platform"
+    },
+    "apps/api/src/lib/request-budget-alert.ts": {
+      "sites": 1,
+      "reason": "platform"
+    },
+    "apps/api/src/lib/store-backend.ts": {
+      "sites": 6,
+      "reason": "platform"
+    },
+    "apps/api/src/lib/store-create-do.ts": {
+      "sites": 6,
+      "reason": "platform"
+    },
+    "apps/api/src/lib/store-directory-reconcile.ts": {
+      "sites": 4,
+      "reason": "platform"
+    },
+    "apps/api/src/lib/store-directory-sync.ts": {
+      "sites": 3,
+      "reason": "platform"
+    },
+    "apps/api/src/lib/store-directory-tombstone.ts": {
+      "sites": 1,
+      "reason": "platform"
+    },
+    "apps/api/src/lib/webhook-inbox-d1.ts": {
+      "sites": 7,
+      "reason": "platform"
+    },
+    "apps/api/src/routes/public.routes.ts": {
+      "sites": 1,
+      "reason": "older"
+    },
+    "apps/api/src/services/admin-search.service.ts": {
+      "sites": 1,
+      "reason": "older"
+    },
+    "apps/api/src/services/analytics.service.ts": {
+      "sites": 1,
+      "reason": "older"
+    },
+    "apps/api/src/services/billing/account.service.ts": {
+      "sites": 1,
+      "reason": "platform"
+    },
+    "apps/api/src/services/billing/claim-cas.ts": {
+      "sites": 1,
+      "reason": "platform"
+    },
+    "apps/api/src/services/demo-owner-guard.ts": {
+      "sites": 1,
+      "reason": "platform-after"
+    },
+    "apps/api/src/services/gold-rate/gate.ts": {
+      "sites": 2,
+      "reason": "older"
+    },
+    "apps/api/src/services/inventory.service.ts": {
+      "sites": 5,
+      "reason": "older"
+    },
+    "apps/api/src/services/platform/access-d1.ts": {
+      "sites": 10,
+      "reason": "platform"
+    },
+    "apps/api/src/services/platform/billing-d1.ts": {
+      "sites": 3,
+      "reason": "platform"
+    },
+    "apps/api/src/services/platform/cutover.ts": {
+      "sites": 1,
+      "reason": "platform"
+    },
+    "apps/api/src/services/platform/hub-user-data.ts": {
+      "sites": 1,
+      "reason": "platform"
+    },
+    "apps/api/src/services/product-index.service.ts": {
+      "sites": 9,
+      "reason": "older"
+    },
+    "apps/api/src/services/product-search.service.ts": {
+      "sites": 11,
+      "reason": "older"
+    },
+    "apps/api/src/services/product.service.ts": {
+      "sites": 5,
+      "reason": "older"
+    },
+    "apps/api/src/services/warehouse.service.ts": {
+      "sites": 4,
+      "reason": "older"
+    },
+    "apps/api/src/smart-layer/controls.ts": {
+      "sites": 2,
+      "reason": "platform"
+    },
+    "packages/shared/src/foundation/instapay-dedupe.ts": {
+      "sites": 7,
+      "reason": "foundation"
+    }
+  }
+}
