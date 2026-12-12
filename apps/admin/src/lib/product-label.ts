@@ -8,5 +8,9 @@ export function productLabel(
   locale: string
 ): string {
   if (!p) return '';
-  return (locale === 'ar' ? p.nameAr || p.name : p.name || p.nameAr) ?? '';
+  // Whitespace-only names are not a name: fall back instead of rendering a blank (the Arabic name arrives from
+  // an import that can leave "  " behind).
+  const en = p.name?.trim() || '';
+  const ar = p.nameAr?.trim() || '';
+  return locale === 'ar' ? ar || en : en || ar;
 }

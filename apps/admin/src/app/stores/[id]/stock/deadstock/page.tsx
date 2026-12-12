@@ -54,18 +54,19 @@ const NEVER_SOLD_DAYS = 9999;
 
 function FlagCard({
   item,
+  locale,
   onClearance,
   onDismiss,
   t,
   tc,
 }: {
   item: DeadStockFlag;
+  locale: string;
   onClearance: (id: string) => void;
   onDismiss: (id: string) => void;
   t: (k: string, p?: Record<string, string | number>) => string;
   tc: (k: string) => string;
 }) {
-  const locale = useLocale();
   const [running, setRunning] = useState(false);
   const [dismissing, setDismissing] = useState(false);
   const discountPct = Math.round(item.suggestedDiscountBps / 100);
@@ -289,6 +290,7 @@ export default function DeadstockPage() {
           <div className="space-y-4">
             {items.map(item => (
               <FlagCard
+                locale={locale}
                 key={item.id}
                 item={item}
                 onClearance={handleClearance}
