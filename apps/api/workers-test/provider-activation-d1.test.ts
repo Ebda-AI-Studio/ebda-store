@@ -272,12 +272,11 @@ describe.skipIf(e.E2E_DB === '1')('provider activation on workerd + D1', () => {
     expect(await ledger(m.storeId, 'activated_self')).toBe(2);
   });
 
-  // WHAT THIS USED TO PIN: the loser of a concurrent double confirm answered 409, and a later replay of the same token was refused
-  // as used. That moved with PROVIDERS-ACTIVATION-3's amendment (2026-12-12): the same token IS the same claimant, so its retry
-  // finishes the activation idempotently instead of being refused - which is also what lets a merchant re-enable a provider that an
-  // edited key or a mode switch turned off. What still holds, and is asserted here, is the part that protects money: ONE ledger
-  // row, one enable, one request row, whatever the number of confirms.
-  it('a concurrent double confirm and a later replay enable once and write ONE ledger row, whatever the number of confirms', async () => {
+  // WHAT MOVED: a LATER replay of the same token used to be refused as used. With PROVIDERS-ACTIVATION-3's amendment (2026-12-12)
+  // the row records the token that claimed it, so a later replay by the same claimant finishes the same activation idempotently -
+  // the same path that lets a merchant re-enable a provider an edit or a mode switch turned off. What does NOT move: two confirms
+  // racing before either has claimed still consume the token once, so one is refused, and the pair writes ONE ledger row.
+  it('a concurrent double confirm enables once and writes ONE ledger row, and a later replay by the same claimant is idempotent', async () => {
     const off = await call(`${ADMIN}/${m.storeId}/${PROVIDER}/deactivate`, {
       method: 'POST',
       token: su,
@@ -294,7 +293,7 @@ describe.skipIf(e.E2E_DB === '1')('provider activation on workerd + D1', () => {
     const [x, y] = await Promise.all([confirm(token), confirm(token)]);
     const codes = [x.status, y.status].sort();
     expect(codes[0], `${x.text} | ${y.text}`).toBe(200);
-    expect(codes[1], `${x.text} | ${y.text}`).toBe(200);
+    expect(codes[1], `${x.text} | ${y.text}`).toBeGreaterThanOrEqual(409);
     expect(await ledger(m.storeId, 'activated_self')).toBe(before + 1);
     expect(await isEnabled(m.storeId)).toBe(true);
     // the same token again: the same claimant retrying, so it finishes the same activation and appends nothing
