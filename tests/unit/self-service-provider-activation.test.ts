@@ -176,9 +176,6 @@ vi.mock('@api/services/payment-providers/provider-connection.service', async () 
     ...real,
     runConnectionTest: async () => {
       const at = `t${m.state.now++}`;
-      // a concurrent confirm already inserted the live row: the unique index refuses this insert (Prisma P2002)
-      if (state.createRace)
-        throw Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
       return {
         result: m.state.result,
         stored: {
@@ -221,6 +218,9 @@ vi.mock('@ebda/database', async () => {
       },
       create: async ({ data }: any) => {
         await m.tick();
+        // a concurrent confirm already inserted the live row: the unique index refuses this insert (Prisma P2002)
+        if (state.createRace)
+          throw Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
         const r = { id: `req-${state.requests.length + 1}`, requestedAt: new Date(), ...data };
         state.requests.push(r);
         return r;
@@ -243,7 +243,6 @@ vi.mock('@ebda/database', async () => {
       create: async ({ data }: any) => {
         await m.tick(`ledger.create:${data.op}`);
         if (state.ledgerFails) throw new Error('db down');
-        s.createRace = false;
         state.ledger.push(data);
         return data;
       },
@@ -305,6 +304,7 @@ beforeEach(() => {
   s.result = { ok: true, code: 'ok', message: 'ok' };
   s.now = 1;
   s.ledgerFails = false;
+  s.createRace = false;
   s.ledgerReadFails = false;
   s.offFails = false;
   s.offCalls = 0;
@@ -473,6 +473,16 @@ describe('step 2: confirm', () => {
     expect(m.state.row!.isEnabled).toBe(true);
   });
 
+  it('a lost claim race (the unique index refuses the insert) is 409 ALREADY_ACTIVE, never a 500, and the loser switches nothing on', async () => {
+    const token = (await preview()).body.data.confirmToken;
+    m.state.createRace = true;
+    const res = await confirm(token, 'attempt-claimrace');
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('ALREADY_ACTIVE');
+    expect(m.state.row!.isEnabled).toBe(false);
+    expect(m.state.ledger).toHaveLength(0);
+  });
+
   it('an edited payload is refused: a token from an older test run no longer matches', async () => {
     const first = (await preview()).body.data.confirmToken;
     await preview(); // a new test run replaces the proven payload
@@ -526,16 +536,6 @@ describe('step 2: confirm', () => {
     expect(m.state.kv.has([...m.state.kv.keys()].find(k => k.startsWith('idem:')) ?? '')).toBe(
       false
     );
-  });
-
-  it('a lost claim race (the unique index refuses the insert) is 409 ALREADY_ACTIVE, never a 500, and the loser switches nothing on', async () => {
-    const token = (await preview()).body.data.confirmToken;
-    m.state.createRace = true;
-    const res = await confirm(token, 'attempt-claimrace');
-    expect(res.status).toBe(409);
-    expect(res.body.error.code).toBe('ALREADY_ACTIVE');
-    expect(m.state.row!.isEnabled).toBe(false);
-    expect(m.state.ledger).toHaveLength(0);
   });
 
   it('an unverified provider pages ops (P1); a verified one does not', async () => {
