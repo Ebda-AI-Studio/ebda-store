@@ -16,6 +16,12 @@ export function refuseUnconfirmedEnable(role: string | undefined, provider: stri
   );
 }
 
+/** The super-admin override enabling a non-manual provider through a legacy route: it must leave an activation ledger row. */
+export function adminEnableNeedsLedger(role: string | undefined, provider: string): boolean {
+  const entry = getProviderEntry(provider);
+  return role === 'super_admin' && Boolean(entry && !entry.manual);
+}
+
 /** A save or toggle that found the provider off since it was read: nothing turned it back on. The sentence is true for a blocked merchant too. */
 export function providerTurnedOff(provider: string): AppError {
   return new AppError(

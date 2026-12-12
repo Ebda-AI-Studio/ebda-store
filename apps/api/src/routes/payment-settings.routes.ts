@@ -11,7 +11,12 @@ import { auditLog } from '../middleware/security';
 import { PaymentService } from '../services/payment.service';
 import { getAuthUser } from '../utils/store-helpers';
 import { paymentSettingsRouteContext } from '../middleware/tenant-context';
-import { providerTurnedOff, refuseUnconfirmedEnable } from '../lib/provider-confirm-gate';
+import { recordAdminEnable } from '../services/provider-activation.service';
+import {
+  adminEnableNeedsLedger,
+  providerTurnedOff,
+  refuseUnconfirmedEnable,
+} from '../lib/provider-confirm-gate';
 
 import { REGION, PAYMENT_PROVIDER_CODES, getProviderEntry } from '@ebda/shared';
 import { AppError } from '../middleware/error-handler';
@@ -519,6 +524,26 @@ router.put(
         updateData
       );
 
+      if (
+        data.isEnabled === true &&
+        !existing.isEnabled &&
+        adminEnableNeedsLedger(getAuthUser(req).role, provider)
+      ) {
+        await recordAdminEnable({
+          storeId,
+          provider,
+          mode: (data.testMode ?? existing.testMode) === false ? 'live' : 'sandbox',
+          revert: async () => {
+            const w = await storeWriter(storeId);
+            await w.paymentConfig.update({
+              where: { id: existing.id, storeId },
+              data: { isEnabled: false },
+            });
+            PaymentService.clearCache(storeId);
+          },
+        });
+      }
+
       await auditLog({
         action: 'store_payment_config.updated',
         userId,
@@ -726,6 +751,27 @@ router.post(
         config = existing;
       } else {
         config = await writeEnabled();
+      }
+
+      // The super-admin override leaves the same append-only ledger row as a self-activation (reverted if it cannot be written).
+      // Only the OFF -> ON transition, like the payment PUT above: a re-send of `enabled: true` for a provider that is already on
+      // writes no row (a no-op enable must not cover an unledgered one), and its failure must never switch off a provider this
+      // request did not turn on.
+      if (enabled === true && !existing.isEnabled && adminEnableNeedsLedger(user.role, provider)) {
+        await recordAdminEnable({
+          storeId,
+          provider,
+          mode: existing.testMode === false ? 'live' : 'sandbox',
+          revert: async () => {
+            await (
+              await storeWriter(storeId)
+            ).paymentConfig.update({
+              where: { id: existing.id, storeId },
+              data: { isEnabled: false },
+            });
+            PaymentService.clearCache(storeId);
+          },
+        });
       }
 
       await auditLog({
