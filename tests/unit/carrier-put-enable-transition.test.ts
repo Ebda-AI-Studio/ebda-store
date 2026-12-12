@@ -13,6 +13,9 @@ const h = vi.hoisted(() => ({
   upsert: vi.fn(),
   role: 'store_admin',
 }));
+// A super-admin enable writes the activation ledger row (#782). This file stubs the whole service layer (no DB, no DO),
+// so the row's write is stubbed too; the row itself is proven in provider-unledgered-enable.test.ts.
+const ledger = vi.hoisted(() => ({ recordAdminEnable: vi.fn(async () => undefined) }));
 
 vi.mock('@api/middleware/auth', async () => {
   const real = await vi.importActual<object>('@api/middleware/auth');
@@ -50,6 +53,13 @@ vi.mock('@api/services/shipping-carrier.service', () => ({
   },
 }));
 
+vi.mock('@api/services/provider-activation.service', async () => {
+  const real = await vi.importActual<Record<string, unknown>>(
+    '@api/services/provider-activation.service'
+  );
+  return { ...real, recordAdminEnable: ledger.recordAdminEnable };
+});
+
 let app: express.Express;
 beforeAll(async () => {
   const router = (await import('@api/routes/shipping-carrier.routes')).default;
@@ -61,6 +71,7 @@ beforeAll(async () => {
 beforeEach(() => {
   h.role = 'store_admin';
   h.configs = [];
+  ledger.recordAdminEnable.mockClear();
   h.upsert.mockReset();
   h.upsert.mockResolvedValue({
     config: { id: 'c1', enabled: true, testMode: true },
@@ -94,9 +105,12 @@ describe('carrier PUT enabled:true', () => {
     expect(h.upsert).not.toHaveBeenCalled();
   });
 
-  it('super_admin keeps the override on an OFF carrier', async () => {
+  it('super_admin keeps the override on an OFF carrier, and the enable leaves its ledger row', async () => {
     h.role = 'super_admin';
     h.configs = [{ carrier: 'bosta', enabled: false }];
     expect((await put({ enabled: true })).status).toBe(200);
+    expect(ledger.recordAdminEnable).toHaveBeenCalledWith(
+      expect.objectContaining({ storeId: 's1', provider: 'bosta' })
+    );
   });
 });
