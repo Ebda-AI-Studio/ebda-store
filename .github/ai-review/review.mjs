@@ -29,9 +29,42 @@ const {
 } = process.env;
 
 const failClosed = FAIL_CLOSED === 'true';
+/**
+ * Why this run ended the way it did, for the status description the verdict job publishes: a red row that says
+ * "could not be completed" is a different thing from a red row that says "found something", and the difference is
+ * the whole reason a maintainer can decide in seconds whether to read the findings or re-run the review.
+ */
+const REASON_FILE = join(SCRATCH, 'ai-review-reason.txt');
+function setReason(reason) {
+  try {
+    writeFileSync(REASON_FILE, reason);
+    if (GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, `reason=${reason}\n`);
+  } catch {
+    /* the description falls back to the classify/review states */
+  }
+}
+/** The tail of whatever the model actually said, in the run summary: the log alone is not where a human looks. */
+function tailToSummary(msg) {
+  let raw = '';
+  try {
+    const envelope = JSON.parse(readFileSync(CLAUDE_OUTPUT, 'utf8'));
+    raw = String(typeof envelope === 'string' ? envelope : (envelope.result ?? ''));
+  } catch {
+    raw = '';
+  }
+  if (!process.env.GITHUB_STEP_SUMMARY) return;
+  const tail = raw ? raw.slice(-4000) : '(the model produced no output at all)';
+  appendFileSync(
+    process.env.GITHUB_STEP_SUMMARY,
+    `### AI review\n\nThe review could not be completed: ${msg}. **This is not a finding about the code.**\n\n` +
+      `<details><summary>the model's answer (tail)</summary>\n\n\`\`\`\n${tail}\n\`\`\`\n</details>\n`
+  );
+}
 // One exit for every infra problem: closed blocks, open lets the PR through.
 function infraExit(msg) {
   console.error(`${msg} (${failClosed ? 'fail-closed: blocking' : 'fail-open: skipping'}).`);
+  setReason(`incomplete: ${msg}`);
+  if (failClosed) tailToSummary(msg);
   process.exit(failClosed ? 1 : 0);
 }
 
@@ -156,6 +189,7 @@ try {
 // 4. Gate / hand-off
 if (critical.length === 0) {
   console.log('AI review passed (no critical findings).');
+  setReason('clean');
   if (GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, 'passed=true\n');
   process.exit(0);
 }
@@ -173,6 +207,7 @@ if (willFix) {
 }
 
 if (GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, 'verdict=critical\n');
+setReason('findings');
 console.error(
   `${critical.length} critical finding(s) — blocking (auto-fix disabled or already attempted on this HEAD).`
 );

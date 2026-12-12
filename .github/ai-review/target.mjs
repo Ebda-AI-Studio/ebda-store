@@ -59,18 +59,28 @@ export function labelledByPerson(pr, issueEvents) {
  * rerun: a person re-ran the request or the review, so an earlier verdict does not stand.
  */
 export function decide({ run, repo, pr, issueEvents, statuses, openPulls = [], earlier, rerun }) {
-  if (run.event !== 'pull_request') return { mode: 'none', reason: `not a pull request run (${run.event})` };
-  if (!pr) return { mode: 'none', reason: 'no open pull request into the default branch has this head' };
+  if (run.event !== 'pull_request')
+    return { mode: 'none', reason: `not a pull request run (${run.event})` };
+  if (!pr)
+    return { mode: 'none', reason: 'no open pull request into the default branch has this head' };
   const fork = run.head_repository?.full_name !== repo;
   // the status belongs to the commit, so a commit that is also the head of our own PR gets its verdict from that PR alone
   const ours = openPulls.find(p => p.head.sha === run.head_sha && p.head.repo?.full_name === repo);
-  if (fork && ours) return { mode: 'none', reason: `#${ours.number} of this repository has the same head and decides` };
+  if (fork && ours)
+    return {
+      mode: 'none',
+      reason: `#${ours.number} of this repository has the same head and decides`,
+    };
   if (labelledByPerson(pr, issueEvents) && stampOn(statuses).pass)
-    return { mode: 'pass', reason: 'a maintainer approved exactly this commit (controller stamp + ai-review-passed)' };
+    return {
+      mode: 'pass',
+      reason: 'a maintainer approved exactly this commit (controller stamp + ai-review-passed)',
+    };
   if (fork)
     return {
       mode: 'fail',
-      reason: 'fork PR: a maintainer must review this commit, stamp it (controller/review), then add ai-review-passed',
+      reason:
+        'fork PR: a maintainer must review this commit, stamp it (controller/review), then add ai-review-passed',
       dropLabel: true,
     };
   if (pr.draft) return { mode: 'none', reason: 'draft: reviewed when it is marked ready' };
@@ -81,43 +91,61 @@ export function decide({ run, repo, pr, issueEvents, statuses, openPulls = [], e
   if (last && !rerun)
     return last.conclusion === 'success'
       ? { mode: 'pass', reason: 'this head already passed the review' }
-      : { mode: 'fail', reason: 'this head already failed the review; push a fix or re-run the review' };
+      : {
+          mode: 'fail',
+          reason: 'this head already failed the review; push a fix or re-run the review',
+        };
   return { mode: 'review', reason: 'review this head' };
 }
 
 /** The final state from the job results. Only the two complete, successful paths are a success. */
-export function verdict({ mode, reason, classify, risky, review }) {
+export function verdict({ mode, reason, classify, risky, review, reviewReason }) {
   if (mode === 'pass') return { state: 'success', description: reason };
   if (mode === 'fail') return { state: 'failure', description: reason };
   if (mode === 'review' && classify === 'success') {
     if (risky === 'false' && review === 'skipped')
-      return { state: 'success', description: 'docs, markdown or new tests only: no review needed' };
+      return {
+        state: 'success',
+        description: 'docs, markdown or new tests only: no review needed',
+      };
     if (risky === 'true' && review === 'success')
       return { state: 'success', description: 'no critical findings on this head' };
   }
+  // A red row that says the review could not be completed is a different message from a red row that says the code
+  // was found wanting: one means re-run it, the other means read it. The description carries which, when it is known.
+  const why = String(reviewReason || '').startsWith('incomplete:')
+    ? String(reviewReason).slice('incomplete:'.length).trim()
+    : '';
   return {
     state: 'failure',
-    description: `not passed (classify ${classify || 'missing'}, review ${review || 'missing'})`,
+    description: why
+      ? `review could not be completed (${why}) - not a finding about the code`
+      : `not passed (classify ${classify || 'missing'}, review ${review || 'missing'})`,
   };
 }
 
 const env = process.env;
 async function api(path, init = {}) {
-  const r = await fetch(`${env.GITHUB_API_URL ?? 'https://api.github.com'}/repos/${env.GITHUB_REPOSITORY}${path}`, {
-    ...init,
-    headers: {
-      Authorization: `Bearer ${env.GITHUB_TOKEN}`,
-      Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-    },
-  });
+  const r = await fetch(
+    `${env.GITHUB_API_URL ?? 'https://api.github.com'}/repos/${env.GITHUB_REPOSITORY}${path}`,
+    {
+      ...init,
+      headers: {
+        Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+    }
+  );
   if (!r.ok) throw new Error(`${init.method ?? 'GET'} ${path} -> HTTP ${r.status}`);
   return r.json();
 }
 async function pages(path, pick = x => x) {
   const out = [];
   for (let page = 1; ; page++) {
-    const items = pick(await api(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`));
+    const items = pick(
+      await api(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`)
+    );
     out.push(...items);
     if (items.length < 100) return out;
   }
@@ -146,8 +174,13 @@ async function target(event) {
     issueEvents = await pages(`/issues/${pr.number}/events`);
     statuses = await pages(`/commits/${run.head_sha}/statuses`);
     if (run.head_repository?.full_name !== env.GITHUB_REPOSITORY)
-      openPulls = await pages(`/pulls?state=open&base=${encodeURIComponent(event.repository.default_branch)}`);
-    const runs = await pages(`/actions/runs?event=pull_request&head_sha=${run.head_sha}`, x => x.workflow_runs);
+      openPulls = await pages(
+        `/pulls?state=open&base=${encodeURIComponent(event.repository.default_branch)}`
+      );
+    const runs = await pages(
+      `/actions/runs?event=pull_request&head_sha=${run.head_sha}`,
+      x => x.workflow_runs
+    );
     const since = new Date(headFirstSeen(run, runs)).toISOString().slice(0, 19) + 'Z';
     // run-name of ai-review.yml is written by the default branch's file, so a PR cannot produce a run that matches here
     const own = await pages(
@@ -160,11 +193,22 @@ async function target(event) {
         String(r.id) !== env.GITHUB_RUN_ID
     ))
       earlier.push(
-        ...(await pages(`/actions/runs/${r.id}/jobs`, x => x.jobs)).filter(j => j.name === VERDICT_JOB)
+        ...(await pages(`/actions/runs/${r.id}/jobs`, x => x.jobs)).filter(
+          j => j.name === VERDICT_JOB
+        )
       );
   }
   const rerun = Number(env.GITHUB_RUN_ATTEMPT) > 1 || run.run_attempt > 1;
-  const d = decide({ run, repo: env.GITHUB_REPOSITORY, pr, issueEvents, statuses, openPulls, earlier, rerun });
+  const d = decide({
+    run,
+    repo: env.GITHUB_REPOSITORY,
+    pr,
+    issueEvents,
+    statuses,
+    openPulls,
+    earlier,
+    rerun,
+  });
   // pending at once: the merge gate waits for an unfinished status instead of not seeing one
   if (d.mode === 'review') await setStatus(run.head_sha, 'pending', 'review running');
   console.log(`${d.mode}: ${d.reason}${pr ? ` (#${pr.number})` : ''}`);
@@ -184,6 +228,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       classify: env.CLASSIFY,
       risky: env.RISKY,
       review: env.REVIEW,
+      reviewReason: env.REVIEW_REASON,
     });
     await setStatus(event.workflow_run.head_sha, v.state, v.description);
     console.log(`${v.state}: ${v.description}`);
