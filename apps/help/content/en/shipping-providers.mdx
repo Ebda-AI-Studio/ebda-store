@@ -14,7 +14,7 @@ capabilities:
 <Callout title="New connections: we watch the first parcel">
   Ebda Store builds each carrier from the carrier's official documentation, and your own account is
   what proves it works. When you save your keys we check them straight away. The first real parcel booked
-  through a carrier is watched by the Ebda Store team, so if anything is off we see it immediately and fix it.
+  through a carrier is watched by the Ebda Store team: if anything goes wrong we are alerted and follow it up with you.
 </Callout>
 
 ## What is available
@@ -27,23 +27,28 @@ they gave you, then move the order along yourself. See [Shipping](/en/shipping/)
 
 You use your OWN account with the carrier: the parcels, the courier fees and the cash collected on
 delivery are between you and the carrier, not Ebda Store. Connecting is only a credentials step in
-**Settings > Shipping carriers**:
+**Settings > Shipping Carriers**:
 
 1. Open the carrier's card and pick **Sandbox** (test) or **Live**. Each mode keeps its own keys, so
    test keys never reach the live system.
 2. Paste each value. Every field has a **Where do I find this?** note that names the exact place in the
    carrier's dashboard. Secrets are saved encrypted and are never shown again: the page only shows
    "Saved ••••" and the last 4 characters.
-3. Press **Save**. Ebda Store immediately makes one harmless call to the carrier with your keys (the mode you
-   just saved); nothing is booked. You see **Connected**, **Credentials wrong** (check them and save again)
-   or **Carrier not reachable** (your keys are saved; try **Test connection** again later). **Test
-   connection** re-runs the check any time.
+3. Press **Save credentials**. Ebda Store immediately makes one harmless call to the carrier with your keys (the mode you
+   just saved); nothing is booked. You see "Connected: the carrier accepted your credentials", "The carrier rejected
+   these credentials" (check them and save again) or "Could not reach the carrier" (your keys are saved; try
+   **Test connection** again later). **Test connection** re-runs the check any time.
 4. Once the check passes, switch the carrier **on** and, if you use several, choose your **default**.
    Changing a key later turns the carrier off until it is checked again.
 5. Fill in your **pickup address** and the carrier's settings on the same card.
 
-When an order is ready, **Ship** books the parcel with your default carrier. The cash to collect is the
-order's unpaid cash-on-delivery amount, sent in EGP. Printing the label, tracking, cancelling and
+A parcel is booked only when you press **Create shipment** on the order. Nothing is booked by itself.
+The card shows the cash the courier will collect (or "nothing to collect: already paid") before you press. If we
+cannot tell the right amount, nothing is booked: use **Manual** delivery or fix the payment first. On a phone order
+that is not paid, the card shows **The courier collects the cash**: press it if the customer pays the courier at the
+door. We work out the amount (the order total minus what the wallet covered); it is not offered when a payment link or
+an InstaPay transfer is waiting on the order, because the customer could pay twice. If Bosta is not sure which area an address is in, you choose the
+governorate and the area on the card. Printing the label, tracking, cancelling and
 requesting the courier pickup are on the order.
 
 ## Turning a carrier on yourself
@@ -77,8 +82,9 @@ Mylerz portal. ShipBlu requests the pickup itself when the parcel is booked, so 
 
 - **API key:** Bosta dashboard > Settings > API Integration > Request OTP > Create API key. Bosta shows
   the key once. Give it **Read/Write** access, or **Full** access if you want Ebda Store to cancel deliveries.
-- **Pickup location ID:** Settings > Pickup locations. Empty uses your default location for parcels;
-  **Request pickup** needs it filled in.
+- **Pickup location ID:** Settings > Pickup locations. Empty uses your default location for parcels, and
+  **Request pickup** uses the location Bosta marks as default. If Bosta marks none, or more than one, fill the ID in
+  here. Bosta takes one pickup a day for each pickup location: a second request the same day goes with the same visit.
 - **Tracking:** Bosta pushes every status change to Ebda Store automatically. Nothing to paste: Ebda Store gives
   Bosta the callback address and a secret header with each delivery. If you use a firewall, Bosta calls
   from 34.89.199.241 and 35.246.223.19.
@@ -96,7 +102,7 @@ Mylerz portal. ShipBlu requests the pickup itself when the parcel is booked, so 
 - **Tracking:** ShipBlu has no push notifications, so Ebda Store checks your open parcels about every 30
   minutes.
 - **Cancel:** ShipBlu does not document a cancel call. Cancel the order in your ShipBlu dashboard, then
-  use **Force cancel** on the Ebda Store order to stop tracking it.
+  use **Cancel here anyway** on the Ebda Store order to stop tracking it.
 
 ## Mylerz
 
@@ -120,16 +126,16 @@ Mylerz portal. ShipBlu requests the pickup itself when the parcel is booked, so 
   tells you when an order needs cash collected.
 - **Tracking:** polled about every 30 minutes.
 - **Cancel:** Aramex's API has no "cancel shipment" call. Ask Aramex support (or use your Aramex portal)
-  to cancel, then use **Force cancel** on the Ebda Store order.
+  to cancel, then use **Cancel here anyway** on the Ebda Store order.
 
 ## If something goes wrong
 
 - **"The address could not be mapped":** the customer's governorate or area is not one the carrier
   recognises. Correct the order's address (governorate, then area) and press **Ship** again.
-- **"Credentials wrong" or "not reachable" on save:** the first means the carrier refused the keys (check them
+- **"The carrier rejected these credentials" or "Could not reach the carrier" on save:** the first means the carrier refused the keys (check them
   and save again), the second means the carrier did not answer (your keys are saved; press **Test connection**
   again later). Use manual delivery meanwhile.
-- **The carrier is not answering:** the order is untouched and booking is retried automatically.
+- **The carrier is not answering:** the order is untouched. Press **Retry booking** on the order after a moment. Before booking again, we ask the courier whether the earlier attempt left a parcel; if we cannot be sure, look in the courier's dashboard and use **Manual** delivery.
 
 ## Need another carrier?
 

@@ -60,22 +60,40 @@ const shipment = (over: Record<string, unknown> = {}) => ({
   ],
   ...over,
 });
-const card = (data: Record<string, unknown>) => {
-  api.apiGet.mockResolvedValue({
-    data: {
-      shipment: null,
-      carriers: CARRIERS,
-      codAmount: 0,
-      canBook: true,
-      orderStatus: 'confirmed',
-      ...data,
-    },
-  });
+const PLACES_URL = '/shipment/places';
+type Answer = { data?: unknown; error?: { message: string } | null };
+// The card asks for the order first, then (for a courier) for its places: answer each by its url.
+const card = (data: Record<string, unknown>, places: Answer = { data: { places: null } }) => {
+  api.apiGet.mockImplementation(async (url: string) =>
+    url.includes(PLACES_URL)
+      ? places
+      : {
+          data: {
+            shipment: null,
+            carriers: CARRIERS,
+            cash: { ok: true, amount: 5000, why: 'cod' },
+            codAmount: 0,
+            canBook: true,
+            orderStatus: 'confirmed',
+            ...data,
+          },
+        }
+  );
   return render(
     <ToastProvider>
       <ShipmentCard storeId="s1" orderId="o1" onChanged={() => undefined} />
     </ToastProvider>
   );
+};
+const PLACES = {
+  match: 'choose',
+  regions: [{ id: 'r1', name: 'Cairo' }],
+  regionId: 'r1',
+  areas: [
+    { id: 'a1', name: 'Nasr City', likely: true },
+    { id: 'a2', name: 'Maadi', likely: false },
+  ],
+  areaId: null,
 };
 
 beforeEach(() => {
@@ -105,14 +123,88 @@ describe('ShipmentCard', () => {
     expect(screen.queryByText('cancel')).toBeNull();
   });
 
-  it('creates a shipment with the chosen carrier', async () => {
-    card({ codAmount: 5000 });
+  it('creates a shipment with the chosen carrier and the cash the merchant saw', async () => {
+    card({});
     fireEvent.click(await screen.findByText('create'));
     await waitFor(() =>
       expect(api.apiPost).toHaveBeenCalledWith('/api/v1/stores/s1/orders/o1/ship', {
         carrier: 'bosta',
+        expectedCod: 5000,
       })
     );
+  });
+
+  it('a courier without a places list (places null) still books', async () => {
+    card({}, { data: { places: null } });
+    const create = (await screen.findByText('create')) as HTMLButtonElement;
+    await waitFor(() =>
+      expect(api.apiGet).toHaveBeenCalledWith(
+        expect.stringContaining('/shipment/places?carrier=bosta')
+      )
+    );
+    expect(create.disabled).toBe(false);
+    fireEvent.click(create);
+    await waitFor(() => expect(api.apiPost).toHaveBeenCalledTimes(1));
+  });
+
+  it('a failed places request tells the merchant, and the press is still possible (no area sent)', async () => {
+    card({}, { error: { message: 'down' } });
+    expect(await screen.findByText(/place\.failed/)).toBeTruthy();
+    const create = screen.getByText('create') as HTMLButtonElement;
+    expect(create.disabled).toBe(false);
+    fireEvent.click(create);
+    await waitFor(() =>
+      expect(api.apiPost).toHaveBeenCalledWith('/api/v1/stores/s1/orders/o1/ship', {
+        carrier: 'bosta',
+        expectedCod: 5000,
+      })
+    );
+  });
+
+  it('when the area must be chosen the button is off until it is, then the place is sent', async () => {
+    card({}, { data: { places: PLACES } });
+    const create = (await screen.findByText('create')) as HTMLButtonElement;
+    const area = (await screen.findByLabelText('place.area')) as HTMLSelectElement;
+    expect(create.disabled).toBe(true);
+    fireEvent.change(area, { target: { value: 'a1' } });
+    await waitFor(() => expect(create.disabled).toBe(false));
+    fireEvent.click(create);
+    await waitFor(() =>
+      expect(api.apiPost).toHaveBeenCalledWith('/api/v1/stores/s1/orders/o1/ship', {
+        carrier: 'bosta',
+        expectedCod: 5000,
+        place: { regionId: 'r1', areaId: 'a1' },
+      })
+    );
+  });
+
+  it('without a cash answer the button stays off (nothing is sent blind)', async () => {
+    card({ cash: null });
+    const create = (await screen.findByText('create')) as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+  });
+
+  it('a phone order with no cash amount offers "the courier collects the cash"; it sends nothing but the press', async () => {
+    card({ cash: { ok: false, code: 'CASH_UNCLEAR', reason: 'no_cod_row', message: 'x' } });
+    const button = (await screen.findByText('cashSet')) as HTMLButtonElement;
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(api.apiPost).toHaveBeenCalledWith('/api/v1/stores/s1/orders/o1/cash-on-delivery', {})
+    );
+  });
+
+  it('the button is only for the "no cash amount" refusal, not for the other refusals', async () => {
+    card({ cash: { ok: false, code: 'CASH_UNCLEAR', reason: 'transfer_waiting', message: 'x' } });
+    await screen.findByText('cashRefused');
+    expect(screen.queryByText('cashSet')).toBeNull();
+  });
+
+  it('a refusal of the press is shown in a plain sentence of its own', async () => {
+    card({ cash: { ok: false, code: 'CASH_UNCLEAR', reason: 'no_cod_row', message: 'x' } });
+    api.apiPost.mockResolvedValue({ error: { code: 'PAYMENT_WAITING', message: 'English' } });
+    fireEvent.click(await screen.findByText('cashSet'));
+    await waitFor(() => expect(api.apiPost).toHaveBeenCalled());
+    expect(await screen.findByText('cashSetError.PAYMENT_WAITING')).toBeTruthy();
   });
 
   it('sends the courier name and tracking number for the manual carrier', async () => {

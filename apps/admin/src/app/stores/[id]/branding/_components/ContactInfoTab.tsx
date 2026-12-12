@@ -105,7 +105,7 @@ export function ContactInfoTab({ branding, onChange }: ContactInfoTabProps) {
           <input
             type="tel"
             inputMode="tel"
-            autoComplete="off"
+            autoComplete="tel"
             lang="ar"
             dir="rtl"
             value={branding.phoneAr || ''}

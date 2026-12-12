@@ -228,3 +228,17 @@ describe('StoreService.create — plan store-count gate (maxStores 1/1/3)', () =
     expect(storeCreate).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('StoreService.create: the new-order mail to the owner', () => {
+  it.each([
+    ['no settings sent', undefined, true],
+    ['settings sent', { defaultLanguage: 'en' }, true],
+    ['switched off by the creator', { emailMeNewOrders: false }, false],
+  ])('%s', async (_name, settings, on) => {
+    await StoreService.create('owner-1', { name: 'Mail Shop', settings } as never);
+    expect(storeCreate.mock.calls[0][0].data.settings).toMatchObject({
+      ...settings,
+      emailMeNewOrders: on,
+    });
+  });
+});

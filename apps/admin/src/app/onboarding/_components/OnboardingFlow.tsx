@@ -21,7 +21,13 @@ import {
   type PlanOption,
   type PlanSelection,
 } from '../../../components/billing/types';
-import { STEP_ORDER, type OnboardingState, type OnboardingStore, type StepKey } from './types';
+import {
+  STEP_ORDER,
+  type DeliveryChoice,
+  type OnboardingState,
+  type OnboardingStore,
+  type StepKey,
+} from './types';
 
 /** The first step a returning merchant has not finished, from the server state. */
 function firstUnfinishedStep(data: OnboardingState, search: string): StepKey {
@@ -30,7 +36,8 @@ function firstUnfinishedStep(data: OnboardingState, search: string): StepKey {
   if (!store) return 'store';
   if (!store.look) return 'template';
   if (data.productCount === 0) return 'product';
-  if (!data.codEnabled) return 'payment';
+  // the payment step also asks for the delivery price; a draft from before that question resumes there
+  if (!data.codEnabled || data.delivery.mode === 'none') return 'payment';
   const paid =
     !data.billing || data.billing.hasPaymentMethod || data.billing.billingMethod === 'instapay';
   return paid ? 'live' : 'plan';
@@ -54,6 +61,8 @@ export function OnboardingFlow() {
   const [paymentSaved, setPaymentSaved] = useState(false);
   // Set when a launch-checklist row sent the merchant back to fix one step: Continue and Back return to the launch.
   const [editing, setEditing] = useState(false);
+  // The launch check sent the merchant to the delivery question, which sits below the payment methods.
+  const [focusDelivery, setFocusDelivery] = useState(false);
   const [store, setStore] = useState<OnboardingStore | null>(null);
   const [lookFailed, setLookFailed] = useState(false);
   const [productCount, setProductCount] = useState(0);
@@ -62,11 +71,15 @@ export function OnboardingFlow() {
 
   const load = useCallback(async () => {
     setLoadFailed(false);
-    const { data, error } = await apiGet<OnboardingState>('/api/v1/onboarding/state');
-    if (error || !data) {
+    const { data: answer, error } = await apiGet<
+      Omit<OnboardingState, 'delivery'> & Partial<Pick<OnboardingState, 'delivery'>>
+    >('/api/v1/onboarding/state');
+    if (error || !answer) {
       setLoadFailed(true);
       return;
     }
+    // This page can be live before the API that answers `delivery` (or after that API was rolled back).
+    const data: OnboardingState = { ...answer, delivery: answer.delivery ?? { mode: 'none' } };
     setState(data);
     setStore(data.store);
     setProductCount(data.productCount);
@@ -104,6 +117,10 @@ export function OnboardingFlow() {
     setState(prev => (prev ? { ...prev, billing } : prev));
   }, []);
 
+  const setDelivery = useCallback((delivery: DeliveryChoice) => {
+    setState(prev => (prev ? { ...prev, delivery } : prev));
+  }, []);
+
   const fetchBilling = useCallback(async (): Promise<BillingInfo | null> => {
     const { data } = await apiGet<OnboardingState>('/api/v1/onboarding/state');
     return data?.billing ?? null;
@@ -124,6 +141,15 @@ export function OnboardingFlow() {
       cancelled = true;
     };
   }, [storeId]);
+
+  // Every step opens at the top with its heading in view and focus on it (steps 3 to 5 used to open scrolled down by
+  // the long look list), also after Back. Instant, so reduced motion is respected. Runs after the step has rendered.
+  const ready = !!state && state.user.emailVerified;
+  useEffect(() => {
+    if (!ready) return;
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    document.querySelector<HTMLElement>('[data-step-heading]')?.focus({ preventScroll: true });
+  }, [step, ready, store?.id]);
 
   const go = (delta: 1 | -1) =>
     setStep(
@@ -223,6 +249,9 @@ export function OnboardingFlow() {
       <PaymentStep
         storeId={store.id}
         initialCod={state.codEnabled}
+        delivery={state.delivery}
+        focusDelivery={focusDelivery}
+        onDeliverySaved={setDelivery}
         onBack={backward}
         onDone={() => {
           setPaymentSaved(true);
@@ -254,10 +283,13 @@ export function OnboardingFlow() {
       store={store}
       productCount={productCount}
       paymentDone={paymentSaved || state.codEnabled}
+      delivery={state.delivery}
+      onDeliveryMissing={() => setDelivery({ mode: 'none' })}
       onBack={backward}
       onEdit={target => {
         setEditing(true);
-        setStep(target);
+        setFocusDelivery(target === 'delivery');
+        setStep(target === 'delivery' ? 'payment' : target);
       }}
       onGoToBilling={() => {
         setEditing(true);

@@ -54,9 +54,9 @@ function StatCard({
   return (
     <div className="force-stat-card group">
       <div className="flex items-start justify-between">
-        <div className="flex-1">
+        <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-muted-foreground">{title}</p>
-          <p className="mt-2 text-3xl font-bold tracking-tight text-foreground">{displayValue}</p>
+          <p className="mt-2 text-2xl font-bold tracking-tight text-foreground">{displayValue}</p>
           {isNew && (
             <div className="mt-2 flex items-center gap-1">
               <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-foreground">
@@ -90,7 +90,7 @@ function StatCard({
           {note && <div className="mt-2 text-xs text-muted-foreground">{note}</div>}
         </div>
         <div
-          className={`flex h-12 w-12 items-center justify-center rounded-lg ${iconBg} text-white shadow-md transition-transform duration-200 group-hover:scale-110`}
+          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-lg ${iconBg} text-white shadow-md transition-transform duration-200 group-hover:scale-110`}
         >
           {icon}
         </div>
@@ -138,7 +138,7 @@ export function AnalyticsStatsGrid({ stats }: AnalyticsStatsGridProps) {
     ) : null;
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6 mb-8 stagger-animation">
+    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 mb-8 stagger-animation">
       <StatCard
         title={t('totalRevenue')}
         value={stats ? stats.totalRevenue : null}

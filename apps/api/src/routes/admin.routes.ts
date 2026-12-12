@@ -11,6 +11,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod/v3';
+import { parseAdminInvite } from '../lib/admin-invite-schema';
 import { authenticate } from '../middleware/auth';
 import {
   eraseIdentityUser,
@@ -105,6 +106,7 @@ import { eraseHubUserData } from '../services/platform/hub-user-data';
 import { revokeUserMerchantKeysD1 } from '../services/platform/platform-d1';
 import { ownedStoreIds, pageAcrossStores } from '../lib/cross-store';
 import { planService } from '../services/plan.service';
+import { guardStatusChange } from '../services/store-opening';
 import { referralSignupCounts } from '../services/lifecycle-emails.service';
 import { storeUpdate } from '../lib/repo-factory';
 import { toSafeStoreResponse } from '../lib/store-response';
@@ -345,9 +347,12 @@ router.post(
         userAgent: req.headers['user-agent'],
       });
 
+      // An owner made here starts unconfirmed and is mailed about no order until then: the screen says so. Not known = absent.
+      const account = await getAccountState(result.owner.id).catch(() => null);
+
       res.status(201).json({
         success: true,
-        data: result,
+        data: { ...result, owner: { ...result.owner, emailVerified: account?.emailVerified } },
       });
     } catch (error) {
       next(error);
@@ -571,7 +576,7 @@ router.patch(
         userId: req.user!.userId,
         resourceType: 'store',
         resourceId: id,
-        details: { newStatus: status },
+        details: { newStatus: store.status },
         ip: req.ip,
         userAgent: req.headers['user-agent'],
       });
@@ -1138,7 +1143,9 @@ router.put(
       if (slug !== undefined && slug !== before?.slug && isReservedSlug(slug)) {
         throw new AppError(400, 'SLUG_RESERVED', 'This slug is reserved for a platform host');
       }
-      // Only after the refusal: a refused grant must close no claim.
+      const change = status === undefined ? undefined : await guardStatusChange(id, status);
+      const nextStatus = change?.status;
+      // Only after the refusals: a refused grant must close no claim.
       await closeClaimsOnSlugGrant(req.user!.userId, slug);
 
       const updated = await storeUpdate(prisma, {
@@ -1146,7 +1153,7 @@ router.put(
         data: {
           ...(name !== undefined && { name }),
           ...(slug !== undefined && { slug }),
-          ...(status !== undefined && { status }),
+          ...(nextStatus !== undefined && { status: nextStatus }),
         },
         ...(onHub
           ? {}
@@ -1174,6 +1181,7 @@ router.put(
       if (before?.slug && before.slug !== store.slug) {
         await invalidateCached(`public:store:${before.slug}`);
       }
+      await change?.written();
 
       await auditLog({
         action: 'store.updated',
@@ -1183,7 +1191,7 @@ router.put(
         details: {
           ...(name !== undefined && { name }),
           ...(slug !== undefined && { slug }),
-          ...(status !== undefined && { status }),
+          ...(nextStatus !== undefined && { status: nextStatus }),
         },
         ip: req.ip,
         userAgent: req.headers['user-agent'],
@@ -1343,16 +1351,13 @@ router.post(
   requireRecentLogin, // AUTH-PASSKEY-1 / TEN-4: role change, owner invite and account removal need a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const schema = z.object({
-        email: z.string().email().max(255),
-        firstName: z.string().min(1).max(100),
-        lastName: z.string().min(1).max(100),
-        /** Ignored: the invitee sets their own password from the mailed link (kept so older clients still validate). */
-        password: z.string().min(8).max(255).optional(),
-        // Platform administrators are operator-only (Ruling ID-12): this endpoint can only invite merchants.
-        role: z.literal('store_admin'),
-      });
-      const data = schema.parse(req.body);
+      const result = parseAdminInvite(req.body);
+      if (result.ok === 'generic') throw result.error;
+      if (result.ok === false) {
+        res.status(400).json(result.body);
+        return;
+      }
+      const data = result.data;
       const email = data.email.toLowerCase();
 
       // NEON-ZERO (Ruling NZ-C-4): the identity service is the only account store; `inviteIdentity` below answers "already

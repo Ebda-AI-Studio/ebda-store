@@ -19,6 +19,7 @@ import { selfActivateProvider } from '../../../../../lib/provider-self-activatio
 import { useConfirm } from '@/hooks/useConfirm';
 import { UnverifiedProviderNotice } from '../../../../../components/UnverifiedProviderNotice';
 import { PickupAddressForm, type PickupAddress } from './PickupAddressForm';
+import { initialConnectMode } from './connect-mode';
 import {
   pickupFromSettings,
   pickupToSettings,
@@ -77,7 +78,7 @@ export function CarrierConnectCard({ entry, config, storeId, onChanged }: Props)
 
   const activeMode: CredentialMode =
     config?.mode ?? (config?.testMode === false ? 'live' : 'sandbox');
-  const [mode, setMode] = useState<CredentialMode>(activeMode);
+  const [mode, setMode] = useState<CredentialMode>(() => initialConnectMode(config));
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);

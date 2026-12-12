@@ -113,6 +113,8 @@ export interface CheckoutDeliveryForm {
   minimumOrderMajor: string;
   /** Raw (untrimmed) order-invoice address; empty = feature off. */
   orderInvoiceEmail: string;
+  /** "Email me every new order": only a CHANGED value is passed, `undefined` leaves the stored one (absent = off). */
+  emailMeNewOrders?: boolean;
   /** Store-wide delivery estimate; `null` clears it, `undefined` leaves the stored value. */
   deliveryDays?: DeliveryDays | null;
   /** Weekdays with no delivery; `[]` = every day, `null` clears to the Friday default, `undefined` leaves it. */
@@ -132,6 +134,7 @@ export function buildCheckoutDeliverySettings(form: CheckoutDeliveryForm): Recor
     // address must send an explicit null that survives JSON.stringify and
     // overwrites the stored value on the server's shallow merge.
     orderInvoiceEmail: textFieldValue(form.orderInvoiceEmail.trim(), 'update'),
+    ...(form.emailMeNewOrders !== undefined ? { emailMeNewOrders: form.emailMeNewOrders } : {}),
     // null is the cleared form (see orderInvoiceEmail); undefined keeps the spread-through value.
     ...(form.deliveryDays !== undefined ? { deliveryDays: form.deliveryDays } : {}),
     ...(form.deliveryOffDays !== undefined ? { deliveryOffDays: form.deliveryOffDays } : {}),

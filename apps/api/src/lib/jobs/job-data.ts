@@ -44,6 +44,10 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
   'contact-form-send',
   // custom-domain claims live on the `stores` row and at the domain provider
   'domain-claim-sweep',
+  // closed-store purge: platform D1 directory + the private bucket + StoreDO RPC by id; opens no store table through withStore (Ruling NZ-D15B)
+  'closed-store-purge',
+  // consent evidence retention: platform D1 rows only (NULL ip/user-agent after 12 months, delete after 7 years; Ruling NZ-N27B)
+  'legal-evidence-retention',
   // Customer Intelligence daily aggregation: reads the platform's R2 envelopes, writes the platform `CiInsight` (D1) rows, lists stores from the directory; opens no store-do table (Ruling INTEG-1)
   'ci-aggregation-daily',
   // expired uploads in the private bucket only (R2 listing + delete); opens no store table (Ruling INTEG-1)
@@ -51,6 +55,8 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
 ]);
 
 export const PORTED_JOBS: ReadonlySet<string> = new Set([
+  // reads through storeDb, links through the DO procedure, pays through the DO money op (AffiliateService.retryLink)
+  'affiliate-link-retry',
   // STORE-EDGE-4: reads the store's bundle windows through withStoreDb (storeDb), then POSTs the storefront purge
   'storefront-bundle-boundary',
   'wholesale-pending-nudge-cron',
@@ -138,6 +144,8 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   'analytics-daily-rollup',
   // cross-store crons that cover every store from their ONE cron run (ALL_STORES_JOBS below)
   'agent-write-denied-watch',
+  // #782: lists every store and reads each one's enabled providers through storeDb (one daily cron run)
+  'provider-activation-ledger-reconcile',
   'ai-autofill-sweep',
   'answer-engine-citation-scan-cron',
   // Ruling CF-JOBS-4B (expense OCR): the draft is one DO op; accounts are read from the store's own chart
@@ -160,6 +168,8 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   'accounting-post-stock-adjustment-journal',
   'shipment-create',
   'order-created-fanout',
+  // reads its order through `storeDb`, the owner's account from the identity service (workers-test/owner-new-order-mail.test.ts)
+  'owner-new-order-mail',
   'order-status-changed-fanout',
   'order-refunded-fanout',
   // Ruling NZ-AN-1: the GSC ingest and the search-log purge read and write the store's analytics tables, which live in its
@@ -171,6 +181,7 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   // `storeWriter` / `storeMoney.importBatch` (tests/unit/integ-1-on-do.test.ts)
   'catalog-import-run',
   'catalog-import-create-drafts',
+  'shopify-import-run',
   'ci-hint-calibration-weekly',
 ]);
 
@@ -185,6 +196,8 @@ export const ALL_STORES_JOBS: ReadonlySet<string> = new Set([
   'r2-orphan-sweep',
   'agent-write-denied-watch',
   'ai-autofill-sweep',
+  // #782: the daily provider-ledger check lists the whole directory and reaches each DO store through its DO
+  'provider-activation-ledger-reconcile',
   'answer-engine-citation-scan-cron',
   // lists every store and resolves each one's open hint logs; the platform check ranks all stores' rows together (Ruling INTEG-1)
   'ci-hint-calibration-weekly',

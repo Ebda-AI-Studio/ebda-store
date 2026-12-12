@@ -24,7 +24,6 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
-  'customer_auth_cutover.__all',
 ];
 type DoAnswer = { ok: true; json: string } | { ok: false; code: string; message?: string };
 const e = env as unknown as {

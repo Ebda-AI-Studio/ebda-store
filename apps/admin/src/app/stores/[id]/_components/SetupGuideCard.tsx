@@ -24,10 +24,13 @@ import { useT } from '@/i18n/useT';
 export function SetupGuideCard({
   storeId,
   storeUrl,
+  closed = false,
   onVisibleChange,
 }: {
   storeId: string;
   storeUrl: string;
+  /** Not published yet: it cannot be until delivery is decided, and the warning says so. */
+  closed?: boolean;
   /** True while the full card (not the success row, not hidden) is on screen. */
   onVisibleChange?: (visible: boolean) => void;
 }) {
@@ -103,7 +106,9 @@ export function SetupGuideCard({
       className="mb-6 rounded-md border border-warning/40 bg-warning/10 p-4 text-sm text-foreground"
     >
       <p className="font-medium">{t('shippingWarning.title')}</p>
-      <p className="mt-1 text-muted-foreground">{t('shippingWarning.body')}</p>
+      <p className="mt-1 text-muted-foreground">
+        {closed ? t('shippingWarning.bodyClosed') : t('shippingWarning.body')}
+      </p>
       <Link
         href={`/stores/${storeId}/shipping`}
         className="mt-2 inline-flex min-h-11 items-center font-medium text-primary-ink underline"
@@ -208,7 +213,12 @@ export function SetupGuideCard({
 
   function rowMain(item: SetupGuideItemState, expanded: boolean): ReactNode {
     const title = t(`items.${item.key}.title` as Parameters<typeof t>[0]);
-    const line = t(`items.${item.key}.desc` as Parameters<typeof t>[0]);
+    // The payment line names InstaPay only when it is on.
+    const descKey =
+      item.key === 'payment' && guide?.instapayOn
+        ? 'items.payment.descInstapay'
+        : `items.${item.key}.desc`;
+    const line = t(descKey as Parameters<typeof t>[0]);
     return (
       <>
         {item.done ? (

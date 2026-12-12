@@ -114,6 +114,15 @@ describe('shared header nav on docs, help and status', () => {
         }
       });
 
+      it("the language link names the OTHER language (help said the page's own), and the site bar names the site", () => {
+        for (const [site, html] of Object.entries(pages())) {
+          const sw = /<a class="lang-switch"[^>]*>([^<]+)<\/a>/.exec(html);
+          expect(sw?.[1], site).toBe(lang === 'ar' ? 'English' : 'العربية');
+          const chip = /<a class="site-chip" href="([^"]+)"/.exec(html);
+          expect(chip?.[1], site).toBe(siteNavResources(lang).find(r => r.id === site)!.href);
+        }
+      });
+
       it('marks only the current site with aria-current, and the nav is a labelled landmark', () => {
         const p = pages();
         for (const [site, html] of Object.entries(p)) {

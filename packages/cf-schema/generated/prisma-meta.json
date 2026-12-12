@@ -1266,6 +1266,20 @@
           "optional": false,
           "external": true
         },
+        "shopifyImportJobs": {
+          "kind": "relation",
+          "type": "ShopifyImportJob",
+          "list": true,
+          "optional": false,
+          "external": true
+        },
+        "shopifyImportItems": {
+          "kind": "relation",
+          "type": "ShopifyImportItem",
+          "list": true,
+          "optional": false,
+          "external": true
+        },
         "catalogImportItems": {
           "kind": "relation",
           "type": "CatalogImportItem",
@@ -6539,6 +6553,13 @@
           "optional": false,
           "default": "0"
         },
+        "deliveryUnset": {
+          "kind": "scalar",
+          "type": "Boolean",
+          "column": "delivery_unset",
+          "list": false,
+          "optional": true
+        },
         "discount": {
           "kind": "scalar",
           "type": "Int",
@@ -8610,19 +8631,6 @@
           "column": "source",
           "list": false,
           "optional": false
-        },
-        "user": {
-          "kind": "relation",
-          "type": "User",
-          "list": false,
-          "optional": false,
-          "external": true,
-          "owner": true,
-          "from": ["user_id"],
-          "fromProps": ["userId"],
-          "to": ["id"],
-          "toProps": ["id"],
-          "onDelete": "Cascade"
         }
       }
     },
@@ -8745,19 +8753,6 @@
           "list": false,
           "optional": false,
           "updatedAt": true
-        },
-        "user": {
-          "kind": "relation",
-          "type": "User",
-          "list": false,
-          "optional": false,
-          "external": true,
-          "owner": true,
-          "from": ["user_id"],
-          "fromProps": ["userId"],
-          "to": ["id"],
-          "toProps": ["id"],
-          "onDelete": "Cascade"
         }
       }
     },
@@ -19458,6 +19453,13 @@
           "optional": false,
           "default": "false"
         },
+        "cancelRequestedAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "cancel_requested_at",
+          "list": false,
+          "optional": true
+        },
         "provider": {
           "kind": "scalar",
           "type": "String",
@@ -22580,6 +22582,331 @@
           "list": false,
           "optional": false,
           "updatedAt": true
+        },
+        "store": {
+          "kind": "relation",
+          "type": "Store",
+          "list": false,
+          "optional": false,
+          "external": true,
+          "owner": true,
+          "from": ["store_id"],
+          "fromProps": ["storeId"],
+          "to": ["id"],
+          "toProps": ["id"],
+          "onDelete": "Cascade"
+        }
+      }
+    },
+    "ShopifyImportJob": {
+      "table": "shopify_import_jobs",
+      "db": "store-do",
+      "pk": ["id"],
+      "uniques": [],
+      "fields": {
+        "id": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "id",
+          "list": false,
+          "optional": false,
+          "default": "uuid()",
+          "id": true
+        },
+        "storeId": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "store_id",
+          "list": false,
+          "optional": false
+        },
+        "createdBy": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "created_by",
+          "list": false,
+          "optional": true
+        },
+        "status": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "status",
+          "list": false,
+          "optional": false,
+          "default": "\"queued\""
+        },
+        "sourceUrl": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "source_url",
+          "list": false,
+          "optional": false
+        },
+        "sourceHost": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "source_host",
+          "list": false,
+          "optional": false
+        },
+        "sourceShopId": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "source_shop_id",
+          "list": false,
+          "optional": false
+        },
+        "sourceShopName": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "source_shop_name",
+          "list": false,
+          "optional": true
+        },
+        "sourceCurrency": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "source_currency",
+          "list": false,
+          "optional": true
+        },
+        "currencyAcknowledged": {
+          "kind": "scalar",
+          "type": "Boolean",
+          "column": "currency_acknowledged",
+          "list": false,
+          "optional": false,
+          "default": "false"
+        },
+        "ownershipConfirmedAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "ownership_confirmed_at",
+          "list": false,
+          "optional": false
+        },
+        "ownershipConfirmedBy": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "ownership_confirmed_by",
+          "list": false,
+          "optional": true
+        },
+        "options": {
+          "kind": "scalar",
+          "type": "Json",
+          "column": "options",
+          "list": false,
+          "optional": false,
+          "default": "\"{}\""
+        },
+        "cursor": {
+          "kind": "scalar",
+          "type": "Json",
+          "column": "cursor",
+          "list": false,
+          "optional": false,
+          "default": "\"{}\""
+        },
+        "counts": {
+          "kind": "scalar",
+          "type": "Json",
+          "column": "counts",
+          "list": false,
+          "optional": false,
+          "default": "\"{}\""
+        },
+        "errorCode": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "error_code",
+          "list": false,
+          "optional": true
+        },
+        "startedAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "started_at",
+          "list": false,
+          "optional": true
+        },
+        "completedAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "completed_at",
+          "list": false,
+          "optional": true
+        },
+        "createdAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "created_at",
+          "list": false,
+          "optional": false,
+          "default": "now()"
+        },
+        "updatedAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "updated_at",
+          "list": false,
+          "optional": false,
+          "updatedAt": true
+        },
+        "store": {
+          "kind": "relation",
+          "type": "Store",
+          "list": false,
+          "optional": false,
+          "external": true,
+          "owner": true,
+          "from": ["store_id"],
+          "fromProps": ["storeId"],
+          "to": ["id"],
+          "toProps": ["id"],
+          "onDelete": "Cascade"
+        },
+        "items": {
+          "kind": "relation",
+          "type": "ShopifyImportItem",
+          "list": true,
+          "optional": false,
+          "external": false,
+          "owner": false,
+          "from": ["id"],
+          "fromProps": ["id"],
+          "to": ["job_id"],
+          "toProps": ["jobId"]
+        }
+      }
+    },
+    "ShopifyImportItem": {
+      "table": "shopify_import_items",
+      "db": "store-do",
+      "pk": ["id"],
+      "uniques": [["storeId", "jobId", "kind", "sourceId"]],
+      "fields": {
+        "id": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "id",
+          "list": false,
+          "optional": false,
+          "default": "uuid()",
+          "id": true
+        },
+        "jobId": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "job_id",
+          "list": false,
+          "optional": false
+        },
+        "storeId": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "store_id",
+          "list": false,
+          "optional": false
+        },
+        "sourceShopId": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "source_shop_id",
+          "list": false,
+          "optional": false
+        },
+        "kind": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "kind",
+          "list": false,
+          "optional": false
+        },
+        "sourceId": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "source_id",
+          "list": false,
+          "optional": false
+        },
+        "sourceHandle": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "source_handle",
+          "list": false,
+          "optional": true
+        },
+        "title": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "title",
+          "list": false,
+          "optional": true
+        },
+        "status": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "status",
+          "list": false,
+          "optional": false
+        },
+        "reasonCode": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "reason_code",
+          "list": false,
+          "optional": true
+        },
+        "entityId": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "entity_id",
+          "list": false,
+          "optional": true
+        },
+        "createdNew": {
+          "kind": "scalar",
+          "type": "Boolean",
+          "column": "created_new",
+          "list": false,
+          "optional": false,
+          "default": "true"
+        },
+        "r2Keys": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "r2_keys",
+          "list": true,
+          "optional": false
+        },
+        "flags": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "flags",
+          "list": true,
+          "optional": false
+        },
+        "createdAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "created_at",
+          "list": false,
+          "optional": false,
+          "default": "now()"
+        },
+        "job": {
+          "kind": "relation",
+          "type": "ShopifyImportJob",
+          "list": false,
+          "optional": false,
+          "external": false,
+          "owner": true,
+          "from": ["job_id"],
+          "fromProps": ["jobId"],
+          "to": ["id"],
+          "toProps": ["id"],
+          "onDelete": "Cascade"
         },
         "store": {
           "kind": "relation",

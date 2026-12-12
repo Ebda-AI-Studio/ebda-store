@@ -158,13 +158,63 @@ export async function helpSearch(
     });
 }
 
-/** Figures the guides state (72 hours, 24 hours ...): typed sources for the binding-claim rail. A sentence may repeat a documented figure; an invented one is replaced by a pointer. */
-export async function helpFigureSources(
+const GUIDE_MAX = 2600;
+/**
+ * A guide is indexed in pieces of at most 800 characters, and the model was given only the piece that matched: the middle of a list without its first
+ * step. Each guide now comes once, as its whole section (from the heading above the match to the next one), with the guide's steps in front when the
+ * match is in another section. A corpus that cannot be read leaves the hits as they are.
+ */
+export async function wholeGuides(
+  hits: HelpHit[],
+  locale: Locale,
   corpus?: HelpCorpus
-): Promise<
-  Array<{ kind: 'limit'; key: string; text: { ar: string; en: string }; values: string[] }>
-> {
+): Promise<HelpHit[]> {
+  if (!hits.length) return hits;
+  const docs = await (corpus ? Promise.resolve(corpus) : helpCorpus()).then(
+    c => c.docs,
+    () => null
+  );
+  if (!docs) return hits;
+  const seen = new Set<string>();
+  return hits.flatMap(h => {
+    if (seen.has(h.articleId)) return [];
+    seen.add(h.articleId);
+    const chunks = docs.find(x => x.articleId === h.articleId && x.locale === locale)?.chunks ?? [];
+    const at = chunks.indexOf(h.text);
+    if (at < 0) return [h]; // the index is older than the corpus: the piece it holds
+    const section = (i: number): string[] => {
+      let from = i;
+      while (from > 0 && !/^#{1,6}\s/.test(chunks[from]!)) from--;
+      let to = i + 1;
+      while (to < chunks.length && !/^#{1,6}\s/.test(chunks[to]!)) to++;
+      return chunks.slice(from, to);
+    };
+    const own = section(at);
+    const steps = chunks.findIndex(c => /^1\.\s/m.test(c));
+    const parts = steps >= 0 && !own.includes(chunks[steps]!) ? [...section(steps), ...own] : own;
+    let text = '';
+    // whole pieces only: a piece that does not fit is left out, never cut
+    for (const p of parts) {
+      if (text && text.length + p.length + 2 > GUIDE_MAX) break;
+      text += (text ? '\n\n' : '') + p;
+    }
+    return [{ ...h, text }];
+  });
+}
+
+/** Figures the guides state (72 hours, 24 hours ...): typed sources for the binding-claim rail. A sentence may repeat a documented figure; an invented one is replaced by a pointer. */
+type FigureSource = {
+  kind: 'limit';
+  key: string;
+  text: { ar: string; en: string };
+  values: string[];
+};
+/** The figures of one corpus never change while it is loaded: scanning 288 guides on every turn was time spent for nothing (measured per turn by the route's timing log). */
+const figuresByCorpus = new WeakMap<HelpCorpus, FigureSource[]>();
+export async function helpFigureSources(corpus?: HelpCorpus): Promise<FigureSource[]> {
   corpus ??= await helpCorpus();
+  const cached = figuresByCorpus.get(corpus);
+  if (cached) return cached;
   const by = new Map<string, { title: string; values: Set<string> }>();
   for (const d of corpus.docs) {
     const e = by.get(d.articleId) ?? { title: d.title, values: new Set<string>() };
@@ -172,10 +222,12 @@ export async function helpFigureSources(
       for (const m of foldArabic(c).matchAll(/\d+(?:[.,]\d+)*/g)) e.values.add(m[0]);
     by.set(d.articleId, e);
   }
-  return [...by].map(([key, e]) => ({
+  const out = [...by].map(([key, e]) => ({
     kind: 'limit' as const,
     key: `help:${key}`,
     text: { ar: e.title, en: e.title },
     values: [...e.values],
   }));
+  figuresByCorpus.set(corpus, out);
+  return out;
 }

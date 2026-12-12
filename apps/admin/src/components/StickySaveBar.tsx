@@ -62,7 +62,7 @@ export function StickySaveBar({
       }
     >
       <div
-        className={`mx-auto flex w-full max-w-5xl items-center justify-between gap-3 ${persistent ? '' : 'flex-wrap'}`}
+        className={`mx-auto flex w-full page-full items-center justify-between gap-3 ${persistent ? '' : 'flex-wrap'}`}
       >
         {error ? (
           <p className="text-sm font-medium text-destructive-ink" role="alert">

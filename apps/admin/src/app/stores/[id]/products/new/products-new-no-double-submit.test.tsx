@@ -12,6 +12,7 @@ const push = vi.fn();
 const refresh = vi.fn();
 const api = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn() }));
 const lang = vi.hoisted(() => ({ value: 'ar' }));
+const photos = vi.hoisted(() => ({ failed: 0, disabled: [] as boolean[], confirm: vi.fn() }));
 
 vi.mock('next-intl', () => {
   const t = Object.assign((key: string) => key, { has: () => true });
@@ -25,7 +26,25 @@ vi.mock('next/navigation', () => ({
 vi.mock('../../../../../components/AdminLayout', () => ({
   AdminLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
-vi.mock('../../../../../components/ImageUpload', () => ({ MultiImageUpload: () => null }));
+vi.mock('../../../../../components/ImageUpload', async () => {
+  const { useEffect } = await import('react');
+  return {
+    MultiImageUpload: ({
+      onFailedChange,
+      disabled,
+    }: {
+      onFailedChange?: (n: number) => void;
+      disabled?: boolean;
+    }) => {
+      photos.disabled.push(!!disabled);
+      useEffect(() => {
+        onFailedChange?.(photos.failed);
+      }, [onFailedChange]);
+      return null;
+    },
+  };
+});
+vi.mock('@/hooks/useConfirm', () => ({ useConfirm: () => photos.confirm }));
 vi.mock('@/components/SearchTermsField', () => ({ SearchTermsField: () => null }));
 vi.mock('@/components/AITranslateMissingButton', () => ({ AITranslateMissingButton: () => null }));
 vi.mock('../../../../../lib/auth', () => ({ useAuth: () => ({ isAuthenticated: true }) }));
@@ -52,6 +71,8 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  photos.failed = 0;
+  photos.disabled.length = 0;
   cleanup();
   vi.clearAllMocks();
 });
@@ -87,5 +108,25 @@ describe('new product form', () => {
     fireEvent.submit(document.querySelector('form') as HTMLFormElement);
     expect(await screen.findByText('errors.priceMin')).toBeTruthy();
     expect(api.apiPost).not.toHaveBeenCalled();
+  });
+
+  it('a photo that failed to upload is asked about before creating, and "no" creates nothing', async () => {
+    photos.failed = 1;
+    photos.confirm.mockResolvedValue(false);
+    renderPage();
+    await screen.findByLabelText('fields.nameAr');
+    fill('fields.nameAr', '120');
+    fireEvent.submit(document.querySelector('form') as HTMLFormElement);
+    await waitFor(() => expect(photos.confirm).toHaveBeenCalled());
+    expect(photos.confirm.mock.calls[0][0].consequence).toBe('photosFailedConsequence');
+    expect(api.apiPost).not.toHaveBeenCalled();
+  });
+
+  it('the photo area is switched off while the product is being created', async () => {
+    renderPage();
+    await screen.findByLabelText('fields.nameAr');
+    fill('fields.nameAr', '120');
+    fireEvent.submit(document.querySelector('form') as HTMLFormElement);
+    await waitFor(() => expect(photos.disabled).toContain(true));
   });
 });

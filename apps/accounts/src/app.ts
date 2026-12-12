@@ -72,6 +72,7 @@ import {
   signInReturn,
   SIGN_IN_CSS,
   SIGN_IN_JS,
+  HTML_CACHE_CONTROL,
   SIGN_IN_PAGE_HEADERS,
 } from './sign-in-page';
 
@@ -929,7 +930,7 @@ export function createApp() {
         c.req.method === 'HEAD' ? null : renderStudioPage({ lang, kind: 'not-found' }),
         {
           status: 404,
-          headers: STUDIO_PAGE_HEADERS,
+          headers: { ...STUDIO_PAGE_HEADERS, 'Cache-Control': HTML_CACHE_CONTROL },
         }
       );
     }

@@ -11,9 +11,11 @@ import type { ToolSpec, TurnCtx } from '@ebda/shared/smart-layer';
 import { PromotionService } from '../../services/promotion.service';
 import { CouponService } from '../../services/coupon.service';
 import { change, f, pair, row, shape, type Described } from './kit';
+import { poundsToPiasters } from '../money';
+import { nameProducts } from '../target-identity';
 
 const GATE = { roles: ['store_admin'] } as const;
-const toMinor = (x: number): number => Math.round(x * 100);
+const toMinor = poundsToPiasters;
 const iso = (d: Date | string | null | undefined): string | null =>
   d === null || d === undefined ? null : new Date(d).toISOString();
 const parseDate = (s: string | null | undefined): Date | null => {
@@ -64,16 +66,16 @@ const promotionCreate = change<PromoCreateArgs>({
       nameAr: f.nullable(f.str('Arabic name', { max: 150 })),
       type: f.enum(['percentage', 'fixed']),
       value: f.num('A whole percent (0-100) for percentage, or EGP off for fixed'),
-      maxDiscountEgp: f.nullable(f.num('Cap on the discount in EGP; null = no cap')),
-      minOrderEgp: f.nullable(f.num('Minimum order total in EGP; null = none')),
+      maxDiscountEgp: f.nullable(f.pounds('Cap on the discount in EGP; null = no cap')),
+      minOrderEgp: f.nullable(f.pounds('Minimum order total in EGP; null = none')),
       minQuantity: f.nullable(f.int('Minimum quantity in the cart', { min: 1 })),
       firstOrderOnly: f.bool('Only a shopper first order'),
       scopeProductIds: f.list(f.id(), {
         max: 500,
         description: 'Products it applies to; empty = all products',
       }),
-      startsAt: f.nullable(f.str('ISO 8601 start; null = now', { max: 40 })),
-      expiresAt: f.nullable(f.str('ISO 8601 end; null = never ends', { max: 40 })),
+      startsAt: f.nullable(f.when('Start; null = now')),
+      expiresAt: f.nullable(f.when('End; null = never ends')),
     },
     ['name', 'type', 'value']
   ),
@@ -106,13 +108,15 @@ const promotionCreate = change<PromoCreateArgs>({
           'بينطبق على',
           'Applies to',
           null,
-          a.scopeProductIds?.length ? a.scopeProductIds : 'all products'
+          // the products themselves are named in rows of their own (kit.ts completeCard)
+          a.scopeProductIds?.length ? pair(scopeAr, scope) : pair('كل المنتجات', 'all products')
         ),
+        row('أقل عدد قطع', 'Minimum quantity', null, a.minQuantity ?? null),
         row('أقل طلب (جنيه)', 'Minimum order (EGP)', null, a.minOrderEgp ?? null),
         row('أقصى خصم (جنيه)', 'Maximum discount (EGP)', null, a.maxDiscountEgp ?? null),
         row('أول طلب بس', 'First order only', null, a.firstOrderOnly ?? false),
-        row('يبدأ في', 'Starts at', null, a.startsAt ?? 'now'),
-        row('ينتهي في', 'Ends at', null, a.expiresAt ?? 'never'),
+        row('يبدأ في', 'Starts at', null, a.startsAt ?? pair('دلوقتي', 'now')),
+        row('ينتهي في', 'Ends at', null, a.expiresAt ?? pair('مفيش نهاية', 'never')),
       ],
       affectedCount: 1,
       changesPrice: true,
@@ -177,7 +181,7 @@ const promotionToggle = change<PromoToggleArgs>({
       updatedAt: iso(p.updatedAt),
     };
   },
-  describe: (_ctx, a, st): Described => {
+  describe: async (ctx, a, st): Promise<Described> => {
     const s = st as {
       name: string;
       type: string;
@@ -185,6 +189,9 @@ const promotionToggle = change<PromoToggleArgs>({
       isActive: boolean;
       scopeProductIds: string[];
     };
+    const scope = s.scopeProductIds.length
+      ? [...(await nameProducts(ctx.storeId, s.scopeProductIds, 'show')).values()].map(p => p.text)
+      : pair('كل المنتجات', 'all products');
     const changes = s.isActive !== a.active;
     const amount = s.type === 'percentage' ? `${s.value}%` : `${s.value / 100} EGP`;
     return {
@@ -197,14 +204,10 @@ const promotionToggle = change<PromoToggleArgs>({
           : `The promotion "${s.name}" is already ${a.active ? 'on' : 'off'}.`
       ),
       rows: [
+        // which offer it is: a row of kit.ts completeCard
         row('شغّال', 'Active', s.isActive, a.active),
         row('الخصم', 'Discount', amount, amount),
-        row(
-          'بينطبق على',
-          'Applies to',
-          s.scopeProductIds.length ? s.scopeProductIds : 'all products',
-          null
-        ),
+        row('بينطبق على', 'Applies to', scope, scope),
       ],
       affectedCount: changes ? 1 : 0,
       changesPrice: true,
@@ -282,7 +285,7 @@ const couponDelete = change<CouponDeleteArgs>({
         `I will permanently delete coupon ${s.code}. It cannot be restored and shoppers holding the code can no longer use it.`
       ),
       rows: [
-        row('الكوبون', 'Coupon', `${s.code} (${s.name}) ${amount}`, null),
+        row('الكوبون', 'Coupon', `${s.code} · ${s.name} · ${amount}`, null),
         row('شغّال', 'Active', s.isActive, null),
         row('اتستخدم كام مرة', 'Times used', s.usageCount, null),
       ],

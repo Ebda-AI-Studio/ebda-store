@@ -12,7 +12,15 @@
 | Cloudflare ACCOUNT lost (the R2 backup bucket is in the same account) | **Mac copy** `~/Desktop/projects/_backups/ebda-cf-encrypted/` (`days/<day>/`, `media/`) | up to ~30 h | same artifacts + the same age key; restore with `restore-drill.mjs --dir` laid out from it (see "Off-account copy")                                           |
 | "Does the backup actually work?"                                      | the restore drill                                                                       | n/a         | weekly fixture in CI; real one by the controller                                                                                                              |
 
-## What is backed up (nightly 02:17 UTC, `.github/workflows/cf-backup.yml`)
+## Backup alarm (Ruling BACKUP-WATCH-1)
+
+The status Worker (`apps/status/src/backup-watch.ts`, Cloudflare's own cron, not GitHub's schedule) reads `cf/daily/` once an hour. It sends a Telegram message, repeated once a day while the problem lasts, when the newest **complete** set (both databases, at least one store, every object the manifest names present at its full size) is more than 26 hours old, when there is none, or when the storage cannot be read twice in a row; and one when it is good again. It does the same when the last passed restore drill (`cf/drill.json`, written by the backup job) is more than 8 days old.
+
+What to do: `gh run list --workflow cf-backup.yml -L 5`. No recent run: GitHub did not start it, run `gh workflow run cf-backup.yml`. A red run: read its log. For the drill: the same with `cf-backup-drill.yml`; the alarm ends at the first backup slot after the drill passes.
+
+## What is backed up (daily, `.github/workflows/cf-backup.yml`)
+
+Eight start slots a day from 02:17 UTC, because GitHub starts scheduled runs hours late or drops them. A slot copies the databases only when today has no complete set yet or the newest is 12 hours old; media is checked in every slot. A second set on one day never overwrites objects the first one names (its objects carry the time in their name).
 
 1. **D1 `ebda-platform`**: `wrangler d1 export --remote` (SQL).
 1. **D1 `ebda-identity`** (merchant/staff credentials, MFA, passkeys, sessions; Ruling ICEBERG-BK-1, added 2026-11-10): same export, artifact `d1-ebda-identity.sql.gz.age`, encrypted with the same age public key. The drill restores it into a **scratch** local D1 and compares every table's row count + digest; a v2 manifest without it fails the drill.

@@ -3,7 +3,7 @@
  * service already resolved and gated; no query runs without it. Money (prices, totals, stock, COD fee) is the checkout engine's
  * (`money.createOrder`), exactly the path the storefront uses; this file only translates chat shapes into it.
  */
-import { storefrontOrigin, catalogueItemId } from '@ebda/shared';
+import { storefrontOrigin, catalogueItemId, freeOverAmount } from '@ebda/shared';
 import { visibleProductWhere } from '../../visible-product';
 import { storeRepo, storeMoney, storeWriter, type CreateOrderArgs } from '../../repo-factory';
 import { lookupStore } from '../../definer';
@@ -18,6 +18,7 @@ import { PaymentService } from '../../../services/payment-providers/payment.fact
 import { InstapayService } from '../../../services/payment-providers/instapay.service';
 import { paymentWebhookUrl } from '../../../services/payment-providers/webhook-url';
 import { buildPaymentLineItems } from '../../payment-line-items';
+import { isPaymentRefusal, ORDER_NOT_PAYABLE } from '../../order-payable';
 import { auditLog } from '../../../middleware/security';
 import { inngest } from '../../inngest/client';
 import { ANONYMOUS_BUYER } from '../../buyer-identity';
@@ -117,6 +118,7 @@ export function governoratesOf(
 ): StorePolicyFacts['shipping']['governorates'] {
   const by = new Map<string, StorePolicyFacts['shipping']['governorates'][number]>();
   for (const r of rates) {
+    const freeOver = freeOverAmount(r.freeShippingThreshold);
     const cur = by.get(r.governorate);
     if (!cur) {
       by.set(r.governorate, {
@@ -124,17 +126,15 @@ export function governoratesOf(
         governorateAr: r.governorateAr,
         feeMinor: r.deliveryFee,
         feeMaxMinor: r.deliveryFee,
-        freeOverMinor: r.freeShippingThreshold ?? null,
+        freeOverMinor: freeOver,
       });
       continue;
     }
     cur.feeMinor = Math.min(cur.feeMinor, r.deliveryFee);
     cur.feeMaxMinor = Math.max(cur.feeMaxMinor, r.deliveryFee);
-    if (r.freeShippingThreshold != null)
+    if (freeOver !== null)
       cur.freeOverMinor =
-        cur.freeOverMinor === null
-          ? r.freeShippingThreshold
-          : Math.min(cur.freeOverMinor, r.freeShippingThreshold);
+        cur.freeOverMinor === null ? freeOver : Math.min(cur.freeOverMinor, freeOver);
   }
   return [...by.values()].slice(0, 30);
 }
@@ -464,7 +464,7 @@ export function createDoPort(): BridgePort {
             nameAr: text(z.nameAr),
             areas: Array.isArray(z.areas) ? (z.areas as unknown[]).map(String).slice(0, 40) : [],
             feeMinor: z.deliveryFee,
-            freeOverMinor: z.freeShippingThreshold ?? null,
+            freeOverMinor: freeOverAmount(z.freeShippingThreshold),
             etaDaysMin: z.estimatedDaysMin ?? z.estimatedDays ?? null,
             etaDaysMax: z.estimatedDaysMax ?? z.estimatedDays ?? null,
           })),
@@ -713,7 +713,12 @@ export function createDoPort(): BridgePort {
         },
         providerName,
         storeId
-      );
+      ).catch((err: unknown) => {
+        // a closed or paid order is a final refusal, not an outage the caller should retry
+        if (isPaymentRefusal(err))
+          throw new PortError('invalid', 'order not payable', undefined, ORDER_NOT_PAYABLE.code);
+        throw err;
+      });
       if (!result.paymentUrl) throw new PortError('unavailable', 'provider returned no url');
       return {
         url: result.paymentUrl,

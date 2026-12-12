@@ -20,7 +20,7 @@ export function StickyCta({
   const [show, setShow] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const hero = document.querySelector('main > .hero, main .wa-head');
+    const hero = document.querySelector('main > .hero');
     const end = document.querySelector('.site-footer');
     if (!hero || typeof IntersectionObserver === 'undefined') return;
     let heroOut = false;

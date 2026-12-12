@@ -23,7 +23,7 @@ import {
   storeDirectory,
   withStore,
 } from '@ebda/database';
-import { formatMoney, storefrontOrigin } from '@ebda/shared';
+import { storefrontOrigin } from '@ebda/shared';
 import {
   latestPaymentIsOnline,
   netOrderRevenueMinor,
@@ -543,9 +543,6 @@ class AbandonedCartService {
     const customerName = abandonedCart.customer
       ? `${abandonedCart.customer.firstName} ${abandonedCart.customer.lastName}`.trim()
       : 'Customer';
-    // Minor units (EGP: 100 per pound) through the shared formatter; the SMS / push template adds the currency word.
-    // This divided by 1000 and printed 3 decimals, so a 4,850 cart read "485.000" (ten times too small).
-    const cartTotalFormatted = formatMoney(abandonedCart.cartTotal, 'en', { hideSymbol: true });
 
     const notificationData: NotificationData = {
       customerName,
@@ -555,7 +552,7 @@ class AbandonedCartService {
       storeId,
       storeName: abandonedCart.store?.name ?? '',
       cartUrl,
-      cartTotal: cartTotalFormatted,
+      cartTotal: { minor: abandonedCart.cartTotal },
       cartItemCount: abandonedCart.cartItemCount,
       couponCode: couponCode ?? undefined,
     };

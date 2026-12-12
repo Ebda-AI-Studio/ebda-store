@@ -171,6 +171,8 @@ export interface InstapayReceiptView {
   reviewNote: string | null;
   submittedAt: string | null;
   reviewedAt: string | null;
+  /** Set once the screenshot was deleted on purpose (approval, retention): there is no picture to ask for. */
+  imageDeletedAt?: string | null;
   createdAt: string;
 }
 

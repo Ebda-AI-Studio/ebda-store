@@ -101,12 +101,12 @@ export const BASE_UNIT_PATHS = ['tests/unit'];
 /**
  * Per-app files that can move the Worker bundle (beyond package.json + configs).
  * apps/web: the custom Worker entry AND every local module it bundles outside the Next build (the HTML edge caches,
- * their build partition, the locale redirect, the company-host route, and the two src/lib files those import). tests/unit/ci-lean-structure.test.ts walks the
+ * their build partition, the locale redirect, the company-host route, and the three src/lib files those import). tests/unit/ci-lean-structure.test.ts walks the
  * entry's relative imports, so a module added to the entry without a line here fails CI.
  */
 const WORKER_ENTRY = {
   'apps/web':
-    /^apps\/web\/((sentry-worker-entry|host-security-headers|demo-edge-cache|store-edge-cache|edge-build-id|edge-html-lang|csp-nonce-renew|locale-redirect-edge|company-host-route|ssr-client-address|resolve-unavailable-edge|resolve-miss-memo|suspended-store-edge)\.ts|src\/lib\/(demo-hosts|locale-paths)\.ts)$|^scripts\/ci\/(worker-startup-budget\.mjs|worker-startup-budget-web\.json)$/,
+    /^apps\/web\/((sentry-worker-entry|host-security-headers|demo-edge-cache|store-edge-cache|edge-build-id|edge-html-lang|csp-nonce-renew|locale-redirect-edge|localized-404-edge|company-host-route|ssr-client-address|resolve-unavailable-edge|resolve-miss-memo|suspended-store-edge)\.ts|src\/lib\/(cookie-names|demo-hosts|locale-paths)\.ts)$|^scripts\/ci\/(worker-startup-budget\.mjs|worker-startup-budget-web\.json)$/,
   'apps/status': /^apps\/status\/src\//,
   'apps/accounts': /^apps\/accounts\/src\//,
   // help content + capabilities are inputs of the git-ignored help corpus / registry the API bundle is built with (docs/plans/2026-11-24-help-corpus-build-time.md)
@@ -116,9 +116,9 @@ const WORKER_ENTRY = {
   'apps/admin': /^scripts\/ci\/worker-startup-budget\.mjs$/,
   // marketing is a static export (a plain `next build`, no OpenNext): cheap enough to dry-run on any change that can
   // move its page weight, so the page-weight budget fails the PR that grows it, not a later unrelated one (#511/#525
-  // pushed css over 16 KB unmeasured; Ruling MKT-LEGAL-HTML-BUDGET-2).
+  // pushed css over 16 KB unmeasured; Ruling MKT-LEGAL-HTML-BUDGET-2). Its LCP step installs the browser, so a change to the installer runs it too.
   'apps/marketing':
-    /^(apps\/marketing\/(src|public|scripts)\/|scripts\/ci\/marketing-perf-budget\.(mjs|json)$)/,
+    /^(apps\/marketing\/(src|public|scripts)\/|scripts\/ci\/(marketing-perf-budget\.(mjs|json)|install-chromium\.sh)$)/,
 };
 const WORKER_CONFIG = dir =>
   new RegExp(
@@ -138,9 +138,14 @@ const WORKER_ROOT =
  * Left out on purpose: apps/api (the suite uses tests/builder-e2e/mock-api.mjs, not the real API), the other apps (marketing, orders, docs, ...), docs.
  * Pinned by tests/unit/ci-builder-e2e-on-pr.test.ts with real representative paths, one per group.
  */
+const BUILD_CONFIG =
+  /^apps\/(web|admin)\/(next\.config\.[cm]?[jt]s|open-next\.config\.ts|wrangler\.(jsonc|json|toml)|package\.json|tsconfig\.json|postcss\.config\.[cm]?js|tailwind\.config\.[cm]?[jt]s)$/;
 export const BUILDER_E2E_PATHS = [
   /^apps\/admin\//,
   /^apps\/web\/src\/(templates|builder)\//,
+  // CI-AFFECTED-BUILD-CONFIG-1: how an app is BUILT (next / open-next / wrangler / tsconfig / postcss / tailwind / package.json) can break
+  // the suite without a source file changing (#1279: an experimental Turbopack flag in apps/web/next.config.js left E2E "skipping").
+  BUILD_CONFIG,
   /^packages\/(shared|ui|database)\//,
   /^(package\.json|package-lock\.json|tsconfig(\.base)?\.json)$/,
   /^tests\/(builder-e2e|editor-live-e2e)\//,
@@ -165,6 +170,7 @@ export function builderE2eNeeded(files) {
  */
 export const TAP_TARGETS_PATHS = [
   /^apps\/web\/(src\/|tailwind\.config\.js$|postcss\.config\.js$|package\.json$)/,
+  BUILD_CONFIG, // CI-AFFECTED-BUILD-CONFIG-1: next.config / open-next / wrangler / tsconfig of the app the guard renders
   /^packages\/(shared|ui|database)\//,
   /^scripts\/(storedemo|dahab-demo|qamar-demo|souq-demo|jasmine-demo|lamma-demo)\//,
   /^(package\.json|package-lock\.json)$/,

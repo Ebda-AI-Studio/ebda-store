@@ -1,6 +1,6 @@
 import type React from 'react';
 import Image from 'next/image';
-import { sanitizeUrl } from '@ebda/shared';
+import { sanitizeUrl, waMeLink } from '@ebda/shared';
 import type { StoreContact, StoreSocials } from '../types';
 
 // ---------------------------------------------------------------------------
@@ -494,7 +494,8 @@ export function getSocialLinks(
 ): SocialLinkEntry[] {
   const contactWhatsapp = contact?.whatsapp?.trim();
   const whatsappUrl = contactWhatsapp
-    ? `https://wa.me/${contactWhatsapp.replace(/\D/g, '')}`
+    ? // The same link as the labelled line: a local 01x number becomes 201x (wa.me needs the country code).
+      (waMeLink(contactWhatsapp) ?? `https://wa.me/${contactWhatsapp.replace(/\D/g, '')}`)
     : socials.whatsapp || undefined;
   const candidates: Array<{
     key: string;

@@ -20,6 +20,8 @@ import { rethrowAsAppError } from './gemini-errors';
 import { recordUsage } from '../../services/ai.service';
 import { assertAiQuota } from '../ai-quota';
 import { inventedAttributeFilter } from './search-terms-attribute-filter';
+import logger from '../logger';
+import { findForbiddenClaims, searchTermsClaimContext } from './true-facts';
 
 export interface SearchTermsInput {
   storeId: string;
@@ -105,33 +107,46 @@ export async function generateProductSearchTerms(
 ): Promise<string | null> {
   await assertAiQuota({ storeId: input.storeId, bulk: true });
   const model = new GeminiFailoverClient(apiKey).getGenerativeModel({ model: modelName });
-  let result;
-  try {
-    result = await model.generateContent(buildSearchTermsPrompt(input));
-  } catch (err) {
-    rethrowAsAppError(err, 'AI search terms failed');
+  // An unusable reply (not JSON, wrong shape) is a model glitch, not a verdict on the product: ask ONCE more before giving up,
+  // so a one-off glitch does not leave a product without words until the next daily sweep (audit 2026-12-07: a product had none).
+  // Both calls are recorded as spend. A reply that parses but loses every term to the filters is not retried (same input).
+  let replyTerms: string[] | null = null;
+  for (let attempt = 0; attempt < 2 && replyTerms === null; attempt++) {
+    let result;
+    try {
+      result = await model.generateContent(buildSearchTermsPrompt(input));
+    } catch (err) {
+      rethrowAsAppError(err, 'AI search terms failed');
+    }
+    const usage = result.response.usageMetadata;
+    await recordUsage(
+      input.storeId,
+      'search-terms',
+      usage?.promptTokenCount ?? 0,
+      usage?.candidatesTokenCount ?? 0,
+      false,
+      { model: modelName }
+    );
+    // parseAiJson THROWS on a non-JSON reply; an unusable reply is "no words", not an error.
+    let raw: unknown;
+    try {
+      raw = parseAiJson(result.response.text());
+    } catch {
+      continue;
+    }
+    // M4: Zod at the edge. Bounded before any split or filter: more than 100 items is not a
+    // usable reply; a non-string or over-long item is dropped on its own.
+    const parsed = SearchTermsReply.safeParse(raw);
+    if (!parsed.success) continue;
+    replyTerms = parsed.data.terms.filter((t): t is string => t !== null);
   }
-  const usage = result.response.usageMetadata;
-  await recordUsage(
-    input.storeId,
-    'search-terms',
-    usage?.promptTokenCount ?? 0,
-    usage?.candidatesTokenCount ?? 0,
-    false,
-    { model: modelName }
-  );
-  // parseAiJson THROWS on a non-JSON reply; an unusable reply is "no words", not an error.
-  let raw: unknown;
-  try {
-    raw = parseAiJson(result.response.text());
-  } catch {
+  if (replyTerms === null) {
+    logger.warn(
+      { storeId: input.storeId },
+      '[search-terms] no usable reply after 2 tries; product keeps no words'
+    );
     return null;
   }
-  // M4: Zod at the edge. Bounded before any split or filter: more than 100 items is not a
-  // usable reply; a non-string or over-long item is dropped on its own.
-  const parsed = SearchTermsReply.safeParse(raw);
-  if (!parsed.success) return null;
-  const replyTerms = parsed.data.terms.filter((t): t is string => t !== null);
   // Split on the stored separators FIRST (as cleanSearchTerms will), so the PII gate sees
   // every piece that can end up stored, not a "words, 0101…" string it might pass whole.
   // Enforced, not only asked for (I5): a gender / age / season word the product data never
@@ -147,6 +162,17 @@ export async function generateProductSearchTerms(
       .filter(Boolean)
       .join(' ')
   );
+  // TRUE-FACTS-1: a word that states a claim outside the merchant's own words (a material, a region, a quality grade)
+  // is dropped on its own, like an invented attribute.
+  // (audience words are judged by inventedAttributeFilter above; the claim context is shared with the refill job)
+  const claimCtx = searchTermsClaimContext({
+    storeName: input.storeName,
+    name: input.product.name,
+    nameAr: input.product.nameAr,
+    description: input.product.description,
+    descriptionAr: input.product.descriptionAr,
+    categoryNames: input.categoryNames,
+  });
   const terms = replyTerms
     // M3: NFKC first, so presentation-form glyphs (U+FB50–U+FEFF) become ordinary Arabic letters
     // for every check below AND for storage (the SQL fold does not NFKC, Ruling SEARCH-2).
@@ -161,7 +187,14 @@ export async function generateProductSearchTerms(
         !isPersonalDataTerm(t) &&
         !DOMAIN_LIKE.test(t) &&
         !hasMixedScriptWord(t) &&
-        !invented(t)
+        !invented(t) &&
+        findForbiddenClaims(t, claimCtx).length === 0
     );
-  return cleanSearchTerms(terms.join(','));
+  const stored = cleanSearchTerms(terms.join(','));
+  if (!stored)
+    logger.warn(
+      { storeId: input.storeId, replied: replyTerms.length },
+      '[search-terms] every word was filtered out; product keeps no words'
+    );
+  return stored;
 }

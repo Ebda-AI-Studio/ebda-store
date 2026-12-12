@@ -1,11 +1,16 @@
 import { Fragment } from 'react';
+import '../../../../packages/shared/src/foundation/tokens.css';
+import '../../../../packages/shared/src/foundation/tech.css';
+import '@/app/home-tech.css';
 import { COPY } from '../lib/content';
 import { egp } from '../lib/demo-stores';
 import { PLANS, PRICING_PLACEHOLDER, PRICING_PUBLISHED, comparisonRows } from '../lib/plans';
-import { jsonLd } from '../lib/seo';
+import { homeJsonLd } from '../lib/seo';
+import { DAY_15, questionUrl, setupHelpUrl } from '../lib/setup-help';
+import { SetupHelp } from './SetupHelp';
 import {
+  demoLookUrl,
   FIRST_MERCHANT,
-  LOGIN_URL,
   SECTION_ORDER,
   SIGNUP_URL,
   type Locale,
@@ -14,20 +19,40 @@ import {
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { JsonLd } from './JsonLd';
-import { Reveal, ScrollFx, StoryScroll } from './Motion';
+import { Reveal, ScrollFx } from './Motion';
+import { Notice } from './Notice';
 import { StickyCta } from './StickyCta';
+import { StoryPlay } from './StoryPlay';
 import { LooksShowcase } from './LooksShowcase';
-import { Product3D } from './Product3D';
 import { BillingToggle } from './BillingToggle';
 import { Phone } from './Devices';
 import { STORY_FRAMES } from '../lib/story-frames';
 import { initialLooksFragment } from '../lib/looks-initial';
-import { ExploreLinks } from './ExploreLinks';
 import { SiteLink } from './SiteLink';
 import { WhatsApp } from './WhatsApp';
 import { FeatureVisuals } from './FeatureVisuals';
 import { HomeCapabilities } from './Capabilities';
 import { AiNative } from './AiNative';
+import { HeroHeaderTone } from './HeroHeaderTone';
+
+/** The lowest monthly price in the plan catalogue ("1,490"), for the third hero fact. */
+const FROM_PRICE = Math.min(
+  ...PLANS.flatMap(p => (p.price ? [p.price.amountMinor / 100] : []))
+).toLocaleString('en-US');
+
+/** The payment gateways and carriers a merchant can connect today (logo file id, name): InstaPay is built in; Paymob, Kashier and FawryPay need the merchant's own account. */
+const PAY_LOGOS = [
+  ['instapay', 'InstaPay'],
+  ['paymob', 'Paymob'],
+  ['kashier', 'Kashier'],
+  ['fawry', 'FawryPay'],
+] as const;
+const SHIP_LOGOS = [
+  ['bosta', 'Bosta'],
+  ['shipblu', 'ShipBlu'],
+  ['mylerz', 'Mylerz'],
+  ['aramex', 'Aramex'],
+] as const;
 
 /** The hero phone shows the last story frame: the finished store. */
 const HERO_FRAME = STORY_FRAMES[STORY_FRAMES.length - 1];
@@ -67,14 +92,7 @@ export function Home({ locale }: { locale: Locale }) {
       )
     : 0;
   const renderers: Record<SectionId, () => React.ReactNode> = {
-    story: () => (
-      <StoryScroll
-        title={c.story.title}
-        steps={c.story.steps}
-        toasts={c.story.toasts}
-        phoneLabel={c.story.phoneLabel}
-      />
-    ),
+    story: () => <StoryPlay copy={c.story} sampleNote={c.hero.sampleNote} />,
     looks: () => (
       <Section id="looks" title={c.looks.title} className="looks">
         <p className="lead">{c.looks.lead}</p>
@@ -83,29 +101,18 @@ export function Home({ locale }: { locale: Locale }) {
     ),
     features: () => (
       <Section id="features" title={c.features.title}>
-        <FeatureVisuals copy={c.features.hero} locale={locale} />
-        <ul className="feature-list">
-          {c.features.items.map((f, i) => (
-            <li key={f.t} data-rv style={{ '--i': i % 3 } as React.CSSProperties}>
-              <h3>{f.t}</h3>
-              <p>{f.d}</p>
-            </li>
-          ))}
-        </ul>
+        <FeatureVisuals
+          copy={c.features.hero}
+          locale={locale}
+          sampleNote={c.hero.sampleNote}
+          notice={c.story}
+        />
         <HomeCapabilities locale={locale} />
       </Section>
     ),
     ainative: () => <AiNative locale={locale} />,
-    model3d: () => (
-      <Section id="model3d" title={c.model3d.title} className="model3d">
-        <p className="lead">{c.model3d.lead}</p>
-        <Product3D copy={c.model3d} locale={locale} />
-      </Section>
-    ),
     pricing: () => (
       <Section id="pricing" title={c.pricing.title}>
-        <p className="lead">{c.pricing.lead}</p>
-        <p className="pricing-saving">{c.hero.saving}</p>
         {PRICING_PUBLISHED && <BillingToggle locale={locale} saving={yearlySaving} />}
         <Reveal className="plans-wrap">
           <ul className="plans">
@@ -147,7 +154,12 @@ export function Home({ locale }: { locale: Locale }) {
                   className={`btn ${p.id === 'growth' ? 'btn-primary' : 'btn-ghost'}`}
                   data-plan-cta={p.id}
                 >
-                  {c.pricing.planCta.replace('{plan}', p.name[locale])}
+                  {
+                    // "باقة النمو" is a noun pair; "الأساسية" is an adjective, so it reads "بالباقة الأساسية"
+                    locale === 'ar' && p.name.ar.endsWith('ية')
+                      ? c.pricing.planCta.replace('بباقة {plan}', `بالباقة ${p.name.ar}`)
+                      : c.pricing.planCta.replace('{plan}', p.name[locale])
+                  }
                 </SiteLink>
                 <SiteLink
                   href={`${SIGNUP_URL}?plan=${p.id}&interval=year`}
@@ -162,6 +174,15 @@ export function Home({ locale }: { locale: Locale }) {
           </ul>
         </Reveal>
         <p className="muted small">{c.pricing.note}</p>
+        <div data-day-15="">
+          <h3>{DAY_15[locale].q}</h3>
+          <ul className="more-list">
+            {DAY_15[locale].lines.map(l => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        </div>
+        <SetupHelp locale={locale} place="pricing" />
         <details className="compare-details">
           <summary>{c.pricing.compareTitle}</summary>
           <div className="compare-wrap">
@@ -217,28 +238,29 @@ export function Home({ locale }: { locale: Locale }) {
           </div>
           <p className="faq-more">
             {c.whatsapp.faq}{' '}
-            <WhatsApp label={c.whatsapp.label} ariaLabel={c.whatsapp.aria} locale={locale} />
+            <WhatsApp
+              label={c.whatsapp.label}
+              ariaLabel={c.whatsapp.aria}
+              locale={locale}
+              href={questionUrl(locale, 'faq')}
+            />
           </p>
         </div>
       </Section>
     ),
     start: () => (
       <Section id="start" title={c.start.title} className="closing">
-        <p className="lead">{c.start.lead}</p>
+        {c.start.lead && <p className="lead">{c.start.lead}</p>}
         <p className="actions">
           <SiteLink href={SIGNUP_URL} locale={locale} className="btn btn-primary btn-lg">
             {c.start.cta}
           </SiteLink>
-        </p>
-        <p className="close-wa">
-          {c.whatsapp.close}{' '}
-          <WhatsApp label={c.whatsapp.label} ariaLabel={c.whatsapp.aria} locale={locale} />
-        </p>
-        <ExploreLinks locale={locale} />
-        <p className="close-login">
-          <SiteLink href={LOGIN_URL} locale={locale}>
-            {c.start.login}
-          </SiteLink>
+          <WhatsApp
+            label={c.whatsapp.label}
+            ariaLabel={c.whatsapp.aria}
+            locale={locale}
+            href={setupHelpUrl(locale, '')}
+          />
         </p>
         {FIRST_MERCHANT && (
           <p className="merchant" data-testid="first-merchant">
@@ -258,10 +280,10 @@ export function Home({ locale }: { locale: Locale }) {
       <a href="#main" className="skip">
         {c.skip}
       </a>
-      <JsonLd data={jsonLd(locale)} />
-      <Header locale={locale} page="store" />
+      <JsonLd data={homeJsonLd(locale)} />
+      <Header locale={locale} page="" />
       <main id="main">
-        <section className="hero" aria-labelledby="hero-h">
+        <section className="hero ebda-hero-night ebda-tech band-dark" aria-labelledby="hero-h">
           <div className="wrap hero-inner">
             <div className="hero-copy">
               <h1 id="hero-h">{c.hero.h1}</h1>
@@ -271,6 +293,7 @@ export function Home({ locale }: { locale: Locale }) {
                   {c.hero.cta}
                 </SiteLink>
               </p>
+              <SetupHelp locale={locale} place="" />
               <dl className="facts">
                 {c.hero.facts.map(f => (
                   <div key={f.l}>
@@ -278,12 +301,28 @@ export function Home({ locale }: { locale: Locale }) {
                     <dd>{f.l}</dd>
                   </div>
                 ))}
+                <div>
+                  <dt>
+                    {c.hero.priceFact.from} {FROM_PRICE}
+                  </dt>
+                  <dd>{c.hero.priceFact.l}</dd>
+                </div>
               </dl>
+              <p className="hero-agent">
+                <SiteLink href={demoLookUrl('qamar', 'atelier', locale)} locale={locale}>
+                  {c.hero.demoLine}
+                </SiteLink>
+              </p>
             </div>
-            {/* Desktop only (CSS): the finished store in the same phone the story below builds, so the first screen shows the product (Ruling STORE-IPHONE-1). */}
-            <div className="hero-visual" aria-hidden="true">
+            {/* The finished store in the same phone the story below builds (Ruling STORE-IPHONE-1), lit by one brass light, with the product running around it:
+                an AI job, an order, another AI job, a parcel (Ruling HOME-MORE-TECH-1). CSS only, run once, then they rest. */}
+            <div className="ebda-hero-visual" aria-hidden="true">
               <Phone className="hero-phone">
-                <div className="story-screen">
+                {/* The ONE replaceable media slot of the hero: the phone screen, a fixed box (width 0.932 x the phone width, height 2.076 x the phone width, so
+                    298 x 665 CSS px at the 320px desktop phone; ratio 0.449), so swapping the content never shifts layout. A future silent loop would replace the
+                    <picture> here with this still as its poster: loaded only after idle + visible, never under reduced motion, data-saver or a slow
+                    connection, with a pause control. Today's still stays the largest paint and the complete experience. Safe areas: docs in the builder handoff. */}
+                <div className="story-screen" data-media-slot="hero-phone">
                   <picture className="hero-frame">
                     <source type="image/avif" srcSet={`/devices/${HERO_FRAME.name}.avif`} />
                     <img
@@ -291,22 +330,82 @@ export function Home({ locale }: { locale: Locale }) {
                       width={HERO_FRAME.w}
                       height={HERO_FRAME.h}
                       alt=""
-                      loading="lazy"
+                      loading="eager"
+                      fetchPriority="high"
                       decoding="async"
                     />
                   </picture>
                 </div>
               </Phone>
+              <ol className="ebda-events" aria-label={c.hero.eventsLabel}>
+                {c.hero.events.map((e, i) => (
+                  <Notice
+                    key={e.d}
+                    app={c.story.app}
+                    now={c.story.now}
+                    title={e.t}
+                    line={e.d}
+                    i={i}
+                    side={i % 2 === 0 ? 'l' : 'r'}
+                  />
+                ))}
+              </ol>
+            </div>
+            {/* right under the phone and outside the aria-hidden visual, so everyone gets it: the order notices are samples */}
+            <p className="adm-note hero-sample" data-sample-label="">
+              {c.hero.sampleNote}
+            </p>
+          </div>
+          {/* The payment and shipping strap (Ruling MKT-PROVIDER-STRIP-2, Ahmad 2026-12-07: "i need a strap so people can know"; it replaces MKT-NO-PROVIDER-STRIP-1).
+              Only providers a merchant can switch on today (apps/api payment-providers registry + carriers registry; cards and wallets need the merchant's own gateway
+              account, which the chip says). Official logos already in the repo (apps/admin provider-logos, SOURCES.md), two quiet rows, never auto-scrolling. */}
+          <div className="wrap ebda-strip" role="group" aria-label={c.hero.strip.label}>
+            <div className="ebda-strip-row">
+              <p className="strip-label">{c.hero.strip.pay}</p>
+              <ul className="ebda-strip-logos" role="list">
+                <li className="ebda-strip-chip">{c.hero.strip.cod}</li>
+                <li className="ebda-strip-chip">{c.hero.strip.cards}</li>
+                {PAY_LOGOS.map(([id, name]) => (
+                  <li key={id}>
+                    <img
+                      src={`/providers/${id}.webp`}
+                      alt={name}
+                      width={96}
+                      height={28}
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="ebda-strip-row">
+              <p className="strip-label">{c.hero.strip.ship}</p>
+              <ul className="ebda-strip-logos" role="list">
+                {SHIP_LOGOS.map(([id, name]) => (
+                  <li key={id}>
+                    <img
+                      src={`/providers/${id}.webp`}
+                      alt={name}
+                      width={96}
+                      height={28}
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
         </section>
         <ScrollFx />
+        <HeroHeaderTone />
         {SECTION_ORDER.map(id => (
           <Fragment key={id}>{renderers[id]()}</Fragment>
         ))}
       </main>
       <StickyCta label={c.hero.cta} locale={locale} />
-      <Footer locale={locale} page="store" />
+      <Footer locale={locale} page="" />
     </>
   );
 }

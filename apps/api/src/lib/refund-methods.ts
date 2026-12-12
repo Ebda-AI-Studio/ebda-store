@@ -44,3 +44,22 @@ export const RETURN_WALLET_SHARE_KEY_PREFIX = 'return-wallet-share:';
 export function amountOnlyRefundKey(providerRefundId: string): string {
   return `refund:${providerRefundId}`;
 }
+
+/** What `ReturnService.refundPreview` says one method gives back (piastres); null = the original payment cannot take it. */
+export function refundOfMethod(
+  p: {
+    recordedAmount: number;
+    walletBack?: number;
+    storeCreditToWallet?: number | null;
+    gateway?: { available?: boolean; amount?: number | null; walletShare?: number } | null;
+  },
+  method: string
+): { outside: number; wallet: number } | null {
+  if (isGatewayRefundMethod(method))
+    return p.gateway?.available && typeof p.gateway.amount === 'number'
+      ? { outside: p.gateway.amount, wallet: p.gateway.walletShare ?? 0 }
+      : null;
+  if (method === 'store_credit' && typeof p.storeCreditToWallet === 'number')
+    return { outside: 0, wallet: p.storeCreditToWallet };
+  return { outside: p.recordedAmount, wallet: p.walletBack ?? 0 };
+}

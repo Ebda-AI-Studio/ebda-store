@@ -3,11 +3,11 @@
 import { useT } from '@/i18n/useT';
 import { IMAGE_STANDARDS, IMAGE_UPLOAD_ACCEPT } from '@ebda/shared';
 import { ImageUpload } from '../../../../../components/ImageUpload';
-import type { StoreBranding } from './types';
+import type { StoreBranding, BrandingSetter } from './types';
 
 interface LogoUploaderProps {
   branding: StoreBranding;
-  onChange: (branding: StoreBranding) => void;
+  onChange: BrandingSetter;
   /** Tenant scope so uploads land under `stores/<storeId>/logos/...` in R2. */
   storeId: string;
 }
@@ -48,8 +48,8 @@ export function LogoUploader({ branding, onChange, storeId }: LogoUploaderProps)
         </label>
         <ImageUpload
           value={branding.logo}
-          onUpload={url => onChange({ ...branding, logo: url })}
-          onRemove={() => onChange({ ...branding, logo: '' })}
+          onUpload={url => onChange(prev => ({ ...prev, logo: url }))}
+          onRemove={() => onChange(prev => ({ ...prev, logo: '' }))}
           folder="logos"
           storeId={storeId}
           label={t('logoUpload')}
@@ -66,8 +66,8 @@ export function LogoUploader({ branding, onChange, storeId }: LogoUploaderProps)
         </label>
         <ImageUpload
           value={branding.logoAr}
-          onUpload={url => onChange({ ...branding, logoAr: url })}
-          onRemove={() => onChange({ ...branding, logoAr: '' })}
+          onUpload={url => onChange(prev => ({ ...prev, logoAr: url }))}
+          onRemove={() => onChange(prev => ({ ...prev, logoAr: '' }))}
           folder="logos"
           storeId={storeId}
           label={t('logoArUpload')}
@@ -79,8 +79,8 @@ export function LogoUploader({ branding, onChange, storeId }: LogoUploaderProps)
         <label className="block text-sm font-medium text-foreground mb-2">{t('favicon')}</label>
         <ImageUpload
           value={branding.favicon}
-          onUpload={url => onChange({ ...branding, favicon: url })}
-          onRemove={() => onChange({ ...branding, favicon: '' })}
+          onUpload={url => onChange(prev => ({ ...prev, favicon: url }))}
+          onRemove={() => onChange(prev => ({ ...prev, favicon: '' }))}
           folder="logos"
           storeId={storeId}
           label={t('faviconUpload')}

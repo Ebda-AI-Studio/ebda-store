@@ -7,6 +7,8 @@ vi.mock('next-intl', () => {
   return { useTranslations: () => t, useLocale: () => 'ar' };
 });
 
+import ar from '@/i18n/messages/ar.json';
+import en from '@/i18n/messages/en.json';
 import { AiPatchPane, type AiPatchProposal } from './AiPatchPane';
 
 afterEach(cleanup);
@@ -88,6 +90,30 @@ describe('AiPatchPane', () => {
     expect(onApply).toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('ai-patch-discard'));
     expect(onDiscard).toHaveBeenCalled();
+  });
+
+  it('offers four examples; pressing one writes it in the box and puts the cursor there', () => {
+    const onAsk = vi.fn();
+    render(
+      <AiPatchPane
+        busy={null}
+        proposal={null}
+        error={null}
+        onAsk={onAsk}
+        onApply={vi.fn()}
+        onDiscard={vi.fn()}
+      />
+    );
+    const box = screen.getByRole('textbox') as HTMLTextAreaElement;
+    for (const k of ['example1', 'example2', 'example3', 'example4'] as const) {
+      fireEvent.click(screen.getByText(k));
+      expect(box.value).toBe(k);
+      expect(document.activeElement).toBe(box);
+      // a real sentence in both languages, never the name of the text
+      expect(ar.builder.aiPatch[k]).toMatch(/[؀-ۿ]/);
+      expect(en.builder.aiPatch[k]).toMatch(/^[A-Z][a-z]+ /);
+    }
+    expect(onAsk).not.toHaveBeenCalled();
   });
 
   it('with no applicable change offers no Apply button', () => {

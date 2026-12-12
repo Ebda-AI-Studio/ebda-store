@@ -2,6 +2,7 @@ import { isFreeActiveProduct, PRICE_REQUIRED_MESSAGE } from '../lib/sellable-pri
 import { PARENT_SLUG_PREFIX, parentKeyFor } from './bulk-parent-key';
 import { prisma, Prisma, ProductStatus, SlugEntityType, withMoneyTx } from '@ebda/database';
 import { storeDb, storeMoney, storeWriter } from '../lib/repo-factory';
+import { heldByImportCurrency } from '../lib/import-currency-hold';
 import logger from '../lib/logger';
 import {
   AI_AUTOFILL_FIELD_NAMES,
@@ -1902,6 +1903,14 @@ export class BulkService {
       for (const r of free) refused.push(`${r.name}: ${PRICE_REQUIRED_MESSAGE.messageEn}`);
       const freeIds = new Set(free.map(r => r.id));
       allowedIds = productIds.filter(id => !freeIds.has(id));
+      // A draft of an import whose prices are not confirmed yet cannot go live (the store database refuses it). Only THAT product
+      // is refused here; the rest of the selection goes through.
+      const heldIds = await heldByImportCurrency(storeId, allowedIds);
+      if (heldIds.size > 0) {
+        for (const r of rows.filter(r => heldIds.has(r.id)))
+          refused.push(`${r.name}: its prices came from an import and are not confirmed yet`);
+        allowedIds = allowedIds.filter(id => !heldIds.has(id));
+      }
       if (allowedIds.length === 0) {
         return { updated: 0, failed: productIds.length, errors: refused };
       }

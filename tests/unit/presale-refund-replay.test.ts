@@ -133,6 +133,21 @@ describe('sale posting replays pre-sale refund journals', () => {
     expect(ledger.has('o1:partial:refund:re_1')).toBe(true);
   });
 
+  it('an amount refund is replayed under the live job key (the event holds the bare provider id), never twice', async () => {
+    events.o1 = [ev('partial_refund_recorded', 2000, { refundKey: 're_7', amount: 4000 })];
+    await postOrderPaymentJournal({ orderId: 'o1' });
+    expect(journalAmountOnlyRefund).toHaveBeenCalledWith(
+      expect.objectContaining({ refundKey: 'refund:re_7', amount: 4000 })
+    );
+    expect(ledger.has('o1:partial:re_7')).toBe(false);
+    // an order an earlier replay booked under the bare id is left alone
+    journalAmountOnlyRefund.mockClear();
+    ledger.delete('o1:partial:refund:re_7');
+    ledger.set('o1:partial:re_7', 3000);
+    await postOrderPaymentJournal({ orderId: 'o1' });
+    expect(journalAmountOnlyRefund).not.toHaveBeenCalled();
+  });
+
   it('no replay when the sale itself was declined (accounting off / not paid)', async () => {
     saleDeclines = 'accounting_disabled';
     events.o1 = [ev('partial_refund_recorded', 2000, { refundKey: 'refund:re_1', amount: 4000 })];
