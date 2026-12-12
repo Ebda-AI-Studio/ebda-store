@@ -50,6 +50,7 @@ export async function finishStoreDeletion(
  *   2. the platform D1 rows of the store (memberships, API keys, invitee addresses, card reference)
  *   3. the platform payer fields (InstaPay receipts, manual-payment claims), anonymised not deleted
  *   4. the store's product vectors in Vectorize (embeddings of product text; cost + stale data)
+ *   5. the store's VAT-registration change records (platform `system_settings` rows + the private evidence object)
  * Idempotent, so a retry or a second delete call converges.
  */
 export async function anonymiseDeletedStore(
@@ -63,6 +64,14 @@ export async function anonymiseDeletedStore(
     erasePayments?: (storeId: string, requestId: string) => Promise<unknown>;
     /** The store's product vectors in Vectorize (P2-7): idempotent, throws on failure so the retry + P1 alert apply. */
     purgeVectors?: (storeId: string) => Promise<unknown>;
+    /** The store's VAT-registration change records (a pending request, its private evidence object, the decision notice): platform rows with a legal name and a registration number. */
+    purgeTaxChange?: (storeId: string) => Promise<unknown>;
+    /** The store's R2 media (`stores/<id>/`), through the erasure job's own media surface: throws while any object remains. */
+    purgeMedia?: (storeId: string, requestId: string) => Promise<{ remaining: number }>;
+    /** The store's customer-intelligence objects in `CI_BUCKET` (outcomes per order, the aggregate prefix), through the erasure job's own CI surface. */
+    purgeCi?: (storeId: string, requestId: string) => Promise<{ remaining: number }>;
+    /** Evicts the store's cached lookups (slug, domain, public storefront caches). Best effort: never fails the run. */
+    evictCaches?: (storeId: string) => Promise<void>;
     alert?: (title: string, body: string) => Promise<unknown> | unknown;
     requestId?: string;
   }
@@ -104,10 +113,48 @@ export async function anonymiseDeletedStore(
     const purgeVectors = deps.purgeVectors;
     await step('vectorize', async () => void (await purgeVectors(storeId)));
   }
-  if (failed.length)
+  if (deps.purgeTaxChange) {
+    const purgeTaxChange = deps.purgeTaxChange;
+    await step('tax-change-records', async () => void (await purgeTaxChange(storeId)));
+  }
+  if (deps.purgeMedia) {
+    const purgeMedia = deps.purgeMedia;
+    await step('media', async () => {
+      const r = await purgeMedia(storeId, requestId);
+      if (r.remaining > 0) throw new Error(`${r.remaining} media object(s) remain`);
+    });
+  }
+  if (deps.purgeCi) {
+    const purgeCi = deps.purgeCi;
+    await step('customer-intelligence', async () => {
+      const r = await purgeCi(storeId, requestId);
+      if (r.remaining > 0) throw new Error(`${r.remaining} CI object(s) remain`);
+    });
+  }
+  // The cached lookups of the store (by slug and by domain, the public storefront caches): idempotent, and it never fails the run, so it
+  // is safe to repeat on a RESUMED run (the process that committed the delete may have died before it got here).
+  if (deps.evictCaches) {
+    const evictCaches = deps.evictCaches;
+    await evictCaches(storeId).catch(() => undefined);
+  }
+  if (failed.length) {
     await alert(
       'Deleted store still holds personal data',
-      `store ${storeId}: anonymisation did not finish for: ${failed.join(', ')}. Re-run the delete (idempotent) or anonymise by hand.`
+      `store ${storeId}: anonymisation did not finish for: ${failed.join(', ')}. The deletion job resumes it (idempotent): re-run the store-deletion job for request ${requestId} (the owner deletion keeps a durable "erasure pending" marker), or anonymise by hand.`
     );
+    // The caller must NOT report the store as deleted while personal data remains: throw, so the job fails and retries.
+    throw new StoreErasureIncompleteError(storeId, failed);
+  }
   return { failed };
+}
+
+/** Thrown by `anonymiseDeletedStore` when a step could not finish: the deletion is committed but the erasure is not complete. */
+class StoreErasureIncompleteError extends Error {
+  constructor(
+    readonly storeId: string,
+    readonly failed: string[]
+  ) {
+    super(`store ${storeId}: erasure incomplete (${failed.join(', ')})`);
+    this.name = 'StoreErasureIncompleteError';
+  }
 }

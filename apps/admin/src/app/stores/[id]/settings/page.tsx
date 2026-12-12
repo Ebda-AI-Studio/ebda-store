@@ -14,6 +14,7 @@ import { apiGet, apiPatch } from '../../../../lib/api';
 import { SubscriptionPlanRow } from '../../../../components/billing/SubscriptionPlanRow';
 import { SettingsSearch } from '../../../../components/SettingsSearch';
 import { SETTINGS_GROUPS } from '../../../../lib/settings-groups';
+import { OwnerStoreLifecycle } from './_components/OwnerStoreLifecycle';
 import { useAttention } from '../../../../hooks/useAttention';
 import { AttentionBadge } from '../../../../components/attention/AttentionBadge';
 import { NeedsAttentionList } from '../../../../components/attention/NeedsAttentionList';
@@ -698,6 +699,8 @@ export default function StoreSettingsPage() {
           </Button>
         </div>
       </Modal>
+      {/* A11: owner-only data export + store deletion (the section hides itself for anyone who is not the owner) */}
+      <OwnerStoreLifecycle storeId={storeId} />
     </AdminLayout>
   );
 }

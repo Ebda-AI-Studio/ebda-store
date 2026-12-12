@@ -99,6 +99,12 @@ export type JsonKeyPatch = {
   set?: Record<string, unknown>;
   remove?: string[];
   /**
+   * PRECONDITION, checked inside the same synchronous DO transaction as the write: for each top-level key, every listed sub-field
+   * must equal the stored value (`{ deletionRequest: { id, state } }`). A mismatch throws `PATCH_PRECONDITION_FAILED` and writes
+   * nothing: a real compare-and-set (the DO is single threaded, so no other write can land between the check and the patch).
+   */
+  expect?: Record<string, Record<string, unknown>>;
+  /**
    * One level deeper: for each top-level key, merge these keys INTO the object stored there (a `null` value deletes that
    * nested key), inside the same synchronous transaction. `settings.contact` uses it, so a save of addressUrl never
    * overwrites a contact key another writer set meanwhile (#739 review). Applied after `set` / `remove`.
@@ -137,6 +143,14 @@ export function patchStoreSettings(
       for (const n of jsonNames) {
         const patch = (input.json as Record<string, JsonKeyPatch>)[n];
         const cur = rec.record[n];
+        for (const [key, want] of Object.entries(patch.expect ?? {})) {
+          const have = (cur as Record<string, Record<string, unknown> | undefined> | null)?.[key];
+          for (const [field, value] of Object.entries(want))
+            if (have?.[field] !== value)
+              throw Object.assign(new Error(`Store.${n}.${key}.${field} changed`), {
+                code: 'PATCH_PRECONDITION_FAILED',
+              });
+        }
         const next: Record<string, unknown> = {
           ...(cur && typeof cur === 'object' && !Array.isArray(cur)
             ? (cur as Record<string, unknown>)

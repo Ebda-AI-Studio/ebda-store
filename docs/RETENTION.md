@@ -207,6 +207,8 @@ small indexed DELETE per store (`store_id, date`), so it adds no meaningful load
 - **Per-store retention overrides**: some merchants may want shorter
   retention for compliance with stricter regional regs. Today every
   store inherits the platform defaults above.
+- **Fiscal records in the private bucket are KEPT after a store deletion** (Ruling FISCAL-ARCHIVE-1): the archive written before the delete (`fiscal-archive/v1/` in the private backups bucket: the signed fiscal documents and the e-invoice (ETA) receipts, with their manifest) is never touched by the erasure and stays for the tax-record retention period (Law 206/2020 Art. 37, Law 17/1999 Art. 26). So do the closed StoreDO's fiscal / VAT / payment / ETA rows. InstaPay receipt screenshots are NOT fiscal records and follow their own rule above (deleted when the receipt is approved; 30 days after a rejection).
+- **After an owner deletes a store** (Ruling STORE-LIFECYCLE-1): the store's R2 media is deleted when the deletion runs; its database backups are purged automatically within **93 days** of the deletion (the longest tier below); the `media/` backup copy of R2 has no expiry and is removed by hand on request. The owner is told exactly this before and after (Settings, help article `delete-your-store`, ar + en).
 - **Backup retention** (corrected 2026-11-10; Postgres/Neon is gone since 2026-11-05): **D1 Time Travel and StoreDO
   point-in-time recovery (30 days each)** for recent damage, plus the nightly age-encrypted R2 dumps
   (`ebda-db-backups/cf/` daily 7 days, weekly 28 days, monthly **93 days**; D1 `ebda-platform`, D1 `ebda-identity`, every
