@@ -12,9 +12,9 @@ Rule (`provider-activation.service.ts`, `claimActivation`). The FIRST write afte
 refused a merchant the re-enable main has always shipped: editing a carrier's key or switching its mode disables it
 (`disabledUntilRetested`), and the merchant then turns it back on. The two shapes are identical - an activated row with a ledger
 row and the provider currently OFF - so the refusal could not tell a re-enable from a lost race. It is dropped: a recorded
-activation no longer makes the request final, and the duplicate protection is carried by (i) the caller's "is it ON now" check,
-which still answers 409 ALREADY_ACTIVE for a provider that is on, and (ii) the ledger's unique key, so the second confirm enables
-idempotently and appends nothing. The lost-race guarantee narrows to "one ledger row and one provider state": the loser of a race
+activation is not a live claim at all (the 15-minute in-flight rule applies only to a row WITHOUT its ledger row), and the duplicate
+protection is carried by (i) the caller's "is it ON now" check, which still answers 409 ALREADY_ACTIVE for a provider that is on, and
+(ii) the ledger's unique key, so a second confirm enables idempotently and appends nothing. The lost-race guarantee narrows to "one ledger row and one provider state": the loser of a race
 may now also succeed, which is exactly what main did before this branch. Test pins moved with it:
 `apps/api/workers-test/provider-activation-d1.test.ts` (CLAIM LOSER) and the same-token replay case in
 `tests/unit/self-service-provider-activation.test.ts`.
