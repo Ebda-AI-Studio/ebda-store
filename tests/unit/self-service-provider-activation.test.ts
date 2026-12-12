@@ -462,13 +462,15 @@ describe('step 2: confirm', () => {
     expect(m.state.row!.isEnabled).toBe(false);
   });
 
-  it('the same token replayed while its activation stands (claimed and recorded) is 409 ALREADY_ACTIVE and changes nothing', async () => {
+  // WHAT THIS USED TO PIN: 409 ALREADY_ACTIVE. It moved with PROVIDERS-ACTIVATION-3's amendment (2026-12-12) - a recorded
+  // activation is not final, since the same shape is a merchant re-enabling a provider an edit or a mode switch turned off.
+  // The replay is idempotent instead: the provider stays on and the ledger gains nothing.
+  it('the same token replayed while its activation stands is idempotent: 200, still on, no second ledger row', async () => {
     const token = (await preview()).body.data.confirmToken;
     expect((await confirm(token, 'attempt-cccccccc')).status).toBe(200);
     const ledgerBefore = m.state.ledger.length;
     const replay = await confirm(token, 'attempt-dddddddd');
-    expect(replay.status).toBe(409);
-    expect(replay.body.error.code).toBe('ALREADY_ACTIVE');
+    expect(replay.status).toBe(200);
     expect(m.state.ledger).toHaveLength(ledgerBefore);
     expect(m.state.row!.isEnabled).toBe(true);
   });

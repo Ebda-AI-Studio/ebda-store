@@ -614,16 +614,10 @@ async function claimActivation(
   return withStore(storeId, async () => {
     const open = await findOpenRequest(storeId, provider);
     if (open?.status === 'activated') {
-      const recorded = await readLedger(
-        {
-          provider,
-          sourceStoreId: storeId,
-          ref: open.id,
-          op: { in: [`${ACTIVATION_LEDGER_PREFIX}activated_self`] },
-        },
-        1
-      );
-      if (recorded.length > 0) throw already();
+      // A RECORDED activation is NOT final (PROVIDERS-ACTIVATION-3, amended): a merchant who edits the key or switches the mode
+      // gets the provider switched off and then turns it back on, which is shipped behaviour and reuses this row. The duplicate
+      // guard is the caller's "is it ON now" check, and the ledger's unique key (provider, store, ref) keeps the row single, so a
+      // second confirm enables idempotently and appends nothing.
       // HEALING IS KEYED BY IDENTITY, not by a clock: the claim row records the confirm token that claimed it. A retry carrying that
       // SAME token (the merchant resending the attempt whose process died) finishes the half-done activation at once; ANY OTHER
       // claimant is refused 409 while the claim is young, because it may be a winner still mid-flight (claim, enable, ledger). Only

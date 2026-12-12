@@ -337,7 +337,11 @@ describe.skipIf(e.E2E_DB === '1')('provider activation on workerd + D1', () => {
         .all<{ id: string }>()
     ).results.map(r => r.id);
 
-  it('CLAIM LOSER: another confirm already won the claim and recorded it, so this one is 409 ALREADY_ACTIVE and switches nothing on or off', async () => {
+  // WHAT THIS USED TO PIN: 409 ALREADY_ACTIVE. It moved with PROVIDERS-ACTIVATION-3's amendment (2026-12-12): a recorded
+  // activation is not final, because the same shape is what a merchant sees after editing a key or switching a mode disables
+  // the provider - and main ships that re-enable. The row is reused, the enable is idempotent, and the ledger's unique key
+  // still writes exactly one row, which is the guarantee that matters here.
+  it('CLAIM LOSER: another confirm already won the claim and recorded it, so this one reuses the row, enables idempotently and appends no second ledger row', async () => {
     await reset();
     const token = await readyToken(); // valid, taken before the other confirm won
     await seedActivated('pact-won-req');
@@ -348,9 +352,9 @@ describe.skipIf(e.E2E_DB === '1')('provider activation on workerd + D1', () => {
       .run();
     const before = await ledger(m.storeId, 'activated_self');
     const r = await confirm(token);
-    expect(r.status, r.text).toBe(409);
-    expect(r.json.error.code).toBe('ALREADY_ACTIVE');
-    expect(await isEnabled(m.storeId)).toBe(false); // the loser never enables, and never switches the winner's activation off
+    expect(r.status, r.text).toBe(200);
+    expect(await isEnabled(m.storeId)).toBe(true);
+    // the winner's row already exists and the unique key makes this append a no-op: still exactly one row
     expect(await ledger(m.storeId, 'activated_self')).toBe(before);
     expect(await activatedRows()).toEqual(['pact-won-req']);
   });
