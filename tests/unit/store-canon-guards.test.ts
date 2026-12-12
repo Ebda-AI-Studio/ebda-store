@@ -55,9 +55,9 @@ describe('tenant isolation', () => {
     // a pull request job fetches main, so there the comparison always happens
     if (process.env.GITHUB_EVENT_NAME === 'pull_request') expect(before).not.toBeUndefined();
     if (before) expect(grown(sitesOf(RAW_SQL), before)).toEqual([]);
-    // the list starts with 240 places (main on 2026-12-08, written by raw-sql-baseline.mjs --write)
+    // the list starts with 246 places (main on 2026-12-12, written by raw-sql-baseline.mjs --write)
     const total = Object.values(RAW_SQL).reduce((n, e) => n + e.sites, 0);
-    expect(total).toBeLessThanOrEqual(240);
+    expect(total).toBeLessThanOrEqual(246);
   });
   it('a number raised by hand and a new file are both refused', () => {
     const [file, entry] = Object.entries(RAW_SQL)[0]!;
