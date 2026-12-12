@@ -13,6 +13,7 @@ import { cfBindings } from '../../cf/bindings';
 import { assertAiQuota } from '../ai-quota';
 import { recordUsage } from '../../services/ai.service';
 import { unwrapWorkersAiAnswer } from './instapay-receipt-reader';
+import { cachedVisionAnswer } from './vision-read-cache';
 import logger from '../logger';
 
 // Short on purpose: this runs inside the merchant's request (tenant transaction), so it must stay well under its 30 s.
@@ -55,6 +56,12 @@ const loose = z
   })
   .strip();
 
+/** The model id a read would use: the binding var, then the env var, then the default. */
+function taxModelId(): string {
+  const override = cfBindings()?.TAX_DOCUMENT_AI_MODEL ?? process.env.TAX_DOCUMENT_AI_MODEL;
+  return (typeof override === 'string' ? override.trim() : '') || MODEL_DEFAULT;
+}
+
 async function defaultCall({
   storeId,
   imageBase64,
@@ -71,40 +78,46 @@ async function defaultCall({
     throw Object.assign(new Error('Workers AI binding is not available'), {
       code: 'AI_UNAVAILABLE',
     });
-  await assertAiQuota({ storeId });
-  const override = cfBindings()?.TAX_DOCUMENT_AI_MODEL ?? process.env.TAX_DOCUMENT_AI_MODEL;
-  const model = (typeof override === 'string' ? override.trim() : '') || MODEL_DEFAULT;
-  const out = await ai.run(
-    model,
-    {
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: PROMPT },
-            { type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBase64}` } },
-          ],
-        },
-      ],
-      guided_json: JSON_SCHEMA,
-      max_tokens: 300,
-      temperature: 0,
-    },
-    { signal }
-  );
-  const usage = (out as { usage?: { prompt_tokens?: number; completion_tokens?: number } } | null)
-    ?.usage;
-  await recordUsage(
-    storeId,
-    'tax-document',
-    usage?.prompt_tokens ?? 0,
-    usage?.completion_tokens ?? 0,
-    false,
-    {
+  const model = taxModelId();
+  // The same document, model and prompt cost ONE call (vision-read-cache): a merchant who re-submits the same image, or a
+  // retried request, reads the cached answer and spends nothing, so the quota charge and the usage row are skipped with it.
+  return cachedVisionAnswer({ storeId, model, prompt: PROMPT, imageBase64 }, async () => {
+    await assertAiQuota({ storeId });
+    const out = await ai.run(
       model,
-    }
-  ).catch(() => undefined);
-  return unwrapWorkersAiAnswer(out);
+      {
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: PROMPT },
+              {
+                type: 'image_url',
+                image_url: { url: `data:${mimeType};base64,${imageBase64}` },
+              },
+            ],
+          },
+        ],
+        guided_json: JSON_SCHEMA,
+        max_tokens: 300,
+        temperature: 0,
+      },
+      { signal }
+    );
+    const usage = (out as { usage?: { prompt_tokens?: number; completion_tokens?: number } } | null)
+      ?.usage;
+    await recordUsage(
+      storeId,
+      'tax-document',
+      usage?.prompt_tokens ?? 0,
+      usage?.completion_tokens ?? 0,
+      false,
+      {
+        model,
+      }
+    ).catch(() => undefined);
+    return unwrapWorkersAiAnswer(out);
+  });
 }
 
 const clean = (v: unknown, max: number): string | null => {

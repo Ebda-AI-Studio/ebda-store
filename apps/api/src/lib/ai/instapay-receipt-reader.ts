@@ -27,6 +27,7 @@ import {
 import { cfBindings } from '../../cf/bindings';
 import { assertAiQuota } from '../ai-quota';
 import { recordUsage } from '../../services/ai.service';
+import { cachedVisionAnswer } from './vision-read-cache';
 
 export const INSTAPAY_RECEIPT_AI_TIMEOUT_MS = 25_000;
 /** A vision-capable Workers AI model with JSON output; override per deployment with INSTAPAY_RECEIPT_AI_MODEL. */
@@ -324,6 +325,12 @@ export function unwrapWorkersAiAnswer(out: unknown): unknown {
   return pick(out);
 }
 
+/** The model id a read would use: the binding var, then the env var, then the default. */
+function receiptModelId(): string {
+  const override = cfBindings()?.INSTAPAY_RECEIPT_AI_MODEL ?? process.env.INSTAPAY_RECEIPT_AI_MODEL;
+  return (typeof override === 'string' ? override.trim() : '') || INSTAPAY_RECEIPT_AI_MODEL_DEFAULT;
+}
+
 const defaultCall: ReceiptModelCall = async ({
   storeId,
   imageBase64,
@@ -338,47 +345,53 @@ const defaultCall: ReceiptModelCall = async ({
       code: 'AI_UNAVAILABLE',
     });
   }
-  await assertAiQuota({ storeId });
-  const override = cfBindings()?.INSTAPAY_RECEIPT_AI_MODEL ?? process.env.INSTAPAY_RECEIPT_AI_MODEL;
-  const model =
-    (typeof override === 'string' ? override.trim() : '') || INSTAPAY_RECEIPT_AI_MODEL_DEFAULT;
-  const out = await ai.run(
-    model,
-    {
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: buildReceiptPrompt(expectedReceivers) },
-            { type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBase64}` } },
-          ],
-        },
-      ],
-      // Workers AI's name for a JSON schema on this model family (workers-types: `guided_json`)
-      guided_json: receiptJsonSchema(
-        expectedReceivers.some(r => normalizeInstapayReceiver(r) !== null)
-      ),
-      // room for the four printed copies: an answer cut off in the middle is no JSON, and the payer types it all
-      max_tokens: 500,
-      temperature: 0,
-    },
-    { signal }
-  );
-  // Count the read against the store / platform AI caps (assertAiQuota above counts these rows). Workers AI reports
-  // token usage on most models; when it does not, the call still counts as one use.
-  const usage = (out as { usage?: { prompt_tokens?: number; completion_tokens?: number } } | null)
-    ?.usage;
-  await recordUsage(
-    storeId,
-    'instapay-receipt',
-    usage?.prompt_tokens ?? 0,
-    usage?.completion_tokens ?? 0,
-    false,
-    {
+  const model = receiptModelId();
+  const prompt = buildReceiptPrompt(expectedReceivers);
+  // The same image, model and prompt cost ONE call (vision-read-cache): a re-upload of the same screenshot, or a caller
+  // that retries, reads the cached answer and spends nothing, so the quota charge and the usage row are skipped with it.
+  return cachedVisionAnswer({ storeId, model, prompt, imageBase64 }, async () => {
+    await assertAiQuota({ storeId });
+    const out = await ai.run(
       model,
-    }
-  ).catch(() => undefined);
-  return unwrapWorkersAiAnswer(out);
+      {
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              {
+                type: 'image_url',
+                image_url: { url: `data:${mimeType};base64,${imageBase64}` },
+              },
+            ],
+          },
+        ],
+        // Workers AI's name for a JSON schema on this model family (workers-types: `guided_json`)
+        guided_json: receiptJsonSchema(
+          expectedReceivers.some(r => normalizeInstapayReceiver(r) !== null)
+        ),
+        // room for the four printed copies: an answer cut off in the middle is no JSON, and the payer types it all
+        max_tokens: 500,
+        temperature: 0,
+      },
+      { signal }
+    );
+    // Count the read against the store / platform AI caps (assertAiQuota above counts these rows). Workers AI reports
+    // token usage on most models; when it does not, the call still counts as one use.
+    const usage = (out as { usage?: { prompt_tokens?: number; completion_tokens?: number } } | null)
+      ?.usage;
+    await recordUsage(
+      storeId,
+      'instapay-receipt',
+      usage?.prompt_tokens ?? 0,
+      usage?.completion_tokens ?? 0,
+      false,
+      {
+        model,
+      }
+    ).catch(() => undefined);
+    return unwrapWorkersAiAnswer(out);
+  });
 };
 
 let modelCall: ReceiptModelCall = defaultCall;
