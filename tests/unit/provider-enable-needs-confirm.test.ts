@@ -308,6 +308,8 @@ describe('a super-admin enable leaves its activation ledger row (the #782 overri
   beforeEach(() => {
     currentUser.role = 'super_admin';
     mockPrisma.paymentConfig.findFirst.mockResolvedValue(row('kashier', false));
+    // the block check reads the ledger; a case above leaves that read rejecting (503), so start from "nothing blocked"
+    mockPrisma.providerVerificationEvent.findMany.mockReset().mockResolvedValue([]);
   });
 
   it('the toggle leaves an activation.activated_admin ledger row', async () => {
