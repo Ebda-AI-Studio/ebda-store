@@ -5,6 +5,7 @@ import { Input, Modal, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { apiDelete, apiFetch, apiGet, apiPost } from '@/lib/api';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 
 /**
  * Owner self-service store lifecycle (gap A11): export every table, delete the store (typed slug + single-use token +
@@ -53,6 +54,10 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
+
+  // The typed store address is the only thing a merchant can lose here: the dialog closes on a link click, Back or a
+  // sign-out, and the typed slug is not saved anywhere until the deletion is requested.
+  const { markClean } = useInlineFormGuard(open, { typed }, request?.id ?? null);
 
   const base = `/api/v1/stores/${storeId}`;
 
@@ -119,9 +124,10 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
       t('scheduledToast'),
       t('scheduledToastBody', { date: (data?.executeAfter ?? '').slice(0, 10) })
     );
+    markClean(); // the typed address is spent: the dialog closes without a prompt
     setOpen(false);
     await loadStatus();
-  }, [preview, base, typed, t, toastSuccess, openDialog, loadStatus]);
+  }, [preview, base, typed, t, toastSuccess, openDialog, loadStatus, markClean]);
 
   const cancel = useCallback(async () => {
     setBusy(true);
