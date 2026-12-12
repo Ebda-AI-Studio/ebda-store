@@ -62,7 +62,7 @@ import { LoyaltyService } from '@api/services/loyalty.service';
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.storeFindUnique.mockResolvedValue({ loyaltySettings: {} });
+  h.storeFindUnique.mockResolvedValue({ loyaltySettings: {}, loyaltyEnabled: true });
   h.isFeatureEnabled.mockResolvedValue(true);
   h.lpFindUnique.mockResolvedValue({
     id: 'lp1',
@@ -87,6 +87,16 @@ describe('earnPointsFromPurchase idempotency', () => {
     const r = await LoyaltyService.earnPointsFromPurchase('s1', 'c1', 'o1', 5000);
     expect(h.transaction).toHaveBeenCalledTimes(1);
     expect(r.pointsEarned).toBeGreaterThan(0);
+  });
+
+  it('earns nothing while the shop has its programme switched off', async () => {
+    h.storeFindUnique.mockResolvedValue({ loyaltySettings: {}, loyaltyEnabled: false });
+    h.ltFindFirst.mockResolvedValue(null);
+    expect(await LoyaltyService.earnPointsFromPurchase('s1', 'c1', 'o1', 5000)).toEqual({
+      pointsEarned: 0,
+      newBalance: 0,
+    });
+    expect(h.transaction).not.toHaveBeenCalled();
   });
 
   it('no-ops (no throw, no double-award) when the transaction hits P2002 on the concurrent-race window', async () => {

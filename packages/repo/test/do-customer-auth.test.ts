@@ -46,12 +46,23 @@ describe('register / verify', () => {
     expect(A.counts(db)._cauth_users).toBe(1);
     expect(A.counts(db)._cauth_tokens).toBe(1);
   });
-  it('verification token is single use and expiring', () => {
+  it('verification token redeems once, is idempotent for its verified account, and expires', () => {
     const db = fx();
     reg(db);
     const r = A.verifyEmail(db, { tokenHash: 'v1' }, T0 + 5);
     expect(r.ok && r.data.already).toBe(false);
+    // presented again (link opened twice): "already verified", never TOKEN_INVALID for a verified account
     expect(A.verifyEmail(db, { tokenHash: 'v1' }, T0 + 6)).toMatchObject({
+      ok: true,
+      data: { already: true },
+    });
+    // a redeemed token whose account is no longer verified is dead
+    db.run(`UPDATE _cauth_users SET email_verified = 0 WHERE id = 'u1'`, []);
+    expect(A.verifyEmail(db, { tokenHash: 'v1' }, T0 + 7)).toMatchObject({
+      ok: false,
+      code: 'TOKEN_INVALID',
+    });
+    expect(A.verifyEmail(db, { tokenHash: 'nope' }, T0 + 7)).toMatchObject({
       ok: false,
       code: 'TOKEN_INVALID',
     });

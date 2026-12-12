@@ -1,5 +1,6 @@
 import { cookies, headers } from 'next/headers';
 import { LOCALE_PATH_HEADER } from '../locale-paths';
+import { LANG_COOKIE, LEGACY_LANG_COOKIE, asLang, readEitherCookie } from '../cookie-names';
 
 import { resolveDefaultLanguage } from '@ebda/shared';
 /**
@@ -13,7 +14,7 @@ export type StorefrontLocale = 'en' | 'ar';
 /**
  * Resolve the storefront locale for a server-rendered request the SAME way
  * `app/layout.tsx`'s `RootLayout` resolves `<html lang>` (see its
- * `resolvedLanguage` computation): the `force-language` cookie wins when
+ * `resolvedLanguage` computation): the `ebda-language` cookie (or the old `force-language`) wins when
  * set to a known value, otherwise the store's own default language, else
  * `'en'`.
  *
@@ -41,8 +42,10 @@ export async function resolveStorefrontLocale(
   const urlLang = (await headers()).get(LOCALE_PATH_HEADER);
   if (urlLang === 'ar' || urlLang === 'en') return urlLang;
   const cookieStore = await cookies();
-  const cookieLang = cookieStore.get('force-language')?.value;
-  if (cookieLang === 'ar' || cookieLang === 'en') return cookieLang;
+  const cookieLang = asLang(
+    readEitherCookie(n => cookieStore.get(n), LANG_COOKIE, LEGACY_LANG_COOKIE)
+  );
+  if (cookieLang) return cookieLang;
   return resolveDefaultLanguage(storeDefaultLanguage);
 }
 

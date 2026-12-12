@@ -71,8 +71,8 @@
       "kind": "pg-branch",
       "reason": "NZ-FEAT-1: importBankStatement / runAutoMatch / applyManualMatch / getReconciliationSummary / getReconciliationDifference each return early on a DO store (storeRepo / storeMoney) to a storeDb path; these withStore reads are the Postgres store's own rows.",
       "models": {
-        "bankStatement": 1,
-        "bankTransaction": 9
+        "bankStatement": 2,
+        "bankTransaction": 10
       }
     },
     "apps/api/src/services/accounting/expense.service.ts": {
@@ -215,6 +215,14 @@
       "reason": "update(): the `tx` body is the Postgres transaction path; a DO store takes updateOnDo (CF-WRITES-2).",
       "models": {
         "productCategory": 1
+      }
+    },
+    "apps/api/src/services/push.service.ts": {
+      "kind": "pg-branch",
+      "guardFile": "apps/api/src/lib/analytics-backend.ts",
+      "reason": "NZ-AN-1: recent broadcasts list. The Postgres read is the `() => withStore(...)` fallback of analyticsRead, taken only until the controller's analytics copy writes the D1 marker (lib/analytics-backend.ts routes a Durable Object store to its DO after it).",
+      "models": {
+        "notificationLog": 1
       }
     },
     "apps/api/src/services/shipping-carrier.service.ts": {

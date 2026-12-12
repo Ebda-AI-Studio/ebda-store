@@ -61,8 +61,11 @@ describe('purchase pixel once-per-order guard (#1346)', () => {
   beforeEach(() => {
     store.clear();
     Object.defineProperty(window, 'localStorage', { value: fakeStorage, configurable: true });
+    // The marker is written only while marketing consent is Accept (Ruling CONSENT-AFFILIATE-1).
+    document.cookie = `force-cookie-consent=${encodeURIComponent(JSON.stringify({ marketing: true, v: 1 }))}; path=/`;
   });
   afterEach(() => {
+    document.cookie = 'force-cookie-consent=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
     for (const g of PIXEL_GLOBALS) delete (window as unknown as Record<string, unknown>)[g];
   });
 
@@ -89,6 +92,15 @@ describe('purchase pixel once-per-order guard (#1346)', () => {
     expect(store.has('force:purchase-pixel-fired:o1')).toBe(true);
     expect(await successPageLoad('o1')).toBe(false);
     expect(gtag.mock.calls.filter(c => c[1] === 'purchase')).toHaveLength(1);
+  });
+
+  it('Reject on the cookie: the pixel result is still guarded in memory, but nothing is written to the device', async () => {
+    document.cookie = `force-cookie-consent=${encodeURIComponent(JSON.stringify({ marketing: false, v: 1 }))}; path=/`;
+    (window as PixelWindow).fbq = vi.fn();
+    const { firePurchasePixelOnce, trackPurchase } = await load();
+    expect(firePurchasePixelOnce('o9', () => trackPurchase(purchase('o9')))).toBe(true);
+    expect(firePurchasePixelOnce('o9', () => trackPurchase(purchase('o9')))).toBe(false);
+    expect(store.size).toBe(0);
   });
 
   it('same page, called twice: fires once (in-memory dedup)', async () => {

@@ -185,6 +185,13 @@ try {
       'payment-methods'
     );
   });
+  await step('choose free delivery', async () => {
+    must(
+      await call('PUT', `/onboarding/stores/${storeId}/delivery`, { jwt, body: { mode: 'free' } }),
+      200,
+      'delivery'
+    );
+  });
   await step('go live', async () => {
     const r = must(
       await call('POST', `/onboarding/stores/${storeId}/go-live`, { jwt }),

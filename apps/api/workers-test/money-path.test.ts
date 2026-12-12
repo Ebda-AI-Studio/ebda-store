@@ -19,7 +19,7 @@ import { env } from 'cloudflare:workers';
 import { applyD1Migrations } from 'cloudflare:test';
 import { createCipheriv, createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
-import { accessToken, authState } from './helpers';
+import { accessToken, authState, identityAccessToken } from './helpers';
 
 type DoAnswer = { ok: true; json: string } | { ok: false; code: string; message?: string };
 const e = env as unknown as {
@@ -53,7 +53,6 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
-  'customer_auth_cutover.__all',
 ];
 // The store's TEST credentials (sandbox mode), the secrets the signatures below are computed with.
 const PAYMOB_HMAC = 'paymob-test-hmac-secret';
@@ -661,10 +660,42 @@ describe.skipIf(e.E2E_DB === '1')(
         const r = await api(path, { headers: h });
         expect(r.status, `${path} ${await r.clone().text()}`).toBe(status);
       }
-      // money out: the DO payout section refuses an unknown affiliate (404) and writes nothing
-      const payout = await api(`/stores/${storeId}/affiliates/${crypto.randomUUID()}/payouts`, {
+      // money out is credential-class (TEN-4): it needs an identity-service token with a recent sign-in
+      const payoutPath = `/stores/${storeId}/affiliates/${crypto.randomUUID()}/payouts`;
+      const nowS = Math.floor(Date.now() / 1000);
+      const idHeaders = async (authTime?: number) => ({
+        authorization: `Bearer ${await identityAccessToken({
+          sub: owner,
+          stores: [{ id: storeId, role: 'owner' }],
+          ...(authTime === undefined ? {} : { authTime }),
+        })}`,
+        'x-store-id': storeId,
+      });
+      // a stale sign-in is refused before anything runs: 403 STEP_UP_REQUIRED, no payout, no Postgres reach
+      const stale = await api(payoutPath, {
+        method: 'POST',
+        headers: await idHeaders(nowS - 31 * 60 - 60),
+        body: JSON.stringify({ amount: 100 }),
+      });
+      expect(stale.status, await stale.clone().text()).toBe(403);
+      expect(((await stale.json()) as { error?: { code?: string } }).error?.code).toBe(
+        'STEP_UP_REQUIRED'
+      );
+      // the legacy session (no auth_time) is refused too: fail closed
+      const legacy = await api(payoutPath, {
         method: 'POST',
         headers: h,
+        body: JSON.stringify({ amount: 100 }),
+      });
+      expect(legacy.status, await legacy.clone().text()).toBe(403);
+      expect(((await legacy.json()) as { error?: { code?: string } }).error?.code).toBe(
+        'STEP_UP_REQUIRED'
+      );
+      expect(await pgReaches(true)).toEqual([]);
+      // fresh sign-in: the DO payout section refuses an unknown affiliate (404) and writes nothing
+      const payout = await api(payoutPath, {
+        method: 'POST',
+        headers: await idHeaders(),
         body: JSON.stringify({ amount: 100 }),
       });
       expect(payout.status, await payout.clone().text()).toBe(404);

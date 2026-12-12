@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:workers';
 import { applyD1Migrations } from 'cloudflare:test';
 import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
-import { accessToken, authState } from './helpers';
+import { accessToken, authState, identityAccessToken } from './helpers';
 
 const e = env as unknown as {
   API: { fetch(u: string, i?: RequestInit): Promise<Response> };
@@ -61,6 +61,9 @@ async function pay(reference: string) {
     planCode: 'growth',
     interval: 'monthly',
     amountMinor: 100_000,
+    // BILLING-AMOUNT-GUARD-1: this suite is about refunds and pays a round fixture amount, not the plan price, so it states the
+    // operator's reason (the guard's documented path) instead of changing every refund amount below
+    overrideAmountReason: 'refund suite fixture: a round amount, not the plan price',
     method: 'instapay',
     reference,
     paidAt: new Date().toISOString(),
@@ -103,7 +106,6 @@ describe.skipIf(e.E2E_DB === '1')('S3-M1 manual subscription refund / void', () 
       'platform_cutover.payments',
       'platform_cutover.ops',
       'platform_cutover.audit',
-      'customer_auth_cutover.__all',
     ].entries())
       await e.PLATFORM_DB.prepare(
         'INSERT OR REPLACE INTO system_settings (id, key, value) VALUES (?1, ?2, \'{"on":true}\')'
@@ -123,7 +125,8 @@ describe.skipIf(e.E2E_DB === '1')('S3-M1 manual subscription refund / void', () 
     storeId = ((await made.json()) as { id: string }).id;
     for (const u of ['super-msr', 'owner-msr'])
       await authState(`user:tv:${u}`, [['set', `user:tv:${u}`, '0', {}]]);
-    su = await accessToken({ userId: 'super-msr', jti: 'j-msr-su', role: 'super_admin' });
+    // fresh super admin identity session: the refund routes sit behind requireRecentLogin (STAMP-CLASSES-1)
+    su = await identityAccessToken({ sub: 'super-msr', stores: [], pa: 'super_admin' });
     adminTok = await accessToken({
       userId: 'owner-msr',
       jti: 'j-msr-o',

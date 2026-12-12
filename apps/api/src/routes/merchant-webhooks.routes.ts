@@ -14,7 +14,7 @@ import {
 } from '@ebda/shared';
 import { authenticate, authorize, rejectImpersonated } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { AppError } from '../middleware/error-handler';
 import { sendEventAfterCommit } from '../lib/inngest/send-after-commit';
 import { assertWebhookUrl } from '../lib/webhook-http';
@@ -128,7 +128,7 @@ const audit = (req: Request, action: string, resourceId: string) =>
     userAgent: req.headers['user-agent'],
   });
 
-router.get('/', async (req: Request, res: Response, next: NextFunction) => {
+router.get('/', adminReadLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { storeId } = req.params;
     const endpoints = await (
@@ -147,6 +147,7 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
 
 router.post(
   '/',
+  rejectImpersonated, // TEN-3 sweep: a webhook endpoint is an exfiltration channel
   writeLimiter,
   requireWebhooksPlan,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -215,6 +216,7 @@ router.post(
 
 router.patch(
   '/:id',
+  rejectImpersonated, // TEN-3 sweep
   writeLimiter,
   planGateUnlessDisable,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -248,18 +250,23 @@ router.patch(
   }
 );
 
-router.delete('/:id', writeLimiter, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { storeId } = req.params;
-    const { id } = idParam.parse(req.params);
-    await endpointOr404(storeId, id);
-    await (await wdb(storeId)).webhookEndpoint.deleteMany({ where: { id, storeId } });
-    await audit(req, 'webhook_endpoint.deleted', id);
-    res.json({ success: true, data: { deleted: true } });
-  } catch (error) {
-    next(error);
+router.delete(
+  '/:id',
+  rejectImpersonated,
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = req.params;
+      const { id } = idParam.parse(req.params);
+      await endpointOr404(storeId, id);
+      await (await wdb(storeId)).webhookEndpoint.deleteMany({ where: { id, storeId } });
+      await audit(req, 'webhook_endpoint.deleted', id);
+      res.json({ success: true, data: { deleted: true } });
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 
 router.post(
   '/:id/rotate-secret',
@@ -308,41 +315,46 @@ router.post(
   }
 );
 
-router.get('/:id/deliveries', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { storeId } = req.params;
-    const { id } = idParam.parse(req.params);
-    await endpointOr404(storeId, id);
-    const deliveries = await (
-      await wdb(storeId)
-    ).webhookDelivery.findMany({
-      where: { storeId, endpointId: id },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: WEBHOOK_LOG_KEEP_PER_ENDPOINT,
-      select: {
-        id: true,
-        eventId: true,
-        eventType: true,
-        status: true,
-        attempts: true,
-        isTest: true,
-        responseStatus: true,
-        responseSnippet: true,
-        error: true,
-        durationMs: true,
-        nextAttemptAt: true,
-        deliveredAt: true,
-        createdAt: true,
-      },
-    });
-    res.json({ success: true, data: { deliveries } });
-  } catch (error) {
-    next(error);
+router.get(
+  '/:id/deliveries',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = req.params;
+      const { id } = idParam.parse(req.params);
+      await endpointOr404(storeId, id);
+      const deliveries = await (
+        await wdb(storeId)
+      ).webhookDelivery.findMany({
+        where: { storeId, endpointId: id },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: WEBHOOK_LOG_KEEP_PER_ENDPOINT,
+        select: {
+          id: true,
+          eventId: true,
+          eventType: true,
+          status: true,
+          attempts: true,
+          isTest: true,
+          responseStatus: true,
+          responseSnippet: true,
+          error: true,
+          durationMs: true,
+          nextAttemptAt: true,
+          deliveredAt: true,
+          createdAt: true,
+        },
+      });
+      res.json({ success: true, data: { deliveries } });
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 
 router.get(
   '/:id/deliveries/:deliveryId',
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;

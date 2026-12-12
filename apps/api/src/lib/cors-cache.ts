@@ -230,6 +230,8 @@ export function isPlatformOrigin(
   // (`<slug>.ebda.app`) and custom domains are validated separately.
   // (The post-launch WhatsApp platform host is NOT listed here.)
   if (origin === brandUrl(BRAND.domains.marketing)) return true;
+  // The company site (ebdaaistudio.com) posts its enquiry form here (Ruling DOMAINS-1).
+  if (origin === brandUrl(BRAND.hosts.company)) return true;
   if (origin === brandUrl(BRAND.domains.storeApp)) return true;
   if (origin === brandUrl(BRAND.domains.orders)) return true;
 

@@ -17,15 +17,40 @@ const cfg = vi.hoisted(() => ({
 vi.mock('@api/config', () => ({ config: cfg }));
 vi.mock('@api/lib/logger', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
+// the shape-masks Worker module can fail to load (design note api-bundle-barcode-masks-lazy-module): renderBarcodePng then rejects
+const renderFails = vi.hoisted(() => ({ on: false }));
+vi.mock('@api/lib/barcode-png/render', async importOriginal => {
+  const real = await importOriginal<typeof import('@api/lib/barcode-png/render')>();
+  return {
+    ...real,
+    renderBarcodePng: (o: { value: string; shape?: string }) =>
+      renderFails.on
+        ? Promise.reject(new Error('masks module failed to load'))
+        : real.renderBarcodePng(o),
+  };
+});
+
 const { ensureEmailBarcode } = await import('@api/services/barcode-image.service');
 const STORE = '3f2a91c4-7b1e-4d0a-9c55-0e8a1f2b3c4d';
 
 beforeEach(() => {
   put.mockReset().mockResolvedValue(undefined);
   avail.mockReset().mockReturnValue(true);
+  renderFails.on = false;
 });
 
 describe('ensureEmailBarcode', () => {
+  it('a masks module that fails to load sends the number as text only: null, nothing stored, no throw', async () => {
+    renderFails.on = true;
+    const r = await ensureEmailBarcode({
+      storeId: STORE,
+      kind: 'order',
+      number: 'ORD-T5JK9Q-AB3XY',
+      shape: 'palm',
+    });
+    expect(r).toBeNull();
+    expect(put).not.toHaveBeenCalled();
+  });
   it('renders, stores under a store-scoped keyed name and returns the https url + displayed size', async () => {
     const r = await ensureEmailBarcode({
       storeId: STORE,

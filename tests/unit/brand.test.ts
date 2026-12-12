@@ -7,11 +7,10 @@ import {
   brandUrl,
   isBrandHost,
   poweredByBrand,
-  storeHost,
-  storeOrigin,
   whatsappDisplay,
   whatsappUrl,
 } from '../../packages/shared/src/brand';
+import { storeHost, storeOrigin } from '../../packages/shared/src/hosts/store-host';
 
 describe('BRAND', () => {
   it('carries the Ebda identity from the brief', () => {

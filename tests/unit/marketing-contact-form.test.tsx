@@ -10,6 +10,9 @@ import { render, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { BRAND } from '../../packages/shared/src/brand';
 import { ContactForm, CONTACT_ENDPOINT } from '../../apps/marketing/src/components/ContactForm';
 import { COPY } from '../../apps/marketing/src/lib/content';
+import { CONTACT_TOPIC_IDS } from '../../packages/shared/src/contact-enquiry';
+import { allPages } from '../../apps/company/src/render';
+import { pagePath } from '../../apps/company/src/site';
 
 afterEach(() => {
   cleanup();
@@ -30,7 +33,7 @@ function fill(c: HTMLElement, o: Partial<Record<string, string>> = {}) {
   set('name', o.name ?? 'منى');
   set('phone', o.phone ?? '01012345678');
   set('email', o.email ?? 'mona@example.com');
-  set('topic', o.topic ?? 'software');
+  set('topic', o.topic ?? 'store-support');
   set('message', o.message ?? 'محتاجة برنامج لإدارة المخزون');
   if (o.consent !== 'off') fireEvent.click(c.querySelector('[name="consent"]')!);
 }
@@ -54,8 +57,15 @@ describe.each(['ar', 'en'] as const)('ContactForm (%s)', locale => {
     const options = [
       ...container.querySelectorAll<HTMLOptionElement>('select[name="topic"] option'),
     ].map(o => o.value);
-    for (const s of BRAND.services) expect(options).toContain(s.id);
+    // service topics live on the company site's contact page; this form offers support, products and other
+    for (const s of BRAND.services) expect(options).not.toContain(s.id);
     expect(options).toEqual(expect.arrayContaining(['store-support', 'chat-support', 'other']));
+    const note = container.querySelector<HTMLAnchorElement>('.cf-note a')!;
+    expect(note.textContent).toContain(f.servicesLink);
+    expect(new URL(note.getAttribute('href')!).hostname).toBe(BRAND.hosts.company);
+    expect(new URL(note.getAttribute('href')!).pathname).toBe(
+      locale === 'en' ? '/en/contact/' : '/contact/'
+    );
     const link = container.querySelector<HTMLAnchorElement>('.cf-consent a')!;
     expect(link.getAttribute('href')).toContain('privacy');
     expect(link.textContent).toBe(f.consentLink);
@@ -103,7 +113,7 @@ describe.each(['ar', 'en'] as const)('ContactForm (%s)', locale => {
     const sent = JSON.parse(init.body);
     expect(sent).toMatchObject({
       phone: '01012345678',
-      topic: 'software',
+      topic: 'store-support',
       consent: true,
       lang: locale,
       website: '',
@@ -158,6 +168,14 @@ describe.each(['ar', 'en'] as const)('ContactForm (%s)', locale => {
     await waitFor(() =>
       expect(c.container.querySelector('.cf-banner')!.textContent).toContain(f.failed)
     );
+  });
+
+  it('still accepts an old service topic from a cached page, and the company contact page offers the services', () => {
+    // the shared contract keeps every service id (the API validates against it), and the form's own check accepts them
+    for (const s of BRAND.services) expect(CONTACT_TOPIC_IDS as readonly string[]).toContain(s.id);
+    const page = allPages().find(p => p.path === pagePath(locale, 'contact'))!;
+    const options = [...page.html.matchAll(/<option value="([^"]+)"/g)].map(m => m[1]);
+    for (const s of BRAND.services) expect(options).toContain(s.id);
   });
 
   it('has static no-JavaScript result panels for the redirect anchors', () => {

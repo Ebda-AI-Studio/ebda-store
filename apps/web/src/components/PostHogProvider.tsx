@@ -1,5 +1,6 @@
 'use client';
 
+import { purgePostHogStorage } from '../lib/posthog-purge';
 import { useEffect, type ReactNode } from 'react';
 import posthog from 'posthog-js';
 import * as Sentry from '@sentry/nextjs';
@@ -37,6 +38,12 @@ export function PostHogProvider({ children }: Props) {
   const marketingConsentGranted = consent?.marketing === true;
   const apiKey = process.env.NEXT_PUBLIC_POSTHOG_KEY;
   const apiHost = process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://eu.i.posthog.com';
+
+  const decided = consent !== null;
+  useEffect(() => {
+    // Rejected, or an earlier Accept withdrawn: nothing may stay on the device (the page reloads on a change).
+    if (decided && !marketingConsentGranted) purgePostHogStorage();
+  }, [decided, marketingConsentGranted]);
 
   useEffect(() => {
     if (!apiKey || !marketingConsentGranted) return;

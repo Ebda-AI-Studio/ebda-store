@@ -165,7 +165,7 @@ export function FrequentlyBoughtTogether({ storeId, productId }: FrequentlyBough
         </h2>
         <button
           onClick={handleAddAllToCart}
-          className="shrink-0 rounded-xl border border-primary px-4 py-2 text-sm font-medium text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+          className="min-h-11 shrink-0 rounded-xl border border-primary px-4 py-2 text-sm font-medium text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
         >
           {t('Add all to cart', 'أضف الكل إلى السلة')}
         </button>

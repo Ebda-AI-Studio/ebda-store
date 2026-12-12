@@ -17,7 +17,7 @@ const PAGES = [
   '/en/whatsapp/',
   '/',
   '/en/',
-  '/about/',
+  '/contact/',
   '/en/features/',
 ];
 const WIDTHS = [390, 1440];
@@ -149,9 +149,7 @@ for (const w of WIDTHS) {
             await page.evaluate(y => window.scrollTo(0, y), y);
             const under = await page.evaluate(hb => {
               const bad: string[] = [];
-              for (const el of document.querySelectorAll<HTMLElement>(
-                '.story-sticky, .legal-toc'
-              )) {
+              for (const el of document.querySelectorAll<HTMLElement>('.legal-toc')) {
                 const r = el.getBoundingClientRect();
                 const pinned = getComputedStyle(el).position === 'sticky';
                 // while it is still pinned (its parent runs on below it) its top must clear the sticky chrome; once the

@@ -51,6 +51,7 @@ import {
   recordManualRefund,
   rejectClaim,
 } from '@api/services/billing/account.service';
+import { getSubscriptionBillingState } from '@api/services/billing/subscription-billing.service';
 import { ProvisioningService } from '@api/services/provisioning.service';
 import {
   fieldsFrom,
@@ -109,6 +110,7 @@ describe.skipIf(!hasDb)('InstaPay receipts (money batch A)', () => {
         lastName: tag,
         role: role as never,
         emailVerified: true,
+        mfaEnabled: role === 'staff', // AUTH-PASSKEY-1: staff need a second factor to act on a store
       },
     });
     users.push(u.id);
@@ -552,6 +554,69 @@ describe.skipIf(!hasDb)('InstaPay receipts (money batch A)', () => {
       expect(emailsOf()).toContain('payment_confirmed');
     });
 
+    it('QA-123: an early downgrade receipt is ACCEPTED as a held claim (flagged), refused for approval until due, then the period starts at the current end', async () => {
+      const t = await trialStore('subdown');
+      const now = Date.now();
+      const periodStart = new Date(now - 30 * 86_400_000);
+      const periodEnd = new Date(now + 335 * 86_400_000);
+      await owner.storeSubscription.update({
+        where: { storeId: t.storeId },
+        data: {
+          status: 'active',
+          planCode: 'growth',
+          billingInterval: 'yearly',
+          billingMethod: 'instapay',
+          trialEndsAt: null,
+          currentPeriodStart: periodStart,
+          currentPeriodEnd: periodEnd,
+        },
+      });
+      const details = await asApp(() =>
+        chooseInstapayPlan({ storeId: t.storeId, planCode: 'basic', interval: 'monthly' })
+      );
+      // the merchant is shown nothing to pay yet
+      expect(details).toMatchObject({
+        notDue: true,
+        handle: null,
+        mobile: null,
+        amountMinor: null,
+        qrUrl: null,
+      });
+      // the money may already be sent: the receipt is accepted, never refused
+      const basicPrice = (await owner.plan.findUniqueOrThrow({ where: { code: 'basic' } }))
+        .priceMonthlyMinor!;
+      const { claim, receipt } = await asApp(() =>
+        submitTestSubscriptionReceipt(t.storeId, {
+          amountMinor: basicPrice,
+        })
+      );
+      expect(receipt.flags).toContain('PAYMENT_NOT_DUE');
+      expect(claim.status).toBe('pending');
+      const rec = (over: Date | null) =>
+        asApp(() =>
+          recordManualPayment({
+            storeId: t.storeId,
+            planCode: claim.planCode,
+            interval: 'monthly',
+            amountMinor: claim.amountMinor,
+            method: 'instapay',
+            reference: receipt.fields.reference!,
+            paidAt: new Date(),
+            actorId: superAdmin.id,
+            claimId: claim.id,
+            ...(over ? { now: over } : {}),
+          })
+        );
+      // approval a year early is refused; the claim stays pending
+      await expect(rec(null)).rejects.toMatchObject({ code: 'PAYMENT_NOT_DUE_YET' });
+      expect(
+        await owner.manualPaymentClaim.findUniqueOrThrow({ where: { id: claim.id } })
+      ).toMatchObject({ status: 'pending' });
+      // inside the 7-day window it is approved and the paid period starts at the CURRENT END (EBDA-MONEYA-6 unchanged)
+      const res = await rec(new Date(periodEnd.getTime() - 3 * 86_400_000));
+      expect(res.periodStart!.getTime()).toBe(periodEnd.getTime());
+    });
+
     it('Ebda rejects with a reason: the merchant is told, the reference can be filed again', async () => {
       const t = await trialStore('subrej');
       await asApp(() => chooseInstapay(t.storeId));
@@ -687,6 +752,101 @@ describe.skipIf(!hasDb)('InstaPay receipts (money batch A)', () => {
         })
       );
       expect(await subOf(t.storeId)).toMatchObject({ status: 'active', planCode: 'growth' });
+    });
+
+    // Ruling BILLING-INTERVAL-PENDING-1: an interval picked at checkout on an ACTIVE subscription is a choice until its
+    // payment is recorded (Amelia: a yearly grant, then a monthly pick, showed "(Monthly)" next to a period a year out).
+    describe('BILLING-INTERVAL-PENDING-1: active store picks another interval', () => {
+      async function activeYearly(tag: string) {
+        const t = await trialStore(tag);
+        const end = new Date(Date.now() + 365 * 86_400_000);
+        await owner.storeSubscription.update({
+          where: { storeId: t.storeId },
+          data: {
+            status: 'active',
+            planCode: 'growth',
+            billingInterval: 'yearly',
+            currentPeriodStart: new Date(),
+            currentPeriodEnd: end,
+            trialEndsAt: null,
+            pendingPlanCode: null,
+            billingMethod: 'instapay',
+          },
+        });
+        return { t, end };
+      }
+
+      it('pick monthly, no payment: stays yearly, renewal quote yearly, payment quote monthly', async () => {
+        const { t, end } = await activeYearly('pendyr');
+        const details = await asApp(() =>
+          chooseInstapayPlan({ storeId: t.storeId, planCode: 'growth', interval: 'monthly' })
+        );
+        const sub = await subOf(t.storeId);
+        expect(sub).toMatchObject({ billingInterval: 'yearly', pendingBillingInterval: 'monthly' });
+        expect(sub.currentPeriodEnd!.getTime()).toBe(end.getTime());
+        const state = await asApp(() => getSubscriptionBillingState(t.storeId));
+        expect(state.billingInterval).toBe('yearly');
+        expect(state.pendingBillingInterval).toBe('monthly');
+        // the renewal quote is the YEARLY price at the period end; the transfer asked for is the MONTHLY one
+        expect(state.nextCharge!.at.getTime()).toBe(end.getTime());
+        expect(state.nextCharge!.amountMinor!).toBeGreaterThan(details!.amountMinor!);
+        expect(state.instapay.amountMinor).toBe(details!.amountMinor);
+        expect(details!.interval).toBe('monthly');
+      });
+
+      it('pay: monthly applies when the payment is recorded; pending is cleared', async () => {
+        const { t } = await activeYearly('pendpay');
+        const details = await asApp(() =>
+          chooseInstapayPlan({ storeId: t.storeId, planCode: 'growth', interval: 'monthly' })
+        );
+        const { claim, receipt } = await asApp(() =>
+          submitTestSubscriptionReceipt(t.storeId, { amountMinor: details!.amountMinor! })
+        );
+        expect(claim.billingInterval).toBe('monthly');
+        await asApp(() =>
+          recordManualPayment({
+            storeId: t.storeId,
+            planCode: claim.planCode,
+            interval: 'monthly',
+            amountMinor: claim.amountMinor,
+            method: 'instapay',
+            reference: receipt.fields.reference!,
+            paidAt: new Date(),
+            actorId: superAdmin.id,
+            claimId: claim.id,
+          })
+        );
+        expect(await subOf(t.storeId)).toMatchObject({
+          status: 'active',
+          billingInterval: 'monthly',
+          pendingBillingInterval: null,
+        });
+      });
+
+      it('abandon: picking the current interval again (or never paying) leaves the interval untouched', async () => {
+        const { t } = await activeYearly('pendabn');
+        await asApp(() =>
+          chooseInstapayPlan({ storeId: t.storeId, planCode: 'growth', interval: 'monthly' })
+        );
+        await asApp(() =>
+          chooseInstapayPlan({ storeId: t.storeId, planCode: 'growth', interval: 'yearly' })
+        );
+        expect(await subOf(t.storeId)).toMatchObject({
+          billingInterval: 'yearly',
+          pendingBillingInterval: null,
+        });
+      });
+
+      it('a trialing store still writes the interval directly (no active period to protect)', async () => {
+        const t = await trialStore('pendtrial');
+        await asApp(() =>
+          chooseInstapayPlan({ storeId: t.storeId, planCode: 'basic', interval: 'yearly' })
+        );
+        expect(await subOf(t.storeId)).toMatchObject({
+          billingInterval: 'yearly',
+          pendingBillingInterval: null,
+        });
+      });
     });
 
     it('paying for a store beyond the store allowance is refused with the store to pay on', async () => {

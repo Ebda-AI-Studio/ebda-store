@@ -38,6 +38,8 @@ interface CmsPageContentProps {
   slug: string;
   defaultTitle: { en: string; ar: string };
   fallback: () => React.ReactNode;
+  /** Shown under the merchant's own text only (not under the fallback, not when the page is off): e.g. the returns request form. */
+  after?: React.ReactNode;
 }
 
 /**
@@ -58,7 +60,7 @@ interface CmsPageContentProps {
  * The HTML is rendered by the API and every text input is HTML-escaped
  * before reaching this component, so the inserted markup is safe.
  */
-export function CmsPageContent({ slug, defaultTitle, fallback }: CmsPageContentProps) {
+export function CmsPageContent({ slug, defaultTitle, fallback, after }: CmsPageContentProps) {
   const { store } = useStore();
   const { language, t } = useLanguage();
   const [state, setState] = useState<FetchState>({ kind: 'loading' });
@@ -163,45 +165,48 @@ export function CmsPageContent({ slug, defaultTitle, fallback }: CmsPageContentP
     (language === 'ar' ? defaultTitle.ar : defaultTitle.en);
 
   return (
-    <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6 lg:px-8">
-      {page.coverImage && (
-        <div className="relative mb-8 aspect-[3/1] w-full overflow-hidden rounded-xl bg-muted">
-          <Image
-            src={page.coverImage}
-            alt={title}
-            fill
-            sizes="(max-width: 768px) 100vw, 768px"
-            className="object-cover"
-            unoptimized
+    <>
+      <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6 lg:px-8">
+        {page.coverImage && (
+          <div className="relative mb-8 aspect-[3/1] w-full overflow-hidden rounded-xl bg-muted">
+            <Image
+              src={page.coverImage}
+              alt={title}
+              fill
+              sizes="(max-width: 768px) 100vw, 768px"
+              className="object-cover"
+              unoptimized
+            />
+          </div>
+        )}
+        <div className="text-center">
+          <h1 className="text-3xl font-bold text-foreground">{title}</h1>
+          {/* Merchant-authored legal pages previously showed NO "Last updated"
+           *  date at all on this path (the fallback copy's always-today date
+           *  was the only place it ever rendered) — C1-2 in the 2026-09-22
+           *  AEO audit. Scoped to privacy/terms only, matching the fallback's
+           *  own scope; other CMS page types (about, faq, shipping, custom)
+           *  were never asked to carry this claim. */}
+          {(slug === 'privacy' || slug === 'terms') && page.updatedAt && (
+            <p className="mt-2 text-muted-foreground">
+              {t('Last updated:', 'آخر تحديث:')}{' '}
+              {formatDate(page.updatedAt, {
+                timezone: store.timezone,
+                language,
+                numerals: storeNumerals(store?.theme),
+                style: 'long',
+              })}
+            </p>
+          )}
+        </div>
+        <div className="mt-12 rounded-xl border bg-card p-6 shadow-sm sm:p-8">
+          <div
+            className="cms-markdown prose prose-gray max-w-none text-muted-foreground"
+            dangerouslySetInnerHTML={{ __html: localizedHtml }}
           />
         </div>
-      )}
-      <div className="text-center">
-        <h1 className="text-3xl font-bold text-foreground">{title}</h1>
-        {/* Merchant-authored legal pages previously showed NO "Last updated"
-         *  date at all on this path (the fallback copy's always-today date
-         *  was the only place it ever rendered) — C1-2 in the 2026-09-22
-         *  AEO audit. Scoped to privacy/terms only, matching the fallback's
-         *  own scope; other CMS page types (about, faq, shipping, custom)
-         *  were never asked to carry this claim. */}
-        {(slug === 'privacy' || slug === 'terms') && page.updatedAt && (
-          <p className="mt-2 text-muted-foreground">
-            {t('Last updated:', 'آخر تحديث:')}{' '}
-            {formatDate(page.updatedAt, {
-              timezone: store.timezone,
-              language,
-              numerals: storeNumerals(store?.theme),
-              style: 'long',
-            })}
-          </p>
-        )}
       </div>
-      <div className="mt-12 rounded-xl border bg-card p-6 shadow-sm sm:p-8">
-        <div
-          className="cms-markdown prose prose-gray max-w-none text-muted-foreground"
-          dangerouslySetInnerHTML={{ __html: localizedHtml }}
-        />
-      </div>
-    </div>
+      {after}
+    </>
   );
 }

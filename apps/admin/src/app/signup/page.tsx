@@ -4,15 +4,18 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
-import { Input } from '@ebda/ui';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { Button } from '@/components/ui/Button';
-import { PublicShell } from '../../components/onboarding/PublicShell';
+import { AuthShell } from '@/components/auth/AuthShell';
+import { PasswordField, PasswordRules } from '@/components/auth/PasswordRules';
+import { Field, TextInput } from '@/components/ui/Field';
 import { apiGet, apiPost } from '../../lib/api';
 import { getEbdaTracker } from '../../lib/ebda-tracker';
 import { useAuth } from '../../lib/auth';
 import { validateSignup, type SignupFields } from '../../lib/onboarding-validation';
 import { useT } from '@/i18n/useT';
-import { LEGAL_DOC_TITLE, legalPolicyUrl, type LegalDocKey } from '@ebda/shared';
+import { EMAIL_CONFIRM_LINK_TIME, legalPolicyUrl, type LegalDocKey } from '@ebda/shared';
+import { useResendConfirmation } from '@/components/auth/useResendConfirmation';
 import { STATIC_PLANS } from '../../components/billing/plans';
 import { isTrialPlanCode, storePlan, type PlanSelection } from '../../components/billing/types';
 import { storeSignupSlug } from '../../components/onboarding/signup-slug';
@@ -26,6 +29,15 @@ const SIGNUP_LEGAL_DOCS: readonly LegalDocKey[] = [
   'acceptableUse',
   'legal',
 ];
+
+/** Short link labels for the consent row (UIUX B1.6); the long document titles stay on the marketing pages. */
+const LEGAL_DOC_LABEL = {
+  terms: 'legal.docs.terms',
+  privacy: 'legal.docs.privacy',
+  merchant: 'legal.docs.merchant',
+  acceptableUse: 'legal.docs.acceptableUse',
+  legal: 'legal.docs.legal',
+} as const satisfies Record<LegalDocKey, string>;
 
 export default function SignupPage() {
   const t = useT('onboarding.signup');
@@ -45,8 +57,7 @@ export default function SignupPage() {
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
-  const [resending, setResending] = useState(false);
-  const [resent, setResent] = useState(false);
+  const resend = useResendConfirmation(sentTo ?? '');
   // Abuse controls: a server-signed "form loaded at" token (a submit that is
   // too fast is refused) and a honeypot input real people never see or fill.
   const [formToken, setFormToken] = useState('');
@@ -54,6 +65,8 @@ export default function SignupPage() {
   // Click-wrap (Ruling LEGAL-4): required; the API refuses a signup without it too.
   const [agreed, setAgreed] = useState(false);
   const [legalError, setLegalError] = useState(false);
+  // The password rows turn red only after a failed submit (UIUX B1.5), never while typing.
+  const [triedSubmit, setTriedSubmit] = useState(false);
   const legalRef = useRef<HTMLInputElement>(null);
 
   // The plan picked on the marketing site arrives as ?plan=<id>&interval=month|year.
@@ -98,6 +111,7 @@ export default function SignupPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError('');
+    setTriedSubmit(true);
     const found = validateSignup(fields);
     setErrors(found);
     setLegalError(!agreed);
@@ -143,62 +157,65 @@ export default function SignupPage() {
     setSentTo(email);
   }
 
-  async function handleResend() {
-    if (!sentTo) return;
-    setResending(true);
-    setResent(false);
-    setFormError('');
-    const { error } = await apiPost('/api/v1/auth/merchant/resend-verification', { email: sentTo });
-    setResending(false);
-    if (error) {
-      setFormError(error.status === 429 ? tErr('rateLimited') : tErr('generic'));
-      return;
-    }
-    setResent(true);
-  }
+  const signInSwitch = (
+    <>
+      {t('haveAccount')}{' '}
+      <Link
+        href="/login"
+        className="inline-flex min-h-11 items-center text-primary-ink underline underline-offset-4"
+      >
+        {t('signIn')}
+      </Link>
+    </>
+  );
 
   if (sentTo) {
     return (
-      <PublicShell title={tSent('title')}>
-        <p className="text-center text-sm text-muted-foreground">
-          {tSent('body', { email: sentTo })}
-        </p>
+      <AuthShell title={tSent('title')} panel="steps">
+        <div className="space-y-3 text-sm text-foreground">
+          <p role="status">{tSent('body', { email: sentTo, ...EMAIL_CONFIRM_LINK_TIME })}</p>
+          <p>{tSent('password')}</p>
+          <p>{tSent('spam')}</p>
+        </div>
         <div className="mt-6 space-y-3">
-          {formError && (
+          {(resend.outcome === 'rateLimited' || resend.outcome === 'failed') && (
             <p role="alert" className="text-sm text-destructive-ink">
-              {formError}
+              {tErr(resend.outcome === 'rateLimited' ? 'rateLimited' : 'generic')}
             </p>
           )}
           <Button
             type="button"
             variant="outline"
+            size="lg"
             className="w-full"
-            disabled={resending}
-            onClick={handleResend}
+            disabled={resend.disabled}
+            onClick={resend.send}
           >
-            {resending ? tSent('resending') : tSent('resend')}
+            {resend.outcome === 'sending' ? tSent('resending') : tSent('resend')}
           </Button>
-          {resent && (
-            <p role="status" className="text-center text-sm text-muted-foreground">
-              {tSent('resent')}
+          {resend.outcome === 'sent' && (
+            <p role="status" className="text-sm text-foreground">
+              {tSent('resent', EMAIL_CONFIRM_LINK_TIME)}
             </p>
           )}
-          <p className="text-center text-sm">
+          <p className="flex min-h-11 items-center text-sm">
             <Link href="/login" className="text-primary-ink hover:underline">
               {tSent('backToLogin')}
             </Link>
           </p>
         </div>
-      </PublicShell>
+      </AuthShell>
     );
   }
 
+  const passwordUnmet = triedSubmit && Boolean(errors.password);
+
   return (
-    <PublicShell title={t('title')} subtitle={t('subtitle')}>
+    <AuthShell title={t('title')} subtitle={t('subtitle')} panel="steps" switchLine={signInSwitch}>
       {selectedPlan && selectedPlanOption && (
         <p
           data-testid="selected-plan"
-          className="mb-4 rounded-lg bg-muted px-3 py-2 text-center text-sm text-foreground"
+          className="mb-4 rounded-lg bg-muted px-3 py-2 text-sm text-foreground"
         >
           {tPlan('chip', {
             plan: locale === 'ar' ? selectedPlanOption.nameAr : selectedPlanOption.nameEn,
@@ -207,7 +224,7 @@ export default function SignupPage() {
           })}
         </p>
       )}
-      <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+      <ReadyForm className="space-y-4" onSubmit={handleSubmit} noValidate>
         {formError && (
           <div
             role="alert"
@@ -216,7 +233,122 @@ export default function SignupPage() {
             {formError}
           </div>
         )}
-        {/* Honeypot: clipped to 1px, not focusable, not announced. A bot fills it; a person never does.
+        <Field
+          label={t('name')}
+          htmlFor="signup-name"
+          error={errors.name ? tErr(errors.name) : undefined}
+        >
+          <TextInput
+            id="signup-name"
+            name="name"
+            autoComplete="name"
+            value={fields.name}
+            onChange={e => set('name', e.target.value)}
+            placeholder={t('namePlaceholder')}
+            aria-invalid={errors.name ? true : undefined}
+          />
+        </Field>
+        <Field
+          label={t('email')}
+          htmlFor="signup-email"
+          error={errors.email ? tErr(errors.email) : undefined}
+        >
+          <TextInput
+            id="signup-email"
+            name="email"
+            type="email"
+            dir="ltr"
+            autoComplete="email"
+            value={fields.email}
+            onChange={e => set('email', e.target.value)}
+            placeholder={t('emailPlaceholder')}
+            aria-invalid={errors.email ? true : undefined}
+          />
+        </Field>
+        <Field
+          label={t('phone')}
+          htmlFor="signup-phone"
+          hint={t('phoneHelp')}
+          error={errors.phone ? tErr(errors.phone) : undefined}
+        >
+          <TextInput
+            id="signup-phone"
+            name="phone"
+            required
+            type="tel"
+            dir="ltr"
+            inputMode="tel"
+            autoComplete="tel-national"
+            value={fields.phone}
+            onChange={e => set('phone', e.target.value)}
+            placeholder={t('phonePlaceholder')}
+            aria-invalid={errors.phone ? true : undefined}
+          />
+        </Field>
+        <div>
+          <PasswordField
+            id="signup-password"
+            name="password"
+            label={t('password')}
+            autoComplete="new-password"
+            value={fields.password}
+            onChange={e => set('password', e.target.value)}
+            aria-invalid={passwordUnmet || undefined}
+            aria-describedby="signup-password-rules"
+          />
+          <PasswordRules
+            id="signup-password-rules"
+            password={fields.password}
+            submitted={passwordUnmet}
+          />
+        </div>
+        <div>
+          <label
+            htmlFor="signup-legal"
+            className="flex min-h-11 items-start gap-1 text-sm leading-6 text-foreground"
+          >
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center">
+              <input
+                id="signup-legal"
+                ref={legalRef}
+                name="acceptedLegal"
+                type="checkbox"
+                required
+                checked={agreed}
+                onChange={e => {
+                  setAgreed(e.target.checked);
+                  setLegalError(false);
+                }}
+                aria-invalid={legalError || undefined}
+                aria-describedby={legalError ? 'signup-legal-error' : undefined}
+                className="h-5 w-5 shrink-0"
+              />
+            </span>
+            <span className="py-2.5">
+              {t('legal.prefix')}
+              {SIGNUP_LEGAL_DOCS.map((key, i) => (
+                <Fragment key={key}>
+                  {i > 0 && t('legal.sep')}
+                  <a
+                    href={legalPolicyUrl(key, locale)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary-ink underline underline-offset-4"
+                  >
+                    {t(LEGAL_DOC_LABEL[key])}
+                    <span className="sr-only"> {t('legal.newTab')}</span>
+                  </a>
+                </Fragment>
+              ))}
+            </span>
+          </label>
+          {legalError && (
+            <p id="signup-legal-error" role="alert" className="text-sm text-destructive-ink">
+              {tErr('legalRequired')}
+            </p>
+          )}
+        </div>
+        {/* Honeypot: clipped to 1px, not focusable, not announced (the wrapper AND the input are aria-hidden). A bot fills it; a person never does.
             Clipped, not `left:-10000px`: in this RTL page that offset made the document 10,390px wide. */}
         <div
           aria-hidden="true"
@@ -235,115 +367,16 @@ export default function SignupPage() {
             name="company_site"
             type="text"
             tabIndex={-1}
+            aria-hidden="true"
             autoComplete="off"
             value={honeypot}
             onChange={e => setHoneypot(e.target.value)}
           />
         </div>
-        <Input
-          id="signup-name"
-          name="name"
-          label={t('name')}
-          autoComplete="name"
-          value={fields.name}
-          onChange={e => set('name', e.target.value)}
-          placeholder={t('namePlaceholder')}
-          error={errors.name ? tErr(errors.name) : undefined}
-        />
-        <Input
-          id="signup-email"
-          name="email"
-          type="email"
-          dir="ltr"
-          label={t('email')}
-          autoComplete="email"
-          value={fields.email}
-          onChange={e => set('email', e.target.value)}
-          placeholder={t('emailPlaceholder')}
-          error={errors.email ? tErr(errors.email) : undefined}
-        />
-        <div>
-          <Input
-            id="signup-phone"
-            name="phone"
-            required
-            type="tel"
-            dir="ltr"
-            inputMode="tel"
-            label={t('phone')}
-            autoComplete="tel-national"
-            value={fields.phone}
-            onChange={e => set('phone', e.target.value)}
-            placeholder={t('phonePlaceholder')}
-            error={errors.phone ? tErr(errors.phone) : undefined}
-          />
-          <p className="mt-1 text-xs text-muted-foreground">{t('phoneHelp')}</p>
-        </div>
-        <div>
-          <Input
-            id="signup-password"
-            name="password"
-            type="password"
-            dir="ltr"
-            label={t('password')}
-            autoComplete="new-password"
-            value={fields.password}
-            onChange={e => set('password', e.target.value)}
-            placeholder={t('passwordPlaceholder')}
-            error={errors.password ? tErr(errors.password) : undefined}
-          />
-          <p className="mt-1 text-xs text-muted-foreground">{t('passwordHelp')}</p>
-        </div>
-        <div>
-          <label htmlFor="signup-legal" className="flex items-start gap-2 text-sm text-foreground">
-            <input
-              id="signup-legal"
-              ref={legalRef}
-              name="acceptedLegal"
-              type="checkbox"
-              required
-              checked={agreed}
-              onChange={e => {
-                setAgreed(e.target.checked);
-                setLegalError(false);
-              }}
-              aria-invalid={legalError || undefined}
-              aria-describedby={legalError ? 'signup-legal-error' : undefined}
-              className="mt-0.5 h-4 w-4 shrink-0"
-            />
-            <span>
-              {t('legal.prefix')}
-              {SIGNUP_LEGAL_DOCS.map((key, i) => (
-                <Fragment key={key}>
-                  {i > 0 && t(i === SIGNUP_LEGAL_DOCS.length - 1 ? 'legal.lastSep' : 'legal.sep')}
-                  <a
-                    href={legalPolicyUrl(key, locale)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-primary-ink underline"
-                  >
-                    {LEGAL_DOC_TITLE[key][locale]}
-                  </a>
-                </Fragment>
-              ))}
-            </span>
-          </label>
-          {legalError && (
-            <p id="signup-legal-error" role="alert" className="mt-1 text-sm text-destructive-ink">
-              {tErr('legalRequired')}
-            </p>
-          )}
-        </div>
-        <Button type="submit" className="w-full" disabled={submitting}>
+        <Button type="submit" size="lg" className="w-full" disabled={submitting}>
           {submitting ? t('submitting') : t('submit')}
         </Button>
-        <p className="text-center text-sm text-muted-foreground">
-          {t('haveAccount')}{' '}
-          <Link href="/login" className="text-primary-ink hover:underline">
-            {t('signIn')}
-          </Link>
-        </p>
-      </form>
-    </PublicShell>
+      </ReadyForm>
+    </AuthShell>
   );
 }

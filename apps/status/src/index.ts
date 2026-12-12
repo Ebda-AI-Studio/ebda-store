@@ -1,21 +1,21 @@
 import { composeAlert, mirrorToBrain, sendTelegram, type SendFetch } from './alert';
-import {
-  BRAND,
-  BRAND_MARKETING_URL,
-  SITE_NAV_JS,
-  serviceLinesPublishedFromEnv,
-} from '../../../packages/shared/src/brand/index';
+import { runBackupWatch } from './backup-watch';
+import { BRAND, BRAND_MARKETING_URL, SITE_NAV_JS } from '../../../packages/shared/src/brand/index';
 import {
   pickStudioLang,
-  renderStudioPage,
+  renderStudioPageLive,
   HSTS_VALUE,
   STUDIO_PAGE_HEADERS,
 } from '../../../packages/shared/src/studio-pages/index';
 import { COMPONENTS, DEFAULT_FAIL_THRESHOLD, DEFAULT_RECOVER_THRESHOLD } from './config';
+import { getSnapshot, warmSnapshot } from './snapshot-cache';
 import { probeAll, type Fetcher } from './probe';
 import { renderStatusPage, statusSearchDocs } from './render';
 import { TYPEAHEAD_JS } from './typeahead-bundle';
 import type { Impact, IncidentStatus, Thresholds } from './types';
+
+/** The one place the status worker writes a failure to the Workers log. */
+const logFailure = (what: string, err: unknown) => console.error(`[status] ${what}`, err);
 
 export { StatusStore } from './store';
 
@@ -55,13 +55,20 @@ export const thresholdsFrom = (env: Cloudflare.Env): Thresholds => ({
 
 const store = (env: Cloudflare.Env) => env.STATUS_STORE.get(env.STATUS_STORE.idFromName('global'));
 
+/** Public reads: served from the edge snapshot cache, BOUNDED-stale (see snapshot-cache.ts). */
+const publicSnapshot = (env: Cloudflare.Env, ctx?: ExecutionContext) =>
+  getSnapshot(() => store(env).snapshot(Date.now()), ctx, Date.now(), logFailure);
+
 /** One probe round: probe every component, then record. Exported so tests drive it directly. */
 export async function runProbes(
   env: Cloudflare.Env,
   opts: { fetcher?: Fetcher; now?: number; timeoutMs?: number; slowMs?: number } = {}
 ) {
   const results = await probeAll(COMPONENTS, opts.fetcher, opts.timeoutMs, opts.slowMs);
-  return store(env).record(results, opts.now ?? Date.now(), thresholdsFrom(env));
+  const outcome = await store(env).record(results, opts.now ?? Date.now(), thresholdsFrom(env));
+  // the new round is on the public page at once in this colo (snapshot-cache.ts: BOUNDED-stale elsewhere)
+  await warmSnapshot(() => store(env).snapshot(opts.now ?? Date.now()), logFailure);
+  return outcome;
 }
 
 /** Telegram on an incident opening or resolving (no-op without TELEGRAM_* secrets). Exported for tests. */
@@ -176,7 +183,7 @@ async function handleIncidentPost(
 }
 
 export default {
-  async fetch(req: Request, env: Cloudflare.Env): Promise<Response> {
+  async fetch(req: Request, env: Cloudflare.Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     const path = url.pathname.replace(/(.)\/+$/, '$1');
 
@@ -184,7 +191,9 @@ export default {
       req.method === 'POST' &&
       (path === '/api/incidents' || /^\/api\/incidents\/\d+\/updates$/.test(path))
     ) {
-      return handleIncidentPost(req, env, path);
+      const r = await handleIncidentPost(req, env, path);
+      if (r.ok) await warmSnapshot(() => store(env).snapshot(Date.now()), logFailure);
+      return r;
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return json({ success: false, error: { code: 'METHOD_NOT_ALLOWED' } }, 405, {
@@ -233,41 +242,35 @@ export default {
       });
     if (path === '/search.json') {
       const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'ar';
-      const snap = await store(env).snapshot(Date.now());
+      const snap = await publicSnapshot(env, ctx);
       return json(statusSearchDocs(snap, lang), 200, { 'cache-control': 'public, max-age=30' });
     }
 
     if (path === '/api/status.json') {
-      const snap = await store(env).snapshot(Date.now());
+      const snap = await publicSnapshot(env, ctx);
       return json(snap, 200, {
         'cache-control': 'public, max-age=30',
         'access-control-allow-origin': '*',
       });
     }
     if (path === '/' || path === '/en') {
-      const snap = await store(env).snapshot(Date.now());
-      return new Response(
-        renderStatusPage(
-          snap,
-          path === '/' ? 'ar' : 'en',
-          url.origin,
-          serviceLinesPublishedFromEnv({ EBDA_SERVICE_LINES: env.EBDA_SERVICE_LINES })
-        ),
-        {
-          headers: {
-            'content-type': 'text/html; charset=utf-8',
-            // no-transform: Cloudflare then does not inject its Web Analytics beacon, which this page's CSP (rightly) blocks
-            'cache-control': 'public, max-age=30, no-transform',
-            ...SECURITY_HEADERS,
-          },
-        }
-      );
+      const snap = await publicSnapshot(env, ctx);
+      return new Response(renderStatusPage(snap, path === '/' ? 'ar' : 'en', url.origin), {
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          // no-transform: Cloudflare then does not inject its Web Analytics beacon, which this page's CSP (rightly) blocks
+          'cache-control': 'public, max-age=30, no-transform',
+          ...SECURITY_HEADERS,
+        },
+      });
     }
     // A person who mistyped a status URL gets the studio's calm 404 (search + a map); API clients keep the JSON.
     if (!path.startsWith('/api/') && (req.headers.get('accept') ?? '').includes('text/html')) {
-      const lang = pickStudioLang(req.headers.get('accept-language'), url.searchParams.get('lang'));
+      // an address under /en/ is an English page, whatever the browser's language
+      const asked = url.searchParams.get('lang') ?? (path.startsWith('/en/') ? 'en' : null);
+      const lang = pickStudioLang(req.headers.get('accept-language'), asked);
       return new Response(
-        req.method === 'HEAD' ? null : renderStudioPage({ lang, kind: 'not-found' }),
+        req.method === 'HEAD' ? null : renderStudioPageLive({ lang, kind: 'not-found' }),
         {
           status: 404,
           headers: STUDIO_PAGE_HEADERS,
@@ -281,7 +284,13 @@ export default {
     ctx.waitUntil(
       runProbes(env)
         .then(outcome => alertOnOutcome(env, outcome))
-        .catch(err => console.error('[status] probe round failed', err))
+        .catch(err => logFailure('probe round failed', err))
+    );
+    // its own promise: a failed probe round must not stop the backup watch, or the other way round
+    ctx.waitUntil(
+      runBackupWatch(env, store(env), {
+        onUndelivered: what => logFailure('backup alarm NOT delivered, retried next round', what),
+      }).catch(err => logFailure('backup watch failed', err))
     );
   },
 } satisfies ExportedHandler<Cloudflare.Env>;

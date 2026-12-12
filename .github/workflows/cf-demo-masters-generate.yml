@@ -1,0 +1,61 @@
+name: Generate demo store masters (manual)
+# Ruling DEMO-REGEN-1: re-render the five demo stores' photos at full quality with Workers AI FLUX.2 [dev]
+# (scripts/storedemo/regen-masters.py). Manual only, from the Actions tab AFTER this workflow is on main. It writes NOTHING to
+# any bucket or store: the masters leave only as a workflow artifact. Stores are rendered serially with a sleep after
+# each success; a 401/403/429 stops the run and a rerun resumes (finished files are skipped inside one run only).
+on:
+  workflow_dispatch:
+    inputs:
+      stores:
+        description: 'Comma list: qamar,souq,jasmine,lamma,dahab'
+        type: string
+        default: 'qamar,souq,jasmine,lamma,dahab'
+permissions:
+  contents: read
+concurrency:
+  group: ebda-demo-masters
+  cancel-in-progress: false
+env:
+  NODE_OPTIONS: --max-old-space-size=4096
+
+jobs:
+  masters:
+    name: Render the masters and upload them as an artifact
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 240
+    environment: production
+    env:
+      # A dedicated Workers-AI-only token: this job never borrows the production deploy token.
+      CF_WORKERS_AI_TOKEN: ${{ secrets.CF_WORKERS_AI_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      STORES: ${{ inputs.stores }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the Workers AI credential
+        run: |
+          set -euo pipefail
+          if [ -z "$CF_WORKERS_AI_TOKEN" ]; then
+            echo "::error::secret CF_WORKERS_AI_TOKEN is not set: create a Cloudflare API token that can only run Workers AI and add it as a secret on the production environment"
+            exit 1
+          fi
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+      - name: Install Pillow (pinned) in a throwaway venv
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check pillow==11.3.0
+      - name: Render (serial, sleep after each success)
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/venv/bin/python" scripts/storedemo/regen-masters.py --out "$RUNNER_TEMP/demo-masters" --stores "$STORES"
+      - name: Upload the masters
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-masters
+          path: ${{ runner.temp }}/demo-masters
+          retention-days: 30
+          if-no-files-found: ignore

@@ -40,6 +40,17 @@ const ACTION_LABELS: Record<string, { en: string; ar: string }> = {
   'return.tracking_updated': { en: 'Tracking number updated', ar: 'تم تحديث رقم التتبع' },
 };
 
+/** The stored refund method -> the option of the "Complete Return" dialog whose words name it. */
+const METHOD_LABEL: Record<string, string | undefined> = {
+  original: 'original',
+  gateway: 'original',
+  original_payment: 'original',
+  store_credit: 'store_credit',
+  cash: 'cash',
+  bank_transfer: 'bank_transfer',
+  manual: 'manual',
+};
+
 function getLabel(action: string): { en: string; ar: string } {
   return (
     ACTION_LABELS[action] ?? {
@@ -166,6 +177,7 @@ interface ReturnLifecycleTimelineProps {
 
 export function ReturnLifecycleTimeline({ storeId, returnId }: ReturnLifecycleTimelineProps) {
   const t = useT('components');
+  const tMethod = useT('returns.modal.refundMethodOptions');
   const [expanded, setExpanded] = useState(false);
   const [rows, setRows] = useState<ReturnTimelineRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -192,7 +204,7 @@ export function ReturnLifecycleTimeline({ storeId, returnId }: ReturnLifecycleTi
   }, [expanded, fetchTimeline]);
 
   return (
-    <section className="rounded-2xl border border-border bg-card mt-4">
+    <section className="rounded-lg border border-border bg-card mt-4">
       {/* Collapsible header */}
       <button
         data-ui="row"
@@ -273,7 +285,10 @@ export function ReturnLifecycleTimeline({ storeId, returnId }: ReturnLifecycleTi
                       )}
                       {!!row.details.refundMethod && (
                         <p className="mt-0.5 text-xs text-muted-foreground">
-                          {t('refundViaLabel')} {row.details.refundMethod}
+                          {t('refundViaLabel')}{' '}
+                          {METHOD_LABEL[row.details.refundMethod]
+                            ? tMethod(`${METHOD_LABEL[row.details.refundMethod]}.label`)
+                            : row.details.refundMethod}
                         </p>
                       )}
                       {!!row.details.trackingNumber && (

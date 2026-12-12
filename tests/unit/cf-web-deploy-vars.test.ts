@@ -8,6 +8,16 @@ it('web deploy passes SHOW_DEMO_STORE_LINK from the repo variable, default false
   expect(y.split(flag).length - 1).toBe(1); // one VARS array; SENTRY_DSN is appended when set
 });
 
+it('the web build gets the small-photo switch from the repo variable, with no default: unset = off (Ruling PREMIUM-2)', () => {
+  const wf = parse(readFileSync('.github/workflows/cf-web-deploy.yml', 'utf8')) as {
+    jobs: { deploy: { steps: Array<{ run?: string; env?: Record<string, string> }> } };
+  };
+  const build = wf.jobs.deploy.steps.filter(s => s.run?.includes('scripts/cf-build.sh web'));
+  expect(build.map(s => s.env?.NEXT_PUBLIC_IMAGE_VARIANTS)).toEqual([
+    '${{ vars.NEXT_PUBLIC_IMAGE_VARIANTS }}',
+  ]);
+});
+
 it('web deploy turns language-in-the-URL on for every store host, overridable by repo variables (Ruling LOCALE-PATHS-2)', () => {
   const y = readFileSync('.github/workflows/cf-web-deploy.yml', 'utf8');
   expect(y).toContain(

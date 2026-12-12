@@ -163,6 +163,14 @@ describe.skipIf(!hasDb)('self-serve onboarding over HTTP (ebda_app)', () => {
         })
       ).status
     ).toBe(200);
+    // DELIVERY-PRICE-BEFORE-OPEN-1: a delivery price or free delivery, before the shop opens.
+    const noDelivery = await call('POST', `/onboarding/stores/${storeId}/go-live`, { jwt });
+    expect(noDelivery.body?.error?.code).toBe('DELIVERY_PRICE_REQUIRED');
+    const delivery = await call('PUT', `/onboarding/stores/${storeId}/delivery`, {
+      jwt,
+      body: { mode: 'free' },
+    });
+    expect(delivery.status).toBe(200);
     const live = await call('POST', `/onboarding/stores/${storeId}/go-live`, { jwt });
     expect(live.status).toBe(200);
     expect(live.body!.data.store).toMatchObject({ status: 'active', host });

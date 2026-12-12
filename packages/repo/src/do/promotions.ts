@@ -109,6 +109,8 @@ export function resolveCustomerContext(
     phones.add(who.phone);
     const norm = normalizePhoneForStorage(who.phone);
     if (norm) phones.add(norm);
+    // a foreign number spelled 00<cc>... on an older order is the same number as +<cc>... (PR 849 stores the + form)
+    if (norm.startsWith('+') && !norm.startsWith('+20')) phones.add(`00${norm.slice(1)}`);
   }
   const emails = new Set<string>();
   if (who.email) {

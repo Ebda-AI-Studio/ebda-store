@@ -49,7 +49,7 @@ export function OrderDocumentsCard({ storeId, orderId }: OrderDocumentsCardProps
 
   return (
     <section
-      className="rounded-2xl border border-border bg-card p-5"
+      className="rounded-lg border border-border bg-card p-5"
       aria-labelledby="order-documents-title"
     >
       <div className="mb-4 flex items-center justify-between gap-3">
@@ -89,7 +89,9 @@ export function OrderDocumentsCard({ storeId, orderId }: OrderDocumentsCardProps
                 <p className="text-xs text-muted-foreground">
                   {formatFiscalDate(d.issuedAt, locale, store?.timezone)}
                   {' · '}
-                  <span dir="ltr">{formatFiscalMoney(d.totalAmount, d.currency)}</span>
+                  <span dir={locale === 'ar' ? 'rtl' : 'ltr'}>
+                    {formatFiscalMoney(d.totalAmount, d.currency, locale)}
+                  </span>
                 </p>
               </div>
               <div className="flex items-center gap-2">

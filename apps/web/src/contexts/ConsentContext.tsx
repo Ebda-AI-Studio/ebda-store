@@ -1,5 +1,7 @@
 'use client';
 
+import { flushPendingAffiliateRef } from '../lib/affiliate-referral';
+import { CONSENT_COOKIE, LEGACY_CONSENT_COOKIE } from '../lib/cookie-names';
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 
 /**
@@ -8,7 +10,7 @@ import { createContext, useContext, useEffect, useState, ReactNode } from 'react
  * Snapchat, Twitter, Pinterest). Essential cookies (language, cart, auth)
  * are always on and not configurable.
  *
- * Persisted in `force-cookie-consent` cookie so the server (layout.tsx
+ * Persisted in the `ebda-cookie-consent` cookie (the old `force-cookie-consent` is still read) so the server (layout.tsx
  * via next/headers `cookies()`) can decide whether to RENDER the pixel
  * scripts at all. Without consent, the scripts never reach the
  * browser — server-side gating is the only way to comply fully with
@@ -39,11 +41,10 @@ interface ConsentContextType {
 
 const ConsentContext = createContext<ConsentContextType | undefined>(undefined);
 
-const COOKIE_NAME = 'force-cookie-consent';
-
 function readCookieClient(): ConsentState | null {
   if (typeof document === 'undefined') return null;
-  const match = document.cookie.match(new RegExp('(^|; )' + COOKIE_NAME + '=([^;]*)'));
+  const read = (name: string) => document.cookie.match(new RegExp('(^|; )' + name + '=([^;]*)'));
+  const match = read(CONSENT_COOKIE) ?? read(LEGACY_CONSENT_COOKIE);
   if (!match) return null;
   try {
     const parsed = JSON.parse(decodeURIComponent(match[2])) as ConsentState;
@@ -62,7 +63,7 @@ function writeCookie(value: ConsentState): void {
   // Secure cookies). ZAP 10011.
   const secure = window.location.protocol === 'https:' ? '; Secure' : '';
   document.cookie =
-    `${COOKIE_NAME}=${encodeURIComponent(JSON.stringify(value))}; ` +
+    `${CONSENT_COOKIE}=${encodeURIComponent(JSON.stringify(value))}; ` +
     `path=/; max-age=31536000; SameSite=Lax${secure}`;
 }
 
@@ -97,6 +98,8 @@ export function ConsentProvider({ children, initialConsent }: ConsentProviderPro
     const previouslyMarketing = consent?.marketing === true;
     setConsentState(next);
     writeCookie(next);
+    // A code seen before Accept lives in memory only and the reload below would wipe it: write it now (Ruling CONSENT-AFFILIATE-1).
+    if (next.marketing) flushPendingAffiliateRef();
     setPreferencesOpen(false);
     // Reload only when the server-side pixel gating in layout.tsx must change: marketing
     // turned ON (pixels must now render) or OFF after having been on (rendered pixels must

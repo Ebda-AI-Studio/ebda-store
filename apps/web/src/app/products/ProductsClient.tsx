@@ -42,6 +42,7 @@ import {
 } from '../../templates/shared/section-typography';
 import { ProductListItem } from './ProductListItem';
 import { getSortOptions } from './products-sort';
+import { useFilterUrl } from './use-filter-url';
 import { ProductsFilterSidebar } from './ProductsFilterSidebar';
 import { ProductsPagination } from './ProductsPagination';
 import { recordLastListing, consumeFocusProduct } from '@/lib/last-listing';
@@ -53,6 +54,7 @@ import { Breadcrumbs } from '../../components/Breadcrumbs';
 import { countText, RESULTS } from '../../lib/plural';
 import { tagLabel } from '../../lib/tag-label';
 import { darkLookListingBand } from '../../templates/shared/section-bg';
+import { PackEmptyState } from '../../components/PackEmptyState';
 /**
  * How many products the user can choose to load per PLP page. Capped at 96
  * because larger pages start to hurt mobile data + LCP without much UX win.
@@ -195,6 +197,10 @@ export default function ProductsClient({
     return initial;
   });
   const [error, setError] = useState<string | null>(null);
+
+  // STORE-QA-50: category / tag / sort live in the query string so the back button works and a filtered
+  // list can be shared. replaceState (no navigation, no refetch) keeps every other param as it was.
+  useFilterUrl({ category: categoryFilter, tag: tagFilter, sort: sortBy });
   // Track which product ids are in the compare list so buttons re-render on change
   const [compareIds, setCompareIds] = useState<Set<string>>(new Set());
   const { addItem, items: cartItems } = useCart();
@@ -589,6 +595,14 @@ export default function ProductsClient({
     setOptionFilters({});
   };
 
+  const hasActiveFilters =
+    !!search ||
+    !!categoryFilter ||
+    !!tagFilter ||
+    priceMin > 0 ||
+    priceMax < sliderMax ||
+    Object.values(optionFilters).some(v => v.length > 0);
+
   const around = pageSectionsAround(pageDoc, {});
 
   return (
@@ -960,39 +974,25 @@ export default function ProductsClient({
 
                 {/* No Results */}
                 {!isLoading && !error && products.length === 0 && (
-                  <div className="py-16 text-center">
-                    <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-muted">
-                      <svg
-                        className="h-10 w-10 text-muted-foreground"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={1.5}
-                          d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                        />
-                      </svg>
-                    </div>
-                    <h3 className="text-lg font-semibold text-foreground">
-                      {t('No products found', 'ملقيناش منتجات')}
-                    </h3>
-                    <p className="mt-1 text-muted-foreground">
-                      {t(
-                        'Try adjusting your search or filter criteria',
-                        'جرّب تغيّر البحث أو الفلاتر'
-                      )}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleClearAll}
-                      className="mt-4 rounded-xl bg-primary px-6 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-                    >
-                      {t('Clear Filters', 'مسح الفلاتر')}
-                    </button>
-                  </div>
+                  <PackEmptyState
+                    isRtl={language === 'ar'}
+                    {...(hasActiveFilters
+                      ? {
+                          title: t(
+                            'No products match these filters.',
+                            translations['No products match these filters.']
+                          ),
+                          ctaLabel: t('Clear filters', translations['Clear filters']),
+                          onCtaClick: handleClearAll,
+                        }
+                      : {
+                          title: t('No products here yet.', translations['No products here yet.']),
+                          description: t(
+                            'Check back soon, new products are on the way.',
+                            translations['Check back soon, new products are on the way.']
+                          ),
+                        })}
+                  />
                 )}
 
                 {/* Pagination */}

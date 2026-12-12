@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { expectNoStale } from '../helpers/ratchet';
 
 const SRC = path.resolve(__dirname, '../../apps/api/src');
 
@@ -89,10 +90,10 @@ describe('trust_requests on D1: every query names a store or a user (or is a lis
       else bad.push(key);
     }
     expect(bad, 'a trust_requests query with neither a store_id nor a user_id filter').toEqual([]);
-    expect(
+    expectNoStale(
       Object.keys(SPANS_TENANTS).filter(k => !used.has(k)),
       'stale entry: the call now names its tenant or is gone'
-    ).toEqual([]);
+    );
   });
 
   it('every create sets a storeId or a userId (the row is always owned)', () => {

@@ -3,11 +3,12 @@
 import { useT } from '@/i18n/useT';
 import { LogoUploader } from './LogoUploader';
 import { AITranslateMissingButton } from '../../../../../components/AITranslateMissingButton';
-import type { StoreBranding } from './types';
+import type { StoreBranding, BrandingSetter } from './types';
+import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 
 interface BrandingIdentityTabProps {
   branding: StoreBranding;
-  onChange: (branding: StoreBranding) => void;
+  onChange: BrandingSetter;
   /** Tenant scope, threaded into the logo uploader for per-store R2 keys. */
   storeId: string;
 }
@@ -19,7 +20,7 @@ export function BrandingIdentityTab({ branding, onChange, storeId }: BrandingIde
   const t = useT('branding.identity');
 
   return (
-    <div className="bg-card rounded-xl border p-6 space-y-6">
+    <div className="bg-card rounded-md border p-6 space-y-6">
       <div className="flex items-center justify-end">
         <AITranslateMissingButton
           storeId={storeId}
@@ -29,16 +30,16 @@ export function BrandingIdentityTab({ branding, onChange, storeId }: BrandingIde
               en: branding.name,
               ar: branding.nameAr || '',
               kind: 'store-name',
-              onEnFilled: v => onChange({ ...branding, name: v }),
-              onArFilled: v => onChange({ ...branding, nameAr: v }),
+              onEnFilled: v => onChange(prev => ({ ...prev, name: v })),
+              onArFilled: v => onChange(prev => ({ ...prev, nameAr: v })),
             },
             {
               key: 'description',
               en: branding.description || '',
               ar: branding.descriptionAr || '',
               kind: 'store-description',
-              onEnFilled: v => onChange({ ...branding, description: v }),
-              onArFilled: v => onChange({ ...branding, descriptionAr: v }),
+              onEnFilled: v => onChange(prev => ({ ...prev, description: v })),
+              onArFilled: v => onChange(prev => ({ ...prev, descriptionAr: v })),
             },
           ]}
         />
@@ -55,7 +56,7 @@ export function BrandingIdentityTab({ branding, onChange, storeId }: BrandingIde
             type="text"
             value={branding.name}
             onChange={e => onChange({ ...branding, name: e.target.value })}
-            className="w-full px-4 py-2 border border-input rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary"
+            className={FIELD_CLASSES}
           />
         </div>
         <div>
@@ -68,7 +69,7 @@ export function BrandingIdentityTab({ branding, onChange, storeId }: BrandingIde
             dir="rtl"
             value={branding.nameAr || ''}
             onChange={e => onChange({ ...branding, nameAr: e.target.value })}
-            className="w-full px-4 py-2 border border-input rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary"
+            className={FIELD_CLASSES}
           />
         </div>
       </div>
@@ -84,7 +85,7 @@ export function BrandingIdentityTab({ branding, onChange, storeId }: BrandingIde
             value={branding.description || ''}
             onChange={e => onChange({ ...branding, description: e.target.value })}
             rows={3}
-            className="w-full px-4 py-2 border border-input rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary resize-none"
+            className={`${TEXTAREA_CLASSES} resize-none`}
           />
         </div>
         <div>
@@ -97,7 +98,7 @@ export function BrandingIdentityTab({ branding, onChange, storeId }: BrandingIde
             value={branding.descriptionAr || ''}
             onChange={e => onChange({ ...branding, descriptionAr: e.target.value })}
             rows={3}
-            className="w-full px-4 py-2 border border-input rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary resize-none"
+            className={`${TEXTAREA_CLASSES} resize-none`}
           />
         </div>
       </div>

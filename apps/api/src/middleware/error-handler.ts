@@ -6,7 +6,11 @@ import {
 import { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod/v3';
 import { Prisma } from '@ebda/database';
-import { isGoldPriceManaged, uniqueViolationTarget } from '../lib/prisma-errors';
+import {
+  isGoldPriceManaged,
+  isImportCurrencyGate,
+  uniqueViolationTarget,
+} from '../lib/prisma-errors';
 import logger from '../lib/logger';
 import { redactSensitiveQuery } from '@ebda/shared';
 
@@ -34,9 +38,12 @@ export class AppError extends Error {
     // carried through this SAME field rather than inventing a second,
     // bespoke response shape — see that file's `PRICE_NOT_ALLOCATABLE`
     // throws for the first real caller of a non-string-array `details`.
-    public details?: Record<string, unknown>
+    public details?: Record<string, unknown>,
+    // The reason an upstream call failed, for the logs and Sentry's linked errors only: the HTTP answer below never
+    // carries it. Callers pass a SAFE cause (an error name and a status), never a provider message.
+    options?: { cause?: unknown }
   ) {
-    super(message);
+    super(message, options);
     this.name = 'AppError';
   }
 }
@@ -93,6 +100,7 @@ export function clientErrorStatus(err: unknown): number | undefined {
   if (err instanceof AppError) return err.statusCode < 500 ? err.statusCode : undefined;
   // Ruling B5-13: a writer touched a gold-priced row's price outside the repricer.
   if (isGoldPriceManaged(err) || isGoldPriceError(err)) return 409;
+  if (isImportCurrencyGate(err)) return 409;
   if (err instanceof SyntaxError && 'body' in err) return 400;
   if (isZodError(err)) return 400;
   const multerErr = multerClientError(err);
@@ -254,6 +262,22 @@ export function errorHandler(err: Error, req: Request, res: Response, next: Next
         code: 'VALIDATION_ERROR',
         message: 'Invalid request data',
         details,
+      },
+    });
+    return;
+  }
+
+  // Shopify import: a draft of an import whose prices were not read in EGP cannot go live before the merchant confirms them.
+  if (isImportCurrencyGate(err)) {
+    res.status(409).json({
+      success: false,
+      error: {
+        code: 'IMPORT_CURRENCY_NOT_ACKNOWLEDGED',
+        message:
+          'This product came from an import whose prices were not in EGP. Confirm the prices on the import page before publishing.',
+        messageAr:
+          'المنتج ده جه من استيراد أسعاره مش بالجنيه المصري. أكّد الأسعار من صفحة الاستيراد الأول وبعدين انشره.',
+        requestId,
       },
     });
     return;

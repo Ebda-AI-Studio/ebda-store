@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { newCspNonce } from '@ebda/shared';
+import { formFieldRedirect, newCspNonce } from '@ebda/shared';
 import { accountsOrigin, adminApiOrigin, buildAdminCsp } from './lib/csp';
 
 /**
@@ -17,6 +17,10 @@ import { accountsOrigin, adminApiOrigin, buildAdminCsp } from './lib/csp';
  * root layout reads for its theme script) and sets the matching policy on the RESPONSE.
  */
 export function middleware(request: NextRequest) {
+  // Our emails open these two pages with `?email=` (lib/emailed-link.ts).
+  const cleaned = formFieldRedirect(request, ['/reset-password', '/verify-email']);
+  if (cleaned) return cleaned;
+
   const nonce = newCspNonce();
   const csp = buildAdminCsp({
     nonce,

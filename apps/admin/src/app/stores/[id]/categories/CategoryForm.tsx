@@ -10,6 +10,7 @@ import { applyAiSeoSuggestion } from '../seo/language-guard';
 
 import { Button } from '@/components/ui/Button';
 import { SparkleIcon } from '@/components/SparkleIcon';
+import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 interface CategoryFormData {
   name: string;
   nameAr: string;
@@ -67,6 +68,9 @@ export function CategoryForm({
   const t = useT('categories.form');
   const [seoGenerating, setSeoGenerating] = useState(false);
   const [seoMessage, setSeoMessage] = useState<string | null>(null);
+  // The picture is not in the form until its upload ends: Save says so instead of leaving it out, silently.
+  const [imageBusy, setImageBusy] = useState(false);
+  const [busyNote, setBusyNote] = useState(false);
 
   async function generateSeo(mode: 'fill-empty' | 'overwrite') {
     if (!editingId) {
@@ -155,7 +159,7 @@ export function CategoryForm({
   );
 
   return (
-    <div className="mb-6 rounded-xl border bg-card shadow-sm">
+    <div className="mb-6 rounded-md border bg-card shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
         <h2 className="font-semibold text-foreground">
           {editingId ? t('editTitle') : t('addTitle')}
@@ -201,7 +205,18 @@ export function CategoryForm({
           </Button>
         </div>
       </div>
-      <form onSubmit={onSubmit} className="p-6 space-y-4">
+      <form
+        onSubmit={e => {
+          if (imageBusy) {
+            e.preventDefault();
+            setBusyNote(true);
+            return;
+          }
+          setBusyNote(false);
+          onSubmit(e);
+        }}
+        className="p-6 space-y-4"
+      >
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {arFirst ? [arabicName, englishName] : [englishName, arabicName]}
         </div>
@@ -236,7 +251,7 @@ export function CategoryForm({
               onChange={e => onFormChange(prev => ({ ...prev, description: e.target.value }))}
               placeholder={t('descriptionPlaceholder')}
               rows={3}
-              className="w-full rounded-lg border border-border px-4 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary resize-none"
+              className={`${TEXTAREA_CLASSES} resize-none`}
             />
           </div>
           <div>
@@ -250,7 +265,7 @@ export function CategoryForm({
               onChange={e => onFormChange(prev => ({ ...prev, descriptionAr: e.target.value }))}
               placeholder={t('descriptionArabicPlaceholder')}
               rows={3}
-              className="w-full rounded-lg border border-border px-4 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary resize-none"
+              className={`${TEXTAREA_CLASSES} resize-none`}
             />
           </div>
         </div>
@@ -268,7 +283,13 @@ export function CategoryForm({
             label={t('uploadCategoryImage')}
             aspectRatio="1/1"
             recommendedSizeHint={t('categoryImageHint')}
+            onBusyChange={setImageBusy}
           />
+          {busyNote && imageBusy && (
+            <p role="alert" className="mt-1 text-sm text-destructive-ink">
+              {t('photoUploading')}
+            </p>
+          )}
         </div>
 
         {/* Homepage category-strip visibility (default on). */}
@@ -334,7 +355,7 @@ export function CategoryForm({
           {seoMessage && <p className="mb-2 text-xs text-muted-foreground">{seoMessage}</p>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-foreground">
+              <label className="mb-1 block text-sm font-medium text-foreground">
                 {t('metaTitleLabel', { count: (form.metaTitle ?? '').length })}
               </label>
               <input
@@ -342,11 +363,11 @@ export function CategoryForm({
                 maxLength={70}
                 value={form.metaTitle ?? ''}
                 onChange={e => onFormChange(prev => ({ ...prev, metaTitle: e.target.value }))}
-                className="w-full rounded-lg border border-border px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={FIELD_CLASSES}
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-foreground">
+              <label className="mb-1 block text-sm font-medium text-foreground">
                 {t('metaTitleArLabel', { count: (form.metaTitleAr ?? '').length })}
               </label>
               <input
@@ -356,11 +377,11 @@ export function CategoryForm({
                 dir="rtl"
                 value={form.metaTitleAr ?? ''}
                 onChange={e => onFormChange(prev => ({ ...prev, metaTitleAr: e.target.value }))}
-                className="w-full rounded-lg border border-border px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={FIELD_CLASSES}
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-foreground">
+              <label className="mb-1 block text-sm font-medium text-foreground">
                 {t('metaDescriptionLabel', { count: (form.metaDescription ?? '').length })}
               </label>
               <textarea
@@ -368,11 +389,11 @@ export function CategoryForm({
                 rows={2}
                 value={form.metaDescription ?? ''}
                 onChange={e => onFormChange(prev => ({ ...prev, metaDescription: e.target.value }))}
-                className="w-full resize-none rounded-lg border border-border px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={`${TEXTAREA_CLASSES} resize-none`}
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-foreground">
+              <label className="mb-1 block text-sm font-medium text-foreground">
                 {t('metaDescriptionArLabel', { count: (form.metaDescriptionAr ?? '').length })}
               </label>
               <textarea
@@ -384,7 +405,7 @@ export function CategoryForm({
                 onChange={e =>
                   onFormChange(prev => ({ ...prev, metaDescriptionAr: e.target.value }))
                 }
-                className="w-full resize-none rounded-lg border border-border px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={`${TEXTAREA_CLASSES} resize-none`}
               />
             </div>
             <div className="col-span-2">
@@ -395,7 +416,7 @@ export function CategoryForm({
               </p>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-foreground">
+              <label className="mb-1 block text-sm font-medium text-foreground">
                 {t('aeoMetaEnLabel', { count: (form.metaDescriptionAeo ?? '').length })}
               </label>
               <textarea
@@ -405,11 +426,11 @@ export function CategoryForm({
                 onChange={e =>
                   onFormChange(prev => ({ ...prev, metaDescriptionAeo: e.target.value }))
                 }
-                className="w-full resize-none rounded-lg border border-border px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={`${TEXTAREA_CLASSES} resize-none`}
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-foreground">
+              <label className="mb-1 block text-sm font-medium text-foreground">
                 {t('aeoMetaArLabel', { count: (form.metaDescriptionAeoAr ?? '').length })}
               </label>
               <textarea
@@ -421,7 +442,7 @@ export function CategoryForm({
                 onChange={e =>
                   onFormChange(prev => ({ ...prev, metaDescriptionAeoAr: e.target.value }))
                 }
-                className="w-full resize-none rounded-lg border border-border px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={`${TEXTAREA_CLASSES} resize-none`}
               />
             </div>
           </div>
