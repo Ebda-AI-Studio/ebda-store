@@ -105,6 +105,13 @@ describe('carrier PUT enabled:true', () => {
     expect(h.upsert).not.toHaveBeenCalled();
   });
 
+  it('a super_admin re-sending enabled:true on a carrier that is already on writes no ledger row', async () => {
+    h.role = 'super_admin';
+    h.configs = [{ carrier: 'bosta', enabled: true }];
+    expect((await put({ enabled: true })).status).toBe(200);
+    // the request turned nothing on, so it neither records an activation nor has anything to revert
+    expect(ledger.recordAdminEnable).not.toHaveBeenCalled();
+  });
   it('super_admin keeps the override on an OFF carrier, and the enable leaves its ledger row', async () => {
     h.role = 'super_admin';
     h.configs = [{ carrier: 'bosta', enabled: false }];

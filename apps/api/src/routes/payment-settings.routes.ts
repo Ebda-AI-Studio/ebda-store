@@ -754,7 +754,10 @@ router.post(
       }
 
       // The super-admin override leaves the same append-only ledger row as a self-activation (reverted if it cannot be written).
-      if (enabled === true && adminEnableNeedsLedger(user.role, provider)) {
+      // Only the OFF -> ON transition, like the payment PUT above: a re-send of `enabled: true` for a provider that is already on
+      // writes no row (a no-op enable must not cover an unledgered one), and its failure must never switch off a provider this
+      // request did not turn on.
+      if (enabled === true && !existing.isEnabled && adminEnableNeedsLedger(user.role, provider)) {
         await recordAdminEnable({
           storeId,
           provider,
