@@ -220,6 +220,11 @@ function worker(app) {
     };
     // Miniflare 5 has no wrappedBindings: AI is an RPC binding to the stand-in's entrypoint, so `env.AI.run(model, input)` still works.
     o.serviceBindings.AI = { name: 'receipt-reader', entrypoint: 'ReceiptReader' };
+    // The receipt reader passes `{ signal }` to `env.AI.run`; over RPC that needs AbortSignal serialization on both
+    // sides. Local stack only: production's AI binding is not RPC, so the deployed api keeps its own flags.
+    o.compatibilityFlags = [
+      ...new Set([...(o.compatibilityFlags ?? []), 'enable_abortsignal_rpc']),
+    ];
   }
   return o;
 }
@@ -238,6 +243,7 @@ const receiptReader = () => ({
     }),
   },
   compatibilityDate: '2026-08-01',
+  compatibilityFlags: ['enable_abortsignal_rpc'], // receives the api's `{ signal }` (see worker())
   script: `import { WorkerEntrypoint } from 'cloudflare:workers';
     export class ReceiptReader extends WorkerEntrypoint {
       async run(model, input) {
