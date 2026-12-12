@@ -631,7 +631,11 @@ async function claimActivation(
       // nobody else can finish it) may be finished by another confirm.
       const ownClaim = claimant !== null && open.claimToken === claimant;
       const claimedAt = open.decidedAt ? open.decidedAt.getTime() : 0;
-      if (!ownClaim && Date.now() - claimedAt < CLAIM_STALE_MS) throw already();
+      // A row with NO claim token was decided by an ADMIN activation (the request queue), not by a confirm mid-flight: there is
+      // nobody to race, and the merchant's own confirm is what turns the approved provider on. Only a row that carries a claim
+      // token can be a winner still in flight, so only that one is refused while the claim is young.
+      const adminDecided = !open.claimToken;
+      if (!ownClaim && !adminDecided && Date.now() - claimedAt < CLAIM_STALE_MS) throw already();
       return { requestId: open.id, healing: true };
     }
     if (open) {
