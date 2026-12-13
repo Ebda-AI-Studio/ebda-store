@@ -6,9 +6,9 @@ import { StoreStatusControl } from '@/components/store-status/StoreStatusControl
 
 interface DangerZoneProps {
   onRequestDelete: () => void;
-  /** Store status; suspend / reinstate sits here, away from the everyday actions (UX:D-4). */
   storeId: string;
   storeName: string;
+  /** Store status; suspend / reinstate sits here, away from the everyday actions (UX:D-4). */
   status: string;
   onStatusChanged: () => void | Promise<void>;
 }

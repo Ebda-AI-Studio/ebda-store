@@ -50,7 +50,6 @@
         "suspend": "Suspend store",
         "suspendDescription": "Visitors cannot open the store until you bring it back.",
         "activate": "Activate store",
-        "activateDescription": "The store opens to visitors again.",
         "addProduct": "Add a product",
         "addProductBody": "A new product with photos and price",
         "phoneOrder": "Record a phone order",

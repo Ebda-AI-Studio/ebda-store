@@ -7,8 +7,10 @@ import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { apiPatch } from '@/lib/api';
 import { invalidateSuspension } from '@/lib/suspension-read';
+import { TEXTAREA_CLASSES } from '@/components/ui/tokens';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 
-/** The API's cap on a suspension reason (`storeStatusBody`, store.routes.ts). */
+/** The API's cap on a suspension reason (the status route's body schema, store.routes.ts). */
 const SUSPEND_REASON_MAX = 500;
 
 type Action = 'suspend' | 'reinstate' | 'activate';
@@ -52,6 +54,8 @@ export function StoreStatusControl({
   const closed = status === 'inactive';
   const trimmed = reason.trim();
   const reasonInvalid = open === 'suspend' && trimmed.length === 0;
+  // A half-typed suspension reason is protected from a stray link click or Back.
+  const guard = useInlineFormGuard(open === 'suspend', reason, open);
 
   const close = () => {
     if (busy) return;
@@ -79,8 +83,11 @@ export function StoreStatusControl({
       return;
     }
     invalidateSuspension(storeId);
+    guard.markClean();
     if (open === 'suspend') {
       toastSuccess(t('suspendedToast'), t('suspendedToastBody', { name: storeName }));
+    } else if (open === 'activate') {
+      toastSuccess(t('activatedToast'), t('activatedToastBody', { name: storeName }));
     } else if (data?.status === 'inactive') {
       // suspended while closed: lifting it gives back a closed store, which its owner publishes
       toastSuccess(t('liftedClosedToast'), t('liftedClosedToastBody', { name: storeName }));
@@ -153,11 +160,11 @@ export function StoreStatusControl({
               aria-invalid={touched && reasonInvalid}
               aria-describedby={`${reasonId}-hint`}
               disabled={busy}
-              className="mt-1 w-full rounded-md border border-border bg-background p-2 text-sm"
+              className={`mt-1 ${TEXTAREA_CLASSES}`}
             />
             <p
               id={`${reasonId}-hint`}
-              className={`mt-1 text-xs ${touched && reasonInvalid ? 'text-destructive-ink' : 'text-muted-foreground'}`}
+              className={`mt-1 text-sm ${touched && reasonInvalid ? 'text-destructive-ink' : 'text-muted-foreground'}`}
             >
               {touched && reasonInvalid ? t('reasonRequired') : t('reasonHint')}
             </p>

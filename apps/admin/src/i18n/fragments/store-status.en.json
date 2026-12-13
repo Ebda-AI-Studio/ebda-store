@@ -18,6 +18,8 @@
     "suspendedToastBody": "{name} is suspended. The merchant can see the reason and appeal.",
     "reinstatedToast": "Store reinstated",
     "reinstatedToastBody": "{name} is open to customers again.",
+    "activatedToast": "Store activated",
+    "activatedToastBody": "{name} is open to customers.",
     "closedNote": "This store is closed by its owner right now.",
     "activateTitle": "Activate store",
     "activateBody": "Activate {name}? The store opens to visitors again straight away.",

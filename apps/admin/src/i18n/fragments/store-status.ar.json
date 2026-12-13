@@ -18,6 +18,8 @@
     "suspendedToastBody": "{name} اتعلّق. التاجر هيشوف السبب وهيقدر يعترض.",
     "reinstatedToast": "المتجر رجع",
     "reinstatedToastBody": "{name} اتفتح للزباين تاني.",
+    "activatedToast": "المتجر اتفعّل",
+    "activatedToastBody": "{name} مفتوح للزباين دلوقتي.",
     "closedNote": "المتجر ده مقفول دلوقتي من صاحبه.",
     "activateTitle": "فعّل المتجر",
     "activateBody": "هتفعّل {name}؟ المتجر هيفتح للزوّار تاني على طول.",

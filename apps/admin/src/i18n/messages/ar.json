@@ -303,7 +303,6 @@
         "suspendDescription": "الزوّار مش هيقدروا يفتحوا المتجر لحد ما ترجّعه.",
         "activate": "فعّل المتجر",
         "openDelivery": "حدد سعر التوصيل",
-        "activateDescription": "المتجر هيفتح للزوّار تاني.",
         "viewProducts": "عرض المنتجات",
         "viewProductsCount": "{count} منتج",
         "viewOrders": "عرض الطلبات",
@@ -2637,14 +2636,7 @@
       "loadingPlan": "جارٍ التحميل…",
       "changePlanPlaceholder": "تغيير الباقة…",
       "dangerZoneTitle": "منطقة خطرة",
-      "reactivateTitle": "إعادة تفعيل المتجر",
       "suspendTitle": "إيقاف المتجر مؤقتاً",
-      "reactivateDesc": "السماح للعملاء بالوصول إلى المتجر والشراء منه مجدداً.",
-      "suspendDesc": "منع وصول العملاء إلى المتجر دون حذف أي بيانات.",
-      "reactivateModalBody": "إعادة تفعيل {name}؟ سيستعيد العملاء وصولهم فوراً.",
-      "suspendModalBody": "إيقاف {name}؟ لن يتمكن العملاء من الوصول إلى المتجر أو الشراء منه.",
-      "reactivateButton": "إعادة تفعيل",
-      "suspendButton": "إيقاف مؤقت",
       "changePlanModalTitle": "تغيير الباقة",
       "changePlanModalBody": "تغيير الباقة إلى {plan}. ستُحفظ الإعدادات المخصصة. المتابعة؟"
     },
@@ -2674,13 +2666,8 @@
       "allSettings": "كل الإعدادات"
     },
     "superadmin": {
-      "statusChangeFailed": "معرفناش نغيّر حالة المتجر",
       "suspended": "المتجر اتوقّف",
-      "suspendedBody": "{name} اتوقّف.",
       "reactivated": "المتجر اشتغل تاني",
-      "reactivatedBody": "{name} شغّال تاني.",
-      "liftedClosed": "الإيقاف اترفع",
-      "liftedClosedBody": "{name} كان مقفول قبل الإيقاف ولسه مقفول. صاحب المتجر يقدر ينشره.",
       "planChangeFailed": "معرفناش نغيّر الباقة",
       "planUpdated": "الباقة اتغيّرت",
       "planUpdatedBody": "باقة المتجر بقت {plan}."
@@ -6079,9 +6066,7 @@
       },
       "dangerZone": {
         "heading": "منطقة الخطر",
-        "reactivateTitle": "إعادة تفعيل المتجر",
         "suspendTitle": "تعليق المتجر",
-        "reactivateDescription": "السماح للعملاء بالوصول إلى المتجر والشراء منه.",
         "suspendDescription": "منع وصول العملاء إلى هذا المتجر دون حذف بياناته.",
         "resetTitle": "إعادة التعيين إلى إعدادات الخطة",
         "resetDescription": "مسح كل تجاوزات الميزات لهذا المتجر. سيستخدم المتجر إعدادات خطته الأساسية فقط.",
@@ -6092,9 +6077,6 @@
         "changePlanTitle": "تغيير الخطة",
         "changePlanBody": "سيتم تغيير الخطة إلى <b>{plan}</b>. ستُحفظ تجاوزات الميزات. المتابعة؟",
         "suspendBody": "تعليق {name}؟ لن يتمكن العملاء من الوصول إلى المتجر أو الشراء منه.",
-        "reactivateBody": "إعادة تفعيل {name}؟ سيستعيد العملاء الوصول فورًا.",
-        "confirmReactivate": "إعادة التفعيل",
-        "confirmSuspend": "تعليق",
         "resetBody": "هيتم مسح كل تجاوزات الميزات للمتجر ده، وهيرجع لإعدادات خطته <b>{plan}</b> الأساسية. مش هينفع تتراجع عن الخطوة دي.",
         "resetAllButton": "إعادة تعيين كل التجاوزات"
       },
@@ -6105,11 +6087,8 @@
         "planUpdatedDescription": "تم تغيير خطة المتجر إلى {plan}.",
         "planChangeFailed": "معرفناش نغيّر الخطة",
         "storeSuspended": "تم تعليق المتجر",
-        "storeReactivated": "تمت إعادة تفعيل المتجر",
-        "storeStatusDescription": "{name} أصبح الآن {status}.",
         "statusActive": "نشطًا",
         "statusSuspended": "معلّقًا",
-        "statusChangeFailed": "معرفناش نغيّر الحالة",
         "overridesCleared": "تم مسح التجاوزات",
         "overridesClearedDescription": "أصبح المتجر يستخدم إعدادات الخطة الافتراضية.",
         "resetFailed": "معرفناش نعيد التعيين"
@@ -13933,6 +13912,8 @@
     "activateConfirm": "فعّل المتجر",
     "openDelivery": "حدد سعر التوصيل",
     "liftedClosedToast": "الإيقاف اترفع",
-    "liftedClosedToastBody": "{name} كان مقفول قبل الإيقاف ولسه مقفول. صاحب المتجر يقدر ينشره."
+    "liftedClosedToastBody": "{name} كان مقفول قبل الإيقاف ولسه مقفول. صاحب المتجر يقدر ينشره.",
+    "activatedToast": "المتجر اتفعّل",
+    "activatedToastBody": "{name} مفتوح للزباين دلوقتي."
   }
 }
