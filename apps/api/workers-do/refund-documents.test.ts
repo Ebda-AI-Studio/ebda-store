@@ -1,3 +1,4 @@
+// @runtime: workers
 // Refund documents and books = the money or credit that really went back (real StoreDO on workerd, real uuid order ids).
 // One order: 5000 + 7000 + shipping 6000 = 18000, VAT included. Every case drives the operations the API calls, in the order
 // the API calls them, then delivers the queued events (twice, or late) and checks the receipts and the ledger.

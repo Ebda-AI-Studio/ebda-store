@@ -14,7 +14,7 @@ jobs:
   request:
     name: AI review request
     # fork-guard-exempt: forks must be announced too (ai-review.yml holds them for a maintainer); nothing from the PR is read or run
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 2
     steps:
       - run: echo "review requested; the result arrives as the commit status 'AI review'"

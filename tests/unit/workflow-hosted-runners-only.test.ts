@@ -1,13 +1,13 @@
 /**
- * NO workflow can run on a GitHub-hosted runner (Ahmad 2026-11-16: never hosted runners on PRIVATE repos, no hosted minutes; since 2026-11-23 the public Ebda repos run hosted by setting their repo variables, the file never names an image). This file used to pin the OPPOSITE
- * policy (SP4 task 9 / CI-UMBRA-1: every `runs-on` falls back to hosted `ubuntu-24.04`); that rule is superseded. Every `runs-on` is a repo variable
- * with a Mac-label fallback: heavy `["self-hosted","ebda-mac"]`, light `["ebda-mac-light"]`. A leftover hosted fallback silently takes over the
- * moment a variable is unset, and GitHub QUEUES a job whose labels match no online runner instead of failing it, so the guard is the test.
- * (The file name is historical; it is the repo's runner-policy guard.)
+ * The repo's runner-policy guard. Every `runs-on` is a repo variable with a fallback for the day the variable is missing, never a bare label:
+ * - a workflow that runs on `pull_request` falls back to the hosted `["ubuntu-24.04"]`, because it runs code of people outside, and that may
+ *   not land on our own machine (Ruling PR-FALLBACK-HOSTED-1; this repo is public, hosted minutes are free);
+ * - every other workflow falls back to a Mac label: heavy `["self-hosted","ebda-mac"]`, light `["ebda-mac-light"]` (Ruling NO-HOSTED-RUNNERS-1).
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import yaml from 'js-yaml';
 
 const ROOT = path.resolve(__dirname, '../..');
 const GITHUB_DIR = path.join(ROOT, '.github');
@@ -40,7 +40,14 @@ function runsOnValues(): Array<{ file: string; line: number; value: string }> {
   );
 }
 
-describe('no workflow job can run on a GitHub-hosted runner', () => {
+/** Does this workflow run on a pull request, so on code of people outside? */
+function runsOnPr(source: string): boolean {
+  const on = (yaml.load(source) as { on?: unknown }).on ?? {};
+  const events = typeof on === 'string' ? [on] : Array.isArray(on) ? on : Object.keys(on);
+  return events.some(e => /^pull_request(_target)?$/.test(String(e)));
+}
+
+describe('every workflow job has the fallback of its kind', () => {
   it('actually reads the workflows (the walk is not silently empty)', () => {
     expect(workflowFiles).toEqual(
       expect.arrayContaining(['ci.yml', 'gitleaks.yml', 'semgrep.yml', 'blast-radius.yml'])
@@ -48,33 +55,46 @@ describe('no workflow job can run on a GitHub-hosted runner', () => {
     expect(runsOnValues().length).toBeGreaterThan(10);
   });
 
-  // The two allowed forms. Each falls back to a Mac label, never a hosted image.
-  const HEAVY_FALLBACK = `'["self-hosted","ebda-mac"]'`;
-  const LIGHT_FALLBACK = `'["ebda-mac-light"]'`;
-  // Push-to-main deploy workflows (cf-*-deploy.yml) keep the plain selector: no PR label can reach them.
-  const PLAIN = `\${{ fromJSON(vars.EBDA_RUNS_ON || ${HEAVY_FALLBACK}) }}`;
-  // Ruling HOST-RUNNERS-2: light jobs prefer EBDA_LIGHT_RUNS_ON, then EBDA_RUNS_ON, then the light Mac label.
-  const LIGHT = `\${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || ${LIGHT_FALLBACK}) }}`;
-  /** GitHub-hosted image names: ubuntu-*, windows-*, macos-* (self-hosted Macs are selected by the ebda-mac labels, never by these). */
-  const HOSTED = /\b(ubuntu|windows|macos)-(latest|\d[\w.-]*)\b/i;
-  it('the hosted-image detector flags hosted runs-on values and passes Mac ones (it cannot rot into a vacuous pass)', () => {
-    expect(HOSTED.test(`\${{ fromJSON(vars.EBDA_RUNS_ON || '"ubuntu-24.04"') }}`)).toBe(true);
-    expect(HOSTED.test('ubuntu-latest')).toBe(true);
-    expect(HOSTED.test('macos-14')).toBe(true);
-    expect(HOSTED.test(PLAIN)).toBe(false);
-    expect(HOSTED.test(LIGHT)).toBe(false);
+  // Heavy jobs read EBDA_RUNS_ON; light ones EBDA_LIGHT_RUNS_ON first (Ruling HOST-RUNNERS-2).
+  const heavy = (fallback: string) => `\${{ fromJSON(vars.EBDA_RUNS_ON || '${fallback}') }}`;
+  const light = (fallback: string) =>
+    `\${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '${fallback}') }}`;
+  const HOSTED = '["ubuntu-24.04"]';
+  const PR_FORMS = [heavy(HOSTED), light(HOSTED)];
+  const OTHER_FORMS = [heavy('["self-hosted","ebda-mac"]'), light('["ebda-mac-light"]')];
+
+  /** Runs on a pull request and still has the Mac fallback: its file is being changed in PR #1390. Goes with that line, never grows. */
+  const STILL_MAC = ['first-shop-journey.yml'];
+
+  const onPr = new Set(
+    workflowFiles.filter(f => runsOnPr(fs.readFileSync(path.join(WORKFLOWS, f), 'utf8')))
+  );
+  const wrong = (values: ReturnType<typeof runsOnValues>, forms: string[]) =>
+    values.filter(r => !forms.includes(r.value));
+  const show = (values: ReturnType<typeof runsOnValues>) =>
+    values.map(r => `${r.file}:${r.line} -> ${r.value}`);
+
+  it('knows which workflows run on a pull request', () => {
+    expect([...onPr]).toEqual(expect.arrayContaining(['ci.yml', 'gitleaks.yml', 'pr-quality.yml']));
+    for (const f of ['cf-api-deploy.yml', 'semgrep.yml', 'ai-review.yml'])
+      expect(onPr.has(f), f).toBe(false);
+    expect(runsOnPr('on: pull_request')).toBe(true);
+    expect(runsOnPr('on: [push, pull_request_target]')).toBe(true);
+    expect(runsOnPr('on: [push]')).toBe(false);
   });
-  it('every runs-on is one of the two Mac-fallback forms, and none names a hosted image', () => {
-    const values = runsOnValues();
-    expect(
-      values.filter(r => HOSTED.test(r.value)).map(r => `${r.file}:${r.line} -> ${r.value}`),
-      'a hosted runner name in runs-on'
-    ).toEqual([]);
-    const bad = values.filter(r => r.value !== PLAIN && r.value !== LIGHT);
-    expect(
-      bad.map(r => `${r.file}:${r.line} -> ${r.value}`),
-      'runs-on must be exactly a repo-variable switch with a Mac-label fallback'
-    ).toEqual([]);
+  it('a workflow that runs on a pull request falls back to the hosted machine', () => {
+    const bad = wrong(
+      runsOnValues().filter(r => onPr.has(r.file)),
+      PR_FORMS
+    );
+    expect(show(bad.filter(r => !STILL_MAC.includes(r.file)))).toEqual([]);
+    expect([...new Set(bad.map(r => r.file))], 'STILL_MAC holds a file that is right now').toEqual(
+      STILL_MAC
+    );
+  });
+  it('every other workflow falls back to a Mac label and names no hosted image', () => {
+    const values = runsOnValues().filter(r => !onPr.has(r.file));
+    expect(show(wrong(values, OTHER_FORMS))).toEqual([]);
   });
 });
 
