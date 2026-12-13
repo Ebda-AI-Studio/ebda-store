@@ -286,14 +286,16 @@ class RedisService {
 
   /**
    * Undo one `incrementRateLimit` on the SAME key (a reservation released). Atomic DECR on the strong (AuthState DO) path; a
-   * result at or below zero (the key had already expired and DECR re-created it) deletes the key so no stray `-1` outlives it.
+   * negative result (the key had already expired and DECR re-created it) deletes the key so no stray `-1` outlives it.
    * No-op when Redis is unavailable.
    */
   async decrementRateLimit(key: string): Promise<void> {
     if (!this.isAvailable()) return;
     const client = this.getConnectedClient();
     const redisKey = `ratelimit:${key}`;
-    if ((await client.decr(redisKey)) <= 0) await client.del(redisKey);
+    // Only a NEGATIVE result means DECR re-created an expired key (with no TTL): delete that one. At 0 the key still has
+    // its TTL, and a DEL there could race a concurrent INCR and drop the slot it just took.
+    if ((await client.decr(redisKey)) < 0) await client.del(redisKey);
   }
 
   async getRateLimitCount(key: string): Promise<number> {

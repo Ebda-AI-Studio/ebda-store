@@ -1236,47 +1236,44 @@ const bulkAiMetaAeoFn = inngest.createFunction(
                 continue;
               }
               try {
-                const aiSlot4 = await assertAiQuota({ storeId, bulk: true });
-                try {
-                  // Shared core — identical prompt + parse + usage-recording
-                  // path as the per-product "Generate with AI" route
-                  // (POST /ai/product-meta-aeo). DRY: both call
-                  // generateProductMetaAeo so per-product and bulk AEO output
-                  // never diverge.
-                  const generated = await callWithRetry(
-                    () =>
-                      generateProductMetaAeo(
-                        {
-                          storeId,
-                          storeName,
-                          product: { name: p.name, description: p.description },
-                          bulk: true,
-                        },
-                        config.googleAiKey,
-                        MODEL
-                      ),
-                    `meta-aeo:product:${p.id}`
-                  );
-                  if (generated.en && !isPlaceholderText(generated.en)) {
-                    await writeBulkProductFields(
-                      storeId,
-                      p.id,
-                      p,
+                // No outer reservation: generateProductMetaAeo reserves (and releases) the store's slot itself, so a
+                // second one here would hold two slots for one call and refuse it at cap-1 (Ruling AI-SLICE-ATOMIC-1).
+                // Shared core — identical prompt + parse + usage-recording
+                // path as the per-product "Generate with AI" route
+                // (POST /ai/product-meta-aeo). DRY: both call
+                // generateProductMetaAeo so per-product and bulk AEO output
+                // never diverge.
+                const generated = await callWithRetry(
+                  () =>
+                    generateProductMetaAeo(
                       {
-                        metaDescriptionAeo: generated.en,
-                        // an emptied Arabic text never overwrites the stored one
-                        ...(generated.ar?.trim() ? { metaDescriptionAeoAr: generated.ar } : {}),
+                        storeId,
+                        storeName,
+                        product: { name: p.name, description: p.description },
+                        bulk: true,
                       },
-                      { overwrite: force }
-                    );
-                    bFilled++;
-                  } else {
-                    bSkipped++;
-                  }
-                  await sleep(THROTTLE_MS);
-                } finally {
-                  await aiSlot4?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+                      config.googleAiKey,
+                      MODEL
+                    ),
+                  `meta-aeo:product:${p.id}`
+                );
+                if (generated.en && !isPlaceholderText(generated.en)) {
+                  await writeBulkProductFields(
+                    storeId,
+                    p.id,
+                    p,
+                    {
+                      metaDescriptionAeo: generated.en,
+                      // an emptied Arabic text never overwrites the stored one
+                      ...(generated.ar?.trim() ? { metaDescriptionAeoAr: generated.ar } : {}),
+                    },
+                    { overwrite: force }
+                  );
+                  bFilled++;
+                } else {
+                  bSkipped++;
                 }
+                await sleep(THROTTLE_MS);
               } catch (err) {
                 if (isAiQuotaCapError(err)) {
                   bQuotaReached = true;

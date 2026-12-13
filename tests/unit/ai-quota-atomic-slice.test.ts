@@ -180,4 +180,36 @@ describe('every reserving call site releases its slot (static ratchet, comments 
     }
     expect(offenders).toEqual([]);
   });
+
+  it('a slot is never held around a generator that reserves its own (one model call = one slot)', () => {
+    // A generator that reserves inside itself: a caller that also reserves holds two slots for one call, and at cap-1
+    // the inner reservation refuses the call the outer one let through.
+    const selfReserving = new Set<string>();
+    for (const f of walk(SRC)) {
+      const src = strip(readFileSync(f, 'utf8'));
+      if (!/=\s*await assertAiQuota\((?![^)]*reserve:\s*false)/.test(src)) continue;
+      for (const m of src.matchAll(/export async function (generate\w+)\(/g))
+        selfReserving.add(m[1]);
+    }
+    expect(selfReserving.has('generateProductMetaAeo')).toBe(true); // the scan is not vacuous
+    const offenders: string[] = [];
+    for (const f of walk(SRC)) {
+      const src = strip(readFileSync(f, 'utf8'));
+      for (const m of src.matchAll(/const (\w+) = await assertAiQuota\(([^)]*)\)/g)) {
+        if (/reserve:\s*false/.test(m[2])) continue;
+        const start = m.index ?? 0;
+        const end =
+          src.indexOf(`${m[1]}?.release()`, start) >= 0
+            ? src.indexOf(`${m[1]}?.release()`, start)
+            : src.indexOf(`${m[1]}.release()`, start);
+        const held = src.slice(start, end < 0 ? undefined : end);
+        for (const g of selfReserving)
+          if (new RegExp(`\\b${g}\\(`).test(held) && !held.includes(`export async function ${g}(`))
+            offenders.push(
+              `${relative(SRC, f)}: ${m[1]} is held around ${g}, which reserves its own slot`
+            );
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
 });
