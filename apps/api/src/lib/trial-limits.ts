@@ -13,7 +13,7 @@
  */
 import { abuseConfig } from './abuse-config';
 
-export function trialStorageCapMb(): number {
+function trialStorageCapMb(): number {
   return abuseConfig.trialMaxStorageMb();
 }
 

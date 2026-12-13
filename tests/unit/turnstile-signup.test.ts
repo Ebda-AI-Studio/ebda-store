@@ -11,7 +11,7 @@ vi.mock('../../apps/api/src/services/redis.service', () => ({
   redis: { getClient: () => null, isAvailable: () => false },
 }));
 
-import { verifyTurnstile, turnstileEnabled } from '../../apps/api/src/lib/turnstile';
+import { verifyTurnstile } from '../../apps/api/src/lib/turnstile';
 import {
   issueSignupFormToken,
   runSignupGate,
@@ -32,7 +32,6 @@ afterEach(() => {
 describe('verifyTurnstile', () => {
   it('is off, and makes no request, while TURNSTILE_SECRET_KEY is unset', async () => {
     const fetchImpl = vi.fn();
-    expect(turnstileEnabled()).toBe(false);
     expect(
       await verifyTurnstile('anything', { fetchImpl: fetchImpl as unknown as typeof fetch })
     ).toBe('off');
@@ -42,7 +41,6 @@ describe('verifyTurnstile', () => {
   it('refuses a missing or empty token once the control is on', async () => {
     process.env.TURNSTILE_SECRET_KEY = SECRET;
     const fetchImpl = vi.fn();
-    expect(turnstileEnabled()).toBe(true);
     for (const token of [undefined, '', '   ']) {
       expect(
         await verifyTurnstile(token, { fetchImpl: fetchImpl as unknown as typeof fetch })

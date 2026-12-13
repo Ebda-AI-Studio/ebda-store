@@ -20,16 +20,11 @@
 const VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const TIMEOUT_MS = 5000;
 
-export type TurnstileVerdict = 'off' | 'ok' | 'refused' | 'unavailable';
+type TurnstileVerdict = 'off' | 'ok' | 'refused' | 'unavailable';
 
-export function turnstileSecret(env: NodeJS.ProcessEnv = process.env): string | null {
+function turnstileSecret(env: NodeJS.ProcessEnv = process.env): string | null {
   const raw = (env.TURNSTILE_SECRET_KEY ?? '').trim();
   return raw === '' ? null : raw;
-}
-
-/** True when the control is configured (both keys must exist; the server only needs the secret to enforce). */
-export function turnstileEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return turnstileSecret(env) !== null;
 }
 
 export async function verifyTurnstile(

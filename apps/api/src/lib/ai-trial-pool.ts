@@ -31,11 +31,11 @@ export function trialAiPoolDailyCap(): number {
 }
 
 /** The pool counter for the UTC day `now` falls in (UTC, the same boundary the platform caps reset on). */
-export function trialPoolKey(now: Date = new Date()): string {
+function trialPoolKey(now: Date = new Date()): string {
   return `ai:trial-pool:${now.toISOString().slice(0, 10)}`;
 }
 
-export interface TrialPoolSlot {
+interface TrialPoolSlot {
   /** False only when the pool is spent: the caller must refuse the call. */
   allowed: boolean;
   /** Requests taken from the pool today, or null when the counter could not be read (fail open). */

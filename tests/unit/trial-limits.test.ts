@@ -48,7 +48,7 @@ vi.mock('../../apps/api/src/lib/store-plan', () => ({
   readStorePlan: async () => ({ plan: 'professional' }),
 }));
 
-import { withTrialLimits, trialStorageCapMb } from '../../apps/api/src/lib/trial-limits';
+import { withTrialLimits } from '../../apps/api/src/lib/trial-limits';
 import { getEntitlements } from '../../apps/api/src/services/plan-entitlements';
 
 const originalEnv = { ...process.env };
@@ -77,9 +77,9 @@ describe('withTrialLimits', () => {
 
   it('reads TRIAL_MAX_STORAGE_MB on every call', () => {
     process.env.TRIAL_MAX_STORAGE_MB = '300';
-    expect(trialStorageCapMb()).toBe(300);
+    expect(withTrialLimits({ maxStorageMb: null }, 'trialing').maxStorageMb).toBe(300);
     process.env.TRIAL_MAX_STORAGE_MB = '';
-    expect(trialStorageCapMb()).toBe(2048);
+    expect(withTrialLimits({ maxStorageMb: null }, 'trialing').maxStorageMb).toBe(2048);
   });
 });
 

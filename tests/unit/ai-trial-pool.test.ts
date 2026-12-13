@@ -30,7 +30,6 @@ vi.mock('../../apps/api/src/services/redis.service', () => ({
 
 import {
   takeTrialPoolSlot,
-  trialPoolKey,
   trialAiPoolDailyCap,
   trialAiStoreDailyCap,
 } from '../../apps/api/src/lib/ai-trial-pool';
@@ -49,11 +48,6 @@ afterEach(() => {
 });
 
 describe('trial pool', () => {
-  it('keys the counter by the UTC day', () => {
-    expect(trialPoolKey(new Date('2026-12-13T23:59:59Z'))).toBe('ai:trial-pool:2026-12-13');
-    expect(trialPoolKey(new Date('2026-12-14T00:00:01Z'))).toBe('ai:trial-pool:2026-12-14');
-  });
-
   it('defaults: 450 a day across all trials, 60 for one trial store', () => {
     expect(trialAiPoolDailyCap()).toBe(450);
     expect(trialAiStoreDailyCap()).toBe(60);
