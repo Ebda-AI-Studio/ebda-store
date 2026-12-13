@@ -125,6 +125,8 @@ export const PRODUCT_UNDOABLE_KEYS = [
 // pq-allow(unused-export): a test seam, the guard classifies every product schema key against these lists
 export const PRODUCT_OTHER_KEYS = [
   'inventory',
+  // the stock the merchant saw, sent with a checked stock change; not a stored column
+  'expectedInventory',
   'slug',
   'facts',
   'personalisation',

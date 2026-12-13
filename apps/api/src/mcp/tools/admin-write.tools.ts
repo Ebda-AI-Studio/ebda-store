@@ -6,13 +6,12 @@ import { ProductService } from '../../services/product.service';
 import { InventoryService } from '../../services/inventory.service';
 import { CouponService } from '../../services/coupon.service';
 import { ReturnService, REFUND_METHODS } from '../../services/return.service';
-import { isGatewayRefundMethod, refundOfMethod } from '../../lib/refund-methods';
+import { isGatewayRefundMethod } from '../../lib/refund-methods';
 import { createProductSchemaChecked, updateProductSchema } from '../../routes/product.routes';
 import { createCouponSchema, updateCouponSchema } from '../../routes/coupon.routes';
 import { adjustInventorySchema, setInventorySchema } from '../../routes/inventory.routes';
 import { hasPermission, type Role } from '../../middleware/rbac';
 import type { InventoryChangeType } from '@ebda/database';
-import { couponValueText, moneyText } from '../../smart-layer/money';
 import { registerMerchantWriteTool, type WriteToolSpec } from '../merchant-write';
 
 /**

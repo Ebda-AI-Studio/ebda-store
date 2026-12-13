@@ -10061,7 +10061,11 @@
       "cancel": "Keep the change",
       "confirm": "Undo"
     },
-    "value": { "none": "empty", "yes": "yes", "no": "no" },
+    "value": {
+      "none": "empty",
+      "yes": "yes",
+      "no": "no"
+    },
     "fields": {
       "price": "Price",
       "compareAtPrice": "Compare-at price",
