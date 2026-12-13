@@ -30,6 +30,27 @@ export function requestMemo<T>(key: string, load: () => Promise<T>): Promise<T> 
   return p;
 }
 
+/**
+ * One in-flight load shared by the callers of THIS request only, dropped once it settles, so the next call loads again and the
+ * caller's own isolate cache decides freshness. On the Worker a promise belongs to the request that created it: awaiting one that
+ * another request made fails once that request ends ("This promise was created by a request that has since ended", the
+ * handle_cross_request_promise_resolution flag, Sentry EBDA-API-2H). So an isolate-wide map of in-flight promises must never hold
+ * I/O; dedupe with this instead. A SETTLED value may still be cached across requests by the caller (a plain object, not a
+ * promise). Outside a request (queues, crons, DO alarms) `load` just runs.
+ */
+export function requestInflight<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const memo = als.getStore();
+  if (!memo) return load();
+  const memoKey = `inflight:${key}`;
+  const hit = memo.get(memoKey);
+  if (hit) return hit as Promise<T>;
+  const p: Promise<T> = load().finally(() => {
+    if (memo.get(memoKey) === p) memo.delete(memoKey);
+  });
+  memo.set(memoKey, p);
+  return p;
+}
+
 /** Seed `key` with a value this request already read (e.g. a directory row that also carried the backend flag). */
 export function seedRequestMemo<T>(key: string, value: T): void {
   const memo = als.getStore();
