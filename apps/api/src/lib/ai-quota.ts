@@ -187,7 +187,9 @@ export async function assertAiQuota(
   if (opts.storeId) {
     await assertStoreAiEnabled(opts.storeId);
     // Then the entitlement (Ruling AI-PLAN-GATE-1): no paid plan, no AI spend, checked before any usage count.
-    trial = (await assertStoreAiPlan(opts.storeId)).trial;
+    // `?.` is deliberate: a caller that stubs the gate with no return value must not read as a trial, and the paid
+    // (platform-day) path is the safe default either way.
+    trial = (await assertStoreAiPlan(opts.storeId))?.trial === true;
   }
 
   const startOfDay = new Date();
