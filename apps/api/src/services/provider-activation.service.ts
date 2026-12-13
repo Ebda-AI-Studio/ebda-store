@@ -17,6 +17,9 @@
  * ledger row and pages ops (P1). The super admin keeps `activate` (the dormant request queue) and `deactivate`.
  */
 import { isDemoStore } from '../lib/demo-store';
+import { isP2002 } from '../lib/prisma-errors';
+import { withSavepoint } from '../lib/savepoint';
+import { claimRequestedActivation } from './provider-claims';
 import { storeDb, storeWriter } from '../lib/repo-factory';
 import { onD1 } from './platform/billing-d1';
 import {
@@ -46,6 +49,7 @@ import { sendAlert } from './alerts.service';
 import { AIService } from './ai.service';
 import { isProviderVerified, reportConnectionCheck } from './provider-verification.service';
 import {
+  confirmTokenId,
   consumeConfirmToken,
   hashConfirmArgs,
   signConfirmToken,
@@ -576,6 +580,98 @@ function readLedger(
 }
 
 /**
+ * THE CLAIM of an activation (the first write of `confirmSelfActivation`, before anything is switched on). The authority is the
+ * database, not a lock: `provider_activation_requests` carries a UNIQUE (store, provider) over its live rows (`requested` |
+ * `activated`), so exactly one activation per store + provider can exist at a time, whoever confirms and with whichever token.
+ *   - an open `requested` row is claimed by ONE conditional update (count must be 1);
+ *   - no open row: a new `activated` row is inserted, and the loser of a race hits the unique index;
+ *   - an open `activated` row WITHOUT its ledger row is a crash between the claim and the ledger: the retry finishes it
+ *     (`healing`), writing the ledger row exactly once; one WITH its ledger row is a finished activation (409).
+ * A lost race is always 409 ALREADY_ACTIVE, never a 500, and the loser has switched nothing on or off.
+ */
+/**
+ * How long a claim by ANOTHER claimant may sit without its ledger row before it counts as an orphan any confirm may finish. The
+ * claimant's own retry never waits. A winner takes milliseconds, and the claimant's token dies in 2 minutes (CONFIRM_TOKEN_TTL_MS),
+ * so 15 minutes only ever frees a claim whose claimant did not come back.
+ */
+const CLAIM_STALE_MS = 15 * 60 * 1000;
+
+async function claimActivation(
+  storeId: string,
+  provider: string,
+  actor: ActivationActor,
+  claimant: string | null
+): Promise<{ requestId: string; healing: boolean }> {
+  const already = () =>
+    new AppError(409, 'ALREADY_ACTIVE', `${provider} is already turned on for this store`);
+  const data = {
+    status: 'activated',
+    decidedById: actor.userId,
+    decidedAt: new Date(),
+    note: null,
+    claimToken: claimant,
+  };
+  return withStore(storeId, async () => {
+    const open = await findOpenRequest(storeId, provider);
+    if (open?.status === 'activated') {
+      const recorded = await readLedger(
+        {
+          provider,
+          sourceStoreId: storeId,
+          ref: open.id,
+          op: { in: [`${ACTIVATION_LEDGER_PREFIX}activated_self`] },
+        },
+        1
+      );
+      // A RECORDED activation is NOT a live claim (PROVIDERS-ACTIVATION-3, amended): the caller has already checked the provider
+      // is off, so this confirm is a merchant turning it back on after an edit or a mode switch disabled it - shipped behaviour
+      // that reuses this row. The duplicate guard is that ON check plus the ledger's unique key (provider, store, ref), so the
+      // second confirm enables idempotently and appends nothing.
+      if (recorded.length > 0) return { requestId: open.id, healing: true };
+      // HEALING IS KEYED BY IDENTITY, not by a clock: the claim row records the confirm token that claimed it. A retry carrying that
+      // SAME token (the merchant resending the attempt whose process died) finishes the half-done activation at once; ANY OTHER
+      // claimant is refused 409 while the claim is young, because it may be a winner still mid-flight (claim, enable, ledger). Only
+      // when the claimant never returns, a claim older than CLAIM_STALE_MS (an orphan: its token is single-use and expires in 2 min, so
+      // nobody else can finish it) may be finished by another confirm.
+      const ownClaim = claimant !== null && open.claimToken === claimant;
+      const claimedAt = open.decidedAt ? open.decidedAt.getTime() : 0;
+      // A row with NO claim token was decided by an ADMIN activation (the request queue), not by a confirm mid-flight: there is
+      // nobody to race, and the merchant's own confirm is what turns the approved provider on. Only a row that carries a claim
+      // token can be a winner still in flight, so only that one is refused while the claim is young.
+      const adminDecided = !open.claimToken;
+      if (!ownClaim && !adminDecided && Date.now() - claimedAt < CLAIM_STALE_MS) throw already();
+      return { requestId: open.id, healing: true };
+    }
+    if (open) {
+      // ONE conditional statement (provider-claims.ts): only a still-`requested` row can be claimed, the loser matches nothing
+      const won = await withSavepoint(() =>
+        claimRequestedActivation(prisma, open.id, storeId, data)
+      );
+      if (!won) throw already();
+      return { requestId: open.id, healing: false };
+    }
+    try {
+      const row = await withSavepoint(() =>
+        createRequest(storeId, { provider, requestedById: actor.userId, ...data })
+      );
+      return { requestId: row.id, healing: false };
+    } catch (err) {
+      if (isP2002(err)) throw already();
+      throw err;
+    }
+  });
+}
+
+/** Append the `activated_self` row once per activation: the unique key makes a repeat a no-op ("already recorded"). */
+async function appendActivationLedgerOnce(e: Parameters<typeof appendActivationLedger>[0]) {
+  try {
+    await withSavepoint(() => appendActivationLedger(e));
+  } catch (err) {
+    if (!isP2002(err)) throw err;
+  }
+}
+
+/**
  * "Blocked by admin": a super-admin deactivate sticks. The flag IS the newest ledger row of this store + provider among
  * the ADMIN decisions (`activation.deactivated` until a later activated_admin / unblocked row), so it needs no schema
  * change and cannot be edited (the ledger is append-only on Postgres and D1). A merchant's own `activated_self` row never
@@ -987,7 +1083,17 @@ export async function confirmSelfActivation(
     async () => {
       const conn = await withStore(storeId, () => loadConnection(storeId, provider, entry.kind));
       if (!conn) throw new AppError(404, 'NOT_FOUND', 'The store has not saved credentials');
-      if (rowEnabled(conn)) {
+      // The claimant of a half-done activation may be retrying it: its claim row records the token that made it. (The token is
+      // only READ here, to tell a retry from a new confirm; it is verified below before anything is changed.)
+      const claimant = confirmTokenId(input.confirmToken);
+      const openClaim = await withStore(storeId, () => findOpenRequest(storeId, provider));
+      const ownClaim = Boolean(
+        claimant && openClaim?.status === 'activated' && openClaim.claimToken === claimant
+      );
+      // The provider's state as this request met it. A provider that is ALREADY on is not this request's doing, so its failure
+      // path must never switch it off (a replay of the same token, or a re-enable that found it on again).
+      const wasOn = rowEnabled(conn);
+      if (wasOn && !ownClaim) {
         throw new AppError(
           409,
           'ALREADY_ACTIVE',
@@ -1016,18 +1122,21 @@ export async function confirmSelfActivation(
           'Confirm again: this confirmation is expired or does not match what is being turned on'
         );
       }
-      let first: boolean;
-      try {
-        first = await consumeConfirmToken(input.confirmToken);
-      } catch {
-        throw new AppError(
-          503,
-          'CONFIRMATION_UNAVAILABLE',
-          'Try again shortly; nothing was changed'
-        );
-      }
-      if (!first) {
-        throw new AppError(409, 'CONFIRMATION_USED', 'This confirmation was already used');
+      // The claimant's own retry has already consumed its token (that is what made the claim); everyone else consumes it here.
+      if (!ownClaim) {
+        let first: boolean;
+        try {
+          first = await consumeConfirmToken(input.confirmToken);
+        } catch {
+          throw new AppError(
+            503,
+            'CONFIRMATION_UNAVAILABLE',
+            'Try again shortly; nothing was changed'
+          );
+        }
+        if (!first) {
+          throw new AppError(409, 'CONFIRMATION_USED', 'This confirmation was already used');
+        }
       }
       const everBefore = (
         await readLedger(
@@ -1043,35 +1152,20 @@ export async function confirmSelfActivation(
           1
         )
       ).length;
+      // THE CLAIM comes first: one activation per store + provider wins here (a different valid token confirmed at the same
+      // time loses with 409 ALREADY_ACTIVE and has switched nothing on or off), then the enable, then the keyed ledger row.
+      const { requestId, healing } = await claimActivation(storeId, provider, actor, claimant);
       let enabled = false;
-      let requestId: string | null = null;
       try {
-        // marked BEFORE the call: whatever the enable did before it threw, the catch below forces the provider off
-        enabled = true;
+        // Armed BEFORE the call - whatever the enable did before it threw, the catch below forces the provider off - but only
+        // when this request is the one turning it on. A no-op enable on a provider that was already on (a replay of the same
+        // token, an idempotent re-enable) leaves the flag false, so a failed ledger append cannot take a live gateway offline.
+        enabled = !wasOn;
         await setProviderEnabled(storeId, provider, entry.kind, true, actor);
-        requestId = await withStore(storeId, async () => {
-          const open = await findOpenRequest(storeId, provider);
-          const data = {
-            status: 'activated',
-            decidedById: actor.userId,
-            decidedAt: new Date(),
-            note: null,
-          };
-          if (open) {
-            await decideRequest(open.id, storeId, data);
-            return open.id;
-          }
-          const row = await createRequest(storeId, {
-            provider,
-            requestedById: actor.userId,
-            ...data,
-          });
-          return row.id;
-        });
         // A block that landed since the enable: refuse here, so the catch below switches it off and fails the request
         // (this append never reads like a decision that overrides the block: `activated_self` lifts nothing).
         await assertNotBlocked(storeId, provider);
-        await appendActivationLedger({
+        await appendActivationLedgerOnce({
           storeId,
           provider,
           action: 'activated_self',
@@ -1083,8 +1177,9 @@ export async function confirmSelfActivation(
         await assertNotBlocked(storeId, provider);
       } catch (err) {
         // The request must not stay `activated` without its ledger row: mark it failed (status `rejected` + note,
-        // the table's check constraint has no `failed`), whatever step threw.
-        if (requestId) {
+        // the table's check constraint has no `failed`), whatever step threw. A healing retry leaves the claimed request
+        // as it was, so the next retry can finish it.
+        if (!healing) {
           const failedId = requestId;
           await withStore(storeId, () =>
             decideRequest(failedId, storeId, {
