@@ -6,8 +6,8 @@
 set -euo pipefail
 [ "$(uname -s)" = Linux ] || { echo "::error::webkit-server.sh is for the hosted Linux runners"; exit 1; }
 # the tag is OUR Playwright version: a new version needs the new digest here, and says so below
-VERSION=1.60.0
-DIGEST=sha256:9bd26ad900bb5e0f4dee75839e957a89ae89c2b7ab1e76050e559790e946b948
+VERSION=1.65.2
+DIGEST=sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
 HERE="$(node -p 'require("@playwright/test/package.json").version')"
 [ "$HERE" = "$VERSION" ] || { echo "::error::Playwright is $HERE, webkit-server.sh has the image of $VERSION"; exit 1; }
 IMAGE="mcr.microsoft.com/playwright:v$VERSION-noble@$DIGEST"
