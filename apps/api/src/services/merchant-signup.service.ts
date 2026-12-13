@@ -62,6 +62,11 @@ export const merchantSignupSchema = z.object({
   company_site: z.string().max(500).optional(),
   formToken: z.string().max(200).optional(),
   /**
+   * Cloudflare Turnstile response token. Optional: the control is off until TURNSTILE_SECRET_KEY and the admin's
+   * NEXT_PUBLIC_TURNSTILE_SITE_KEY are set, and a missing token is only a refusal once it is on (lib/turnstile.ts).
+   */
+  turnstileToken: z.string().max(4096).optional(),
+  /**
    * Ebda's own acquisition tracking (utm/fbclid/Meta ids + the consent the visitor gave).
    * Sent by the form only when the visitor allowed tracking; stored on `users.acquisition`.
    */
