@@ -185,6 +185,10 @@ export const BANNED_BUNDLE_INPUTS = [
     why: 'the assistant capability registry (about 100 KB) bundled into worker.js; it ships as apps/api/src/cf/modules/assistant-registry.mjs, loaded on first use (design note docs/design/api-bundle-registry-lazy-module.md)',
   },
   {
+    re: /(\/cf\/modules\/prisma-meta\.mjs|\/cf-schema\/generated\/prisma-meta\.json)$/,
+    why: 'the prisma-lite model metadata (about 30 KB gzip) bundled into worker.js; it ships as apps/api/src/cf/modules/prisma-meta.mjs, loaded on the first prisma-lite read through apps/api/src/cf/prisma-meta.ts (design note docs/design/api-bundle-prisma-meta-lazy-module.md)',
+  },
+  {
     re: /node_modules\/\.prisma\/client\/query_compiler_bg\.js$/,
     why: 'the Prisma Postgres engine (schema, data model, query compiler; about 52 KB gzip) in worker.js; `npm run db:generate` takes it out (scripts/ci/slim-prisma-client.mjs, design note docs/design/api-bundle-prisma-engine-out.md)',
   },

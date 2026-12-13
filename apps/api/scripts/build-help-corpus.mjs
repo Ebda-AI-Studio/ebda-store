@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// Builds the two bundled assets of the assistant (the Worker cannot read the file system):
+// Builds the API's build-time Worker modules (the Worker cannot read the file system): the assistant's two assets and the model metadata.
 //   apps/api/src/cf/modules/assistant-registry.mjs      the capability registry as the engine's RegistryCap list (the engine's own `toRegistryView`);
 //                                                       an ES module the Worker uploads separately like the corpus, NOT part of worker.js (design note docs/design/api-bundle-registry-lazy-module.md)
 //   apps/api/src/cf/modules/help-corpus.mjs             apps/help/content/{ar,en}/**/*.mdx as heading-aware chunks + a content hash (skip-if-unchanged index);
 //                                                       an ES module the Worker uploads separately (wrangler `rules`), NOT part of worker.js (Ruling BUNDLE-BUDGET-12)
-// BUILD-TIME ASSETS (docs/plans/2026-11-24-help-corpus-build-time.md): both files are git-ignored outputs, never committed. They are generated before every use:
+//   apps/api/src/cf/modules/prisma-meta.mjs             packages/cf-schema/generated/prisma-meta.json as an ES module, NOT part of worker.js
+//                                                       (design note docs/design/api-bundle-prisma-meta-lazy-module.md)
+// BUILD-TIME ASSETS (docs/plans/2026-11-24-help-corpus-build-time.md): all three files are git-ignored outputs, never committed. They are generated before every use:
 // wrangler `build.command` (deploy, dry-run, dev), the npm-ci composite action (CI jobs), vitest globalSetup (unit + workers pools), and the pre-scripts of
 // apps/api (dev/build/lint) and the root `typecheck`. `node apps/api/scripts/build-help-corpus.mjs` writes them; `--check` exits 1 when they are stale.
 import { build } from 'esbuild';
@@ -127,13 +129,25 @@ export async function buildAssets(contentRoot = join(ROOT, 'apps/help/content'))
   return {
     registry: `export default ${lines('[', registry)};\n`,
     corpus: `export default {"hash":${JSON.stringify(corpus.hash)},"docs":${lines('[', corpus.docs)}};\n`,
+    meta: prismaMetaModule(),
   };
 }
 
-/** Where each generated file goes (both are git-ignored build outputs: docs/plans/2026-11-24-help-corpus-build-time.md). */
-export const targets = ({ registry, corpus }) => [
+/**
+ * The prisma-lite model metadata (packages/cf-schema/generated/prisma-meta.json, about 35 KB gzip) as its own Worker module, so it is
+ * not part of worker.js: apps/api/src/cf/prisma-meta.ts loads it on the first prisma-lite read (design note
+ * docs/design/api-bundle-prisma-meta-lazy-module.md). Same object, minified; the JSON stays the source of truth.
+ */
+export function prismaMetaModule() {
+  const json = readFileSync(join(ROOT, 'packages/cf-schema/generated/prisma-meta.json'), 'utf8');
+  return `export default ${JSON.stringify(JSON.parse(json))};\n`;
+}
+
+/** Where each generated file goes (all are git-ignored build outputs: docs/plans/2026-11-24-help-corpus-build-time.md). */
+export const targets = ({ registry, corpus, meta = prismaMetaModule() }) => [
   [join('..', 'cf', 'modules', 'assistant-registry.mjs'), registry],
   [join('..', 'cf', 'modules', 'help-corpus.mjs'), corpus],
+  [join('..', 'cf', 'modules', 'prisma-meta.mjs'), meta],
 ];
 
 if (import.meta.url === `file://${process.argv[1]}`) {
