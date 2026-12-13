@@ -15,7 +15,7 @@ vi.mock('@ebda/database', () => ({
       storeSubscription: {
         findUnique: async () => ({
           status: ent.status,
-          planCode: 'professional',
+          planCode: 'growth',
           currentPeriodEnd: null,
           trialEndsAt: null,
           pastDueSince: null,
@@ -31,7 +31,7 @@ vi.mock('@ebda/database', () => ({
         findUnique: async () => {
           // Loaded at call time: a vi.mock factory is hoisted above the imports, so the seed cannot be read there.
           const { DEFAULT_PLAN_SEEDS } = await import('@ebda/shared');
-          const growth = DEFAULT_PLAN_SEEDS.find(p => p.code === 'professional')!;
+          const growth = DEFAULT_PLAN_SEEDS.find(p => p.code === 'growth')!;
           return {
             code: growth.code,
             nameEn: growth.nameEn,
