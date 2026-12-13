@@ -62,6 +62,8 @@ interface PlanEnv {
   settings: AgentApprovalSettings;
   /** The value `key` of product `productId` had at the START of the rolling window (the oldest journaled `before`), if the assistant changed it in the window. */
   baseline: (productId: string, key: string) => number | undefined;
+  /** false when the window's journal read was cut at its row cap (the baseline may be too recent). */
+  windowComplete: boolean;
 }
 
 export interface Plan {
@@ -79,6 +81,24 @@ export interface Plan {
 }
 
 type Row = Record<string, unknown>;
+
+/**
+ * The zod-parsed arguments of the guarded write tools (admin-write.tools.ts). Each adapter reads the fields of ITS tool;
+ * an id its tool requires is read through `need`, so a missing one fails loudly instead of looking up "undefined".
+ */
+interface ToolArgs {
+  readonly productId?: string;
+  readonly couponId?: string;
+  readonly orderId?: string;
+  readonly returnId?: string;
+  readonly adjustment?: { productId: string; type: string; quantity: number };
+  readonly [field: string]: unknown;
+}
+const need = <T>(v: T | undefined, field: string): T => {
+  if (v === undefined || v === null || v === '')
+    throw new Error(`INVALID_ARGUMENT: ${field} is required`);
+  return v;
+};
 const pickKeys = (row: Row, keys: string[]): Record<string, unknown> =>
   Object.fromEntries(keys.map(k => [k, row[k] === undefined ? null : row[k]]));
 const defined = (o: Record<string, unknown>): string[] =>
@@ -239,8 +259,7 @@ export async function applyInverse(inv: InverseSpec, ctx: WriteToolContext): Pro
 
 type Adapter = (
   ctx: WriteToolContext,
-  // pq-allow(no-any): each adapter reads the zod-parsed arguments of ITS tool (same convention as the tool declarations in admin-write.tools.ts)
-  args: any,
+  args: ToolArgs,
   env: PlanEnv
 ) => Promise<Omit<Plan, 'reasons'> & { reasons?: Reason[] }>;
 
@@ -250,7 +269,7 @@ const ADAPTERS: Record<string, Adapter> = {
   admin_update_product: async (ctx, a, env) => {
     const changes = (a.changes ?? {}) as Record<string, unknown>;
     const keys = defined(changes);
-    const p = await productOf(ctx, a.productId);
+    const p = await productOf(ctx, need(a.productId, 'productId'));
     const fields: Record<string, FieldChange> = {};
     for (const k of keys)
       fields[k] = {
@@ -264,6 +283,7 @@ const ADAPTERS: Record<string, Adapter> = {
         PRODUCT_PRICE_KEYS.map(k => [k, env.baseline(String(a.productId), k)])
       ),
       s: env.settings,
+      windowComplete: env.windowComplete,
     });
     if (keys.includes('inventory')) reasons.push('stock_via_update');
     const undoable =
@@ -315,7 +335,7 @@ const ADAPTERS: Record<string, Adapter> = {
   },
 
   admin_set_inventory: async (ctx, a) => {
-    const p = await productOf(ctx, a.productId);
+    const p = await productOf(ctx, need(a.productId, 'productId'));
     return {
       label: String(p.name ?? a.productId),
       productId: String(a.productId),
@@ -326,7 +346,8 @@ const ADAPTERS: Record<string, Adapter> = {
   },
 
   admin_adjust_inventory: async (ctx, a) => {
-    const id = String(a.adjustment.productId);
+    const adj = need(a.adjustment, 'adjustment');
+    const id = String(adj.productId);
     const p = await productOf(ctx, id);
     return {
       label: String(p.name ?? id),
@@ -334,7 +355,7 @@ const ADAPTERS: Record<string, Adapter> = {
       fields: {
         inventory: {
           before: stockOf(p),
-          after: `${stockOf(p)} (${a.adjustment.type} ${a.adjustment.quantity})`,
+          after: `${stockOf(p)} (${adj.type} ${adj.quantity})`,
         },
       },
       productChange: true,
@@ -363,7 +384,7 @@ const ADAPTERS: Record<string, Adapter> = {
   admin_update_coupon: async (ctx, a, env) => {
     const changes = (a.changes ?? {}) as Record<string, unknown>;
     const keys = defined(changes);
-    const cur = await couponOf(ctx, a.couponId);
+    const cur = await couponOf(ctx, need(a.couponId, 'couponId'));
     const fields: Record<string, FieldChange> = {};
     for (const k of keys) fields[k] = { before: cur[k] ?? null, after: changes[k] };
     const merged = asCouponFacts({ ...cur, ...Object.fromEntries(keys.map(k => [k, changes[k]])) });
@@ -387,7 +408,7 @@ const ADAPTERS: Record<string, Adapter> = {
   },
 
   admin_toggle_coupon: async (ctx, a, env) => {
-    const cur = await couponOf(ctx, a.couponId);
+    const cur = await couponOf(ctx, need(a.couponId, 'couponId'));
     const next = cur.isActive === false;
     return {
       label: String(cur.code ?? a.couponId),
@@ -403,7 +424,9 @@ const ADAPTERS: Record<string, Adapter> = {
   },
 
   admin_update_order_status: async (ctx, a) => {
-    const o = (await ctx.inStore(() => OrderService.getById(ctx.store.id, a.orderId))) as Row;
+    const o = (await ctx.inStore(() =>
+      OrderService.getById(ctx.store.id, need(a.orderId, 'orderId'))
+    )) as Row;
     return {
       label: `#${o.orderNumber}`,
       fields: { status: { before: o.status, after: a.status } },
@@ -414,7 +437,9 @@ const ADAPTERS: Record<string, Adapter> = {
   },
 
   admin_mark_return_received: async (ctx, a) => {
-    const r = (await ctx.inStore(() => ReturnService.getById(ctx.store.id, a.returnId))) as Row;
+    const r = (await ctx.inStore(() =>
+      ReturnService.getById(ctx.store.id, need(a.returnId, 'returnId'))
+    )) as Row;
     return {
       label: String(r.returnNumber ?? a.returnId),
       fields: { status: { before: r.status, after: 'received' } },
@@ -425,7 +450,7 @@ const ADAPTERS: Record<string, Adapter> = {
   },
 
   admin_delete_product: async (ctx, a) => {
-    const p = await productOf(ctx, a.productId);
+    const p = await productOf(ctx, need(a.productId, 'productId'));
     return {
       label: String(p.name ?? a.productId),
       fields: {
@@ -442,7 +467,7 @@ const ADAPTERS: Record<string, Adapter> = {
   },
 
   admin_delete_coupon: async (ctx, a) => {
-    const c = await couponOf(ctx, a.couponId);
+    const c = await couponOf(ctx, need(a.couponId, 'couponId'));
     return {
       label: String(c.code ?? a.couponId),
       fields: {
@@ -459,7 +484,9 @@ const ADAPTERS: Record<string, Adapter> = {
   },
 
   admin_cancel_order: async (ctx, a) => {
-    const o = (await ctx.inStore(() => OrderService.getById(ctx.store.id, a.orderId))) as Row;
+    const o = (await ctx.inStore(() =>
+      OrderService.getById(ctx.store.id, need(a.orderId, 'orderId'))
+    )) as Row;
     return {
       label: `#${o.orderNumber}`,
       fields: {
@@ -475,7 +502,9 @@ const ADAPTERS: Record<string, Adapter> = {
   },
 
   admin_complete_return: async (ctx, a) => {
-    const r = (await ctx.inStore(() => ReturnService.getById(ctx.store.id, a.returnId))) as Row;
+    const r = (await ctx.inStore(() =>
+      ReturnService.getById(ctx.store.id, need(a.returnId, 'returnId'))
+    )) as Row;
     return {
       label: String(r.returnNumber ?? a.returnId),
       fields: {
@@ -493,9 +522,10 @@ const ADAPTERS: Record<string, Adapter> = {
   admin_reject_return: async (ctx, a) => returnDecision(ctx, a, 'rejected'),
 };
 
-// pq-allow(no-any): zod-parsed arguments of the return tools, as in the adapters above
-async function returnDecision(ctx: WriteToolContext, a: any, to: string) {
-  const r = (await ctx.inStore(() => ReturnService.getById(ctx.store.id, a.returnId))) as Row;
+async function returnDecision(ctx: WriteToolContext, a: ToolArgs, to: string) {
+  const r = (await ctx.inStore(() =>
+    ReturnService.getById(ctx.store.id, need(a.returnId, 'returnId'))
+  )) as Row;
   return {
     label: String(r.returnNumber ?? a.returnId),
     fields: {
@@ -539,7 +569,7 @@ export async function planFor(
         inverse: noUndo,
       },
     };
-  const p = await adapter(ctx, args, env);
+  const p = await adapter(ctx, args as ToolArgs, env); // the tool's own zod schema parsed them before the guard runs
   const forced: Reason[] = cls === 'pending' && !(p.reasons ?? []).length ? ['delete'] : [];
   return { cls, plan: { ...p, reasons: [...(p.reasons ?? []), ...forced] } };
 }

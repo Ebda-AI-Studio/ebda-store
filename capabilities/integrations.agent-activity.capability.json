@@ -1,0 +1,47 @@
+{
+  "id": "integrations.agent-activity",
+  "status": "live",
+  "area": "integrations",
+  "version": 1,
+  "versionDate": "2026-12-13",
+  "titleAr": "راجع تغييرات المساعد ووافق عليها",
+  "titleEn": "Review, approve and undo the changes an AI assistant makes to my store",
+  "screens": ["/stores/[id]/agent-activity"],
+  "api": [
+    "GET /stores/:id/integrations/agent-activity",
+    "PUT /stores/:id/integrations/agent-activity/settings",
+    "POST /stores/:id/integrations/agent-activity/requests/:requestId/approve",
+    "POST /stores/:id/integrations/agent-activity/requests/:requestId/reject",
+    "POST /stores/:id/integrations/agent-activity/changes/:changeId/undo"
+  ],
+  "mcpTool": "admin_get_change_request",
+  "planGate": "merchant_mcp",
+  "roles": ["owner", "super_admin"],
+  "policy": "confirm",
+  "undo": {
+    "class": "reversible",
+    "note": "Everyday changes can be undone for 24 hours from this page; a rejected request changes nothing; an approved large change is applied once."
+  },
+  "helpArticle": "merchant-mcp-write-tools",
+  "questions": {
+    "ar": ["ايه التغييرات اللي عملها المساعد؟", "وافق على طلب المساعد", "رجّع تغيير المساعد"],
+    "en": [
+      "What did the assistant change in my store?",
+      "Approve the assistant's request",
+      "Undo the assistant's change"
+    ]
+  },
+  "steps": [
+    "Agent activity page: see each change the assistant made, undo it within 24 hours, approve or reject the requests that wait for you."
+  ],
+  "edgeCases": [
+    "Large price drops, large or open-ended coupons, deletes, cancels, refunds and return decisions wait for the merchant's approval",
+    "An undo after 24 hours or after a later edit to the same record is refused, not forced",
+    "The assistant reads a request's state with admin_get_change_request and never approves its own request",
+    "Mobile: admin pages are responsive; Arabic/RTL: numbers and mixed Arabic/English text must render correctly",
+    "Plan/feature not allowing it: API returns 403 FEATURE_DISABLED with an upgrade target; assistant must name the plan and link Billing",
+    "Suspended store is read-only (billing suspension): approvals fail, assistant must explain and link Billing"
+  ],
+  "gaps": [],
+  "assistantNote": "approve, reject and undo are screen-only"
+}

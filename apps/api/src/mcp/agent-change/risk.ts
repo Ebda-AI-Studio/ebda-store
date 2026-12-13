@@ -48,6 +48,8 @@ export function priceReasons(o: {
   current: Record<string, Num>;
   baseline: Record<string, number | undefined>;
   s: AgentApprovalSettings;
+  /** false when the journal read hit its row cap: the window's oldest changes are missing, so any cut waits (fail closed). */
+  windowComplete?: boolean;
 }): Reason[] {
   const out = new Set<Reason>();
   for (const k of PRODUCT_PRICE_KEYS) {
@@ -57,7 +59,8 @@ export function priceReasons(o: {
     const base = o.baseline[k] ?? o.current[k];
     if (typeof base === 'number' && base > 0 && next < base) {
       // integer maths: (base - next) / base > pct / 100
-      if ((base - next) * 100 > base * o.s.priceDropPercent) out.add('price_drop');
+      if (o.windowComplete === false || (base - next) * 100 > base * o.s.priceDropPercent)
+        out.add('price_drop');
     }
   }
   const dt = o.changes.discountType;

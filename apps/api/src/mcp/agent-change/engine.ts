@@ -10,7 +10,7 @@ import {
   type WriteToolContext,
   type WriteToolSpec,
 } from '../merchant-write';
-import { assertMerchantMay, writeMerchantAudit } from '../run-as-merchant';
+import { assertMerchantMay, MerchantForbidden, writeMerchantAudit } from '../run-as-merchant';
 import type { McpStore } from '../resolve-store';
 import type { ZodRawShape } from 'zod/v3';
 import { applyInverse, planFor, readLive, type ChangeClass, type Plan } from './adapters';
@@ -55,17 +55,20 @@ type Spec = WriteToolSpec<ZodRawShape>;
 const HOUR = 3600 * 1000;
 
 const COUNTER_KEY = (storeId: string) => `mcpprod:${storeId}`;
+/** The journal read's row cap (the DO clamps to 500). */
+const APPLIED_WINDOW_CAP = 500;
 
 async function envFor(storeId: string, now: number) {
   const settings = await loadAgentApprovalSettings(storeId);
   const since = now - settings.windowHours * HOUR;
-  const applied = (await listApplied(storeId, since, 500)).filter(
-    r => r.undoneAt === undefined && r.agent.state !== 'failed'
-  );
+  const rows = await listApplied(storeId, since, APPLIED_WINDOW_CAP);
+  const applied = rows.filter(r => r.undoneAt === undefined && r.agent.state !== 'failed');
   // Oldest first: the value a field had at the START of the window is the `before` of its oldest journaled change.
   applied.sort((a, b) => a.appliedAt - b.appliedAt);
   return {
     settings,
+    // Newest first and capped: a full page means the window's oldest changes (the baseline) may be cut off.
+    windowComplete: rows.length < APPLIED_WINDOW_CAP,
     baseline: (productId: string, key: string): number | undefined => {
       for (const r of applied) {
         if (r.agent.productId !== productId) continue;
@@ -229,7 +232,15 @@ async function runAndJournal(
       '[mcp write] final journal write failed; this change cannot be undone'
     )
   );
-  await writeMerchantAudit(auditCtx(spec, ctx, args, result), 'completed', { changeId: id });
+  // The change is applied: from here nothing may throw, or a caller that treats a throw as "not applied" (an approval
+  // reopening its request, an assistant retrying the tool) would apply it a second time.
+  await writeMerchantAudit(auditCtx(spec, ctx, args, result), 'completed', { changeId: id }).catch(
+    err =>
+      logger.error(
+        { err, tool: spec.name, changeId: id },
+        '[mcp write] completed audit failed after the change applied'
+      )
+  );
   return {
     ...result,
     change: {
@@ -371,13 +382,18 @@ async function assertStoreActive(storeId: string): Promise<void> {
 }
 
 /** A request whose key was revoked, expired or lost its owner or membership is dead: it can never be applied. */
-async function closeIfDead(storeId: string, r: AgentRequest): Promise<'ok' | 'void' | 'expired'> {
+async function closeIfDead(
+  storeId: string,
+  r: AgentRequest,
+  principalOf: (keyId: string) => ReturnType<typeof liveKeyPrincipal> = k =>
+    liveKeyPrincipal(storeId, k)
+): Promise<'ok' | 'void' | 'expired'> {
   if (r.status !== 'open') return 'ok';
   if (Date.now() - r.createdAt > PENDING_TTL_MS) {
     await moveRequest(storeId, r.id, 'open', 'expired');
     return 'expired';
   }
-  if (!(await liveKeyPrincipal(storeId, r.agent.keyId))) {
+  if (!(await principalOf(r.agent.keyId))) {
     await moveRequest(storeId, r.id, 'open', 'void');
     return 'void';
   }
@@ -448,10 +464,18 @@ export async function agentActivityView(
   const recs = await listRequests(storeId, now - 7 * 24 * HOUR, null, 100);
   const open: AgentRequest[] = [];
   const decided: AgentRequest[] = [];
+  // One key-owner lookup per key, not per request: the list and its views share it.
+  const principals = new Map<string, ReturnType<typeof liveKeyPrincipal>>();
+  const principalOf = (keyId: string) => {
+    let p = principals.get(keyId);
+    if (!p) principals.set(keyId, (p = liveKeyPrincipal(storeId, keyId)));
+    return p;
+  };
   for (const r of recs) {
     if (r.status === 'open') {
-      if ((await closeIfDead(storeId, r)) === 'ok') open.push(r);
-      else decided.push({ ...r, status: 'void' });
+      const dead = await closeIfDead(storeId, r, principalOf);
+      if (dead === 'ok') open.push(r);
+      else decided.push({ ...r, status: dead }); // expired shows as expired, a dead key as void
     } else decided.push(r);
   }
   const applied = (await listApplied(storeId, now - 7 * 24 * HOUR, 200)).filter(
@@ -482,7 +506,7 @@ export async function agentActivityView(
     if (spec) {
       try {
         // The values shown are read from the store NOW, not the ones the assistant or the request carried.
-        const principal = await liveKeyPrincipal(storeId, r.agent.keyId);
+        const principal = await principalOf(r.agent.keyId);
         const ctx = ctxFor(
           store,
           synthAuth(storeId, r.agent.keyId, {
@@ -560,6 +584,8 @@ export async function approveRequest(
     await assertMerchantMay(gateOf(spec, storeId, principal.userId, principal.role));
     spec.extraAuthorize?.(r.args, { role: principal.role } as MerchantAuth);
   } catch (err) {
+    // Only a refusal voids the request; a transient failure (a DB blip) leaves it open for the next click.
+    if (!isRefusal(err)) throw err;
     await moveRequest(storeId, r.id, 'open', 'void');
     throw new AppError(
       403,
@@ -596,24 +622,38 @@ export async function approveRequest(
   }
   if (!(await moveRequest(storeId, r.id, 'open', 'applying')))
     return { status: 'gone', reason: 'not_open' };
+  let result: Record<string, unknown>;
   try {
-    const result = await runAndJournal(spec, r.args as Record<string, unknown>, ctx, a, now, {
+    result = await runAndJournal(spec, r.args as Record<string, unknown>, ctx, a, now, {
       requestId: r.id,
       approvedBy: actor.userId,
       keyName: principal.name,
     });
-    const changeId = (result.change as { id: string }).id;
-    await putRequest(storeId, {
-      ...r,
-      status: 'applied',
-      agent: { ...r.agent, decidedBy: actor.userId, decidedAt: now, appliedId: changeId },
-    });
-    return { status: 'applied', changeId, result };
   } catch (err) {
+    // runAndJournal throws only before the change applies (see its last step), so the request may open again.
     await moveRequest(storeId, r.id, 'applying', 'open').catch(() => undefined);
     throw err;
   }
+  const changeId = (result.change as { id: string }).id;
+  // Applied: the request never opens again, even if recording the decision fails (a second approve would apply it twice).
+  await putRequest(storeId, {
+    ...r,
+    status: 'applied',
+    agent: { ...r.agent, decidedBy: actor.userId, decidedAt: now, appliedId: changeId },
+  }).catch(err =>
+    logger.error(
+      { err, requestId: r.id, changeId },
+      '[mcp write] applied, but the request record was not updated'
+    )
+  );
+  return { status: 'applied', changeId, result };
 }
+
+/** A permission or plan refusal (the FORBIDDEN errors of the write gate), as opposed to an infrastructure failure. */
+const isRefusal = (err: unknown): boolean =>
+  err instanceof MerchantForbidden ||
+  (err instanceof AppError && err.statusCode === 403) ||
+  (err instanceof Error && err.message.startsWith('FORBIDDEN:'));
 
 export async function rejectRequest(
   storeId: string,

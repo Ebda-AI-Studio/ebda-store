@@ -1,7 +1,7 @@
 import { canonicalJson, sha256Hex, UNDO_WINDOW_MS } from '@ebda/shared/smart-layer';
 import type { AppliedRecord, PreviewRecord } from '@ebda/shared/smart-layer';
 import { storeSmartLayer } from '../../lib/repo-factory';
-import type { FieldChange, InverseSpec } from './adapters';
+import type { FieldChange } from './adapters';
 import type { Reason } from './risk';
 
 /**
@@ -43,7 +43,7 @@ export interface AgentMeta {
   appliedId?: string;
 }
 
-export type AgentApplied = AppliedRecord & { agent: AgentMeta; inverseSpec?: InverseSpec | null };
+export type AgentApplied = AppliedRecord & { agent: AgentMeta };
 export type AgentRequest = Omit<PreviewRecord, 'status'> & {
   status: RequestStatus;
   agent: AgentMeta;

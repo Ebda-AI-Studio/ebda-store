@@ -34,6 +34,19 @@ describe('price rules', () => {
       priceReasons({ changes: { price: 700 }, current: { price: 1000 }, baseline: {}, s: S })
     ).toEqual(['price_drop']);
   });
+  it('a cut waits when the window read was cut at its cap (the real baseline may be older), a raise does not', () => {
+    const cut = (next: number, windowComplete: boolean) =>
+      priceReasons({
+        changes: { price: next },
+        current: { price: 9900 },
+        baseline: { price: 9900 },
+        s: S,
+        windowComplete,
+      });
+    expect(cut(9800, true)).toEqual([]);
+    expect(cut(9800, false)).toEqual(['price_drop']);
+    expect(cut(10000, false)).toEqual([]);
+  });
   it('counts the compare-at price too', () => {
     expect(price(5000, 10000, 10000, 'compareAtPrice')).toEqual(['price_drop']);
   });

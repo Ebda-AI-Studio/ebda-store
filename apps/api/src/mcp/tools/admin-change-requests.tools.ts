@@ -19,8 +19,8 @@ export function registerChangeRequestTools(server: McpServer, store: McpStore): 
         'rejected, expired or cancelled. Pass the requestId a write tool returned with status pending_approval.',
       inputSchema: { requestId: z.string().min(1).max(100) },
     },
-    // pq-allow(no-any): the SDK's auth info, validated by assertScope
-    async ({ requestId }: { requestId: string }, extra: any) => {
+    // the SDK's request extra: only its auth info is read, and assertScope validates it
+    async ({ requestId }: { requestId: string }, extra: { authInfo?: unknown } | undefined) => {
       const auth = assertScope(extra?.authInfo, MERCHANT_SCOPES.read, 'admin_get_change_request');
       if (auth.storeId !== store.id)
         throw new Error(

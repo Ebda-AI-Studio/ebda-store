@@ -66,13 +66,14 @@ router.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = req.params.id;
-      const view = await agentActivityView(storeId, await storeOf(storeId), getWriteToolSpec);
+      const store = await storeOf(storeId);
+      const view = await agentActivityView(storeId, store, getWriteToolSpec);
       res.setHeader('Cache-Control', 'private, no-store');
       res.json({
         success: true,
         data: {
           ...view,
-          currency: (await storeOf(storeId)).currency,
+          currency: store.currency,
           settings: await loadAgentApprovalSettings(storeId),
           defaults: AGENT_APPROVAL_DEFAULTS,
           bounds: AGENT_APPROVAL_BOUNDS,
