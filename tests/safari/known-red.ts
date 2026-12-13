@@ -5,14 +5,7 @@ import { test } from '@playwright/test';
  * exactly this message. When it passes, or fails in any other way, the run goes red, so a mark cannot outlive its fault or hide a second one.
  */
 type Fault = { step: string; fault: string; fixedBy: string; failure: RegExp };
-export const KNOWN_RED = {
-  'english-account-mail': {
-    step: 'the links in the account mails of an Arabic shopper lead to the Arabic page',
-    fault: 'the sign-up form does not send the language, so the mails and their links are English',
-    fixedBy: 'branch fix/shopper-mail-language',
-    failure: /the mailed link keeps the Arabic page/,
-  },
-} as const satisfies Record<string, Fault>;
+export const KNOWN_RED = {} as const satisfies Record<string, Fault>;
 
 /** Wrap ONLY the check that shows the fault, never the steps that lead to it. */
 export async function redUntilFixed(

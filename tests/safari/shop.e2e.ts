@@ -4,7 +4,6 @@
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 import { mailTo } from '../first-shop-e2e/helpers';
-import { redUntilFixed } from './known-red';
 import {
   address,
   DELIVERY,
@@ -155,7 +154,7 @@ test('a cash order is placed for the product and the delivery', async ({ page })
   await expect(page).toHaveURL(/\/checkout\/success/);
   const slip = page.getByRole('region', { name: 'فاتورة الطلب' });
   await expect(slip.getByRole('status')).toContainText('الدفع عند الاستلام');
-  await expect(slip).toContainText(egp(DELIVERY, 'الشحن'));
+  await expect(slip).toContainText(egp(DELIVERY, 'التوصيل'));
   await expect(slip).toContainText(egp(total, 'الإجمالي'));
   await fits(page);
 });
@@ -205,8 +204,7 @@ test('a shopper opens an account, signs in, stays signed in, and sets a new pass
 }) => {
   const email = address('shopper');
   const signIn = async (password: string) => {
-    // /ar: the English link above left the shop in English (known-red.ts); goes with that mark
-    await open(page, `${SHOP.origin}/ar/auth/login`);
+    await open(page, `${SHOP.origin}/auth/login`);
     await page.locator('input[name=email]').fill(email);
     await page.locator('input[name=password]').fill(password);
     await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).tap();
@@ -222,11 +220,7 @@ test('a shopper opens an account, signs in, stays signed in, and sets a new pass
     const link = new RegExp(`href="(https://[^"]+/auth/${path}\\?[^"]+)"`).exec(html)?.[1];
     expect(link, `the mail carries the link to ${path}`).toBeTruthy();
     expect(new URL(link!).origin, 'the link leads to this shop').toBe(SHOP.origin);
-    await redUntilFixed('english-account-mail', async () =>
-      expect(new URL(link!).pathname, 'the mailed link keeps the Arabic page').not.toMatch(
-        /^\/en\//
-      )
-    );
+    expect(new URL(link!).pathname, 'the mailed link keeps the Arabic page').not.toMatch(/^\/en\//);
     await page.goto(link!.replace(/&amp;/g, '&'));
   };
 
