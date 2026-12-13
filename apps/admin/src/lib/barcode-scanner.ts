@@ -24,7 +24,7 @@ const SCAN_FORMATS: ScanFormat[] = [
 const REQUIRED_FORMATS: ScanFormat[] = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'qr_code'];
 
 // pq-allow(unused-export): test seam, imported by tests/unit/admin-barcode-scanner.test.ts
-export const ZXING_WASM_VERSION = '3.1.7';
+export const ZXING_WASM_VERSION = '3.1.8';
 // pq-allow(unused-export): test seam, imported by tests/unit/admin-barcode-scanner.test.ts
 export const ZXING_WASM_URL = `/vendor/zxing-wasm-${ZXING_WASM_VERSION}/zxing_reader.wasm`;
 

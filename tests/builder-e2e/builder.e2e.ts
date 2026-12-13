@@ -386,6 +386,9 @@ test('section design: typography and dividers are editors in the panel, never a 
   await page.getByTestId('tree-select-categories').click();
   await settings(page);
   await page.getByRole('tab', { name: L('التصميم', 'Design') }).click();
+  // `next dev` paints its own indicator (<nextjs-portal>) over the page. It is not admin UI, and with Next 16.5 it took the
+  // click on the row below at 390 and 820 px ("nextjs-portal ... intercepts pointer events"), so hide it as the tap-target suite does.
+  await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
   // typography and dividers sit in the collapsed "Advanced" group of the design tab (#397): open it
   await page.getByTestId('advanced-design').getByRole('button').first().click();
   await expect(page.getByTestId('section-typography-field')).toBeVisible();

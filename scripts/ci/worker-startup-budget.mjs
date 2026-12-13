@@ -222,7 +222,8 @@ const PROBE_BINDINGS = {
 };
 
 async function profileOnce(outdir, compat) {
-  const { Miniflare } = await import('miniflare');
+  // Miniflare 5 takes a new options shape: convert the v4-shaped options below with its own converter.
+  const { Miniflare, convertV4MiniflareOptions } = await import('miniflare');
   const files = readdirSync(outdir);
   const mods = files
     .filter(f => f === BUNDLE_NAME || f.endsWith('.wasm') || f.endsWith('.bin'))
@@ -230,24 +231,26 @@ async function profileOnce(outdir, compat) {
       type: f.endsWith('.wasm') ? 'CompiledWasm' : f.endsWith('.bin') ? 'Data' : 'ESModule',
       path: path.join(outdir, f),
     }));
-  const mf = new Miniflare({
-    name: 'profiler',
-    compatibilityDate: compat.date,
-    compatibilityFlags: compat.flags,
-    modulesRoot: outdir,
-    modules: [
-      {
-        type: 'ESModule',
-        path: path.join(outdir, '__budget_entry.mjs'),
-        contents: `export default { async fetch() {
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      name: 'profiler',
+      compatibilityDate: compat.date,
+      compatibilityFlags: compat.flags,
+      modulesRoot: outdir,
+      modules: [
+        {
+          type: 'ESModule',
+          path: path.join(outdir, '__budget_entry.mjs'),
+          contents: `export default { async fetch() {
           try { await import("./${BUNDLE_NAME}"); return new Response("ok"); }
           catch (e) { return new Response("ERR " + (e && e.stack || e), { status: 500 }); } } }`,
-      },
-      ...mods,
-    ],
-    bindings: PROBE_BINDINGS,
-    inspectorPort: 0,
-  });
+        },
+        ...mods,
+      ],
+      bindings: PROBE_BINDINGS,
+      inspectorPort: 0,
+    })
+  );
   try {
     await mf.ready;
     const WS = globalThis.WebSocket ?? (await import('ws')).default;

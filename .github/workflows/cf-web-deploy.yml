@@ -53,6 +53,8 @@ jobs:
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
     timeout-minutes: 30
     environment: production
+    outputs:
+      live: ${{ steps.live.outcome }}
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -157,7 +159,17 @@ jobs:
             --unknown-shop "$LEGACY_REDIRECT" --store-zone "$STORE_ZONE" \
             --probe "https://ebda-deploy-probe.ebda.app/health|200|commit=$GITHUB_SHA" \
             --rollback-probe "https://ebda-deploy-probe.ebda.app/health|200"
+      - name: Live check (commit and security headers on the three kinds of shop address)
+        # scripts/ci/live-check.mjs: public GETs only, the deploy key is taken away. Red = alarm; it never rolls back.
+        id: live
+        timeout-minutes: 8
+        env:
+          CLOUDFLARE_API_TOKEN: ''
+          EBDA_STORE_ZONE_ENABLED: ${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}
+        run: node scripts/ci/live-check.mjs --app web --sha "$GITHUB_SHA"
       - name: Warm the storefront (home, listing and one product page per demo store and language, never fails the deploy)
+        # also after a red live check: the new version is live then, and shoppers open it
+        if: ${{ !cancelled() && steps.live.conclusion != 'skipped' }}
         # Ruling WEB-COLD-1. After a deploy the first storefront render pays the cold costs together (new isolate, empty
         # per-build caches, cold API reads): measured 10-13 s against 0.7-3.8 s warm. Since WEB-COLD-2 the API data cache
         # survives the deploy (apps/web/shared-fetch-cache.ts), so this step mostly warms the isolate, the page code and the
@@ -192,4 +204,4 @@ jobs:
           [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_ALERT_CHAT_ID:-}" ] || { echo "no telegram secrets - skip"; exit 0; }
           curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             -d chat_id="${TELEGRAM_ALERT_CHAT_ID}" \
-            --data-urlencode text="DEPLOY FAILED: ${WORKFLOW} at ${SHA:0:9}. Production did not change (or rolled back). ${RUN_URL}" >/dev/null || true
+            --data-urlencode text="DEPLOY FAILED: ${WORKFLOW} at ${SHA:0:9}. ${{ needs.deploy.outputs.live == 'failure' && 'The new version IS live, but the live check found a fault. Nothing was rolled back.' || 'Production did not change (or rolled back).' }} ${RUN_URL}" >/dev/null || true

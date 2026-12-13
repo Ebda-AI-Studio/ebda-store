@@ -107,7 +107,7 @@ describe('adapter contract', () => {
     // an order NUMBER is resolved inside this store by the tool itself (order-lookup.ts), never through a global id
     expect(order.refs!({ order: 'ORD-TPOBKP-ESDNA' })).toEqual([]);
     expect(t.find(x => x.name === 'get_customer')!.refs!({ customerId: 'c1' })).toEqual([
-      { kind: 'customer', id: 'c1' },
+      { kind: 'customer-ref', id: 'c1' },
     ]);
   });
   it('customer-written text (customers) is untrusted; order reads carry none (no name, no notes) and are store data; plans and help are typed sources', () => {

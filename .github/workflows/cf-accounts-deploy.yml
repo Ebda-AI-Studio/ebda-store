@@ -49,6 +49,8 @@ jobs:
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
     timeout-minutes: 20
     environment: production
+    outputs:
+      live: ${{ steps.live.outcome }}
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -91,6 +93,13 @@ jobs:
             --probe "https://accounts.ebda.app/health|200" \
             --probe "https://accounts.ebda.app/.well-known/jwks.json|200" \
             --rollback-probe "https://accounts.ebda.app/health|200"
+      - name: Live check (commit and security headers)
+        # scripts/ci/live-check.mjs: public GETs only, the deploy key is taken away. Red = alarm; it never rolls back.
+        id: live
+        timeout-minutes: 8
+        env:
+          CLOUDFLARE_API_TOKEN: ''
+        run: node scripts/ci/live-check.mjs --app accounts --sha "$GITHUB_SHA"
 
   # OPS-5: a failed deploy used to be silent (the storefront stayed on an old build for days). Alerts the Telegram bridge;
   # no secrets configured = skip, never fail.
@@ -112,4 +121,4 @@ jobs:
           [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_ALERT_CHAT_ID:-}" ] || { echo "no telegram secrets - skip"; exit 0; }
           curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             -d chat_id="${TELEGRAM_ALERT_CHAT_ID}" \
-            --data-urlencode text="DEPLOY FAILED: ${WORKFLOW} at ${SHA:0:9}. Production did not change (or rolled back). ${RUN_URL}" >/dev/null || true
+            --data-urlencode text="DEPLOY FAILED: ${WORKFLOW} at ${SHA:0:9}. ${{ needs.deploy.outputs.live == 'failure' && 'The new version IS live, but the live check found a fault. Nothing was rolled back.' || 'Production did not change (or rolled back).' }} ${RUN_URL}" >/dev/null || true
