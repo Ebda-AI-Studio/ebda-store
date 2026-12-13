@@ -10,7 +10,7 @@ import { AuthShell } from '@/components/auth/AuthShell';
 import { PasswordField, PasswordRules } from '@/components/auth/PasswordRules';
 import { Field, TextInput } from '@/components/ui/Field';
 import { TurnstileWidget, turnstileSiteKey } from '@/components/auth/TurnstileWidget';
-import { apiGet, apiPost } from '../../lib/api';
+import { apiGet, apiPost, fieldErrorsFrom } from '../../lib/api';
 import { getEbdaTracker } from '../../lib/ebda-tracker';
 import { useAuth } from '../../lib/auth';
 import { validateSignup, type SignupFields } from '../../lib/onboarding-validation';
@@ -161,7 +161,24 @@ export default function SignupPage() {
         void loadFormToken();
         setFormError(tErr(error.code === 'SIGNUP_TOO_FAST' ? 'tooFast' : 'formExpired'));
       } else if (error.code === 'VALIDATION_ERROR' && error.details) {
-        setFormError(tErr('generic'));
+        // The API's field-level refusals land under the field they name, with that field's own (ar/en) sentence.
+        const fieldKeys = {
+          name: 'nameRequired',
+          email: 'emailInvalid',
+          phone: 'phoneInvalid',
+          password: 'passwordWeak',
+        } as const;
+        const flagged = Object.keys(fieldErrorsFrom(error.details)).filter(
+          (k): k is keyof typeof fieldKeys => k in fieldKeys
+        );
+        if (flagged.length > 0) {
+          setErrors(prev => ({
+            ...prev,
+            ...Object.fromEntries(flagged.map(k => [k, fieldKeys[k]])),
+          }));
+        } else {
+          setFormError(tErr('generic'));
+        }
       } else {
         setFormError(error.status === 429 ? tErr('rateLimited') : tErr('generic'));
       }
