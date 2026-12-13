@@ -10030,7 +10030,17 @@
       "undo": "Undo",
       "undoUntil": "can be undone until {time}",
       "undoneAt": "Undone {time}",
-      "noUndo": "This change cannot be undone from here."
+      "noUndo": "This change cannot be undone from here.",
+      "undoNotes": {
+        "admin_update_order_status": "An order status change cannot be undone from here: the customer may already have been told.",
+        "admin_mark_return_received": "Recording that goods arrived cannot be undone from here.",
+        "admin_delete_product": "A deleted product cannot be undone from here.",
+        "admin_delete_coupon": "A deleted coupon cannot be undone from here.",
+        "admin_cancel_order": "A cancelled order cannot be undone from here.",
+        "admin_complete_return": "A refund cannot be undone from here.",
+        "admin_approve_return": "A decision on a return cannot be undone from here.",
+        "admin_reject_return": "A decision on a return cannot be undone from here."
+      }
     },
     "decided": {
       "title": "Earlier requests",
@@ -10039,6 +10049,7 @@
         "rejected": "Rejected",
         "expired": "Expired, not applied",
         "void": "Cancelled, not applied (the key or its owner is gone)",
+        "failed": "Failed while applying: part of it may have happened, check the record",
         "open": "Waiting",
         "applying": "Applying"
       }

@@ -19,7 +19,15 @@ export const MCP_TOOL_PREFIX = 'mcp:';
 export const PENDING_TTL_MS = 24 * 3600 * 1000;
 export { UNDO_WINDOW_MS };
 
-export type RequestStatus = 'open' | 'applying' | 'applied' | 'rejected' | 'expired' | 'void';
+/** 'failed': the approved change threw while it ran, so part of it may have happened; it never opens again. */
+export type RequestStatus =
+  | 'open'
+  | 'applying'
+  | 'applied'
+  | 'rejected'
+  | 'expired'
+  | 'void'
+  | 'failed';
 
 export interface AgentMeta {
   keyId: string;
@@ -34,6 +42,8 @@ export interface AgentMeta {
   /** The live values of the restored fields right after the change; an undo is refused if they differ. */
   guard?: Record<string, unknown>;
   undoNote?: string;
+  /** The audited record id (`spec.audit.resourceId`): a coupon change has no productId, and its undo audit still names the coupon. */
+  resourceId?: string;
   /** Pending request that this change came from, and who approved it. */
   requestId?: string;
   approvedBy?: string;

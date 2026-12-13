@@ -341,7 +341,7 @@ const ADAPTERS: Record<string, Adapter> = {
       productId: String(a.productId),
       fields: { inventory: { before: stockOf(p), after: a.quantity } },
       productChange: true,
-      inverse: stockInverse(ctx, String(a.productId), stockOf(p)),
+      inverse: stockInverse(String(a.productId)),
     };
   },
 
@@ -359,7 +359,7 @@ const ADAPTERS: Record<string, Adapter> = {
         },
       },
       productChange: true,
-      inverse: stockInverse(ctx, id, stockOf(p)),
+      inverse: stockInverse(id),
     };
   },
 
@@ -539,11 +539,16 @@ async function returnDecision(ctx: WriteToolContext, a: ToolArgs, to: string) {
   };
 }
 
-/** Stock is undone by the opposite of what actually changed (read before and after), never by setting the old count back over later sales. */
-function stockInverse(ctx: WriteToolContext, productId: string, before: number) {
-  return async (): Promise<InverseSpec | null> => {
-    const after = stockOf(await productOf(ctx, productId));
-    const delta = before - after;
+/**
+ * Stock is undone by the opposite of what THIS change moved, never by setting the old count back over later sales. The amount comes from the
+ * tool's own history row (its previous and new stock, written in the same step as the change), not from a read after it: a sale between the
+ * change and a read would land in the undo. No history row, no undo.
+ */
+function stockInverse(productId: string) {
+  return async (result: Record<string, unknown>): Promise<InverseSpec | null> => {
+    const h = ((result.result as Row | undefined)?.history ?? {}) as Row;
+    if (typeof h.previousStock !== 'number' || typeof h.newStock !== 'number') return null;
+    const delta = h.previousStock - h.newStock;
     return delta === 0 ? null : { kind: 'stock_delta', productId, delta };
   };
 }

@@ -94,9 +94,10 @@ async function assess(
   args: unknown,
   ctx: WriteToolContext,
   now: number,
-  count: boolean
+  count: boolean,
+  env?: Awaited<ReturnType<typeof envFor>>
 ): Promise<Assessment> {
-  const env = await envFor(ctx.store.id, now);
+  env ??= await envFor(ctx.store.id, now);
   const { cls, plan } = await planFor(spec.name, ctx, args, env);
   const reasons = [...plan.reasons];
   if (cls !== 'pending' && reasons.length === 0 && plan.productChange && count) {
@@ -113,6 +114,11 @@ async function assess(
   };
 }
 
+const resourceIdOf = (spec: Spec, args: unknown, result: unknown): { resourceId?: string } => {
+  const id = spec.audit.resourceId?.(args, result);
+  return typeof id === 'string' && id ? { resourceId: id } : {};
+};
+
 const auditCtx = (spec: Spec, ctx: WriteToolContext, args: unknown, result?: unknown) => ({
   storeId: ctx.store.id,
   userId: ctx.auth.userId,
@@ -128,6 +134,20 @@ const auditCtx = (spec: Spec, ctx: WriteToolContext, args: unknown, result?: unk
   userAgent: ctx.auth.userAgent,
   stamp: { keyId: ctx.auth.keyId },
 });
+
+/**
+ * Errors thrown by a tool's own run. Part of the change may already have happened (a refund sent, its record not written), so a request
+ * that fails here must never open again: a second approval would apply it twice.
+ */
+const RAN_AND_FAILED = new WeakSet<object>();
+function ranAndFailed(err: unknown, tool: string): never {
+  try {
+    mapStoreScopeError(err, tool);
+  } catch (mapped) {
+    if (mapped !== null && typeof mapped === 'object') RAN_AND_FAILED.add(mapped);
+    throw mapped;
+  }
+}
 
 const unavailable = (tool: string, what: string) =>
   new Error(`UNAVAILABLE: ${tool} was NOT performed because ${what} could not be written. Retry.`);
@@ -196,8 +216,10 @@ async function runAndJournal(
     await markUndone(storeId, id, now).catch(() => undefined);
     await writeMerchantAudit(auditCtx(spec, ctx, args), 'failed', {
       error: err instanceof Error ? err.message : String(err),
-    });
-    mapStoreScopeError(err, spec.name);
+    }).catch(auditErr =>
+      logger.error({ err: auditErr, tool: spec.name }, '[mcp write] failed audit not written')
+    );
+    ranAndFailed(err, spec.name);
   }
 
   let inverse = null as Awaited<ReturnType<Plan['inverse']>>;
@@ -219,6 +241,7 @@ async function runAndJournal(
     etagAfter: undoable ? await sha(guard) : '',
     agent: {
       ...meta,
+      ...resourceIdOf(spec, args, result),
       state: 'done',
       ...(undoable ? { guard } : {}),
       ...(!undoable
@@ -487,6 +510,8 @@ export async function agentActivityView(
   );
 
   const pending: RequestView[] = [];
+  // One read of the settings and the journal window for the whole list, not one per waiting request.
+  const env = open.length ? await envFor(storeId, now) : undefined;
   for (const r of open) {
     const spec = getSpec(r.agent.tool);
     let view: RequestView = {
@@ -514,7 +539,7 @@ export async function agentActivityView(
             role: principal?.role ?? 'staff',
           })
         );
-        const a = await assess(spec, r.args as Record<string, unknown>, ctx, now, false);
+        const a = await assess(spec, r.args as Record<string, unknown>, ctx, now, false, env);
         view = { ...view, fields: a.plan.fields, viewHash: a.viewHash, state: 'ready' };
       } catch (err) {
         logger.warn({ err, requestId: r.id }, '[agent-activity] request target unreadable');
@@ -601,7 +626,7 @@ export async function approveRequest(
   try {
     a = await assess(spec, r.args as Record<string, unknown>, ctx, now, false);
   } catch (err) {
-    mapStoreScopeError(err, spec.name);
+    throw httpError(err);
   }
   if (a.viewHash !== seenHash) {
     return {
@@ -630,9 +655,21 @@ export async function approveRequest(
       keyName: principal.name,
     });
   } catch (err) {
-    // runAndJournal throws only before the change applies (see its last step), so the request may open again.
-    await moveRequest(storeId, r.id, 'applying', 'open').catch(() => undefined);
-    throw err;
+    // Before the run (audit or journal unavailable) nothing changed, so the request may open again. A throw FROM the run may follow a
+    // partial change: the request closes for good as 'failed', and the merchant checks the record before asking again.
+    const ran = err !== null && typeof err === 'object' && RAN_AND_FAILED.has(err);
+    await moveRequest(storeId, r.id, 'applying', ran ? 'failed' : 'open').catch(moveErr =>
+      logger.error({ err: moveErr, requestId: r.id }, '[mcp write] request state not updated')
+    );
+    if (ran)
+      await putRequest(storeId, {
+        ...r,
+        status: 'failed',
+        agent: { ...r.agent, decidedBy: actor.userId, decidedAt: now },
+      }).catch(putErr =>
+        logger.error({ err: putErr, requestId: r.id }, '[mcp write] failed request not recorded')
+      );
+    throw httpError(err);
   }
   const changeId = (result.change as { id: string }).id;
   // Applied: the request never opens again, even if recording the decision fails (a second approve would apply it twice).
@@ -647,6 +684,19 @@ export async function approveRequest(
     )
   );
   return { status: 'applied', changeId, result };
+}
+
+/**
+ * The approval runs on an HTTP route, not an MCP call: the tool-facing plain errors (FORBIDDEN: / UNAVAILABLE:) become AppErrors so the
+ * merchant gets a 404 / 503 with the reason, not a 500.
+ */
+function httpError(err: unknown): unknown {
+  if (!(err instanceof Error) || err instanceof AppError) return err;
+  if (err.message.startsWith('FORBIDDEN:'))
+    return new AppError(404, 'CHANGE_TARGET_NOT_FOUND', err.message);
+  if (err.message.startsWith('UNAVAILABLE:'))
+    return new AppError(503, 'CHANGE_NOT_RECORDED', err.message);
+  return err;
 }
 
 /** A permission or plan refusal (the FORBIDDEN errors of the write gate), as opposed to an infrastructure failure. */
@@ -723,7 +773,7 @@ export async function undoChange(
       audit: {
         action: `${spec.audit.action}.undone`,
         resourceType: spec.audit.resourceType,
-        resourceId: rec.agent.productId,
+        resourceId: rec.agent.resourceId ?? rec.agent.productId,
       },
       ip: actor.ip,
       userAgent: actor.userAgent,
@@ -752,6 +802,7 @@ export async function requestOutcome(
     rejected: 'rejected_by_merchant',
     expired: 'expired_not_applied',
     void: 'cancelled_not_applied',
+    failed: 'failed_while_applying',
   };
   return {
     requestId: fresh.id,
@@ -764,6 +815,8 @@ export async function requestOutcome(
         ? 'The merchant approved it and it was applied.'
         : fresh.status === 'open' || fresh.status === 'applying'
           ? 'Still waiting for the merchant in your dashboard. Nothing was changed.'
-          : 'Nothing was changed.',
+          : fresh.status === 'failed'
+            ? 'The merchant approved it, but it failed while applying and part of it may have happened. Do not ask again until the merchant has checked the record.'
+            : 'Nothing was changed.',
   };
 }

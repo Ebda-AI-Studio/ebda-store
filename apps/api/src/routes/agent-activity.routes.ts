@@ -42,7 +42,7 @@ const router = Router({ mergeParams: true });
 const chain = [
   authenticate,
   requireMfaEnrolled,
-  authorize('store_admin'),
+  authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('merchant_mcp'),
 ] as const;

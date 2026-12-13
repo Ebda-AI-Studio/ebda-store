@@ -45,7 +45,6 @@ interface ChangeRow {
   undoable: boolean;
   undoUntil: number | null;
   undoneAt: number | null;
-  undoNote?: string;
   approvedBy?: string;
 }
 interface DecidedRow {
@@ -343,7 +342,9 @@ export default function AgentActivityPage() {
                   </>
                 ) : (
                   <span className="text-sm text-muted-foreground">
-                    {row.undoNote ?? t('changes.noUndo')}
+                    {t.has(`changes.undoNotes.${row.tool}`)
+                      ? t(`changes.undoNotes.${row.tool}`)
+                      : t('changes.noUndo')}
                   </span>
                 )}
               </div>
