@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { Miniflare } from 'miniflare';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { MAX_ARABIC_ESCAPES, utf8EscapeProblems } from '../../scripts/ci/assert-utf8-bundle.mjs';
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -58,7 +58,10 @@ function wranglerBundle(withPreload: boolean): string {
 }
 
 async function serve(script: string): Promise<Uint8Array> {
-  const mf = new Miniflare({ modules: true, script, compatibilityDate: '2025-08-16' });
+  // Miniflare 5 takes a new options shape; its own converter keeps this one-worker form.
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({ modules: true, script, compatibilityDate: '2025-08-16' })
+  );
   try {
     const res = await mf.dispatchFetch('http://probe.local/');
     return new Uint8Array(await res.arrayBuffer());

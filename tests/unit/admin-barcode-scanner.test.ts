@@ -6,10 +6,19 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { buildAdminCsp } from '../../apps/admin/src/lib/csp';
 
 const ADMIN = join(__dirname, '../../apps/admin');
+
+/** Node's lookup from `from` upward: the copy of `name` that a module in `from` would import. */
+function installedPackage(name: string, from: string): string {
+  for (let dir = from; ; dir = dirname(dir)) {
+    const candidate = join(dir, 'node_modules', name);
+    if (existsSync(join(candidate, 'package.json'))) return candidate;
+    if (dirname(dir) === dir) throw new Error(`${name} is not installed above ${from}`);
+  }
+}
 const ALL = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'];
 
 const overrides = vi.fn();
@@ -78,11 +87,13 @@ describe('createScanDetector', () => {
 });
 
 describe('self-hosted wasm + CSP', () => {
-  it('serves a wasm byte-identical to the installed zxing-wasm (drift guard)', async () => {
+  it('serves a wasm byte-identical to the zxing-wasm that barcode-detector loads (drift guard)', async () => {
     const { ZXING_WASM_URL, ZXING_WASM_VERSION } = await load();
     const served = join(ADMIN, 'public', ZXING_WASM_URL);
     expect(existsSync(served)).toBe(true);
-    const installed = join(__dirname, '../../node_modules/zxing-wasm');
+    // The ponyfill's JS glue comes from barcode-detector's own zxing-wasm, which can be a nested copy that
+    // differs from the root one, so compare against that copy and not node_modules/zxing-wasm.
+    const installed = installedPackage('zxing-wasm', installedPackage('barcode-detector', ADMIN));
     expect(JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')).version).toBe(
       ZXING_WASM_VERSION
     );
