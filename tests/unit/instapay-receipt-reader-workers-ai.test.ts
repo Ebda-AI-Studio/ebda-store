@@ -8,7 +8,8 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const recordUsage = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
-vi.mock('@api/lib/ai-quota', () => ({ assertAiQuota: vi.fn().mockResolvedValue(undefined) }));
+const assertAiQuota = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+vi.mock('@api/lib/ai-quota', () => ({ assertAiQuota }));
 vi.mock('@api/services/ai.service', () => ({ recordUsage }));
 
 import {
@@ -335,5 +336,77 @@ describe('QA-120 Arabic-UI receipts: digits, markers and printed text are normal
   it('the prompt carries the digit table and the status-bar rule', () => {
     expect(INSTAPAY_RECEIPT_PROMPT).toContain('4:31 with م is 16:31');
     expect(INSTAPAY_RECEIPT_PROMPT).toMatch(/status bar/);
+  });
+});
+
+describe('VISION-CACHE-1: the same image costs one read', () => {
+  const kv = () => {
+    const store = new Map<string, string>();
+    return {
+      get: async (k: string) => store.get(k) ?? null,
+      put: async (k: string, v: string) => {
+        store.set(k, v);
+      },
+      delete: async (k: string) => {
+        store.delete(k);
+      },
+      list: async () => ({ keys: [], list_complete: true }),
+    };
+  };
+
+  it('a second read of the same bytes skips the model, the quota charge and the usage row', async () => {
+    const run = vi.fn().mockResolvedValue({ response: JSON.stringify(ANSWER) });
+    setCfBindings({ AI: { run }, KV_CACHE: kv() } as never);
+    const quotaBefore = assertAiQuota.mock.calls.length;
+    const usageBefore = recordUsage.mock.calls.length;
+
+    const first = await readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' });
+    const second = await readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' });
+
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(second).toEqual(first);
+    // the gate runs on both reads (a switched-off or suspended store is refused on a hit too), the charge only on the miss
+    expect(assertAiQuota.mock.calls.length - quotaBefore).toBe(2);
+    expect(recordUsage.mock.calls.length - usageBefore).toBe(1);
+  });
+
+  it('refuses a store the gate rejects even when the bytes are already cached', async () => {
+    const run = vi.fn().mockResolvedValue({ response: JSON.stringify(ANSWER) });
+    setCfBindings({ AI: { run }, KV_CACHE: kv() } as never);
+    await readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' });
+    const modelCalls = run.mock.calls.length;
+
+    // the merchant switched AI off (or the store is suspended, or the plan lapsed, or the day's cap is spent)
+    assertAiQuota.mockRejectedValueOnce(
+      Object.assign(new Error('AI_DISABLED'), { code: 'AI_DISABLED' })
+    );
+    await expect(
+      readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' })
+    ).rejects.toThrow('AI_DISABLED');
+    // the refused read served nothing at all: not the cache, not the model
+    expect(run.mock.calls.length).toBe(modelCalls);
+  });
+
+  it('an answer the reader cannot use is not cached, so the next upload really reads again', async () => {
+    // a well-formed reply that carries no amount, no reference and no date: the payer types all three, so it must not
+    // be replayed for a day. Paired with the case above, this pins the write condition itself.
+    const run = vi.fn().mockResolvedValue({
+      response: JSON.stringify({
+        amount: null,
+        reference: null,
+        date: null,
+        time: null,
+        looksEdited: false,
+        confidence: 0,
+      }),
+    });
+    setCfBindings({ AI: { run }, KV_CACHE: kv() } as never);
+
+    const first = await readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' });
+    const second = await readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' });
+
+    expect(first.amountMinor).toBeNull();
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(second).toEqual(first);
   });
 });

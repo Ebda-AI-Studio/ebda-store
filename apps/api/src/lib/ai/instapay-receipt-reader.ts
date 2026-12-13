@@ -27,6 +27,7 @@ import {
 import { cfBindings } from '../../cf/bindings';
 import { assertAiQuota } from '../ai-quota';
 import { recordUsage } from '../../services/ai.service';
+import { readVisionAnswer, resolveVisionModelId, writeVisionAnswer } from './vision-read-cache';
 
 export const INSTAPAY_RECEIPT_AI_TIMEOUT_MS = 25_000;
 /** A vision-capable Workers AI model with JSON output; override per deployment with INSTAPAY_RECEIPT_AI_MODEL. */
@@ -324,6 +325,18 @@ export function unwrapWorkersAiAnswer(out: unknown): unknown {
   return pick(out);
 }
 
+/** Bump when the extraction shape or normalizeReceiptExtraction changes: it is part of the cache key. */
+const RECEIPT_EXTRACTION_VERSION = 'receipt-1';
+
+/** The model id a read would use (the one rule lives in vision-read-cache, shared with the tax-document reader). */
+function receiptModelId(): string {
+  return resolveVisionModelId(
+    cfBindings()?.INSTAPAY_RECEIPT_AI_MODEL,
+    process.env.INSTAPAY_RECEIPT_AI_MODEL,
+    INSTAPAY_RECEIPT_AI_MODEL_DEFAULT
+  );
+}
+
 const defaultCall: ReceiptModelCall = async ({
   storeId,
   imageBase64,
@@ -338,10 +351,7 @@ const defaultCall: ReceiptModelCall = async ({
       code: 'AI_UNAVAILABLE',
     });
   }
-  await assertAiQuota({ storeId });
-  const override = cfBindings()?.INSTAPAY_RECEIPT_AI_MODEL ?? process.env.INSTAPAY_RECEIPT_AI_MODEL;
-  const model =
-    (typeof override === 'string' ? override.trim() : '') || INSTAPAY_RECEIPT_AI_MODEL_DEFAULT;
+  const model = receiptModelId();
   const out = await ai.run(
     model,
     {
@@ -364,7 +374,7 @@ const defaultCall: ReceiptModelCall = async ({
     },
     { signal }
   );
-  // Count the read against the store / platform AI caps (assertAiQuota above counts these rows). Workers AI reports
+  // Count the read against the store / platform AI caps (readInstapayReceipt's assertAiQuota counts these rows). Workers AI reports
   // token usage on most models; when it does not, the call still counts as one use.
   const usage = (out as { usage?: { prompt_tokens?: number; completion_tokens?: number } } | null)
     ?.usage;
@@ -394,6 +404,24 @@ export async function readInstapayReceipt(args: {
   timeoutMs?: number;
   expectedReceivers?: string[];
 }): Promise<InstapayReceiptExtraction> {
+  // The gates come FIRST, on a hit as much as on a miss: assertAiQuota is the merchant's own AI switch, the plan
+  // entitlement and the store's daily cap (never-stale permissions, and neither caller has a router-level guard), and it
+  // only counts and throws, so a hit still charges nothing - no model call, no usage row - while a store that is
+  // switched off, suspended or over its cap is refused the same way whether the bytes are cached or not.
+  await assertAiQuota({ storeId: args.storeId });
+  const expectedReceivers = args.expectedReceivers ?? [];
+  const imageBase64 = args.image.toString('base64');
+  // One image, one model, one prompt = one read (vision-read-cache). The cache holds the finished extraction, so a hit
+  // spends nothing and a broken answer is never what gets stored.
+  const read = {
+    storeId: args.storeId,
+    version: RECEIPT_EXTRACTION_VERSION,
+    model: receiptModelId(),
+    prompt: buildReceiptPrompt(expectedReceivers),
+    imageBase64,
+  };
+  const cached = await readVisionAnswer<InstapayReceiptExtraction>(read);
+  if (cached) return cached;
   const timeoutMs = args.timeoutMs ?? INSTAPAY_RECEIPT_AI_TIMEOUT_MS;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const ctl = new AbortController();
@@ -407,18 +435,21 @@ export async function readInstapayReceipt(args: {
     const raw = await Promise.race([
       modelCall({
         storeId: args.storeId,
-        imageBase64: args.image.toString('base64'),
+        imageBase64,
         mimeType: args.mimeType,
         signal: ctl.signal,
-        expectedReceivers: args.expectedReceivers ?? [],
+        expectedReceivers,
       }),
       timeout,
     ]);
     const out = normalizeReceiptExtraction(raw);
     // with nothing to compare against, a model's yes / no is not a check
-    if (!(args.expectedReceivers ?? []).some(r => normalizeInstapayReceiver(r) !== null)) {
+    if (!expectedReceivers.some(r => normalizeInstapayReceiver(r) !== null)) {
       out.receiverMatch = null;
     }
+    // Only a read that produced something the payer can use is cached: an unreadable answer is retried next time.
+    if (out.amountMinor !== null || Boolean(out.reference) || out.transferDate !== null)
+      await writeVisionAnswer(read, out);
     return out;
   } finally {
     if (timer) clearTimeout(timer);
