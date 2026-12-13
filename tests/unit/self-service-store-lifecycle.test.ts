@@ -645,7 +645,7 @@ describe('blocker fixes (re-review of #772)', () => {
         { storeId: 'store-a', requestId: h.r.id, reason: 'boom' },
         h.deps
       )
-    ).toBe(true);
+    ).toMatchObject({ recovered: true });
     expect(h.state.store.deletionRequest).toMatchObject({
       state: 'pending',
       lastBlock: { code: 'EXECUTION_FAILED', reason: 'boom' },
@@ -656,10 +656,144 @@ describe('blocker fixes (re-review of #772)', () => {
     // pending again: nothing to recover, and the owner can cancel
     expect(
       await recoverFailedExecution({ storeId: 'store-a', requestId: h.r.id, reason: 'x' }, h.deps)
-    ).toBe(false);
+    ).toMatchObject({ recovered: false, retryScheduled: false });
     expect((await cancelStoreDeletion({ storeId: 'store-a', userId: OWNER }, h.deps)).state).toBe(
       'cancelled'
     );
+  });
+
+  // #772 follow-up m1: a recovery used to put the request back to pending and stop there; no job was left to ever run it again.
+  async function failExecuting(h: Awaited<ReturnType<typeof scheduledStore>>) {
+    await expect(
+      executeStoreDeletion({ storeId: 'store-a', requestId: h.r.id }, h.deps)
+    ).rejects.toThrow('boom');
+    expect(h.state.store.deletionRequest?.state).toBe('executing');
+  }
+  const boom = () =>
+    vi.fn(async () => {
+      throw new Error('boom');
+    });
+
+  it('m1: a recovery queues the execute event again for now + 1 day, so the retry really happens', async () => {
+    const h = await scheduledStore({ deleteStore: boom() });
+    await failExecuting(h);
+    (h.deps.emit as ReturnType<typeof vi.fn>).mockClear();
+    const { recoverFailedExecution } = await import('@api/services/store-deletion.service');
+    expect(
+      await recoverFailedExecution(
+        { storeId: 'store-a', requestId: h.r.id, reason: 'boom' },
+        h.deps
+      )
+    ).toEqual({ recovered: true, retryScheduled: true, exhausted: false, attempt: 1 });
+    expect(h.deps.emit).toHaveBeenCalledWith('store/deletion.scheduled', {
+      storeId: 'store-a',
+      requestId: h.r.id,
+      executeAfter: new Date(h.deps.now() + 86_400_000).toISOString(),
+      recovery: 1,
+    });
+    expect(h.state.store.deletionRequest?.recoveries).toBe(1);
+  });
+
+  it('m1: five automatic retries, then the next failure queues nothing and says a person must act', async () => {
+    const h = await scheduledStore({ deleteStore: boom() });
+    const { recoverFailedExecution, MAX_EXECUTION_RECOVERIES } =
+      await import('@api/services/store-deletion.service');
+    expect(MAX_EXECUTION_RECOVERIES).toBe(5);
+    (h.deps.emit as ReturnType<typeof vi.fn>).mockClear();
+    const results = [];
+    for (let i = 0; i < 6; i++) {
+      await failExecuting(h);
+      results.push(
+        await recoverFailedExecution(
+          { storeId: 'store-a', requestId: h.r.id, reason: 'boom' },
+          h.deps
+        )
+      );
+    }
+    expect(results.map(r => r.retryScheduled)).toEqual([true, true, true, true, true, false]);
+    expect(results[5]).toEqual({
+      recovered: true,
+      retryScheduled: false,
+      exhausted: true,
+      attempt: 6,
+    });
+    expect(h.deps.emit).toHaveBeenCalledTimes(5);
+    // still pending and cancellable: the owner is never stuck
+    expect(h.state.store.deletionRequest?.state).toBe('pending');
+  });
+
+  it('m1: a re-queue that fails is reported (retryScheduled false), not hidden', async () => {
+    const h = await scheduledStore({ deleteStore: boom() });
+    await failExecuting(h);
+    (h.deps.emit as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('inngest down'));
+    const { recoverFailedExecution } = await import('@api/services/store-deletion.service');
+    expect(
+      await recoverFailedExecution({ storeId: 'store-a', requestId: h.r.id, reason: 'x' }, h.deps)
+    ).toEqual({ recovered: true, retryScheduled: false, exhausted: false, attempt: 1 });
+  });
+
+  it('m1: the delete committed but an erasure step kept failing (store gone): the retry is queued, counted on the event, and the queued run resumes the erasure', async () => {
+    const h = await scheduledStore();
+    const commit = h.deps.deleteStore;
+    h.deps.deleteStore = vi.fn(async (id: string, actor: string, req: string) => {
+      await commit(id, actor, req);
+      throw new Error('erasure step failed');
+    });
+    await expect(
+      executeStoreDeletion({ storeId: 'store-a', requestId: h.r.id }, h.deps)
+    ).rejects.toThrow('erasure step failed');
+    expect(await h.deps.loadStore('store-a')).toBeNull();
+    (h.deps.emit as ReturnType<typeof vi.fn>).mockClear();
+    const { recoverFailedExecution } = await import('@api/services/store-deletion.service');
+    expect(
+      await recoverFailedExecution(
+        { storeId: 'store-a', requestId: h.r.id, reason: 'erasure', recovery: 2 },
+        h.deps
+      )
+    ).toEqual({ recovered: true, retryScheduled: true, exhausted: false, attempt: 3 });
+    expect(h.deps.emit).toHaveBeenCalledWith(
+      'store/deletion.scheduled',
+      expect.objectContaining({ requestId: h.r.id, recovery: 3 })
+    );
+    expect(
+      await recoverFailedExecution(
+        { storeId: 'store-a', requestId: h.r.id, reason: 'erasure', recovery: 5 },
+        h.deps
+      )
+    ).toMatchObject({ recovered: true, retryScheduled: false, exhausted: true });
+    // the queued run finds the pending marker and finishes the erasure
+    expect(
+      (await executeStoreDeletion({ storeId: 'store-a', requestId: h.r.id }, h.deps)).outcome
+    ).toBe('executed');
+    expect(h.deps.erasure.resume).toHaveBeenCalled();
+    // sealed: nothing left to recover
+    expect(
+      await recoverFailedExecution(
+        { storeId: 'store-a', requestId: h.r.id, reason: 'late' },
+        h.deps
+      )
+    ).toMatchObject({ recovered: false });
+  });
+
+  it('m1: a gone store whose marker names ANOTHER request is not this one to retry', async () => {
+    const h = await scheduledStore();
+    const commit = h.deps.deleteStore;
+    h.deps.deleteStore = vi.fn(async (id: string, actor: string, req: string) => {
+      await commit(id, actor, req);
+      throw new Error('erasure step failed');
+    });
+    await expect(
+      executeStoreDeletion({ storeId: 'store-a', requestId: h.r.id }, h.deps)
+    ).rejects.toThrow();
+    (h.deps.emit as ReturnType<typeof vi.fn>).mockClear();
+    const { recoverFailedExecution } = await import('@api/services/store-deletion.service');
+    expect(
+      await recoverFailedExecution(
+        { storeId: 'store-a', requestId: 'other-request', reason: 'x' },
+        h.deps
+      )
+    ).toMatchObject({ recovered: false, retryScheduled: false });
+    expect(h.deps.emit).not.toHaveBeenCalled();
   });
 
   it('M4: the event is sent BEFORE the request is saved, so a failed send leaves nothing pending and the retry is not a 409', async () => {

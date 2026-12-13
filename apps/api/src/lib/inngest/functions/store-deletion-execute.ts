@@ -4,7 +4,9 @@ import { inngest } from '../client';
 import { sendAlert } from '../../../services/alerts.service';
 import {
   executeStoreDeletion,
+  MAX_EXECUTION_RECOVERIES,
   recoverFailedExecution,
+  type RecoveryResult,
 } from '../../../services/store-deletion.service';
 import { productionDeletionDeps } from '../../../services/store-deletion.wiring';
 
@@ -20,34 +22,42 @@ import { productionDeletionDeps } from '../../../services/store-deletion.wiring'
 const MAX_BLOCKED_DAYS = 30;
 
 /**
- * The job died for good (retries spent). The request may be left `executing`, which nothing else reads and a cancel refuses: put it
- * back to `pending` with the failure on `lastBlock` (compare-and-set, so a request that moved on is untouched) and raise a P1 alert
- * either way, because an owner-requested deletion is stuck. Exported so a test drives the real recovery.
+ * The job died for good (retries spent). `recoverFailedExecution` puts a stuck request back to `pending` (or finds the committed delete's
+ * pending erasure) and queues the next attempt for tomorrow, up to MAX_EXECUTION_RECOVERIES; a P1 alert says which, because an
+ * owner-requested deletion failed. Exported so a test drives the real recovery.
  */
 // pq-allow(unused-export): test seam, imported by tests/unit/store-deletion-job-failure.test.ts
 export async function handleStoreDeletionFailure(
-  data: { storeId?: string; requestId?: string },
+  data: { storeId?: string; requestId?: string; recovery?: number },
   reason: string
-): Promise<{ recovered: boolean }> {
+): Promise<RecoveryResult> {
   const { storeId, requestId } = data;
-  if (!storeId || !requestId) return { recovered: false };
-  let recovered = false;
+  const none: RecoveryResult = { recovered: false, retryScheduled: false, exhausted: false };
+  if (!storeId || !requestId) return none;
+  let r = none;
   try {
-    recovered = await recoverFailedExecution(
-      { storeId, requestId, reason },
+    r = await recoverFailedExecution(
+      { storeId, requestId, reason, recovery: data.recovery },
       productionDeletionDeps()
     );
   } catch (e) {
     reason = `${reason}; recovery failed: ${e instanceof Error ? e.message : String(e)}`;
   }
+  const outcome = r.exhausted
+    ? `NEEDS MANUAL ACTION: the ${MAX_EXECUTION_RECOVERIES} automatic retries are spent.`
+    : r.retryScheduled
+      ? `Retry queued for tomorrow (attempt ${r.attempt}/${MAX_EXECUTION_RECOVERIES}).`
+      : r.recovered
+        ? 'The retry could NOT be queued: NEEDS MANUAL ACTION.'
+        : 'Request NOT recovered: check settings.deletionRequest and the erasure marker by hand.';
   await sendAlert({
     level: 'p1',
     scope: 'store',
     source: 'job.store-deletion-execute',
     title: 'Owner store deletion FAILED',
-    body: `Store ${storeId}, request ${requestId}: ${reason}. ${recovered ? 'Request put back to pending (lastBlock EXECUTION_FAILED).' : 'Request NOT recovered: check settings.deletionRequest by hand.'}`,
+    body: `Store ${storeId}, request ${requestId}: ${reason}. ${outcome}`,
   } as Parameters<typeof sendAlert>[0]).catch(() => undefined);
-  return { recovered };
+  return r;
 }
 
 export const storeDeletionExecute: JobDef = inngest.createFunction(
@@ -57,7 +67,11 @@ export const storeDeletionExecute: JobDef = inngest.createFunction(
     retries: 3,
     triggers: [{ event: 'store/deletion.scheduled' }],
     onFailure: async ({ event, error }) => {
-      const data = (event?.data?.event?.data ?? {}) as { storeId?: string; requestId?: string };
+      const data = (event?.data?.event?.data ?? {}) as {
+        storeId?: string;
+        requestId?: string;
+        recovery?: number;
+      };
       await handleStoreDeletionFailure(data, error?.message ?? 'job failed');
     },
   },

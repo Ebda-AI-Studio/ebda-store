@@ -6,13 +6,21 @@ import { describe, it, expect, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   alert: vi.fn(async () => undefined),
-  recover: vi.fn(async () => true),
+  recover: vi.fn(
+    async (): Promise<{
+      recovered: boolean;
+      retryScheduled: boolean;
+      exhausted: boolean;
+      attempt?: number;
+    }> => ({ recovered: true, retryScheduled: true, exhausted: false, attempt: 1 })
+  ),
 }));
 vi.mock('@api/services/alerts.service', () => ({ sendAlert: h.alert }));
 vi.mock('@api/services/store-deletion.wiring', () => ({ productionDeletionDeps: () => ({}) }));
 vi.mock('@api/services/store-deletion.service', () => ({
   executeStoreDeletion: vi.fn(),
   recoverFailedExecution: h.recover,
+  MAX_EXECUTION_RECOVERIES: 5,
 }));
 vi.mock('@api/lib/inngest/client', () => ({
   inngest: { createFunction: (opts: unknown, fn: unknown) => ({ opts, fn }) },
@@ -29,11 +37,11 @@ describe('store-deletion-execute onFailure', () => {
     };
     expect(typeof opts.onFailure).toBe('function');
     await opts.onFailure({
-      event: { data: { event: { data: { storeId: 's1', requestId: 'r1' } } } },
+      event: { data: { event: { data: { storeId: 's1', requestId: 'r1', recovery: 2 } } } },
       error: { message: 'delete exploded' },
     });
     expect(h.recover).toHaveBeenCalledWith(
-      { storeId: 's1', requestId: 'r1', reason: 'delete exploded' },
+      { storeId: 's1', requestId: 'r1', reason: 'delete exploded', recovery: 2 },
       expect.anything()
     );
   });
@@ -42,7 +50,6 @@ describe('store-deletion-execute onFailure', () => {
     const { handleStoreDeletionFailure } =
       await import('@api/lib/inngest/functions/store-deletion-execute');
     h.alert.mockClear();
-    h.recover.mockResolvedValueOnce(true);
     expect(
       (await handleStoreDeletionFailure({ storeId: 's1', requestId: 'r1' }, 'boom')).recovered
     ).toBe(true);
@@ -52,14 +59,46 @@ describe('store-deletion-execute onFailure', () => {
     ).toBe(false);
     expect(h.alert).toHaveBeenCalledTimes(2);
     expect(h.alert).toHaveBeenCalledWith(expect.objectContaining({ level: 'p1' }));
+    expect(h.alert.mock.calls[0][0]).toMatchObject({
+      body: expect.stringContaining('Retry queued for tomorrow (attempt 1/5)'),
+    });
     expect(h.alert.mock.calls[1][0]).toMatchObject({
       body: expect.stringContaining('NOT recovered'),
+    });
+  });
+
+  it('says plainly when the retries are spent or the retry could not be queued', async () => {
+    const { handleStoreDeletionFailure } =
+      await import('@api/lib/inngest/functions/store-deletion-execute');
+    h.alert.mockClear();
+    h.recover.mockResolvedValueOnce({
+      recovered: true,
+      retryScheduled: false,
+      exhausted: true,
+      attempt: 6,
+    });
+    await handleStoreDeletionFailure({ storeId: 's1', requestId: 'r1' }, 'boom');
+    h.recover.mockResolvedValueOnce({
+      recovered: true,
+      retryScheduled: false,
+      exhausted: false,
+      attempt: 2,
+    });
+    await handleStoreDeletionFailure({ storeId: 's1', requestId: 'r1' }, 'boom');
+    expect(h.alert.mock.calls[0][0]).toMatchObject({
+      body: expect.stringContaining('the 5 automatic retries are spent'),
+    });
+    expect(h.alert.mock.calls[1][0]).toMatchObject({
+      body: expect.stringContaining('could NOT be queued'),
     });
   });
 
   it('ignores an event without ids', async () => {
     const { handleStoreDeletionFailure } =
       await import('@api/lib/inngest/functions/store-deletion-execute');
-    expect(await handleStoreDeletionFailure({}, 'x')).toEqual({ recovered: false });
+    expect(await handleStoreDeletionFailure({}, 'x')).toMatchObject({
+      recovered: false,
+      retryScheduled: false,
+    });
   });
 });
