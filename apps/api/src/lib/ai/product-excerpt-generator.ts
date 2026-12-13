@@ -105,7 +105,11 @@ export async function generateProductExcerpt(
         input.product.descriptionAr
       ),
     },
-    { beforeRetry: () => assertAiQuota({ storeId: input.storeId }) }
+    {
+      beforeRetry: async () => {
+        await assertAiQuota({ storeId: input.storeId, reserve: false });
+      },
+    }
   );
   const parsed = fields;
 

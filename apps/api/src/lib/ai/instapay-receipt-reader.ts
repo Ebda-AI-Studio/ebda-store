@@ -408,50 +408,55 @@ export async function readInstapayReceipt(args: {
   // entitlement and the store's daily cap (never-stale permissions, and neither caller has a router-level guard), and it
   // only counts and throws, so a hit still charges nothing - no model call, no usage row - while a store that is
   // switched off, suspended or over its cap is refused the same way whether the bytes are cached or not.
-  await assertAiQuota({ storeId: args.storeId });
-  const expectedReceivers = args.expectedReceivers ?? [];
-  const imageBase64 = args.image.toString('base64');
-  // One image, one model, one prompt = one read (vision-read-cache). The cache holds the finished extraction, so a hit
-  // spends nothing and a broken answer is never what gets stored.
-  const read = {
-    storeId: args.storeId,
-    version: RECEIPT_EXTRACTION_VERSION,
-    model: receiptModelId(),
-    prompt: buildReceiptPrompt(expectedReceivers),
-    imageBase64,
-  };
-  const cached = await readVisionAnswer<InstapayReceiptExtraction>(read);
-  if (cached) return cached;
-  const timeoutMs = args.timeoutMs ?? INSTAPAY_RECEIPT_AI_TIMEOUT_MS;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const ctl = new AbortController();
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      ctl.abort();
-      reject(Object.assign(new Error('instapay receipt AI timeout'), { code: 'AI_TIMEOUT' }));
-    }, timeoutMs);
-  });
+  // A hit holds the slot only for the cache read; a miss holds it until the model call is over (Ruling AI-SLICE-ATOMIC-1).
+  const aiSlot = await assertAiQuota({ storeId: args.storeId });
   try {
-    const raw = await Promise.race([
-      modelCall({
-        storeId: args.storeId,
-        imageBase64,
-        mimeType: args.mimeType,
-        signal: ctl.signal,
-        expectedReceivers,
-      }),
-      timeout,
-    ]);
-    const out = normalizeReceiptExtraction(raw);
-    // with nothing to compare against, a model's yes / no is not a check
-    if (!expectedReceivers.some(r => normalizeInstapayReceiver(r) !== null)) {
-      out.receiverMatch = null;
+    const expectedReceivers = args.expectedReceivers ?? [];
+    const imageBase64 = args.image.toString('base64');
+    // One image, one model, one prompt = one read (vision-read-cache). The cache holds the finished extraction, so a hit
+    // spends nothing and a broken answer is never what gets stored.
+    const read = {
+      storeId: args.storeId,
+      version: RECEIPT_EXTRACTION_VERSION,
+      model: receiptModelId(),
+      prompt: buildReceiptPrompt(expectedReceivers),
+      imageBase64,
+    };
+    const cached = await readVisionAnswer<InstapayReceiptExtraction>(read);
+    if (cached) return cached;
+    const timeoutMs = args.timeoutMs ?? INSTAPAY_RECEIPT_AI_TIMEOUT_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ctl = new AbortController();
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        ctl.abort();
+        reject(Object.assign(new Error('instapay receipt AI timeout'), { code: 'AI_TIMEOUT' }));
+      }, timeoutMs);
+    });
+    try {
+      const raw = await Promise.race([
+        modelCall({
+          storeId: args.storeId,
+          imageBase64,
+          mimeType: args.mimeType,
+          signal: ctl.signal,
+          expectedReceivers,
+        }),
+        timeout,
+      ]);
+      const out = normalizeReceiptExtraction(raw);
+      // with nothing to compare against, a model's yes / no is not a check
+      if (!expectedReceivers.some(r => normalizeInstapayReceiver(r) !== null)) {
+        out.receiverMatch = null;
+      }
+      // Only a read that produced something the payer can use is cached: an unreadable answer is retried next time.
+      if (out.amountMinor !== null || Boolean(out.reference) || out.transferDate !== null)
+        await writeVisionAnswer(read, out);
+      return out;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
-    // Only a read that produced something the payer can use is cached: an unreadable answer is retried next time.
-    if (out.amountMinor !== null || Boolean(out.reference) || out.transferDate !== null)
-      await writeVisionAnswer(read, out);
-    return out;
   } finally {
-    if (timer) clearTimeout(timer);
+    await aiSlot?.release(); // `?.`: test doubles of assertAiQuota resolve to undefined
   }
 }

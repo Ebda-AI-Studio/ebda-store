@@ -206,38 +206,41 @@ const bulkAiExcerptFn = inngest.createFunction(
             }
 
             try {
-              await assertAiQuota({ storeId, bulk: true });
-
-              const result = await callWithRetry(
-                () =>
-                  generateProductExcerpt(
-                    {
-                      storeId,
-                      storeName,
-                      product: {
-                        name: product.name,
-                        nameAr: product.nameAr,
-                        description: product.description,
-                        descriptionAr: product.descriptionAr,
+              const aiSlot = await assertAiQuota({ storeId, bulk: true });
+              try {
+                const result = await callWithRetry(
+                  () =>
+                    generateProductExcerpt(
+                      {
+                        storeId,
+                        storeName,
+                        product: {
+                          name: product.name,
+                          nameAr: product.nameAr,
+                          description: product.description,
+                          descriptionAr: product.descriptionAr,
+                        },
                       },
-                    },
-                    apiKey,
-                    MODEL
-                  ),
-                `excerpt:${product.id}`
-              );
-
-              if (!result.excerpt.trim() && !result.excerptAr.trim()) {
-                bSkipped++;
-              } else {
-                await writeBulkProductFields(
-                  storeId,
-                  product.id,
-                  product,
-                  withoutEmpty({ excerpt: result.excerpt, excerptAr: result.excerptAr }),
-                  { overwrite: force && hasExcerpt }
+                      apiKey,
+                      MODEL
+                    ),
+                  `excerpt:${product.id}`
                 );
-                bFilled++;
+
+                if (!result.excerpt.trim() && !result.excerptAr.trim()) {
+                  bSkipped++;
+                } else {
+                  await writeBulkProductFields(
+                    storeId,
+                    product.id,
+                    product,
+                    withoutEmpty({ excerpt: result.excerpt, excerptAr: result.excerptAr }),
+                    { overwrite: force && hasExcerpt }
+                  );
+                  bFilled++;
+                }
+              } finally {
+                await aiSlot?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
               }
             } catch (err) {
               if (isAiQuotaCapError(err)) {

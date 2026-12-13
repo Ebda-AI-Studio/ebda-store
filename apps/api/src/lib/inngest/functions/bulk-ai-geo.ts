@@ -242,53 +242,60 @@ ${TRUE_FACTS_RULE}
 Use the exact URL format shown above. Keep the output under 2000 characters. Return ONLY the raw markdown text — no code fences, no extra commentary.`;
 
           try {
-            await assertAiQuota({ storeId, bulk: true });
-
-            const genAI = getGenAI();
-            const model = genAI.getGenerativeModel({ model: MODEL });
-            // TRUE-FACTS-1: a claim outside the store's own words is retried once; a file that still has one is not stored.
-            const { fields: llms } = await guardFields(
-              async retryNote => {
-                const genResult = await callWithRetry(
-                  () => model.generateContent(retryNote ? `${prompt}\n\n${retryNote}` : prompt),
-                  `llms-txt:${storeId}`
-                ).catch((err: unknown) => rethrowAsAppError(err, 'AI llms.txt sweep failed'));
-                const usage = genResult.response.usageMetadata;
-                await recordUsage(
-                  storeId,
-                  'geo',
-                  usage?.promptTokenCount ?? 0,
-                  usage?.candidatesTokenCount ?? 0,
-                  false
-                );
-                return { text: genResult.response.text().trim() };
-              },
-              {
-                facts: NO_SHOP_FACTS,
-                sourceText: sourceTextOf(
-                  store.name,
-                  store.nameAr,
-                  store.description,
-                  catList,
-                  prodList
-                ),
-              },
-              { beforeRetry: () => assertAiQuota({ storeId, bulk: true }) }
-            );
-            const text = llms.text;
-
-            if (text.length > 50 && !isPlaceholderText(text)) {
-              await writeBulkStoreFields(
-                storeId,
-                store,
-                { llmsTxt: text.slice(0, 4000) },
-                { overwrite: force, job: 'bulk-ai-llms-txt' }
+            const aiSlot = await assertAiQuota({ storeId, bulk: true });
+            try {
+              const genAI = getGenAI();
+              const model = genAI.getGenerativeModel({ model: MODEL });
+              // TRUE-FACTS-1: a claim outside the store's own words is retried once; a file that still has one is not stored.
+              const { fields: llms } = await guardFields(
+                async retryNote => {
+                  const genResult = await callWithRetry(
+                    () => model.generateContent(retryNote ? `${prompt}\n\n${retryNote}` : prompt),
+                    `llms-txt:${storeId}`
+                  ).catch((err: unknown) => rethrowAsAppError(err, 'AI llms.txt sweep failed'));
+                  const usage = genResult.response.usageMetadata;
+                  await recordUsage(
+                    storeId,
+                    'geo',
+                    usage?.promptTokenCount ?? 0,
+                    usage?.candidatesTokenCount ?? 0,
+                    false
+                  );
+                  return { text: genResult.response.text().trim() };
+                },
+                {
+                  facts: NO_SHOP_FACTS,
+                  sourceText: sourceTextOf(
+                    store.name,
+                    store.nameAr,
+                    store.description,
+                    catList,
+                    prodList
+                  ),
+                },
+                {
+                  beforeRetry: async () => {
+                    await assertAiQuota({ storeId, bulk: true, reserve: false });
+                  },
+                }
               );
-              filled++;
-            } else {
-              skipped++;
+              const text = llms.text;
+
+              if (text.length > 50 && !isPlaceholderText(text)) {
+                await writeBulkStoreFields(
+                  storeId,
+                  store,
+                  { llmsTxt: text.slice(0, 4000) },
+                  { overwrite: force, job: 'bulk-ai-llms-txt' }
+                );
+                filled++;
+              } else {
+                skipped++;
+              }
+              await sleep(THROTTLE_MS);
+            } finally {
+              await aiSlot?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
             }
-            await sleep(THROTTLE_MS);
           } catch (err) {
             if (isAiQuotaCapError(err)) throw err;
             const msg = err instanceof AppError ? err.message : AI_UNAVAILABLE_MESSAGE;
@@ -536,9 +543,9 @@ const bulkAiCitationCopyFn = inngest.createFunction(
             }
 
             try {
-              await assertAiQuota({ storeId, bulk: true });
-
-              const prompt = `You are an expert at writing product descriptions optimised for LLM citation — the definitive, factual sentence an AI assistant would quote when answering "What is ${p.name}?".
+              const aiSlot2 = await assertAiQuota({ storeId, bulk: true });
+              try {
+                const prompt = `You are an expert at writing product descriptions optimised for LLM citation — the definitive, factual sentence an AI assistant would quote when answering "What is ${p.name}?".
 
 Product: "${p.name}"${p.nameAr ? ` / "${p.nameAr}"` : ''}
 From store: "${storeName}"
@@ -553,60 +560,67 @@ ${TRUE_FACTS_RULE}
 Return ONLY a JSON object with keys "en" and "ar". Both fields are plain text (no markdown). Under 300 chars each. ${EGYPTIAN_ARABIC_REGISTER}
 Example: {"en": "Product X is a...\n• Spec 1\n• Spec 2", "ar": "المنتج X هو...\n• المعيار 1"}`;
 
-              // TRUE-FACTS-1: one retry on a claim outside the product's own words, then the text is not stored.
-              const { fields: parsed } = await guardFields(
-                async retryNote => {
-                  const genResult = await callWithRetry(
-                    () => model.generateContent(retryNote ? `${prompt}\n\n${retryNote}` : prompt),
-                    `citation-copy:product:${p.id}`
-                  ).catch((err: unknown) =>
-                    rethrowAsAppError(err, 'AI citation-copy sweep failed')
-                  );
-                  const usage = genResult.response.usageMetadata;
-                  await recordUsage(
-                    storeId,
-                    'geo',
-                    usage?.promptTokenCount ?? 0,
-                    usage?.candidatesTokenCount ?? 0,
-                    false
-                  );
-                  const raw = sanitizeJsonControlChars(stripFences(genResult.response.text()));
-                  const out = JSON.parse(raw) as { en?: unknown; ar?: unknown };
-                  return {
-                    en: typeof out.en === 'string' ? out.en : '',
-                    ar: typeof out.ar === 'string' ? out.ar : '',
-                  };
-                },
-                {
-                  facts: NO_SHOP_FACTS,
-                  sourceText: sourceTextOf(storeName, p.name, p.nameAr, p.description),
-                },
-                { beforeRetry: () => assertAiQuota({ storeId, bulk: true }) }
-              );
-
-              if (
-                typeof parsed.en === 'string' &&
-                parsed.en.trim() &&
-                !isPlaceholderText(parsed.en)
-              ) {
-                await writeBulkProductFields(
-                  storeId,
-                  p.id,
-                  p,
-                  {
-                    citationCopy: parsed.en.trim().slice(0, 500),
-                    // an emptied Arabic text never overwrites the stored one
-                    ...(parsed.ar?.trim()
-                      ? { citationCopyAr: parsed.ar.trim().slice(0, 500) }
-                      : {}),
+                // TRUE-FACTS-1: one retry on a claim outside the product's own words, then the text is not stored.
+                const { fields: parsed } = await guardFields(
+                  async retryNote => {
+                    const genResult = await callWithRetry(
+                      () => model.generateContent(retryNote ? `${prompt}\n\n${retryNote}` : prompt),
+                      `citation-copy:product:${p.id}`
+                    ).catch((err: unknown) =>
+                      rethrowAsAppError(err, 'AI citation-copy sweep failed')
+                    );
+                    const usage = genResult.response.usageMetadata;
+                    await recordUsage(
+                      storeId,
+                      'geo',
+                      usage?.promptTokenCount ?? 0,
+                      usage?.candidatesTokenCount ?? 0,
+                      false
+                    );
+                    const raw = sanitizeJsonControlChars(stripFences(genResult.response.text()));
+                    const out = JSON.parse(raw) as { en?: unknown; ar?: unknown };
+                    return {
+                      en: typeof out.en === 'string' ? out.en : '',
+                      ar: typeof out.ar === 'string' ? out.ar : '',
+                    };
                   },
-                  { overwrite: force }
+                  {
+                    facts: NO_SHOP_FACTS,
+                    sourceText: sourceTextOf(storeName, p.name, p.nameAr, p.description),
+                  },
+                  {
+                    beforeRetry: async () => {
+                      await assertAiQuota({ storeId, bulk: true, reserve: false });
+                    },
+                  }
                 );
-                bFilled++;
-              } else {
-                bSkipped++;
+
+                if (
+                  typeof parsed.en === 'string' &&
+                  parsed.en.trim() &&
+                  !isPlaceholderText(parsed.en)
+                ) {
+                  await writeBulkProductFields(
+                    storeId,
+                    p.id,
+                    p,
+                    {
+                      citationCopy: parsed.en.trim().slice(0, 500),
+                      // an emptied Arabic text never overwrites the stored one
+                      ...(parsed.ar?.trim()
+                        ? { citationCopyAr: parsed.ar.trim().slice(0, 500) }
+                        : {}),
+                    },
+                    { overwrite: force }
+                  );
+                  bFilled++;
+                } else {
+                  bSkipped++;
+                }
+                await sleep(THROTTLE_MS);
+              } finally {
+                await aiSlot2?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
               }
-              await sleep(THROTTLE_MS);
             } catch (err) {
               if (isAiQuotaCapError(err)) {
                 bQuotaReached = true;
@@ -825,43 +839,46 @@ Generate a JSON object with the following structure:
 Populate using only the information provided above. "region" is where the store operates: Egypt only; never GCC, Gulf or Arab countries. For keyCategories, use the category names. For contactMethods, only include what was explicitly stated. Keep it concise. Return ONLY the raw JSON object — no markdown, no code fences.`;
 
           try {
-            await assertAiQuota({ storeId, bulk: true });
-
-            const genAI = getGenAI();
-            const model = genAI.getGenerativeModel({
-              model: MODEL,
-              generationConfig: { responseMimeType: 'application/json' },
-            });
-            const genResult = await callWithRetry(
-              () => model.generateContent(prompt),
-              `brand-facts:${storeId}`
-            ).catch((err: unknown) => rethrowAsAppError(err, 'AI brand-facts sweep failed'));
-            const usage = genResult.response.usageMetadata;
-            await recordUsage(
-              storeId,
-              'geo',
-              usage?.promptTokenCount ?? 0,
-              usage?.candidatesTokenCount ?? 0,
-              false
-            );
-            const raw = sanitizeJsonControlChars(stripFences(genResult.response.text()));
-            // Allowlisted keys in their expected shapes only (#1892) — never
-            // the model's raw object, whose nested values published
-            // "[object Object]" into the Organization JSON-LD.
-            const facts = normalizeBrandFacts(JSON.parse(raw));
-
-            if (facts) {
-              await writeBulkStoreFields(
+            const aiSlot3 = await assertAiQuota({ storeId, bulk: true });
+            try {
+              const genAI = getGenAI();
+              const model = genAI.getGenerativeModel({
+                model: MODEL,
+                generationConfig: { responseMimeType: 'application/json' },
+              });
+              const genResult = await callWithRetry(
+                () => model.generateContent(prompt),
+                `brand-facts:${storeId}`
+              ).catch((err: unknown) => rethrowAsAppError(err, 'AI brand-facts sweep failed'));
+              const usage = genResult.response.usageMetadata;
+              await recordUsage(
                 storeId,
-                store,
-                { aboutJson: facts },
-                { overwrite: force, job: 'bulk-ai-brand-facts' }
+                'geo',
+                usage?.promptTokenCount ?? 0,
+                usage?.candidatesTokenCount ?? 0,
+                false
               );
-              filled++;
-            } else {
-              skipped++;
+              const raw = sanitizeJsonControlChars(stripFences(genResult.response.text()));
+              // Allowlisted keys in their expected shapes only (#1892) — never
+              // the model's raw object, whose nested values published
+              // "[object Object]" into the Organization JSON-LD.
+              const facts = normalizeBrandFacts(JSON.parse(raw));
+
+              if (facts) {
+                await writeBulkStoreFields(
+                  storeId,
+                  store,
+                  { aboutJson: facts },
+                  { overwrite: force, job: 'bulk-ai-brand-facts' }
+                );
+                filled++;
+              } else {
+                skipped++;
+              }
+              await sleep(THROTTLE_MS);
+            } finally {
+              await aiSlot3?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
             }
-            await sleep(THROTTLE_MS);
           } catch (err) {
             if (isAiQuotaCapError(err)) throw err;
             const msg = err instanceof AppError ? err.message : AI_UNAVAILABLE_MESSAGE;

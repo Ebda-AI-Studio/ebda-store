@@ -148,13 +148,14 @@ export async function readTaxDocument(args: {
       reject(Object.assign(new Error('tax document AI timeout'), { code: 'AI_TIMEOUT' }));
     }, TIMEOUT_MS);
   });
+  let aiSlot: Awaited<ReturnType<typeof assertAiQuota>> | undefined;
   try {
     // The gates run on a hit as much as on a miss - the merchant's AI switch, the plan entitlement, billing and admin
     // suspension, the store's cap - and they run INSIDE this try, because this reader is an advisory PRE-CHECK whose
     // contract is "null when the AI is unavailable" (the tax change then simply goes to the reviewer un-checked). A
     // switched-off, suspended or over-cap store therefore still gets its change through, without the pre-check, and is
     // never served from the cache: exactly the behaviour before the cache existed.
-    await assertAiQuota({ storeId: args.storeId });
+    aiSlot = await assertAiQuota({ storeId: args.storeId });
     const cached = await readVisionAnswer<TaxDocumentExtraction>(read);
     if (cached) return cached;
     const raw = await Promise.race([
@@ -181,6 +182,7 @@ export async function readTaxDocument(args: {
     logger.warn({ err, storeId: args.storeId }, '[tax-change] AI pre-check unavailable');
     return null;
   } finally {
+    await aiSlot?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
     if (timer) clearTimeout(timer);
   }
 }
