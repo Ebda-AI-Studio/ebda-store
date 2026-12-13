@@ -170,7 +170,7 @@ export async function callGemini<T>(opts: CallGeminiOpts): Promise<T> {
       );
     }
   } finally {
-    await aiSlot?.release(); // `?.`: test doubles of assertAiQuota resolve to undefined
+    await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
   }
 }
 

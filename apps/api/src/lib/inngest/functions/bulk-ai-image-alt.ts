@@ -2,7 +2,7 @@ import type { JobDef } from '../../jobs/types';
 import { writeBulkRowFields } from '../../../services/ai-autofill.service';
 import { replaceTextWithBackup } from '../../../services/catalogue-replace-backup.service';
 import { lazyStoreDb, lazyStoreWriter } from '../../jobs/store-db';
-import { prisma, runInStoreScope } from '@ebda/database';
+import { runInStoreScope } from '@ebda/database';
 import { config } from '../../../config';
 import { assertAiQuota, isAiQuotaCapError } from '../../ai-quota';
 import logger from '../../logger';
@@ -248,7 +248,7 @@ const bulkAiImageAltFn = inngest.createFunction(
                     productFilled++;
                   }
                 } finally {
-                  await aiSlot?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+                  await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
                 }
               } catch (err) {
                 if (isAiQuotaCapError(err)) {

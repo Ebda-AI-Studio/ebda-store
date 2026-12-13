@@ -175,6 +175,6 @@ export async function generateProductMetaAeo(
       ar: parsed.ar.trim().slice(0, 160),
     };
   } finally {
-    await aiSlot?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+    await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
   }
 }

@@ -2,7 +2,7 @@ import type { JobDef } from '../../jobs/types';
 import { writeBulkProductFields, writeBulkRowFields } from '../../../services/ai-autofill.service';
 import { writeBulkStoreFields } from '../../../services/ai-autofill.service';
 import { lazyStoreDb, lazyStoreWriter, withStoreDb } from '../../jobs/store-db';
-import { prisma, runInStoreScope, withStore } from '@ebda/database';
+import { runInStoreScope, withStore } from '@ebda/database';
 import { GeminiFailoverClient } from '../../ai/gemini-keys';
 import { config } from '../../../config';
 import { assertAiQuota, isAiQuotaCapError } from '../../ai-quota';
@@ -478,6 +478,7 @@ No other text, no markdown code fences — pure JSON only.`;
             failed++;
           }
 
+          await aiSlot.release(); // the model call is over: the throttle wait and the writes below hold no slot (release is idempotent)
           await sleep(THROTTLE_MS);
 
           let orderCursor = maxOrder;
@@ -524,7 +525,7 @@ No other text, no markdown code fences — pure JSON only.`;
 
           return { notFound: false, filled, skipped, failed, errors };
         } finally {
-          await aiSlot?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+          await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
         }
       }
 
@@ -830,6 +831,7 @@ No markdown, no code fences — pure JSON only.`;
             failed++;
           }
 
+          await aiSlot2.release(); // the model call is over: the throttle wait and the writes below hold no slot (release is idempotent)
           await sleep(THROTTLE_MS);
 
           let orderCursor = maxOrder;
@@ -883,7 +885,7 @@ No markdown, no code fences — pure JSON only.`;
 
           return { notFound: false, filled, skipped, failed, errors };
         } finally {
-          await aiSlot2?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+          await aiSlot2.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
         }
       }
 
@@ -1190,10 +1192,10 @@ const bulkAiMetaAeoFn = inngest.createFunction(
                   } else {
                     bSkipped++;
                   }
-                  await sleep(THROTTLE_MS);
                 } finally {
-                  await aiSlot3?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+                  await aiSlot3.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
                 }
+                await sleep(THROTTLE_MS); // after the release: the throttle wait holds no slot
               } catch (err) {
                 if (isAiQuotaCapError(err)) {
                   bQuotaReached = true;
@@ -1383,10 +1385,10 @@ const bulkAiMetaAeoFn = inngest.createFunction(
                 } else {
                   bSkipped++;
                 }
-                await sleep(THROTTLE_MS);
               } finally {
-                await aiSlot5?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+                await aiSlot5.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
               }
+              await sleep(THROTTLE_MS); // after the release: the throttle wait holds no slot
             } catch (err) {
               if (isAiQuotaCapError(err)) {
                 bQuotaReached = true;

@@ -595,7 +595,7 @@ export class AIService {
       await redis.set(key, JSON.stringify(parsed), CACHE_TTL_SECONDS);
       return parsed;
     } finally {
-      await aiSlot?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+      await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
     }
   }
 
@@ -681,7 +681,7 @@ export class AIService {
       await redis.set(key, translation, CACHE_TTL_SECONDS);
       return { translation, cached: false };
     } finally {
-      await aiSlot2?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+      await aiSlot2.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
     }
   }
 
@@ -826,7 +826,7 @@ export class AIService {
       }
       return { suggestion: parsed, cached: false };
     } finally {
-      await aiSlot3?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+      await aiSlot3.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
     }
   }
 
@@ -926,7 +926,7 @@ export class AIService {
       await redis.set(key, JSON.stringify(parsed), CACHE_TTL_SECONDS);
       return { suggestion: parsed, cached: false };
     } finally {
-      await aiSlot4?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+      await aiSlot4.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
     }
   }
 
@@ -969,7 +969,7 @@ export class AIService {
       );
       return parsed;
     } finally {
-      await aiSlot5?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+      await aiSlot5.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
     }
   }
 
@@ -1017,7 +1017,7 @@ export class AIService {
       );
       return { patch };
     } finally {
-      await aiSlot6?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+      await aiSlot6.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
     }
   }
 
@@ -1088,7 +1088,7 @@ export class AIService {
       await redis.set(key, JSON.stringify(parsed), CACHE_TTL_SECONDS);
       return { suggestion: parsed, cached: false };
     } finally {
-      await aiSlot7?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+      await aiSlot7.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
     }
   }
 
@@ -1207,7 +1207,7 @@ export class AIService {
 
       return parsed;
     } finally {
-      await aiSlot8?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+      await aiSlot8.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
     }
   }
 
@@ -1300,7 +1300,7 @@ export class AIService {
       await redis.set(key, JSON.stringify(suggestions), CACHE_TTL_SECONDS);
       return { suggestions, cached: false };
     } finally {
-      await aiSlot9?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+      await aiSlot9.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
     }
   }
 }

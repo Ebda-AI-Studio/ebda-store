@@ -531,7 +531,7 @@ Return exactly ${Math.min(RECS_PER_PRODUCT, candidates.length)} items sorted by 
                   bFilled++;
                 }
               } finally {
-                await aiSlot?.release(); // `?.`: test doubles of assertAiQuota resolve to undefined
+                await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
               }
             } catch (err) {
               if (isAiQuotaCapError(err)) {

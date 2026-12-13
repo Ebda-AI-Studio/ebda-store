@@ -1,6 +1,5 @@
 import type { JobDef } from '../../jobs/types';
 import { writeBulkProductFields } from '../../../services/ai-autofill.service';
-import { storeWriter } from '../../../lib/repo-factory';
 import { lazyStoreDb, lazyStoreWriter } from '../../jobs/store-db';
 import { runInStoreScope } from '@ebda/database';
 import type { AiFieldSources } from '@ebda/shared';
@@ -240,7 +239,7 @@ const bulkAiExcerptFn = inngest.createFunction(
                   bFilled++;
                 }
               } finally {
-                await aiSlot?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+                await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
               }
             } catch (err) {
               if (isAiQuotaCapError(err)) {

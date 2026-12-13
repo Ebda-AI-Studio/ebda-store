@@ -212,4 +212,24 @@ describe('every reserving call site releases its slot (static ratchet, comments 
     }
     expect(offenders).toEqual([]);
   });
+  it('a throttle wait never runs while a slot is held (the wait is not a model call)', () => {
+    // A sweep that sleeps between items while holding its slot keeps a request in flight for the whole wait, so a merchant's own
+    // call is refused early. The first release of a slot must come before any sleep that follows its reservation.
+    const offenders: string[] = [];
+    let held = 0;
+    for (const f of walk(SRC)) {
+      const src = strip(readFileSync(f, 'utf8'));
+      for (const m of src.matchAll(/const (\w+) = await assertAiQuota\(([^)]*)\)/g)) {
+        if (/reserve:\s*false/.test(m[2])) continue;
+        held++;
+        const start = m.index ?? 0;
+        const release = src.slice(start).search(new RegExp(`\\b${m[1]}\\??\\.release\\(\\)`));
+        const region = src.slice(start, release < 0 ? undefined : start + release);
+        if (/\bsleep\(/.test(region))
+          offenders.push(`${relative(SRC, f)}: ${m[1]} is held across a sleep`);
+      }
+    }
+    expect(held).toBeGreaterThan(20); // the scan is not vacuous
+    expect(offenders).toEqual([]);
+  });
 });

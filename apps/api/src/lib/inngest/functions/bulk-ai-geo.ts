@@ -4,7 +4,7 @@ import {
   writeBulkStoreFields,
 } from '../../../services/ai-autofill.service';
 import { lazyStoreDb, lazyStoreWriter } from '../../jobs/store-db';
-import { prisma, runInStoreScope } from '@ebda/database';
+import { runInStoreScope } from '@ebda/database';
 import { GeminiFailoverClient } from '../../ai/gemini-keys';
 import { config } from '../../../config';
 import { assertAiQuota, isAiQuotaCapError } from '../../ai-quota';
@@ -292,10 +292,10 @@ Use the exact URL format shown above. Keep the output under 2000 characters. Ret
               } else {
                 skipped++;
               }
-              await sleep(THROTTLE_MS);
             } finally {
-              await aiSlot?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+              await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
             }
+            await sleep(THROTTLE_MS); // after the release: the throttle wait holds no slot
           } catch (err) {
             if (isAiQuotaCapError(err)) throw err;
             const msg = err instanceof AppError ? err.message : AI_UNAVAILABLE_MESSAGE;
@@ -617,10 +617,10 @@ Example: {"en": "Product X is a...\n• Spec 1\n• Spec 2", "ar": "المنتج
                 } else {
                   bSkipped++;
                 }
-                await sleep(THROTTLE_MS);
               } finally {
-                await aiSlot2?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+                await aiSlot2.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
               }
+              await sleep(THROTTLE_MS); // after the release: the throttle wait holds no slot
             } catch (err) {
               if (isAiQuotaCapError(err)) {
                 bQuotaReached = true;
@@ -875,10 +875,10 @@ Populate using only the information provided above. "region" is where the store 
               } else {
                 skipped++;
               }
-              await sleep(THROTTLE_MS);
             } finally {
-              await aiSlot3?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+              await aiSlot3.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
             }
+            await sleep(THROTTLE_MS); // after the release: the throttle wait holds no slot
           } catch (err) {
             if (isAiQuotaCapError(err)) throw err;
             const msg = err instanceof AppError ? err.message : AI_UNAVAILABLE_MESSAGE;

@@ -131,7 +131,7 @@ ${review.body}`;
 
     logger.info({ reviewId, target }, '[REVIEW-TOOLS] translateReview: done');
   } finally {
-    await aiSlot?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+    await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
   }
 }
 
@@ -191,7 +191,7 @@ export async function detectSpamReview(reviewId: string): Promise<SpamCheckResul
     );
     return { spamScore: score, reasons, recommendedStatus };
   } finally {
-    await aiSlot2?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+    await aiSlot2.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
   }
 }
 
@@ -265,7 +265,7 @@ ${reviewsText}`;
     );
     return { ...parsed, reviewCount: reviews.length };
   } finally {
-    await aiSlot3?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+    await aiSlot3.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
   }
 }
 
@@ -334,6 +334,6 @@ Review:
     logger.info({ reviewId }, '[REVIEW-TOOLS] draftOwnerResponse: done');
     return parsed;
   } finally {
-    await aiSlot4?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+    await aiSlot4.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
   }
 }

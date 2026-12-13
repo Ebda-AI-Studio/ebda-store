@@ -457,6 +457,6 @@ export async function readInstapayReceipt(args: {
       if (timer) clearTimeout(timer);
     }
   } finally {
-    await aiSlot?.release(); // `?.`: test doubles of assertAiQuota resolve to undefined
+    await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
   }
 }

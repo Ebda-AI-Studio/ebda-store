@@ -18,7 +18,7 @@ vi.mock('../../apps/api/src/config', () => ({
   config: { googleAiKey: 'fake-key' },
 }));
 
-const mockAssertAiQuota = vi.fn().mockResolvedValue(undefined);
+const mockAssertAiQuota = vi.fn(async () => ({ release: async () => undefined }));
 vi.mock('../../apps/api/src/lib/ai-quota', () => ({
   assertAiQuota: (...args: unknown[]) => mockAssertAiQuota(...args),
   isAiQuotaCapError: () => false,

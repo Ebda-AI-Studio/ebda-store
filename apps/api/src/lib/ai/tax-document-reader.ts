@@ -182,7 +182,7 @@ export async function readTaxDocument(args: {
     logger.warn({ err, storeId: args.storeId }, '[tax-change] AI pre-check unavailable');
     return null;
   } finally {
-    await aiSlot?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+    await aiSlot?.release(); // undefined when the quota check itself refused (it holds no slot then)
     if (timer) clearTimeout(timer);
   }
 }

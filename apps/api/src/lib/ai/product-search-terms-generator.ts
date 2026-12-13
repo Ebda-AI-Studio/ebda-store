@@ -199,6 +199,6 @@ export async function generateProductSearchTerms(
       );
     return stored;
   } finally {
-    await aiSlot?.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+    await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
   }
 }

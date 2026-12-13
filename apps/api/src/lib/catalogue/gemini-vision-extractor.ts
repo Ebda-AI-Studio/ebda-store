@@ -76,7 +76,7 @@ export class GeminiVisionExtractor implements CatalogueExtractor {
       });
       return { raw: parseJson(result.response.text()), inputTokens, outputTokens, model: m };
     } finally {
-      await aiSlot?.release(); // `?.`: test doubles of assertAiQuota resolve to undefined
+      await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
     }
   }
 }
