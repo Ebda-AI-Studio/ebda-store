@@ -6,12 +6,6 @@ import { test } from '@playwright/test';
  */
 type Fault = { step: string; fault: string; fixedBy: string; failure: RegExp };
 export const KNOWN_RED = {
-  'install-notice-in-setup': {
-    step: 'the shop setup on an iPhone has no install notice over it',
-    fault: 'the notice lies over the button to the next step until it is closed',
-    fixedBy: 'branch fix/first-shop-small',
-    failure: /the install notice in the shop setup/,
-  },
   'english-account-mail': {
     step: 'the links in the account mails of an Arabic shopper lead to the Arabic page',
     fault: 'the sign-up form does not send the language, so the mails and their links are English',

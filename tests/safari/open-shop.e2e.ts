@@ -1,10 +1,8 @@
 /** A merchant with an iPhone signs up and opens the shop that shop.e2e.ts then buys in. */
 import { expect } from '@playwright/test';
 import { ADMIN, ar, mailTo } from '../first-shop-e2e/helpers';
-import { redUntilFixed } from './known-red';
 import {
   address,
-  closeInstallNotice,
   DELIVERY,
   installNotice,
   open,
@@ -54,12 +52,9 @@ test('a merchant signs up, confirms the address and opens a shop', async ({ page
     await page.locator('#store-slug').fill(SHOP.slug);
     // the server's answer is on the page, so the page works and has shown what it shows by itself
     await expect(page.getByText(ar('onboarding.flow.store.available'))).toBeVisible();
-    await redUntilFixed('install-notice-in-setup', () =>
-      expect(installNotice(page), 'the install notice in the shop setup').toHaveCount(0, {
-        timeout: 2_000,
-      })
-    );
-    await closeInstallNotice(page);
+    await expect(installNotice(page), 'the install notice in the shop setup').toHaveCount(0, {
+      timeout: 2_000,
+    });
     await press('onboarding.flow.next');
     await expect(page.getByText(ar('onboarding.flow.template.title')).first()).toBeVisible();
     await press('onboarding.flow.next');
