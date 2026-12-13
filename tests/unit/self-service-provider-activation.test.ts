@@ -26,6 +26,7 @@ const m = vi.hoisted(() => {
     },
     now: 1,
     ledgerFails: false,
+    createRace: false,
     ledgerReadFails: false,
     offFails: false,
     offCalls: 0,
@@ -217,6 +218,9 @@ vi.mock('@ebda/database', async () => {
       },
       create: async ({ data }: any) => {
         await m.tick();
+        // a concurrent confirm already inserted the live row: the unique index refuses this insert (Prisma P2002)
+        if (state.createRace)
+          throw Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
         const r = { id: `req-${state.requests.length + 1}`, requestedAt: new Date(), ...data };
         state.requests.push(r);
         return r;
@@ -300,6 +304,7 @@ beforeEach(() => {
   s.result = { ok: true, code: 'ok', message: 'ok' };
   s.now = 1;
   s.ledgerFails = false;
+  s.createRace = false;
   s.ledgerReadFails = false;
   s.offFails = false;
   s.offCalls = 0;
@@ -448,11 +453,46 @@ describe('step 2: confirm', () => {
   it('a token is single use: replaying it after the provider was switched off is refused', async () => {
     const token = (await preview()).body.data.confirmToken;
     expect((await confirm(token, 'attempt-aaaaaaaa')).status).toBe(200);
+    // a deactivate switches it off AND closes the activated request (status `rejected`), so the token's claim no longer stands
     m.state.row!.isEnabled = false;
+    m.state.requests[0].status = 'rejected';
     const replay = await confirm(token, 'attempt-bbbbbbbb');
     expect(replay.status).toBe(409);
     expect(replay.body.error.code).toBe('CONFIRMATION_USED');
     expect(m.state.row!.isEnabled).toBe(false);
+  });
+
+  // WHAT THIS USED TO PIN: 409 ALREADY_ACTIVE. It moved with PROVIDERS-ACTIVATION-3's amendment (2026-12-12) - a recorded
+  // activation is not final, since the same shape is a merchant re-enabling a provider an edit or a mode switch turned off.
+  // The replay is idempotent instead: the provider stays on and the ledger gains nothing.
+  it('the same token replayed while its activation stands is idempotent: 200 and still on', async () => {
+    const token = (await preview()).body.data.confirmToken;
+    expect((await confirm(token, 'attempt-cccccccc')).status).toBe(200);
+    const replay = await confirm(token, 'attempt-dddddddd');
+    expect(replay.status).toBe(200);
+    expect(m.state.row!.isEnabled).toBe(true);
+    // one ledger row per activation is pinned on workerd, where the real unique index can refuse the second append; this file's
+    // ledger is an in-memory array that would happily hold two.
+  });
+
+  it('a lost claim race (the unique index refuses the insert) is 409 ALREADY_ACTIVE, never a 500, and the loser switches nothing on', async () => {
+    const token = (await preview()).body.data.confirmToken;
+    m.state.createRace = true;
+    const res = await confirm(token, 'attempt-claimrace');
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('ALREADY_ACTIVE');
+    expect(m.state.row!.isEnabled).toBe(false);
+    expect(m.state.ledger).toHaveLength(0);
+  });
+
+  it('a replay whose ledger append fails leaves a live gateway ON: this request never turned it on', async () => {
+    const token = (await preview()).body.data.confirmToken;
+    expect((await confirm(token, 'attempt-eeeeeeee')).status).toBe(200);
+    m.state.ledgerFails = true; // the append throws something that is not a duplicate key
+    const replay = await confirm(token, 'attempt-ffffffff');
+    expect(replay.status).toBeGreaterThanOrEqual(500);
+    // guarantee 3: a provider this request did not switch on is never switched off by its failure path
+    expect(m.state.row!.isEnabled).toBe(true);
   });
 
   it('an edited payload is refused: a token from an older test run no longer matches', async () => {

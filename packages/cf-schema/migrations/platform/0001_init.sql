@@ -397,6 +397,7 @@ CREATE TABLE IF NOT EXISTS "provider_verification_events" (
 CREATE INDEX IF NOT EXISTS "provider_verification_events_provider_created_at_idx" ON "provider_verification_events" ("provider", "created_at");
 CREATE INDEX IF NOT EXISTS "provider_verification_events_provider_counted_source_store_id_idx" ON "provider_verification_events" ("provider", "counted", "source_store_id");
 CREATE INDEX IF NOT EXISTS "provider_verification_events_provider_source_store_id_idx" ON "provider_verification_events" ("provider", "source_store_id");
+CREATE UNIQUE INDEX IF NOT EXISTS "provider_verification_events_activation_ref_key" ON "provider_verification_events" ("provider", "source_store_id", "ref") WHERE "op" IN ('activation.activated_self', 'activation.activated_admin') AND "ref" IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS "provider_verifications" (
   "provider" TEXT NOT NULL,
