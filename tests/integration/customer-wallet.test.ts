@@ -622,6 +622,10 @@ describe.skipIf(!hasDb)('customer wallet — integration', () => {
       note: 'x',
     });
 
+    // #772 extends money-in-flight to wallet balances (a delete would erase money the store owes), so this store's
+    // balance is settled to zero first: the point of this case is the FK cascade, and the rows must still exist for it.
+    await prisma.customerWallet.updateMany({ where: { storeId: s2.id }, data: { balance: 0 } });
+
     // Store deletion is a super_admin action: the audit-trail definers check the acting user.
     const operator = await prisma.user.create({
       data: {
