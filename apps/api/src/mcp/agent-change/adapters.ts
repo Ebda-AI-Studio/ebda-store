@@ -46,7 +46,7 @@ export const CHANGE_CLASS: Readonly<Record<string, ChangeClass>> = {
 };
 
 /** How a change is put back. Opaque to everything except `applyInverse` / `readLive` below. */
-export type InverseSpec =
+type InverseSpec =
   | { kind: 'product_fields'; productId: string; restore: Record<string, unknown> }
   | { kind: 'stock_delta'; productId: string; delta: number }
   | { kind: 'coupon_fields'; couponId: string; restore: Record<string, unknown> }
