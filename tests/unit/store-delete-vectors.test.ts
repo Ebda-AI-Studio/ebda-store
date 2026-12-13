@@ -22,10 +22,12 @@ describe('P2-7: vectors die with the store', () => {
     });
     const eraseD1 = vi.fn(async () => undefined);
     const alert = vi.fn();
-    const r = await anonymiseDeletedStore('s1', { purgeVectors, eraseD1, alert });
+    // a failed step throws after the retries, the alert and the other steps (the owner's deletion job then retries and resumes)
+    await expect(
+      anonymiseDeletedStore('s1', { purgeVectors, eraseD1, alert })
+    ).rejects.toMatchObject({ failed: ['vectorize'] });
     expect(purgeVectors).toHaveBeenCalledTimes(3);
     expect(eraseD1).toHaveBeenCalledTimes(1);
-    expect(r.failed).toEqual(['vectorize']);
     expect(alert).toHaveBeenCalledTimes(1);
     expect(String(alert.mock.calls[0]![1])).toContain('vectorize');
   });
