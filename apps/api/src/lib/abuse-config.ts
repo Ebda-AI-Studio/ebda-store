@@ -31,6 +31,19 @@ export const abuseConfig = {
   /** A form token older than this must be re-fetched. */
   signupFormMaxAgeMs: () => intEnv('SIGNUP_FORM_MAX_AGE_MS', 6 * 60 * 60 * 1000, 1000),
 
+  // ── Signup trial (the 14-day Growth trial) ────────────────────────────
+  /**
+   * Storage ceiling for a store on the signup trial, in MB. The Growth plan itself is unlimited, which is right for a
+   * paying merchant and wrong for an unpaid account (fake-store hardening). 2048 covers a full catalogue - 50 products
+   * with three photos each is roughly 100 MB, plus a lookbook and a short video - with about ten times the headroom, so
+   * a real merchant never meets it in two weeks, while a squatter's upload cost stays at a few cents of R2 storage.
+   */
+  trialMaxStorageMb: () => intEnv('TRIAL_MAX_STORAGE_MB', 2048, 1),
+  /** AI requests ONE trial store may make per UTC day (the platform day is 1800 for everyone). */
+  trialAiStoreDailyCap: () => intEnv('TRIAL_AI_STORE_DAILY_CAP', 60, 1),
+  /** AI requests ALL trial stores together may make per UTC day: 25% of the 1800 platform day, so paying merchants keep 1350. */
+  trialAiPoolDailyCap: () => intEnv('TRIAL_AI_POOL_DAILY_CAP', 450, 1),
+
   // ── Stores ────────────────────────────────────────────────────────────
   /** Stores one account may create per rolling 24h (soft-deleted ones count). */
   storesPerAccountPerDay: () => intEnv('STORES_PER_ACCOUNT_PER_DAY', 2, 1),

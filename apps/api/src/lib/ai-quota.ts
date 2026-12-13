@@ -6,6 +6,7 @@ import { countAiUsage } from './definer';
 import { AppError } from '../middleware/error-handler';
 import { AI_DISABLED_BY_MERCHANT_CODE, assertStoreAiEnabled } from './store-ai-switch';
 import { assertStoreAiPlan } from './ai-plan-gate';
+import { takeTrialPoolSlot, trialAiPoolDailyCap, trialAiStoreDailyCap } from './ai-trial-pool';
 
 export const AI_QUOTA_DAILY_CODE = 'AI_QUOTA_DAILY_EXCEEDED';
 export const AI_QUOTA_MONTHLY_CODE = 'AI_QUOTA_MONTHLY_EXCEEDED';
@@ -182,10 +183,13 @@ export async function assertAiQuota(
   opts: { storeId?: string; bulk?: boolean } = {}
 ): Promise<void> {
   // The merchant's own switch comes first: off means no AI spend at all for this store.
+  let trial = false;
   if (opts.storeId) {
     await assertStoreAiEnabled(opts.storeId);
     // Then the entitlement (Ruling AI-PLAN-GATE-1): no paid plan, no AI spend, checked before any usage count.
-    await assertStoreAiPlan(opts.storeId);
+    // `?.` is deliberate: a caller that stubs the gate with no return value must not read as a trial, and the paid
+    // (platform-day) path is the safe default either way.
+    trial = (await assertStoreAiPlan(opts.storeId))?.trial === true;
   }
 
   const startOfDay = new Date();
@@ -225,6 +229,27 @@ export async function assertAiQuota(
       AI_QUOTA_STORE_DAILY_CODE,
       `This store's daily AI request cap is reached (${storeToday}/${storeDailyCap}). Resets at 00:00 UTC. Need more? Buy a request pack in Billing > Add-ons.`
     );
+  }
+
+  // A TRIAL store draws from the trial pool instead of the day every paying merchant shares (fake-store hardening;
+  // lib/ai-trial-pool.ts). Tighter per-store ceiling first, then a slot in the bounded pool. A paid store is untouched.
+  if (trial) {
+    const trialCap = trialAiStoreDailyCap();
+    if (storeToday >= trialCap) {
+      throw new AppError(
+        429,
+        AI_QUOTA_STORE_DAILY_CODE,
+        `Your trial's daily AI request cap is reached (${storeToday}/${trialCap}). It resets at 00:00 UTC; a paid plan raises it to ${baseSlice} a day.`
+      );
+    }
+    const slot = await takeTrialPoolSlot();
+    if (!slot.allowed) {
+      throw new AppError(
+        429,
+        AI_QUOTA_DAILY_CODE,
+        `Trial AI capacity is used up for today (${slot.used}/${trialAiPoolDailyCap()}). Your assistant works again after 00:00 UTC, or straight away on a paid plan.`
+      );
+    }
   }
 
   // A call past the base slice is funded by a pack: it may only use the pool while the pool is not nearly spent, so a
