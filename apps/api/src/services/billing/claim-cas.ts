@@ -9,7 +9,7 @@ import { platformFamilyOnD1 } from '../platform/cutover';
  * `SELECT id ... WHERE <full predicate>` and then `UPDATE ... WHERE id = ?` with NO status or reviewer condition. A reject and an
  * approval that meet between those two statements both "win", and the later UPDATE overwrites the earlier decision (a granted
  * add-on behind a rejected claim). Here the predicate is part of the ONE `UPDATE`, so the database decides and `changes()` is the
- * answer. Off D1 (no binding) the ORM call is kept.
+ * answer (the statement is `updatePendingClaim` in packages/repo/src/platform/billing-cas.ts). Off D1 (no binding) the ORM call is kept.
  *
  * Used by the reject (it closes the claim) and by the approval's "take" (it only stamps the reviewer). Never for any other write.
  */
@@ -39,27 +39,15 @@ export async function updateOpenClaim(
       data: a.set,
     });
   }
-  const cols: string[] = [];
-  const vals: unknown[] = [];
-  const put = (col: string, v: unknown) => {
-    vals.push(v);
-    cols.push(`${col} = ?${vals.length}`);
-  };
-  if (a.set.status) put('status', a.set.status);
-  if (a.set.payerReference !== undefined) put('payer_reference', a.set.payerReference);
-  if (a.set.reviewNote !== undefined) put('review_note', a.set.reviewNote);
-  put('reviewed_by', a.set.reviewedBy);
-  put('reviewed_at', a.set.reviewedAt.getTime());
-  put('updated_at', Date.now());
-  vals.push(a.claimId, a.storeId);
-  const res = await db
-    .prepare(
-      `UPDATE manual_payment_claims SET ${cols.join(', ')}
-        WHERE id = ?${vals.length - 1} AND store_id = ?${vals.length} AND status = 'pending' AND reviewed_by IS NULL`
-    )
-    .bind(...vals)
-    .run();
-  return { count: res.meta?.changes ?? 0 };
+  const sets: Array<[string, unknown]> = [];
+  if (a.set.status) sets.push(['status', a.set.status]);
+  if (a.set.payerReference !== undefined) sets.push(['payer_reference', a.set.payerReference]);
+  if (a.set.reviewNote !== undefined) sets.push(['review_note', a.set.reviewNote]);
+  sets.push(['reviewed_by', a.set.reviewedBy]);
+  sets.push(['reviewed_at', a.set.reviewedAt.getTime()]);
+  sets.push(['updated_at', Date.now()]);
+  const { updatePendingClaim } = await import('@ebda-src/repo');
+  return { count: await updatePendingClaim(db, { ...a, takenBy: null }, sets) };
 }
 
 /**
@@ -82,18 +70,8 @@ async function guardedTakenUpdate(
       data: orm,
     });
   }
-  const cols = sets.map(([c], i) => `${c} = ?${i + 1}`);
-  const vals: unknown[] = sets.map(([, v]) => v);
-  vals.push(a.claimId, a.storeId, a.by);
-  const n = vals.length;
-  const res = await db
-    .prepare(
-      `UPDATE manual_payment_claims SET ${cols.join(', ')}
-        WHERE id = ?${n - 2} AND store_id = ?${n - 1} AND status = 'pending' AND reviewed_by = ?${n}`
-    )
-    .bind(...vals)
-    .run();
-  return { count: res.meta?.changes ?? 0 };
+  const { updatePendingClaim } = await import('@ebda-src/repo');
+  return { count: await updatePendingClaim(db, { ...a, takenBy: a.by }, sets) };
 }
 
 export const releaseTakenClaim = (

@@ -5,6 +5,7 @@ import { Input } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { apiPut } from '../../lib/api';
 import { useT } from '../../i18n/useT';
+import { useInlineFormGuard } from '../../hooks/useInlineFormGuard';
 
 export type AutoMode = 'off' | 'shadow' | 'live';
 export interface DisabledStore {
@@ -35,6 +36,8 @@ export function AutoConfirmSwitches({
   const [storeReason, setStoreReason] = useState('');
   const [storeError, setStoreError] = useState('');
   const [busy, setBusy] = useState(false);
+  // a typed reason or store id is not lost to a stray navigation (both sections stay on screen, so the guard is always armed)
+  const guard = useInlineFormGuard(true, { modeReason, storeId, storeReason });
 
   async function setMode(next: AutoMode) {
     if (modeReason.trim().length < 5) {
@@ -53,6 +56,7 @@ export function AutoConfirmSwitches({
     }
     setModeReason('');
     setModeError('');
+    guard.markClean();
     onChanged(t('mode.changed'));
   }
 
@@ -72,6 +76,7 @@ export function AutoConfirmSwitches({
       return false;
     }
     setStoreError('');
+    guard.markClean();
     onChanged(t('stores.changed'));
     return true;
   }

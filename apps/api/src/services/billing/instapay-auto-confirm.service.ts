@@ -320,18 +320,8 @@ async function withStoreDecisionLock<T>(storeId: string, fn: () => Promise<T>): 
   if (!d1) return fn();
   const id = `instapay.auto_confirm.lock.${storeId}`;
   const token = JSON.stringify({ t: crypto.randomUUID() });
-  const now = Date.now();
-  await d1
-    .prepare('DELETE FROM system_settings WHERE id = ? AND created_at < ?')
-    .bind(id, now - LOCK_TTL_MS)
-    .run();
-  const got = await d1
-    .prepare(
-      "INSERT OR IGNORE INTO system_settings (id, key, value, category, created_at, updated_at) VALUES (?, ?, ?, 'billing', ?, ?)"
-    )
-    .bind(id, id, token, now, now)
-    .run();
-  if (Number(got.meta?.changes ?? 0) === 0)
+  const { takeSettingsLease, releaseSettingsLease } = await import('@ebda-src/repo');
+  if (!(await takeSettingsLease(d1, { id, token, now: Date.now(), ttlMs: LOCK_TTL_MS })))
     throw new AppError(
       409,
       'AUTO_BUSY',
@@ -343,11 +333,9 @@ async function withStoreDecisionLock<T>(storeId: string, fn: () => Promise<T>): 
   try {
     return await fn();
   } finally {
-    await d1
-      .prepare('DELETE FROM system_settings WHERE id = ? AND value = ?')
-      .bind(id, token)
-      .run()
-      .catch(err => logger.error({ err, storeId }, '[instapay-auto] decision lock release failed'));
+    await releaseSettingsLease(d1, { id, token }).catch(err =>
+      logger.error({ err, storeId }, '[instapay-auto] decision lock release failed')
+    );
   }
 }
 
@@ -853,13 +841,16 @@ async function claimRevert(
 ): Promise<{ count: number }> {
   const d1 = (cfBindings() as { PLATFORM_DB?: D1Run } | undefined)?.PLATFORM_DB;
   if (d1 && (await platformFamilyOnD1('payments'))) {
-    const r = await d1
-      .prepare(
-        "UPDATE instapay_auto_confirmations SET state = 'reverted', reverted_at = ?, reverted_by = ?, revert_reason = ?, grace_until = ?, updated_at = ? WHERE id = ? AND store_id = ? AND state = 'auto_confirmed'"
-      )
-      .bind(now, actor.slice(0, 120), reason.slice(0, 300), graceUntil, now, id, storeId)
-      .run();
-    return { count: Number(r.meta?.changes ?? 0) };
+    const { revertAutoConfirmation } = await import('@ebda-src/repo');
+    const count = await revertAutoConfirmation(d1, {
+      storeId,
+      id,
+      actor: actor.slice(0, 120),
+      reason: reason.slice(0, 300),
+      now,
+      graceUntil,
+    });
+    return { count };
   }
   return withStore(storeId, tx =>
     tx.instapayAutoConfirmation.updateMany({

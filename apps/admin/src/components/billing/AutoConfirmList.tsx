@@ -3,11 +3,13 @@
 import { useState } from 'react';
 import { useLocale } from 'next-intl';
 import { Badge, Input, Modal } from '@ebda/ui';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { formatMoney } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { DataTable, type DataTableColumn } from '../mobile/DataTable';
 import { apiPost } from '../../lib/api';
 import { useT } from '../../i18n/useT';
+import { useInlineFormGuard } from '../../hooks/useInlineFormGuard';
 import { fmtDate } from './format';
 
 export interface AutoConfirmRow {
@@ -38,6 +40,8 @@ export function AutoConfirmList({
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // a half-typed "not received" reason is not lost to a stray navigation
+  const guard = useInlineFormGuard(target !== null, reason, target?.id ?? null);
 
   async function revert() {
     if (!target) return;
@@ -55,6 +59,7 @@ export function AutoConfirmList({
       setError(t('revertFailed'));
       return;
     }
+    guard.markClean();
     setTarget(null);
     setReason('');
     setError('');
@@ -149,7 +154,7 @@ export function AutoConfirmList({
       />
       {target && (
         <Modal isOpen onClose={() => setTarget(null)} title={t('revertTitle')}>
-          <form
+          <ReadyForm
             className="space-y-3 p-4 sm:p-6"
             noValidate
             onSubmit={e => {
@@ -172,7 +177,7 @@ export function AutoConfirmList({
                 {t('revertSubmit')}
               </Button>
             </div>
-          </form>
+          </ReadyForm>
         </Modal>
       )}
     </>

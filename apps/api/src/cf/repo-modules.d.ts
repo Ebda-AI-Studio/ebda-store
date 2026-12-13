@@ -194,6 +194,31 @@ declare module '@ebda-src/repo' {
     ref: string
   ): Promise<{ storeId: string } | { retry: true; reason: 'unresolved_reference' }>;
   export function resolveStoreId(d1: unknown, kind: string, id: string): Promise<string | null>;
+  /** platform/billing-cas.ts: guarded one-statement billing writes on the platform D1; each returns the rows it changed. */
+  export function updatePendingClaim(
+    d1: unknown,
+    a: { storeId: string; claimId: string; takenBy: string | null },
+    sets: ReadonlyArray<readonly [string, unknown]>
+  ): Promise<number>;
+  export function takeSettingsLease(
+    d1: unknown,
+    a: { id: string; token: string; now: number; ttlMs: number }
+  ): Promise<boolean>;
+  export function releaseSettingsLease(
+    d1: unknown,
+    a: { id: string; token: string }
+  ): Promise<void>;
+  export function revertAutoConfirmation(
+    d1: unknown,
+    a: {
+      storeId: string;
+      id: string;
+      actor: string;
+      reason: string;
+      now: number;
+      graceUntil: number;
+    }
+  ): Promise<number>;
   export function drainEntityIndexOutbox(
     db: SyncSql,
     d1: unknown,

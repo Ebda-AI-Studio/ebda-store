@@ -70,6 +70,10 @@ export function tombstoneStatements(storeId: string, now: number = Date.now()): 
     set(
       `UPDATE "manual_payment_claims" SET "payer_reference" = 'erased:' || "id", "proof_url" = NULL, "review_note" = NULL, "reviewed_by" = NULL WHERE "store_id" = ?1 AND "payer_reference" NOT LIKE 'erased:%'`
     ),
+    // auto-confirm decisions keep the verdict, amounts and dates; who reverted one and the reason they typed go
+    set(
+      `UPDATE "instapay_auto_confirmations" SET "reverted_by" = NULL, "revert_reason" = NULL WHERE "store_id" = ?1`
+    ),
     // the request kind, status and dates stay; the requester and the free text the merchant wrote do not
     set(
       `UPDATE "trust_requests" SET "user_id" = NULL, "topic" = NULL, "message" = NULL, "page_url" = NULL, "evidence_url" = NULL WHERE "store_id" = ?1`
