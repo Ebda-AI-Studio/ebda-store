@@ -4,6 +4,7 @@ import Image from 'next/image';
 import { MINUS, SignedAmount } from '@/lib/bidi';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
 import { Button, Input, VariantText } from '@ebda/ui';
+import { localizeVariantTitle } from '@ebda/shared';
 import { useEffect, useId, useRef, type CSSProperties } from 'react';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
 import { useNumerals } from '../../hooks/useNumerals';
@@ -229,9 +230,7 @@ export function OrderSummary({
                   <p className="mt-0.5 text-sm text-muted-foreground">
                     <VariantText
                       title={
-                        (isRtl && item.variantTitleAr
-                          ? item.variantTitleAr
-                          : item.variantTitle || item.variantTitleAr) ?? ''
+                        localizeVariantTitle(item.variantTitle, item.variantTitleAr, isRtl) ?? ''
                       }
                     />
                   </p>

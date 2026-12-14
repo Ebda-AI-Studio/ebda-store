@@ -108,7 +108,6 @@ export function buildProductMetadata(
       ? `تسوق ${localizedName} من ${localizedStoreName}. توصيل سريع في مصر.`
       : `Buy ${localizedName} at ${localizedStoreName}. Fast delivery in Egypt.`);
   const ogImage = product.images?.[0]?.url;
-  const category = product.categories?.[0]?.category?.name;
   // Platform-path stores need the `/<slug>` prefix (see storeAbsoluteUrl doc
   // comment) — without it, the canonical/og:url pointed at the wrong
   // (store-less) URL for every non-custom-domain store.
@@ -146,11 +145,8 @@ export function buildProductMetadata(
       description,
       ...(ogImages.length ? { images: [ogImages[0].url] } : {}),
     },
-    other: {
-      ...(category ? { 'product:category': category } : {}),
-      'product:price:amount': String(fromMinor(product.price)),
-      'product:price:currency': REGION.currency,
-    },
+    // product:category / product:price:* are NOT here: `other` renders name=, and Open Graph reads property= (3329).
+    // The page writes them as property tags (see the render).
   };
 }
 
@@ -318,6 +314,13 @@ export async function ProductDetailBody({
     <>
       {/* `other` in the metadata renders name=, which crawlers do not read for Open Graph: a real property tag (React hoists it to <head>) */}
       {initialProduct && <meta property="og:type" content="product" />}
+      {initialProduct?.categories?.[0]?.category?.name && (
+        <meta property="product:category" content={initialProduct.categories[0].category.name} />
+      )}
+      {initialProduct && (
+        <meta property="product:price:amount" content={String(fromMinor(initialProduct.price))} />
+      )}
+      {initialProduct && <meta property="product:price:currency" content={REGION.currency} />}
       {jsonLdScripts.map((jsonLd, i) => (
         <JsonLd key={i} data={jsonLd} />
       ))}
