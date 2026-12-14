@@ -69,6 +69,7 @@ import {
   COUPON_OVERRIDE_ROLES,
 } from '../lib/coupon-override';
 import { STOCK_NOT_TAKEN_EVENT } from '../lib/stock-not-taken';
+import { ADMIN_ORDER_PLACED_EVENT } from '../lib/ci/activation';
 import { resolveCustomerContext, resolveBestPromotion } from './promotion-resolver';
 import { socketService } from './socket.service';
 import { featureService } from './feature.service';
@@ -4147,7 +4148,8 @@ export class OrderService {
    * `createAdminOrder` for a store on its Durable Object (Ruling CF-R4-2). The permission rules for the two overrides (coupon
    * rules, minimum order quantity) are decided HERE from the verified session, in the Postgres order's wording; the engine
    * (`do/admin-order.ts`) then prices the lines from the DO's own rows and writes the order, its items, the override events
-   * and the fiscal sale document in one section, with no stock reserved (as on Postgres). The audit rows and the monthly cap
+   * and the fiscal sale document in one section; it takes stock for the lines (422 INSUFFICIENT_STOCK when short, unless the
+   * stock override applies; Ruling STOCK-SYMMETRY-1). The audit rows and the monthly cap
    * note follow the commit.
    */
   private static async createAdminOrderOnDo(
@@ -5154,6 +5156,18 @@ export class OrderService {
           },
         });
       }
+      // Ruling ACT-1: the actor-bearing sign that this order was placed from the admin, on EVERY admin order (a fully stocked
+      // phone order writes no stock_not_taken). Same event as the DO's placeAdminOrder.
+      await tx.orderEvent.create({
+        data: {
+          storeId,
+          orderId: created.id,
+          fromStatus: null,
+          toStatus: ADMIN_ORDER_PLACED_EVENT,
+          actorId: adminUserId,
+          metadata: {},
+        },
+      });
       // #633: the units this order did not take (only an overridden shortage); cancel / refund restock puts back only what
       // was taken. Same events as the DO's placeAdminOrder (repo-factory-orders-contract parity).
       if (notTaken.length > 0) {

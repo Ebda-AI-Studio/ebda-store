@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { env, runInDurableObject } from 'cloudflare:test';
 import { decodeRpc, encodeRpc } from '@ebda-src/repo';
 import type { StoreDO } from '../src/cf/store-do/store-do';
+import { activationOf } from '../src/lib/ci/activation';
 
 // INFRA-CF-1 PR R4 (Ruling CF-R4-2): the merchant's manual order on real workerd. Postgres serialised its coupon claim with a
 // conditional UPDATE and the per-customer limit with a pg_advisory_xact_lock; here the single DO thread does both, so
@@ -73,6 +74,35 @@ describe('StoreDO.moneyOp createAdminOrder', () => {
       );
     });
     expect(await place({})).toEqual({ shipping: 500, total: 1500, unset: 0 });
+  });
+
+  it('Ruling ACT-1: a FULLY STOCKED phone order still carries the actor-bearing admin sign, so activation reads it as an admin order', async () => {
+    const store = 'adm-activation';
+    const stub = await seed(store); // stock 10, the order takes 1: no shortage, no stock_not_taken
+    const a = await op(stub, store, 'createAdminOrder', admin({ actorId: 'staff-7' }));
+    expect(a.ok, JSON.stringify(a)).toBe(true);
+    const events = await runInDurableObject(stub, (_i, s) =>
+      s.storage.sql
+        .exec('SELECT to_status AS "to", actor_id AS actor, created_at AS at FROM order_events')
+        .toArray()
+    );
+    expect(events.map(x => x.to)).not.toContain('stock_not_taken');
+    const act = activationOf({
+      id: 'o1',
+      source: null,
+      status: 'pending',
+      paymentStatus: 'unpaid',
+      createdAt: new Date(),
+      payments: [],
+      transitions: events.map(x => ({
+        from: null,
+        to: String(x.to),
+        at: new Date(Number(x.at)),
+        actorId: (x.actor as string | null) ?? null,
+      })),
+      shipmentDeliveredAt: null,
+    });
+    expect(act.adminActorId).toBe('staff-7');
   });
 
   it('a coupon with 7 uses, 40 concurrent phone orders: exactly 7 get it, the rest are refused, usage_count ends at 7', async () => {

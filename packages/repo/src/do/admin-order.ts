@@ -43,6 +43,8 @@ import { computeOrderAmounts, frozenTaxInvoiceFields, resolveActiveTaxRate } fro
  */
 /** Units an order did NOT take from stock: `{ items: [{ orderItemId, quantity }] }` (#633; legacy phone orders list every line, new ones only an overridden shortage). */
 const STOCK_NOT_TAKEN_EVENT = 'stock_not_taken';
+/** Ruling ACT-1 (apps/api/src/lib/ci/activation.ts): the actor-bearing sign of an admin-placed order, on EVERY one. */
+const ADMIN_ORDER_PLACED_EVENT = 'admin_order_placed';
 
 export interface AdminOrderInput {
   storeId: string;
@@ -540,6 +542,7 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
           now,
         ]
       );
+    event(ADMIN_ORDER_PLACED_EVENT, {});
     // #633: the units this order did not take (only an overridden shortage); cancel / refund restock puts back only what was taken
     if (notTaken.length > 0) event(STOCK_NOT_TAKEN_EVENT, { items: notTaken });
     if (shortages.length > 0 && input.overrideStock === true)
