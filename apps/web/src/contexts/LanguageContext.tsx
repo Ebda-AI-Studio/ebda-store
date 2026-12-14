@@ -170,7 +170,7 @@ export const translations = {
   Shipping: 'الشحن',
   Free: 'مجاني',
   Total: 'الإجمالي',
-  'Proceed to Checkout': 'المتابعة للدفع',
+  'Proceed to Checkout': 'كمّل للدفع',
   'Order Summary': 'ملخص الطلب',
   'Promo Code': 'كود الخصم',
   Apply: 'تطبيق',

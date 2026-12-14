@@ -303,7 +303,11 @@ function PrinterScreen({
   feedDone: boolean;
 }) {
   const { t } = useLanguage();
-  const status: StatusKind = loading || (order && !feedDone) ? 'printing' : paymentState;
+  // COD-RECEIPT-LABEL-1: an unpaid cash-on-delivery order is an order confirmation, not a receipt being printed: its
+  // status reads "order placed" at once, while the order loads and during the paper feed (register row 3314: ~10 s of
+  // «Printing your receipt…» before the summary).
+  const status: StatusKind =
+    paymentState !== 'cod' && (loading || (order && !feedDone)) ? 'printing' : paymentState;
 
   // Crossfade: when the status changes, the old line stays for one 150ms
   // fade-out on top of the new line's fade-in (derived state, set in render).
