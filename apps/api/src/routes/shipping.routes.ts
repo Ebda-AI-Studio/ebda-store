@@ -37,7 +37,8 @@ router.param('storeId', tenantContext);
 const createShippingZoneSchema = z.object({
   name: z.string().min(1).max(100),
   nameAr: z.string().max(100).optional(),
-  areas: z.array(z.string()).min(1),
+  // no areas = the one "rest of Egypt" zone (ZONE-REST-OF-EGYPT-1; the service allows one per store)
+  areas: z.array(z.string()).default([]),
   areasAr: z.array(z.string()).optional(),
   deliveryFee: z.number().int().min(0),
   freeShippingThreshold: z.number().int().min(0).optional(),

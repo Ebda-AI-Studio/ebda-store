@@ -241,6 +241,18 @@ describe('shipping: calculateShipping', () => {
     });
   });
 
+  it('ZONE-REST-OF-EGYPT-1: a store with the single old "Egypt" / «مصر» zone still quotes any address it accepted before', () => {
+    for (const name of ['Egypt', 'مصر']) {
+      const { db, zone } = fx();
+      zone('z1', { areas: [name], fee: 5000, pos: 1 });
+      expect(calculateShipping(db, 's1', 'Maadi', 0, 'Cairo')).toMatchObject({
+        matched: true,
+        shippingCost: 5000,
+        zone: { id: 'z1' },
+      });
+    }
+  });
+
   it('with area rates configured and nothing matching there is NO fallback to the first zone', () => {
     const { db, zone, rate } = fx();
     zone('z1', { areas: ['Tanta'] });

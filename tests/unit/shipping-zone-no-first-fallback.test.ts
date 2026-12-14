@@ -52,4 +52,23 @@ describe('ShippingService.calculateShipping: no first-zone price for an unmatche
     const q = await ShippingService.calculateShipping('s1', 'Nowhere', 100_00, 'Nowhere');
     expect(q).toMatchObject({ matched: true, shippingCost: 3500, zone: { id: 'z2' } });
   });
+
+  it('ZONE-REST-OF-EGYPT-1: the single "Egypt" / «مصر» zone every store started with keeps pricing every address (nobody\'s live checkout changes)', async () => {
+    for (const name of ['Egypt', 'egypt', 'مصر']) {
+      h.zones = [zone('z1', [name], 5000)];
+      const q = await ShippingService.calculateShipping('s1', 'Maadi', 100_00, 'Cairo');
+      expect(q).toMatchObject({ matched: true, shippingCost: 5000, zone: { id: 'z1' } });
+    }
+  });
+
+  it('an "Egypt" zone next to a named zone: the named zone wins its places, Egypt takes the rest', async () => {
+    h.zones = [zone('z1', ['Giza'], 9000), zone('z2', ['Egypt'], 6000)];
+    expect(await ShippingService.calculateShipping('s1', 'Giza', 100_00, 'Giza')).toMatchObject({
+      shippingCost: 9000,
+    });
+    expect(await ShippingService.calculateShipping('s1', 'Siwa', 100_00, 'Matrouh')).toMatchObject({
+      matched: true,
+      shippingCost: 6000,
+    });
+  });
 });

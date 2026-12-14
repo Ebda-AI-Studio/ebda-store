@@ -1,7 +1,11 @@
 // DO port of ShippingService.calculateShipping (apps/api/src/services/shipping.service.ts) over the StoreDO
 // SQLite tables `shipping_zones` and `shipping_area_rates`. Pure and synchronous: no clock, no I/O but `db`.
 // Money is integer piastres; booleans are 0/1. Every query is scoped by an explicit store_id.
-import { matchAreaPrice, reachesFreeOver } from '../../../shared/src/commerce/area-rate';
+import {
+  isCatchAllZone,
+  matchAreaPrice,
+  reachesFreeOver,
+} from '../../../shared/src/commerce/area-rate';
 import { MoneyError, type SyncSql } from './sync-sql';
 
 export interface ShippingQuote {
@@ -227,7 +231,7 @@ export function calculateShipping(
   }
 
   // Found-money 3361: only a zone that lists NO areas (an "everywhere" zone) may take an address nothing matched.
-  const catchAll = zones.find(z => z.areas.length === 0 && z.areasAr.length === 0);
+  const catchAll = zones.find(z => isCatchAllZone(z));
   if (!storeHasAreaRates && catchAll) {
     const z = catchAll;
     const freeShipping = reachesFreeOver(z.freeShippingThreshold, orderTotal);

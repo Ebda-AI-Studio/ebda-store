@@ -74,6 +74,48 @@ describe('StoreDO.moneyOp createAdminOrder', () => {
     expect(await place({})).toEqual({ shipping: 500, total: 1500, unset: 0 });
   });
 
+  it('a store with delivery zones refuses an address none covers (never 0, never the first zone); a typed fee still goes through; the rest-of-Egypt zone prices it', async () => {
+    const store = 'adm-unmatched';
+    const stub = await seed(store);
+    await runInDurableObject(stub, (_i, s) => {
+      s.storage.sql.exec(
+        `INSERT INTO shipping_zones (id, store_id, name, areas, delivery_fee) VALUES ('z', ?, 'Tanta only', '["Tanta"]', 700)`,
+        store
+      );
+    });
+    const there = {
+      shippingAddress: {
+        firstName: 'A',
+        lastName: 'B',
+        phone: '01012345678',
+        area: 'Nowhere',
+        governorate: 'Nowhere',
+      },
+    };
+    const refused = await op(stub, store, 'createAdminOrder', admin(there));
+    expect(refused.ok).toBe(false);
+    expect(JSON.stringify(refused)).toContain('AREA_NOT_DELIVERABLE');
+    const typed = await op(
+      stub,
+      store,
+      'createAdminOrder',
+      admin({ ...there, shippingOverride: 300 })
+    );
+    expect(typed.ok, JSON.stringify(typed)).toBe(true);
+    await runInDurableObject(stub, (_i, s) => {
+      s.storage.sql.exec(
+        `INSERT INTO shipping_zones (id, store_id, name, areas, delivery_fee) VALUES ('rest', ?, 'Egypt', '[]', 1200)`,
+        store
+      );
+    });
+    const rest = await op(stub, store, 'createAdminOrder', admin(there));
+    expect(rest.ok, JSON.stringify(rest)).toBe(true);
+    const row = await runInDurableObject(stub, (_i, s) =>
+      s.storage.sql.exec('SELECT shipping FROM orders ORDER BY rowid DESC LIMIT 1').one()
+    );
+    expect(row.shipping).toBe(1200);
+  });
+
   it('a coupon with 7 uses, 40 concurrent phone orders: exactly 7 get it, the rest are refused, usage_count ends at 7', async () => {
     const stub = await seed('adm-coupon', coupon(7));
     const answers = await Promise.all(

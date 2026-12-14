@@ -349,3 +349,16 @@ export function withInheritedAreaRates<R extends AreaRateLike>(
   }
   return out;
 }
+
+/**
+ * The "rest of Egypt" zone: one that lists no areas, or names the whole country («Egypt» / «مصر», the zone every store used
+ * before area pricing). Only such a zone may price an address that no other zone or area rate matched; a zone that names
+ * places never prices a place it does not name (found-money 3361, ZONE-REST-OF-EGYPT-1).
+ */
+export function isCatchAllZone(z: {
+  areas?: readonly string[] | null;
+  areasAr?: readonly string[] | null;
+}): boolean {
+  const names = [...(z.areas ?? []), ...(z.areasAr ?? [])];
+  return names.length === 0 || names.some(n => ['egypt', 'مصر'].includes(placeKey(n)));
+}
