@@ -360,7 +360,13 @@ describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
       [`${ORD_TWO}:partial:${a}`, `${ORD_TWO}:partial:${b}`].sort()
     );
     expect(dry.totals.candidates).toBe(2);
+    // the merchant's flag (the read-only DO op, through the real wiring) counts the SAME set the repair lists: a broken wiring
+    // that answers 0, or a different set, fails here
+    const flag = val<{ returns: number; sample: string[] }>(await op('booksRefundNotBooked', {}));
+    expect(flag.returns).toBe(dry.totals.candidates);
+    expect([...flag.sample].sort()).toEqual(dry.stores[0]!.keys.sort());
     const real = await repair(false);
+    expect(val<{ returns: number }>(await op('booksRefundNotBooked', {})).returns).toBe(0);
     expect(real.totals.candidates).toBe(dry.totals.candidates);
     expect(real.stores[0]!.keys.sort()).toEqual(dry.stores[0]!.keys.sort());
     // what the real run wrote is exactly what the trial listed
@@ -378,6 +384,8 @@ describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
     const dry2 = await repair(true);
     expect(dry2.stores[0]!.keys).not.toContain(`${ORD_ONE}:partial:${c}`);
     expect(dry2.totals.byReason.not_manual_partial_return).toBe(1);
+    // and the flag does not count it either
+    expect(val<{ returns: number }>(await op('booksRefundNotBooked', {})).returns).toBe(0);
   });
   it('a clamped refund is recorded and alerted ONCE per refund, not again on every re-run (rule 19: record, clamp, alert)', async () => {
     const clamp = (source: string, wanted = 700, posted = 0) =>
