@@ -20,6 +20,25 @@ import { AppError } from '../../middleware/error-handler';
  * `callWithRetry` itself), and re-wrapping it here would downgrade a
  * well-classified quota error into a generic upstream error.
  */
+/**
+ * The part of a provider failure that is safe to keep (EBDA-API-28): the error's class name and the HTTP status, nothing else.
+ * Never the message (it can carry an upstream URL, a quota id, part of the prompt or a key). Attached as `cause` of the 502,
+ * so a log line or Sentry's linked errors show WHY the call failed (503, timeout, network) while the answer to the merchant
+ * stays the same.
+ */
+export function safeProviderCause(err: unknown): Error {
+  const e = err as { name?: unknown; status?: unknown } | null | undefined;
+  const name =
+    typeof e?.name === 'string' && /^[A-Za-z0-9_.]{1,80}$/.test(e.name) ? e.name : 'UnknownError';
+  const status =
+    typeof e?.status === 'number' && Number.isInteger(e.status) && e.status >= 100 && e.status < 600
+      ? e.status
+      : undefined;
+  const cause = new Error(status === undefined ? 'no HTTP status' : `HTTP ${status}`);
+  cause.name = name;
+  return cause;
+}
+
 export function rethrowAsAppError(err: unknown, fallback: string): never {
   if (err instanceof AppError) throw err;
 
@@ -46,5 +65,7 @@ export function rethrowAsAppError(err: unknown, fallback: string): never {
     );
   }
   logger.error({ err }, fallback);
-  throw new AppError(502, 'AI_UPSTREAM_ERROR', fallback);
+  throw new AppError(502, 'AI_UPSTREAM_ERROR', fallback, undefined, {
+    cause: safeProviderCause(err),
+  });
 }

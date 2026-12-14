@@ -166,6 +166,23 @@ export function isOnSale<T extends { price: number; compareAtPrice?: number | nu
 }
 
 /**
+ * The prices a product's active sizes sell at, for a card or list "from" price.
+ * A size without its own price (null/undefined) sells at the product's price, so it counts as that
+ * price once at least one size has its own; otherwise it would be left out and the card would show
+ * a price too high (product 110, only M 130: S and L sell at 110). When NO size has its own price
+ * all follow the product and the result is empty, so the caller shows the product price (and its
+ * sale price) exactly as before. Callers pass only active sizes.
+ */
+export function variantSellPrices(
+  variants: ReadonlyArray<VariantLike> | null | undefined,
+  productPrice: number
+): number[] {
+  const list = variants ?? [];
+  if (!list.some(v => typeof v.price === 'number')) return [];
+  return list.map(v => (typeof v.price === 'number' ? v.price : productPrice));
+}
+
+/**
  * Compute the price the storefront should show for a product.
  *
  * Pass `selectedVariant` on the product detail page to lock the price
@@ -180,9 +197,7 @@ export function getProductPricing(
   surface: PricingSurface = 'card'
 ): ProductPricing & { mode: PriceMode } {
   const variants = product.variants ?? [];
-  const variantPrices = variants
-    .map(v => v.price)
-    .filter((p): p is number => typeof p === 'number');
+  const variantPrices = variantSellPrices(variants, product.price);
   const minVariantPrice = variantPrices.length > 0 ? Math.min(...variantPrices) : null;
   const maxVariantPrice = variantPrices.length > 0 ? Math.max(...variantPrices) : null;
   const hasVariants = variants.length > 0;

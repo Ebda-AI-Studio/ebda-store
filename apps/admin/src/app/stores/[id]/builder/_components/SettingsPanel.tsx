@@ -17,6 +17,7 @@
  */
 import { Button } from '@/components/ui/Button';
 import { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
 import { rovingKeyDown } from '../_lib/roving';
 import { useLocale } from 'next-intl';
 import {
@@ -51,6 +52,7 @@ import { MediaPicker } from './MediaPicker';
 import { VideoField } from './VideoField';
 import type { Selection } from './SectionTree';
 import { fieldDefId } from '../_lib/deeplink';
+import { PlusGlyph } from '@ebda/ui';
 
 type Mode = 'content' | 'design';
 
@@ -79,6 +81,8 @@ interface Props {
     chrome: DraftChrome | undefined;
     liveVersion: number | null;
     onChange: (patch: DraftChrome) => void;
+    /** One footer contact switch (a theme flag) into the draft. */
+    onTheme?: (patch: Record<string, boolean>) => void;
   };
 }
 
@@ -254,7 +258,7 @@ export function SettingsPanel({
         )}
         {!block && mode === 'design' && (
           <fieldset className="space-y-2">
-            <legend className="text-xs font-semibold text-muted-foreground">
+            <legend className="text-sm font-semibold text-muted-foreground">
               {t('visibility')}
             </legend>
             {VIEWPORTS.map(v => {
@@ -273,6 +277,7 @@ export function SettingsPanel({
                         hidden: on ? undefined : true,
                       })
                     }
+                    label={t(`viewport.${v}`)}
                   />
                 </label>
               );
@@ -289,6 +294,8 @@ export function SettingsPanel({
               chrome={chromeEdit.chrome}
               liveVersion={chromeEdit.liveVersion}
               onChange={chromeEdit.onChange}
+              theme={theme as Record<string, unknown> | undefined}
+              onTheme={chromeEdit.onTheme}
             />
           )}
         {!block &&
@@ -607,7 +614,11 @@ export function Field({
       return (
         <label className="flex items-center justify-between text-sm">
           <span>{label}</span>
-          <Toggle checked={valueOf(def.id) === true} onChange={on => onChange(def.id, on)} />
+          <Toggle
+            checked={valueOf(def.id) === true}
+            onChange={on => onChange(def.id, on)}
+            label={label}
+          />
         </label>
       );
     case 'category':
@@ -821,7 +832,7 @@ function ProductListPicker({
         {value.map(id => (
           <li
             key={id}
-            className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs"
+            className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-sm"
           >
             {names[id] ?? id.slice(0, 8)}
             <button
@@ -830,7 +841,7 @@ function ProductListPicker({
               onClick={() => onChange(value.filter(v => v !== id))}
               className="text-muted-foreground hover:text-foreground"
             >
-              ✕
+              <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
           </li>
         ))}
@@ -855,7 +866,7 @@ function ProductListPicker({
                 onClick={() => onChange([...value, p.id])}
                 className="w-full truncate justify-start"
               >
-                + {locale === 'ar' && p.nameAr ? p.nameAr : p.name}
+                <PlusGlyph /> {locale === 'ar' && p.nameAr ? p.nameAr : p.name}
               </Button>
             </li>
           ))}

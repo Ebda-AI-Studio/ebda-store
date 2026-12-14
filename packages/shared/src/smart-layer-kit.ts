@@ -9,6 +9,7 @@ export type { ContractHarness } from './foundation/smart-layer/eval/storage-cont
 export { memoryStorage } from './foundation/smart-layer/eval/memory-storage';
 export { scriptedProvider, say, call } from './foundation/smart-layer/eval/scripted-provider';
 export { foldArabic } from './foundation/text';
+export { asksForChange } from './foundation/smart-layer/plan/change-verbs';
 export { restAiBinding } from './foundation/smart-layer/eval/rest-ai';
 
 /*

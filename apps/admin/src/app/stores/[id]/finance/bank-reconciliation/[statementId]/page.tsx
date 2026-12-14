@@ -4,13 +4,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { useT } from '@/i18n/useT';
-import { useToast } from '@ebda/ui';
+import { useToast, SignedNumber } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { apiGet, apiGetPage, apiPost, apiPatch, type PageMeta } from '@/lib/api';
 import { PageControls } from '@/components/PageControls';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { minorToMajor, intlLocaleForUi, formatPrice } from '@/lib/format';
 import { withNumerals } from '@ebda/shared';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -110,7 +111,7 @@ function ManualMatchModal({ txId, onClose, onConfirm }: ManualMatchModalProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
-      <div className="w-full max-w-sm rounded-xl bg-card p-6 shadow-xl">
+      <div className="w-full max-w-sm rounded-md bg-card p-6 shadow-xl">
         <h3 className="mb-4 text-base font-semibold text-foreground">{t('title')}</h3>
         <label className="block text-sm font-medium text-foreground mb-1.5">{t('entryId')}</label>
         <input
@@ -118,7 +119,7 @@ function ManualMatchModal({ txId, onClose, onConfirm }: ManualMatchModalProps) {
           value={entryId}
           onChange={e => setEntryId(e.target.value)}
           placeholder={t('uuidExample')}
-          className="w-full rounded-lg border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+          className={FIELD_CLASSES}
         />
         <p className="mt-1 text-xs text-muted-foreground">{t('entryIdHelp')}</p>
         <div className="mt-5 flex gap-3 justify-end">
@@ -337,7 +338,7 @@ export default function StatementDetailPage() {
             ].map(card => (
               <div
                 key={card.label}
-                className="rounded-xl border border-border bg-card p-3 shadow-sm"
+                className="rounded-md border border-border bg-card p-3 shadow-sm"
               >
                 <p className="text-xs text-muted-foreground leading-tight">{card.label}</p>
                 <p className="mt-1 text-lg font-semibold text-foreground">{card.value}</p>
@@ -349,7 +350,7 @@ export default function StatementDetailPage() {
         {/* Reconciliation difference panel */}
         {difference && (
           <div
-            className={`rounded-xl border p-4 shadow-sm ${
+            className={`rounded-md border p-4 shadow-sm ${
               difference.isReconciled
                 ? 'border-success/40 bg-card'
                 : 'border-destructive/40 bg-card'
@@ -375,8 +376,10 @@ export default function StatementDetailPage() {
                   {t('difference.bankBalance')}
                 </p>
                 <p className="mt-1 text-lg font-semibold text-foreground font-mono">
-                  {difference.bankBalanceFils < 0 ? '−' : ''}
-                  {formatPrice(Math.abs(difference.bankBalanceFils))}
+                  <SignedNumber
+                    value={difference.bankBalanceFils}
+                    format={abs => formatPrice(abs)}
+                  />
                 </p>
               </div>
               <div className="rounded-lg border border-border bg-card p-3 shadow-sm">
@@ -384,8 +387,10 @@ export default function StatementDetailPage() {
                   {t('difference.ledgerBalance')}
                 </p>
                 <p className="mt-1 text-lg font-semibold text-foreground font-mono">
-                  {difference.ledgerBalanceFils < 0 ? '−' : ''}
-                  {formatPrice(Math.abs(difference.ledgerBalanceFils))}
+                  <SignedNumber
+                    value={difference.ledgerBalanceFils}
+                    format={abs => formatPrice(abs)}
+                  />
                 </p>
               </div>
               <div
@@ -409,8 +414,11 @@ export default function StatementDetailPage() {
                     difference.isReconciled ? 'text-success-ink' : 'text-destructive-ink'
                   }`}
                 >
-                  {difference.differenceFils < 0 ? '−' : difference.differenceFils > 0 ? '+' : ''}
-                  {formatPrice(Math.abs(difference.differenceFils))}
+                  <SignedNumber
+                    value={difference.differenceFils}
+                    plus
+                    format={abs => formatPrice(abs)}
+                  />
                 </p>
               </div>
             </div>
@@ -434,8 +442,10 @@ export default function StatementDetailPage() {
                     {t('difference.unmatchedLedgerSide')}
                   </p>
                   <p className="mt-0.5 text-sm font-semibold text-info-ink font-mono">
-                    {difference.unmatchedLedgerFils < 0 ? '−' : ''}
-                    {formatPrice(Math.abs(difference.unmatchedLedgerFils))}
+                    <SignedNumber
+                      value={difference.unmatchedLedgerFils}
+                      format={abs => formatPrice(abs)}
+                    />
                   </p>
                   <p className="mt-0.5 text-xs text-info-ink">
                     {difference.unmatchedLedgerCount} {t('difference.ledgerEntries')}
@@ -484,7 +494,7 @@ export default function StatementDetailPage() {
         </div>
 
         {/* Transactions table */}
-        <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
+        <div className="overflow-x-auto rounded-md border border-border bg-card shadow-sm">
           {txs.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted-foreground">
               {t('noTransactionsMatch')}
@@ -505,7 +515,7 @@ export default function StatementDetailPage() {
                   ].map(h => (
                     <th
                       key={h}
-                      className="whitespace-nowrap px-3 py-3 text-start text-xs font-medium uppercase tracking-wide text-muted-foreground"
+                      className="whitespace-nowrap px-3 py-3 text-start text-sm font-medium uppercase tracking-wide text-muted-foreground"
                     >
                       {h}
                     </th>
@@ -534,7 +544,7 @@ export default function StatementDetailPage() {
                     <td className="whitespace-nowrap px-3 py-2.5 font-mono text-sm text-foreground">
                       {major(tx.amountFils)}
                     </td>
-                    <td className="px-3 py-2.5 text-xs text-muted-foreground">
+                    <td className="px-3 py-2.5 text-sm text-muted-foreground">
                       {tx.externalRef ?? '—'}
                     </td>
                     <td className="px-3 py-2.5">
@@ -547,7 +557,7 @@ export default function StatementDetailPage() {
                         )}
                       </span>
                     </td>
-                    <td className="px-3 py-2.5 text-xs text-muted-foreground">
+                    <td className="px-3 py-2.5 text-sm text-muted-foreground">
                       {tx.matchedJournalEntry ? (
                         <span className="font-mono">{tx.matchedJournalEntry.entryNumber}</span>
                       ) : (

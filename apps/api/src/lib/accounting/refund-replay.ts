@@ -7,6 +7,7 @@
  *  - the one-off backfill for orders that predate this (`sale-journal-backfill.ts`).
  * Both use the refund job's own money ops (journalPartialReturn / journalAmountOnlyRefund), idempotent per refundKey.
  */
+import { amountOnlyRefundKey } from '../refund-methods';
 import { storeMoney, storeRepo } from '../repo-factory';
 
 // Item-level markers (a return's partial restore, a cancelled backorder line `backorder:<lineId>`) route to journalPartialReturn;
@@ -58,7 +59,12 @@ export async function partialRefunds(
       if (isItemMarker(marker) && items.length === 0) continue;
       if (marker === 'partial_refund_recorded' && amount <= 0) continue;
       out.push({
-        refundKey: m.refundKey,
+        // the event of an amount-only refund holds the provider's refund id; the live job books it as `refund:<id>`. Replayed
+        // under any other key, a job still in the queue would book the same refund a second time.
+        refundKey:
+          isItemMarker(marker) || m.refundKey.startsWith('refund:')
+            ? m.refundKey
+            : amountOnlyRefundKey(m.refundKey),
         at: new Date(r.createdAt as string | Date).getTime(),
         items: isItemMarker(marker) ? items : [],
         amount,
@@ -130,8 +136,12 @@ export async function pendingPreSaleRefunds(
     // <=: a refund and the sale stamped in the same millisecond must not lose the refund (the replay is idempotent per key)
     if (!(r.at <= saleAt)) continue;
     const base = `${orderId}:partial:${r.refundKey}`;
+    // an earlier replay booked an amount-only refund under the bare provider id
+    const bare = r.refundKey.startsWith('refund:')
+      ? [`${orderId}:partial:${r.refundKey.slice('refund:'.length)}`]
+      : [];
     const done = await repo.db.journalEntry.findFirst({
-      where: { storeId, source: 'order', sourceId: { in: [base, `${base}:cogs`] } },
+      where: { storeId, source: 'order', sourceId: { in: [base, `${base}:cogs`, ...bare] } },
       select: { id: true },
     });
     if (!done) pending.push(r);

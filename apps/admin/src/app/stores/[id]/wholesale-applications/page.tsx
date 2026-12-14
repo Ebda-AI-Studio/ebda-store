@@ -20,6 +20,7 @@ import {
   type DecisionKind,
 } from './_components/ApplicationDecisionModal';
 import { Button } from '@/components/ui/Button';
+import { Sep } from '@ebda/ui';
 
 export type ApplicationStatus = 'pending' | 'approved' | 'rejected' | 'revoked';
 
@@ -142,7 +143,7 @@ export default function WholesaleApplicationsPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')} mode="store_admin" storeId={storeId}>
-      <div className="mx-auto max-w-5xl px-4 py-6">
+      <div className="mx-auto page-full px-4 py-6">
         <div role="tablist" aria-label={t('filterLabel')} className="mb-4 flex flex-wrap gap-2">
           {FILTERS.map(f => (
             <button
@@ -194,7 +195,8 @@ export default function WholesaleApplicationsPage() {
                         <bdi>{row.businessName}</bdi>
                       </p>
                       <p className="text-sm text-muted-foreground">
-                        <bdi>{`${row.user.firstName} ${row.user.lastName}`.trim()}</bdi> -{' '}
+                        <bdi>{`${row.user.firstName} ${row.user.lastName}`.trim()}</bdi>
+                        <Sep />
                         <bdi dir="ltr">{row.user.email}</bdi>
                       </p>
                       <p className="text-sm text-muted-foreground">
@@ -202,7 +204,8 @@ export default function WholesaleApplicationsPage() {
                         {row.commercialRegNo ? (
                           <>
                             {' '}
-                            - {t('regNo')} <bdi dir="ltr">{row.commercialRegNo}</bdi>
+                            <Sep />
+                            {t('regNo')} <bdi dir="ltr">{row.commercialRegNo}</bdi>
                           </>
                         ) : null}
                       </p>

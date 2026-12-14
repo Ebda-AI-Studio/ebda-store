@@ -10,7 +10,7 @@
  * component only paints the page surface, a hairline and, once the page has
  * scrolled, a translucent backdrop.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from '../../components/StoreLink';
 import type { HeaderProps } from '../types';
 import { useTabBarShown, HEADER_MENU_WITH_TAB_BAR } from '../shared/tab-bar-visibility';
@@ -49,6 +49,11 @@ export default function DahabHeader({
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [scrolled, setScrolled] = useState(false);
+  // The field is always mounted (only `hidden`), so `autoFocus` never fires on opening: focus it when the search opens (QA 2026-12-14).
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (searchOpen) searchInputRef.current?.focus();
+  }, [searchOpen]);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
@@ -73,7 +78,10 @@ export default function DahabHeader({
   const wordmark = (
     <Link
       href={homeHref}
-      className="flex min-h-11 min-w-11 items-center justify-center rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className={cx(
+        'flex min-h-11 min-w-11 items-center justify-center rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        logo && 'min-w-0 max-w-full'
+      )}
       aria-label={name}
     >
       {logo ? (
@@ -104,7 +112,11 @@ export default function DahabHeader({
       <div
         className={cx(
           DAHAB_CONTAINER,
-          'grid h-16 grid-cols-[1fr_auto_1fr] items-center gap-4 lg:h-[76px]'
+          'grid h-16 items-center gap-4 lg:h-[76px]',
+          // a logo takes only the room the menu and icons leave; they never shrink below their content
+          logo
+            ? 'grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)]'
+            : 'grid-cols-[1fr_auto_1fr]'
         )}
       >
         {/* inline start */}
@@ -164,10 +176,16 @@ export default function DahabHeader({
           >
             {language === 'ar' ? 'EN' : 'عربي'}
           </button>
-          <button
-            type="button"
+          {/* A real link before the scripts run; with them the bag opens as a drawer. */}
+          <Link
+            href={`${urlPrefix}/cart`}
             className={cx(ICON_BTN, '-me-2.5')}
-            onClick={() => setBagOpen(true)}
+            onClick={e => {
+              // ctrl / cmd / shift / alt / middle click is the browser's own "open in a new tab".
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              setBagOpen(true);
+            }}
             aria-label={
               cartItemCount > 0
                 ? t(
@@ -183,7 +201,7 @@ export default function DahabHeader({
                 {localize(cartItemCount)}
               </span>
             )}
-          </button>
+          </Link>
         </div>
       </div>
 
@@ -201,10 +219,10 @@ export default function DahabHeader({
             <SearchIcon className="pointer-events-none absolute start-0 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
             <input
               id="dahab-search-input"
+              ref={searchInputRef}
               type="search"
               value={query}
               onChange={e => setQuery(e.target.value)}
-              autoFocus={searchOpen}
               placeholder={t('Rings, chains, 21K gold…', 'خواتم، سلاسل، دهب عيار 21…')}
               className="h-12 w-full border-0 border-b border-input bg-transparent ps-8 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
             />

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Modal, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useLocale } from 'next-intl';
-import { apiGet, apiPut, apiDelete, apiPatch } from '@/lib/api';
+import { apiGet, apiPut, apiDelete } from '@/lib/api';
 import {
   getSuperAdminFeatures,
   publicPlanForStorePlan,
@@ -17,6 +17,7 @@ import {
 import { ToggleSwitch } from './_components/ToggleSwitch';
 import { useT } from '@/i18n/useT';
 import { useFeatures } from '@/hooks/useFeatures';
+import { StoreStatusControl } from '@/components/store-status/StoreStatusControl';
 import { SubscriptionPlanRow, useStorePlan } from '@/components/billing/SubscriptionPlanRow';
 import { featureTriState, type TriState } from '@/lib/feature-state';
 
@@ -59,15 +60,13 @@ function TriStateBadge({ state, planLabel }: { state: TriState; planLabel: strin
   const t = useT('features.matrix');
   const configs: Record<TriState, { color: string; dot: string; label: string }> = {
     baseline_on: {
-      color:
-        'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-400 dark:border-emerald-800',
-      dot: 'bg-emerald-500',
+      color: 'bg-success/10 text-success-ink border-success/30',
+      dot: 'bg-success',
       label: t('badges.includedIn', { plan: planLabel }),
     },
     override_on: {
-      color:
-        'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/30 dark:text-blue-400 dark:border-blue-800',
-      dot: 'bg-blue-500',
+      color: 'bg-info/10 text-info-ink border-info/30',
+      dot: 'bg-info',
       label: t('badges.grantedByOverride'),
     },
     override_off: {
@@ -147,6 +146,7 @@ function FeatureRowItem({
           enabled={isEffectivelyOn}
           onChange={() => onAction(def.key, state)}
           disabled={inFlight}
+          label={def.nameAr || def.name}
         />
       </div>
     </div>
@@ -179,7 +179,7 @@ function CategorySection({
   const t = useT('features.matrix');
   const tFeatures = useT('features');
   return (
-    <div className="bg-card rounded-xl border border-border overflow-hidden">
+    <div className="bg-card rounded-md border border-border overflow-hidden">
       <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-muted/40">
         <div>
           <h2 className="font-semibold text-foreground">{tFeatures(`categories.${category}`)}</h2>
@@ -237,10 +237,6 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
 
   // Per-key in-flight set
   const [inFlightKeys, setInFlightKeys] = useState<Set<string>>(new Set());
-
-  // Suspend modal
-  const [suspendModalOpen, setSuspendModalOpen] = useState(false);
-  const [statusChanging, setStatusChanging] = useState(false);
 
   // Reset modal
   const [resetModalOpen, setResetModalOpen] = useState(false);
@@ -305,31 +301,6 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
     [inFlightKeys, storeId, fetchFeatures, refreshFeatureContext, toastError, t]
   );
 
-  // ── Suspend / reactivate ───────────────────────────────────────────────────
-  const handleStatusChange = useCallback(async () => {
-    if (!storeInfo) return;
-    setStatusChanging(true);
-    const newStatus = storeInfo.status === 'suspended' ? 'active' : 'suspended';
-    const { error: apiErr } = await apiPatch(`/api/v1/stores/${storeId}/status`, {
-      status: newStatus,
-    });
-    if (apiErr) {
-      toastError(t('toasts.statusChangeFailed'), apiErr.message);
-    } else {
-      toastSuccess(
-        newStatus === 'suspended' ? t('toasts.storeSuspended') : t('toasts.storeReactivated'),
-        t('toasts.storeStatusDescription', {
-          name: storeInfo.name,
-          status:
-            newStatus === 'suspended' ? t('toasts.statusSuspended') : t('toasts.statusActive'),
-        })
-      );
-      await fetchStore();
-    }
-    setStatusChanging(false);
-    setSuspendModalOpen(false);
-  }, [storeInfo, storeId, fetchStore, toastSuccess, toastError, t]);
-
   // ── Reset overrides ────────────────────────────────────────────────────────
   const handleReset = useCallback(async () => {
     setResetting(true);
@@ -389,7 +360,6 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
         const sold = publicPlanForStorePlan(storeInfo.plan);
         return sold ? sold[l] : storeInfo.plan;
       })(locale === 'ar' ? 'ar' : 'en');
-  const isSuspended = storeInfo.status === 'suspended';
 
   return (
     <div className="space-y-8">
@@ -423,29 +393,14 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
       {/* ── Danger Zone ──────────────────────────────────────────────────────── */}
       <div className="mt-8">
         <h2 className="mb-4 font-semibold text-destructive-ink">{t('dangerZone.heading')}</h2>
-        <div className="rounded-xl border-2 border-destructive/40 bg-destructive/5 p-6 space-y-4">
-          {/* Suspend / Reactivate */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <p className="text-sm font-medium text-foreground">
-                {isSuspended ? t('dangerZone.reactivateTitle') : t('dangerZone.suspendTitle')}
-              </p>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {isSuspended
-                  ? t('dangerZone.reactivateDescription')
-                  : t('dangerZone.suspendDescription')}
-              </p>
-            </div>
-            <div className="shrink-0">
-              <Button
-                variant={isSuspended ? 'default' : 'destructive'}
-                onClick={() => setSuspendModalOpen(true)}
-                disabled={statusChanging}
-              >
-                {isSuspended ? t('dangerZone.reactivateTitle') : t('dangerZone.suspendTitle')}
-              </Button>
-            </div>
-          </div>
+        <div className="rounded-md border-2 border-destructive/40 bg-destructive/5 p-6 space-y-4">
+          {/* Suspend / Reinstate: the shared super-admin control (reason + in-page confirm) */}
+          <StoreStatusControl
+            storeId={storeId}
+            storeName={storeInfo.name}
+            status={storeInfo.status}
+            onChanged={fetchStore}
+          />
 
           <div className="border-t border-destructive/20" />
 
@@ -478,37 +433,6 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
       </div>
 
       {/* ── Modals ───────────────────────────────────────────────────────────── */}
-
-      {/* Suspend / reactivate confirm */}
-      <Modal
-        isOpen={suspendModalOpen}
-        onClose={() => setSuspendModalOpen(false)}
-        title={isSuspended ? t('dangerZone.reactivateTitle') : t('dangerZone.suspendTitle')}
-        size="sm"
-      >
-        <p className="text-sm text-muted-foreground">
-          {isSuspended
-            ? t('modals.reactivateBody', { name: storeInfo.name })
-            : t('modals.suspendBody', { name: storeInfo.name })}
-        </p>
-        <div className="mt-6 flex justify-end gap-3">
-          <Button
-            variant="outline"
-            onClick={() => setSuspendModalOpen(false)}
-            disabled={statusChanging}
-          >
-            {tCommon('cancel')}
-          </Button>
-          <Button
-            variant={isSuspended ? 'default' : 'destructive'}
-            onClick={handleStatusChange}
-            disabled={statusChanging}
-            isLoading={statusChanging}
-          >
-            {isSuspended ? t('modals.confirmReactivate') : t('modals.confirmSuspend')}
-          </Button>
-        </div>
-      </Modal>
 
       {/* Reset confirm */}
       <Modal

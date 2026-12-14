@@ -1,7 +1,9 @@
 'use client';
 
+import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 import { useEffect, useMemo, useState } from 'react';
-import { Modal, useToast } from '@ebda/ui';
+import { useToast } from '@ebda/ui';
+import { PortalModal } from './PortalModal';
 import { minorToDecimalString } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
@@ -84,6 +86,11 @@ export function PartialRefundButton({
   }, [methods, method]);
 
   const items = quote && sel ? selectionItems(quote, sel) : [];
+  const toOriginal = method === 'original_payment';
+  const figure =
+    quote?.figures?.[
+      toOriginal ? 'original' : method === 'store_credit' ? 'storeCredit' : 'outside'
+    ] ?? (quote?.estimate != null ? { outside: quote.estimate, wallet: 0 } : null);
   const canSubmit =
     !!quote &&
     quote.returnable.ok &&
@@ -106,7 +113,7 @@ export function PartialRefundButton({
     setBusy(true);
     setFailure(null);
     try {
-      const { data, error } = await apiRequest<{ refundAmount: number }>(
+      const { data, error } = await apiRequest<{ refundAmount: number; walletAmount?: number }>(
         `/api/v1/stores/${storeId}/orders/${orderId}/partial-refund`,
         {
           method: 'POST',
@@ -118,9 +125,15 @@ export function PartialRefundButton({
         setFailure(error && KNOWN_ERRORS.has(error.code) ? error.code : 'UNKNOWN');
         return;
       }
+      const wallet = data.walletAmount ?? 0;
       toast.success(
         t('toastSuccessTitle'),
-        t('toastSuccessBody', { amount: minorToDecimalString(data.refundAmount), currency })
+        t(wallet > 0 && wallet < data.refundAmount ? 'toastSuccessSplit' : 'toastSuccessBody', {
+          amount: minorToDecimalString(data.refundAmount),
+          wallet: minorToDecimalString(wallet),
+          outside: minorToDecimalString(data.refundAmount - wallet),
+          currency,
+        })
       );
       onRefunded?.();
       setOpen(false);
@@ -148,7 +161,7 @@ export function PartialRefundButton({
         {t('button')}
       </Button>
 
-      <Modal isOpen={open} onClose={close} title={t('title', { orderNumber })} size="md">
+      <PortalModal isOpen={open} onClose={close} title={t('title', { orderNumber })} size="md">
         {loading && !quote ? (
           <p role="status" className="text-sm text-muted-foreground">
             {t('loading')}
@@ -205,7 +218,7 @@ export function PartialRefundButton({
                 <div>
                   <label
                     htmlFor="partial-refund-method"
-                    className="mb-1 block text-xs font-medium text-foreground"
+                    className="mb-1 block text-sm font-medium text-foreground"
                   >
                     {t('methodLabel')}
                   </label>
@@ -214,7 +227,7 @@ export function PartialRefundButton({
                     value={method}
                     onChange={e => setMethod(e.target.value)}
                     disabled={busy}
-                    className="h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                    className={FIELD_CLASSES}
                   >
                     {methods.map(m => (
                       <option key={m} value={m}>
@@ -222,7 +235,7 @@ export function PartialRefundButton({
                       </option>
                     ))}
                   </select>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <p className="mt-1 text-sm text-muted-foreground">
                     {t(`methodHint.${method || 'manual'}`)}
                   </p>
                 </div>
@@ -230,7 +243,7 @@ export function PartialRefundButton({
                 <div>
                   <label
                     htmlFor="partial-refund-reason"
-                    className="mb-1 block text-xs font-medium text-foreground"
+                    className="mb-1 block text-sm font-medium text-foreground"
                   >
                     {t('reasonLabel')}
                   </label>
@@ -242,7 +255,7 @@ export function PartialRefundButton({
                     rows={2}
                     maxLength={500}
                     placeholder={t('reasonPlaceholder')}
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-60"
+                    className={TEXTAREA_CLASSES}
                   />
                 </div>
 
@@ -254,12 +267,21 @@ export function PartialRefundButton({
                 >
                   {items.length === 0
                     ? t('pickLines')
-                    : loading || quote.estimate === null
+                    : loading || !figure
                       ? t('estimating')
-                      : t('estimate', {
-                          amount: minorToDecimalString(quote.estimate),
+                      : t(toOriginal && quote.coversWholeOrder ? 'estimateAll' : 'estimate', {
+                          amount: minorToDecimalString(figure.outside + figure.wallet),
                           currency,
                         })}
+                  {items.length > 0 && !loading && figure && figure.wallet > 0 && (
+                    <span className="mt-1 block">
+                      {t('estimateSplit', {
+                        wallet: minorToDecimalString(figure.wallet),
+                        outside: minorToDecimalString(figure.outside),
+                        currency,
+                      })}
+                    </span>
+                  )}
                 </p>
               </>
             )}
@@ -270,7 +292,13 @@ export function PartialRefundButton({
               </p>
             )}
 
-            <div className="mt-2 flex justify-end gap-3">
+            {/* Pinned to the bottom of the dialog's scroll area: on a short screen "Refund now" stays in reach.
+                The scroll area has 16 px padding below its content: `-bottom-4` pins the row over it and `!-mb-4` beats the
+                parent's `space-y-4` (which would reset the negative margin), so no strip shows under the row. */}
+            <div
+              data-testid="partial-refund-actions"
+              className="sticky -bottom-4 -mx-6 !-mb-4 mt-2 flex justify-end gap-3 border-t border-border bg-background px-6 py-3"
+            >
               <Button variant="outline" onClick={close} disabled={busy}>
                 {tCommon('cancel')}
               </Button>
@@ -280,7 +308,7 @@ export function PartialRefundButton({
             </div>
           </div>
         )}
-      </Modal>
+      </PortalModal>
     </>
   );
 }

@@ -101,6 +101,7 @@ async function seed(): Promise<Seeded> {
         email,
         phone,
         passwordHash: 'not-a-real-hash',
+        emailVerified: true, // only a proven contact finds an unlinked record
         role: 'customer',
         storeId: storeA.id,
         firstName: 'Crm',

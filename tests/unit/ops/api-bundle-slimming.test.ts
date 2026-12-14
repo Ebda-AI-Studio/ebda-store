@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +12,9 @@ import {
 // @ts-expect-error plain .mjs helper, no types
 import { renderSlimMimeDb, SLIM_PATH } from '../../../scripts/ci/gen-mime-db-slim.mjs';
 // @ts-expect-error plain .mjs helper, no types
-import { slimGeneratedFile } from '../../../scripts/ci/slim-prisma-client.mjs';
+import { dropWorkerEngine, slimGeneratedFile } from '../../../scripts/ci/slim-prisma-client.mjs';
+// @ts-expect-error plain .mjs helper, no types
+import { bannedInputProblems } from '../../../scripts/ci/worker-startup-budget.mjs';
 
 // Ruling BUNDLE-BUDGET-5: three build-time slimmings that must not change behaviour.
 const ROOT = join(__dirname, '../../..');
@@ -78,6 +80,70 @@ describe('slimGeneratedFile', () => {
     writeFileSync(file, 'module.exports = 1\n');
     expect(slimGeneratedFile(file)).toBe(0);
     expect(readFileSync(file, 'utf8')).toBe('module.exports = 1\n');
+  });
+});
+
+// docs/design/api-bundle-prisma-engine-out.md. Reads the INSTALLED client: red here = run `npm run db:generate`.
+describe('dropWorkerEngine (the Workers entry of the generated Prisma client)', () => {
+  type Client = typeof import('@prisma/client');
+  const generated = join(
+    require_.resolve('@prisma/client/package.json'),
+    '../../../.prisma/client/wasm.js'
+  );
+  const worker = require_(generated) as Client;
+  const node = require_('@prisma/client') as Client;
+
+  it('keeps every export of the Node client, and every enum with the same values', () => {
+    expect(Object.keys(node).filter(k => !(k in worker))).toEqual([]);
+    expect(worker.$Enums).toEqual(node.$Enums);
+    expect(Object.keys(worker.$Enums).length).toBeGreaterThan(20);
+    expect(worker.Prisma.ModelName).toEqual(node.Prisma.ModelName);
+    expect(worker.Prisma.prismaVersion).toEqual(node.Prisma.prismaVersion);
+  });
+
+  it('keeps the Prisma namespace: Decimal, sql, null types, error classes', () => {
+    const { Prisma: W } = worker;
+    const { Prisma: N } = node;
+    expect(new W.Decimal('0.1').plus('0.2').toString()).toBe('0.3');
+    expect(W.sql`a = ${1} and ${W.raw('b')}`.sql).toBe(N.sql`a = ${1} and ${N.raw('b')}`.sql);
+    expect(String(W.DbNull)).toBe(String(N.DbNull));
+    const err = new W.PrismaClientKnownRequestError('x', { code: 'P2002', clientVersion: 'v' });
+    expect(err.code).toBe('P2002');
+  });
+
+  it('has no schema, data model or compiler, and building a client refuses by name', () => {
+    expect(readFileSync(generated, 'utf8')).not.toMatch(/inlineSchema|runtimeDataModel|_compiler_/);
+    expect(() => new worker.PrismaClient()).toThrow(/POSTGRES_REMOVED/);
+  });
+
+  it('is idempotent, and throws (never a silent no-op) when the generated file changed shape', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'slim-prisma-'));
+    try {
+      const file = join(dir, 'wasm.js');
+      writeFileSync(
+        file,
+        'a()\nconst config = {\n}\nconst PrismaClient = getPrismaClient(config)\nb()\n'
+      );
+      dropWorkerEngine(file);
+      const once = readFileSync(file, 'utf8');
+      expect(once).toMatch(/^a\(\)\n[\s\S]*POSTGRES_REMOVED[\s\S]*\nb\(\)\n$/);
+      expect(dropWorkerEngine(file)).toBe(0);
+      expect(readFileSync(file, 'utf8')).toBe(once);
+      writeFileSync(file, 'exports.Prisma = {}\n');
+      expect(() => dropWorkerEngine(file)).toThrow(/no client block/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('the budget job names the engine or the driver when either is back in worker.js', () => {
+    const problems = (input: string) =>
+      bannedInputProblems({ outputs: { 'worker.js': { inputs: { [input]: {} } } } }) as string[];
+    expect(problems('../../node_modules/.prisma/client/query_compiler_bg.js')).toHaveLength(1);
+    expect(problems('../../node_modules/pg/lib/client.js')).toHaveLength(1);
+    expect(problems('../../node_modules/@prisma/adapter-pg/dist/index.mjs')).toHaveLength(1);
+    expect(problems('../../node_modules/.prisma/client/wasm.js')).toEqual([]);
+    expect(problems('src/cf/stubs/pg.ts')).toEqual([]);
   });
 });
 

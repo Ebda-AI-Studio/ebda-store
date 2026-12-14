@@ -4,7 +4,8 @@
 // them under names TypeScript cannot resolve, declared here, and the real files are wired in by name:
 //   '@ebda-src/repo'        -> packages/repo/src/index.ts
 //   '@ebda-src/cf-schema'   -> packages/cf-schema/src/store/migrations.generated.ts
-//   '@ebda-src/prisma-meta' -> packages/cf-schema/generated/prisma-meta.json
+//   '@ebda-src/prisma-meta' -> packages/cf-schema/generated/prisma-meta.json (tests only: the Worker loads it as its own
+//                              module through ./prisma-meta.ts, so it is not part of worker.js)
 // in apps/api/wrangler.jsonc "alias" (esbuild), vitest.shared.ts workspaceAliases and the two apps/api vitest
 // configs (vite). tests/unit/cf-repo-modules-shim.test.ts fails when a name declared here is missing from the real module.
 // Same idea as ./cloudflare-modules.d.ts for `cloudflare:*`.
@@ -49,6 +50,20 @@ declare module '@ebda-src/repo' {
     ): Promise<{ matches: Array<{ id: string; score: number }> }>;
   }
   /** STORE-QA-76: `quoteOrderRefund` (packages/repo/src/do/returns.ts) - the admin refund / new-return dialogs' read. */
+  export interface RefundFigure {
+    outside: number;
+    wallet: number;
+  }
+  export interface RefundFigures {
+    original: RefundFigure | null;
+    outside: RefundFigure | null;
+    storeCredit: RefundFigure | null;
+  }
+  export interface ReturnMoney extends RefundFigure {
+    completed: boolean;
+    method: string | null;
+    everyLine: boolean;
+  }
   export interface OrderRefundQuote {
     orderId: string;
     orderNumber: string;
@@ -72,7 +87,9 @@ declare module '@ebda-src/repo' {
       trackInventory: boolean;
       bundleGroupId: string | null;
     }>;
+    shipping: number;
     estimate: number | null;
+    figures: RefundFigures | null;
     coversWholeOrder: boolean;
   }
   export interface InstapayReceiptRow {
@@ -323,13 +340,24 @@ declare module '@ebda-src/repo' {
     storeId: string,
     fields: Record<string, unknown>
   ): { profile: string[]; config: string[]; directoryOnly: string[] };
-  export type JsonKeyPatch = { set?: Record<string, unknown>; remove?: string[] };
+  export type JsonKeyPatch = {
+    set?: Record<string, unknown>;
+    remove?: string[];
+    expect?: Record<string, Record<string, unknown>>;
+    merge?: Record<string, Record<string, unknown>>;
+  };
   export function patchStoreSettings(
     sql: SqlRunner,
     meta: Meta,
     storeId: string,
     input: { fields?: Record<string, unknown>; json?: Record<string, JsonKeyPatch> }
   ): { profile: string[]; config: string[]; directoryOnly: string[] };
+  export function casStoreFields(
+    sql: SqlRunner,
+    meta: Meta,
+    storeId: string,
+    input: { expect: Record<string, unknown>; set: Record<string, unknown> }
+  ): { written: string[]; stale: string[]; directoryOnly: string[] };
   export function bootstrapStoreRows(
     sql: SqlRunner,
     meta: Meta,

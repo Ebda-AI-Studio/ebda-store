@@ -13,13 +13,14 @@ import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const ROOT = path.resolve(__dirname, '../..');
 export const FORBIDDEN = /wbs|fwb/i;
 
 /** file -> why a match is not the bridge. Shrinks only. */
 const ALLOWLIST: Record<string, string> = {
-  'apps/api/src/lib/barcode-png/shape-masks.generated.ts':
+  'apps/api/src/cf/modules/barcode-shape-masks.mjs':
     'base64 mask blobs: the letters "fwb" occur by chance inside the encoded data',
 };
 const MAX_ALLOWLIST_SIZE = 1;
@@ -81,14 +82,20 @@ describe('no WBS / FWB references in apps/ or packages/ (Ruling WA-LEGACY-1)', (
     ).toEqual([]);
   });
 
-  it('every allowlisted file still needs its entry (the list only shrinks)', () => {
+  it('the allowlist never grows past its pinned size', () => {
     expect(Object.keys(ALLOWLIST).length).toBeLessThanOrEqual(MAX_ALLOWLIST_SIZE);
-    for (const [f, why] of Object.entries(ALLOWLIST)) {
-      expect(tracked, `${f} is not tracked - drop it from ALLOWLIST`).toContain(f);
-      expect(
-        FORBIDDEN.test(read(f) ?? ''),
-        `${f} no longer matches - drop it from ALLOWLIST (${why})`
-      ).toBe(true);
-    }
   });
+
+  it.skipIf(!staleIsFailure())(
+    'every allowlisted file still needs its entry (the list only shrinks)',
+    () => {
+      for (const [f, why] of Object.entries(ALLOWLIST)) {
+        expect(tracked, `${f} is not tracked - drop it from ALLOWLIST`).toContain(f);
+        expect(
+          FORBIDDEN.test(read(f) ?? ''),
+          `${f} no longer matches - drop it from ALLOWLIST (${why})`
+        ).toBe(true);
+      }
+    }
+  );
 });

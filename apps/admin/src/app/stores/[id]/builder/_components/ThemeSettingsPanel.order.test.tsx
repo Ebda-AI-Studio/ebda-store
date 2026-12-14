@@ -90,6 +90,23 @@ describe('ThemeSettingsPanel order and header controls', () => {
     expect(onSave).toHaveBeenCalledWith({ headerLogoPlacement: 'centre' });
   });
 
+  it('logo size is offered in every skin, with the four choices, shows Automatic when unset and saves as a draft patch', async () => {
+    for (const tpl of ['qamar', 'dahab', 'souq'] as const) {
+      cleanup();
+      const onSave = vi.fn(async () => true);
+      render(<ThemeSettingsPanel theme={undefined} storeTemplate={tpl} onSave={onSave} />);
+      const select = document.querySelector(
+        '[data-setting-id="builder.header-logo-size"] select'
+      ) as HTMLSelectElement;
+      expect(select, tpl).not.toBeNull();
+      expect([...select.options].map(o => o.value)).toEqual(['auto', 'sm', 'md', 'lg']);
+      expect(select.value).toBe('auto');
+      fireEvent.change(select, { target: { value: 'lg' } });
+      fireEvent.click(screen.getByText('save'));
+      expect(onSave).toHaveBeenCalledWith({ logoSize: 'lg' });
+    }
+  });
+
   it('an unset override shows "inherit" instead of the first option, a stored one shows its value', () => {
     const mount = (theme: never) =>
       render(

@@ -26,8 +26,13 @@ export type BarcodeSurface = keyof typeof BARCODE_DISPLAY_PX;
 export const MIN_MODULE_CSS_PX = 2;
 
 /** CSS px per module when `value` is drawn in `shape` at `displayPx` wide. */
-export function moduleCssPx(value: string, shape: string, displayPx: number): number {
-  const modules = code128Modules(scanCodeFor(value)).length + BARCODE_QUIET * 2;
+export function moduleCssPx(
+  value: string,
+  shape: string,
+  displayPx: number,
+  exact = false
+): number {
+  const modules = code128Modules(exact ? value : scanCodeFor(value)).length + BARCODE_QUIET * 2;
   const data = shape === 'plain' ? undefined : barcodeShapeData(shape);
   const share = data ? data.w / (data.w + BARCODE_PAD * 2) : 1;
   return (displayPx * share) / modules;
@@ -37,12 +42,22 @@ export function moduleCssPx(value: string, shape: string, displayPx: number): nu
  * The shape that may actually be printed: `off`/`plain` pass through; a shape
  * whose modules would be under the floor at this size falls back to `plain`.
  */
-export function resolveBarcodeShape(shape: string, value: string, displayPx: number): string {
+export function resolveBarcodeShape(
+  shape: string,
+  value: string,
+  displayPx: number,
+  exact = false
+): string {
   if (shape === 'off' || shape === 'plain') return shape;
-  return meetsModuleFloor(value, shape, displayPx) ? shape : 'plain';
+  return meetsModuleFloor(value, shape, displayPx, exact) ? shape : 'plain';
 }
 
 /** True when `value` drawn in `shape` at `displayPx` keeps every module at or over the floor. */
-export function meetsModuleFloor(value: string, shape: string, displayPx: number): boolean {
-  return moduleCssPx(value, shape, displayPx) >= MIN_MODULE_CSS_PX - 1e-9;
+export function meetsModuleFloor(
+  value: string,
+  shape: string,
+  displayPx: number,
+  exact = false
+): boolean {
+  return moduleCssPx(value, shape, displayPx, exact) >= MIN_MODULE_CSS_PX - 1e-9;
 }

@@ -31,7 +31,7 @@ vi.mock('@api/lib/repo-factory', () => ({
 vi.mock('@api/services/store.service', () => ({ StoreService: { updateSeo: m.updateSeo } }));
 
 import { MerchantForbidden } from '@api/mcp/run-as-merchant';
-import { storeRegistry } from '@api/smart-layer/registry';
+import { loadStoreRegistry, storeRegistry } from '@api/smart-layer/registry';
 import { applyThenUndo } from './helpers/undo-roundtrip';
 import { seoTools } from '@api/smart-layer/tools/seo.tools';
 
@@ -186,6 +186,7 @@ describe('seo tools', () => {
 
   it('hiding the store from search engines escalates to confirm and says so; other changes stay a preview', async () => {
     const t = tool('seo_meta_update');
+    await loadStoreRegistry();
     const cap = storeRegistry().caps.get('store.seo')!;
     m.row = { metaTitle: 'x', settings: { hideFromSearchEngines: false } };
     const hide = await t.preview!(ctx(), parse('seo_meta_update', { hideFromSearchEngines: true }));

@@ -23,7 +23,8 @@ import { AdminLayout } from '../../components/AdminLayout';
 import { RequireSuperAdmin } from '../../components/RequireSuperAdmin';
 import { Toggle } from '../../components/Toggle';
 import { DataTable, type DataTableColumn } from '../../components/mobile/DataTable';
-import { apiGet, apiPut } from '../../lib/api';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
+import { apiGet, apiPut, fieldErrorsFrom } from '../../lib/api';
 import { useT } from '../../i18n/useT';
 import { bpsToPercentInput, percentInputToBps } from './plan-form';
 
@@ -99,6 +100,7 @@ function UnitField({
   unit,
   help,
   error,
+  dir,
   ...props
 }: {
   label: string;
@@ -113,7 +115,9 @@ function UnitField({
       <label htmlFor={id} className="mb-2 block text-sm font-medium text-foreground">
         {label}
       </label>
-      <div className="relative">
+      {/* `dir` goes on the wrapper, not the input: on the input alone it flips the logical `pe-14`
+          padding to the opposite side of the unit, which is placed by the parent's direction. */}
+      <div className="relative" dir={dir}>
         <Input
           id={id}
           className="pe-14 tabular-nums"
@@ -126,13 +130,13 @@ function UnitField({
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 end-3 flex items-center text-sm text-muted-foreground"
         >
-          {unit}
+          <bdi>{unit}</bdi>
         </span>
       </div>
       {(error || help) && (
         <p
           id={noteId}
-          className={`mt-1.5 text-xs ${error ? 'text-destructive-ink' : 'text-muted-foreground'}`}
+          className={`mt-1.5 text-sm ${error ? 'text-destructive-ink' : 'text-muted-foreground'}`}
         >
           {error || help}
         </p>
@@ -212,6 +216,7 @@ function PlansInner() {
   const [editing, setEditing] = useState<PlanRow | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [saveFieldErrors, setSaveFieldErrors] = useState<Record<string, string>>({});
 
   // Edit-form state (strings for inputs; converted on save).
   const [form, setForm] = useState<FormState>({
@@ -234,6 +239,7 @@ function PlansInner() {
     [form, fees, limits]
   );
   const dirty = payload !== null && JSON.stringify(payload) !== baseline;
+  useUnsavedChangesGuard(editing !== null && dirty);
 
   const load = useCallback(async () => {
     setLoadError(false);
@@ -288,9 +294,11 @@ function PlansInner() {
     }
     setSaving(true);
     setFormError(null);
+    setSaveFieldErrors({});
     try {
       const { error } = await apiPut(`/api/v1/admin/plans/${editing.code}`, payload);
       if (error) {
+        setSaveFieldErrors(fieldErrorsFrom(error.details));
         setFormError(error.message || t('errors.saveFailed'));
         return;
       }
@@ -316,7 +324,7 @@ function PlansInner() {
 
   if (loadError) {
     return (
-      <div className="rounded-xl border bg-card p-6 text-center">
+      <div className="rounded-md border bg-card p-6 text-center">
         <p className="text-sm text-destructive-ink">{t('loadError')}</p>
         <Button variant="link" size="sm" type="button" onClick={load} className="mt-3">
           {tCommon('retry')}
@@ -332,10 +340,8 @@ function PlansInner() {
       primaryOnMobile: true,
       cell: p => (
         <div>
+          {/* STORE-QA-15: the plan's name only. Internal keys (code, feature tier) are never table copy. */}
           <div className="font-medium text-foreground">{locale === 'ar' ? p.nameAr : p.nameEn}</div>
-          <div className="text-xs text-muted-foreground">
-            {p.code} · {p.featureTier}
-          </div>
         </div>
       ),
     },
@@ -404,8 +410,8 @@ function PlansInner() {
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-muted-foreground">{t('priceHint')}</p>
-      <div className="rounded-xl border bg-card shadow-sm">
+      <p className="text-sm text-muted-foreground">{t('priceHint')}</p>
+      <div className="rounded-md border bg-card shadow-sm">
         <DataTable<PlanRow>
           ariaLabel={t('title')}
           columns={columns}
@@ -417,7 +423,15 @@ function PlansInner() {
       <Modal
         isOpen={editing !== null}
         onClose={() => setEditing(null)}
-        title={editing ? t('editTitle', { code: editing.code }) : ''}
+        title={
+          editing
+            ? t('editTitle', {
+                name:
+                  (locale === 'ar' ? editing.nameAr : editing.nameEn) ||
+                  `\u2068${editing.code}\u2069`, // fallback slug is Latin inside an Arabic sentence: isolate (FSI..PDI)
+              })
+            : ''
+        }
         closeLabel={t('form.close')}
         size="lg"
       >
@@ -428,12 +442,14 @@ function PlansInner() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Input
                     label={t('form.nameEn')}
+                    error={saveFieldErrors.nameEn}
                     value={form.nameEn}
                     onChange={e => setForm(f => ({ ...f, nameEn: e.target.value }))}
                   />
                   <Input
                     label={t('form.nameAr')}
                     dir="rtl"
+                    error={saveFieldErrors.nameAr}
                     value={form.nameAr}
                     onChange={e => setForm(f => ({ ...f, nameAr: e.target.value }))}
                   />
@@ -441,6 +457,7 @@ function PlansInner() {
                     label={t('form.sort')}
                     type="number"
                     min={0}
+                    error={saveFieldErrors.sort}
                     value={form.sort}
                     onChange={e => setForm(f => ({ ...f, sort: e.target.value }))}
                   />
@@ -464,7 +481,7 @@ function PlansInner() {
                     error={
                       Number.isNaN(inputToMinor(form.priceMonthly))
                         ? t('errors.invalidNumber')
-                        : undefined
+                        : saveFieldErrors.priceMonthlyMinor
                     }
                     type="number"
                     min={0}
@@ -481,7 +498,7 @@ function PlansInner() {
                     error={
                       Number.isNaN(inputToMinor(form.priceYearly))
                         ? t('errors.invalidNumber')
-                        : undefined
+                        : saveFieldErrors.priceYearlyMinor
                     }
                     type="number"
                     min={0}
@@ -502,6 +519,7 @@ function PlansInner() {
                         label={t(`limits.${k}`)}
                         type="number"
                         min={0}
+                        error={saveFieldErrors[`limits.${k}`]}
                         disabled={limits[k] === null}
                         value={limits[k] === null ? '' : String(limits[k])}
                         placeholder={limits[k] === null ? t('unlimited') : undefined}
@@ -510,10 +528,10 @@ function PlansInner() {
                           setLimits(l => (l ? { ...l, [k]: Number.isNaN(n) ? 0 : n } : l));
                         }}
                       />
-                      <label className="flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
+                      <label className="flex min-h-6 items-center gap-2 text-sm text-muted-foreground">
                         <input
                           type="checkbox"
-                          className="h-4 w-4 accent-primary"
+                          className="h-5 w-5 accent-primary"
                           aria-label={`${t(`limits.${k}`)}: ${t('unlimited')}`}
                           checked={limits[k] === null}
                           onChange={e =>
@@ -535,7 +553,9 @@ function PlansInner() {
                       label={t(`limits.${k}`)}
                       unit="%"
                       error={
-                        Number.isNaN(percentInputToBps(fees[k])) ? t('form.invalidFee') : undefined
+                        Number.isNaN(percentInputToBps(fees[k]))
+                          ? t('form.invalidFee')
+                          : saveFieldErrors[`limits.${k}`]
                       }
                       type="text"
                       inputMode="decimal"
@@ -545,7 +565,7 @@ function PlansInner() {
                     />
                   ))}
                 </div>
-                <p className="text-xs text-muted-foreground">{t('form.feesHelp')}</p>
+                <p className="text-sm text-muted-foreground">{t('form.feesHelp')}</p>
               </Section>
 
               <Section title={t('form.sectionFeatures')}>
@@ -567,7 +587,7 @@ function PlansInner() {
                     <label key={key} className="block space-y-2 text-sm font-medium">
                       <span>{t(`limits.${key}`)}</span>
                       <select
-                        className="block h-11 w-full rounded-md border border-input bg-background px-3 text-base font-normal sm:h-10 sm:text-sm"
+                        className="block h-11 w-full rounded-md border border-input bg-background px-3 text-base font-normal sm:text-sm"
                         value={limits[key]}
                         onChange={e => setLimits(l => (l ? { ...l, [key]: e.target.value } : l))}
                       >

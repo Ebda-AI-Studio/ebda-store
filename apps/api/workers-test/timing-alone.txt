@@ -1,0 +1,9 @@
+# Workerd tests that measure TIME against a budget (milliseconds, p95 against a baseline, an answer deadline). They run ALONE:
+# scripts/ci/run-workers-tests.mjs runs every other file first, then these in their own vitest run, one file at a time.
+# Why: in one run the files share the CI machine's CPU, a clock budget then measures the neighbours, and good PRs were ejected
+# from the merge queue (p95 2780 ms against a 2380 ms budget, baseline 17 ms; same code alone: tens to hundreds of ms).
+# The budgets, ceilings and read counts stay exactly as they are in each file; there is no retry.
+# One file per line. tests/unit/workers-test-split.test.ts checks that every workers-test file runs in exactly one of the two runs.
+workers-test/api-hang-concurrency.test.ts
+workers-test/cancelled-leader.test.ts
+workers-test/identity-cancelled-request.test.ts

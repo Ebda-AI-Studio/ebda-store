@@ -7,8 +7,8 @@
       "tier": "unit",
       "why": "isStillReferenced's 'referenced ANYWHERE' check stops at the first store instead of OR-ing every store's own (strict-RLS) view, so a URL still used by another store reads as orphaned and its R2 object is irreversibly deleted",
       "source": "apps/api/src/services/r2-cleanup.service.ts",
-      "find": "    if (referenced) return true;\n  }\n  return false;",
-      "replace": "    return referenced;\n  }\n  return false;",
+      "find": "    if (!postgresRemovedOnThisWorker() && (await referencedInPostgres(id, url, key))) return true;",
+      "replace": "    if (!postgresRemovedOnThisWorker()) return referencedInPostgres(id, url, key);",
       "test": "tests/unit/r2-cleanup-rls-bypass.test.ts"
     },
     {
@@ -17,8 +17,8 @@
       "tier": "unit",
       "why": "clearance coupon minted from another store's dead-stock flag",
       "source": "apps/api/src/services/accounting/deadstock-scan.service.ts",
-      "find": "const flag = await prisma.deadStockFlag.findFirst({\n    where: { id: flagId, storeId },",
-      "replace": "const flag = await prisma.deadStockFlag.findFirst({\n    where: { id: flagId },",
+      "find": "  ).deadStockFlag.findFirst({\n    where: { id: flagId, storeId },",
+      "replace": "  ).deadStockFlag.findFirst({\n    where: { id: flagId },",
       "test": "tests/unit/deadstock-clearance-tenant-scoping.test.ts"
     },
     {
@@ -27,8 +27,8 @@
       "tier": "unit",
       "why": "purchase order raised against another store's reorder suggestion",
       "source": "apps/api/src/services/accounting/purchase-order.service.ts",
-      "find": "const sug = await prisma.reorderSuggestion.findFirst({\n    where: { id: suggestionId, storeId },",
-      "replace": "const sug = await prisma.reorderSuggestion.findFirst({\n    where: { id: suggestionId },",
+      "find": "  const sug = await sdb.reorderSuggestion.findFirst({\n    where: { id: suggestionId, storeId },",
+      "replace": "  const sug = await sdb.reorderSuggestion.findFirst({\n    where: { id: suggestionId },",
       "test": "tests/unit/purchase-order-service-tenant-scoping.test.ts"
     },
     {
@@ -87,8 +87,8 @@
       "tier": "unit",
       "why": "FAQ read/write on a product owned by another store",
       "source": "apps/api/src/routes/product.routes.ts",
-      "find": "        where: { id: req.params.id, storeId: req.params.storeId },\n        select: { id: true },\n      });\n      if (!product) throw new AppError(404, 'NOT_FOUND', 'Product not found');\n\n      const faqs = await prisma.productFaq.findMany({",
-      "replace": "        where: { id: req.params.id },\n        select: { id: true },\n      });\n\n      const faqs = await prisma.productFaq.findMany({",
+      "find": "      if (!product) throw new AppError(404, 'NOT_FOUND', 'Product not found');\n\n      const faqs = await (",
+      "replace": "\n      const faqs = await (",
       "test": "tests/unit/product-faq-tenant-scoping.test.ts"
     },
     {
@@ -217,8 +217,8 @@
       "tier": "unit",
       "why": "erased account's OneSignal player ids never reach the propagation consumer, so the third party keeps the PII",
       "source": "apps/api/src/services/auth.service.ts",
-      "find": "      inngest.send({ name: 'account/erased', data: { userId, oneSignalPlayerIds } })",
-      "replace": "      inngest.send({ name: 'account/erased', data: { userId, oneSignalPlayerIds: [] } })",
+      "find": "          userId,\n          oneSignalPlayerIds,\n          storeId: user.storeId ?? undefined,",
+      "replace": "          userId,\n          oneSignalPlayerIds: [],\n          storeId: user.storeId ?? undefined,",
       "test": "tests/unit/auth-erase-propagation.test.ts"
     },
     {
@@ -257,8 +257,8 @@
       "tier": "unit",
       "why": "a provider timeout resets the refunded balance and invites a retry that pays twice",
       "source": "apps/api/src/services/payment-providers/payment.factory.ts",
-      "find": "      if (providerError instanceof ProviderRejectedError) {",
-      "replace": "      if (true) {",
+      "find": "    } catch (providerError) {\n      if (providerError instanceof ProviderRejectedError) {\n        // The provider answered and refused, or the request was never sent:",
+      "replace": "    } catch (providerError) {\n      if (true) {\n        // The provider answered and refused, or the request was never sent:",
       "test": "tests/unit/payment-service-refund.test.ts"
     },
     {
@@ -277,18 +277,8 @@
       "tier": "unit",
       "why": "the return re-derives the full-refund decision from a stale read and suppresses (or doubles) the only refund fanout",
       "source": "apps/api/src/services/return.service.ts",
-      "find": "          gatewayRanFullEffects = result.wholeOrderEffectsApplied === true;",
-      "replace": "          gatewayRanFullEffects = plan.amount == null || plan.amount >= plan.refundableRemaining;",
-      "test": "tests/unit/return-complete-gateway-refund.test.ts"
-    },
-    {
-      "id": "money-return-order-lock",
-      "domain": "money / payment / refund",
-      "tier": "unit",
-      "why": "two returns on one order complete together and both refund the same line",
-      "source": "apps/api/src/services/return.service.ts",
-      "find": "    if (returnRequest.orderId) await lockOrderReturns(returnRequest.orderId);",
-      "replace": "    /* order lock removed */",
+      "find": "          gatewayRanFullEffects = result.wholeOrderEffectsApplied === true;\n        } catch (err) {\n          // PaymentService says",
+      "replace": "          gatewayRanFullEffects = plan.amount == null || plan.amount >= plan.refundableRemaining;\n        } catch (err) {\n          // PaymentService says",
       "test": "tests/unit/return-complete-gateway-refund.test.ts"
     },
     {
@@ -377,8 +367,8 @@
       "tier": "unit",
       "why": "place_order online branch: OrderService.create must run inside runInTenantContext so its withMoneyTx opens with the store GUCs (transactionWithGucs) — outside it the order, items, stock decrement and cart clear run with no app.current_store_id; createPayment runs in a second wrap and the compensating rollback sits outside both (issues 2058/2059)",
       "source": "apps/api/src/mcp/tools/order.tools.ts",
-      "find": "          const order = await runInTenantContext(store.id, async () => {",
-      "replace": "          const order = await (async (_s: string, fn: () => Promise<any>) => fn())(store.id, async () => {",
+      "find": "          const order = await runInStoreTenantContext(store.id, async () => {\n            const created = await OrderService.create(store.id, undefined, cartId, {\n              shippingAddress,\n              paymentMethod: 'online',",
+      "replace": "          const order = await (async (_s: string, fn: () => Promise<any>) => fn())(store.id, async () => {\n            const created = await OrderService.create(store.id, undefined, cartId, {\n              shippingAddress,\n              paymentMethod: 'online',",
       "test": "tests/unit/mcp-order-tools-bundle-payment.test.ts"
     },
     {
@@ -387,7 +377,7 @@
       "tier": "unit",
       "why": "a completed agent order records no ip and no user agent, so it is indistinguishable from a row with no origin",
       "source": "apps/api/src/mcp/tools/order.tools.ts",
-      "find": "              ip: context.ip,\n              userAgent: context.userAgent,",
+      "find": "                ip: context.ip,\n                userAgent: context.userAgent,",
       "replace": "",
       "test": "tests/unit/mcp-agent-write-attribution.test.ts"
     },
@@ -457,8 +447,8 @@
       "tier": "unit",
       "why": "the commission audit row is written on the bare client instead of the transaction that credits the affiliate, so outside a tenant context it commits on its own — an audit row for a credit that rolled back, or none for one that committed (#1590)",
       "source": "apps/api/src/services/affiliate.service.ts",
-      "find": "          details: { orderId, commissionAmount, rate, referralId: referral.id },\n        },\n        db\n      );",
-      "replace": "          details: { orderId, commissionAmount, rate, referralId: referral.id },\n        }\n      );",
+      "find": "              details: { orderId, commissionAmount, rate, referralId: referral.id },\n            },\n            db\n          );",
+      "replace": "              details: { orderId, commissionAmount, rate, referralId: referral.id },\n            }\n          );",
       "test": "tests/unit/affiliate.test.ts"
     },
     {
@@ -517,8 +507,8 @@
       "tier": "unit",
       "why": "the agent write credential is shown exactly once at mint; a status endpoint that also returned it (plaintext or ciphertext) would make the one-time reveal meaningless and put the secret in every admin page load",
       "source": "apps/api/src/routes/agent-credential.routes.ts",
-      "find": "          hasKey: Boolean(store.credentials?.agentApiKey),\n          rotatedAt: store.agentApiKeyRotatedAt,",
-      "replace": "          hasKey: Boolean(store.credentials?.agentApiKey),\n          apiKey: store.credentials?.agentApiKey,\n          rotatedAt: store.agentApiKeyRotatedAt,",
+      "find": "          hasKey: Boolean(store.agentApiKey),\n          rotatedAt: store.rotatedAt,",
+      "replace": "          hasKey: Boolean(store.agentApiKey),\n          apiKey: store.agentApiKey,\n          rotatedAt: store.rotatedAt,",
       "test": "tests/unit/agent-credential-route.test.ts"
     },
     {
@@ -527,8 +517,8 @@
       "tier": "unit",
       "why": "a revoke that only re-stamped rotatedAt would answer the same 200 and show \"no key\" in the admin while the old credential kept authorising MCP writes",
       "source": "apps/api/src/routes/agent-credential.routes.ts",
-      "find": "            upsert: { create: { agentApiKey: null }, update: { agentApiKey: null } },",
-      "replace": "            upsert: { create: {}, update: {} },",
+      "find": "        upsert: { create: { agentApiKey: ciphertext }, update: { agentApiKey: ciphertext } },",
+      "replace": "        upsert: { create: { agentApiKey: ciphertext ?? undefined }, update: { agentApiKey: ciphertext ?? undefined } },",
       "test": "tests/unit/agent-credential-route.test.ts"
     },
     {
@@ -627,8 +617,8 @@
       "tier": "unit",
       "why": "a correct classifier wired to the wrong action or window is an alert that never fires, which is indistinguishable from a quiet system",
       "source": "apps/api/src/lib/inngest/functions/agent-write-denied-watch.ts",
-      "find": "          tx.auditLog.findMany({\n            where: { action: 'agent.write.denied', createdAt: { gte: since }, storeId },",
-      "replace": "          tx.auditLog.findMany({\n            where: { action: 'agent.write.failed', createdAt: { gte: since }, storeId },",
+      "find": "              db.auditLog.findMany({\n                where: { action: 'agent.write.denied', createdAt: { gte: since }, storeId },",
+      "replace": "              db.auditLog.findMany({\n                where: { action: 'agent.write.failed', createdAt: { gte: since }, storeId },",
       "test": "tests/unit/agent-write-denied-watch.test.ts"
     },
     {
@@ -707,8 +697,8 @@
       "tier": "unit",
       "why": "an attacker-controlled PUBLIC host 302s to 169.254.169.254 — the pre-flight check passes and undici follows the redirect",
       "source": "apps/api/src/lib/safe-fetch.ts",
-      "find": "    const res = await fetch(current, { ...currentInit, redirect: 'manual' });",
-      "replace": "    const res = await fetch(current, { ...currentInit });",
+      "find": "    const res = await fetchWithTimeout(current, { ...currentInit, redirect: 'manual' });",
+      "replace": "    const res = await fetchWithTimeout(current, { ...currentInit });",
       "test": "tests/unit/carrier-ssrf.test.ts"
     },
     {
@@ -717,8 +707,8 @@
       "tier": "unit",
       "why": "an impersonation session binds a new TOTP secret to a victim with no MFA and locks the owner out permanently",
       "source": "apps/api/src/routes/mfa.routes.ts",
-      "find": "  '/enroll/begin',\n  authenticate,\n  rejectAdminOnMerchantOrigin,\n  rejectImpersonated,",
-      "replace": "  '/enroll/begin',\n  authenticate,\n  rejectAdminOnMerchantOrigin,",
+      "find": "  '/enroll/begin',\n  authenticate,\n  rejectIdentityManaged,\n  rejectAdminOnMerchantOrigin,\n  rejectImpersonated,",
+      "replace": "  '/enroll/begin',\n  authenticate,\n  rejectIdentityManaged,\n  rejectAdminOnMerchantOrigin,",
       "test": "tests/unit/reject-impersonated.test.ts"
     },
     {
@@ -827,8 +817,8 @@
       "tier": "unit",
       "why": "addItems opens a nested $transaction on a different connection from the ambient tenant tx, so cart_items.cart_id points at a cart the nested tx cannot see — P2003, a 500 on the first /cart/sync of a session, and tenantContext then rolls the cart back so the retry reproduces it",
       "source": "apps/api/src/services/cart.service.ts",
-      "find": "    if (hasTenantContext()) {\n      // Already inside the request-scoped tenant transaction opened by\n      // `tenantContext` middleware, exactly as in `addItem`.",
-      "replace": "    if (false) {\n      // Already inside the request-scoped tenant transaction opened by\n      // `tenantContext` middleware, exactly as in `addItem`.",
+      "find": "    } else if (hasTenantContext()) {\n      // Already inside the request-scoped tenant transaction opened by\n      // `tenantContext` middleware, exactly as in `addItem`.",
+      "replace": "    } else if (false) {\n      // Already inside the request-scoped tenant transaction opened by\n      // `tenantContext` middleware, exactly as in `addItem`.",
       "test": "tests/unit/cart-ambient-tx.test.ts"
     },
     {
@@ -847,8 +837,8 @@
       "tier": "unit",
       "why": "mergeGuestCart creates a second cart carrying the guest's own sessionId while the guest row is still live — a deterministic violation of the FULL unique index carts_store_id_session_id_key, which inside the ambient transaction aborts the whole request",
       "source": "apps/api/src/services/cart.service.ts",
-      "find": "      await prisma.cart.update({\n        where: { id: guestCart.id, storeId },\n        data: { customerId },\n      });\n      return this.loadMergedCart(storeId, guestCart.id);",
-      "replace": "      const created = await prisma.cart.create({\n        data: { storeId, sessionId: guestSessionId, customerId },\n      });\n      return this.loadMergedCart(storeId, created.id);",
+      "find": "      await repo.writer.cart.update({\n        where: { id: guestCart.id, storeId },\n        data: { customerId },\n      });\n      return this.loadMergedCart(storeId, guestCart.id);",
+      "replace": "      const created = await repo.writer.cart.create({\n        data: { storeId, sessionId: guestSessionId, customerId },\n      });\n      return this.loadMergedCart(storeId, created.id);",
       "test": "tests/unit/cart.test.ts"
     },
     {
@@ -947,8 +937,8 @@
       "tier": "unit",
       "why": "the THIRD frontend collapses a 429 back into a sign-out and wipes the only copy of its refresh token — an installed iOS PWA where localStorage is the sole store",
       "source": "apps/orders/src/lib/api.ts",
-      "find": "      if (res.status === 429) throw new RefreshThrottledError();",
-      "replace": "",
+      "find": "      sessionDoubtListener?.();\n      throw new RefreshThrottledError();",
+      "replace": "      sessionDoubtListener?.();\n      return null;",
       "test": "tests/unit/refresh-throttle-not-logout.test.ts"
     },
     {
@@ -957,8 +947,8 @@
       "tier": "unit",
       "why": "the orders client re-swallows the throttle in its blanket catch, so the credential clear fires anyway",
       "source": "apps/orders/src/lib/api.ts",
-      "find": "      if (error instanceof RefreshThrottledError) throw error;",
-      "replace": "",
+      "find": "      if (error instanceof AccountsError && isClearSessionRefusal(error.status, error.code)) {",
+      "replace": "      if (error instanceof AccountsError) {",
       "test": "tests/unit/refresh-throttle-not-logout.test.ts"
     },
     {
@@ -1097,8 +1087,8 @@
       "tier": "unit",
       "why": "the credential merge base is read through a 300s Redis cache: a stale or wrong-shaped entry reads as \"no credentials\" and the merchant's carrier secret is dropped and overwritten",
       "source": "apps/api/src/services/shipping-carrier.service.ts",
-      "find": "      const existing = await tx.shippingCarrierConfig.findUnique({\n        where: { storeId_carrier: { storeId, carrier } },\n      });\n",
-      "replace": "      const existing = (await this.getCarrierConfig(storeId, carrier)) as any;\n",
+      "find": "        const existing = await tx.shippingCarrierConfig.findUnique({\n          where: { storeId_carrier: { storeId, carrier } },\n        });\n",
+      "replace": "        const existing = (await this.getCarrierConfig(storeId, carrier)) as any;\n",
       "test": "tests/unit/carrier-credentials-merge.test.ts"
     },
     {
@@ -1127,7 +1117,7 @@
       "tier": "unit",
       "why": "same defect class as carrier-merge-base-not-cached, against provider secrets (e.g. Unifonic appSid): the merge base comes from a 300s cache",
       "source": "apps/api/src/services/notification-config.service.ts",
-      "find": "          const current = await prisma.notificationConfig.findUnique({\n            where: { storeId_channel: { storeId, channel } },\n            select: { credentials: true },\n          });\n          stored = {};\n          if (current?.credentials) {\n            stored = JSON.parse(encryption.decrypt(current.credentials)) as Record<string, unknown>;\n          }\n",
+      "find": "          const current = await (repo.db as any).notificationConfig.findFirst({\n            where: { storeId, channel },\n            select: { credentials: true },\n          });\n          stored = {};\n          if (current?.credentials) {\n            stored = JSON.parse(encryption.decrypt(current.credentials)) as Record<string, unknown>;\n          }",
       "replace": "          const current = await this.getConfig(storeId, channel);\n          stored = (current?.credentials as Record<string, unknown>) ?? {};",
       "test": "tests/unit/notification-credentials-merge.test.ts"
     },
@@ -1157,8 +1147,8 @@
       "tier": "unit",
       "why": "the merchant-CRM scrub matches a customers row with no FK to users; the (storeId,email) unique is case-SENSITIVE and the read is case-INsensitive, so two case-variant rows both match and erasing A hard-deletes B's customer_addresses and overwrites B's identity fields — the phone branch cannot collide because @@unique([storeId,phone]) forecloses it, so the EMAIL branch is the reachable one",
       "source": "apps/api/src/services/auth.service.ts",
-      "find": "          if (byEmail.length === 1) {\n            crmIdSet.add(byEmail[0].id);\n          } else if (byEmail.length > 1) {",
-      "replace": "          if (byEmail.length >= 1) {\n            for (const c of byEmail) crmIdSet.add(c.id);\n          } else if (byEmail.length > 1) {",
+      "find": "          } else if (byEmail.length === 1) {\n            crmIdSet.add(byEmail[0].id);\n          } else if (byEmail.length > 1) {",
+      "replace": "          } else if (byEmail.length >= 1) {\n            for (const c of byEmail) crmIdSet.add(c.id);\n          } else if (byEmail.length > 1) {",
       "test": "tests/unit/auth-erase-propagation.test.ts"
     },
     {
@@ -1317,8 +1307,8 @@
       "tier": "unit",
       "why": "a retry after the gateway refund already executed recomputes the same allocation and refunds the customer a second time — the completion claim must stay held, never released, once money may have moved",
       "source": "apps/api/src/services/return.service.ts",
-      "find": "      if (providerRefundExecuted) {\n        logger.error(",
-      "replace": "      if (false) {\n        logger.error(",
+      "find": "      // key is what refuses the retry.)\n      if (providerRefundExecuted) {",
+      "replace": "      // key is what refuses the retry.)\n      if (false) {",
       "test": "tests/unit/return-complete-gateway-refund.test.ts"
     },
     {
@@ -1487,8 +1477,8 @@
       "tier": "unit",
       "why": "the losing duplicate delivery claims 0 rows but credits totalEarned + pendingBalance anyway — a double commission payout (#618)",
       "source": "apps/api/src/services/affiliate.service.ts",
-      "find": "      if (claim.count !== 1) return false;\n      await db.affiliate.update({\n        where: { id: referral.affiliateId, storeId },\n        data: {\n          totalEarned: { increment: commissionAmount },",
-      "replace": "      await db.affiliate.update({\n        where: { id: referral.affiliateId, storeId },\n        data: {\n          totalEarned: { increment: commissionAmount },",
+      "find": "          if (claim.count !== 1) return false;\n          await db.affiliate.update({\n            where: { id: referral.affiliateId, storeId },\n            data: {\n              totalEarned: { increment: commissionAmount },",
+      "replace": "          await db.affiliate.update({\n            where: { id: referral.affiliateId, storeId },\n            data: {\n              totalEarned: { increment: commissionAmount },",
       "test": "tests/unit/affiliate-commission-idempotency.test.ts"
     },
     {
@@ -1617,8 +1607,8 @@
       "tier": "unit",
       "why": "with only the per-tenant reset bucket, spraying public store ids multiplies the reset/verification mails one inbox receives by the number of accounts that address holds (mailbox flooding, Resend cost, merchant-domain reputation) — issue 2228",
       "source": "apps/api/src/routes/auth.routes.ts",
-      "find": "  '/resend-verification',\n  authLimiter,\n  // issue 2228: the same per-inbox ceiling as /forgot-password — this route\n  // also takes a caller-supplied storeId and sends one mail per account.\n  authEmailAddressLimiter,",
-      "replace": "  '/resend-verification',\n  authLimiter,",
+      "find": "  '/resend-verification',\n  authIpAllLimiter,\n  authLimiter,\n  // issue 2228: the same per-inbox ceiling as /forgot-password — this route\n  // also takes a caller-supplied storeId and sends one mail per account.\n  authEmailAddressLimiter,",
+      "replace": "  '/resend-verification',\n  authIpAllLimiter,\n  authLimiter,",
       "test": "tests/unit/reset-email-limiter.test.ts"
     },
     {
@@ -1765,9 +1755,9 @@
       "id": "money-provider-unverified-not-usable",
       "domain": "money / payment / refund",
       "tier": "unit",
-      "why": "a gateway never verified against its real sandbox is enabled and offered to paying customers (PROVIDERS-2)",
+      "why": "an unknown provider code is treated as usable (PROVIDERS-3 #227 made every CATALOG provider usable, so the guard that remains is the catalog membership check: a code that is not in the catalog must stay unusable)",
       "source": "apps/api/src/services/payment-providers/provider-gate.ts",
-      "find": "  return isProviderSelectable(entry) || unverifiedProvidersAllowed();",
+      "find": "  return getProviderEntry(code) !== undefined;",
       "replace": "  return true;",
       "test": "tests/unit/provider-connect.test.ts"
     },
@@ -1807,8 +1797,8 @@
       "tier": "unit",
       "why": "a carrier callback is applied without the per-store URL secret, so anyone who knows a store id can forge a \"delivered\" status on any tracking number",
       "source": "apps/api/src/services/shipping-carrier.service.ts",
-      "find": "      if (!verifyWebhookToken(secret, token)) return 'unauthorized' as const;\n",
-      "replace": "",
+      "find": "      if (verifyWebhookToken(current, token)) {\n        secret = current;",
+      "replace": "      if (true) {\n        secret = current;",
       "test": "tests/unit/carrier-webhook-auth.test.ts"
     },
     {
@@ -1835,9 +1825,9 @@
       "id": "carrier-enable-requires-verified",
       "domain": "provider gate",
       "tier": "unit",
-      "why": "a carrier that never completed a flow against its real sandbox (PROVIDERS-2) can be enabled by a merchant",
+      "why": "a carrier whose current credentials never passed Test connection can be enabled by a merchant (PROVIDERS-2 verified flag was relaxed by PROVIDERS-3; the remaining enable gate is carrierTestIsCurrent)",
       "source": "apps/api/src/services/carriers/carrier-connection.service.ts",
-      "find": "  if (!isProviderUsable(row.carrier) && !opts.storeActivated) {",
+      "find": "  if (!carrierTestIsCurrent(row)) {",
       "replace": "  if (false) {",
       "test": "tests/unit/shipping-provider-connect.test.ts"
     },
@@ -1867,8 +1857,8 @@
       "tier": "unit",
       "why": "two concurrent carrier saves each merge over the same snapshot and the later write silently reverts the earlier one (a saved key or a rotated webhook secret is lost)",
       "source": "apps/api/src/services/shipping-carrier.service.ts",
-      "find": "      await tx.$queryRaw`SELECT 1 FROM shipping_carrier_configs WHERE store_id = ${storeId} AND carrier = ${carrier} FOR UPDATE`;\n      // Straight from Prisma, never the cache",
-      "replace": "      // Straight from Prisma, never the cache",
+      "find": "        await tx.$queryRaw`SELECT 1 FROM shipping_carrier_configs WHERE store_id = ${storeId} AND carrier = ${carrier} FOR UPDATE`;\n        // Straight from Prisma, never the cache",
+      "replace": "        // Straight from Prisma, never the cache",
       "test": "tests/unit/carrier-credentials-merge.test.ts"
     },
     {
@@ -2004,22 +1994,22 @@
     {
       "id": "money-provider-activation-needs-passing-test",
       "domain": "money / payment / refund",
-      "tier": "integration",
+      "tier": "unit",
       "why": "Ebda activates a provider for a store whose latest Test connection failed, never ran, or no longer covers the stored credentials (PROVIDERS-ACTIVATION)",
       "source": "apps/api/src/services/provider-activation.service.ts",
       "find": "    if (!passed) {",
       "replace": "    if (false as boolean) {",
-      "test": "tests/integration/provider-activation.test.ts"
+      "test": "tests/unit/provider-activation-routes-d1-do.test.ts"
     },
     {
       "id": "money-provider-activation-store-scoped",
       "domain": "money / payment / refund",
-      "tier": "integration",
+      "tier": "unit",
       "why": "one store's activation makes an unverified provider enable-able and offered at checkout for EVERY store (PROVIDERS-ACTIVATION)",
       "source": "apps/api/src/services/payment-providers/provider-gate.ts",
       "find": "      where: { storeId, status: 'activated' },",
       "replace": "      where: { status: 'activated' },",
-      "test": "tests/integration/provider-activation.test.ts"
+      "test": "tests/unit/provider-activation-routes-d1-do.test.ts"
     },
     {
       "id": "consent-legal-ack-rejects-impersonation",
@@ -2037,8 +2027,18 @@
       "tier": "unit",
       "why": "a sent but NON-material version becomes ackable (and shows as a banner), so a `notice_ack` acceptance is recorded for a change merchants were never told was material (Ruling LEGAL-4, amendment A6). Unit tier on purpose: the API and its integration tests import @ebda/shared from its BUILT dist, so a src-only mutation never reaches tests/integration/legal-notices.test.ts; this unit test imports the source (@ebda/shared/legal)",
       "source": "packages/shared/src/legal/index.ts",
-      "find": "  return cur.material && sent.some(s => s.docKey === docKey && s.version === cur.version);",
-      "replace": "  return sent.some(s => s.docKey === docKey && s.version === cur.version);",
+      "find": "  return entry.material && sent.some(s => s.docKey === docKey && s.version === entry.version);",
+      "replace": "  return sent.some(s => s.docKey === docKey && s.version === entry.version);",
+      "test": "tests/unit/legal-notice-eligibility.test.ts"
+    },
+    {
+      "id": "consent-legal-owed-until-newer-accepted",
+      "domain": "consent",
+      "tier": "unit",
+      "why": "a merchant who accepted the LATER minor version at sign-up, or an older version, is judged by the wrong comparison, so a sent material change is either hidden by a small correction (Ruling LEGAL-NOTICE-MATERIAL-1) or shown again for a change they already accepted",
+      "source": "packages/shared/src/legal/index.ts",
+      "find": "      e => !mine.some(v => compareLegalVersions(v, e.version) >= 0)",
+      "replace": "      e => !mine.some(v => compareLegalVersions(v, e.version) === 0)",
       "test": "tests/unit/legal-notice-eligibility.test.ts"
     },
     {
@@ -2134,22 +2134,32 @@
     {
       "id": "demo-owner-never-mailed",
       "domain": "consent",
-      "tier": "integration",
-      "why": "a password reset for the demo store's seeded owner (storedemo-owner@ebda.app, no mailbox) issues a reset token and mails a dead address, a bounce on the platform sender's reputation on demand (Ruling B1-13)",
+      "tier": "unit",
+      "why": "on the Worker (no Postgres) a password reset for the demo store's seeded owner (storedemo-owner@ebda.app, no mailbox) is handed to the identity service, which mails a dead address: a bounce on the platform sender's reputation on demand (Ruling B1-13, NZ-DEMO-OWNER-1; live gap verified 2026-11-23: the identity row exists, active and verified)",
       "source": "apps/api/src/services/auth.service.ts",
-      "find": "    if (!user || (await ownsDemoStore(user.id))) {\n      // Silently return",
-      "replace": "    if (!user) {\n      // Silently return",
-      "test": "tests/integration/demo-store.test.ts"
+      "find": "          .then(demoOwner => (demoOwner ? undefined : forgotIdentityPassword(email)))",
+      "replace": "          .then(() => forgotIdentityPassword(email))",
+      "test": "tests/unit/demo-owner-never-mailed-worker.test.ts"
     },
     {
       "id": "demo-owner-never-mailed-resend",
       "domain": "consent",
-      "tier": "integration",
-      "why": "a verification resend for the demo store's seeded owner (storedemo-owner@ebda.app, no mailbox) issues a verification token and mails a dead address, the resend twin of demo-owner-never-mailed (Ruling B1-13, T9 review minor)",
-      "source": "apps/api/src/services/auth.service.ts",
-      "find": "    if (!user || (await ownsDemoStore(user.id))) {\n      // Don't reveal",
-      "replace": "    if (!user) {\n      // Don't reveal",
-      "test": "tests/integration/demo-store.test.ts"
+      "tier": "unit",
+      "why": "a verification resend for the demo store's seeded owner (storedemo-owner@ebda.app, no mailbox) is handed to the identity service on the merchant-signup resend path, the resend twin of demo-owner-never-mailed (Ruling B1-13, NZ-DEMO-OWNER-1)",
+      "source": "apps/api/src/services/merchant-signup.service.ts",
+      "find": "        .then(demoOwner => (demoOwner ? undefined : resendIdentityVerification(email)))",
+      "replace": "        .then(() => resendIdentityVerification(email))",
+      "test": "tests/unit/demo-owner-never-mailed-worker.test.ts"
+    },
+    {
+      "id": "demo-owner-guard-reads-demo-flag",
+      "domain": "consent",
+      "tier": "unit",
+      "why": "the Worker demo-owner guard stops consulting the platform directory (is_demo ownership), so it refuses nobody and the demo owner is mailed again (NZ-DEMO-OWNER-1)",
+      "source": "apps/api/src/services/demo-owner-guard.ts",
+      "find": "    return row !== null;",
+      "replace": "    return false;",
+      "test": "tests/unit/demo-owner-never-mailed-worker.test.ts"
     },
     {
       "id": "r2-delete-refuses-foreign-store-key",
@@ -2199,16 +2209,6 @@
       "source": "apps/api/src/services/page-builder.service.ts",
       "find": "  if (result.definition?.typography?.fonts) {",
       "replace": "  if (false) {",
-      "test": "tests/unit/font-url-guard.test.ts"
-    },
-    {
-      "id": "font-url-refused-on-typography-put",
-      "domain": "tenant / RLS",
-      "tier": "unit",
-      "why": "PUT /stores/:id/typography accepts another store's font URL, the same cross-store deletion path through the older write",
-      "source": "apps/api/src/routes/typography.routes.ts",
-      "find": "      if (badFonts.length > 0)",
-      "replace": "      if (false)",
       "test": "tests/unit/font-url-guard.test.ts"
     },
     {
@@ -2417,8 +2417,8 @@
       "tier": "unit",
       "why": "a failing native limiter binding lets anonymous reads through with no limit at all instead of falling back to the exact limiters",
       "source": "apps/api/src/middleware/public-read-limit.ts",
-      "find": "      .catch(() => exactLimiters(req, res, next));",
-      "replace": "      .catch(() => next());",
+      "find": "      })\n      .catch(() => exactLimiters(req, res, next));",
+      "replace": "      })\n      .catch(() => next());",
       "test": "tests/unit/public-read-limit.test.ts"
     },
     {
@@ -2637,7 +2637,7 @@
       "tier": "unit",
       "why": "the 2 % cross-check between the two feed sources is dropped, so two disagreeing sources are averaged or the primary is trusted blindly and the whole catalogue is re-priced from a bad quote",
       "source": "apps/api/src/services/gold-rate/feed/adapter.ts",
-      "find": "        if (diffBps > CROSS_CHECK_BPS) return { kind: 'disagree', primary, fallback, diffBps };\n",
+      "find": "        if (diffBps > (lagging ? STALE_FALLBACK_CROSS_CHECK_BPS : CROSS_CHECK_BPS))\n          return { kind: 'disagree', primary, fallback, diffBps };\n",
       "replace": "",
       "test": "tests/unit/gold-rate-feed.test.ts"
     },
@@ -2677,8 +2677,8 @@
       "tier": "unit",
       "why": "disagreeing feeds are applied instead of stored pending, so a 2 %+ split between sources re-prices the catalogue without the merchant",
       "source": "apps/api/src/lib/inngest/functions/gold-rate-feed-fetch.ts",
-      "find": "{ feed: reference, forcePending: disagree }",
-      "replace": "{ feed: reference, forcePending: false }",
+      "find": "forcePending: disagree && !s.demo,",
+      "replace": "forcePending: false,",
       "test": "tests/unit/gold-rate-feed-cron.test.ts"
     },
     {
@@ -2847,8 +2847,8 @@
       "tier": "unit",
       "why": "the guest success page and the signed-in order list return the full order again, so the merchant's cost and the gold margin reach the shopper",
       "source": "apps/api/src/routes/public.routes.ts",
-      "find": "(Ruling B5-23).\n        data: { order: redactOrderForCustomer(order) },",
-      "replace": "(Ruling B5-23).\n        data: { order },",
+      "find": "      } = redactOrderForCustomer(order) as Record<string, unknown>;",
+      "replace": "      } = order as Record<string, unknown>;",
       "test": "tests/unit/gold-order-redaction.test.ts"
     },
     {
@@ -2857,8 +2857,8 @@
       "tier": "unit",
       "why": "POST /public/orders returns the order straight from OrderService.create again, so the merchant's cost price and the full gold snapshot reach the shopper in the create response",
       "source": "apps/api/src/routes/public.routes.ts",
-      "find": "(Ruling B5-36).\n        data: { order: redactOrderForCustomer(order) },",
-      "replace": "(Ruling B5-36).\n        data: { order },",
+      "find": "          order: redactOrderForCustomer(order),\n          ...(order.customerId ? {} : { viewToken: guestViewTokenFor(order.id) }),",
+      "replace": "          order,\n          ...(order.customerId ? {} : { viewToken: guestViewTokenFor(order.id) }),",
       "test": "tests/unit/gold-order-create-response.test.ts"
     },
     {

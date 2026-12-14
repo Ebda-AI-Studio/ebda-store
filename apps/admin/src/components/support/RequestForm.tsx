@@ -4,11 +4,13 @@
  * One small form for every "ask Ebda Store staff" request (SELF-SERVICE A13/A14/A16): a support request, a suspension
  * appeal, a protected-address claim, a higher store limit. Staff decide; this only files the request.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Input, Select, Textarea } from '@ebda/ui';
 import { SUPPORT_TOPICS } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
+import { runIfLeaveConfirmed } from '@/hooks/unsaved-navigation';
 import { apiPost } from '@/lib/api';
 
 type RequestMode = 'support' | 'appeal' | 'slug' | 'cap';
@@ -23,6 +25,8 @@ interface Props {
   topic?: string;
   onDone: () => void;
   onCancel?: () => void;
+  /** Tells a dialog around the form whether THIS form holds typed text, so closing an untouched one never asks. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 export function RequestForm({
@@ -32,6 +36,7 @@ export function RequestForm({
   topic: initialTopic,
   onDone,
   onCancel,
+  onDirtyChange,
 }: Props) {
   const t = useT('components.support');
   const [topic, setTopic] = useState(
@@ -45,6 +50,20 @@ export function RequestForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
+  // A typed message is protected on Back, a link click and closing the tab until it is sent.
+  useInlineFormGuard(!sent, { topic, slug, message, evidenceUrl });
+  // Dirty = what THIS form holds differs from how it opened. The global guard also counts other forms on the page.
+  const openTopic =
+    initialTopic && (SUPPORT_TOPICS as readonly string[]).includes(initialTopic)
+      ? initialTopic
+      : 'other';
+  const dirty =
+    !sent &&
+    (message !== '' || evidenceUrl !== '' || slug !== (initialSlug ?? '') || topic !== openTopic);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -143,7 +162,12 @@ export function RequestForm({
       )}
       <div className="flex justify-end gap-3">
         {onCancel && (
-          <Button variant="outline" type="button" onClick={onCancel} disabled={busy}>
+          <Button
+            variant="outline"
+            type="button"
+            onClick={() => (dirty ? runIfLeaveConfirmed(onCancel) : onCancel())}
+            disabled={busy}
+          >
             {t('cancel')}
           </Button>
         )}

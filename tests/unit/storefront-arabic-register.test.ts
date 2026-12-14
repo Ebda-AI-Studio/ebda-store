@@ -123,6 +123,10 @@ const LEGAL_FILES: Record<string, string> = {
   'apps/web/src/app/terms/TermsClient.tsx': 'terms of service',
   'apps/web/src/components/CookieConsentBanner.tsx': 'cookie consent notice',
   'apps/web/src/components/CookiePreferencesModal.tsx': 'cookie preferences (consent text)',
+  'apps/web/src/app/cookies/page.tsx': 'cookie notice metadata (same register as its body)',
+  'apps/web/src/app/cookies/inventory.ts': 'cookie notice inventory (LEGAL-FINAL-1130)',
+  'apps/web/src/app/cookies/CookiesClient.tsx':
+    'cookie notice (the cookie consent text it explains, LEGAL-FINAL-1130)',
 };
 /** Files whose legal part is fenced by `legal-register:start` / `legal-register:end` comments. */
 const LEGAL_REGION_FILES: Record<string, string> = {
@@ -270,6 +274,7 @@ export function indirectMessageAr(file: string): number[] {
 const MESSAGE_SOURCE_FILES = [
   'apps/api/src/lib/upload-sniff.ts',
   'apps/api/src/lib/variant-required.ts',
+  'apps/api/src/middleware/store-access.ts',
   'apps/api/src/routes/pwa.routes.ts',
   'apps/api/src/routes/product-model.routes.ts',
   'apps/api/src/services/billing/go-live-gate.ts',

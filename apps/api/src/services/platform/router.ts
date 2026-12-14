@@ -10,6 +10,7 @@
  */
 import {
   prisma,
+  ambientScope,
   notifyModelWrite,
   setModelRouter,
   setRoutedModelGuard,
@@ -18,6 +19,7 @@ import {
 } from '@ebda/database';
 import { requirePlatformDb } from '../../lib/platform-db';
 import { cfBindings } from '../../cf/bindings';
+import { postgresRemovedOnThisWorker } from '../../lib/postgres-present';
 import { getAccountState } from '../../lib/identity-client';
 import { D1_FIELDS } from '../../lib/store-columns';
 import {
@@ -54,6 +56,15 @@ const PLATFORM_VAT_KEY = 'ebda.vat';
  */
 export const vatGuard = {
   isSuperAdmin: async (): Promise<boolean> => {
+    // Where Postgres is gone (the deployed Worker) the acting user is the one the request scope carries and the identity service
+    // is the account of record: the same "active super_admin" fact `ebda_is_super_admin()` read, with no relational call. No acting
+    // user (a background write with no request) is not a super_admin, exactly as the SQL definer answers for an unset GUC.
+    if (postgresRemovedOnThisWorker()) {
+      const actor = ambientScope().userId;
+      if (!actor) return false;
+      const a = await getAccountState(actor);
+      return !!a && a.status === 'active' && a.role === 'super_admin';
+    }
     const rows = await prisma.$queryRaw<
       Array<{ ok: boolean }>
     >`SELECT public.ebda_is_super_admin() AS ok`;

@@ -24,6 +24,8 @@ import { emitZoneCss } from '../lib/emit-zone-css';
 import { buildThemeStyleTag } from '../lib/theme-css';
 import { canBuyNow, inStockNow } from '../lib/can-buy-now';
 import { demoHomeDefinition } from '../lib/demo-home';
+import { documentSectionRefs, unhideForFetch } from './builder-fetch-doc';
+import { catalogueCache, withOwnerPreview } from '../lib/owner-preview-fetch';
 
 /**
  * Homepage body — extracted 2026-07-12 (tenant-cacheable routing, Phase 1)
@@ -65,10 +67,11 @@ interface CategoriesApiResult {
  *  first (Lens M streaming fallback — see the HomePageBody() call site). */
 function fetchFeaturedProducts(
   storeHeaders: Record<string, string>,
-  storeId: string
+  storeId: string,
+  builderToken?: string
 ): Promise<ProductsApiResult | null> {
   return fetch(`${API_URL}/public/products?featured=true&limit=8`, {
-    next: { revalidate: 60, tags: [`products:${storeId}`] },
+    ...catalogueCache(60, [`products:${storeId}`], builderToken),
     headers: storeHeaders,
   })
     .then(r => (r.ok ? r.json() : null))
@@ -77,59 +80,15 @@ function fetchFeaturedProducts(
 
 function fetchHomeCategories(
   storeHeaders: Record<string, string>,
-  storeId: string
+  storeId: string,
+  builderToken?: string
 ): Promise<CategoriesApiResult | null> {
   return fetch(`${API_URL}/public/categories`, {
-    next: { revalidate: 60, tags: [`categories:${storeId}`] },
+    ...catalogueCache(60, [`categories:${storeId}`], builderToken),
     headers: storeHeaders,
   })
     .then(r => (r.ok ? r.json() : null))
     .catch(() => null);
-}
-
-/** Refs of the document-only product sections (category slug → fetch cap, product ids),
- *  including every shop-the-look `look` block's pieces (loaded into `extraProducts`). */
-function documentSectionRefs(def: PageDefinition | undefined): {
-  categories: Array<[string, number]>;
-  productIds: string[];
-  newest: number;
-  bestSellers: number;
-  /** A document section reads the `on_sale` source (Phase B2): load the deals row. */
-  onSale: boolean;
-} {
-  const categories: Array<[string, number]> = [];
-  const productIds: string[] = [];
-  let newest = 0;
-  let bestSellers = 0;
-  let onSale = false;
-  for (const n of def?.sections ?? []) {
-    if (n.hidden === true) continue;
-    // Shop-the-look pieces and routine-step products (Phase B3) are product refs held in blocks.
-    if (n.type === 'shop-the-look' || n.type === 'steps') {
-      for (const b of n.blocks ?? []) {
-        const ids = (b.settings as { productIds?: unknown }).productIds;
-        if (b.hidden !== true && Array.isArray(ids))
-          for (const id of ids) if (typeof id === 'string') productIds.push(id);
-      }
-      continue;
-    }
-    if (n.type !== 'featured-collection' && n.type !== 'product-spotlight') continue;
-    const s = n.settings as {
-      productSource?: string;
-      categorySlug?: unknown;
-      manualProductIds?: unknown;
-    };
-    if (s.productSource === 'category' && typeof s.categorySlug === 'string' && s.categorySlug)
-      categories.push([s.categorySlug, 24]);
-    if (s.productSource === 'manual' && Array.isArray(s.manualProductIds))
-      for (const id of s.manualProductIds) if (typeof id === 'string') productIds.push(id);
-    const limit = Math.min(24, Number((n.settings as { limit?: unknown }).limit) || 8);
-    // newest is also every section's empty-match fallback, so it is always loaded.
-    newest = Math.max(newest, limit);
-    if (s.productSource === 'best_seller') bestSellers = Math.max(bestSellers, limit);
-    if (s.productSource === 'on_sale') onSale = true;
-  }
-  return { categories, productIds, newest, bestSellers, onSale };
 }
 
 async function fetchHomepageData(
@@ -157,7 +116,9 @@ async function fetchHomepageData(
     newest: 0,
     bestSellers: 0,
     onSale: false,
-  }
+  },
+  /** Editor canvas token: a closed shop's catalogue for its owner, never data-cached (owner-preview-fetch.ts). */
+  builderToken?: string
 ): Promise<{
   featuredProducts: Product[];
   newArrivals: Product[];
@@ -177,11 +138,14 @@ async function fetchHomepageData(
   /** The skin-type / concern chips, fetched only when the category row is tag-sourced. */
   tags?: PublicTag[];
 }> {
-  const storeHeaders: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'X-Store-ID': store.id,
-    ...(store.domain ? { 'x-store-domain': store.domain } : {}),
-  };
+  const storeHeaders: Record<string, string> = withOwnerPreview(
+    {
+      'Content-Type': 'application/json',
+      'X-Store-ID': store.id,
+      ...(store.domain ? { 'x-store-domain': store.domain } : {}),
+    },
+    builderToken
+  );
 
   if (!store.id || store.id === 'demo') {
     return {
@@ -257,11 +221,11 @@ async function fetchHomepageData(
     onSaleResult,
     tagsResult,
   ] = await Promise.all([
-    prefetched?.featured ?? fetchFeaturedProducts(storeHeaders, store.id),
-    prefetched?.categories ?? fetchHomeCategories(storeHeaders, store.id),
+    prefetched?.featured ?? fetchFeaturedProducts(storeHeaders, store.id, builderToken),
+    prefetched?.categories ?? fetchHomeCategories(storeHeaders, store.id, builderToken),
     newArrivalsLimit > 0
       ? fetch(`${API_URL}/public/products?sort=newest&limit=${newArrivalsLimit}`, {
-          next: { revalidate: 60, tags: [`products:${store.id}`] },
+          ...catalogueCache(60, [`products:${store.id}`], builderToken),
           headers: storeHeaders,
         })
           .then(r => (r.ok ? r.json() : null))
@@ -269,7 +233,7 @@ async function fetchHomepageData(
       : Promise.resolve(null),
     bestSellersLimit > 0
       ? fetch(`${API_URL}/public/products?sort=best_seller&limit=${bestSellersLimit}`, {
-          next: { revalidate: 60, tags: [`products:${store.id}`] },
+          ...catalogueCache(60, [`products:${store.id}`], builderToken),
           headers: storeHeaders,
         })
           .then(r => (r.ok ? r.json() : null))
@@ -286,7 +250,7 @@ async function fetchHomepageData(
       categoryFetches.map(([slug, fetchLimit]) =>
         fetch(
           `${API_URL}/public/products?category=${encodeURIComponent(slug)}&limit=${fetchLimit}`,
-          { next: { revalidate: 60, tags: [`products:${store.id}`] }, headers: storeHeaders }
+          { ...catalogueCache(60, [`products:${store.id}`], builderToken), headers: storeHeaders }
         )
           .then(r => (r.ok ? r.json() : null))
           .catch(() => null)
@@ -299,7 +263,7 @@ async function fetchHomepageData(
         fetch(
           `${API_URL}/public/products?ids=${encodeURIComponent(chunk.join(','))}&limit=${MANUAL_IDS_PER_FETCH}`,
           {
-            next: { revalidate: 60, tags: [`products:${store.id}`] },
+            ...catalogueCache(60, [`products:${store.id}`], builderToken),
             headers: storeHeaders,
           }
         )
@@ -309,7 +273,7 @@ async function fetchHomepageData(
     ),
     wantsOnSale
       ? fetch(`${API_URL}/public/products?sort=on_sale&limit=12`, {
-          next: { revalidate: 60, tags: [`products:${store.id}`] },
+          ...catalogueCache(60, [`products:${store.id}`], builderToken),
           headers: storeHeaders,
         })
           .then(r => (r.ok ? r.json() : null))
@@ -319,7 +283,7 @@ async function fetchHomepageData(
     // tags. CACHE CLASS: BOUNDED-stale, the same `products:<storeId>` storefront tag as every list.
     layout.categories.enabled && layout.categories.source === 'tags'
       ? fetch(`${API_URL}/public/tags`, {
-          next: { revalidate: 60, tags: [`products:${store.id}`] },
+          ...catalogueCache(60, [`products:${store.id}`], builderToken),
           headers: storeHeaders,
         })
           .then(r => (r.ok ? r.json() : null))
@@ -333,7 +297,7 @@ async function fetchHomepageData(
   // genuinely depends on the featured-fetch outcome, so it stays sequential.
   if (featuredProducts.length === 0) {
     const fallbackResult = await fetch(`${API_URL}/public/products?limit=8`, {
-      next: { revalidate: 60, tags: [`products:${store.id}`] },
+      ...catalogueCache(60, [`products:${store.id}`], builderToken),
       headers: storeHeaders,
     })
       .then(r => (r.ok ? r.json() : null))
@@ -477,13 +441,16 @@ export async function HomePageBody({
   // HomePageContent client component, whose section dividers/ordering
   // read sibling sections' bgColor — too invasive for this pass; this is
   // the safer parallelization-only fallback).
-  const storeHeaders: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'X-Store-ID': store.id,
-    ...(store.domain ? { 'x-store-domain': store.domain } : {}),
-  };
-  const featuredPromise = fetchFeaturedProducts(storeHeaders, store.id);
-  const categoriesPromise = fetchHomeCategories(storeHeaders, store.id);
+  const storeHeaders: Record<string, string> = withOwnerPreview(
+    {
+      'Content-Type': 'application/json',
+      'X-Store-ID': store.id,
+      ...(store.domain ? { 'x-store-domain': store.domain } : {}),
+    },
+    builderToken
+  );
+  const featuredPromise = fetchFeaturedProducts(storeHeaders, store.id, builderToken);
+  const categoriesPromise = fetchHomeCategories(storeHeaders, store.id, builderToken);
 
   const [draftBundle, builderDefinition] = await Promise.all([
     fetchLayoutSettings(store.id, draftToken),
@@ -498,6 +465,10 @@ export async function HomePageBody({
   // Builder canvas: the DRAFT drives everything the page fetches and the
   // chrome reads (a draft carousel must load its own products), projected
   // onto the legacy shape the fetchers understand. The demo mix is projected the same way.
+  // Data is fetched for the document with every hide flag cleared: the canvas can un-hide any
+  // section after load (live, over postMessage), and a section nobody fetched for would reappear
+  // empty. `fetchLayout` is that fetch projection only; chrome and render read the real `layout`.
+  const fetchDefinition = builderDefinition ? unhideForFetch(builderDefinition) : undefined;
   const layout = builderDefinition
     ? definitionToLayout(builderDefinition)
     : demoMixed && homeDefinition
@@ -522,12 +493,13 @@ export async function HomePageBody({
     tags,
   } = await fetchHomepageData(
     store,
-    layout,
+    fetchDefinition ? definitionToLayout(fetchDefinition) : layout,
     {
       featured: featuredPromise,
       categories: categoriesPromise,
     },
-    documentSectionRefs(builderDefinition ?? homeDefinition)
+    documentSectionRefs(fetchDefinition ?? homeDefinition),
+    builderToken
   );
 
   const siteUrl = storeAbsoluteUrl(store, '');

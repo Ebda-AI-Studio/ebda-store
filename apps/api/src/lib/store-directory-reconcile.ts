@@ -22,6 +22,7 @@
  * that cannot be read is alert-only. The report says `postgresSkipped`. Cost if wrong: a Postgres outage silences the Postgres
  * drift repair for that tick (it runs again the next hour).
  */
+import { tombstoneStoreDirectoryRow } from './store-directory-tombstone';
 import { storeDirectory, withStore } from '@ebda/database';
 import { hasStoresOnBackend } from './store-backend';
 import logger from './logger';
@@ -66,21 +67,41 @@ class NoPostgresStores extends Error {}
 
 async function closeDoRow(
   d1: D1Like,
-  id: string,
+  row: D1Row,
   pgStatus: string,
-  d1Status: string,
   pgDeleted: boolean,
-  d1Deleted: boolean
+  report: ReconcileReport
 ): Promise<void> {
   // never loosen: a deleted Postgres row can still say `active`, which must not overwrite a suspended D1 status (NZ-D21)
-  const status = (RANK[pgStatus] ?? 99) >= (RANK[d1Status] ?? 99) ? pgStatus : d1Status;
-  const deletedAt = pgDeleted && !d1Deleted ? Date.now() : null;
+  const status = (RANK[pgStatus] ?? 99) >= (RANK[row.status] ?? 99) ? pgStatus : row.status;
+  const deletedAt = pgDeleted && !row.deleted ? Date.now() : null;
   await d1
     .prepare(
       `UPDATE "stores" SET "status" = ?, "deleted_at" = COALESCE("deleted_at", ?) WHERE "id" = ? AND "storage_backend" = 'do'`
     )
-    .bind(status, deletedAt, id)
+    .bind(status, deletedAt, row.id)
     .run();
+  await purgeRepaired(row, report);
+}
+
+/**
+ * A repaired shop must stop being served from its old state at once (Ruling RESOLVE-SWR-2): the repairs write D1 directly, so
+ * they clear the read caches themselves, by the address the row HAD (a deleted store can no longer be looked up by id).
+ * Retried once; the next tick sees no drift any more, so a failure goes into this tick's P1 alert and never stops it.
+ */
+async function purgeRepaired(row: D1Row, report: ReconcileReport): Promise<void> {
+  const bust = async () => {
+    const { bustStoreCaches } = await import('../services/store.service.js');
+    await bustStoreCaches(row.id, row.slug, row.domain);
+  };
+  await bust()
+    .catch(bust)
+    .catch(err =>
+      report.alertOnly.push({
+        id: row.id,
+        why: `repaired, but its cached pages could not be purged (2 tries): ${(err as Error).message}`,
+      })
+    );
 }
 
 export interface ReconcileReport {
@@ -263,7 +284,7 @@ async function reconcileDoSide(
     }
     if (rec.status !== row.status) {
       if (restrictiveness(rec.status, false) > restrictiveness(row.status, false)) {
-        await closeDoRow(d1, row.id, rec.status, row.status, false, false);
+        await closeDoRow(d1, row, rec.status, false, report);
         report.corrected.push({ id: row.id, why: `D1 closed to match the DO (${rec.status})` });
       } else {
         report.keptRestrictive.push({
@@ -378,7 +399,7 @@ export async function reconcileStoreDirectory(
     if (row?.backend === 'do') {
       // D1 + the DO own it (plan N-22): never overwritten from Postgres, but a stricter Postgres state is applied (NZ-D14).
       if (restrictiveness(s.status, pgDeleted) > restrictiveness(row.status, !!row.deleted)) {
-        await closeDoRow(d1, s.id, s.status, row.status, pgDeleted, !!row.deleted);
+        await closeDoRow(d1, row, s.status, pgDeleted, report);
         report.corrected.push({
           id: s.id,
           why: `do store closed to match Postgres (${pgDeleted ? 'deleted' : s.status})`,
@@ -411,21 +432,23 @@ export async function reconcileStoreDirectory(
       continue;
     }
     await sync(s.id);
+    await purgeRepaired(row, report);
     report.corrected.push({
       id: s.id,
       why: `differed (status ${row.status} -> ${s.status}, deleted ${!!row.deleted} -> ${pgDeleted}${domainDrift ? ', domain values' : ''})`,
     });
   }
-  for (const [id] of d1ById) {
+  for (const [id, row] of d1ById) {
     if (pgIds.has(id)) continue;
-    if (d1ById.get(id)?.backend === 'do') {
+    if (row.backend === 'do') {
       report.alertOnly.push({
         id,
         why: 'do store unknown to Postgres (never deleted by the reconciler)',
       });
       continue;
     }
-    await d1.prepare('DELETE FROM "stores" WHERE "id" = ?').bind(id).run();
+    await tombstoneStoreDirectoryRow(d1, id); // never DELETE: Ebda's billing rows cascade from the stores row
+    await purgeRepaired(row, report);
     report.corrected.push({ id, why: 'in D1, gone from Postgres' });
   }
 

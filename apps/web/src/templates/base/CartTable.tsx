@@ -1,6 +1,7 @@
 'use client';
 
 import { VariantText } from '@ebda/ui';
+import { localizeVariantTitle } from '@ebda/shared';
 import Image from 'next/image';
 import Link from '../../components/StoreLink';
 import type { CartTableProps } from '../types';
@@ -53,7 +54,7 @@ export default function MinimalCartTable({
                 />
               ) : null}
             </Link>
-            <div className="flex flex-1 flex-col justify-between">
+            <div className="flex min-w-0 flex-1 flex-col justify-between">
               <div>
                 <Link
                   href={`${urlPrefix}/products/${item.slug}`}
@@ -66,9 +67,7 @@ export default function MinimalCartTable({
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     <VariantText
                       title={
-                        (isRtl && item.variantTitleAr
-                          ? item.variantTitleAr
-                          : item.variantTitle || item.variantTitleAr) ?? ''
+                        localizeVariantTitle(item.variantTitle, item.variantTitleAr, isRtl) ?? ''
                       }
                     />
                   </p>
@@ -85,7 +84,8 @@ export default function MinimalCartTable({
                   </p>
                 )}
               </div>
-              <div className="flex items-center justify-between text-sm">
+              {/* A price that has no room beside "Remove" goes under it, at the end: never against it, never past the edge. */}
+              <div className="flex flex-wrap items-center justify-between gap-x-4 text-sm">
                 <div className="flex items-center gap-3 text-muted-foreground">
                   <button
                     type="button"
@@ -123,7 +123,10 @@ export default function MinimalCartTable({
                     {isRtl ? 'إزالة' : 'Remove'}
                   </button>
                 </div>
-                <p className="text-sm text-foreground tabular-nums" style={typography?.price}>
+                <p
+                  className="ms-auto text-sm text-foreground tabular-nums"
+                  style={typography?.price}
+                >
                   {item.unavailable ? (
                     <s>{format(item.price * item.quantity)}</s>
                   ) : (

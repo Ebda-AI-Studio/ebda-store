@@ -64,7 +64,7 @@ beforeAll(() => {
       'writeSiteCss('
     );
   for (const lang of ['ar', 'en'] as const) {
-    const marketing = renderToStaticMarkup(<Header locale={lang} page="" />);
+    const marketing = renderToStaticMarkup(<Header locale={lang} page="about" />);
     const status = renderStatusPage(snap, lang, 'https://status.ebda.app');
     for (const app of ['docs', 'help'] as const) {
       const html = shellPage(app, lang);

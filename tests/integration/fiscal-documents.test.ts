@@ -23,6 +23,7 @@ import { OrderService } from '@api/services/order.service';
 import { CartService } from '@api/services/cart.service';
 import { StoreService } from '@api/services/store.service';
 import { FiscalDocumentService } from '@api/services/fiscal-document.service';
+import { bulkCollectCodPostgres } from '@api/services/cod-collection.service';
 import { shippingCarrierService } from '@api/services/shipping-carrier.service';
 import { handleOrderRefunded } from '@api/lib/inngest/functions/order-refunded';
 import { cartSessionId, hasDb } from '../helpers/bundle-fixtures';
@@ -179,12 +180,36 @@ describe.skipIf(!hasDb)('fiscal documents — integration', () => {
     expect(payload.lines.map(l => l.kind)).toEqual(['item', 'cod_fee']);
   });
 
-  it('a non-VAT store issues a plain receipt with its own series and no buyer data', async () => {
+  it('a non-VAT COD order gets NO receipt at placement (COD-RECEIPT-NUMBER-AT-PAYMENT-1); the RCT serial comes with the cash', async () => {
+    const before = await prisma.fiscalDocumentCounter.findUnique({
+      where: { storeId_docType: { storeId: plainStore.storeId, docType: 'receipt' } },
+    });
     const order = await checkout(plainStore);
     expect(order.codFee).toBe(1_000);
     expect(order.tax).toBe(0);
-    const [doc] = await docsOf(plainStore.storeId, order.id);
-    expect(doc).toMatchObject({ docType: 'receipt', number: 'RCT-000001', vatAmount: 0 });
+    expect(await docsOf(plainStore.storeId, order.id)).toHaveLength(0);
+    const after = await prisma.fiscalDocumentCounter.findUnique({
+      where: { storeId_docType: { storeId: plainStore.storeId, docType: 'receipt' } },
+    });
+    expect(after?.lastSerial ?? 0).toBe(before?.lastSerial ?? 0); // no serial reserved (gap-free)
+    // collected: the settle path allocates the next gapless serial, once
+    await prisma.order.update({ where: { id: order.id }, data: { paymentStatus: 'paid' } });
+    const settle = () =>
+      runInTenantContext(plainStore.storeId, () =>
+        prisma.$transaction(tx =>
+          FiscalDocumentService.issueSaleDocument(tx, plainStore.storeId, order.id, { cod: true })
+        )
+      );
+    await settle();
+    await settle(); // replay
+    const [doc, ...rest] = await docsOf(plainStore.storeId, order.id);
+    expect(rest).toHaveLength(0);
+    expect(doc).toMatchObject({
+      docType: 'receipt',
+      vatAmount: 0,
+      serial: (before?.lastSerial ?? 0) + 1,
+    });
+    expect(doc.number).toMatch(/^RCT-\d{6}$/);
     expect((doc.payload as { buyer: { name: string } }).buyer.name).toBe('');
   });
 
@@ -303,18 +328,25 @@ describe.skipIf(!hasDb)('fiscal documents — integration', () => {
   });
 
   it('an unpaid cancel keeps the number and marks the document cancelled (no credit note)', async () => {
-    const order = await checkout(plainStore);
+    const order = await checkout(vatStore);
     await prisma.order.update({ where: { id: order.id }, data: { status: 'cancelled' } });
-    await handleOrderRefunded(order.id, plainStore.storeId, true, false, stepStub, undefined, true);
-    const docs = await docsOf(plainStore.storeId, order.id);
+    await handleOrderRefunded(order.id, vatStore.storeId, true, false, stepStub, undefined, true);
+    const docs = await docsOf(vatStore.storeId, order.id);
     expect(docs).toHaveLength(1);
-    expect(docs[0]).toMatchObject({ docType: 'receipt', status: 'cancelled' });
+    expect(docs[0]).toMatchObject({ docType: 'tax_invoice', status: 'cancelled' });
     expect(docs[0].cancelledAt).not.toBeNull();
   });
 
-  it('issued documents are immutable: no edit, no delete', async () => {
+  it('an unpaid COD cancel of a non-VAT order never had a receipt number to cancel', async () => {
     const order = await checkout(plainStore);
-    const [doc] = await docsOf(plainStore.storeId, order.id);
+    await prisma.order.update({ where: { id: order.id }, data: { status: 'cancelled' } });
+    await handleOrderRefunded(order.id, plainStore.storeId, true, false, stepStub, undefined, true);
+    expect(await docsOf(plainStore.storeId, order.id)).toHaveLength(0);
+  });
+
+  it('issued documents are immutable: no edit, no delete', async () => {
+    const order = await checkout(vatStore);
+    const [doc] = await docsOf(vatStore.storeId, order.id);
     await expect(
       prisma.fiscalDocument.update({ where: { id: doc.id }, data: { totalAmount: 1 } })
     ).rejects.toThrow(/immutable/);
@@ -361,6 +393,10 @@ describe.skipIf(!hasDb)('fiscal documents — integration', () => {
     expect(
       await prisma.orderEvent.count({ where: { orderId: delivered.id, toStatus: 'delivered' } })
     ).toBe(1);
+    // delivered = cash collected: the receipt number is allocated now, not at placement
+    const deliveredDocs = await docsOf(plainStore.storeId, delivered.id);
+    expect(deliveredDocs).toHaveLength(1);
+    expect(deliveredDocs[0].number).toMatch(/^RCT-\d{6}$/);
 
     const returned = await checkout(plainStore);
     await prisma.payment.create({
@@ -395,6 +431,7 @@ describe.skipIf(!hasDb)('fiscal documents — integration', () => {
     expect(afterReturn.status).toBe('cancelled');
     expect(afterReturn.paymentStatus).toBe('unpaid');
     expect(afterReturn.payments[0].status).toBe('cancelled');
+    expect(await docsOf(plainStore.storeId, returned.id)).toHaveLength(0); // never paid: never numbered
   });
 
   it('store deletion is refused while money is in flight', async () => {
@@ -426,6 +463,11 @@ describe.skipIf(!hasDb)('fiscal documents — integration', () => {
       where: { id: issued.id },
       data: { status: 'delivered', paymentStatus: 'paid' },
     });
+    await runInTenantContext(s.storeId, () =>
+      prisma.$transaction(tx =>
+        FiscalDocumentService.issueSaleDocument(tx, s.storeId, issued.id, { cod: true })
+      )
+    );
     // A legacy order from before numbering (no document).
     const legacy = await prisma.order.create({
       data: {
@@ -499,5 +541,166 @@ describe.skipIf(!hasDb)('fiscal documents — integration', () => {
     expect(byType('order_record')[0].retainUntil.getUTCFullYear()).toBe(
       legacy.createdAt.getUTCFullYear() + 7
     );
+  });
+});
+
+// COD-RECEIPT-ATOMIC-1: on a Postgres store the cash flip and the receipt are ONE transaction (the request's), a receipt
+// problem in a bulk never loses the cash, and a re-run completes it. Real Postgres, real transaction boundary.
+describe.skipIf(!hasDb)('COD receipt at collection is atomic with the cash — integration', () => {
+  let s: Awaited<ReturnType<typeof mkStore>>;
+  let ownerId: string;
+
+  beforeAll(async () => {
+    s = await mkStore({ vat: false, cod: { fixedFee: 1_000, percentBps: 0 } });
+    ownerId = (await prisma.store.findUniqueOrThrow({ where: { id: s.storeId } })).ownerId;
+  });
+
+  /** An unpaid COD order with its cod_pending payment row, as placement + the payment step leave it. */
+  async function codOrder() {
+    const o = await checkout(s);
+    await prisma.payment.create({
+      data: {
+        orderId: o.id,
+        provider: 'cod',
+        method: 'cod',
+        status: 'cod_pending',
+        amount: o.total,
+        currency: 'EGP',
+      },
+    });
+    return o;
+  }
+  const state = (orderId: string) =>
+    prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+      select: { status: true, paymentStatus: true, payments: { select: { status: true } } },
+    });
+  const counter = async () =>
+    (
+      await prisma.fiscalDocumentCounter.findUnique({
+        where: { storeId_docType: { storeId: s.storeId, docType: 'receipt' } },
+      })
+    )?.lastSerial ?? 0;
+
+  it('mark paid: the flip and the receipt commit together; a request that fails afterwards rolls BOTH back (no orphan serial)', async () => {
+    const o = await codOrder();
+    const before = await counter();
+    await expect(
+      runInTenantContext(s.storeId, async () => {
+        await OrderService.markCodPaid(s.storeId, o.id, ownerId);
+        throw new Error('the request fails after mark-paid');
+      })
+    ).rejects.toThrow('the request fails');
+    expect(await state(o.id)).toMatchObject({ paymentStatus: 'unpaid' });
+    expect((await state(o.id)).payments[0].status).toBe('cod_pending');
+    expect(await docsOf(s.storeId, o.id)).toHaveLength(0);
+    expect(await counter()).toBe(before);
+    // the request that succeeds: paid + one receipt, one serial
+    await runInTenantContext(s.storeId, () => OrderService.markCodPaid(s.storeId, o.id, ownerId));
+    expect(await state(o.id)).toMatchObject({ paymentStatus: 'paid' });
+    const docs = await docsOf(s.storeId, o.id);
+    expect(docs).toHaveLength(1);
+    expect(docs[0].serial).toBe(before + 1);
+  });
+
+  it('double submit at once: one payment flip, one receipt, no second serial', async () => {
+    const o = await codOrder();
+    const before = await counter();
+    const results = await Promise.allSettled([
+      runInTenantContext(s.storeId, () => OrderService.markCodPaid(s.storeId, o.id, ownerId)),
+      runInTenantContext(s.storeId, () => OrderService.markCodPaid(s.storeId, o.id, ownerId)),
+    ]);
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+    expect(await docsOf(s.storeId, o.id)).toHaveLength(1);
+    expect(await counter()).toBe(before + 1);
+    expect((await state(o.id)).payments.map(p => p.status)).toEqual(['completed']);
+  });
+
+  it('delivered inside a request: status, cash and receipt together; a later failure rolls all three back', async () => {
+    const o = await codOrder();
+    await prisma.order.update({ where: { id: o.id }, data: { status: 'shipped' } });
+    const before = await counter();
+    await expect(
+      runInTenantContext(s.storeId, async () => {
+        await OrderService.updateStatus(s.storeId, o.id, 'delivered');
+        throw new Error('the request fails after delivery');
+      })
+    ).rejects.toThrow('the request fails');
+    expect(await state(o.id)).toMatchObject({ status: 'shipped', paymentStatus: 'unpaid' });
+    expect(await docsOf(s.storeId, o.id)).toHaveLength(0);
+    expect(await counter()).toBe(before);
+    await runInTenantContext(s.storeId, () =>
+      OrderService.updateStatus(s.storeId, o.id, 'delivered')
+    );
+    expect(await state(o.id)).toMatchObject({ status: 'delivered', paymentStatus: 'paid' });
+    expect(await docsOf(s.storeId, o.id)).toHaveLength(1);
+  });
+
+  it('bulk with one failing order: the others are receipted, the failing one is recorded paid + pending, a re-run completes it once', async () => {
+    const a = await codOrder();
+    const bad = await codOrder();
+    const c = await codOrder();
+    // the order's total drifts from its lines (the failure a receipt cannot absorb)
+    await prisma.order.update({ where: { id: bad.id }, data: { total: { increment: 1 } } });
+    const rows = (ids: string[]) =>
+      prisma.order.findMany({
+        where: { id: { in: ids } },
+        include: { payments: { where: { provider: 'cod' } } },
+        orderBy: { createdAt: 'asc' },
+      });
+    const before = await counter();
+    const first = await runInTenantContext(s.storeId, async () =>
+      bulkCollectCodPostgres(s.storeId, await rows([a.id, bad.id, c.id]))
+    );
+    expect(first.flipped).toHaveLength(3); // the cash is recorded for all three
+    expect(first.receipts.map(r => r.status)).toEqual(['issued', 'pending', 'issued']);
+    expect((await state(bad.id)).paymentStatus).toBe('paid');
+    expect(await docsOf(s.storeId, bad.id)).toHaveLength(0);
+    expect((await docsOf(s.storeId, a.id))[0].serial).toBe(before + 1);
+    expect((await docsOf(s.storeId, c.id))[0].serial).toBe(before + 2); // gapless: the failure burnt no serial
+    // fixed; the admin submits the same bulk again: nothing is flipped twice, only the missing receipt is issued
+    await prisma.order.update({ where: { id: bad.id }, data: { total: { decrement: 1 } } });
+    const again = await runInTenantContext(s.storeId, async () =>
+      bulkCollectCodPostgres(s.storeId, await rows([a.id, bad.id, c.id]))
+    );
+    expect(again.flipped).toHaveLength(0);
+    expect(again.receipts.map(r => [r.orderId, r.status])).toEqual([[bad.id, 'issued']]);
+    const third = await runInTenantContext(s.storeId, async () =>
+      bulkCollectCodPostgres(s.storeId, await rows([a.id, bad.id, c.id]))
+    );
+    expect(third.receipts).toHaveLength(0);
+    expect((await docsOf(s.storeId, bad.id))[0].serial).toBe(before + 3);
+    expect(await counter()).toBe(before + 3);
+  });
+
+  it('bulk mark-paid records the cash of an order whose payment link attempt failed (failed + cod_pending) and numbers it', async () => {
+    const o = await codOrder();
+    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'failed' } });
+    const rows = await prisma.order.findMany({
+      where: { id: o.id },
+      include: { payments: { where: { provider: 'cod' } } },
+    });
+    const out = await runInTenantContext(s.storeId, () => bulkCollectCodPostgres(s.storeId, rows));
+    expect(out.flipped).toHaveLength(1);
+    expect(out.receipts.map(r => r.status)).toEqual(['issued']);
+    expect((await state(o.id)).paymentStatus).toBe('paid');
+  });
+
+  it('bulk mark-paid never turns a refunded or disputed order back into paid, and numbers nothing for it', async () => {
+    const o = await codOrder();
+    await prisma.order.update({
+      where: { id: o.id },
+      data: { paymentStatus: 'disputed' },
+    });
+    const rows = await prisma.order.findMany({
+      where: { id: o.id },
+      include: { payments: { where: { provider: 'cod' } } },
+    });
+    const before = await counter();
+    const out = await runInTenantContext(s.storeId, () => bulkCollectCodPostgres(s.storeId, rows));
+    expect(out.flipped).toHaveLength(0);
+    expect(out.receipts).toHaveLength(0);
+    expect((await state(o.id)).paymentStatus).toBe('disputed');
+    expect(await counter()).toBe(before);
   });
 });

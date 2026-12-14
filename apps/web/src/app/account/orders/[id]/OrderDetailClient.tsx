@@ -12,6 +12,8 @@ import { useParams } from 'next/navigation';
 import { api, API_URL } from '@/lib/api';
 import { useStore, useStoreUrl } from '../../../../contexts/StoreContext';
 import { useLanguage } from '../../../../contexts/LanguageContext';
+import { AccountLoadError, loadFailure, type LoadFailure } from '../../AccountLoadError';
+import { saveErrorText } from '../../save-error';
 import {
   formatDate as formatStoreDate,
   formatDateTime as formatStoreDateTime,
@@ -26,7 +28,6 @@ import {
 } from '@ebda/shared';
 import {
   orderStatusLabel,
-  orderPaymentStatusLabel,
   paymentStatusLabel,
   paymentProviderLabel,
   paymentMethodLabel,
@@ -35,6 +36,7 @@ import { WaMeOrderQuestionButton } from '../../../../templates/shared/WaMeButton
 import { CartLineNote } from '../../../../components/commerce/CartLineNote';
 import { goldSnapshotLine } from '@/lib/gold-display';
 import { ReorderOrderButton } from '../../../../components/commerce/ReorderOrderButton';
+import { OrderRefundLine, shopperPaymentLabel } from './OrderRefund';
 
 interface OrderDetail {
   id: string;
@@ -65,6 +67,8 @@ interface OrderDetail {
   loyaltyPointsRedeemed?: number | null;
   /** Part of `total` paid from the customer wallet (D1), in piastres. */
   walletAmount?: number;
+  /** Piastres that went back to the shopper, over every channel, computed by the API. */
+  refundedTotal?: number | null;
   notes?: string;
   customerNotes?: string;
   /** Carrier tracking number, populated when the order is shipped */
@@ -132,6 +136,7 @@ interface OrderDetail {
     method?: string;
     status: string;
     amount: number;
+    refundedAmount?: number | null;
     transactionId?: string;
     invoiceId?: string;
     paidAt?: string;
@@ -178,9 +183,12 @@ export default function OrderDetailClient() {
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoadFailure | null>(null);
   // Controls visibility of the tracking number modal (shown when trackingUrl is absent)
   const [showTrackingModal, setShowTrackingModal] = useState(false);
+  // Shopper cancel (Ruling T01-CANCEL-1)
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   // Order timeline (collapsible, lazy-loaded)
   const [timelineExpanded, setTimelineExpanded] = useState(false);
@@ -212,18 +220,40 @@ export default function OrderDetailClient() {
       if (result.success && result.data) {
         setOrder(result.data.order as unknown as OrderDetail);
       } else if (result.error) {
-        setError(result.error.message || t('Failed to load order', 'فشل تحميل الطلب'));
+        // This route also serves guests: FORBIDDEN is an ended sign-in or an order of another account. One text is true for both.
+        setError(result.error.code === 'FORBIDDEN' ? 'not-yours' : loadFailure(result.error.code));
       }
     } catch (err) {
       console.error('Failed to fetch order:', err);
-      setError(
+      setError('offline');
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  async function cancelThisOrder() {
+    if (cancelling || !order) return;
+    if (
+      !window.confirm(
+        t('Cancel this order? This cannot be undone.', 'تلغي الطلب ده؟ مفيش رجوع بعد كده.')
+      )
+    )
+      return;
+    setCancelError(null);
+    setCancelling(true);
+    try {
+      const result = await api.cancelOrder(order.storeId, orderId);
+      if (result.success) await fetchOrder();
+      else setCancelError(saveErrorText(result.error?.code, t));
+    } catch {
+      setCancelError(
         t(
-          'Unable to load order details. Please check your connection.',
-          'معرفناش نحمّل تفاصيل الطلب. اتأكد من اتصالك بالإنترنت.'
+          'Could not cancel the order. Check your connection and try again.',
+          'معرفناش نلغي الطلب. اتأكد من اتصالك وجرّب تاني.'
         )
       );
     } finally {
-      setIsLoading(false);
+      setCancelling(false);
     }
   }
 
@@ -345,30 +375,7 @@ export default function OrderDetailClient() {
             </h1>
           </div>
         </div>
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4">
-          <div className="flex items-center gap-3">
-            <svg
-              className="h-5 w-5 text-destructive-ink flex-shrink-0"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-              />
-            </svg>
-            <p className="text-destructive-ink flex-1">{error}</p>
-            <button
-              onClick={() => fetchOrder()}
-              className="px-3 py-1 text-sm bg-destructive/20 text-destructive-ink rounded hover:bg-destructive/30 transition-colors"
-            >
-              {t('Retry', 'إعادة المحاولة')}
-            </button>
-          </div>
-        </div>
+        <AccountLoadError failure={error} onRetry={() => fetchOrder()} />
       </div>
     );
   }
@@ -422,13 +429,32 @@ export default function OrderDetailClient() {
           <span
             className={`inline-flex rounded-full px-3 py-1 text-sm font-medium ${paymentStatusColors[order.paymentStatus] || 'bg-muted text-foreground'}`}
           >
-            {orderPaymentStatusLabel(order.paymentStatus, language)}
+            {shopperPaymentLabel(order, language === 'ar' ? 'ar' : 'en')}
           </span>
         </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
         <WaMeOrderQuestionButton orderNumber={order.orderNumber} className="self-start" />
+        {/* Ruling T01-CANCEL-1: only a pending, unpaid, cash-on-delivery order; the API enforces the same rule. */}
+        {order.status === 'pending' &&
+          order.paymentStatus !== 'paid' &&
+          order.payments.length > 0 &&
+          order.payments.every(p => p.provider === 'cod') && (
+            <button
+              type="button"
+              onClick={cancelThisOrder}
+              disabled={cancelling}
+              className="self-start rounded-lg border px-4 py-2 text-sm font-medium text-destructive-ink hover:bg-muted disabled:opacity-60"
+            >
+              {cancelling ? t('Cancelling…', 'بنلغي…') : t('Cancel order', 'إلغاء الطلب')}
+            </button>
+          )}
+        {cancelError && (
+          <p role="alert" className="w-full text-sm text-destructive-ink">
+            {cancelError}
+          </p>
+        )}
         {/* Ruling B4-8: only on an order that was paid or delivered (never a cancelled one). */}
         {(order.paymentStatus === 'paid' || order.status === 'delivered') &&
           order.status !== 'cancelled' &&
@@ -768,6 +794,7 @@ export default function OrderDetailClient() {
                 </div>
               </>
             )}
+            <OrderRefundLine order={order} />
           </div>
         </div>
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { requestsOfThisPage } from '@ebda/ui/session-watch';
 import { getApiUrl, apiPost } from '@/lib/api';
 import { useToast } from '@/contexts/ToastContext';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -29,7 +30,7 @@ export function InvoiceButton({ storeId, orderId, disabled = false }: InvoiceBut
     setViewing(true);
     try {
       const token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
-      const res = await fetch(
+      const res = await requestsOfThisPage().send(
         `${getApiUrl()}/api/v1/stores/${storeId}/orders/${orderId}/invoice?locale=${locale}`,
         {
           credentials: 'include',

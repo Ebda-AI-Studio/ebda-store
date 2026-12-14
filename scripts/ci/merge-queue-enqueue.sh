@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# MERGE-QUEUE-1 (draft; nothing calls this until Ahmad keeps the Enterprise plan and the queue ruleset is enabled).
+# MERGE-QUEUE-1: the merge step of scripts/ci/merge-gate.sh (the wrapper sets it as the default MERGE_GATE_MERGE_CMD, because main has a merge queue).
 # The drain's final merge step when a merge queue is on: ENQUEUE the PR pinned to the head SHA the merge-gate verified
 # (money stamp + AI review + creator checks already passed on THIS head), instead of `gh pr merge`.
-#   MERGE_GATE_MERGE_CMD='bash scripts/ci/merge-queue-enqueue.sh "$repo" "$pr" "$sha"' bash scripts/ci/merge-gate.sh ...
+#   bash scripts/ci/merge-gate.sh <pr> <sha>     (no env needed; MERGE_GATE_MERGE_CMD overrides, e.g. to restore a plain `gh pr merge`)
 # Pinning: expectedHeadOid makes GitHub REFUSE the enqueue when the head moved after the gate (same property as
 # `gh pr merge --match-head-commit`). Exit 0 = queued (or already queued/merged); non-zero = refused, with GitHub's reason.
 # MERGE_QUEUE_GH replaces `gh` (tests only).

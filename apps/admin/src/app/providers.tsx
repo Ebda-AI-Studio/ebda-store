@@ -2,15 +2,14 @@
 
 import { ReactNode, Suspense } from 'react';
 import { ToastProvider } from '@ebda/ui';
-import { usePathname } from 'next/navigation';
-import { AuthProvider, useAuth, isPublicPath } from '../lib/auth';
-import { shouldRenderShell } from '../lib/auth-gate';
+import { AuthProvider, useAuth } from '../lib/auth';
 import { StoreProvider } from '../contexts/StoreContext';
 import { NotificationProvider } from '../contexts/NotificationContext';
 import { FocusModeProvider } from '../contexts/FocusModeContext';
-import { PwaInstallHint } from '../components/PwaInstallHint';
+import { AuthGate } from '../components/AuthGate';
 import { PostHogProvider } from '../components/PostHogProvider';
 import { StoreNotOperationalNotice } from '@/components/StoreNotOperationalNotice';
+import { StepUpDialog } from '../components/auth/StepUpDialog';
 import { UpsellDialog } from '../components/billing/UpsellDialog';
 import { PushClickListener } from '../components/PushClickListener';
 import { EbdaFunnelTracking } from '../components/EbdaFunnelTracking';
@@ -31,8 +30,8 @@ function AuthenticatedProviders({ children }: { children: ReactNode }) {
         <Suspense>
           <FocusModeProvider>
             <ToastProvider>
-              <PwaInstallHint />
               <UpsellDialog />
+              <StepUpDialog />
               <StoreNotOperationalNotice />
               <PushClickListener />
               <FlashToast />
@@ -42,27 +41,6 @@ function AuthenticatedProviders({ children }: { children: ReactNode }) {
         </Suspense>
       </NotificationProvider>
     </StoreProvider>
-  );
-}
-
-/**
- * Holds the protected shell back until a session is known (Ruling AUTH-FLASH-1): a logged-out visitor
- * sees a neutral loader while AuthProvider redirects to /login, never a frame of the dashboard.
- */
-function AuthGate({ children }: { children: ReactNode }) {
-  const { user, isLoading } = useAuth();
-  const pathname = usePathname();
-  if (shouldRenderShell({ isLoading, hasUser: !!user, isPublic: isPublicPath(pathname) })) {
-    return <>{children}</>;
-  }
-  return (
-    <div
-      role="status"
-      aria-busy="true"
-      className="flex min-h-screen items-center justify-center bg-background"
-    >
-      <div className="h-10 w-10 motion-safe:animate-spin rounded-full border-4 border-muted border-t-primary" />
-    </div>
   );
 }
 

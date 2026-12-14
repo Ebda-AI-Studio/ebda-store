@@ -6,11 +6,16 @@ import { ShopChrome } from '../../components';
 import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { faqReturnAnswer } from '../../lib/return-policy-text';
+import { deriveAcceptedPaymentBadges } from '../../lib/accepted-payment-badges';
 import { useNumerals } from '../../hooks/useNumerals';
+import { useStorePaymentConfig } from '../../hooks/useStorePaymentConfig';
 import { pickLocalizedName } from '../../templates/shared/display-helpers';
 
+const PAYMENT_QUESTION = 'What payment methods do you accept?';
+
 // Generic fallback FAQs — shown only when the store hasn't authored any
-// store-specific FAQs via the admin FAQ manager.
+// store-specific FAQs via the admin FAQ manager. They speak in the owner's name, so they
+// may only say what is true for EVERY store: no service or deadline the owner did not choose.
 const GENERIC_FAQS = [
   {
     question: 'How do I place an order?',
@@ -21,12 +26,11 @@ const GENERIC_FAQS = [
       'سهلة: تصفّح منتجاتنا، ضيف اللي عاجبك للسلة، وكمّل للدفع. تقدر تدفع بأمان بالطريقة اللي تريحك.',
   },
   {
-    question: 'What payment methods do you accept?',
+    question: PAYMENT_QUESTION,
     questionAr: 'إيه طرق الدفع المتاحة؟',
-    answer:
-      'We accept a variety of payment methods including debit and credit cards and Cash on Delivery. All online payments are processed through a secure payment gateway.',
-    answerAr:
-      'بنقبل طرق دفع كتير منها كروت الخصم والائتمان والدفع عند الاستلام. كل المدفوعات أونلاين بتتم من خلال بوابة دفع آمنة.',
+    // Shown while the store's own methods are unknown; it names none. See `paymentAnswer`.
+    answer: 'You see the available payment methods at checkout, before you place the order.',
+    answerAr: 'طرق الدفع المتاحة بتظهرلك في صفحة الدفع قبل ما تأكد الطلب.',
   },
   {
     question: 'How long does shipping take?',
@@ -48,24 +52,9 @@ const GENERIC_FAQS = [
     question: 'How can I track my order?',
     questionAr: 'إزاي أتابع طلبي؟',
     answer:
-      "Once your order ships, you'll receive an email with a tracking number. You can use this to track your package on the carrier's website or through your account order history.",
+      'Follow your order from the link you see after ordering. If you gave an email address, we send updates there too.',
     answerAr:
-      'أول ما طلبك يتشحن، هيوصلك إيميل فيه رقم التتبع. تقدر تتابع بيه شحنتك على موقع شركة الشحن أو من سجل طلباتك.',
-  },
-  {
-    question: 'Can I cancel or modify my order?',
-    questionAr: 'أقدر ألغي أو أعدّل طلبي؟',
-    answer:
-      'Orders can be cancelled or modified within 1 hour of placement. After that, please contact our support team for assistance.',
-    answerAr:
-      'تقدر تلغي أو تعدّل الطلب خلال ساعة من وقت ما تعمله. بعد كده، كلّم فريق الدعم وهيساعدك.',
-  },
-  {
-    question: 'Do you offer gift wrapping?',
-    questionAr: 'بتقدموا تغليف هدايا؟',
-    answer:
-      'Gift wrapping may be available at checkout for a small additional fee. You can also include a personalized message.',
-    answerAr: 'ممكن يكون في تغليف هدايا وقت الدفع برسوم إضافية بسيطة. وتقدر كمان تكتب رسالة شخصية.',
+      'تابع طلبك من لينك الطلب اللي بيظهرلك بعد ما تطلب. ولو كتبت إيميلك، هنبعتلك عليه التحديثات.',
   },
   {
     question: 'How do I contact customer support?',
@@ -115,6 +104,16 @@ export default function FAQClient({ storeFaqs = [], storeHowtos = [] }: FAQClien
   const [openHowtoIndex, setOpenHowtoIndex] = useState<number | null>(null);
 
   const isAr = language === 'ar';
+  // The methods that are switched on, from the checkout's own source; unknown or none = no method is named.
+  const paymentConfig = useStorePaymentConfig();
+  const accepted = paymentConfig ? deriveAcceptedPaymentBadges(paymentConfig) : [];
+  const paymentAnswer =
+    accepted.length > 0
+      ? t(
+          `You can pay with: ${accepted.map(m => m.label).join(', ')}.`,
+          `تقدر تدفع بـ: ${accepted.map(m => m.labelAr).join('، ')}.`
+        )
+      : null;
 
   // Use store-authored FAQs when available; otherwise show generic fallback.
   const faqs: Array<{ question: string; answer: string }> =
@@ -129,7 +128,7 @@ export default function FAQClient({ storeFaqs = [], storeHowtos = [] }: FAQClien
           answer:
             f.question === 'What is your return policy?'
               ? faqReturnAnswer(store.returnWindowDays, language, localize)
-              : t(f.answer, f.answerAr),
+              : (f.question === PAYMENT_QUESTION && paymentAnswer) || t(f.answer, f.answerAr),
         }));
 
   const howtos: Array<{ title: string; description: string; steps: StoreHowtoStep[] }> =
@@ -274,11 +273,11 @@ export default function FAQClient({ storeFaqs = [], storeHowtos = [] }: FAQClien
           </p>
           <Link
             href={storeUrl('/contact')}
-            className="mt-4 inline-flex items-center gap-2 text-primary hover:underline"
+            className="mt-4 inline-flex min-h-11 items-center gap-2 text-primary hover:underline"
           >
             {t('Contact Us', 'تواصل معنا')}
             <svg
-              className="h-4 w-4"
+              className="h-4 w-4 rtl:-scale-x-100"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
