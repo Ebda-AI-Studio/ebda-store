@@ -811,41 +811,42 @@ router.post(
       }
 
       if (toUpsert.length > 0) {
-        await w.$transaction(
-          toUpsert.map((rate, position) =>
-            w.shippingAreaRate.upsert({
-              where: {
-                storeId_country_governorate_area: {
-                  storeId,
-                  // Import is Egypt-only today; the column default keeps the key stable.
-                  country: REGION.countryName.en,
-                  governorate: rate.governorate,
-                  area: rate.area,
-                },
-              },
-              create: {
+        // The StoreDO takes at most 200 operations per batch (checkMutation); the area list is ~370 now, so an import of
+        // every area goes in transactions of at most 200 (each is an upsert on the unique key: a retry is safe).
+        const ops = toUpsert.map((rate, position) =>
+          w.shippingAreaRate.upsert({
+            where: {
+              storeId_country_governorate_area: {
                 storeId,
+                // Import is Egypt-only today; the column default keeps the key stable.
                 country: REGION.countryName.en,
-                countryAr: REGION.countryName.ar,
                 governorate: rate.governorate,
-                governorateAr: rate.governorateAr,
                 area: rate.area,
-                areaAr: rate.areaAr,
-                deliveryFee: rate.deliveryFee,
-                freeShippingThreshold: rate.freeShippingThreshold,
-                isActive: rate.isActive,
-                position,
               },
-              update: {
-                governorateAr: rate.governorateAr,
-                areaAr: rate.areaAr,
-                deliveryFee: rate.deliveryFee,
-                freeShippingThreshold: rate.freeShippingThreshold,
-                isActive: rate.isActive,
-              },
-            })
-          )
+            },
+            create: {
+              storeId,
+              country: REGION.countryName.en,
+              countryAr: REGION.countryName.ar,
+              governorate: rate.governorate,
+              governorateAr: rate.governorateAr,
+              area: rate.area,
+              areaAr: rate.areaAr,
+              deliveryFee: rate.deliveryFee,
+              freeShippingThreshold: rate.freeShippingThreshold,
+              isActive: rate.isActive,
+              position,
+            },
+            update: {
+              governorateAr: rate.governorateAr,
+              areaAr: rate.areaAr,
+              deliveryFee: rate.deliveryFee,
+              freeShippingThreshold: rate.freeShippingThreshold,
+              isActive: rate.isActive,
+            },
+          })
         );
+        for (let i = 0; i < ops.length; i += 200) await w.$transaction(ops.slice(i, i + 200));
       }
 
       res.json({

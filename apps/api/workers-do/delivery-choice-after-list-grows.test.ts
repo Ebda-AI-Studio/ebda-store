@@ -92,4 +92,24 @@ describe('a store priced before the list of areas grew', () => {
     });
     expect(await ShippingService.deliveryChoice(STORE)).toEqual({ mode: 'custom' });
   });
+
+  it('saves every area of the list in one go (the StoreDO takes 200 operations per batch, the list is ~370)', async () => {
+    const all = EGYPT_GOVERNORATES.flatMap(g =>
+      g.areas.map((a, position) => ({
+        country: 'Egypt',
+        countryAr: 'مصر',
+        governorate: g.en,
+        governorateAr: g.ar,
+        area: a.en,
+        areaAr: a.ar,
+        deliveryFee: 7000,
+        position,
+      }))
+    );
+    expect(all.length).toBeGreaterThan(200);
+    await ShippingService.saveAreaRates(STORE, all);
+    const rows = await ShippingService.listAreaRates(STORE);
+    expect(rows.length).toBe(all.length);
+    expect(new Set(rows.map(r => r.deliveryFee))).toEqual(new Set([7000]));
+  });
 });

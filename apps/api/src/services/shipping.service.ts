@@ -170,6 +170,9 @@ interface AreaRateInput {
   position?: number;
 }
 
+/** Most operations one StoreDO write batch may hold (packages/repo/src/rpc/writes.ts `checkMutation`). */
+const DO_BATCH_MAX = 200;
+
 const ALL_AREAS = EGYPT_GOVERNORATES.flatMap(g =>
   g.areas.map(a => ({ governorate: g.en, governorateAr: g.ar, area: a.en, areaAr: a.ar }))
 );
@@ -276,25 +279,28 @@ export class ShippingService {
   static async saveAreaRates(storeId: string, rates: AreaRateInput[]): Promise<void> {
     for (const rate of rates) checkFreeOver(rate.freeShippingThreshold);
     const w = await storeWriter(storeId);
-    await w.$transaction(
-      rates.map(rate => {
-        const { country, governorate, area } = rate;
-        const values = {
-          countryAr: rate.countryAr,
-          governorateAr: rate.governorateAr,
-          areaAr: rate.areaAr,
-          deliveryFee: rate.deliveryFee,
-          freeShippingThreshold: rate.freeShippingThreshold ?? null,
-          isActive: rate.isActive ?? true,
-          position: rate.position ?? 0,
-        };
-        return w.shippingAreaRate.upsert({
-          where: { storeId_country_governorate_area: { storeId, country, governorate, area } },
-          create: { storeId, country, governorate, area, ...values },
-          update: values,
-        });
-      })
-    );
+    const ops = rates.map(rate => {
+      const { country, governorate, area } = rate;
+      const values = {
+        countryAr: rate.countryAr,
+        governorateAr: rate.governorateAr,
+        areaAr: rate.areaAr,
+        deliveryFee: rate.deliveryFee,
+        freeShippingThreshold: rate.freeShippingThreshold ?? null,
+        isActive: rate.isActive ?? true,
+        position: rate.position ?? 0,
+      };
+      return w.shippingAreaRate.upsert({
+        where: { storeId_country_governorate_area: { storeId, country, governorate, area } },
+        create: { storeId, country, governorate, area, ...values },
+        update: values,
+      });
+    });
+    // The StoreDO refuses a batch of more than 200 operations (`checkMutation`, packages/repo/src/rpc/writes.ts), and the list
+    // of areas is now ~370 (EGYPT-CITIES-1): "save all" and "one price for all of Egypt" go in transactions of at most 200.
+    // Every statement is an upsert on the unique key, so a retry after a failed chunk writes the same rows again.
+    for (let i = 0; i < ops.length; i += DO_BATCH_MAX)
+      await w.$transaction(ops.slice(i, i + DO_BATCH_MAX));
   }
 
   /**
