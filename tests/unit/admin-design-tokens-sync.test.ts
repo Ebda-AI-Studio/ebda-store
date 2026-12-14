@@ -147,6 +147,46 @@ describe('admin consumes the foundation tokens', () => {
     expect(near(hex(dark, 'info-ink'), INFO.dark.ink)).toBe(true);
   });
 
+  it('info pill contrast, light and dark: text >= 4.5:1 on its tint, the 70% info ring >= 3:1 against the page (WCAG 1.4.3 / 1.4.11)', () => {
+    const light = css.match(/:root \{([\s\S]*?)\n  \}/)![1]!;
+    const dark = css.match(/\.dark \{([\s\S]*?)\n  \}/)![1]!;
+    const rgb = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+    const lin = (c: number) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    const lum = (c: number[]) => 0.2126 * lin(c[0]!) + 0.7152 * lin(c[1]!) + 0.0722 * lin(c[2]!);
+    const ratio = (a: number[], b: number[]) => {
+      const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+      return (x! + 0.05) / (y! + 0.05);
+    };
+    const over = (fg: number[], bg: number[], a: number) =>
+      fg.map((v, i) => v * a + bg[i]! * (1 - a));
+    const pick = (block: string, name: string) => rgb(roles(block).find(r => r.name === name)!.hex);
+    for (const [theme, block, tints] of [
+      ['light', light, [0.1]],
+      ['dark', dark, [0.1, 0.3]], // Alert uses 10%, TONE_CLASSES uses 30% on dark
+    ] as const) {
+      const page = pick(block, 'background');
+      const info = pick(block === dark ? dark : light, 'info');
+      const ink = pick(block, 'info-ink');
+      for (const a of tints) {
+        expect(
+          ratio(ink, over(info, page, a)),
+          `${theme} ink on ${a * 100}% tint`
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(
+        ratio(over(info, page, 0.7), page),
+        `${theme} 70% info ring vs page`
+      ).toBeGreaterThanOrEqual(3);
+    }
+    // the classes carry that ring, so the numbers above are what ships
+    expect(readFileSync(join(ADMIN, 'src/components/Alert.tsx'), 'utf8')).toContain(
+      "info: 'border-info/70 "
+    );
+    const tones = readFileSync(join(ADMIN, 'src/lib/status-tones.ts'), 'utf8');
+    expect(tones).toMatch(/info: 'bg-info\/10 text-info-ink ring-1 ring-inset ring-info\/70 /);
+    expect(tones).toContain('ring-inset ring-info/70');
+  });
+
   it('one font family: the admin loads IBM Plex Sans Arabic for Arabic and Latin and no other next/font face', () => {
     expect(FONT.family).toBe('IBM Plex Sans Arabic');
     expect(
