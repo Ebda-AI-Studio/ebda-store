@@ -14,7 +14,7 @@ import {
   NON_REVENUE_PAYMENT_STATUSES,
   netOrderRevenueMinor,
 } from '../lib/revenue-sql';
-import { refundedMinorByOrder } from '../lib/order-refunds';
+import { refundedMinorByOrder, refundedTotalByOrder } from '../lib/order-refunds';
 import { matchingCustomers } from './admin-search.service';
 
 /**
@@ -131,12 +131,16 @@ export function countsTowardSpend(
 }
 
 /**
- * An order whose every piastre was given back (completed returns / payment refunds) is no sale at all: it adds nothing to the
- * spend and it is NOT an order in the average (a 6,400 order given back in full used to halve a customer's average while adding 0).
- * Free orders (total 0) are never "fully given back". A partial refund keeps the order a sale, at its net amount.
+ * An order whose goods were all given back (completed returns / payment refunds, every channel summed) is no sale at all: it adds
+ * nothing to the spend and it is NOT an order in the average (a 6,400 order given back in full used to halve a customer's average
+ * while adding 0). The delivery fee is not goods: a merchant who keeps it still got every item back, so the bar is the total minus
+ * the delivery fee (the total itself when that leaves nothing). Free orders (total 0) are never "fully given back"; a partial
+ * refund keeps the order a sale, at its net amount.
  */
-function isFullyRefunded(total: number, refundedMinor: number): boolean {
-  return total > 0 && refundedMinor >= total;
+function isFullyRefunded(total: number, shipping: number, givenBack: number): boolean {
+  if (total <= 0 || givenBack <= 0) return false;
+  const goods = total - Math.max(0, shipping);
+  return givenBack >= (goods > 0 ? goods : total);
 }
 
 /**
@@ -266,6 +270,8 @@ export interface OrderWithItems {
   id: string;
   orderNumber: string;
   total: number;
+  /** the delivery fee, piastres */
+  shipping?: number | null;
   status: string;
   paymentStatus: string;
   createdAt: Date;
@@ -372,6 +378,8 @@ async function aggregateCustomersUncached(
       paymentStatus: true,
       createdAt: true,
       shippingAddress: true,
+      // the delivery fee is not goods: an order whose items all went back is still given back in full when the store keeps it
+      shipping: true,
       // Payment method lives on the Payment row(s), not the Order. Pull
       // the provider + method via the relation; first payment wins for the
       // summary string.
@@ -402,6 +410,12 @@ async function aggregateCustomersUncached(
   // REVENUE-DEF-1: spend is net of refunds already given on an order (completed returns / payment refunds), not just the
   // whole-order exclusions.
   const refundedByOrder = await refundedMinorByOrder(
+    await storeDb(storeId),
+    storeId,
+    orders.map(o => o.id)
+  );
+  // every channel summed, the same rule as the order's payment card: decides "given back in full"
+  const givenBackByOrder = await refundedTotalByOrder(
     await storeDb(storeId),
     storeId,
     orders.map(o => o.id)
@@ -459,7 +473,7 @@ async function aggregateCustomersUncached(
 
     const counts =
       countsTowardSpend(status, paymentStatus, order.payments ?? []) &&
-      !isFullyRefunded(order.total, refundedByOrder.get(order.id) ?? 0);
+      !isFullyRefunded(order.total, order.shipping ?? 0, givenBackByOrder.get(order.id) ?? 0);
     if (counts) {
       const counted = countedByKey.get(key) ?? { orders: 0, spent: 0 };
       counted.orders += 1;
@@ -946,6 +960,14 @@ export async function getCustomerProfile(storeId: string, customerKey: string) {
     storeId,
     orders.map(o => o.id)
   );
+  // every channel summed, the same rule as the order's payment card: the given-back figure and "given back in full"
+  const givenBackByOrder = await refundedTotalByOrder(
+    await storeDb(storeId),
+    storeId,
+    orders.map(o => o.id)
+  );
+  const fullyBack = (o: { id: string; total: number; shipping?: number | null }) =>
+    isFullyRefunded(o.total, o.shipping ?? 0, givenBackByOrder.get(o.id) ?? 0);
 
   // Aggregate stats from the order list (capped at MAX_CUSTOMER_ORDERS —
   // see `truncated` above). The first order (newest) wins for
@@ -969,10 +991,7 @@ export async function getCustomerProfile(storeId: string, customerKey: string) {
   let countedOrders = 0;
   for (const o of orders) {
     // Same population as the list/KPI (STORE-QA-22): refunded/cancelled/failed orders add no spend.
-    if (
-      countsTowardSpend(o.status, o.paymentStatus, o.payments ?? []) &&
-      !isFullyRefunded(o.total, refundedByOrder.get(o.id) ?? 0)
-    ) {
+    if (countsTowardSpend(o.status, o.paymentStatus, o.payments ?? []) && !fullyBack(o)) {
       totalSpent += netOrderRevenueMinor({
         total: o.total,
         status: o.status,
@@ -985,13 +1004,10 @@ export async function getCustomerProfile(storeId: string, customerKey: string) {
     const ps = o.paymentStatus;
     // Refund takes precedence — a refunded order shouldn't double-count
     // as paid + refunded in the customer header.
-    const givenBack = refundedByOrder.get(o.id) ?? 0;
-    if (ps === 'refunded' || o.status === 'refunded' || isFullyRefunded(o.total, givenBack)) {
+    if (ps === 'refunded' || o.status === 'refunded' || fullyBack(o)) {
       refundedCount += 1;
-      let onPayments = 0;
-      for (const p of o.payments ?? []) onPayments += p.refundedAmount ?? 0;
-      // a return refunded outside the card leaves no refunded amount on the payment row: the order's own total is the truth
-      totalRefunded += Math.max(onPayments, Math.min(o.total, givenBack));
+      // every channel summed (payment refunds + returns + wallet), never one channel's larger figure
+      totalRefunded += Math.min(o.total, givenBackByOrder.get(o.id) ?? 0);
     } else if (ps === 'paid') paidCount += 1;
     else if (o.status === 'cancelled') cancelledCount += 1;
     else if (ps === 'failed') failedCount += 1;
@@ -1082,7 +1098,8 @@ export async function getCustomerProfile(storeId: string, customerKey: string) {
   // Each order carries what was given back on it, so the profile can say "refunded in full" instead of a bare PAID.
   const ordersWithRefunds = orders.map(o => ({
     ...o,
-    refundedMinor: Math.min(o.total, refundedByOrder.get(o.id) ?? 0),
+    refundedMinor: Math.min(o.total, givenBackByOrder.get(o.id) ?? 0),
+    fullyRefunded: fullyBack(o),
   }));
   return {
     customer: { ...customer, groupId, group },

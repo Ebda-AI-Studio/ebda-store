@@ -17,6 +17,9 @@ const h = vi.hoisted(() => ({
   rfmGroupBy: vi.fn(),
   // completed returns per order: what was given back (spend is netted of it, REVENUE-DEF-1)
   returnGroupBy: vi.fn(),
+  // the same facts per channel (`refundedTotalByOrder`: payments + completed returns, summed)
+  returnFindMany: vi.fn(),
+  payFindMany: vi.fn(),
   // the SQL customer match behind `?search=` (Search P2: matchingCustomers, a store-scoped definer)
   matching: vi.fn(),
   // The store's snapshot rows; the two mocks below query them faithfully.
@@ -50,8 +53,10 @@ vi.mock('@api/lib/repo-factory', () => ({
     smsMarketingConsent: { findMany: vi.fn().mockResolvedValue([]) },
     store: { findUnique: vi.fn() },
     // spend is netted of refunds already given (REVENUE-DEF-1, lib/order-refunds.ts): none in these fixtures
-    return: { groupBy: h.returnGroupBy },
-    payment: { groupBy: vi.fn().mockResolvedValue([]) },
+    return: { groupBy: h.returnGroupBy, findMany: h.returnFindMany },
+    payment: { groupBy: vi.fn().mockResolvedValue([]), findMany: h.payFindMany },
+    orderEvent: { findMany: vi.fn().mockResolvedValue([]) },
+    walletTransaction: { findMany: vi.fn().mockResolvedValue([]) },
     customer: { findFirst: vi.fn().mockResolvedValue(null) },
   }),
   storeRepo: async () => ({ backend: 'pg' }),
@@ -150,6 +155,8 @@ beforeEach(() => {
   h.matching.mockResolvedValue(noMatches);
   h.caller = { role: 'store_admin', userId: 'admin-a' };
   h.returnGroupBy.mockResolvedValue([]);
+  h.returnFindMany.mockResolvedValue([]);
+  h.payFindMany.mockResolvedValue([]);
   // u1: 3 orders (one cancelled → 2 counted, still a repeat buyer)
   // u2: 1 order · u3: only a refunded order (not a buyer) · guest: 1 order
   h.orderFindMany.mockResolvedValue([
@@ -378,10 +385,27 @@ describe('given-back orders in spend and average', () => {
     h.orderFindMany.mockResolvedValue([
       order('o1', U1, 10000),
       order('o2', U1, 20000),
-      order('o7', U1, 640000), // delivered + paid, then given back in full by a return
+      // delivered + paid, 6,000 of it is the delivery fee; every item went back by a cash return and the store KEPT the fee
+      { ...order('o7', U1, 646000), shipping: 6000 },
     ]);
-    h.returnGroupBy.mockResolvedValue([{ orderId: 'o7', _sum: { refundAmount: 640000 } }]);
+    giveBack([{ orderId: 'o7', amount: 640000 }]);
   });
+
+  /** completed cash returns: the per-order sum (spend) and the per-return rows (every channel) */
+  function giveBack(rows: Array<{ orderId: string; amount: number }>) {
+    h.returnGroupBy.mockResolvedValue(
+      rows.map(r => ({ orderId: r.orderId, _sum: { refundAmount: r.amount } }))
+    );
+    h.returnFindMany.mockResolvedValue(
+      rows.map((r, i) => ({
+        id: `r${i}`,
+        orderId: r.orderId,
+        refundMethod: 'cash',
+        refundAmount: r.amount,
+        type: 'return',
+      }))
+    );
+  }
 
   it('the list: total spent is net and the average leaves the fully given-back order out', async () => {
     const res = await request(app).get(`/api/v1/stores/${STORE}/customers?perPage=10`);
@@ -406,13 +430,42 @@ describe('given-back orders in spend and average', () => {
     expect(p.orders.find(o => o.id === 'o1')!.refundedMinor).toBe(0);
 
     // half of o2 given back: still a sale, at its net amount, and still in the average
-    h.returnGroupBy.mockResolvedValue([
-      { orderId: 'o7', _sum: { refundAmount: 640000 } },
-      { orderId: 'o2', _sum: { refundAmount: 10000 } },
+    giveBack([
+      { orderId: 'o7', amount: 640000 },
+      { orderId: 'o2', amount: 10000 },
     ]);
     const q = await getCustomerProfile(STORE, U1);
     expect(q.customer.totalSpent).toBe(20000);
     expect(q.customer.avgOrderValue).toBe(10000);
+    expect(q.orders.find(o => o.id === 'o2')!.fullyRefunded).toBe(false);
+  });
+
+  it('the delivery fee kept: every item back is given back in full, the fee does not make it a sale', async () => {
+    const { getCustomerProfile } = await import('@api/services/customer-aggregate.service');
+    const p = await getCustomerProfile(STORE, U1);
+    expect(p.orders.find(o => o.id === 'o7')).toMatchObject({
+      fullyRefunded: true,
+      refundedMinor: 640000,
+    });
+    expect(p.customer.refundedCount).toBe(1);
+    // one item short of everything back: still a sale
+    giveBack([{ orderId: 'o7', amount: 600000 }]);
+    const q = await getCustomerProfile(STORE, U1);
+    expect(q.orders.find(o => o.id === 'o7')!.fullyRefunded).toBe(false);
+    expect(q.customer.refundedCount).toBe(0);
+  });
+
+  it('two refund channels on one order are summed, like the payment card (a cash return + a card refund)', async () => {
+    h.returnFindMany.mockResolvedValue([
+      { id: 'r1', orderId: 'o2', refundMethod: 'cash', refundAmount: 12000, type: 'return' },
+    ]);
+    h.returnGroupBy.mockResolvedValue([{ orderId: 'o2', _sum: { refundAmount: 12000 } }]);
+    h.payFindMany.mockResolvedValue([{ orderId: 'o2', refundedAmount: 8000, metadata: null }]);
+    const { getCustomerProfile } = await import('@api/services/customer-aggregate.service');
+    const p = await getCustomerProfile(STORE, U1);
+    const o2 = p.orders.find(o => o.id === 'o2')!;
+    expect(o2).toMatchObject({ refundedMinor: 20000, fullyRefunded: true });
+    expect(p.customer.totalRefunded).toBe(20000); // 12,000 + 8,000, not the larger channel alone
   });
 
   it('a free order (total 0) is still a sale: it stays in the average', async () => {
