@@ -854,6 +854,29 @@ export function saleCashAccount(db: SyncSql, storeId: string, saleId: string): s
 }
 
 /**
+ * The account the cash / card leg of a refund is paid out of. The sale's own tender when it had one; for an order paid ONLY from
+ * the customer wallet (no cash tender on the sale) the cash account of the order's payment method, exactly as the partial-return
+ * path books it. Never the wallet account 2150: a refund paid out in cash must not credit the wallet liability (the books would
+ * say the customer holds credit they were just paid, and the cash account would never go down). Both refund paths use this one rule.
+ */
+export function refundCashAccountId(
+  db: SyncSql,
+  storeId: string,
+  orderId: string,
+  saleId: string
+): string {
+  const own = saleCashAccount(db, storeId, saleId);
+  if (own) return own;
+  const provider =
+    (db.all(
+      `SELECT provider FROM payments WHERE order_id = ?1 AND status IN ('completed', 'partially_refunded', 'refunded')
+        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      [orderId]
+    )[0]?.provider as string | undefined) ?? 'cod';
+  return systemAccountId(db, storeId, PROVIDER_TO_CASH_CODE[provider] ?? '1000');
+}
+
+/**
  * A whole-order reversal mirrors the sale, so it gives everything back to the tender the customer PAID with, and undoes the
  * 2150 / 2160 credit of earlier returns with their entries. What was refunded as store credit is still owed to the customer and
  * that cash never left: one correcting entry moves it. The target is the wallet ledger itself (2150 = every wallet row of this
@@ -953,12 +976,7 @@ function postExactRefundJournal(
   // COGS (and so the whole booking) only when every unit is back: the whole-order stock restore ran for this event
   if (!everyUnitReturned(db, storeId, orderId)) return { reversed: 0 };
   let posted = 0;
-  const cashAccountId =
-    saleCashAccount(db, storeId, sale.id as string) ??
-    (db.all(
-      'SELECT account_id FROM journal_lines WHERE entry_id = ?1 AND debit > 0 ORDER BY rowid',
-      [sale.id]
-    )[0]?.account_id as string);
+  const cashAccountId = refundCashAccountId(db, storeId, orderId, sale.id as string);
   const refunds = db
     .all(
       `SELECT id, refund_amount FROM returns
