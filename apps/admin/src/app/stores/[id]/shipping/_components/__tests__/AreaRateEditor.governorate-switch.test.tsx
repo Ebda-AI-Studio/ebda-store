@@ -78,6 +78,20 @@ describe('governorate count', () => {
   });
 });
 
+describe('new areas to price (EGYPT-CITIES-PRICE-1)', () => {
+  it('a governorate with different prices tells the owner its new areas are unpriced', async () => {
+    await open([rate('Maadi', {}), rate('Zamalek', { deliveryFee: 4000 })]);
+    fireEvent.click(screen.getByText('Cairo'));
+    expect(screen.getByTestId('new-areas-to-price')).toBeTruthy();
+  });
+
+  it('a governorate with one price says nothing: its new areas inherit it', async () => {
+    await open([rate('Maadi', {}), rate('Zamalek', {})]);
+    fireEvent.click(screen.getByText('Cairo'));
+    expect(screen.queryByTestId('new-areas-to-price')).toBeNull();
+  });
+});
+
 describe('one switch per governorate', () => {
   it('off turns every area off and keeps the typed prices', async () => {
     const ref = await open([rate('Maadi', {}), rate('Zamalek', { deliveryFee: 4000 })]);

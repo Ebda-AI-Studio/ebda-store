@@ -3587,6 +3587,7 @@
       "firstRunSave": "Save this price for all of Egypt",
       "perGovernorateTitle": "Different prices per governorate",
       "perGovernorateHint": "Open a governorate and set the price of each area in it.",
+      "newAreasToPrice": "{count} new areas to price. Prices in this governorate differ, so these areas stay closed at checkout until you set their price.",
       "allAreas": "All areas of this governorate",
       "allAreasUnpriced": "{count, plural, one {{count} area has no price and stays off until you price it.} other {{count} areas have no price and stay off until you price them.}}"
     },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchAreaPrice, placeKey } from '../commerce/area-rate';
+import { matchAreaPrice, placeKey, withInheritedAreaRates } from '../commerce/area-rate';
 import { EGYPT_GOVERNORATES } from '../data/egypt-areas';
 import { ORIGINAL_AREAS } from './egypt-areas-original';
 
@@ -144,18 +144,47 @@ describe('matchAreaPrice', () => {
     expect(oldOnePrice.length).toBe(Object.values(ORIGINAL_AREAS).flat().length);
     expect(fee(oldOnePrice, 'Gleem', 'Alexandria')).toBe(6500);
     expect(fee(oldOnePrice, 'جليم')).toBe(6500);
-    // the owner priced governorates differently: a new area has no price of its own, so none is made up
-    expect(
-      fee(
-        before(g => (g === 'Cairo' ? 5000 : 8000)),
-        'Gleem',
-        'Alexandria'
-      )
-    ).toBeNull();
-    // an area the owner closed still blocks the one price
-    const closedOld = before(() => 6500);
-    closedOld[0]!.isActive = false;
-    expect(fee(closedOld, 'Gleem', 'Alexandria')).toBeNull();
+    // EGYPT-CITIES-PRICE-1: each governorate priced uniformly: a new area inherits ITS governorate's price
+    const perGov = before(g => (g === 'Cairo' ? 5000 : 8000));
+    expect(fee(perGov, 'Gleem', 'Alexandria')).toBe(8000);
+    expect(fee(perGov, 'Abdeen', 'Cairo')).toBe(5000);
+    expect(fee(perGov, 'عابدين')).toBe(5000);
+    // mixed prices inside the governorate: the new area stays unpriced, and unpriced is never free
+    const mixed = before((g, a) => (g === 'Alexandria' && a === 'Smouha' ? 9000 : 8000));
+    expect(fee(mixed, 'Gleem', 'Alexandria')).toBeNull();
+    expect(fee(mixed, 'Abdeen', 'Cairo')).toBe(8000);
+    // an own row of the new area (here closed) is its answer, not an inheritance
+    const closedNew = [
+      ...before(() => 6500),
+      {
+        governorate: 'Alexandria',
+        governorateAr: 'الإسكندرية',
+        area: 'Gleem',
+        areaAr: 'جليم',
+        deliveryFee: 6500,
+        freeShippingThreshold: null,
+        isActive: false,
+      },
+    ];
+    expect(fee(closedNew, 'Gleem', 'Alexandria')).toBeNull();
+  });
+
+  it('EGYPT-CITIES-PRICE-1: checkout is offered the new areas that inherit a price, and none that would be unpriced', () => {
+    const before = (f: (governorate: string, area: string) => number) =>
+      egypt(f).filter(r => (ORIGINAL_AREAS[govCode(r.governorate)] ?? []).includes(r.area));
+    const offered = (rates: AreaRateLike[], area: string) =>
+      withInheritedAreaRates(rates).find(r => r.area === area);
+    const uniform = before(g => (g === 'Cairo' ? 5000 : 8000));
+    expect(offered(uniform, 'Gleem')).toMatchObject({
+      governorate: 'Alexandria',
+      deliveryFee: 8000,
+    });
+    expect(offered(uniform, 'Abdeen')).toMatchObject({ governorate: 'Cairo', deliveryFee: 5000 });
+    const mixed = before((g, a) => (g === 'Alexandria' && a === 'Smouha' ? 9000 : 8000));
+    expect(offered(mixed, 'Gleem')).toBeUndefined();
+    expect(offered(mixed, 'Abdeen')?.deliveryFee).toBe(8000);
+    // nothing priced: nothing is offered, never a free area
+    expect(withInheritedAreaRates([])).toEqual([]);
   });
 
   it('is not one price when a free-over amount differs, a zone exists, or only a part of Egypt is priced', () => {

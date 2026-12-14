@@ -13,6 +13,7 @@ import {
   EGYPT_GOVERNORATES,
   freeOverAmount,
   minorToDecimalString,
+  withInheritedAreaRates,
   REGION,
   BRAND,
 } from '@ebda/shared';
@@ -1040,7 +1041,7 @@ router.get(
 
       res.json({
         success: true,
-        data: { rates },
+        data: { rates: withInheritedAreaRates(rates) },
       });
     } catch (error) {
       next(error);

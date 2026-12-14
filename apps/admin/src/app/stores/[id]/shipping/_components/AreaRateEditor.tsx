@@ -10,7 +10,7 @@ import {
   useRef,
 } from 'react';
 import { useToast } from '@ebda/ui';
-import { EGYPT_GOVERNORATES, REGION } from '@ebda/shared';
+import { EGYPT_GOVERNORATES, isAddedArea, REGION } from '@ebda/shared';
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPut, apiDelete, apiFetch } from '../../../../../lib/api';
@@ -1148,6 +1148,30 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
               {/* Accordion body */}
               {isOpen && (
                 <div className="bg-background">
+                  {(() => {
+                    // EGYPT-CITIES-PRICE-1: new areas of our list inherit this governorate's price when all its priced
+                    // areas share one; when they differ the new areas stay unpriced and the owner is told here.
+                    const stored = gov.areas
+                      .map(a => areaState[`${gov.en}||${a.en}`])
+                      .filter(s => s?.stored && s.isActive);
+                    const newUnpriced = gov.areas.filter(
+                      a => isAddedArea(gov.en, a.en) && !areaState[`${gov.en}||${a.en}`]?.stored
+                    );
+                    const mixed = stored.some(
+                      s =>
+                        s!.feeMajor !== stored[0]!.feeMajor ||
+                        s!.thresholdMajor !== stored[0]!.thresholdMajor
+                    );
+                    if (stored.length === 0 || newUnpriced.length === 0 || !mixed) return null;
+                    return (
+                      <p
+                        data-testid="new-areas-to-price"
+                        className="px-4 py-2 text-sm text-warning-ink bg-warning/10 border-b border-border"
+                      >
+                        {t('newAreasToPrice', { count: newUnpriced.length })}
+                      </p>
+                    );
+                  })()}
                   {/* One switch for the whole governorate: all areas off, or the priced ones on */}
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-1 border-b border-border">
                     <button

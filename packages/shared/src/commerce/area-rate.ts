@@ -129,6 +129,37 @@ function sharedRate<R extends AreaRateLike>(places: ReadonlyArray<Place<R>>): R 
 }
 
 /**
+ * The governorate price a NEW area (added after the store was priced, no row of its own) inherits: the one price all the
+ * governorate's active rows share (same fee, same free-over amount). Null when the governorate has no priced row, when its
+ * rows differ, or when the typed name is not a new area of ours: a price is never made up, and "unpriced" is never "free".
+ */
+function inheritedAreaRate<R extends AreaRateLike>(
+  rates: readonly R[],
+  typed: string,
+  typedGov: string
+): R | null {
+  const fresh = listedPlaces().filter(
+    p => p.added && p.names.includes(typed) && (!typedGov || p.governorate.includes(typedGov))
+  );
+  if (fresh.length === 0) return null;
+  const govKeys = fresh[0]!.governorate;
+  // the same name in two governorates (no governorate typed): not clear which one is meant
+  if (fresh.some(p => !overlap(p.governorate, govKeys))) return null;
+  const rows = rates.filter(r => overlap(keys([r.governorate, r.governorateAr]), govKeys));
+  // an own row (open or closed) is that area's answer, not an inheritance
+  if (rows.some(r => keys([r.area, r.areaAr]).some(k => fresh[0]!.names.includes(k)))) return null;
+  const active = rows.filter(r => r.isActive);
+  const first = active[0];
+  if (!first) return null;
+  const same = active.every(
+    r =>
+      r.deliveryFee === first.deliveryFee &&
+      freeOverAmount(r.freeShippingThreshold) === freeOverAmount(first.freeShippingThreshold)
+  );
+  return same ? first : null;
+}
+
+/**
  * The area price an address gets, for both order engines (apps/api `resolveShippingFee` and the StoreDO port). `rates` holds
  * the switched-off rows too, so an area the owner closed never takes another area's price.
  *
@@ -178,8 +209,45 @@ export function matchAreaPrice<R extends AreaRateLike, Z>(
   if (zone) return { zone };
   if (!typed || inGov.length === 0) return null;
 
+  // EGYPT-CITIES-PRICE-1: an area added to our list after the store was priced takes its governorate's price when every
+  // priced area of that governorate has the same one; with mixed prices it stays unpriced (null), never free.
+  const inherited = inheritedAreaRate(rates, typed, typedGov);
+  if (inherited) return { rate: inherited };
+
   const wholeGovernorate = sharedRate(inGov.filter(p => p.governorate.includes(typed)));
   if (wholeGovernorate) return { rate: wholeGovernorate };
   const onePrice = zones.length === 0 ? sharedRate(places) : null;
   return onePrice && { rate: onePrice };
+}
+
+/**
+ * The storefront's list of priced areas plus the new areas that inherit their governorate's price (EGYPT-CITIES-PRICE-1),
+ * so checkout offers them. Same rule as `matchAreaPrice`: a governorate whose priced areas differ adds nothing.
+ */
+export function withInheritedAreaRates<
+  R extends Pick<
+    AreaRateLike,
+    'governorate' | 'governorateAr' | 'area' | 'areaAr' | 'deliveryFee' | 'freeShippingThreshold'
+  >,
+>(rates: readonly R[]): R[] {
+  const asLike = rates.map(r => ({ ...r, isActive: true }));
+  const extra: R[] = [];
+  for (const g of EGYPT_GOVERNORATES) {
+    for (const a of g.areas) {
+      if (!isAddedArea(g.en, a.en)) continue;
+      const own = rates.some(r => r.governorate === g.en && r.area === a.en);
+      if (own) continue;
+      const from = inheritedAreaRate(asLike, placeKey(a.en), placeKey(g.en));
+      if (!from) continue;
+      extra.push({
+        governorate: g.en,
+        governorateAr: g.ar,
+        area: a.en,
+        areaAr: a.ar,
+        deliveryFee: from.deliveryFee,
+        freeShippingThreshold: from.freeShippingThreshold,
+      } as R);
+    }
+  }
+  return [...rates, ...extra];
 }
