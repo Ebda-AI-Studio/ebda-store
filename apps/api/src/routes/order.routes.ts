@@ -952,7 +952,7 @@ router.post(
   '/:orderId/mark-paid',
   authenticate,
   // A store's order money is the merchant's to settle: Ebda's super-admin never marks it paid.
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   async (req: Request, res: Response, next: NextFunction) => {
@@ -996,7 +996,7 @@ router.post(
 router.post(
   '/:orderId/cash-on-delivery',
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   writeLimiter,
@@ -1046,7 +1046,7 @@ router.post(
 router.post(
   '/:orderId/confirm-instapay',
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   writeLimiter,
@@ -1078,7 +1078,7 @@ router.post(
 // InstaPay receipts on a store order: the merchant reviews (never Ebda's super-admin).
 const orderPaymentReviewer = [
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
 ] as const;
 
@@ -1228,7 +1228,7 @@ router.post(
   '/bulk-mark-paid',
   authenticate,
   // A store's order money is the merchant's to settle: Ebda's super-admin never marks it paid.
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   async (req: Request, res: Response, next: NextFunction) => {
@@ -1395,7 +1395,7 @@ router.post(
   '/receipts/retry',
   authenticate,
   // As bulk-mark-paid: a store's order documents are the merchant's, never Ebda's super-admin's.
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   writeLimiter,
@@ -2030,7 +2030,7 @@ const refundViaProviderSchema = z.object({
 router.post(
   '/:orderId/refund-via-provider',
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   // Triggers a real provider refund + flips Payment.status — staff lacks
   // 'orders:refund' (see rolePermissions in middleware/rbac.ts), so only the
@@ -2159,7 +2159,7 @@ const partialRefundSchema = z
 router.get(
   '/:orderId/refund-quote',
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('returns:read'),
   async (req: Request, res: Response, next: NextFunction) => {
@@ -2210,7 +2210,7 @@ router.get(
 router.post(
   '/:orderId/partial-refund',
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   rejectImpersonated, // sends money back: an impersonated session is read-only here (Ruling FP-3)
   requireStoreAccess,
   // money goes back to the customer: `orders:refund` like every refund route (staff lack it and open returns from /returns instead)
@@ -2339,7 +2339,7 @@ router.post(
   '/admin',
   authenticate,
   // BE:S-33: Ebda's super-admin never places or edits a store's orders (ruling ORDER-MONEY-SUPERADMIN), like status / mark-paid.
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   writeLimiter,
   async (req: Request, res: Response, next: NextFunction) => {

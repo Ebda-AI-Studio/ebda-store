@@ -779,6 +779,18 @@ class ShippingCarrierService {
       );
     }
 
+    // Booking a parcel is the merchant's decision to fulfil: a never-confirmed order is confirmed IN THE SAME STEP (first live
+    // Bosta order, 2026-12-14: pending went straight to shipped and the timeline showed no confirmation). The confirm comes FIRST,
+    // after every refusal above and before the claim row and the courier call, so a failed confirm books NOTHING, and a failed
+    // booking leaves a Confirmed order (never a booked parcel on a Pending one). It is a real transition (audit row, timeline), but
+    // `silentFanout`: its own fan-out would book the parcel a second time (auto-ship) and send the shopper "confirmed" seconds before
+    // "shipped"; the shopper gets the one shipped message.
+    if (order.status === 'pending') {
+      await runInStoreCtx(storeId, () =>
+        setOrderStatusGuarded(prisma, storeId, orderId, 'confirmed', { silentFanout: true })
+      );
+    }
+
     // A re-booked (previously cancelled) shipment is a NEW parcel, so it gets a new reference;
     // a retry of a failed booking keeps the old one, which is what lets the carrier dedupe it.
     const history0 = Array.isArray(existing?.statusHistory)
@@ -905,15 +917,6 @@ class ShippingCarrierService {
     );
 
     try {
-      // Booking a parcel is the merchant's decision to fulfil: a never-confirmed order is confirmed
-      // IN THE SAME STEP (first live Bosta order, 2026-12-14: pending went straight to shipped and the
-      // timeline showed no confirmation). Two real transitions, so the audit row, the customer's
-      // confirmed fan-out and the timeline record both.
-      if (order.status === 'pending') {
-        await runInStoreCtx(storeId, () =>
-          setOrderStatusGuarded(prisma, storeId, orderId, 'confirmed')
-        );
-      }
       await runInStoreCtx(storeId, () =>
         setOrderStatusGuarded(prisma, storeId, orderId, 'shipped')
       );
@@ -2073,7 +2076,7 @@ async function setOrderStatusGuarded(
   storeId: string,
   orderId: string,
   to: OrderStatus,
-  opts: { restoreInventory?: boolean } = {}
+  opts: { restoreInventory?: boolean; silentFanout?: boolean } = {}
 ): Promise<void> {
   // the order lives in the store's backend (a Durable Object for a DO store); `client` stays for the Postgres callers' signature
   const current = await (

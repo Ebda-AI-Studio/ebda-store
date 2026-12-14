@@ -603,7 +603,7 @@ router.get(
 
 router.get(
   '/:storeId/shipments/:id/label',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;
@@ -636,7 +636,7 @@ router.get(
 
 router.get(
   '/:storeId/shipments/:id/pickup',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = await getPickupState(req.params.storeId, req.params.id);
@@ -649,7 +649,7 @@ router.get(
 
 router.get(
   '/:storeId/shipments/:id/pickup/windows',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const windows = await listPickupWindows(req.params.storeId, req.params.id);
@@ -932,7 +932,7 @@ router.get(
 
 router.post(
   '/:storeId/shipments/:id/track',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;

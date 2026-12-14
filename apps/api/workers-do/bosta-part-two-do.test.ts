@@ -611,15 +611,54 @@ describe('D: booking a never-confirmed order confirms it in the same step (first
     expect(await statuses(id)).toEqual(['confirmed>shipped']);
   });
 
-  it('a failed booking leaves a pending order pending (nothing confirmed for a parcel that was not booked)', async () => {
-    h.adapter.createShipment.mockRejectedValue(new Error('carrier down'));
+  const sent = () =>
+    (
+      inngest.send as unknown as {
+        mock: { calls: Array<[{ name: string; data: { status?: string } }]> };
+      }
+    ).mock.calls
+      .map(c => c[0])
+      .filter(e => e?.name === 'order/status-changed')
+      .map(e => e.data.status);
+
+  it('failure order 1: the confirm fails -> NO courier call, the order stays Pending, nothing booked', async () => {
     const id = await order(A, { total: 125000, cod: 125000, status: 'pending' });
+    const spy = vi
+      .spyOn(OrderService, 'updateStatus')
+      .mockRejectedValueOnce(new Error('db blip') as never);
     await expect(book(A, id, { expectedCod: 125000 })).rejects.toBeTruthy();
+    spy.mockRestore();
+    expect(h.adapter.createShipment).not.toHaveBeenCalled();
+    expect(await shipmentOf(A, id)).toBeNull();
     const o = (await (await realRepo.storeWriter(A)).order.findFirst({ where: { id } })) as {
       status: string;
     };
     expect(o.status).toBe('pending');
     expect(await statuses(id)).toEqual([]);
+  });
+
+  it('failure order 2: the booking fails after the confirm -> a Confirmed order (never a parcel on a Pending one); the retry ships it', async () => {
+    h.adapter.createShipment.mockRejectedValueOnce(new Error('carrier down'));
+    const id = await order(A, { total: 125000, cod: 125000, status: 'pending' });
+    await expect(book(A, id, { expectedCod: 125000 })).rejects.toBeTruthy();
+    const read = async () =>
+      (
+        (await (await realRepo.storeWriter(A)).order.findFirst({ where: { id } })) as {
+          status: string;
+        }
+      ).status;
+    expect(await read()).toBe('confirmed');
+    expect(await statuses(id)).toEqual(['pending>confirmed']);
+    await book(A, id, { expectedCod: 125000 });
+    expect(await read()).toBe('shipped');
+    expect(await statuses(id)).toEqual(['pending>confirmed', 'confirmed>shipped']);
+  });
+
+  it('ONE customer message: the internal confirm sends no fan-out (no "confirmed" mail, no second auto-ship); only "shipped" does', async () => {
+    (inngest.send as unknown as { mockClear: () => void }).mockClear();
+    const id = await order(A, { total: 125000, cod: 125000, status: 'pending' });
+    await book(A, id, { expectedCod: 125000 });
+    expect(sent()).toEqual(['shipped']);
   });
 });
 
