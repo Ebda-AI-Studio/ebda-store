@@ -2270,8 +2270,8 @@
       "shippingSection": "Last shipping address",
       "noShipping": "No shipping address on file",
       "statsOrders": "Total orders",
-      "statsSpent": "Total spent",
-      "statsAvgOrder": "Avg order value",
+      "statsSpent": "Total spent, after refunds",
+      "statsAvgOrder": "Avg order value, after refunds",
       "statsLastOrder": "Last order",
       "paymentMethods": "Payment methods:",
       "ordersSection": "Orders ({count})",
@@ -5117,7 +5117,9 @@
       },
       "pickLines": "Tick the lines you are returning.",
       "estimating": "Working out the amount…",
-      "estimate": "This return refunds about {amount} {currency}, the items' share of any discount and tax."
+      "estimate": "This return refunds about {amount} {currency}, the items' share of any discount and tax.",
+      "deliveryKept": "The delivery fee ({amount} {currency}) is not part of it: it stays with the store.",
+      "deliveryDependsOnMethod": "The delivery fee ({amount} {currency}) is not part of it. Whether it goes back depends on the refund method; the next step shows each amount."
     }
   },
   "marketingPixels": {

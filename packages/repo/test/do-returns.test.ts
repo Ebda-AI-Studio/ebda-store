@@ -110,6 +110,19 @@ const refusal = (fn: () => unknown): MoneyError => {
 };
 const line = (id: string, p: string, q: number) => ({ orderItemId: id, productId: p, quantity: q });
 
+describe('analyticsRefundQuote: the delivery fee', () => {
+  it('reports the delivery fee the customer paid, outside the estimate, so the dialog can say so (FIRST WEEK ROUND 2)', () => {
+    const f = fixture();
+    f.x(`UPDATE orders SET shipping = 6000 WHERE id = 'o1'`);
+    const q = f.op('analyticsRefundQuote', { orderId: 'o1', items: [line('i1', 'p1', 1)] });
+    expect(q.shipping).toBe(6000);
+    expect(q.coversWholeOrder).toBe(false);
+    // a free-delivery order says 0, never undefined
+    f.x(`UPDATE orders SET shipping = 0 WHERE id = 'o1'`);
+    expect(f.op('analyticsRefundQuote', { orderId: 'o1' }).shipping).toBe(0);
+  });
+});
+
 describe('returnCreate', () => {
   it('books the gross estimate, refuses an over-claim across requests and counts rejected ones as released', () => {
     const f = fixture();

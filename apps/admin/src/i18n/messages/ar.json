@@ -2270,8 +2270,8 @@
       "shippingSection": "آخر عنوان شحن",
       "noShipping": "مفيش عنوان شحن مسجل",
       "statsOrders": "إجمالي الطلبات",
-      "statsSpent": "إجمالي المبالغ المنفقة",
-      "statsAvgOrder": "متوسط قيمة الطلب",
+      "statsSpent": "إجمالي المبالغ المنفقة بعد المرتجعات",
+      "statsAvgOrder": "متوسط قيمة الطلب بعد المرتجعات",
       "statsLastOrder": "آخر طلب",
       "paymentMethods": "طرق الدفع:",
       "ordersSection": "الطلبات ({count})",
@@ -5117,7 +5117,9 @@
       },
       "pickLines": "علّم على البنود اللي هترجّعها.",
       "estimating": "بنحسب المبلغ…",
-      "estimate": "المرتجع ده هيرجّع حوالي {amount} {currency}، وده نصيب المنتجات من أي خصم وضريبة."
+      "estimate": "المرتجع ده هيرجّع حوالي {amount} {currency}، وده نصيب المنتجات من أي خصم وضريبة.",
+      "deliveryKept": "مصاريف الشحن ({amount} {currency}) مش داخلة فيه: بتفضل مع المتجر.",
+      "deliveryDependsOnMethod": "مصاريف الشحن ({amount} {currency}) مش داخلة في المبلغ ده. رجوعها بيتحدد بطريقة الاسترداد، والخطوة الجاية بتوضّح المبلغ لكل طريقة."
     }
   },
   "marketingPixels": {
