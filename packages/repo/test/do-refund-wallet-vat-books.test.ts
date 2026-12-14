@@ -118,7 +118,10 @@ function fixture(wallet: number, provider = 'cod') {
     ).map(r => r.code as string);
   /** record the method the merchant really used (the return flow finished as cash; the journal reads the row) */
   const setMethod = (method: string) => x(`UPDATE returns SET refund_method = ?`, method);
-  return { op, net, refundLines, returnLine, credits, setMethod };
+  /** an amount-only return: it has no item lines (the repair / replay books it through the amount-only op) */
+  const deleteReturnLines = (returnId: string) =>
+    x(`DELETE FROM return_items WHERE return_id = ?`, returnId);
+  return { op, net, refundLines, returnLine, credits, setMethod, deleteReturnLines };
 }
 
 describe('a wallet-paid order refunded in cash never credits the wallet account', () => {
@@ -222,6 +225,27 @@ describe('every payment method x refund method: which account the refund leg cre
         expect(f.credits()).toEqual([expected(method, saleAcct), expected(method, saleAcct)]);
       });
     }
+
+  for (const [provider, wallet, saleAcct] of sale)
+    for (const method of ['cash', 'bank_transfer', 'manual']) {
+      it(`${provider} sale, item-less ${method} return (amount-only path, as the repair / replay books it): credits ${expected(method, saleAcct)}`, () => {
+        const f = fixture(wallet, provider === '(wallet only)' ? 'cod' : provider);
+        const r = f.returnLine('i1', 'cash');
+        f.setMethod(method);
+        f.deleteReturnLines(r);
+        f.op('journalAmountOnlyRefund', { orderId: 'o1', refundKey: r, amount: 5700 });
+        expect(f.credits()).toEqual([expected(method, saleAcct)]);
+      });
+    }
+  it('a provider refund (a key that matches no return) keeps the sale’s tender: the card clearing account', () => {
+    const f = fixture(0, 'kashier');
+    f.op('journalAmountOnlyRefund', {
+      orderId: 'o1',
+      refundKey: 'refund:provider-1',
+      amount: 3000,
+    });
+    expect(f.credits()).toEqual(['1010']);
+  });
 
   it('the live case: a CASH refund of a CARD-paid order takes the money out of cash and leaves the card clearing account', () => {
     const f = fixture(0, 'kashier');
