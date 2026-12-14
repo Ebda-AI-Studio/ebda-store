@@ -11762,7 +11762,7 @@
       "mode": "Highest mode any store can reach",
       "modeHint": "A store's own mode can never go above this, and a store with no saved mode follows it. Not set means the assistant is off for every store. A store whose mode was saved as off stays off.",
       "modes": {
-        "inherit": "Not set (assistant is off for every store)",
+        "inherit": "Not set (assistant off)",
         "off": "Off",
         "answer-only": "Answer only",
         "suggest": "Suggest",
