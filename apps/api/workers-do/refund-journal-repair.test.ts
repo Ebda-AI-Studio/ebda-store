@@ -209,10 +209,10 @@ describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
         `${ORD_ALL}:partial:${rAll}`,
         `${ORD_PART}:partial:${rPart}`,
         `${ORD_BAD}:partial:${rBad}`,
-        // found-money 3321: the trial lists the whole-order reversal the real run writes for ORD_ALL
-        `${ORD_ALL}:whole-order`,
       ].sort()
     );
+    // found-money 3321: the trial reports the route the real run takes (the whole-order reversal for ORD_ALL, the amount-only
+    // routing for ORD_BAD) as reasons; the keys stay the per-return keys the merchant's flag counts (main's BOOKS 3213 test)
     expect(r.totals.byReason).toMatchObject({ whole_order_reversal: 1, routed_amount_only: 1 });
     expect(await refundEntries()).toBe(0);
   });
@@ -349,6 +349,46 @@ describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
       ORD_FULL
     );
     expect(open).toEqual([]);
+  });
+  it('dry run and real run count the SAME returns: every unit back lists each unbooked return, whatever its method (BOOKS 3213)', async () => {
+    const ORD_TWO = '0ebf3516-6666-4aaa-8bbb-000000000006';
+    await seedOrder(ORD_TWO, 6);
+    // two returns of one unit each: every unit is back; the second was paid back as store credit, not cash
+    const a = await completedReturn(ORD_TWO, 6, 1);
+    const b = await completedReturn(ORD_TWO, 6, 1);
+    await sql(`UPDATE returns SET refund_method = 'store_credit' WHERE id = ?`, b);
+    await sql(`UPDATE returns SET updated_at = ?`, now - 7_200_000);
+    const dry = await repair(true);
+    expect(dry.stores[0]!.keys.sort()).toEqual(
+      [`${ORD_TWO}:partial:${a}`, `${ORD_TWO}:partial:${b}`].sort()
+    );
+    expect(dry.totals.candidates).toBe(2);
+    // the merchant's flag (the read-only DO op, through the real wiring) counts the SAME set the repair lists: a broken wiring
+    // that answers 0, or a different set, fails here
+    const flag = val<{ returns: number; sample: string[] }>(await op('booksRefundNotBooked', {}));
+    expect(flag.returns).toBe(dry.totals.candidates);
+    expect([...flag.sample].sort()).toEqual(dry.stores[0]!.keys.sort());
+    const real = await repair(false);
+    expect(val<{ returns: number }>(await op('booksRefundNotBooked', {})).returns).toBe(0);
+    expect(real.totals.candidates).toBe(dry.totals.candidates);
+    expect(real.stores[0]!.keys.sort()).toEqual(dry.stores[0]!.keys.sort());
+    // what the real run wrote is exactly what the trial listed
+    const entries = await sql<{ source_id: string }>(
+      `SELECT source_id FROM journal_entries WHERE substr(source_id, 1, 45) = ? AND source_id NOT LIKE '%:cogs' AND status = 'posted'`,
+      `${ORD_TWO}:partial:`
+    );
+    expect(entries.map(e => e.source_id).sort()).toEqual(dry.stores[0]!.keys.sort());
+    // a partly-returned order does NOT list a store-credit return (it has no item-level entry to write)
+    const ORD_ONE = '0fc04627-7777-4aaa-8bbb-000000000007';
+    await seedOrder(ORD_ONE, 7);
+    const c = await completedReturn(ORD_ONE, 7, 1);
+    await sql(`UPDATE returns SET refund_method = 'store_credit' WHERE id = ?`, c);
+    await sql(`UPDATE returns SET updated_at = ?`, now - 7_200_000);
+    const dry2 = await repair(true);
+    expect(dry2.stores[0]!.keys).not.toContain(`${ORD_ONE}:partial:${c}`);
+    expect(dry2.totals.byReason.not_manual_partial_return).toBe(1);
+    // and the flag does not count it either
+    expect(val<{ returns: number }>(await op('booksRefundNotBooked', {})).returns).toBe(0);
   });
   it('a clamped refund is recorded and alerted ONCE per refund, not again on every re-run (rule 19: record, clamp, alert)', async () => {
     const clamp = (source: string, wanted = 700, posted = 0) =>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { matchAreaPrice, placeKey } from '../commerce/area-rate';
+import { matchAreaPrice, placeKey, withInheritedAreaRates } from '../commerce/area-rate';
 import { EGYPT_GOVERNORATES } from '../data/egypt-areas';
+import { ORIGINAL_AREAS } from './egypt-areas-original';
 
 type AreaRateLike = Parameters<typeof matchAreaPrice>[0][number];
 
@@ -21,6 +22,7 @@ const fee = (rates: AreaRateLike[], area: string, governorate = '') => {
   const hit = matchAreaPrice(rates, [], { area, governorate }, () => null);
   return hit && 'rate' in hit ? hit.rate.deliveryFee : null;
 };
+const govCode = (en: string) => EGYPT_GOVERNORATES.find(g => g.en === en)?.code ?? '';
 const cairo50 = egypt(g => (g === 'Cairo' ? 5000 : 8000));
 
 describe('placeKey', () => {
@@ -58,7 +60,7 @@ describe('placeKey', () => {
 });
 
 describe('matchAreaPrice', () => {
-  it('finds every area of the list by either name; without a governorate not the 13 that are also one', () => {
+  it('finds every area of the list by either name; without a governorate not the 14 that are also one', () => {
     let n = 0;
     const rates = egypt(() => ++n);
     const unclear = new Set<string>();
@@ -70,7 +72,7 @@ describe('matchAreaPrice', () => {
         if (alsoGovernorate) unclear.add(r.area);
         expect(fee(rates, area), area).toBe(alsoGovernorate ? null : r.deliveryFee);
       }
-    expect(unclear.size).toBe(13);
+    expect(unclear.size).toBe(14); // + Giza (EGYPT-CITIES-1)
   });
 
   it('a zone does not step in for such a name when its capital has a price of its own', () => {
@@ -133,6 +135,129 @@ describe('matchAreaPrice', () => {
         ' ، '
       )
     ).toBeNull();
+  });
+
+  it('EGYPT-CITIES-1: a store priced before the list grew still prices a new area at its one price, and never invents one', () => {
+    const before = (f: (governorate: string, area: string) => number) =>
+      egypt(f).filter(r => (ORIGINAL_AREAS[govCode(r.governorate)] ?? []).includes(r.area));
+    const oldOnePrice = before(() => 6500);
+    expect(oldOnePrice.length).toBe(Object.values(ORIGINAL_AREAS).flat().length);
+    expect(fee(oldOnePrice, 'Gleem', 'Alexandria')).toBe(6500);
+    expect(fee(oldOnePrice, 'جليم')).toBe(6500);
+    // EGYPT-CITIES-PRICE-1: each governorate priced uniformly: a new area inherits ITS governorate's price
+    const perGov = before(g => (g === 'Cairo' ? 5000 : 8000));
+    expect(fee(perGov, 'Gleem', 'Alexandria')).toBe(8000);
+    expect(fee(perGov, 'Abdeen', 'Cairo')).toBe(5000);
+    expect(fee(perGov, 'عابدين')).toBe(5000);
+    // mixed prices inside the governorate: the new area stays unpriced, and unpriced is never free
+    const mixed = before((g, a) => (g === 'Alexandria' && a === 'Smouha' ? 9000 : 8000));
+    expect(fee(mixed, 'Gleem', 'Alexandria')).toBeNull();
+    expect(fee(mixed, 'Abdeen', 'Cairo')).toBe(8000);
+    // an own row of the new area (here closed) is its answer, not an inheritance
+    const closedNew = [
+      ...before(() => 6500),
+      {
+        governorate: 'Alexandria',
+        governorateAr: 'الإسكندرية',
+        area: 'Gleem',
+        areaAr: 'جليم',
+        deliveryFee: 6500,
+        freeShippingThreshold: null,
+        isActive: false,
+      },
+    ];
+    expect(fee(closedNew, 'Gleem', 'Alexandria')).toBeNull();
+  });
+
+  it('EGYPT-CITIES-PRICE-1: checkout is offered the new areas that inherit a price, and none that would be unpriced', () => {
+    const before = (f: (governorate: string, area: string) => number) =>
+      egypt(f).filter(r => (ORIGINAL_AREAS[govCode(r.governorate)] ?? []).includes(r.area));
+    const offered = (rates: AreaRateLike[], area: string) =>
+      withInheritedAreaRates(rates).find(r => r.area === area);
+    const uniform = before(g => (g === 'Cairo' ? 5000 : 8000));
+    expect(offered(uniform, 'Gleem')).toMatchObject({
+      governorate: 'Alexandria',
+      deliveryFee: 8000,
+    });
+    expect(offered(uniform, 'Abdeen')).toMatchObject({ governorate: 'Cairo', deliveryFee: 5000 });
+    const mixed = before((g, a) => (g === 'Alexandria' && a === 'Smouha' ? 9000 : 8000));
+    expect(offered(mixed, 'Gleem')).toBeUndefined();
+    expect(offered(mixed, 'Abdeen')?.deliveryFee).toBe(8000);
+    // nothing priced: nothing is offered, never a free area
+    expect(withInheritedAreaRates([])).toEqual([]);
+  });
+
+  describe('EGYPT-CITIES-PRICE-1: a new area is opened only when the owner priced the WHOLE governorate before the list grew', () => {
+    const originalsOf = (gov: string) =>
+      egypt(() => 8000).filter(
+        r => r.governorate === gov && (ORIGINAL_AREAS[govCode(gov)] ?? []).includes(r.area)
+      );
+    const row = (gov: string, area: string, over: Partial<AreaRateLike> = {}): AreaRateLike => {
+      const g = EGYPT_GOVERNORATES.find(x => x.en === gov)!;
+      const a = g.areas.find(x => x.en === area)!;
+      return {
+        governorate: g.en,
+        governorateAr: g.ar,
+        area: a.en,
+        areaAr: a.ar,
+        deliveryFee: 8000,
+        freeShippingThreshold: null,
+        isActive: true,
+        ...over,
+      };
+    };
+
+    it('one priced area of N does not open the governorate: a new area is unpriced at checkout and not offered', () => {
+      const one = [row('Alexandria', 'Smouha')];
+      expect(fee(one, 'Gleem', 'Alexandria')).toBeNull();
+      expect(fee(one, 'جليم')).toBeNull();
+      expect(withInheritedAreaRates(one).map(r => r.area)).toEqual(['Smouha']);
+      // some, not all, of the original areas
+      const some = originalsOf('Alexandria').slice(0, 4);
+      expect(fee(some, 'Stanley', 'Alexandria')).toBeNull();
+      expect(withInheritedAreaRates(some).some(r => 'inherited' in r)).toBe(false);
+    });
+
+    it('a closed original area, or one never priced, keeps the governorate shut', () => {
+      const closed = originalsOf('Alexandria').map((r, i) =>
+        i === 0 ? { ...r, isActive: false } : r
+      );
+      expect(fee(closed, 'Gleem', 'Alexandria')).toBeNull();
+      expect(withInheritedAreaRates(closed).some(r => 'inherited' in r)).toBe(false);
+      expect(fee(originalsOf('Alexandria').slice(1), 'Gleem', 'Alexandria')).toBeNull();
+    });
+
+    it('the whole governorate at one price: a new area follows it, at checkout and in the storefront list, with a stable id', () => {
+      const whole = originalsOf('Alexandria');
+      expect(fee(whole, 'Gleem', 'Alexandria')).toBe(8000);
+      const offered = withInheritedAreaRates(whole);
+      const gleem = offered.find(r => r.area === 'Gleem')!;
+      expect(gleem).toMatchObject({ deliveryFee: 8000, isActive: true, inherited: true });
+      expect((gleem as { id: string }).id).toBe(
+        (withInheritedAreaRates(whole).find(r => r.area === 'Gleem') as { id: string }).id
+      );
+      expect(offered.filter(r => 'inherited' in r).length).toBeGreaterThan(30);
+      // a different governorate is not opened by it
+      expect(fee(whole, 'Abdeen', 'Cairo')).toBeNull();
+    });
+
+    it('prices that differ inside a covered governorate keep its new areas shut', () => {
+      const split = originalsOf('Alexandria').map((r, i) =>
+        i === 0 ? { ...r, deliveryFee: 9000 } : r
+      );
+      expect(fee(split, 'Gleem', 'Alexandria')).toBeNull();
+    });
+
+    it('a closed row of a new area stays closed: it is neither priced nor listed', () => {
+      const withClosed = [
+        ...originalsOf('Alexandria'),
+        row('Alexandria', 'Gleem', { isActive: false }),
+      ];
+      expect(fee(withClosed, 'Gleem', 'Alexandria')).toBeNull();
+      expect(withInheritedAreaRates(withClosed).some(r => r.area === 'Gleem')).toBe(false);
+      // its neighbours still follow the governorate
+      expect(withInheritedAreaRates(withClosed).some(r => r.area === 'Stanley')).toBe(true);
+    });
   });
 
   it('is not one price when a free-over amount differs, a zone exists, or only a part of Egypt is priced', () => {

@@ -11,6 +11,7 @@ import {
   codReceiptRepairWindowStart,
 } from '../../order-receipt-state';
 import { logSweepRun } from '../sweep-run-log';
+import { loyaltyReversalMissingBody } from '../../accounting/books-alert-texts';
 import { codReceiptStaleCountCall, journalStaleCountCall } from '../../jobs/daily-keyed-count';
 
 /**
@@ -368,7 +369,7 @@ async function repairMissingJournals(
         source: 'journal.reconcile.refund_missing',
         title: 'Books: refunds were paid but never booked',
         body:
-          `${r.refundMissing} completed cash / bank / manual refund return(s) have no refund journal entry, so the ` +
+          `${r.refundMissing} completed refund return(s) have no refund journal entry, so the ` +
           `books still show the sale as kept. Run the refund-journal repair for this store (POST /admin/accounting/refund-journal-repair, ` +
           `a dry run first; it books each return once); ledger rows are never edited. Reported once a day.`,
         context: { storeId, count: r.refundMissing, returns: r.refundMissingSample },
@@ -385,9 +386,7 @@ async function repairMissingJournals(
         store,
         source: 'journal.reconcile.refund_loyalty_missing',
         title: 'Loyalty: refunded orders kept the points they earned',
-        body:
-          `${r.refundLoyaltyMissing} refunded order(s) earned loyalty points that were never taken back. ` +
-          `Re-run the order's loyalty reversal (idempotent). Reported once a day.`,
+        body: loyaltyReversalMissingBody(r.refundLoyaltyMissing),
         context: { storeId, count: r.refundLoyaltyMissing },
       }).catch(() => undefined);
     }
