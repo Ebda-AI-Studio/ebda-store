@@ -1,7 +1,7 @@
 'use client';
 
 import { FIELD_CLASSES } from '@/components/ui/tokens';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
@@ -43,6 +43,8 @@ function StoreArchiveInner({ storeId }: { storeId: string }) {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  // a filter change starts a new list: a load-more answer that was in flight for the OLD filters is dropped
+  const listGen = useRef(0);
 
   const fetchPage = useCallback(
     async (cursor: string | null) => {
@@ -61,6 +63,8 @@ function StoreArchiveInner({ storeId }: { storeId: string }) {
 
   useEffect(() => {
     let cancelled = false;
+    listGen.current += 1;
+    setLoadingMore(false);
     setLoading(true);
     setLoadError(false);
     void fetchPage(null).then(({ data, error }) => {
@@ -90,7 +94,9 @@ function StoreArchiveInner({ storeId }: { storeId: string }) {
   const loadMore = async () => {
     if (!nextCursor) return;
     setLoadingMore(true);
+    const gen = listGen.current;
     const { data, error } = await fetchPage(nextCursor);
+    if (gen !== listGen.current) return;
     if (error) setLoadError(true);
     else {
       setDocuments(prev => [...prev, ...(data?.documents ?? [])]);

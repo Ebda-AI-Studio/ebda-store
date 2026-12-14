@@ -506,18 +506,34 @@ export class FiscalDocumentService {
 
     // etaConnection lives on the store's own database (a Durable Object for moved stores), so it is read through
     // storeDb, not this transaction. It is configuration, not money: nothing here needs it atomic with the sale.
-    const eta = await (
-      await storeDb(storeId)
-    ).etaConnection.findFirst({
-      where: { storeId },
-      select: {
-        branchCode: true,
-        activityCode: true,
-        posSerial: true,
-        defaultItemCode: true,
-        address: true,
-      },
-    });
+    // A failed read never aborts the issue (rule 19, the same rule as withLineTax): the document is issued without the v2 ETA
+    // seller fields ("not recorded at issue"), the store id only is logged.
+    let eta: {
+      branchCode: string | null;
+      activityCode: string | null;
+      posSerial: string | null;
+      defaultItemCode: string | null;
+      address: unknown;
+    } | null = null;
+    try {
+      eta = await (
+        await storeDb(storeId)
+      ).etaConnection.findFirst({
+        where: { storeId },
+        select: {
+          branchCode: true,
+          activityCode: true,
+          posSerial: true,
+          defaultItemCode: true,
+          address: true,
+        },
+      });
+    } catch (err) {
+      logger.warn(
+        { storeId, orderId, code: (err as { code?: string } | null)?.code },
+        '[FISCAL] ETA connection unreadable; sale document issued without the ETA seller fields'
+      );
+    }
     const isTaxInvoice = !!order.sellerTaxRegistrationNumber;
     const docType = isTaxInvoice ? 'tax_invoice' : 'receipt';
     const { lines: baseLines, discounts } = buildSaleLines(order);

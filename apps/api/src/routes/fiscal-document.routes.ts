@@ -290,9 +290,28 @@ fiscalArchiveRoutes.get(
       }
       const { summary: _summary, ...f } = parseInput(archiveListQuery, req.query);
       // A live store: keyset query on its own tables (filters: type, number, issue date); the Postgres path pages the definer rows.
-      const result = (await hubOnD1())
-        ? await listFiscalDocuments(storeId, f)
-        : await pageFiscalRows(storeId, await archiveRowsViaDefiner(req.user!.userId, storeId), f);
+      // D1 hub: the live store DB first; when it cannot be read (a store deleted without an R2 archive, a DO read failure) the
+      // retained hub rows are paged instead, exactly what the HTML viewer (archiveRows) reads, so a retained 7-year archive
+      // never lists empty or 500s while its documents still open.
+      let result;
+      if (await hubOnD1()) {
+        try {
+          result = await listFiscalDocuments(storeId, f);
+        } catch (err) {
+          if (err instanceof AppError && err.statusCode < 500) throw err;
+          logger.warn(
+            { err, storeId },
+            '[FISCAL] live archive list failed; paging the retained hub rows'
+          );
+          result = await pageFiscalRows(storeId, await fiscalArchiveHub(storeId), f);
+        }
+      } else {
+        result = await pageFiscalRows(
+          storeId,
+          await archiveRowsViaDefiner(req.user!.userId, storeId),
+          f
+        );
+      }
       // The store card (current month).
       const summary = withSummary
         ? await fiscalStoreSummary(storeId, defaultPeriod()).catch(() => null)

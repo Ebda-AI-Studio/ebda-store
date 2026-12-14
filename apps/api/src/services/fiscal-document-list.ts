@@ -1,5 +1,6 @@
 import { storeDb } from '../lib/repo-factory';
 import logger from '../lib/logger';
+import { AppError } from '../middleware/error-handler';
 import type { FiscalDocType } from '@ebda/database';
 
 /**
@@ -107,9 +108,13 @@ function encodeCursor(r: { issuedAt: Date; id: string }): string {
   return `${r.issuedAt.toISOString()}_${r.id}`;
 }
 function decodeCursor(c: string | undefined): { at: Date; id: string } | null {
-  const m = c ? /^(.+Z)_([0-9a-f-]{36})$/i.exec(c) : null;
+  if (!c) return null;
+  const m = /^(.+Z)_([0-9a-f-]{36})$/i.exec(c);
   const at = m ? new Date(m[1]) : null;
-  return m && at && !Number.isNaN(at.getTime()) ? { at, id: m[2] } : null;
+  // a cursor that is present but not ours (stale or tampered) is refused: silently restarting at page 1 would repeat rows
+  if (!m || !at || Number.isNaN(at.getTime()))
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid cursor');
+  return { at, id: m[2] };
 }
 
 export function listWhere(storeId: string, f: FiscalListFilters, orderIdsForQ: string[]) {

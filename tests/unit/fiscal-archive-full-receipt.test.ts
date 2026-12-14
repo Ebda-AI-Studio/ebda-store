@@ -28,6 +28,7 @@ const h = vi.hoisted(() => {
     ),
     bucket: vi.fn(() => null as unknown),
     load: vi.fn(),
+    hubRows: vi.fn(),
   };
 });
 
@@ -60,6 +61,10 @@ vi.mock('@api/lib/fiscal-archive-store', async orig => ({
   ...(await orig<typeof import('@api/lib/fiscal-archive-store')>()),
   loadArchive: (...a: unknown[]) => h.load(...a),
   listArchivedStores: async () => ({ stores: [], nextCursor: null }),
+}));
+vi.mock('@api/lib/fiscal-archive-hub', async orig => ({
+  ...(await orig<typeof import('@api/lib/fiscal-archive-hub')>()),
+  fiscalArchiveHub: (...a: unknown[]) => h.hubRows(...a),
 }));
 vi.mock('@api/lib/definer', () => ({ fiscalArchive: vi.fn(), fiscalArchiveStores: vi.fn() }));
 vi.mock('@api/services/eta-receipt.service', () => ({
@@ -440,7 +445,7 @@ describe('super-admin archive endpoints', () => {
   const app = express();
   app.use('/admin', fiscalArchiveRoutes);
   app.use((err: any, _req: any, res: any, _next: any) =>
-    res.status(err.status ?? 500).json({ error: String(err.message) })
+    res.status(err.statusCode ?? err.status ?? 500).json({ error: String(err.message) })
   );
 
   const row = {
@@ -602,6 +607,20 @@ describe('super-admin archive endpoints', () => {
       expect(h.db.fiscalDocument.findMany).not.toHaveBeenCalled();
     });
 
+    it('a store whose live database is gone and that has no R2 archive still lists its retained hub rows (7-year retention)', async () => {
+      h.db.fiscalDocument.findMany.mockRejectedValue(gone());
+      h.hubRows.mockResolvedValueOnce([mk(1), mk(2)]);
+      const r = await request(app).get(`/admin/fiscal-archive/${STORE}`);
+      expect(r.status).toBe(200);
+      expect(r.body.data.documents.map((d: any) => d.number)).toEqual(['RCT-000002', 'RCT-000001']);
+      expect(h.hubRows).toHaveBeenCalledWith(STORE);
+    });
+
+    it('a cursor that is not ours is refused with 400, never a silent restart at page one', async () => {
+      const r = await request(app).get(`/admin/fiscal-archive/${STORE}?cursor=garbage`);
+      expect(r.status).toBe(400);
+    });
+
     it('the store card of a deleted store is null, not an error', async () => {
       h.db.fiscalDocument.count.mockRejectedValue(gone());
       h.db.fiscalDocument.findMany.mockResolvedValue([]);
@@ -753,6 +772,67 @@ describe('issuing a v2 sale document', () => {
       vatRateBps: 1400,
     });
     expect(p.lines[1].etaItemCode).toBeNull(); // shipping line has no item code
+  });
+
+  it('an ETA connection read that throws never aborts the issue: the document is issued without the ETA seller fields (rule 19)', async () => {
+    const { FiscalDocumentService } = await import('@api/services/fiscal-document.service');
+    const order = {
+      id: ORDER,
+      orderNumber: 'ORD-5B',
+      createdAt: new Date('2026-11-01T00:00:00Z'),
+      currency: 'EGP',
+      sellerTaxRegistrationNumber: '123456789',
+      sellerTaxLegalName: 'Pecan Bee LLC',
+      subtotal: 10000,
+      discount: 0,
+      couponDiscount: 0,
+      couponCode: null,
+      promotionDiscount: 0,
+      loyaltyDiscount: 0,
+      loyaltyPointsRedeemed: null,
+      shipping: 2000,
+      codFee: 0,
+      extraAmount: 0,
+      extraAmountNote: null,
+      appliedPromotion: null,
+      tax: 1680,
+      taxRateBps: 1400,
+      taxIncludedInPrice: false,
+      taxableAmount: 12000,
+      total: 13680,
+      paymentStatus: 'unpaid',
+      shippingAddress: { firstName: 'Mona', lastName: 'Adel' },
+      billingAddress: null,
+      payments: [{ provider: 'cod', method: null }],
+      items: [
+        {
+          id: 'i1',
+          productId: 'p1',
+          productName: 'Honey',
+          variantName: null,
+          sku: 'HNY-1',
+          quantity: 2,
+          price: 5000,
+          total: 10000,
+          bundleId: null,
+          product: { nameAr: 'عسل' },
+        },
+      ],
+    };
+    let created: any;
+    const tx: any = {
+      fiscalDocument: { findFirst: async () => null, create: async (a: any) => (created = a.data) },
+      order: { findFirst: async () => order },
+      store: {
+        findUnique: async () => ({ name: 'Pecan Bee', address: 'Cairo', phone: null, email: null }),
+      },
+      $queryRaw: async () => [{ last_serial: 1 }],
+    };
+    h.db.etaConnection.findFirst.mockRejectedValue(new Error('DO unreachable'));
+    await expect(FiscalDocumentService.issueSaleDocument(tx, STORE, ORDER)).resolves.toBeDefined();
+    expect(created.payload.seller.branchCode).toBeUndefined();
+    expect(created.payload.lines.reduce((n: number, l: any) => n + l.vatAmount, 0)).toBe(1680);
+    h.db.etaConnection.findFirst.mockReset();
   });
 });
 
