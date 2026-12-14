@@ -57,7 +57,7 @@ function Sheet({ onClose }: { onClose: () => void }) {
   const rows: Array<{ id: string; keys: string[] }> = [
     { id: 'undo', keys: [mod, 'Z'] },
     { id: 'redo', keys: mac ? ['⇧', '⌘', 'Z'] : ['Ctrl', 'Shift', 'Z'] },
-    { id: 'move', keys: [mac ? '⌥' : 'Alt', '↑ ↓'] },
+    { id: 'move', keys: [mac ? '⌥' : 'Alt', 'Up', 'Down'] },
     { id: 'canvas', keys: ['Enter'] },
     { id: 'esc', keys: ['Esc'] },
     { id: 'help', keys: ['?'] },
