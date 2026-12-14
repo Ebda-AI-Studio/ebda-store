@@ -163,7 +163,7 @@ async function givenBackFacts(
   const given = await refundedTotalByOrder(db, storeId, ids);
   const back = new Map<string, Map<string, number>>();
   for (let i = 0; i < ids.length; i += 500) {
-    const rows = (await (db.return as any).findMany({
+    const rows = (await db.return.findMany({
       where: {
         storeId,
         orderId: { in: ids.slice(i, i + 500) },
