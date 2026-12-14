@@ -1,7 +1,7 @@
 /* Ebda docs + help: the tech language at medium (docs, on night) and light (help, night header and band, cream reading) strength. Brand tokens (--night, --gold,
    --lift, --font-*) are injected from BRAND on :root by the page shell. */
 :root {
-  --canvas: #faf8f3;
+  --canvas: var(--ebda-cream-app);
   --panel: #fffdf9;
   --raise: #f1eee6;
   --line: #e4dfd3;
@@ -19,7 +19,7 @@
 /* docs: the whole page on night (.band-dark re-points the neutrals); the state colours need their light forms there */
 body.band-dark {
   --ok: #5fc48d;
-  --warn: #cba873;
+  --warn: var(--ebda-lift);
   --bad: #ff8f84;
   color-scheme: dark;
 }
