@@ -1,0 +1,45 @@
+{
+  "products": {
+    "edit": {
+      "sizes": {
+        "title": "Sizes and options",
+        "summary": "{count} sizes · {stock} in stock",
+        "loadFailed": "The sizes could not be loaded. Reload the page to try again.",
+        "samePrice": "Same price for all sizes",
+        "samePriceNote": "Every size is sold at the price above. Change that one price and every size follows when you save.",
+        "differentNote": "The sizes have different prices: from {min} to {max}. Change each one below, or tick the box to give them all the price above.",
+        "colPrice": "Price",
+        "colStock": "In stock",
+        "priceFor": "Price of {name}",
+        "stockFor": "Stock of {name}",
+        "totalStock": "Total in stock: {count}. It is the sum of the sizes.",
+        "orderTitle": "Order of {name}",
+        "orderHint": "The shop, the cart and the filters show them in this order. Use the arrows or drag.",
+        "moveUp": "Move {name} up",
+        "moveDown": "Move {name} down",
+        "moved": "{name} is now number {position} of {total}",
+        "fullPage": "Pictures, colours and barcodes of each size",
+        "fullPageHint": "Add or remove sizes there too.",
+        "priceInvalid": "Enter the price of {name} (a number, zero or more).",
+        "stockInvalid": "Enter the stock of {name} as a whole number.",
+        "stockChanged": "The stock of {names} changed since you opened this page (a sale?). The current number is shown beside yours: keep yours or use the current one, then save again.",
+        "off": "Switched off",
+        "conflictNow": "Now in stock: {count}",
+        "keepMine": "Keep my number",
+        "useCurrent": "Use the current number",
+        "notReady": "The sizes are still loading. Wait a moment and press Save again.",
+        "notSavedNames": "These sizes were not saved: {names}. Their numbers are still in the fields.",
+        "savedNames": "Saved: {names}.",
+        "orderNotSaved": "The order of {name} was not saved: {message}",
+        "productSavedSizesNot": "The product was saved, but the sizes were not. {detail}",
+        "productStockChanged": "The stock changed to {current} since you opened this page (a sale?). Nothing was saved. Your number {typed} is still in the field: save again to use it, or change it.",
+        "compareAtCleared": "Its old (struck-through) price is removed when you save, because the price changes.",
+        "followsProductPrice": "Follows the product price ({price})."
+      },
+      "fields": {
+        "quantityInvalid": "The quantity must be a whole number, like 12.",
+        "quantityFromSizes": "The sum of the sizes"
+      }
+    }
+  }
+}

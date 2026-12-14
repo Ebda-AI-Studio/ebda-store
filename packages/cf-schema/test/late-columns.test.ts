@@ -59,6 +59,10 @@ const TABLES: Record<string, string> = {
   Store: 'stores',
   StoreFeature: 'store_features',
   BillingEvent: 'billing_events',
+  BillingReminder: 'billing_reminders',
+  StoreSubscription: 'store_subscriptions',
+  TrustRequest: 'trust_requests',
+  ProviderActivationRequest: 'provider_activation_requests',
 };
 const tableOf = (model: string) => {
   const t = TABLES[model];
@@ -72,7 +76,7 @@ const late = [
   ).flatMap(([model, cols]) =>
     cols.filter(c => c.cfSince).map(c => ({ model, column: c.column, since: c.cfSince! }))
   ),
-  // columns that ARE in schema.prisma but reached production D1 after 0001 (Ruling SF-EXPIRY-1)
+  // columns that ARE in schema.prisma but reached production D1 after 0001 (latePrismaColumns)
   ...Object.entries(latePrismaColumns as Record<string, Record<string, number>>).flatMap(
     ([model, cols]) =>
       Object.entries(cols).map(([field, since]) => ({
@@ -94,7 +98,7 @@ describe('late columns (declared once, applied once)', () => {
       ])
     );
     for (const c of late) {
-      // scoped to the column's own table: a common name (`expires_at`) legitimately exists on other tables
+      // scoped to the column's own table: a common name legitimately exists on other tables
       const block = init.match(
         new RegExp(`CREATE TABLE IF NOT EXISTS "${tableOf(c.model)}" \\(([\\s\\S]*?)\\n\\);`)
       )?.[1];
@@ -312,16 +316,16 @@ describe('0007 / 0008 FOLD-VAT: ETA document fields and the seller snapshot', ()
   });
 });
 
-describe('0017 StoreFeature expiry (renumbered from 0014, Ruling D1-0013-2) Ruling SF-EXPIRY-1', () => {
+describe('0023 StoreFeature expiry (renumbered after 0022, Ruling D1-0013-2) Ruling SF-EXPIRY-1', () => {
   it('an upgraded database (every earlier migration applied, rows present) gains nullable expires_at and reason; old rows stay "never expires"', () => {
-    const before = files.filter(f => Number(path.basename(f).slice(0, 4)) < 17);
+    const before = files.filter(f => Number(path.basename(f).slice(0, 4)) < 23);
     expect(before.length).toBeLessThan(files.length);
     const db = apply(before);
     db.exec(`INSERT INTO stores (id, name, slug, owner_id) VALUES ('s', 's', 's', 'o')`);
     db.exec(
       `INSERT INTO store_features (id, store_id, feature_key, enabled) VALUES ('f', 's', 'bundles', 1)`
     );
-    db.exec(read(byName('0017')));
+    db.exec(read(byName('0023')));
     const row = db
       .prepare(`SELECT enabled, expires_at e, reason r FROM store_features WHERE id = 'f'`)
       .get();

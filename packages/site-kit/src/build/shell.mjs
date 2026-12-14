@@ -3,10 +3,13 @@
 import {
   BRAND,
   BRAND_MARKETING_URL,
+  ORGANIZATION_ID,
   SITE_NAV_CSS,
-  SITE_ART_CSS,
   SITE_FOOTER_CSS,
   SITE_NAV_JS,
+  SITE_SEARCH_ICON,
+  chatGuideStart,
+  siteBarHtml,
   siteFooterHtml,
   siteNavHtml,
   siteWordmarkHtml,
@@ -25,7 +28,7 @@ export const OG_IMAGE = { url: `${BRAND_MARKETING_URL}/og.png`, width: 1200, hei
 
 /** JSON-LD graph of one page: the studio, a WebSite on the home, and BreadcrumbList + Article on a content page. */
 export function pageJsonLd(p) {
-  const org = `${BRAND_MARKETING_URL}/#organization`;
+  const org = ORGANIZATION_ID;
   const origin = new URL(p.canonical).origin;
   const homeUrl = origin + p.homeHref;
   const lang = p.lang;
@@ -33,7 +36,7 @@ export function pageJsonLd(p) {
     '@type': 'Organization',
     '@id': org,
     name: lang === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn,
-    url: BRAND_MARKETING_URL,
+    url: `https://${BRAND.hosts.company}`,
     logo: `${BRAND_MARKETING_URL}/icon-512.png`,
   };
   const graph = [publisher];
@@ -87,13 +90,37 @@ export function socialHead(p) {
   );
 }
 
+/**
+ * The foundation pieces help and docs use, taken from the vendored tech.css at build time (never copied by hand): the tokens, the
+ * night ground and the ruled list. The other pieces (hero, phone, notifications, strip) are not on these sites, so they are not shipped.
+ */
+const TECH_PIECES = /^\.ebda-(tech|rules)\b/;
+export function foundationTechCss() {
+  const css = readFileSync(
+    path.join(here, '../../../shared/src/foundation/tech.css'),
+    'utf8'
+  ).replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = [...css.matchAll(/(@[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}|[^{}@]+\{[^{}]*\})/g)].map(m =>
+    m[0].trim().replace(/\s+/g, ' ')
+  );
+  const kept = rules.filter(r =>
+    TECH_PIECES.test(r.startsWith('@media') ? r.slice(r.indexOf('{') + 1).trim() : r)
+  );
+  if (!kept.some(r => r.startsWith('.ebda-rules'))) throw new Error('tech.css: no .ebda-rules found');
+  return kept.join('\n') + '\n';
+}
+
 /** Copy the shared stylesheet into `<outDir>/assets/site.css`. */
 export function writeSiteCss(outDir) {
   mkdirSync(path.join(outDir, 'assets'), { recursive: true });
   // the shared header nav (packages/shared/src/brand/index.ts) styles itself with the same string status inlines
   writeFileSync(
     path.join(outDir, 'assets', 'site.css'),
-    readFileSync(path.join(here, '..', 'css', 'site.css'), 'utf8') + '\n' + SITE_NAV_CSS + SITE_FOOTER_CSS + SITE_ART_CSS
+    foundationTechCss() +
+      readFileSync(path.join(here, '..', 'css', 'site.css'), 'utf8') +
+      '\n' +
+      SITE_NAV_CSS +
+      SITE_FOOTER_CSS
   );
   // the shared header-nav behaviour: a same-origin static file, no inline code (strict CSP)
   writeFileSync(path.join(outDir, 'assets', 'site-nav.js'), SITE_NAV_JS);
@@ -117,11 +144,12 @@ const tokensCss = () =>
  * @param {{action:string,label:string,placeholder:string,index?:string}} p.search
  * @param {string} [p.sidebar]        html (a <nav>)
  * @param {string} p.main             html
- * @param {string} p.footer           html
+ * @param {string | ((pageUrl: string) => string)} p.footer   html, or `renderFooter(...)`
  * @param {string[]} [p.scripts]
  * @param {string} p.skipLabel
  * @param {string} [p.ogImage]
- * @param {boolean} [p.tess]  a landing or index page: the faint tessellation watermark behind the main column
+ * @param {'night'} [p.theme]         the whole page on night (docs); default = cream reading ground
+ * @param {string} [p.hero]           html of a full-width night band above the content (it holds the h1)
  * @param {boolean} [p.noHeaderSearch]  omit the header search box (a page that carries its own, e.g. the 404)
  */
 export function renderPage(p) {
@@ -157,23 +185,27 @@ ${socialHead(p)}
 <script>var l=document.createElement('link');l.rel='stylesheet';l.href=${JSON.stringify(fontsUrl)};document.head.appendChild(l);</script>
 <noscript><link rel="stylesheet" href="${esc(fontsUrl)}"></noscript>
 </head>
-<body>
+<body${p.theme === 'night' ? ' class="band-dark"' : ''}>
 <a class="skip" href="#main">${esc(p.skipLabel)}</a>
-<header class="site-header">
+<header class="site-header band-dark">
   <div class="wrap header-row">
-    ${siteWordmarkHtml({ lang: p.lang, href: p.homeHref, siteLabel: p.siteLabel, markHtml: '<img src="/icon.svg" alt="" width="28" height="28">' })}
+    ${siteWordmarkHtml(p.lang, '<img src="/icon.svg" alt="" width="28" height="28">')}
     ${siteNavHtml(p.lang, p.active)}
-    ${p.noHeaderSearch ? '' : searchForm(p, 'q', 'search')}
+    ${p.noHeaderSearch ? '' : searchForm(p, 'q', 'search', SITE_SEARCH_ICON)}
     ${sw}
   </div>
 </header>
+${p.active ? siteBarHtml(p.lang, p.active) : ''}
+<main id="main">
+${p.hero ?? ''}
 <div class="wrap layout${p.sidebar ? ' has-side' : ''}">
-${p.sidebar ?? ''}
-<main id="main" class="main${p.tess ? ' tess' : ''}">
+<div class="main">
 ${p.main}
-</main>
 </div>
-${p.footer}
+${p.sidebar ?? ''}
+</div>
+</main>
+${typeof p.footer === 'function' ? p.footer(p.canonical) : p.footer}
 <script src="/assets/site-nav.js" defer></script>
 <script src="/assets/typeahead.js" defer></script>${(p.scripts ?? []).map(s => `<script src="${esc(s)}" defer></script>`).join('')}
 </body>
@@ -182,10 +214,10 @@ ${p.footer}
 }
 
 /** The search form: a plain GET to the search page that /assets/typeahead.js upgrades to a live combobox. */
-function searchForm(p, id, cls) {
+export function searchForm(p, id, cls, icon = '') {
   return `<form class="${cls}" role="search" action="${esc(p.search.action)}" method="get" data-index="${esc(p.search.index ?? `/search-index.${p.lang}.json`)}">
       <label class="sr-only" for="${id}">${esc(p.search.label)}</label>
-      <input id="${id}" name="q" type="search" placeholder="${esc(p.search.placeholder)}" autocomplete="off" enterkeyhint="search">
+      ${icon}<input id="${id}" name="q" type="search" placeholder="${esc(p.search.placeholder)}" autocomplete="off" enterkeyhint="search">
       <button type="submit">${esc(p.search.label)}</button>
     </form>`;
 }
@@ -210,19 +242,36 @@ ${searchForm(p, 'q', 'search nf-search')}
 </div>`;
 }
 
-/** Sidebar nav from groups: [{title, items:[{href,label,current}]}] */
+/**
+ * Sidebar nav from groups: [{title, items:[{href,label,current}]}]. Each group folds; the one with the current page is open (the first
+ * one when no page is current). On a phone it comes after the article, so reading starts at once.
+ */
 export function renderSidebar(groups, label) {
+  const at = Math.max(
+    0,
+    groups.findIndex(g => g.items.some(i => i.current))
+  );
   return `<nav class="side" aria-label="${esc(label)}">${groups
     .map(
-      g =>
-        `<h2 class="side-title">${esc(g.title)}</h2><ul>${g.items
+      (g, n) =>
+        `<details${n === at ? ' open' : ''}><summary>${esc(g.title)}</summary><ul>${g.items
           .map(
             i =>
               `<li><a href="${esc(i.href)}"${i.current ? ' aria-current="page"' : ''}>${esc(i.label)}</a></li>`
           )
-          .join('')}</ul>`
+          .join('')}</ul></details>`
     )
     .join('')}</nav>`;
+}
+
+/** A hairline list of pages (name, then one muted line): no boxes. items: [{href, title, text, badge?}] */
+export function renderTopics(items) {
+  return `<ul class="topics">${items
+    .map(
+      i =>
+        `<li><a href="${esc(i.href)}">${esc(i.title)}</a>${i.badge ? ` <span class="badge">${esc(i.badge)}</span>` : ''}<p>${esc(i.text)}</p></li>`
+    )
+    .join('')}</ul>`;
 }
 
 export function renderToc(headings, label) {
@@ -233,9 +282,20 @@ export function renderToc(headings, label) {
     .join('')}</ul></nav>`;
 }
 
-/** The one studio footer (brand module `siteFooterHtml`): the same five columns on help, docs and status. */
+/** The line under the title of an Ebda Chat guide (`chatGuideStart`); '' once a merchant can connect a number alone. */
+export function renderChatGuideStart(lang, title, selfStart) {
+  const start = chatGuideStart(lang, title, selfStart);
+  if (!start) return '';
+  return `<div class="callout guide-start"><p>${esc(start.text)}</p><p><a class="btn" href="${esc(start.href)}">${esc(start.label)}</a></p></div>`;
+}
+
+/**
+ * The one studio footer (brand module `siteFooterHtml`): the same five columns on help, docs and status. Returns a function of the
+ * page's address, which `renderPage` fills in: the ready WhatsApp message names the page.
+ */
 export function renderFooter({ lang }) {
-  return siteFooterHtml(lang, '<img class="sf-mark" src="/icon.svg" alt="" width="24" height="24">', new Date().getUTCFullYear());
+  return pageUrl =>
+    siteFooterHtml(lang, '<img class="sf-mark" src="/icon.svg" alt="" width="24" height="24">', new Date().getUTCFullYear(), pageUrl);
 }
 
 /** Search results page body (script reads data-* attributes). */

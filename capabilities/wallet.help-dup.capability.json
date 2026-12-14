@@ -7,7 +7,7 @@
   "titleAr": "محفظة العميل (مقال مكرر)",
   "titleEn": "Customer wallet and store credit (help duplicate article)",
   "screens": ["/stores/[id]/wallet"],
-  "api": ["(see marketing.wallet)"],
+  "api": [],
   "mcpTool": null,
   "planGate": "customer_wallet",
   "roles": ["owner", "super_admin"],
@@ -18,7 +18,11 @@
   },
   "helpArticle": "customer-wallet-and-store-credit",
   "questions": {
-    "ar": ["ايه الفرق بين المحفظة ورصيد المتجر؟"],
+    "ar": [
+      "ايه الفرق بين المحفظة ورصيد المتجر؟",
+      "ازاي العميل يستخدم رصيد المحفظة؟",
+      "ازاي اشحن رصيد لعميل؟"
+    ],
     "en": ["Wallet vs store credit?"]
   },
   "steps": [

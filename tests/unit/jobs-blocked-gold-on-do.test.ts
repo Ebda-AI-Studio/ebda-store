@@ -174,7 +174,14 @@ describe('gold-rate-staleness-watch on a DO store', () => {
     h.current = [{ karat: 21, rateId: 'r1', appliedAt: old(23) }];
     const rows = await goldRateWatchFor(alarm, now);
     expect(rows).toEqual([
-      { storeId: DO_STORE, karat: 21, rateId: 'r1', appliedAt: old(23), maxAgeMinutes: 1560 },
+      {
+        storeId: DO_STORE,
+        karat: 21,
+        rateId: 'r1',
+        appliedAt: old(23),
+        maxAgeMinutes: 1560,
+        sells: true,
+      },
     ]);
   });
 

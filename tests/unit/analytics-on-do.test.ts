@@ -135,6 +135,7 @@ describe('counters and reads on a DO store with the marker', () => {
     expect(await purgeSearchLogAcrossStores({ storeIds: [STORE] })).toEqual({
       purged: 3,
       failedStores: 0,
+      skippedClosed: 0,
     });
   });
 

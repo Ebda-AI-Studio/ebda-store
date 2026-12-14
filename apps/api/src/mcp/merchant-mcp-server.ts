@@ -1,8 +1,10 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { McpStore } from './resolve-store';
+import { merchantMcpServerName } from './server-name';
 import { registerAdminReadTools } from './tools/admin-read.tools';
 import { registerAdminCustomerMarketingReadTools } from './tools/admin-read-customers-marketing.tools';
 import { registerAdminWriteTools } from './tools/admin-write.tools';
+import { applyToolPolicy } from './tool-policy';
 
 /**
  * Builds a per-request MCP server for the MERCHANT-ADMIN surface, scoped to a
@@ -22,9 +24,16 @@ import { registerAdminWriteTools } from './tools/admin-write.tools';
  * additionally require a `confirmToken` round trip. The scope a tool needs
  * stays visible at its registration site, which is why each concern keeps
  * its own registrar rather than one growing file.
+ *
+ * `amountsAsText: true` is the in-process admin assistant (`smart-layer/merchant-read.ts`): it replaces every amount by its text,
+ * so it must not also be told that the amounts are minor units.
  */
-export function buildMerchantMcpServer(store: McpStore): McpServer {
-  const server = new McpServer({ name: `force-merchant-${store.slug}`, version: '1.0.0' });
+export function buildMerchantMcpServer(
+  store: McpStore,
+  opts: { amountsAsText?: boolean } = {}
+): McpServer {
+  const server = new McpServer({ name: merchantMcpServerName(store.slug), version: '1.0.0' });
+  applyToolPolicy(server, store, opts);
   registerAdminReadTools(server, store);
   registerAdminCustomerMarketingReadTools(server, store);
   registerAdminWriteTools(server, store);

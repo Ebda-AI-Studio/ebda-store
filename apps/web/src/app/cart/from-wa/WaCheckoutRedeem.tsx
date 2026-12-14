@@ -2,49 +2,103 @@
 
 /**
  * `/cart/from-wa?t=<token>` (Ruling WA-RPC-3): POST the signed token to the store's API, which copies its lines into THIS browser's
- * session cart (re-priced by the Store; idempotent), then send the shopper to /cart with the token gone from the URL. An expired or
- * invalid link still lands on the normal cart: the shopper is never stranded on an error page. Waits for CartContext.isReady so its
- * hydrate() cannot overwrite the added lines (same race as CartRestoreHydrator).
+ * session cart (re-priced by the Store; idempotent), then send the shopper to /cart with the token gone from the URL. A refused or
+ * expired link still lands on the normal cart, with a message that says so: the shopper is never stranded on an error page.
+ *
+ * Speed: a new guest used to wait for four requests in a row (read the cart, add the lines, read it again, load /cart). Now the lines
+ * are added while CartContext reads the cart, and /cart is loaded meanwhile. The cart is read again only after BOTH are done, so the
+ * start-up read can never overwrite the added lines. A browser that holds its own unsent lines still waits for them to be sent first.
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCart } from '../../../contexts/CartContext';
+import { useToast } from '@ebda/ui';
+import { hasLocalCart, useCart } from '../../../contexts/CartContext';
+import { useLanguage } from '../../../contexts/LanguageContext';
 import { api } from '../../../lib/api';
-import { useStoreUrl } from '../../../contexts/StoreContext';
+import { useStore, useStoreUrl } from '../../../contexts/StoreContext';
+
+type Outcome = 'added' | 'some' | 'refused' | 'failed';
+
+/** [title en, title ar, text en, text ar] */
+const MESSAGES: Record<Exclude<Outcome, 'added'>, [string, string, string, string]> = {
+  refused: [
+    'This link no longer works',
+    'اللينك ده مبقاش شغال',
+    'It has expired or is not complete. Ask for a new link, or choose the products here.',
+    'اللينك انتهى أو ناقص. اطلب لينك جديد، أو اختار المنتجات من هنا.',
+  ],
+  failed: [
+    'We could not add the products',
+    'معرفناش نضيف المنتجات',
+    'Please open the link again.',
+    'افتح اللينك مرة تانية من فضلك.',
+  ],
+  some: [
+    'Some products are not available now',
+    'في منتجات مش متاحة دلوقتي',
+    'Check your cart before you order.',
+    'راجع السلة قبل ما تطلب.',
+  ],
+};
 
 export default function WaCheckoutRedeem() {
   const router = useRouter();
   const storeUrl = useStoreUrl();
   const params = useSearchParams();
+  const { store } = useStore();
   const { isReady, refetchCart } = useCart();
-  const ranRef = useRef(false);
+  const { t } = useLanguage();
+  const { addToast } = useToast();
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const sentRef = useRef(false);
+  const leftRef = useRef(false);
+  const storeId = store?.id && store.id !== 'demo' ? store.id : null;
 
   useEffect(() => {
-    if (!isReady || ranRef.current) return;
-    ranRef.current = true;
-    const token = params.get('t');
-    (async () => {
-      try {
-        if (token) {
-          const res = await api.post<{ added: number }>('/public/cart/from-wa', { token });
-          if (res.success) await refetchCart().catch(() => {});
-        }
-      } catch {
-        // expired or invalid: fall through to the normal cart
-      } finally {
-        router.replace(storeUrl('/cart'));
-      }
-    })();
-  }, [isReady, params, refetchCart, router, storeUrl]);
+    if (sentRef.current || (!isReady && (!storeId || hasLocalCart(storeId)))) return;
+    sentRef.current = true;
+    router.prefetch(storeUrl('/cart'));
+    api
+      .post<{ added: number; unavailable: number }>('/public/cart/from-wa', {
+        token: params.get('t') ?? '',
+      })
+      .then(
+        res => {
+          if (res.success) setOutcome(res.data?.unavailable ? 'some' : 'added');
+          else setOutcome(res.error?.code === 'CART_LINK_INVALID' ? 'refused' : 'failed');
+        },
+        () => setOutcome('failed')
+      );
+  }, [isReady, params, router, storeId, storeUrl]);
+
+  useEffect(() => {
+    if (!outcome || !isReady || leftRef.current) return;
+    leftRef.current = true;
+    if (outcome !== 'added') {
+      const [title, titleAr, text, textAr] = MESSAGES[outcome];
+      addToast({
+        type: outcome === 'some' ? 'warning' : 'error',
+        duration: 15000,
+        title: t(title, titleAr),
+        message: t(text, textAr),
+      });
+    }
+    void refetchCart()
+      .catch(() => {})
+      .finally(() => router.replace(storeUrl('/cart')));
+  }, [addToast, isReady, outcome, refetchCart, router, storeUrl, t]);
 
   return (
-    <main className="mx-auto flex min-h-[40vh] w-full max-w-md items-center justify-center px-4">
+    <main
+      role="status"
+      className="mx-auto flex min-h-[40vh] w-full max-w-md flex-col items-center justify-center gap-4 px-4 text-center"
+    >
       <div
         className="h-6 w-6 animate-spin rounded-full border-2 border-muted border-t-foreground"
         aria-hidden
       />
-      <span className="sr-only">Loading your cart</span>
+      <p>{t('Getting your cart ready', 'بنجهّز السلة بتاعتك')}</p>
     </main>
   );
 }

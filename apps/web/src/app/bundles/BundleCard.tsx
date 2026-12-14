@@ -112,7 +112,7 @@ export function BundleCard({ bundle }: BundleCardProps) {
               exact #1557 symptom. The span is never pointer-events-none, so it
               absorbs the tap in every state. */}
           <span className="relative z-10 shrink-0">
-            <Button size="sm" onClick={handleAddToCart} isLoading={isAdding}>
+            <Button size="sm" className="min-h-11" onClick={handleAddToCart} isLoading={isAdding}>
               {t('Add to Cart', translations['Add to Cart'])}
             </Button>
           </span>

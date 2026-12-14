@@ -81,7 +81,13 @@ export function buildStorefrontCsp(nonce: string): string {
     "base-uri 'self'",
     "object-src 'none'",
     "form-action 'self'",
-    nonceScriptSrc(nonce, { hosts: SCRIPT_HOSTS, unsafeEval: STOREFRONT_NEEDS_UNSAFE_EVAL }),
+    nonceScriptSrc(nonce, {
+      hosts: SCRIPT_HOSTS,
+      unsafeEval: STOREFRONT_NEEDS_UNSAFE_EVAL,
+      // QA-109: the PDP 3D viewer's meshopt decoder is WebAssembly. Document-wide, not PDP-only: a client-side
+      // navigation keeps the CSP of the document that first loaded. Never 'unsafe-eval'.
+      wasmUnsafeEval: true,
+    }),
     // Inline event-handler attributes never run (React binds handlers in JS; no vendor snippet writes on* attributes).
     "script-src-attr 'none'",
     // OneSignal v16 page SDK pulls a stylesheet from the bare apex https://onesignal.com/sdks/.
@@ -92,7 +98,7 @@ export function buildStorefrontCsp(nonce: string): string {
     "media-src 'self' https://*.r2.dev https://media.ebda.app blob:",
     // media.ebda.app: the PDP 3D viewer fetch()es the product's .glb from it. ebda.app: the maintenance page and
     // bare-root redirect can trigger a preconnect. The Google hosts are the Ads conversion beacons.
-    "connect-src 'self' https://api.ebda.app https://media.ebda.app https://*.google-analytics.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://www.google.com https://www.facebook.com https://connect.facebook.net https://analytics.tiktok.com wss://api.ebda.app https://fonts.googleapis.com https://fonts.gstatic.com https://*.onesignal.com wss://*.onesignal.com https://ebda.app https://eu.i.posthog.com https://eu-assets.i.posthog.com https://*.ingest.de.sentry.io https://*.ingest.us.sentry.io https://*.ingest.sentry.io https://cloudflareinsights.com" +
+    "connect-src 'self' blob: https://api.ebda.app https://media.ebda.app https://*.google-analytics.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://www.google.com https://www.facebook.com https://connect.facebook.net https://analytics.tiktok.com wss://api.ebda.app https://fonts.googleapis.com https://fonts.gstatic.com https://*.onesignal.com wss://*.onesignal.com https://ebda.app https://eu.i.posthog.com https://eu-assets.i.posthog.com https://*.ingest.de.sentry.io https://*.ingest.us.sentry.io https://*.ingest.sentry.io https://cloudflareinsights.com" +
       extraApiOrigins() +
       extraMediaOrigin(),
     // /OneSignalSDKWorker.js registers as a service worker: Push API mandates same-origin worker scripts.

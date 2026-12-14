@@ -213,11 +213,11 @@ describe('occasion bands', () => {
     ]);
   });
 
-  it('the heading follows the pack alignment: start on qamar, centred on dahab', () => {
+  it('the heading follows the pack alignment: start on every pack (B4.3)', () => {
     setStore('qamar');
     expect(bands()).not.toContain('text-center');
     setStore('dahab');
-    expect(bands()).toContain('text-center');
+    expect(bands()).not.toContain('text-center');
   });
 
   it('no band label → no band; nothing to show → nothing rendered', () => {

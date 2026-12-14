@@ -1,8 +1,10 @@
 'use client';
 
+import { formatPrice, formatSignedPercent, intlLocaleForUi } from '@/lib/format';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
+import { SalesForecast } from '@/components/insights/SalesForecast';
 import { AdminLayout } from '@/components/AdminLayout';
 import { PageState } from '@/components/PageState';
 import { useT } from '@/i18n/useT';
@@ -11,7 +13,8 @@ import { apiGet } from '@/lib/api';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { isUntrackedForGuests } from '@/lib/guest-checkout';
 
-import { minorToDecimalString, withNumerals } from '@ebda/shared';
+import { useNarration } from '@/hooks/useNarration';
+import { withNumerals } from '@ebda/shared';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface TopSku {
@@ -54,15 +57,9 @@ interface InsightsDashboard {
   // ISO date of the snapshot powering the velocity panel. Mirrors the
   // computedAt/snapshot date shown on the segments / cohorts / funnel panels.
   velocityAsOf?: string | null;
-  narration?: { en: string; ar: string } | null;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function major(piastres: number | null | undefined): string {
-  if (typeof piastres !== 'number' || !Number.isFinite(piastres)) return '0.00';
-  return minorToDecimalString(piastres);
-}
 
 // Unknown (null) renders as "—", never as a false 0.0%.
 function pct(val: number | null | undefined): string {
@@ -83,13 +80,14 @@ function num(v: number | null | undefined, digits = 2): string {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function InsightsDashboardPage() {
-  const tc = useT('common');
   const params = useParams();
   const storeId = params?.id as string;
   const t = useT('insights.dashboard');
   const tFunnel = useT('insights.funnel');
   const tGuest = useT('components.guestCheckout');
   const locale = useLocale();
+  const tSegment = useT('insights.segments.segment');
+  const aiText = useNarration(storeId, 'segment');
 
   const [data, setData] = useState<InsightsDashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -126,31 +124,40 @@ export default function InsightsDashboardPage() {
   const aovLast = data.aov?.lastPeriodFils ?? 0;
   const aovChange = aovLast > 0 ? ((aovThis - aovLast) / aovLast) * 100 : 0;
 
+  const hasNoFigures =
+    !data.yesterdayFunnel &&
+    data.topSkus.length === 0 &&
+    !data.topSegment &&
+    data.repeatPurchaseRate === null &&
+    !data.mrr30d &&
+    !aovThis &&
+    !aovLast;
+
   // Locale-aware AI narration body (#1933) — see segments/page.tsx.
-  const narration = pickNarration(data.narration, locale);
+  const narration = pickNarration(aiText, locale);
 
   const topSkusColumns: DataTableColumn<TopSku>[] = [
     {
       header: t('colSku'),
       cell: (sku, i) => (
-        <span className="font-mono text-xs text-muted-foreground">{sku.sku ?? `#${i + 1}`}</span>
+        <span className="tabular-nums text-xs text-muted-foreground">{sku.sku ?? `#${i + 1}`}</span>
       ),
     },
     {
       header: t('colName'),
       primaryOnMobile: true,
-      cell: sku => sku.name,
+      cell: sku => (locale === 'ar' && sku.nameAr ? sku.nameAr : sku.name),
     },
     {
       header: t('colSold7d'),
       alignEnd: true,
-      cell: sku => <span className="font-mono">{sku.unitsSold7d}</span>,
+      cell: sku => <span className="tabular-nums">{sku.unitsSold7d}</span>,
     },
     {
       header: t('colVelocity'),
       alignEnd: true,
       cell: sku => (
-        <span className="font-mono text-xs text-muted-foreground">
+        <span className="tabular-nums text-xs text-muted-foreground">
           {num(sku.velocity, 2)}
           {t('perDay')}
         </span>
@@ -160,18 +167,18 @@ export default function InsightsDashboardPage() {
 
   return (
     <AdminLayout title={t('title')}>
-      <div className="max-w-5xl space-y-6">
+      <div className="page-full space-y-6">
         {/* AI narration callout */}
         {narration && (
-          <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm italic text-muted-foreground">
+          <div className="rounded-md border border-primary/20 bg-primary/5 px-4 py-3 text-sm italic text-muted-foreground">
             <span className="not-italic font-semibold text-primary">{t('aiCallout')}</span>{' '}
             {narration}
           </div>
         )}
 
-        {/* No data notice */}
-        {!data.yesterdayFunnel && data.topSkus.length === 0 && (
-          <div className="rounded-xl border border-border px-4 py-3 text-sm text-muted-foreground">
+        {/* No data notice: only when the page really has no figure to show */}
+        {hasNoFigures && (
+          <div className="rounded-md border border-border px-4 py-3 text-sm text-muted-foreground">
             {t('noDataYet')}
           </div>
         )}
@@ -179,37 +186,37 @@ export default function InsightsDashboardPage() {
         {/* KPI tiles */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* AOV */}
-          <div className="rounded-xl border border-border p-4 space-y-1">
+          <div className="rounded-md border border-border p-4 space-y-1">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">{t('aov')}</p>
-            <p className="text-2xl font-semibold font-mono">{major(aovThis)}</p>
-            <p className="text-xs text-muted-foreground">
-              {tc('egp')}
-              {aovChange !== 0 && (
-                <span
-                  className={`ms-2 font-medium ${
-                    aovChange >= 0 ? 'text-green-700' : 'text-red-600'
-                  }`}
-                >
-                  {aovChange >= 0 ? '+' : ''}
-                  {num(aovChange, 1)}%
-                </span>
-              )}
+            <p className="text-2xl font-semibold tabular-nums">
+              {formatPrice(Math.round(aovThis))}
             </p>
+            {aovChange !== 0 && (
+              <p
+                className={`text-xs font-medium ${
+                  aovChange >= 0 ? 'text-success-ink' : 'text-destructive-ink'
+                }`}
+              >
+                {formatSignedPercent(aovChange)}
+              </p>
+            )}
           </div>
 
           {/* MRR / 30d revenue */}
-          <div className="rounded-xl border border-border p-4 space-y-1">
+          <div className="rounded-md border border-border p-4 space-y-1">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">{t('mrr30d')}</p>
-            <p className="text-2xl font-semibold font-mono text-green-700">{major(data.mrr30d)}</p>
-            <p className="text-xs text-muted-foreground">{tc('egp')}</p>
+            <p className="text-2xl font-semibold tabular-nums text-success-ink">
+              {formatPrice(data.mrr30d ?? 0)}
+            </p>
+            <p className="text-xs text-muted-foreground">{t('mrr30dBasis')}</p>
           </div>
 
           {/* Repeat purchase rate */}
-          <div className="rounded-xl border border-border p-4 space-y-1">
+          <div className="rounded-md border border-border p-4 space-y-1">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">
               {t('repeatPurchase')}
             </p>
-            <p className="text-2xl font-semibold font-mono">{pct(data.repeatPurchaseRate)}</p>
+            <p className="text-2xl font-semibold tabular-nums">{pct(data.repeatPurchaseRate)}</p>
             <p className="text-xs text-muted-foreground">
               {data.repeatPurchaseRate === null
                 ? t('repeatPurchaseUnknown')
@@ -218,18 +225,16 @@ export default function InsightsDashboardPage() {
           </div>
 
           {/* Top segment */}
-          <div className="rounded-xl border border-border p-4 space-y-1">
+          <div className="rounded-md border border-border p-4 space-y-1">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">
               {t('topSegment')}
             </p>
             {data.topSegment ? (
               <>
-                <p className="text-xl font-semibold capitalize">
-                  {data.topSegment.segment.replace(/_/g, ' ')}
-                </p>
+                <p className="text-xl font-semibold">{tSegment(data.topSegment.segment)}</p>
                 <p className="text-xs text-muted-foreground">
                   {t('topSegmentCustomers', { count: data.topSegment.count })} ·{' '}
-                  {major(data.topSegment.revenueContributionFils)} {tc('egp')}
+                  {formatPrice(data.topSegment.revenueContributionFils)}
                 </p>
               </>
             ) : (
@@ -237,6 +242,8 @@ export default function InsightsDashboardPage() {
             )}
           </div>
         </div>
+
+        <SalesForecast storeId={storeId} />
 
         {/* Yesterday's funnel */}
         {data.yesterdayFunnel && (
@@ -271,7 +278,7 @@ export default function InsightsDashboardPage() {
                     </p>
                   ) : (
                     <p
-                      className={`text-xl font-semibold font-mono ${
+                      className={`text-xl font-semibold tabular-nums ${
                         step.highlight ? 'text-primary' : ''
                       }`}
                     >
@@ -294,7 +301,7 @@ export default function InsightsDashboardPage() {
               {data.velocityAsOf && (
                 <span className="text-xs text-muted-foreground whitespace-nowrap">
                   {t('asOf')}:{' '}
-                  {new Date(data.velocityAsOf).toLocaleString(undefined, withNumerals())}
+                  {new Date(data.velocityAsOf).toLocaleString(intlLocaleForUi(), withNumerals())}
                 </span>
               )}
             </div>

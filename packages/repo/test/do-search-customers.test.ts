@@ -199,6 +199,24 @@ describe('order number lookup', () => {
     expect(searchOrderNumbers(f.db, 's1', '%')).toEqual([]);
     expect(searchOrderNumbers(f.db, 's1', '')).toEqual([]);
   });
+
+  it('an order number search is complete up to its one limit, and says so above it', () => {
+    const f = fx();
+    f.customer('c1', 'Mona', 'Adel'); // a registered buyer: no guest index row per order, so the test stays quick
+    const add = (from: number, to: number) => {
+      f.raw.exec('BEGIN');
+      for (let i = from; i < to; i++)
+        f.order(`o${String(i).padStart(6, '0')}`, { number: `ORD-TPQ-${i}`, customer: 'c1' });
+      f.raw.exec('COMMIT');
+    };
+    add(0, 5200);
+    const some = searchOrderIds(f.db, 's1', 'ORD-TPQ');
+    expect(some.numberIds).toHaveLength(5200);
+    expect(some.numberIds).toContain('o005199'); // the newest one
+    expect(some.truncated).toBe(false);
+    add(5200, 20_001);
+    expect(searchOrderIds(f.db, 's1', 'ORD-TPQ').truncated).toBe(true);
+  });
 });
 
 describe('every writer keeps the index fresh (triggers mark, search flushes)', () => {

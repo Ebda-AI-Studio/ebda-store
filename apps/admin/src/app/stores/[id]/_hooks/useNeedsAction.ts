@@ -11,13 +11,19 @@ export interface NeedsAction {
   lowStock: NeedCount;
   pendingReturns: NeedCount;
   pendingReviews: NeedCount;
+  /** 1 when the store has no SEO title/description in any language (STORE-QA-29), else 0. */
+  seoMissing: NeedCount;
 }
+
+/** "Running low" = this many pieces or fewer. The tile asks for it and says it, so the two cannot differ. */
+export const LOW_STOCK_LIMIT = 10;
 
 const LOADING: NeedsAction = {
   newOrders: null,
   lowStock: null,
   pendingReturns: null,
   pendingReviews: null,
+  seoMissing: null,
 };
 
 /**
@@ -43,8 +49,11 @@ export function useNeedsAction(storeId: string): { counts: NeedsAction; reload: 
     ).then(({ data, error }) =>
       set('newOrders')(error ? 'error' : (data?.meta?.total ?? data?.pagination?.total ?? 0))
     );
-    void apiGet<{ products?: unknown[] }>(`${base}/analytics/low-stock`).then(({ data, error }) =>
-      set('lowStock')(error ? 'error' : (data?.products?.length ?? 0))
+    // `products` is cut at 20, `total` counts them all.
+    void apiGet<{ products?: unknown[]; total?: number }>(
+      `${base}/analytics/low-stock?threshold=${LOW_STOCK_LIMIT}`
+    ).then(({ data, error }) =>
+      set('lowStock')(error ? 'error' : (data?.total ?? data?.products?.length ?? 0))
     );
     void apiGet<{ stats?: { pending?: number } }>(`${base}/returns/admin/stats`).then(
       ({ data, error }) => set('pendingReturns')(error ? 'error' : (data?.stats?.pending ?? 0))
@@ -52,6 +61,19 @@ export function useNeedsAction(storeId: string): { counts: NeedsAction; reload: 
     void apiGet<{ meta?: { total?: number } }>(`${base}/reviews/admin?status=pending&limit=1`).then(
       ({ data, error }) => set('pendingReviews')(error ? 'error' : (data?.meta?.total ?? 0))
     );
+    void apiGet<{
+      seo?: {
+        metaTitle?: string;
+        metaTitleAr?: string;
+        metaDescription?: string;
+        metaDescriptionAr?: string;
+      };
+    }>(`${base}/seo`).then(({ data, error }) => {
+      const seo = data?.seo;
+      const empty =
+        !seo?.metaTitle && !seo?.metaTitleAr && !seo?.metaDescription && !seo?.metaDescriptionAr;
+      set('seoMissing')(error || !seo ? 'error' : empty ? 1 : 0);
+    });
 
     return () => {
       cancelled = true;

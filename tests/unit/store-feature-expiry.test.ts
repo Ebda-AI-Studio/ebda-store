@@ -54,6 +54,7 @@ vi.mock('@ebda/database', async () => {
   };
 });
 vi.mock('@api/lib/store-plan', () => ({ readStorePlan: async () => ({ plan: 'free' }) }));
+vi.mock('@api/services/billing/addon-grant', () => ({ activeAddons: async () => [] }));
 vi.mock('@api/middleware/auth', () => ({
   authenticate: (req: any, _res: any, next: any) => {
     req.user = { userId: 'admin', role: 'super_admin' };

@@ -25,8 +25,8 @@ import { countText, PIECES } from '../../lib/plural';
 import { sectionBgStyle } from '../../templates/shared/section-bg';
 import { sectionSpacingClasses } from '../../templates/shared/section-spacing';
 import { DahabTile, type DahabTileShape } from '../../templates/dahab/CategoryCard';
-import { getPackStyles } from '../../templates/shared/pack-styles';
 import { SectionHeader } from './SectionHeader';
+import { StarterSlot } from '../../templates/shared/StarterSlot';
 
 export interface CollectionListSettings extends SectionPaddingMaxWidthVisibility {
   heading?: string;
@@ -142,7 +142,7 @@ export function CollectionListSection({
       };
     })
     .filter(tile => tile.label);
-  if (tiles.length === 0) return null;
+  if (tiles.length === 0) return <StarterSlot section="categories" pack={store.template} />;
   const title = pick(settings.heading, settings.headingAr);
   const editTitle = editorMode
     ? { 'data-builder-setting': ar ? 'headingAr' : 'heading' }
@@ -167,11 +167,7 @@ export function CollectionListSection({
           <div className={spacing.innerContainerClass}>
             {/* Bands run edge to edge, so the heading follows the pack's heading alignment
                 (start on qamar) and lines up with the band labels. */}
-            <SectionHeader
-              title={title}
-              center={getPackStyles(store.template).sectionHeadingAlign !== 'start'}
-              editTitle={editTitle}
-            />
+            <SectionHeader sectionType="collection-list" title={title} editTitle={editTitle} />
           </div>
         )}
         {/* VT-01 (W2a): photo-led occasion tiles. Below md each band gives its inline-end half
@@ -254,7 +250,7 @@ export function CollectionListSection({
       style={sectionBgStyle(settings.bgColor, store.theme)}
     >
       <div className={spacing.innerContainerClass}>
-        <SectionHeader title={title} center editTitle={editTitle} />
+        <SectionHeader sectionType="collection-list" title={title} editTitle={editTitle} />
         <ul className={`grid grid-cols-2 gap-x-4 gap-y-8 sm:gap-x-6 ${COLS[cols] ?? COLS[4]}`}>
           {tiles.map(tile => (
             <li key={tile.id} {...(editorMode ? { 'data-builder-block': tile.id } : undefined)}>

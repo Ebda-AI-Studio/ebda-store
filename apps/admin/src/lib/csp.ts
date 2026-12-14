@@ -1,4 +1,4 @@
-import { nonceScriptSrc } from '@ebda/shared';
+import { BRAND, nonceScriptSrc, storeSuffixes } from '@ebda/shared';
 
 /**
  * The admin's Content-Security-Policy (SEC-4 / M-067), built per request in middleware.ts.
@@ -51,7 +51,14 @@ const SCRIPT_HOSTS = [
   'https://eu-assets.i.posthog.com',
   'https://eu.i.posthog.com',
   'https://static.cloudflareinsights.com',
+  // Cloudflare Turnstile on the signup form (fake-store hardening). The widget is an IFRAME (frame-src below) whose
+  // api.js is loaded by our own nonced bundle, so 'strict-dynamic' already trusts it; the host is named anyway so the
+  // policy reads true if strict-dynamic is ever narrowed.
+  'https://challenges.cloudflare.com',
 ] as const;
+
+/** Turnstile's challenge iframe on the signup form; harmless on every other route. */
+const TURNSTILE_FRAME_HOST = 'https://challenges.cloudflare.com';
 
 /** Not needed even by the opt-in push SDK; see docs/architecture/admin-csp.md. */
 export const ADMIN_NEEDS_UNSAFE_EVAL = false;
@@ -72,7 +79,14 @@ export function buildAdminCsp({
   pathname,
   apiOrigin,
   accountsOrigin: accounts = 'https://accounts.ebda.app',
-  defaultFrameSrc = 'https://ebda.app https://*.ebda.app',
+  // The apex, platform hosts and every free store host (a store preview is framed): one `*` source per store suffix.
+  defaultFrameSrc = [
+    `https://${BRAND.domains.marketing}`,
+    `https://*.${BRAND.domains.marketing}`,
+    ...storeSuffixes().map(s => `https://*${s}`),
+  ]
+    .filter((v, i, a) => a.indexOf(v) === i)
+    .join(' '),
 }: AdminCspInput): string {
   const api = `${apiOrigin} ${apiOrigin.replace(/^http/, 'ws')}`;
   const framesForRoute = BUILDER_PREVIEW_PATH.test(pathname) ? PREVIEW_FRAME_SRC : defaultFrameSrc;
@@ -81,15 +95,21 @@ export function buildAdminCsp({
     "base-uri 'self'",
     "object-src 'none'",
     "form-action 'self'",
-    nonceScriptSrc(nonce, { hosts: SCRIPT_HOSTS, unsafeEval: ADMIN_NEEDS_UNSAFE_EVAL }),
+    nonceScriptSrc(nonce, {
+      hosts: SCRIPT_HOSTS,
+      unsafeEval: ADMIN_NEEDS_UNSAFE_EVAL,
+      // QA-109: the product editor's 3D preview decodes meshopt (WebAssembly). Document-wide, not editor-only: the
+      // admin is an SPA and keeps the first document's CSP. Never 'unsafe-eval'.
+      wasmUnsafeEval: true,
+    }),
     // Inline event-handler attributes never run (React binds handlers in JS).
     "script-src-attr 'none'",
     `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com ${PUSH_STYLE_HOSTS}`,
     "font-src 'self' data: https://fonts.gstatic.com",
     "img-src 'self' data: https: blob:",
     "media-src 'self' https://*.r2.dev https://media.ebda.app blob:",
-    `connect-src 'self' ${api} ${accounts} https://media.ebda.app ${PUSH_CONNECT_HOSTS} https://eu.i.posthog.com https://eu-assets.i.posthog.com https://*.ingest.de.sentry.io https://*.ingest.us.sentry.io https://*.ingest.sentry.io https://cloudflareinsights.com`,
-    `frame-src ${PUSH_HTTP_HOSTS} ${framesForRoute}`,
+    `connect-src 'self' ${api} ${accounts} blob: https://media.ebda.app ${PUSH_CONNECT_HOSTS} https://eu.i.posthog.com https://eu-assets.i.posthog.com https://*.ingest.de.sentry.io https://*.ingest.us.sentry.io https://*.ingest.sentry.io https://cloudflareinsights.com`,
+    `frame-src ${PUSH_HTTP_HOSTS} ${TURNSTILE_FRAME_HOST} ${framesForRoute}`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "frame-ancestors 'none'",

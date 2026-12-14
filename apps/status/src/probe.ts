@@ -90,6 +90,9 @@ export function probeErrorAr(error: string | null | undefined): string {
   if (!error) return 'خطأ مش معروف';
   const timeout = /^timeout after (\d+)ms$/.exec(error);
   if (timeout) return `مفيش رد خلال ${Math.round(Number(timeout[1]) / 1000)} ثواني`;
+  const slow = /^slow (\d+) probes in a row \((\d+)ms\)$/.exec(error);
+  if (slow)
+    return `${probesAr(Number(slow[1]))} كانوا بطيئين (حوالي ${Math.round(Number(slow[2]) / 1000)} ثانية)`;
   const status = /^status (\d+), expected (\d+)$/.exec(error);
   if (status) return `رجّع كود ${status[1]} بدل ${status[2]}`;
   if (error === 'body did not match') return 'الصفحة رجعت من غير المحتوى المتوقع';

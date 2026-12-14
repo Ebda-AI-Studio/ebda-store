@@ -8,7 +8,12 @@
   "titleAr": "تحسينات المحاسبة (اقفال الفترة وغيره)",
   "titleEn": "Accounting audit fixes: partial PO receipts, OCR VAT, bank CSV, period lock, manual payout form, input VAT",
   "screens": ["/stores/[id]/finance/*"],
-  "api": ["(PR)"],
+  "api": [
+    "POST /stores/:storeId/finance/payouts",
+    "POST /stores/:storeId/finance/journal/:entryId/reverse",
+    "GET /stores/:storeId/finance/period-lock",
+    "PUT /stores/:storeId/finance/period-lock"
+  ],
   "mcpTool": null,
   "planGate": "accounting.*",
   "roles": ["owner", "super_admin"],

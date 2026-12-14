@@ -7,7 +7,23 @@
  * `customerRows` returns `null` when the store is NOT DO-served: the caller then runs its unchanged Postgres query, so with
  * every marker off nothing changes. One DO call per request per ids batch (`profiles`, <= 500 ids).
  */
-import { customerAuthRoute } from './customer-auth';
+import {
+  CUSTOMER_ACCOUNTS_NOT_MOVED,
+  customerAuthRoute,
+  type CustomerAuthRoute,
+} from './customer-auth';
+
+/**
+ * The route of a directory READ. A store whose accounts were never moved refuses sign-up and sign-in (503), but its order list, returns
+ * and product pages mostly have no account to look up: they get "not DO-served" and go on as their callers decide. Only that one
+ * refusal is turned; a freeze, an unreadable marker and a silent DO still throw.
+ */
+const readRoute = (storeId: string): Promise<CustomerAuthRoute> =>
+  customerAuthRoute(storeId, { write: false }).catch((err: unknown) => {
+    if ((err as { code?: unknown } | null)?.code === CUSTOMER_ACCOUNTS_NOT_MOVED)
+      return { kind: 'pg' };
+    throw err;
+  });
 
 export interface CustomerRow {
   id: string;
@@ -61,7 +77,7 @@ export async function customerRows(
   storeId: string,
   ids: ReadonlyArray<string | null | undefined>
 ): Promise<CustomerRow[] | null> {
-  const route = await customerAuthRoute(storeId, { write: false });
+  const route = await readRoute(storeId);
   if (route.kind !== 'do') return null;
   const want = [...new Set(ids.filter((x): x is string => typeof x === 'string' && x.length > 0))];
   const out: CustomerRow[] = [];
@@ -81,7 +97,7 @@ export async function searchCustomerRows(
   q: string,
   limit = 10
 ): Promise<CustomerRow[] | null> {
-  const route = await customerAuthRoute(storeId, { write: false });
+  const route = await readRoute(storeId);
   if (route.kind !== 'do') return null;
   return (await route.client.call<Wire[]>('search', { q, limit })).map(toRow);
 }
@@ -91,8 +107,7 @@ export async function customerRow(
   storeId: string,
   id: string | null | undefined
 ): Promise<CustomerRow | null | undefined> {
-  if (!id)
-    return (await customerAuthRoute(storeId, { write: false })).kind === 'do' ? null : undefined;
+  if (!id) return (await readRoute(storeId)).kind === 'do' ? null : undefined;
   const rows = await customerRows(storeId, [id]);
   return rows === null ? undefined : (rows[0] ?? null);
 }

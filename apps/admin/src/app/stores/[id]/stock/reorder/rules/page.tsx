@@ -1,8 +1,10 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
+import { productLabel } from '@/lib/product-label';
 import { Modal } from '@ebda/ui';
 import { AdminLayout } from '@/components/AdminLayout';
 import { DataTable } from '@/components/mobile/DataTable';
@@ -11,7 +13,8 @@ import { RowActions } from '@/components/RowActions';
 import { Button } from '@/components/ui/Button';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useT } from '@/i18n/useT';
-import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost, fieldErrorsFrom } from '@/lib/api';
+import { FieldError } from '@/components/FieldError';
 
 interface Rule {
   id: string;
@@ -30,6 +33,7 @@ interface Rule {
 interface ProductOption {
   id: string;
   name: string;
+  nameAr?: string | null;
   sku: string | null;
 }
 interface VariantOption {
@@ -88,8 +92,10 @@ export default function ReorderRulesPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Rule | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
+  useInlineFormGuard(open, draft, editing?.id ?? null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     if (!storeId) return;
@@ -174,6 +180,7 @@ export default function ReorderRulesPage() {
     }
     setSaving(true);
     setFormError(null);
+    setFieldErrors({});
     const common = {
       minQty,
       reorderQty,
@@ -192,6 +199,7 @@ export default function ReorderRulesPage() {
         });
     setSaving(false);
     if (apiError) {
+      setFieldErrors(fieldErrorsFrom(apiError.details));
       setFormError(apiError.status === 409 ? t('form.duplicate') : t('form.saveFailed'));
       return;
     }
@@ -231,6 +239,7 @@ export default function ReorderRulesPage() {
         onChange={e => setDraft(d => ({ ...d, [k]: e.target.value }))}
         className={FIELD}
       />
+      <FieldError message={fieldErrors[k]} />
     </label>
   );
 
@@ -240,7 +249,7 @@ export default function ReorderRulesPage() {
       subtitle={t('description')}
       actions={<Button onClick={openCreate}>{t('newButton')}</Button>}
     >
-      <div className="max-w-4xl space-y-4">
+      <div className="page-reading space-y-4">
         <PageState
           loading={!rules && !error}
           error={error}
@@ -321,10 +330,11 @@ export default function ReorderRulesPage() {
                   {products.map(p => (
                     <option key={p.id} value={p.id}>
                       {p.sku ? `[${p.sku}] ` : ''}
-                      {p.name}
+                      {productLabel(p, isAr ? 'ar' : 'en')}
                     </option>
                   ))}
                 </select>
+                <FieldError message={fieldErrors.productId} />
               </label>
               {variants.length > 0 && (
                 <label className="block space-y-1 text-sm">
@@ -341,6 +351,7 @@ export default function ReorderRulesPage() {
                       </option>
                     ))}
                   </select>
+                  <FieldError message={fieldErrors.variantId} />
                 </label>
               )}
             </>
@@ -365,6 +376,7 @@ export default function ReorderRulesPage() {
                 </option>
               ))}
             </select>
+            <FieldError message={fieldErrors.preferredSupplierId} />
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input

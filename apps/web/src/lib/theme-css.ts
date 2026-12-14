@@ -79,6 +79,10 @@ export const LOOK_VAR_PATTERNS: Record<string, RegExp> = {
   '--look-font-display': new RegExp(`^${FAMILY}, var\\(--font-arabic\\), var\\(--font-sans\\)$`),
   '--font-latin': new RegExp(`^${FAMILY}, var\\(--font-sans\\)$`),
   '--font-body': new RegExp(`^${FAMILY}, var\\(--font-arabic\\), var\\(--font-sans\\)$`),
+  // Body copy on a Latin page: the look's Latin body face, or the platform Latin family alone.
+  '--font-body-latin': new RegExp(
+    `^(?:${FAMILY}, var\\(--font-sans\\)|var\\(--font-sans\\), system-ui, sans-serif)$`
+  ),
   '--space-unit': /^\d+(?:\.\d+)?$/,
   '--image-ratio': /^\d+ \/ \d+$/,
   '--motion-duration': /^\d+ms$/,

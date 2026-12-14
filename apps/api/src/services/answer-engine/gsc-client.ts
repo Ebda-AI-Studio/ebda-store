@@ -40,6 +40,7 @@
 import jwt from 'jsonwebtoken';
 import logger from '../../lib/logger';
 import { fetchWithTimeout } from '../../lib/fetch-timeout';
+import { SharedFlight } from '../../lib/shared-flight';
 
 const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 const GSC_SCOPE = 'https://www.googleapis.com/auth/webmasters.readonly';
@@ -178,12 +179,15 @@ export async function mintGscWriteToken(): Promise<string> {
 
 const SITES_CACHE_TTL_MS = 10 * 60 * 1000;
 let sitesCache: { at: number; sites: string[] } | null = null;
-let sitesInflight: Promise<string[]> | null = null;
+const sitesFlight = new SharedFlight<string[]>();
+// bumped by resetGscSitesCache: a list already running when the cache is reset must not write its result back
+let sitesGeneration = 0;
 
 /** Test hook: drop the cached `sites.list` result. */
 export function resetGscSitesCache(): void {
   sitesCache = null;
-  sitesInflight = null;
+  sitesFlight.clear();
+  sitesGeneration++;
 }
 
 async function fetchAccessibleSites(): Promise<string[]> {
@@ -217,17 +221,13 @@ async function fetchAccessibleSites(): Promise<string[]> {
  */
 export async function listAccessibleGscSites(): Promise<string[]> {
   if (sitesCache && Date.now() - sitesCache.at < SITES_CACHE_TTL_MS) return sitesCache.sites;
-  if (!sitesInflight) {
-    sitesInflight = fetchAccessibleSites()
-      .then(sites => {
-        sitesCache = { at: Date.now(), sites };
-        return sites;
-      })
-      .finally(() => {
-        sitesInflight = null;
-      });
-  }
-  return sitesInflight;
+  // one list at a time across the isolate, kept alive by waitUntil (CANCELLED-LEADER-1, EBDA-API-2H)
+  return sitesFlight.run('sites', async () => {
+    const startedAt = sitesGeneration;
+    const sites = await fetchAccessibleSites();
+    if (sitesGeneration === startedAt) sitesCache = { at: Date.now(), sites };
+    return sites;
+  });
 }
 
 /** Resolves the GSC property (+ optional page filter) for a store host, or null when no accessible property covers it. */

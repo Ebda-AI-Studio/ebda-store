@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Input, Label } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
@@ -13,7 +13,9 @@ import type {
   ImportResult,
 } from './types';
 import { BulkImportPreview } from './BulkImportPreview';
+import { countCsv } from './csvCounts';
 import { BulkImportResults } from './BulkImportResults';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 interface ImportArgs {
   fileKind: FileKind;
@@ -59,6 +61,7 @@ export function BulkImportWizard({
   const t = useT('bulk.import');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
   const [csvContent, setCsvContent] = useState('');
   const [xlsxBase64, setXlsxBase64] = useState('');
   const [selectedFileName, setSelectedFileName] = useState('');
@@ -68,6 +71,14 @@ export function BulkImportWizard({
   const [defaultInventory, setDefaultInventory] = useState(100);
   const [defaultStatus, setDefaultStatus] = useState<DefaultStatus>('active');
   const [trackInventory, setTrackInventory] = useState(false);
+
+  // The review sits under the form: after "Preview" it comes into view, or the button seems to do nothing.
+  const hasPreview = !!preview && !importResult;
+  useEffect(() => {
+    if (!hasPreview) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    previewRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  }, [hasPreview, preview]);
 
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -99,6 +110,13 @@ export function BulkImportWizard({
       };
       reader.readAsText(file);
     }
+  }
+
+  function csvSummary(content: string) {
+    const { products, variants } = countCsv(content);
+    return variants > 0
+      ? t('csvReadyWithSizes', { products, variants })
+      : t('csvReady', { count: products });
   }
 
   function handleClear() {
@@ -147,7 +165,7 @@ export function BulkImportWizard({
   return (
     <div className="space-y-6">
       {/* Instructions */}
-      <div className="rounded-xl border bg-info/5 p-6">
+      <div className="rounded-md border bg-info/5 p-6">
         <h3 className="font-semibold text-info-ink">{t('instructionsTitle')}</h3>
         <ol className="mt-3 list-decimal list-inside space-y-2 text-sm text-info-ink">
           <li>{t('step1')}</li>
@@ -175,7 +193,7 @@ export function BulkImportWizard({
       </div>
 
       {/* File Upload */}
-      <div className="rounded-xl border bg-card p-6 shadow-sm">
+      <div className="rounded-md border bg-card p-6 shadow-sm">
         <h3 className="font-semibold text-foreground mb-4">{t('uploadTitle')}</h3>
 
         <div className="space-y-4">
@@ -207,11 +225,7 @@ export function BulkImportWizard({
               {selectedFileName ? t('fileLoaded', { name: selectedFileName }) : t('uploadPrompt')}
             </p>
             {fileKind === 'csv' && csvContent && (
-              <p className="mt-1 text-xs text-success-ink">
-                {t('csvReady', {
-                  count: csvContent.split('\n').filter(l => l.trim()).length - 1,
-                })}
-              </p>
+              <p className="mt-1 text-xs text-success-ink">{csvSummary(csvContent)}</p>
             )}
             {fileKind === 'xlsx' && xlsxBase64 && (
               <p className="mt-1 text-xs text-success-ink">{t('xlsxReady')}</p>
@@ -225,7 +239,7 @@ export function BulkImportWizard({
               id="updateExisting"
               checked={updateExisting}
               onChange={e => setUpdateExisting(e.target.checked)}
-              className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
+              className="h-5 w-5 rounded-md border-border text-primary focus:ring-primary"
             />
             <Label htmlFor="updateExisting" className="text-sm font-normal">
               {t('updateExisting')}
@@ -272,7 +286,7 @@ export function BulkImportWizard({
                     id="defaultStatus"
                     value={defaultStatus}
                     onChange={e => setDefaultStatus(e.target.value as DefaultStatus)}
-                    className="mt-2 block h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    className={`${FIELD_CLASSES} mt-2 block`}
                   >
                     <option value="active">{t('statusActive')}</option>
                     <option value="draft">{t('statusDraft')}</option>
@@ -284,7 +298,7 @@ export function BulkImportWizard({
                     id="trackInventory"
                     checked={trackInventory}
                     onChange={e => setTrackInventory(e.target.checked)}
-                    className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
+                    className="h-5 w-5 rounded-md border-border text-primary focus:ring-primary"
                   />
                   <Label htmlFor="trackInventory" className="text-sm font-normal">
                     {t('trackInventory')}
@@ -352,12 +366,14 @@ export function BulkImportWizard({
       </div>
 
       {preview && !importResult && (
-        <BulkImportPreview
-          preview={preview}
-          isImporting={isImporting}
-          onConfirm={handleConfirmClick}
-          onBack={onClearPreview}
-        />
+        <div ref={previewRef} className="scroll-mt-4">
+          <BulkImportPreview
+            preview={preview}
+            isImporting={isImporting}
+            onConfirm={handleConfirmClick}
+            onBack={onClearPreview}
+          />
+        </div>
       )}
 
       {importResult && <BulkImportResults result={importResult} onViewProducts={onViewProducts} />}

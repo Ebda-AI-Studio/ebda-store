@@ -1,12 +1,13 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useToast } from '@ebda/ui';
 import { buttonVariants } from '@/components/ui/Button';
 import { RowActions } from '../../../../components/RowActions';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { PlanLimitNotice } from '@/components/billing/PlanLimitNotice';
 import { DateRangePicker } from '../../../../components/DateRangePicker';
 import { apiGet, apiPut, apiPost, apiFetch } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
@@ -15,10 +16,13 @@ import { useT } from '@/i18n/useT';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { exportFilename, moveSearchToHeader, orderListFilterParams } from '@ebda/shared';
+import { MissingReceipts } from './_components/MissingReceipts';
 import { OrdersFilters } from './_components/OrdersFilters';
 import { OrdersBulkBar } from './_components/OrdersBulkBar';
 import { OrdersTable } from './_components/OrdersTable';
 import { OrdersPagination } from './_components/OrdersPagination';
+import { STATUS_FILTERS } from './_components/types';
+import { PULSE_PERIODS } from '../_hooks/useStorePulse';
 import type { Order, Pagination, StatusFilter } from './_components/types';
 import { ConfirmActionModal } from '../../../../components/ConfirmActionModal';
 import type { Period, ResolvedDateRange } from '../analytics/_components/types';
@@ -39,6 +43,16 @@ interface ConfirmState {
 export default function StoreOrdersPage() {
   const params = useParams();
   const storeId = params?.id as string;
+  // A deep link `?search=EB-1234` (chat, email, ⌘K) opens the list already filtered.
+  const searchParams = useSearchParams();
+  const initialSearch = searchParams?.get('search') ?? '';
+  // A deep link `?status=pending` (the dashboard "New orders" tile) opens the list on that tab; an unknown value is ignored.
+  const requestedStatus = searchParams?.get('status') ?? '';
+  const initialStatus: StatusFilter = (STATUS_FILTERS as readonly string[]).includes(
+    requestedStatus
+  )
+    ? (requestedStatus as StatusFilter)
+    : 'all';
   const t = useT('orders.list');
   const tConfirm = useT('orders.list.confirm');
   // Staff cannot record a refund (the API needs orders:refund): hide the option, not just fail it.
@@ -58,7 +72,9 @@ export default function StoreOrdersPage() {
     return [10, 25, 50, 100].includes(parsed) ? parsed : 25;
   })();
 
-  const [period, setPeriod] = useState<Period>('last_30');
+  // The dashboard figure also sends its own period, so the list holds the orders it counted.
+  const requestedPeriod = PULSE_PERIODS.find(p => p === searchParams?.get('period'));
+  const [period, setPeriod] = useState<Period>(requestedPeriod ?? 'last_30');
   const [customRange, setCustomRange] = useState<ResolvedDateRange | undefined>(undefined);
 
   const [orders, setOrders] = useState<Order[]>([]);
@@ -70,8 +86,8 @@ export default function StoreOrdersPage() {
   });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialStatus);
+  const [search, setSearch] = useState(initialSearch);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set());
   const [isBulkProcessing, setIsBulkProcessing] = useState(false);
@@ -96,7 +112,9 @@ export default function StoreOrdersPage() {
     (): URLSearchParams =>
       orderListFilterParams({
         range: resolveDateRange(period, customRange),
-        status: statusFilter === 'all' ? undefined : statusFilter,
+        ...(statusFilter === 'waiting_payment'
+          ? { paymentStatus: 'waiting' }
+          : { status: statusFilter === 'all' ? undefined : statusFilter }),
         search: debouncedSearch,
       }),
     [period, customRange, statusFilter, debouncedSearch]
@@ -136,7 +154,11 @@ export default function StoreOrdersPage() {
       if (!isLatest()) return;
 
       if (apiError) {
-        setError(apiError.message || t('errors.fetchFailed'));
+        setError(
+          apiError.code === 'ORDER_SEARCH_TOO_BROAD'
+            ? t('errors.searchTooBroad')
+            : apiError.message || t('errors.fetchFailed')
+        );
       } else {
         setOrders(data?.orders || []);
         const pageMeta = data?.meta ?? data?.pagination;
@@ -443,6 +465,17 @@ export default function StoreOrdersPage() {
         </div>
       }
     >
+      <PlanLimitNotice storeId={storeId} keys={['maxOrdersPerMonth']} />
+
+      {/* The API refuses the retry for Ebda's super-admin: a store's documents are the merchant's. */}
+      <MissingReceipts
+        key={storeId}
+        storeId={storeId}
+        canRetry={!!user && user.role !== 'super_admin'}
+        pageReady={!isLoading}
+        refreshKey={refreshKey}
+      />
+
       <DateRangePicker
         period={period}
         custom={customRange}
@@ -464,7 +497,7 @@ export default function StoreOrdersPage() {
       />
 
       {error && (
-        <div className="mb-6 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive-ink">
+        <div className="mb-6 rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive-ink">
           {error}
           <button type="button" className="ms-4 font-medium underline" onClick={fetchOrders}>
             {t('errors.retry')}
@@ -481,7 +514,7 @@ export default function StoreOrdersPage() {
         onClearSelection={() => setSelectedOrders(new Set())}
       />
 
-      <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
+      <div className="rounded-md border bg-card shadow-sm overflow-hidden">
         <OrdersTable
           orders={filteredOrders}
           isLoading={isLoading}

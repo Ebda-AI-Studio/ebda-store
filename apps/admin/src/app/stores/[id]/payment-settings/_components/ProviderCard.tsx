@@ -2,10 +2,12 @@
 
 import { Alert } from '../../../../../components/Alert';
 import { useLocale } from 'next-intl';
+import { ProviderLogo } from '@/components/ProviderLogo';
 import { useT } from '@/i18n/useT';
 
 import { INSTAPAY_DEFAULT_EXPIRY_HOURS, minorToDecimalString, roundToMinor } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 export interface StorePaymentConfig {
   id?: string;
@@ -66,32 +68,26 @@ export function ProviderCard({
 
   return (
     <div
-      className={`rounded-xl border bg-card shadow-sm overflow-hidden transition-all ${
+      className={`rounded-md border bg-card shadow-sm overflow-hidden transition-all ${
         form.isEnabled ? 'border-s-4' : ''
       }`}
       style={form.isEnabled ? { borderInlineStartColor: provider.color } : undefined}
     >
-      <div className="flex items-center justify-between p-4">
+      {/* Name and controls need about 330 px: on a phone the controls take their own line, the card would cut them off. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 p-4">
         <div className="flex items-center gap-3">
-          <div
-            className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg text-white text-sm font-bold"
-            style={{ backgroundColor: provider.color }}
-          >
-            {provider.id[0].toUpperCase()}
-          </div>
+          <ProviderLogo code={provider.id} name={isAr ? provider.nameAr : provider.name} />
           <div>
             {/* The provider name leads in the admin's own language; the other is the secondary line (audit S-6). */}
             <h3 className="font-semibold text-foreground">
               {isAr ? provider.nameAr : provider.name}
             </h3>
-            <p className="text-xs text-muted-foreground" lang={isAr ? 'en' : 'ar'}>
-              {isAr ? provider.name : provider.nameAr}
-            </p>
+            {/* STORE-QA-26/32: one script per locale. The other language's name ("Cash on delivery" in AR, Arabic in EN) was a duplicate. */}
           </div>
         </div>
 
         {
-          <div className="flex items-center gap-4">
+          <div className="ms-auto flex shrink-0 items-center gap-4">
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">
                 {form.isEnabled ? t('toggle.enabled') : t('toggle.disabled')}
@@ -104,7 +100,7 @@ export function ProviderCard({
                   disabled={saving}
                   className="sr-only peer"
                 />
-                <div className="peer h-6 w-11 rounded-full bg-muted after:absolute after:start-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-border after:bg-white after:transition-all after:content-[''] peer-checked:bg-emerald-500 peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-emerald-400/30 peer-disabled:opacity-50" />
+                <div className="peer h-6 w-11 rounded-full bg-muted after:absolute after:start-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-border after:bg-white after:transition-all after:content-[''] peer-checked:bg-success peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-success/30 peer-disabled:opacity-50" />
               </label>
             </div>
 
@@ -179,7 +175,7 @@ function CodFields({
             value={form.displayName || ''}
             onChange={e => onUpdateField('displayName', e.target.value)}
             placeholder={t('displayNamePlaceholder')}
-            className="w-full rounded-lg border border-input px-4 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className={FIELD_CLASSES}
           />
         </div>
         <div>
@@ -193,7 +189,7 @@ function CodFields({
             value={form.displayNameAr || ''}
             onChange={e => onUpdateField('displayNameAr', e.target.value)}
             placeholder={t('displayNameArPlaceholder')}
-            className="w-full rounded-lg border border-input px-4 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className={FIELD_CLASSES}
           />
         </div>
         <div className="sm:col-span-2">
@@ -216,7 +212,7 @@ function CodFields({
                 )
               }
               placeholder={t('fixedFeePlaceholder')}
-              className="w-40 rounded-lg border border-border px-4 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              className={`${FIELD_CLASSES} w-40`}
             />
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -247,7 +243,7 @@ function CodFields({
               })
             )
           }
-          className="w-40 rounded-lg border border-border px-4 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+          className={`${FIELD_CLASSES} w-40`}
         />
         <p className="mt-1 text-xs text-muted-foreground">{t('percentHelp')}</p>
       </div>
@@ -312,6 +308,8 @@ function InstapayFields({
           </label>
           <input
             type="tel"
+            inputMode="tel"
+            autoComplete="tel"
             dir="ltr"
             value={settingString(form, 'phone')}
             onChange={e => setSetting('phone', e.target.value)}
@@ -351,7 +349,7 @@ function InstapayFields({
                 )
               )
             }
-            className="w-32 rounded-lg border border-border px-4 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className={`${FIELD_CLASSES} w-32`}
           />
           <p className="mt-1 text-xs text-muted-foreground">{t('expiryHelp')}</p>
         </div>

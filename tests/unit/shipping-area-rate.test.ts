@@ -76,15 +76,16 @@ describe('resolveShippingFee priority', () => {
     expect(ahmadi.source).toBe('area-rate');
   });
 
-  it('free-shipping threshold of 0 (always free) is honoured (not treated as falsy)', () => {
-    const zones = [{ areas: ['Salmiya'], deliveryFee: 500, freeShippingThreshold: 0 }];
+  // Was "0 = always free". The settings form stored a typed -500 as 0, so a 0 is nobody's decision; free delivery is a price of 0.
+  it.each([0, -50_000])('a free-shipping threshold of %i is no threshold', threshold => {
+    const zones = [{ areas: ['Salmiya'], deliveryFee: 500, freeShippingThreshold: threshold }];
     const r = resolveShippingFee([], zones as any, {
       governorate: 'Hawalli',
       area: 'Salmiya',
-      orderTotal: 0,
+      orderTotal: 1_000_000,
     });
-    expect(r.freeShipping).toBe(true);
-    expect(r.shippingCost).toBe(0);
+    expect(r.freeShipping).toBe(false);
+    expect(r.shippingCost).toBe(500);
   });
 
   // Carry 5 (B0-46 T15): the legacy zone match is the receipt's rule (`zoneForAddress`):

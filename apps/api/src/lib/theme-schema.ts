@@ -5,6 +5,7 @@
  */
 import { z } from 'zod/v3';
 import {
+  FOOTER_CONTACT_THEME_KEYS,
   LOOK_DENSITIES,
   LOOK_IMAGE_RATIOS,
   LOOK_MOTIONS,
@@ -36,6 +37,8 @@ export const THEME_BOOLEAN_KEYS = [
   'showQuickAdd',
   'normalizeProductImages',
   'saleBadgeLegacyCorner',
+  // the footer contact switches: what the footer shows of email, phone, WhatsApp and each social icon
+  ...FOOTER_CONTACT_THEME_KEYS,
 ] as const;
 
 export const themeSchema = z

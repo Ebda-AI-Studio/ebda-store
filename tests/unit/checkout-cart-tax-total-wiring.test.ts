@@ -61,6 +61,22 @@ describe('CartClient — same function, shipping in the base', () => {
       /^computeOrderAmounts\(\{\s*subtotal,\s*discount,\s*shipping: CART_SHIPPING_PENDING,\s*ratePercent: taxRatePercent,\s*includedInPrice: taxIncludedInPrice,\s*\}\)/
     );
   });
+
+  it('asks the delivery price with the discount of the cart (VAT is rounded once, on the whole order)', () => {
+    const call = cartClient.slice(cartClient.indexOf('= useDeliverySummary('));
+    expect(call).toMatch(
+      /^= useDeliverySummary\(store\.id, \{\s*orderTotal: subtotal,\s*discount,\s*skip: [^}]*\}\)/
+    );
+  });
+
+  it('takes the VAT the server charges now, and the stored shop data only without an answer', () => {
+    expect(cartClient).toMatch(
+      /const taxRatePercent = deliverySummary\?\.vat\?\.ratePercent \?\? store\.taxRatePercent \?\? 0;/
+    );
+    expect(cartClient).toMatch(
+      /const taxIncludedInPrice = deliverySummary\?\.vat\?\.includedInPrice \?\? !!store\.taxIncludedInPrice;/
+    );
+  });
 });
 
 describe('order.service.ts — the charge uses the SAME function at both call sites', () => {
@@ -113,14 +129,14 @@ describe('CartClient fallback summary — the 7th (previously untested) render p
 
   it('renders the exclusive row (gated on tax > 0 && !taxIncludedInPrice) BEFORE the Total row', () => {
     const exclusiveGateAt = cartClient.search(/\{tax > 0 && taxLabel && !taxIncludedInPrice && \(/);
-    const totalRowAt = cartClient.indexOf("{t('Total', 'الإجمالي')}");
+    const totalRowAt = cartClient.indexOf('data-cart-total=""'); // its name depends on delivery
     expect(exclusiveGateAt).toBeGreaterThan(-1);
     expect(totalRowAt).toBeGreaterThan(-1);
     expect(exclusiveGateAt).toBeLessThan(totalRowAt);
   });
 
   it('renders the inclusive caption (gated on tax > 0 && taxIncludedInPrice) AFTER the Total row', () => {
-    const totalRowAt = cartClient.indexOf("{t('Total', 'الإجمالي')}");
+    const totalRowAt = cartClient.indexOf('data-cart-total=""'); // its name depends on delivery
     const inclusiveGateAt = cartClient.search(/\{tax > 0 && taxLabel && taxIncludedInPrice && \(/);
     expect(inclusiveGateAt).toBeGreaterThan(-1);
     expect(inclusiveGateAt).toBeGreaterThan(totalRowAt);

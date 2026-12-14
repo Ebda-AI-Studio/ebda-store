@@ -14,7 +14,6 @@ export default function MinimalEmptyState({
   ctaLabelAr,
   ctaHref,
   onCtaClick,
-  icon,
   isRtl: isRtlProp,
 }: EmptyStateProps) {
   const { isRtl, displayTitle, displayDescription, displayCta } = useRtlText({
@@ -30,13 +29,14 @@ export default function MinimalEmptyState({
   return (
     <div
       dir={isRtl ? 'rtl' : 'ltr'}
-      className="flex flex-col items-start py-10 sm:py-20"
+      className="mx-auto flex max-w-[360px] flex-col items-center py-12 text-center sm:py-16"
       role="status"
+      data-empty-state="pack"
     >
-      {icon}
-      <h2 className="text-2xl text-foreground">{displayTitle}</h2>
+      {/* One empty state per pack (brief B4.2): centred, no icon, one line, at most one button. */}
+      <h2 className="text-xl font-extralight text-foreground sm:text-2xl">{displayTitle}</h2>
       {displayDescription && (
-        <p className="mt-3 max-w-md text-sm text-muted-foreground">{displayDescription}</p>
+        <p className="mt-3 text-sm text-muted-foreground">{displayDescription}</p>
       )}
       {displayCta &&
         (ctaHref ? (

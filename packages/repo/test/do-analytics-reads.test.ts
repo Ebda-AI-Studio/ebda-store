@@ -65,13 +65,52 @@ describe('registration', () => {
     'analyticsPeriod',
     'analyticsNetRevenue',
     'analyticsNetRevenueDays',
+    'analyticsProductDays',
     'analyticsSales',
     'analyticsItems',
     'analyticsOrdersBy',
     'analyticsCustomers',
     'analyticsLowStock',
-    'analyticsRepeatBuyers',
+    'analyticsBuyerIdentities',
   ])('%s is a money op', n => expect(MONEY_OP_NAMES).toContain(n));
+});
+
+describe('analyticsProductDays', () => {
+  const windows = [
+    { fromMs: T0 - 12 * H, toMs: T0 + 12 * H },
+    { fromMs: T0 + 12 * H, toMs: T0 + 36 * H },
+  ];
+  it('sums units per product and window over the revenue orders only; another store gets nothing', () => {
+    const { raw, op, order, item } = rig();
+    order('o1', T0, 'delivered', 'paid', 100, 'u1');
+    order('o2', T0 + H, 'pending', 'unpaid', 100, 'u2'); // phone / COD order: counts
+    order('o3', T0 + D, 'delivered', 'paid', 100, 'u1');
+    order('o4', T0, 'cancelled', 'paid', 100, 'u1');
+    order('o5', T0, 'delivered', 'refunded', 100, 'u1');
+    order('o6', T0, 'delivered', 'paid', 100, 'u1');
+    raw.exec(`UPDATE orders SET deleted_at = ${T0} WHERE id = 'o6'`);
+    for (const [i, o] of ['o1', 'o2', 'o3', 'o4', 'o5', 'o6'].entries())
+      item(`l${i}`, o, 'p1', 2, 10, null);
+    item('v', 'o3', 'p3', 5, 10, null);
+    raw.exec(`UPDATE order_items SET variant_id = 'v1' WHERE id = 'v'`);
+    const rows = op('analyticsProductDays', { windows, limit: 10 });
+    expect(rows).toHaveLength(2);
+    expect(rows).toContainEqual({ productId: 'p1', variantId: null, units: [4, 2] });
+    expect(rows).toContainEqual({ productId: 'p3', variantId: 'v1', units: [0, 5] });
+    expect(op('analyticsProductDays', { windows, limit: 10 }, 's2')).toEqual([]);
+  });
+
+  it('the limit keeps the best sellers of the whole period, each with its complete series', () => {
+    const { op, order, item } = rig();
+    order('o1', T0, 'delivered', 'paid', 100, 'u1');
+    order('o2', T0 + D, 'delivered', 'paid', 100, 'u1');
+    item('a', 'o1', 'p1', 3, 10, null);
+    item('b', 'o2', 'p1', 3, 10, null);
+    item('c', 'o1', 'p2', 5, 10, null);
+    expect(op('analyticsProductDays', { windows, limit: 1 })).toEqual([
+      { productId: 'p1', variantId: null, units: [3, 3] },
+    ]);
+  });
 });
 
 describe('analyticsPeriod', () => {
@@ -91,7 +130,6 @@ describe('analyticsPeriod', () => {
     expect(r).toMatchObject({
       revenue: 3000 + 1000 + 500 + 500,
       orders: 4,
-      customers: 4, // u1, u2 (cancelled still counts as a customer), u3, one guest
       profit: 1200,
       costedLines: 1,
       missingLines: 1,
@@ -102,7 +140,6 @@ describe('analyticsPeriod', () => {
     ).toMatchObject({
       revenue: 0,
       orders: 0,
-      customers: 0,
       profit: null,
     });
   });
@@ -189,23 +226,6 @@ describe('analyticsCustomers', () => {
   });
 });
 
-describe('analyticsRepeatBuyers', () => {
-  it('keys buyers like customerKeyOf (id, lowercased email, verbatim phone), paid orders in the window only', () => {
-    const { op, order } = rig();
-    order('a1', T0, 'delivered', 'paid', 100, 'cust-1');
-    order('a2', T0, 'delivered', 'paid', 100, 'cust-1'); // repeat (registered)
-    order('g1', T0, 'pending', 'paid', 100, null, '{"email":"Guest@X.eg"}');
-    order('g2', T0, 'pending', 'paid', 100, null, '{"email":"guest@x.eg"}'); // repeat (email lowercased)
-    order('p1', T0, 'pending', 'paid', 100, null, '{"phone":"+201000000001"}'); // one order only
-    order('n1', T0, 'pending', 'paid', 100, null, '{"phone":123}'); // not a string: no key, skipped
-    order('u1', T0, 'pending', 'failed', 100, 'cust-2'); // unpaid: not counted
-    order('o1', T0 - 40 * D, 'delivered', 'paid', 100, 'cust-3'); // before the window
-    expect(op('analyticsRepeatBuyers', { sinceMs: T0 - D })).toEqual({ repeat: 2, buyers: 3 });
-    expect(op('analyticsRepeatBuyers', { sinceMs: T0 + D })).toEqual({ repeat: 0, buyers: 0 });
-    expect(() => op('analyticsRepeatBuyers', {})).toThrow();
-  });
-});
-
 describe('analyticsLowStock', () => {
   it('is variant-aware: active variants only, disabled ones are not stock', () => {
     const { op } = rig();
@@ -217,6 +237,28 @@ describe('analyticsLowStock', () => {
     expect(r[1].imageUrl).toBe('https://x/p1.jpg');
     expect(op('analyticsLowStock', { threshold: 2 }).map((x: any) => x.id)).toEqual(['p3']);
     expect(op('analyticsLowStock', { threshold: 10 }, 's2')).toEqual([]);
+  });
+
+  it('lists the 20 lowest and counts them all, of this store only', () => {
+    const { op, raw } = rig();
+    const add = raw.prepare(
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status, track_inventory) VALUES (?, ?, 'x', ?, 1, 5, 'active', 1)`
+    );
+    for (let i = 0; i < 43; i++) add.run(`low${i}`, 's1', `low${i}`);
+    for (let i = 0; i < 9; i++) add.run(`other${i}`, 's2', `other${i}`);
+    const r = op('analyticsLowStock', { threshold: 10 });
+    expect(r).toHaveLength(20);
+    expect(new Set(r.map((x: any) => x.totalMatches))).toEqual(new Set([45]));
+  });
+
+  it('carries the Arabic name, null when the merchant wrote none', () => {
+    const { raw, op } = rig();
+    raw.exec("UPDATE products SET name_ar = 'لمبة' WHERE id = 'p1'");
+    const r = op('analyticsLowStock', { threshold: 10 });
+    expect(r.map((x: any) => [x.id, x.nameAr])).toEqual([
+      ['p3', null],
+      ['p1', 'لمبة'],
+    ]);
   });
 });
 
@@ -234,11 +276,15 @@ describe('analyticsStock', () => {
     // p1: 3 x 100, p2: 50 x 100, p3: only the ACTIVE variant v1: 2 x 70
     expect(op('analyticsStock', {})).toEqual({
       stockValue: 300 + 5000 + 140,
+      stockedProducts: 3,
+      uncostedProducts: 0,
       backorderCount: 1,
       backorderValue: 400,
     });
     expect(op('analyticsStock', {}, 's2')).toEqual({
       stockValue: 0,
+      stockedProducts: 0,
+      uncostedProducts: 0,
       backorderCount: 0,
       backorderValue: 0,
     });
@@ -509,5 +555,33 @@ describe('refunds are not revenue (STORE-QA-7)', () => {
       { revenue: 0, orders: 0 },
     ]);
     expect(op('analyticsNetRevenueDays', { windows: w })[1]).toEqual({ revenue: 1000, orders: 2 });
+  });
+});
+
+describe('analyticsBuyerIdentities (QA98-ALIAS-1)', () => {
+  it('returns (customer id, lowercased email, phone) buckets with order counts for both windows', () => {
+    const { op, order } = rig();
+    order('a1', T0, 'delivered', 'paid', 100, 'cust-1');
+    order('a2', T0, 'delivered', 'paid', 100, 'cust-1');
+    order('g1', T0, 'pending', 'paid', 100, null, '{"email":"Guest@X.eg","phone":"0100"}');
+    order('g2', T0, 'pending', 'paid', 100, null, '{"email":"guest@x.eg","phone":"0100"}');
+    order('p1', T0, 'pending', 'unpaid', 100, null, '{"phone":"+201000000001"}');
+    const all = op('analyticsBuyerIdentities', {
+      mode: 'all',
+      startMs: T0 - D,
+      endMs: T0 + D,
+    }) as Array<{
+      customerId: string | null;
+      email: string | null;
+      phone: string | null;
+      n: number;
+    }>;
+    const by = (f: (r: (typeof all)[number]) => boolean) => all.find(f)?.n;
+    expect(by(r => r.customerId === 'cust-1')).toBe(2);
+    expect(by(r => r.email === 'guest@x.eg')).toBe(2);
+    expect(by(r => r.phone === '+201000000001')).toBe(1);
+    const paid = op('analyticsBuyerIdentities', { mode: 'paid', sinceMs: T0 - D }) as typeof all;
+    expect(paid.find(r => r.phone === '+201000000001')).toBeUndefined(); // unpaid is not in the paid window
+    expect(() => op('analyticsBuyerIdentities', { mode: 'nope' })).toThrow();
   });
 });

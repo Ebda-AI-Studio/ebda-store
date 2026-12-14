@@ -326,6 +326,18 @@ describe('ReceiptPrinter', () => {
     expect(screen.getByText('بطاقة')).toBeTruthy();
   });
 
+  it('a shop without a delivery price: the receipt says the store sets it, never that delivery is free', () => {
+    render(
+      <ReceiptPrinter
+        order={{ ...order, shipping: 0, deliveryUnset: true }}
+        paymentState="cod"
+        store={store}
+      />
+    );
+    expect(screen.getByText('بيتحدد مع المتجر')).toBeTruthy();
+    expect(screen.queryByText('مجاني')).toBeNull();
+  });
+
   it('sets only Western digit runs in mono: the payment label and Free use the body font', () => {
     expect(styles.mono).toBeTruthy();
     render(<ReceiptPrinter order={{ ...order, shipping: 0 }} paymentState="cod" store={store} />);
@@ -480,6 +492,7 @@ describe('receipt W3', () => {
     const section = container.querySelector('section')!;
     expect(section.getAttribute('data-receipt')).toBe('framed');
     expect(container.innerHTML).not.toContain('shadow-lg');
+    expect(container.querySelector('.rp-slit')).toBeNull(); // no printer slot without a printer
   });
   it('K-07: without the token the device housing is unchanged', () => {
     const { container } = render(<ReceiptPrinter order={order} paymentState="cod" store={store} />);
