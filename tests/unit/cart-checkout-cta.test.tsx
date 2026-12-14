@@ -3,7 +3,7 @@
  * C-03 (Qamar taste audit 2026-10-15, quality-bar § 1): the cart's checkout
  * action is the heaviest element on the desktop summary and has ONE label.
  * The minimal summary (also Qamar's) drew it as an underlined text link with a
- * "←"/"→" glyph, and the desktop said "المتابعة للدفع" while the phone bar said
+ * "←"/"→" glyph, and the desktop said "كمّل للدفع" while the phone bar said
  * "إتمام الطلب". Every skin's summary now renders a full-width filled button,
  * 48px tall, with a mirrored arrow icon; the label comes from CART_CHECKOUT_CTA,
  * the same key the sticky bar reads.
@@ -121,7 +121,7 @@ describe('C-03: one label on the desktop summary and the phone sticky bar', () =
   });
   it('no other checkout label is left on the cart', () => {
     expect(src).not.toMatch(
-      /Proceed to Checkout|المتابعة للدفع|\\u0627\\u0644\\u0645\\u062a\\u0627\\u0628\\u0639\\u0629 \\u0644\\u0644\\u062f\\u0641\\u0639/
+      /Proceed to Checkout|كمّل للدفع|\\u0627\\u0644\\u0645\\u062a\\u0627\\u0628\\u0639\\u0629 \\u0644\\u0644\\u062f\\u0641\\u0639/
     );
   });
 });

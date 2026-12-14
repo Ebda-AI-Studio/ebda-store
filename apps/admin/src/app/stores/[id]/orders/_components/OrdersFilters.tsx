@@ -30,7 +30,11 @@ export function OrdersFilters({
 
   return (
     <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-      <div ref={strip} className="flex items-center gap-1 rounded-md bg-muted p-1 overflow-x-auto">
+      <div
+        ref={strip}
+        data-tap48=""
+        className="flex items-center gap-1 rounded-md bg-muted p-1 overflow-x-auto"
+      >
         {STATUS_FILTERS.map(status => (
           <Button
             type="button"
@@ -39,14 +43,14 @@ export function OrdersFilters({
             onClick={() => onStatusFilterChange(status)}
             variant={statusFilter === status ? 'soft' : 'ghost'}
             size="sm"
-            className="whitespace-nowrap"
+            className="min-h-12 whitespace-nowrap"
           >
             {t(`filters.${status}`)}
           </Button>
         ))}
       </div>
 
-      <div className="relative w-full sm:w-72">
+      <div data-tap48="" className="relative w-full sm:w-72">
         <svg
           className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
           fill="none"
@@ -65,7 +69,7 @@ export function OrdersFilters({
           placeholder={t('search.placeholder')}
           value={search}
           onChange={e => onSearchChange(e.target.value)}
-          className={`${FIELD_CLASSES} ps-10`}
+          className={`${FIELD_CLASSES} min-h-12 ps-10`}
         />
       </div>
     </div>
