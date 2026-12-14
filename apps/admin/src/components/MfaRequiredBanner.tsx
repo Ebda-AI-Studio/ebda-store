@@ -93,7 +93,7 @@ export function MfaRequiredBanner() {
           <button
             type="button"
             onClick={dismiss}
-            className="inline-flex min-h-11 items-center px-2 text-muted-foreground"
+            className={buttonVariants({ variant: 'ghost', size: 'lg' })}
           >
             {t('dismiss')}
           </button>

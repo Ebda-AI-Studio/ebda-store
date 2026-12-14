@@ -43,7 +43,7 @@ async function fetchSuggestions(q: string, signal: AbortSignal): Promise<SearchS
  * and a slower older response can never replace a newer one (useLiveSearch aborts + ignores it).
  */
 /** The API refuses a one-letter search (abuse guard), so the suggestions follow the same floor (SEARCH-MIN-2-1). */
-export const SEARCH_MIN_CHARS = 2;
+const SEARCH_MIN_CHARS = 2;
 
 export function SearchAutocomplete({ query, onSelect, committedQuery }: SearchAutocompleteProps) {
   const storeUrl = useStoreUrl();
