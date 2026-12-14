@@ -115,17 +115,23 @@ describe('(b) every write path calls the immediate purge, none calls the order-c
   };
 
   // each public path that can change a price a shopper sees
-  const PATHS = [
-    'applyRates',
-    'decidePending',
-    'updateSettings',
-    'setProductPricing',
-    'asRepricer',
-  ];
+  // Each path with how many distinct branches write a price and so must purge. Pinned per path
+  // because "at least one purge call" is slack: applyRates has two (the idempotent-replay branch and
+  // the main write), and the defence mutation record showed that deleting ONE of them left this
+  // test green. A new write branch bumps the number here, in the same change.
+  const PATHS: Record<string, number> = {
+    applyRates: 2,
+    decidePending: 2,
+    updateSettings: 2,
+    setProductPricing: 2,
+    asRepricer: 2,
+  };
 
-  for (const name of PATHS)
-    it(`${name} purges through purgeGoldPrices`, () => {
-      expect(callsIn(service, name, 'purgeGoldPrices'), name).toContain('storeId');
+  for (const [name, branches] of Object.entries(PATHS))
+    it(`${name} purges through purgeGoldPrices on each of its ${branches} write branch(es)`, () => {
+      const calls = callsIn(service, name, 'purgeGoldPrices');
+      expect(calls, name).toContain('storeId');
+      expect(calls.length, `${name}: one purge per write branch`).toBe(branches);
     });
 
   it('bulkSwitchMode purges because every product it switches goes through setProductPricing', () => {

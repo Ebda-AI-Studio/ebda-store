@@ -78,6 +78,7 @@ import {
 
 import { REGION } from '@ebda/shared';
 import { paymentWebhookUrl } from './webhook-url';
+import { orderContact } from '../../lib/order-contact';
 import {
   storeDb,
   storeMoney,
@@ -2536,12 +2537,8 @@ export class PaymentService {
     // Idempotency lives upstream in the webhook route (checkIdempotency), so a
     // duplicate webhook never reaches this code path twice.
     const order = payment.order;
-    const shipping = (order.shippingAddress ?? {}) as Record<string, string | undefined>;
-    const customerName =
-      `${order.customer?.firstName ?? shipping.firstName ?? ''} ${order.customer?.lastName ?? shipping.lastName ?? ''}`.trim() ||
-      order.customer?.email ||
-      shipping.email ||
-      'Customer';
+    // the order's own contact (typed at checkout), not the signed-in profile
+    const customerName = orderContact(order).name;
 
     if (webhookData.status === 'completed' && orderClaim === 'claimed') {
       // PROVIDERS-3: a settled live payment is evidence for the provider (same call as the pull-side confirm).

@@ -20,6 +20,8 @@ export type CarrierSettings = Record<string, string | number | boolean | undefin
  * (write-only): only `credentialHints` say which are saved.
  */
 export interface CarrierConfigRow {
+  /** This store has booked a real LIVE shipment with the carrier (its own first real order): the card says so. */
+  liveProven?: boolean;
   id?: string;
   carrier: string;
   enabled: boolean;

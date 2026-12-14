@@ -11,7 +11,7 @@ import { OneSignalService } from '../../../services/onesignal.service';
 import logger from '../../logger';
 import { inngest } from '../client';
 import { resolveOrderInvoiceRecipient } from '../../order-notification-address';
-import { orderMailLanguage } from '../../order-contact';
+import { orderContact, orderMailLanguage } from '../../order-contact';
 
 /** The customer to mail: a DO-served store's customer comes from its DO and only when still active (N-9); else Postgres. */
 async function customerOf(storeId: string, id: string) {
@@ -122,23 +122,16 @@ export const orderCreated: JobDef = inngest.createFunction(
     const emailLocale = orderMailLanguage({ locale: locale ?? order.locale }, order.customer);
 
     const shippingAddress = order.shippingAddress as Record<string, unknown>;
-    const guestFirstName =
-      typeof shippingAddress?.firstName === 'string' ? shippingAddress.firstName : '';
-    const guestLastName =
-      typeof shippingAddress?.lastName === 'string' ? shippingAddress.lastName : '';
-    const guestEmail = typeof shippingAddress?.email === 'string' ? shippingAddress.email : '';
     const guestPhone = typeof shippingAddress?.phone === 'string' ? shippingAddress.phone : '';
 
-    const customerName =
-      `${order.customer?.firstName || guestFirstName} ${order.customer?.lastName || guestLastName}`.trim() ||
-      order.customer?.email ||
-      guestEmail ||
-      'Customer';
+    // the contact typed at checkout wins over the account (orderContact), the account only fills a blank
+    const contact = orderContact(order);
+    const customerName = contact.name;
 
     const emailData: OrderEmailData = {
       orderNumber: order.orderNumber,
       customerName,
-      customerEmail: order.customer?.email || guestEmail,
+      customerEmail: contact.email,
       // Bundle boxes collapse to ONE row each (see groupOrderLinesForDisplay)
       // — the emailed confirmation must show "Ramadan Box · 12.000 EGP",
       // never the per-component allocated shares that fund that one price.

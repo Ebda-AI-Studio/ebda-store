@@ -23,7 +23,10 @@ vi.mock('next/navigation', () => ({
 vi.mock('next/link', () => ({
   default: (p: { href: string; children: React.ReactNode }) => <a href={p.href}>{p.children}</a>,
 }));
-vi.mock('@ebda/ui', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
+vi.mock('@ebda/ui', async importOriginal => ({
+  ...(await importOriginal<typeof import('@ebda/ui')>()),
+  useToast: () => ({ success: vi.fn(), error: vi.fn() }),
+}));
 vi.mock('../../../../../components/AdminLayout', () => ({
   AdminLayout: ({ actions, children }: { actions: React.ReactNode; children: React.ReactNode }) => (
     <div>

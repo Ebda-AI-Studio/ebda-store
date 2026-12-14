@@ -152,14 +152,14 @@ export function productionDeletionDeps(): DeletionDeps {
         action: entry.action,
         userId: entry.userId,
         // the store row is gone when the delete audit is written: no FK to point at, the id travels in resourceId
-        storeId: entry.action === 'STORE_DELETED_BY_OWNER' ? undefined : entry.storeId,
+        storeId: entry.storeGone ? undefined : entry.storeId,
         resourceType: 'store',
         resourceId: entry.storeId,
         details: entry.details,
       } as Parameters<typeof auditLog>[0]);
     },
-    async emit(name, data) {
-      await inngest.send({ name, data });
+    async emit(name, data, opts) {
+      await inngest.send(opts?.id ? { id: opts.id, name, data } : { name, data });
     },
     async notifyOwner(kind, info) {
       if (!info.to) return;

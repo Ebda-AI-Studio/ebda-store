@@ -71,9 +71,25 @@ describe('staff invite form', () => {
     const { container } = render(<StaffPage />);
     fireEvent.click(await screen.findByText('page.addButton'));
     const form = container.querySelector('#staff-email')!.closest('form') as HTMLFormElement;
+    for (const [id, value] of [
+      ['#staff-email', 'a@b.co'],
+      ['#staff-first', 'A'],
+      ['#staff-last', 'B'],
+    ] as const)
+      fireEvent.change(container.querySelector(id)!, { target: { value } });
     fireEvent.submit(form);
     await waitFor(() => expect(apiPost).toHaveBeenCalled());
     const msg = await screen.findAllByText('Invalid email address');
     expect(msg.length).toBeGreaterThan(0);
+  });
+
+  it('an empty form shows our own message per field (no browser bubble) and sends nothing (QA 2026-12-14)', async () => {
+    const { container } = render(<StaffPage />);
+    fireEvent.click(await screen.findByText('page.addButton'));
+    const form = container.querySelector('#staff-email')!.closest('form') as HTMLFormElement;
+    expect(form.noValidate).toBe(true);
+    fireEvent.submit(form);
+    expect((await screen.findAllByText('addModal.fieldRequired')).length).toBe(3);
+    expect(apiPost).not.toHaveBeenCalled();
   });
 });
