@@ -5,6 +5,8 @@ import { customerRow, customerRows, isLiveCustomer } from '../lib/customer-direc
 import { z } from 'zod/v3';
 import { storeDb, storeRepo } from '../lib/repo-factory';
 import { authenticate, authorize, rejectImpersonated } from '../middleware/auth';
+import { ORDER_WORKFLOW_ROLES } from '../middleware/order-workflow-roles';
+import { requirePermission } from '../middleware/rbac';
 import { requireStoreAccess, checkStoreAccess } from '../middleware/store-access';
 import { shippingCarrierRouteContext } from '../middleware/tenant-context';
 import { requireFeature } from '../middleware/feature-gate';
@@ -169,6 +171,18 @@ const adminMiddleware = [
   authenticate,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
+  requireFeature('shipping_carriers'),
+];
+
+// The order-workflow routes (book / cancel a shipment, request or cancel a pickup, move a manual
+// shipment) run the store's own order workflow: the SAME roles and permission as
+// PUT /orders/:id/status (ORDER_WORKFLOW_ROLES), so a role that can confirm an order can ship it
+// and the reverse. Carrier setup and reads stay on adminMiddleware.
+const orderWorkflowMiddleware = [
+  authenticate,
+  authorize(...ORDER_WORKFLOW_ROLES),
+  requireStoreAccess,
+  requirePermission('orders:manage'),
   requireFeature('shipping_carriers'),
 ];
 
@@ -475,7 +489,7 @@ router.post(
 
 router.post(
   '/:storeId/orders/:orderId/ship',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, orderId } = req.params;
@@ -502,7 +516,7 @@ router.post(
 
 router.post(
   '/:storeId/orders/:orderId/ship/cancel',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, orderId } = req.params;
@@ -539,7 +553,7 @@ router.post(
 
 router.get(
   '/:storeId/orders/:orderId/shipment',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, orderId } = req.params;
@@ -564,7 +578,7 @@ const placesQuerySchema = z.object({
 router.get(
   '/:storeId/orders/:orderId/shipment/places',
   adminReadLimiter,
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, orderId } = req.params;
@@ -589,7 +603,7 @@ router.get(
 
 router.get(
   '/:storeId/shipments/:id/label',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;
@@ -622,7 +636,7 @@ router.get(
 
 router.get(
   '/:storeId/shipments/:id/pickup',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = await getPickupState(req.params.storeId, req.params.id);
@@ -635,7 +649,7 @@ router.get(
 
 router.get(
   '/:storeId/shipments/:id/pickup/windows',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const windows = await listPickupWindows(req.params.storeId, req.params.id);
@@ -648,7 +662,7 @@ router.get(
 
 router.post(
   '/:storeId/shipments/:id/pickup',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const input = requestPickupSchema.parse(req.body ?? {});
@@ -666,7 +680,7 @@ router.post(
 
 router.post(
   '/:storeId/shipments/:id/pickup/:pickupId/cancel',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const pickup = await cancelPickup(req.params.storeId, req.params.id, req.params.pickupId, {
@@ -688,7 +702,7 @@ router.post(
 
 router.post(
   '/:storeId/shipments/:id/status',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;
@@ -918,7 +932,7 @@ router.get(
 
 router.post(
   '/:storeId/shipments/:id/track',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;
