@@ -32,7 +32,7 @@ export function isGatewayRefundMethod(method: string | null | undefined): boolea
  * gateway is `provider` (also for a COD order that somehow has one); no method on a cash-on-delivery order = `unknown` (the shop says how);
  * no method on any other order = undefined (the provider wording of before).
  */
-export type RefundHow = 'provider' | 'cash' | 'bank' | 'store_credit' | 'unknown';
+type RefundHow = 'provider' | 'cash' | 'bank' | 'store_credit' | 'unknown';
 export function refundHowOf(
   method: string | null | undefined,
   orderPaymentProvider: string | null | undefined
