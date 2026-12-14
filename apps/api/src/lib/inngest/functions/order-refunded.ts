@@ -31,7 +31,7 @@ import logger from '../../logger';
 import { inngest } from '../client';
 import { auditLogExists } from '../../definer';
 import { STOCK_NOT_TAKEN_EVENT, addStockNotTaken } from '../../stock-not-taken';
-import { isGatewayRefundMethod } from '../../refund-methods';
+import { isGatewayRefundMethod, refundHowOf } from '../../refund-methods';
 import { orderContact, orderMailLanguage } from '../../order-contact';
 
 /**
@@ -961,9 +961,7 @@ export async function handleOrderRefunded(
     refundAmount,
     walletAmount,
     paidByShop: ofReturn ? !isGatewayRefundMethod(ofReturn.method) : false,
-    cashOnDelivery: ['cod', 'cash', 'cash_on_delivery'].includes(
-      String(latestPayment?.provider ?? '').toLowerCase()
-    ),
+    refundHow: refundHowOf(ofReturn?.method, latestPayment?.provider),
     currency: order.currency,
     reason:
       typeof (latestPayment?.metadata as Record<string, unknown> | null)?.refundReason === 'string'

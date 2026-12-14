@@ -5,9 +5,29 @@ const toWallet = (d: OrderRefundEmailData) => Math.min(d.walletAmount ?? 0, d.re
 const outside = (d: OrderRefundEmailData) => d.refundAmount - toWallet(d);
 /** the provider is named only when money really went through it */
 const viaProvider = (d: OrderRefundEmailData) =>
-  !d.paidByShop && !d.cashOnDelivery && outside(d) > 0;
-/** A cash-on-delivery order has no provider: the store records the refund and the cash goes back through the store or the courier. */
-const cod = (d: OrderRefundEmailData) => d.cashOnDelivery === true && outside(d) > 0;
+  !d.paidByShop && (d.refundHow === undefined || d.refundHow === 'provider') && outside(d) > 0;
+/**
+ * The wording follows HOW THE REFUND WAS GIVEN (the refund's own method), never what the order was paid with: a cash-on-delivery order
+ * refunded by bank transfer must not say "no card or bank is involved". `refundHow` is set only when the store itself returned the money
+ * (cash, bank / InstaPay) or the method is not known for an order that never had a provider (cash on delivery).
+ */
+const recorded = (d: OrderRefundEmailData) =>
+  outside(d) > 0 && (d.refundHow === 'cash' || d.refundHow === 'bank' || d.refundHow === 'unknown');
+const how = (d: OrderRefundEmailData, lang: 'en' | 'ar'): string => {
+  const en = {
+    cash: 'recorded by the store. The store (or the courier) returns the cash to you directly. If you have not received it, reply to this email.',
+    bank: 'recorded by the store. The store sends it to your bank account or InstaPay. If you have not received it, reply to this email.',
+    unknown: 'recorded by the store. The shop will contact you about how you get it back.',
+  };
+  const ar = {
+    cash: ' المتجر (أو المندوب) هيرجّعلك الفلوس كاش مباشرة. لو لسه ماوصلتش، رُد على الرسالة دي.',
+    bank: ' المتجر هيحوّلها على حسابك البنكي أو إنستاباي. لو لسه ماوصلتش، رُد على الرسالة دي.',
+    unknown: ' المتجر هيتواصل معاك يتفق معاك إزاي هتاخد فلوسك.',
+  };
+  const k = d.refundHow as 'cash' | 'bank' | 'unknown';
+  return lang === 'en' ? en[k] : ar[k];
+};
+const cod = recorded;
 
 export const orderRefundedTemplate = {
   subject: {
@@ -28,9 +48,7 @@ export const orderRefundedTemplate = {
       A refund of <strong>${emailMoney(d.refundAmount, d.currency, 'en')}</strong>
       for order <strong>#${escapeHtml(d.orderNumber)}</strong> has been ${
         cod(d)
-          ? `recorded by the store. You paid cash on delivery, so no card or bank
-      is involved: the store (or the courier) returns the cash to you directly. If you have
-      not received it, reply to this email.`
+          ? how(d, 'en')
           : viaProvider(d)
             ? `submitted to the
       payment provider. The amount will appear on your original payment method within
@@ -75,8 +93,7 @@ export const orderRefundedTemplate = {
       ${cod(d) ? 'اتسجّل في المتجر استرداد' : 'رجعنالك'} <strong>${emailMoney(d.refundAmount, d.currency, 'ar')}</strong>
       للطلب رقم <strong>${escapeHtml(d.orderNumber)}</strong>.${
         cod(d)
-          ? ` إنت دفعت كاش عند الاستلام، فمفيش شركة دفع في الموضوع: المتجر (أو المندوب)
-      هيرجّعلك الفلوس كاش مباشرة. لو لسه ماوصلتش، رُد على الرسالة دي.`
+          ? how(d, 'ar')
           : viaProvider(d)
             ? ` المبلغ هيظهر في طريقة الدفع
       الأصلية خلال 5–10 أيام عمل حسب بنكك.`
