@@ -845,7 +845,7 @@ export function everyUnitReturned(db: SyncSql, storeId: string, orderId: string)
 }
 
 /** The sale entry's own cash account: its first debit that is not the customer wallet (undefined: paid from the wallet only). */
-export function saleCashAccount(db: SyncSql, storeId: string, saleId: string): string | undefined {
+function saleCashAccount(db: SyncSql, storeId: string, saleId: string): string | undefined {
   return db.all(
     `SELECT l.account_id AS id FROM journal_lines l JOIN accounts a ON a.id = l.account_id AND a.store_id = ?1
       WHERE l.entry_id = ?2 AND l.debit > 0 AND a.code <> '2150' ORDER BY l.rowid LIMIT 1`,
