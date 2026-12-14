@@ -96,7 +96,7 @@ export async function fillShipping(page: Page) {
 /** Continue to payment and place a cash-on-delivery order; resolves on the receipt page. */
 export async function placeCodOrder(page: Page) {
   await page
-    .getByRole('button', { name: /Continue to payment|المتابعة للدفع/ })
+    .getByRole('button', { name: /Continue to payment|كمّل للدفع/ })
     .first()
     .click();
   await page.locator('input[type="radio"][value="cod"]').check();

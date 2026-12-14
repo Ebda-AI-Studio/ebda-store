@@ -218,6 +218,11 @@ export const SHELL = {
   },
 } as const;
 
+/** "Need help?" opens the help article on sign-in problems, like the sign-up page, so someone locked out of their email still reaches us. */
+function signInHelpUrl(lang: SignInLang): string {
+  return `https://help.ebda.app/${lang === 'en' ? 'en/' : ''}account-security/`;
+}
+
 export function authShellHtml(i: {
   lang: SignInLang;
   /** Which product's lockup and panel lines; `studio` shows the Store (the sign-in goes to the Store). */
@@ -258,7 +263,7 @@ ${i.scripts}
 <main id="main" ${i.mainAttrs}>
 ${i.body}
 </main>
-<footer><nav class="legal" aria-label="${esc(sh.legal)}"><a href="${legalPolicyUrl('terms', i.lang)}" target="_blank" rel="noopener noreferrer">${esc(sh.terms)}</a><span aria-hidden="true">·</span><a href="${legalPolicyUrl('privacy', i.lang)}" target="_blank" rel="noopener noreferrer">${esc(sh.privacy)}</a><span aria-hidden="true">·</span><a href="mailto:${BRAND.supportEmail}">${esc(sh.help)}</a></nav></footer>
+<footer><nav class="legal" aria-label="${esc(sh.legal)}"><a href="${legalPolicyUrl('terms', i.lang)}" target="_blank" rel="noopener noreferrer">${esc(sh.terms)}</a><span aria-hidden="true">·</span><a href="${legalPolicyUrl('privacy', i.lang)}" target="_blank" rel="noopener noreferrer">${esc(sh.privacy)}</a><span aria-hidden="true">·</span><a href="${signInHelpUrl(i.lang)}">${esc(sh.help)}</a></nav></footer>
 </div>
 </div>
 <aside class="panel"><div><p class="p1">${esc(panelTitle)}</p><p class="p2">${esc(panelBody)}</p></div></aside>

@@ -119,7 +119,7 @@ test('Kitchen notebook: no Arabic text under 12px in the cart and checkout (Ruli
   expect(await small(), 'cart').toEqual([]);
   await open(page, 'lamma-notebook', 'ar', '/checkout');
   await page
-    .getByRole('button', { name: /المتابعة للدفع/ })
+    .getByRole('button', { name: /كمّل للدفع/ })
     .first()
     .click();
   await page.waitForTimeout(600);
