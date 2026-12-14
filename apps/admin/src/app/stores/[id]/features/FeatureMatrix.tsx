@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Modal, useToast } from '@ebda/ui';
 import { isOverrideExpired } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 import { useLocale } from 'next-intl';
 import { apiGet, apiPut, apiDelete } from '@/lib/api';
 import {
@@ -533,7 +534,7 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
             type="date"
             value={expiryDate}
             onChange={e => setExpiryDate(e.target.value)}
-            className="mt-1 block w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm"
+            className={`mt-1 block ${FIELD_CLASSES}`}
           />
         </label>
         <label className="mt-3 block text-sm font-medium text-foreground">
@@ -544,7 +545,7 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
             value={expiryReason}
             onChange={e => setExpiryReason(e.target.value)}
             placeholder={tExpiry('reasonPlaceholder')}
-            className="mt-1 block w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm"
+            className={`mt-1 block ${FIELD_CLASSES}`}
           />
         </label>
         <div className="mt-6 flex justify-end gap-3">
