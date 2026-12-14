@@ -570,8 +570,15 @@ export class ShippingService {
     // No area rates exist and no zone matched the area — apply the legacy
     // fallback-to-first-zone behaviour ONLY when no area rates are configured
     // (preserves existing behaviour for stores with zones only).
-    if (areaRates.length === 0 && zones.length > 0) {
-      const fallbackZone = zones[0];
+    // Found-money 3361: only a zone that lists NO areas (the owner's "everywhere" zone) may take an address nothing
+    // matched. A shop whose zones all name areas used to charge the FIRST zone's price to any other address.
+    const catchAllZone = zones.find(
+      z =>
+        ((z.areas as string[] | null) ?? []).length === 0 &&
+        ((z.areasAr as string[] | null) ?? []).length === 0
+    );
+    if (areaRates.length === 0 && catchAllZone) {
+      const fallbackZone = catchAllZone;
       const freeShipping = reachesFreeOver(fallbackZone.freeShippingThreshold, orderTotal);
       return {
         matched: true,
@@ -595,6 +602,7 @@ export class ShippingService {
     return {
       matched: false,
       storeHasAreaRates: areaRates.length > 0,
+      storeHasZones: zones.length > 0,
       // C3: the store has no delivery rates at all. Callers must NOT present this as free shipping.
       noRatesConfigured: zones.length === 0 && areaRates.length === 0,
       zone: null,

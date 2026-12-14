@@ -7,6 +7,8 @@ import { MoneyError, type SyncSql } from './sync-sql';
 export interface ShippingQuote {
   matched: boolean;
   storeHasAreaRates: boolean;
+  /** zones exist: an address no zone names is refused, never priced at the first zone (found-money 3361) */
+  storeHasZones?: boolean;
   zone: { id: string; name: string; nameAr: string | null } | null;
   shippingCost: number;
   freeShipping: boolean;
@@ -224,8 +226,10 @@ export function calculateShipping(
     };
   }
 
-  if (!storeHasAreaRates && zones.length > 0) {
-    const z = zones[0] as ZoneRow;
+  // Found-money 3361: only a zone that lists NO areas (an "everywhere" zone) may take an address nothing matched.
+  const catchAll = zones.find(z => z.areas.length === 0 && z.areasAr.length === 0);
+  if (!storeHasAreaRates && catchAll) {
+    const z = catchAll;
     const freeShipping = reachesFreeOver(z.freeShippingThreshold, orderTotal);
     return {
       matched: true,
@@ -239,6 +243,7 @@ export function calculateShipping(
   return {
     matched: false,
     storeHasAreaRates,
+    storeHasZones: zones.length > 0,
     zone: null,
     shippingCost: 0,
     freeShipping: false,

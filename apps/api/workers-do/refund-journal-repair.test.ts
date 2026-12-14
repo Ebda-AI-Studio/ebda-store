@@ -209,8 +209,11 @@ describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
         `${ORD_ALL}:partial:${rAll}`,
         `${ORD_PART}:partial:${rPart}`,
         `${ORD_BAD}:partial:${rBad}`,
+        // found-money 3321: the trial lists the whole-order reversal the real run writes for ORD_ALL
+        `${ORD_ALL}:whole-order`,
       ].sort()
     );
+    expect(r.totals.byReason).toMatchObject({ whole_order_reversal: 1, routed_amount_only: 1 });
     expect(await refundEntries()).toBe(0);
   });
 

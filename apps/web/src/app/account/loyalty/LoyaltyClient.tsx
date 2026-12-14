@@ -35,6 +35,20 @@ async function authFetch(url: string) {
   });
 }
 
+/**
+ * The balance out of the my-points answer. `{ points: null }` is "no record yet" (show the Join card); the old
+ * `json.data?.points ?? json.data ?? json` fell through to the wrapper object and showed «0 points» (found-money 3379).
+ */
+function pickPoints(json: {
+  data?: ({ points?: unknown } & Record<string, unknown>) | null;
+}): LoyaltyPoints | null | undefined {
+  const data = json?.data;
+  if (data && typeof data === 'object' && 'points' in data) {
+    return (data.points ?? null) as LoyaltyPoints | null;
+  }
+  return (data ?? json) as LoyaltyPoints | null | undefined;
+}
+
 export default function LoyaltyClient() {
   const { store } = useStore();
   const { t, language } = useLanguage();
@@ -97,7 +111,7 @@ export default function LoyaltyClient() {
             setLoyaltyDisabled(true);
             return;
           }
-          const pointsData = json.data?.points ?? json.data ?? json;
+          const pointsData = pickPoints(json);
           if (pointsData === null || pointsData === undefined) {
             // Loyalty is enabled for this store (feature gate in layout ensures
             // this page is only reachable when loyalty is active) but the
@@ -185,7 +199,7 @@ export default function LoyaltyClient() {
         const res = await authFetch(`${API_URL}/public/${storeId}/loyalty/my-points`);
         const json = await res.json();
         if (res.ok && json.success) {
-          const pointsData = json.data?.points ?? json.data ?? json;
+          const pointsData = pickPoints(json);
           if (pointsData !== null && pointsData !== undefined) {
             setLoyaltyPoints(pointsData);
           }

@@ -236,28 +236,31 @@ async function repairStore(
           }
           report.candidates++;
           if (report.keys.length < LIST_CAP) report.keys.push(`${orderId}:partial:${r.id}`);
-          if (dryRun) continue;
+          // Found-money 3321: the trial run decides the SAME route as the real run and reports it (the whole-order reversal,
+          // once per order, and the amount-only routing), so what it lists is what the real run writes. Only the writes are skipped.
+          const items = (r.items ?? []) as Array<{ orderItemId: string; quantity: number }>;
           if (await allUnitsBack(repo, storeId, orderId)) {
             // the whole-order op books every unjournaled return of the order: once per order per run
             if (!wholeDone.has(orderId)) {
               wholeDone.add(orderId);
-              await money.journalRefund({ orderId });
+              bump(report.reasons, 'whole_order_reversal');
+              if (report.keys.length < LIST_CAP) report.keys.push(`${orderId}:whole-order`);
+              if (!dryRun) await money.journalRefund({ orderId });
             }
-          } else {
-            const items = (r.items ?? []) as Array<{ orderItemId: string; quantity: number }>;
-            if (items.length === 0) {
-              // A return with no lines on a partly-returned order is an amount-only refund: route it through the amount-only op
-              // (the same routing as refund-replay.ts), keyed on the return id. Never skipped: the money already left.
-              bump(report.reasons, 'routed_amount_only');
+          } else if (items.length === 0) {
+            // A return with no lines on a partly-returned order is an amount-only refund: route it through the amount-only op
+            // (the same routing as refund-replay.ts), keyed on the return id. Never skipped: the money already left.
+            bump(report.reasons, 'routed_amount_only');
+            if (!dryRun)
               await money.journalAmountOnlyRefund({
                 orderId,
                 refundKey: r.id as string,
                 amount: Number(r.refundAmount ?? 0),
               });
-            } else {
-              await money.journalPartialReturn({ orderId, refundKey: r.id as string, items });
-            }
+          } else if (!dryRun) {
+            await money.journalPartialReturn({ orderId, refundKey: r.id as string, items });
           }
+          if (dryRun) continue;
           if (await hasRefundEntry(repo, storeId, orderId, r.id as string)) {
             report.repaired++;
           } else {

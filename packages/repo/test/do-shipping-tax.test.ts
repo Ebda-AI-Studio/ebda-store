@@ -195,11 +195,14 @@ describe('shipping: calculateShipping', () => {
         shippingCost: 3000,
       });
     zone('z1', { store: 's2', areas: ['Tanta'], fee: 7000, thr: 0 });
-    for (const area of ['Tanta', 'Elsewhere'])
-      expect(calculateShipping(db, 's2', area, 2_000_000_000)).toMatchObject({
-        freeShipping: false,
-        shippingCost: 7000,
-      });
+    expect(calculateShipping(db, 's2', 'Tanta', 2_000_000_000)).toMatchObject({
+      freeShipping: false,
+      shippingCost: 7000,
+    });
+    // found-money 3361: another address is no longer priced at the first zone
+    expect(calculateShipping(db, 's2', 'Elsewhere', 2_000_000_000)).toMatchObject({
+      matched: false,
+    });
   });
 
   it('zone match is by WHOLE folded name (never a substring), area first then governorate, Arabic folded', () => {
@@ -215,9 +218,27 @@ describe('shipping: calculateShipping', () => {
     });
     // the area names no zone but the governorate does (Arabic ة/ه fold)
     expect(calculateShipping(db, 's1', 'zzz', 0, 'القاهرة').zone?.id).toBe('z1');
-    // "New Cairo" is not "Cairo"; a store with zones and NO area rates then falls back to the FIRST zone (legacy)
+    // found-money 3361: "New Cairo" is not "Cairo"; zones that all name areas and an address none names: NOT matched,
+    // never charged the first zone's price (checkout refuses it with AREA_NOT_DELIVERABLE)
     const fb = calculateShipping(db, 's1', 'Nowhere', 0, 'Nowhere');
-    expect(fb).toMatchObject({ matched: true, storeHasAreaRates: false, zone: { id: 'z1' } });
+    expect(fb).toMatchObject({
+      matched: false,
+      storeHasAreaRates: false,
+      storeHasZones: true,
+      zone: null,
+      shippingCost: 0,
+    });
+  });
+
+  it('a zone that lists no areas is the "everywhere" zone and takes an address nothing else matched', () => {
+    const { db, zone } = fx();
+    zone('z1', { areas: ['Tanta'], fee: 1000, pos: 1 });
+    zone('z2', { areas: [], fee: 3500, pos: 2 });
+    expect(calculateShipping(db, 's1', 'Nowhere', 0, 'Nowhere')).toMatchObject({
+      matched: true,
+      shippingCost: 3500,
+      zone: { id: 'z2' },
+    });
   });
 
   it('with area rates configured and nothing matching there is NO fallback to the first zone', () => {
