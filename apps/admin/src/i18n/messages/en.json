@@ -11857,7 +11857,7 @@
       "mobile": "Mobile"
     },
     "conflict": {
-      "message": "This page was changed in another tab or by another editor. Choose which version to keep.",
+      "message": "It happened in another tab or by another editor. Choose which version to keep.",
       "takeTheirs": "Discard my changes, load the latest",
       "keepMine": "Keep mine"
     },
@@ -12226,7 +12226,17 @@
       "on": "on",
       "off": "off"
     },
-    "publishedClosed": "Published. Your shop is still closed: customers see the new page as soon as you open the shop."
+    "publishedClosed": "Published. Your shop is still closed: customers see the new page as soon as you open the shop.",
+    "shortcuts": {
+      "title": "Keyboard shortcuts",
+      "undo": "Undo",
+      "redo": "Redo",
+      "move": "Move the selected section up or down",
+      "canvas": "Show the selected section on the page",
+      "close": "Close",
+      "help": "Show this list",
+      "esc": "Close a menu or window"
+    }
   },
   "instapayReceipt": {
     "form": {
