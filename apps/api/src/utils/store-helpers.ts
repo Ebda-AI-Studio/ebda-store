@@ -89,9 +89,20 @@ async function lookupPublicStoreId(req: Request): Promise<string | undefined> {
 /** Header the storefront forwards (server-to-server, set by its middleware only inside the editor iframe). */
 export const OWNER_PREVIEW_TOKEN_HEADER = 'x-builder-preview-token';
 const OWNER_PREVIEW_TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
-/** The catalogue READS the editor canvas makes (home, collection page, product page). Nothing else is opened. */
+/**
+ * The catalogue READS the editor canvas makes (home, collection page, product page). Nothing else is opened.
+ * Tested against the request PATH only (never the query string) and anchored at BOTH ends with the real mount
+ * (`/api/v1` + the `/public` router), so `GET /api/v1/<any-endpoint>?x=/public/products` is not a catalogue read.
+ */
 const OWNER_PREVIEW_READ_RE =
-  /\/public\/(?:products(?:\/[^/?#]+)?|categories(?:\/[^/?#]+)?|tags)\/?(?:[?#].*)?$/;
+  /^\/api\/v1\/public\/(?:products(?:\/[^/]+)?|categories(?:\/[^/]+)?|tags)\/?$/;
+/** The path of a request, without its query string or fragment. */
+function ownerPreviewReadPath(req: Pick<Request, 'originalUrl' | 'url'>): string {
+  return (req.originalUrl ?? req.url).split(/[?#]/, 1)[0] ?? '';
+}
+function isOwnerPreviewRead(req: Pick<Request, 'originalUrl' | 'url'>): boolean {
+  return OWNER_PREVIEW_READ_RE.test(ownerPreviewReadPath(req));
+}
 
 /**
  * CLOSED-SHOP-OWNER-PREVIEW-1 (Ahmad): while a shop is closed (`status = 'inactive'`), its signed-in owner and staff
@@ -112,7 +123,7 @@ async function lookupOwnerPreviewStoreId(req: Request): Promise<string | undefin
   if (req.method !== 'GET' && req.method !== 'HEAD') return undefined;
   const token = req.headers[OWNER_PREVIEW_TOKEN_HEADER];
   if (typeof token !== 'string' || !OWNER_PREVIEW_TOKEN_RE.test(token)) return undefined;
-  if (!OWNER_PREVIEW_READ_RE.test(req.originalUrl ?? req.url)) return undefined;
+  if (!isOwnerPreviewRead(req)) return undefined;
 
   const rawId = req.headers['x-store-id'];
   const headerStoreId = typeof rawId === 'string' && rawId ? rawId : undefined;
