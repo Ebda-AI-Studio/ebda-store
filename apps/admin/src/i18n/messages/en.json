@@ -299,11 +299,6 @@
       },
       "quickActions": {
         "title": "Start here",
-        "suspend": "Suspend store",
-        "suspendDescription": "Visitors cannot open the store until you bring it back.",
-        "activate": "Activate store",
-        "openDelivery": "Set the delivery price",
-        "activateDescription": "The store opens to visitors again.",
         "viewProducts": "View Products",
         "viewProductsCount": "{count} products",
         "viewOrders": "View Orders",
@@ -326,13 +321,6 @@
       "settings": {
         "title": "Settings & Configuration",
         "description": "Branding, SEO, shipping, tax, payments, PWA, and more"
-      },
-      "suspendModal": {
-        "title": "Suspend Store",
-        "message": "Are you sure you want to suspend {name}? This will disable customer access to the store.",
-        "cancel": "Cancel",
-        "confirm": "Suspend Store",
-        "confirming": "Suspending..."
       },
       "dangerZone": {
         "title": "Danger zone",
@@ -2282,8 +2270,8 @@
       "shippingSection": "Last shipping address",
       "noShipping": "No shipping address on file",
       "statsOrders": "Total orders",
-      "statsSpent": "Total spent",
-      "statsAvgOrder": "Avg order value",
+      "statsSpent": "Total spent, after refunds",
+      "statsAvgOrder": "Avg order value, after refunds",
       "statsLastOrder": "Last order",
       "paymentMethods": "Payment methods:",
       "ordersSection": "Orders ({count})",
@@ -2637,14 +2625,6 @@
       "loadingPlan": "Loading…",
       "changePlanPlaceholder": "Change plan…",
       "dangerZoneTitle": "Danger Zone",
-      "reactivateTitle": "Reactivate Store",
-      "suspendTitle": "Suspend Store",
-      "reactivateDesc": "Allow customers to access and purchase from this store again.",
-      "suspendDesc": "Block customer access without deleting any data.",
-      "reactivateModalBody": "Reactivate {name}? Customers will regain access immediately.",
-      "suspendModalBody": "Suspend {name}? Customers will not be able to access or purchase from the store.",
-      "reactivateButton": "Reactivate",
-      "suspendButton": "Suspend",
       "changePlanModalTitle": "Change Plan",
       "changePlanModalBody": "Changing plan to {plan}. Feature overrides will be preserved. Continue?"
     },
@@ -2674,13 +2654,6 @@
       "allSettings": "All settings"
     },
     "superadmin": {
-      "statusChangeFailed": "Could not change the store status",
-      "suspended": "Store suspended",
-      "suspendedBody": "{name} is now suspended.",
-      "reactivated": "Store reactivated",
-      "reactivatedBody": "{name} is now active.",
-      "liftedClosed": "Suspension lifted",
-      "liftedClosedBody": "{name} was closed before the suspension and is still closed. Its owner can publish it.",
       "planChangeFailed": "Could not change the plan",
       "planUpdated": "Plan updated",
       "planUpdatedBody": "Store plan changed to {plan}."
@@ -3614,6 +3587,8 @@
       "firstRunSave": "Save this price for all of Egypt",
       "perGovernorateTitle": "Different prices per governorate",
       "perGovernorateHint": "Open a governorate and set the price of each area in it.",
+      "newAreasToPrice": "{count, plural, one {{count} new area needs a price.} other {{count} new areas need a price.}} This governorate was not priced as a whole, so they stay closed at checkout until you set their price.",
+      "newAreasFollow": "{count, plural, one {{count} new area follows} other {{count} new areas follow}} this governorate's price at checkout. Add a rate for an area to change its price or close it.",
       "allAreas": "All areas of this governorate",
       "allAreasUnpriced": "{count, plural, one {{count} area has no price and stays off until you price it.} other {{count} areas have no price and stay off until you price them.}}"
     },
@@ -5144,7 +5119,9 @@
       },
       "pickLines": "Tick the lines you are returning.",
       "estimating": "Working out the amount…",
-      "estimate": "This return refunds about {amount} {currency}, the items' share of any discount and tax."
+      "estimate": "This return refunds about {amount} {currency}, the items' share of any discount and tax.",
+      "deliveryKept": "The delivery fee ({amount} {currency}) is not part of it: it stays with the store.",
+      "deliveryDependsOnMethod": "The delivery fee ({amount} {currency}) is not part of it. Whether it goes back depends on the refund method; the next step shows each amount."
     }
   },
   "marketingPixels": {
@@ -5289,7 +5266,8 @@
       "newPageNamePlaceholder": "e.g. Our story",
       "newPageAdvanced": "Advanced: page address",
       "newPageSlugLabel": "Page address (optional, made from the title)",
-      "viewPage": "View page"
+      "viewPage": "View page",
+      "viewNeedsContent": "Add content to this page so it shows on your store"
     },
     "editor": {
       "title": "Edit page",
@@ -6079,22 +6057,12 @@
       },
       "dangerZone": {
         "heading": "Danger Zone",
-        "reactivateTitle": "Reactivate Store",
-        "suspendTitle": "Suspend Store",
-        "reactivateDescription": "Allow customers to access and purchase from this store.",
-        "suspendDescription": "Block customer access to this store without deleting data.",
         "resetTitle": "Reset to Plan Defaults",
         "resetDescription": "Clear ALL feature overrides for this store. The store will use its plan baseline only.",
         "resetButton": "Reset Overrides",
         "auditLogsLink": "View audit logs"
       },
       "modals": {
-        "changePlanTitle": "Change Plan",
-        "changePlanBody": "Changing plan to <b>{plan}</b>. Feature overrides will be preserved. Continue?",
-        "suspendBody": "Suspend {name}? Customers will not be able to access or purchase from the store.",
-        "reactivateBody": "Reactivate {name}? Customers will regain access immediately.",
-        "confirmReactivate": "Reactivate",
-        "confirmSuspend": "Suspend",
         "resetBody": "This will clear ALL feature overrides for this store. The store will fall back to its <b>{plan}</b> plan baseline. This cannot be undone.",
         "resetAllButton": "Reset All Overrides"
       },
@@ -6104,12 +6072,6 @@
         "planUpdated": "Plan updated",
         "planUpdatedDescription": "Store plan changed to {plan}.",
         "planChangeFailed": "Plan change failed",
-        "storeSuspended": "Store suspended",
-        "storeReactivated": "Store reactivated",
-        "storeStatusDescription": "{name} is now {status}.",
-        "statusActive": "active",
-        "statusSuspended": "suspended",
-        "statusChangeFailed": "Status change failed",
         "overridesCleared": "Overrides cleared",
         "overridesClearedDescription": "Store is now using plan defaults.",
         "resetFailed": "Reset failed"
@@ -6652,6 +6614,15 @@
     "actionLabels": {
       "platform_viewed": "Opened the audit log",
       "audit_platform_viewed": "Opened the audit log",
+      "store_activity_viewed": "Opened the store activity log",
+      "shipping_carrier_config_default_set": "Set the default shipping carrier",
+      "shipping_carrier_config_connection_tested": "Tested a shipping carrier connection",
+      "provider_activation_self_activated": "Activated a provider",
+      "provider_activation_test_run": "Ran a provider test",
+      "gold_rate_set": "Gold rate updated",
+      "gold_rate_pending": "A new gold rate is waiting for your confirmation",
+      "gold_rate_confirmed": "Confirmed a gold rate",
+      "gold_rate_rejected": "Rejected a gold rate",
       "store_access": "Changed something in a store",
       "store_access_denied": "Was blocked from a store",
       "create": "Created",
@@ -7235,6 +7206,7 @@
     "orderTimeline": {
       "sectionTitle": "Order Timeline",
       "empty": "No timeline events yet",
+      "loadFailed": "Could not load the order timeline. Refresh and try again",
       "by": "by {actorName}"
     },
     "smartPalette": {
@@ -9690,7 +9662,8 @@
     "empty": "No activity yet.",
     "error": "Could not load the activity. Try again in a moment.",
     "loading": "Loading…",
-    "loadMore": "Load more"
+    "loadMore": "Load more",
+    "showAutomatic": "Show automatic updates (gold rate)"
   },
   "staff": {
     "page": {
@@ -9732,6 +9705,8 @@
       "emailLabel": "Email",
       "firstNameLabel": "First name",
       "lastNameLabel": "Last name",
+      "fieldRequired": "Please fill in this field",
+      "emailInvalid": "Enter a valid email address",
       "passwordLabel": "Initial password",
       "passwordHint": "Share this with the staff member. They can change it after first login.",
       "cancelButton": "Cancel",
@@ -10715,14 +10690,14 @@
   "onboarding": {
     "signup": {
       "title": "Create your store",
-      "subtitle": "14 days free. Choose how to pay before you publish.",
+      "subtitle": "You will choose how to pay for your subscription before you publish, and you will not pay anything today.",
       "name": "Your name",
       "namePlaceholder": "Mona Hassan",
       "email": "Email",
       "emailPlaceholder": "you@example.com",
       "phone": "Mobile number",
       "phonePlaceholder": "010 1234 5678",
-      "phoneHelp": "An Egyptian mobile, to reach you about your account.",
+      "phoneHelp": "An Egyptian mobile number so we can reach you about your account.",
       "password": "Password",
       "submit": "Create store",
       "submitting": "Creating your store…",
@@ -11900,7 +11875,7 @@
       "mobile": "Mobile"
     },
     "conflict": {
-      "message": "This page was changed in another tab or by another editor. Choose which version to keep.",
+      "message": "It happened in another tab or by another editor. Choose which version to keep.",
       "takeTheirs": "Discard my changes, load the latest",
       "keepMine": "Keep mine"
     },
@@ -12269,7 +12244,17 @@
       "on": "on",
       "off": "off"
     },
-    "publishedClosed": "Published. Your shop is still closed: customers see the new page as soon as you open the shop."
+    "publishedClosed": "Published. Your shop is still closed: customers see the new page as soon as you open the shop.",
+    "shortcuts": {
+      "title": "Keyboard shortcuts",
+      "undo": "Undo",
+      "redo": "Redo",
+      "move": "Move the selected section up or down",
+      "canvas": "Show the selected section on the page",
+      "close": "Close",
+      "help": "Show this list",
+      "esc": "Close a menu or window"
+    }
   },
   "instapayReceipt": {
     "form": {
@@ -13114,6 +13099,8 @@
   },
   "providerUnverified": {
     "chip": "New connection",
+    "provenChip": "Proven by a real order",
+    "provenNote": "Your store has already completed a real order with this provider, which confirms the connection works end to end.",
     "note": "We do not have a recorded full test of this provider yet. Save your credentials: we check them straight away, and your first real order confirms the full flow. If anything goes wrong, the Ebda Store team is alerted and follows it up with you.",
     "pendingChip": "Pending verification",
     "pendingNote": "You can connect this provider, but it is NOT offered to your customers at checkout yet: Ebda Store cannot confirm its payments until the provider confirms how it notifies us. We switch it on for your store the moment that is confirmed."
@@ -13774,6 +13761,11 @@
     "reasonMoney": "There is money in flight: paid orders not delivered, transfers waiting for confirmation, open returns, cash on delivery not settled, or a payment in dispute. Settle them first.",
     "reasonBilling": "The store subscription is still active and billed. Cancel it from the billing page first.",
     "reasonParent": "This is your main (billing) store and you have other stores. Move billing to another store first.",
+    "reasonErasureNotEnabled": "Store deletion is not switched on yet, so nothing was deleted. Ebda Store support will finish your request once it is.",
+    "reasonFiscalArchive": "We could not save the store's tax records before deleting, so the deletion was put off. We will try again automatically.",
+    "reasonExecutionFailed": "The deletion did not finish. We will try again automatically tomorrow. You can still cancel.",
+    "reasonExecutionExhausted": "The deletion did not finish after several tries. Ebda Store support has been told and will finish it. You can still cancel.",
+    "reasonUnknown": "The deletion is on hold. Contact Ebda Store support.",
     "consequence": "The store \"{name}\" will be permanently deleted {days} days from now. You can cancel any time before then.",
     "typeSlugLabel": "Type the store address {slug} exactly to confirm",
     "submit": "Schedule deletion",
@@ -13936,5 +13928,34 @@
       "product-meta-aeo": "Search and AI-answer text",
       "product-tags": "Product tags"
     }
+  },
+  "storeStatus": {
+    "suspendTitle": "Suspend store",
+    "suspendDescription": "Customers cannot open or buy from the store, and messages to customers and payouts pause. Nothing is deleted.",
+    "reinstateTitle": "Reinstate store",
+    "reinstateDescription": "The suspension is lifted and the merchant's open appeal is marked resolved. A store that was closed before the suspension stays closed until its owner publishes it.",
+    "appealsLink": "Open the appeals and requests from merchants",
+    "suspendBody": "Suspend {name}? The merchant sees your reason in a banner on every page of their dashboard, and can appeal once.",
+    "reasonLabel": "Reason (the merchant reads this)",
+    "reasonHint": "Write it the way you would say it to them. Up to 500 characters.",
+    "reasonRequired": "Write the reason first. The merchant needs to know why.",
+    "reinstateBody": "Reinstate {name}? Customers can open and buy from it again straight away.",
+    "cancel": "Cancel",
+    "suspendConfirm": "Suspend store",
+    "reinstateConfirm": "Reinstate store",
+    "failed": "The change did not go through. Nothing was changed. Try again.",
+    "suspendedToast": "Store suspended",
+    "suspendedToastBody": "{name} is suspended. The merchant can see the reason and appeal.",
+    "reinstatedToast": "Store reinstated",
+    "reinstatedToastBody": "{name} is open to customers again.",
+    "closedNote": "This store is closed by its owner right now.",
+    "activateTitle": "Activate store",
+    "activateBody": "Activate {name}? The store opens to visitors again straight away.",
+    "activateConfirm": "Activate store",
+    "openDelivery": "Set the delivery price",
+    "liftedClosedToast": "Suspension lifted",
+    "liftedClosedToastBody": "{name} was closed before the suspension and is still closed. Its owner can publish it.",
+    "activatedToast": "Store activated",
+    "activatedToastBody": "{name} is open to customers."
   }
 }

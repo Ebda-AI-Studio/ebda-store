@@ -1,12 +1,18 @@
 // packages/shared/src/data/egypt-areas.ts
 //
-// Governorate → major cities/districts for Egyptian addresses and per-area
-// shipping rates. The 27 governorates come from `REGION.governorates`
-// (region/governorates.ts, ISO 3166-2:EG codes); this file only adds the
-// selectable `areas` under each. The list is deliberately the well-known
-// cities/districts, not an exhaustive gazetteer — merchants add custom areas
-// in the shipping editor (the API accepts any area under a governorate).
+// Governorate → cities/districts for Egyptian addresses and per-area shipping
+// rates (EGYPT-CITIES-1). The 27 governorates come from `REGION.governorates`
+// (region/governorates.ts, ISO 3166-2:EG codes); this file adds the selectable
+// `areas` under each: the original list below (`AREAS`, NEVER renamed or
+// removed: stored rate rows key on these `en` names) plus the markaz / qism /
+// city list in `egypt-areas-added.ts` (sources: Bosta's public location list,
+// Arabic Wikipedia governorate pages, English Wikipedia list of cities; see its
+// header). Merchants can still add custom areas in the shipping editor.
+//
+// English and Arabic area names are unique across the country: the xlsx import
+// and `findGovernorateByArea` resolve by area name alone.
 import { REGION } from '../region';
+import { ADDED_AREA_ROWS } from './egypt-areas-added';
 
 export interface EgyptArea {
   en: string;
@@ -250,13 +256,31 @@ const AREAS: Record<string, EgyptArea[]> = {
   ],
 };
 
+const addedAreas = (code: string): EgyptArea[] =>
+  (ADDED_AREA_ROWS[code] ?? []).map(row => {
+    const [en, ar] = row.split('|');
+    return { en, ar };
+  });
+
 /** The 27 governorates, each with its selectable cities/districts. */
 export const EGYPT_GOVERNORATES: EgyptGovernorate[] = REGION.governorates.map(g => ({
   code: g.code,
   en: g.nameEn,
   ar: g.nameAr,
-  areas: AREAS[g.code] ?? [],
+  areas: [...(AREAS[g.code] ?? []), ...addedAreas(g.code)],
 }));
+
+const addedKeys = new Set(
+  REGION.governorates.flatMap(g => addedAreas(g.code).map(a => `${g.nameEn}|${a.en}`))
+);
+
+/**
+ * True for an area EGYPT-CITIES-1 added. A store priced before it has no rate row for such an area, which is not the
+ * owner closing it: pricing must treat it as "not listed yet", exactly as before the area existed.
+ */
+export function isAddedArea(governorateEn: string, areaEn: string): boolean {
+  return addedKeys.has(`${governorateEn}|${areaEn}`);
+}
 
 export const GOVERNORATES_EN = EGYPT_GOVERNORATES.map(g => g.en);
 

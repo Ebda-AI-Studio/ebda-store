@@ -4,6 +4,7 @@ import { assertStoreOperational, isPaidForReceipt } from '../lib/store-operation
  * assistant tool `order_invoice_email`. The send itself runs on the Inngest queue (lib/inngest/functions/invoice-email.ts).
  */
 import { inngest } from '../lib/inngest/client';
+import { orderContact } from '../lib/order-contact';
 import { resolveOrderMailLanguage } from '../lib/order-mail-language';
 import { invoiceEmailSubject } from '../lib/invoice-email-subject';
 import { OrderService } from './order.service';
@@ -21,10 +22,8 @@ export async function invoiceRecipient(
   // `active`. Ruling SUSPEND-OUT-1b: the invoice of a PAID order is a receipt and is still sent. Here, not in the route:
   // the admin route and the assistant tool both resolve the recipient through this function before queueing.
   if (!isPaidForReceipt(order.paymentStatus)) await assertStoreOperational(storeId);
-  const to =
-    order.customer?.email ??
-    (order.shippingAddress as Record<string, string> | null)?.email ??
-    null;
+  // the contact typed at checkout wins over the account (orderContact)
+  const to = orderContact(order).email || null;
   const language = await resolveOrderMailLanguage(storeId, order);
   return {
     to,

@@ -108,6 +108,7 @@ describe('FeatureMatrix → hidden-from-merchants features (WHATSAPP-OFF-1)', ()
   });
 });
 
+// Lifting goes through the shared StoreStatusControl (QA-81); these pin what the Features page shows for each answer.
 describe('FeatureMatrix → lifting a suspension', () => {
   const reactivate = async (answer: unknown, says: string) => {
     api.apiGet.mockImplementation((url: string) =>
@@ -126,7 +127,7 @@ describe('FeatureMatrix → lifting a suspension', () => {
         <FeatureMatrix storeId="s1" />
       </ToastProvider>
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'dangerZone.reactivateTitle' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'reinstateTitle' }));
     const dialog = await screen.findByRole('dialog');
     const buttons = [...dialog.querySelectorAll('button')];
     fireEvent.click(buttons[buttons.length - 1]!);
@@ -134,13 +135,13 @@ describe('FeatureMatrix → lifting a suspension', () => {
   };
 
   it('a store that was open is reported as active again', async () => {
-    await reactivate({ data: { status: 'active' }, error: null }, 'toasts.storeReactivated');
-    expect(screen.queryByText('liftedClosed')).toBeNull();
+    await reactivate({ data: { status: 'active' }, error: null }, 'reinstatedToast');
+    expect(screen.queryByText('liftedClosedToast')).toBeNull();
   });
 
   it('a store suspended while closed is reported as closed, not as active', async () => {
-    await reactivate({ data: { status: 'inactive' }, error: null }, 'liftedClosed');
-    expect(screen.queryByText('toasts.storeReactivated')).toBeNull();
+    await reactivate({ data: { status: 'inactive' }, error: null }, 'liftedClosedToast');
+    expect(screen.queryByText('reinstatedToast')).toBeNull();
   });
 
   it('a refusal shows its reason', async () => {

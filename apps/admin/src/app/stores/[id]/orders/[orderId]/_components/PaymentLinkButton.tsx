@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { Link2 } from 'lucide-react';
 import { useToast } from '@ebda/ui';
 import { apiPost } from '../../../../../../lib/api';
 import { useT } from '@/i18n/useT';
@@ -115,20 +116,7 @@ export function PaymentLinkButton({
         // for the rare case where the merchant needs a fresh URL.
         <div className="flex-1 min-w-[10rem] inline-flex flex-col gap-1.5">
           <div className="flex items-center gap-1.5 rounded-md border-2 border-info bg-info/5 px-3 py-2">
-            <svg
-              className="h-4 w-4 text-info flex-shrink-0"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              aria-hidden
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M13.828 10.172a4 4 0 015.656 0l1.414 1.414a4 4 0 010 5.656l-2.828 2.828a4 4 0 01-5.656 0L11 18.828m-1.828-7.656a4 4 0 00-5.656 0L1.69 12.586a4 4 0 000 5.656l2.828 2.828a4 4 0 005.656 0L11.828 19.5"
-              />
-            </svg>
+            <Link2 className="h-4 w-4 flex-shrink-0 text-info" aria-hidden />
             <span className="text-xs font-mono text-info-ink truncate flex-1" dir="ltr">
               {existingPaymentUrl}
             </span>
@@ -198,20 +186,7 @@ export function PaymentLinkButton({
           variant="outline"
           className="flex-1 min-w-[8rem] justify-center gap-2 font-semibold"
         >
-          <svg
-            className="h-4 w-4"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            aria-hidden
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M13.828 10.172a4 4 0 015.656 0l1.414 1.414a4 4 0 010 5.656l-2.828 2.828a4 4 0 01-5.656 0L11 18.828m-1.828-7.656a4 4 0 00-5.656 0L1.69 12.586a4 4 0 000 5.656l2.828 2.828a4 4 0 005.656 0L11.828 19.5"
-            />
-          </svg>
+          <Link2 className="h-4 w-4 shrink-0" aria-hidden />
           {t('buttonLabel')}
         </Button>
       )}

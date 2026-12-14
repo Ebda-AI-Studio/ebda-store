@@ -403,3 +403,22 @@ export async function scrubProviderVerifier(
   });
   return res.count;
 }
+
+/**
+ * The providers THIS store has proven with a real LIVE operation (a shipment booked, a payment confirmed paid): the evidence
+ * `recordProviderOperation` already keeps, read back per store. The admin card turns its "no recorded full test yet" note into
+ * "confirmed by your own first real order" by itself. Per store only: it never makes the provider verified for the platform
+ * (that stays the super-admin confirm). Never throws: no answer reads as "not proven".
+ */
+export async function provenLiveProviders(storeId: string): Promise<Set<string>> {
+  try {
+    const rows = await prisma.providerVerificationEvent.groupBy({
+      where: { sourceStoreId: storeId, counted: true },
+      by: ['provider'],
+    });
+    return new Set(rows.map(r => r.provider));
+  } catch (err) {
+    logger.warn({ err, storeId }, '[PROVIDER-VERIFY] could not read the store proven providers');
+    return new Set();
+  }
+}

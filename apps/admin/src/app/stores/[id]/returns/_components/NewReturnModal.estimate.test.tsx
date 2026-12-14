@@ -24,7 +24,7 @@ vi.mock('../../../../../lib/api', () => ({
 
 import { NewReturnModal } from './NewReturnModal';
 
-const quote = (estimate: number | null) => ({
+const quote = (estimate: number | null, over: Record<string, unknown> = {}) => ({
   orderId: 'o1',
   orderNumber: 'ORD-1',
   status: 'delivered',
@@ -62,6 +62,7 @@ const quote = (estimate: number | null) => ({
   estimate,
   coversWholeOrder: false,
   canRefundToOriginal: false,
+  ...over,
 });
 
 afterEach(() => {
@@ -85,6 +86,44 @@ describe('New return: finding the order', () => {
     fireEvent.click(screen.getByText('search'));
     expect(await screen.findByText('noDeliveredOrder')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('New return: the delivery fee is never left unsaid', () => {
+  async function open(over: Record<string, unknown>) {
+    apiGet.mockImplementation(async (url: string) => {
+      if (url.includes('/orders?'))
+        return { data: { orders: [{ id: 'o1', orderNumber: 'ORD-1', status: 'delivered' }] } };
+      return { data: { quote: quote(10000, over) } };
+    });
+    render(<NewReturnModal open storeId="s1" onClose={() => {}} onCreated={() => {}} />);
+    fireEvent.change(screen.getByLabelText('orderLabel'), { target: { value: 'ORD-1' } });
+    fireEvent.click(screen.getByText('search'));
+    fireEvent.click(await screen.findByText('ORD-1'));
+    fireEvent.click(await screen.findByLabelText(/Shirt/));
+  }
+
+  it('a partial return says the delivery fee stays with the store, with the server figure', async () => {
+    await open({ shipping: 6000 });
+    const note = await screen.findByTestId('new-return-delivery');
+    expect(note.textContent).toContain('deliveryKept');
+    expect(note.textContent).toContain('"amount":"60.00"');
+  });
+
+  it('a whole-order return says it depends on the refund method', async () => {
+    await open({ shipping: 6000, coversWholeOrder: true });
+    expect((await screen.findByTestId('new-return-delivery')).textContent).toContain(
+      'deliveryDependsOnMethod'
+    );
+  });
+
+  it('no delivery fee, no sentence about it', async () => {
+    await open({ shipping: 0 });
+    await screen.findByTestId('new-return-estimate');
+    await waitFor(() =>
+      expect(screen.getByTestId('new-return-estimate').textContent).toContain('"amount"')
+    );
+    expect(screen.queryByTestId('new-return-delivery')).toBeNull();
   });
 });
 

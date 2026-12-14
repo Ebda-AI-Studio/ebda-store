@@ -102,9 +102,25 @@ export function orderLineVariantTitle(
   item: { variantName?: string | null; variantNameAr?: string | null },
   ar: boolean
 ): string | null {
-  return (
-    (ar ? item.variantNameAr || item.variantName : item.variantName || item.variantNameAr) || null
-  );
+  return localizeVariantTitle(item.variantName, item.variantNameAr, ar);
+}
+
+// «Size 7» / «Size XL»: the word «Size» before a number or a garment letter size. Never «One size» (no value after it).
+const SIZE_WORD_BEFORE_VALUE = /\bsize\s+(?=\d|(?:xs|s|m|l|xl|xxl|xxxl|[2-5]xl)\b)/gi;
+
+/**
+ * A variant title in the reader's language for a line that only has the English title (3215): the Arabic title
+ * when there is one, else the English one with its «Size 7» written «مقاس 7», as the product page shows it.
+ * English reads the English title first. Display only: nothing stored changes.
+ */
+export function localizeVariantTitle(
+  title: string | null | undefined,
+  titleAr: string | null | undefined,
+  ar: boolean
+): string | null {
+  if (!ar) return title || titleAr || null;
+  if (titleAr) return titleAr;
+  return title ? title.replace(SIZE_WORD_BEFORE_VALUE, 'مقاس ') : null;
 }
 
 /**

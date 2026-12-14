@@ -43,8 +43,15 @@ describe('order routes source contract', () => {
   it('POST /orders/admin excludes super_admin (BE:S-33)', () => {
     const m = src.match(/router\.post\(\s*'\/admin',\s*authenticate,[\s\S]*?authorize\(([^)]*)\)/);
     expect(m?.[1]).toBeDefined();
-    expect(m![1]).not.toContain('super_admin');
-    expect(m![1]).toContain('store_admin');
+    // the route reads its roles from the one shared list (middleware/order-workflow-roles.ts): the contract is that list
+    const roles = m![1].includes('ORDER_WORKFLOW_ROLES')
+      ? fs.readFileSync(
+          path.resolve(__dirname, '../../apps/api/src/middleware/order-workflow-roles.ts'),
+          'utf8'
+        )
+      : m![1];
+    expect(m![1] + roles.replace(/\/\/.*$/gm, '')).not.toMatch(/['"]super_admin['"]/);
+    expect(roles).toContain('store_admin');
   });
 
   it('the customer timeline hides the coupon, MOQ and shipping override audit rows (BE:S-26)', () => {

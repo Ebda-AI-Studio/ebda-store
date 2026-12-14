@@ -5,6 +5,7 @@ import {
   LOCALE_PATH_HEADER,
   LOCALE_REST_HEADER,
   localeAlternates,
+  prefixedPath,
   type PathLocale,
 } from '../locale-paths';
 import { getSiteUrl, storeAbsoluteUrl } from '../structured-data';
@@ -65,13 +66,33 @@ export async function withLocaleAlternates(
 ): Promise<Metadata> {
   const ctx = await localePathContext();
   if (!ctx) return meta;
+  const alternates = localeAlternates({
+    origin: getSiteUrl(store),
+    path,
+    locale: ctx.locale,
+    defaultLocale: storeDefaultLocale(store),
+  });
   return {
     ...meta,
-    alternates: localeAlternates({
-      origin: getSiteUrl(store),
-      path,
-      locale: ctx.locale,
-      defaultLocale: storeDefaultLocale(store),
-    }),
+    alternates,
+    // og:url names the same page as the canonical (3339): the page's own og:url carried no language.
+    ...(meta.openGraph ? { openGraph: { ...meta.openGraph, url: alternates.canonical } } : {}),
+  };
+}
+
+/**
+ * The root layout's default og:url is the store home with no language (3339): on a `/ar|/en` request it becomes the
+ * request's own page in its own language, so every page that inherits the layout's openGraph (home, categories, ...)
+ * agrees with its canonical. A page that sets its own openGraph goes through `withLocaleAlternates` instead.
+ */
+export async function withLocaleOgUrl(meta: Metadata, store: StoreOrigin): Promise<Metadata> {
+  const ctx = await localePathContext();
+  if (!ctx || !meta.openGraph) return meta;
+  return {
+    ...meta,
+    openGraph: {
+      ...meta.openGraph,
+      url: `${getSiteUrl(store)}${prefixedPath(ctx.locale, ctx.rest)}`,
+    },
   };
 }
