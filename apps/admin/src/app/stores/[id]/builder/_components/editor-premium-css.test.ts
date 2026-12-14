@@ -89,3 +89,10 @@ describe('skip links never overlap the header (the project selector)', () => {
     expect(row).not.toContain('focus-within:absolute');
   });
 });
+
+describe('the enter motion never widens the document (EDITOR-MOBILE-1)', () => {
+  it('the editor shell clips horizontal overflow, so a drawer sliding in from 16px off cannot', () => {
+    expect(editorCss).toMatch(/\.editor-shell \{[^}]*overflow-x: clip/);
+    expect(editorCss).toMatch(/translateX\(16px\)/);
+  });
+});

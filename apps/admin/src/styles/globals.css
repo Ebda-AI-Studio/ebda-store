@@ -972,3 +972,9 @@ body:has(.editor-shell) a[href='#admin-main-content']:focus {
   outline: 2px solid hsl(var(--ring));
   outline-offset: -2px;
 }
+
+/* The drawers slide in from 16px off their edge: while that runs, the transformed box must never widen the document
+   (the EDITOR-MOBILE-1 spec measures scrollWidth). Clip, not hidden: no scroll container is created. */
+.editor-shell {
+  overflow-x: clip;
+}
