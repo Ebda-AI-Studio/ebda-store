@@ -5,21 +5,42 @@
  * it is not part of worker.js. It is loaded on the first prisma-lite read; the resolved object is kept per isolate. A variable specifier is left
  * alone by the bundler: in the deployed bundle this file lives inside the root-level worker.js, so the module is
  * './cf/modules/...'; unbundled (node, the vitest pools) it is relative to this file. Try both; a missing module fails both
- * and rejects with the first error (the read fails loudly, it never runs against an empty model list).
+ * and rejects (the read fails loudly, it never runs against an empty model list).
  */
 let meta: unknown; // only the RESOLVED value is kept: a pending promise from one request is never awaited by another (workerd)
 
-export async function prismaMeta(): Promise<unknown> {
-  if (meta !== undefined) return meta;
-  const specs = ['./cf/modules/prisma-meta.mjs', './modules/prisma-meta.mjs'];
-  let first: unknown;
+const MISSING =
+  /ERR_MODULE_NOT_FOUND|Cannot find module|No such module|Failed to load url|Failed to resolve import/i;
+const isMissing = (err: unknown) =>
+  MISSING.test(
+    `${(err as { code?: unknown })?.code ?? ''} ${err instanceof Error ? err.message : String(err)}`
+  );
+
+/**
+ * Loads the first specifier that resolves. When all fail, the error to report is one that is NOT "module not found" if there is one: only one
+ * of the two paths exists in each runtime, so the other always fails with not-found and must not hide a real load or evaluation error.
+ */
+// pq-allow(unused-export): test seam, imported by tests/unit/prisma-meta-module.test.ts
+export async function loadFirst(
+  specs: readonly string[],
+  load: (spec: string) => Promise<unknown>
+): Promise<unknown> {
+  let error: unknown;
   for (const spec of specs) {
     try {
-      meta = ((await import(/* @vite-ignore */ spec)) as { default: unknown }).default;
-      return meta;
+      return await load(spec);
     } catch (err) {
-      first ??= err;
+      if (error === undefined || (isMissing(error) && !isMissing(err))) error = err;
     }
   }
-  throw first; // a failed load is not kept: the next read tries again
+  throw error;
+}
+
+export async function prismaMeta(): Promise<unknown> {
+  if (meta !== undefined) return meta;
+  meta = await loadFirst(
+    ['./cf/modules/prisma-meta.mjs', './modules/prisma-meta.mjs'],
+    async spec => ((await import(/* @vite-ignore */ spec)) as { default: unknown }).default
+  ); // a failed load throws before this assignment: nothing is kept, the next read tries again
+  return meta;
 }

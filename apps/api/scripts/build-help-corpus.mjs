@@ -133,7 +133,7 @@ export async function buildAssets(contentRoot = join(ROOT, 'apps/help/content'))
 }
 
 /**
- * The prisma-lite model metadata (packages/cf-schema/generated/prisma-meta.json, about 35 KB gzip) as its own Worker module, so it is
+ * The prisma-lite model metadata (packages/cf-schema/generated/prisma-meta.json, about 29 KB gzip in worker.js) as its own Worker module, so it is
  * not part of worker.js: apps/api/src/cf/prisma-meta.ts loads it on the first prisma-lite read (design note
  * docs/design/api-bundle-prisma-meta-lazy-module.md). Same object, minified; the JSON stays the source of truth.
  */

@@ -186,7 +186,7 @@ export const BANNED_BUNDLE_INPUTS = [
   },
   {
     re: /(\/cf\/modules\/prisma-meta\.mjs|\/cf-schema\/generated\/prisma-meta\.json)$/,
-    why: 'the prisma-lite model metadata (about 30 KB gzip) bundled into worker.js; it ships as apps/api/src/cf/modules/prisma-meta.mjs, loaded on the first prisma-lite read through apps/api/src/cf/prisma-meta.ts (design note docs/design/api-bundle-prisma-meta-lazy-module.md)',
+    why: 'the prisma-lite model metadata (about 29 KB gzip) bundled into worker.js; it ships as apps/api/src/cf/modules/prisma-meta.mjs, loaded on the first prisma-lite read through apps/api/src/cf/prisma-meta.ts (design note docs/design/api-bundle-prisma-meta-lazy-module.md)',
   },
   {
     re: /node_modules\/\.prisma\/client\/query_compiler_bg\.js$/,

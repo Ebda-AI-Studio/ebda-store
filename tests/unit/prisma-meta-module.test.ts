@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { prismaMeta } from '../../apps/api/src/cf/prisma-meta';
+import { loadFirst, prismaMeta } from '../../apps/api/src/cf/prisma-meta';
 
 const json = JSON.parse(
   fs.readFileSync(
@@ -19,6 +19,32 @@ describe('prisma-meta module', () => {
   it('loads the same model metadata as packages/cf-schema/generated/prisma-meta.json', async () => {
     const meta = await prismaMeta();
     expect(meta).toEqual(json);
-    expect(Object.keys((meta as { models: object }).models).length).toBeGreaterThan(10);
+  });
+
+  const notFound = (spec: string) =>
+    Object.assign(new Error(`Cannot find module '${spec}'`), { code: 'ERR_MODULE_NOT_FOUND' });
+
+  it('reports the real load error, not the "not found" of the path this runtime does not have, in either order', async () => {
+    const broken = new SyntaxError('Unexpected token in prisma-meta.mjs');
+    const load = (failing: Record<string, Error>) => async (spec: string) => {
+      throw failing[spec];
+    };
+    await expect(loadFirst(['a', 'b'], load({ a: notFound('a'), b: broken }))).rejects.toBe(broken);
+    await expect(loadFirst(['a', 'b'], load({ a: broken, b: notFound('b') }))).rejects.toBe(broken);
+  });
+
+  it('with both paths missing, the first not-found is reported; the first path that loads wins', async () => {
+    const first = notFound('a');
+    await expect(
+      loadFirst(['a', 'b'], async s => {
+        throw s === 'a' ? first : notFound('b');
+      })
+    ).rejects.toBe(first);
+    await expect(
+      loadFirst(['a', 'b'], async s => {
+        if (s === 'a') throw notFound('a');
+        return 'meta-b';
+      })
+    ).resolves.toBe('meta-b');
   });
 });
