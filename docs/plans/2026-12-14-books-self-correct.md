@@ -25,16 +25,18 @@ Money is integer piasters. The server computes every amount. The journal ops sta
 ## The three switches (one per store, default off, Amelia first)
 
 `books_self_correct` = `off` | `missing` | `corrections`.
+
 - `off`: today's behaviour.
 - `missing`: the system posts what is missing (sales, refunds, courier receipts).
 - `corrections`: also posts corrections for too-high entries. Only after Ahmad has read the report for that store (B1). Never fleet-wide in one step.
-The global default stays `off` until step 3 is proven on Amelia. Turning a level up is a config write, reversible; turning it down stops the next run, nothing is undone.
+  The global default stays `off` until step 3 is proven on Amelia. Turning a level up is a config write, reversible; turning it down stops the next run, nothing is undone.
 
 ## Steps (each its own PR, its own money review, in this order)
 
 **Step 0 - measure, no code in production.** Count the stores with accounting on and real history (orders paid, refunds completed) from the platform directory plus a read-only DO count per store. Result decides budgets (stores per run, rows per run) and whether the nightly job can carry it. Output: a number in the PR, not a guess. (Register note: "count the stores with accounting on and real history".)
 
 **Step 1 - close the gap between the money fact and its entry (the C-steps of the first plan, first and alone).**
+
 - Add an expand-only outbox table inside the StoreDO schema: `books_outbox(id, store_id, kind, ref_id, key, created_at, due_at, done_at, attempts, last_code)`; `kind` is `sale | refund | return | courier_receipt`.
 - Each money-fact writer inserts its outbox row in the SAME section (`transactionSync`) as the fact. No row is written when the store's switch is `off`.
 - The StoreDO alarm drains the outbox: it calls the existing journal op for the row, keyed idempotently, marks `done_at`, re-arms itself only while rows are open. The Inngest events stay as they are (belt and braces); whichever runs first wins, the other finds the key and writes nothing.
@@ -59,6 +61,7 @@ The register's gate: later steps (2 to 4) wait until all three pass on main.
 ## What "remove the two manual repair tools" removes, and when
 
 It removes ONLY these, and only after Ahmad's explicit OK (constitution 14: a feature Ahmad built is never killed without him):
+
 - the routes `POST /admin/accounting/sale-journal-backfill` and `POST /admin/accounting/refund-journal-repair` in `apps/api/src/routes/admin-ci.routes.ts`;
 - `apps/api/src/lib/accounting/sale-journal-backfill.ts` and `refund-journal-repair.ts` (and `refund-replay.ts` only if nothing else imports it);
 - the capability files `capabilities/platform.sale-journal-backfill.capability.json` and `capabilities/platform.refund-journal-repair.capability.json`;
