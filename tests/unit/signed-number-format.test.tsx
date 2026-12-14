@@ -54,7 +54,7 @@ describe('<SignedNumber>', () => {
   it('markup isolation: no hidden bidi characters reach the DOM text (copy-paste into Excel stays a number)', () => {
     const html = renderToStaticMarkup(<SignedNumber value={-1250} />);
     expect(html).not.toMatch(/[⁦-⁩]/);
-    expect(html.replace(/<[^>]+>/g, '')).toBe(`${MINUS}1,250`);
+    expect(html.replace(/<\/?bdi[^>]*>/g, '')).toBe(`${MINUS}1,250`);
   });
   it('a currency in `format` stays outside the isolate, in ar and en', () => {
     expect(renderToStaticMarkup(<SignedNumber value={-450} format={abs => `EGP ${abs}`} />)).toBe(
