@@ -93,11 +93,11 @@ export function AiPatchPane({
                       c.op === 'setViewportHidden' ? (
                         <span className="mt-1 flex flex-wrap items-center gap-1 text-muted-foreground">
                           <span>{t('from')}</span>
-                          <span className="rounded bg-muted px-1 line-through decoration-muted-foreground/60">
+                          <span className="rounded-md bg-muted px-1 line-through decoration-muted-foreground/60">
                             <AiChangeValue value={c.before} op={c.op} field={c.key} t={t} />
                           </span>
                           <span>{t('to')}</span>
-                          <span className="rounded bg-primary/15 px-1 text-foreground">
+                          <span className="rounded-md bg-primary/15 px-1 text-foreground">
                             <AiChangeValue value={c.after} op={c.op} field={c.key} t={t} />
                           </span>
                         </span>
@@ -122,7 +122,7 @@ export function AiPatchPane({
               </>
             )}
             {kept > 0 && (
-              <p className="text-xs text-muted-foreground">{t('kept', { count: kept })}</p>
+              <p className="text-sm text-muted-foreground">{t('kept', { count: kept })}</p>
             )}
             {proposal.rejected.length - kept > 0 && (
               <p className="text-xs text-muted-foreground">
