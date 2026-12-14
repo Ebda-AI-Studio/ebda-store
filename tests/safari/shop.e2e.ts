@@ -92,7 +92,7 @@ async function toPayment(page: Page, who: string, phone: string) {
   await page.locator('input[autocomplete="address-line1"]').fill('12 شارع التجربة');
   await page.getByLabel(/رقم المبنى/).fill('12');
   await fits(page);
-  await page.getByRole('button', { name: 'المتابعة للدفع' }).tap();
+  await page.getByRole('button', { name: 'كمّل للدفع' }).tap();
 }
 
 // The product list of this shop's look has no add button, so every product is added on its own page.

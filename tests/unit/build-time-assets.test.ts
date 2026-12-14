@@ -15,6 +15,7 @@ const read = (f: string) => readFileSync(path.join(ROOT, f), 'utf8');
 const ASSETS = [
   'apps/api/src/cf/modules/help-corpus.mjs',
   'apps/api/src/cf/modules/assistant-registry.mjs',
+  'apps/api/src/cf/modules/prisma-meta.mjs',
 ];
 const GEN = 'apps/api/scripts/build-help-corpus.mjs';
 

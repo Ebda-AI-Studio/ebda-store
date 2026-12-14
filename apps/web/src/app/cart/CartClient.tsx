@@ -5,7 +5,7 @@ import { ltrText, MINUS, SignedAmount } from '@/lib/bidi';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
 import Link from '../../components/StoreLink';
 import Image from 'next/image';
-import { Button, useToast, CartIcon, VariantText } from '@ebda/ui';
+import { Button, useToast, CartIcon, VariantText, Sep } from '@ebda/ui';
 import { ShopChrome } from '../../components';
 import { useTemplateComponents } from '../../hooks/useTemplateComponents';
 import { useCart } from '../../contexts/CartContext';
@@ -59,7 +59,12 @@ import { MinOrderProgress } from '../../components/commerce/MinOrderProgress';
 import { cartRemovalToast } from './cart-removal';
 import { cartUpdateErrorKind } from './cart-update-error';
 import { countText, ITEMS } from '../../lib/plural';
-import { cartDeliveryIsFree, cartDeliveryText, missingForFreeText } from '../../lib/delivery-price';
+import {
+  cartAddableDeliveryFee,
+  cartDeliveryIsFree,
+  cartDeliveryText,
+  missingForFreeText,
+} from '../../lib/delivery-price';
 import { useDeliverySummary } from '../../hooks/useDeliverySummary';
 import { CART_CHECKOUT_CTA } from '../../lib/checkout-cta';
 import { couponErrorCopy } from '../../lib/coupon-errors';
@@ -408,10 +413,13 @@ export default function CartClient() {
   const delivery = promoApplied && promoType === 'free_shipping' ? null : deliverySummary;
   const deliveryText = cartDeliveryText(delivery, deliveryLang, formatPrice);
   const missingForFree = missingForFreeText(delivery, deliveryLang, formatPrice);
-  // The figure never holds a delivery fee (F1), so it is "the total" only when delivery is free.
-  const totalLabel = cartDeliveryIsFree(delivery)
-    ? t('Total', 'الإجمالي')
-    : t('Total before delivery', 'الإجمالي قبل التوصيل');
+  // The summed figure is "the total" when delivery is free or ONE known fee is added to it (shownTotal below); a range or an
+  // unknown fee stays out of it and the figure says so (F1).
+  const addableFee = delivery ? cartAddableDeliveryFee(delivery) : null;
+  const totalLabel =
+    cartDeliveryIsFree(delivery) || addableFee !== null
+      ? t('Total', 'الإجمالي')
+      : t('Total before delivery', 'الإجمالي قبل التوصيل');
   // VAT — same formula the API charges at order creation (computeOrderTax,
   // ruling M3-6 in docs/RULINGS.md): the taxable base is subtotal net of
   // discount plus shipping (MONEYB-2). `taxRatePercent` is already zeroed by the API for a disabled
@@ -432,6 +440,9 @@ export default function CartClient() {
     ratePercent: taxRatePercent,
     includedInPrice: taxIncludedInPrice,
   });
+  // What the summary and the sticky bar print: the total plus the one known delivery fee (its own VAT included), so the Total row
+  // agrees with the delivery row above it.
+  const shownTotal = total + (addableFee ?? 0);
   // Label for the fallback (non-themed) summary below — the themed
   // `T.OrderSummary` computes its own copy of this via useOrderSummaryBase.
   const taxLabel = formatTaxRowLabel(
@@ -988,7 +999,7 @@ export default function CartClient() {
                           tax={tax}
                           taxRatePercent={taxRatePercent}
                           taxIncludedInPrice={taxIncludedInPrice}
-                          total={total}
+                          total={shownTotal}
                           currency={store.currency}
                           isRtl={language === 'ar'}
                           ctaLabel={CART_CHECKOUT_CTA.en}
@@ -1153,8 +1164,9 @@ export default function CartClient() {
                                         d="M5 13l4 4L19 7"
                                       />
                                     </svg>
-                                    {promoCode.toUpperCase()} - {promoName} (
-                                    {formatPrice(couponDiscount)} off)
+                                    {promoCode.toUpperCase()}
+                                    <Sep />
+                                    {promoName} ({formatPrice(couponDiscount)} off)
                                   </p>
                                 )}
                                 {promoApplied && cartBundles.length > 0 && (
@@ -1267,7 +1279,7 @@ export default function CartClient() {
                                       ...summaryTotalStyle,
                                     }}
                                   >
-                                    {formatPrice(total)}
+                                    {formatPrice(shownTotal)}
                                   </span>
                                 </div>
                               </div>
@@ -1383,7 +1395,7 @@ export default function CartClient() {
           quotes the pre-discount subtotal. */}
       <StickyCartTotal
         totalLabel={totalLabel}
-        total={formatPrice(total)}
+        total={formatPrice(shownTotal)}
         itemCount={cartCount}
         itemCountLabel={countText(lang, cartCount, ITEMS, localize(cartCount))}
         href={storeUrl('/checkout')}

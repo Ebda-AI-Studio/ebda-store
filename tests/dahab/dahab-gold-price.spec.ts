@@ -116,7 +116,7 @@ test('the shopper sees the rate, the merchant moves it, the checkout says "ال�
   // payment is held until the shopper continues
   await fillShipping(page);
   await expect(
-    page.getByRole('button', { name: /Continue to payment|المتابعة للدفع/ }).first()
+    page.getByRole('button', { name: /Continue to payment|كمّل للدفع/ }).first()
   ).toBeDisabled();
   // 5. Continue -> the notice goes, the order is placed at the new price
   const cont = notice.getByRole('button', { name: 'متابعة' });
@@ -184,7 +184,7 @@ test('stale rate: the PDP says the piece cannot be ordered and disables buying; 
     await open(page, STORE, 'ar', '/checkout');
     await fillShipping(page);
     await page
-      .getByRole('button', { name: /Continue to payment|المتابعة للدفع/ })
+      .getByRole('button', { name: /Continue to payment|كمّل للدفع/ })
       .first()
       .click();
     await page.locator('input[type="radio"][value="cod"]').check();

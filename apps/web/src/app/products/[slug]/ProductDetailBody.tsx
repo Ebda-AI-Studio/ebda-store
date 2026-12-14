@@ -6,6 +6,7 @@ import { StoreTemporarilyUnavailableError } from '../../../lib/store-unavailable
 import { publicLayoutUrl } from '../../../lib/preview-draft';
 import { fetchSlugRedirect, localizedRedirectUrl } from '../../../lib/slug-redirect';
 import { fetchPublicShippingZones } from '../../../lib/shipping-public';
+import { catalogueCache, withOwnerPreview } from '../../../lib/owner-preview-fetch';
 import {
   resolveLayoutSettings,
   type StoreLayoutSettings,
@@ -153,7 +154,12 @@ export function buildProductMetadata(
 /** Statuses that mean "try again" (rate limit, bad gateway, load shed, gateway timeout), not "broken". */
 const TRANSIENT_STATUS = new Set([429, 502, 503, 504]);
 
-export async function fetchInitialProduct(slug: string, store: { id: string; domain?: string }) {
+export async function fetchInitialProduct(
+  slug: string,
+  store: { id: string; domain?: string },
+  /** Editor canvas token: a closed shop's product for its owner, never data-cached (owner-preview-fetch.ts). */
+  builderToken?: string
+) {
   const storeId = store.id !== 'demo' ? store.id : null;
   if (!storeId) return null;
 
@@ -166,12 +172,15 @@ export async function fetchInitialProduct(slug: string, store: { id: string; dom
       // the retry skips the data cache so a shed 503 can never be the cached answer
       ...(fresh
         ? { cache: 'no-store' as const }
-        : { next: { revalidate: 60, tags: [`products:${store.id}`] } }),
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Store-ID': store.id,
-        ...(store.domain ? { 'x-store-domain': store.domain } : {}),
-      },
+        : catalogueCache(60, [`products:${store.id}`], builderToken)),
+      headers: withOwnerPreview(
+        {
+          'Content-Type': 'application/json',
+          'X-Store-ID': store.id,
+          ...(store.domain ? { 'x-store-domain': store.domain } : {}),
+        },
+        builderToken
+      ),
     });
   let response = await request(false);
   // The API sheds load with a 503 (+ Retry-After) when its DB pool is saturated: one short, bounded retry rides
@@ -214,7 +223,7 @@ export async function ProductDetailBody({
 }) {
   const [initialProduct, layout, shippingZones, codOffer, instalmentOffer, pageDocument] =
     await Promise.all([
-      fetchInitialProduct(slug, store),
+      fetchInitialProduct(slug, store, builderToken),
       fetchProductDetailLayoutSettings(store.id, draftToken),
       // Feeds `offers.shippingDetails` in the Product JSON-LD below. Resolves to
       // [] on any failure, so it can never turn a product page into an error.
