@@ -1392,7 +1392,7 @@
       "failedTitle": "Could not switch to AI — try again",
       "handBackTitle": "Hand this field back to the AI",
       "retryLabel": "Retry",
-      "switchToAiLabel": "Switch to AI"
+      "switchToAiLabel": "Have AI write it"
     },
     "model3d": {
       "title": "3D model",
