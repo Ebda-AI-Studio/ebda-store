@@ -83,12 +83,34 @@ describe('StoreStatusControl', () => {
     const field = screen.getByLabelText(T('reasonLabel'));
     expect(field.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText(T('reasonRequired'))).toBeTruthy();
-    // whitespace is not a reason
-    fireEvent.change(field, { target: { value: '   ' } });
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: T('suspendConfirm') })
-    );
+  });
+
+  it('whitespace is not a reason: a fresh dialog with only spaces sends nothing', async () => {
+    mount('active');
+    fireEvent.click(screen.getByRole('button', { name: T('suspendTitle') }));
+    // no empty submit first, so the confirm button is live and the click reaches the trim check
+    fireEvent.change(screen.getByLabelText(T('reasonLabel')), { target: { value: '   ' } });
+    const confirmButton = within(screen.getByRole('dialog')).getByRole('button', {
+      name: T('suspendConfirm'),
+    });
+    expect((confirmButton as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(confirmButton);
     expect(apiPatch).not.toHaveBeenCalled();
+    expect(screen.getByText(T('reasonRequired'))).toBeTruthy();
+  });
+
+  it('a request that throws leaves the dialog usable and says it failed', async () => {
+    apiPatch.mockRejectedValue(new Error('network down'));
+    mount('active');
+    fireEvent.click(screen.getByRole('button', { name: T('suspendTitle') }));
+    fireEvent.change(screen.getByLabelText(T('reasonLabel')), { target: { value: 'spam' } });
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: T('suspendConfirm') }));
+    await waitFor(() => expect(screen.getByText(T('failed'))).toBeTruthy());
+    expect(
+      (within(dialog).getByRole('button', { name: T('suspendConfirm') }) as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
   });
 
   it('suspends with the trimmed reason, confirms in the page (no window.confirm) and reloads', async () => {

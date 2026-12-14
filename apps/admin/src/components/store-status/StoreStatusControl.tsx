@@ -73,11 +73,20 @@ export function StoreStatusControl({
     }
     setBusy(true);
     setError(null);
-    const { data, error: apiErr } = await apiPatch<{ status: string }>(
-      `/api/v1/stores/${storeId}/status`,
-      open === 'suspend' ? { status: 'suspended', reason: trimmed } : { status: 'active' }
-    );
-    setBusy(false);
+    let result: Awaited<ReturnType<typeof apiPatch<{ status: string }>>>;
+    try {
+      result = await apiPatch<{ status: string }>(
+        `/api/v1/stores/${storeId}/status`,
+        open === 'suspend' ? { status: 'suspended', reason: trimmed } : { status: 'active' }
+      );
+    } catch {
+      // a thrown request (network, a failed token refresh) must not leave the dialog stuck busy
+      setError({ message: t('failed') });
+      return;
+    } finally {
+      setBusy(false);
+    }
+    const { data, error: apiErr } = result;
     if (apiErr) {
       setError({ code: apiErr.code, message: apiErr.message || t('failed') });
       return;

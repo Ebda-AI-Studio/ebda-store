@@ -47,9 +47,6 @@
       },
       "quickActions": {
         "title": "ابدأ من هنا",
-        "suspend": "علّق المتجر",
-        "suspendDescription": "الزوّار مش هيقدروا يفتحوا المتجر لحد ما ترجّعه.",
-        "activate": "فعّل المتجر",
         "addProduct": "ضيف منتج",
         "addProductBody": "منتج جديد بصوره وسعره",
         "phoneOrder": "سجّل طلب تليفون",

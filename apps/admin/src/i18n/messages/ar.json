@@ -299,10 +299,6 @@
       },
       "quickActions": {
         "title": "ابدأ من هنا",
-        "suspend": "علّق المتجر",
-        "suspendDescription": "الزوّار مش هيقدروا يفتحوا المتجر لحد ما ترجّعه.",
-        "activate": "فعّل المتجر",
-        "openDelivery": "حدد سعر التوصيل",
         "viewProducts": "عرض المنتجات",
         "viewProductsCount": "{count} منتج",
         "viewOrders": "عرض الطلبات",
@@ -325,13 +321,6 @@
       "settings": {
         "title": "الإعدادات والتكوين",
         "description": "الهوية البصرية، SEO، الشحن، الضرائب، الدفع، PWA والمزيد"
-      },
-      "suspendModal": {
-        "title": "تعليق المتجر",
-        "message": "هتوقّف {name}؟ الزوّار مش هيقدروا يفتحوا المتجر لحد ما ترجّعه.",
-        "cancel": "إلغاء",
-        "confirm": "تعليق المتجر",
-        "confirming": "جارٍ التعليق..."
       },
       "dangerZone": {
         "title": "منطقة الخطر",
@@ -2636,7 +2625,6 @@
       "loadingPlan": "جارٍ التحميل…",
       "changePlanPlaceholder": "تغيير الباقة…",
       "dangerZoneTitle": "منطقة خطرة",
-      "suspendTitle": "إيقاف المتجر مؤقتاً",
       "changePlanModalTitle": "تغيير الباقة",
       "changePlanModalBody": "تغيير الباقة إلى {plan}. ستُحفظ الإعدادات المخصصة. المتابعة؟"
     },
@@ -2666,8 +2654,6 @@
       "allSettings": "كل الإعدادات"
     },
     "superadmin": {
-      "suspended": "المتجر اتوقّف",
-      "reactivated": "المتجر اشتغل تاني",
       "planChangeFailed": "معرفناش نغيّر الباقة",
       "planUpdated": "الباقة اتغيّرت",
       "planUpdatedBody": "باقة المتجر بقت {plan}."
@@ -6066,8 +6052,6 @@
       },
       "dangerZone": {
         "heading": "منطقة الخطر",
-        "suspendTitle": "تعليق المتجر",
-        "suspendDescription": "منع وصول العملاء إلى هذا المتجر دون حذف بياناته.",
         "resetTitle": "إعادة التعيين إلى إعدادات الخطة",
         "resetDescription": "مسح كل تجاوزات الميزات لهذا المتجر. سيستخدم المتجر إعدادات خطته الأساسية فقط.",
         "resetButton": "إعادة تعيين التجاوزات",
@@ -6086,9 +6070,6 @@
         "planUpdated": "تم تحديث الخطة",
         "planUpdatedDescription": "تم تغيير خطة المتجر إلى {plan}.",
         "planChangeFailed": "معرفناش نغيّر الخطة",
-        "storeSuspended": "تم تعليق المتجر",
-        "statusActive": "نشطًا",
-        "statusSuspended": "معلّقًا",
         "overridesCleared": "تم مسح التجاوزات",
         "overridesClearedDescription": "أصبح المتجر يستخدم إعدادات الخطة الافتراضية.",
         "resetFailed": "معرفناش نعيد التعيين"
