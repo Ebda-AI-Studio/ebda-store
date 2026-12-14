@@ -42,7 +42,13 @@ import {
 import { useLastListing } from '../../hooks/useLastListing';
 import { useNumerals } from '../../hooks/useNumerals';
 import { formatTaxRowLabel } from '../../lib/tax-display';
-import { resolveColor, checkMinimumOrder, computeOrderAmounts, getLook } from '@ebda/shared';
+import {
+  resolveColor,
+  checkMinimumOrder,
+  computeOrderAmounts,
+  getLook,
+  localizeVariantTitle,
+} from '@ebda/shared';
 import { AcceptedPaymentBadges } from '../../components/AcceptedPaymentBadges';
 import { CartLineNote } from '../../components/commerce/CartLineNote';
 import { GoldRateLine } from '../../components/commerce/GoldRateLine';
@@ -816,9 +822,11 @@ export default function CartClient() {
                                     <p className="mt-0.5 text-sm text-muted-foreground">
                                       <VariantText
                                         title={
-                                          (language === 'ar' && item.variantTitleAr
-                                            ? item.variantTitleAr
-                                            : item.variantTitle || item.variantTitleAr) ?? ''
+                                          localizeVariantTitle(
+                                            item.variantTitle,
+                                            item.variantTitleAr,
+                                            language === 'ar'
+                                          ) ?? ''
                                         }
                                       />
                                     </p>

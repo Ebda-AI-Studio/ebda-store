@@ -18,6 +18,7 @@ import { cfBindings } from '../cf/bindings';
 import { withStoreRead } from '../lib/store-read';
 import { storeDb, storeRepo, storeWriter } from '../lib/repo-factory';
 import { inDoStoreScope, readInStoreContext } from '../lib/store-scoped-read';
+import { withUnwrittenAbout, hasContentBlocks } from '../lib/unwritten-about';
 import { resolveSlugRedirectCached } from '../services/slug-redirect.service';
 import { recordQrScan, resolveQrScan } from '../services/qr.service';
 import { AppError } from '../middleware/error-handler';
@@ -2320,7 +2321,7 @@ async function fetchStoreExtras(storeId: string) {
   const repo = await storeRepo(storeId);
   if (repo.backend === 'do') {
     const db = repo.db;
-    const [faqs, howtos, disabled] = await Promise.all([
+    const [faqs, howtos, disabled, aboutRow] = await Promise.all([
       db.storeFaq.findMany({
         where: { storeId, isActive: true },
         orderBy: { orderIndex: 'asc' },
@@ -2343,12 +2344,24 @@ async function fetchStoreExtras(storeId: string) {
         where: { storeId, isPublished: false },
         select: { slug: true },
       }),
+      db.storePage.findFirst({
+        where: { storeId, slug: 'about' },
+        select: { isPublished: true, contentBlocks: true, contentBlocksAr: true },
+      }),
     ]);
-    return { faqs, howtos, disabledCmsSlugs: disabled.map(p => p.slug) };
+    return {
+      faqs,
+      howtos,
+      disabledCmsSlugs: disabled.map(p => p.slug),
+      about: {
+        published: aboutRow?.isPublished === true,
+        hasBlocks: hasContentBlocks(aboutRow?.contentBlocks, aboutRow?.contentBlocksAr),
+      },
+    };
   }
   return readInStoreContext(storeId, async () => {
     const rows = await prisma.$queryRaw<
-      Array<{ faqs: unknown; howtos: unknown; disabled: unknown }>
+      Array<{ faqs: unknown; howtos: unknown; disabled: unknown; about: unknown }>
     >`
       SELECT
         COALESCE((
@@ -2370,7 +2383,18 @@ async function fetchStoreExtras(storeId: string) {
           SELECT json_agg(json_build_object('slug', p.slug))
           FROM public.store_pages p
           WHERE p.store_id = ${storeId} AND p.is_published = false
-        ), '[]'::json) AS disabled
+        ), '[]'::json) AS disabled,
+        (
+          SELECT json_build_object(
+                   'published', p.is_published,
+                   'hasBlocks',
+                   (CASE WHEN jsonb_typeof(p.content_blocks) = 'array'
+                         THEN jsonb_array_length(p.content_blocks) > 0 ELSE false END)
+                   OR (CASE WHEN jsonb_typeof(p.content_blocks_ar) = 'array'
+                            THEN jsonb_array_length(p.content_blocks_ar) > 0 ELSE false END))
+          FROM public.store_pages p
+          WHERE p.store_id = ${storeId} AND p.slug = 'about'
+        ) AS about
     `;
     const row = rows[0];
     return {
@@ -2391,6 +2415,10 @@ async function fetchStoreExtras(storeId: string) {
         stepsAr: unknown;
       }>,
       disabledCmsSlugs: ((row?.disabled ?? []) as Array<{ slug: string }>).map(p => p.slug),
+      about: (row?.about ?? { published: false, hasBlocks: false }) as {
+        published: boolean;
+        hasBlocks: boolean;
+      },
     };
   });
 }
@@ -2406,6 +2434,8 @@ async function storePayloadParts(store: {
   id: string;
   locationsEnabled: boolean | null;
   theme: unknown;
+  description?: string | null;
+  descriptionAr?: string | null;
 }) {
   const [
     tax,
@@ -2428,7 +2458,13 @@ async function storePayloadParts(store: {
   ]);
   return {
     tax,
-    extras,
+    // The About page row is read with the other extras (one batch) and only decides `disabledCmsSlugs`; it never
+    // reaches the payload, which keeps its shape (store-resolve-parity goldens).
+    extras: {
+      faqs: extras.faqs,
+      howtos: extras.howtos,
+      disabledCmsSlugs: withUnwrittenAbout(extras.disabledCmsSlugs, extras.about, store),
+    },
     smsMarketingOptIn,
     cartEmailOptIn,
     whatsappMarketingOptIn,
