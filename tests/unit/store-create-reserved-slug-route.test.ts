@@ -194,6 +194,22 @@ describe('PUT /stores/:id — slug rules', () => {
     }
   );
 
+  it('an UNCHANGED slug that is reserved now stays editable; a change TO a reserved slug is still refused', async () => {
+    const { prisma } = await import('@ebda/database');
+    const findUnique = prisma.store.findUnique as unknown as ReturnType<typeof vi.fn>;
+    findUnique.mockResolvedValueOnce({ slug: 'shop' });
+    const ok = await request(app)
+      .put(`/stores/${STORE_ID}`)
+      .send({ slug: 'shop', name: 'Renamed' });
+    expect(ok.status).toBe(200);
+    expect(update.mock.calls[0][1].slug).toBeUndefined();
+    expect(update.mock.calls[0][1].name).toBe('Renamed');
+    findUnique.mockResolvedValueOnce({ slug: 'shop' });
+    const bad = await request(app).put(`/stores/${STORE_ID}`).send({ slug: 'checkout' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.code).toBe('SLUG_RESERVED');
+  });
+
   it('accepts a valid new slug', async () => {
     const res = await request(app).put(`/stores/${STORE_ID}`).send({ slug: 'new-address' });
     expect(res.status).toBe(200);

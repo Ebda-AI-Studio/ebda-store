@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod/v3';
+import { phoneOrBlankSchema } from '@ebda/shared';
 import { authenticate, authorize, rejectImpersonated } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
@@ -8,7 +10,9 @@ import { affiliateService } from '../services/affiliate.service';
 import { listAffiliateEvents } from '../services/affiliate-event.service';
 import { storeDb } from '../lib/repo-factory';
 import { idempotencyKeyOf } from '../lib/money-idempotency';
+import { affiliateReferralEventKind } from '../lib/affiliate-event-kind';
 import { tenantContext } from '../middleware/tenant-context';
+import { requireRecentLogin } from '../middleware/require-mfa';
 
 // TWO routers, deliberately (#1993): the admin half is mounted ONLY at the
 // bare '/stores' prefix; `publicRouter` is the only thing mounted at
@@ -37,7 +41,7 @@ publicRouter.param('storeId', tenantContext);
 const applySchema = z.object({
   name: z.string().min(1).max(100),
   email: z.string().email(),
-  phone: z.string().max(30).optional(),
+  phone: phoneOrBlankSchema.optional(),
   instagram: z.string().max(100).optional(),
   tiktok: z.string().max(100).optional(),
 });
@@ -45,7 +49,7 @@ const applySchema = z.object({
 const createSchema = z.object({
   name: z.string().min(1).max(100),
   email: z.string().email(),
-  phone: z.string().max(30).optional(),
+  phone: phoneOrBlankSchema.optional(),
   instagram: z.string().max(100).optional(),
   tiktok: z.string().max(100).optional(),
   commissionRate: z.number().min(0).max(100).optional(),
@@ -336,7 +340,7 @@ router.get(
       const events: AffiliateEvent[] = [];
 
       for (const r of referrals) {
-        const kind = r.status === 'converted' ? 'referral.converted' : 'referral.clicked';
+        const kind = affiliateReferralEventKind(r.status);
         events.push({
           id: `ref-${r.id}`,
           at: (r.convertedAt ?? r.createdAt).toISOString(),
@@ -426,6 +430,7 @@ router.post(
   '/:storeId/affiliates/:id/payouts',
   ...adminMiddleware,
   rejectImpersonated, // BE:S-2 (Ruling FP-3)
+  requireRecentLogin, // TEN-4: money-out release needs a recent sign-in (password + second factor)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = payoutSchema.parse(req.body);
@@ -508,11 +513,13 @@ publicRouter.get(
         return;
       }
 
-      // Use session id from cookie or generate a transient one
+      // The visitor id the storefront also sends with the order (`x-session-id`): only that order can use this click. Without
+      // one the click is counted, but no order can be linked to it.
       const sessionId =
+        req.header('x-session-id') ||
         (req as any).sessionId ||
         req.cookies?.sessionId ||
-        `anon-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        `anon-${randomUUID()}`;
 
       const result = await affiliateService.registerClick(storeId, ref, sessionId);
 

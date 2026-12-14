@@ -11,6 +11,7 @@
     "POST .../orders/:orderId/ship",
     "POST .../ship/cancel",
     "GET .../orders/:orderId/shipment",
+    "GET /stores/:storeId/orders/:orderId/shipment/places",
     "GET .../shipments",
     "GET .../shipments/:id/label",
     "POST/GET .../shipments/:id/pickup",

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { Button } from '@/components/ui/Button';
 import { formatMoney } from '@ebda/shared';
@@ -13,27 +13,24 @@ import type { BillingInfo, PlanOption } from '../../../components/billing/types'
 import type { OnboardingState } from './types';
 
 /**
- * "How will you pay" step. Nothing is charged here: a saved card is charged at
- * the end of the trial, an InstaPay choice only reserves a unique reference to
- * transfer with. Continue unlocks once either is in place.
+ * The billing half of the plan step: "Your Ebda Store subscription". Nothing is charged here: a saved card is charged
+ * at the end of the trial, an InstaPay choice only reserves a unique reference to transfer with. It reports through
+ * `onReadyChange` when the plan step's Continue may unlock (either is in place, or no option can be offered).
  */
 export function BillingStep({
   storeId,
   billing,
   plans,
   onBillingChange,
-  onBack,
-  onDone,
+  onReadyChange,
 }: {
   storeId: string;
   billing: BillingInfo | null;
   plans: PlanOption[];
   onBillingChange: (billing: BillingInfo | null) => void;
-  onBack: () => void;
-  onDone: () => void;
+  onReadyChange: (ready: boolean) => void;
 }) {
   const t = useT('onboarding.flow.billing');
-  const tFlow = useT('onboarding.flow');
   const locale = useLocale() === 'ar' ? 'ar' : 'en';
   const [busy, setBusy] = useState<'card' | 'instapay' | null>(null);
   const [error, setError] = useState('');
@@ -53,6 +50,10 @@ export function BillingStep({
   const instapayChosen = billing?.billingMethod === 'instapay';
   const noOption = !showCard && !showInstapay && !hasCard && !instapayChosen;
   const canContinue = hasCard || instapayChosen;
+  const ready = canContinue || noOption;
+  useEffect(() => {
+    onReadyChange(ready);
+  }, [ready, onReadyChange]);
 
   const nextCharge = billing?.nextCharge ?? null;
   const chargePlan = nextCharge
@@ -95,9 +96,11 @@ export function BillingStep({
   const ip = billing?.instapay;
 
   return (
-    <div className="space-y-4">
+    <section className="space-y-4 border-t border-border pt-6" aria-labelledby="billing-half-title">
       <div>
-        <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
+        <h3 id="billing-half-title" className="text-lg font-semibold text-foreground">
+          {t('title')}
+        </h3>
         <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
       </div>
       {error && (
@@ -142,8 +145,8 @@ export function BillingStep({
       )}
 
       {(showCard || hasCard) && (
-        <section className="space-y-3 rounded-lg border border-border p-4">
-          <h3 className="font-medium text-foreground">{t('cardTitle')}</h3>
+        <div className="space-y-3 rounded-lg border border-border p-4">
+          <h4 className="font-medium text-foreground">{t('cardTitle')}</h4>
           {hasCard ? (
             <p className="text-sm text-foreground">
               {t('cardSaved')}{' '}
@@ -170,12 +173,12 @@ export function BillingStep({
               </Button>
             </>
           )}
-        </section>
+        </div>
       )}
 
       {(showInstapay || instapayChosen) && ip && (
-        <section className="space-y-3 rounded-lg border border-border p-4">
-          <h3 className="font-medium text-foreground">{t('instapayTitle')}</h3>
+        <div className="space-y-3 rounded-lg border border-border p-4">
+          <h4 className="font-medium text-foreground">{t('instapayTitle')}</h4>
           {!instapayChosen ? (
             <>
               <p className="text-sm text-muted-foreground">{t('instapayBody')}</p>
@@ -196,22 +199,8 @@ export function BillingStep({
               </p>
             </div>
           )}
-        </section>
+        </div>
       )}
-
-      <div className="flex gap-3">
-        <Button type="button" variant="outline" onClick={onBack}>
-          {tFlow('back')}
-        </Button>
-        <Button
-          type="button"
-          className="flex-1"
-          disabled={!canContinue && !noOption}
-          onClick={onDone}
-        >
-          {noOption ? t('continueAnyway') : tFlow('next')}
-        </Button>
-      </div>
-    </div>
+    </section>
   );
 }

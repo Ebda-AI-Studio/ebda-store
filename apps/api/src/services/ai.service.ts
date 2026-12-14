@@ -23,7 +23,7 @@ import { prisma } from '@ebda/database';
 import { config } from '../config';
 import { redis } from './redis.service';
 import { AppError } from '../middleware/error-handler';
-import { assertAiQuota } from '../lib/ai-quota';
+import { assertAiQuota, storeAiCapFactor } from '../lib/ai-quota';
 import logger from '../lib/logger';
 import { computeCostMicros } from '../lib/ai-pricing';
 import { safeFetchImage } from '../lib/safe-fetch';
@@ -32,6 +32,12 @@ import { rethrowAsAppError } from '../lib/ai/gemini-errors';
 import { geminiInlineImage, GeminiImageUnsupported } from '../lib/ai/gemini-image';
 import { withSavepoint } from '../lib/savepoint';
 import { EGYPTIAN_ARABIC_REGISTER } from '../lib/ai/arabic-register';
+import {
+  TRUE_FACTS_RULE,
+  findForbiddenClaims,
+  guardFields,
+  seoClaimContext,
+} from '../lib/ai/true-facts';
 import { aiPatchSchema, type AiPatch } from '@ebda/shared';
 
 type Feature =
@@ -58,6 +64,10 @@ type Feature =
   | 'store-categories'
   // Visual builder Phase 5: a structured, reviewable patch to the store's page document.
   | 'builder-patch'
+  // Self-service provider activation: a plain sentence about a FAILED connection test (extract/explain only).
+  | 'provider-check'
+  // Review tools (lib/ai/review-tools.ts): translate, spam check on submit, product summary, owner-response draft.
+  | 'reviews'
   // Smart Layer assistant turns (the Ebda assistant side panel): usage is labelled so the meter and the per-feature cost views can tell it apart.
   | 'assistant'
   // Accounting smart layer — called through accounting/gemini-ai.service.ts,
@@ -150,11 +160,13 @@ async function checkBudget(storeId: string): Promise<void> {
     _sum: { inputTokens: true, outputTokens: true },
   });
   const used = (result._sum.inputTokens ?? 0) + (result._sum.outputTokens ?? 0);
-  if (used >= config.aiDailyTokenBudgetPerStore) {
+  // A paid request pack scales the token budget too, or the extra requests would hit this wall first.
+  const budget = Math.floor(config.aiDailyTokenBudgetPerStore * (await storeAiCapFactor(storeId)));
+  if (used >= budget) {
     throw new AppError(
       429,
       'AI_BUDGET_EXCEEDED',
-      `Daily AI token budget reached (${used}/${config.aiDailyTokenBudgetPerStore}). Try again tomorrow or contact support to raise the limit.`
+      `Daily AI token budget reached (${used}/${budget}). Try again tomorrow, or buy a request pack in Billing > Add-ons.`
     );
   }
 }
@@ -178,7 +190,17 @@ const TRANSLATE_INSTRUCTION =
   'You translate Egyptian e-commerce content between English and Arabic. ' +
   'Preserve brand names, product codes, sizes, units, and numbers exactly. ' +
   'Keep the same tone (formal/casual) as the source. ' +
-  'Output only the translation as plain text — no quotes, no labels, no commentary.';
+  'Output only the translation as plain text — no quotes, no labels, no commentary. ' +
+  'Translate only what the source says: add no delivery, material, quality, audience, discount or other claim that is not in the source.';
+
+const PROVIDER_CHECK_INSTRUCTION =
+  'You help the owner of an Egyptian online store fix a failed payment or shipping connection test. ' +
+  'You are given the provider name, the mode and a machine CODE with a fixed reason. You never decide anything and you never see credentials. ' +
+  'Output only valid JSON matching this shape exactly: {"en": string, "ar": string}. ' +
+  'Each value is ONE or TWO plain sentences (max 240 characters) telling the owner what to check next, based ONLY on the code and the reason. ' +
+  'Do not invent URLs, field names, amounts or promises, and do not repeat any secret-looking value. ' +
+  '"en" is English, "ar" is Egyptian Arabic in full sentences with Western digits only. ' +
+  EGYPTIAN_ARABIC_REGISTER;
 
 const SEO_INSTRUCTION =
   'You write SEO meta for Egyptian e-commerce stores. Output only valid JSON ' +
@@ -188,8 +210,13 @@ const SEO_INSTRUCTION =
   '"title" and "description" MUST be written in ENGLISH. "titleAr" and "descriptionAr" MUST be written in ARABIC script. ' +
   'Never put Arabic text in "title" or "description", and never put English sentences in "titleAr" or "descriptionAr". ' +
   `Title under ${META_TITLE_MAX} characters. Description under ${META_DESCRIPTION_MAX} characters. ` +
-  'Keywords: 5-10 short Egypt + GCC search phrases. Do not mention prices ' +
-  'or out-of-stock status. Match how Egyptian shoppers actually search. ' +
+  'Keywords: 5-10 short search phrases a shopper would type for this product, in the languages of the facts. ' +
+  'Do not mention prices or out-of-stock status. Match how Egyptian shoppers actually search. ' +
+  // TRUE-FACTS-1: no delivery, material, quality or audience words that the facts do not give; the check after the
+  // model drops what slips through.
+  'Meta texts never mention delivery, shipping, returns or sizes (they change; the page owns them). ' +
+  TRUE_FACTS_RULE +
+  ' ' +
   EGYPTIAN_ARABIC_REGISTER;
 
 const SECTION_INSTRUCTION =
@@ -202,6 +229,8 @@ const SECTION_INSTRUCTION =
   'muted line below the title. ' +
   'Both fields must work alongside the merchant-chosen title without repeating it. ' +
   'Match how Egyptian shoppers actually talk (informal but professional, no fake hype). ' +
+  TRUE_FACTS_RULE +
+  ' ' +
   EGYPTIAN_ARABIC_REGISTER;
 
 const CAMPAIGN_INSTRUCTION =
@@ -214,6 +243,8 @@ const CAMPAIGN_INSTRUCTION =
   'brief does not give; if the brief gives none, write copy that needs none. Do not add ' +
   'an unsubscribe line (the platform adds one). The Arabic version is not a literal ' +
   'translation; match how Egyptian shoppers actually talk: warm, professional, no fake hype. ' +
+  TRUE_FACTS_RULE +
+  ' ' +
   EGYPTIAN_ARABIC_REGISTER;
 
 const STORE_CATEGORIES_INSTRUCTION =
@@ -226,6 +257,8 @@ const STORE_CATEGORIES_INSTRUCTION =
   'max 40 characters, plain words, no emoji. nameAr: the natural Arabic name shoppers use, max 40 characters. ' +
   'productIds: ONLY ids from the list; each product in at most one category; leave a product out if it fits ' +
   'none; never invent a product. Do not use brand names as categories. ' +
+  TRUE_FACTS_RULE +
+  ' ' +
   EGYPTIAN_ARABIC_REGISTER;
 
 const BUILDER_PATCH_INSTRUCTION =
@@ -249,6 +282,8 @@ const BUILDER_PATCH_INSTRUCTION =
   '{"summaryEn":"...explain briefly...","summaryAr":"...","ops":[]}. ' +
   'summaryEn / summaryAr: one plain sentence each saying what the patch changes, in Egyptian-friendly ' +
   'Arabic for summaryAr. ' +
+  TRUE_FACTS_RULE +
+  ' ' +
   EGYPTIAN_ARABIC_REGISTER;
 
 const CATEGORIZE_INSTRUCTION =
@@ -484,7 +519,78 @@ export function parseAiJson<T>(
 
 export type ExtractedPalette = z.infer<typeof paletteExtractionSchema>;
 
+/** The AI sentence is shown to a merchant: short, no URL, no long digit/token runs (an echoed secret). */
+const providerCheckSentenceSchema = z.object({
+  en: z.string().trim().min(8).max(300),
+  ar: z.string().trim().min(8).max(300),
+});
+function providerCheckSentenceSafe(s: { en: string; ar: string }): boolean {
+  return [s.en, s.ar].every(
+    t => !/https?:|www\./i.test(t) && !/[A-Za-z0-9_-]{24,}/.test(t) && !/\d{8,}/.test(t)
+  );
+}
+
 export class AIService {
+  /**
+   * Self-service provider activation: a plain bilingual sentence for a FAILED connection test. AI only
+   * explains the code the server already measured; the pass/fail decision never depends on this. Cached
+   * per provider + mode + code. Throws on any AI problem: the caller falls back to the fixed sentence.
+   */
+  static async triageProviderCheck(input: {
+    storeId: string;
+    provider: string;
+    mode: string;
+    code: string;
+    reasonEn: string;
+  }): Promise<{ en: string; ar: string }> {
+    ensureEnabled();
+    const key = cacheKey(
+      'provider-check',
+      { provider: input.provider, mode: input.mode, code: input.code },
+      PROVIDER_CHECK_INSTRUCTION
+    );
+    const hit = await redis.get(key);
+    if (hit) {
+      const cached = providerCheckSentenceSchema.safeParse(JSON.parse(hit));
+      if (cached.success && providerCheckSentenceSafe(cached.data)) {
+        await recordUsage(input.storeId, 'provider-check', 0, 0, true);
+        return cached.data;
+      }
+    }
+    await assertAiQuota({ storeId: input.storeId });
+    await checkBudget(input.storeId);
+    const model = getClient().getGenerativeModel({
+      model: MODEL,
+      systemInstruction: PROVIDER_CHECK_INSTRUCTION,
+      generationConfig: { responseMimeType: 'application/json' },
+    });
+    let res;
+    try {
+      res = await model.generateContent(
+        `Provider: ${input.provider}\nMode: ${input.mode}\nCode: ${input.code}\nReason: ${input.reasonEn}`
+      );
+    } catch (err) {
+      rethrowAsAppError(err, 'AI provider triage failed');
+    }
+    const parsed = parseAiJson(providerCheckSentenceSchema, stripJsonFences(res.response.text()), {
+      storeId: input.storeId,
+      kind: 'provider-check',
+    });
+    const usage = res.response.usageMetadata;
+    await recordUsage(
+      input.storeId,
+      'provider-check',
+      usage?.promptTokenCount ?? 0,
+      usage?.candidatesTokenCount ?? 0,
+      false
+    );
+    if (!providerCheckSentenceSafe(parsed)) {
+      throw new AppError(502, 'AI_BAD_RESPONSE', 'AI returned an unsafe sentence.');
+    }
+    await redis.set(key, JSON.stringify(parsed), CACHE_TTL_SECONDS);
+    return parsed;
+  }
+
   /**
    * Translate a string between English and Arabic. The kind argument
    * lets the model adjust tone (product-name vs free text vs meta
@@ -540,14 +646,13 @@ export class AIService {
     }. Kind: ${input.kind}.${lengthHint}\n\nSource:\n${trimmed}`;
 
     const model = getClient().getGenerativeModel({ model: MODEL, systemInstruction });
+    // A translation is never refused for claims: the instruction sentence above keeps the model from adding any.
     let res;
     try {
       res = await model.generateContent(userPrompt);
     } catch (err) {
       rethrowAsAppError(err, 'AI translation failed');
     }
-    const translation = res.response.text().trim();
-
     const usage = res.response.usageMetadata;
     await recordUsage(
       input.storeId,
@@ -556,6 +661,13 @@ export class AIService {
       usage?.candidatesTokenCount ?? 0,
       false
     );
+    const translation = res.response.text().trim();
+
+    // An empty reply (a blocked or truncated answer) is a failure, never a translation: it is not cached and the
+    // caller sees an error instead of an empty string that looks like success.
+    if (!translation) {
+      throw new AppError(502, 'AI_EMPTY_RESPONSE', 'AI returned an empty translation.');
+    }
 
     await redis.set(key, translation, CACHE_TTL_SECONDS);
     return { translation, cached: false };
@@ -578,11 +690,31 @@ export class AIService {
   }): Promise<{ suggestion: SeoSuggestion; cached: boolean }> {
     ensureEnabled();
 
+    const seoCtx = seoClaimContext({
+      storeName: input.storeName,
+      storeNameAr: input.storeNameAr,
+      name: input.entityName,
+      nameAr: input.entityNameAr,
+      description: input.entityDescription,
+      descriptionAr: input.entityDescriptionAr,
+      categoryNames: input.categoryNames,
+    });
     const key = cacheKey('seo', input, SEO_INSTRUCTION);
     const hit = await redis.get(key);
     if (hit) {
-      await recordUsage(input.storeId, 'seo', 0, 0, true);
-      return { suggestion: JSON.parse(hit) as SeoSuggestion, cached: true };
+      const cachedSeo = JSON.parse(hit) as SeoSuggestion;
+      // An entry cached before the claim check existed is checked now; one that breaks it is not served.
+      const cachedClean = [
+        cachedSeo.title,
+        cachedSeo.titleAr,
+        cachedSeo.description,
+        cachedSeo.descriptionAr,
+        ...(cachedSeo.keywords ?? []),
+      ].every(t => !t || findForbiddenClaims(t, seoCtx).length === 0);
+      if (cachedClean) {
+        await recordUsage(input.storeId, 'seo', 0, 0, true);
+        return { suggestion: cachedSeo, cached: true };
+      }
     }
 
     await assertAiQuota({ storeId: input.storeId });
@@ -607,45 +739,74 @@ export class AIService {
       generationConfig: { responseMimeType: 'application/json' },
     });
     // One retry when the model puts the wrong language in a field (BE:F-4); every attempt is metered.
-    let parsed: SeoSuggestion | null = null;
-    for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
-      let res;
-      try {
-        res = await model.generateContent(userPrompt);
-      } catch (err) {
-        rethrowAsAppError(err, 'AI SEO generation failed');
-      }
-      const raw = stripJsonFences(res.response.text());
+    const generateOnce = async (retryNote?: string): Promise<SeoSuggestion> => {
+      const prompt = retryNote ? `${userPrompt}\n\n${retryNote}` : userPrompt;
+      let ok: SeoSuggestion | null = null;
+      for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+        let res;
+        try {
+          res = await model.generateContent(prompt);
+        } catch (err) {
+          rethrowAsAppError(err, 'AI SEO generation failed');
+        }
+        const raw = stripJsonFences(res.response.text());
 
-      const candidate: SeoSuggestion = parseAiJson(seoSuggestionSchema, raw, {
-        storeId: input.storeId,
-        kind: 'SEO',
-      });
+        const candidate: SeoSuggestion = parseAiJson(seoSuggestionSchema, raw, {
+          storeId: input.storeId,
+          kind: 'SEO',
+        });
 
-      const usage = res.response.usageMetadata;
-      await recordUsage(
-        input.storeId,
-        'seo',
-        usage?.promptTokenCount ?? 0,
-        usage?.candidatesTokenCount ?? 0,
-        false
-      );
-      if (seoLanguagesOk(candidate, [input.entityName, input.storeName])) parsed = candidate;
-      else
-        logger.warn(
-          { storeId: input.storeId, kind: input.kind, attempt },
-          '[AI] SEO suggestion had the wrong language in a field'
+        const usage = res.response.usageMetadata;
+        await recordUsage(
+          input.storeId,
+          'seo',
+          usage?.promptTokenCount ?? 0,
+          usage?.candidatesTokenCount ?? 0,
+          false
         );
-    }
-    if (!parsed) {
-      throw new AppError(
-        422,
-        'AI_WRONG_LANGUAGE',
-        'The AI answered in the wrong language. Try again.'
-      );
-    }
+        if (seoLanguagesOk(candidate, [input.entityName, input.storeName])) ok = candidate;
+        else
+          logger.warn(
+            { storeId: input.storeId, kind: input.kind, attempt },
+            '[AI] SEO suggestion had the wrong language in a field'
+          );
+      }
+      if (!ok) {
+        throw new AppError(
+          422,
+          'AI_WRONG_LANGUAGE',
+          'The AI answered in the wrong language. Try again.'
+        );
+      }
+      return ok;
+    };
+    // TRUE-FACTS-1: meta texts rest on the merchant's own words only and never carry delivery words (the facts
+    // change; the page owns them). A claim that survives one retry is not stored: that field stays empty.
+    let lastKeywords: string[] = [];
+    const guarded = await guardFields(
+      async retryNote => {
+        const r = await generateOnce(retryNote);
+        lastKeywords = r.keywords;
+        return {
+          title: r.title,
+          titleAr: r.titleAr,
+          description: r.description,
+          descriptionAr: r.descriptionAr,
+        };
+      },
+      seoCtx,
+      { beforeRetry: () => assertAiQuota({ storeId: input.storeId }) }
+    );
+    const parsed: SeoSuggestion = {
+      ...guarded.fields,
+      // each keyword is judged on its own: only the bad ones go, the rest stay
+      keywords: lastKeywords.filter(k => findForbiddenClaims(k, seoCtx).length === 0),
+    };
 
-    await redis.set(key, JSON.stringify(parsed), CACHE_TTL_SECONDS);
+    // A suggestion with a field the guard emptied is never cached: the next call asks the model again.
+    if (Object.keys(guarded.dropped).length === 0) {
+      await redis.set(key, JSON.stringify(parsed), CACHE_TTL_SECONDS);
+    }
     return { suggestion: parsed, cached: false };
   }
 

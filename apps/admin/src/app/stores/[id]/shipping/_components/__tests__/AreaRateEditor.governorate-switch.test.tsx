@@ -1,0 +1,115 @@
+// @vitest-environment jsdom
+/**
+ * Delivery prices: the number beside a governorate counts the areas that are delivered to, and
+ * one switch per governorate turns all its areas off or on while keeping the typed prices.
+ */
+import { createRef } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const api = vi.hoisted(() => ({
+  apiGet: vi.fn(),
+  apiPut: vi.fn(),
+  apiPost: vi.fn(),
+  apiFetch: vi.fn(),
+}));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock('../../../../../../lib/api', () => api);
+vi.mock('@/lib/api', () => api);
+vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
+vi.mock('@/i18n/useT', () => {
+  const t = (k: string, v?: Record<string, unknown>) => (v ? `${k}|${JSON.stringify(v)}` : k);
+  return { useT: () => t };
+});
+vi.mock('@ebda/ui', async original => ({
+  ...(await original<Record<string, unknown>>()),
+  useToast: () => toast,
+}));
+
+import { AreaRateEditor, type AreaRateEditorHandle } from '../AreaRateEditor';
+
+const rate = (area: string, over: Record<string, unknown>) => ({
+  id: area,
+  country: 'Egypt',
+  countryAr: 'مصر',
+  governorate: 'Cairo',
+  governorateAr: 'القاهرة',
+  area,
+  areaAr: area,
+  deliveryFee: 5000,
+  freeShippingThreshold: null,
+  isActive: true,
+  ...over,
+});
+
+async function open(rates: unknown[]) {
+  api.apiGet.mockResolvedValue({ data: { rates }, error: null });
+  const ref = createRef<AreaRateEditorHandle>();
+  render(<AreaRateEditor ref={ref} storeId="s1" />);
+  await waitFor(() => expect(api.apiGet).toHaveBeenCalled());
+  await act(async () => {});
+  return ref;
+}
+const isOn = (area: string) =>
+  screen.getByRole('switch', { name: area }).getAttribute('aria-checked') === 'true';
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.apiPut.mockResolvedValue({ data: {}, error: null });
+});
+afterEach(cleanup);
+
+describe('governorate count', () => {
+  it('areas that only have a price are not delivered to: no count', async () => {
+    await open([
+      rate('Maadi', { isActive: false }),
+      rate('Zamalek', { isActive: false, deliveryFee: 4000 }),
+    ]);
+    expect(screen.queryByText(/^\d+ \/ 13$/)).toBeNull();
+  });
+
+  it('counts the areas that are on', async () => {
+    await open([rate('Maadi', {}), rate('Zamalek', { isActive: false })]);
+    expect(screen.getByText('1 / 13')).toBeTruthy();
+  });
+});
+
+describe('one switch per governorate', () => {
+  it('off turns every area off and keeps the typed prices', async () => {
+    const ref = await open([rate('Maadi', {}), rate('Zamalek', { deliveryFee: 4000 })]);
+    fireEvent.click(screen.getByText('Cairo'));
+    const all = screen.getByRole('switch', { name: 'allAreas' });
+    expect(all.getAttribute('aria-checked')).toBe('true'); // some areas are delivered to
+    fireEvent.click(all);
+    expect(isOn('Maadi')).toBe(false);
+    expect(isOn('Zamalek')).toBe(false);
+    expect((screen.getByLabelText('feeLabel – Maadi') as HTMLInputElement).value).toBe('50.00');
+    expect((screen.getByLabelText('feeLabel – Zamalek') as HTMLInputElement).value).toBe('40.00');
+    expect(screen.queryByText(/^\d+ \/ 13$/)).toBeNull();
+    await act(async () => {
+      expect(await ref.current!.save()).toBe(true);
+    });
+    const sent = api.apiPut.mock.calls[0][1].rates as {
+      area: string;
+      isActive: boolean;
+      deliveryFee: number;
+    }[];
+    expect(sent.find(r => r.area === 'Zamalek')).toMatchObject({
+      isActive: false,
+      deliveryFee: 4000,
+    });
+  });
+
+  it('on turns on the priced areas and never an area without a price', async () => {
+    await open([
+      rate('Maadi', { isActive: false }),
+      rate('Zamalek', { isActive: false, deliveryFee: 4000 }),
+    ]);
+    fireEvent.click(screen.getByText('Cairo'));
+    fireEvent.click(screen.getByRole('switch', { name: 'allAreas' }));
+    expect(isOn('Maadi')).toBe(true);
+    expect(isOn('Zamalek')).toBe(true);
+    expect(isOn('Nasr City')).toBe(false); // no price: stays off
+    expect(screen.getByText('2 / 13')).toBeTruthy();
+  });
+});

@@ -1,0 +1,5 @@
+# 2026-11-11 - T01 order money edges
+
+- S3-X6 (Ruling T01-SHIP-1): a failed shipping lookup refuses checkout / admin manual orders with `SHIPPING_UNAVAILABLE` (503) instead of booking 0 shipping. Admin override still works. On the Durable Object path the change is in `packages/repo/src/do/admin-order.ts` (Ruling T01-SHIP-1b); the storefront shows its own message for the code.
+- S3-O10 (Ruling T01-CANCEL-1): shoppers cancel their own pending, unpaid COD order from the account order page (`POST /stores/:storeId/my-orders/:orderId/cancel`, a shopper write under `/stores/:storeId` with CSRF, store binding and impersonation guards; see Ruling T01-CANCEL-1b). Route table manifest updated.
+- S3-O7 (Ruling T01-COD-1): COD is paid on Delivered (MONEYB-7), on Mark paid, or when courier statement cash for a delivered, unpaid COD order equals both the COD due and the shipment `cod_amount` (#735; one line or several that total it). A total that differs never pays and leaves `cod_statement_mismatch`; a suspected duplicate never pays and leaves `cod_statement_duplicate`. Booked statement lines are posted to the ledger when accounting is on (#1184).

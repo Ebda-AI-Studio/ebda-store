@@ -88,6 +88,8 @@ export const MCP_READ_TOOLS: ReadonlySet<string> = new Set([
   'get_product',
   'view_cart',
   'get_order_status',
+  // Writes nothing (no cart row, no hold): returns a signed link the SHOPPER opens (AGENT-CHECKOUT-LINK-1). Rate limited in the tool.
+  'create_checkout_link',
 ]);
 
 export type McpToolKind = 'read' | 'write' | 'protocol' | 'unknown';
@@ -316,7 +318,9 @@ export const AGENT_CREDENTIAL_REQUIRED_MESSAGE =
   'This store requires an agent credential for write tools (add_to_cart, place_order). ' +
   `Send the store's key in the \`${AGENT_KEY_HEADER}\` request header. ` +
   'Read tools (search_products, get_product, get_store_info, view_cart, get_order_status) ' +
-  'need no credential. Ask the store to issue you a key — see the contact details in its llms.txt.';
+  'need no credential. Without a key, call create_checkout_link with the product ids and quantities: it returns a link ' +
+  'the shopper opens to see the total and confirm the order. ' +
+  'Or ask the store to issue you a key — see the contact details in its llms.txt.';
 
 /**
  * The gate. Throws inside the tool handler (which the MCP SDK converts into

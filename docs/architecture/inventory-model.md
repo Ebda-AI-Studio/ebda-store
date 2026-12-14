@@ -140,6 +140,18 @@ Every stock writer follows this shape: checkout, refund restore, the
 payment-failure rollback, PO receive, stock adjustments, the backorder-line
 cancel's debt heal.
 
+**A snapshot never overwrites live stock** (INV-AUDIT-1). A stock adjustment draft and a cycle-count line
+carry a quantity captured earlier; on the StoreDO, posting applies the DELTA (`delta_qty`; for a count line the
+variance counted - system-at-scan) to the live row inside the single-writer section and writes the ledger row from
+the live before/after. A post that would take live stock below zero is refused with 409 `STALE_SNAPSHOT` and the
+draft stays open.
+
+**Every stock write has a movement row** (INV-AUDIT-3). On the StoreDO each function that changes a stock quantity
+(grid, warehouse set, bulk edit, opening stock, CSV import, gold variants, adjustments, sales, restocks) writes an
+`inventory_history` row with reason and actor in the same section; unchanged values write none. The actor is the caller's
+`userId` or the request scope's user. `packages/repo/test/stock-movement-guard.test.ts` discovers stock writers from the
+source and fails when a new one has no movement row.
+
 Consequences worth stating explicitly:
 
 - **`InventoryHistory` has no `variantId`** (it is keyed on `productId`). For a
@@ -183,6 +195,10 @@ product.costPrice`. Order lines snapshot it at sale time
   (`reorder-scan.service.ts`, step 1b). The per-unit metrics (sales, on
   order, backlog) are per variant; the last-PO supplier and its lead time are
   product-level and looked up once per product per scan (issue 2344).
+  **Velocity is demand, not revenue** (INV-AUDIT-4): the 7/28-day sales count every
+  order that is not `cancelled`/`refunded` whatever its payment status (a COD
+  order stays `unpaid` until delivery settles it), net of units taken back by
+  COMPLETED returns (`sumOrderQty`). Revenue definitions are unchanged.
 - **Reorder rules have one writer** (M-107). `ReorderRule` (min qty, reorder
   qty, lead time, safety days, preferred supplier) is created, edited and
   deleted only through `reorder-rules.routes.ts`
@@ -358,3 +374,19 @@ Full diagnosis and fix:
 Repair migration: `20260830090000_zero_variant_parent_inventory`.
 
 Gold-rate pricing changes a product's PRICE, never its stock: the repricer writes `price` only, and `inventory` rules above are untouched (`docs/architecture/gold-rate-pricing.md`).
+
+## Writes from a screen carry the stock the merchant saw
+
+A typed stock number is a compare, not a blind write: the screen sends the number it showed, and the server writes only
+while the live stock still equals it, else it answers `409 STOCK_CHANGED` with the live number (a sale in between is never
+undone). A repeated identical save writes nothing. A caller that sends no seen number keeps the old behaviour.
+
+| Screen                                      | Field sent                            | Where it is compared                                                                                                       |
+| ------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Product page, size card                     | `expectedInventory`                   | `ProductService.update` / `VariantService`, DO `setVariantInventory` `expected`                                            |
+| Bulk edit, "set" for products without sizes | `fields.inventory.seen` (per product) | `ProductService.bulkUpdate`, DO `bulkSetInventory` `expected`; a changed product is left alone and named in `stockChanged` |
+| New stock adjustment line                   | `items[].seenQty`                     | `createAdjustment` (Postgres) and the DO `createStockAdjustment`; the draft is refused                                     |
+| Scan screen count line                      | `seenQty`                             | `submitCountLine` (Postgres and DO): units sold after the scan are not in the count                                        |
+
+Reconcile of a count session already applies the line's variance as a change on the live stock (`countDelta`), so a sale after
+the scan stays sold. Cart and other non-stock fields are not part of this rule.

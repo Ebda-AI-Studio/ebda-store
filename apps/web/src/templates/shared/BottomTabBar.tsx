@@ -223,6 +223,7 @@ export function BottomTabBar({ bottomBar, theme, navigation = [] }: BottomTabBar
       className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-[hsl(var(--bg-section-alt))] border-t border-foreground/10 pb-[env(safe-area-inset-bottom)]"
       style={resolvedBg ? { backgroundColor: resolvedBg } : undefined}
     >
+      {/* py-1.5: icon + label + padding must stay within --bottom-tab-h, or the bar covers more than the other bars count with. */}
       <ul className="grid grid-cols-5 max-w-md mx-auto">
         {tabs.map(tab => {
           const active = isActive(tab.href);
@@ -240,7 +241,7 @@ export function BottomTabBar({ bottomBar, theme, navigation = [] }: BottomTabBar
               <Link
                 href={tab.href}
                 prefetch={false}
-                className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-2.5 min-h-[calc(var(--bottom-tab-h)-1px)] transition-colors ${
+                className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 min-h-[calc(var(--bottom-tab-h)-1px)] transition-colors ${
                   active
                     ? resolvedActive
                       ? ''
@@ -280,7 +281,7 @@ export function BottomTabBar({ bottomBar, theme, navigation = [] }: BottomTabBar
             aria-expanded={menuOpen}
             aria-controls="bottom-nav-menu-drawer"
             aria-label={menuLabel}
-            className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-2.5 min-h-[calc(var(--bottom-tab-h)-1px)] transition-colors ${
+            className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 min-h-[calc(var(--bottom-tab-h)-1px)] transition-colors ${
               menuOpen
                 ? resolvedActive
                   ? ''

@@ -11,6 +11,7 @@ import {
 import {
   eraseIdentity,
   exportIdentity,
+  findUserByEmail,
   isSessionRevoked,
   revokeAllForUser,
   revokeSession,
@@ -100,6 +101,8 @@ export class Accounts extends WorkerEntrypoint<Cloudflare.Env> {
     email: string;
     emailVerified: boolean;
     mfaEnabled: boolean;
+    /** At least one registered passkey (a passkey is a second factor on its own; the Store's staff gate counts it). */
+    hasPasskey: boolean;
     mfaEnrolledAt: string | null;
     status: 'active' | 'inactive' | 'suspended';
     role: 'customer' | 'store_admin' | 'super_admin' | 'staff';
@@ -112,11 +115,17 @@ export class Accounts extends WorkerEntrypoint<Cloudflare.Env> {
       .bind(userId)
       .first<UserRow & { mfa_enrolled_at: string | null }>();
     if (!u) return null;
+    const pk = await this.env.DB.prepare(
+      `SELECT 1 AS n FROM passkey_credentials WHERE user_id = ?1 LIMIT 1`
+    )
+      .bind(userId)
+      .first<{ n: number }>();
     return {
       id: u.id,
       email: u.email,
       emailVerified: !!u.email_verified,
       mfaEnabled: !!u.mfa_enabled,
+      hasPasskey: !!pk,
       mfaEnrolledAt: u.mfa_enrolled_at,
       status: u.status,
       role: u.role,
@@ -305,6 +314,18 @@ export class Accounts extends WorkerEntrypoint<Cloudflare.Env> {
       })
       .parse(input);
     return inviteFor(this.env, v);
+  }
+
+  /**
+   * The id of the live admin-namespace account for an address, or null. Store-internal (Service Binding only): the Store uses
+   * it to ask "does this address belong to the demo showroom's owner?" before it hands a mail job to this service (Ruling B1-13).
+   */
+  async accountIdByEmail(email: string): Promise<string | null> {
+    const row = await findUserByEmail(
+      this.env.DB,
+      z.string().trim().toLowerCase().email().max(254).parse(email)
+    );
+    return row?.id ?? null;
   }
 
   /**

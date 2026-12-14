@@ -5,6 +5,8 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { HelpTip } from '@/components/HelpTip';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
+import { useLocale } from 'next-intl';
+import { productLabel } from '@/lib/product-label';
 import { useT } from '@/i18n/useT';
 import { Button } from '@/components/ui/Button';
 import Link from 'next/link';
@@ -13,13 +15,17 @@ import { apiGet, apiPost } from '@/lib/api';
 import { parseStockAdjustCsv, generateStockAdjustCsvTemplate } from '@ebda/shared';
 import type { StockAdjustParseResult, StockAdjustParsedRow } from '@ebda/shared';
 import { SignedNumber } from '@ebda/ui';
+import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface ProductOption {
   id: string;
   name: string;
+  nameAr?: string | null;
   sku: string | null;
+  /** the stock the list showed when the page loaded: sent with a line so a sale since then refuses the line */
+  inventory?: number;
 }
 
 interface ProductsResponse {
@@ -245,7 +251,7 @@ function CsvUploadTab({ storeId, onSuccess }: CsvUploadTabProps) {
   return (
     <div className="space-y-5">
       {/* Instructions card */}
-      <div className="rounded-xl border bg-info/5 p-5">
+      <div className="rounded-md border bg-info/5 p-5">
         <h3 className="font-semibold text-info-ink text-sm">{tNew('csvHelpTitle')}</h3>
         <ol className="mt-2 list-decimal list-inside space-y-1 text-sm text-info-ink">
           <li>{tNew('csvHelpStep1')}</li>
@@ -281,7 +287,7 @@ function CsvUploadTab({ storeId, onSuccess }: CsvUploadTabProps) {
         <select
           value={type}
           onChange={e => setType(e.target.value)}
-          className="w-full max-w-xs border border-border rounded px-3 py-2 text-base sm:text-sm"
+          className={`${FIELD_CLASSES} max-w-xs`}
         >
           {ADJUSTMENT_TYPES.map(at => (
             <option key={at} value={at}>
@@ -301,7 +307,7 @@ function CsvUploadTab({ storeId, onSuccess }: CsvUploadTabProps) {
             value={reason}
             onChange={e => setReason(e.target.value)}
             rows={2}
-            className="w-full border border-border rounded px-3 py-2 text-base sm:text-sm resize-none"
+            className={`${TEXTAREA_CLASSES} resize-none`}
             placeholder={t('reasonEnPlaceholder')}
           />
         </label>
@@ -312,7 +318,7 @@ function CsvUploadTab({ storeId, onSuccess }: CsvUploadTabProps) {
             onChange={e => setReasonAr(e.target.value)}
             rows={2}
             dir="rtl"
-            className="w-full border border-border rounded px-3 py-2 text-base sm:text-sm resize-none"
+            className={`${TEXTAREA_CLASSES} resize-none`}
             placeholder={t('reasonArPlaceholder')}
           />
         </label>
@@ -320,7 +326,7 @@ function CsvUploadTab({ storeId, onSuccess }: CsvUploadTabProps) {
 
       {/* File upload */}
       <div
-        className="border-2 border-dashed rounded-xl p-8 text-center hover:border-primary transition cursor-pointer"
+        className="border-2 border-dashed rounded-md p-8 text-center hover:border-primary transition cursor-pointer"
         onClick={() => fileInputRef.current?.click()}
       >
         <input
@@ -383,7 +389,7 @@ function CsvUploadTab({ storeId, onSuccess }: CsvUploadTabProps) {
           />
           {/* Row-level errors */}
           {errorRowCount > 0 && (
-            <div className="rounded-xl border border-border p-3 bg-destructive/5">
+            <div className="rounded-md border border-border p-3 bg-destructive/5">
               <p className="text-xs font-medium text-destructive-ink mb-1">
                 {tNew('csvRowErrorsLabel')}
               </p>
@@ -402,7 +408,7 @@ function CsvUploadTab({ storeId, onSuccess }: CsvUploadTabProps) {
 
       {/* Import result */}
       {importResult && (
-        <div className="rounded-xl border border-border p-4 bg-muted/20 space-y-2">
+        <div className="rounded-md border border-border p-4 bg-muted/20 space-y-2">
           <p className="text-sm font-semibold text-foreground">
             {tNew('csvImportComplete', { number: importResult.adjustmentNumber })}
           </p>
@@ -481,6 +487,7 @@ export default function NewStockAdjustmentPage() {
   const storeId = params?.id as string;
   const router = useRouter();
   const searchParams = useSearchParams();
+  const locale = useLocale();
   const t = useT('stock.adjustments');
   const tNew = useT('stock.adjustments.new');
   const askConfirm = useConfirm();
@@ -505,6 +512,59 @@ export default function NewStockAdjustmentPage() {
   // STORE-QA-59: a product with variants keeps its stock on the variants, so
   // each line must name a variant. Rows are loaded when the product is chosen.
   const [variantsByProduct, setVariantsByProduct] = useState<Record<string, VariantOption[]>>({});
+  // The live stock the server named after a refused line (409 STOCK_CHANGED), by "productId:variantId". It replaces the number
+  // the merchant saw, so the next save compares against what they now see.
+  const [liveNow, setLiveNow] = useState<Record<string, number>>({});
+  const lineKey = (productId: string, variantId?: string | null) =>
+    `${productId}:${variantId ?? ''}`;
+
+  /** The stock the merchant saw for a line (undefined when the screen never showed one: then no compare is sent). */
+  function seenOf(it: ItemDraft): number | undefined {
+    const live = liveNow[lineKey(it.productId, it.variantId)];
+    if (live !== undefined) return live;
+    if (it.variantId)
+      return variantsByProduct[it.productId]?.find(v => v.id === it.variantId)?.inventory;
+    return products.find(p => p.id === it.productId)?.inventory;
+  }
+
+  function itemsPayload(validItems: ItemDraft[]) {
+    return validItems.map(it => {
+      const seen = seenOf(it);
+      return {
+        productId: it.productId,
+        ...(it.variantId ? { variantId: it.variantId } : {}),
+        newQty: Math.max(0, parseInt(it.newQty) || 0),
+        ...(seen !== undefined ? { seenQty: seen } : {}),
+      };
+    });
+  }
+
+  /** A refused line: show the live numbers (kept for the next save) and say which lines changed. */
+  function showStockChanged(details: Record<string, unknown> | undefined): boolean {
+    const lines = (details?.items ?? []) as Array<{
+      productId: string;
+      variantId: string | null;
+      current: number;
+    }>;
+    if (!Array.isArray(lines) || lines.length === 0) return false;
+    setLiveNow(cur => {
+      const next = { ...cur };
+      for (const l of lines) next[lineKey(l.productId, l.variantId)] = l.current;
+      return next;
+    });
+    const names = lines
+      .map(l => {
+        const p = products.find(x => x.id === l.productId);
+        const v = l.variantId
+          ? variantsByProduct[l.productId]?.find(x => x.id === l.variantId)
+          : undefined;
+        const base = p ? productLabel(p, locale) : l.productId.slice(0, 8);
+        return `${base}${v ? ` (${v.title ?? v.sku ?? ''})` : ''}: ${l.current}`;
+      })
+      .join(', ');
+    setError(tNew('stockChanged', { names }));
+    return true;
+  }
 
   async function loadVariants(productId: string) {
     if (!productId || variantsByProduct[productId]) return;
@@ -550,13 +610,13 @@ export default function NewStockAdjustmentPage() {
               updateItem(i, { productId: e.target.value, variantId: '' });
               void loadVariants(e.target.value);
             }}
-            className="w-full border border-border rounded px-2 py-1 text-base sm:text-sm"
+            className={FIELD_CLASSES}
           >
             <option value="">— {tNew('selectProduct')} —</option>
             {products.map(p => (
               <option key={p.id} value={p.id}>
                 {p.sku ? `[${p.sku}] ` : ''}
-                {p.name}
+                {productLabel(p, locale)}
               </option>
             ))}
           </select>
@@ -565,7 +625,7 @@ export default function NewStockAdjustmentPage() {
               value={item.variantId ?? ''}
               onChange={e => updateItem(i, { variantId: e.target.value })}
               aria-label={tNew('selectVariant')}
-              className="w-full border border-border rounded-md px-2 py-1 text-base sm:text-sm"
+              className={FIELD_CLASSES}
             >
               <option value="">— {tNew('selectVariant')} —</option>
               {variantsByProduct[item.productId]!.map(v => (
@@ -583,14 +643,23 @@ export default function NewStockAdjustmentPage() {
       alignEnd: true,
       className: 'w-36',
       cell: (item, i) => (
-        <input
-          type="number"
-          min="0"
-          step="1"
-          value={item.newQty}
-          onChange={e => updateItem(i, { newQty: e.target.value })}
-          className="w-full border border-border rounded px-2 py-1 text-end font-mono text-base sm:text-sm"
-        />
+        <>
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={item.newQty}
+            onChange={e => updateItem(i, { newQty: e.target.value })}
+            className={`${FIELD_CLASSES} text-end font-mono`}
+          />
+          {liveNow[lineKey(item.productId, item.variantId)] !== undefined && (
+            <p className="mt-1 text-end text-sm text-muted-foreground">
+              {tNew('liveNow', {
+                current: String(liveNow[lineKey(item.productId, item.variantId)]),
+              })}
+            </p>
+          )}
+        </>
       ),
     },
     {
@@ -605,7 +674,7 @@ export default function NewStockAdjustmentPage() {
           disabled={items.length <= 1}
           variant="link"
           size="sm"
-          className="text-red-600"
+          className="text-destructive-ink"
         >
           ✕
         </Button>
@@ -633,17 +702,14 @@ export default function NewStockAdjustmentPage() {
         reason: reason || undefined,
         reasonAr: reasonAr || undefined,
         evidenceUrl: evidenceUrl || undefined,
-        items: validItems.map(it => ({
-          productId: it.productId,
-          ...(it.variantId ? { variantId: it.variantId } : {}),
-          newQty: Math.max(0, parseInt(it.newQty) || 0),
-        })),
+        items: itemsPayload(validItems),
       };
       const { error: apiError } = await apiPost<AdjustmentCreated>(
         `/api/v1/stores/${storeId}/stock-adjustments`,
         payload
       );
       if (apiError) {
+        if (apiError.code === 'STOCK_CHANGED' && showStockChanged(apiError.details)) return;
         setError(apiError.message);
         return;
       }
@@ -684,17 +750,14 @@ export default function NewStockAdjustmentPage() {
         reason: reason || undefined,
         reasonAr: reasonAr || undefined,
         evidenceUrl: evidenceUrl || undefined,
-        items: validItems.map(it => ({
-          productId: it.productId,
-          ...(it.variantId ? { variantId: it.variantId } : {}),
-          newQty: Math.max(0, parseInt(it.newQty) || 0),
-        })),
+        items: itemsPayload(validItems),
       };
       const { data, error: createError } = await apiPost<AdjustmentCreated>(
         `/api/v1/stores/${storeId}/stock-adjustments`,
         payload
       );
       if (createError) {
+        if (createError.code === 'STOCK_CHANGED' && showStockChanged(createError.details)) return;
         setError(createError.message);
         return;
       }
@@ -726,7 +789,7 @@ export default function NewStockAdjustmentPage() {
       subtitle={tNew('description')}
       parent={{ label: t('title'), href: `/stores/${storeId}/stock/adjustments` }}
     >
-      <div className="max-w-4xl space-y-5">
+      <div className="page-reading space-y-5">
         {/* Tab switcher */}
         <div className="flex gap-1 rounded-lg border border-border bg-muted/30 p-1 w-fit">
           <Button
@@ -771,7 +834,7 @@ export default function NewStockAdjustmentPage() {
               <select
                 value={type}
                 onChange={e => setType(e.target.value)}
-                className="w-full max-w-xs border border-border rounded px-3 py-2 text-base sm:text-sm"
+                className={`${FIELD_CLASSES} max-w-xs`}
               >
                 {ADJUSTMENT_TYPES.map(at => (
                   <option key={at} value={at}>
@@ -791,7 +854,7 @@ export default function NewStockAdjustmentPage() {
                   value={reason}
                   onChange={e => setReason(e.target.value)}
                   rows={3}
-                  className="w-full border border-border rounded px-3 py-2 text-base sm:text-sm resize-none"
+                  className={`${TEXTAREA_CLASSES} resize-none`}
                   placeholder={t('reasonEnPlaceholder')}
                 />
               </label>
@@ -802,7 +865,7 @@ export default function NewStockAdjustmentPage() {
                   onChange={e => setReasonAr(e.target.value)}
                   rows={3}
                   dir="rtl"
-                  className="w-full border border-border rounded px-3 py-2 text-base sm:text-sm resize-none"
+                  className={`${TEXTAREA_CLASSES} resize-none`}
                   placeholder={t('reasonArPlaceholder')}
                 />
               </label>
@@ -815,7 +878,7 @@ export default function NewStockAdjustmentPage() {
                 type="url"
                 value={evidenceUrl}
                 onChange={e => setEvidenceUrl(e.target.value)}
-                className="w-full border border-border rounded px-3 py-2 text-base sm:text-sm"
+                className={FIELD_CLASSES}
                 placeholder={tNew('evidencePlaceholder')}
               />
             </label>

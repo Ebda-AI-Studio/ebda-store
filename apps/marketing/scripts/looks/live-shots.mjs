@@ -47,7 +47,7 @@ try {
         locale: lang === 'ar' ? 'ar-EG' : 'en-US',
         reducedMotion: 'reduce',
       });
-      await ctx.addCookies([{ name: 'force-language', value: lang, url: base }]);
+      await ctx.addCookies([{ name: 'ebda-language', value: lang, url: base }]);
       for (const look of looks) {
         const page = await ctx.newPage();
         await page.goto(`${base}/?look=${tpl}.${look}`, { waitUntil: 'load', timeout: 60_000 });

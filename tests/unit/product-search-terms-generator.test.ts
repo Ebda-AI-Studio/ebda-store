@@ -112,6 +112,28 @@ describe('generateProductSearchTerms', () => {
     expect(recordUsage).not.toHaveBeenCalled();
   });
 
+  it('asks once more after an unusable reply and keeps the words of the second (audit 2026-12-07: a product had none)', async () => {
+    generateContent
+      .mockResolvedValueOnce(reply('sorry, I cannot', { promptTokenCount: 5 }))
+      .mockResolvedValueOnce(reply('{"terms":["عبايه","3abaya"]}', { promptTokenCount: 6 }));
+    expect(await generateProductSearchTerms(input, 'k', 'm')).toBe('عبايه, 3abaya');
+    expect(generateContent).toHaveBeenCalledTimes(2);
+    expect(recordUsage).toHaveBeenCalledTimes(2); // both calls are real spend
+    expect(assertAiQuota).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up after the second unusable reply (never a third call)', async () => {
+    generateContent.mockResolvedValue(reply('nope'));
+    expect(await generateProductSearchTerms(input, 'k', 'm')).toBeNull();
+    expect(generateContent).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not ask again when the reply parsed but every word was filtered out (same input, same answer)', async () => {
+    generateContent.mockResolvedValue(reply('{"terms":["01012345678"]}'));
+    expect(await generateProductSearchTerms(input, 'k', 'm')).toBeNull();
+    expect(generateContent).toHaveBeenCalledTimes(1);
+  });
+
   it('returns null on an unexpected shape', async () => {
     generateContent.mockResolvedValue({ response: { text: () => 'nope', usageMetadata: {} } });
     expect(await generateProductSearchTerms(input, 'k', 'm')).toBeNull();

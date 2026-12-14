@@ -2,6 +2,7 @@
 
 import { useParams } from 'next/navigation';
 import { useT } from '@/i18n/useT';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { CartIcon } from '@ebda/ui';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { ErrorState } from '../../../../components/ErrorState';
@@ -47,6 +48,10 @@ export default function AbandonedCartsPage() {
     enabled: featureEnabled,
   });
 
+  const configLoaded = !loading && featureEnabled && error === null;
+  // Edited recovery settings must survive a sidebar click / tab close only after a confirm.
+  const { markClean: markConfigClean } = useInlineFormGuard(configLoaded, config, storeId);
+
   if (gate) return gate;
 
   return (
@@ -75,7 +80,9 @@ export default function AbandonedCartsPage() {
             config={config}
             saving={savingConfig}
             onPatch={patchConfig}
-            onSave={saveConfig}
+            onSave={async () => {
+              if (await saveConfig()) markConfigClean();
+            }}
           />
 
           <AbandonedCartsTable

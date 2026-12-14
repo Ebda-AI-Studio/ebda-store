@@ -1,8 +1,10 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
+import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 import { useEffect, useState } from 'react';
 import { Modal, useToast } from '@ebda/ui';
-import { moveSearchToHeader } from '@ebda/shared';
+import { minorToDecimalString, moveSearchToHeader } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiRequest } from '../../../../../lib/api';
@@ -45,17 +47,22 @@ const KNOWN_ERRORS = new Set([
  */
 export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
   const t = useT('returns.newReturn');
+  const tOrderErrors = useT('orders.list.errors');
   const tCommon = useT('common');
   const toast = useToast();
   const [term, setTerm] = useState('');
   const [searching, setSearching] = useState(false);
   const [found, setFound] = useState<FoundOrder[] | null>(null);
+  const [searchFailure, setSearchFailure] = useState<'searchTooBroad' | 'fetchFailed' | null>(null);
   const [order, setOrder] = useState<FoundOrder | null>(null);
   const [sel, setSel] = useState<Selection | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [attemptKey, setAttemptKey] = useState(() => crypto.randomUUID());
+  // The open-effect resets the fields after the first open render: arm the guard once that reset landed.
+  const [armed, setArmed] = useState(false);
+  useInlineFormGuard(open && armed, { term, orderId: order?.id ?? null, reason });
 
   const { quote, loading, errorCode } = useOrderRefundQuote(storeId, order?.id ?? null, sel);
   useEffect(() => {
@@ -63,14 +70,19 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
   }, [quote, sel]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setArmed(false);
+      return;
+    }
     setTerm('');
     setFound(null);
+    setSearchFailure(null);
     setOrder(null);
     setSel(null);
     setReason('');
     setFailure(null);
     setAttemptKey(crypto.randomUUID());
+    setArmed(true);
   }, [open]);
 
   const search = async () => {
@@ -78,14 +90,22 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
     if (!n) return;
     setSearching(true);
     setFound(null);
+    setSearchFailure(null);
     try {
       const { params, headers } = moveSearchToHeader(
         new URLSearchParams({ search: n, limit: '8', page: '1' })
       );
-      const { data } = await apiGet<{ orders: FoundOrder[] }>(
+      const { data, error } = await apiGet<{ orders: FoundOrder[] }>(
         `/api/v1/stores/${storeId}/orders?${params}`,
         headers
       );
+      // A search that failed is not "no order": the merchant is told what to do instead.
+      if (error) {
+        setSearchFailure(
+          error.code === 'ORDER_SEARCH_TOO_BROAD' ? 'searchTooBroad' : 'fetchFailed'
+        );
+        return;
+      }
       setFound((data?.orders ?? []).filter(o => o.status === 'delivered'));
     } finally {
       setSearching(false);
@@ -144,7 +164,7 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
               <div className="min-w-0 flex-1">
                 <label
                   htmlFor="new-return-order"
-                  className="mb-1 block text-xs font-medium text-foreground"
+                  className="mb-1 block text-sm font-medium text-foreground"
                 >
                   {t('orderLabel')}
                 </label>
@@ -153,7 +173,7 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
                   value={term}
                   onChange={e => setTerm(e.target.value)}
                   placeholder={t('orderPlaceholder')}
-                  className="h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                  className={FIELD_CLASSES}
                   autoFocus
                 />
               </div>
@@ -166,6 +186,11 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
                 {t('search')}
               </Button>
             </form>
+            {searchFailure && (
+              <p role="alert" className="text-sm text-destructive-ink">
+                {tOrderErrors(searchFailure)}
+              </p>
+            )}
             {found && found.length === 0 && (
               <p role="status" className="text-sm text-muted-foreground">
                 {t('noDeliveredOrder')}
@@ -217,10 +242,24 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
                 disabled={busy}
               />
             )}
+            <p
+              aria-live="polite"
+              className="rounded-lg border border-border p-3 text-sm text-foreground"
+              data-testid="new-return-estimate"
+            >
+              {items.length === 0
+                ? t('pickLines')
+                : loading || quote.estimate === null
+                  ? t('estimating')
+                  : t('estimate', {
+                      amount: minorToDecimalString(quote.estimate),
+                      currency: quote.currency,
+                    })}
+            </p>
             <div>
               <label
                 htmlFor="new-return-reason"
-                className="mb-1 block text-xs font-medium text-foreground"
+                className="mb-1 block text-sm font-medium text-foreground"
               >
                 {t('reasonLabel')}
               </label>
@@ -232,7 +271,7 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
                 rows={2}
                 maxLength={500}
                 placeholder={t('reasonPlaceholder')}
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-60"
+                className={TEXTAREA_CLASSES}
               />
             </div>
           </>

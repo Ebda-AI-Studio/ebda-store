@@ -7,6 +7,9 @@
  * order pings to iPhone users.
  *
  * Behavior:
+ * - Mounted by ONE page, the dashboard of an existing shop (stores/[id]/page.tsx), in the flow of that page. It used
+ *   to sit in app/providers.tsx, fixed over every page, where it covered the first step of /onboarding on an iPhone.
+ * - Waits while the cookie notice is open on this page, so the two never lie over each other.
  * - Hidden on non-iOS, when already running standalone (already installed),
  *   or after the user has dismissed it once.
  * - The dismissal is keyed in localStorage so it survives reloads but resets
@@ -15,9 +18,10 @@
 
 import { Button } from '@/components/ui/Button';
 import { useEffect, useState } from 'react';
+import { EBDA_CONSENT_EVENT } from '@ebda/shared/tracking';
 import { useT } from '@/i18n/useT';
 
-const DISMISSED_KEY = 'admin-pwa-install-dismissed';
+export const DISMISSED_KEY = 'admin-pwa-install-dismissed';
 
 function isIosSafari(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -37,6 +41,15 @@ function isStandalone(): boolean {
   );
 }
 
+/** Dismissed on this device. Blocked storage counts as "no", the same as a fresh device. */
+function dismissedBefore(): boolean {
+  try {
+    return !!localStorage.getItem(DISMISSED_KEY);
+  } catch {
+    return false;
+  }
+}
+
 export function PwaInstallHint() {
   const t = useT('pwa.installHint');
   const [visible, setVisible] = useState(false);
@@ -44,20 +57,27 @@ export function PwaInstallHint() {
   useEffect(() => {
     if (!isIosSafari()) return;
     if (isStandalone()) return;
-    if (localStorage.getItem(DISMISSED_KEY)) return;
-    setVisible(true);
+    if (dismissedBefore()) return;
+    if (!document.getElementById('ebda-consent')) {
+      setVisible(true);
+      return;
+    }
+    // The notice fires this when it is answered, just before it takes itself off the page.
+    const onAnswer = () => setVisible(true);
+    window.addEventListener(EBDA_CONSENT_EVENT, onAnswer, { once: true });
+    return () => window.removeEventListener(EBDA_CONSENT_EVENT, onAnswer);
   }, []);
 
   if (!visible) return null;
 
   return (
-    <div
-      role="dialog"
+    <section
       aria-label={t('title')}
-      className="fixed bottom-4 left-4 right-4 z-[9999] mx-auto max-w-md rounded-2xl border border-border bg-card p-4 shadow-2xl"
+      data-testid="pwa-install-hint"
+      className="mb-6 rounded-lg border border-border bg-card p-4"
     >
       <div className="flex items-start gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary-ink">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary-ink">
           <svg
             className="h-6 w-6"
             fill="none"
@@ -88,7 +108,11 @@ export function PwaInstallHint() {
           type="button"
           aria-label={t('dismiss')}
           onClick={() => {
-            localStorage.setItem(DISMISSED_KEY, '1');
+            try {
+              localStorage.setItem(DISMISSED_KEY, '1');
+            } catch {
+              // storage blocked: hidden for this visit only
+            }
             setVisible(false);
           }}
           className="shrink-0 text-muted-foreground"
@@ -109,6 +133,6 @@ export function PwaInstallHint() {
           </svg>
         </Button>
       </div>
-    </div>
+    </section>
   );
 }

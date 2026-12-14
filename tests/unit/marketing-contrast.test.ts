@@ -59,10 +59,8 @@ describe('marketing colour tokens', () => {
   const L = (n: string) => resolve(light[n], light);
   const D = (n: string) => resolve(dark[n], dark);
 
-  it('the light canvas is a true neutral off-white (chroma 0), never a warm paper', () => {
-    const [r, g, b] = rgb(L('canvas'));
-    expect(r).toBe(g);
-    expect(g).toBe(b);
+  it('the light canvas is the brand cream (MKT-DESIGN-V2), light enough for body text', () => {
+    expect(L('canvas').toLowerCase()).toBe('#faf8f3');
     expect(lum(L('canvas'))).toBeGreaterThan(0.9);
   });
 

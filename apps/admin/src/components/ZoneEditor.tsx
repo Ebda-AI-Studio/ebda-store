@@ -223,7 +223,7 @@ export function ZoneEditor({
               aria-label={t('fontFamilyLabel')}
               value={values.fontFamily ?? ''}
               onChange={e => onChange({ fontFamily: e.target.value })}
-              className="h-11 w-full rounded-md border border-input bg-background px-3 text-base sm:h-10 sm:text-sm"
+              className="h-11 w-full rounded-md border border-input bg-background px-3 text-base sm:text-sm"
             >
               {fontFamilyOptions.map(o => (
                 <option key={o.value} value={o.value}>

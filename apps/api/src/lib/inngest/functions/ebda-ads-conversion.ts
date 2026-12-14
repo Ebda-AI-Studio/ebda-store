@@ -2,6 +2,7 @@ import type { JobDef } from '../../jobs/types';
 import { withStore, withUser } from '@ebda/database';
 import { REGION } from '@ebda/shared';
 import logger from '../../logger';
+import { postgresRemovedOnThisWorker } from '../../postgres-present';
 import { inngest } from '../client';
 import {
   capturePostHogServer,
@@ -39,6 +40,18 @@ export type ConversionOutcome = { status: 'sent' } | { status: 'skipped'; reason
 export async function processEbdaConversion(data: Data): Promise<ConversionOutcome> {
   const { name, eventId, userId } = data;
   if (!name || !eventId || !userId) return { status: 'skipped', reason: 'missing_fields' };
+
+  // NZ-D23: the Worker has no Postgres, and `users.acquisition` (a Postgres-only JSON column) is not written by the Worker's
+  // signup (identity is the account; merchant-signup.service.ts skips the profile row). Without a stored acquisition record
+  // there is nothing to attribute: SKIP and COUNT it (a stable log key) rather than throw into the retry policy.
+  // Cost if wrong: own-ads conversions are not sent for accounts created on the Worker until acquisition has a D1/identity home.
+  if (postgresRemovedOnThisWorker()) {
+    logger.warn(
+      { event: name, eventId, reason: 'acquisition_unavailable_no_postgres' },
+      '[ebda-ads] conversion skipped: no acquisition store on this runtime'
+    );
+    return { status: 'skipped', reason: 'acquisition_unavailable_no_postgres' };
+  }
 
   const user = await withUser(userId, tx =>
     tx.user.findUnique({
@@ -83,6 +96,8 @@ export async function processEbdaConversion(data: Data): Promise<ConversionOutco
           status: 'succeeded',
           amountMinor: { gt: 0 },
           type: { in: ['checkout', 'upgrade', 'renewal', 'manual_payment'] },
+          // an add-on / AI pack payment is not a subscription payment (SELF-SERVICE A8/A9)
+          OR: [{ planCode: null }, { NOT: { planCode: { startsWith: 'addon:' } } }],
           createdAt: { lt: row.createdAt },
         },
       });

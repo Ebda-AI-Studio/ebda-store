@@ -77,7 +77,13 @@ interface Held {
   opts?: TrackOptions;
 }
 
-function cookieDomain(host: string): string {
+/**
+ * The `; domain=` attribute of the consent/attribution cookies: `.ebda.app` for the platform zone only. NEVER the store zone
+ * (`<slug>.myebda.com`, Ruling DOMAINS-1130-B): myebda.com is not a public suffix, so `Domain=.myebda.com` would share one
+ * merchant's cookie with every other merchant's storefront. Store-zone and custom-domain hosts get a host-only cookie.
+ */
+// pq-allow(unused-export): test seam, imported by tests/unit/store-zone-trust.test.ts (the guard reads no test imports)
+export function cookieDomain(host: string): string {
   const root = BRAND.domains.marketing;
   return host === root || host.endsWith(`.${root}`) ? `; domain=.${root}` : '';
 }
@@ -95,6 +101,68 @@ function writeCookie(win: Window, name: string, value: string, days: number): vo
 /** `https://eu.i.posthog.com` -> `https://eu-assets.i.posthog.com` (where array.js lives). */
 export function posthogAssetsHost(apiHost: string): string {
   return apiHost.replace('.i.posthog.com', '-assets.i.posthog.com');
+}
+
+/**
+ * Personal-data keys. The long words match anywhere in the key (`first_name`, `contact[email]`); the short ones (`q`, `tel`,
+ * `search`) only as a whole segment, so `faq`, `quote`, `hotel` or `sequence` no longer silence the pixel (#739 review).
+ */
+const PIXEL_SENSITIVE_KEY =
+  /e[-_]?mail|phone|mobile|whats(app)?|name|address|(?:^|[[\]._-])(?:q|tel|search)(?:$|[[\]._-])/i;
+/**
+ * Keys whose VALUE is a long opaque or numeric id, never personal data, so the 7+ digit rule skips them: ad click ids, and the
+ * campaign ids Meta's own URL parameters carry (`utm_id={{campaign.id}}`, `ad_id`, `adset_id`, `campaign_id`, utm_*). Without
+ * this every paid Meta visit was untracked. The `@` and personal-key rules still apply to them.
+ */
+const CLICK_ID_KEY =
+  /^(fbclid|gclid|ttclid|msclkid|wbraid|gbraid|utm_[a-z_]+|ad_id|adset_id|campaign_id|placement|site_source_name)$/i;
+
+function safeDecode(v: string): string {
+  // Decode until stable (max 3 passes): `%2540` is a double-encoded `@`.
+  let cur = v;
+  for (let i = 0; i < 3; i++) {
+    let next: string;
+    try {
+      next = decodeURIComponent(cur.replace(/\+/g, ' '));
+    } catch {
+      break;
+    }
+    if (next === cur) break;
+    cur = next;
+  }
+  return cur;
+}
+
+/** Arabic-Indic (U+0660-0669) and Persian (U+06F0-06F9) digits -> ASCII, so a phone typed in Arabic digits counts. */
+function asciiDigits(v: string): string {
+  return v.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, ch => {
+    const c = ch.charCodeAt(0);
+    return String(c >= 0x06f0 ? c - 0x06f0 : c - 0x0660);
+  });
+}
+
+/**
+ * Meta reads the page URL and referrer itself, so the pixel stays silent on a URL whose query holds
+ * personal data. Decided by KEY (e-mail, phone, mobile, tel, whatsapp, name, address, q, search, also
+ * nested like contact[email]) and by VALUE (an `@`, or a run of 7+ digits ignoring separators).
+ * Exported for tests. Blocking (not rewriting the URL) is deliberate: history.replaceState would
+ * change what the visitor sees and the app's own routing state.
+ */
+// pq-allow(unused-export): exported for unit tests
+export function pixelQuerySensitive(search: string | null | undefined): boolean {
+  if (!search) return false;
+  if (urlCarriesSensitiveQuery(search)) return true;
+  for (const pair of search.replace(/^\?/, '').split('&')) {
+    if (!pair) continue;
+    const eq = pair.indexOf('=');
+    const key = safeDecode(eq < 0 ? pair : pair.slice(0, eq));
+    const value = eq < 0 ? '' : safeDecode(pair.slice(eq + 1));
+    if (PIXEL_SENSITIVE_KEY.test(key)) return true;
+    if (value.includes('@')) return true;
+    if (!CLICK_ID_KEY.test(key) && /\d{7,}/.test(asciiDigits(value).replace(/[\s\-.()+_/]/g, '')))
+      return true;
+  }
+  return false;
 }
 
 const COPY = CONSENT_UI;
@@ -135,7 +203,17 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
    * on a URL carrying a typed term, an email, a phone or a one-time token (`/verify-email?token=`,
    * Ruling PIXEL-CONSENT-1). The server-side Conversions API event for the same step still goes.
    */
-  const urlBlockedForPixel = () => urlCarriesSensitiveQuery(win.location.search);
+  const urlBlockedForPixel = () => {
+    if (pixelQuerySensitive(win.location.search)) return true;
+    // fbevents also reads the referrer (`rl`) and sends it on EVERY event, including later SPA routes (document.referrer
+    // does not change on pushState), so a sensitive landing referrer keeps the pixel silent for the whole visit: on purpose.
+    try {
+      const ref = doc.referrer;
+      return !!ref && pixelQuerySensitive(new URL(ref).search);
+    } catch {
+      return false;
+    }
+  };
 
   function loadMeta(): void {
     if (metaLoaded || !config.metaPixelId || urlBlockedForPixel()) return;
@@ -156,6 +234,14 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
       s.src = META_SRC;
       doc.head.appendChild(s);
     }
+    // Our tracker is the ONLY PageView sender: fbevents would otherwise auto-fire on history.pushState,
+    // bypassing the URL gate above and double counting every route change. Set before init.
+    w.fbq.disablePushState = true;
+    w.fbq.allowDuplicatePageViews = false;
+    // No automatic button-click / microdata events (they would scrape page content), and no
+    // advanced matching: init takes the id only, never an email or phone.
+    w.fbq('set', 'autoConfig', false, config.metaPixelId);
+    w.fbq('consent', 'grant');
     w.fbq('init', config.metaPixelId);
   }
 
@@ -253,6 +339,9 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
     }
     const c = readConsent();
     const replay = held.splice(0);
+    // Marketing withdrawn after the pixel was loaded: fire() already stops on the cookie; also tell the
+    // library so it queues nothing further. It is not reloaded on later navigations (start() checks consent).
+    if (metaLoaded && !c?.marketing) w.fbq?.('consent', 'revoke');
     if (!hasAnyConsent(c)) return;
     start();
     for (const h of replay) fire(h.step, h.opts, c!);
@@ -268,33 +357,35 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
     bar.setAttribute('role', 'dialog');
     bar.setAttribute('aria-label', t.label);
     bar.dir = lang === 'ar' ? 'rtl' : 'ltr';
-    // COOKIE-UI-1: the same bar as the store (words and order from consent-ui.ts). On a phone it is one compact
-    // bar (<= 12% of the viewport): a short sentence with the Customize link, then Reject and Accept as equals.
+    // COOKIE-UI-1 + design language v2.1 "Cookie bar" (ebda-foundation components.css `.ebda-cookie-bar`, values mirrored here because this
+    // tracker is vanilla DOM): a slim bar DOCKED to the bottom edge, full width, never a card. One line on desktop (<= 72px), at most two on a
+    // phone (<= 12% of the viewport). Night surface, hairline top, safe-area inset, equal 44px buttons.
     const compact =
       typeof win.matchMedia === 'function' && win.matchMedia('(max-width:600px)').matches;
     bar.style.cssText =
-      `position:fixed;inset-inline:${compact ? 8 : 16}px;bottom:${compact ? 8 : 16}px;z-index:2147483000;max-width:640px;margin-inline:auto;` +
-      `background:${BRAND.colors.night};color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:12px;` +
-      `padding:${compact ? '8px 12px' : '16px'};font:${compact ? '12px/1.5' : '14px/1.6'} ${BRAND.fonts.stacks.arabic};box-shadow:0 8px 32px rgba(0,0,0,.4)`;
-    const linkCss = `color:${BRAND.colors.gold};text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:7px 6px;margin:-7px -6px;font:inherit;cursor:pointer`; // 32px target, line box unchanged (tap-target floor)
+      `position:fixed;inset-inline:0;bottom:0;z-index:2147483000;box-sizing:border-box;display:flex;align-items:center;gap:${compact ? '6px 12px' : '8px 16px'};` +
+      `flex-wrap:${compact ? 'wrap' : 'nowrap'};padding:${compact ? '8px 16px' : '12px 24px'};padding-bottom:calc(${compact ? 8 : 12}px + env(safe-area-inset-bottom));` +
+      `background:#121415;color:#F3F1EC;border-top:1px solid #2B2D2F;font:${compact ? '12px/1.4' : '14px/1.5'} ${BRAND.fonts.stacks.arabic}`;
+    const linkCss = `color:#CBA873;text-decoration:underline;text-underline-offset:3px;background:none;border:0;font:inherit;cursor:pointer`;
     const p = doc.createElement('p');
-    p.style.margin = compact ? '0 0 6px' : '0 0 12px';
+    p.style.cssText = `margin:0;flex:${compact ? '1 1 100%' : '1 1 auto'}`;
     p.textContent = `${t.text} `;
     if (config.privacyUrl) {
       const a = doc.createElement('a');
       a.href = config.privacyUrl;
       a.textContent = t.more;
-      a.style.cssText = linkCss;
+      a.style.cssText = `${linkCss};padding:14px 6px;margin:0 -6px`; // 44px target inside the sentence; inline padding leaves the line box as it is
       p.appendChild(a);
-      p.append(' · ');
     }
+    // Customize stands beside the two buttons, at their height: inside the sentence it was a 31px target.
     const custom = doc.createElement('button');
     custom.type = 'button';
     custom.textContent = t.customize;
-    custom.style.cssText = linkCss;
-    p.appendChild(custom);
+    custom.style.cssText = `${linkCss};flex:none;min-height:44px;padding:0 6px`;
     const row = doc.createElement('div');
-    row.style.cssText = compact ? 'display:flex;gap:8px' : 'display:flex;gap:8px;flex-wrap:wrap';
+    row.style.cssText = compact
+      ? 'display:flex;gap:8px;flex:1 1 0'
+      : 'display:flex;gap:8px;flex:0 0 auto';
     // The bar is fixed over the page, so page chrome that reaches the bottom of the screen (the
     // phone menu panel) has to stop above it. Publish the bar's height on the root element as
     // `--ebda-consent-h` (px) while it is shown, and take it away with the bar. The name and the
@@ -314,7 +405,7 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
       root.style.removeProperty('--ebda-consent-h');
     };
     // Reject and Accept are the SAME control: same size, same fill, one tap each.
-    const btnCss = `min-height:44px;padding:0 ${compact ? 10 : 18}px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer;${compact ? 'flex:1;' : ''}background:#efe9dd;color:${BRAND.colors.night};border:0`;
+    const btnCss = `min-height:44px;padding:0 ${compact ? 10 : 16}px;border-radius:12px;font:inherit;font-weight:500;white-space:nowrap;cursor:pointer;${compact ? 'flex:1;' : ''}background:transparent;color:#F3F1EC;border:1px solid #A9A49B`;
     const mk = (label: string, choice: boolean) => {
       const b = doc.createElement('button');
       b.type = 'button';
@@ -328,7 +419,7 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
     custom.addEventListener('click', () => {
       const box = (label: string) => {
         const l = doc.createElement('label');
-        l.style.cssText = 'display:flex;align-items:center;gap:8px;min-height:44px;flex:1 0 100%';
+        l.style.cssText = 'display:flex;align-items:center;gap:8px;min-height:44px;flex:1 0 auto';
         const i = doc.createElement('input');
         i.type = 'checkbox';
         i.style.cssText = 'width:20px;height:20px;accent-color:' + BRAND.colors.gold;
@@ -340,12 +431,13 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
       const save = doc.createElement('button');
       save.type = 'button';
       save.textContent = t.save;
-      save.style.cssText = btnCss + ';flex:1 0 100%';
+      save.style.cssText = btnCss + ';flex:1 0 auto';
       save.addEventListener('click', () => answer(an.i.checked, mkt.i.checked));
+      row.style.flexWrap = 'wrap';
       row.replaceChildren(an.l, mkt.l, save);
       custom.remove();
     });
-    bar.append(p, row);
+    bar.append(p, row, custom);
     doc.body.appendChild(bar);
     publishHeight();
     sizeWatch?.observe(bar);

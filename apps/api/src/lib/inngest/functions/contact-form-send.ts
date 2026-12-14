@@ -1,5 +1,6 @@
 import type { JobDef } from '../../jobs/types';
 import { EmailService } from '../../../services/email.service';
+import { sendUnlessSuppressed } from '../../../services/mail-transport';
 import { storeContactTarget } from '../../../services/store-contact.service';
 import logger from '../../logger';
 import { maskEmail, scrubEmails } from '../../pii-mask';
@@ -56,7 +57,10 @@ export async function handleContactFormSubmitted({
       return;
     }
     try {
-      await EmailService.sendStoreContactMessage(storeId, target.to, data);
+      await sendUnlessSuppressed(
+        () => EmailService.sendStoreContactMessage(storeId, target.to!, data),
+        { job: 'contact-form-send', storeId }
+      );
     } catch (err) {
       // D8: provider errors can echo the recipient/shopper address; never log the raw error.
       const reason = scrubEmails(err instanceof Error ? err.message : String(err), [

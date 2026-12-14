@@ -58,25 +58,6 @@ const FILL_LABEL = {
   categories: 'Add categories',
 } as const;
 
-/**
- * Editor canvas only. A hero whose slides all lack a picture draws nothing on the storefront (the
- * slider skips a slide without an image), so the canvas shows this instead of an empty slide.
- * `blockId` is the first slide, so a click selects it and its image field is one step away.
- */
-export function EmptyHeroSlideHint({ blockId }: { blockId?: string }) {
-  const { t } = useLanguage();
-  const msg = 'Add a picture to this slide' as const;
-  return (
-    <div
-      data-empty-section="hero"
-      data-builder-block={blockId}
-      className="flex aspect-[4/3] w-full items-center justify-center border border-dashed border-border bg-muted px-4 text-center text-sm text-muted-foreground sm:aspect-[1920/700]"
-    >
-      <p>{t(msg, translations[msg])}</p>
-    </div>
-  );
-}
-
 export function EmptySectionHint({ kind }: { kind: EmptySectionKind }) {
   const { t } = useLanguage();
   const key = HINT_KEY[kind];

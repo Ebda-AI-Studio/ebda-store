@@ -3,16 +3,19 @@
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { useState, useEffect, useCallback } from 'react';
-import { Modal, useToast } from '@ebda/ui';
-import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { useFeatures } from '../../../../hooks/useFeatures';
 import { useAuth } from '../../../../lib/auth';
 import { useT } from '@/i18n/useT';
-import { apiGet, apiPatch } from '../../../../lib/api';
+import { apiGet } from '../../../../lib/api';
+import { StoreStatusControl } from '../../../../components/store-status/StoreStatusControl';
 import { SubscriptionPlanRow } from '../../../../components/billing/SubscriptionPlanRow';
 import { SettingsSearch } from '../../../../components/SettingsSearch';
 import { SETTINGS_GROUPS } from '../../../../lib/settings-groups';
+import { OwnerStoreLifecycle } from './_components/OwnerStoreLifecycle';
+import { useAttention } from '../../../../hooks/useAttention';
+import { AttentionBadge } from '../../../../components/attention/AttentionBadge';
+import { NeedsAttentionList } from '../../../../components/attention/NeedsAttentionList';
 import { ConnectChatCard } from './ConnectChatCard';
 
 /**
@@ -115,18 +118,13 @@ export default function StoreSettingsPage() {
   const storeId = params?.id as string;
   const { isEnabled, isLoading } = useFeatures();
   const { user } = useAuth();
+  const { bySection, hasInfoBySection } = useAttention(storeId);
   const isSuperAdmin = user?.role === 'super_admin';
   const t = useT('settings');
   const tCards = useT('settings.cards');
-  const tCommon = useT('common');
-  const { success: toastSuccess, error: toastError } = useToast();
 
   // Store info (plan + status) — needed for super_admin danger zone
   const [storeInfo, setStoreInfo] = useState<StoreBasicInfo | null>(null);
-
-  // Suspend modal
-  const [suspendModalOpen, setSuspendModalOpen] = useState(false);
-  const [statusChanging, setStatusChanging] = useState(false);
 
   const fetchStore = useCallback(async () => {
     if (!isSuperAdmin || !storeId) return;
@@ -137,28 +135,6 @@ export default function StoreSettingsPage() {
   useEffect(() => {
     fetchStore();
   }, [fetchStore]);
-
-  const handleStatusChange = useCallback(async () => {
-    if (!storeInfo) return;
-    setStatusChanging(true);
-    const newStatus = storeInfo.status === 'suspended' ? 'active' : 'suspended';
-    const { error: apiErr } = await apiPatch(`/api/v1/stores/${storeId}/status`, {
-      status: newStatus,
-    });
-    if (apiErr) {
-      toastError(t('superadmin.statusChangeFailed'), apiErr.message);
-    } else {
-      toastSuccess(
-        newStatus === 'suspended' ? t('superadmin.suspended') : t('superadmin.reactivated'),
-        newStatus === 'suspended'
-          ? t('superadmin.suspendedBody', { name: storeInfo.name })
-          : t('superadmin.reactivatedBody', { name: storeInfo.name })
-      );
-      await fetchStore();
-    }
-    setStatusChanging(false);
-    setSuspendModalOpen(false);
-  }, [storeInfo, storeId, fetchStore, toastSuccess, toastError, t]);
 
   const cards: SettingsCard[] = [
     {
@@ -505,24 +481,40 @@ export default function StoreSettingsPage() {
         </svg>
       ),
     },
+    {
+      key: 'activity',
+      href: `/stores/${storeId}/activity`,
+      color: 'bg-primary/10 text-primary-ink',
+      icon: (
+        <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+          />
+        </svg>
+      ),
+    },
   ];
 
   return (
     <AdminLayout title={t('page.title')} subtitle={t('page.subtitle')}>
       <SettingsSearch />
       <div className="space-y-8">
+        <NeedsAttentionList storeId={storeId} />
         <ConnectChatCard storeId={storeId} />
         {isLoading ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 9 }).map((_, i) => (
               <div
                 key={i}
-                className="flex items-start gap-4 rounded-xl border bg-card p-6 shadow-sm animate-pulse"
+                className="flex items-start gap-4 rounded-md border bg-card p-6 shadow-sm animate-pulse"
               >
-                <div className="h-12 w-12 flex-shrink-0 rounded-xl bg-muted" />
+                <div className="h-12 w-12 flex-shrink-0 rounded-md bg-muted" />
                 <div className="flex-1 space-y-2">
-                  <div className="h-4 w-24 rounded bg-muted" />
-                  <div className="h-3 w-full rounded bg-muted" />
+                  <div className="h-4 w-24 rounded-md bg-muted" />
+                  <div className="h-3 w-full rounded-md bg-muted" />
                 </div>
               </div>
             ))}
@@ -540,16 +532,20 @@ export default function StoreSettingsPage() {
                     data-ui="tile"
                     key={card.href}
                     href={card.href}
-                    className="group flex min-h-20 items-start gap-4 rounded-xl border bg-card p-5 shadow-sm transition-all hover:border-primary hover:shadow-md"
+                    className="group flex min-h-20 items-start gap-4 rounded-md border bg-card p-5 shadow-sm transition-all hover:border-primary hover:shadow-md"
                   >
                     <div
-                      className={`flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl ${card.color} transition-transform group-hover:scale-110`}
+                      className={`flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-md ${card.color} transition-transform group-hover:scale-110`}
                     >
                       {card.icon}
                     </div>
-                    <div className="min-w-0">
-                      <h3 className="font-semibold text-foreground group-hover:text-primary transition-colors">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="flex items-center gap-2 font-semibold text-foreground group-hover:text-primary transition-colors">
                         {tCards(`${card.key}.title`)}
+                        <AttentionBadge
+                          count={bySection[card.href.split('/').pop() ?? ''] ?? 0}
+                          quiet={!!hasInfoBySection[card.href.split('/').pop() ?? '']}
+                        />
                       </h3>
                       <p className="mt-1 text-sm text-muted-foreground leading-snug">
                         {tCards(`${card.key}.description`)}
@@ -594,75 +590,21 @@ export default function StoreSettingsPage() {
             <h2 className="mb-3 font-semibold text-destructive-ink">
               {t('superAdmin.dangerZoneTitle')}
             </h2>
-            <div className="rounded-xl border-2 border-destructive/40 bg-destructive/5 p-5">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <p className="text-sm font-medium text-foreground">
-                    {storeInfo?.status === 'suspended'
-                      ? t('superAdmin.reactivateTitle')
-                      : t('superAdmin.suspendTitle')}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {storeInfo?.status === 'suspended'
-                      ? t('superAdmin.reactivateDesc')
-                      : t('superAdmin.suspendDesc')}
-                  </p>
-                </div>
-                <div className="shrink-0">
-                  <Button
-                    variant={storeInfo?.status === 'suspended' ? 'default' : 'destructive'}
-                    onClick={() => setSuspendModalOpen(true)}
-                    disabled={statusChanging || !storeInfo}
-                  >
-                    {storeInfo?.status === 'suspended'
-                      ? t('superAdmin.reactivateTitle')
-                      : t('superAdmin.suspendTitle')}
-                  </Button>
-                </div>
-              </div>
+            <div className="rounded-md border-2 border-destructive/40 bg-destructive/5 p-5">
+              {storeInfo && (
+                <StoreStatusControl
+                  storeId={storeId}
+                  storeName={storeInfo.name}
+                  status={storeInfo.status}
+                  onChanged={fetchStore}
+                />
+              )}
             </div>
           </div>
         </div>
       )}
-
-      {/* ── Modals ─────────────────────────────────────────────────────────── */}
-
-      {/* Suspend / reactivate confirm */}
-      <Modal
-        isOpen={suspendModalOpen}
-        onClose={() => setSuspendModalOpen(false)}
-        title={
-          storeInfo?.status === 'suspended'
-            ? t('superAdmin.reactivateTitle')
-            : t('superAdmin.suspendTitle')
-        }
-        size="sm"
-      >
-        <p className="text-sm text-muted-foreground">
-          {storeInfo?.status === 'suspended'
-            ? t('superAdmin.reactivateModalBody', { name: storeInfo?.name ?? 'this store' })
-            : t('superAdmin.suspendModalBody', { name: storeInfo?.name ?? 'this store' })}
-        </p>
-        <div className="mt-6 flex justify-end gap-3">
-          <Button
-            variant="outline"
-            onClick={() => setSuspendModalOpen(false)}
-            disabled={statusChanging}
-          >
-            {tCommon('cancel')}
-          </Button>
-          <Button
-            variant={storeInfo?.status === 'suspended' ? 'default' : 'destructive'}
-            onClick={handleStatusChange}
-            disabled={statusChanging}
-            isLoading={statusChanging}
-          >
-            {storeInfo?.status === 'suspended'
-              ? t('superAdmin.reactivateButton')
-              : t('superAdmin.suspendButton')}
-          </Button>
-        </div>
-      </Modal>
+      {/* A11: owner-only data export + store deletion (the section hides itself for anyone who is not the owner) */}
+      <OwnerStoreLifecycle storeId={storeId} />
     </AdminLayout>
   );
 }

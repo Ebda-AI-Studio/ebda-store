@@ -180,8 +180,8 @@ test('PDP: variants, OOS combination, sale, instalment line, backorder, compare 
     )
   );
   expect(struck, 'a struck-through unavailable option').toBe(true);
-  // Instalment line: PDP only, named approximate, never on a card.
-  await expect(page.getByTestId('instalment-line')).toHaveCount(1);
+  // The showroom takes cash only: no instalment line, although the estimate is switched on (audit row 10).
+  await expect(page.getByTestId('instalment-line')).toHaveCount(0);
   await open(page, 'souq-catalogue', 'en', '/products');
   await expect(page.getByTestId('instalment-line')).toHaveCount(0);
   // Backorder CTA on the sold-out speaker.

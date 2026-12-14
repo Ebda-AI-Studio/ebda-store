@@ -1,13 +1,14 @@
 ---
 title: Shipping
-description: Set your delivery zones and fees today. Connect Bosta, ShipBlu, Mylerz or Aramex to book parcels automatically.
+description: Set your delivery zones and fees today. Connect Bosta, ShipBlu, Mylerz or Aramex and book each parcel with one press on the order page.
 section: Selling
 order: 6
-appPath: /stores
+appPath: /stores/:id/shipping
 keywords: shipping bosta shipblu mylerz aramex zones fees delivery carrier
 capabilities:
   - shipping.checkout-delivery@1
   - shipping.zones-rates@1
+  - shipping.rates-read@1
 ---
 
 ## What works today
@@ -20,6 +21,10 @@ An order takes the fee and delivery time of the first zone that lists its **area
   You can connect your own carrier account (Bosta, ShipBlu, Mylerz or Aramex) to create shipments, print
   labels, track parcels and reconcile cash collected on delivery. See [Shipping carriers](/en/shipping-providers/).
 </Callout>
+
+## Change your shipping price
+
+Open **Store > Shipping** (`/stores/:id/shipping`), the **Delivery areas & fees** page, and find the area rates: each governorate or area has its delivery fee and its optional free-shipping threshold (**Free over**). Edit the fee of the area you want and press **Save area rates**, or use **Apply one price to all governorates**, or export the template (xlsx), edit it and import it back (a preview shows how many areas will change and which rows have errors before you confirm). Each governorate has one switch that turns all its areas off or on: off keeps the prices you typed, on turns on only the areas that have a price (an area with no price stays off). The number beside a governorate counts the areas you deliver to. You can also group areas into a zone with **Add Zone**. If no delivery fee is set for an area, the shopper sees no shipping fee at checkout. Shoppers see the new fee at checkout right away. The policies page (the shipping policy text shoppers read) is not where prices live.
 
 ## What to expect
 

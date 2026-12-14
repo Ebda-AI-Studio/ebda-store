@@ -47,6 +47,18 @@ async function readOrder(ctx: TurnCtx, orderId: string) {
 }
 type OrderState = Awaited<ReturnType<typeof readOrder>>;
 
+/** A parcel of this order that is still with a courier (booked and not finished): cancelling the order does not touch it. */
+const PARCEL_FINISHED = ['cancelled', 'creation_failed', 'delivered', 'returned'];
+async function liveParcel(ctx: TurnCtx, orderId: string) {
+  const s = await (
+    await storeDb(ctx.storeId)
+  ).shipment.findFirst({
+    where: { storeId: ctx.storeId, orderId },
+    select: { carrier: true, status: true },
+  });
+  return s && !PARCEL_FINISHED.includes(String(s.status)) ? String(s.carrier) : null;
+}
+
 const setStatus = change<{ orderId: string; status: string }>({
   name: 'order_set_status',
   capabilityId: 'order.update-status',
@@ -97,9 +109,12 @@ const cancel = change<{ orderId: string }>({
   gate: { roles: ORDER_ROLES, permission: 'orders:manage' },
   audit: { action: 'order.cancelled', resourceType: 'order', resourceId: a => a.orderId },
   refs: orderRefs,
-  state: (ctx, a) => readOrder(ctx, a.orderId),
+  state: async (ctx, a) => ({
+    ...(await readOrder(ctx, a.orderId)),
+    parcelCarrier: await liveParcel(ctx, a.orderId),
+  }),
   describe: (_ctx, _a, st) => {
-    const s = st as OrderState;
+    const s = st as OrderState & { parcelCarrier?: string | null };
     // A cancel runs the refund effects and sends the "refund issued" notice; on a paid order that would be a lie (no money moves).
     if (s.paymentStatus === 'paid' || s.paymentStatus === 'disputed')
       throw new AppError(
@@ -110,8 +125,8 @@ const cancel = change<{ orderId: string }>({
     assertValidTransition(s.status as never, 'cancelled');
     return {
       summary: pair(
-        `هلغي الأوردر ${s.orderNumber} (${egp(s.total)} ج.م) وأرجّع المخزون. العميل ممكن يوصله إشعار بإلغاء الأوردر، والإلغاء مينفعش يترجع.`,
-        `Cancel order ${s.orderNumber} (${egp(s.total)} EGP) and put its stock back. The customer may get a cancellation notice; a cancel cannot be undone.`
+        `هلغي الأوردر ${s.orderNumber} (${egp(s.total)} ج.م) وأرجّع المخزون. العميل ممكن يوصله إشعار بإلغاء الأوردر، والإلغاء مينفعش يترجع.${s.parcelCarrier ? ` تنبيه: الشحنة لسه مع ${s.parcelCarrier} ومش هتتلغي لوحدها. الغي الشحنة من كارت الشحن في الأوردر الأول.` : ''}`,
+        `Cancel order ${s.orderNumber} (${egp(s.total)} EGP) and put its stock back. The customer may get a cancellation notice; a cancel cannot be undone.${s.parcelCarrier ? ` Note: the parcel is still with ${s.parcelCarrier} and is not cancelled by this. Cancel the shipment on the order's shipping card first.` : ''}`
       ),
       rows: [
         row('رقم الأوردر', 'Order', s.orderNumber, s.orderNumber),

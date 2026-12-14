@@ -1,13 +1,13 @@
 /**
  * Ruling DEPLOY-PARITY-1 + the WA session's WA-DEPLOY-1: Whisky-11 is Free/private with no environment protection, so a deploy
  * secret must be unreachable from anything a pull request can trigger. (1) No PR-triggered workflow references a deploy secret.
- * (2) Deploy workflows run only on push to main or dispatch. (3) A PR that changes deploy files needs the `deploy-change` label.
+ * (2) Deploy workflows run only on push to main or dispatch. (3) A PR that touches money, auth, a destructive migration or infra deletes needs the `deploy-change` label (Ruling DEPLOY-LABEL-1).
  */
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 // @ts-expect-error plain .mjs without types
-import { check, deployFilesChanged } from '../../scripts/ci/deploy-change-label.mjs';
+import { check } from '../../scripts/ci/deploy-change-label.mjs';
 
 const ROOT = path.resolve(__dirname, '../..');
 const WF = path.join(ROOT, '.github/workflows');
@@ -58,20 +58,13 @@ describe('deploy secrets are unreachable from a pull request', () => {
 });
 
 describe('deploy-change label check', () => {
-  it('flags deploy workflow, guard and secret-list changes', () => {
-    expect(
-      deployFilesChanged([
-        '.github/workflows/cf-web-deploy.yml',
-        'apps/web/x.ts',
-        'scripts/ci/api-required-secrets.json',
-      ])
-    ).toEqual(['.github/workflows/cf-web-deploy.yml', 'scripts/ci/api-required-secrets.json']);
-  });
-  it('fails without the label, passes with it, and ignores unrelated PRs', () => {
-    expect(check(['.github/workflows/cf-api-deploy.yml'], []).ok).toBe(false);
-    expect(check(['.github/workflows/cf-api-deploy.yml'], ['bug']).ok).toBe(false);
-    expect(check(['.github/workflows/cf-api-deploy.yml'], ['deploy-change']).ok).toBe(true);
-    expect(check(['apps/web/src/x.ts', 'docs/a.md'], []).ok).toBe(true);
+  it('fails a money change without the label, passes with it, and ignores deploy-workflow edits and unrelated PRs', () => {
+    const money = [{ file: 'apps/api/src/services/billing/period.ts', status: 'M' }];
+    expect(check(money, []).ok).toBe(false);
+    expect(check(money, ['bug']).ok).toBe(false);
+    expect(check(money, ['deploy-change']).ok).toBe(true);
+    expect(check([{ file: '.github/workflows/cf-api-deploy.yml', status: 'M' }], []).ok).toBe(true);
+    expect(check([{ file: 'apps/web/src/x.ts', status: 'M' }], []).ok).toBe(true);
   });
   it('the check has a workflow, and it needs no secrets', () => {
     const raw = text('deploy-change-label.yml');

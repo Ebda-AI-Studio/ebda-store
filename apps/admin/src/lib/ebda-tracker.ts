@@ -19,7 +19,7 @@ export function getEbdaTracker(): Tracker | null {
         metaPixelId: process.env.NEXT_PUBLIC_EBDA_META_PIXEL_ID,
         posthogKey: process.env.NEXT_PUBLIC_POSTHOG_KEY,
         posthogHost: process.env.NEXT_PUBLIC_POSTHOG_HOST,
-        privacyUrl: `${BRAND_MARKETING_URL}${en ? '/en' : ''}/privacy/`,
+        privacyUrl: `${BRAND_MARKETING_URL}${en ? '/en' : ''}/cookies/`,
       },
       window
     );

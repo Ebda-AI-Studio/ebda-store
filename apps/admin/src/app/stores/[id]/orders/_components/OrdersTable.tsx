@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import { groupOrderLinesForDisplay } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { orderActionKey } from './order-action';
 import { OrderStatusBadge } from '@/components/OrderStatusBadge';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { EmptyOrdersState } from './EmptyOrdersState';
@@ -34,6 +35,7 @@ function isInteractive(target: EventTarget | null): boolean {
 import { formatDate, formatPrice } from '@/lib/format';
 
 import { Button } from '@/components/ui/Button';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 /**
  * Build a compact, single-line item summary for the orders list row, e.g.
  * "2x Mastic, 1x Caraway +2 more". Shows the first two DISPLAY ROWS with
@@ -62,7 +64,9 @@ export function summarizeItems(
       const name = locale === 'ar' && row.nameAr ? row.nameAr : row.name;
       return `${row.quantity}x ${name}`;
     }
-    return `${row.item.quantity}x ${row.item.productName}`;
+    const lineName =
+      locale === 'ar' ? row.item.product?.nameAr || row.item.productName : row.item.productName;
+    return `${row.item.quantity}x ${lineName}`;
   });
   const remaining = rows.length - MAX_SHOWN;
   const summary = shown.join(', ');
@@ -82,6 +86,8 @@ export function OrdersTable({
   onToggleSelected,
 }: OrdersTableProps) {
   const t = useT('orders.list');
+  const tAction = useT('orders.action');
+  const tStatus = useT('orders.status');
   const locale = useLocale();
   const params = useParams();
   const router = useRouter();
@@ -91,7 +97,7 @@ export function OrdersTable({
     return (
       <div className="space-y-3">
         {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className="rounded-xl border border-border bg-card p-4 shadow-sm">
+          <div key={i} className="rounded-md border border-border bg-card p-4 shadow-sm">
             <div className="space-y-2">
               <div className="h-4 w-32 force-skeleton" />
               <div className="h-3 w-48 force-skeleton" />
@@ -119,7 +125,7 @@ export function OrdersTable({
         return (
           <Link
             href={`/stores/${storeId}/orders/${order.id}`}
-            className="font-mono text-xs font-medium text-primary hover:underline break-all"
+            className="-my-2.5 inline-flex min-h-11 items-center font-mono text-xs font-medium text-primary hover:underline break-all"
             onClick={(e: React.MouseEvent) => e.stopPropagation()}
             title={full}
           >
@@ -159,7 +165,11 @@ export function OrdersTable({
     },
     {
       header: t('table.total'),
-      cell: order => <span className="font-bold text-foreground">{formatPrice(order.total)}</span>,
+      cell: order => (
+        <span className="font-bold text-foreground">
+          {t('table.totalValue', { amount: formatPrice(order.total) })}
+        </span>
+      ),
     },
     {
       header: t('table.status'),
@@ -177,7 +187,7 @@ export function OrdersTable({
             // Uses the `orders.list` namespace's own `agentBadge` key
             // (added alongside `orders.detail.agent`) so this list-row
             // badge doesn't depend on the detail page's translations.
-            colorMap={{ agent: { className: 'bg-violet-50 text-violet-700' } }}
+            family="orderSource"
           />
         );
         if (transitions.length === 0) {
@@ -194,7 +204,7 @@ export function OrdersTable({
             {agentBadge}
             <select
               aria-label={t('actions.updateStatusLabel')}
-              className="rounded-lg border border-border px-2 py-1 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              className={`${FIELD_CLASSES} min-w-[8.5rem]`}
               disabled={isUpdating}
               defaultValue=""
               onChange={e => {
@@ -210,7 +220,7 @@ export function OrdersTable({
               </option>
               {transitions.map(s => (
                 <option key={s} value={s}>
-                  {t(`status.${s}`)}
+                  {orderActionKey(s) ? tAction(s) : tStatus(s)}
                 </option>
               ))}
             </select>
@@ -249,7 +259,7 @@ export function OrdersTable({
                   })}
                   checked={selectedOrders.has(order.id)}
                   onChange={e => onToggleSelected(order.id, e.target.checked)}
-                  className="h-5 w-5 rounded border-border text-primary focus:ring-primary"
+                  className="h-5 w-5 rounded-md border-border text-primary focus:ring-primary"
                 />
                 <Button
                   type="button"

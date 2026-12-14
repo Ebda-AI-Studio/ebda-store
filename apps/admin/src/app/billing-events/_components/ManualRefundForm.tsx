@@ -11,6 +11,7 @@ import {
 } from '@ebda/shared';
 import { apiPost } from '../../../lib/api';
 import { postMultipart } from '../../../components/instapay/api';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useT } from '../../../i18n/useT';
 
 export interface ManualRefundTarget {
@@ -48,6 +49,18 @@ export function ManualRefundForm({
   const [file, setFile] = useState<File | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
+  // Mounted only while the dialog is open: guard what was typed (not the pre-filled starting values).
+  useInlineFormGuard(true, {
+    kind,
+    reference,
+    refundDate,
+    refundTime,
+    recipientName,
+    amount,
+    note,
+    newPeriodEnd,
+    file: file?.name ?? null,
+  });
   const [saving, setSaving] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 

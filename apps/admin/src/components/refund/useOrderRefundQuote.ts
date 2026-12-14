@@ -30,6 +30,11 @@ export interface RefundQuote {
     bundleGroupId: string | null;
   }>;
   estimate: number | null;
+  /** per way of paying back: what goes outside the customer wallet and what goes to it. Absent: an older API. */
+  figures?: Record<
+    'original' | 'outside' | 'storeCredit',
+    { outside: number; wallet: number } | null
+  > | null;
   coversWholeOrder: boolean;
   canRefundToOriginal: boolean;
   /** REFUND-GATE-1: false = the plan lacks `returns`: money still refunds, but nothing is restocked (no restock choice). Absent (older API) = on. */

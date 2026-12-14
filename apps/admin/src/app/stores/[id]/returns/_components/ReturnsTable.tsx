@@ -4,12 +4,12 @@ import { Badge } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { OrderStatusBadge } from '../../../../../components/OrderStatusBadge';
-import { RETURN_COLORS } from './types';
 import type { ListMeta, ReturnRecord } from './types';
 
 import { formatDate } from '@/lib/format';
 
 import { formatPrice } from '@/lib/format';
+import { formatPhoneDisplay, normalizePhone } from '@ebda/shared/contact-enquiry';
 function formatCurrency(amount: number) {
   return formatPrice(amount);
 }
@@ -30,6 +30,12 @@ interface ReturnsTableProps {
  * Paginated list of return requests with inline action buttons keyed off the
  * return's current status. Row click opens the details drawer via `onSelect`.
  */
+/** "+201012345683" -> "+20 101 234 5683" (the site's phone format); anything that is not a recognisable number is shown as typed. */
+const displayPhone = (raw: string): string => {
+  const e164 = normalizePhone(raw);
+  return e164 ? formatPhoneDisplay(e164) : raw;
+};
+
 export function ReturnsTable({
   returns,
   meta,
@@ -42,10 +48,11 @@ export function ReturnsTable({
   onPageChange,
 }: ReturnsTableProps) {
   const t = useT('returns.list');
+  const tDetails = useT('returns.details');
   const tType = useT('returns.type');
 
   return (
-    <div className="rounded-xl border bg-card shadow-sm">
+    <div className="rounded-md border bg-card shadow-sm">
       {isLoading ? (
         <div className="p-8 text-center text-muted-foreground">{t('loading')}</div>
       ) : returns.length === 0 ? (
@@ -58,15 +65,11 @@ export function ReturnsTable({
               className="p-6 hover:bg-muted cursor-pointer"
               onClick={() => onSelect(ret)}
             >
-              <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-col items-start justify-between gap-4 sm:flex-row">
                 <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-2">
+                  <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
                     <span className="font-semibold text-foreground">#{ret.returnNumber}</span>
-                    <OrderStatusBadge
-                      status={ret.status}
-                      namespace="returns.status"
-                      colorMap={RETURN_COLORS}
-                    />
+                    <OrderStatusBadge status={ret.status} family="return" />
                     <Badge variant="outline">{tType(ret.type)}</Badge>
                   </div>
                   <p className="text-sm text-muted-foreground mb-2">
@@ -75,6 +78,14 @@ export function ReturnsTable({
                     {ret.customer
                       ? `${ret.customer.firstName} ${ret.customer.lastName}`.trim()
                       : '-'}
+                    {ret.customer?.phone ? (
+                      <>
+                        {' · '}
+                        <bdi dir="ltr" className="whitespace-nowrap">
+                          {displayPhone(ret.customer.phone)}
+                        </bdi>
+                      </>
+                    ) : null}
                   </p>
                   <p className="text-sm text-muted-foreground">
                     <span className="font-medium">{t('reasonLabel')}:</span> {ret.reason}
@@ -83,9 +94,17 @@ export function ReturnsTable({
                     <span>{formatDate(ret.createdAt)}</span>
                     <span>{t('itemCount', { count: ret.items.length })}</span>
                     <span className="font-medium text-foreground">
-                      {formatCurrency(ret.refundAmount)}
+                      {ret.refund ? formatCurrency(ret.refund.outside + ret.refund.wallet) : '-'}
                     </span>
                   </div>
+                  {ret.refund && ret.refund.wallet > 0 && ret.refund.outside > 0 && (
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {tDetails('refundSplit', {
+                        wallet: formatCurrency(ret.refund.wallet),
+                        outside: formatCurrency(ret.refund.outside),
+                      })}
+                    </p>
+                  )}
                 </div>
                 <div className="flex gap-2">
                   {ret.status === 'pending' && (

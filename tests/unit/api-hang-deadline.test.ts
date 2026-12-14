@@ -116,7 +116,13 @@ describe('getCached on Workers: write-back after the response', () => {
 
     const value = await getCached('public:store:demo', 60, async () => ({ id: 'demo' }));
     expect(value).toEqual({ id: 'demo' });
-    expect(pendingWrite).toHaveLength(1);
+    // two tasks: the shared READ (handed over so it survives a cancelled first request), then the write-back
+    expect(pendingWrite).toHaveLength(2);
+    const [read, writeBack] = pendingWrite;
+    const state = async (p: Promise<unknown>) =>
+      Promise.race([p.then(() => 'settled'), Promise.resolve().then(() => 'pending')]);
+    expect(await state(read)).toBe('settled'); // the read is done when the answer is there
+    expect(await state(writeBack)).toBe('pending'); // the write-back is still waiting on its stuck generation read
     expect(kv.has('public:store:demo')).toBe(false);
     unblock();
     await Promise.all(pendingWrite);

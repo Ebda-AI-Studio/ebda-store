@@ -13,6 +13,12 @@ export interface ResendVerificationData {
 }
 
 export const resendVerificationTemplate = {
+  /** Inbox preview line (hidden preheader): friendly, never the recipient's address. */
+  preheader: {
+    en: (storeName: string) => `Here's your new link to confirm your email at ${storeName}.`,
+    ar: (storeName: string) => `ده الرابط الجديد عشان تأكّد إيميلك في ${storeName}.`,
+  },
+
   subject: {
     en: (_d: ResendVerificationData, _storeName: string) => 'Verify Your Email Address - New Link',
     ar: (_d: ResendVerificationData, _storeName: string) => 'تأكيد بريدك الإلكتروني - رابط جديد',

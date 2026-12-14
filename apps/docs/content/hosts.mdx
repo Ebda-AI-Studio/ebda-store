@@ -18,7 +18,7 @@ order: 4
 
 ## Store hosts
 
-Every store is served at `<slug>.ebda.app`. A slug is lowercase letters, digits and hyphens, 3 to 40 characters when created in onboarding. Platform names such as `app`, `api`, `docs`, `help`, `status` and `www`, and brand-protected names, are reserved and can never be a store; asking for one answers `404 STORE_NOT_FOUND`.
+Every store is served at `<slug>.{{STORE_ZONE}}`, and that is its canonical address. A slug is lowercase letters, digits and hyphens, 3 to 40 characters when created in onboarding. Platform names such as `app`, `api`, `docs`, `help`, `status` and `www`, and brand-protected names, are reserved and can never be a store; asking for one answers `404 STORE_NOT_FOUND`.
 
 Pass the storefront host in `x-store-domain` when calling [public endpoints](/storefront-api/).
 
@@ -30,4 +30,4 @@ A merchant can attach their own domain (a plan feature). It follows a claim, not
 2. **Verified.** Once the DNS challenge passes (the provider reports the hostname verified), the domain becomes active and the store is served on it.
 3. **Released.** A claim still pending after 72 hours is released automatically so nobody can squat a name. A domain active on another store can never be claimed.
 
-Until a domain is active, keep addressing the store by its `<slug>.ebda.app` host.
+Customers point a custom domain at `cf.ebda.app` (a CNAME). Until a domain is active, keep addressing the store by its `<slug>.{{STORE_ZONE}}` host.

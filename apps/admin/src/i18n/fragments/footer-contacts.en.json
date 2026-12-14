@@ -1,0 +1,22 @@
+{
+  "builder": {
+    "settings": {
+      "chromeContactsTitle": "Contacts in the footer",
+      "chromeContactsHint": "Every number is printed once. The phone line always shows. The WhatsApp line shows unless it would repeat the phone number; then WhatsApp is the icon. Your choice below wins.",
+      "chromeContactEmail": "Email",
+      "chromeContactPhone": "Phone line",
+      "chromeContactWhatsapp": "WhatsApp line",
+      "chromeContactIcon": "{name} icon",
+      "chromeSocial_instagram": "Instagram",
+      "chromeSocial_facebook": "Facebook",
+      "chromeSocial_twitter": "X (Twitter)",
+      "chromeSocial_tiktok": "TikTok",
+      "chromeSocial_youtube": "YouTube",
+      "chromeSocial_snapchat": "Snapchat",
+      "chromeSocial_whatsapp": "WhatsApp",
+      "chromeSocial_linkedin": "LinkedIn",
+      "chromeSocial_pinterest": "Pinterest",
+      "chromeSocial_telegram": "Telegram"
+    }
+  }
+}
