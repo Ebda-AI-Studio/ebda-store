@@ -502,7 +502,7 @@ export function OrderSummary({
                   ? t('Free', translations['Free'])
                   : shipping > 0
                     ? formatPrice(shipping)
-                    : t('Select area', 'اختر المنطقة')}
+                    : t('Select area', 'اختار المنطقة')}
             </span>
           </div>
           {codFee > 0 && (
