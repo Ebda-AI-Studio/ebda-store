@@ -5,3 +5,5 @@ Ruling SERVICES-IA-1 - Marketing, Design and Events become SERVICE LINES of Ebda
 Product names (Ahmad 2026-11-09, all in `BRAND`): Ebda Quote Studio = ابدأ ستوديو للتسعير (not «كوت», which reads as "coat"), Ebda Invite = ابدأ إنفايت, Ebda Ads = ابدأ آدز; services Ebda Events = ابدأ إيفنتس, Ebda Marketing = ابدأ ماركتنج, Ebda Design = ابدأ ديزاين.
 
 > SUPERSEDED in part by COMING-SOON-CRM-ERP-ONLY-1 (2026-11-11): only CRM and ERP are public coming-soon products; Quote Studio, Invite and Ads are not public.
+
+Superseded in part by MKT-1130-SERVICES-1 (service lines removed from ebda.app, 2026-11-30) and MKT-1130-NAV-1.

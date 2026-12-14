@@ -4,17 +4,20 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import * as seo from '../../apps/marketing/src/lib/seo';
-import { SOCIAL_SAME_AS } from '../../packages/shared/src/brand';
+import { FOUNDER, ORGANIZATION_ID, SOCIAL_SAME_AS } from '../../packages/shared/src/brand';
+import { FACTS } from '../../packages/shared/src/foundation/facts';
 
 const PERSON = 'https://mypovonai.com/#person';
-const ORG = 'https://ebda.app/#organization';
+const ORG = 'https://ebdaaistudio.com/#organization';
 type Node = { '@id'?: string; founder?: { '@id': string; sameAs: readonly string[] } };
 const studioOrgs = (graph: { '@graph': Node[] }) => graph['@graph'].filter(n => n['@id'] === ORG);
 
 describe('Ebda AI Studio founder entity', () => {
   it('the studio Organization carries founder = the shared Person @id, with mypovonai.com sameAs', () => {
-    expect(seo.FOUNDER['@id']).toBe(PERSON);
-    expect(seo.FOUNDER.sameAs).toEqual(['https://mypovonai.com']);
+    expect(ORGANIZATION_ID).toBe(ORG);
+    expect(FACTS.company.organizationId).toBe(ORG);
+    expect(FOUNDER['@id']).toBe(PERSON);
+    expect(FOUNDER.sameAs).toEqual(['https://mypovonai.com']);
     for (const locale of ['ar', 'en'] as const) {
       const graphs = [seo.studioJsonLd(locale)];
       for (const g of graphs) {

@@ -319,7 +319,8 @@ describe.skipIf(!hasDb)('catalogue import', () => {
       const coffee = items.find(i => i.nameAr === 'قهوة')!;
       expect(coffee.flags).toEqual(expect.arrayContaining(['price_from', 'phone_removed']));
       // No PII or provider text anywhere in the staged rows.
-      expect(JSON.stringify(list.body)).not.toMatch(/0101|gemini/i);
+      // The whole fixture phone, not a 4-digit prefix: a random UUID in the body can contain "0101".
+      expect(JSON.stringify(list.body)).not.toMatch(/01012345678|0101 ?234 ?5678|gemini/i);
     });
 
     it('a blocking flag needs acknowledgement; bulk accept skips flagged items', async () => {
@@ -347,7 +348,7 @@ describe.skipIf(!hasDb)('catalogue import', () => {
         });
       expect(ok.status).toBe(200);
       expect(ok.body.data.status).toBe('accepted');
-      expect(ok.body.data.description ?? '').not.toMatch(/0101/);
+      expect(ok.body.data.description ?? '').not.toMatch(/0101 ?234/);
       expect(ok.body.data.editedFields).toEqual(
         expect.arrayContaining(['priceMinor', 'description'])
       );

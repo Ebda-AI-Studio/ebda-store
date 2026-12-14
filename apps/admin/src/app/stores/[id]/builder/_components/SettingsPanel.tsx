@@ -17,6 +17,7 @@
  */
 import { Button } from '@/components/ui/Button';
 import { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
 import { rovingKeyDown } from '../_lib/roving';
 import { useLocale } from 'next-intl';
 import {
@@ -79,6 +80,8 @@ interface Props {
     chrome: DraftChrome | undefined;
     liveVersion: number | null;
     onChange: (patch: DraftChrome) => void;
+    /** One footer contact switch (a theme flag) into the draft. */
+    onTheme?: (patch: Record<string, boolean>) => void;
   };
 }
 
@@ -290,6 +293,8 @@ export function SettingsPanel({
               chrome={chromeEdit.chrome}
               liveVersion={chromeEdit.liveVersion}
               onChange={chromeEdit.onChange}
+              theme={theme as Record<string, unknown> | undefined}
+              onTheme={chromeEdit.onTheme}
             />
           )}
         {!block &&
@@ -835,7 +840,7 @@ function ProductListPicker({
               onClick={() => onChange(value.filter(v => v !== id))}
               className="text-muted-foreground hover:text-foreground"
             >
-              ✕
+              <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
           </li>
         ))}

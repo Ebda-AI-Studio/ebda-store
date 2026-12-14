@@ -4,6 +4,7 @@ import { createContext, useContext, useState, useEffect, useLayoutEffect, ReactN
 import { BRAND } from '@ebda/shared';
 
 import { resolveDefaultLanguage } from '@ebda/shared';
+import { LANG_COOKIE, LEGACY_LANG_COOKIE } from '../lib/cookie-names';
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 type Language = 'en' | 'ar';
@@ -29,7 +30,8 @@ const LanguageContext = createContext<LanguageContextType | undefined>(undefined
 function getInitialLanguage(storeDefault?: Language): Language {
   if (typeof window === 'undefined') return storeDefault || resolveDefaultLanguage(undefined);
   if (storeDefault === 'en' || storeDefault === 'ar') return storeDefault;
-  const savedLang = localStorage.getItem('force-language') as Language;
+  const savedLang = (localStorage.getItem(LANG_COOKIE) ??
+    localStorage.getItem(LEGACY_LANG_COOKIE)) as Language;
   if (savedLang && ['en', 'ar'].includes(savedLang)) {
     return savedLang;
   }
@@ -78,8 +80,8 @@ export function LanguageProvider({ children, defaultLanguage }: LanguageProvider
       : language === 'ar'
         ? 'var(--font-arabic), var(--font-sans), sans-serif'
         : 'var(--font-sans), sans-serif';
-    localStorage.setItem('force-language', language);
-    writeCookie('force-language', language);
+    localStorage.setItem(LANG_COOKIE, language);
+    writeCookie(LANG_COOKIE, language);
   }, [language, direction]);
 
   const setLanguage = (lang: Language) => {
@@ -89,7 +91,7 @@ export function LanguageProvider({ children, defaultLanguage }: LanguageProvider
     // Without this the user keeps the AR/EN-rendered HTML they already
     // have until they navigate away.
     if (typeof window !== 'undefined') {
-      writeCookie('force-language', lang);
+      writeCookie(LANG_COOKIE, lang);
       // Language in the URL (LOCALE-PATHS-1): on a `/ar|/en` page the other language is another URL, so go there
       // instead of reloading the same one (the middleware would keep the URL's language and ignore the cookie).
       const target = swapLocalePrefix(window.location.pathname, lang);
@@ -351,6 +353,27 @@ export const translations = {
   'Clear filter': 'مسح الفلتر',
   'Add products': 'ضيف منتجات',
   'Add categories': 'ضيف أقسام',
+
+  // Owner-only starter slots + the one empty state per pack (brief B4). Egyptian copy as briefed.
+  'Only you can see this': 'إنت بس اللي شايف ده',
+  'Put your main banner photo here.': 'حط صورة البانر الرئيسي هنا.',
+  'Add photo': 'ضيف صورة',
+  'Your products will show here.': 'منتجاتك هتظهر هنا.',
+  'Add your first product': 'ضيف أول منتج',
+  'Your categories will show here.': 'أقسام متجرك هتظهر هنا.',
+  'Add a category': 'ضيف قسم',
+  'Customer reviews will show here after your first review.':
+    'آراء عملاءك هتظهر هنا بعد أول تقييم.',
+  'No products here yet.': 'لسه مفيش منتجات هنا.',
+  'Check back soon, new products are on the way.': 'ارجع قريب، بنضيف منتجات جديدة.',
+  'No products match these filters.': 'مفيش منتجات بالفلتر ده.',
+  'Clear filters': 'شيل الفلاتر',
+  'No categories yet.': 'لسه مفيش أقسام.',
+  'See all products': 'شوف كل المنتجات',
+  'No results for "{q}".': 'مفيش نتايج لـ "{q}".',
+  'Try another word or browse the categories.': 'جرّب كلمة تانية أو شوف الأقسام.',
+  'Nothing saved yet.': 'لسه محفظتش حاجة.',
+  'See products': 'شوف المنتجات',
   'Add a picture to this slide': 'ضيف صورة للشريحة دي',
   'Only you see this in the editor. Visitors do not see an empty section.':
     'إنت بس اللي بتشوف ده في المحرر. الزوار مش بيشوفوا قسم فاضي.',

@@ -23,6 +23,8 @@ import {
   getAccountState,
   resendIdentityVerification,
 } from '../lib/identity-client';
+import { cfWaitUntil } from '../cf/bindings';
+import { isDemoOwnerEmail } from './demo-owner-guard';
 import { sendMerchantDuplicateSignupNotice } from './platform-mailer';
 import { buildAcquisition, signupTrackingSchema } from './ebda-ads.service';
 import { signupAcceptanceRows } from './legal-notice.service';
@@ -52,6 +54,11 @@ export const merchantSignupSchema = z.object({
    */
   company_site: z.string().max(500).optional(),
   formToken: z.string().max(200).optional(),
+  /**
+   * Cloudflare Turnstile response token. Optional: the control is off until TURNSTILE_SECRET_KEY and the admin's
+   * NEXT_PUBLIC_TURNSTILE_SITE_KEY are set, and a missing token is only a refusal once it is on (lib/turnstile.ts).
+   */
+  turnstileToken: z.string().max(4096).optional(),
   /**
    * Ebda's own acquisition tracking (utm/fbclid/Meta ids + the consent the visitor gave).
    * Sent by the form only when the visitor allowed tracking; stored on `users.acquisition`.
@@ -210,8 +217,14 @@ export class MerchantSignupService {
   static async resendVerification(email: string): Promise<typeof GENERIC_SIGNUP_RESULT> {
     // The identity service owns verification codes (and their throttles); it answers nothing for an unknown or verified address.
     await bcrypt.compare('x', DUMMY_HASH); // uniform cost with the signup paths
-    await resendIdentityVerification(email).catch(err =>
-      logger.error({ err, email: maskEmail(email) }, 'merchant resend verification failed')
+    // Ruling B1-13 / NZ-DEMO-OWNER-1: the demo showroom's owner has no mailbox and is never handed over. The guard AND the
+    // hand-over both run in the background, so every address takes the same code path inside the request (no timing oracle).
+    cfWaitUntil(
+      isDemoOwnerEmail(email)
+        .then(demoOwner => (demoOwner ? undefined : resendIdentityVerification(email)))
+        .catch(err =>
+          logger.error({ err, email: maskEmail(email) }, 'merchant resend verification failed')
+        )
     );
     return GENERIC_SIGNUP_RESULT;
   }

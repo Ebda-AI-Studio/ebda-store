@@ -90,18 +90,22 @@ const PRESETS = [
 interface Props {
   value: PersonalisationForm;
   onChange: (next: PersonalisationForm) => void;
+  /** Inside a section card that already carries the frame and the title (the product form's disclosure). */
+  bare?: boolean;
 }
 
-export function PersonalisationCard({ value, onChange }: Props) {
+export function PersonalisationCard({ value, onChange, bare = false }: Props) {
   const t = useT('products.edit.personalisation');
   const isAr = useLocale() === 'ar';
   const set = (patch: Partial<PersonalisationForm>) => onChange({ ...value, ...patch });
 
   return (
-    <div className="rounded-md border bg-card p-6 shadow-sm">
+    <div className={bare ? undefined : 'rounded-md border bg-card p-6 shadow-sm'}>
       <div className="mb-4">
-        <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
-        <p className="text-xs text-muted-foreground">{t('hint')}</p>
+        {bare ? null : <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>}
+        <p className={bare ? 'text-sm text-muted-foreground' : 'text-xs text-muted-foreground'}>
+          {t('hint')}
+        </p>
       </div>
 
       <label className="flex items-center justify-between gap-4">

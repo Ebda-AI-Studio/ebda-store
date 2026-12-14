@@ -99,6 +99,38 @@ describe('patchStoreSettings', () => {
     expect(read(sql, ['settings']).settings).not.toHaveProperty('drop');
   });
 
+  it('merge: settings.contact keys merge inside the transaction; a concurrent writer of another contact key survives (#739)', async () => {
+    const { sql } = rig();
+    applyStoreSettings(sql, META as never, 's1', {
+      settings: { base: 1, contact: { addressUrl: 'old', whatsapp: 'w0' } },
+    });
+    for (let i = 0; i < 20; i++) {
+      await Promise.all([
+        Promise.resolve().then(() =>
+          patchStoreSettings(sql, META as never, 's1', {
+            json: { settings: { merge: { contact: { addressUrl: `u${i}`, addressLink: true } } } },
+          })
+        ),
+        Promise.resolve().then(() =>
+          patchStoreSettings(sql, META as never, 's1', {
+            json: { settings: { merge: { contact: { whatsapp: `w${i}` } } } },
+          })
+        ),
+      ]);
+      expect(read(sql, ['settings']).settings, `round ${i}`).toEqual({
+        base: 1,
+        contact: { addressUrl: `u${i}`, addressLink: true, whatsapp: `w${i}` },
+      });
+    }
+    patchStoreSettings(sql, META as never, 's1', {
+      json: { settings: { merge: { contact: { addressUrl: null } } } },
+    });
+    expect((read(sql, ['settings']).settings as { contact: object }).contact).toEqual({
+      addressLink: true,
+      whatsapp: 'w19',
+    });
+  });
+
   it('a refused part writes NOTHING (no partial bundle)', () => {
     const { sql } = rig();
     applyStoreSettings(sql, META as never, 's1', { settings: { keep: true }, heroTitle: 'old' });
@@ -123,5 +155,51 @@ describe('patchStoreSettings', () => {
     expect(() =>
       patchStoreSettings(sql, META as never, 'nope', { json: { settings: { set: { a: 1 } } } })
     ).toThrow(/store_profile row is missing/);
+  });
+});
+
+describe('patchStoreSettings precondition (compare-and-set, STORE-LIFECYCLE-1)', () => {
+  const req = (state: string) => ({ deletionRequest: { id: 'r1', state } });
+  it('writes only while the stored sub-fields still match; a stale caller writes nothing', () => {
+    const { sql } = rig();
+    applyStoreSettings(sql, META as never, 's1', { settings: { ...req('pending'), keep: 1 } });
+    // the executor claims: pending -> executing
+    patchStoreSettings(sql, META as never, 's1', {
+      json: {
+        settings: {
+          set: { deletionRequest: { id: 'r1', state: 'executing' } },
+          expect: { deletionRequest: { id: 'r1', state: 'pending' } },
+        },
+      },
+    });
+    // the cancel arrives second with the SAME precondition (pending): it must lose and leave `executing` untouched
+    expect(() =>
+      patchStoreSettings(sql, META as never, 's1', {
+        json: {
+          settings: {
+            set: { deletionRequest: { id: 'r1', state: 'cancelled' }, other: 2 },
+            expect: { deletionRequest: { id: 'r1', state: 'pending' } },
+          },
+        },
+      })
+    ).toThrow(expect.objectContaining({ code: 'PATCH_PRECONDITION_FAILED' }));
+    expect(read(sql, ['settings']).settings).toEqual({
+      deletionRequest: { id: 'r1', state: 'executing' },
+      keep: 1,
+    });
+  });
+  it('a different request id fails the precondition too', () => {
+    const { sql } = rig();
+    applyStoreSettings(sql, META as never, 's1', { settings: req('pending') });
+    expect(() =>
+      patchStoreSettings(sql, META as never, 's1', {
+        json: {
+          settings: {
+            set: { x: 1 },
+            expect: { deletionRequest: { id: 'other', state: 'pending' } },
+          },
+        },
+      })
+    ).toThrow();
   });
 });

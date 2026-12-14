@@ -17,6 +17,7 @@ import {
   violationId,
 } from '../../packages/shared/src/foundation/ratchet';
 import { REPO_ROOT, readConfig } from './capability-facts';
+import { staleIsFailure } from './ratchet';
 
 export type BaselineName = 'registry' | 'coverage' | 'superadmin' | 'bypass' | 'help';
 
@@ -43,7 +44,16 @@ export function judge(
   violations: Violation[]
 ): { failures: string[]; tolerated: number; stale: string[] } {
   const r = applyBaseline(violations, loadBaseline(name));
-  const { failures, warnings } = guardOutcome(r);
+  const outcome = guardOutcome(r);
+  const { warnings } = outcome;
+  // Ruling RATCHET-ADDONLY-1: a stale baseline id fails only under RATCHET_STRICT_STALE=1 (the nightly baseline-shrink job).
+  const failures = outcome.failures.filter(
+    f => staleIsFailure() || !f.startsWith('stale baseline id ')
+  );
+  if (!staleIsFailure() && r.stale.length)
+    console.warn(
+      `::notice::${name} baseline: ${r.stale.length} stale id(s), removed nightly by baseline-shrink: ${r.stale.join(', ')}`
+    );
   for (const w of warnings.slice(0, 10)) console.warn(w);
   if (warnings.length)
     console.warn(

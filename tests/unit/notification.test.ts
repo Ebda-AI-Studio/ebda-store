@@ -19,8 +19,8 @@ import {
 const sampleData: NotificationData = {
   customerName: 'Ahmad',
   orderNumber: 'ORD-001',
-  total: 25.5,
-  amount: 25.5,
+  total: { minor: 2550, currency: 'EGP' },
+  amount: { minor: 2550, currency: 'EGP' },
   trackingNumber: 'TRK-999',
   reason: 'Out of stock',
   storeId: 'store-1',
@@ -54,14 +54,40 @@ describe('renderSmsTemplate', () => {
     expect(result).toBe('Order #ORD-001');
   });
 
-  it('replaces {total} placeholder with 2 decimal places', () => {
-    const result = renderSmsTemplate('Total: {total}', sampleData);
-    expect(result).toBe('Total: 25.50');
+  // Stored piastres, printed pounds, always with the currency: 18000 is "180 EGP", never "18000.00".
+  const MONEY = [
+    { minor: 18_000, en: '180 EGP', ar: '180 ج.م' },
+    { minor: 18_050, en: '180.50 EGP', ar: '180.50 ج.م' },
+    { minor: 1_250_000, en: '12,500 EGP', ar: '12,500 ج.م' },
+  ];
+  const withAmounts = ALL_EVENTS.flatMap(event =>
+    (['en', 'ar'] as const).flatMap(lang => [
+      { event, lang, channel: 'sms', template: SMS_TEMPLATES[event][lang] },
+      { event, lang, channel: 'push', template: PUSH_TEMPLATES[event].body[lang] },
+    ])
+  ).filter(c => /\{(total|amount|cartTotal)\}/.test(c.template));
+
+  it('covers every template that prints an amount', () => {
+    expect([...new Set(withAmounts.map(c => c.event))]).toEqual([
+      'order_confirmed',
+      'payment_success',
+      'refund_processed',
+      'cart_abandoned_step1',
+    ]);
   });
 
-  it('replaces {amount} placeholder with 2 decimal places', () => {
-    const result = renderSmsTemplate('Amount: {amount}', sampleData);
-    expect(result).toBe('Amount: 25.50');
+  it.each(withAmounts)('$event $channel $lang: amounts in pounds with the currency, once', c => {
+    for (const m of MONEY) {
+      const value = { minor: m.minor, currency: 'EGP' };
+      const text = renderSmsTemplate(
+        c.template,
+        { ...sampleData, total: value, amount: value, cartTotal: value, cartItemCount: 2 },
+        c.lang
+      );
+      expect(text).toContain(m[c.lang]);
+      expect(text).not.toContain(String(m.minor));
+      expect(text.match(/EGP|ج\.م/g)).toHaveLength(1);
+    }
   });
 
   it('replaces {tracking} placeholder', () => {

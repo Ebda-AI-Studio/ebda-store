@@ -12,6 +12,7 @@ import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const root = path.resolve(__dirname, '../..');
 const NAMES = '(modern|elegant|classic|minimal|bold)';
@@ -123,11 +124,16 @@ describe('no retired Force skin name outside the tolerant reader', () => {
       expect(src).toContain(`'${n}'`);
   });
 
-  it('the false-positive table has no stale entry (each pattern still matches its file)', () => {
-    for (const [f, entries] of Object.entries(FALSE_POSITIVES)) {
-      const text = readFileSync(path.join(root, f), 'utf8');
-      for (const [p, reason] of entries)
-        expect(p.test(text) || text.split('\n').some(l => p.test(l)), `${f}: ${reason}`).toBe(true);
+  it.skipIf(!staleIsFailure())(
+    'the false-positive table has no stale entry (each pattern still matches its file)',
+    () => {
+      for (const [f, entries] of Object.entries(FALSE_POSITIVES)) {
+        const text = readFileSync(path.join(root, f), 'utf8');
+        for (const [p, reason] of entries)
+          expect(p.test(text) || text.split('\n').some(l => p.test(l)), `${f}: ${reason}`).toBe(
+            true
+          );
+      }
     }
-  });
+  );
 });

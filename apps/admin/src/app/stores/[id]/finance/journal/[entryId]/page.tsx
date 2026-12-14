@@ -1,13 +1,18 @@
 'use client';
 
+import { TEXTAREA_CLASSES } from '@/components/ui/tokens';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { PageState } from '@/components/PageState';
 import { AdminLayout } from '../../../../../../components/AdminLayout';
 import { useT } from '@/i18n/useT';
-import { apiGet } from '@/lib/api';
-import { minorToMajor } from '@/lib/format';
+import { apiGet, apiPost } from '@/lib/api';
+import { Button } from '@/components/ui/Button';
+import { useAuth } from '@/lib/auth';
+import { intlLocaleForUi, minorToMajor } from '@/lib/format';
+import { journalSourceKey, memoForLocale } from '@/lib/journal-memo';
+import { useLocale } from 'next-intl';
 import { withNumerals } from '@ebda/shared';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -54,10 +59,34 @@ export default function JournalDetailPage() {
   const storeId = params?.id as string;
   const entryId = params?.entryId as string;
   const t = useT('finance.journal');
+  const locale = useLocale();
 
   const [entry, setEntry] = useState<JournalEntry | null>(null);
   const [retryKey, setRetryKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const { user } = useAuth();
+  const canReverse = user?.role === 'super_admin' || user?.role === 'store_admin';
+  const [reversing, setReversing] = useState(false);
+  const [reason, setReason] = useState('');
+  const [reverseError, setReverseError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function reverse() {
+    setBusy(true);
+    setReverseError(null);
+    const { error: apiError } = await apiPost(
+      `/api/v1/stores/${storeId}/finance/journal/${entryId}/reverse`,
+      { reason }
+    ).catch(() => ({ error: { message: t('reverseFailed') } }));
+    setBusy(false);
+    if (apiError) {
+      setReverseError(apiError.message || t('reverseFailed'));
+      return;
+    }
+    setReversing(false);
+    setReason('');
+    setRetryKey(k => k + 1);
+  }
 
   useEffect(() => {
     if (!storeId || !entryId) return;
@@ -88,21 +117,20 @@ export default function JournalDetailPage() {
 
   const totalDr = entry.lines.reduce((s, l) => s + l.debit, 0);
   const totalCr = entry.lines.reduce((s, l) => s + l.credit, 0);
+  const sourceKey = journalSourceKey(entry.source);
+  const sourceLabel = sourceKey ? t(sourceKey) : entry.source.replace(/_/g, ' ');
 
   return (
     <AdminLayout
       parent={{ label: t('title'), href: backHref }}
       title={entry.entryNumber}
-      subtitle={`${new Date(entry.postedAt).toLocaleString(undefined, withNumerals())} · ${entry.source.replace(/_/g, ' ')}`}
+      subtitle={`${new Date(entry.postedAt).toLocaleString(intlLocaleForUi(), withNumerals())} · ${sourceLabel}`}
     >
-      <div className="max-w-3xl space-y-5">
+      <div className="page-reading space-y-5">
         {/* Entry header card */}
         <div className="rounded-md border border-border bg-card p-5 space-y-2">
-          {entry.memo && <p className="text-sm text-foreground">{entry.memo}</p>}
-          {entry.memoAr && (
-            <p className="text-sm text-muted-foreground" dir="rtl">
-              {entry.memoAr}
-            </p>
+          {memoForLocale(entry, locale, t) && (
+            <p className="text-sm text-foreground">{memoForLocale(entry, locale, t)}</p>
           )}
 
           {/* Reversal notices */}
@@ -129,6 +157,42 @@ export default function JournalDetailPage() {
             </p>
           )}
         </div>
+
+        {canReverse && entry.source === 'manual' && entry.status === 'posted' && (
+          <div className="rounded-lg border border-border bg-card p-5 space-y-3">
+            {!reversing ? (
+              <Button variant="secondary" onClick={() => setReversing(true)}>
+                {t('reverseButton')}
+              </Button>
+            ) : (
+              <>
+                <p className="text-sm text-muted-foreground">{t('reverseHelp')}</p>
+                <label className="block space-y-1">
+                  <span className="text-sm font-medium">{t('reverseReasonLabel')}</span>
+                  <textarea
+                    value={reason}
+                    onChange={e => setReason(e.target.value)}
+                    maxLength={500}
+                    rows={2}
+                    className={TEXTAREA_CLASSES}
+                  />
+                </label>
+                {reverseError && <p className="text-sm text-destructive-ink">{reverseError}</p>}
+                <div className="flex gap-2">
+                  <Button
+                    onClick={() => void reverse()}
+                    disabled={busy || reason.trim().length < 3}
+                  >
+                    {t('reverseConfirm')}
+                  </Button>
+                  <Button variant="secondary" onClick={() => setReversing(false)} disabled={busy}>
+                    {t('reverseCancel')}
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
 
         {/* Lines table — genuine accounting ledger (debit/credit columns are
             the point); kept as an isolated horizontal-scroll container per

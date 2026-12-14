@@ -42,6 +42,8 @@ vi.mock('@api/services/auth.service', () => ({
   GENERIC_RESEND_VERIFICATION_RESULT: { success: true, message: '' },
 }));
 vi.mock('@api/middleware/security', () => ({
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
+  adminReadLimiter: (_q: any, _s: any, n: any) => n(),
   authLimiter: (_req: any, _res: any, next: any) => next(),
   authIpFailureLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   authIpAllLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
@@ -52,6 +54,7 @@ vi.mock('@api/middleware/security', () => ({
   resetEmailLimiter: (_req: any, _res: any, next: any) => next(),
   authEmailAddressLimiter: (_req: any, _res: any, next: any) => next(),
   writeLimiter: (_req: any, _res: any, next: any) => next(),
+  adminReadLimiter: (_req: any, _res: any, next: any) => next(),
   // #1863: /verify-email got its own limiter instead of sharing authLimiter's
   // <ip>-unknown bucket with /reset-password.
   verifyEmailLimiter: (_req: any, _res: any, next: any) => next(),

@@ -8,6 +8,7 @@ import { redis } from '../../../services/redis.service';
 import { sweepStoresDb } from '../../jobs/store-db';
 import { storeMoney } from '../../repo-factory';
 import { withStore } from '@ebda/database';
+import { handleStuckCampaignSweep } from './campaign-stuck-sweep';
 
 /**
  * Stuck status-change fanout sweep — scheduled safety net (#619).
@@ -346,9 +347,13 @@ export const orderStatusFanoutStuckSweep: JobDef = inngest.createFunction(
     // Revisit at launch, when real orders exist (docs/RULINGS.md, docs/ENVIRONMENT.md).
     triggers: [{ cron: '7 * * * *' }],
   },
-  async ({ step, event }) =>
-    logSweepRun(
-      'order-status-fanout-stuck-sweep',
-      await handleOrderStatusFanoutStuckSweep(step, event)
-    )
+  async ({ step, event }) => {
+    const orders = await handleOrderStatusFanoutStuckSweep(step, event);
+    // Same tick: see campaign-stuck-sweep.ts. After the orders, so a campaign error never holds an order's messages back.
+    const campaigns = await handleStuckCampaignSweep(step, event);
+    return logSweepRun('order-status-fanout-stuck-sweep', {
+      ...orders,
+      campaignsStopped: campaigns.stopped,
+    });
+  }
 );

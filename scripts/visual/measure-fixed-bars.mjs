@@ -128,9 +128,9 @@ try {
       hasTouch: true,
     });
     await ctx.addCookies([
-      { name: 'force-language', value: LANG, domain: host, path: '/' },
+      { name: 'ebda-language', value: LANG, domain: host, path: '/' },
       {
-        name: 'force-cookie-consent',
+        name: 'ebda-cookie-consent',
         value: encodeURIComponent(JSON.stringify({ v: 1, marketing: false, analytics: false })),
         domain: host,
         path: '/',

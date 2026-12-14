@@ -25,7 +25,12 @@ interface AttentionFacts {
   products: number;
   deliveryZones: number;
   deliveryAreaRates: number;
-  subscription: { status: string | null; overLimitThisMonth: boolean } | null;
+  subscription: {
+    status: string | null;
+    overLimitThisMonth: boolean;
+    /** RECEIPT-KEEPS-SHOP-OPEN-1: a receipt we are still checking keeps the store open. */
+    receiptKeepsOpen?: boolean;
+  } | null;
   pendingBillingClaims: number;
   tax: { enabled: boolean; profileStatus: string | null };
   chatLinked: boolean;
@@ -123,7 +128,8 @@ export function computeAttention(f: AttentionFacts): AttentionItem[] {
     });
   }
 
-  if (f.subscription?.status === 'past_due') {
+  // Never "pay now" while the receipt they sent keeps the store open; `billing_claim_pending` below tells them.
+  if (f.subscription?.status === 'past_due' && !f.subscription.receiptKeepsOpen) {
     items.push({
       id: 'billing_past_due',
       severity: 'action',

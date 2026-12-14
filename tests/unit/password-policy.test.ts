@@ -122,7 +122,11 @@ describe('every consumer uses the shared policy (no private copy)', () => {
       src('apps/api/src/routes/admin.routes.ts').match(
         /password: z\.string\(\)\.max\(255\)\.superRefine\(addPasswordPolicyIssues\)\.optional\(\)/g
       )
-    ).toHaveLength(2);
+    ).toHaveLength(1);
+    // the admin invite body lives in its own module on main (parseAdminInvite)
+    expect(src('apps/api/src/lib/admin-invite-schema.ts')).toMatch(
+      /password: z\.string\(\)\.max\(255\)\.superRefine\(addPasswordPolicyIssues\)\.optional\(\)/
+    );
     expect(src('apps/api/src/routes/auth.routes.ts')).toMatch(
       /password: z\.string\(\)\.max\(200\)\.superRefine\(addPasswordPolicyIssues\)/
     );

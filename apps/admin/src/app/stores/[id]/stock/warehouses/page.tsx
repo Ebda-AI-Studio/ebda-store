@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { DataTable } from '@/components/mobile/DataTable';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPost, apiPut, apiDelete } from '@/lib/api';
 import { textFieldValue, numericFieldValue } from '@/lib/form-text';
@@ -72,6 +73,7 @@ export default function WarehousesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Warehouse | null>(null);
   const [form, setForm] = useState<WarehouseFormState>(EMPTY_FORM);
+  useInlineFormGuard(modalOpen, form, editTarget?.id ?? null);
   const [saving, setSaving] = useState(false);
 
   async function load() {

@@ -25,6 +25,7 @@ import {
   contrastRatio,
   deriveBrandRoles,
 } from '@ebda/shared';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const ROOT = join(__dirname, '../..');
 
@@ -163,10 +164,13 @@ describe('no Force orange anywhere that runs (Ruling D1016-ORANGE-1)', () => {
     expect(hits).toEqual([]);
   });
 
-  it('every allowlisted file still carries its orange (the list can only shrink)', () => {
-    for (const f of Object.keys(ALLOW))
-      expect(orangeHits(f, readFileSync(join(ROOT, f), 'utf8')).length, f).toBeGreaterThan(0);
-  });
+  it.skipIf(!staleIsFailure())(
+    'every allowlisted file still carries its orange (the list can only shrink)',
+    () => {
+      for (const f of Object.keys(ALLOW))
+        expect(orangeHits(f, readFileSync(join(ROOT, f), 'utf8')).length, f).toBeGreaterThan(0);
+    }
+  );
 
   it('the matcher catches the inherited shapes and leaves Ebda gold and status hues alone', () => {
     const hit = (s: string) => orangeHits('x', s).length > 0;

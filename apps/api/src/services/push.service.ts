@@ -9,6 +9,8 @@
 import { analyticsRead, analyticsWrite } from '../lib/analytics-backend';
 import webpush from 'web-push';
 import { currentStoreId, prisma, withStore, runInTenantContext } from '@ebda/database';
+import { pushBroadcastMessage, pushBroadcastTooLong } from '@ebda/shared';
+import { AppError } from '../middleware/error-handler';
 import logger from '../lib/logger';
 import { config } from '../config';
 import { assertStoreOperational } from '../lib/store-operational';
@@ -456,19 +458,22 @@ class PushService {
   ): Promise<PushSendResult> {
     // Ruling SUSPEND-OUT-1: a marketing push to a store's shoppers is refused (423) for a store that is not `active`.
     await assertStoreOperational(storeId);
+    // Over the push services' limit every device refuses it, so refuse it here, before anyone is sent anything.
+    if (pushBroadcastTooLong(input)) {
+      throw new AppError(
+        422,
+        'PUSH_TOO_LONG',
+        'This notification is too long for phones and browsers to accept. Shorten the text and send again.'
+      );
+    }
+    const message = pushBroadcastMessage(input);
     // The merchant broadcast is the ONE store-wide push: every storefront device that subscribed (the shopper's own consent).
     // It does NOT go through `sendToStore`, whose single-customer addressing (PUSH-AUDIENCE-1) is for transactional push.
     return this.deliver(
       storeId,
-      input.titleAr,
-      input.bodyAr,
-      {
-        url: input.url,
-        i18n: {
-          en: { title: input.titleEn, body: input.bodyEn },
-          ar: { title: input.titleAr, body: input.bodyAr },
-        },
-      },
+      message.title,
+      message.body,
+      message.data,
       {},
       { logEvent: 'push_broadcast', audience: 'storefront' }
     );

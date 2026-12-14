@@ -199,6 +199,11 @@ describe.skipIf(e.E2E_DB === '1')(
         token,
         body: { method: 'instapay' },
       });
+      await call('onboarding delivery', `/onboarding/stores/${storeId}/delivery`, {
+        method: 'PUT',
+        token,
+        body: { mode: 'free' },
+      });
       await call('onboarding go-live', `/onboarding/stores/${storeId}/go-live`, {
         method: 'POST',
         token,

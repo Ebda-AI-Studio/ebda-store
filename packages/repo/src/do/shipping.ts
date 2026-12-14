@@ -1,6 +1,7 @@
 // DO port of ShippingService.calculateShipping (apps/api/src/services/shipping.service.ts) over the StoreDO
 // SQLite tables `shipping_zones` and `shipping_area_rates`. Pure and synchronous: no clock, no I/O but `db`.
 // Money is integer piastres; booleans are 0/1. Every query is scoped by an explicit store_id.
+import { matchAreaPrice, reachesFreeOver } from '../../../shared/src/commerce/area-rate';
 import { MoneyError, type SyncSql } from './sync-sql';
 
 export interface ShippingQuote {
@@ -16,7 +17,9 @@ export interface ShippingQuote {
 
 export interface AreaRate {
   area: string;
+  areaAr?: string | null;
   governorate: string;
+  governorateAr?: string | null;
   deliveryFee: number;
   freeShippingThreshold: number | null;
   isActive: boolean;
@@ -72,51 +75,29 @@ export function zoneForAddress(
   return null;
 }
 
-/** Port of `resolveShippingFee`: exact area rate (governorate disambiguates when given), then zone, else nothing. */
+/** Port of `resolveShippingFee`: the shared `matchAreaPrice` decides which rate or zone, this only prices it. */
 export function resolveShippingFee(
   rates: readonly AreaRate[],
   zones: readonly ZoneRow[],
   input: { governorate: string; area: string; orderTotal: number }
 ): ResolvedShippingFee {
-  const { governorate, area, orderTotal } = input;
-  const matchedRate = rates
-    .filter(r => r.isActive)
-    .find(r => {
-      if (r.area.toLowerCase() !== area.toLowerCase()) return false;
-      if (governorate && governorate.trim() !== '') {
-        return r.governorate.toLowerCase() === governorate.toLowerCase();
-      }
-      return true;
-    });
-  if (matchedRate) {
-    const freeShipping =
-      matchedRate.freeShippingThreshold != null && orderTotal >= matchedRate.freeShippingThreshold;
+  const hit = matchAreaPrice(rates, zones, input, () => zoneForAddress(input, zones));
+  if (!hit)
     return {
-      shippingCost: freeShipping ? 0 : matchedRate.deliveryFee,
-      freeShipping,
-      matched: true,
-      source: 'area-rate',
+      shippingCost: 0,
+      freeShipping: false,
+      matched: false,
+      source: 'none',
       matchedZone: null,
     };
-  }
-  const zone = zoneForAddress({ area, governorate }, zones);
-  if (zone) {
-    const freeShipping =
-      zone.freeShippingThreshold != null && orderTotal >= zone.freeShippingThreshold;
-    return {
-      shippingCost: freeShipping ? 0 : zone.deliveryFee,
-      freeShipping,
-      matched: true,
-      source: 'zone',
-      matchedZone: zone,
-    };
-  }
+  const price = 'rate' in hit ? hit.rate : hit.zone;
+  const freeShipping = reachesFreeOver(price.freeShippingThreshold, input.orderTotal);
   return {
-    shippingCost: 0,
-    freeShipping: false,
-    matched: false,
-    source: 'none',
-    matchedZone: null,
+    shippingCost: freeShipping ? 0 : price.deliveryFee,
+    freeShipping,
+    matched: true,
+    source: 'rate' in hit ? 'area-rate' : 'zone',
+    matchedZone: 'zone' in hit ? hit.zone : null,
   };
 }
 
@@ -167,24 +148,27 @@ export function loadShippingConfig(
       estimatedDaysMin: nint(r.estimated_days_min, 'zone estimated_days_min'),
       estimatedDaysMax: nint(r.estimated_days_max, 'zone estimated_days_max'),
     }));
+  // The switched-off rates too: an area the owner closed must not take another area's price.
   const areaRates = db
     .all(
-      `SELECT area, governorate, delivery_fee, free_shipping_threshold
-         FROM shipping_area_rates WHERE store_id = ? AND is_active = 1 ORDER BY position ASC, id ASC`,
+      `SELECT area, area_ar, governorate, governorate_ar, delivery_fee, free_shipping_threshold, is_active
+         FROM shipping_area_rates WHERE store_id = ? ORDER BY position ASC, id ASC`,
       [storeId]
     )
     .map(r => ({
       area: str(r.area, 'rate area'),
+      areaAr: r.area_ar == null ? null : str(r.area_ar, 'rate area_ar'),
       governorate: str(r.governorate, 'rate governorate'),
+      governorateAr: r.governorate_ar == null ? null : str(r.governorate_ar, 'rate governorate_ar'),
       deliveryFee: nint(r.delivery_fee, 'rate delivery_fee') ?? 0,
       freeShippingThreshold: nint(r.free_shipping_threshold, 'rate free_shipping_threshold'),
-      isActive: true,
+      isActive: r.is_active === 1,
     }));
   return { zones, areaRates };
 }
 
 /**
- * `ShippingService.calculateShipping`: area rate, else zone (whole folded names), else the FIRST zone when the
+ * `ShippingService.calculateShipping`: an area rate or zone (`matchAreaPrice`), else the FIRST zone when the
  * store has no area rates at all (legacy), else nothing matched. `orderTotal` is the goods total in piastres.
  */
 export function calculateShipping(
@@ -206,7 +190,7 @@ export function calculateShipping(
     throw bad('orderTotal must be a non-negative integer number of piastres');
 
   const { zones, areaRates } = loadShippingConfig(db, storeId);
-  const storeHasAreaRates = areaRates.length > 0;
+  const storeHasAreaRates = areaRates.some(r => r.isActive);
   const resolved = resolveShippingFee(areaRates, zones, {
     governorate: governorate ?? '',
     area,
@@ -240,9 +224,9 @@ export function calculateShipping(
     };
   }
 
-  if (areaRates.length === 0 && zones.length > 0) {
+  if (!storeHasAreaRates && zones.length > 0) {
     const z = zones[0] as ZoneRow;
-    const freeShipping = z.freeShippingThreshold != null && orderTotal >= z.freeShippingThreshold;
+    const freeShipping = reachesFreeOver(z.freeShippingThreshold, orderTotal);
     return {
       matched: true,
       storeHasAreaRates: false,

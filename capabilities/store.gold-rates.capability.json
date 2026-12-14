@@ -10,6 +10,7 @@
   "api": [
     "GET/PUT /stores/:storeId/gold-rates",
     "PUT /stores/:storeId/gold-rates/settings",
+    "POST /stores/:storeId/gold-rates/enable-automatic",
     "PUT /stores/:storeId/gold-rates/payment-policy",
     "POST /stores/:storeId/gold-rates/bulk/pricing-mode",
     "PUT /stores/:storeId/gold-rates/products/:productId/pricing",

@@ -1,0 +1,4 @@
+{
+  "_doc": "Ordered deploys (Ruling DEPLOY-ORDER-1). Key = a dependent app; each entry names an app whose deploy for the SAME push must be live first. `probe` is that app's public /health, which reports the commit it serves. The predecessor's path list is NOT repeated here: scripts/ci/deploy-order.mjs reads it from .github/workflows/cf-<after>-deploy.yml (the one definition), so it cannot drift. To add a pair, add an entry and an `order` job in the dependent's workflow (tests/unit/deploy-order.test.ts enforces both).",
+  "api": [{ "after": "accounts", "probe": "https://accounts.ebda.app/health" }]
+}

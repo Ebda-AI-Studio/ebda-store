@@ -1,12 +1,14 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import { useToast } from '@ebda/ui';
 import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { SearchInput } from '../../../../components/SearchInput';
-import { apiGet, apiPut, apiPost, apiPatch } from '../../../../lib/api';
+import { apiGet, apiPut, apiPost, apiPatch, fieldErrorsFrom } from '../../../../lib/api';
+import { FieldError } from '../../../../components/FieldError';
 import { AffiliateStatsCards } from './_components/AffiliateStatsCards';
 import { AffiliatesTable } from './_components/AffiliatesTable';
 import { AffiliateCommissionForm } from './_components/AffiliateCommissionForm';
@@ -51,6 +53,7 @@ export default function AffiliatesPage() {
   const storeId = params?.id as string;
   const { success: toastSuccess, error: showError } = useToast();
   const tPage = useT('affiliates.page');
+  const tCloseLabel = useT('common');
   const tTabs = useT('affiliates.tabs');
   const tToasts = useT('affiliates.toasts');
 
@@ -87,7 +90,24 @@ export default function AffiliatesPage() {
   const [inviteInstagram, setInviteInstagram] = useState('');
   const [inviteTiktok, setInviteTiktok] = useState('');
   const [inviteNotes, setInviteNotes] = useState('');
+  const [inviteFieldErrors, setInviteFieldErrors] = useState<Record<string, string>>({});
   const [inviting, setInviting] = useState(false);
+  useInlineFormGuard(showInviteModal, {
+    inviteName,
+    inviteEmail,
+    invitePhone,
+    inviteInstagram,
+    inviteTiktok,
+    inviteNotes,
+  });
+  useInlineFormGuard(
+    showPayoutModal,
+    { payoutAmount, payoutMethod, payoutNotes },
+    payoutAffiliate?.id ?? null
+  );
+  // The Configuration tab edits `config` in place (rate 10 -> 12): once loaded, any difference from the loaded
+  // values is unsaved and must survive a sidebar click / tab close only after a confirm.
+  const { markClean: markConfigClean } = useInlineFormGuard(!loading, config, storeId);
   const inviteNameRef = useRef<HTMLInputElement>(null);
 
   // ---- Data Fetching ----
@@ -144,6 +164,7 @@ export default function AffiliatesPage() {
     try {
       const { error } = await apiPut(`/api/v1/stores/${storeId}/affiliates/config`, config);
       if (!error) {
+        markConfigClean();
         toastSuccess(tToasts('configSaved.title'), tToasts('configSaved.message'));
       } else {
         showError(tToasts('error.title'), tToasts('configError.message'));
@@ -235,6 +256,7 @@ export default function AffiliatesPage() {
     setInviteInstagram('');
     setInviteTiktok('');
     setInviteNotes('');
+    setInviteFieldErrors({});
     setShowInviteModal(true);
     setTimeout(() => inviteNameRef.current?.focus(), 50);
   };
@@ -248,6 +270,7 @@ export default function AffiliatesPage() {
     if (!inviteName.trim() || !inviteEmail.trim()) return;
 
     setInviting(true);
+    setInviteFieldErrors({});
     try {
       const { error } = await apiPost(`/api/v1/stores/${storeId}/affiliates`, {
         name: inviteName.trim(),
@@ -264,6 +287,7 @@ export default function AffiliatesPage() {
         setRefreshKey(k => k + 1);
         fetchStats();
       } else {
+        setInviteFieldErrors(fieldErrorsFrom(error.details));
         showError(tToasts('error.title'), error.message || tToasts('inviteError.message'));
       }
     } catch {
@@ -396,6 +420,7 @@ export default function AffiliatesPage() {
               <button
                 type="button"
                 onClick={closeInviteModal}
+                aria-label={tCloseLabel('close')}
                 className="text-muted-foreground hover:text-foreground"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -425,6 +450,7 @@ export default function AffiliatesPage() {
                     placeholder={tPage('inviteNamePlaceholder')}
                     className={FIELD_CLASSES}
                   />
+                  <FieldError message={inviteFieldErrors.name} />
                 </div>
 
                 <div className="col-span-2 sm:col-span-1">
@@ -439,6 +465,7 @@ export default function AffiliatesPage() {
                     placeholder={tPage('inviteEmailPlaceholder')}
                     className={FIELD_CLASSES}
                   />
+                  <FieldError message={inviteFieldErrors.email} />
                 </div>
 
                 <div className="col-span-2 sm:col-span-1">
@@ -447,12 +474,15 @@ export default function AffiliatesPage() {
                   </label>
                   <input
                     type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
                     value={invitePhone}
                     onChange={e => setInvitePhone(e.target.value)}
                     maxLength={30}
                     placeholder={REGION.phone.placeholderIntl}
                     className={FIELD_CLASSES}
                   />
+                  <FieldError message={inviteFieldErrors.phone} />
                 </div>
 
                 <div className="col-span-2 sm:col-span-1">
@@ -467,6 +497,7 @@ export default function AffiliatesPage() {
                     placeholder="@username"
                     className={FIELD_CLASSES}
                   />
+                  <FieldError message={inviteFieldErrors.instagram} />
                 </div>
 
                 <div className="col-span-2 sm:col-span-1">
@@ -481,6 +512,7 @@ export default function AffiliatesPage() {
                     placeholder="@username"
                     className={FIELD_CLASSES}
                   />
+                  <FieldError message={inviteFieldErrors.tiktok} />
                 </div>
 
                 <div className="col-span-2">
@@ -495,6 +527,7 @@ export default function AffiliatesPage() {
                     placeholder={tPage('inviteNotesPlaceholder')}
                     className={`${TEXTAREA_CLASSES} resize-none`}
                   />
+                  <FieldError message={inviteFieldErrors.notes} />
                 </div>
               </div>
 

@@ -14,7 +14,7 @@ import {
   claimInstapayReference,
   withClaimReleases,
 } from '../../apps/api/src/lib/instapay-ref-claim';
-import { prisma } from '@ebda/database';
+import { prisma, runInStoreScope } from '@ebda/database';
 import {
   answerMoneyOp,
   decodeRpc,
@@ -70,10 +70,15 @@ function doRepo() {
     if (!r.ok) throw new AppError(r.status, r.code, r.message);
     return decodeRpc(r.json);
   });
+  // In production a DO store's `db.store` is doStoreDelegate (DO profile + D1 directory row). This harness has no D1, so the
+  // store row comes from the directory it does have (Postgres): the AI gate in the receipt read sees the same store as on PG.
+  const reads = new Proxy(c as Record<string, unknown>, {
+    get: (t, k) => (k === 'store' ? prisma.store : t[k as string]),
+  });
   return {
     storeId: STORE,
     backend: 'do' as const,
-    db: c as StoreReads,
+    db: reads as unknown as StoreReads,
     writer: c as StoreWrites,
     money,
   };
@@ -205,7 +210,7 @@ async function parity(act: (w: W) => Promise<unknown>) {
 /** upload -> AI read -> (returns the receipt id) */
 async function uploaded(w: W): Promise<string> {
   const v = await InstapayService.uploadReceipt(STORE, w.order, uniqueImage('receipt-sent'));
-  await InstapayReceiptService.runExtraction(STORE, v.id);
+  await runInStoreScope(STORE, () => InstapayReceiptService.runExtraction(STORE, v.id));
   return v.id;
 }
 const submit = (w: W, receiptId: string, reference?: string) =>

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Builds the two bundled assets of the assistant (the Worker cannot read the file system):
-//   apps/api/src/smart-layer/registry.generated.json     the capability registry as the engine's RegistryCap list (the engine's own `toRegistryView`)
+//   apps/api/src/cf/modules/assistant-registry.mjs      the capability registry as the engine's RegistryCap list (the engine's own `toRegistryView`);
+//                                                       an ES module the Worker uploads separately like the corpus, NOT part of worker.js (design note docs/design/api-bundle-registry-lazy-module.md)
 //   apps/api/src/cf/modules/help-corpus.mjs             apps/help/content/{ar,en}/**/*.mdx as heading-aware chunks + a content hash (skip-if-unchanged index);
 //                                                       an ES module the Worker uploads separately (wrangler `rules`), NOT part of worker.js (Ruling BUNDLE-BUDGET-12)
 // BUILD-TIME ASSETS (docs/plans/2026-11-24-help-corpus-build-time.md): both files are git-ignored outputs, never committed. They are generated before every use:
@@ -10,6 +11,7 @@ import { build } from 'esbuild';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isHiddenSource } from '../../help/scripts/hidden.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const FDN = join(ROOT, 'packages/shared/src/foundation');
@@ -19,7 +21,8 @@ async function load() {
   const entry = `
     export { toRegistryView } from ${JSON.stringify(join(FDN, 'smart-layer/registry-view.ts'))};
     export { helpDoc, chunkHelp, corpusHash } from ${JSON.stringify(join(FDN, 'smart-layer/help.ts'))};
-    export { capabilitySchema } from ${JSON.stringify(join(FDN, 'capability.ts'))};`;
+    export { capabilitySchema } from ${JSON.stringify(join(FDN, 'capability.ts'))};
+    export { BRAND, chatGuideStart } from ${JSON.stringify(join(ROOT, 'packages/shared/src/brand/index.ts'))};`;
   const r = await build({
     stdin: { contents: entry, resolveDir: ROOT, loader: 'ts' },
     bundle: true,
@@ -33,6 +36,8 @@ async function load() {
   );
 }
 
+const CONNECT_GUIDE = 'whatsapp/connect-your-own-number';
+
 const walk = dir =>
   readdirSync(dir)
     .sort()
@@ -44,25 +49,67 @@ const walk = dir =>
           : []
     );
 
-export async function buildAssets() {
-  const { toRegistryView, helpDoc, chunkHelp, corpusHash, capabilitySchema } = await load();
+/** `contentRoot` is the folder with the ar/ and en/ article folders; the default is the real help content (tests pass a fixture). */
+export async function buildAssets(contentRoot = join(ROOT, 'apps/help/content')) {
+  const {
+    toRegistryView,
+    helpDoc,
+    chunkHelp,
+    corpusHash,
+    capabilitySchema,
+    BRAND,
+    chatGuideStart,
+  } = await load();
   const dir = join(ROOT, 'capabilities');
   const entries = readdirSync(dir)
     .filter(f => f.endsWith('.capability.json'))
     .sort()
     .map(f => capabilitySchema.parse(JSON.parse(readFileSync(join(dir, f), 'utf8'))));
+
+  // chunkHelp cuts a paragraph over 800 characters at the character, in the middle of a word, and a list of steps is one paragraph: the coupon guide
+  // reached the model with half a step. A long paragraph is handed over line by line, so a cut falls between two steps.
+  const wholeLines = d => ({
+    ...d,
+    body: d.body
+      .split(/\n{2,}/)
+      .map(p => (p.length > 800 ? p.replace(/\n/g, '\n\n') : p))
+      .join('\n\n'),
+  });
+  // `hidden: true` articles are published nowhere: not in the corpus, and no capability points the assistant at them
+  // (the capability file keeps its helpArticle for the guard; only this generated registry drops the dead pointer).
+  const docs = [];
+  const hiddenSlugs = new Set();
+  for (const lang of ['ar', 'en']) {
+    const base = join(contentRoot, lang);
+    if (!existsSync(base)) continue;
+    for (const f of walk(base)) {
+      const raw = readFileSync(f, 'utf8');
+      const slug = relative(base, f).replace(/\.mdx$/, '');
+      if (isHiddenSource(raw)) {
+        hiddenSlugs.add(slug);
+        continue;
+      }
+      // `{{STORE_ZONE}}` in an article is the store zone host (the ONE setting, BRAND.hosts.storeZone)
+      const doc = helpDoc(slug, lang, raw.replaceAll('{{STORE_ZONE}}', BRAND.hosts.storeZone));
+      // The assistant must not send a merchant into steps they cannot do alone yet. The line the help site draws on top of the
+      // guide stands inside the "Steps" part here, because each heading is its own chunk.
+      const start = slug === CONNECT_GUIDE ? chatGuideStart(lang, doc.title) : null;
+      if (start)
+        doc.body = doc.body.replace(
+          /^## (Steps|الخطوات)$/m,
+          h => `${h}\n${start.text} ${start.href}`
+        );
+      docs.push(wholeLines(doc));
+    }
+  }
   // uiLabels are derived from the titles when the registry is read (registry.ts), so they are not stored twice.
   const registry = [...toRegistryView(entries).caps.values()].map(
-    ({ uiLabels: _derived, ...cap }) => cap
+    ({ uiLabels: _derived, ...cap }) => ({
+      ...cap,
+      ...(hiddenSlugs.has(cap.helpArticle) ? { helpArticle: null } : {}),
+    })
   );
 
-  const docs = [];
-  for (const lang of ['ar', 'en']) {
-    const base = join(ROOT, 'apps/help/content', lang);
-    if (!existsSync(base)) continue;
-    for (const f of walk(base))
-      docs.push(helpDoc(relative(base, f).replace(/\.mdx$/, ''), lang, readFileSync(f, 'utf8')));
-  }
   const corpus = {
     hash: await corpusHash(docs),
     docs: docs.map(d => ({
@@ -78,14 +125,14 @@ export async function buildAssets() {
   // One entry per line: a changed capability or guide is a one-line diff, never a rewrite of the whole file.
   const lines = (head, items) => `${head}\n${items.map(i => JSON.stringify(i)).join(',\n')}\n]`;
   return {
-    registry: lines('[', registry) + '\n',
+    registry: `export default ${lines('[', registry)};\n`,
     corpus: `export default {"hash":${JSON.stringify(corpus.hash)},"docs":${lines('[', corpus.docs)}};\n`,
   };
 }
 
 /** Where each generated file goes (both are git-ignored build outputs: docs/plans/2026-11-24-help-corpus-build-time.md). */
 export const targets = ({ registry, corpus }) => [
-  ['registry.generated.json', registry],
+  [join('..', 'cf', 'modules', 'assistant-registry.mjs'), registry],
   [join('..', 'cf', 'modules', 'help-corpus.mjs'), corpus],
 ];
 

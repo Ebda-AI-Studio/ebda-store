@@ -48,6 +48,7 @@ export function ReturnsTable({
   onPageChange,
 }: ReturnsTableProps) {
   const t = useT('returns.list');
+  const tDetails = useT('returns.details');
   const tType = useT('returns.type');
 
   return (
@@ -64,9 +65,9 @@ export function ReturnsTable({
               className="p-6 hover:bg-muted cursor-pointer"
               onClick={() => onSelect(ret)}
             >
-              <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-col items-start justify-between gap-4 sm:flex-row">
                 <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-2">
+                  <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
                     <span className="font-semibold text-foreground">#{ret.returnNumber}</span>
                     <OrderStatusBadge status={ret.status} family="return" />
                     <Badge variant="outline">{tType(ret.type)}</Badge>
@@ -93,9 +94,17 @@ export function ReturnsTable({
                     <span>{formatDate(ret.createdAt)}</span>
                     <span>{t('itemCount', { count: ret.items.length })}</span>
                     <span className="font-medium text-foreground">
-                      {formatCurrency(ret.refundAmount)}
+                      {ret.refund ? formatCurrency(ret.refund.outside + ret.refund.wallet) : '-'}
                     </span>
                   </div>
+                  {ret.refund && ret.refund.wallet > 0 && ret.refund.outside > 0 && (
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {tDetails('refundSplit', {
+                        wallet: formatCurrency(ret.refund.wallet),
+                        outside: formatCurrency(ret.refund.outside),
+                      })}
+                    </p>
+                  )}
                 </div>
                 <div className="flex gap-2">
                   {ret.status === 'pending' && (

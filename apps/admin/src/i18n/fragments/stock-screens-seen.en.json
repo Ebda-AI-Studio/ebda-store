@@ -1,0 +1,23 @@
+{
+  "products": {
+    "list": {
+      "massEdit": {
+        "stockChangedSome": "These were sold since you opened the list, so their stock was not changed: {names}. The list shows the current stock."
+      }
+    }
+  },
+  "stock": {
+    "adjustments": {
+      "new": {
+        "stockChanged": "The stock changed since you opened this page, so nothing was saved: {names}. The current numbers are shown next to each line. Check your quantities and save again.",
+        "liveNow": "Now {current}"
+      }
+    },
+    "scan": {
+      "counting": {
+        "stockChanged": "The stock of this item changed since you scanned it. It is now {current}. Count again and add the line.",
+        "stockChangedNoNumber": "The stock of this item changed since you scanned it. Scan it again and count again."
+      }
+    }
+  }
+}

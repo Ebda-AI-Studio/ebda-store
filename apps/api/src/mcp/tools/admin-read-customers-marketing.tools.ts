@@ -22,6 +22,7 @@ import {
   summarizeFunnel,
 } from '../../services/accounting/funnel-report.service';
 import { rfmKeyFor } from '../../lib/customer-key';
+import { couponValueText } from '../../smart-layer/money';
 import { maskEmail, maskPhone } from '../../lib/pii-mask';
 import { AppError } from '../../middleware/error-handler';
 
@@ -153,6 +154,7 @@ export function registerAdminCustomerMarketingReadTools(server: McpServer, store
           name: c.name,
           nameAr: c.nameAr ?? undefined,
           type: c.type,
+          value_text: couponValueText(c, store.currency),
           value: c.value,
           minOrderAmount: c.minOrderAmount,
           maxDiscount: c.maxDiscount,

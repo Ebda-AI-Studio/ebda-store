@@ -36,6 +36,8 @@ const m = vi.hoisted(() => ({
 vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
+// the read tools import the order lookup, which pulls the whole order service graph; this file never looks an order up
+vi.mock('@api/smart-layer/order-lookup', () => ({ resolveOrderRef: vi.fn() }));
 vi.mock('@api/lib/definer', () => ({ insertAuditLog: m.insertAuditLog }));
 vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn(async () => undefined) }));
 vi.mock('@api/services/feature.service', () => ({
@@ -101,6 +103,7 @@ const ctx = (role = 'store_admin'): TurnCtx => ({
   locale: 'ar',
   now: 1_800_000_000_000,
   conversationId: 'c1',
+  authTime: Math.floor(Date.now() / 1000), // TEN-4: a fresh sign-in (step-up tools refuse a stale or missing one)
   releaseId: 'r',
 });
 const tool = (n: string): ToolSpec => accountBillingTools().find(t => t.name === n)!;

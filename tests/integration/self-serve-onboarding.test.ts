@@ -27,6 +27,7 @@ import crypto from 'crypto';
 import { prisma } from '@ebda/database';
 import { RETIRED_TEMPLATES } from '@ebda/shared';
 import { planService } from '@api/services/plan.service';
+import { ShippingService } from '@api/services/shipping.service';
 import merchantSignupRoutes from '@api/routes/merchant-signup.routes';
 import authRoutes from '@api/routes/auth.routes';
 import onboardingRoutes from '@api/routes/onboarding.routes';
@@ -509,6 +510,13 @@ describe.skipIf(!hasDb)('self-serve merchant onboarding', () => {
       expect(refused.body.error.code).toBe('PAYMENT_METHOD_REQUIRED');
       await saveCard(jwt, storeId);
 
+      // DELIVERY-PRICE-BEFORE-OPEN-1. Through the service: this file's requests share one address and already use the whole
+      // write limit (30 a minute). The refusal and the route are in self-serve-onboarding-live.test.ts and on workerd.
+      expect(await ShippingService.setOneDeliveryPrice(storeId, 6050)).toEqual({
+        mode: 'one_price',
+        feeMinor: 6050,
+      });
+
       const live = await api()
         .post(`/api/v1/onboarding/stores/${storeId}/go-live`)
         .set(bearer(jwt));
@@ -549,6 +557,7 @@ describe.skipIf(!hasDb)('self-serve merchant onboarding', () => {
         .post(`/api/v1/onboarding/stores/${storeId}/go-live`)
         .set(bearer(jwt));
       expect(live.status).toBe(400);
+      expect(live.body.error.code).toBe('NO_PAYMENT_METHOD');
       expect((await prisma.store.findUniqueOrThrow({ where: { id: storeId } })).status).toBe(
         'inactive'
       );
@@ -603,11 +612,11 @@ describe.skipIf(!hasDb)('self-serve merchant onboarding', () => {
         'test_order',
         'share',
       ]);
-      // A new store always starts on a look (#111), and a look IS a brand palette (LOOKS-14), so
-      // "brand" is done from the start and nothing else is.
-      expect(done(g, 'brand')).toBe(true);
-      expect(g.doneCount).toBe(1);
-      // The rest of this flow proves the LEGACY brand signals (logo / colour), so take the look off.
+      // A new store always starts on a look (#111), but the step is "add your logo": a look alone does not
+      // tick it (Ahmad 2026-12-09), so nothing is done from the start.
+      expect(done(g, 'brand')).toBe(false);
+      expect(g.doneCount).toBe(0);
+      // The rest of this flow proves the logo signal on a store with no look, so take the look off.
       await prisma.store.update({ where: { id: storeId }, data: { look: null } });
       g = await guide();
       expect(done(g, 'brand')).toBe(false);
@@ -624,7 +633,7 @@ describe.skipIf(!hasDb)('self-serve merchant onboarding', () => {
       expect(done(g, 'add_product')).toBe(true);
       expect(g.items.find((i: { key: string }) => i.key === 'add_product').fromData).toBe(true);
 
-      // brand: logo or colour.
+      // brand: the logo.
       await prisma.store.update({
         where: { id: storeId },
         data: { logo: 'https://cdn.test/logo.png' },

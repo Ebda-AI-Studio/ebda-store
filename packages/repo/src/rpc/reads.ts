@@ -67,7 +67,11 @@ export function rethrow(r: Extract<DoQueryResult, { ok: false }>): never {
       clientVersion: Prisma.prismaVersion.client,
       meta: r.json ? decodeRpc<Record<string, unknown>>(r.json) : undefined,
     });
-  throw new Error(r.message);
+  const err = new Error(r.message);
+  // A closed store (Ruling NZ-D15) refuses every write with 410 STORE_CLOSED. The code must survive the rethrow: a sweep over
+  // "every store, deleted ones included" tells that expected refusal apart from a real failure by it (lib/jobs/store-gone.ts).
+  if (r.code === 'STORE_CLOSED') Object.assign(err, { code: 'STORE_CLOSED', statusCode: 410 });
+  throw err;
 }
 
 export { decodeRpc };

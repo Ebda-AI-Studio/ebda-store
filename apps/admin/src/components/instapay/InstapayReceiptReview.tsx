@@ -38,7 +38,15 @@ export function InstapayReceiptReview({
   const t = useT('instapayReceipt.review');
   const tFlags = useT('instapayReceipt.flags');
   const locale = useLocale() === 'ar' ? 'ar' : 'en';
-  const image = useBlobUrl(imageEndpoint);
+  // The picture is deleted on purpose (on approval, or by retention): then nothing is asked for and the reason is said.
+  const image = useBlobUrl(receipt.imageDeletedAt ? null : imageEndpoint);
+  const imageDeleted = !!receipt.imageDeletedAt || image.gone;
+  const deletedText =
+    receipt.status !== 'approved'
+      ? 'imageDeleted'
+      : receipt.kind === 'order'
+        ? 'imageDeletedApproved'
+        : 'imageDeletedApprovedPlan';
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
   const [noteError, setNoteError] = useState('');
@@ -152,13 +160,28 @@ export function InstapayReceiptReview({
         </p>
       )}
 
-      <div className="grid gap-4 md:grid-cols-[minmax(0,14rem)_1fr]">
+      <div className={`grid gap-4 ${imageDeleted ? '' : 'md:grid-cols-[minmax(0,14rem)_1fr]'}`}>
         <div>
           {image.loading && <p className="text-xs text-muted-foreground">{t('imageLoading')}</p>}
-          {image.failed && (
-            <p role="alert" className="text-xs text-destructive-ink">
-              {t('imageFailed')}
+          {imageDeleted && (
+            <p className="text-sm text-muted-foreground" data-testid="instapay-image-deleted">
+              {t(deletedText)}
             </p>
+          )}
+          {image.failed && (
+            <div className="space-y-2">
+              <p role="alert" className="text-sm text-destructive-ink">
+                {t('imageFailed')}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="max-md:min-h-11"
+                onClick={image.retry}
+              >
+                {t('imageRetry')}
+              </Button>
+            </div>
           )}
           {image.url && (
             <a href={image.url} target="_blank" rel="noreferrer noopener" title={t('openImage')}>

@@ -1,3 +1,4 @@
+import { TRUE_FACTS_RULE } from './true-facts';
 import { randomUUID } from 'node:crypto';
 import { GeminiFailoverClient } from './gemini-keys';
 import { currentStoreId } from '@ebda/database';
@@ -290,7 +291,7 @@ export async function draftOwnerResponse(
   ).store.findUnique({ where: { id: storeId }, select: { name: true, nameAr: true } });
   if (!store) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
 
-  const prompt = `You are helping an Egypt merchant draft a professional, warm response to a customer's product review. Match the tone (positive review → thank them genuinely; negative → empathize + offer to make it right). Keep responses concise (1-3 sentences).
+  const prompt = `You are helping an Egypt merchant draft a professional, warm response to a customer's product review. Match the tone (positive review → thank them genuinely; negative → empathize and invite them to contact the store; promise no refund, replacement, discount, return or delivery). Keep responses concise (1-3 sentences). ${TRUE_FACTS_RULE}
 
 Write BOTH versions in JSON: { "en": "...", "ar": "..." }
 - en: English

@@ -31,7 +31,10 @@ export interface TargetingResult {
   matchingQty: number;
 }
 
-function itemInScope(item: CartItemForTargeting, t: Targeting): boolean {
+export function inScope(
+  item: Pick<CartItemForTargeting, 'productId' | 'categoryIds'>,
+  t: Pick<Targeting, 'scopeProductIds' | 'scopeCategoryIds'>
+): boolean {
   // Union semantics: an item is in scope if it matches the product scope OR the
   // category scope ("these specific products, plus everything in these
   // categories"). Only ever called when at least one facet is set (see the
@@ -50,7 +53,7 @@ export function matchesTargeting(t: Targeting, ctx: TargetingCtx): TargetingResu
   if (t.firstOrderOnly && !ctx.isFirstOrder) return miss;
 
   const scoped = t.scopeProductIds.length > 0 || t.scopeCategoryIds.length > 0;
-  const matching = scoped ? ctx.cartItems.filter(i => itemInScope(i, t)) : ctx.cartItems;
+  const matching = scoped ? ctx.cartItems.filter(i => inScope(i, t)) : ctx.cartItems;
 
   const matchingSubtotal = matching.reduce((s, i) => s + i.lineTotal, 0);
   const matchingQty = matching.reduce((s, i) => s + i.quantity, 0);

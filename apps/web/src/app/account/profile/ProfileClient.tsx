@@ -7,19 +7,23 @@ import { api } from '@/lib/api';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { useStoreUrl } from '../../../contexts/StoreContext';
+import ConfirmPassword from '../../../components/ConfirmPassword';
+import { newPasswordProblem, saveErrorText } from '../save-error';
 
-import { REGION, isPasswordPolicyMet, passwordUnmetSentence } from '@ebda/shared';
+import { REGION, isPasswordPolicyMet } from '@ebda/shared';
 import { PasswordChecklist } from '../../../components/PasswordChecklist';
 import { authRefusalText } from '../../../lib/auth-refusal';
 export default function ProfileClient() {
   const router = useRouter();
   const { user, isAuthenticated, isLoading: authLoading, refreshUser } = useAuth();
   const { t } = useLanguage();
-  const { success, error: toastError } = useToast();
+  const { success, error: toastError, toasts, removeToast } = useToast();
   const storeUrl = useStoreUrl();
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  // The API wants the password before a stored phone number changes.
+  const [confirming, setConfirming] = useState(false);
   const [profile, setProfile] = useState({
     firstName: '',
     lastName: '',
@@ -52,9 +56,16 @@ export default function ProfileClient() {
     }
   }, [user, isAuthenticated, authLoading, router]);
 
-  async function handleSaveProfile(e: React.FormEvent) {
-    e.preventDefault();
+  /** The password question ended without a save: the field shows the stored number again. */
+  const restorePhone = () => setProfile(p => ({ ...p, phone: user?.phone || '' }));
+
+  /** Without an event: the repeat after the password was confirmed. */
+  async function handleSaveProfile(e?: React.FormEvent) {
+    e?.preventDefault();
+    setConfirming(false);
     setIsSaving(true);
+    // An older "saved" message must not read as the answer to this save.
+    toasts.forEach(x => x.type === 'success' && removeToast(x.id));
 
     try {
       const result = await api.put('/auth/me', {
@@ -69,13 +80,14 @@ export default function ProfileClient() {
           t('Profile updated', 'الملف الشخصي اتحدّث'),
           t('Your profile has been saved successfully.', 'ملفك الشخصي اتحفظ.')
         );
+      } else if (result.error?.code === 'STEP_UP_REQUIRED') {
+        setConfirming(true);
       } else {
-        toastError(
-          t('Update failed', 'معرفناش نحدّث'),
-          result.error?.message || t('Failed to update profile', 'معرفناش نحدّث الملف الشخصي')
-        );
+        if (!e) restorePhone();
+        toastError(t('Update failed', 'معرفناش نحدّث'), saveErrorText(result.error?.code, t));
       }
     } catch {
+      if (!e) restorePhone();
       toastError(
         t('Update failed', 'معرفناش نحدّث'),
         t('An unexpected error occurred.', 'حصل خطأ مش متوقع.')
@@ -89,15 +101,9 @@ export default function ProfileClient() {
     e.preventDefault();
     setPasswordError('');
 
-    if (passwords.newPassword !== passwords.confirmPassword) {
-      setPasswordError(t('Passwords do not match', 'كلمة المرور وتأكيدها مش زي بعض'));
-      return;
-    }
-
-    const unmetEn = passwordUnmetSentence(passwords.newPassword, 'en');
-    const unmetAr = passwordUnmetSentence(passwords.newPassword, 'ar');
-    if (unmetEn && unmetAr) {
-      setPasswordError(t(unmetEn, unmetAr));
+    const problem = newPasswordProblem(passwords.newPassword, passwords.confirmPassword, t);
+    if (problem) {
+      setPasswordError(problem);
       return;
     }
 
@@ -116,11 +122,7 @@ export default function ProfileClient() {
         );
         setPasswords({ currentPassword: '', newPassword: '', confirmPassword: '' });
       } else {
-        setPasswordError(
-          authRefusalText(result.error, t) ||
-            result.error?.message ||
-            t('Failed to change password', 'معرفناش نغيّر كلمة المرور')
-        );
+        setPasswordError(authRefusalText(result.error, t) || saveErrorText(result.error?.code, t));
       }
     } catch {
       setPasswordError(t('An unexpected error occurred.', 'حصل خطأ مش متوقع.'));
@@ -183,6 +185,8 @@ export default function ProfileClient() {
             <Input
               label={t('Phone', 'رقم الموبايل')}
               type="tel"
+              inputMode="tel"
+              autoComplete="tel"
               value={profile.phone}
               onChange={e => setProfile({ ...profile, phone: e.target.value })}
               placeholder={REGION.phone.placeholderIntl}
@@ -192,6 +196,18 @@ export default function ProfileClient() {
               {t('Save Changes', 'حفظ التغييرات')}
             </Button>
           </form>
+          {confirming && (
+            <div className="mt-4">
+              <ConfirmPassword
+                onConfirmed={() => void handleSaveProfile()}
+                onCancel={() => {
+                  setConfirming(false);
+                  restorePhone();
+                }}
+                forPhone
+              />
+            </div>
+          )}
         </div>
 
         {/* Change Password */}

@@ -29,6 +29,7 @@ interface AccountsTree {
 interface ImportResult {
   statementId: string;
   imported: number;
+  alreadyImported?: number;
   skipped: number;
   parseErrors: string[];
 }
@@ -112,7 +113,7 @@ export default function ImportStatementPage() {
       title={ti('title')}
       parent={{ label: t('title'), href: `/stores/${storeId}/finance/bank-reconciliation` }}
     >
-      <div className="mx-auto max-w-2xl space-y-6 p-4 md:p-6">
+      <div className="mx-auto page-reading space-y-6 p-4 md:p-6">
         {/* Form card */}
         <div className="rounded-md border border-border bg-card p-6 shadow-sm space-y-5">
           {/* GL Account select */}
@@ -195,6 +196,11 @@ export default function ImportStatementPage() {
               <p>
                 {t('imported')}: <strong>{result.imported}</strong>
               </p>
+              {(result.alreadyImported ?? 0) > 0 && (
+                <p>
+                  {ti('alreadyImportedLabel')}: <strong>{result.alreadyImported}</strong>
+                </p>
+              )}
               <p>
                 {ti('skippedLabel')}: <strong>{result.skipped}</strong>
               </p>

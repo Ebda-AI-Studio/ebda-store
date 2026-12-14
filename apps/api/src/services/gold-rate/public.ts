@@ -188,6 +188,7 @@ const GUEST_ORDER_FIELDS = [
   'total',
   'subtotal',
   'shipping',
+  'deliveryUnset',
   'discount',
   'codFee',
   'tax',

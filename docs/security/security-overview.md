@@ -7,10 +7,10 @@ Last verified: **2026-07-15**.
 
 ## Encryption
 
-| Question                   | Answer                                                                                                                                                                                                                                                       |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Data encrypted in transit? | Yes. TLS on every public endpoint (Cloudflare-fronted apps + API). HSTS is enforced at the API with `max-age=31536000; includeSubDomains; preload` (`apps/api/src/middleware/security.ts`).                                                                  |
-| Data encrypted at rest?    | Yes. Primary database is Neon Postgres (AES-256 at rest). Object storage is Cloudflare R2 (encrypted at rest by default). Database backups are additionally encrypted client-side **before** upload to off-site storage (`.github/workflows/db-backup.yml`). |
+| Question                   | Answer                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Data encrypted in transit? | Yes. TLS on every public endpoint (Cloudflare-fronted apps + API). HSTS is enforced at the API with `max-age=31536000; includeSubDomains; preload` (`apps/api/src/middleware/security.ts`). The storefront sends the same value on our own zones but only `max-age=31536000` on a merchant's own custom domain (Ruling HSTS-HOST-CLASS-1, `packages/shared/src/hosts/hsts.ts`). |
+| Data encrypted at rest?    | Yes. Primary database is Neon Postgres (AES-256 at rest). Object storage is Cloudflare R2 (encrypted at rest by default). Database backups are additionally encrypted client-side **before** upload to off-site storage (`.github/workflows/db-backup.yml`).                                                                                                                    |
 
 ## Vulnerability management
 

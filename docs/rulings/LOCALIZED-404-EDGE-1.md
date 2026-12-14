@@ -1,0 +1,11 @@
+# LOCALIZED-404-EDGE-1
+
+> Section: 2026-11-30 - found after #1179
+
+Ruling LOCALIZED-404-EDGE-1 (2026-11-30, carried over from #1215 and corrected to the code on 2026-12-08) - a `notFound()` thrown from a page is answered by the Worker with the localized not-found page (`apps/web/localized-404-edge.ts`, wrapped around the Next origin in `sentry-worker-entry.ts`, so the edge caches see the fixed 404). Evidence (2026-11-30): on a merchant custom domain `/en/does-not-exist-xyz` was a localized 404 but `/en/products/nope-xyz` was status 404 with `<html id="__next_error__">`, no `lang`, no `dir`, an empty body. Reproduced on a local Next 16 dev server (mock API): every page-thrown `notFound()` gives the shell, an unknown URL gives the page (Next renders `/_not-found` as a page, no throw). A plain Next 16.2 and 16.4 app (no layout, no middleware, React 18 and 19) does the same, and a segment `not-found.tsx` changes nothing, so it is the framework's error recovery, not a missing file.
+
+Fix: on a GET/HEAD HTML 404 whose body STARTS with that shell, the Worker renders an unknown URL under the same language prefix (`/en/ebda-not-found-marker`, no query) on the same host and returns it with status 404: the existing root `not-found.tsx`, the store theme, the right `<html lang dir>`, no new markup. The request headers go along, cookies included, without the conditional, range and length ones (`if-none-match`, `if-modified-since`, `range`, `content-length`). Only the first bytes of a 404 are read to recognise the shell; the rest is streamed, never buffered. The answer is `cache-control: private, no-store` without `etag`, `last-modified` and `content-length`, so a product created later does not stay a 404. Anything else passes through with its content unchanged.
+
+The wholesale buyer's product page (it lived in the product segment's 404 and ran after hydration) keeps working: the root not-found wraps the store 404 in `WholesaleProductFallback`, which reads the slug from the URL when there is no route param.
+
+Cost if wrong: one extra render per shell 404; if the marker render fails, is not an HTML 404 or is the shell itself, the original shell is returned, as before. Tests: `tests/unit/localized-404-edge.test.ts`, `WholesaleProductFallback.test.tsx`.

@@ -121,3 +121,61 @@ describe('public checkout order schema (KW contract regression)', () => {
     });
   });
 });
+
+// PR 849 review (C1): the phone rule NORMALISES before it validates, so a buyer who types a real number the way people do
+// is never refused at the order-placement hot path, and a hopeless value is a FIELD-level error, never a generic one.
+describe('public checkout phone (normalise, then validate)', () => {
+  const body = (phone: unknown) => ({
+    shippingAddress: { ...kwAddress, country: 'EG', phone },
+    paymentMethod: 'cod',
+  });
+  const MESSY: Array<[string, string]> = [
+    ['0100 123 4567', '01001234567'],
+    ['+20 100 123 4567', '+201001234567'],
+    ['0020 100 123 4567', '+201001234567'],
+    ['٠١٠٠١٢٣٤٥٦٧', '01001234567'],
+    ['(010) 0123-4567', '01001234567'],
+    ['0100 123 4567 ext 2', '01001234567'],
+    ['01001234567 داخلي ٢', '01001234567'],
+    ['+1 (415) 555-2671', '+14155552671'],
+    ['(+20) 100 123 4567', '+201001234567'],
+    ['+20 (0) 100 123 4567', '+201001234567'],
+    ['0044 20 7946 0958', '+442079460958'],
+  ];
+  for (const [typed, stored] of MESSY) {
+    it(`accepts ${JSON.stringify(typed)} and carries ${stored} on`, () => {
+      const r = createOrderSchema.safeParse(body(typed));
+      expect(r.success).toBe(true);
+      if (r.success) expect(r.data.shippingAddress.phone).toBe(stored);
+    });
+  }
+
+  it('a blank phone never reaches the order as an empty string', () => {
+    for (const blank of ['', '   ']) {
+      const r = createOrderSchema.safeParse(body(blank));
+      expect(r.success).toBe(true);
+      if (r.success) expect(r.data.shippingAddress.phone).toBeUndefined();
+    }
+  });
+
+  it('a hopeless phone is a field-level error on shippingAddress.phone', () => {
+    for (const bad of ['12345', 'call me', 'a@b.com']) {
+      const r = createOrderSchema.safeParse(body(bad));
+      expect(r.success, bad).toBe(false);
+      if (!r.success) {
+        const fe = r.error.issues.filter(i => i.path.join('.') === 'shippingAddress.phone');
+        expect(fe.length, bad).toBe(1);
+        expect(fe[0]!.message).toBe('Invalid phone number');
+      }
+    }
+  });
+
+  it('the billing address is normalised the same way', () => {
+    const r = createOrderSchema.safeParse({
+      ...body('0100 123 4567'),
+      billingAddress: { ...kwAddress, country: 'EG', phone: '٠١١٠ ٠٠٠ ٠٠٠٠' },
+    });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.billingAddress?.phone).toBe('01100000000');
+  });
+});

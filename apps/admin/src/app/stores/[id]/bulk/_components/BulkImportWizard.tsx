@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Input, Label } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
@@ -13,6 +13,7 @@ import type {
   ImportResult,
 } from './types';
 import { BulkImportPreview } from './BulkImportPreview';
+import { countCsv } from './csvCounts';
 import { BulkImportResults } from './BulkImportResults';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
@@ -60,6 +61,7 @@ export function BulkImportWizard({
   const t = useT('bulk.import');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
   const [csvContent, setCsvContent] = useState('');
   const [xlsxBase64, setXlsxBase64] = useState('');
   const [selectedFileName, setSelectedFileName] = useState('');
@@ -69,6 +71,14 @@ export function BulkImportWizard({
   const [defaultInventory, setDefaultInventory] = useState(100);
   const [defaultStatus, setDefaultStatus] = useState<DefaultStatus>('active');
   const [trackInventory, setTrackInventory] = useState(false);
+
+  // The review sits under the form: after "Preview" it comes into view, or the button seems to do nothing.
+  const hasPreview = !!preview && !importResult;
+  useEffect(() => {
+    if (!hasPreview) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    previewRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  }, [hasPreview, preview]);
 
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -100,6 +110,13 @@ export function BulkImportWizard({
       };
       reader.readAsText(file);
     }
+  }
+
+  function csvSummary(content: string) {
+    const { products, variants } = countCsv(content);
+    return variants > 0
+      ? t('csvReadyWithSizes', { products, variants })
+      : t('csvReady', { count: products });
   }
 
   function handleClear() {
@@ -208,11 +225,7 @@ export function BulkImportWizard({
               {selectedFileName ? t('fileLoaded', { name: selectedFileName }) : t('uploadPrompt')}
             </p>
             {fileKind === 'csv' && csvContent && (
-              <p className="mt-1 text-xs text-success-ink">
-                {t('csvReady', {
-                  count: csvContent.split('\n').filter(l => l.trim()).length - 1,
-                })}
-              </p>
+              <p className="mt-1 text-xs text-success-ink">{csvSummary(csvContent)}</p>
             )}
             {fileKind === 'xlsx' && xlsxBase64 && (
               <p className="mt-1 text-xs text-success-ink">{t('xlsxReady')}</p>
@@ -353,12 +366,14 @@ export function BulkImportWizard({
       </div>
 
       {preview && !importResult && (
-        <BulkImportPreview
-          preview={preview}
-          isImporting={isImporting}
-          onConfirm={handleConfirmClick}
-          onBack={onClearPreview}
-        />
+        <div ref={previewRef} className="scroll-mt-4">
+          <BulkImportPreview
+            preview={preview}
+            isImporting={isImporting}
+            onConfirm={handleConfirmClick}
+            onBack={onClearPreview}
+          />
+        </div>
       )}
 
       {importResult && <BulkImportResults result={importResult} onViewProducts={onViewProducts} />}

@@ -37,7 +37,7 @@ import { authenticate, authorize, rejectImpersonated } from '../middleware/auth'
 import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
-import { auditLog } from '../middleware/security';
+import { auditLog, adminReadLimiter } from '../middleware/security';
 import { getAccountsBrief } from '../lib/identity-client';
 import { onAccessD1 } from '../services/platform/access-d1';
 import { StoreService } from '../services/store.service';
@@ -100,6 +100,7 @@ const mintSchema = z.object({
 router.get(
   '/:id/integrations/merchant-keys',
   ...chain,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id: storeId } = req.params;

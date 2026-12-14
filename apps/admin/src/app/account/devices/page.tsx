@@ -66,7 +66,7 @@ export default function DevicesPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')}>
-      <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+      <div className="mx-auto page-reading px-4 py-6 sm:px-6">
         <div className="mb-4">
           <EnableOrderAlertsButton onDone={() => void fetchDevices()} />
         </div>

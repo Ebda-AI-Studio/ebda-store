@@ -24,6 +24,9 @@ const itemSchema = z.object({
   productId: z.string().uuid(),
   variantId: z.string().uuid().optional(),
   newQty: z.number().int().min(0),
+  // The stock the merchant saw when they typed `newQty`: the draft is made only while the live stock still is this number
+  // (else 409 STOCK_CHANGED with the live numbers). May be below zero (backorder). Without it: today's behaviour.
+  seenQty: z.number().int().optional(),
 });
 
 const createSchema = z.object({

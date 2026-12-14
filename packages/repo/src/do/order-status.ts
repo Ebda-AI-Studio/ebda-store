@@ -1,5 +1,7 @@
 import { ORDER_STATUS_TRANSITIONS } from '../../../shared/src/order-status-transitions';
+import { issueCodReceiptTolerant } from './fiscal';
 import { addOrderEvent, addPaymentEvent } from './payments';
+import { queueMoneyAlert } from './refundable';
 import { MoneyError, type SyncSql } from './sync-sql';
 
 /**
@@ -57,7 +59,7 @@ export function changeOrderStatus(
       );
     // Paid on delivery (MONEYB-7): a COD parcel handed over IS the cash collected.
     const cod =
-      a.status === 'delivered' && o.payment_status === 'unpaid'
+      a.status === 'delivered' && (o.payment_status === 'unpaid' || o.payment_status === 'failed')
         ? db.all(
             "SELECT id FROM payments WHERE order_id = ? AND provider = 'cod' AND status = 'cod_pending' ORDER BY created_at, id LIMIT 1",
             [a.orderId]
@@ -87,6 +89,18 @@ export function changeOrderStatus(
         details: { reason: 'cod_collected_on_delivery', orderNumber: o.order_number },
         now,
       });
+      // COD-RECEIPT-NUMBER-AT-PAYMENT-1: delivered = cash collected, so the receipt's gapless serial is allocated now
+      // M13: tolerant. The delivery and the cash fact always commit; a receipt that cannot be issued (no store profile, total
+      // not matching its lines) is rolled back alone, stays the derived "paid COD + no sale document" state the hourly repair
+      // completes, and raises an alert after the commit. Never thrown.
+      const r = issueCodReceiptTolerant(db, a.storeId, a.orderId, o.order_number as string, now);
+      if (r.status === 'pending')
+        queueMoneyAlert({
+          kind: 'cod_receipt_pending',
+          orderId: a.orderId,
+          body: `Order ${o.order_number as string}: delivery recorded the cash of a cash-on-delivery order but its receipt number was not issued (${r.error ?? 'unknown'}). The hourly repair retries it.`,
+          context: { error: r.error },
+        });
     }
     addOrderEvent(db, a.storeId, a.orderId, from, a.status, {}, now);
     return {

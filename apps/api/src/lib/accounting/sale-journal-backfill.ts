@@ -108,6 +108,17 @@ async function backfillStore(
     const repo = await storeRepo(storeId);
     const money = await storeMoney(storeId);
     if (repo.backend !== 'do' || !money) return skipStore('not_do');
+    const applyParkedReceipt = async (orderId: string): Promise<void> => {
+      const applied = await money.journalSale({ orderId });
+      if (!applied.codReceiptApplyError) return;
+      // the sale stands; the receipt stays parked. Never ignored: listed on the report and logged for the next run.
+      bump(report.reasons, 'cod_receipt_apply_failed');
+      report.errors.push({ orderId, code: `COD_RECEIPT_APPLY:${applied.codReceiptApplyError}` });
+      logger.error(
+        { storeId, orderId, code: applied.codReceiptApplyError },
+        'sale-journal backfill: courier receipt apply failed (sale posted)'
+      );
+    };
     let after = from;
     while (report.scanned < budget) {
       const take = Math.min(PAGE, budget - report.scanned);
@@ -152,7 +163,11 @@ async function backfillStore(
             }
             bump(report.reasons, 'refund_replay_needed');
             if (report.orderIds.length < LIST_CAP) report.orderIds.push(o.id);
-            if (!dryRun) await replayRefunds(money, o.id, pending, report.reasons);
+            if (!dryRun) {
+              await replayRefunds(money, o.id, pending, report.reasons);
+              // the first run deferred the courier-receipt apply until these refunds were booked
+              await applyParkedReceipt(o.id);
+            }
             continue;
           }
           report.candidates++;
@@ -160,7 +175,9 @@ async function backfillStore(
           const refunds = await partialRefunds(repo, storeId, o.id);
           if (refunds.length > 0) bump(report.reasons, 'partial_refund_replay_needed');
           if (dryRun) continue;
-          const r = await money.journalSale({ orderId: o.id });
+          // A parked courier receipt is applied only AFTER the pre-sale refunds are replayed (they credit 1020, so the apply
+          // must see the final balance): the first call defers it, the second applies it.
+          const r = await money.journalSale({ orderId: o.id, deferCodApply: true });
           if (!r.posted) {
             bump(report.reasons, `sale_skipped_${r.skipped ?? 'not_posted'}`);
             continue;
@@ -168,6 +185,7 @@ async function backfillStore(
           report.posted++;
           // The sale now exists: book the refunds that were skipped for want of it, or revenue is overstated.
           await replayRefunds(money, o.id, refunds, report.reasons);
+          await applyParkedReceipt(o.id);
         } catch (err) {
           logger.error(
             { storeId, orderId: o.id, code: codeOf(err) },
@@ -202,7 +220,10 @@ export async function runSaleJournalBackfill(opts: {
     ...(opts.storeId ? [opts.storeId] : [])
   );
   const directory = new Map(
-    (await allStoresDirectory(undefined)).map(s => [s.id, s.accountingEnabled === true])
+    (await allStoresDirectory(undefined, s => s.accountingEnabled)).map(s => [
+      s.id,
+      s.accountingEnabled === true,
+    ])
   );
   const reports: SaleBackfillStoreReport[] = [];
   let left = budget;

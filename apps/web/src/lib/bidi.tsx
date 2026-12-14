@@ -22,6 +22,11 @@ export const MINUS = '−';
 const LRI = '⁦';
 const PDI = '⁩';
 
+/** A phone number inside an Arabic sentence or label: isolated, so its "+" stays in front of the digits. */
+export function ltrText(value: string): string {
+  return `${LRI}${value.trim()}${PDI}`;
+}
+
 export type Sign = typeof MINUS | '+';
 
 /** The first number in a formatted value: Western or Arabic-Indic digits, separators, an optional %. */

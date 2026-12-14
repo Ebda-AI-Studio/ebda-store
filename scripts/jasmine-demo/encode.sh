@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # img-src/*.jpg (gen.py output, gitignored) -> assets/*.webp within the byte budget (Ruling B3-9):
-# product cut-outs square, heroes 16:9, long edge capped at 1200 px (never upscaled), cwebp -q 72;
-# over 140 KB -> re-encode at -q 64, then -q 56; still over -> fail.
+# product cut-outs square, heroes 16:9, long edge capped at 1200 px (never upscaled), cwebp -q 82;
+# over 140 KB -> re-encode at -q 72, then -q 64; still over -> fail.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 src="$here/img-src"; out="$here/assets"; tmp="$(mktemp -d)"
@@ -21,7 +21,7 @@ while read -r name crop; do
   esac
   sips -c "$ch" "$cw" "$src/$name.jpg" --out "$tmp/$name.jpg" >/dev/null
   if [ "$cw" -gt 1200 ] || [ "$ch" -gt 1200 ]; then sips -Z 1200 "$tmp/$name.jpg" >/dev/null; fi
-  for q in 72 64 56; do
+  for q in 82 72 64; do
     cwebp -quiet -q "$q" -m 6 -metadata none "$tmp/$name.jpg" -o "$out/$name.webp"
     [ "$(stat -f%z "$out/$name.webp")" -le "$max" ] && break
   done
