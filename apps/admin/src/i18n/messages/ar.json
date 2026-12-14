@@ -5262,7 +5262,8 @@
       "newPageNamePlaceholder": "مثلًا: حكايتنا",
       "newPageAdvanced": "متقدم: رابط الصفحة",
       "newPageSlugLabel": "رابط الصفحة (اختياري، بيتعمل من العنوان)",
-      "viewPage": "افتح الصفحة"
+      "viewPage": "افتح الصفحة",
+      "viewNeedsContent": "أضف محتوى للصفحة ليظهر في متجرك"
     },
     "editor": {
       "title": "تحرير الصفحة",

@@ -5262,7 +5262,8 @@
       "newPageNamePlaceholder": "e.g. Our story",
       "newPageAdvanced": "Advanced: page address",
       "newPageSlugLabel": "Page address (optional, made from the title)",
-      "viewPage": "View page"
+      "viewPage": "View page",
+      "viewNeedsContent": "Add content to this page so it shows on your store"
     },
     "editor": {
       "title": "Edit page",
