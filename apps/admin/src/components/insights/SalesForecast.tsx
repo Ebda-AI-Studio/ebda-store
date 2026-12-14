@@ -154,7 +154,7 @@ export function SalesForecast({ storeId }: { storeId: string }) {
                       <span className="min-w-0">
                         <span className="line-clamp-2 text-sm font-medium">
                           {name}
-                          {variant ? ` - ${variant}` : ''}
+                          {variant ? ' - '.concat(variant) : ''}
                         </span>
                         <span className="block text-sm text-muted-foreground">
                           {t('inStock', { stock: r.stock })} · {t(`confidence_${r.confidence}`)}
