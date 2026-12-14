@@ -46,6 +46,7 @@ import { assertGoldLinesPriceable, assertSameRates } from './gold-rate/gate';
 import { assertGoldPaymentAllowed } from './gold-rate/payment-policy';
 import { redactOrderForCustomer } from './gold-rate/public';
 import { ANONYMOUS_BUYER, type BuyerIdentity } from '../lib/buyer-identity';
+import { checkoutContactOver, orderContact } from '../lib/order-contact';
 import { canSeeWholesaleOnly } from '../lib/audience';
 import {
   assertMoqSatisfied,
@@ -525,10 +526,34 @@ async function attachCustomers<T extends { customerId: string | null }>(
         })
       : [];
   const byId = new Map(users.map(u => [u.id, u]));
+  // The order shows the contact typed at checkout (name, e-mail) over the signed-in shopper's profile: the customer id and the
+  // rest of the account stay, so the order still links to the account (checkoutContactOver; blank typed fields fall back).
   return rows.map(r => ({
     ...r,
-    customer: r.customerId ? (byId.get(r.customerId) ?? null) : null,
+    customer: r.customerId
+      ? (checkoutContactOver(
+          byId.get(r.customerId) as { email?: string | null } | undefined,
+          (r as { shippingAddress?: unknown }).shippingAddress
+        ) ?? null)
+      : null,
   }));
+}
+/** The same checkout-contact override on the Postgres read (where the customer is a relation): both backends show the same order (repo-factory contract). */
+function withCheckoutContact<T extends { customer?: { email?: string | null } | null }>(
+  rows: T[]
+): T[] {
+  return rows.map(r => {
+    if (!r.customer) return r;
+    const shown = checkoutContactOver(
+      r.customer,
+      (r as { shippingAddress?: unknown }).shippingAddress
+    );
+    // the SAME row object when nothing differs: callers (getById) attach fields to the row they were handed
+    const same = Object.keys(shown ?? {}).every(
+      k => (shown as Record<string, unknown>)[k] === (r.customer as Record<string, unknown>)[k]
+    );
+    return same ? r : { ...r, customer: shown };
+  });
 }
 /** The include of an order read: on a DO store without the `customer` relation (see `attachCustomers`). */
 function forBackend<const I extends { customer?: unknown }>(onDo: boolean, include: I): I {
@@ -666,7 +691,7 @@ export class OrderService {
           lastName: true,
           phone: true,
         })
-      : found;
+      : withCheckoutContact(found);
 
     const pageRows = cursor && ordersRaw.length > limit ? ordersRaw.slice(0, limit) : ordersRaw;
     // QA-D1: the list rows carried only `payments[]`, so a consumer reading `paymentMethod` got null. The
@@ -738,7 +763,7 @@ export class OrderService {
             lastName: true,
           })
         )[0]
-      : found;
+      : withCheckoutContact([found])[0];
 
     // InstaPay (SP6a): what the merchant needs to match the transfer against their
     // InstaPay app: the reference the customer entered and the hold deadline. A
@@ -858,7 +883,8 @@ export class OrderService {
         customer: { select: { id: true, email: true, firstName: true, lastName: true } },
       }),
     });
-    if (!found || !onDo) return found;
+    if (!found) return found;
+    if (!onDo) return withCheckoutContact([found])[0];
     return (
       await attachCustomers(storeId, [found], { email: true, firstName: true, lastName: true })
     )[0];
@@ -902,7 +928,7 @@ export class OrderService {
       ? (
           await attachCustomers(storeId, [found], { email: true, firstName: true, lastName: true })
         )[0]
-      : found;
+      : withCheckoutContact([found])[0];
     if (opts.withReceiptState) {
       const [withState] = await withReceiptPending(storeId, [order]);
       return withState as typeof order & { receiptPending?: boolean };
@@ -2578,10 +2604,8 @@ export class OrderService {
           orderId: order.id,
           orderNumber: order.orderNumber,
           total: order.total,
-          customerName:
-            `${order.customer?.firstName || ''} ${order.customer?.lastName || ''}`.trim() ||
-            order.customer?.email ||
-            'Customer',
+          // the order's own contact (typed at checkout), not the signed-in profile
+          customerName: orderContact(order).name,
         });
       } catch (notifyError) {
         logger.error({ err: notifyError }, 'Failed to send order notification');
@@ -3175,6 +3199,11 @@ export class OrderService {
       /** Cancel only from these states, decided atomically on a DO store (Fixes #614); see MoneyClient.cancel. */
       onlyFrom?: string[];
       exceptionNote?: string;
+      /**
+       * An internal step of a bigger action (booking a parcel confirms a Pending order first): the transition is recorded as ever,
+       * but its customer fan-out is marked done and never sent, so the shopper gets ONE message for the whole action.
+       */
+      silentFanout?: boolean;
     } = {}
   ) {
     // Cancel on a store's Durable Object (Ruling CF-ORDERS-1): the status flip AND the whole reversal (stock, coupon, loyalty,
@@ -3218,7 +3247,8 @@ export class OrderService {
           money,
           storeId,
           orderId,
-          status as Exclude<typeof status, 'cancelled'>
+          status as Exclude<typeof status, 'cancelled'>,
+          opts.silentFanout === true
         );
       }
     }
@@ -3263,11 +3293,11 @@ export class OrderService {
       // order-status-fanout-stuck-sweep re-sends it if no fanout ever claims
       // it (an accepted-but-undelivered event, #619).
       statusFanoutRequestedAt: new Date(),
-      statusFanoutClaimedAt: null,
+      statusFanoutClaimedAt: opts.silentFanout ? new Date() : null,
       // WHICH transition (issue 2070): the stuck sweep re-sends this, not
       // whatever status a later direct writer left the row at.
       statusFanoutRequestedStatus: status,
-      statusFanoutCompletedAt: null,
+      statusFanoutCompletedAt: opts.silentFanout ? new Date() : null,
     };
     if (status === 'delivered' && order.status !== 'delivered') {
       statusData.deliveredAt = new Date();
@@ -3438,40 +3468,41 @@ export class OrderService {
           logger.error({ err, orderId }, 'Failed to enqueue order/delivered event')
         );
     }
-    inngest
-      .send({
-        name: 'order/status-changed',
-        data: {
-          orderId,
-          storeId,
-          status,
-          hadCapturedPayment,
-          // When THIS transition was requested (ordering key for downstream consumers).
-          requestedAt: (statusData.statusFanoutRequestedAt as Date).toISOString(),
-        },
-      })
-      .catch((err: unknown) => {
-        // A REJECTED enqueue (Inngest outage / mid-deploy) runs the fanout
-        // in-process right away (same pattern as the payment-webhook inline
-        // fallback) rather than waiting for order-status-fanout-stuck-sweep,
-        // which covers the accepted-but-never-delivered case. Both go through
-        // the fanout's claim, so the two can never both send. `handleOrderStatusChanged` is imported statically at
-        // the top of this file — an earlier revision used a dynamic import to
-        // dodge a load-time cycle and the note outlived the code.
-        // Best-effort + non-blocking.
-        logger.error(
-          { err, orderId, status },
-          'Failed to enqueue order/status-changed — running fanout inline as fallback'
-        );
-        handleOrderStatusChanged(orderId, storeId, status, hadCapturedPayment, {
-          run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn(),
-        }).catch((e: unknown) =>
+    if (!opts.silentFanout)
+      inngest
+        .send({
+          name: 'order/status-changed',
+          data: {
+            orderId,
+            storeId,
+            status,
+            hadCapturedPayment,
+            // When THIS transition was requested (ordering key for downstream consumers).
+            requestedAt: (statusData.statusFanoutRequestedAt as Date).toISOString(),
+          },
+        })
+        .catch((err: unknown) => {
+          // A REJECTED enqueue (Inngest outage / mid-deploy) runs the fanout
+          // in-process right away (same pattern as the payment-webhook inline
+          // fallback) rather than waiting for order-status-fanout-stuck-sweep,
+          // which covers the accepted-but-never-delivered case. Both go through
+          // the fanout's claim, so the two can never both send. `handleOrderStatusChanged` is imported statically at
+          // the top of this file — an earlier revision used a dynamic import to
+          // dodge a load-time cycle and the note outlived the code.
+          // Best-effort + non-blocking.
           logger.error(
-            { err: e, orderId, status },
-            'order/status-changed inline fallback also failed'
-          )
-        );
-      });
+            { err, orderId, status },
+            'Failed to enqueue order/status-changed — running fanout inline as fallback'
+          );
+          handleOrderStatusChanged(orderId, storeId, status, hadCapturedPayment, {
+            run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn(),
+          }).catch((e: unknown) =>
+            logger.error(
+              { err: e, orderId, status },
+              'order/status-changed inline fallback also failed'
+            )
+          );
+        });
 
     // Send real-time notification to customer
     try {
@@ -3567,7 +3598,8 @@ export class OrderService {
     money: MoneyClient,
     storeId: string,
     orderId: string,
-    status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered'
+    status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered',
+    silentFanout = false
   ) {
     const db = await storeDb(storeId);
     const before = await db.order.findFirst({
@@ -3580,7 +3612,9 @@ export class OrderService {
     });
     if (!before) throw new AppError(404, 'NOT_FOUND', 'Order not found');
     const hadCapturedPayment = hasCapturedPayment(before);
-    const r = await OrderService.translateDoStatus(() => money.orderStatus({ orderId, status }));
+    const r = await OrderService.translateDoStatus(() =>
+      money.orderStatus({ orderId, status, ...(silentFanout ? { silentFanout: true } : {}) })
+    );
     void deferAfterTenantCommit('order.updateStatus.invalidateCustomersCache', () =>
       invalidateCustomersCache(storeId)
     ).catch(err =>
@@ -3602,31 +3636,32 @@ export class OrderService {
           logger.error({ err, orderId }, 'Failed to enqueue order/delivered event')
         );
     }
-    inngest
-      .send({
-        name: 'order/status-changed',
-        data: {
-          orderId,
-          storeId,
-          status,
-          hadCapturedPayment,
-          requestedAt: new Date(r.requestedAt).toISOString(),
-        },
-      })
-      .catch((err: unknown) => {
-        logger.error(
-          { err, orderId, status },
-          'Failed to enqueue order/status-changed - running fanout inline as fallback'
-        );
-        handleOrderStatusChanged(orderId, storeId, status, hadCapturedPayment, {
-          run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn(),
-        }).catch((e: unknown) =>
+    if (!silentFanout)
+      inngest
+        .send({
+          name: 'order/status-changed',
+          data: {
+            orderId,
+            storeId,
+            status,
+            hadCapturedPayment,
+            requestedAt: new Date(r.requestedAt).toISOString(),
+          },
+        })
+        .catch((err: unknown) => {
           logger.error(
-            { err: e, orderId, status },
-            'order/status-changed inline fallback also failed'
-          )
-        );
-      });
+            { err, orderId, status },
+            'Failed to enqueue order/status-changed - running fanout inline as fallback'
+          );
+          handleOrderStatusChanged(orderId, storeId, status, hadCapturedPayment, {
+            run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn(),
+          }).catch((e: unknown) =>
+            logger.error(
+              { err: e, orderId, status },
+              'order/status-changed inline fallback also failed'
+            )
+          );
+        });
     try {
       if (r.customerId)
         socketService.orderStatusNotification(r.customerId, {

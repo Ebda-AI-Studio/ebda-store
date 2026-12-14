@@ -41,6 +41,11 @@ export default function MinimalHeader({
   const headerRef = useRef<HTMLElement>(null);
   const searchId = useId();
   const searchInputRef = useRef<HTMLInputElement>(null);
+  // The dropdown field is always mounted (only collapsed), so `autoFocus` never fires on opening: focus it when it opens (QA 2026-12-14).
+  const dropdownSearchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (isSearchOpen) dropdownSearchRef.current?.focus();
+  }, [isSearchOpen]);
 
   // Hide on scroll down, show on scroll up
   useEffect(() => {
@@ -481,7 +486,7 @@ export default function MinimalHeader({
                   placeholder={t('Search...', 'بحث...')}
                   className="w-full text-center text-base sm:text-xs tracking-wide bg-transparent border-b border-input text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-foreground min-h-11 pb-2 transition-colors duration-200"
                   dir={isRtl ? 'rtl' : 'ltr'}
-                  autoFocus={isSearchOpen}
+                  ref={dropdownSearchRef}
                   aria-label={t('Search products', 'بحث عن المنتجات')}
                 />
                 <SearchAutocomplete

@@ -93,8 +93,8 @@ describe('shipping line (QA-C3/C4)', () => {
     expect(text).not.toContain('Free');
   });
   it('updates from "pick an area" once an area is chosen and the fee is 0', () => {
-    expect(ship({ shippingAreaChosen: false })).toContain('اختر المنطقة');
+    expect(ship({ shippingAreaChosen: false })).toContain('اختار المنطقة');
     cleanup();
-    expect(ship({ shippingAreaChosen: true })).not.toContain('اختر المنطقة');
+    expect(ship({ shippingAreaChosen: true })).not.toContain('اختار المنطقة');
   });
 });

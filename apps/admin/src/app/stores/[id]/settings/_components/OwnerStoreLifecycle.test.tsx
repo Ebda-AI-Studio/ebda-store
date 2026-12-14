@@ -121,6 +121,33 @@ describe('OwnerStoreLifecycle', () => {
     expect(apiDelete).toHaveBeenCalledWith('/api/v1/stores/s1/deletion');
   });
 
+  it.each([
+    ['EXECUTION_FAILED', /try again automatically tomorrow/],
+    ['EXECUTION_EXHAUSTED', /support has been told/],
+    ['ERASURE_NOT_ENABLED', /not switched on yet/],
+    ['FISCAL_ARCHIVE_FAILED', /tax records/],
+    ['SOMETHING_NEW', /on hold\. Contact Ebda Store support/],
+  ])(
+    'a pending request held by %s shows its own reason, never the money-in-flight text',
+    async (code, text) => {
+      apiGet.mockResolvedValue({
+        data: {
+          request: {
+            id: 'r1',
+            state: 'pending',
+            executeAfter: '2026-11-28T10:00:00Z',
+            lastBlock: { code },
+          },
+        },
+        error: null,
+      });
+      render(<OwnerStoreLifecycle storeId="s1" />);
+      expect((await screen.findByRole('status')).textContent).toMatch(text);
+      expect(screen.queryByText(/money in flight/i)).toBeNull();
+      expect(screen.getByText('Cancel the deletion')).toBeTruthy();
+    }
+  );
+
   it('a super admin who is not the owner sees only the pending deletion and can cancel it (no export, no delete dialog)', async () => {
     apiGet.mockResolvedValue({
       data: {

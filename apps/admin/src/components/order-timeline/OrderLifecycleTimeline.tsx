@@ -25,6 +25,14 @@ interface OrderLifecycleTimelineProps {
 const KIND_LABELS: Record<string, { en: string; ar: string }> = {
   'order.created': { en: 'Order placed', ar: 'تم إنشاء الطلب' },
   'order.status_changed': { en: 'Status updated', ar: 'تحديث الحالة' },
+  'order.status.updated': { en: 'Status updated', ar: 'تحديث الحالة' },
+  'order.pending': { en: 'Order placed', ar: 'تم استلام الطلب' },
+  'order.awaiting_payment_confirmation': {
+    en: 'Waiting for payment confirmation',
+    ar: 'في انتظار تأكيد الدفع',
+  },
+  'order.confirmed': { en: 'Order confirmed', ar: 'تم تأكيد الطلب' },
+  'order.processing': { en: 'Being prepared', ar: 'جاري تجهيز الطلب' },
   'order.shipped': { en: 'Order shipped', ar: 'تم شحن الطلب' },
   'order.delivered': { en: 'Order delivered', ar: 'تم تسليم الطلب' },
   'order.cancelled': { en: 'Order cancelled', ar: 'إلغاء الطلب' },
@@ -44,7 +52,9 @@ const KIND_LABELS: Record<string, { en: string; ar: string }> = {
 };
 
 function kindLabel(kind: string): string {
-  return KIND_LABELS[kind]?.en ?? kind.replace(/[._]/g, ' ');
+  const label = KIND_LABELS[kind];
+  if (label) return intlLocaleForUi().startsWith('ar') ? label.ar : label.en;
+  return kind.replace(/[._]/g, ' ');
 }
 
 type IconType = 'success' | 'cancel' | 'ship' | 'location' | 'admin' | 'default';
@@ -156,17 +166,20 @@ export function OrderLifecycleTimeline({ storeId, orderId }: OrderLifecycleTimel
   const [rows, setRows] = useState<TimelineRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [fetched, setFetched] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const fetchTimeline = useCallback(async () => {
     if (fetched) return;
     setLoading(true);
     try {
-      const { data } = await apiGet<{ timeline: TimelineRow[] }>(
+      const result = await apiGet<{ timeline: TimelineRow[] }>(
         `/api/v1/stores/${storeId}/orders/${orderId}/timeline`
       );
+      const { data, error } = result;
       if (data?.timeline) setRows(data.timeline);
+      else if (error) setFailed(true);
     } catch {
-      // non-blocking — timeline is supplementary info
+      setFailed(true);
     } finally {
       setLoading(false);
       setFetched(true);
@@ -209,7 +222,13 @@ export function OrderLifecycleTimeline({ storeId, orderId }: OrderLifecycleTimel
             </div>
           )}
 
-          {!loading && rows.length === 0 && (
+          {!loading && failed && (
+            <p role="alert" className="py-4 text-center text-sm text-destructive-ink">
+              {t('loadFailed')}
+            </p>
+          )}
+
+          {!loading && !failed && rows.length === 0 && (
             <p className="py-4 text-center text-sm text-muted-foreground">{t('empty')}</p>
           )}
 

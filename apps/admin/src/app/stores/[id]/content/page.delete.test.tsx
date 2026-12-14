@@ -45,6 +45,7 @@ const row = (slug: string) => ({
   title: slug,
   isPublished: true,
   position: 0,
+  contentBlocks: [{ type: 'text', text: 'hello' }],
 });
 
 afterEach(() => {
@@ -61,6 +62,13 @@ describe('content list: view page', () => {
     const link = (await screen.findByText('viewPage')).closest('a')!;
     expect(link.getAttribute('href')).toBe('https://ameliaaurum.com/pages/qa-test-page');
     expect(screen.getAllByText('viewPage')).toHaveLength(1);
+  });
+
+  it('a published page with NO content offers no link (the storefront 404s on it) and says what is missing (QA 2026-12-14)', async () => {
+    apiGet.mockImplementation(pagesResponse([{ ...row('qa-test-page'), contentBlocks: [] }]));
+    render(<ContentListPage />);
+    expect(await screen.findByText('viewNeedsContent')).toBeTruthy();
+    expect(screen.queryByText('viewPage')).toBeNull();
   });
 });
 

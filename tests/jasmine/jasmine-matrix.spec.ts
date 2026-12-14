@@ -314,7 +314,7 @@ test('checkout data flow: a Shade x Size lipstick placed as a COD order, the var
     const building = page.getByLabel(/Building no\.|رقم المبنى/);
     if (await building.count()) await building.first().fill('12');
     await page
-      .getByRole('button', { name: /Continue to payment|المتابعة للدفع/ })
+      .getByRole('button', { name: /Continue to payment|كمّل للدفع/ })
       .first()
       .click();
     await page.waitForTimeout(1500);

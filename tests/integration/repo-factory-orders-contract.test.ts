@@ -802,7 +802,8 @@ describe.skipIf(!hasDb)('orders (OrderService) on Postgres vs the DO', () => {
         gone,
       };
     });
-    expect(t.out.ok.byId.customer).toMatchObject({ firstName: 'Reader' });
+    // the order shows the contact typed at checkout ('Mona') over the signed-in account ('Reader'): QA 2026-12-14, ONE rule on both backends
+    expect(t.out.ok.byId.customer).toMatchObject({ firstName: 'Mona' });
     expect(t.out.ok.list.total).toBe(2);
     expect(t.out.ok.cancelledOnly).toHaveLength(1);
     expect(t.out.ok.gone.err.status).toBe(404);
@@ -933,7 +934,9 @@ describe.skipIf(!hasDb)('orders (OrderService) on Postgres vs the DO', () => {
     });
     const o = t.out.ok;
     expect(o['<num>'].total).toBe(1);
-    expect(o['احمد'].names).toEqual(expect.arrayContaining(['أحمد سعيد']));
+    // found by the registered customer's folded Arabic name; the row shows the contact typed at checkout (QA 2026-12-14)
+    expect(o['احمد'].total).toBeGreaterThan(0);
+    expect(o['احمد'].names).toEqual(expect.arrayContaining(['Mona Adel']));
     expect(o['Laila Hassan'].total).toBe(1);
     expect(o['zzzzzz'].total).toBe(0);
   });

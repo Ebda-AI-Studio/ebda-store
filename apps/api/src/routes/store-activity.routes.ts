@@ -25,6 +25,8 @@ const router = Router({ mergeParams: true });
 const querySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(25),
   cursor: z.string().max(200).optional(),
+  /** `1` also lists the automatic system rows (the 6-hourly gold-rate feed); off by default so they do not bury the owner's own actions. */
+  automatic: z.enum(['0', '1']).default('0'),
 });
 
 /**
@@ -85,7 +87,7 @@ router.get(
     try {
       const parsed = querySchema.safeParse(req.query);
       if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid query');
-      const { limit, cursor } = parsed.data;
+      const { limit, cursor, automatic } = parsed.data;
       const { storeId } = req.params;
       const caller = req.user!;
       // Defence in depth: requireStoreAccess already admits a store_admin only for an owned store; the owner is checked again
@@ -110,15 +112,17 @@ router.get(
       const rows = await db.auditLog.findMany({
         where: {
           storeId, // from the path-checked store, never the body
-          ...(c
-            ? {
-                AND: [
-                  {
-                    OR: [{ createdAt: { lt: c.at } }, { createdAt: c.at, id: { lt: c.id } }],
-                  },
-                ],
-              }
-            : {}),
+          AND: [
+            ...(c
+              ? [{ OR: [{ createdAt: { lt: c.at } }, { createdAt: c.at, id: { lt: c.id } }] }]
+              : []),
+            // the system gold-rate feed (no actor, every 6 hours) is hidden unless asked for: it buried the owner's own actions
+            ...(automatic === '1'
+              ? []
+              : // only the INFORMATIONAL feed rows (`gold_rate.set`, applied by the feed) are hidden: a `gold_rate.pending` rate
+                // waiting for the merchant's confirmation (and any confirm / reject / settings row) stays visible
+                [{ NOT: { AND: [{ userId: null }, { action: 'gold_rate.set' }] } }]),
+          ],
         },
         select: {
           id: true,
