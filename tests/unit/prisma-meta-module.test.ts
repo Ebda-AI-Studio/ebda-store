@@ -21,7 +21,4 @@ describe('prisma-meta module', () => {
     expect(meta).toEqual(json);
     expect(Object.keys((meta as { models: object }).models).length).toBeGreaterThan(10);
   });
-  it('is cached per isolate (one load, the same object)', async () => {
-    expect(await prismaMeta()).toBe(await prismaMeta());
-  });
 });

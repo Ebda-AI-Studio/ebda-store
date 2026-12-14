@@ -105,12 +105,11 @@ export async function buildAssets(contentRoot = join(ROOT, 'apps/help/content'))
     }
   }
   // uiLabels are derived from the titles when the registry is read (registry.ts), so they are not stored twice.
-  const registry = [...toRegistryView(entries).caps.values()].map(
-    ({ uiLabels: _derived, ...cap }) => ({
-      ...cap,
-      ...(hiddenSlugs.has(cap.helpArticle) ? { helpArticle: null } : {}),
-    })
-  );
+  const registry = [...toRegistryView(entries).caps.values()].map(view => {
+    const cap = { ...view };
+    delete cap.uiLabels;
+    return { ...cap, ...(hiddenSlugs.has(cap.helpArticle) ? { helpArticle: null } : {}) };
+  });
 
   const corpus = {
     hash: await corpusHash(docs),
@@ -144,7 +143,7 @@ export function prismaMetaModule() {
 }
 
 /** Where each generated file goes (all are git-ignored build outputs: docs/plans/2026-11-24-help-corpus-build-time.md). */
-export const targets = ({ registry, corpus, meta = prismaMetaModule() }) => [
+export const targets = ({ registry, corpus, meta }) => [
   [join('..', 'cf', 'modules', 'assistant-registry.mjs'), registry],
   [join('..', 'cf', 'modules', 'help-corpus.mjs'), corpus],
   [join('..', 'cf', 'modules', 'prisma-meta.mjs'), meta],
