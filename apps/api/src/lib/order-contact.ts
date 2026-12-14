@@ -8,6 +8,8 @@
 interface OrderContact {
   email: string;
   name: string;
+  /** The phone typed at checkout, else the account's ('' when neither). */
+  phone: string;
 }
 
 const typed = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -27,13 +29,22 @@ export function checkoutContactOver<
 }
 
 export function orderContact(order: {
-  customer?: { email?: string | null; firstName?: string | null; lastName?: string | null } | null;
+  customer?: {
+    email?: string | null;
+    firstName?: string | null;
+    lastName?: string | null;
+    phone?: string | null;
+  } | null;
   shippingAddress?: unknown;
 }): OrderContact {
   const c = checkoutContactOver(order.customer ?? { email: '' }, order.shippingAddress);
   const email = c?.email || '';
   const name = `${c?.firstName || ''} ${c?.lastName || ''}`.trim() || email || 'Customer';
-  return { email, name };
+  const phone =
+    typed((order.shippingAddress as Record<string, unknown> | null)?.phone) ||
+    order.customer?.phone ||
+    '';
+  return { email, name, phone };
 }
 
 /**

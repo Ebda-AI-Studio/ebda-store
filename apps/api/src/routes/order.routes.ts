@@ -2489,7 +2489,7 @@ router.post(
       const contact = orderContact({ customer: orderCustomer, shippingAddress: shipping });
       const customerName = contact.name;
       const customerEmail = contact.email;
-      const customerPhone = orderCustomer?.phone || shipping.phone || undefined;
+      const customerPhone = contact.phone || undefined; // the phone typed at checkout wins over the profile's
 
       const result = await PaymentService.createPayment(
         {

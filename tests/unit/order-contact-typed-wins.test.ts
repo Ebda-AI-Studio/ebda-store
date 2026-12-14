@@ -19,12 +19,30 @@ describe('the checkout-typed contact wins over the signed-in profile', () => {
       customer: profile,
       shippingAddress: { firstName: 'Mona', lastName: 'Typed', email: 'Typed@Example.test' },
     });
-    expect(c).toEqual({ email: 'typed@example.test', name: 'Mona Typed' });
+    expect(c).toMatchObject({ email: 'typed@example.test', name: 'Mona Typed' });
   });
 
   it('a blank typed e-mail falls back to the profile address, a blank name to the profile name', () => {
     const c = orderContact({ customer: profile, shippingAddress: { email: '  ', firstName: '' } });
-    expect(c).toEqual({ email: 'profile@example.test', name: 'Ahmed Profile' });
+    expect(c).toMatchObject({ email: 'profile@example.test', name: 'Ahmed Profile' });
+  });
+
+  it('the phone typed at checkout wins over the profile phone (payment link, merchant notices); a blank one falls back', () => {
+    const withPhone = { ...profile, phone: '01000000000' };
+    expect(
+      orderContact({ customer: withPhone, shippingAddress: { phone: ' 01111111111 ' } }).phone
+    ).toBe('01111111111');
+    expect(orderContact({ customer: withPhone, shippingAddress: { phone: '' } }).phone).toBe(
+      '01000000000'
+    );
+    expect(orderContact({ customer: null, shippingAddress: {} }).phone).toBe('');
+  });
+
+  it('the merchant-side notice name is the order contact, not the profile (new order, payment success)', () => {
+    expect(
+      orderContact({ customer: profile, shippingAddress: { firstName: 'Mona', lastName: 'Typed' } })
+        .name
+    ).toBe('Mona Typed');
   });
 
   it('a typed first name replaces the profile name as a pair (no mixed-up person)', () => {
@@ -38,7 +56,7 @@ describe('the checkout-typed contact wins over the signed-in profile', () => {
         customer: null,
         shippingAddress: { firstName: 'G', lastName: 'Uest', email: 'g@example.test' },
       })
-    ).toEqual({ email: 'g@example.test', name: 'G Uest' });
+    ).toMatchObject({ email: 'g@example.test', name: 'G Uest' });
   });
 
   it('the admin read keeps the account id but shows the typed contact', () => {

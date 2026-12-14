@@ -115,8 +115,11 @@ describe('A24 store activity log', () => {
   it('hides the actorless gold-rate feed by default (it buried the owner actions, QA 2026-12-14); ?automatic=1 lists it', async () => {
     await request(app).get('/stores/store-a/activity');
     expect(m.findMany.mock.calls[0][0].where.AND).toContainEqual({
-      NOT: { AND: [{ userId: null }, { action: { startsWith: 'gold_rate.' } }] },
+      NOT: { AND: [{ userId: null }, { action: 'gold_rate.set' }] },
     });
+    // a PENDING rate the merchant must confirm is never part of the hidden set
+    expect(JSON.stringify(m.findMany.mock.calls[0][0].where)).not.toContain('gold_rate.pending');
+    expect(JSON.stringify(m.findMany.mock.calls[0][0].where)).not.toContain('startsWith');
     await request(app).get('/stores/store-a/activity?automatic=1');
     expect(JSON.stringify(m.findMany.mock.calls[1][0].where)).not.toContain('gold_rate.');
     expect((await request(app).get('/stores/store-a/activity?automatic=x')).status).toBe(400);

@@ -46,7 +46,7 @@ import { assertGoldLinesPriceable, assertSameRates } from './gold-rate/gate';
 import { assertGoldPaymentAllowed } from './gold-rate/payment-policy';
 import { redactOrderForCustomer } from './gold-rate/public';
 import { ANONYMOUS_BUYER, type BuyerIdentity } from '../lib/buyer-identity';
-import { checkoutContactOver } from '../lib/order-contact';
+import { checkoutContactOver, orderContact } from '../lib/order-contact';
 import { canSeeWholesaleOnly } from '../lib/audience';
 import {
   assertMoqSatisfied,
@@ -2573,10 +2573,8 @@ export class OrderService {
           orderId: order.id,
           orderNumber: order.orderNumber,
           total: order.total,
-          customerName:
-            `${order.customer?.firstName || ''} ${order.customer?.lastName || ''}`.trim() ||
-            order.customer?.email ||
-            'Customer',
+          // the order's own contact (typed at checkout), not the signed-in profile
+          customerName: orderContact(order).name,
         });
       } catch (notifyError) {
         logger.error({ err: notifyError }, 'Failed to send order notification');

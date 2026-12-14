@@ -119,7 +119,9 @@ router.get(
             // the system gold-rate feed (no actor, every 6 hours) is hidden unless asked for: it buried the owner's own actions
             ...(automatic === '1'
               ? []
-              : [{ NOT: { AND: [{ userId: null }, { action: { startsWith: 'gold_rate.' } }] } }]),
+              : // only the INFORMATIONAL feed rows (`gold_rate.set`, applied by the feed) are hidden: a `gold_rate.pending` rate
+                // waiting for the merchant's confirmation (and any confirm / reject / settings row) stays visible
+                [{ NOT: { AND: [{ userId: null }, { action: 'gold_rate.set' }] } }]),
           ],
         },
         select: {
