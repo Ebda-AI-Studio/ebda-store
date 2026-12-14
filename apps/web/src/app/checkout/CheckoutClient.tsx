@@ -1,6 +1,7 @@
 'use client';
 
 import { footerDisabledSlugs } from '../../templates/shared/display-helpers';
+import { ADDRESS_NUMBERS_GRID } from './address-grid';
 import { focusFirstError } from '@/lib/focus-first-error';
 import { signedText } from '@/lib/bidi';
 import { randomUuid } from '@/lib/uuid';
@@ -2711,7 +2712,7 @@ export default function CheckoutClient() {
                         />
                       </div>
 
-                      <div className="grid grid-cols-3 gap-4">
+                      <div className={ADDRESS_NUMBERS_GRID} data-testid="address-numbers-row">
                         <div data-error={!!formErrors.building}>
                           <Input
                             label={t('Building no.', 'رقم المبنى')}
@@ -3019,7 +3020,7 @@ export default function CheckoutClient() {
                     shippingUnavailable || belowMinimumOrder || goldPriceChanged || !shippingSettled
                   }
                 >
-                  {t('Continue to payment', 'المتابعة للدفع')}
+                  {t('Continue to payment', 'كمّل للدفع')}
                 </Button>
               </div>
             )}
