@@ -38,7 +38,6 @@ vi.mock('../../templates/shared/section-bg', () => ({ darkLookListingBand: () =>
 
 import { api } from '../../lib/api';
 import SearchClient from './SearchClient';
-import { SEARCH_TERM_EVENT } from '../../lib/search-term-state';
 
 const TERM = 'a';
 let listCalls = 0;

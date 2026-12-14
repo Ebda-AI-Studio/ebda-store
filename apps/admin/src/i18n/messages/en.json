@@ -1460,7 +1460,7 @@
   },
   "orders": {
     "list": {
-      "title": "Store Orders",
+      "title": "Orders",
       "subtitle": "View and manage orders for this store",
       "missingReceipts": {
         "title": "Paid orders without a receipt: {count}",
@@ -11120,7 +11120,7 @@
     "subtitle": "Every subscription charge, renewal retry, upgrade and refund. Rows are append-only.",
     "loading": "Loading ledger…",
     "failedToLoad": "Failed to load the billing ledger.",
-    "empty": "No billing events yet.",
+    "empty": "No billing events yet. Every subscription payment, renewal, upgrade and refund will appear here as it happens.",
     "refresh": "Refresh",
     "all": "All",
     "statusFilter": "Status",
@@ -12416,7 +12416,7 @@
     "subtitle": "Merchants' requests to activate a provider for their store. Run the test, then activate or reject.",
     "loading": "Loading…",
     "loadFailed": "Could not load the requests.",
-    "empty": "No requests in this view.",
+    "empty": "No verification requests in this view. Requests merchants submit for review appear here; try another filter above.",
     "status": {
       "requested": "Pending",
       "activated": "Activated",
