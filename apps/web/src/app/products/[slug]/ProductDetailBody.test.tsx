@@ -227,7 +227,7 @@ describe('buildProductMetadata og:type (STORE-QA-49)', () => {
     '%s: no website type, and no name= og:type (the page writes the property tag)',
     locale => {
       const m = buildProductMetadata(product, store, locale);
-      expect((m.other as Record<string, unknown>)['og:type']).toBeUndefined();
+      expect(((m.other ?? {}) as Record<string, unknown>)['og:type']).toBeUndefined();
       expect((m.openGraph as { type?: string } | undefined)?.type).toBeUndefined();
     }
   );
@@ -239,7 +239,16 @@ describe('buildProductMetadata og:type (STORE-QA-49)', () => {
           ok: true,
           status: 200,
           json: async () => ({
-            data: { product: { id: 'p1', name: 'Ring', slug: 'ring', price: 5000, images: [] } },
+            data: {
+              product: {
+                id: 'p1',
+                name: 'Ring',
+                slug: 'ring',
+                price: 5000,
+                images: [],
+                categories: [{ category: { name: 'Rings' } }],
+              },
+            },
           }),
         };
       if (url.includes('/layout')) return LAYOUT_RESPONSE;
@@ -265,6 +274,17 @@ describe('buildProductMetadata og:type (STORE-QA-49)', () => {
     };
     walk(tree);
     expect(found).toContainEqual({ property: 'og:type', content: 'product' });
+    // 3329: Open Graph product tags are property=, never name=
+    expect(found).toContainEqual({ property: 'product:category', content: 'Rings' });
+    expect(found).toContainEqual({ property: 'product:price:amount', content: '50' });
+    expect(found).toContainEqual({ property: 'product:price:currency', content: 'EGP' });
+    expect(found.some(p => 'name' in p && String(p.name).startsWith('product:'))).toBe(false);
+  });
+  it('the metadata no longer carries product:* in `other` (it would render name=)', () => {
+    const m = buildProductMetadata(product, store, 'en');
+    expect(
+      Object.keys((m.other ?? {}) as Record<string, unknown>).filter(k => k.startsWith('product:'))
+    ).toEqual([]);
   });
   it('the OpenGraph locale follows the page language', () => {
     expect(

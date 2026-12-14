@@ -1,6 +1,9 @@
 import type { Response } from 'express';
 import { EDGE_CLASS_HEADER, EDGE_FILL_HEADER, edgeSnapshotOf } from './edge-gens';
 
+/** The editor canvas token header (utils/store-helpers.ts OWNER_PREVIEW_TOKEN_HEADER; kept dependency-free here). */
+const OWNER_PREVIEW_HEADER = 'x-builder-preview-token';
+
 /**
  * Apply CDN-friendly Cache-Control + Vary headers so whatever edge/CDN sits
  * in front of the API (`api.ebda.app`, Railway-hosted) can cache public
@@ -74,6 +77,14 @@ export function setEdgeCache(
   // calls, so all 8 call sites are covered and a future caller cannot forget. The anonymous path below is unchanged.
   if (requestIsAuthenticated(res)) {
     setBuyerPrivate(res);
+    return;
+  }
+  // CLOSED-SHOP-OWNER-PREVIEW-1: a read made with the editor canvas token may be a CLOSED shop's catalogue, shown to
+  // its owner only. It is never stored by a shared cache (the Worker edge layer already bypasses this header; this
+  // covers every other cache), and nothing for the edge layer is attached.
+  if (res.req?.headers?.[OWNER_PREVIEW_HEADER]) {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.vary(OWNER_PREVIEW_HEADER);
     return;
   }
   const swr = opts.staleWhileRevalidate ?? opts.sMaxAge * 5;
