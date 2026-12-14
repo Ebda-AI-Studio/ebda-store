@@ -180,7 +180,7 @@ export class CodReconciliationService {
           store,
           source: 'cod.remittance.order_closed',
           title: 'A courier collected cash for a cancelled or unrefunded closed order',
-          body: `${closed.length} statement line(s) from ${carrier} are for orders that are cancelled, or refunded with nothing paid back to the customer. The cash is booked as a courier receipt and NOT applied to the order. Decide for each: refund the customer, or keep the cash if the parcel was not returned. Each order's timeline has the line.`,
+          body: `${closed.length} statement line(s) from ${carrier} are for orders that are cancelled, or refunded without the customer being fully paid back. The cash is booked as a courier receipt and NOT applied to the order. Decide for each: refund the customer, or keep the cash if the parcel was not returned. Each order's timeline has the line.`,
         });
       const alreadyRefunded = r.flagged.filter(f => f.reason === 'order_refunded');
       if (alreadyRefunded.length > 0)
