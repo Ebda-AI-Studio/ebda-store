@@ -1,7 +1,7 @@
 'use client';
 
 import { buttonVariants } from '@/components/ui/Button';
-import { useRef, useEffect } from 'react';
+import { RowCheckbox } from '@/components/ui/RowCheckbox';
 import Link from 'next/link';
 import { RowActions } from '@/components/RowActions';
 import Image from 'next/image';
@@ -13,33 +13,6 @@ import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { StatusBadge } from './StatusBadge';
 import { EmptyProductsState } from './EmptyProductsState';
 import type { Product } from './types';
-
-function IndeterminateCheckbox({
-  checked,
-  indeterminate,
-  onChange,
-  ariaLabel,
-}: {
-  checked: boolean;
-  indeterminate: boolean;
-  onChange: () => void;
-  ariaLabel: string;
-}) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (ref.current) ref.current.indeterminate = indeterminate;
-  }, [indeterminate]);
-  return (
-    <input
-      ref={ref}
-      type="checkbox"
-      checked={checked}
-      onChange={onChange}
-      className="rounded-md border-border accent-primary cursor-pointer"
-      aria-label={ariaLabel}
-    />
-  );
-}
 
 interface ProductsTableProps {
   storeId: string;
@@ -143,13 +116,11 @@ export function ProductsTable({
       className: 'w-10',
       // Custom header checkbox is injected via the table override below.
       cell: product => (
-        <input
-          type="checkbox"
+        <RowCheckbox
           checked={selectedIds.has(product.id)}
           onChange={() => onToggleSelect(product.id)}
-          onClick={e => e.stopPropagation()}
-          className="rounded-md border-border accent-primary cursor-pointer"
-          aria-label={t('selectProduct', { name: productLabel(product, locale) })}
+          stopPropagation
+          ariaLabel={t('selectProduct', { name: productLabel(product, locale) })}
         />
       ),
     },
@@ -298,7 +269,7 @@ export function ProductsTable({
       {/* Inject the select-all checkbox into the first column header using a
           sibling overlay so we don't have to change DataTable's internals. */}
       <div className="hidden md:flex absolute top-0 start-0 h-11 w-10 items-center justify-center z-10 pointer-events-auto">
-        <IndeterminateCheckbox
+        <RowCheckbox
           checked={allSelected}
           indeterminate={!allSelected && someSelected}
           onChange={() => onToggleSelectAll(allPageIds)}

@@ -30,7 +30,7 @@ export const lowStockAlertTemplate = {
     <h2>Low Stock Alert</h2>
     <p>The following products in <strong>${escapeHtml(
       d.storeName
-    )}</strong> are running low and need to be restocked.</p>
+    )}</strong> are at or below their low-stock level and need to be restocked.</p>
     <table class="order-table">
       <thead>
         <tr>
@@ -56,7 +56,7 @@ export const lowStockAlertTemplate = {
       <a href="${escapeHtml(d.adminUrl)}/inventory" class="button">Manage Inventory</a>
     </p>
     <p style="font-size: 13px; color: #64748b;">
-      You are receiving this alert because stock levels have dropped below the configured threshold.
+      You are receiving this alert because some products are at or below the low-stock level you set.
       To adjust thresholds or notification settings, visit your store settings.
     </p>
   `,
@@ -65,7 +65,7 @@ export const lowStockAlertTemplate = {
     <h2>تنبيه المخزون المنخفض</h2>
     <p>المنتجات التالية في <strong>${escapeHtml(
       d.storeName
-    )}</strong> وصلت إلى مستوى منخفض وتحتاج إلى إعادة تخزين.</p>
+    )}</strong> وصلت للحد الأدنى أو نزلت عنه وتحتاج تتجدد.</p>
     <table class="order-table">
       <thead>
         <tr>
@@ -91,7 +91,7 @@ export const lowStockAlertTemplate = {
       <a href="${escapeHtml(d.adminUrl)}/inventory" class="button">إدارة المخزون</a>
     </p>
     <p style="font-size: 13px; color: #64748b;">
-      تتلقى هذا التنبيه لأن مستويات المخزون انخفضت عن الحد المُحدد.
+      تتلقى هذا التنبيه لأن في منتجات مخزونها وصل للحد اللي حددته أو نزل عنه.
       لضبط الحدود أو إعدادات الإشعارات، قم بزيارة إعدادات المتجر.
     </p>
   `,

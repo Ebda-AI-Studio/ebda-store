@@ -136,6 +136,7 @@ export default function OrderDetailPage() {
               ? `${t('cancelDialog.consequence')} ${t('cancelDialog.parcelUnchecked')}`
               : t('cancelDialog.consequence'),
           confirmLabel: t('cancelDialog.confirmLabel'),
+          cancelLabel: t('cancelDialog.keepLabel'),
         });
         if (ok) await handleStatusChange(newStatus);
       })();

@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { descriptionLabel, tierLabel, typeLabel } from './loyalty-words';
+
+describe('points page words (register 3356)', () => {
+  it('names the tier in the shop language', () => {
+    expect(tierLabel('silver', 'ar')).toBe('فضي');
+    expect(tierLabel('Silver', 'en')).toBe('Silver');
+    expect(tierLabel('vip', 'ar')).toBe('Vip');
+  });
+
+  it('turns the stored type key into a phrase', () => {
+    expect(typeLabel('earn_purchase', 'ar')).toBe('نقط من أوردر');
+    expect(typeLabel('earn_purchase', 'en')).toBe('Earned on an order');
+    expect(typeLabel('something_new', 'en')).toBe('something new');
+  });
+
+  it('never shows the raw refund-revoke tag or an English stored sentence in Arabic', () => {
+    expect(descriptionLabel('refund-revoke:abc-123', 'ar')).not.toMatch(/refund-revoke|abc-123/);
+    expect(descriptionLabel('refund-revoke:abc-123', 'en')).not.toMatch(/abc-123/);
+    expect(descriptionLabel('Points earned from order (1.5x multiplier)', 'ar')).toBe(
+      'نقط من أوردر (مضاعف ×1.5)'
+    );
+    expect(descriptionLabel('Tier bronze → silver (from order earn)', 'ar')).toContain('فضي');
+    expect(descriptionLabel('Redeemed 100 points for 10.00 EGP discount', 'ar')).toBe(
+      'استبدلت 100 نقطة بخصم 10.00 ج.م'
+    );
+    expect(descriptionLabel('120 points expired', 'ar')).toBe('120 نقطة انتهت صلاحيتها');
+  });
+
+  it('keeps an unknown sentence as it is and a missing one as a dash', () => {
+    expect(descriptionLabel('Gift from the owner', 'ar')).toBe('Gift from the owner');
+    expect(descriptionLabel(undefined, 'ar')).toBe('-');
+  });
+});

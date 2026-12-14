@@ -143,6 +143,8 @@ export interface EmailStoreContext {
    * for the account emails read like an internal summary. Friendly copy only, never the recipient's address.
    */
   preheader?: string;
+  /** Mail to the store's own owner: leave out the "Questions? Email us at <the owner's own address>" line. */
+  omitContact?: boolean;
 }
 
 /** The en / ar variant by an explicit branch, never a computed member call on a caller-supplied key. */
@@ -235,13 +237,14 @@ export function renderBrandedShell(content: string, store: EmailStoreContext): s
   }
   // Contact line — replaces the per-template "please reply to this email"
   // sentence so every branded email has a canonical reachable contact.
-  const contactBlock = store.email
-    ? `<p class="contact-cta" style="margin:0 auto 14px;padding:12px 16px;max-width:460px;background-color:${c.bg};border:1px solid ${c.lineSoft};border-radius:10px;color:${c.inkSoft};font-size:13px;line-height:1.5;">${
-        isArabic ? 'عندك سؤال؟ ابعتلنا على' : 'Questions? Email us at'
-      } <a href="mailto:${escapeHtml(store.email)}" style="color:${brand};text-decoration:none;font-weight:600;">${escapeHtml(
-        store.email
-      )}</a></p>`
-    : '';
+  const contactBlock =
+    store.email && !store.omitContact
+      ? `<p class="contact-cta" style="margin:0 auto 14px;padding:12px 16px;max-width:460px;background-color:${c.bg};border:1px solid ${c.lineSoft};border-radius:10px;color:${c.inkSoft};font-size:13px;line-height:1.5;">${
+          isArabic ? 'عندك سؤال؟ ابعتلنا على' : 'Questions? Email us at'
+        } <a href="mailto:${escapeHtml(store.email)}" style="color:${brand};text-decoration:none;font-weight:600;">${escapeHtml(
+          store.email
+        )}</a></p>`
+      : '';
   const footerP = `margin:4px 0;font-size:12px;color:${c.inkMute};`;
 
   return `<!DOCTYPE html>
@@ -405,6 +408,8 @@ export class EmailService {
       replyTo?: string;
       /** Inbox preview line (see EmailStoreContext.preheader). */
       preheader?: string;
+      /** Mail to the store's own owner (see EmailStoreContext.omitContact). */
+      ownerMail?: boolean;
     },
     // `queue: true` routes the rendered email through the durable Redis retry
     // queue (email-queue.service) instead of calling Resend inline — used by the
@@ -451,6 +456,7 @@ export class EmailService {
       defaultLanguage: language,
       hidePoweredBy: await storeHidesPoweredBy(storeId),
       preheader: args.preheader,
+      ...(args.ownerMail ? { omitContact: true } : {}),
     });
     if (opts?.queue) {
       await emailQueue.enqueue(storeId, {
@@ -1238,7 +1244,13 @@ export class EmailService {
     };
     const subject = lowStockAlertTemplate.subject[lang](alertData);
     const content = lowStockAlertTemplate[lang](alertData);
-    await this.sendMerchantNotice(storeId, { to: data.to, subject, content, language: lang });
+    await this.sendMerchantNotice(storeId, {
+      to: data.to,
+      subject,
+      content,
+      language: lang,
+      ownerMail: true,
+    });
   }
 
   /**

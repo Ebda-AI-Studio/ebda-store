@@ -9,6 +9,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { useStoreUrl } from '../../../contexts/StoreContext';
 import { saveErrorText } from '../save-error';
+import { optionalPhoneError } from '../../checkout/_lib/phoneField';
 
 import { REGION, areasForGovernorate, orderAddressLines } from '@ebda/shared';
 interface Address {
@@ -97,6 +98,12 @@ export default function AddressesClient() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // Same shopper sentence as checkout, before anything is sent (register 732).
+    const phoneProblem = optionalPhoneError(formData.phone, t);
+    if (phoneProblem) {
+      toastError(t('Error', 'خطأ'), phoneProblem);
+      return;
+    }
     setIsSaving(true);
 
     try {
