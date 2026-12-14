@@ -415,10 +415,12 @@ describe('given-back orders in spend and average', () => {
     expect(q.customer.avgOrderValue).toBe(10000);
   });
 
-  it('isFullyRefunded: a free order and a partial are not fully given back', async () => {
-    const { isFullyRefunded } = await import('@api/services/customer-aggregate.service');
-    expect(isFullyRefunded(0, 0)).toBe(false);
-    expect(isFullyRefunded(1000, 999)).toBe(false);
-    expect(isFullyRefunded(1000, 1000)).toBe(true);
+  it('a free order (total 0) is still a sale: it stays in the average', async () => {
+    h.orderFindMany.mockResolvedValue([order('o1', U1, 10000), order('o8', U1, 0)]);
+    h.returnGroupBy.mockResolvedValue([]);
+    const { getCustomerProfile } = await import('@api/services/customer-aggregate.service');
+    const p = await getCustomerProfile(STORE, U1);
+    expect(p.customer.totalSpent).toBe(10000);
+    expect(p.customer.avgOrderValue).toBe(5000);
   });
 });

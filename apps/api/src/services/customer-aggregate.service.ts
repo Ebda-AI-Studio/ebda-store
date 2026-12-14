@@ -135,7 +135,7 @@ export function countsTowardSpend(
  * spend and it is NOT an order in the average (a 6,400 order given back in full used to halve a customer's average while adding 0).
  * Free orders (total 0) are never "fully given back". A partial refund keeps the order a sale, at its net amount.
  */
-export function isFullyRefunded(total: number, refundedMinor: number): boolean {
+function isFullyRefunded(total: number, refundedMinor: number): boolean {
   return total > 0 && refundedMinor >= total;
 }
 
