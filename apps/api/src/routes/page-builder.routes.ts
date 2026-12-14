@@ -232,7 +232,9 @@ router.post(
       const token = randomBytes(24).toString('base64url');
       await redis.set(
         previewTokenKey(req.params.storeId, token),
-        { pageKey },
+        // The minting user binds the token (CLOSED-SHOP-OWNER-PREVIEW-1): only an entry with a user opens the catalogue
+        // reads of a closed shop (utils/store-helpers.ts).
+        { pageKey, userId: getAuthUser(req).userId },
         PREVIEW_TOKEN_TTL_SECONDS
       );
       res.setHeader('Cache-Control', 'private, no-store');
