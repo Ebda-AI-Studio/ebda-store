@@ -23,7 +23,7 @@ jobs:
     name: Deploy verify (API)
     if: github.repository == 'Ebda-AI-Studio/ebda-store'
     # short-job: a few GETs and one read-only GraphQL query (RUNNER-ANY-1)
-    runs-on: ${{ fromJSON(vars.EBDA_ANY_RUNS_ON || vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
     timeout-minutes: 15
     environment: production
     env:
@@ -58,3 +58,17 @@ jobs:
           node scripts/foundation/deploy-verify.mjs
           --base https://api.ebda.app --expect "$RUN_SHA" --repo "$GITHUB_REPOSITORY"
           --workflow cf-api-deploy --worker ebda-api --wrangler apps/api/wrangler.jsonc
+
+  notify-failure:
+    name: Notify on scheduled failure
+    needs: [verify]
+    # A red scheduled run must reach the owner (tests/unit/ci-scheduled-notify.test.ts). Off main a manual run only dry-runs the alert.
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/notify-scheduled-failure.yml
+    with:
+      workflow-name: Verify the API deploy from the outside
+      result: ${{ needs.verify.result }}
+      dry-run: ${{ github.ref != 'refs/heads/main' }}

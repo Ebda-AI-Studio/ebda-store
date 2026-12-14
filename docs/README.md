@@ -39,6 +39,10 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [RULINGS.md](RULINGS.md) - Rulings ledger (moved)
 - [SCALING.md](SCALING.md) - Horizontal Scaling Guide — Ebda Store API
 
+## agent - Agent instruction detail (on demand)
+
+- [agent/store-detail.md](agent/store-detail.md) - The long form of the repo-root CLAUDE.md (kept out of the always-loaded file by its 16 KB cap)
+
 ## admin - Admin app standards
 
 - [admin/ACTION-PLACEMENT-STANDARD.md](admin/ACTION-PLACEMENT-STANDARD.md) - Admin action-placement standard
