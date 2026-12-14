@@ -308,7 +308,7 @@ const provisionStoreSchema = z.object({
   plan: z.enum(['free', 'starter', 'professional', 'enterprise']).optional(),
   ownerEmail: z.string().email(),
   ownerName: z.string().min(1),
-  ownerPassword: z.string().min(8).optional(),
+  ownerPassword: z.string().max(200).superRefine(addPasswordPolicyIssues).optional(),
   settings: z
     .object({
       theme: z.string().optional(),

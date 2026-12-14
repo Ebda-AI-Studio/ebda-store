@@ -130,5 +130,13 @@ describe('every consumer uses the shared policy (no private copy)', () => {
     expect(src('apps/api/src/routes/auth.routes.ts')).toMatch(
       /password: z\.string\(\)\.max\(200\)\.superRefine\(addPasswordPolicyIssues\)/
     );
+    // super-admin store provisioning sets the owner's password: the shared policy and the same 200 ceiling
+    expect(src('apps/api/src/routes/admin.routes.ts')).toMatch(
+      /ownerPassword: z\.string\(\)\.max\(200\)\.superRefine\(addPasswordPolicyIssues\)\.optional\(\)/
+    );
+    // change-password is bounded like the other paths (a 1 MB password is a hashing-cost lever)
+    expect(src('apps/api/src/routes/auth.routes.ts')).toMatch(
+      /newPassword: z\.string\(\)\.max\(200\)\.superRefine\(addPasswordPolicyIssues\)/
+    );
   });
 });

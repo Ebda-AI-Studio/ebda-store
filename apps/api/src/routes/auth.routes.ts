@@ -1308,7 +1308,7 @@ router.post(
     try {
       const changePasswordSchema = z.object({
         currentPassword: z.string().min(1, 'Current password is required'),
-        newPassword: z.string().superRefine(addPasswordPolicyIssues),
+        newPassword: z.string().max(200).superRefine(addPasswordPolicyIssues),
       });
 
       const data = changePasswordSchema.parse(req.body);
