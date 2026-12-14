@@ -51,6 +51,8 @@ const db = vi.hoisted(() => ({
     customer: { email: 'buyer@example.com' },
   } as unknown,
   recovered: 0,
+  received: 0,
+  delivered: 0,
 }));
 const sendMock = vi.hoisted(() => vi.fn());
 const accountMock = vi.hoisted(() => vi.fn());
@@ -130,6 +132,8 @@ vi.mock('@api/lib/repo-factory', () => ({
           createdAt: o.createdAt ?? new Date(),
         };
       },
+      count: async ({ where }: { where: { status?: unknown } }) =>
+        where.status === 'delivered' ? db.delivered : db.received,
       // `take` is honoured like the database does: the service reads only the first 20 earlier orders
       findMany: async ({ take }: { take?: number } = {}) =>
         db.earlier
@@ -408,6 +412,21 @@ describe('processLifecycleEmail', () => {
     expect(db.rows[0]).toMatchObject({ kind: 'share_link', status: 'failed' });
     const log = await listLifecycleLog(STORE);
     expect(log.entries.find(e => e.kind === 'share_link')?.status).toBe('failed');
+  });
+
+  it('trial_recap opens with what the shop did: orders received and delivered, honest when none', async () => {
+    db.received = 5;
+    db.delivered = 2;
+    await processLifecycleEmail(STORE, 'trial_recap', { now: new Date('2026-11-01T00:00:00Z') });
+    const sent = sendMock.mock.calls.at(-1)![0];
+    expect(sent).toMatchObject({ ordersReceived: 5, ordersDelivered: 2 });
+    const ar = lifecycleContent(sent, 'ar');
+    expect(ar).toContain('خلال التجربة وصلك 5 طلبات، وتم تسليم 2');
+    expect(ar).not.toContain('لسه مفيش سلات مسترجعة');
+    expect(lifecycleContent(sent, 'en')).toContain('received 5 orders and delivered 2');
+    const none = lifecycleContent({ ...sent, ordersReceived: 0, ordersDelivered: 0 }, 'ar');
+    expect(none).toContain('لسه مفيش طلبات وصلت متجرك خلال التجربة');
+    expect(none).not.toContain('لسه مفيش سلات مسترجعة');
   });
 
   it('trial_recap carries the recovered-cart count and skips a store that is no longer trialing', async () => {

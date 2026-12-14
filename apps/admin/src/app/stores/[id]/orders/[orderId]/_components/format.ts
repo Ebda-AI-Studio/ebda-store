@@ -60,6 +60,13 @@ export function formatAddressLines(
   const a = addr as ExtendedAddressJson;
   const lines: string[] = [];
 
+  // An erased customer's address is the marker `{ anonymized: true }`: say so in words, never print the raw key.
+  if ((addr as { anonymized?: unknown }).anonymized === true) {
+    return [
+      isAr ? 'العنوان اتمسح بناءً على طلب العميل' : 'Address erased at the customer’s request',
+    ];
+  }
+
   const rawCountry = a.country?.trim();
   // QA-D2: Arabic UI never prints «Egypt».
   const country = isAr && rawCountry && /^(egypt|eg)$/i.test(rawCountry) ? 'مصر' : rawCountry;

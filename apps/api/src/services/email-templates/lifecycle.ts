@@ -23,6 +23,9 @@ export interface LifecycleEmailData {
   unsubscribeUrl: string;
   /** trial_recap: carts the abandoned-cart recovery brought back during the trial. */
   recoveredCarts?: number;
+  /** trial_recap: orders the shop received / delivered during the trial (cancelled and refunded not counted). */
+  ordersReceived?: number;
+  ordersDelivered?: number;
   /** trial_recap: whole days left in the trial. */
   daysLeft?: number;
   /** trial_recap: when the trial ends and how the plan is paid; together they decide what happens then. */
@@ -45,6 +48,38 @@ interface Copy {
   body: string[];
   cta: string;
   href: string;
+}
+
+/** Arabic count word: 1 «طلب واحد», 2 «طلبين», 3-10 «طلبات», 11+ «طلب». */
+const arOrders = (n: number) =>
+  n === 1 ? 'طلب واحد' : n === 2 ? 'طلبين' : n <= 10 ? `${n} طلبات` : `${n} طلب`;
+
+/** trial_recap: what the shop did during the trial. Honest when there is nothing: never invents a number. */
+function trialDid(d: LifecycleEmailData, ar: boolean): string[] {
+  const r = d.ordersReceived ?? 0;
+  const dl = Math.min(d.ordersDelivered ?? 0, r);
+  const carts = d.recoveredCarts ?? 0;
+  const out: string[] = [];
+  if (r === 0) {
+    out.push(
+      ar
+        ? 'لسه مفيش طلبات وصلت متجرك خلال التجربة.'
+        : 'No orders have reached your store during the trial yet.'
+    );
+  } else {
+    out.push(
+      ar
+        ? `خلال التجربة وصلك ${arOrders(r)}${dl > 0 ? `، وتم تسليم ${dl}` : '، ولسه ما اتسلّمش أي واحد'}.`
+        : `During the trial your store received ${r} order${r === 1 ? '' : 's'}${dl > 0 ? ` and delivered ${dl}` : ', none delivered yet'}.`
+    );
+  }
+  if (carts > 0)
+    out.push(
+      ar
+        ? `واسترجاع السلات المتروكة رجّع ${carts} سلة لمتجرك.`
+        : `Abandoned-cart recovery also brought ${carts} carts back.`
+    );
+  return out;
 }
 
 const waShare = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;
@@ -142,7 +177,6 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
             href: d.links.storefront,
           };
     case 'trial_recap': {
-      const n = d.recoveredCarts ?? 0;
       const days = d.daysLeft ?? 0;
       const end = d.trialEnd ? [trialEndText(d.trialEnd, lang)] : [];
       return ar
@@ -150,15 +184,14 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
             subject: `فاضل ${days} أيام على نهاية التجربة`,
             heading: d.closed
               ? 'متجرك لسه مقفول'
-              : n > 0
-                ? `رجّعنالك ${n} سلة`
+              : (d.ordersReceived ?? 0) > 0
+                ? `وصلك ${arOrders(d.ordersReceived ?? 0)} في التجربة`
                 : 'التجربة قربت تخلص',
             body: [
               d.closed
                 ? 'العملاء لسه مش شايفين متجرك. كمّل التجهيز من لوحة التحكم وافتحه، عشان تجربه قبل ما التجربة تخلص.'
-                : n > 0
-                  ? `خلال التجربة، استرجاع السلات المتروكة رجّع ${n} سلة لمتجرك.`
-                  : 'لسه مفيش سلات مسترجعة، وده طبيعي لو الطلبات لسه قليلة.',
+                : trialDid(d, true)[0],
+              ...(d.closed ? [] : trialDid(d, true).slice(1)),
               ...end,
             ],
             cta: d.closed ? 'كمّل تجهيز المتجر' : 'افتح صفحة الاشتراك',
@@ -168,15 +201,14 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
             subject: `${days} days left in your trial`,
             heading: d.closed
               ? 'Your store is still closed'
-              : n > 0
-                ? `We brought back ${n} carts`
+              : (d.ordersReceived ?? 0) > 0
+                ? `${d.ordersReceived} order${d.ordersReceived === 1 ? '' : 's'} during your trial`
                 : 'Your trial is ending',
             body: [
               d.closed
                 ? 'Shoppers cannot see your store yet. Finish the setup in your dashboard and open it, so you can try it before the trial ends.'
-                : n > 0
-                  ? `During the trial, abandoned-cart recovery brought ${n} carts back to your store.`
-                  : 'No carts have been recovered yet, which is normal while orders are few.',
+                : trialDid(d, false)[0],
+              ...(d.closed ? [] : trialDid(d, false).slice(1)),
               ...end,
             ],
             cta: d.closed ? 'Finish the setup' : 'Open billing',

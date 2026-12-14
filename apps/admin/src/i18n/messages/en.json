@@ -5430,7 +5430,11 @@
   "notifications": {
     "page": {
       "title": "Notifications",
-      "subtitle": "Choose what the customer is told and on which channel",
+      "subtitle": "Order alerts for you, and order messages to your customers",
+      "alertsToYouTitle": "Alerts for you",
+      "alertsToYouHint": "These reach you, on your phone or email, when a new order comes in.",
+      "customerMessagesTitle": "Messages to your customers",
+      "customerMessagesHint": "These go to the customer about their own order. The text and WhatsApp messages reach the customer, not you.",
       "newOrderEmailHint": "The email you get for every new order is turned on or off in Shipping and delivery, under Delivery times.",
       "newOrderEmailLink": "Open the order email setting",
       "channelsTitle": "Channel setup",

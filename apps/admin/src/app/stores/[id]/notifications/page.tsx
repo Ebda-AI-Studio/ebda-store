@@ -293,7 +293,11 @@ export default function NotificationsPage() {
 
   return (
     <AdminLayout title={tPage('title')} subtitle={tPage('subtitle')}>
-      <div className="mb-6">
+      <section className="mb-6" aria-labelledby="alerts-to-you-title">
+        <h2 id="alerts-to-you-title" className="text-base font-semibold text-foreground">
+          {tPage('alertsToYouTitle')}
+        </h2>
+        <p className="mb-3 mt-1 text-sm text-muted-foreground">{tPage('alertsToYouHint')}</p>
         <EnableOrderAlertsButton />
         <p className="mt-3 text-sm text-muted-foreground">
           {tPage('newOrderEmailHint')}{' '}
@@ -304,7 +308,7 @@ export default function NotificationsPage() {
             {tPage('newOrderEmailLink')}
           </Link>
         </p>
-      </div>
+      </section>
       {loading ? (
         <div className="flex items-center justify-center h-64">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
@@ -314,15 +318,23 @@ export default function NotificationsPage() {
       ) : (
         <div className="space-y-6">
           {/* 1. What the customer is told, and on which channel: the question merchants come here with */}
-          <EventConfigTable
-            events={events}
-            smsEnabled={smsEnabled}
-            pushEnabled={pushEnabled}
-            whatsapp={whatsapp}
-            saving={savingEvents}
-            onToggleEventChannel={toggleEventChannel}
-            onSave={handleSaveEvents}
-          />
+          <div id="customer-messages" role="group" aria-labelledby="customer-messages-title">
+            <h2 id="customer-messages-title" className="text-base font-semibold text-foreground">
+              {tPage('customerMessagesTitle')}
+            </h2>
+            <p className="mb-3 mt-1 text-sm text-muted-foreground">
+              {tPage('customerMessagesHint')}
+            </p>
+            <EventConfigTable
+              events={events}
+              smsEnabled={smsEnabled}
+              pushEnabled={pushEnabled}
+              whatsapp={whatsapp}
+              saving={savingEvents}
+              onToggleEventChannel={toggleEventChannel}
+              onSave={handleSaveEvents}
+            />
+          </div>
 
           {/* 2. Channel credentials: set once, then out of the way */}
           <details className="rounded-md border border-border bg-card p-4" open={needsChannelSetup}>

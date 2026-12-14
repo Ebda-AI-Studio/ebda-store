@@ -81,4 +81,20 @@ describe('notifications page order', () => {
     expect(broadcast.closest('details')).not.toBeNull();
     expect(events.closest('details')).toBeNull();
   });
+
+  it('separates «alerts for you» from «messages to your customers»: two headed sections, alerts first', async () => {
+    apiGet.mockResolvedValue({ data: null, error: null });
+    render(<NotificationsPage />);
+    const events = await screen.findByTestId('events');
+    const alerts = screen.getByRole('heading', { name: 'alertsToYouTitle' });
+    const customers = screen.getByRole('heading', { name: 'customerMessagesTitle' });
+    expect(screen.getByText('customerMessagesHint')).toBeTruthy();
+    const follows = (a: HTMLElement, b: HTMLElement) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(alerts, customers)).toBe(true);
+    // the customer table sits under the customer heading, not under the alerts one
+    expect(follows(customers, events)).toBe(true);
+    expect(events.closest('[aria-labelledby="customer-messages-title"]')).not.toBeNull();
+    expect(alerts.closest('section')?.contains(events)).toBe(false);
+  });
 });

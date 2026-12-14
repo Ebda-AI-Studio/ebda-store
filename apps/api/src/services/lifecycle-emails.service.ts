@@ -291,14 +291,22 @@ export async function processLifecycleEmail(
 
   // Every read comes before the row: one that fails after it would leave a mail recorded as sent that never went out.
   let recoveredCarts: number | undefined;
+  let ordersReceived: number | undefined;
+  let ordersDelivered: number | undefined;
   if (kind === 'trial_recap') {
     // While we check a receipt, this mail may neither ask for the payment nor say that nothing is due (a cancelled plan waits for
     // our answer too, RECEIPT-THEN-CANCEL-1). No row, like the payment reminder.
     if (await receiptWaits(storeId, sub?.trialEndsAt))
       return { status: 'ignored', reason: 'receipt_waiting' };
-    recoveredCarts = await (
-      await storeDb(storeId)
-    ).abandonedCart.count({ where: { storeId, recoveredAt: { not: null } } });
+    const sdb = await storeDb(storeId);
+    recoveredCarts = await sdb.abandonedCart.count({
+      where: { storeId, recoveredAt: { not: null } },
+    });
+    // What the shop did during the trial: orders it received (a cancelled one is not "received") and delivered.
+    ordersReceived = await sdb.order.count({
+      where: { storeId, status: { notIn: ['cancelled', 'refunded'] } },
+    });
+    ordersDelivered = await sdb.order.count({ where: { storeId, status: 'delivered' } });
   }
 
   // "Try an order" and "share your link" are wrong for a shop whose plan ended: it stays open but refuses every order.
@@ -339,6 +347,8 @@ export async function processLifecycleEmail(
         },
         unsubscribeUrl: lifecycleUnsubscribeUrl(storeId),
         recoveredCarts,
+        ordersReceived,
+        ordersDelivered,
         closed,
         daysLeft: sub?.trialEndsAt ? cairoDaysUntil(sub.trialEndsAt, now) : undefined,
         trialEnd: kind === 'trial_recap' ? trialEndOf(sub) : undefined,

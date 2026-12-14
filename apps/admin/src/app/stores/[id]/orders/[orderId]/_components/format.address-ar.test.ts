@@ -28,4 +28,11 @@ describe('formatAddressLines (QA-D2)', () => {
     expect(lines.join('\n')).not.toContain('شارع شارع');
     expect(lines.join('\n')).toContain('مبنى 4');
   });
+
+  it('an erased customer’s address says so in words, never «anonymized: true»', () => {
+    const ar = formatAddressLines({ anonymized: true } as never, labels, 'ar').join('\n');
+    expect(ar).toBe('العنوان اتمسح بناءً على طلب العميل');
+    const en = formatAddressLines({ anonymized: true } as never, labels, 'en').join('\n');
+    expect(en).not.toMatch(/anonymized/);
+  });
 });
