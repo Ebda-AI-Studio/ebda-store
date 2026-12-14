@@ -66,3 +66,26 @@ describe('67: one enter recipe, 150-250ms, off under reduced motion', () => {
     expect(ed).toContain('editor-motion-drawer-end');
   });
 });
+
+describe('skip links never overlap the header (the project selector)', () => {
+  it('the admin shell skip link is in the flow (sticky row) while the editor is mounted, keeping the gold ring', () => {
+    const rule = css.slice(
+      css.indexOf("body:has(.editor-shell) a[href='#admin-main-content']:focus")
+    );
+    const block = rule.slice(0, rule.indexOf('}'));
+    expect(block).toContain('position: sticky');
+    expect(block).not.toMatch(/position:\s*absolute/);
+    expect(block).toContain('hsl(var(--ring))');
+    // start / end logical only: the same in ar and en, at 390 and 1280
+    expect(block).not.toMatch(/\b(left|right):/);
+  });
+  it("the editor's own skip row is in the flow when focused, not absolutely placed over the header", () => {
+    const ed = src('BuilderEditor.tsx');
+    const row = ed.slice(
+      ed.indexOf('data-testid="editor-skip-row"') - 400,
+      ed.indexOf('data-testid="editor-skip-row"')
+    );
+    expect(row).toContain('focus-within:not-sr-only');
+    expect(row).not.toContain('focus-within:absolute');
+  });
+});

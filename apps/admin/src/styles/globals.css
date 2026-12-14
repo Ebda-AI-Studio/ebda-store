@@ -958,3 +958,17 @@ main > div {
     animation: none !important;
   }
 }
+
+/* The skip links of the editor sit IN the flow when focused (a row above the header), never over it: the
+   admin shell's skip link used to be absolutely placed on top of the header's project selector. The gold ring stays. */
+body:has(.editor-shell) a[href='#admin-main-content']:focus {
+  position: sticky;
+  top: 0;
+  inset-inline-start: auto;
+  display: block;
+  width: 100%;
+  border-radius: 0;
+  box-shadow: none;
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
