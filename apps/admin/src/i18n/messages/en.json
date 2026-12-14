@@ -299,11 +299,6 @@
       },
       "quickActions": {
         "title": "Start here",
-        "suspend": "Suspend store",
-        "suspendDescription": "Visitors cannot open the store until you bring it back.",
-        "activate": "Activate store",
-        "openDelivery": "Set the delivery price",
-        "activateDescription": "The store opens to visitors again.",
         "viewProducts": "View Products",
         "viewProductsCount": "{count} products",
         "viewOrders": "View Orders",
@@ -326,13 +321,6 @@
       "settings": {
         "title": "Settings & Configuration",
         "description": "Branding, SEO, shipping, tax, payments, PWA, and more"
-      },
-      "suspendModal": {
-        "title": "Suspend Store",
-        "message": "Are you sure you want to suspend {name}? This will disable customer access to the store.",
-        "cancel": "Cancel",
-        "confirm": "Suspend Store",
-        "confirming": "Suspending..."
       },
       "dangerZone": {
         "title": "Danger zone",
@@ -2637,14 +2625,6 @@
       "loadingPlan": "Loading…",
       "changePlanPlaceholder": "Change plan…",
       "dangerZoneTitle": "Danger Zone",
-      "reactivateTitle": "Reactivate Store",
-      "suspendTitle": "Suspend Store",
-      "reactivateDesc": "Allow customers to access and purchase from this store again.",
-      "suspendDesc": "Block customer access without deleting any data.",
-      "reactivateModalBody": "Reactivate {name}? Customers will regain access immediately.",
-      "suspendModalBody": "Suspend {name}? Customers will not be able to access or purchase from the store.",
-      "reactivateButton": "Reactivate",
-      "suspendButton": "Suspend",
       "changePlanModalTitle": "Change Plan",
       "changePlanModalBody": "Changing plan to {plan}. Feature overrides will be preserved. Continue?"
     },
@@ -2674,13 +2654,6 @@
       "allSettings": "All settings"
     },
     "superadmin": {
-      "statusChangeFailed": "Could not change the store status",
-      "suspended": "Store suspended",
-      "suspendedBody": "{name} is now suspended.",
-      "reactivated": "Store reactivated",
-      "reactivatedBody": "{name} is now active.",
-      "liftedClosed": "Suspension lifted",
-      "liftedClosedBody": "{name} was closed before the suspension and is still closed. Its owner can publish it.",
       "planChangeFailed": "Could not change the plan",
       "planUpdated": "Plan updated",
       "planUpdatedBody": "Store plan changed to {plan}."
@@ -6079,10 +6052,6 @@
       },
       "dangerZone": {
         "heading": "Danger Zone",
-        "reactivateTitle": "Reactivate Store",
-        "suspendTitle": "Suspend Store",
-        "reactivateDescription": "Allow customers to access and purchase from this store.",
-        "suspendDescription": "Block customer access to this store without deleting data.",
         "resetTitle": "Reset to Plan Defaults",
         "resetDescription": "Clear ALL feature overrides for this store. The store will use its plan baseline only.",
         "resetButton": "Reset Overrides",
@@ -6092,9 +6061,6 @@
         "changePlanTitle": "Change Plan",
         "changePlanBody": "Changing plan to <b>{plan}</b>. Feature overrides will be preserved. Continue?",
         "suspendBody": "Suspend {name}? Customers will not be able to access or purchase from the store.",
-        "reactivateBody": "Reactivate {name}? Customers will regain access immediately.",
-        "confirmReactivate": "Reactivate",
-        "confirmSuspend": "Suspend",
         "resetBody": "This will clear ALL feature overrides for this store. The store will fall back to its <b>{plan}</b> plan baseline. This cannot be undone.",
         "resetAllButton": "Reset All Overrides"
       },
@@ -6104,12 +6070,6 @@
         "planUpdated": "Plan updated",
         "planUpdatedDescription": "Store plan changed to {plan}.",
         "planChangeFailed": "Plan change failed",
-        "storeSuspended": "Store suspended",
-        "storeReactivated": "Store reactivated",
-        "storeStatusDescription": "{name} is now {status}.",
-        "statusActive": "active",
-        "statusSuspended": "suspended",
-        "statusChangeFailed": "Status change failed",
         "overridesCleared": "Overrides cleared",
         "overridesClearedDescription": "Store is now using plan defaults.",
         "resetFailed": "Reset failed"
@@ -13936,5 +13896,34 @@
       "product-meta-aeo": "Search and AI-answer text",
       "product-tags": "Product tags"
     }
+  },
+  "storeStatus": {
+    "suspendTitle": "Suspend store",
+    "suspendDescription": "Customers cannot open or buy from the store, and messages to customers and payouts pause. Nothing is deleted.",
+    "reinstateTitle": "Reinstate store",
+    "reinstateDescription": "The suspension is lifted and the merchant's open appeal is marked resolved. A store that was closed before the suspension stays closed until its owner publishes it.",
+    "appealsLink": "Open the appeals and requests from merchants",
+    "suspendBody": "Suspend {name}? The merchant sees your reason in a banner on every page of their dashboard, and can appeal once.",
+    "reasonLabel": "Reason (the merchant reads this)",
+    "reasonHint": "Write it the way you would say it to them. Up to 500 characters.",
+    "reasonRequired": "Write the reason first. The merchant needs to know why.",
+    "reinstateBody": "Reinstate {name}? Customers can open and buy from it again straight away.",
+    "cancel": "Cancel",
+    "suspendConfirm": "Suspend store",
+    "reinstateConfirm": "Reinstate store",
+    "failed": "The change did not go through. Nothing was changed. Try again.",
+    "suspendedToast": "Store suspended",
+    "suspendedToastBody": "{name} is suspended. The merchant can see the reason and appeal.",
+    "reinstatedToast": "Store reinstated",
+    "reinstatedToastBody": "{name} is open to customers again.",
+    "closedNote": "This store is closed by its owner right now.",
+    "activateTitle": "Activate store",
+    "activateBody": "Activate {name}? The store opens to visitors again straight away.",
+    "activateConfirm": "Activate store",
+    "openDelivery": "Set the delivery price",
+    "liftedClosedToast": "Suspension lifted",
+    "liftedClosedToastBody": "{name} was closed before the suspension and is still closed. Its owner can publish it.",
+    "activatedToast": "Store activated",
+    "activatedToastBody": "{name} is open to customers."
   }
 }
