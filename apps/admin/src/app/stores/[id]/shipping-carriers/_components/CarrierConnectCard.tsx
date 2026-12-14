@@ -328,7 +328,7 @@ export function CarrierConnectCard({ entry, config, storeId, onChanged }: Props)
 
       {unverified && (
         <div className="border-t px-4 py-3">
-          <UnverifiedProviderNotice />
+          <UnverifiedProviderNotice proven={config?.liveProven === true} />
         </div>
       )}
 

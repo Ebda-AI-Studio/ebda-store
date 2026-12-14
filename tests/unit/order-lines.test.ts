@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   groupOrderLinesForDisplay,
   orderLineVariantTitle,
+  localizeVariantTitle,
   variantTitleSegments,
   type OrderLineBase,
 } from '@ebda/shared';
@@ -126,6 +127,20 @@ describe('orderLineVariantTitle (Ruling B0-41)', () => {
     );
     expect(orderLineVariantTitle({ variantName: '', variantNameAr: 'وردي' }, false)).toBe('وردي');
     expect(orderLineVariantTitle({ variantName: null, variantNameAr: null }, true)).toBeNull();
+  });
+});
+
+describe('localizeVariantTitle (3215: «Size 7» in the Arabic cart)', () => {
+  it('Arabic with no Arabic title: «Size 7» reads «مقاس 7», as the product page does', () => {
+    expect(localizeVariantTitle('Size 7', null, true)).toBe('مقاس 7');
+    expect(localizeVariantTitle('Gold / Size 7', undefined, true)).toBe('Gold / مقاس 7');
+    expect(localizeVariantTitle('Size XL', '', true)).toBe('مقاس XL');
+  });
+  it('the Arabic title wins; English is never touched; «One size» stays', () => {
+    expect(localizeVariantTitle('Size 7', 'مقاس ٧', true)).toBe('مقاس ٧');
+    expect(localizeVariantTitle('Size 7', null, false)).toBe('Size 7');
+    expect(localizeVariantTitle('One size', null, true)).toBe('One size');
+    expect(localizeVariantTitle(null, null, true)).toBeNull();
   });
 });
 

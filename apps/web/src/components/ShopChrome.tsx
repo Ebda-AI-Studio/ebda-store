@@ -6,6 +6,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useCart } from '../contexts/CartContext';
 import { getTemplateChrome } from '../templates/chrome';
 import { withBundlesNavEntry, bundlesNavVisible } from '../lib/bundles-nav';
+import { withoutHiddenAbout } from '../lib/hidden-page-nav';
 import { BottomTabBar } from '../templates/shared/BottomTabBar';
 import { FloatingWidget } from '../templates/shared/FloatingWidget';
 import { SectionDivider, resolveSlotDividerSettings } from '../templates/shared/SectionDivider';
@@ -177,10 +178,10 @@ export function ShopChrome({ children, layout: layoutProp }: ShopChromeProps) {
   // a pure, unit-tested function (`withBundlesNavEntry`) — see
   // lib/bundles-nav.ts.
   const showBundlesNav = bundlesNavVisible(store.enabledFeatures);
-  const filteredNavigation: NavItem[] = withBundlesNavEntry(
-    navigationWithLocations,
-    showBundlesNav,
-    storeUrl('/bundles')
+  const filteredNavigation: NavItem[] = withoutHiddenAbout(
+    withBundlesNavEntry(navigationWithLocations, showBundlesNav, storeUrl('/bundles')),
+    storeUrl('/about'),
+    store.disabledCmsSlugs
   );
 
   // Per-store footer columns are saved in `store.settings.footerLinks` by the

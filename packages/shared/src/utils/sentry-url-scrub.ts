@@ -34,9 +34,23 @@ const SECRET_PARAM_RE =
   /token|secret|signature|credential|password|passwd|authorization|api[-_]?key|access[-_]?key|private[-_]?key|^(?:key|sig|auth|apikey|jwt|bearer)$|[-_]key$/i;
 const SECRET_PARAM_VALUE_RE = /(^|[?&;])([^=&#?\s;]+)=([^&#\s"';]*)/g;
 
+/**
+ * Editor preview credentials carried in the storefront PAGE address inside the admin editor iframe: `_builder` (the canvas
+ * token, which also opens a CLOSED shop's catalogue to its owner: CLOSED-SHOP-OWNER-PREVIEW-1) and `_layoutDraft` (the
+ * layout-draft token). Their values never reach Sentry, PostHog or a log, and an ad pixel stays off such a page. Store-side
+ * until the foundation `url-scrub` list carries them (the vendored file is byte-pinned).
+ */
+const PREVIEW_CREDENTIAL_PARAMS = new Set(['_builder', '_layoutdraft']);
+/** The request header the storefront forwards the canvas token in (apps/web/middleware.ts). */
+const PREVIEW_CREDENTIAL_HEADER = 'x-builder-preview-token';
+
+function isPreviewCredential(key: string): boolean {
+  return PREVIEW_CREDENTIAL_PARAMS.has(decodeKey(key).toLowerCase());
+}
+
 /** A credential, or a field a person fills in about themselves (name, address, ...: page-not-ready.ts). */
 function isPrivateParam(key: string): boolean {
-  return SECRET_PARAM_RE.test(key) || isFormFieldParam(key);
+  return SECRET_PARAM_RE.test(key) || isFormFieldParam(key) || isPreviewCredential(key);
 }
 
 /** The foundation's check plus the private names above: an ad pixel stays off such a page address too. */
@@ -46,7 +60,7 @@ export function urlCarriesSensitiveQuery(
   if (foundationUrlCarriesSensitiveQuery(search)) return true;
   if (!search) return false;
   const keys = typeof search === 'string' ? new URLSearchParams(search).keys() : search.keys();
-  return Array.from(keys).some(isFormFieldParam);
+  return Array.from(keys).some(k => isFormFieldParam(k) || isPreviewCredential(k));
 }
 
 function decodeKey(key: string): string {
@@ -118,7 +132,12 @@ function walk(value: unknown, depth: number, memo: WeakMap<object, unknown>): un
   const obj = value as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   memo.set(value, out);
-  for (const key of Object.keys(obj)) out[key] = walk(obj[key], depth + 1, memo);
+  for (const key of Object.keys(obj))
+    out[key] =
+      // a recorded request-header map (any case): the canvas token never leaves in clear
+      key.toLowerCase() === PREVIEW_CREDENTIAL_HEADER && obj[key]
+        ? REDACTED_QUERY_VALUE
+        : walk(obj[key], depth + 1, memo);
   const qs = out.query_string;
   if (qs && typeof qs === 'object' && !Array.isArray(qs)) {
     // `qs` is already a clone of the input's object (nothing shared with the input); redact its secret-keyed values

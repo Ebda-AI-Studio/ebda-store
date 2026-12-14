@@ -8,6 +8,7 @@
  */
 import { cfBindings } from '../cf/bindings';
 import { AppError } from '../middleware/error-handler';
+import { prismaMeta } from '../cf/prisma-meta';
 
 type PlatformClient = Record<string, any>;
 // Only the RESOLVED client is cached: a pending promise created in one request must not be awaited by another (workerd).
@@ -19,11 +20,8 @@ export async function platformDb(): Promise<PlatformClient | undefined> {
   let c = clients.get(d1);
   if (!c) {
     // Lazy: the 550 KB model metadata is only parsed by an isolate that actually reads the platform tables.
-    const [{ createD1Client }, meta] = await Promise.all([
-      import('@ebda-src/repo'),
-      import('@ebda-src/prisma-meta'),
-    ]);
-    c = createD1Client(meta.default as never, d1 as never) as PlatformClient;
+    const [{ createD1Client }, meta] = await Promise.all([import('@ebda-src/repo'), prismaMeta()]);
+    c = createD1Client(meta as never, d1 as never) as PlatformClient;
     clients.set(d1, c);
   }
   return c;

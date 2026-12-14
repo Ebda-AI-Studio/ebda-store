@@ -33,7 +33,7 @@ export interface OrderStatusResult {
 
 export function changeOrderStatus(
   db: SyncSql,
-  a: { storeId: string; orderId: string; status: string; now?: number }
+  a: { storeId: string; orderId: string; status: string; now?: number; silentFanout?: boolean }
 ): OrderStatusResult {
   if (!PLAIN_STATUSES.includes(a.status))
     throw new MoneyError('BAD_ARGS', `status ${a.status}`, 400);
@@ -66,12 +66,12 @@ export function changeOrderStatus(
           )[0]
         : undefined;
     db.run(
-      `UPDATE orders SET status = ?1, updated_at = ?2, status_fanout_requested_at = ?2, status_fanout_claimed_at = NULL,
-         status_fanout_requested_status = ?1, status_fanout_completed_at = NULL,
+      `UPDATE orders SET status = ?1, updated_at = ?2, status_fanout_requested_at = ?2, status_fanout_claimed_at = CASE WHEN ?7 = 1 THEN ?2 ELSE NULL END,
+         status_fanout_requested_status = ?1, status_fanout_completed_at = CASE WHEN ?7 = 1 THEN ?2 ELSE NULL END,
          delivered_at = CASE WHEN ?1 = 'delivered' AND ?3 <> 'delivered' THEN ?2 ELSE delivered_at END,
          payment_status = CASE WHEN ?4 = 1 THEN 'paid' ELSE payment_status END
        WHERE id = ?5 AND store_id = ?6`,
-      [a.status, now, from, cod ? 1 : 0, a.orderId, a.storeId]
+      [a.status, now, from, cod ? 1 : 0, a.orderId, a.storeId, a.silentFanout === true ? 1 : 0]
     );
     if (cod) {
       db.run(

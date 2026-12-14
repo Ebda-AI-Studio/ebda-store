@@ -177,7 +177,7 @@ for (const lang of LANGS) {
       // ---- write journey: QA store only ----
       await fillCheckout(page);
       await page
-        .getByRole('button', { name: /Continue to payment|المتابعة للدفع/ })
+        .getByRole('button', { name: /Continue to payment|كمّل للدفع/ })
         .first()
         .click();
       await page.locator('input[name="paymentMethod"][value="cod"]').check();

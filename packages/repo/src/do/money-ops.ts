@@ -343,6 +343,7 @@ export type MoneyOpName =
   | 'analyticsPeriod'
   | 'analyticsNetRevenue'
   | 'analyticsRefundQuote'
+  | 'booksRefundNotBooked'
   | 'analyticsReturnFigures'
   | 'analyticsReturnMoney'
   | 'analyticsNetRevenueDays'
@@ -502,6 +503,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'analyticsPeriod',
   'analyticsNetRevenue',
   'analyticsRefundQuote',
+  'booksRefundNotBooked',
   'analyticsReturnFigures',
   'analyticsReturnMoney',
   'analyticsNetRevenueDays',
@@ -1140,6 +1142,11 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
         ? (a.items as { orderItemId: string; quantity: number }[])
         : undefined,
     }),
+  /**
+   * BOOKS 759: refunds the merchant gave that have no journal entry yet (the same count as the daily reconcile's `refundMissing`,
+   * but asked now, so the merchant's needs-attention list can say so instead of waiting up to a day). Reads only.
+   */
+  booksRefundNotBooked: (db, storeId) => countRefundJournalMissing(db, storeId),
   /** What completing a return pays back per way of paying back (the Returns screen). A read. */
   analyticsReturnFigures: (db, storeId, a) =>
     returnFigures(db, {
@@ -1219,6 +1226,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       storeId,
       orderId: id(a.orderId, 'orderId'),
       status: typeof a.status === 'string' ? a.status : '',
+      silentFanout: a.silentFanout === true,
     }),
   /** GoldRateService.setProductPricing (Ruling CF-LAST-1): spec, variant overrides and the re-price are ONE section. */
   goldSetProductPricing: (db, storeId, a) =>

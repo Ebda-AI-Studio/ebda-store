@@ -57,7 +57,11 @@ import {
   type CarrierCredentialUpdate,
 } from './carriers/carrier-connection.service';
 import { isProviderUsableForStore } from './payment-providers/provider-gate';
-import { recordProviderOperation, reportConnectionCheck } from './provider-verification.service';
+import {
+  provenLiveProviders,
+  recordProviderOperation,
+  reportConnectionCheck,
+} from './provider-verification.service';
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import { describeConnectionCheck, type CredentialMode } from '@ebda/shared';
 import {
@@ -170,7 +174,12 @@ class ShippingCarrierService {
   /** Config rows for the ADMIN: write-only credentials (hints), no ciphertext, no secret. */
   async getPublicCarrierConfigs(storeId: string) {
     const rows = await this.getConfigRows(storeId);
-    return rows.map(cfg => publicCarrierConfig(cfg));
+    const proven = await provenLiveProviders(storeId);
+    return rows.map(cfg => {
+      const pub = publicCarrierConfig(cfg);
+      pub.liveProven = proven.has(String(cfg.carrier));
+      return pub;
+    });
   }
 
   async getCarrierConfig(storeId: string, carrier: CarrierCode) {
@@ -767,6 +776,18 @@ class ShippingCarrierService {
       throw new CarrierError(
         'COD_NOT_SUPPORTED',
         `${carrierImpl.name} cannot collect cash on delivery; use another carrier for this order`
+      );
+    }
+
+    // Booking a parcel is the merchant's decision to fulfil: a never-confirmed order is confirmed IN THE SAME STEP (first live
+    // Bosta order, 2026-12-14: pending went straight to shipped and the timeline showed no confirmation). The confirm comes FIRST,
+    // after every refusal above and before the claim row and the courier call, so a failed confirm books NOTHING, and a failed
+    // booking leaves a Confirmed order (never a booked parcel on a Pending one). It is a real transition (audit row, timeline), but
+    // `silentFanout`: its own fan-out would book the parcel a second time (auto-ship) and send the shopper "confirmed" seconds before
+    // "shipped"; the shopper gets the one shipped message.
+    if (order.status === 'pending') {
+      await runInStoreCtx(storeId, () =>
+        setOrderStatusGuarded(prisma, storeId, orderId, 'confirmed', { silentFanout: true })
       );
     }
 
@@ -2055,7 +2076,7 @@ async function setOrderStatusGuarded(
   storeId: string,
   orderId: string,
   to: OrderStatus,
-  opts: { restoreInventory?: boolean } = {}
+  opts: { restoreInventory?: boolean; silentFanout?: boolean } = {}
 ): Promise<void> {
   // the order lives in the store's backend (a Durable Object for a DO store); `client` stays for the Postgres callers' signature
   const current = await (

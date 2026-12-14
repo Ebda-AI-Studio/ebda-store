@@ -41,6 +41,14 @@ vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
+// login() is the one caller with no guard of its own ahead of the lookup (requestPasswordReset and
+// resendVerificationEmail both reject a non-string up front, so on their own they never reach the
+// sink). The lockout gate would otherwise trip on the object first, so it is stubbed to let the
+// call through to `findUserInScope`, the guard under test.
+vi.mock('@api/services/login-gate', () => ({
+  loginGate: { lockoutKey: () => 'k', assertNotLocked: async () => undefined },
+}));
+
 import { AuthService } from '@api/services/auth.service';
 
 describe('authScope — email must be a scalar, never a Prisma filter', () => {
@@ -53,15 +61,26 @@ describe('authScope — email must be a scalar, never a Prisma filter', () => {
   it('rejects a filter object in requestPasswordReset before any DB read', async () => {
     await expect(
       AuthService.requestPasswordReset({ not: 'zzz' } as unknown as string, null)
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ statusCode: 400, code: 'VALIDATION_ERROR' });
+    // The sink is the SECURITY DEFINER email lookup: the object must never reach it.
+    expect(mockFindUserIdByEmail).not.toHaveBeenCalled();
     expect(mockUserFindFirst).not.toHaveBeenCalled();
   });
 
   it('rejects a filter object in resendVerificationEmail before any DB read', async () => {
     await expect(
       AuthService.resendVerificationEmail({ startsWith: 'a' } as unknown as string, null)
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ statusCode: 400, code: 'VALIDATION_ERROR' });
+    // The sink is the SECURITY DEFINER email lookup: the object must never reach it.
+    expect(mockFindUserIdByEmail).not.toHaveBeenCalled();
     expect(mockUserFindFirst).not.toHaveBeenCalled();
+  });
+
+  it('rejects a filter object in login at the lookup itself (no guard ahead of it)', async () => {
+    await expect(
+      AuthService.login({ not: 'zzz' } as unknown as string, 'pw', undefined, 'store-1')
+    ).rejects.toMatchObject({ statusCode: 400, code: 'VALIDATION_ERROR' });
+    expect(mockFindUserIdByEmail).not.toHaveBeenCalled();
   });
 
   it('still passes a plain string straight through to the where clause', async () => {

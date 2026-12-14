@@ -85,6 +85,8 @@
       "product_3d",
       "accounting.profit_anomaly"
     ],
-    "disabledCmsSlugs": []
+    "disabledCmsSlugs": [
+      "about"
+    ]
   }
 }
