@@ -42,8 +42,8 @@ export function OrdersFilters({
             aria-pressed={statusFilter === status}
             onClick={() => onStatusFilterChange(status)}
             variant={statusFilter === status ? 'soft' : 'ghost'}
-            size="sm"
-            className="min-h-12 whitespace-nowrap"
+            size="lg"
+            className="whitespace-nowrap"
           >
             {t(`filters.${status}`)}
           </Button>
