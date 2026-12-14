@@ -6,6 +6,7 @@
 import { prisma } from '@ebda/database';
 import { storeRepo } from '../lib/repo-factory';
 import { customersById } from '../lib/jobs/store-db';
+import { orderContact } from '../lib/order-contact';
 
 export interface FanoutEvent {
   type: string;
@@ -42,13 +43,10 @@ type OrderRow = {
   }>;
 };
 
-const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
-
 export function formatOrderParts(row: OrderRow): Pick<FanoutEvent, 'data' | 'customer'> {
-  const addr = (row.shippingAddress ?? {}) as Record<string, unknown>;
-  const name =
-    `${row.customer?.firstName ?? str(addr.firstName) ?? ''} ${row.customer?.lastName ?? str(addr.lastName) ?? ''}`.trim() ||
-    null;
+  // the contact typed at checkout wins over the signed-in account (orderContact); the account fills only a blank
+  const contact = orderContact({ customer: row.customer, shippingAddress: row.shippingAddress });
+  const name = contact.name === 'Customer' ? null : contact.name;
   return {
     data: {
       order: {
@@ -76,8 +74,8 @@ export function formatOrderParts(row: OrderRow): Pick<FanoutEvent, 'data' | 'cus
     },
     customer: {
       name,
-      email: row.customer?.email ?? str(addr.email),
-      phone: row.customer?.phone ?? str(addr.phone),
+      email: contact.email || null,
+      phone: contact.phone || null,
     },
   };
 }

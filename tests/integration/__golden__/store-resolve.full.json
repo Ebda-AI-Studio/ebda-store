@@ -140,7 +140,8 @@
     ],
     "disabledCmsSlugs": [
       "privacy",
-      "terms"
+      "terms",
+      "about"
     ],
     "locations": [
       {

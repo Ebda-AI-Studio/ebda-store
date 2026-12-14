@@ -51,6 +51,25 @@ export function toDelta(
   return { tone: change > 0 ? 'up' : 'down', percent: pct };
 }
 
+/**
+ * The previous period's order count for the small-base gate. An older cached API response has no `previousOrders`;
+ * the gate then silently passed and «Up 200% from 15 orders» showed on a base of 5 (register, ra3 2026-12-14).
+ * Derive it from the orders change instead: previous = current / (1 + change/100). Unknown stays undefined.
+ */
+export function previousOrdersOf(stats: {
+  previousOrders?: number | null;
+  totalOrders: number;
+  ordersChange?: number | null;
+}): number | undefined {
+  if (typeof stats.previousOrders === 'number' && Number.isFinite(stats.previousOrders)) {
+    return stats.previousOrders;
+  }
+  const c = stats.ordersChange;
+  if (typeof c !== 'number' || !Number.isFinite(c) || c <= -100) return undefined;
+  const prev = Math.round(stats.totalOrders / (1 + c / 100));
+  return Number.isFinite(prev) && prev >= 0 ? prev : undefined;
+}
+
 /** Bar heights (0..1) for a sparkline; a flat or empty series draws a flat baseline, never NaN. */
 export function sparkBars(values: number[]): number[] {
   const max = Math.max(0, ...values);

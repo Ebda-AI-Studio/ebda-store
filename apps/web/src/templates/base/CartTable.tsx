@@ -1,6 +1,7 @@
 'use client';
 
 import { VariantText } from '@ebda/ui';
+import { localizeVariantTitle } from '@ebda/shared';
 import Image from 'next/image';
 import Link from '../../components/StoreLink';
 import type { CartTableProps } from '../types';
@@ -66,9 +67,7 @@ export default function MinimalCartTable({
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     <VariantText
                       title={
-                        (isRtl && item.variantTitleAr
-                          ? item.variantTitleAr
-                          : item.variantTitle || item.variantTitleAr) ?? ''
+                        localizeVariantTitle(item.variantTitle, item.variantTitleAr, isRtl) ?? ''
                       }
                     />
                   </p>

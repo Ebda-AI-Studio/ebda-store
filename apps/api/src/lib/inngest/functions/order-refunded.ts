@@ -31,8 +31,8 @@ import logger from '../../logger';
 import { inngest } from '../client';
 import { auditLogExists } from '../../definer';
 import { STOCK_NOT_TAKEN_EVENT, addStockNotTaken } from '../../stock-not-taken';
-import { isGatewayRefundMethod } from '../../refund-methods';
-import { orderMailLanguage } from '../../order-contact';
+import { isGatewayRefundMethod, refundHowOf } from '../../refund-methods';
+import { orderContact, orderMailLanguage } from '../../order-contact';
 
 /**
  * The newest card refund of a payment that was refunded in more than one go, with the key it was sent under (`return:<id>` for
@@ -945,19 +945,12 @@ export async function handleOrderRefunded(
   // Customer contact info: prefer User row, fall back to the shipping
   // address snapshot for guest orders.
   const shippingAddress = order.shippingAddress as Record<string, unknown>;
-  const guestFirstName =
-    typeof shippingAddress?.firstName === 'string' ? shippingAddress.firstName : '';
-  const guestLastName =
-    typeof shippingAddress?.lastName === 'string' ? shippingAddress.lastName : '';
-  const guestEmail = typeof shippingAddress?.email === 'string' ? shippingAddress.email : '';
   const guestPhone = typeof shippingAddress?.phone === 'string' ? shippingAddress.phone : '';
 
-  const customerName =
-    `${order.customer?.firstName || guestFirstName} ${order.customer?.lastName || guestLastName}`.trim() ||
-    order.customer?.email ||
-    guestEmail ||
-    'Customer';
-  const customerEmail = order.customer?.email || guestEmail;
+  // the contact typed at checkout wins over the account (orderContact), the account only fills a blank
+  const contact = orderContact(order);
+  const customerName = contact.name;
+  const customerEmail = contact.email;
   const orderLocale = orderMailLanguage(order, order.customer);
 
   const emailData: OrderRefundEmailData = {
@@ -968,6 +961,7 @@ export async function handleOrderRefunded(
     refundAmount,
     walletAmount,
     paidByShop: ofReturn ? !isGatewayRefundMethod(ofReturn.method) : false,
+    refundHow: refundHowOf(ofReturn?.method, latestPayment?.provider),
     currency: order.currency,
     reason:
       typeof (latestPayment?.metadata as Record<string, unknown> | null)?.refundReason === 'string'

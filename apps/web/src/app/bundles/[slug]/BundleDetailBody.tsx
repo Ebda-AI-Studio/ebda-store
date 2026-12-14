@@ -119,10 +119,7 @@ export function buildBundleMetadata(
       description,
       ...(ogImages.length ? { images: [ogImages[0].url] } : {}),
     },
-    other: {
-      'product:price:amount': String(fromMinor(bundle.price)),
-      'product:price:currency': REGION.currency,
-    },
+    // product:price:* are written as property tags by the page (see the render): `other` would emit name= (3329).
   };
 }
 
@@ -163,6 +160,10 @@ export async function BundleDetailBody({
 
   return (
     <>
+      {initialBundle && (
+        <meta property="product:price:amount" content={String(fromMinor(initialBundle.price))} />
+      )}
+      {initialBundle && <meta property="product:price:currency" content={REGION.currency} />}
       {jsonLdScripts.map((jsonLd, i) => (
         <JsonLd key={i} data={jsonLd} />
       ))}

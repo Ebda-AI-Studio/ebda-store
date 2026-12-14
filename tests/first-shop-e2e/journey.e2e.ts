@@ -283,7 +283,7 @@ async function toAddress(page: Page, name: string, phone: string) {
   await page.getByLabel(/رقم المبنى/).fill('12');
 }
 
-const goOnToPayment = (page: Page) => page.getByRole('button', { name: 'المتابعة للدفع' }).click();
+const goOnToPayment = (page: Page) => page.getByRole('button', { name: 'كمّل للدفع' }).click();
 
 /** From the open cart to the choice of payment. */
 async function toPayment(page: Page, name: string, phone: string) {

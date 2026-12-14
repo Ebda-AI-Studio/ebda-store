@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { toDelta, sparkBars } from './pulse-format';
+import { toDelta, sparkBars, previousOrdersOf } from './pulse-format';
 
 describe('toDelta', () => {
   it('classifies up, down and flat', () => {
@@ -64,5 +64,16 @@ describe('sparkBars', () => {
   it('flat zero series stays zero (no NaN)', () => {
     expect(sparkBars([0, 0])).toEqual([0, 0]);
     expect(sparkBars([])).toEqual([]);
+  });
+});
+
+describe('previousOrdersOf', () => {
+  it('uses the API count when present', () => {
+    expect(previousOrdersOf({ previousOrders: 5, totalOrders: 15, ordersChange: 200 })).toBe(5);
+  });
+  it('derives the base from the orders change when an older response lacks it', () => {
+    expect(previousOrdersOf({ totalOrders: 15, ordersChange: 200 })).toBe(5);
+    expect(previousOrdersOf({ totalOrders: 15 })).toBeUndefined();
+    expect(previousOrdersOf({ totalOrders: 0, ordersChange: -100 })).toBeUndefined();
   });
 });

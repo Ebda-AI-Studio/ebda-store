@@ -30,10 +30,11 @@ function backtickedPaths(text: string): string[] {
 }
 
 function ruleLine(prefix: string): string {
-  const line = read('CLAUDE.md')
+  // The full rules live in the on-demand detail doc (CLAUDE.md is capped at 16 KB and only points there).
+  const line = read('docs/agent/store-detail.md')
     .split('\n')
     .find(l => l.startsWith(prefix));
-  expect(line, `CLAUDE.md line starting ${prefix}`).toBeTruthy();
+  expect(line, `docs/agent/store-detail.md line starting ${prefix}`).toBeTruthy();
   return line!;
 }
 
@@ -78,6 +79,7 @@ describe('CLAUDE.md platform-level rules name files that exist', () => {
 
   it('neither doc says "8 card paths"', () => {
     expect(read('CLAUDE.md')).not.toContain('8 card paths');
+    expect(read('docs/agent/store-detail.md')).not.toContain('8 card paths');
     expect(read('docs/architecture/store-theme-flags.md')).not.toContain('8 card paths');
   });
 });

@@ -377,6 +377,13 @@ export interface OrderRefundEmailData {
   walletAmount?: number;
   /** true: the part outside the wallet was paid by the shop itself (cash, bank transfer, credit), not through the provider. */
   paidByShop?: boolean;
+  /**
+   * How the money was (or will be) given back, from the refund's OWN method, never from what the order was paid with: `provider` = through
+   * the payment provider (5–10 business days), `cash` = the store or courier hands the cash back, `bank` = bank transfer / InstaPay by the
+   * store, `store_credit` = wallet, `unknown` = a cash-on-delivery order whose refund method is not known (the shop will say). Unset = the
+   * provider wording of before.
+   */
+  refundHow?: 'provider' | 'cash' | 'bank' | 'store_credit' | 'unknown';
   /** Optional admin-supplied reason shown to the customer. */
   reason?: string;
   /** The order's currency; money renders in it (issue 1705). Default EGP. */
