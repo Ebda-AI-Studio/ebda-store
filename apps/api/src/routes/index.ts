@@ -17,6 +17,7 @@ import locationsRoutes from './locations.routes';
 import productRoutes from './product.routes';
 import cartRoutes from './cart.routes';
 import orderRoutes from './order.routes';
+import orderStatusLinkRoutes from './order-status-link.routes';
 import customersRoutes from './customers.routes';
 import reviewRoutes from './review.routes';
 import analyticsRoutes from './analytics.routes';
@@ -337,6 +338,7 @@ router.use('/stores/:storeId/cart', tenantContext, cartRoutes);
 // under store scope (no long transaction held across the call); every other order route
 // keeps its one request transaction. See `orderRouteContext`.
 router.use('/stores/:storeId/orders', orderRouteContext, packingSlipRoutes);
+router.use('/stores/:storeId/orders', orderRouteContext, orderStatusLinkRoutes);
 router.use('/stores/:storeId/orders', orderRouteContext, orderRoutes);
 // Customers export (.xlsx). Mounted at /stores/:storeId so the route
 // has access to storeId via mergeParams.

@@ -213,4 +213,32 @@ describe('message builders (EGP formatting)', () => {
       buildOrderStatusMessage({ locale: 'ar', orderNumber: 'EB-1', status: 'delivered' })
     ).toBe('مرحباً، معك المتجر. طلبك رقم #EB-1 تم تسليمه.');
   });
+
+  it('merchant order-status message ends with the shopper status link when there is one, nothing when there is not', () => {
+    const url = 'https://nile.ebda.app/o/tok.en';
+    expect(
+      buildOrderStatusMessage({
+        locale: 'ar',
+        orderNumber: 'EB-1',
+        status: 'confirmed',
+        statusUrl: url,
+      })
+    ).toBe(`مرحباً، معك المتجر. طلبك رقم #EB-1 تم تأكيده.\nتابع طلبك من هنا: ${url}`);
+    expect(
+      buildOrderStatusMessage({
+        locale: 'en',
+        orderNumber: 'EB-1',
+        status: 'confirmed',
+        statusUrl: url,
+      })
+    ).toContain(`\nFollow your order here: ${url}`);
+    expect(
+      buildOrderStatusMessage({
+        locale: 'en',
+        orderNumber: 'EB-1',
+        status: 'confirmed',
+        statusUrl: null,
+      })
+    ).not.toContain('/o/');
+  });
 });

@@ -176,13 +176,16 @@ export function buildOrderStatusMessage(i: {
   status: string;
   customerName?: string | null;
   storeName?: string | null;
+  /** The shopper's private status link (signed, expiring). When set the message ends with it, so an order without an email can be followed. */
+  statusUrl?: string | null;
 }): string {
   const name = (i.customerName ?? '').trim();
   const store = (i.storeName ?? '').trim();
+  const link = (i.statusUrl ?? '').trim();
   if (i.locale === 'ar') {
     const st = STATUS_AR[i.status] ?? i.status;
-    return `مرحباً${name ? ` ${name}` : ''}، معك ${store || 'المتجر'}. طلبك رقم #${i.orderNumber} ${st}.`;
+    return `مرحباً${name ? ` ${name}` : ''}، معك ${store || 'المتجر'}. طلبك رقم #${i.orderNumber} ${st}.${link ? `\nتابع طلبك من هنا: ${link}` : ''}`;
   }
   const st = STATUS_EN[i.status] ?? i.status;
-  return `Hello${name ? ` ${name}` : ''}, this is ${store || 'the store'}. Your order #${i.orderNumber} is ${st}.`;
+  return `Hello${name ? ` ${name}` : ''}, this is ${store || 'the store'}. Your order #${i.orderNumber} is ${st}.${link ? `\nFollow your order here: ${link}` : ''}`;
 }
