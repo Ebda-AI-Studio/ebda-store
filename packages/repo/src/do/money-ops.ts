@@ -1232,6 +1232,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       storeId,
       orderId: id(a.orderId, 'orderId'),
       status: typeof a.status === 'string' ? a.status : '',
+      silentFanout: a.silentFanout === true,
     }),
   /** GoldRateService.setProductPricing (Ruling CF-LAST-1): spec, variant overrides and the re-price are ONE section. */
   goldSetProductPricing: (db, storeId, a) =>

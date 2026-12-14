@@ -1463,6 +1463,8 @@ export interface MoneyClient {
     a: {
       orderId: string;
       status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered';
+      /** An internal step of a bigger action: its fan-out is marked claimed + done at once and never sent (see OrderService.updateStatus). */
+      silentFanout?: boolean;
     },
     key?: string
   ): Promise<OrderStatusResult>;

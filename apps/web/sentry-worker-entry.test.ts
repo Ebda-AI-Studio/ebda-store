@@ -5,12 +5,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BRAND } from '@ebda/shared';
 
-const next = vi.hoisted(() => ({ seen: [] as string[] }));
+const next = vi.hoisted(() => ({
+  seen: [] as string[],
+  respond: null as null | ((r: Request) => Promise<Response>),
+}));
 vi.mock('./.open-next/worker.js', () => ({
   default: {
     fetch: async (r: Request) => {
       next.seen.push(r.url);
-      return new Response('page');
+      return next.respond ? next.respond(r) : new Response('page');
     },
   },
 }));
@@ -55,6 +58,7 @@ afterAll(() => {
 beforeEach(() => {
   cached.length = 0;
   next.seen.length = 0;
+  next.respond = null;
   resolver.mockClear();
 });
 
@@ -127,4 +131,73 @@ describe.each(HOSTS)('addresses are tidied first: %s', (host, normal) => {
 it('an order link is not changed', async () => {
   expect(await walk('https://shop-five.example/o/tok_1?lang=ar')).toEqual([]);
   expect(next.seen).toEqual(['https://shop-five.example/o/tok_1?lang=ar']);
+});
+
+describe('Server-Timing on storefront HTML (Ruling WEB-TTFB-TIMING-1)', () => {
+  const html = (body = 'page') =>
+    new Response(`<html>${body}</html>`, {
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+    });
+
+  it('lists the phases the request waited for: the store lookup, the API storage tally, the render and the total', async () => {
+    const original = resolver.getMockImplementation()!;
+    resolver.mockImplementation(async () =>
+      Response.json(
+        { data: { store: { id: 's1', status: 'active', settings: { defaultLanguage: 'ar' } } } },
+        {
+          headers: {
+            'server-timing': 'handler;dur=20.0, d1;desc="2";dur=11.5, auth-state;desc="1";dur=7.0',
+          },
+        }
+      )
+    );
+    next.respond = async () => {
+      await globalThis.fetch('https://api.ebda.app/api/v1/public/store/resolve', {
+        headers: { 'x-store-domain': 'shop-one.example' },
+      });
+      await globalThis.fetch('https://api.ebda.app/api/v1/public/products?limit=24');
+      await globalThis.fetch('https://api.ebda.app/api/v1/auth/me');
+      return html();
+    };
+    try {
+      const res = await ask('https://shop-one.example/ar');
+      const value = res.headers.get('server-timing') ?? '';
+      const names = value.split(',').map(p => p.trim().split(';')[0]);
+      expect(names).toEqual(
+        expect.arrayContaining([
+          'resolve',
+          'auth',
+          'data',
+          'api-handler',
+          'api-d1',
+          'api-auth-state',
+          'origin',
+          'total',
+        ])
+      );
+      expect(value).toMatch(/api-d1;desc="\d+";dur=\d+\.\d/);
+      expect(value).toMatch(/total;dur=\d+\.\d$/);
+      // names and durations only: no host, path, id or query
+      expect(value).not.toMatch(/shop-one|example|products|limit|s1|ebda\.app/);
+    } finally {
+      resolver.mockImplementation(original);
+    }
+  });
+
+  it('is on HTML only: a redirect, JSON or an asset carries none', async () => {
+    next.respond = async () => Response.json({ ok: true });
+    expect((await ask('https://shop-one.example/api/x')).headers.get('server-timing')).toBeNull();
+    next.respond = async () => new Response('body{}', { headers: { 'content-type': 'text/css' } });
+    expect(
+      (await ask('https://shop-one.example/ar/x.css')).headers.get('server-timing')
+    ).toBeNull();
+  });
+
+  it('a page with no API call still reports the render and the total', async () => {
+    next.respond = async () => html();
+    const value = (await ask('https://shop-two.example/ar')).headers.get('server-timing') ?? '';
+    expect(value).toMatch(/origin;dur=\d+\.\d/);
+    expect(value).toMatch(/total;dur=\d+\.\d/);
+    expect(value).not.toContain('data;');
+  });
 });

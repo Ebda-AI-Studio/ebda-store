@@ -22,8 +22,9 @@ interface PurchaseOrder {
   poNumber: string;
   status: 'draft' | 'sent' | 'partial' | 'received' | 'cancelled';
   expectedDate: string | null;
-  receivedDate: string | null;
-  totalCost: number;
+  receivedAt: string | null;
+  /** piastres: the API's field is `total` (the old `totalCost` never existed, 'NaN.NaN') */
+  total: number;
   createdAt: string;
   supplier: {
     id: string;
@@ -151,9 +152,7 @@ export default function PurchaseOrdersPage() {
                 alignEnd: true,
                 className: 'w-28',
                 cell: po => (
-                  <span className="font-mono text-xs font-semibold">
-                    {minorToMajor(po.totalCost)}
-                  </span>
+                  <span className="font-mono text-xs font-semibold">{minorToMajor(po.total)}</span>
                 ),
               },
               {

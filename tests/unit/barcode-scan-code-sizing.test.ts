@@ -8,6 +8,7 @@ import {
   moduleCssPx,
   resolveBarcodeShape,
   RECEIPT_BARCODE_SHAPES,
+  renderBarcodeSvg,
 } from '../../packages/shared/src/barcode';
 
 describe('scan code (compact, reversible)', () => {
@@ -58,5 +59,24 @@ describe('minimum module width rule', () => {
     expect(resolveBarcodeShape('off', v, 250)).toBe('off');
     expect(resolveBarcodeShape('plain', v, 250)).toBe('plain');
     expect(RECEIPT_BARCODE_SHAPES.length).toBe(24);
+  });
+});
+
+describe('exact: the bars carry the printed number itself (SLIP-SCAN-1)', () => {
+  const n = 'ORD-ABC123-XYZ98';
+  const bars = (svg: string) => (svg.match(/h[\d.]+v/g) ?? []).length;
+  it('default packs the number; exact encodes the number as printed', () => {
+    const packed = renderBarcodeSvg({ value: n, label: false });
+    const exact = renderBarcodeSvg({ value: n, label: false, exact: true });
+    expect(exact).not.toBe(packed);
+    // exact has the bars of code128Modules(n); packed has those of the 18-digit code (fewer)
+    const runs = (mods: boolean[]) => mods.filter((m, i) => m && !mods[i - 1]).length;
+    expect(bars(exact)).toBe(runs(code128Modules(n)));
+    expect(bars(packed)).toBe(runs(code128Modules(scanCodeFor(n))));
+  });
+  it('the shape floor counts the exact module count: a shape that fits the packed code can fail the exact one', () => {
+    const shape = RECEIPT_BARCODE_SHAPES.find(s => s !== 'plain' && s !== 'off')!;
+    expect(moduleCssPx(n, shape, 360, true)).toBeLessThan(moduleCssPx(n, shape, 360));
+    expect(resolveBarcodeShape(shape, n, 360, true)).toBe('plain');
   });
 });
