@@ -25,6 +25,8 @@ type CredentialHint = { set: true; last4?: string; value?: string };
 type CredentialHints = Partial<Record<CredentialMode, Record<string, CredentialHint>>>;
 
 export interface GatewayConfig {
+  /** This store has settled a real LIVE operation on the provider (its own first real order): the card says so. */
+  liveProven?: boolean;
   id?: string;
   provider: string;
   isEnabled: boolean;
@@ -310,7 +312,10 @@ export function GatewayConnectCard({ entry, config, storeId, onChanged }: Props)
 
       {unverified && (
         <div className="border-t px-4 py-3">
-          <UnverifiedProviderNotice pending={!entry.capabilities.webhooks} />
+          <UnverifiedProviderNotice
+            pending={!entry.capabilities.webhooks}
+            proven={config?.liveProven === true}
+          />
         </div>
       )}
 

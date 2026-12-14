@@ -37,3 +37,36 @@ describe('ProviderLogo', () => {
     }
   });
 });
+
+describe('ProviderLogo tile colour (mylerz has a white "my")', () => {
+  it('a mark with light parts gets a dark tile; every other mark stays on white', () => {
+    const { unmount } = render(<ProviderLogo code="mylerz" name="Mylerz" />);
+    expect(screen.getByTestId('provider-logo-mylerz').className).toContain('bg-black');
+    unmount();
+    for (const code of ['bosta', 'shipblu', 'aramex', 'paymob', 'kashier']) {
+      const r = render(<ProviderLogo code={code} name={code} />);
+      expect(screen.getByTestId(`provider-logo-${code}`).className).toContain('bg-white');
+      r.unmount();
+    }
+  });
+});
+
+describe('ProviderLogo tile (a wide mark is contained, never cropped)', () => {
+  it('every asset mark fills a clipped, padded tile with object-contain, in both sizes', () => {
+    for (const size of ['sm', 'md'] as const) {
+      for (const code of ['mylerz', 'bosta', 'shipblu', 'aramex', 'paymob']) {
+        const { unmount } = render(<ProviderLogo code={code} name={code} size={size} />);
+        const tile = screen.getByTestId(`provider-logo-${code}`);
+        expect(tile.className).toContain('overflow-hidden');
+        expect(tile.className).toContain('p-1');
+        const img = screen.getByAltText(code);
+        expect(img.className).toContain('h-full');
+        expect(img.className).toContain('w-full');
+        expect(img.className).toContain('object-contain');
+        // the old classes that let a 213x64 mark overflow its tile
+        expect(img.className).not.toContain('w-auto');
+        unmount();
+      }
+    }
+  });
+});

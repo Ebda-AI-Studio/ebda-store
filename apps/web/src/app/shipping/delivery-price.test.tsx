@@ -38,6 +38,7 @@ import ShippingClient from './ShippingClient';
 import { deliveryDaysRule } from '../../lib/delivery-estimate';
 import { DeliveryPriceLine } from '../../components/commerce/DeliveryPriceLine';
 import {
+  cartAddableDeliveryFee,
   cartDeliveryText,
   missingForFreeText,
   productDeliveryText,
@@ -177,5 +178,20 @@ describe('the shipping page', () => {
     await waitFor(() => expect(document.body.textContent).toContain('Delivery EGP 50'));
     expect(document.body.textContent).not.toContain("you'll receive an email");
     expect(document.body.textContent).toContain('the link you see after ordering');
+  });
+});
+
+describe('the cart total agrees with the delivery row (first live Bosta order)', () => {
+  it('adds ONE known fee; never a range, a free place, a missing answer or an unset price', () => {
+    expect(cartAddableDeliveryFee({ ...base, minFee: 10000, maxFee: 10000 })).toBe(10000);
+    expect(cartAddableDeliveryFee(range)).toBeNull();
+    expect(cartAddableDeliveryFee(unset)).toBeNull();
+    expect(cartAddableDeliveryFee(null)).toBeNull();
+    expect(cartAddableDeliveryFee({ ...base, state: 'free', minFee: 0, maxFee: 0 })).toBeNull();
+  });
+  it('adds the fee WITH its VAT when the shop charges VAT on top', () => {
+    const vat = { ...base, withVat: { min: 5700, max: 5700 } };
+    expect(cartAddableDeliveryFee(vat)).toBe(5700);
+    expect(cartAddableDeliveryFee({ ...vat, withVat: { min: 5700, max: 10300 } })).toBeNull();
   });
 });
