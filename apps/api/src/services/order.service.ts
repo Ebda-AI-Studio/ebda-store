@@ -3186,6 +3186,11 @@ export class OrderService {
       /** Cancel only from these states, decided atomically on a DO store (Fixes #614); see MoneyClient.cancel. */
       onlyFrom?: string[];
       exceptionNote?: string;
+      /**
+       * An internal step of a bigger action (booking a parcel confirms a Pending order first): the transition is recorded as ever,
+       * but its customer fan-out is marked done and never sent, so the shopper gets ONE message for the whole action.
+       */
+      silentFanout?: boolean;
     } = {}
   ) {
     // Cancel on a store's Durable Object (Ruling CF-ORDERS-1): the status flip AND the whole reversal (stock, coupon, loyalty,
@@ -3229,7 +3234,8 @@ export class OrderService {
           money,
           storeId,
           orderId,
-          status as Exclude<typeof status, 'cancelled'>
+          status as Exclude<typeof status, 'cancelled'>,
+          opts.silentFanout === true
         );
       }
     }
@@ -3274,11 +3280,11 @@ export class OrderService {
       // order-status-fanout-stuck-sweep re-sends it if no fanout ever claims
       // it (an accepted-but-undelivered event, #619).
       statusFanoutRequestedAt: new Date(),
-      statusFanoutClaimedAt: null,
+      statusFanoutClaimedAt: opts.silentFanout ? new Date() : null,
       // WHICH transition (issue 2070): the stuck sweep re-sends this, not
       // whatever status a later direct writer left the row at.
       statusFanoutRequestedStatus: status,
-      statusFanoutCompletedAt: null,
+      statusFanoutCompletedAt: opts.silentFanout ? new Date() : null,
     };
     if (status === 'delivered' && order.status !== 'delivered') {
       statusData.deliveredAt = new Date();
@@ -3449,40 +3455,41 @@ export class OrderService {
           logger.error({ err, orderId }, 'Failed to enqueue order/delivered event')
         );
     }
-    inngest
-      .send({
-        name: 'order/status-changed',
-        data: {
-          orderId,
-          storeId,
-          status,
-          hadCapturedPayment,
-          // When THIS transition was requested (ordering key for downstream consumers).
-          requestedAt: (statusData.statusFanoutRequestedAt as Date).toISOString(),
-        },
-      })
-      .catch((err: unknown) => {
-        // A REJECTED enqueue (Inngest outage / mid-deploy) runs the fanout
-        // in-process right away (same pattern as the payment-webhook inline
-        // fallback) rather than waiting for order-status-fanout-stuck-sweep,
-        // which covers the accepted-but-never-delivered case. Both go through
-        // the fanout's claim, so the two can never both send. `handleOrderStatusChanged` is imported statically at
-        // the top of this file — an earlier revision used a dynamic import to
-        // dodge a load-time cycle and the note outlived the code.
-        // Best-effort + non-blocking.
-        logger.error(
-          { err, orderId, status },
-          'Failed to enqueue order/status-changed — running fanout inline as fallback'
-        );
-        handleOrderStatusChanged(orderId, storeId, status, hadCapturedPayment, {
-          run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn(),
-        }).catch((e: unknown) =>
+    if (!opts.silentFanout)
+      inngest
+        .send({
+          name: 'order/status-changed',
+          data: {
+            orderId,
+            storeId,
+            status,
+            hadCapturedPayment,
+            // When THIS transition was requested (ordering key for downstream consumers).
+            requestedAt: (statusData.statusFanoutRequestedAt as Date).toISOString(),
+          },
+        })
+        .catch((err: unknown) => {
+          // A REJECTED enqueue (Inngest outage / mid-deploy) runs the fanout
+          // in-process right away (same pattern as the payment-webhook inline
+          // fallback) rather than waiting for order-status-fanout-stuck-sweep,
+          // which covers the accepted-but-never-delivered case. Both go through
+          // the fanout's claim, so the two can never both send. `handleOrderStatusChanged` is imported statically at
+          // the top of this file — an earlier revision used a dynamic import to
+          // dodge a load-time cycle and the note outlived the code.
+          // Best-effort + non-blocking.
           logger.error(
-            { err: e, orderId, status },
-            'order/status-changed inline fallback also failed'
-          )
-        );
-      });
+            { err, orderId, status },
+            'Failed to enqueue order/status-changed — running fanout inline as fallback'
+          );
+          handleOrderStatusChanged(orderId, storeId, status, hadCapturedPayment, {
+            run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn(),
+          }).catch((e: unknown) =>
+            logger.error(
+              { err: e, orderId, status },
+              'order/status-changed inline fallback also failed'
+            )
+          );
+        });
 
     // Send real-time notification to customer
     try {
@@ -3578,7 +3585,8 @@ export class OrderService {
     money: MoneyClient,
     storeId: string,
     orderId: string,
-    status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered'
+    status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered',
+    silentFanout = false
   ) {
     const db = await storeDb(storeId);
     const before = await db.order.findFirst({
@@ -3591,7 +3599,9 @@ export class OrderService {
     });
     if (!before) throw new AppError(404, 'NOT_FOUND', 'Order not found');
     const hadCapturedPayment = hasCapturedPayment(before);
-    const r = await OrderService.translateDoStatus(() => money.orderStatus({ orderId, status }));
+    const r = await OrderService.translateDoStatus(() =>
+      money.orderStatus({ orderId, status, ...(silentFanout ? { silentFanout: true } : {}) })
+    );
     void deferAfterTenantCommit('order.updateStatus.invalidateCustomersCache', () =>
       invalidateCustomersCache(storeId)
     ).catch(err =>
@@ -3613,31 +3623,32 @@ export class OrderService {
           logger.error({ err, orderId }, 'Failed to enqueue order/delivered event')
         );
     }
-    inngest
-      .send({
-        name: 'order/status-changed',
-        data: {
-          orderId,
-          storeId,
-          status,
-          hadCapturedPayment,
-          requestedAt: new Date(r.requestedAt).toISOString(),
-        },
-      })
-      .catch((err: unknown) => {
-        logger.error(
-          { err, orderId, status },
-          'Failed to enqueue order/status-changed - running fanout inline as fallback'
-        );
-        handleOrderStatusChanged(orderId, storeId, status, hadCapturedPayment, {
-          run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn(),
-        }).catch((e: unknown) =>
+    if (!silentFanout)
+      inngest
+        .send({
+          name: 'order/status-changed',
+          data: {
+            orderId,
+            storeId,
+            status,
+            hadCapturedPayment,
+            requestedAt: new Date(r.requestedAt).toISOString(),
+          },
+        })
+        .catch((err: unknown) => {
           logger.error(
-            { err: e, orderId, status },
-            'order/status-changed inline fallback also failed'
-          )
-        );
-      });
+            { err, orderId, status },
+            'Failed to enqueue order/status-changed - running fanout inline as fallback'
+          );
+          handleOrderStatusChanged(orderId, storeId, status, hadCapturedPayment, {
+            run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn(),
+          }).catch((e: unknown) =>
+            logger.error(
+              { err: e, orderId, status },
+              'order/status-changed inline fallback also failed'
+            )
+          );
+        });
     try {
       if (r.customerId)
         socketService.orderStatusNotification(r.customerId, {

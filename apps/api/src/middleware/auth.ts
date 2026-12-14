@@ -595,7 +595,7 @@ export async function optionalAuthenticate(
 }
 
 export function authorize(...roles: string[]) {
-  return (req: Request, _res: Response, next: NextFunction): void => {
+  const guard = (req: Request, _res: Response, next: NextFunction): void => {
     if (!req.user) {
       throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');
     }
@@ -606,6 +606,8 @@ export function authorize(...roles: string[]) {
 
     next();
   };
+  // The allowed list rides on the guard so a test can read the real router (routes/__tests__/order-workflow-roles.test.ts).
+  return Object.assign(guard, { allowedRoles: [...roles] });
 }
 
 /**

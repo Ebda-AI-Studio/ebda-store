@@ -17,7 +17,7 @@ import {
   type StorePulse as PulseData,
 } from '../_hooks/useStorePulse';
 import { formatRate, RATE_MIN_DENOMINATOR } from '@ebda/shared/change';
-import { sparkBars, toDelta, type Delta } from './pulse-format';
+import { previousOrdersOf, sparkBars, toDelta, type Delta } from './pulse-format';
 
 const CARD = 'rounded-md border bg-card shadow-sm';
 const count = (n: number) => n.toLocaleString('en-US');
@@ -36,6 +36,7 @@ export function PeriodSwitch({
   return (
     <div
       role="radiogroup"
+      data-tap48=""
       aria-label={t('periodLabel')}
       className="inline-flex max-w-full overflow-x-auto rounded-md border bg-muted/50 p-1"
     >
@@ -47,7 +48,7 @@ export function PeriodSwitch({
           aria-checked={value === p}
           onClick={() => onChange(p)}
           className={cn(
-            'min-h-11 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+            'min-h-12 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
             value === p
               ? 'bg-card text-foreground shadow-sm'
               : 'text-muted-foreground hover:text-foreground'
@@ -181,7 +182,7 @@ export function SalesHero({
   const delta = toDelta(stats.revenueChange, {
     previous: stats.previousRevenue,
     current: stats.totalRevenue,
-    previousCount: stats.previousOrders,
+    previousCount: previousOrdersOf(stats),
     currentCount: stats.totalOrders,
   });
   const periodLabel = t(`period.${period}`);
@@ -302,7 +303,7 @@ export function KpiRow({
   const ordersDelta = toDelta(stats.ordersChange, {
     previous: stats.previousOrders,
     current: stats.totalOrders,
-    previousCount: stats.previousOrders,
+    previousCount: previousOrdersOf(stats),
     currentCount: stats.totalOrders,
   });
   return (
@@ -384,7 +385,7 @@ export function TopProductsCard({
           <p className="text-sm text-muted-foreground">{t('topProductsEmpty')}</p>
           <Link
             href={`/stores/${storeId}/products/new`}
-            className="mt-2 inline-block text-sm font-medium text-primary-ink underline-offset-4 hover:underline"
+            className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-primary-ink underline-offset-4 hover:underline"
           >
             {t('topProductsEmptyCta')}
           </Link>
