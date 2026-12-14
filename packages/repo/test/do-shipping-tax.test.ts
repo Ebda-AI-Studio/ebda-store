@@ -408,12 +408,12 @@ describe('shipping: diff against the Postgres-side pure functions', () => {
               ).toMatchObject(want);
             cases++;
           }
-    expect(cases).toBe(6 * 2 * 173 * 2);
+    expect(cases).toBe(6 * 2 * egypt(() => 0).length * 2);
   });
 
   const capitals = EGYPT_GOVERNORATES.filter(g => g.areas.some(a => a.en === g.en));
-  it('13 governorates share their name with their capital', () =>
-    expect(capitals).toHaveLength(13));
+  it('14 governorates share their name with their capital (Giza joined with EGYPT-CITIES-1)', () =>
+    expect(capitals).toHaveLength(14));
 
   it.each(capitals.map(g => [g.en, g.ar]))(
     '%s / %s typed without a governorate has a price only when the whole governorate has one',

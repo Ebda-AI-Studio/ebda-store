@@ -13,6 +13,7 @@ import {
   EGYPT_GOVERNORATES,
   freeOverAmount,
   minorToDecimalString,
+  withInheritedAreaRates,
   REGION,
   BRAND,
 } from '@ebda/shared';
@@ -514,11 +515,11 @@ const areaRateSchema = z.object({
 
 const updateAreaRateSchema = areaRateSchema.partial();
 
-const bulkAreaRateSchema = z.object({ rates: z.array(areaRateSchema).max(300) });
+const bulkAreaRateSchema = z.object({ rates: z.array(areaRateSchema).max(1000) });
 
 // ─── ShippingAreaRate import (validate + upsert) ───────────────────────────
 
-const AREA_RATE_IMPORT_ROW_LIMIT = 400;
+const AREA_RATE_IMPORT_ROW_LIMIT = 1000;
 
 const importRowSchema = z.object({
   governorate: z.string().max(60).optional(),
@@ -810,41 +811,42 @@ router.post(
       }
 
       if (toUpsert.length > 0) {
-        await w.$transaction(
-          toUpsert.map((rate, position) =>
-            w.shippingAreaRate.upsert({
-              where: {
-                storeId_country_governorate_area: {
-                  storeId,
-                  // Import is Egypt-only today; the column default keeps the key stable.
-                  country: REGION.countryName.en,
-                  governorate: rate.governorate,
-                  area: rate.area,
-                },
-              },
-              create: {
+        // The StoreDO takes at most 200 operations per batch (checkMutation); the area list is ~370 now, so an import of
+        // every area goes in transactions of at most 200 (each is an upsert on the unique key: a retry is safe).
+        const ops = toUpsert.map((rate, position) =>
+          w.shippingAreaRate.upsert({
+            where: {
+              storeId_country_governorate_area: {
                 storeId,
+                // Import is Egypt-only today; the column default keeps the key stable.
                 country: REGION.countryName.en,
-                countryAr: REGION.countryName.ar,
                 governorate: rate.governorate,
-                governorateAr: rate.governorateAr,
                 area: rate.area,
-                areaAr: rate.areaAr,
-                deliveryFee: rate.deliveryFee,
-                freeShippingThreshold: rate.freeShippingThreshold,
-                isActive: rate.isActive,
-                position,
               },
-              update: {
-                governorateAr: rate.governorateAr,
-                areaAr: rate.areaAr,
-                deliveryFee: rate.deliveryFee,
-                freeShippingThreshold: rate.freeShippingThreshold,
-                isActive: rate.isActive,
-              },
-            })
-          )
+            },
+            create: {
+              storeId,
+              country: REGION.countryName.en,
+              countryAr: REGION.countryName.ar,
+              governorate: rate.governorate,
+              governorateAr: rate.governorateAr,
+              area: rate.area,
+              areaAr: rate.areaAr,
+              deliveryFee: rate.deliveryFee,
+              freeShippingThreshold: rate.freeShippingThreshold,
+              isActive: rate.isActive,
+              position,
+            },
+            update: {
+              governorateAr: rate.governorateAr,
+              areaAr: rate.areaAr,
+              deliveryFee: rate.deliveryFee,
+              freeShippingThreshold: rate.freeShippingThreshold,
+              isActive: rate.isActive,
+            },
+          })
         );
+        for (let i = 0; i < ops.length; i += 200) await w.$transaction(ops.slice(i, i + 200));
       }
 
       res.json({
@@ -1024,8 +1026,10 @@ router.get(
       const { storeId } = req.params;
       const db = await storeDb(storeId);
 
+      // The closed rows are read too (EGYPT-CITIES-PRICE-1): an area the owner switched off must never be handed a price by
+      // inheritance, so inheritance has to see that the area has a row. Only active rows (and the areas that inherit) are sent.
       const rates = await db.shippingAreaRate.findMany({
-        where: { storeId, isActive: true },
+        where: { storeId },
         orderBy: [{ position: 'asc' }, { governorate: 'asc' }, { area: 'asc' }],
         take: AREA_RATES_MAX, // BE:E-5
         select: {
@@ -1035,12 +1039,15 @@ router.get(
           areaAr: true,
           deliveryFee: true,
           freeShippingThreshold: true,
+          isActive: true,
         },
       });
 
       res.json({
         success: true,
-        data: { rates },
+        data: {
+          rates: withInheritedAreaRates(rates).map(({ isActive: _active, ...rate }) => rate),
+        },
       });
     } catch (error) {
       next(error);

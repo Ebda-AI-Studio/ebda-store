@@ -46,6 +46,7 @@ import { assertGoldLinesPriceable, assertSameRates } from './gold-rate/gate';
 import { assertGoldPaymentAllowed } from './gold-rate/payment-policy';
 import { redactOrderForCustomer } from './gold-rate/public';
 import { ANONYMOUS_BUYER, type BuyerIdentity } from '../lib/buyer-identity';
+import { checkoutContactOver, orderContact } from '../lib/order-contact';
 import { canSeeWholesaleOnly } from '../lib/audience';
 import {
   assertMoqSatisfied,
@@ -524,10 +525,34 @@ async function attachCustomers<T extends { customerId: string | null }>(
         })
       : [];
   const byId = new Map(users.map(u => [u.id, u]));
+  // The order shows the contact typed at checkout (name, e-mail) over the signed-in shopper's profile: the customer id and the
+  // rest of the account stay, so the order still links to the account (checkoutContactOver; blank typed fields fall back).
   return rows.map(r => ({
     ...r,
-    customer: r.customerId ? (byId.get(r.customerId) ?? null) : null,
+    customer: r.customerId
+      ? (checkoutContactOver(
+          byId.get(r.customerId) as { email?: string | null } | undefined,
+          (r as { shippingAddress?: unknown }).shippingAddress
+        ) ?? null)
+      : null,
   }));
+}
+/** The same checkout-contact override on the Postgres read (where the customer is a relation): both backends show the same order (repo-factory contract). */
+function withCheckoutContact<T extends { customer?: { email?: string | null } | null }>(
+  rows: T[]
+): T[] {
+  return rows.map(r => {
+    if (!r.customer) return r;
+    const shown = checkoutContactOver(
+      r.customer,
+      (r as { shippingAddress?: unknown }).shippingAddress
+    );
+    // the SAME row object when nothing differs: callers (getById) attach fields to the row they were handed
+    const same = Object.keys(shown ?? {}).every(
+      k => (shown as Record<string, unknown>)[k] === (r.customer as Record<string, unknown>)[k]
+    );
+    return same ? r : { ...r, customer: shown };
+  });
 }
 /** The include of an order read: on a DO store without the `customer` relation (see `attachCustomers`). */
 function forBackend<const I extends { customer?: unknown }>(onDo: boolean, include: I): I {
@@ -665,7 +690,7 @@ export class OrderService {
           lastName: true,
           phone: true,
         })
-      : found;
+      : withCheckoutContact(found);
 
     const pageRows = cursor && ordersRaw.length > limit ? ordersRaw.slice(0, limit) : ordersRaw;
     // QA-D1: the list rows carried only `payments[]`, so a consumer reading `paymentMethod` got null. The
@@ -737,7 +762,7 @@ export class OrderService {
             lastName: true,
           })
         )[0]
-      : found;
+      : withCheckoutContact([found])[0];
 
     // InstaPay (SP6a): what the merchant needs to match the transfer against their
     // InstaPay app: the reference the customer entered and the hold deadline. A
@@ -845,7 +870,8 @@ export class OrderService {
         customer: { select: { id: true, email: true, firstName: true, lastName: true } },
       }),
     });
-    if (!found || !onDo) return found;
+    if (!found) return found;
+    if (!onDo) return withCheckoutContact([found])[0];
     return (
       await attachCustomers(storeId, [found], { email: true, firstName: true, lastName: true })
     )[0];
@@ -889,7 +915,7 @@ export class OrderService {
       ? (
           await attachCustomers(storeId, [found], { email: true, firstName: true, lastName: true })
         )[0]
-      : found;
+      : withCheckoutContact([found])[0];
     if (opts.withReceiptState) {
       const [withState] = await withReceiptPending(storeId, [order]);
       return withState as typeof order & { receiptPending?: boolean };
@@ -2565,10 +2591,8 @@ export class OrderService {
           orderId: order.id,
           orderNumber: order.orderNumber,
           total: order.total,
-          customerName:
-            `${order.customer?.firstName || ''} ${order.customer?.lastName || ''}`.trim() ||
-            order.customer?.email ||
-            'Customer',
+          // the order's own contact (typed at checkout), not the signed-in profile
+          customerName: orderContact(order).name,
         });
       } catch (notifyError) {
         logger.error({ err: notifyError }, 'Failed to send order notification');

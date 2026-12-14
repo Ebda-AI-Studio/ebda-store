@@ -59,6 +59,7 @@ import { getAuthUser } from '../utils/store-helpers';
 import { prisma } from '@ebda/database';
 import { inngest } from '../lib/inngest/client';
 import { invoiceRecipient, queueInvoiceEmail } from '../services/order-invoice-email.service';
+import { orderContact } from '../lib/order-contact';
 import logger from '../lib/logger';
 import { PaymentService } from '../services/payment-providers/payment.factory';
 import { settleRefundEvent, matchRefundToClaim } from '../services/payment-providers/refund-settle';
@@ -2486,12 +2487,11 @@ router.post(
       const storefrontBaseUrl = orderStore ? storefrontOrigin(orderStore) : config.webUrl;
 
       const shipping = (order.shippingAddress ?? {}) as Record<string, string | undefined>;
-      const customerName =
-        `${orderCustomer?.firstName ?? shipping.firstName ?? ''} ${
-          orderCustomer?.lastName ?? shipping.lastName ?? ''
-        }`.trim() || 'Customer';
-      const customerEmail = orderCustomer?.email || shipping.email || '';
-      const customerPhone = orderCustomer?.phone || shipping.phone || undefined;
+      // the contact typed at checkout wins over the account (orderContact)
+      const contact = orderContact({ customer: orderCustomer, shippingAddress: shipping });
+      const customerName = contact.name;
+      const customerEmail = contact.email;
+      const customerPhone = contact.phone || undefined; // the phone typed at checkout wins over the profile's
 
       const result = await PaymentService.createPayment(
         {

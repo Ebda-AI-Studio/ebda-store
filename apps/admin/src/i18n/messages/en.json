@@ -3587,6 +3587,8 @@
       "firstRunSave": "Save this price for all of Egypt",
       "perGovernorateTitle": "Different prices per governorate",
       "perGovernorateHint": "Open a governorate and set the price of each area in it.",
+      "newAreasToPrice": "{count, plural, one {{count} new area needs a price.} other {{count} new areas need a price.}} This governorate was not priced as a whole, so they stay closed at checkout until you set their price.",
+      "newAreasFollow": "{count, plural, one {{count} new area follows} other {{count} new areas follow}} this governorate's price at checkout. Add a rate for an area to change its price or close it.",
       "allAreas": "All areas of this governorate",
       "allAreasUnpriced": "{count, plural, one {{count} area has no price and stays off until you price it.} other {{count} areas have no price and stay off until you price them.}}"
     },
@@ -5264,7 +5266,8 @@
       "newPageNamePlaceholder": "e.g. Our story",
       "newPageAdvanced": "Advanced: page address",
       "newPageSlugLabel": "Page address (optional, made from the title)",
-      "viewPage": "View page"
+      "viewPage": "View page",
+      "viewNeedsContent": "Add content to this page so it shows on your store"
     },
     "editor": {
       "title": "Edit page",
@@ -6611,6 +6614,15 @@
     "actionLabels": {
       "platform_viewed": "Opened the audit log",
       "audit_platform_viewed": "Opened the audit log",
+      "store_activity_viewed": "Opened the store activity log",
+      "shipping_carrier_config_default_set": "Set the default shipping carrier",
+      "shipping_carrier_config_connection_tested": "Tested a shipping carrier connection",
+      "provider_activation_self_activated": "Activated a provider",
+      "provider_activation_test_run": "Ran a provider test",
+      "gold_rate_set": "Gold rate updated",
+      "gold_rate_pending": "A new gold rate is waiting for your confirmation",
+      "gold_rate_confirmed": "Confirmed a gold rate",
+      "gold_rate_rejected": "Rejected a gold rate",
       "store_access": "Changed something in a store",
       "store_access_denied": "Was blocked from a store",
       "create": "Created",
@@ -9650,7 +9662,8 @@
     "empty": "No activity yet.",
     "error": "Could not load the activity. Try again in a moment.",
     "loading": "Loading…",
-    "loadMore": "Load more"
+    "loadMore": "Load more",
+    "showAutomatic": "Show automatic updates (gold rate)"
   },
   "staff": {
     "page": {
@@ -9692,6 +9705,8 @@
       "emailLabel": "Email",
       "firstNameLabel": "First name",
       "lastNameLabel": "Last name",
+      "fieldRequired": "Please fill in this field",
+      "emailInvalid": "Enter a valid email address",
       "passwordLabel": "Initial password",
       "passwordHint": "Share this with the staff member. They can change it after first login.",
       "cancelButton": "Cancel",
@@ -12213,6 +12228,7 @@
       "discard": "Discard",
       "draftNote": "This only changes your draft. Nothing goes live until you publish, and Undo works.",
       "applied": "Applied to your draft.",
+      "undo": "Undo",
       "failed": "The assistant could not make a change right now. Try again in a moment.",
       "quota": "The daily AI limit was reached. Try again tomorrow.",
       "moved": "The page changed since the suggestion. Ask again.",
@@ -12224,6 +12240,11 @@
       "added": "Add section",
       "removed": "Remove section",
       "moved_to": "Move to position {pos}",
+      "added_block": "Add item",
+      "removed_block": "Remove item",
+      "moved_block": "Move item to position {pos}",
+      "products_count": "{count} product(s)",
+      "kept": "{count} part(s) were left as they are because you wrote or chose them yourself. The assistant only fills empty places.",
       "theme": "Colours and fonts",
       "bar": "This is a suggestion on a read-only preview. Apply it to your draft or discard it.",
       "on": "on",

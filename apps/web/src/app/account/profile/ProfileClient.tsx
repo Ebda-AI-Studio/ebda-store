@@ -10,7 +10,9 @@ import { useStoreUrl } from '../../../contexts/StoreContext';
 import ConfirmPassword from '../../../components/ConfirmPassword';
 import { newPasswordProblem, saveErrorText } from '../save-error';
 
-import { REGION } from '@ebda/shared';
+import { REGION, isPasswordPolicyMet } from '@ebda/shared';
+import { PasswordChecklist } from '../../../components/PasswordChecklist';
+import { authRefusalText } from '../../../lib/auth-refusal';
 export default function ProfileClient() {
   const router = useRouter();
   const { user, isAuthenticated, isLoading: authLoading, refreshUser } = useAuth();
@@ -120,7 +122,7 @@ export default function ProfileClient() {
         );
         setPasswords({ currentPassword: '', newPassword: '', confirmPassword: '' });
       } else {
-        setPasswordError(saveErrorText(result.error?.code, t));
+        setPasswordError(authRefusalText(result.error, t) || saveErrorText(result.error?.code, t));
       }
     } catch {
       setPasswordError(t('An unexpected error occurred.', 'حصل خطأ مش متوقع.'));
@@ -233,8 +235,11 @@ export default function ProfileClient() {
               type="password"
               value={passwords.newPassword}
               onChange={e => setPasswords({ ...passwords, newPassword: e.target.value })}
+              autoComplete="new-password"
+              aria-describedby="profile-password-rules"
               required
             />
+            <PasswordChecklist id="profile-password-rules" value={passwords.newPassword} />
             <Input
               label={t('Confirm New Password', 'تأكيد كلمة المرور الجديدة')}
               type="password"
@@ -243,7 +248,12 @@ export default function ProfileClient() {
               required
             />
 
-            <Button type="submit" variant="outline" isLoading={isChangingPassword}>
+            <Button
+              type="submit"
+              variant="outline"
+              isLoading={isChangingPassword}
+              disabled={!isPasswordPolicyMet(passwords.newPassword)}
+            >
               {t('Update Password', 'تحديث كلمة المرور')}
             </Button>
           </form>

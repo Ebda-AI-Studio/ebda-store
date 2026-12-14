@@ -4,6 +4,7 @@ import Image from 'next/image';
 import { MINUS, SignedAmount } from '@/lib/bidi';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
 import { Button, Input, VariantText } from '@ebda/ui';
+import { localizeVariantTitle } from '@ebda/shared';
 import { useEffect, useId, useRef, type CSSProperties } from 'react';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
 import { useNumerals } from '../../hooks/useNumerals';
@@ -229,9 +230,7 @@ export function OrderSummary({
                   <p className="mt-0.5 text-sm text-muted-foreground">
                     <VariantText
                       title={
-                        (isRtl && item.variantTitleAr
-                          ? item.variantTitleAr
-                          : item.variantTitle || item.variantTitleAr) ?? ''
+                        localizeVariantTitle(item.variantTitle, item.variantTitleAr, isRtl) ?? ''
                       }
                     />
                   </p>
@@ -329,7 +328,7 @@ export function OrderSummary({
             positive balance on a loyalty-enabled store. */}
         {loyalty && (
           <div className="mt-6 border-t pt-6">
-            <label className="flex items-start gap-3 cursor-pointer">
+            <label className="flex min-h-11 items-start gap-3 cursor-pointer">
               <input
                 type="checkbox"
                 checked={loyalty.enabled}
@@ -340,7 +339,7 @@ export function OrderSummary({
                     loyalty.onPointsChange(loyalty.points);
                   }
                 }}
-                className="mt-1 h-4 w-4 rounded border-input accent-primary focus-visible:ring-2 focus-visible:ring-ring"
+                className="mt-1 h-6 w-6 shrink-0 rounded border-input accent-primary focus-visible:ring-2 focus-visible:ring-ring"
               />
               <span className="flex-1">
                 <span className="text-sm font-medium text-foreground">
@@ -399,12 +398,12 @@ export function OrderSummary({
             checkout as available for this signed-in customer. */}
         {wallet && (
           <div className="mt-6 border-t pt-6">
-            <label className="flex items-start gap-3 cursor-pointer">
+            <label className="flex min-h-11 items-start gap-3 cursor-pointer">
               <input
                 type="checkbox"
                 checked={wallet.enabled}
                 onChange={e => wallet.onToggle(e.target.checked)}
-                className="mt-1 h-6 w-6 rounded border-input accent-primary focus-visible:ring-2 focus-visible:ring-ring"
+                className="mt-1 h-6 w-6 shrink-0 rounded border-input accent-primary focus-visible:ring-2 focus-visible:ring-ring"
               />
               <span className="flex-1">
                 <span className="text-sm font-medium text-foreground">

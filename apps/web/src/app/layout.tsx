@@ -15,6 +15,7 @@ import { isPlatformFromHeader } from '../lib/platform-host';
 import { API_URL } from '../lib/api';
 import { getSiteUrl, organizationJsonLd } from '../lib/structured-data';
 import { buildStorefrontMetadata } from '../lib/storefront-metadata';
+import { withLocaleOgUrl } from '../lib/seo/locale-alternates';
 import { MarketingPixelsProvider } from '../components/MarketingPixels';
 import { PostHogProvider } from '../components/PostHogProvider';
 import { ServiceWorkerRegistration } from '../components/ServiceWorkerRegistration';
@@ -149,7 +150,10 @@ export async function generateMetadata(): Promise<Metadata> {
     (store.settings as Record<string, unknown> | undefined)?.defaultLanguage as string | undefined
   );
 
-  return { ...buildStorefrontMetadata(store, isOnCustomDomain, locale), manifest };
+  return {
+    ...(await withLocaleOgUrl(buildStorefrontMetadata(store, isOnCustomDomain, locale), store)),
+    manifest,
+  };
 }
 
 /**
