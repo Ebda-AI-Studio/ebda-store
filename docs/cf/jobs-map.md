@@ -36,9 +36,12 @@ Generated from `apps/api/src/lib/jobs/jobs-map.ts` (the code is the source of tr
 | `queue-depth-watch`                        | 1-observability | queue    | cron    |             |
 | `abandoned-cart-purge-weekly`              | 2-housekeeping  | queue    | cron    | yes         |
 | `account-erased-propagation`               | 2-housekeeping  | workflow | event   |             |
+| `store-deletion-execute`                   | 2-housekeeping  | workflow | event   |             |
 | `audit-log-archive-weekly`                 | 2-housekeeping  | queue    | cron    | yes         |
 | `bulk-import-orphan-cleanup`               | 2-housekeeping  | queue    | cron    | yes         |
 | `domain-claim-sweep`                       | 2-housekeeping  | queue    | cron    |             |
+| `closed-store-purge`                       | 2-housekeeping  | queue    | cron    |             |
+| `legal-evidence-retention`                 | 2-housekeeping  | queue    | cron    |             |
 | `instapay-receipt-retention-daily`         | 2-housekeeping  | queue    | cron    |             |
 | `order-anonymize-5y-monthly`               | 2-housekeeping  | queue    | cron    |             |
 | `r2-orphan-sweep`                          | 2-housekeeping  | queue    | cron    |             |
@@ -56,6 +59,8 @@ Generated from `apps/api/src/lib/jobs/jobs-map.ts` (the code is the source of tr
 | `accounting-post-stock-adjustment-journal` | 3-books-stock   | queue    | event   |             |
 | `accounting-profit-anomaly-cron`           | 3-books-stock   | workflow | cron    | yes         |
 | `analytics-daily-rollup`                   | 3-books-stock   | workflow | cron    | yes         |
+| `analytics-funnel-backfill`                | 3-books-stock   | workflow | event   |             |
+| `analytics-refund-correction`              | 3-books-stock   | workflow | event   |             |
 | `analytics-rollup-on-demand`               | 3-books-stock   | workflow | event   |             |
 | `gold-rate-feed-fetch`                     | 3-books-stock   | workflow | cron    |             |
 | `stock-deadstock-scan-cron`                | 3-books-stock   | workflow | cron    | yes         |
@@ -96,6 +101,7 @@ Generated from `apps/api/src/lib/jobs/jobs-map.ts` (the code is the source of tr
 | `eta-receipt-redrive`                      | 5-integrations  | workflow | event   |             |
 | `eta-receipt-submit`                       | 5-integrations  | queue    | event   |             |
 | `order-capi-conversion`                    | 5-integrations  | workflow | event   |             |
+| `storefront-order-purge`                   | 5-integrations  | queue    | event   |             |
 | `search-index-backstop`                    | 5-integrations  | workflow | cron    |             |
 | `wa-plan-sync`                             | 5-integrations  | queue    | cron    |             |
 | `wa-store-events`                          | 5-integrations  | queue    | event   |             |
@@ -110,11 +116,12 @@ Generated from `apps/api/src/lib/jobs/jobs-map.ts` (the code is the source of tr
 | `invoice-email`                            | 6-comms         | workflow | event   |             |
 | `legal-notice-send`                        | 6-comms         | workflow | event   |             |
 | `lifecycle-emails`                         | 6-comms         | workflow | event   |             |
-| `lifecycle-first-order`                    | 6-comms         | queue    | event   |             |
+| `lifecycle-first-order`                    | 6-comms         | workflow | event   |             |
 | `order-created-fanout`                     | 6-comms         | workflow | event   |             |
 | `order-status-changed-fanout`              | 6-comms         | workflow | event   |             |
 | `review-moderation`                        | 6-comms         | workflow | event   |             |
 | `review-request`                           | 6-comms         | workflow | event   |             |
+| `addon-overlap-reconcile`                  | 7-money         | queue    | cron    |             |
 | `billing-renewal-daily`                    | 7-money         | workflow | cron    |             |
 | `instapay-expiry`                          | 7-money         | workflow | cron    |             |
 | `instapay-receipt-extract`                 | 7-money         | queue    | event   |             |

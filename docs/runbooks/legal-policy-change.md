@@ -19,10 +19,11 @@ Rulings LEGAL-4, LEGAL-5, LEGAL-6. The policy TEXT lives in `apps/marketing/src/
      termination, new obligations). Typos and formatting are `false`.
    - `feeChange`: `true` only if fees change (implies `material: true`).
    - `summary.ar` / `summary.en`: one or two plain sentences on WHAT changed.
-3. Do NOT publish a follow-up version of a document while its previous material notice is still
-   being acknowledged: only the CURRENT version can be pending, so a newer version (even a
-   non-material typo fix) silently ends the older notice for everyone who has not pressed
-   "Got it" yet (Ruling LEGAL-5(k)). Wait for the notice window (its `effectiveAt`) to pass.
+3. A follow-up version (even a non-material typo fix) does NOT end an earlier sent material
+   notice (Ruling LEGAL-5(k), superseded by LEGAL-NOTICE-MATERIAL-1): a merchant still owes a
+   "Got it" while any SENT material version is newer than the last version they accepted, and the
+   banner shows every owed summary. "Send notice" announces the newest material version, even
+   when a minor one follows it.
 4. If the change adds a sub-processor, update the Privacy Policy first (Ruling LEGAL-3).
 5. `npx vitest run packages/shared/src/__tests__/legal-policies.test.ts tests/unit/marketing-site.test.tsx`.
 
@@ -52,6 +53,8 @@ Merge. `cf-marketing-deploy.yml` republishes ebda.app. The API must also run the
     curl -s https://api.ebda.app/health   # commit == main tip
 
 ## 3. Announce (material versions only) — the SAME day it deploys
+
+The page has no "publish a version" control on purpose (no policy CMS): the version is the code you just deployed. A version with `material: false` shows no **Send notice** button; if you decide to announce it, set `material: true` in `LEGAL_POLICIES` and redeploy the API. The page explains this in a card at its top (QA-80).
 
 Super admin -> **Policy updates** (`store.ebda.app/policy-updates`) -> the document shows the new
 version with **Send notice** -> confirm. This emails every store owner once (owners of non-deleted,
@@ -133,9 +136,9 @@ its mail, and `sending`/`sent` rows are never touched.
    owner who did not get it, contact them directly. The banner still reaches them.
 5. Refresh until the counts settle; a new failure raises a new P1.
 
-Resume and Retry failed only work on a document's CURRENT version: for a superseded version the
-API answers 409 `NOT_CURRENT` and the page says so. A superseded notice cannot be acknowledged by
-merchants any more, so it is not re-mailed.
+Resume and Retry failed only work on a document's current version or its newest material version:
+for any other version the API answers 409 `NOT_CURRENT` and the page says so. A notice superseded
+by a newer MATERIAL version cannot be acknowledged any more, so it is not re-mailed.
 
 Only if the admin UI is unavailable: the same, by hand. Use the OWNER connection (under the app
 role RLS shows no rows), `neonctl connection-string … --role-name <owner>`:
@@ -161,7 +164,7 @@ then send the event `legal/notice.send-requested` from the Inngest dashboard wit
 
 ## Standing rules from the 2026-10-26 docs and legal audit
 
-- **Unreviewed clauses are never published as final (DOC-3).** A clause the ebda-whatsapp source marks `PENDING LEGAL REVIEW` is published with a visible "Provisional, under legal review" marker and a note under the page title (`import-wa-legal.mjs`; `marketing-wa-legal-drift.test.ts` fails if a marker is missing). Counsel review is still owed on the Store terms, merchant agreement, privacy policy, DPA and WhatsApp terms before launch.
+- **Unreviewed clauses are never published as final (DOC-3).** A clause the ebda-whatsapp source marks `PENDING LEGAL REVIEW` is published with a visible "Provisional, under legal review" marker and a note under the page title (`import-wa-legal.mjs`; `marketing-wa-legal-drift.test.ts` fails if a marker is missing). Counsel reviewed and approved the Store terms, merchant agreement, privacy policy, DPA, refund policy and WhatsApp terms (Ahmad, 2026-11-19, Ruling LEGAL-REVIEWED-1); none of them carries a provisional marker today.
 - **No VAT (Ruling VAT-0).** Prices are final amounts; the Terms say Ebda is not registered for VAT and that VAT would arrive only with 30 days of notice as a fee change (`feeChange: true`, a real future `effectiveAt`). Pricing, help and Terms say the same thing.
 - **Never promise a flow that does not exist (DOC-1).** Account closure and store deletion are by writing to `privacy@ebda.app` until OFFBOARD-1 ships a dashboard action; switch the wording in the same PR as that action.
 - **Processor list follows reality (DOC-2).** `PRIVACY_STACK` in `packages/shared/src/legal/index.ts` selects the privacy policy's sections 5 and 6: `current` today, `cloudflare` (text in `apps/marketing/src/lib/legal-privacy-stack.ts`) at the cutover. The cutover PR flips it and appends a material privacy 1.2 entry in the same commit; `privacy-stack-switch.test.ts` enforces the pair.

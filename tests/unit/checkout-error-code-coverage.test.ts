@@ -246,6 +246,11 @@ describe('checkout answers every code the payment call can return (#1826)', () =
     expect(codes).toContain('PAYMENT_FAILED');
   });
 
+  it('SHIPPING_UNAVAILABLE has its own honest message (Ruling T01-SHIP-1), not the generic one', () => {
+    expect(codesMappedInCheckout().has('SHIPPING_UNAVAILABLE')).toBe(true);
+    expect('SHIPPING_UNAVAILABLE' in DELIBERATELY_GENERIC).toBe(false);
+  });
+
   it('ORDER_ALREADY_PAID is answered — paying twice is the one outcome a retry must not invite', () => {
     expect(codesMappedInCheckout().has('ORDER_ALREADY_PAID')).toBe(true);
     expect('ORDER_ALREADY_PAID' in DELIBERATELY_GENERIC).toBe(false);

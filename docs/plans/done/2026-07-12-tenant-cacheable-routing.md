@@ -1,3 +1,5 @@
+# Tenant-cacheable routing plan (2026-07-12)
+
 I explored the real repo (not the stale worktree) and the branch `fix/perf-vibecode-lens`, which already contains the audit doc and a partial fix (R2 incremental cache wiring). I could not write the plan file myself — I'm a read-only planning agent with no file-write tool — so the full plan is below; please have the orchestrating session persist it to `/private/tmp/claude-501/-Users-ahmadsharaf/971fc5a9-e2a9-4ce4-84a9-b644d26509fb/scratchpad/tenant-cacheable-routing-plan.md` (or `docs/plans/done/2026-07-12-tenant-cacheable-routing.md` on the branch, since that root isn't actually read-only from the worktree).
 
 ## Executive summary (10 lines)
@@ -268,8 +270,8 @@ Every phase is reversible independently: the env-var gate means any phase can be
 
 ### Critical Files for Implementation
 
-- /Users/ahmadsharaf/Desktop/projects/ebda-store/apps/web/middleware.ts
-- /Users/ahmadsharaf/Desktop/projects/ebda-store/apps/web/src/lib/store-resolver.ts
-- /Users/ahmadsharaf/Desktop/projects/ebda-store/apps/web/src/app/layout.tsx
-- /Users/ahmadsharaf/Desktop/projects/ebda-store/apps/web/open-next.config.ts
-- /Users/ahmadsharaf/Desktop/projects/ebda-store/scripts/cf-setup-local.sh
+- ~/Desktop/projects/ebda-store/apps/web/middleware.ts
+- ~/Desktop/projects/ebda-store/apps/web/src/lib/store-resolver.ts
+- ~/Desktop/projects/ebda-store/apps/web/src/app/layout.tsx
+- ~/Desktop/projects/ebda-store/apps/web/open-next.config.ts
+- ~/Desktop/projects/ebda-store/scripts/cf-setup-local.sh

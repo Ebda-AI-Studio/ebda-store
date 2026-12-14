@@ -11,7 +11,14 @@ const h = vi.hoisted(() => ({
   getWholesaleProduct: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => ({ useParams: () => ({ slug: 'bulk%20tea-ab12' }) }));
+const nav = vi.hoisted(() => ({
+  params: { slug: 'bulk%20tea-ab12' } as { slug?: string },
+  pathname: '/products/bulk%20tea-ab12',
+}));
+vi.mock('next/navigation', () => ({
+  useParams: () => nav.params,
+  usePathname: () => nav.pathname,
+}));
 vi.mock('../../../contexts/AuthContext', () => ({ useOptionalAuth: () => h.auth }));
 vi.mock('@/lib/api', () => ({ api: { getWholesaleProduct: h.getWholesaleProduct } }));
 vi.mock('./ProductDetailClient', () => ({
@@ -27,6 +34,8 @@ const notFound = <div data-testid="404">not found</div>;
 beforeEach(() => {
   h.auth = { isAuthenticated: true };
   h.getWholesaleProduct.mockReset();
+  nav.params = { slug: 'bulk%20tea-ab12' };
+  nav.pathname = '/products/bulk%20tea-ab12';
 });
 afterEach(cleanup);
 
@@ -40,6 +49,26 @@ describe('WholesaleProductFallback', () => {
     await waitFor(() => expect(screen.getByTestId('pdp').textContent).toBe('Bulk tea'));
     expect(h.getWholesaleProduct).toHaveBeenCalledWith('bulk tea-ab12');
     expect(screen.queryByTestId('404')).toBeNull();
+  });
+
+  it('rendered by the app-wide 404 (no route param) it reads the slug from the language-prefixed URL', async () => {
+    nav.params = {};
+    nav.pathname = '/ar/products/bulk%20tea-ab12';
+    h.getWholesaleProduct.mockResolvedValue({
+      success: true,
+      data: { product: { id: 'p', name: 'Bulk tea' } },
+    });
+    render(<WholesaleProductFallback>{notFound}</WholesaleProductFallback>);
+    await waitFor(() => expect(screen.getByTestId('pdp').textContent).toBe('Bulk tea'));
+    expect(h.getWholesaleProduct).toHaveBeenCalledWith('bulk tea-ab12');
+  });
+
+  it('on a URL that is not a product it never calls the buyer route', () => {
+    nav.params = {};
+    nav.pathname = '/en/does-not-exist';
+    render(<WholesaleProductFallback>{notFound}</WholesaleProductFallback>);
+    expect(h.getWholesaleProduct).not.toHaveBeenCalled();
+    expect(screen.getByTestId('404')).toBeTruthy();
   });
 
   it('a signed-in shopper who is not a member keeps the 404', async () => {

@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import type { FieldMeta, Meta, ModelMeta, RelationField, ScalarField, SqlRunner } from './types';
 import { decode, encode } from './codec';
 import { enumRankSql } from './enum-order';
+import { likeTerm } from '../../../shared/src/search/like-term';
 
 /** Cloudflare DO SQLite allows 100 bound parameters per statement. Asserted for EVERY statement (see `guarded`). */
 export const MAX_BOUND = 100;
@@ -279,12 +280,48 @@ export class Engine {
         case 'startsWith':
         case 'endsWith': {
           if (typeof v !== 'string') throw new Error(`prisma-lite: ${op} needs a string`);
-          const esc = v.replace(/[\\%_]/g, '\\$&');
-          const pat = op === 'contains' ? `%${esc}%` : op === 'startsWith' ? `${esc}%` : `%${esc}`;
-          params.push(pat);
-          // SQLite LIKE folds ASCII case; Prisma without `mode` is case-sensitive, so add an exact-case check.
-          if (insensitive || v === '') out.push(`${col} LIKE ? ESCAPE '\\'`);
-          else out.push(`${col} LIKE ? ESCAPE '\\' AND ${caseSensitiveCheck(op, col, params, v)}`);
+          // ONE place turns a term into SQL (Ruling LIKE-LONG-1): a pattern over 50 bytes would make workerd throw.
+          // SQLite LIKE folds ASCII case; Prisma without `mode` is case-sensitive, so that case adds an exact-case check.
+          const t = likeTerm(col, op, v, { caseSensitive: !insensitive && v !== '' });
+          params.push(...t.params);
+          out.push(t.sql);
+          break;
+        }
+        // Scalar-list filters (`String[]` etc). A list column is a JSON array in TEXT (a CHECK pins json_type = 'array').
+        // Postgres lists are never NULL, so `isEmpty: false` is "has an element" and a NULL cell matches neither side.
+        case 'isEmpty':
+          if (!f.list) throw new Error(`prisma-lite: isEmpty needs a list field`);
+          out.push(`json_array_length(${col}) ${v ? '=' : '>'} 0`);
+          break;
+        case 'has':
+          if (!f.list) throw new Error(`prisma-lite: has needs a list field`);
+          params.push(v);
+          out.push(`EXISTS (SELECT 1 FROM json_each(${col}) WHERE value = ?)`);
+          break;
+        case 'hasSome': {
+          if (!f.list) throw new Error(`prisma-lite: hasSome needs a list field`);
+          const list = inList(v);
+          if (list.length === 0)
+            out.push('0'); // Prisma: hasSome [] matches nothing
+          else {
+            params.push(JSON.stringify(list));
+            out.push(
+              `EXISTS (SELECT 1 FROM json_each(${col}) WHERE value IN (SELECT value FROM json_each(?)))`
+            );
+          }
+          break;
+        }
+        case 'hasEvery': {
+          if (!f.list) throw new Error(`prisma-lite: hasEvery needs a list field`);
+          const list = inList(v);
+          if (list.length === 0)
+            out.push('1'); // Prisma: hasEvery [] matches every row
+          else {
+            params.push(JSON.stringify(list));
+            out.push(
+              `NOT EXISTS (SELECT 1 FROM json_each(?) WHERE value NOT IN (SELECT value FROM json_each(${col})))`
+            );
+          }
           break;
         }
         default:
@@ -767,14 +804,4 @@ function cursorWhere(m: ModelMeta, cursor: Record<string, unknown>): Record<stri
   );
   if (!ok) throw new Error('prisma-lite: cursor must be a complete unique key');
   return { ...out };
-}
-
-// LIKE is case-insensitive for ASCII in SQLite; Prisma (no `mode`) is case-sensitive. This extra predicate
-// restores exact-case semantics with instr/substr (both case-sensitive).
-function caseSensitiveCheck(op: string, col: string, params: unknown[], v: string): string {
-  params.push(v);
-  const n = [...v].length;
-  if (op === 'contains') return `instr(${col}, ?) > 0`;
-  if (op === 'startsWith') return `substr(${col}, 1, ${n}) = ?`;
-  return `substr(${col}, length(${col}) - ${n - 1}) = ?`;
 }

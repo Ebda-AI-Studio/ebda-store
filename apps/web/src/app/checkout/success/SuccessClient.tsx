@@ -10,6 +10,7 @@ import { WaMeCodConfirmButton, useOrderQuestionHref } from '../../../templates/s
 import { useDeliveryWindow } from '../../../components/commerce/DeliveryChip';
 import { InstapayCard } from './InstapayCard';
 import { FawryReferenceCard } from './FawryReferenceCard';
+import { WhatHappensNext } from './WhatHappensNext';
 import { useStore, useStoreUrl } from '../../../contexts/StoreContext';
 import { useCart } from '../../../contexts/CartContext';
 import { trackPurchase } from '../../../components/MarketingPixels';
@@ -17,7 +18,7 @@ import { firePurchasePixelOnce } from '../../../lib/purchase-pixel-guard';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { useLastListing } from '../../../hooks/useLastListing';
 import { ReceiptPrinter, type PaymentState } from '../../../components/commerce/ReceiptPrinter';
-import { fromMinor, REGION } from '@ebda/shared';
+import { catalogueItemId, fromMinor, REGION } from '@ebda/shared';
 
 // Payment verification outcome that drives the truthful headline/icon.
 //   verifying → we're asking the API to confirm with the gateway
@@ -49,6 +50,8 @@ function SuccessContent() {
   const { t } = useLanguage();
 
   const [order, setOrder] = useState<Order | null>(null);
+  // STORE-QA-41: a guest has no account page; the API hands a signed view-only status link for THEIR order.
+  const [statusToken, setStatusToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   // S-02: the receipt repeats the delivery window of the order's own shipping
   // zone (clock starts at the order's date; the longest made-to-order lead time
@@ -113,6 +116,7 @@ function SuccessContent() {
         if (!cancelled && result.success && result.data) {
           const fetchedOrder = result.data.order;
           setOrder(fetchedOrder);
+          setStatusToken(result.data.statusToken ?? null);
 
           // Only fire the Purchase pixel for a CONFIRMED sale — COD orders
           // (committed) or online orders the provider reported paid. Don't
@@ -128,7 +132,9 @@ function SuccessContent() {
             firePurchasePixelOnce(fetchedOrder.id, () =>
               trackPurchase({
                 orderId: fetchedOrder.id,
-                contentIds: fetchedOrder.items.map(item => item.productId),
+                contentIds: fetchedOrder.items.map(item =>
+                  catalogueItemId({ productId: item.productId, variantId: item.variantId })
+                ),
                 numItems: fetchedOrder.items.reduce((sum, item) => sum + item.quantity, 0),
                 value: fromMinor(fetchedOrder.total),
                 currency: REGION.currency,
@@ -188,10 +194,18 @@ function SuccessContent() {
                   'Your order has been placed. Please have the payment ready when your order is delivered.',
                   'طلبك اتسجل. جهّز المبلغ لما الطلب يوصلك.'
                 )
-              : t(
-                  'Your payment is confirmed and your order will be shipped soon.',
-                  'دفعتك اتأكدت وطلبك هيتشحن قريب.'
-                );
+              : paymentState === 'paid'
+                ? t(
+                    'Your payment is confirmed and the store has your order.',
+                    'دفعتك اتأكدت وطلبك عند المتجر.'
+                  )
+                : paymentState === 'verifying'
+                  ? t('We are checking your payment now.', 'بنراجع دفعتك دلوقتي.')
+                  : // `unknown`: nothing was checked, so nothing is claimed about the money.
+                    t(
+                      'You can check the status of your order and payment from your account.',
+                      'تقدر تتابع حالة طلبك ودفعتك من حسابك.'
+                    );
 
   // The receipt printer owns the confirmation moment (Task 10 ruling): while
   // it renders (loading or loaded) the hero icon and the COD banner step aside,
@@ -329,7 +343,12 @@ function SuccessContent() {
                 </Button>
               </Link>
             )}
-            <Link href={storeUrl('/account/orders')} className="w-full sm:w-64">
+            <Link
+              href={storeUrl(
+                statusToken ? `/o/${encodeURIComponent(statusToken)}` : '/account/orders'
+              )}
+              className="w-full sm:w-64"
+            >
               <Button size="lg" variant="outline" className="w-full">
                 {t(
                   'View order status',
@@ -338,6 +357,9 @@ function SuccessContent() {
               </Button>
             </Link>
           </div>
+
+          {/* after the order answered: it brings the order link, and the receipt above has its height */}
+          {!isLoading && <WhatHappensNext paymentState={paymentState} statusToken={statusToken} />}
 
           <p className="mt-8 text-sm text-muted-foreground">
             {t('Questions about your order?', 'عندك سؤال عن طلبك؟')}{' '}

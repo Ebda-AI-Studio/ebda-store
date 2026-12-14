@@ -27,6 +27,8 @@ export const ORDER_LIST_PAYMENT_STATUSES = [
   'failed',
   'refunded',
   'disputed',
+  // not a stored status: cash to collect and unconfirmed InstaPay (apps/api/src/lib/waiting-for-payment.ts)
+  'waiting',
 ] as const;
 export type OrderListPaymentStatus = (typeof ORDER_LIST_PAYMENT_STATUSES)[number];
 

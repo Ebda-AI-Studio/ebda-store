@@ -230,10 +230,15 @@ export function getReceipt(
   return rowOf(r);
 }
 
-export function listReceipts(db: SyncSql, a: { storeId: string; orderId: string }): ReceiptRow[] {
+export function listReceipts(
+  db: SyncSql,
+  a: { storeId: string; orderId: string; draftsOnly?: boolean }
+): ReceiptRow[] {
+  // `draftsOnly`: the SHOPPER's own unsent uploads (so the page can offer to send one again). The merchant's list never has them.
+  const status = a.draftsOnly ? "status = 'draft'" : "status != 'draft'";
   return db
     .all(
-      `SELECT * FROM instapay_order_receipts WHERE store_id = ? AND order_id = ? AND status != 'draft' ORDER BY created_at DESC, id DESC LIMIT 20`,
+      `SELECT * FROM instapay_order_receipts WHERE store_id = ? AND order_id = ? AND ${status} ORDER BY created_at DESC, id DESC LIMIT 20`,
       [a.storeId, a.orderId]
     )
     .map(rowOf);

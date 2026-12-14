@@ -14,6 +14,7 @@ import { egp } from '../../apps/marketing/src/lib/demo-stores';
 import {
   WHATSAPP_MONTHLY_PACKAGES,
   WHATSAPP_PACKAGES,
+  whatsappPackageName,
   whatsappYearlyOf,
   type WhatsAppBasePackageId,
 } from '../../packages/shared/src/brand';
@@ -27,10 +28,12 @@ describe('Ebda Chat page', () => {
     const name = l === 'ar' ? 'ابدأ شات' : 'Ebda Chat';
     it(`${l}: names the product, links the Chat app (no Store CTA, no infra host), states the facts, invents no price`, () => {
       expect(html).toContain(name);
-      expect(html).toContain('href="https://wa.ebda.app"');
+      expect(html).toContain('href="https://chat.ebda.app"');
       expect(html).not.toContain('store.ebda.app');
       expect(html).not.toContain('accounts.ebda.app');
-      expect(html).not.toMatch(/href="(\/en)?\/#(story|looks|faq)"/);
+      // the Chat page's own product bar never carries the Store's section links (the shared footer may)
+      const bar = html.match(/<div class="product-bar">.*?<\/div><\/div>/s)?.[0] ?? '';
+      expect(bar).not.toMatch(/href="(\/en)?\/?#(story|looks|faq)"/);
       expect(html).not.toMatch(
         /ابدأ ستور — منتج|Ebda Store — a product|ابدأ ستور منتج من|Ebda Store is a product/
       );
@@ -38,7 +41,9 @@ describe('Ebda Chat page', () => {
       expect(html).not.toMatch(/orange|#ff6e01/i);
     });
     it(`${l}: the four cards show the constant's prices (monthly and yearly) and AI credits`, () => {
-      expect(html.match(/data-plan-cta="/g)).toHaveLength(4);
+      // the included card has one link; each of the three paid cards has a monthly and a yearly one (the switch shows one of them)
+      expect(html.match(/data-plan-cta="/g)).toHaveLength(7);
+      expect(html.match(/data-plan-cta="[a-z0-9-]+-yearly"/g)).toHaveLength(3);
       // there is no free plan: the store-included card names what it is included with and shows no price figure
       const included = html.slice(
         html.indexOf('data-plan="store-included"'),
@@ -75,7 +80,7 @@ describe('Ebda Chat page', () => {
       const p = WHATSAPP_PAGE[l];
       expect(p.h1).toBe(
         l === 'ar'
-          ? 'ابدأ شات — بيع ورد على عملائك على واتساب'
+          ? 'ابدأ شات — بيع، ورُدّ على عملائك على واتساب'
           : 'Ebda Chat — sell and support your customers on WhatsApp'
       );
       expect(p.lead).toContain(
@@ -92,12 +97,15 @@ describe('Ebda Chat page', () => {
         l === 'ar' ? 'هل ابدأ شات تبع واتساب؟' : 'Is Ebda Chat part of WhatsApp?'
       );
     });
-    it(`${l}: the header Products menu lists Ebda Store and Ebda Chat`, () => {
+    it(`${l}: the header bar lists Ebda Store and Ebda Chat first`, () => {
       const h = renderToStaticMarkup(<Header locale={l} page="whatsapp" />);
-      const menu = /<li class="nav-products">.*?<\/details>/s.exec(h)![0];
-      expect(menu).toContain(l === 'ar' ? '<b>ابدأ ستور</b>' : '<b>Ebda Store</b>');
-      expect(menu).toContain(`<b>${name}</b>`);
-      expect(menu).toContain(`href="${l === 'ar' ? '' : '/en'}/whatsapp"`);
+      const bar = /<ul class="nav-links">.*?<\/ul>/s.exec(h)![0];
+      expect(bar).toContain(`>${l === 'ar' ? 'ابدأ ستور' : 'Ebda Store'}</a>`);
+      expect(bar).toContain(`>${name}</a>`);
+      expect(bar).toContain(`href="${l === 'ar' ? '' : '/en'}/whatsapp"`);
+      expect(bar.indexOf(`>${name}<`)).toBeGreaterThan(
+        bar.indexOf(l === 'ar' ? 'ابدأ ستور<' : 'Ebda Store<')
+      );
     });
   }
 });
@@ -154,4 +162,29 @@ describe('WHATSAPP_PACKAGES (Ruling WA-PRICE-1 / WA-PRICE-1a)', () => {
       ].sort()
     );
   });
+});
+
+/** Ahmad 2026-11-19: Chat packages are named BY SIZE (monthly AI replies); Starter / Growth / Pro collide with the Store's plan names. Mirrors ebda-whatsapp test/package-names.test.ts. */
+describe('Chat package names are by size', () => {
+  it('pins the exact names both products show (ids and prices unchanged)', () => {
+    expect(whatsappPackageName('starter', 'en')).toBe('Chat 300 AI replies');
+    expect(whatsappPackageName('growth', 'en')).toBe('Chat 1,500 AI replies');
+    expect(whatsappPackageName('pro-yearly', 'en')).toBe('Chat 5,000 AI replies (yearly)');
+    expect(whatsappPackageName('starter', 'ar')).toBe('شات 300 رد ذكي');
+    expect(whatsappPackageName('growth', 'ar')).toBe('شات 1500 رد ذكي');
+    expect(whatsappPackageName('pro-yearly', 'ar')).toBe('شات 5000 رد ذكي سنوي');
+    expect(whatsappPackageName('growth', 'ar')).not.toMatch(/[٠-٩]/); // Western digits (DIGITS-1)
+  });
+  for (const l of LOCALES) {
+    it(`${l}: the page shows the size names on the cards and the choice, and no tier name`, () => {
+      const html = renderToStaticMarkup(<WhatsAppPage locale={l} />);
+      for (const id of ['starter', 'growth', 'pro'] as const)
+        expect(html).toContain(esc(whatsappPackageName(id, l)));
+      expect(html).not.toMatch(/\b(Starter|Growth|Professional|Pro)\b/);
+      expect(html).not.toMatch(/المبتدئة|الاحترافية/);
+      const ld = JSON.stringify(whatsappJsonLd(l, WHATSAPP_PAGE[l].faq));
+      expect(ld).not.toMatch(/\b(Starter|Growth|Professional|Pro)\b/);
+      expect(ld).toContain(whatsappPackageName('growth', l));
+    });
+  }
 });

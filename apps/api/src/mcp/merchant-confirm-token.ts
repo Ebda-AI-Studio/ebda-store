@@ -141,6 +141,20 @@ export function verifyConfirmToken(token: string, expected: ConfirmTokenSubject)
   );
 }
 
+/** The jti of a token (its single-use key and its claim identity), or null when it is malformed. Call after `verifyConfirmToken`. */
+export function confirmTokenId(token: string): string | null {
+  try {
+    const jti = (
+      JSON.parse(Buffer.from(token.split('.', 1)[0], 'base64url').toString('utf8')) as {
+        jti?: unknown;
+      }
+    ).jti;
+    return typeof jti === 'string' && jti ? jti : null;
+  } catch {
+    return null;
+  }
+}
+
 const USED_KEY_PREFIX = 'mcp:confirm-used:';
 /** TTL outlives the token's own expiry so a late replay is still caught. */
 const USED_KEY_TTL_SECONDS = Math.ceil(CONFIRM_TOKEN_TTL_MS / 1000) + 60;

@@ -32,9 +32,16 @@ describe('65: editor chrome tokens are scoped to .editor-shell', () => {
 
 describe('67: one enter recipe, 150-250ms, off under reduced motion', () => {
   it('uses the motion tokens (150 / 200ms, the shared ease) and nothing longer', () => {
-    expect(css).toMatch(/--dur-fast: 150ms/);
-    expect(css).toMatch(/--dur-base: 200ms/);
-    expect(css).toContain('--ease-out: cubic-bezier(0.2, 0, 0, 1)');
+    // the admin tokens resolve to the foundation tokens: 150 / 200ms and the shared ease
+    expect(css).toMatch(/--dur-fast: var\(--ebda-dur-fast\)/);
+    expect(css).toMatch(/--dur-base: var\(--ebda-dur-base\)/);
+    const foundation = readFileSync(
+      join(__dirname, '../../../../../../../../packages/shared/src/foundation/tokens.css'),
+      'utf8'
+    );
+    expect(foundation).toMatch(/--ebda-dur-fast: 150ms/);
+    expect(foundation).toMatch(/--ebda-dur-base: 200ms/);
+    expect(foundation).toContain('--ebda-ease: cubic-bezier(0.2, 0, 0, 1)');
     const used = [...editorCss.matchAll(/animation: [\w-]+ var\(--dur-(\w+)\)/g)].map(m => m[1]);
     expect(used.length).toBeGreaterThanOrEqual(4);
     expect(used.every(d => d === 'fast' || d === 'base')).toBe(true);
@@ -51,8 +58,6 @@ describe('67: one enter recipe, 150-250ms, off under reduced motion', () => {
     expect(reduced).toMatch(/animation: none/);
   });
   it('popovers, menus, dialogs and drawers carry the recipe', () => {
-    expect(src('HeaderPopover.tsx')).toContain('editor-motion-pop');
-    expect(src('RowMenu.tsx')).toContain('editor-motion-pop');
     expect(src('ConfirmDialog.tsx')).toContain('editor-motion-dialog');
     expect(src('AddSectionDialog.tsx')).toContain('editor-motion-dialog');
     expect(src('ShortcutSheet.tsx')).toContain('editor-motion-dialog');

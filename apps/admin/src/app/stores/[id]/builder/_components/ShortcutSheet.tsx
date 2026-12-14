@@ -3,7 +3,7 @@
 /**
  * The editor's keyboard-shortcut sheet: `?` opens it, Escape closes it, focus goes back to where it
  * was. Lists only shortcuts the editor really handles (BuilderEditor: undo / redo; SectionTree:
- * Alt+arrows, Enter; AddSectionDialog: `/`; the tab strip: arrows). A native `<dialog>` like
+ * Alt+arrows, Enter). A native `<dialog>` like
  * ConfirmDialog, so Escape, the focus trap and scroll lock come from the platform.
  */
 import { useEffect, useState } from 'react';
@@ -59,8 +59,6 @@ function Sheet({ onClose }: { onClose: () => void }) {
     { id: 'redo', keys: mac ? ['⇧', '⌘', 'Z'] : ['Ctrl', 'Shift', 'Z'] },
     { id: 'move', keys: [mac ? '⌥' : 'Alt', '↑ ↓'] },
     { id: 'canvas', keys: ['Enter'] },
-    { id: 'tabs', keys: ['← →'] },
-    { id: 'search', keys: ['/'] },
     { id: 'esc', keys: ['Esc'] },
     { id: 'help', keys: ['?'] },
   ];
@@ -72,7 +70,7 @@ function Sheet({ onClose }: { onClose: () => void }) {
       onCancel={onClose}
       onClose={onClose}
       aria-labelledby="shortcuts-title"
-      className="editor-motion-dialog w-[min(28rem,calc(100vw-2rem))] rounded-2xl border border-border bg-card p-0 text-foreground backdrop:bg-black/60"
+      className="editor-motion-dialog w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-border bg-card p-0 text-foreground backdrop:bg-black/60"
       data-testid="shortcut-sheet"
     >
       <div className="space-y-3 p-5">

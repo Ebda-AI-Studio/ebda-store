@@ -30,7 +30,6 @@ import { startInlineEdit } from './inline-edit';
 import { installEditorInert } from './editor-inert';
 import { cycleIndex, cycleTargets, focusTarget } from './keyboard-logic';
 import { CanvasToolbar } from './CanvasToolbar';
-import { OVERLAY_SCALE } from './overlay-scale';
 import { InsertLine, InsertLineStyles } from './InsertLine';
 import {
   dropTargetFor,
@@ -150,7 +149,7 @@ function imagesOf(target: CanvasTarget | null): ImageHandle[] {
 
 /** Where the name chip goes: 24px above the box, or just under it when there is no room above. */
 export function chipTopFor(box: { top: number; height: number }): number {
-  return box.top >= OVERLAY_SCALE.chip ? box.top - OVERLAY_SCALE.chip : box.top + box.height + 4;
+  return box.top >= 24 ? box.top - 24 : box.top + box.height + 4;
 }
 
 const COPY = {
@@ -297,6 +296,15 @@ export default function EditorOverlay({ allowedOrigins, locale, definition, onRe
         const to = action.getAttribute('data-builder-target');
         if ((ADMIN_TARGETS as readonly string[]).includes(to ?? ''))
           post({ type: 'open-admin', target: to } as Omit<ChildToParent, 'protocol'>);
+        return;
+      }
+      // A hidden section's placeholder "Show": the same hidden=false the tree's toggle dispatches.
+      const show = target?.closest<HTMLElement>('[data-builder-action="show-section"]');
+      if (show) {
+        e.preventDefault();
+        const sectionId = show.closest('[data-builder-id]')?.getAttribute('data-builder-id');
+        if (sectionId)
+          post({ type: 'section-op', sectionId, op: 'show' } as Omit<ChildToParent, 'protocol'>);
         return;
       }
       const hit = targetOf(target, docRef.current);
@@ -531,12 +539,8 @@ export default function EditorOverlay({ allowedOrigins, locale, definition, onRe
             height: box.height,
             pointerEvents: 'none',
             zIndex: 2147483000,
-            outline: `${
-              kind === 'selected' ? OVERLAY_SCALE.outlineSelected : OVERLAY_SCALE.outlineHover
-            }px solid ${BRAND.colors.gold}`,
-            outlineOffset: -(kind === 'selected'
-              ? OVERLAY_SCALE.outlineSelected
-              : OVERLAY_SCALE.outlineHover),
+            outline: `2px ${kind === 'selected' ? 'solid' : 'dashed'} ${BRAND.colors.gold}`,
+            outlineOffset: -2,
           }}
         />
         {label && (
@@ -550,11 +554,10 @@ export default function EditorOverlay({ allowedOrigins, locale, definition, onRe
               maxWidth: Math.max(120, box.width),
               pointerEvents: 'none',
               zIndex: 2147483001,
-              height: OVERLAY_SCALE.chip,
-              padding: '0 8px',
+              padding: '2px 8px',
               borderRadius: 6,
               fontSize: 12,
-              lineHeight: `${OVERLAY_SCALE.chip}px`,
+              lineHeight: '20px',
               fontWeight: 600,
               whiteSpace: 'nowrap',
               overflow: 'hidden',

@@ -10,6 +10,7 @@ import { GeminiFailoverClient } from './gemini-keys';
 import { parseAiJson } from './parse-ai-json';
 import { rethrowAsAppError } from './gemini-errors';
 import { recordUsage } from '../../services/ai.service';
+import { TRUE_FACTS_RULE, NO_SHOP_FACTS, findForbiddenClaims, sourceTextOf } from './true-facts';
 
 export const MAX_TAGS_PER_PRODUCT = 5;
 
@@ -38,7 +39,7 @@ Product description: ${product.description || '(none)'}
 The store already uses these tags: ${existingList}
 
 Suggest up to ${MAX_TAGS_PER_PRODUCT} short, relevant tags for this product
-(single words or short phrases, e.g. "cotton", "summer", "best-seller").
+(single words or short phrases taken from the product name and description). ${TRUE_FACTS_RULE}
 STRONGLY PREFER reusing one of the store's existing tags above when it fits —
 only propose a brand-new tag when nothing existing applies.
 
@@ -85,12 +86,22 @@ export async function suggestProductTags(
     throw new Error('AI returned unexpected format');
   }
 
+  // TRUE-FACTS-1: a tag that states a claim outside the merchant's own words (or the store's existing tags) is dropped.
+  const claimCtx = {
+    facts: NO_SHOP_FACTS,
+    sourceText: sourceTextOf(
+      input.storeName,
+      input.product.name,
+      input.product.description,
+      input.existingTagNames.join(' ')
+    ),
+  };
   const seen = new Set<string>();
   const tags: string[] = [];
   for (const t of parsed.tags) {
     if (typeof t !== 'string') continue;
     const trimmed = t.trim().slice(0, 50);
-    if (!trimmed) continue;
+    if (!trimmed || findForbiddenClaims(trimmed, claimCtx).length > 0) continue;
     const key = trimmed.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);

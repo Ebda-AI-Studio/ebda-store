@@ -18,18 +18,23 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod/v3';
 import { currentStoreId, prisma, RfmSegment } from '@ebda/database';
 import { storeDb, storeMoney } from '../lib/repo-factory';
+import { netRevenue } from '../services/revenue.service';
 import { readInStoreContext } from '../lib/store-scoped-read';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { requireAnalyticsTier } from '../middleware/analytics-tier';
 import { requireStoreAccess } from '../middleware/store-access';
+import { adminReadLimiter } from '../middleware/security';
 import { generateInsightNarration } from '../services/accounting/insights-narration.service';
 import { inngest } from '../lib/inngest/client';
 import { EFFECTIVE_STOCK_SELECT, effectiveInventory } from '../lib/effective-inventory';
 import { storeTakesGuestOrders } from '../lib/guest-checkout';
-import { customerKeyOf } from '../lib/customer-key';
+import { CustomerGroups } from '../lib/customer-groups';
+import { repeatBuyersGrouped } from '../lib/buyer-counts';
+import { revenueForecast, stockoutForecast } from '../services/forecast.service';
 import { listFunnelSnapshots } from '../services/accounting/funnel-report.service';
 import {
+  NON_REVENUE_ORDER_STATUSES,
   PRODUCT_VELOCITY_WINDOW_DAYS,
   type ProductVelocityResponse,
   type ProductVelocityRow,
@@ -87,8 +92,9 @@ export function computeRepeatPurchase(
   orders: Array<{ customerId: string | null; shippingAddress: unknown }>
 ): { repeatPurchaseRate: number | null; identifiedBuyers: number } {
   const ordersPerBuyer = new Map<string, number>();
+  const groups = CustomerGroups.fromOrders(orders);
   for (const o of orders) {
-    const key = customerKeyOf(o);
+    const key = groups.keyOf(o);
     if (!key) continue;
     ordersPerBuyer.set(key, (ordersPerBuyer.get(key) ?? 0) + 1);
   }
@@ -107,42 +113,28 @@ export function computeRepeatPurchase(
  * same `typeof === 'string'` test `contactOf` applies. An order with none of
  * the three is skipped. Returns two integers, never the rows.
  */
-export async function repeatPurchaseInDb(
+async function repeatPurchaseInDb(
   storeId: string,
   since: Date
 ): Promise<{ repeatPurchaseRate: number | null; identifiedBuyers: number }> {
-  // A store on its Durable Object (the Worker has no Postgres): the SQLite twin of the query below, same key, same counts.
-  const money = await storeMoney(storeId);
-  if (money) {
-    const r = await money.analyticsRepeatBuyers({ sinceMs: since.getTime() });
-    if (r.buyers === 0) return { repeatPurchaseRate: null, identifiedBuyers: 0 };
-    return { repeatPurchaseRate: r.repeat / r.buyers, identifiedBuyers: r.buyers };
-  }
-  const rows = await prisma.$queryRaw<Array<{ repeat: number; buyers: number }>>`
-    SELECT
-      COUNT(*) FILTER (WHERE n >= 2)::int AS repeat,
-      COUNT(*)::int AS buyers
-    FROM (
-      SELECT
-        COALESCE(
-          NULLIF(o.customer_id, ''),
-          NULLIF(CASE WHEN jsonb_typeof(o.shipping_address -> 'email') = 'string'
-                      THEN lower(o.shipping_address ->> 'email') END, ''),
-          NULLIF(CASE WHEN jsonb_typeof(o.shipping_address -> 'phone') = 'string'
-                      THEN o.shipping_address ->> 'phone' END, '')
-        ) AS buyer_key,
-        COUNT(*) AS n
-      FROM orders o
-      WHERE o.store_id = ${storeId}
-        AND o.payment_status = 'paid'
-        AND o.created_at >= ${since}
-      GROUP BY 1
-    ) per_buyer
-    WHERE buyer_key IS NOT NULL
-  `;
-  const buyers = rows[0]?.buyers ?? 0;
-  if (buyers === 0) return { repeatPurchaseRate: null, identifiedBuyers: 0 };
-  return { repeatPurchaseRate: (rows[0]?.repeat ?? 0) / buyers, identifiedBuyers: buyers };
+  // QA98-ALIAS-1: both backends return buyer identity rows; the ONE customer grouping folds them (lib/buyer-counts.ts).
+  const r = await repeatBuyersGrouped(storeId, since, async () =>
+    // Postgres store: exact GROUP BY of the paid-order (customer id, email, phone) buckets, grouped in JS by the one customer grouping.
+    (
+      await prisma.$queryRaw<
+        Array<{ customerId: string | null; email: string | null; phone: string | null; n: number }>
+      >`
+        SELECT NULLIF(o.customer_id::text, '') AS "customerId",
+               LOWER(CASE WHEN jsonb_typeof(o.shipping_address -> 'email') = 'string' THEN o.shipping_address ->> 'email' END) AS email,
+               CASE WHEN jsonb_typeof(o.shipping_address -> 'phone') = 'string' THEN o.shipping_address ->> 'phone' END AS phone,
+               COUNT(*)::int AS n
+        FROM public.orders o
+        WHERE o.store_id = ${storeId} AND o.payment_status = 'paid' AND o.created_at >= ${since}
+        GROUP BY 1, 2, 3`
+    ).map(r => ({ ...r, n: Number(r.n) }))
+  );
+  if (r.buyers === 0) return { repeatPurchaseRate: null, identifiedBuyers: 0 };
+  return { repeatPurchaseRate: r.repeat / r.buyers, identifiedBuyers: r.buyers };
 }
 
 // ---------------------------------------------------------------------------
@@ -160,37 +152,22 @@ router.get(
     try {
       const storeId = req.params.storeId;
 
-      const [orderStats, prevOrderStats, topSegmentRaw, yesterdayFunnel, topSkus, narration] =
+      const [orderStats, prevOrderStats, topSegmentRaw, yesterdayFunnel, topSkus] =
         await Promise.all([
           // AOV + MRR-equiv (last 30d)
-          readInStoreContext(storeId, async () =>
-            (await storeDb(storeId)).order.aggregate({
-              where: {
-                storeId,
-                paymentStatus: 'paid',
-                createdAt: { gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
-              },
-              _avg: { total: true },
-              _sum: { total: true },
-              _count: true,
-            })
-          ),
+          // The ONE revenue definition, paid-only (STORE-QA-7): excludes refunded/cancelled, nets partial refunds.
+          netRevenue(storeId, {
+            from: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
+            paidOnly: true,
+          }),
 
           // AOV for the PREVIOUS 30d window (days 30–60 ago) — drives the
           // period-over-period change shown on the dashboard AOV tile.
-          readInStoreContext(storeId, async () =>
-            (await storeDb(storeId)).order.aggregate({
-              where: {
-                storeId,
-                paymentStatus: 'paid',
-                createdAt: {
-                  gte: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000),
-                  lt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
-                },
-              },
-              _avg: { total: true },
-            })
-          ),
+          netRevenue(storeId, {
+            from: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000),
+            to: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000 - 1),
+            paidOnly: true,
+          }),
 
           // Top segment by count + revenue contribution
           readInStoreContext(storeId, async () =>
@@ -220,6 +197,7 @@ router.get(
                 order: {
                   storeId,
                   paymentStatus: 'paid',
+                  status: { notIn: [...NON_REVENUE_ORDER_STATUSES] },
                   createdAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
                 },
               },
@@ -228,9 +206,6 @@ router.get(
               take: 5,
             })
           ),
-
-          // AI narration (graceful null on failure)
-          generateInsightNarration(storeId, 'segment'),
         ]);
 
       // Enrich top SKUs with product info
@@ -277,11 +252,12 @@ router.get(
           // Page contract: aov is an object with this/last-period piastres so the
           // tile can render a period-over-period delta (dashboard/page.tsx).
           aov: {
-            thisPeriodFils: orderStats._avg?.total ?? 0,
-            lastPeriodFils: prevOrderStats._avg?.total ?? 0,
+            thisPeriodFils: orderStats.orders > 0 ? orderStats.revenue / orderStats.orders : 0,
+            lastPeriodFils:
+              prevOrderStats.orders > 0 ? prevOrderStats.revenue / prevOrderStats.orders : 0,
           },
-          mrr30d: orderStats._sum?.total ?? 0,
-          orderCount30d: orderStats._count,
+          mrr30d: orderStats.revenue,
+          orderCount30d: orderStats.orders,
           repeatPurchaseRate,
           repeatPurchaseBuyers: identifiedBuyers,
           // Page contract: topSegment is an object (segment/count/revenue) — the
@@ -328,7 +304,6 @@ router.get(
           // so "as of" is the moment this response was assembled. Mirrors the
           // date+time the segments / cohorts / funnel panels show.
           velocityAsOf: topSkus.length > 0 ? new Date().toISOString() : null,
-          narration: narration ?? undefined,
         },
       });
     } catch (err) {
@@ -352,17 +327,14 @@ router.get(
     try {
       const storeId = req.params.storeId;
 
-      const [cohorts, narration] = await Promise.all([
-        readInStoreContext(storeId, async () =>
-          (await storeDb(currentStoreId())).customerCohortSnapshot.findMany({
-            where: { storeId },
-            orderBy: [{ cohortMonth: 'desc' }, { periodOffset: 'asc' }],
-          })
-        ),
-        generateInsightNarration(storeId, 'cohort'),
-      ]);
+      const cohorts = await readInStoreContext(storeId, async () =>
+        (await storeDb(currentStoreId())).customerCohortSnapshot.findMany({
+          where: { storeId },
+          orderBy: [{ cohortMonth: 'desc' }, { periodOffset: 'asc' }],
+        })
+      );
 
-      res.json({ data: { cohorts, narration: narration ?? undefined } });
+      res.json({ data: { cohorts } });
     } catch (err) {
       next(err);
     }
@@ -410,10 +382,9 @@ router.get(
 
       const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
-      const [funnelDays, narration, guestCheckout] = await Promise.all([
+      const [funnelDays, guestCheckout] = await Promise.all([
         // Shared with the merchant MCP `admin_get_funnel` tool.
         readInStoreContext(storeId, () => listFunnelSnapshots(storeId, days)),
-        generateInsightNarration(storeId, 'funnel'),
         // checkoutsStarted / ordersAbandoned come from abandoned_carts, which
         // cannot see guest carts — flag it so the page shows "not tracked for
         // guest checkout" instead of a false 0.
@@ -421,7 +392,7 @@ router.get(
       ]);
 
       res.json({
-        data: { days: funnelDays, guestCheckout, narration: narration ?? undefined },
+        data: { days: funnelDays, guestCheckout },
       });
     } catch (err) {
       next(err);
@@ -444,17 +415,14 @@ router.get(
     try {
       const storeId = req.params.storeId;
 
-      const [rawSegments, narration] = await Promise.all([
-        readInStoreContext(storeId, async () =>
-          (await storeDb(currentStoreId())).customerRfmSnapshot.groupBy({
-            by: ['segment'],
-            where: { storeId },
-            _count: { id: true },
-            _sum: { monetaryFils: true },
-          })
-        ),
-        generateInsightNarration(storeId, 'segment'),
-      ]);
+      const rawSegments = await readInStoreContext(storeId, async () =>
+        (await storeDb(currentStoreId())).customerRfmSnapshot.groupBy({
+          by: ['segment'],
+          where: { storeId },
+          _count: { id: true },
+          _sum: { monetaryFils: true },
+        })
+      );
 
       // Page contract (segments/page.tsx RfmSegmentRow): segment / count /
       // totalMonetaryFils / recommendedAction (English, flat string — kept for
@@ -469,7 +437,7 @@ router.get(
         recommendedActionAr: SEGMENT_ACTIONS[s.segment]?.ar ?? null,
       }));
 
-      res.json({ data: { segments, narration: narration ?? undefined } });
+      res.json({ data: { segments } });
     } catch (err) {
       next(err);
     }
@@ -477,8 +445,67 @@ router.get(
 );
 
 // ---------------------------------------------------------------------------
+// GET /:storeId/insights/narration/segment | /funnel | /cohort
+// The AI sentence above the numbers, on its own: the model takes seconds, and inside the reads above it held back the numbers
+// of every insights page and of the shop home. Same plan tier as the page that shows it; null = no sentence, never an error.
+// ---------------------------------------------------------------------------
+
+for (const [scope, tier] of [
+  ['segment', 'standard'],
+  ['funnel', 'advanced'],
+  ['cohort', 'advanced'],
+] as const) {
+  router.get(
+    `/:storeId/insights/narration/${scope}`,
+    adminReadLimiter,
+    authenticate,
+    requireMfaEnrolled,
+    authorize('store_admin', 'super_admin'),
+    requireStoreAccess,
+    requireAnalyticsTier(tier),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        res.json({
+          data: { narration: await generateInsightNarration(req.params.storeId, scope) },
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+}
+
+// ---------------------------------------------------------------------------
 // GET /:storeId/insights/products?perPage=50
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// GET /:storeId/insights/forecast
+// Stock-out forecast per product + store revenue forecast (docs/plans/2026-11-14-sales-forecasting.md). Statistics only; a store
+// without enough sales gets status 'insufficient', never a made-up number. Plan gate: every paid plan (FC-GATE-1 default).
+// ---------------------------------------------------------------------------
+
+router.get(
+  '/:storeId/insights/forecast',
+  adminReadLimiter,
+  authenticate,
+  requireMfaEnrolled,
+  authorize('store_admin', 'super_admin'),
+  requireStoreAccess,
+  requireAnalyticsTier('basic'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = req.params.storeId;
+      const [revenue, stockout] = await Promise.all([
+        revenueForecast(storeId),
+        stockoutForecast(storeId),
+      ]);
+      res.json({ data: { revenue, stockout } });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 const productsQuerySchema = z.object({
   perPage: z.coerce.number().int().positive().max(200).default(50),
@@ -521,7 +548,14 @@ router.get(
       const top30d = await readInStoreContext(storeId, async () =>
         (await storeDb(storeId)).orderItem.groupBy({
           by: ['productId'],
-          where: { order: { storeId, paymentStatus: 'paid', createdAt: { gte: since30d } } },
+          where: {
+            order: {
+              storeId,
+              paymentStatus: 'paid',
+              status: { notIn: [...NON_REVENUE_ORDER_STATUSES] },
+              createdAt: { gte: since30d },
+            },
+          },
           _sum: { total: true, quantity: true },
           orderBy: [{ _sum: { quantity: 'desc' } }, { productId: 'asc' }],
           take: perPage,
@@ -536,7 +570,12 @@ router.get(
                 by: ['productId'],
                 where: {
                   productId: { in: productIds },
-                  order: { storeId, paymentStatus: 'paid', createdAt: { gte: since7d } },
+                  order: {
+                    storeId,
+                    paymentStatus: 'paid',
+                    status: { notIn: [...NON_REVENUE_ORDER_STATUSES] },
+                    createdAt: { gte: since7d },
+                  },
                 },
                 _sum: { quantity: true },
               }),

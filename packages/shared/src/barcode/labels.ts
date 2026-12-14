@@ -129,6 +129,8 @@ export type LabelItem = {
   /** Piastres. */
   priceMinor: number;
   barcode: string;
+  /** Product page on the store's own domain (custom domain when set, else <slug>.ebda.app). */
+  qrUrl?: string | null;
 };
 
 export type LabelText = {
@@ -163,20 +165,50 @@ export type LabelLayout = {
     /** The drawn art inside the box (a shape keeps its aspect; plain bars fill the box). */
     art: { x: number; y: number; w: number; h: number };
   };
-  qr: { x: number; y: number; size: number } | null;
+  /** `size` = the whole code incl. its quiet zone, mm; `moduleMm` = one QR dot on paper. */
+  qr: { x: number; y: number; size: number; modules: number; moduleMm: number; url: string } | null;
+  /** The QR was asked for but cannot be scanned at this label size: the label is refused (never silently squeezed). */
+  qrRefused: boolean;
   /** Parts left out because they did not fit this label size. */
   dropped: Array<'qr' | 'variant' | 'price' | 'name' | 'digits'>;
   /** False when the narrowest bar would print under MIN_MODULE_MM: pick a bigger label or a plain EAN-13. */
   printable: boolean;
 };
 
-/** Narrowest bar a thermal head (203 dpi, ~0.125 mm/dot) prints reliably: 1.5 dots. */
+/** Smallest QR dot that scans reliably off a 203 dpi thermal head (2 dots) and a 300 dpi laser. */
+// pq-allow(unused-export): asserted by tests/unit/barcode-labels.test.ts
+export const MIN_QR_MODULE_MM = 0.25;
+/** Quiet zone around the QR, in dots (same as the QR renderer's scene). */
+// pq-allow(unused-export): asserted by tests/unit/barcode-labels.test.ts
+export const QR_QUIET_MODULES = 4;
+/** Byte-mode capacity at error correction M, QR versions 1..20 (ISO 18004 table 7). */
+const QR_BYTES_M = [
+  14, 26, 42, 62, 84, 106, 122, 152, 180, 213, 251, 287, 331, 362, 412, 450, 504, 560, 624, 666,
+];
+
+/** Dots per side (without quiet zone) of the QR that encodes `url` at ECC M. */
+// pq-allow(unused-export): asserted by tests/unit/barcode-labels.test.ts
+export function qrModuleCount(url: string): number {
+  const bytes = new TextEncoder().encode(url).length;
+  const v = QR_BYTES_M.findIndex(c => bytes <= c) + 1;
+  if (v === 0) throw new Error('qr url too long for a label');
+  return 17 + 4 * v;
+}
+
+/**
+ * Narrowest bar a thermal head (203 dpi, ~0.125 mm/dot) prints reliably: 1.5 dots = 0.19 mm.
+ * A label is flagged only when `moduleMm = barcodeWidthMm / modules < MIN_MODULE_MM`, where
+ * modules = bars + quiet zones (EAN-13: 95 + 18 = 113, Code 128 of 13 digits: ~132) and the width
+ * is the label's printable width minus 2 x PAD. Plain bars on the narrowest preset (a4-5x13,
+ * 35.1 mm) give 0.31 mm (EAN-13) and 0.27 mm (Code 128): never flagged, so the warning is real.
+ */
 export const MIN_MODULE_MM = 0.19;
 const PAD = 1.5;
 
 function priceText(minor: number, lang: 'ar' | 'en'): string {
   const v = (minor / 100).toFixed(minor % 100 === 0 ? 0 : 2);
-  return lang === 'ar' ? `${v} ج.م` : `EGP ${v}`;
+  // No-break space: the amount and the currency can never wrap onto separate lines.
+  return lang === 'ar' ? `${v}\u00a0ج.م` : `EGP\u00a0${v}`;
 }
 
 /** EAN-13 digits grouped as printed: 1 | 6 | 6. */
@@ -251,12 +283,31 @@ export function layoutLabel(
     dropped.push('digits');
   }
 
-  // QR: top-right square, only on labels tall enough that text and bars keep their room.
+  // QR (combined barcode + QR label): top-right square at the largest size the label allows. It is
+  // never shrunk below MIN_QR_MODULE_MM per dot: if the code, the text and the bars cannot all keep
+  // their scannable size the label is refused (`qrRefused`) instead of printing a dead QR.
   let qr: LabelLayout['qr'] = null;
-  if (wants.qr) {
+  let qrRefused = false;
+  if (wants.qr && !item.qrUrl) dropped.push('qr');
+  else if (wants.qr && item.qrUrl) {
+    const modules = qrModuleCount(item.qrUrl);
+    const total = modules + 2 * QR_QUIET_MODULES;
     const size = Math.min(H * 0.42, innerW * 0.3);
-    if (H >= 25 && size >= 12) qr = { x: rtl ? x0 : x0 + innerW - size, y: PAD, size };
-    else dropped.push('qr');
+    const textsH = priority.filter(k => lines[k]).length * lineH;
+    const barTop = PAD + Math.max(size + 1, textsH);
+    const fits =
+      size >= total * MIN_QR_MODULE_MM &&
+      barTop + MIN_BAR_H + (digitsOn ? digitsH : 0) + PAD <= H + 1e-6;
+    if (fits)
+      qr = {
+        x: rtl ? x0 : x0 + innerW - size,
+        y: PAD,
+        size,
+        modules,
+        moduleMm: size / total,
+        url: item.qrUrl,
+      };
+    else qrRefused = true;
   }
   const textW = qr ? innerW - qr.size - 1.5 : innerW;
   const textX = qr && rtl ? x0 + qr.size + 1.5 : x0;
@@ -332,9 +383,46 @@ export function layoutLabel(
     texts,
     barcode,
     qr,
+    qrRefused,
     dropped,
-    printable: moduleMm >= MIN_MODULE_MM && barH >= 5,
+    printable: moduleMm >= MIN_MODULE_MM && barH >= 5 && !qrRefused,
   };
+}
+
+export type ShapePrintability = {
+  printable: boolean;
+  /** Smallest label height (mm, 0.5 steps) on which this shape prints; null = height cannot fix it. */
+  minHeightMm: number | null;
+};
+
+/**
+ * Can `shape` print on `preset` for this item? Runs the real layout (same `printable` rule as the
+ * preview). When it cannot, finds the shortest label height that works; a continuous roll grows
+ * to fit, so more height never helps there (minHeightMm = null). The picker asks this for every
+ * style on every change, so the height is bisected (a style that prints at one height prints at
+ * every larger one): at most 10 layouts per style. Trying each step took up to 6,450 per change.
+ */
+export function shapePrintability(
+  preset: LabelPreset,
+  item: LabelItem,
+  settings: Pick<LabelSettings, 'shape' | 'lang' | 'content'>,
+  shape: string
+): ShapePrintability {
+  const s = { ...settings, shape };
+  if (layoutLabel(preset, item, s).printable) return { printable: true, minHeightMm: null };
+  if (preset.continuous) return { printable: false, minHeightMm: null };
+  const heightAt = (step: number) => preset.heightMm + step * 0.5;
+  const fits = (step: number) =>
+    layoutLabel({ ...preset, heightMm: heightAt(step) }, item, s).printable;
+  let no = 0;
+  let yes = Math.floor((150 - preset.heightMm) / 0.5);
+  if (yes < 1 || !fits(yes)) return { printable: false, minHeightMm: null };
+  while (yes - no > 1) {
+    const mid = (no + yes) >> 1;
+    if (fits(mid)) yes = mid;
+    else no = mid;
+  }
+  return { printable: false, minHeightMm: heightAt(yes) };
 }
 
 /** Left/top of cell `index` (0-based, row-major) on an A4 sheet preset, mm. */

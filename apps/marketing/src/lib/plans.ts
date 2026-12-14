@@ -1,8 +1,4 @@
-import {
-  LOCKED_PUBLIC_PLANS,
-  planIncludesMerchantMcp,
-  type PlanLimits,
-} from '@ebda/shared/plan-limits';
+import { LOCKED_PUBLIC_PLANS, type PlanLimits } from '@ebda/shared/plan-limits';
 import { BRAND } from '@ebda/shared/brand';
 import type { Locale } from './site';
 
@@ -25,7 +21,7 @@ export type PlanId = 'basic' | 'growth' | 'business';
 export interface Plan {
   id: PlanId;
   name: Record<Locale, string>;
-  /** null only if pricing is ever pulled again; the UI then shows the "pricing coming soon" placeholder. */
+  /** null only if pricing is ever pulled again; the UI then shows the "pricing not published yet" placeholder. */
   price: PlanPrice | null;
   annualMinor: number;
   tagline: Record<Locale, string>;
@@ -34,13 +30,20 @@ export interface Plan {
   features: Record<Locale, string[]>;
 }
 
+const n = (v: number) => v.toLocaleString('en-US');
+
+/** Basic's monthly order limit, from the catalogue: the point where Growth becomes the right plan (book audit, row 11). */
+const BASIC_ORDERS = n(
+  LOCKED_PUBLIC_PLANS.find(p => p.code === 'basic')?.limits.maxOrdersPerMonth ?? 0
+);
 const TAGLINES: Record<PlanId, Record<Locale, string>> = {
   basic: { ar: 'لأول متجر ليك', en: 'For your first store' },
-  growth: { ar: 'لما البيع يكتر', en: 'When sales pick up' },
+  growth: {
+    ar: `لو بتعدّي ${BASIC_ORDERS} طلب في الشهر، أو عايز ترجّع اللي سابوا السلة`,
+    en: `If you pass ${BASIC_ORDERS} orders a month, or want to win back abandoned carts`,
+  },
   business: { ar: 'للمتاجر الكبيرة', en: 'For bigger stores' },
 };
-
-const n = (v: number) => v.toLocaleString('en-US');
 
 /** "300 طلب في الشهر" / "Unlimited orders" etc., from a plan's limits. */
 export function limitText(locale: Locale, key: keyof PlanLimits, l: PlanLimits): string {
@@ -127,8 +130,8 @@ export const PLANS: readonly Plan[] = LOCKED_PUBLIC_PLANS.filter(
 }));
 
 export const PRICING_PLACEHOLDER: Record<Locale, string> = {
-  ar: 'السعر قريب',
-  en: 'Pricing coming soon',
+  ar: 'السعر لسه مش معلن',
+  en: 'Pricing not published yet',
 };
 
 type Cell = string | boolean;
@@ -176,9 +179,6 @@ export function comparisonRows(locale: Locale): { label: string; cells: Cell[] }
         ? `شيل علامة ${BRAND.product.nameAr} من متجرك`
         : `Remove the ${BRAND.product.nameEn} badge from your store`,
       p => p.limits.brandingRemoval
-    ),
-    row(ar ? 'شغّل متجرك من مساعد ذكاء اصطناعي' : 'Run your store from an AI assistant', p =>
-      planIncludesMerchantMcp(p.id, p.limits)
     ),
     // Not a plan limit: every plan includes it (Ahmad 2026-10-07; R-EBDA-COPY-12).
     row(ar ? 'موديلات 3D للمنتجات' : '3D product models', () => true),

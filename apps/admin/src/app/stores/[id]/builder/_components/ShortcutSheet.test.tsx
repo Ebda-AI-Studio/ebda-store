@@ -34,7 +34,7 @@ describe('ShortcutSheet', () => {
     press();
     const sheet = screen.getByTestId('shortcut-sheet');
     expect(sheet.querySelector('dialog, [role=dialog]') ?? sheet).toBeTruthy();
-    expect(sheet.querySelectorAll('dt').length).toBe(8);
+    expect(sheet.querySelectorAll('dt').length).toBe(6);
     expect(sheet.textContent).toContain('Ctrl');
     expect(sheet.querySelectorAll('kbd').length).toBeGreaterThan(8);
   });

@@ -8,7 +8,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 
 const { apiGet, apiPut } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPut: vi.fn() }));
 vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
-vi.mock('../../lib/api', () => ({ apiGet, apiPut }));
+vi.mock('../../lib/api', async importActual => ({
+  ...(await importActual<typeof import('../../lib/api')>()),
+  apiGet,
+  apiPut,
+}));
 vi.mock('../../components/AdminLayout', () => ({
   AdminLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
@@ -23,11 +27,31 @@ vi.mock('../../i18n/useT', () => {
 vi.mock('@ebda/ui', () => ({
   Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Button: (p: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...p} />,
-  Input: ({ label, ...p }: { label?: string } & React.InputHTMLAttributes<HTMLInputElement>) => (
-    <input aria-label={label} {...p} />
+  Input: ({
+    label,
+    error,
+    ...p
+  }: { label?: string; error?: string } & React.InputHTMLAttributes<HTMLInputElement>) => (
+    <>
+      <input aria-label={label} {...p} />
+      {error ? <span role="alert">{error}</span> : null}
+    </>
   ),
-  Modal: ({ isOpen, children }: { isOpen: boolean; children: React.ReactNode }) =>
-    isOpen ? <div role="dialog">{children}</div> : null,
+  Modal: ({
+    isOpen,
+    title,
+    children,
+  }: {
+    isOpen: boolean;
+    title?: string;
+    children: React.ReactNode;
+  }) =>
+    isOpen ? (
+      <div role="dialog">
+        <h2>{title}</h2>
+        {children}
+      </div>
+    ) : null,
   ModalBody: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   ModalFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   useToast: () => ({ success: vi.fn(), error: vi.fn() }),
@@ -96,6 +120,9 @@ describe('super-admin plans page', () => {
     expect(screen.getAllByText('priceNotSet').length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText('unlimited').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('hidden')).toBeTruthy();
+    // STORE-QA-15: internal keys ("free · free", "comped · free") never render in the table.
+    expect(screen.queryByText(/free · free|comped ·/)).toBeNull();
+    expect(screen.queryByText(/·\s*free$/)).toBeNull();
     expect(screen.getAllByRole('button', { name: 'edit' }).length).toBe(2);
   });
 
@@ -149,6 +176,34 @@ describe('super-admin plans page', () => {
     expect(body.priceYearlyMinor).toBeNull();
   });
 
+  it('titles the edit dialog with the plan name, not its slug', async () => {
+    await openFree();
+    const title = screen.getByRole('heading', { level: 2 }).textContent ?? '';
+    expect(title).toContain('"name"');
+    expect(title).not.toContain('"free"');
+  });
+
+  it('isolates the slug fallback (FSI..PDI) when a plan has no display name', async () => {
+    apiGet.mockResolvedValue({
+      data: {
+        plans: [{ ...base, code: 'legacy', nameEn: '', nameAr: '', limits: { ...lim } }],
+      },
+      error: null,
+    });
+    render(<PlansPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'edit' }));
+    await screen.findByRole('dialog');
+    const title = screen.getByRole('heading', { level: 2 }).textContent ?? '';
+    expect(title).toContain('\u2068legacy\u2069');
+  });
+
+  it('keeps the % unit and the input in one direction wrapper (RTL overlap)', async () => {
+    await openFree();
+    const fee = screen.getByLabelText('limits.platformFeeBps');
+    expect(fee.getAttribute('dir')).toBeNull();
+    expect(fee.parentElement?.getAttribute('dir')).toBe('ltr');
+  });
+
   it('keeps save disabled for an invalid fee', async () => {
     await openFree();
     const fee = screen.getByLabelText('limits.platformFeeBps');
@@ -180,5 +235,16 @@ describe('super-admin plans page', () => {
     await openFree();
     expect(screen.getByText('form.priceYearlyHelp')).toBeTruthy();
     expect(screen.getAllByText('form.currency').length).toBe(2);
+  });
+
+  it('renders the API field error under the field it names', async () => {
+    apiPut.mockResolvedValue({
+      data: null,
+      error: { message: 'bad', status: 400, details: { nameEn: ['Name is too long'] } },
+    });
+    await openFree();
+    fireEvent.change(screen.getByLabelText('form.nameEn'), { target: { value: 'Freee' } });
+    fireEvent.click(screen.getByRole('button', { name: 'save' }));
+    expect(await screen.findByText('Name is too long')).toBeTruthy();
   });
 });

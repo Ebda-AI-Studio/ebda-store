@@ -3,6 +3,7 @@ import authRoutes from './auth.routes';
 import merchantSignupRoutes from './merchant-signup.routes';
 import onboardingRoutes from './onboarding.routes';
 import setupGuideRoutes from './setup-guide.routes';
+import attentionRoutes from './attention.routes';
 import mfaRoutes from './mfa.routes';
 import passkeyRoutes from './passkey.routes';
 import {
@@ -20,7 +21,9 @@ import customersRoutes from './customers.routes';
 import reviewRoutes from './review.routes';
 import analyticsRoutes from './analytics.routes';
 import answerEngineRoutes from './answer-engine.routes';
+import productFeedsRoutes from './product-feeds.routes';
 import returnRoutes from './return.routes';
+import customerOrderRoutes from './customer-order.routes';
 import publicRoutes from './public.routes';
 import paymentRoutes from './payment.routes';
 import paymentSettingsRoutes from './payment-settings.routes';
@@ -36,6 +39,8 @@ import shippingRoutes from './shipping.routes';
 import taxRoutes from './tax.routes';
 import etaRoutes from './eta.routes';
 import { fiscalArchiveRoutes, fiscalDocumentRoutes } from './fiscal-document.routes';
+import { adminDoColoRoutes } from './admin-do-colo.routes';
+import { adminDoMetricsRoutes } from './admin-do-metrics.routes';
 import customerGroupRoutes from './customer-groups.routes';
 import priceTierRoutes from './price-tier.routes';
 import { publicWholesaleRouter, merchantWholesaleRouter } from './wholesale.routes';
@@ -52,6 +57,7 @@ import barcodeLabelRoutes from './barcode-labels.routes';
 import inventoryRoutes from './inventory.routes';
 import bulkRoutes from './bulk.routes';
 import catalogImportRoutes from './catalog-import.routes';
+import shopifyImportRoutes from './shopify-import.routes';
 import supportRoutes from './support.routes';
 import variantRoutes from './variant.routes';
 import productModelRoutes from './product-model.routes';
@@ -82,6 +88,7 @@ import storeLayoutRoutes from './store-layout.routes';
 import pageBuilderRoutes from './page-builder.routes';
 import publicStoreLayoutRoutes from './public-store-layout.routes';
 import pagesRoutes from './pages.routes';
+import storeDeletionRoutes from './store-deletion.routes';
 import typographyRoutes from './typography.routes';
 import agentCredentialRoutes from './agent-credential.routes';
 import merchantKeyRoutes from './merchant-key.routes';
@@ -100,6 +107,7 @@ import expensesRoutes from './expenses.routes';
 import backordersRoutes from './backorders.routes';
 import slugRedirectsRoutes from './slug-redirects.routes';
 import staffRoutes from './staff.routes';
+import storeActivityRoutes from './store-activity.routes';
 import staffInviteRoutes from './staff-invite.routes';
 import billingRoutes from './billing.routes';
 import paymentAbandonmentsRoutes from './payment-abandonments.routes';
@@ -203,6 +211,10 @@ router.use('/admin', tenantContext, adminAnswerEngineRoutes);
 // carries its own authenticate → requireMfaEnrolled → authorize('super_admin').
 router.use('/admin', platformTaxRoutes);
 router.use('/admin', fiscalArchiveRoutes);
+// Super-admin placement echo (Ruling PERF-AUTHSTATE-1, off unless DO_COLO_ECHO=on): own auth chain, BEFORE adminRoutes' catch-all gate.
+router.use('/admin', adminDoColoRoutes);
+// Super-admin DO metrics (Ruling DO-METRICS-1, off unless DO_METRICS_ENABLED=true): own auth chain, BEFORE adminRoutes' catch-all gate.
+router.use('/admin', adminDoMetricsRoutes);
 
 // Super-admin policy updates (Ruling LEGAL-4). BEFORE adminRoutes' catch-all MFA gate; it
 // carries its own authenticate -> MFA -> super_admin chain.
@@ -332,7 +344,10 @@ router.use('/stores/:storeId', tenantContext, customersRoutes);
 router.use('/stores/:storeId/reviews', tenantContext, reviewRoutes);
 router.use('/stores/:storeId/analytics', tenantContext, analyticsRoutes);
 router.use('/stores/:storeId/answer-engine', tenantContext, answerEngineRoutes);
+router.use('/stores/:storeId/product-feeds', tenantContext, productFeedsRoutes);
 router.use('/stores/:storeId/returns', tenantContext, returnRoutes);
+// The shopper's own order actions (cancel): a shopper write, so under /stores/:storeId like returns and reviews, never /public (Ruling T01-CANCEL-1).
+router.use('/stores/:storeId/my-orders', tenantContext, customerOrderRoutes);
 
 // Store-scoped routes mounted under /stores (storeId in sub-route params).
 //
@@ -362,6 +377,7 @@ router.use('/stores/:storeId/returns', tenantContext, returnRoutes);
 // runInTenantContext is what still blocks this router.)
 router.use('/onboarding', onboardingRoutes);
 router.use('/stores', tenantContext, setupGuideRoutes);
+router.use('/stores', tenantContext, attentionRoutes);
 router.use('/stores', tenantContext, couponRoutes);
 router.use('/stores', tenantContext, shippingRoutes);
 router.use('/stores', tenantContext, taxRoutes);
@@ -383,6 +399,7 @@ router.use('/stores', tenantContext, barcodeLabelRoutes);
 router.use('/stores', tenantContext, inventoryRoutes);
 router.use('/stores', tenantContext, bulkRoutes);
 router.use('/stores', tenantContext, catalogImportRoutes);
+router.use('/stores', tenantContext, shopifyImportRoutes);
 // Merchant to Ebda staff: support request, suspension reason + appeal (SELF-SERVICE A13/A14)
 router.use('/stores', tenantContext, supportRoutes);
 router.use('/stores', tenantContext, variantRoutes);
@@ -423,6 +440,8 @@ router.use('/public', publicLoyaltyRoutes);
 // context is set via `router.param('storeId', tenantContext)` registered
 // inside each of pages.routes.ts / blog.routes.ts / locations.routes.ts.
 router.use('/', tenantContext, pagesRoutes);
+// A11 (Ruling STORE-LIFECYCLE-1): owner deletes the store (14-day cooling-off) and exports its data.
+router.use('/', tenantContext, storeDeletionRoutes);
 
 // Blog (Bucket E1, 2026-05-17) — same dual-surface pattern as pages.
 // Admin CRUD under /stores/:storeId/blog, public reads under
@@ -570,6 +589,9 @@ router.use('/stores', tenantContext, slugRedirectsRoutes);
 
 // Staff management — store owners add / remove staff members
 router.use('/stores/:storeId/staff', tenantContext, staffRoutes);
+
+// Merchant activity log (A24): read-only view of the store's own audit rows
+router.use('/stores/:storeId/activity', tenantContext, storeActivityRoutes);
 
 // Merchant billing — plan, subscription, usage vs limits (SP5)
 router.use('/stores/:storeId/billing', billingRouteContext, billingRoutes);

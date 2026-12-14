@@ -5,11 +5,14 @@ import { bulkImportProducts } from './bulk-import';
 import { catalogImportRun } from './catalog-import-run';
 import { catalogImportCreateDrafts } from './catalog-import-create-drafts';
 import { catalogImportUploadsSweep } from './catalog-import-uploads-sweep';
+import { shopifyImportRun } from './shopify-import-run';
 import { bulkImportOrphanCleanup } from './bulk-import-orphan-cleanup';
 import { invoiceEmail } from './invoice-email';
 import { heartbeat } from './heartbeat';
 import { storefrontPurgeRetry, storefrontBundleBoundary } from './storefront-purge';
+import { affiliateLinkRetry } from './affiliate-link-retry';
 import { auditLogArchive } from './audit-log-archive';
+import { storefrontOrderPurge } from './storefront-order-purge';
 import { bulkAiTranslate } from './bulk-ai-translate';
 import { bulkAiSeo } from './bulk-ai-seo';
 import { bulkAiFaqAeo, bulkAiHowtoAeo, bulkAiMetaAeo } from './bulk-ai-aeo';
@@ -23,6 +26,7 @@ import {
   searchLogPurge,
   instapayReceiptRetention,
   softDeletedUserAnonymize,
+  pendingErasureSweep,
   orderAnonymizeAtFiveYears,
 } from './data-retention';
 import { alertsFailureWatch } from './alerts-failure-watch';
@@ -48,19 +52,26 @@ import { accountingProfitAnomalyCron } from './accounting-profit-anomaly';
 import { accountingExpenseOcrProcess } from './accounting-expense-ocr-process';
 import { instapayReceiptExtract } from './instapay-receipt-extract';
 import { analyticsDailyRollupCron, analyticsRollupOnDemand } from './analytics-daily-rollup';
+import { analyticsFunnelBackfill } from './analytics-funnel-backfill';
+import { analyticsRefundCorrection } from './analytics-refund-correction';
 import { aiAutofillProduct } from './ai-autofill-product';
 import { aiAutofillCleanup } from './ai-autofill-cleanup';
 import { aiAutofillSweep } from './ai-autofill-sweep';
 import { searchProductIndex, searchIndexBackstop } from './search-product-index';
 import { orderCapiConversion } from './order-capi-conversion';
+import { ownerNewOrderMail } from './owner-new-order-mail';
 import { ebdaAdsConversion } from './ebda-ads-conversion';
 import { etaReceiptEnqueue, etaReceiptRedrive, etaReceiptSubmit } from './eta-receipt';
 import { orderAutoCancelUnpaid } from './order-auto-cancel-unpaid';
 import { instapayExpiry } from './instapay-expiry';
 import { shipmentCreate } from './shipment-create';
 import { storeUsageSnapshot } from './store-usage-snapshot';
+import { addonOverlapReconcile } from './addon-overlap-reconcile';
 import { billingRenewalDaily } from './billing-renewal';
 import { domainClaimSweep } from './domain-claim-sweep';
+import { providerActivationLedgerReconcile } from './provider-activation-ledger-reconcile';
+import { closedStorePurge } from './closed-store-purge';
+import { legalEvidenceRetention } from './legal-evidence-retention';
 import { r2OrphanSweep } from './r2-orphan-sweep';
 import { paymentAbandonmentSweep } from './payment-abandonment-sweep';
 import { paymentWebhookProcess } from './payment-webhook-process';
@@ -77,6 +88,7 @@ import { bulkAiImageAlt } from './bulk-ai-image-alt';
 import { bulkAiExcerpt } from './bulk-ai-excerpt';
 import { bulkAiTags } from './bulk-ai-tags';
 import { accountErasedPropagation } from './account-erased-propagation';
+import { storeDeletionExecute } from './store-deletion-execute';
 import {
   warehouseReconcileSweepCron,
   warehouseReconcileOnDemand,
@@ -110,12 +122,15 @@ const allInngestFunctions: JobDef[] = [
   catalogImportRun,
   catalogImportCreateDrafts,
   catalogImportUploadsSweep,
+  shopifyImportRun,
   bulkImportOrphanCleanup,
   invoiceEmail,
   heartbeat,
   storefrontPurgeRetry,
   storefrontBundleBoundary,
+  affiliateLinkRetry,
   auditLogArchive,
+  storefrontOrderPurge,
   bulkAiTranslate,
   bulkAiSeo,
   bulkAiFaqAeo,
@@ -132,6 +147,7 @@ const allInngestFunctions: JobDef[] = [
   searchLogPurge,
   instapayReceiptRetention,
   softDeletedUserAnonymize,
+  pendingErasureSweep,
   orderAnonymizeAtFiveYears,
   alertsFailureWatch,
   gmailAlertPoller,
@@ -157,8 +173,9 @@ const allInngestFunctions: JobDef[] = [
   accountingExpenseOcrProcess,
   instapayReceiptExtract,
   analyticsDailyRollupCron,
+  analyticsRefundCorrection,
+  analyticsFunnelBackfill,
   analyticsRollupOnDemand,
-  // Phase A: product → Meta Catalog sync (native catalog bot)
   // AI-first autofill: fills product fields + kicks recommendations on create
   aiAutofillProduct,
   // AI-first autofill: purges recommendation graph rows on product delete
@@ -170,6 +187,8 @@ const allInngestFunctions: JobDef[] = [
   searchIndexBackstop,
   // Server-side conversion API: Meta CAPI + TikTok Events API on purchase
   orderCapiConversion,
+  // "Email me every new order": one durable run per order, to the shop owner
+  ownerNewOrderMail,
   // Ebda's OWN acquisition funnel: Meta CAPI for registration / store created / first paid sub.
   ebdaAdsConversion,
   // Egypt ETA e-receipts (Ruling ETA-1): enqueue on order created/refunded, submit + verdict poll, durable timer.
@@ -182,8 +201,12 @@ const allInngestFunctions: JobDef[] = [
   // SP7: carrier booking off the order path, retried, merchant notified when it gives up.
   shipmentCreate,
   storeUsageSnapshot,
+  addonOverlapReconcile,
   billingRenewalDaily,
   domainClaimSweep,
+  providerActivationLedgerReconcile,
+  closedStorePurge,
+  legalEvidenceRetention,
   // Weekly R2 orphan sweep: lists bucket vs DB references and reports
   // orphans via logger + Telegram. Deletion gated on R2_ORPHAN_SWEEP_APPLY=true.
   r2OrphanSweep,
@@ -225,6 +248,8 @@ const allInngestFunctions: JobDef[] = [
   // Right-to-erasure third-party propagation: OneSignal player deletion +
   // PostHog person deletion, fired after AuthService.eraseAccount commits.
   accountErasedPropagation,
+  // A11: owner-requested store deletion after the 14-day cooling-off.
+  storeDeletionExecute,
   // Item 5 data-integrity Task 4: daily completeness sweep that reconciles
   // WarehouseStock to the authoritative Product/ProductVariant.inventory
   // aggregate for every store with a warehouse, regardless of which writer

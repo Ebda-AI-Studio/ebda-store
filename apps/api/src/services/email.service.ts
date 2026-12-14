@@ -7,6 +7,7 @@ import { withStore } from '@ebda/database';
 import { config } from '../config';
 import logger from '../lib/logger';
 import { isDemoStore } from '../lib/demo-store';
+import { storefrontAuthLink, storefrontBase } from '../lib/storefront-auth-link';
 import { storeBrandTheme } from '../lib/store-brand-theme';
 import { StoreMailer } from './store-mailer.service';
 import { sendMail } from './mail-transport';
@@ -22,6 +23,7 @@ import {
   type GoldRateNoticeKind,
 } from './email-templates/gold-rate-notices';
 import { passwordResetTemplate } from './email-templates/password-reset';
+import { invoiceEmailSubject } from '../lib/invoice-email-subject';
 import { passkeyNoticeTemplate, type PasskeyNoticeData } from './email-templates/passkey-notice';
 import { emailVerificationTemplate } from './email-templates/email-verification';
 import { resendVerificationTemplate } from './email-templates/resend-verification';
@@ -69,6 +71,7 @@ import {
 } from './email-templates/plan-limit-reached';
 import { oneClickUnsubscribeHeaders } from '../lib/lifecycle-unsubscribe-token';
 import { lifecycleTemplate, type LifecycleEmailData } from './email-templates/lifecycle';
+import { ownerNewOrderTemplate, type OwnerNewOrderData } from './email-templates/owner-new-order';
 import {
   subscriptionBillingTemplate,
   type SubscriptionBillingNoticeData,
@@ -135,6 +138,24 @@ export interface EmailStoreContext {
   defaultLanguage?: 'en' | 'ar';
   /** Omit the "Powered by Ebda" footer line (plan `brandingRemoval` -> `remove_branding`). */
   hidePoweredBy?: boolean;
+  /**
+   * The inbox preview line (hidden preheader). Without one a mail client builds the preview from the first body text, which
+   * for the account emails read like an internal summary. Friendly copy only, never the recipient's address.
+   */
+  preheader?: string;
+}
+
+/** The en / ar variant by an explicit branch, never a computed member call on a caller-supplied key. */
+export function byLang<T>(m: { en: T; ar: T }, lang: 'en' | 'ar'): T {
+  return lang === 'ar' ? m.ar : m.en;
+}
+
+/** Hidden preheader + filler so the client does not pull body text into the preview after it. Empty when none is given. */
+function emailPreheader(text: string | undefined): string {
+  if (!text) return '';
+  return `<div class="preheader" style="display:none;max-height:0;max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:transparent;opacity:0;">${escapeHtml(
+    text
+  )}${'&#847;&zwnj;&nbsp;'.repeat(40)}</div>`;
 }
 
 /**
@@ -181,12 +202,14 @@ export function renderBrandedShell(content: string, store: EmailStoreContext): s
   const font = isArabic ? EMAIL_FONT_AR : EMAIL_FONT;
   const displayName = isArabic && store.nameAr ? store.nameAr : store.name;
   const storeName = escapeHtml(displayName);
-  const platformMark = store.logo === BRAND_EMAIL_LOGO_URL;
+  // A relative / non-https logo cannot load in a mail client (it paints as an empty square): fall back to the wordmark.
+  const logoSrc = store.logo && /^https:\/\//i.test(store.logo.trim()) ? store.logo.trim() : null;
+  const platformMark = logoSrc === BRAND_EMAIL_LOGO_URL;
   // Merchant logos retain their own identity. The platform mark is abbreviated,
   // so it also displays the full localized product name.
-  const header = store.logo
+  const header = logoSrc
     ? emailImage({
-        src: store.logo,
+        src: logoSrc,
         alt: displayName,
         // The platform mark is portrait (135x256 PNG): width 34 = 64 * 135/256, so Outlook (which reads only the
         // width attribute) renders it at the same 34x64 every other client scales it to.
@@ -232,6 +255,7 @@ export function renderBrandedShell(content: string, store: EmailStoreContext): s
   <title>${storeName}</title>
 </head>
 <body dir="${dir}" bgcolor="${c.bgSoft}" style="margin:0;padding:0;width:100%;background-color:${c.bgSoft};color:${c.ink};font-family:${font};font-size:14px;line-height:1.5;-webkit-text-size-adjust:100%;">
+  ${emailPreheader(store.preheader)}
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${c.bgSoft}" style="width:100%;background-color:${c.bgSoft};">
     <tr>
       <td align="center" style="padding:24px 12px;">
@@ -344,8 +368,12 @@ export interface OrderRefundEmailData {
   customerEmail: string;
   /** Total of the original order in piastres. */
   orderTotal: number;
-  /** Refunded amount in piastres — equals orderTotal for full refunds. */
+  /** All that went back to the customer in piastres, the wallet part included. */
   refundAmount: number;
+  /** The part of it that went to the customer wallet (default 0). */
+  walletAmount?: number;
+  /** true: the part outside the wallet was paid by the shop itself (cash, bank transfer, credit), not through the provider. */
+  paidByShop?: boolean;
   /** Optional admin-supplied reason shown to the customer. */
   reason?: string;
   /** The order's currency; money renders in it (issue 1705). Default EGP. */
@@ -375,6 +403,8 @@ export class EmailService {
       text?: string;
       language?: 'en' | 'ar';
       replyTo?: string;
+      /** Inbox preview line (see EmailStoreContext.preheader). */
+      preheader?: string;
     },
     // `queue: true` routes the rendered email through the durable Redis retry
     // queue (email-queue.service) instead of calling Resend inline — used by the
@@ -420,6 +450,7 @@ export class EmailService {
       address: store.address,
       defaultLanguage: language,
       hidePoweredBy: await storeHidesPoweredBy(storeId),
+      preheader: args.preheader,
     });
     if (opts?.queue) {
       await emailQueue.enqueue(storeId, {
@@ -471,18 +502,22 @@ export class EmailService {
       /** Shell direction + brand name; default = the platform default language. */
       language?: 'en' | 'ar';
       headers?: Record<string, string>;
+      /** Mail the studio sends in its own name (not the product's): studio header, copyright, From, no "Powered by". */
+      studio?: boolean;
     },
     opts?: { queue?: boolean }
   ): Promise<void> {
+    const studio = args.studio === true;
     const html = renderBrandedShell(args.content, {
-      name: BRAND.product.nameEn,
-      nameAr: BRAND.product.nameAr,
+      name: studio ? BRAND.name : BRAND.product.nameEn,
+      nameAr: studio ? BRAND.nameAr : BRAND.product.nameAr,
       logo: BRAND_EMAIL_LOGO_URL,
       theme: null,
       email: null,
       phone: null,
       address: null,
       defaultLanguage: args.language ?? resolveDefaultLanguage(undefined),
+      ...(studio ? { hidePoweredBy: true } : {}),
     });
     if (opts?.queue) {
       // Durable retry queue (storeId=null → platform sender on drain).
@@ -491,12 +526,13 @@ export class EmailService {
         subject: args.subject,
         html,
         text: args.text,
+        ...(studio ? { fromName: BRAND.name } : {}),
         ...(args.headers ? { headers: args.headers } : {}),
       });
       return;
     }
     await sendMail({
-      from: brandFrom(),
+      from: studio ? brandFrom(BRAND.name) : brandFrom(),
       to: args.to,
       subject: args.subject,
       html,
@@ -781,7 +817,7 @@ export class EmailService {
     const store = await withStore(storeId, tx =>
       tx.store.findUnique({
         where: { id: storeId },
-        select: { name: true, settings: true },
+        select: { name: true, slug: true, domain: true, settings: true },
       })
     );
     if (!store) throw new Error(`Store ${storeId} not found`);
@@ -791,7 +827,7 @@ export class EmailService {
         (store.settings as { defaultLanguage?: string } | null)?.defaultLanguage
       );
     const subject = paymentFailedTemplate.subject[lang](data, store.name);
-    const content = paymentFailedTemplate[lang](data, store.name, config.webUrl);
+    const content = paymentFailedTemplate[lang](data, store.name, storefrontBase(store, lang));
     await this.sendForStore(storeId, { to: data.customerEmail, subject, content, language: lang });
   }
 
@@ -839,7 +875,8 @@ export class EmailService {
     data: {
       email: string;
       name: string;
-      resetUrl: string;
+      /** Storefront path + query (`/auth/reset-password?token=...`); the origin and language prefix are added here. */
+      resetPath: string;
       expiresInMinutes: number;
     },
     language?: 'en' | 'ar'
@@ -847,7 +884,7 @@ export class EmailService {
     const store = await withStore(storeId, tx =>
       tx.store.findUnique({
         where: { id: storeId },
-        select: { name: true, settings: true },
+        select: { name: true, slug: true, domain: true, settings: true },
       })
     );
     if (!store) throw new Error(`Store ${storeId} not found`);
@@ -856,9 +893,18 @@ export class EmailService {
       resolveDefaultLanguage(
         (store.settings as { defaultLanguage?: string } | null)?.defaultLanguage
       );
-    const subject = passwordResetTemplate.subject[lang](data, store.name);
-    const content = passwordResetTemplate[lang](data, store.name);
-    await this.sendForStore(storeId, { to: data.email, subject, content, language: lang });
+    const { resetPath, ...rest } = data;
+    const mail = { ...rest, resetUrl: storefrontAuthLink(store, lang, resetPath) };
+    const subject = byLang(passwordResetTemplate.subject, lang)(mail, store.name);
+    const content = byLang(passwordResetTemplate, lang)(mail, store.name);
+    const preheader = byLang(passwordResetTemplate.preheader, lang)(store.name);
+    await this.sendForStore(storeId, {
+      to: data.email,
+      subject,
+      content,
+      language: lang,
+      preheader,
+    });
   }
 
   /**
@@ -889,7 +935,7 @@ export class EmailService {
     const store = await withStore(storeId, tx =>
       tx.store.findUnique({
         where: { id: storeId },
-        select: { name: true, settings: true },
+        select: { name: true, slug: true, domain: true, settings: true },
       })
     );
     if (!store) throw new Error(`Store ${storeId} not found`);
@@ -899,8 +945,15 @@ export class EmailService {
         (store.settings as { defaultLanguage?: string } | null)?.defaultLanguage
       );
     const subject = welcomeTemplate.subject[lang](data, store.name);
-    const content = welcomeTemplate[lang](data, store.name, config.webUrl);
-    await this.sendForStore(storeId, { to: data.email, subject, content, language: lang });
+    const content = welcomeTemplate[lang](data, store.name, storefrontBase(store, lang));
+    const preheader = byLang(welcomeTemplate.preheader, lang)(store.name);
+    await this.sendForStore(storeId, {
+      to: data.email,
+      subject,
+      content,
+      language: lang,
+      preheader,
+    });
   }
 
   /**
@@ -911,7 +964,8 @@ export class EmailService {
     data: {
       email: string;
       name: string;
-      verificationUrl: string;
+      /** Storefront path + query (`/auth/verify-email?token=...`); the origin and language prefix are added here. */
+      verificationPath: string;
       expiresInHours: number;
     },
     language?: 'en' | 'ar'
@@ -919,7 +973,7 @@ export class EmailService {
     const store = await withStore(storeId, tx =>
       tx.store.findUnique({
         where: { id: storeId },
-        select: { name: true, settings: true },
+        select: { name: true, slug: true, domain: true, settings: true },
       })
     );
     if (!store) throw new Error(`Store ${storeId} not found`);
@@ -928,9 +982,18 @@ export class EmailService {
       resolveDefaultLanguage(
         (store.settings as { defaultLanguage?: string } | null)?.defaultLanguage
       );
-    const subject = emailVerificationTemplate.subject[lang](data, store.name);
-    const content = emailVerificationTemplate[lang](data, store.name);
-    await this.sendForStore(storeId, { to: data.email, subject, content, language: lang });
+    const { verificationPath, ...rest } = data;
+    const mail = { ...rest, verificationUrl: storefrontAuthLink(store, lang, verificationPath) };
+    const subject = byLang(emailVerificationTemplate.subject, lang)(mail, store.name);
+    const content = byLang(emailVerificationTemplate, lang)(mail, store.name);
+    const preheader = byLang(emailVerificationTemplate.preheader, lang)(store.name);
+    await this.sendForStore(storeId, {
+      to: data.email,
+      subject,
+      content,
+      language: lang,
+      preheader,
+    });
   }
 
   /**
@@ -950,7 +1013,7 @@ export class EmailService {
     const store = await withStore(storeId, tx =>
       tx.store.findUnique({
         where: { id: storeId },
-        select: { name: true, settings: true },
+        select: { name: true, slug: true, domain: true, settings: true },
       })
     );
     if (!store) throw new Error(`Store ${storeId} not found`);
@@ -960,8 +1023,19 @@ export class EmailService {
         (store.settings as { defaultLanguage?: string } | null)?.defaultLanguage
       );
     const subject = duplicateRegistrationTemplate.subject[lang](data, store.name);
-    const content = duplicateRegistrationTemplate[lang](data, store.name, config.webUrl);
-    await this.sendForStore(storeId, { to: data.email, subject, content, language: lang });
+    const content = duplicateRegistrationTemplate[lang](
+      data,
+      store.name,
+      storefrontBase(store, lang)
+    );
+    const preheader = byLang(duplicateRegistrationTemplate.preheader, lang)(store.name);
+    await this.sendForStore(storeId, {
+      to: data.email,
+      subject,
+      content,
+      language: lang,
+      preheader,
+    });
   }
 
   /**
@@ -991,7 +1065,14 @@ export class EmailService {
       );
     const subject = resendVerificationTemplate.subject[lang](data, store.name);
     const content = resendVerificationTemplate[lang](data, store.name);
-    await this.sendForStore(storeId, { to: data.email, subject, content, language: lang });
+    const preheader = byLang(resendVerificationTemplate.preheader, lang)(store.name);
+    await this.sendForStore(storeId, {
+      to: data.email,
+      subject,
+      content,
+      language: lang,
+      preheader,
+    });
   }
 
   /**
@@ -1104,11 +1185,11 @@ export class EmailService {
   static async sendInvoice(
     storeId: string,
     data: { to: string | string[]; orderNumber: string; html: string },
-    language?: 'en' | 'ar'
+    language: 'en' | 'ar'
   ): Promise<void> {
     await this.sendForStore(storeId, {
       to: data.to,
-      subject: `Invoice ${data.orderNumber}`,
+      subject: invoiceEmailSubject(data.orderNumber, language),
       content: data.html,
       language,
     });
@@ -1228,6 +1309,27 @@ export class EmailService {
    * Merchant notice from the subscription dunning cycle (SP5 task 3): a failed
    * renewal with a retry scheduled, or the final downgrade to Free.
    */
+  /** Add-on renewal notice (heads-up before the charge, or why it was not charged). Merchant notice, durable queue. */
+  static async sendAddonNotice(
+    storeId: string,
+    to: string,
+    copy: { title: string; body: string },
+    billingUrl: string,
+    lang: 'en' | 'ar'
+  ): Promise<void> {
+    const open = lang === 'ar' ? 'افتح الإضافات' : 'Open Add-ons';
+    await this.sendMerchantNotice(
+      storeId,
+      {
+        to,
+        subject: copy.title,
+        content: `<p>${escapeHtml(copy.body)}</p><p><a href="${escapeHtml(billingUrl)}">${open}</a></p>`,
+        language: lang,
+      },
+      { queue: true }
+    );
+  }
+
   static async sendSubscriptionBillingNotice(
     storeId: string,
     data: SubscriptionBillingNoticeData & { to: string },
@@ -1264,6 +1366,22 @@ export class EmailService {
         language,
         replyTo: BRAND.supportEmail,
         headers: oneClickUnsubscribeHeaders(data.unsubscribeUrl),
+      },
+      { queue: true }
+    );
+  }
+
+  /** "New order" notice to the shop OWNER (platform sender, durable queue). No shopper data in it. */
+  static async sendOwnerNewOrder(
+    data: OwnerNewOrderData & { to: string },
+    language: 'en' | 'ar' = 'ar'
+  ): Promise<void> {
+    await this.sendPlatform(
+      {
+        to: data.to,
+        subject: ownerNewOrderTemplate.subject(data, language),
+        content: ownerNewOrderTemplate.content(data, language),
+        language,
       },
       { queue: true }
     );
@@ -1325,6 +1443,7 @@ export class EmailService {
       text: contactEnquiryText(data),
       replyTo: data.email,
       language: 'en',
+      studio: true,
     });
   }
 
@@ -1338,6 +1457,7 @@ export class EmailService {
       subject: contactEnquiryReceipt.subject[data.lang],
       content: contactEnquiryReceipt[data.lang](data),
       language: data.lang,
+      studio: true,
     });
   }
 

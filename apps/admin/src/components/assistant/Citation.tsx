@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { ExternalLink, MapPin } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
-import { hrefForPath, safeHref, type AssistantSegment } from '@/lib/assistant';
+import { hrefForPath, plainText, safeHref, type AssistantSegment } from '@/lib/assistant';
 
 /** One reply as text and links only. Reply text is plain text: no HTML, no markdown, no image element, so what the server sends can never inject markup. */
 export function Segments({
@@ -23,7 +23,7 @@ export function Segments({
         if (s.kind === 'text')
           return (
             <span key={i} dir="auto">
-              {s.text}
+              {plainText(s.text)}
             </span>
           );
         if (s.kind === 'cap') {

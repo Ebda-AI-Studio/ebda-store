@@ -6,7 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { formatLegalDate } from '../../packages/shared/src/legal';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -18,6 +18,7 @@ import {
   serviceInfo,
   siteFooter,
   siteFooterHtml,
+  siteNavBar,
   siteNavCta,
   siteNavLogin,
   siteNavProducts,
@@ -30,6 +31,7 @@ import {
 import { renderStatusPage } from '../../apps/status/src/render';
 import { Header } from '../../apps/marketing/src/components/Header';
 import { Footer } from '../../apps/marketing/src/components/Footer';
+import { footerExploreColumns } from '../../apps/marketing/src/lib/footer-explore';
 import { ContactPage } from '../../apps/marketing/src/components/ContactPage';
 import { LegalPage } from '../../apps/marketing/src/components/LegalPage';
 import {
@@ -38,14 +40,16 @@ import {
   studioJsonLd,
   whatsappJsonLd,
 } from '../../apps/marketing/src/lib/seo';
-import { StudioHomePage } from '../../apps/marketing/src/components/StudioHome';
-import { AboutPage } from '../../apps/marketing/src/components/AboutPage';
-import { productOfPage, SITE_PAGES } from '../../apps/marketing/src/lib/site';
+import { Home } from '../../apps/marketing/src/components/Home';
+import { FOR_SLUGS, productOfPage, SITE_PAGES } from '../../apps/marketing/src/lib/site';
 import type { Snapshot } from '../../apps/status/src/types';
 
 const ROOT = path.resolve(__dirname, '../..');
 const read = (...p: string[]) => readFileSync(path.join(ROOT, ...p), 'utf8');
 const ORIGIN = 'https://ebda.app';
+/** Competitor names (COMPARE-OFF-MAIN-1); Arabic cart (سلة) is a common word, so only the platform phrasing is matched. */
+const COMPETITOR_NAMES =
+  /shopify|salla|zid\b|wuilt|youcan|easyorders|expandcart|woocommerce|شوبيفاي|ويلت|يوكان|إيزي أوردرز|إكسباند كارت|(?<![ء-ي])زد(?![ء-ي])/i;
 const snap = {
   overall: 'operational',
   components: [],
@@ -79,7 +83,9 @@ const navOf = (html: string) => /<nav class="top-nav"[\s\S]*?<\/nav>/.exec(html)
 const menuOf = (html: string) => html.slice(html.indexOf('<details class="nav-menu">'));
 const colsOf = (html: string) =>
   [
-    ...html.matchAll(/<nav class="sf-col"[^>]*><h2[^>]*>([^<]+)<\/h2><ul>([\s\S]*?)<\/ul><\/nav>/g),
+    ...html.matchAll(
+      /<nav class="sf-col[^"]*"[^>]*><h2[^>]*>([^<]+)<\/h2><ul>([\s\S]*?)<\/ul><\/nav>/g
+    ),
   ].map(m => ({ title: m[1], links: model(anchors(m[2])) }));
 
 describe('brand module nav data', () => {
@@ -99,25 +105,33 @@ describe('brand module nav data', () => {
       expect(siteNavProducts(lang)[1].href).toBe(
         lang === 'ar' ? `${ORIGIN}/whatsapp/` : `${ORIGIN}/en/whatsapp/`
       );
-      // NAV-CTA-1: the studio CTA is "choose a product", anchored to the product windows, never a signup
-      expect(siteNavCta(lang).href).toMatch(/#products$/);
-      expect(siteNavCta(lang).label).toBe(lang === 'ar' ? 'اختار منتجك' : 'Choose a product');
+      // MKT-1130-NAV-1: the ONE studio CTA is "Open your store", straight to the Store sign-up
+      expect(siteNavCta(lang).href).toBe('https://store.ebda.app/signup');
+      expect(siteNavCta(lang).label).toBe(lang === 'ar' ? 'افتح متجرك' : 'Open your store');
       expect(all.map(l => l.label).join(' ')).not.toMatch(/WhatsApp (?:Chat|Store)|Ebda WhatsApp/);
     });
     it(`${lang}: the product bar anchors carry the trailing slash (one hop) and the CTA is the product's own`, () => {
       for (const kind of ['store', 'chat'] as const) {
         const b = productBar(kind, lang);
         for (const l of b.links) expect(l.path, l.id).toMatch(/\/(#[a-z]+)?$/);
-        expect(b.cta.href).toBe(
-          kind === 'store' ? 'https://store.ebda.app/signup' : 'https://wa.ebda.app'
+        // Ebda Chat: our WhatsApp with a ready message until a new merchant can connect a number alone (CHAT_SELF_START)
+        expect(b.cta.href).toMatch(
+          kind === 'store'
+            ? /^https:\/\/store\.ebda\.app\/signup$/
+            : /^https:\/\/wa\.me\/\d+\?text=.{20,}/
         );
       }
     });
-    it(`${lang}: the footer is five columns (brand + Products, Resources, Studio, Legal), no compare links, no legal entity name`, () => {
+    it(`${lang}: the shared footer is brand + four columns (Products first, Resources, Studio, Legal), no competitor links, no legal entity name`, () => {
       const f = siteFooter(lang);
       expect(f.columns.map(c => c.id)).toEqual(['products', 'resources', 'studio', 'legal']);
       const flat = f.columns.flatMap(c => c.links);
+      const col = (id: string) => f.columns.find(c => c.id === id)!.links.map(l => l.href);
       expect(flat.some(l => /\/compare\//.test(l.href))).toBe(false);
+      // a phone gets one «all legal pages» link in place of the long list (the desktop-only links keep the Chat documents reachable)
+      expect(f.columns.find(c => c.id === 'legal')!.links.filter(l => l.phoneOnly)).toHaveLength(1);
+      // the company site is one footer link (Ruling DOMAINS-1130)
+      expect(col('studio')).toContain(`https://${BRAND.hosts.company}`);
       // the Chat documents are reachable from the footer (audit P1-4)
       for (const d of ['whatsapp-terms', 'whatsapp-privacy', 'whatsapp-dpa'])
         expect(
@@ -163,6 +177,8 @@ describe('studio-level links never carry a bare product-specific label (Ahmad, f
         const slug = slugOf(l.href);
         const kind = STORE_DOCS.includes(slug) ? 'store' : productOfPage(slug);
         if (kind === 'studio') continue;
+        // the Compare and A-store-for columns name the competitor / the vertical; their column heading carries the context (MKT-1130-NAV-1)
+        if (/^(compare|for)\//.test(slug)) continue;
         checked++;
         expect(l.label, `${l.href} is ${kind}-only`).toContain(names[kind]);
       }
@@ -190,13 +206,8 @@ describe('marketing React header and footer equal the brand data and the support
           page.indexOf('<details class="nav-menu">')
         )
       );
-      expect(norm(desktop)).toEqual(
-        model([
-          ...prods.map(p => ({ href: p.href, label: `${p.label} ${p.blurb}` })),
-          ...res,
-          ...studio,
-        ])
-      );
+      // the bar is the flat row of siteNavBar (Ruling MKT-1130-NAV-2); Log in and the CTA sit in the actions block
+      expect(norm(desktop)).toEqual(model(siteNavBar(lang)));
       const groups = groupsOfMenu(menuOf(page));
       expect(groups.map(g => g.links)).toEqual([
         model(prods),
@@ -220,8 +231,21 @@ describe('marketing React header and footer equal the brand data and the support
           ...c,
           links: c.links.filter(l => !l.startsWith(lang === 'ar' ? 'إعدادات' : 'Cookie')),
         }));
-      expect(noCookie(colsOf(react))).toEqual(noCookie(colsOf(strings)));
-      expect(colsOf(react).map(c => c.title)).toEqual(siteFooter(lang).columns.map(c => c.title));
+      // the marketing footer adds one column (A store for: Ruling DESIGN-LEAD-2, scoped to this site; no Compare column, COMPARE-OFF-MAIN-1); every other column is the shared one
+      const own = (cols: ReturnType<typeof colsOf>) =>
+        cols.filter(c => !footerExploreColumns(lang).some(x => x.title === c.title));
+      expect(noCookie(own(colsOf(react)))).toEqual(noCookie(colsOf(strings)));
+      const extra = colsOf(react).filter(c =>
+        footerExploreColumns(lang).some(x => x.title === c.title)
+      );
+      expect(extra).toHaveLength(1);
+      expect(extra[0]!.links).toHaveLength(FOR_SLUGS.length);
+      // COMPARE-OFF-MAIN-1: the footer names no competitor and links no comparison page
+      expect(react).not.toMatch(/\/compare/);
+      expect(react).not.toMatch(COMPETITOR_NAMES);
+      expect(own(colsOf(react)).map(c => c.title)).toEqual(
+        siteFooter(lang).columns.map(c => c.title)
+      );
       expect(anchors(react.match(/<div class="sf-brand">[\s\S]*?<\/dl>/)![0])).toEqual(
         anchors(strings.match(/<div class="sf-brand">[\s\S]*?<\/dl>/)![0])
       );
@@ -259,15 +283,18 @@ describe('support sites: identical footer, language-correct links, no dead inter
   const footerOf = (html: string) =>
     /<footer class="site-footer band-dark sf">[\s\S]*?<\/footer>/
       .exec(html)![0]
-      .replace(/<(img|svg)[^>]*?(\/>|>)(?:[\s\S]*?<\/svg>)?/, '<mark/>');
+      .replace(/(<p class="sf-name">)(?:<img[^>]*>|<svg[\s\S]*?<\/svg>)/, '$1<mark/>');
   for (const lang of ['ar', 'en'] as const) {
     it(`${lang}: help, docs and status render the identical footer`, () => {
       const docs = read('apps/docs/out', lang === 'ar' ? 'ar/index.html' : 'index.html');
       const help = read('apps/help/out', lang === 'ar' ? 'index.html' : 'en/index.html');
       const status = renderStatusPage(snap, lang, 'https://status.ebda.app');
-      const f = footerOf(help);
-      expect(footerOf(docs)).toBe(f);
-      expect(footerOf(status)).toBe(f);
+      // identical except the ready WhatsApp message, which names each site (whatsapp-links-carry-a-message.test.tsx)
+      const same = (html: string) =>
+        footerOf(html).replace(/(https:\/\/wa\.me\/\d+)\?text=[^"]+/, '$1');
+      const f = same(help);
+      expect(same(docs)).toBe(f);
+      expect(same(status)).toBe(f);
       // an English page never links an Arabic root, nor the other way round (audit P1-8)
       const hrefs = anchors(f).map(a => a.href);
       const want = siteNavResources(lang).map(r => r.href);
@@ -296,11 +323,11 @@ describe('Log in is product-specific on a product page (MKT-WA-CHROME-1)', () =>
       const store = renderToStaticMarkup(<Header locale={lang} page="features" />);
       const studio = renderToStaticMarkup(<Header locale={lang} page="about" />);
       expect(chat).not.toContain('store.ebda.app');
-      expect(chat).toContain('href="https://wa.ebda.app"');
-      expect(store).not.toContain('wa.ebda.app');
+      expect(chat).toContain('href="https://chat.ebda.app"');
+      expect(store).not.toContain('chat.ebda.app');
       expect(store).toContain('https://store.ebda.app/login');
       expect(studio).toContain('https://store.ebda.app/login');
-      expect(studio).toContain('wa.ebda.app');
+      expect(studio).toContain('chat.ebda.app');
     });
   }
 });
@@ -308,8 +335,6 @@ describe('Log in is product-specific on a product page (MKT-WA-CHROME-1)', () =>
 describe('page kinds (NAV-PRODUCT-OF-PAGE-1)', () => {
   it('studio | store | chat, the Store family is an explicit list and the default is studio', () => {
     for (const p of [
-      '',
-      'about',
       'contact',
       'credits',
       'support',
@@ -323,9 +348,11 @@ describe('page kinds (NAV-PRODUCT-OF-PAGE-1)', () => {
       'some-new-page',
     ])
       expect(productOfPage(p), p).toBe('studio');
+    // the home IS the Ebda Store page (Ruling HOME-IS-STORE-1), so the empty slug is a Store page
     for (const p of [
-      'store',
+      '',
       'features',
+      'compare',
       'compare/zid',
       'compare/shopify',
       'for/fashion',
@@ -347,11 +374,11 @@ describe('page kinds (NAV-PRODUCT-OF-PAGE-1)', () => {
   it('studio pages show no product bar; Store and Chat pages show theirs; the wordmark is always the studio home', () => {
     for (const lang of ['ar', 'en'] as const) {
       for (const [page, bar] of [
-        ['about', false],
         ['contact', false],
         ['privacy', false],
-        ['store', true],
+        ['', true],
         ['features', true],
+        ['compare', true],
         ['compare/zid', true],
         ['whatsapp', true],
         ['legal/whatsapp-dpa', true],
@@ -364,17 +391,15 @@ describe('page kinds (NAV-PRODUCT-OF-PAGE-1)', () => {
     }
   });
   it('titles: studio pages say Ebda AI Studio, Store pages Ebda Store, Chat pages Ebda Chat', () => {
-    expect(String(pageMetadata('en', 'about', 'About Ebda AI Studio').title)).not.toMatch(
+    expect(String(pageMetadata('en', 'contact', 'Contact Ebda AI Studio').title)).not.toMatch(
       /Ebda Store/
     );
     expect(String(pageMetadata('en', 'privacy', 'Privacy policy').title)).toBe(
-      'Privacy policy | Ebda AI Studio (ebda.app)'
+      'Privacy policy | Ebda AI Studio'
     );
-    expect(String(pageMetadata('en', 'features', 'Features').title)).toBe(
-      'Features | Ebda Store (ebda.app)'
-    );
+    expect(String(pageMetadata('en', 'features', 'Features').title)).toBe('Features | Ebda Store');
     expect(String(pageMetadata('ar', 'legal/whatsapp-terms', 'شروط خدمة ابدأ شات').title)).toBe(
-      'شروط خدمة ابدأ شات | ابدأ شات (ebda.app)'
+      'شروط خدمة ابدأ شات | ابدأ شات'
     );
     expect(pageMetadata('ar', 'contact', 'تواصل').openGraph).toMatchObject({
       siteName: 'ابدأ ستوديو للذكاء الاصطناعي',
@@ -445,23 +470,25 @@ describe('redirects (audit section 4)', () => {
     ['/studio', '/', '301'],
     ['/en/studio', '/en/', '301'],
     ['/security.txt', '/.well-known/security.txt', '301'],
-    ['/pricing', '/store/#pricing', '301'],
-    ['/en/compare', '/en/store/#pricing', '301'],
+    ['/pricing', '/#pricing', '301'],
+    ['/compare', '/compare/', '308'],
+    ['/en/compare', '/en/compare/', '308'],
+    ['/ar/compare', '/compare/', '308'],
+    ['/store', '/', '301'],
+    ['/en/store/', '/en/', '301'],
   ])('%s -> %s (%s), in one hop', (src, dest, code) => {
     expect(rule(src)).toEqual([src, dest, code]);
     expect(from.has(dest.split('#')[0]), 'the destination is never itself a redirect source').toBe(
       false
     );
   });
-  it('the studio home is never redirected to /store, and /signup stays', () => {
+  it('the home (the Store page) is never redirected, and /signup stays', () => {
     expect(rule('/')).toBeUndefined();
     expect(rule('/en/')).toBeUndefined();
     expect(rule('/signup')).toEqual(['/signup', 'https://store.ebda.app/signup', '302']);
   });
-  it('hash-forward lands on the canonical /store/ in one hop', () => {
-    expect(read('apps/marketing/public/hash-forward.js')).toContain(
-      "'/store/' + location.search + h"
-    );
+  it('hash-forward is gone: /#pricing, /#looks and the others are sections of the home itself', () => {
+    expect(existsSync(path.join(ROOT, 'apps/marketing/public/hash-forward.js'))).toBe(false);
   });
 });
 
@@ -470,7 +497,6 @@ describe('the office (BRAND.office): About, Contact and the legal notice show it
     const o = officeInfo(lang);
     it(`${lang}: address, map link and the by-appointment meeting line come from BRAND`, () => {
       for (const [name, html] of [
-        ['about', renderToStaticMarkup(<AboutPage locale={lang} />)],
         ['contact', renderToStaticMarkup(<ContactPage locale={lang} />)],
         ['legal notice', renderToStaticMarkup(<LegalPage locale={lang} page="legal" />)],
       ] as const) {
@@ -494,7 +520,7 @@ describe('the office (BRAND.office): About, Contact and the legal notice show it
       const graphs = [studioJsonLd(lang), jsonLd(lang), whatsappJsonLd(lang, [])].flatMap(
         g => g['@graph'] as Record<string, unknown>[]
       );
-      const orgs = graphs.filter(n => n['@id'] === 'https://ebda.app/#organization');
+      const orgs = graphs.filter(n => n['@id'] === 'https://ebdaaistudio.com/#organization');
       expect(orgs.length).toBe(3);
       for (const org of orgs) {
         expect(org.address).toMatchObject({
@@ -516,17 +542,10 @@ describe('the office (BRAND.office): About, Contact and the legal notice show it
 });
 
 describe('the founding date (BRAND.company.foundedOn)', () => {
-  it('About shows it through the site date formatter, Western digits, ar and en', () => {
+  it('the date goes through the site date formatter, Western digits, ar and en (the About page is on the company site)', () => {
     expect(BRAND.company.foundedOn).toBe('2026-09-11');
-    const ar = renderToStaticMarkup(<AboutPage locale="ar" />);
-    const en = renderToStaticMarkup(<AboutPage locale="en" />);
-    expect(ar.replace(/<[^>]+>/g, '')).toContain(
-      `اتأسست في ${formatLegalDate('2026-09-11', 'ar')}`
-    );
-    expect(en.replace(/<[^>]+>/g, '')).toContain(`Founded ${formatLegalDate('2026-09-11', 'en')}`);
     expect(formatLegalDate('2026-09-11', 'ar')).toMatch(/^11 .*2026$/);
     expect(formatLegalDate('2026-09-11', 'en')).toBe('11 September 2026');
-    expect(ar + en).toContain('dateTime="2026-09-11"');
   });
 });
 
@@ -540,30 +559,21 @@ describe('services (BRAND.services): studio home and About render all three, sep
     }
   });
   for (const lang of ['ar', 'en'] as const) {
-    it(`${lang}: the studio home and About show every service from BRAND, and the home keeps Products as its own section`, () => {
-      const home = renderToStaticMarkup(<StudioHomePage locale={lang} />);
-      const about = renderToStaticMarkup(<AboutPage locale={lang} />);
-      for (const [name, html] of [
-        ['home', home],
-        ['about', about],
-      ] as const) {
-        expect((html.match(/data-service="/g) ?? []).length, name).toBe(3);
-        for (const s of serviceInfo(lang)) {
-          expect(html, `${name} ${s.id}`).toContain(s.name);
-          expect(html, `${name} ${s.id}`).toContain(s.benefit);
-          for (const i of s.items) expect(html, `${name} ${s.id}/${i.id}`).toContain(i.name);
-        }
-      }
-      expect(home).toContain('id="products"');
-      expect(home.indexOf('id="studio"')).toBeLessThan(home.indexOf('id="products"'));
-      // the CTA to /contact on About
-      expect(about).toContain(lang === 'ar' ? 'كلّمنا عن مشروعك' : 'Tell us about your project');
-      expect(about).toMatch(lang === 'ar' ? /href="\/contact"/ : /href="\/en\/contact"/);
+    it(`${lang}: About shows every service from BRAND; the home shows none and links once to the company site (DOMAIN-SPLIT-CLEAN-1)`, () => {
+      const home = renderToStaticMarkup(<Home locale={lang} />);
+      // company and services content belongs to ebdaaistudio.com: the home carries no service grid, only one plain link there
+      // (visible page only: the Organization JSON-LD node keeps its services until the wider domain move)
+      const main = home.slice(home.indexOf('<main'), home.indexOf('</main>'));
+      expect(main).not.toContain('data-service="');
+      for (const s of serviceInfo(lang)) expect(main, `home ${s.id}`).not.toContain(s.benefit);
+      // the company site is reached from the footer and the menu only (HOME-IS-STORE-1)
+      expect((main.match(/href="https:\/\/ebdaaistudio\.com/g) ?? []).length).toBe(0);
+      expect(home).toMatch(/href="https:\/\/ebdaaistudio\.com/);
     });
     it(`${lang}: Organization JSON-LD lists the services as knowsAbout and makesOffer (Service, no price)`, () => {
       const orgs = [studioJsonLd(lang), jsonLd(lang), whatsappJsonLd(lang, [])]
         .flatMap(g => g['@graph'] as Record<string, unknown>[])
-        .filter(n => n['@id'] === 'https://ebda.app/#organization');
+        .filter(n => n['@id'] === 'https://ebdaaistudio.com/#organization');
       expect(orgs.length).toBe(3);
       for (const org of orgs) {
         expect(org.knowsAbout).toEqual(

@@ -21,6 +21,7 @@ import { codFeeForCheckout, codFeeForOrder as codPort, loadCodFeeConfig } from '
 import { computeOrderAmounts, codFeeForOrder } from '../../shared/src/order-tax';
 import { mulDivRound } from '../../shared/src/region';
 import { foldPlaceName, zoneForAddress } from '../../shared/src/commerce/delivery-window';
+import { EGYPT_GOVERNORATES } from '../../shared/src/data/egypt-areas';
 import { resolveShippingFee } from '../../../apps/api/src/services/shipping.service';
 
 // resolveShippingFee (apps/api) is pure but its module imports the Prisma client; the generated client and the
@@ -32,6 +33,7 @@ vi.mock('../../../apps/api/src/middleware/error-handler', () => ({
 vi.mock('@ebda/shared', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ...(await import('../../shared/src/commerce/delivery-window')),
+  ...(await import('../../shared/src/commerce/area-rate')),
 }));
 
 function rng(seed: number) {
@@ -151,8 +153,13 @@ describe('shipping: calculateShipping', () => {
       storeHasAreaRates: true,
     });
     expect(calculateShipping(db, 's1', 'MAADI', 100, 'cairo').shippingCost).toBe(4000);
-    // no governorate: the first rate by position, id
-    expect(calculateShipping(db, 's1', 'Maadi', 100).shippingCost).toBe(4000);
+    // no governorate and two prices: neither is picked, and the zone of that name does not step in
+    expect(calculateShipping(db, 's1', 'Maadi', 100)).toMatchObject({
+      matched: false,
+      storeHasAreaRates: true,
+      shippingCost: 0,
+      zone: null,
+    });
     // a governorate that names neither rate falls through to the zone
     const z = calculateShipping(db, 's1', 'Maadi', 100, 'Alexandria');
     expect(z).toMatchObject({ matched: true, shippingCost: 9999, zone: { id: 'z1' } });
@@ -177,12 +184,22 @@ describe('shipping: calculateShipping', () => {
     });
   });
 
-  it('threshold 0 means always free; null means never', () => {
-    const { db, rate } = fx();
+  // Was "0 = always free". The settings form stored a typed -500 as 0, so a 0 is nobody's decision; free delivery is a price of 0.
+  it('threshold 0 is no threshold, like null: never free, for an area rate, a zone and the first zone', () => {
+    const { db, rate, zone } = fx();
     rate('r1', 'Cairo', 'A', 3000, { thr: 0 });
     rate('r2', 'Cairo', 'B', 3000, { thr: null });
-    expect(calculateShipping(db, 's1', 'A', 0, 'Cairo').freeShipping).toBe(true);
-    expect(calculateShipping(db, 's1', 'B', 2_000_000_000, 'Cairo').freeShipping).toBe(false);
+    for (const area of ['A', 'B'])
+      expect(calculateShipping(db, 's1', area, 2_000_000_000, 'Cairo')).toMatchObject({
+        freeShipping: false,
+        shippingCost: 3000,
+      });
+    zone('z1', { store: 's2', areas: ['Tanta'], fee: 7000, thr: 0 });
+    for (const area of ['Tanta', 'Elsewhere'])
+      expect(calculateShipping(db, 's2', area, 2_000_000_000)).toMatchObject({
+        freeShipping: false,
+        shippingCost: 7000,
+      });
   });
 
   it('zone match is by WHOLE folded name (never a substring), area first then governorate, Arabic folded', () => {
@@ -292,7 +309,7 @@ describe('shipping: diff against the Postgres-side pure functions', () => {
 
   it('resolveShippingFee agrees with the Postgres resolver over generated rates, zones and totals', () => {
     const r = rng(2);
-    const names = ['Maadi', 'maadi', 'Nasr', 'Giza', 'Cairo', '', 'Tanta', 'القاهرة'];
+    const names = ['Maadi', 'maadi', 'المعادي', 'معادى', 'Giza', 'Cairo', '', 'Tanta', 'القاهرة'];
     const pick = () => names[Math.floor(r() * names.length)]!;
     const thr = () => (r() < 0.3 ? null : Math.floor(r() * 6) * 1000);
     for (let i = 0; i < 600; i++) {
@@ -328,6 +345,122 @@ describe('shipping: diff against the Postgres-side pure functions', () => {
       });
     }
   });
+
+  type Fee = (governorate: string, area: string, i: number) => number;
+  const egypt = (fee: Fee, closed: (i: number) => boolean = () => false) =>
+    EGYPT_GOVERNORATES.flatMap(g => g.areas.map(a => ({ g, a }))).map(({ g, a }, i) => ({
+      governorate: g.en,
+      governorateAr: g.ar,
+      area: a.en,
+      areaAr: a.ar,
+      deliveryFee: fee(g.en, a.en, i),
+      freeShippingThreshold: i % 5 === 0 ? 50_000 : null,
+      isActive: !closed(i),
+    }));
+  const engines = [
+    ['StoreDO', resolvePort],
+    ['API', resolveShippingFee],
+  ] as const;
+
+  it('an area with its governorate, as the website sends it, costs what the rule before matchAreaPrice charged', () => {
+    const zone = (id: string, areas: string[], deliveryFee: number) => ({
+      id,
+      name: id,
+      nameAr: null,
+      areas,
+      areasAr: [],
+      deliveryFee,
+      freeShippingThreshold: null,
+      estimatedDays: null,
+      estimatedDaysMin: null,
+      estimatedDaysMax: null,
+    });
+    const priceSets = [
+      egypt(() => 6000),
+      egypt((_g, _a, i) => 1000 + i),
+      egypt((g, a) => (g === a ? 6000 : 9000)),
+      egypt(
+        (_g, _a, i) => 1000 + i,
+        i => i % 3 === 0
+      ),
+      egypt((_g, _a, i) => 1000 + i).filter((_r, i) => i % 2 === 0),
+      [],
+    ];
+    const zoneSets = [[], [zone('z1', ['Minya', 'Maadi'], 4100), zone('z2', ['Cairo'], 4200)]];
+    let cases = 0;
+    for (const rates of priceSets)
+      for (const zones of zoneSets)
+        for (const { governorate, area } of egypt(() => 0))
+          for (const orderTotal of [10_000, 60_000]) {
+            const address = { governorate, area };
+            // the rule as it was: the open row of exactly these two names, else the zone, else nothing
+            const hit =
+              rates.find(r => r.isActive && r.area === area && r.governorate === governorate) ??
+              zoneForAddress(address, zones);
+            const free =
+              hit?.freeShippingThreshold != null && orderTotal >= hit.freeShippingThreshold;
+            // all of Egypt at one price never reaches a missing row here, so the new "one price" rule adds nothing
+            const want = { matched: !!hit, shippingCost: !hit || free ? 0 : hit.deliveryFee };
+            for (const [name, resolve] of engines)
+              expect(
+                resolve(rates, zones, { ...address, orderTotal }),
+                `${name} ${governorate} / ${area}`
+              ).toMatchObject(want);
+            cases++;
+          }
+    expect(cases).toBe(6 * 2 * 173 * 2);
+  });
+
+  const capitals = EGYPT_GOVERNORATES.filter(g => g.areas.some(a => a.en === g.en));
+  it('13 governorates share their name with their capital', () =>
+    expect(capitals).toHaveLength(13));
+
+  it.each(capitals.map(g => [g.en, g.ar]))(
+    '%s / %s typed without a governorate has a price only when the whole governorate has one',
+    (en, ar) => {
+      const noFreeOver = (fee: Fee) =>
+        egypt(fee).map(r => ({ ...r, freeShippingThreshold: null as number | null }));
+      const capital = noFreeOver((g, a) => (g !== en ? 3000 : a === en ? 6000 : 9000));
+      const equal = noFreeOver(g => (g === en ? 7000 : 3000));
+      const other = equal.find(r => r.governorate === en && r.area !== en)!;
+      const unclear = {
+        'capital cheaper': capital,
+        'free-over amount differs': equal.map(r =>
+          r === other ? { ...r, freeShippingThreshold: 50_000 } : r
+        ),
+        'one area closed': equal.map(r => (r === other ? { ...r, isActive: false } : r)),
+        'one area without a price': equal.filter(r => r !== other),
+      };
+      for (const [name, resolve] of engines)
+        for (const area of [en, ar, ` ${ar}، `]) {
+          const of = (rates: typeof equal, governorate = '') =>
+            resolve(rates, [], { area, governorate, orderTotal: 10_000 });
+          for (const [why, rates] of Object.entries(unclear))
+            expect(of(rates), `${name} ${area}: ${why}`).toMatchObject({
+              matched: false,
+              shippingCost: 0,
+            });
+          expect(of(equal), `${name} ${area}`).toMatchObject({ matched: true, shippingCost: 7000 });
+          // with the governorate the capital is meant
+          for (const governorate of [en, ar])
+            expect(of(capital, governorate)).toMatchObject({ matched: true, shippingCost: 6000 });
+        }
+    }
+  );
+
+  it.each(['6 أكتوبر', '٦ اكتوبر', 'السادس من أكتوبر', '6th of October', '6 October'])(
+    '%s is the city, not the rest of Giza',
+    area => {
+      const rates = egypt((g, a) =>
+        a === '6th of October City' ? 4000 : g === 'Giza' ? 5000 : 8000
+      );
+      for (const [name, resolve] of engines)
+        expect(resolve(rates, [], { area, governorate: '', orderTotal: 0 }), name).toMatchObject({
+          matched: true,
+          shippingCost: 4000,
+        });
+    }
+  );
 });
 
 describe('tax: computeOrderAmounts, resolver and VAT-profile gate', () => {

@@ -99,8 +99,8 @@ async function fromStorefront(list) {
         reducedMotion: 'reduce',
       });
       await ctx.addCookies([
-        { name: 'force-language', value: 'ar', domain: url.hostname, path: '/' },
-        { name: 'force-cookie-consent', value: consent, domain: url.hostname, path: '/' },
+        { name: 'ebda-language', value: 'ar', domain: url.hostname, path: '/' },
+        { name: 'ebda-cookie-consent', value: consent, domain: url.hostname, path: '/' },
       ]);
       const page = await ctx.newPage();
       await page.goto(url.href, { waitUntil: 'networkidle', timeout: 180000 });

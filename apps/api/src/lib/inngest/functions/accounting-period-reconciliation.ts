@@ -4,7 +4,9 @@ import { storeFilter } from '../../jobs/store-scope';
 import logger from '../../logger';
 import { inngest } from '../client';
 import { sendAlert } from '../../../services/alerts.service';
-import { storeMoney, storeDb } from '../../repo-factory';
+import { storeMoney } from '../../repo-factory';
+import { featureService } from '../../../services/feature.service';
+import { netRevenue } from '../../../services/revenue.service';
 
 import { REGION } from '@ebda/shared';
 /**
@@ -12,6 +14,8 @@ import { REGION } from '@ebda/shared';
  * MUST equal SUM(JournalLine.credit where account.code IN ('4000','4010','2100')
  * AND postedAt in same window) per store. If they diverge, the GL has missed
  * a post — fire P0 alert.
+ *
+ * Before the check it re-posts posted expenses / adjustments / PO receipts that lack a journal entry (ACCT-AUDIT-5).
  *
  * Runs at 01:30 Cairo (`TZ=` cron), after daily-close.
  */
@@ -39,20 +43,39 @@ export const accountingPeriodReconciliation: JobDef = inngest.createFunction(
     );
 
     let drifts = 0;
+    let reposted = 0;
     for (const store of stores) {
-      // PORTED (Ruling CF-JOBS-4): the operational total and the GL credits both follow the store's backend.
-      const ops = await step.run(`ops-${store.id}`, async () => {
-        const where = {
-          storeId: store.id,
-          paymentStatus: 'paid' as const,
-          status: { notIn: ['cancelled' as const, 'refunded' as const] },
-          createdAt: { gte: since },
-        };
+      // ACCT-AUDIT-5: the sales cross-check below cannot see a missing expense / adjustment / PO journal, so first heal them:
+      // re-post every posted source row that has no entry (idempotent, so a run with nothing missing posts nothing). The
+      // expense journals follow the `accounting.expenses` switch, so turning it back on back-fills what was skipped.
+      const healed = await step.run(`repost-${store.id}`, async () => {
         const money = await storeMoney(store.id);
-        if (money)
-          return (await storeDb(store.id)).order.aggregate({ where, _sum: { total: true } });
-        return withStore(store.id, tx => tx.order.aggregate({ where, _sum: { total: true } }));
+        if (!money) return 0; // a Postgres store posts through its own job path; this sweep is for the DO ledger
+        const includeExpenses = await featureService.isFeatureEnabled(
+          store.id,
+          'accounting.expenses'
+        );
+        const r = await money.journalRepostMissing({ includeExpenses });
+        return r.expenses + r.stockAdjustments + r.purchaseOrders;
       });
+      if (healed > 0) {
+        reposted += healed;
+        logger.warn(
+          { storeId: store.id, healed },
+          'accounting-period-reconciliation: re-posted journals whose trigger was lost'
+        );
+      }
+
+      // PORTED (Ruling CF-JOBS-4): the operational total and the GL credits both follow the store's backend.
+      // REVENUE-DEF-1: the operational side is the ONE revenue definition, paid-only, gross of partial refunds (the GL credits
+      // below are gross of a partial adjustment). The old filter already required payment_status paid and excluded status
+      // cancelled/refunded; the real changes are the soft-delete filter, awaiting_payment_confirmation, and payment_status
+      // `refunded` (a delivered order whose payment was refunded stayed on BOTH sides, so a sale journal that never reversed raised
+      // no drift: STORE-QA-7). The step id is versioned (`ops-v2`): this step's result changed shape from `{ _sum }` to
+      // `{ revenue, orders }`, and a run in flight would otherwise replay the memoized old shape.
+      const ops = await step.run(`ops-v2-${store.id}`, () =>
+        netRevenue(store.id, { from: since, paidOnly: true, gross: true })
+      );
 
       const gl = await step.run(`gl-${store.id}`, async () => {
         const money = await storeMoney(store.id);
@@ -73,9 +96,10 @@ export const accountingPeriodReconciliation: JobDef = inngest.createFunction(
         return Number(rows[0].total);
       });
 
-      const opsTotal = Number(ops._sum.total ?? 0);
+      const opsTotal = Number(ops?.revenue);
       const drift = opsTotal - gl;
-      if (Math.abs(drift) > 0) {
+      // A non-finite figure (a replayed step result of an unexpected shape) must ALERT, never compare false and skip the store.
+      if (!Number.isFinite(drift) || Math.abs(drift) > 0) {
         drifts += 1;
         await step.run(`alert-${store.id}`, () =>
           sendAlert({
@@ -90,7 +114,10 @@ export const accountingPeriodReconciliation: JobDef = inngest.createFunction(
       }
     }
 
-    logger.info({ stores: stores.length, drifts }, 'accounting-period-reconciliation completed');
-    return { stores: stores.length, drifts };
+    logger.info(
+      { stores: stores.length, drifts, reposted },
+      'accounting-period-reconciliation completed'
+    );
+    return { stores: stores.length, drifts, reposted };
   }
 );

@@ -9,11 +9,12 @@ import { goldFeedStores, goldRateWatch } from '../definer';
 import { storeRepo } from '../repo-factory';
 import { platformDb } from '../platform-directory';
 import { alarmStoreId } from './store-scope';
+import { GOLD_WARN_BEFORE_MINUTES } from '@ebda/shared';
 
 type Ev = { data?: unknown } | undefined;
 
-/** Warn window: the same 240 minutes the definer subtracts from the store's max age. */
-const WARN_WINDOW_MIN = 240;
+/** Warn window: the one shared constant (the Postgres definer keeps its own 240, a retired backend). */
+const WARN_WINDOW_MIN = GOLD_WARN_BEFORE_MINUTES;
 const DEFAULT_MAX_AGE_MIN = 1560;
 
 /** `Store` is a platform row: the definer only returns active, non-deleted stores. */
@@ -32,6 +33,11 @@ type Watch = {
   rateId: string;
   appliedAt: Date;
   maxAgeMinutes: number;
+  /**
+   * The store sells a gold-priced piece of this karat. The "selling paused" notice + P1 need it; the 4 h WARNING does not: a store on a
+   * manual rate with the automatic rate off is warned either way (it will be blocked the day it lists one). Absent on a definer row = true.
+   */
+  sells?: boolean;
 };
 
 /** One DO store's feed opt-in (empty when it has not opted in, is inactive, or is not on its DO). */
@@ -87,8 +93,10 @@ async function watchForDoStore(storeId: string, now: Date): Promise<Watch[] | un
   const db = repo.db;
   const settings = await db.goldRateSettings.findUnique({
     where: { storeId },
-    select: { maxAgeMinutes: true },
+    select: { maxAgeMinutes: true, enabled: true, feedEnabled: true },
   });
+  // gold pricing on + automatic rate off: nothing renews the rate, so the store is warned whether or not it has a gold piece yet
+  const manual = settings?.enabled === true && settings.feedEnabled !== true;
   const maxAge = settings?.maxAgeMinutes ?? DEFAULT_MAX_AGE_MIN;
   const since = new Date(now.getTime() - Math.max(maxAge - WARN_WINDOW_MIN, 0) * 60_000);
   const current = await db.goldRateCurrent.findMany({
@@ -119,13 +127,14 @@ async function watchForDoStore(storeId: string, now: Date): Promise<Watch[] | un
       },
       select: { id: true },
     });
-    if (sells)
+    if (sells || manual)
       out.push({
         storeId,
         karat: c.karat,
         rateId: c.rateId,
         appliedAt: c.appliedAt,
         maxAgeMinutes: maxAge,
+        sells: !!sells,
       });
   }
   return out;

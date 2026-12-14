@@ -10,6 +10,7 @@ import {
   withMoneyTx,
   StoreStatus,
 } from '@ebda/database';
+import { mergeNestedPatch } from '../lib/merge-nested-patch';
 import { hubOnD1 } from '../lib/platform-hub';
 import {
   copyStoreSettings,
@@ -38,6 +39,7 @@ import {
   ownerStores,
   storeCreateOnDo,
 } from '../lib/store-create-do';
+import { newStoreSettings } from '../lib/new-store-settings';
 import { assertMediaOriginOrUnchanged } from '../lib/media-url-guard';
 import { config as appConfig } from '../config';
 import { archiveFiscalRecords, assertNoMoneyInFlight } from './store-closure.service';
@@ -54,6 +56,7 @@ import {
   NEW_STORE_LAYOUT_SETTINGS,
   getLook,
   LOOK_OWNED_THEME_KEYS,
+  clientSettingsPatch,
   stripServerOwnedSettings,
   isRetiredTemplate,
   normalizeLegacyTemplate,
@@ -82,11 +85,9 @@ import { revalidateStorefront } from '../lib/revalidate-storefront';
 import { bustCorsCache } from '../lib/cors-cache';
 import { syncStoreDirectoryFromPg } from '../lib/store-directory-sync';
 import { anonymiseDeletedStore, finishStoreDeletion } from '../lib/store-delete-post-commit';
-import { purgeStoreVectors } from '../lib/search/purge-store-vectors';
-import { cfBindings } from '../cf/bindings';
-import { eraseStorePlatformData, type D1Like } from '../cf/erasure/platform-subject';
-import { paymentsErasurePort } from './billing/payments-erasure';
-import { storeDo } from '../lib/store-backend';
+import { storeErasureDeps } from '../lib/store-erasure-deps';
+import { notifyStandingChanged } from '../lib/wa/standing-state';
+import { archiveDoStoreFiscal } from '../lib/fiscal-archive-do';
 import { invalidateStoreDirectory } from '../lib/store-directory';
 import {
   assertOwnerMayCreateStore,
@@ -97,6 +98,14 @@ import {
 import { sortOwnerStores } from './billing/billing-parent';
 import { NEW_STORE_LEGACY_PLAN, syncSubscriptionFromLegacyPlan } from './plan-sync';
 import { startSignupTrial } from './billing/trial';
+import { guardStatusChange } from './store-opening';
+import {
+  claimOwnerTrial,
+  ownerEmailOf,
+  ownerHasUsedTrial,
+  releaseOwnerTrial,
+} from './billing/trial-eligibility';
+import { netRevenue } from './revenue.service';
 
 /**
  * Bust every public-cache entry that depends on a store record. The
@@ -250,6 +259,28 @@ export async function bustStoreCachesById(storeId: string): Promise<void> {
   await bustStoreCaches(storeId, store.slug, store.domain);
 }
 
+/**
+ * Evict a DELETED store's cached lookups: the slug and domain entries and the public storefront caches. Idempotent and best effort (it
+ * never throws: a cache that cannot be evicted expires on its own TTL). It is a step of the post-delete erasure, so the owner deletion's
+ * resumed run evicts too.
+ */
+export async function evictDeletedStoreCaches(
+  storeId: string,
+  slug: string,
+  domain: string | null | undefined
+): Promise<void> {
+  try {
+    await redis.delete(`store:slug:${slug}`);
+    if (domain) await redis.delete(`store:domain:${domain}`);
+  } catch (err) {
+    logger.warn(
+      { err: err instanceof Error ? err.message : 'unknown' },
+      '[STORE] Redis cache invalidation failed on delete'
+    );
+  }
+  await bustStoreCaches(storeId, slug, domain ?? null).catch(() => undefined);
+}
+
 interface CreateStoreData {
   name: string;
   slug?: string;
@@ -385,7 +416,12 @@ function queueBrandingImageCleanup(storeId: string, store: unknown, branding: Br
 
 /** The social-links change a bundle carries: keys to set and keys to remove (a cleared field). */
 export type SocialLinksPatch = { set: Record<string, string>; remove: string[] };
-type JsonKeyPatchInput = { set?: Record<string, unknown>; remove?: string[] };
+type JsonKeyPatchInput = {
+  set?: Record<string, unknown>;
+  remove?: string[];
+  /** One level deeper, merged inside the DO transaction (null deletes a nested key). */
+  merge?: Record<string, Record<string, unknown>>;
+};
 
 /** Apply a `SocialLinksPatch` to the stored links (the Postgres path; a DO store applies it inside the DO). */
 export function applySocialLinksPatch(
@@ -559,13 +595,15 @@ export class StoreService {
    * path does.
    */
   static async setStatus(storeId: string, status: StoreStatus) {
+    const change = await guardStatusChange(storeId, status);
     const store = await updateStoreThrough(storeId, tx =>
       tx.store.update({
         where: { id: storeId },
-        data: { status },
+        data: { status: change.status },
       })
     );
     await bustStoreCaches(store.id, store.slug, store.domain);
+    await change.written();
     return store;
   }
 
@@ -573,7 +611,9 @@ export class StoreService {
     // Inside the store's own scope: the payload names the owner, whose `users` row is visible from
     // there (owner of the current store) and from nowhere else under strict RLS.
     // `includeAcquisition` (super-admin only, set by the route): how the owner found Ebda
-    // (utm / fbclid / landing). Never part of a merchant's own view of their store.
+    // (utm / fbclid / landing). Never part of a merchant's own view of their store. Not asked on a Durable Object store: the
+    // identity service has no such field, so the super admin sees none there (as before, when it came back empty).
+    const acquisition = opts.includeAcquisition === true && !(await storeWritesToDo(storeId));
     const store = await withStore(storeId, tx =>
       tx.store.findUnique({
         where: { id: storeId },
@@ -584,7 +624,9 @@ export class StoreService {
               email: true,
               firstName: true,
               lastName: true,
-              ...(opts.includeAcquisition ? { acquisition: true } : {}),
+              // the dashboard says so while the owner cannot be mailed about orders
+              emailVerified: true,
+              ...(acquisition ? { acquisition: true } : {}),
             },
           },
         },
@@ -656,14 +698,55 @@ export class StoreService {
     // rides the owner's Business plan — the same shapes as self-serve onboarding.
     // The platform operator keeps the old behaviour (active, default plan).
     // N-18 (Ruling NZ-D11): a store created on D1 + its Durable Object has no Postgres row.
-    const onDo = storeCreateOnDo();
+    // R-TRIAL-ONCE-1: the FIRST store of an owner who never had a signup trial (deleted stores included).
+    const ownerLookup = !opts.platformOperator ? await ownerEmailOf(ownerId) : undefined;
+    const ownerEmail = ownerLookup?.email;
+    // `isFirst` (no live store) and `trialEligible` (isFirst AND no earlier trial) are SEPARATE facts: a trial-used owner
+    // who recreates is still a first store but must get neither the trial nor a paid tier (R-TRIAL-ONCE-1).
     const merchantCreate = !opts.platformOperator
-      ? {
-          firstStore:
+      ? await (async () => {
+          const isFirst =
             (await countOwnerStores(ownerId, () =>
               withUser(ownerId, tx => tx.store.count({ where: { ownerId, deletedAt: null } }))
-            )) === 0,
-        }
+            )) === 0;
+          const trialEligible =
+            isFirst &&
+            !ownerLookup?.unknown &&
+            !(ownerEmail && (await ownerHasUsedTrial(ownerEmail)));
+          return { isFirst, trialEligible };
+        })()
+      : null;
+    // R-TRIAL-ONCE-1 (race): the marker is claimed by ONE atomic insert-or-skip BEFORE the store is created, and only the request
+    // that created it grants the trial. A store create that fails afterwards gives the marker back.
+    let claimedMarker = false;
+    if (merchantCreate?.trialEligible && ownerEmail) {
+      const claim = await claimOwnerTrial(ownerEmail);
+      merchantCreate.trialEligible = claim.grant;
+      claimedMarker = claim.owned;
+    }
+    try {
+      return await StoreService.createStore(ownerId, data, opts, merchantCreate);
+    } catch (err) {
+      if (claimedMarker && ownerEmail) await releaseOwnerTrial(ownerEmail);
+      throw err;
+    }
+  }
+
+  private static async createStore(
+    ownerId: string,
+    data: CreateStoreData,
+    opts: { allowProtectedSlug?: boolean; platformOperator?: boolean },
+    merchantCreate: { isFirst: boolean; trialEligible: boolean } | null
+  ) {
+    const onDo = storeCreateOnDo();
+    // Legacy tier of a merchant-created store: trial -> Growth; first store without a trial -> `starter` (unpaid, go-live
+    // needs payment); an additional store -> Business (only reachable when the owner's plan allows it, covered by the parent).
+    const merchantPlan = merchantCreate
+      ? merchantCreate.trialEligible
+        ? ('professional' as const)
+        : merchantCreate.isFirst
+          ? ('starter' as const)
+          : ('enterprise' as const)
       : null;
 
     // Same class as the product-slug defect: an empty slugify result made the
@@ -719,23 +802,20 @@ export class StoreService {
     const newTheme = { frameChromeDedup: true, oosRibbonColor: '#6b7280' };
 
     if (onDo) {
-      const plan = merchantCreate
-        ? merchantCreate.firstStore
-          ? ('professional' as const)
-          : ('enterprise' as const)
-        : NEW_STORE_LEGACY_PLAN;
+      const plan = merchantPlan ?? NEW_STORE_LEGACY_PLAN;
       const id = await insertDoStore({
         name: data.name,
         slug,
         domain: data.domain ?? null,
         ownerId,
-        status: merchantCreate ? 'inactive' : 'active',
+        // Closed for everyone: opening goes through store-opening.ts (DELIVERY-PRICE-BEFORE-OPEN-1).
+        status: 'inactive',
         plan,
         settings: newSettings as Record<string, unknown>,
         theme: newTheme,
         layoutSettings: NEW_STORE_LAYOUT_SETTINGS as Record<string, unknown>,
         vatRateHundredths: REGION.defaultVatBps,
-        trial: merchantCreate?.firstStore ? {} : undefined,
+        trial: merchantCreate?.trialEligible ? {} : undefined,
         // atomic plan gate, fails closed (the Redis creation lock fails open): the insert itself refuses past the allowance
         maxOwnedStores: opts.platformOperator
           ? null
@@ -765,15 +845,12 @@ export class StoreService {
           // Same fresh-store default as provisioning: no trust strip until the
           // merchant writes items (empty `items` = merchant-owned, hidden).
           layoutSettings: NEW_STORE_LAYOUT_SETTINGS,
-          ...(merchantCreate
-            ? {
-                status: 'inactive' as const,
-                plan: merchantCreate.firstStore
-                  ? ('professional' as const)
-                  : ('enterprise' as const),
-              }
-            : {}),
-          settings: newSettings,
+          // Closed for everyone: opening goes through store-opening.ts (DELIVERY-PRICE-BEFORE-OPEN-1).
+          status: 'inactive' as const,
+          ...(merchantCreate ? { plan: merchantPlan! } : {}),
+          settings: newStoreSettings(
+            newSettings as Record<string, unknown>
+          ) as Prisma.InputJsonObject,
           // 2026-07-12 design structural batch: new stores get the card-frame dedup
           // ON by default (Ahmad-approved for NEW
           // stores only — every existing store keeps these flags undefined/false
@@ -799,7 +876,7 @@ export class StoreService {
     // verifies its VAT registration; the charge is gated on that verification.
     await withStore(store.id, async tx => {
       await syncSubscriptionFromLegacyPlan(tx, store.id, store.plan);
-      if (merchantCreate?.firstStore) await startSignupTrial(tx, store.id);
+      if (merchantCreate?.trialEligible) await startSignupTrial(tx, store.id);
       await tx.taxRate.create({
         data: {
           storeId: store.id,
@@ -872,18 +949,19 @@ export class StoreService {
         ? (data.settings as Record<string, unknown>)
         : undefined;
     const onDo = incoming ? await storeWritesToDo(storeId) : false;
-    const atomicPatch = incoming && !onDo ? stripServerOwnedSettings(incoming) : undefined;
+    const settingsSet = incoming ? clientSettingsPatch(store.settings, incoming) : undefined;
+    const atomicPatch = onDo ? undefined : settingsSet;
 
     const updatedStore = await updateStoreThrough(storeId, async tx => {
       const mergedSettings = incoming && !onDo ? undefined : data.settings; // an incoming object is written by the atomic path
       const write = (args: Parameters<typeof tx.store.update>[0]) => {
-        if (!incoming || !onDo) return tx.store.update(args);
+        if (!settingsSet || !onDo) return tx.store.update(args);
         // BE:F-2: a DO store merges ONLY the sent keys inside the DO (StoreDO `patchSettings`), never a read-merge-write here.
         const fields: Record<string, unknown> = { ...(args.data as Record<string, unknown>) };
         delete fields.settings;
         return storePatchOnDo(
           storeId,
-          { fields, json: { settings: { set: stripServerOwnedSettings(incoming) } } },
+          { fields, json: { settings: { set: settingsSet } } },
           { include: { owner: true } }
         );
       };
@@ -994,7 +1072,16 @@ export class StoreService {
    * Caller is responsible for super_admin authorization (route enforces it)
    * and for writing the STORE_DELETED audit log AFTER this returns successfully.
    */
-  static async delete(storeId: string, actorUserId?: string) {
+  static async delete(
+    storeId: string,
+    actorUserId?: string,
+    /**
+     * Owner self-service deletion (STORE-LIFECYCLE-1): the actor is the store OWNER, not a super_admin. The platform-operator
+     * block below (owner profile cleanup) needs a super_admin and would throw for the owner, so it is skipped: the owner keeps
+     * their account (closing the account is the separate account-closure flow). The request id is audited by the caller.
+     */
+    opts?: { ownerRequest?: { requestId: string } }
+  ) {
     // Decided BEFORE the Postgres delete (Ruling NZ-D14): the post-commit teardown must know whether the store lived on its DO.
     const wasOnDo = await storeWritesToDo(storeId);
     // N-18 (Ruling NZ-D14): a store created on D1 + its DO has NO Postgres row, so the Postgres phase (getById, the raw SQL deletes)
@@ -1061,6 +1148,10 @@ export class StoreService {
     let erasedOwnerId: string | null = null;
 
     try {
+      // Ruling FISCAL-ARCHIVE-1: a DO store's fiscal records are copied into the platform archive AFTER the close (no late sale can
+      // be missed) and BEFORE anything is deleted or its directory row retired. A failure throws (P1 alert inside): the catch below
+      // reopens the DO this call closed, nothing was deleted, and the delete can be retried (idempotent).
+      if (wasOnDo) await archiveDoStoreFiscal(storeId);
       if (!doNative)
         await withMoneyTx(prisma, async (tx: Prisma.TransactionClient) => {
           // 2026-05-21 — switched from prisma.deleteMany() to raw SQL DELETE
@@ -1182,7 +1273,7 @@ export class StoreService {
               // The owner's row is outside this store's scope (users.store_id NULL): only the
               // platform operator may read and delete it ('platform-operator' hatch, checked by
               // `ebda_is_super_admin()` in this same transaction).
-              if (!actorUserId) return;
+              if (!actorUserId || opts?.ownerRequest) return;
               await asPlatformOperator(actorUserId, async () => {
                 const owner = await tx.user.findUnique({
                   where: { id: store.ownerId },
@@ -1259,45 +1350,34 @@ export class StoreService {
 
     // Ruling NZ-D14: lookups read D1 and a DO store keeps its data in the DO; neither is touched by the Postgres delete above.
     await finishStoreDeletion({ storeId, wasOnDo });
+    // Ebda Chat stops every send for this store (STORE-STANDING-1, #839): a DO store's delete never passes the Prisma observer.
+    await notifyStandingChanged(storeId, { deleted: true }).catch(e =>
+      logger.error(
+        { err: e, storeId },
+        '[STORE_DELETE] Ebda Chat standing notify failed (Chat keeps its package until period end)'
+      )
+    );
 
     // PDPL (Ruling FOLD-ERASURE-2): a DO store's people are anonymised once the delete is committed (the DO stays, closed, for the
     // legal retention period; fiscal / VAT / payment rows are kept, everything that identifies a person goes).
-    if (wasOnDo)
-      await anonymiseDeletedStore(storeId, {
-        eraseDo: async (id, requestId) =>
-          (
-            storeDo(id) as unknown as {
-              eraseSubject(
-                s: Record<string, unknown>
-              ): Promise<{ refused?: unknown; remaining: number }>;
-            }
-          ).eraseSubject({
-            kind: 'merchant',
-            requestId,
-            storeId: id,
-            ownerUserId: store.ownerId ?? '',
-          }),
-        eraseD1: async id => {
-          const d1 = (cfBindings() as { PLATFORM_DB?: D1Like } | undefined)?.PLATFORM_DB;
-          if (d1) await eraseStorePlatformData(d1, id);
-        },
-        erasePayments: (id, requestId) => paymentsErasurePort.scrub([id], requestId),
-        purgeVectors: id => purgeStoreVectors(id),
-      });
-
-    // Invalidate store cache (best-effort, post-commit)
+    // The VAT change records are platform rows for EVERY store (not only DO ones), so they are purged on both paths.
+    // The steps live in lib/store-erasure-deps.ts so the owner deletion's job can RESUME them from its durable marker. On the owner
+    // path a failed step THROWS (the job fails and retries: a half erasure never reports done); the super_admin path keeps its old
+    // behaviour (the P1 alert names the store; the API call still answers, the delete is committed).
     try {
-      await redis.delete(`store:slug:${store.slug}`);
-      if (store.domain) await redis.delete(`store:domain:${store.domain}`);
-    } catch (err) {
-      logger.warn(
-        { err: err instanceof Error ? err.message : 'unknown' },
-        '[STORE] Redis cache invalidation failed on delete'
+      await anonymiseDeletedStore(
+        storeId,
+        storeErasureDeps(storeId, {
+          ownerUserId: store.ownerId ?? '',
+          wasOnDo,
+          // the cache eviction is an erasure STEP (idempotent), so a RESUMED run evicts too
+          evict: id => evictDeletedStoreCaches(id, store.slug, store.domain),
+        })
       );
+    } catch (err) {
+      if (opts?.ownerRequest) throw err;
+      logger.error({ err, storeId }, '[STORE_DELETE] anonymisation incomplete (P1 raised)');
     }
-
-    // Public-facing storefront caches too — same logic as updates.
-    await bustStoreCaches(storeId, store.slug, store.domain);
 
     // Reclaim R2 storage: every upload for this store is namespaced under
     // `stores/<storeId>/...`, so purge that whole prefix. Best-effort + AFTER
@@ -1376,16 +1456,10 @@ export class StoreService {
         db.product.count({ where: { storeId, status: 'active' } }),
         db.order.count({ where: { storeId } }),
         db.customer.count({ where: { storeId } }),
-        db.order.aggregate({
-          where: {
-            storeId,
-            OR: [
-              { status: { in: ['confirmed', 'processing', 'shipped', 'delivered'] } },
-              { paymentStatus: 'paid' },
-            ],
-          },
-          _sum: { total: true },
-        }),
+        // The ONE revenue definition (services/revenue.service.ts, STORE-QA-7): refunded / cancelled / failed-payment orders
+        // drop out and partial refunds are netted. (Was: status confirmed..delivered OR paid, which counted a delivered +
+        // refunded order as sales.)
+        netRevenue(storeId),
         // No `include: { customer }`: on a DO store the order is in the StoreDO and the customer is not
         // (prisma-lite: "Order.customer lives in another database"), so the five customers are read in one query below.
         db.order.findMany({
@@ -1425,7 +1499,7 @@ export class StoreService {
       productCount,
       orderCount,
       customerCount,
-      totalRevenue: totalRevenue._sum.total || 0,
+      totalRevenue: totalRevenue.revenue,
       recentOrders,
     };
   }
@@ -1648,17 +1722,17 @@ export class StoreService {
     storeId: string,
     branding: {
       name?: string;
-      nameAr?: string;
-      logo?: string;
-      logoAr?: string;
-      favicon?: string;
-      description?: string;
-      descriptionAr?: string;
+      nameAr?: string | null;
+      logo?: string | null;
+      logoAr?: string | null;
+      favicon?: string | null;
+      description?: string | null;
+      descriptionAr?: string | null;
     }
   ) {
     const store = await this.getById(storeId);
     assertMediaOriginOrUnchanged(
-      { logo: branding.logo, logoAr: branding.logoAr },
+      { logo: branding.logo ?? undefined, logoAr: branding.logoAr ?? undefined },
       store as { logo?: string | null; logoAr?: string | null },
       appConfig.storagePublicUrl
     );
@@ -1714,16 +1788,16 @@ export class StoreService {
   static async updateContactInfo(
     storeId: string,
     contact: {
-      email?: string;
-      phone?: string;
-      phoneAr?: string;
+      email?: string | null;
+      phone?: string | null;
+      phoneAr?: string | null;
       /** E.164 Egyptian mobile; `null` clears it. */
       whatsapp?: string | null;
-      address?: string;
-      addressAr?: string;
+      address?: string | null;
+      addressAr?: string | null;
       /** Phase D.6 — WhatsApp bot "Locations & Hours" branch */
-      businessHours?: string;
-      googleMapsUrl?: string;
+      businessHours?: string | null;
+      googleMapsUrl?: string | null;
     }
   ) {
     const store = await this.getById(storeId);
@@ -1753,7 +1827,9 @@ export class StoreService {
       store.announcementBar && typeof store.announcementBar === 'object'
         ? (store.announcementBar as Record<string, unknown>)
         : {};
-    const merged = { ...existing, ...announcementBar };
+    // STORE-QA-60: a null (the merchant emptied link / link text) REMOVES the stored key; undefined leaves it.
+    const merged: Record<string, unknown> = { ...existing, ...announcementBar };
+    for (const [k, v] of Object.entries(announcementBar)) if (v === null) delete merged[k];
 
     const updatedStore = await updateStoreThrough(storeId, tx =>
       tx.store.update({
@@ -1783,6 +1859,73 @@ export class StoreService {
    */
   static async updateQrSettings(storeId: string, qr: Record<string, unknown>) {
     await this.setSettingsKey(storeId, 'qr', qr);
+  }
+
+  /**
+   * STORE-LIFECYCLE-1: write the owner's store-deletion request (`settings.deletionRequest`, a SERVER-OWNED key: no generic
+   * settings write can plant, change or erase it). One atomic key write, so a concurrent settings save never clobbers it.
+   */
+  static async setDeletionRequest(
+    storeId: string,
+    request: Record<string, unknown> | object | null
+  ) {
+    await this.setSettingsKey(storeId, 'deletionRequest', request);
+  }
+
+  /**
+   * STORE-LIFECYCLE-1: compare-and-set of the deletion request. Writes `to` only while the stored request still has `from.id` and
+   * `from.state` (a cancel and the executor's claim cannot both win). Postgres: ONE conditional UPDATE. Durable Object store: the
+   * precondition (`expect`) is checked inside the StoreDO's own transaction, atomic with the write (Ruling STORE-LIFECYCLE-1).
+   */
+  static async compareAndSetDeletionRequest(
+    storeId: string,
+    from: { id: string; state: string },
+    to: object
+  ): Promise<boolean> {
+    const store = await this.getById(storeId);
+    if (await storeWritesToDo(storeId)) {
+      // The precondition runs INSIDE the StoreDO's synchronous transaction (single threaded), so a cancel and the executor's
+      // claim cannot both win: the loser's patch finds the other's state and writes nothing.
+      try {
+        await storePatchOnDo(storeId, {
+          json: {
+            settings: {
+              set: { deletionRequest: to },
+              expect: { deletionRequest: { id: from.id, state: from.state } },
+            },
+          },
+        });
+      } catch (e) {
+        if (e instanceof AppError && e.code === 'PATCH_PRECONDITION_FAILED') return false;
+        throw e;
+      }
+      await this.afterDeletionRequestWrite(store, storeId);
+      return true;
+    }
+    const rows = await withStore(
+      storeId,
+      tx => tx.$queryRaw<Array<{ settings: unknown; updatedAt?: Date }>>`
+        UPDATE stores
+        SET settings = jsonb_set(coalesce(settings, '{}'::jsonb), ARRAY['deletionRequest']::text[], ${JSON.stringify(to)}::jsonb),
+            updated_at = now()
+        WHERE id = ${storeId}
+          AND settings -> 'deletionRequest' ->> 'id' = ${from.id}
+          AND settings -> 'deletionRequest' ->> 'state' = ${from.state}
+        RETURNING settings, updated_at AS "updatedAt"`
+    );
+    if (!rows?.length) return false;
+    await copyStoreSettings(storeId, { settings: rows[0]?.settings ?? {}, ...stamp(rows[0]) });
+    await this.afterDeletionRequestWrite(store, storeId);
+    return true;
+  }
+
+  private static async afterDeletionRequestWrite(
+    store: { slug: string; domain?: string | null },
+    storeId: string
+  ) {
+    await StoreService.invalidateCache(store);
+    const fresh = await this.getById(storeId);
+    await bustStoreCaches(fresh.id, fresh.slug, fresh.domain);
   }
 
   /** BARCODE-1: replace `settings.labels` only (atomic jsonb_set, see updateQrSettings). */
@@ -1837,13 +1980,32 @@ export class StoreService {
     }
   ) {
     const before = await this.getById(storeId);
+    // `settings.contact` is a nested object under ONE top-level key, which the settings merge replaces whole. The Branding page
+    // owns only addressUrl / addressLink inside it, so the patch is merged per key into the LIVE object (null deletes a key)
+    // inside the write's own transaction: on a DO store as the DO patch's `merge` (atomic, #739 review); on Postgres inside the
+    // bundle transaction below. Other keys, written meanwhile or by another surface, survive.
+    const settingsIn =
+      parts.settings && typeof parts.settings === 'object' && !Array.isArray(parts.settings)
+        ? (parts.settings as Record<string, unknown>)
+        : null;
+    const contactPatch =
+      settingsIn?.contact &&
+      typeof settingsIn.contact === 'object' &&
+      !Array.isArray(settingsIn.contact)
+        ? (settingsIn.contact as Record<string, unknown>)
+        : null;
+    if (contactPatch && settingsIn) {
+      const { contact: _contact, ...rest } = settingsIn;
+      void _contact;
+      parts = { ...parts, settings: rest as Prisma.InputJsonValue };
+    }
     const onDo = await storeWritesToDo(storeId);
     if (onDo) {
       const fields: Record<string, unknown> = {};
       const json: Record<string, JsonKeyPatchInput> = {};
       if (parts.branding) {
         assertMediaOriginOrUnchanged(
-          { logo: parts.branding.logo, logoAr: parts.branding.logoAr },
+          { logo: parts.branding.logo ?? undefined, logoAr: parts.branding.logoAr ?? undefined },
           before as { logo?: string | null; logoAr?: string | null },
           appConfig.storagePublicUrl
         );
@@ -1863,8 +2025,10 @@ export class StoreService {
       if (parts.social) json.socialLinks = { set: parts.social.set, remove: parts.social.remove };
       if (parts.settings && typeof parts.settings === 'object' && !Array.isArray(parts.settings))
         json.settings = {
-          set: stripServerOwnedSettings(parts.settings as Record<string, unknown>),
+          set: clientSettingsPatch(before.settings, parts.settings as Record<string, unknown>),
         };
+      if (contactPatch)
+        json.settings = { ...(json.settings ?? {}), merge: { contact: contactPatch } };
       await storePatchOnDo(storeId, { fields, json });
       if (parts.branding) queueBrandingImageCleanup(storeId, before, parts.branding);
     } else {
@@ -1878,6 +2042,21 @@ export class StoreService {
             storeId,
             applySocialLinksPatch(stored.socialLinks, parts.social)
           );
+        }
+        if (contactPatch) {
+          // Postgres: read the live contact INSIDE this transaction, merge, and write it with the rest of settings
+          const live = await this.getById(storeId);
+          const storedContact =
+            ((live.settings as Record<string, unknown> | null)?.contact as
+              | Record<string, unknown>
+              | undefined) ?? {};
+          parts = {
+            ...parts,
+            settings: {
+              ...((parts.settings as Record<string, unknown> | undefined) ?? {}),
+              contact: mergeNestedPatch(storedContact, contactPatch),
+            } as Prisma.InputJsonValue,
+          };
         }
         if (parts.settings !== undefined || parts.blogEnabled !== undefined) {
           await this.update(storeId, {
@@ -1904,6 +2083,18 @@ export class StoreService {
    * column. This is the merchant half of the gate; the plan/Feature-Matrix half
    * is the `merchant_mcp_write` feature (mcp/merchant-write.ts checks both).
    */
+  /**
+   * The closed-month boundary (`settings.accountingLock`, ACCT-AUDIT-4): entries dated up to and including `through` (a Cairo day)
+   * are final. `null` reopens. Server-owned: only `PUT /stores/:id/finance/period-lock` writes it, through the single-key setter.
+   */
+  static async setAccountingLock(
+    storeId: string,
+    lock: { through: string; untilMs: number } | null
+  ) {
+    await this.setSettingsKey(storeId, 'accountingLock', lock);
+    return lock;
+  }
+
   static async setMcpWriteEnabled(storeId: string, enabled: boolean) {
     await this.setSettingsKey(storeId, 'mcpWriteEnabled', enabled);
     return enabled;
@@ -1939,15 +2130,15 @@ export class StoreService {
   static async updateSeo(
     storeId: string,
     seo: {
-      metaTitle?: string;
-      metaTitleAr?: string;
-      metaDescription?: string;
-      metaDescriptionAr?: string;
+      metaTitle?: string | null;
+      metaTitleAr?: string | null;
+      metaDescription?: string | null;
+      metaDescriptionAr?: string | null;
       metaDescriptionAeo?: string | null;
       metaDescriptionAeoAr?: string | null;
-      ogImage?: string;
-      twitterHandle?: string;
-      googleSiteVerification?: string;
+      ogImage?: string | null;
+      twitterHandle?: string | null;
+      googleSiteVerification?: string | null;
       emailSenderLocalPart?: string;
       hideFromSearchEngines?: boolean;
     }
@@ -1955,7 +2146,7 @@ export class StoreService {
     const store = await this.getById(storeId);
     const previousOgImage = (store as { ogImage?: string | null }).ogImage ?? null;
     assertMediaOriginOrUnchanged(
-      { ogImage: seo.ogImage },
+      { ogImage: seo.ogImage ?? undefined },
       { ogImage: previousOgImage },
       appConfig.storagePublicUrl
     );

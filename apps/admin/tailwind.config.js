@@ -4,6 +4,16 @@ module.exports = {
   content: ['./src/**/*.{js,ts,jsx,tsx,mdx}', '../../packages/ui/src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
+      // FLUID-SIZING-1: the admin type scale is fluid (foundation --ebda-fluid-text-*: clamp with rem bounds, min = the old fixed size).
+      // text-xs stays 12px (counters/badges). Latin leading is a unitless ratio so it scales with the size; Arabic leading is in globals.css.
+      fontSize: {
+        sm: ['var(--ebda-fluid-text-ui)', { lineHeight: '1.43' }],
+        base: ['var(--ebda-fluid-text-body)', { lineHeight: '1.5' }],
+        lg: ['var(--ebda-fluid-text-title-sm)', { lineHeight: '1.56' }],
+        xl: ['var(--ebda-fluid-text-title)', { lineHeight: '1.4' }],
+        '2xl': ['var(--ebda-fluid-text-kpi)', { lineHeight: '1.33' }],
+        '3xl': ['var(--ebda-fluid-text-display)', { lineHeight: '1.2' }],
+      },
       colors: {
         // Ebda Brand Colors
         // Legacy utility namespace retained for inherited components; Ebda gold ramp.

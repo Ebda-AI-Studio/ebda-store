@@ -60,6 +60,9 @@ describe('insights routes carry their analytics tier gate', () => {
     [`/stores/${S}/insights/cohorts`, 'advanced'],
     [`/stores/${S}/insights/funnel`, 'advanced'],
     [`/stores/${S}/insights/segments`, 'advanced'],
+    [`/stores/${S}/insights/narration/segment`, 'standard'],
+    [`/stores/${S}/insights/narration/funnel`, 'advanced'],
+    [`/stores/${S}/insights/narration/cohort`, 'advanced'],
     [`/stores/${S}/insights/customers/rfm-batch`, 'advanced'],
     [`/stores/${S}/insights/customers/c1/rfm`, 'advanced'],
   ])('%s is gated at %s', async (path, tier) => {

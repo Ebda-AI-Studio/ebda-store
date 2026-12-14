@@ -22,9 +22,12 @@ import {
 import { AdminLayout } from '../../components/AdminLayout';
 import { RequireSuperAdmin } from '../../components/RequireSuperAdmin';
 import { Toggle } from '../../components/Toggle';
-import { apiGet, apiPut } from '../../lib/api';
+import { apiGet, apiPut, fieldErrorsFrom } from '../../lib/api';
 import { useT } from '../../i18n/useT';
 import { useConfirm } from '@/hooks/useConfirm';
+import { AssistantFlagsPanel } from '../../components/AssistantFlagsPanel';
+import { OwnerMailsPanel } from '../../components/OwnerMailsPanel';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 function PlatformSettingsInner() {
   const t = useT('platformSettings');
@@ -39,6 +42,7 @@ function PlatformSettingsInner() {
   const [trn, setTrn] = useState('');
   const [legalName, setLegalName] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
   const apply = useCallback((v: PlatformVat) => {
@@ -61,6 +65,7 @@ function PlatformSettingsInner() {
 
   const save = async () => {
     setFormError(null);
+    setFieldErrors({});
     const rateNum = Number(rate);
     if (!Number.isFinite(rateNum) || rateNum <= 0 || rateNum > 100) {
       return setFormError(t('vat.invalidRate'));
@@ -92,6 +97,7 @@ function PlatformSettingsInner() {
     });
     setSaving(false);
     if (error || !data?.vat) {
+      setFieldErrors(fieldErrorsFrom(error?.details));
       setFormError(t('vat.saveFailed', { message: error?.message ?? '' }));
       toastError(t('vat.saveFailed', { message: error?.message ?? '' }));
       return;
@@ -101,11 +107,11 @@ function PlatformSettingsInner() {
   };
 
   if (loading) {
-    return <div className="p-4 sm:p-6 text-sm text-muted-foreground">{t('loading')}</div>;
+    return <div className="text-sm text-muted-foreground">{t('loading')}</div>;
   }
   if (loadError) {
     return (
-      <div className="p-4 sm:p-6">
+      <div>
         <p role="alert" className="text-sm text-destructive-ink">
           {t('loadFailed')}
         </p>
@@ -114,15 +120,20 @@ function PlatformSettingsInner() {
   }
 
   return (
-    <div className="p-4 sm:p-6">
-      <section className="max-w-2xl space-y-4 rounded-xl border border-border bg-card p-4">
+    <div>
+      <section className="w-full space-y-4 rounded-md border border-border bg-card p-4">
         <div>
           <h2 className="text-base font-semibold text-foreground">{t('vat.title')}</h2>
           <p className="text-sm text-muted-foreground">{t('vat.explain')}</p>
         </div>
 
         <div className="flex items-center gap-3">
-          <Toggle checked={enabled} onChange={setEnabled} disabled={saving} />
+          <Toggle
+            checked={enabled}
+            onChange={setEnabled}
+            disabled={saving}
+            label={t('vat.enabled')}
+          />
           <span className="text-sm text-foreground">{t('vat.enabled')}</span>
         </div>
 
@@ -133,6 +144,7 @@ function PlatformSettingsInner() {
             min={0}
             max={100}
             step="0.01"
+            error={fieldErrors.rate}
             value={rate}
             onChange={e => setRate(e.target.value)}
           />
@@ -140,7 +152,7 @@ function PlatformSettingsInner() {
             <span className="mb-1 block font-medium text-foreground">{t('vat.mode')}</span>
             <select
               aria-label={t('vat.mode')}
-              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+              className={FIELD_CLASSES}
               value={mode}
               onChange={e => setMode(e.target.value as PlatformVatMode)}
             >
@@ -155,11 +167,13 @@ function PlatformSettingsInner() {
             label={t('vat.trn')}
             dir="ltr"
             inputMode="numeric"
+            error={fieldErrors.trn}
             value={trn}
             onChange={e => setTrn(e.target.value)}
           />
           <Input
             label={t('vat.legalName')}
+            error={fieldErrors.legalName}
             value={legalName}
             onChange={e => setLegalName(e.target.value)}
           />
@@ -193,7 +207,12 @@ export default function PlatformSettingsPage() {
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')} mode="super_admin">
       <RequireSuperAdmin>
-        <PlatformSettingsInner />
+        {/* ONE column for all cards (foundation reading width, FLUID-SIZING-1): the cards line up and no row spans the whole screen. */}
+        <div className="ebda-page-reading ebda-page-center space-y-4 py-4 sm:py-6">
+          <PlatformSettingsInner />
+          <OwnerMailsPanel />
+          <AssistantFlagsPanel />
+        </div>
       </RequireSuperAdmin>
     </AdminLayout>
   );

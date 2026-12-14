@@ -40,7 +40,11 @@ export function addIntervalAnchored(
   interval: BillingInterval,
   anchorDay?: number | null
 ): Date {
-  const months = interval === 'yearly' ? 12 : 1;
+  return addMonthsAnchored(from, interval === 'yearly' ? 12 : 1, anchorDay);
+}
+
+/** `addIntervalAnchored` for any whole number of months (same UTC day clamp). */
+function addMonthsAnchored(from: Date, months: number, anchorDay?: number | null): Date {
   const y = from.getUTCFullYear();
   const m = from.getUTCMonth() + months;
   const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
@@ -55,6 +59,36 @@ export function addIntervalAnchored(
   d.setUTCDate(1);
   d.setUTCFullYear(y, m, Math.min(wanted, lastDay));
   return d;
+}
+
+/** Ruling PERIOD-TOLERANCE-1: an explicit period may run this long past a whole interval boundary and still count as that many intervals. */
+// pq-allow(unused-export): test seam, imported by tests/unit/billing-period-intervals.test.ts (pins the 3 days)
+export const PERIOD_TOLERANCE_MS = 3 * 86_400_000;
+
+/**
+ * How many billing intervals the span [start, end) covers, rounded UP (min 1), with a fixed 3-day tolerance (Ruling
+ * PERIOD-TOLERANCE-1): the smallest k with end <= (start + k intervals) + 3 days, counted in calendar months from
+ * `start`'s own day (Jan 31 + 1 month = Feb 28/29, +2 = Mar 31). So an operator's "a month" of 30 days starting Jan 29-31
+ * is 1 interval, one month + 3 days is 1, one month + 4 days is 2. Returns `max + 1` when the span is longer than `max`
+ * intervals, so the caller can refuse it without looping unbounded.
+ */
+export function intervalsCovered(
+  start: Date,
+  end: Date,
+  interval: BillingInterval,
+  max = 120
+): number {
+  const step = interval === 'yearly' ? 12 : 1;
+  const anchor = start.getUTCDate();
+  let k = 1;
+  while (
+    addMonthsAnchored(start, k * step, anchor).getTime() + PERIOD_TOLERANCE_MS <
+    end.getTime()
+  ) {
+    k += 1;
+    if (k > max) return max + 1;
+  }
+  return k;
 }
 
 export function addInterval(from: Date, interval: BillingInterval): Date {
@@ -80,4 +114,18 @@ export function renewalKey(subId: string, periodEnd: Date, attempt: number): str
 
 export function upgradeKey(subId: string, planCode: string, periodEnd: Date | null, n: number) {
   return `sub:${subId}:upgrade:${planCode}:${periodEnd ? periodEnd.toISOString() : 'none'}:${n}`;
+}
+
+/**
+ * The interval of the period the store is IN, read from its own dates (a year-long period is yearly). `billingInterval`
+ * is overwritten by a scheduled plan change (the picker stores the NEW plan's interval there), so only the dates still
+ * say what was bought; null when they cannot say.
+ */
+export function intervalOfPeriod(
+  sub: { currentPeriodStart: Date | null; currentPeriodEnd: Date | null } | null
+): BillingInterval | null {
+  if (!sub?.currentPeriodStart || !sub.currentPeriodEnd) return null;
+  const days = (sub.currentPeriodEnd.getTime() - sub.currentPeriodStart.getTime()) / 86_400_000;
+  if (days <= 0) return null;
+  return days >= 300 ? 'yearly' : 'monthly';
 }

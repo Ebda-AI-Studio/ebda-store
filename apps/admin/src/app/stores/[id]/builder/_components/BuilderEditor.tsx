@@ -14,14 +14,20 @@
  * Below `lg` the side panes become toggleable drawers over the canvas.
  */
 import { Button } from '@/components/ui/Button';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
+import { ConfirmHost } from '@/hooks/useConfirm';
 import { navItemClasses } from '@/components/ui/tokens';
 import { ResizablePane } from './ResizablePane';
+import { PaneToggleButton } from './PaneToggleButton';
 import { PANE_BOUNDS } from '../_lib/pane-width';
+import { usePaneFold } from '../_lib/use-pane-fold';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useLocale } from 'next-intl';
 import { useToast } from '@ebda/ui';
-import { AlertTriangle } from 'lucide-react';
+import { Redo2, Undo2 } from 'lucide-react';
 import {
+  BRAND,
   effectiveTheme,
   getLook,
   type LookId,
@@ -55,16 +61,16 @@ import {
 } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPost, apiPut } from '../../../../../lib/api';
-import { getBuilderPreviewOrigin, getStoreHref } from '../../../../../lib/store-url';
+import { getBuilderPreviewOrigin } from '../../../../../lib/store-url';
 import { useBuilderDocument } from '../_lib/useBuilderDocument';
 import { setCanvasHover } from '../_lib/canvas-hover-store';
+import { publishedMessageKey } from '../_lib/published-message';
 import { describeMove, describeStructure } from '../_lib/announce-move';
 import { rovingKeyDown } from '../_lib/roving';
 import { useDrawerA11y } from '../_lib/use-drawer-a11y';
 import { resolveDeepLink, type DeepLinkParams } from '../_lib/deeplink';
 import { locateAndHighlight } from '../../../../../lib/setting-highlight';
 import { ConfirmDialog } from './ConfirmDialog';
-import { ShortcutSheet } from './ShortcutSheet';
 import type { FontEntry } from '../../../../../components/section-design/FontsCard';
 import { ImageSwapDialog } from './ImageSwapDialog';
 import { Canvas } from './Canvas';
@@ -75,11 +81,10 @@ import { ThemeSettingsPanel } from './ThemeSettingsPanel';
 import { RevisionsPanel } from './RevisionsPanel';
 import { AiPatchPane, type AiPatchProposal } from './AiPatchPane';
 import { PageSwitcher, type PreviewProduct } from './PageSwitcher';
-import { EditorHeader } from './EditorHeader';
-import { EditorLoadError, EditorSkeleton } from './EditorStates';
 import { PageSettingsPanel } from './PageSettingsPanel';
 import { TemplateGallery } from './TemplateGallery';
 import { LookSwitchPane, type LookDesignChoice, type LookPreviewResult } from './LookSwitchPane';
+import { ShortcutSheet } from './ShortcutSheet';
 
 interface StoreInfo {
   id: string;
@@ -90,6 +95,8 @@ interface StoreInfo {
   theme?: StoreTheme;
   look?: string | null;
   template?: string | null;
+  /** 'active' = the shop is open; anything else is closed (or suspended). */
+  status?: string | null;
 }
 
 type StartTab = 'sections' | 'theme' | 'ai' | 'history';
@@ -151,7 +158,22 @@ export function BuilderEditor({
     }
     setViewportState(initialViewport(stored, window.innerWidth));
   }, []);
+
   const [selection, setSelection] = useState<Selection | null>(null);
+  // B5.3 preview space: fold the side panes (saved choice, laptop default, `[` / `]`, unfold on select).
+  const {
+    folded,
+    toggle: togglePane,
+    reveal: revealPane,
+  } = usePaneFold(selection?.sectionId ?? null, () => {
+    let stored: string | null = null;
+    try {
+      stored = window.localStorage.getItem(VIEWPORT_KEY);
+    } catch {
+      /* storage blocked */
+    }
+    return initialViewport(stored, window.innerWidth);
+  });
   // Keyboard path (Task 13): a request for the canvas to take focus, and the live-region text.
   const [focusRequest, setFocusRequest] = useState<{
     sectionId: string;
@@ -268,13 +290,14 @@ export function BuilderEditor({
     if (target.tab) {
       setTab(target.tab);
       setDrawer('start');
+      revealPane('start');
     }
     if (target.selection) {
       setSelection(target.selection);
       setDrawer('end');
     }
     setFocusField(target.field);
-  }, [b.doc, deepLink, isHome]);
+  }, [b.doc, deepLink, isHome, revealPane]);
   useEffect(() => {
     if (!focusField) return;
     return locateAndHighlight(focusField);
@@ -304,10 +327,21 @@ export function BuilderEditor({
       if (r?.createdId && (action.type === 'addBlock' || action.type === 'duplicateBlock'))
         setSelection({ sectionId: action.sectionId, blockId: r.createdId });
       if (action.type === 'removeSection' && selection?.sectionId === action.id) setSelection(null);
+      if (action.type === 'removeSection' && r && !r.rejected) {
+        // Delete rides the existing undo stack: the toast's button is the same undo as the top bar's.
+        const gone = docRef.current ? locateSection(docRef.current, action.id)?.node : undefined;
+        const def = gone ? getSectionDefinition(gone.type) : undefined;
+        const ar = locale === 'ar';
+        addToast({
+          type: 'success',
+          title: t('tree.removed', { name: (ar ? def?.labelAr : def?.labelEn) ?? '' }),
+          action: { label: t('tree.undoRemoved'), onClick: () => b.undo() },
+        });
+      }
       return r;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reasons is derived from t
-    [b.dispatch, selection, toastError]
+    [b.dispatch, selection, toastError, addToast, locale]
   );
 
   // The latest document, read by the canvas message handler without re-subscribing it.
@@ -389,6 +423,7 @@ export function BuilderEditor({
         // Esc in the canvas: back to the tree row of what is selected (the tree is the outline).
         setTab('sections');
         setDrawer('start');
+        revealPane('start');
         const sel = selectionRef.current;
         // Below lg the tree lives in a drawer that mounts and takes its own focus a frame or two
         // later, so one rAF can lose the race (the tree row was still hidden): retry until the row
@@ -446,18 +481,8 @@ export function BuilderEditor({
       }
       dispatch(intent.action, intent.coalesce);
     },
-    [dispatch, locale, runAiFill]
+    [dispatch, locale, runAiFill, revealPane]
   );
-
-  // One polite announcement per undo / redo, whether from the button or the shortcut (F41).
-  const undoNow = useCallback(() => {
-    b.undo();
-    setAnnouncement(a => (a.endsWith('\u00a0') ? t('undone') : `${t('undone')}\u00a0`));
-  }, [b, t]);
-  const redoNow = useCallback(() => {
-    b.redo();
-    setAnnouncement(a => (a.endsWith('\u00a0') ? t('redone') : `${t('redone')}\u00a0`));
-  }, [b, t]);
 
   // Undo / redo shortcuts (leave native text undo alone inside inputs).
   useEffect(() => {
@@ -469,23 +494,18 @@ export function BuilderEditor({
       const k = e.key.toLowerCase();
       if (k === 'z' && !e.shiftKey) {
         e.preventDefault();
-        undoNow();
+        b.undo();
       } else if ((k === 'z' && e.shiftKey) || k === 'y') {
         e.preventDefault();
-        redoNow();
+        b.redo();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undoNow, redoNow]);
+  }, [b]);
 
-  // Never lose an unsaved edit by closing the tab.
-  useEffect(() => {
-    if (!b.dirty) return;
-    const onBefore = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', onBefore);
-    return () => window.removeEventListener('beforeunload', onBefore);
-  }, [b.dirty]);
+  // Never lose an unsaved edit: tab close, in-app links and Back all ask first.
+  useUnsavedChangesGuard(b.dirty);
 
   // Issues that stop a publish but not a draft save (placeholder text, an
   // imageless hero slide). The API already localizes each message; the banner
@@ -498,21 +518,7 @@ export function BuilderEditor({
   const publish = async () => {
     const r = await b.publish();
     if (r === 'ok') {
-      // The success moment names the next step: open the page the merchant just published (F45).
-      const viewUrl = store
-        ? `${getStoreHref(store)}${canvasPath === '/' ? '' : canvasPath}`
-        : null;
-      addToast({
-        type: 'success',
-        title: t('published'),
-        action: viewUrl
-          ? {
-              label: t('publishedView'),
-              onClick: () => window.open(viewUrl, '_blank', 'noopener,noreferrer'),
-            }
-          : undefined,
-        duration: 8000,
-      });
+      toastSuccess(t(publishedMessageKey(store?.status)));
       void refreshStore();
       void refreshTypography();
       // The header/footer and typography patches are live now; re-open the page so the next edit
@@ -640,7 +646,7 @@ export function BuilderEditor({
       say(
         t(move.direction === 'up' ? 'live.movedUp' : 'live.movedDown', {
           name: nameOf(move.node.type),
-          pos: move.pos,
+          n: move.pos,
           total: move.total,
         })
       );
@@ -658,40 +664,88 @@ export function BuilderEditor({
       );
   }, [b.doc, locale, t]);
 
-  if (b.loadError) return <EditorLoadError onRetry={() => void b.reload()} />;
-  if (!b.doc || !store || !token) return <EditorSkeleton />;
+  if (b.loadError)
+    return (
+      <div className="grid h-screen place-items-center bg-background p-6 text-center">
+        <div>
+          <p className="text-sm text-destructive-ink">{t('loadError')}</p>
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            onClick={() => void b.reload()}
+            className="mt-3"
+          >
+            {t('retry')}
+          </Button>
+        </div>
+      </div>
+    );
+  if (!b.doc || !store || !token)
+    return (
+      <div
+        role="status"
+        className="grid h-screen place-items-center bg-background text-sm text-muted-foreground"
+      >
+        {t('loading')}
+      </div>
+    );
 
   const storeName = locale === 'ar' && store.nameAr ? store.nameAr : store.name;
+  const statusText: Record<string, string> = {
+    loading: t('status.loading'),
+    saved: t('status.saved'),
+    dirty: t('status.dirty'),
+    saving: t('status.saving'),
+    error: t('status.error'),
+    conflict: t('status.conflict'),
+  };
 
   // Fonts + zones as the theme pane shows them: the live typography with the draft patch on top.
   const effectiveTypo = applyTypographyPatch(liveTypography, b.doc.typography);
 
   const startPane = (
     <div className="flex h-full flex-col">
-      <div
-        role="tablist"
-        aria-label={t('panes.start')}
-        onKeyDown={e => rovingKeyDown(e, 'tab')}
-        className="flex overflow-x-auto border-b border-border px-1"
-      >
-        {(isHome
-          ? (['sections', 'theme', 'ai', 'history'] as const)
-          : (['sections', 'ai', 'history'] as const)
-        ).map(k => (
-          <button
-            key={k}
-            role="tab"
-            type="button"
-            id={`builder-tab-${k}`}
-            aria-selected={tab === k}
-            aria-controls="builder-tabpanel"
-            tabIndex={tab === k ? 0 : -1}
-            onClick={() => setTab(k)}
-            className={navItemClasses({ kind: 'tab', active: tab === k, className: 'my-1 flex-1' })}
-          >
-            {t(`tabs.${k}`)}
-          </button>
-        ))}
+      <div className="flex items-center border-b border-border">
+        <div
+          role="tablist"
+          aria-label={t('panes.start')}
+          onKeyDown={e => rovingKeyDown(e, 'tab')}
+          className="flex min-w-0 flex-1 overflow-x-auto px-1"
+        >
+          {(isHome
+            ? (['sections', 'theme', 'ai', 'history'] as const)
+            : (['sections', 'ai', 'history'] as const)
+          ).map(k => (
+            <button
+              key={k}
+              role="tab"
+              type="button"
+              id={`builder-tab-${k}`}
+              aria-selected={tab === k}
+              aria-controls="builder-tabpanel"
+              tabIndex={tab === k ? 0 : -1}
+              onClick={() => setTab(k)}
+              className={navItemClasses({
+                kind: 'tab',
+                active: tab === k,
+                className: 'my-1 flex-1',
+              })}
+            >
+              {t(`tabs.${k}`)}
+            </button>
+          ))}
+        </div>
+        <PaneToggleButton
+          mode="close"
+          side="start"
+          rtl={locale === 'ar'}
+          label={t('panes.closeStart')}
+          shortcut="["
+          controls="builder-sections-pane"
+          onClick={() => togglePane('start')}
+          className="mx-1"
+        />
       </div>
       <div
         role="tabpanel"
@@ -729,8 +783,8 @@ export function BuilderEditor({
               setFocusRequest(r => ({ ...s, n: (r?.n ?? 0) + 1 }));
             }}
             dispatch={dispatch}
-            onAddSection={(list, at) => {
-              setAddAt(at);
+            onAddSection={list => {
+              setAddAt(undefined);
               setAddTo(list);
             }}
           />
@@ -811,7 +865,7 @@ export function BuilderEditor({
   );
 
   // Nothing selected: the page's own settings (background, spacing, filters, image shapes...).
-  const endPane = lookPreview ? (
+  const endPaneBody = lookPreview ? (
     <LookSwitchPane
       preview={lookPreview}
       busy={lookBusy}
@@ -826,20 +880,6 @@ export function BuilderEditor({
       theme={effectiveTheme(store.theme, b.doc.theme)}
       dispatch={dispatch}
       onSwitchPage={next => void switchPage(next)}
-      emptyActions={{
-        onAddSection: () => {
-          setTab('sections');
-          setAddAt(undefined);
-          setAddTo('template');
-        },
-        onOpenTheme: isHome
-          ? () => {
-              setTab('theme');
-              setDrawer('start');
-            }
-          : undefined,
-        onOpenTemplates: isHome ? () => setGalleryOpen(true) : undefined,
-      }}
     />
   ) : (
     <SettingsPanel
@@ -861,6 +901,11 @@ export function BuilderEditor({
       chromeEdit={{
         chrome: b.doc.chrome,
         liveVersion: b.publishedRev,
+        // A footer contact switch is a theme flag in the draft, saved at once so the canvas redraws.
+        onTheme: patch => {
+          b.replaceDocument({ ...b.doc!, theme: { ...b.doc!.theme, ...patch } as DraftTheme });
+          void b.saveDraftNow();
+        },
         // Header / footer links ride the draft document (autosave) and go
         // live only on Publish. Each edit carries one key; merge it into the
         // LATEST document so quick edits to different lists never drop each other.
@@ -881,6 +926,22 @@ export function BuilderEditor({
       }}
     />
   );
+  const endPane = (
+    <div className="flex h-full flex-col">
+      <div className="flex shrink-0 items-center border-b border-border px-1 py-1 max-lg:hidden">
+        <PaneToggleButton
+          mode="close"
+          side="end"
+          rtl={locale === 'ar'}
+          label={t('panes.closeEnd')}
+          shortcut="]"
+          controls="builder-settings"
+          onClick={() => togglePane('end')}
+        />
+      </div>
+      <div className="min-h-0 flex-1 [&>*]:h-full">{endPaneBody}</div>
+    </div>
+  );
 
   return (
     <div
@@ -897,13 +958,14 @@ export function BuilderEditor({
       >
         {announcement}
       </div>
-      <div className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:start-2 focus-within:top-2 focus-within:z-50 focus-within:flex focus-within:gap-2 focus-within:rounded-lg focus-within:bg-background focus-within:p-2 focus-within:shadow-lg">
+      <div className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:start-2 focus-within:top-2 focus-within:z-50 focus-within:flex focus-within:gap-2 focus-within:rounded-lg focus-within:bg-background focus-within:p-2 focus-within:shadow-md">
         <Button
           variant="outline"
           size="sm"
           type="button"
           onClick={() => {
             setDrawer('end');
+            revealPane('end');
             requestAnimationFrame(() => document.getElementById('builder-settings')?.focus());
           }}
           className="font-semibold"
@@ -913,35 +975,123 @@ export function BuilderEditor({
         </Button>
       </div>
       <h1 className="sr-only">{`${t('title')}: ${storeName}`}</h1>
-      <EditorHeader
-        storeId={storeId}
-        storeName={storeName}
-        pageSwitcher={
-          <PageSwitcher
-            pageKey={pageKey}
-            onChange={next => void switchPage(next)}
-            products={previewProducts}
-            previewSlug={previewSlug}
-            onPreviewSlug={setPreviewSlug}
-          />
-        }
-        viewport={viewport}
-        onViewport={setViewport}
-        canUndo={b.canUndo}
-        canRedo={b.canRedo}
-        onUndo={undoNow}
-        onRedo={redoNow}
-        saveState={b.saveState}
-        publishing={b.publishing}
-        unpublished={b.dirty || b.publishedRev === null || b.rev !== b.publishedRev}
-        editCount={b.editCount}
-        onPublish={() => void publish()}
-        showLook={isHome}
-        lookOpen={galleryOpen}
-        onOpenLook={() => setGalleryOpen(true)}
-        drawer={drawer}
-        onToggleDrawer={side => setDrawer(d => (d === side ? null : side))}
-      />
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-1 lg:h-14 lg:flex-nowrap lg:py-0">
+        <Link
+          href={`/stores/${storeId}`}
+          className="flex items-center justify-center gap-2 max-lg:min-h-11 max-lg:min-w-11"
+          aria-label={t('back')}
+        >
+          {}
+          <img src="/logo.svg" alt={BRAND.product.nameEn} width={15} height={28} />
+        </Link>
+        <span className="hidden truncate text-sm font-semibold sm:inline">{storeName}</span>
+        <PageSwitcher
+          pageKey={pageKey}
+          onChange={next => void switchPage(next)}
+          products={previewProducts}
+          previewSlug={previewSlug}
+          onPreviewSlug={setPreviewSlug}
+        />
+        <div className="ms-2 flex lg:hidden">
+          <Button
+            variant="ghost"
+            size="sm"
+            type="button"
+            onClick={() => setDrawer(d => (d === 'start' ? null : 'start'))}
+            aria-expanded={drawer === 'start'}
+          >
+            {t('panes.start')}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            type="button"
+            onClick={() => setDrawer(d => (d === 'end' ? null : 'end'))}
+            aria-expanded={drawer === 'end'}
+          >
+            {t('panes.end')}
+          </Button>
+        </div>
+        <div
+          role="radiogroup"
+          aria-label={t('viewport.label')}
+          onKeyDown={e => rovingKeyDown(e, 'radio')}
+          className="order-last mx-auto inline-flex gap-0.5 rounded-md bg-muted p-0.5 max-lg:max-w-full lg:order-none"
+        >
+          {(['desktop', 'tablet', 'mobile'] as const).map(v => (
+            <Button
+              key={v}
+              type="button"
+              role="radio"
+              size="sm"
+              variant={viewport === v ? 'soft' : 'ghost'}
+              aria-checked={viewport === v}
+              tabIndex={viewport === v ? 0 : -1}
+              onClick={() => setViewport(v)}
+              className={viewport === v ? '' : 'text-muted-ink'}
+              data-testid={`viewport-${v}`}
+            >
+              {t(`viewport.${v}`)}
+            </Button>
+          ))}
+        </div>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          type="button"
+          onClick={b.undo}
+          disabled={!b.canUndo}
+          aria-label={t('undo')}
+          title={t('undo')}
+          className="max-lg:ms-auto"
+          data-testid="undo"
+        >
+          <Undo2 className="h-4 w-4 rtl:-scale-x-100" strokeWidth={1.75} aria-hidden="true" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          type="button"
+          onClick={b.redo}
+          disabled={!b.canRedo}
+          aria-label={t('redo')}
+          title={t('redo')}
+          data-testid="redo"
+        >
+          <Redo2 className="h-4 w-4 rtl:-scale-x-100" strokeWidth={1.75} aria-hidden="true" />
+        </Button>
+        <span
+          role="status"
+          className="hidden w-24 text-xs text-muted-foreground md:inline"
+          data-testid="save-status"
+          data-state={b.saveState}
+        >
+          {statusText[b.saveState]}
+        </span>
+        {isHome && (
+          <Button
+            variant="outline"
+            size="md"
+            type="button"
+            onClick={() => setGalleryOpen(true)}
+            aria-haspopup="dialog"
+            data-testid="open-look-switch"
+            data-setting-id="builder.look-switch"
+          >
+            {t('look.open')}
+          </Button>
+        )}
+        <Button
+          size="md"
+          type="button"
+          onClick={() => void publish()}
+          disabled={b.publishing || b.saveState === 'conflict'}
+          className="font-semibold"
+          data-testid="publish"
+        >
+          {b.publishing ? t('publishing') : t('publish')}
+        </Button>
+      </header>
 
       {patchPreview && !lookPreview && (
         <div
@@ -1028,14 +1178,7 @@ export function BuilderEditor({
           className="flex flex-wrap items-center gap-2 border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-sm"
           data-testid="conflict-banner"
         >
-          <AlertTriangle
-            className="h-4 w-4 shrink-0 text-destructive-ink"
-            strokeWidth={1.75}
-            aria-hidden="true"
-          />
-          <span className="flex-1">
-            <span className="font-semibold">{t('conflict.title')}</span> {t('conflict.message')}
-          </span>
+          <span className="flex-1">{t('conflict.message')}</span>
           <Button variant="outline" size="sm" type="button" onClick={b.takeTheirs}>
             {t('conflict.takeTheirs')}
           </Button>
@@ -1057,6 +1200,8 @@ export function BuilderEditor({
           {...PANE_BOUNDS.start}
           label={t('panes.resizeStart')}
           asideRef={startRef}
+          id="builder-sections-pane"
+          collapsed={folded.start}
           aria-label={t('panes.start')}
           className={`${drawer === 'start' ? 'editor-motion-drawer-start absolute inset-y-0 start-0 z-20 flex w-80 max-w-[85vw] shadow-xl' : 'hidden'} flex-col border-e border-border bg-card lg:relative lg:flex lg:shadow-none`}
         >
@@ -1066,8 +1211,23 @@ export function BuilderEditor({
         <main
           id="admin-main-content"
           tabIndex={-1}
-          className="min-w-0 flex-1 outline-none lg:min-w-[400px]"
+          className="relative min-w-0 flex-1 outline-none lg:min-w-[400px]"
         >
+          {(['start', 'end'] as const)
+            .filter(side => folded[side])
+            .map(side => (
+              <PaneToggleButton
+                key={side}
+                mode="open"
+                side={side}
+                rtl={locale === 'ar'}
+                label={t(side === 'start' ? 'panes.openStart' : 'panes.openEnd')}
+                shortcut={side === 'start' ? '[' : ']'}
+                controls={side === 'start' ? 'builder-sections-pane' : 'builder-settings'}
+                onClick={() => togglePane(side)}
+                className={`absolute top-1 z-10 ${side === 'start' ? 'start-2' : 'end-2'}`}
+              />
+            ))}
           <Canvas
             storefrontUrl={getBuilderPreviewOrigin(store)}
             path={canvasPath}
@@ -1087,6 +1247,7 @@ export function BuilderEditor({
           {...PANE_BOUNDS.end}
           label={t('panes.resizeEnd')}
           asideRef={endRef}
+          collapsed={folded.end}
           id="builder-settings"
           tabIndex={-1}
           aria-label={t('panes.end')}
@@ -1163,12 +1324,6 @@ export function BuilderEditor({
           doc={b.doc}
           template={store.template ? normalizeLegacyTemplate(store.template) : undefined}
           look={store.look}
-          theme={effectiveTheme(store.theme, b.doc.theme)}
-          onShowExisting={sectionId => {
-            setSelection({ sectionId });
-            setAddTo(null);
-            setAddAt(undefined);
-          }}
           onClose={() => {
             setAddTo(null);
             setAddAt(undefined);
@@ -1180,6 +1335,8 @@ export function BuilderEditor({
           }}
         />
       )}
+      {/* The editor is full-screen (no AdminLayout), so it hosts the confirm dialog the unsaved-changes guard opens. */}
+      <ConfirmHost />
     </div>
   );
 }

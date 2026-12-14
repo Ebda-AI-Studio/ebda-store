@@ -74,24 +74,10 @@ const ROWS: readonly RowDef[] = [
   {
     id: 'search',
     group: 'strength',
-    label: { ar: 'بحث بالمصري والفرانكو', en: 'Egyptian and Franco search' },
+    label: { ar: 'بحث بالمصري', en: 'Egyptian Arabic search' },
     ebda: {
-      ar: 'بحث بيفهم المصري والفرانكو والإنجليزي وأشكال الحروف، وكل منتج بياخد كلمات بحث بالذكاء الاصطناعي تقدر تعدّلها، وتشوف عملاءك بحثوا عن إيه ومالقوش إيه.',
-      en: 'Search understands Egyptian Arabic, Franco, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find.',
-    },
-  },
-  {
-    id: 'meaning',
-    group: 'gap',
-    needs: 'meaning',
-    label: { ar: 'بحث بالمعنى', en: 'Search by meaning' },
-    ebda: {
-      ar: 'العميل يكتب اللي في دماغه والبحث يفهم قصده.',
-      en: 'Shoppers type what they have in mind and search understands what they mean.',
-    },
-    soon: {
-      ar: 'قريبًا: بنطرحه تدريجيًا، ومش بيتفعّل على متجرك غير لما نتأكد إن نتايجه ممتازة على منتجات حقيقية.',
-      en: 'Coming soon: rolling out gradually, and only switched on for your store once its results pass our quality check on a real catalogue.',
+      ar: 'بحث بيفهم المصري والإنجليزي وأشكال الحروف، وكل منتج بياخد كلمات بحث بالذكاء الاصطناعي تقدر تعدّلها، وتشوف عملاءك بحثوا عن إيه ومالقوش إيه.',
+      en: 'Search understands Egyptian Arabic, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find.',
     },
   },
   {
@@ -99,8 +85,8 @@ const ROWS: readonly RowDef[] = [
     group: 'strength',
     label: { ar: 'الذكاء الاصطناعي', en: 'AI tools' },
     ebda: {
-      ar: 'وصف وترجمة وSEO وكلمات بحث، وإيصالات المصروفات واقتراحات إعادة الطلب وشرح الأرقام، مشمولة في الباقات المدفوعة.',
-      en: 'Descriptions, translation, SEO and search words, plus receipt-to-expense drafts, reorder suggestions and plain-language explanations of your numbers, included in the paid plans.',
+      ar: 'عنوان ووصف جوجل بالعربي والإنجليزي، وترجمة نص المنتج، وكلمات بحث لكل منتج، مشمولة في الباقات المدفوعة. إنت اللي بتراجع وتحفظ.',
+      en: 'Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save.',
     },
   },
   {
@@ -126,8 +112,8 @@ const ROWS: readonly RowDef[] = [
     group: 'strength',
     label: { ar: 'سلات متروكة ونقاط ولاء', en: 'Cart recovery and loyalty' },
     ebda: {
-      ar: 'استرجاع السلات المتروكة بإشعار من باقة النمو (والـSMS في باقة الأعمال بحساب SMS خاص بيك)، ونقاط الولاء.',
-      en: 'Abandoned-cart recovery by notification from the Growth plan (SMS is on the Business plan, with your own SMS account), and loyalty points.',
+      ar: 'استرجاع السلات المتروكة بإشعار من باقة النمو، ونقاط الولاء.',
+      en: 'Abandoned-cart recovery by notification from the Growth plan, and loyalty points.',
     },
     plus: {
       needs: 'cart',
@@ -170,7 +156,7 @@ const ROWS: readonly RowDef[] = [
     id: 'b2b',
     group: 'gap',
     needs: 'b2b',
-    label: { ar: 'أسعار الجملة (B2B)', en: 'Wholesale (B2B) pricing' },
+    label: { ar: 'أسعار الجملة', en: 'Wholesale pricing' },
     ebda: {
       ar: 'أسعار بتقل مع الكمية، ومجموعات عملاء، وحد أدنى للطلب، وموافقة على تجار الجملة، في باقة الأعمال.',
       en: 'Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan.',
@@ -286,10 +272,6 @@ const vendorCells = (nameEn: string, nameAr: string) =>
       `Check ${nameEn}'s site for its themes and editor.`,
       `راجع موقع ${nameAr} للقوالب والمحرر.`
     ),
-    meaning: same(
-      `Check ${nameEn}'s site for how its search handles meaning.`,
-      `راجع موقع ${nameAr} لمعرفة هل البحث بيفهم المعنى.`
-    ),
     integrations: same(
       `Check ${nameEn}'s site for webhooks and integrations.`,
       `راجع موقع ${nameAr} للتكاملات وإشعارات الأدوات.`
@@ -365,13 +347,13 @@ export type CompareDef = Record<Locale, CompareCopy> & {
 const ebdaChoiceAr = [
   'بتبيع في مصر وعايز تدفع الاشتراك بالجنيه.',
   'عايز إنستاباي والدفع عند الاستلام وشركات الشحن المصرية جاهزين.',
-  'عايز بحث بيفهم المصري والفرانكو، وذكاء اصطناعي مشمول في السعر.',
+  'عايز بحث بيفهم المصري، وذكاء اصطناعي مشمول في السعر.',
   'عايز صفر عمولة على الطلبات.',
 ];
 const ebdaChoiceEn = [
   'You sell in Egypt and want to pay the subscription in pounds.',
   'You want InstaPay, cash on delivery and Egyptian carriers ready to go.',
-  'You want search that understands Egyptian Arabic and Franco, and AI included in the price.',
+  'You want search that understands Egyptian Arabic, and AI included in the price.',
   'You want 0% commission on orders.',
 ];
 
@@ -454,8 +436,8 @@ export const COMPARE: Record<CompareSlug, CompareDef> = (() => {
         'راجع موقع شوبيفاي لعملة الاشتراك في مصر.'
       ),
       commission: same(
-        'A transaction fee applies on orders paid through third-party gateways unless you use Shopify Payments. Check whether it is available for Egypt.',
-        'فيه رسوم معاملة على الطلبات اللي بتتدفع عن طريق بوابات خارجية، إلا لو استخدمت Shopify Payments. اتأكد إذا كانت متاحة في مصر.'
+        'A transaction fee applies on orders paid through third-party gateways unless you use Shopify Payments, and manual payment methods such as cash on delivery are not charged this fee. Check whether Shopify Payments is available for Egypt.',
+        'فيه رسوم معاملة على الطلبات اللي بتتدفع عن طريق بوابات خارجية، إلا لو استخدمت Shopify Payments، والدفع بطرق يدوية زي الدفع عند الاستلام مفيهوش الرسوم دي. اتأكد إذا كانت Shopify Payments متاحة في مصر.'
       ),
       arabic: same(
         'Arabic and right-to-left are supported, mainly through themes and apps.',
@@ -475,10 +457,6 @@ export const COMPARE: Record<CompareSlug, CompareDef> = (() => {
       ),
       builder: same('A very large theme store and a theme editor.', 'متجر قوالب ضخم ومحرر قوالب.'),
       growth: same('Available, built in or through apps.', 'متاحة، جاهزة أو من خلال تطبيقات.'),
-      meaning: same(
-        "Check Shopify's site for how its search handles meaning.",
-        'راجع موقع شوبيفاي لمعرفة هل البحث بيفهم المعنى.'
-      ),
       integrations: same(
         'Webhooks and a developer API are available, alongside the app store.',
         'فيه Webhooks وواجهة للمطورين مع متجر التطبيقات.'
@@ -634,8 +612,8 @@ export const COMPARE: Record<CompareSlug, CompareDef> = (() => {
         'صفحتها الرئيسية بتقول إنها بتخدم أكتر من 166 دولة. مش بتقول مقرها فين ومش بتذكر مصر.'
       ),
       currency: same(
-        'Plans are priced in dollars ($ shown): Solopreneur $29, Starter $49, Entrepreneur $89 and Premium $149 a month, and an Unlimited plan (up to 5 stores) at $229 a month, with a lower yearly price. No pound price is shown.',
-        'الباقات متسعّرة بالدولار: Solopreneur بـ29$ وStarter بـ49$ وEntrepreneur بـ89$ وPremium بـ149$ في الشهر، وفيه باقة Unlimited (لحد 5 متاجر) بـ229$ في الشهر، وفيه سعر أقل للسنوي. مفيش سعر بالجنيه.'
+        'Plans are priced in dollars ($ shown): Solopreneur $29, Starter $49, Entrepreneur $89 and Premium $149 a month, and an Unlimited plan (up to 3 stores) at $229 a month, with a lower yearly price. No pound price is shown.',
+        'الباقات متسعّرة بالدولار: Solopreneur بـ29$ وStarter بـ49$ وEntrepreneur بـ89$ وPremium بـ149$ في الشهر، وفيه باقة Unlimited (لحد 3 متاجر) بـ229$ في الشهر، وفيه سعر أقل للسنوي. مفيش سعر بالجنيه.'
       ),
       commission: same(
         'The paid subscription plans show $0 in transaction fees. The fees (cash on delivery 0.5% and online payment 1% on the first $5K, then 0.25% and 0.5% above $5K) apply only to its separate pay-as-you-go option, which has no monthly price. Plans also cap monthly sales, from up to $50K to unlimited.',
@@ -843,7 +821,9 @@ export const COMPARE_PAGE: Record<
     colWhat: string;
     colEbda: string;
     asOf: string;
+    updated: string;
     verify: string;
+    evenNote: string;
     cta: string;
     allFeatures: string;
     sourcesH: string;
@@ -852,10 +832,12 @@ export const COMPARE_PAGE: Record<
 > = {
   ar: {
     strongH: 'فين ابدأ ستور أقوى أو مساوي',
-    gapH: 'اللي لسه مش موجود في ابدأ ستور، واللي جاي قريبًا',
+    gapH: 'اللي لسه مش موجود في ابدأ ستور',
     colWhat: 'الموضوع',
     colEbda: 'ابدأ ستور',
     asOf: `المقارنة بتاريخ ${COMPARE_AS_OF_AR}.`,
+    updated: 'آخر تحديث',
+    evenNote: 'الصفوف اللي بتقولك «راجع موقعهم» معناها إننا مش متأكدين، فقارن بنفسك.',
     verify:
       'معلومات المنافسين مأخوذة من اللي منشور للعامة وبتتغير. راجع موقعهم الرسمي قبل ما تقرر.',
     cta: 'افتح متجرك',
@@ -869,10 +851,12 @@ export const COMPARE_PAGE: Record<
   },
   en: {
     strongH: 'Where Ebda Store is stronger or comparable',
-    gapH: 'What Ebda Store does not have yet, and what is coming soon',
+    gapH: 'What Ebda Store does not have yet',
     colWhat: 'Topic',
     colEbda: 'Ebda Store',
     asOf: `Comparison as of ${COMPARE_AS_OF}.`,
+    updated: 'Last updated',
+    evenNote: 'Rows that say to check their site mean we are not sure, so compare yourself.',
     verify:
       'Competitor information comes from what is publicly published and changes over time. Check their official site before you decide.',
     cta: 'Open your store',
@@ -883,5 +867,42 @@ export const COMPARE_PAGE: Record<
       them: 'Stronger there',
       even: 'Comparable, or compare yourself',
     },
+  },
+};
+
+/**
+ * The comparison hub (/compare, /en/compare; Ruling COMPARE-OFF-MAIN-1, Ahmad 2026-12-07): the one page that lists the six comparisons.
+ * The home, the header, the footer, the search suggestions and the closing block name no other platform; the only link here is a quiet
+ * one at the bottom of the features page.
+ */
+export const COMPARE_HUB: Record<
+  Locale,
+  {
+    title: string;
+    desc: string;
+    h1: string;
+    lead: string;
+    cta: string;
+    allFeatures: string;
+    linkText: string;
+  }
+> = {
+  ar: {
+    title: 'مقارنات ابدأ ستور',
+    desc: 'مقارنة صريحة بين ابدأ ستور ومنصات متاجر تانية، كل واحدة بتاريخها ومصادرها، وفيها كمان اللي لسه مش موجود عندنا في ابدأ ستور.',
+    h1: 'قارن ابدأ ستور بمنصات تانية.',
+    lead: 'لو بتفاضل بين أكتر من خيار، كل صفحة هنا مقارنة صريحة بتاريخها ومصادرها، وفيها اللي لسه مش موجود عندنا.',
+    cta: 'افتح متجرك',
+    allFeatures: 'شوف كل مميزات ابدأ ستور',
+    linkText: 'مقارنات مع منصات تانية',
+  },
+  en: {
+    title: 'Ebda Store comparisons',
+    desc: 'An honest comparison of Ebda Store with other store platforms, dated and sourced, including what we do not have yet.',
+    h1: 'Compare Ebda Store with other platforms.',
+    lead: 'If you are weighing more than one option, each page here is an honest comparison, dated and sourced, including what we do not have yet.',
+    cta: 'Open your store',
+    allFeatures: 'See all Ebda Store features',
+    linkText: 'Comparisons with other platforms',
   },
 };

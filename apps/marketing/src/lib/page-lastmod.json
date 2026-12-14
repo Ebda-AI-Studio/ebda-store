@@ -1,94 +1,74 @@
 {
   "home": {
-    "hash": "5e2562ca039f8b4c",
-    "date": "2026-11-11"
-  },
-  "store": {
-    "hash": "3a33cab9ea3d4cb7",
-    "date": "2026-11-11"
+    "hash": "62eb2f3ece040267",
+    "date": "2026-12-08"
   },
   "features": {
-    "hash": "4df410ecc7067f7a",
-    "date": "2026-11-11"
+    "hash": "427b6e3fb22eb398",
+    "date": "2026-12-08"
   },
   "whatsapp": {
-    "hash": "3c9bbb233624dd98",
-    "date": "2026-11-11"
+    "hash": "dc2a252a2e046a70",
+    "date": "2026-12-08"
+  },
+  "compare": {
+    "hash": "152dba1361cc368e",
+    "date": "2026-12-08"
   },
   "compare/zid": {
-    "hash": "3084bdcc54c60c08",
-    "date": "2026-11-11"
+    "hash": "9c4449d537113c42",
+    "date": "2026-12-08"
   },
   "compare/shopify": {
-    "hash": "df615a2f862cfad2",
-    "date": "2026-11-11"
+    "hash": "e2affaf9355f168b",
+    "date": "2026-12-08"
   },
   "compare/wuilt": {
-    "hash": "971ecb5a10e2c944",
-    "date": "2026-11-11"
+    "hash": "c65a702e132c0df1",
+    "date": "2026-12-08"
   },
   "compare/youcan": {
-    "hash": "04e08d907b089205",
-    "date": "2026-11-11"
+    "hash": "bef5b2dcedce84d3",
+    "date": "2026-12-08"
   },
   "compare/easyorders": {
-    "hash": "6db027e2924518ba",
-    "date": "2026-11-11"
+    "hash": "12c3e3140485178d",
+    "date": "2026-12-08"
   },
   "compare/expandcart": {
-    "hash": "cb31360216b25f0f",
-    "date": "2026-11-11"
+    "hash": "5a7b109d81aac9aa",
+    "date": "2026-12-08"
   },
   "for/fashion": {
-    "hash": "fcf92a23bf873f76",
-    "date": "2026-11-11"
+    "hash": "c10d37cc1bc399c7",
+    "date": "2026-12-08"
   },
   "for/electronics": {
-    "hash": "333cb44a8d0e33fb",
-    "date": "2026-11-11"
+    "hash": "eff8c164e0ff468e",
+    "date": "2026-12-08"
   },
   "for/beauty": {
-    "hash": "901988b43e63bd43",
-    "date": "2026-11-11"
+    "hash": "6341f777d6af2983",
+    "date": "2026-12-08"
   },
   "for/food": {
-    "hash": "7ea2103a0fe5ba2d",
-    "date": "2026-11-11"
+    "hash": "613d17ae998794f2",
+    "date": "2026-12-08"
   },
   "for/jewellery": {
-    "hash": "cc8abe3af3d2b5e1",
-    "date": "2026-11-11"
-  },
-  "services": {
-    "hash": "4964ca2f8fa6cee9",
-    "date": "2026-11-11"
-  },
-  "services/marketing": {
-    "hash": "5b8526085d119033",
-    "date": "2026-11-11"
-  },
-  "services/design": {
-    "hash": "325cd4017f2d32c7",
-    "date": "2026-11-11"
-  },
-  "services/events": {
-    "hash": "b20c6dd38c1edc50",
-    "date": "2026-11-11"
-  },
-  "about": {
-    "hash": "93c1ffb1a8414de4",
-    "date": "2026-11-11"
+    "hash": "1024f11356d381f7",
+    "date": "2026-12-08"
   },
   "contact": {
-    "hash": "1c8de9e0eb77aabf",
-    "date": "2026-11-11"
+    "hash": "ba9f82186b77aee2",
+    "date": "2026-12-08"
   },
   "credits": {
-    "hash": "3ac613318e38f560",
-    "date": "2026-11-11"
+    "hash": "ed9105575ac67a35",
+    "date": "2026-12-08"
   },
   "support": {
-    "hash": "483082945a87eedc",
-    "date": "2026-11-11"
+    "hash": "274030708e72f5ec",
+    "date": "2026-12-08"
   }
 }

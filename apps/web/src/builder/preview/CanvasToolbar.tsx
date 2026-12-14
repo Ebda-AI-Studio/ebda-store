@@ -12,7 +12,10 @@ import { BRAND, type SectionOp } from '@ebda/shared';
 
 export type ToolbarLocale = 'en' | 'ar';
 
-const COPY: Record<ToolbarLocale, Record<SectionOp | 'drag' | 'tools', string>> = {
+/** `show` is posted by a hidden section's placeholder bar, never from this toolbar. */
+type ToolbarKey = Exclude<SectionOp, 'show'> | 'drag';
+
+const COPY: Record<ToolbarLocale, Record<ToolbarKey, string>> = {
   en: {
     moveUp: 'Move up',
     moveDown: 'Move down',
@@ -21,7 +24,6 @@ const COPY: Record<ToolbarLocale, Record<SectionOp | 'drag' | 'tools', string>> 
     remove: 'Remove',
     aiFill: 'Write with AI',
     drag: 'Drag to reorder',
-    tools: 'Section tools',
   },
   ar: {
     moveUp: 'حرّك لفوق',
@@ -31,11 +33,10 @@ const COPY: Record<ToolbarLocale, Record<SectionOp | 'drag' | 'tools', string>> 
     remove: 'حذف',
     aiFill: 'اكتب بالذكاء الاصطناعي',
     drag: 'اسحب لتغيير الترتيب',
-    tools: 'أدوات القسم',
   },
 };
 
-const ICON: Record<SectionOp | 'drag', string> = {
+const ICON: Record<ToolbarKey, string> = {
   moveUp: 'M6 15l6-6 6 6',
   moveDown: 'M6 9l6 6 6-6',
   duplicate: 'M9 9h10v10H9zM5 15V5h10',
@@ -79,7 +80,7 @@ export function CanvasToolbar({
 }: ToolbarProps) {
   const rtl = locale === 'ar';
   const copy = COPY[locale];
-  const ops: SectionOp[] = [
+  const ops: Exclude<SectionOp, 'show'>[] = [
     ...(ai ? (['aiFill'] as const) : []),
     'moveUp',
     'moveDown',
@@ -90,10 +91,7 @@ export function CanvasToolbar({
   // On the box's top edge, at its inline-end; inside the box when there is no room above.
   const top = box.top >= SIZE + 8 ? box.top - SIZE - 4 : box.top + 4;
   const end = rtl ? box.left + 4 : Math.max(0, pageWidth - (box.left + box.width)) + 4;
-  const button = (
-    key: SectionOp | 'drag',
-    extra: React.ButtonHTMLAttributes<HTMLButtonElement>
-  ) => (
+  const button = (key: ToolbarKey, extra: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
     <button
       key={key}
       type="button"
@@ -137,7 +135,7 @@ export function CanvasToolbar({
   return (
     <div
       role="toolbar"
-      aria-label={copy.tools}
+      aria-label={rtl ? 'أدوات القسم' : 'Section tools'}
       data-builder-toolbar-root
       dir={rtl ? 'rtl' : 'ltr'}
       style={{

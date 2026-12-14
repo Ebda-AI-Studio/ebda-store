@@ -1,28 +1,40 @@
 'use client';
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
+import {
+  forgetRefusals,
+  pageMayAct,
+  recordAccount,
+  SessionBusyError,
+  takeSessionTurn,
+  tokenSubject,
+  useSessionCheck,
+  type ConnectionLineState,
+} from '@ebda/ui/session-watch';
 import {
   getApiUrl,
   refreshSession,
+  checkSession,
   checkSessionWithMountRetries,
+  hasSessionEvidence,
+  setSessionDoubtListener,
   bumpSessionGeneration,
   clearPendingLogout,
   performLogout,
   readStoredRefreshToken,
   markSessionEvidence,
   clearStoredSession,
+  forgetPerson,
 } from './api';
 import { signInMessageKey } from './sign-in-error';
-import { AccountsError, accountsLogin, accountsLoginMfa, establishApiSession } from './accounts';
+import {
+  AccountsError,
+  accountsLogin,
+  accountsLoginMfa,
+  establishApiSession,
+  type LoginResult,
+} from './accounts';
 
 /**
  * Returns true on iOS/iPadOS Safari/WebKit — the only browsers where
@@ -58,8 +70,11 @@ export interface MfaChallenge {
 
 interface AuthContextType {
   user: AuthUser | null;
+  /** True until the server gave a clear answer about the session; "no answer" is never reported as signed out. */
   isLoading: boolean;
   isAuthenticated: boolean;
+  /** "No connection, we are trying again": whether to show it, and the button. */
+  connection: ConnectionLineState;
   login: (email: string, password: string) => Promise<void | MfaChallenge>;
   completeMfaLogin: (challengeToken: string, code: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -77,16 +92,34 @@ const API_URL = `${getApiUrl()}/api/v1`;
 const ADMIN_ROLES = ['super_admin', 'store_admin', 'staff'];
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [firstCheckRuns, setIsLoading] = useState(true);
   const router = useRouter();
   const pathname = usePathname();
-  // Id of the newest checkAuth run. This provider re-checks on every
-  // navigation (#1814), so several checks can be in flight at once; only the
-  // newest may touch state, and an older ladder stops at its next sleep
-  // (#2165). Logins and logouts invalidate every in-flight check through the
-  // session generation in api.ts (#2161, #2160).
-  const latestCheckRef = useRef(0);
+  // This provider re-checks on every navigation (#1814), so several checks can
+  // be in flight at once; useSessionCheck lets only the newest touch state, and
+  // an older ladder stops at its next sleep (#2165). Logins and logouts
+  // invalidate every in-flight check through the session generation in api.ts
+  // (#2161, #2160).
+  const checkOnce = useCallback(
+    async (options: { isCurrent: () => boolean; mayRenew: boolean }) => {
+      try {
+        return await checkSession(API_URL, { ...options, once: true });
+      } finally {
+        if (options.isCurrent()) setIsLoading(false);
+      }
+    },
+    []
+  );
+  const { user, setUser, isWaiting, runCheck, leaveEarlierSession, endedRef, line } =
+    useSessionCheck<AuthUser>({
+      checkOnce,
+      isPublic: pathname === '/login',
+      hasEvidence: hasSessionEvidence,
+      onDoubt: setSessionDoubtListener,
+      onOtherAccount: bumpSessionGeneration,
+      forgetPerson,
+    });
+  const isLoading = firstCheckRuns || isWaiting;
 
   // Silent refresh using the long-lived rotating refresh token. Delegates to
   // the SAME single-flight refreshAccessToken() used by apiRequest() in
@@ -108,37 +141,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return (await refreshSession()) === 'refreshed';
   }, []);
 
-  const checkAuth = useCallback(async () => {
-    const checkId = ++latestCheckRef.current;
-    const isCurrent = () => latestCheckRef.current === checkId;
-    try {
-      // checkSessionWithMountRetries owns the full /auth/me -> throttle-retry
-      // decision (api.ts) so it is unit-testable without rendering this
-      // component (no jsdom in this repo — Ruling P2-B2-2/P2-B2-7). It stays
-      // 'throttled' — and this call keeps awaiting — for up to
-      // MOUNT_RETRY_DELAYS_MS's budget before giving up, so `isLoading` below
-      // stays true throughout and the redirect-to-/login effect cannot fire
-      // on a throttle that clears within that window (#1782). If it never
-      // clears, the credential still survives (never cleared on 'throttled')
-      // and the user lands on /login, where a re-check now actually runs
-      // instead of being a dead end (#1814).
-      //
-      // 'unavailable' (a 5xx/404 on /auth/me) and 'superseded' (a login,
-      // logout or newer check happened meanwhile) leave `user` untouched: only
-      // a 401 followed by a rejected refresh signs anyone out (#2096).
-      const result = await checkSessionWithMountRetries(API_URL, { isCurrent });
-      if (result.status === 'authenticated') {
-        setUser(result.user as AuthUser);
-      } else if (result.status === 'signed-out') {
-        setUser(null);
-      }
-    } catch (error) {
-      console.error('Auth check failed:', error);
-    } finally {
-      // A superseded check leaves the loading flag to the newest one.
-      if (isCurrent()) setIsLoading(false);
-    }
-  }, []);
+  // checkSessionWithMountRetries (api.ts) waits out a short throttle itself
+  // (#1782). What is still unknown after that - no connection, a time-out, 429,
+  // 5xx - stays "loading" (`isWaiting`) and useSessionCheck asks again with
+  // growing pauses: only a clear answer signs anyone out or opens /login (#2096).
+  const checkAuth = useCallback(
+    () =>
+      runCheck(async ({ isCurrent }) => {
+        try {
+          return await checkSessionWithMountRetries(API_URL, { isCurrent });
+        } finally {
+          // A superseded check leaves the loading flag to the newest one.
+          if (isCurrent()) setIsLoading(false);
+        }
+      }),
+    [runCheck]
+  );
 
   // Request persistent storage so iOS ITP doesn't evict localStorage (and the
   // refresh token) after ~7 days of inactivity. Best-effort: no-ops on
@@ -155,7 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // check that resolves here into a redirect, but that only ever gets a
   // chance to fire if the check actually runs on this route. checkAuth is
   // now bounded by checkSessionWithMountRetries's own retry ladder (see
-  // above), and a navigation SUPERSEDES the previous check (latestCheckRef):
+  // above), and a navigation SUPERSEDES the previous check (useSessionCheck):
   // the older ladder stops at its next sleep and never applies its answer,
   // so overlapping navigations cannot stack ladders or race each other, a
   // login or a logout to setUser (#2165).
@@ -165,9 +183,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isLoading && !user && pathname !== '/login') {
-      router.push('/login');
+      // Somebody who was at work is told why the sign-in form is there.
+      router.push(endedRef.current ? '/login?ended=again' : '/login');
     }
-  }, [isLoading, user, pathname, router]);
+  }, [isLoading, user, pathname, router, endedRef]);
 
   function storeSession(data: { user: AuthUser; csrfToken?: string }) {
     // A fresh session: any check still in flight is about the old one and
@@ -188,9 +207,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(data.user);
   }
 
-  /** Exchange an identity-service access token for the Store session and finish signing in. */
-  async function finishSignIn(accessToken: string): Promise<void> {
-    const user = await establishApiSession<AuthUser>(accessToken);
+  /** The service accepted a sign-in step: a check about the earlier session may not decide any more. */
+  function signInAccepted() {
+    bumpSessionGeneration();
+    leaveEarlierSession();
+    setIsLoading(false);
+    setUser(null);
+  }
+
+  /**
+   * Every way of signing in ends here. `identify` is the request that makes the identity session; it and the exchange for the
+   * Store session are one turn, so nothing of the person before can be written between them or after them.
+   */
+  async function signIn(
+    identify: (signal: AbortSignal) => Promise<LoginResult>,
+    fallback: string
+  ): Promise<void | MfaChallenge> {
+    const { result, user } = await takeSessionTurn('sign-in', async signal => {
+      const result = await identify(signal).catch(e => {
+        throw signInError(e, fallback);
+      });
+      if (result.mfaRequired) return { result, user: null };
+      signInAccepted();
+      clearPendingLogout();
+      recordAccount(tokenSubject(result.access_token), true);
+      const user = await establishApiSession<AuthUser>(result.access_token, signal);
+      forgetRefusals();
+      return { result, user };
+    }).catch(e => {
+      throw e instanceof SessionBusyError ? new Error('signInBusy') : e;
+    });
+    // MFA challenge: surface it to the login page so it can show the code-entry step.
+    // (Staff enroll 2FA in the full admin; here we only complete the challenge.)
+    if (result.mfaRequired || !user) {
+      signInAccepted();
+      return { mfaRequired: true, challengeToken: result.mfaRequired ? result.challenge : '' };
+    }
     if (!ADMIN_ROLES.includes(user.role)) {
       throw new Error('ADMIN_ONLY');
     }
@@ -204,32 +256,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return new Error('serverError');
   }
 
-  async function login(email: string, password: string): Promise<void | MfaChallenge> {
-    let result;
-    try {
-      result = await accountsLogin(email, password);
-    } catch (e) {
-      throw signInError(e, 'Login failed');
-    }
-    // MFA challenge: surface it to the login page so it can show the code-entry step.
-    // (Staff enroll 2FA in the full admin; here we only complete the challenge.)
-    if (result.mfaRequired) {
-      return { mfaRequired: true, challengeToken: result.challenge };
-    }
-    await finishSignIn(result.access_token);
-  }
+  const login = (email: string, password: string) =>
+    signIn(signal => accountsLogin(email, password, signal), 'Login failed');
 
   async function completeMfaLogin(challengeToken: string, code: string): Promise<void> {
-    let grant;
-    try {
-      grant = await accountsLoginMfa(challengeToken, code);
-    } catch (e) {
-      throw signInError(e, 'Verification failed');
-    }
-    await finishSignIn(grant.access_token);
+    await signIn(signal => accountsLoginMfa(challengeToken, code, signal), 'Verification failed');
   }
 
   async function logout() {
+    // Another account signed in meanwhile: this page closes, the other session is not ours to end.
+    if (!pageMayAct()) return;
+    // No check that is still running, and no retry, may bring the session back.
+    leaveEarlierSession();
+    setIsLoading(false);
     // iOS-gated like every other refresh-token read (#1945): elsewhere the
     // token rides the httpOnly cookie, which the server revokes when the body
     // carries none — a leftover localStorage value would be revoked instead.
@@ -255,6 +294,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         isLoading,
         isAuthenticated: !!user,
+        connection: line,
         login,
         completeMfaLogin,
         logout,

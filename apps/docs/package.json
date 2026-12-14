@@ -2,7 +2,7 @@
   "name": "@ebda/docs",
   "version": "0.1.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "scripts": {
     "openapi": "tsx scripts/gen-openapi.ts",
@@ -24,7 +24,7 @@
     "eslint": "^9.0.0",
     "tsx": "^4.20.0",
     "typescript": "^5.3.0",
-    "typescript-eslint": "^8.59.1",
-    "wrangler": "4.116.0"
+    "typescript-eslint": "^8.75.0",
+    "wrangler": "4.172.1"
   }
 }

@@ -7,19 +7,14 @@ import { describe, expect, it, vi } from 'vitest';
 // RootShell loads its fonts through next/font, which only exists inside the Next compiler.
 vi.mock('next/font/google', () => {
   const font = () => ({ className: '', variable: '', style: {} });
-  return { Geist: font, Geist_Mono: font, IBM_Plex_Sans_Arabic: font };
+  return { Geist: font, Geist_Mono: font, IBM_Plex_Sans_Arabic: font, IBM_Plex_Mono: font };
 });
 
-import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { publicPageFiles } from './helpers/marketing-public-pages';
 
 const APP = path.resolve(__dirname, '../../apps/marketing/src/app');
-const walk = (d: string): string[] =>
-  readdirSync(d).flatMap(f => {
-    const p = path.join(d, f);
-    return statSync(p).isDirectory() ? walk(p) : [p];
-  });
-const pages = walk(APP).filter(f => /[\\/]page\.tsx$/.test(f) && !f.includes('_not-found'));
+const pages = publicPageFiles();
 
 describe('marketing meta descriptions are 100-160 characters', () => {
   for (const file of pages) {

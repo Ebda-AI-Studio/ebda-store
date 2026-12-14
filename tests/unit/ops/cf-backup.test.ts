@@ -2,6 +2,7 @@
  * Ruling NZ-BACKUP-1: the off-Cloudflare backup + restore drill. wrangler, age and R2 are replaced by fakes; the pipeline, tiers,
  * skip-if-unchanged, size guard, checksums and the drill's negative controls run for real.
  */
+import { TableDigest } from '../../../packages/cf-migrate/src/canon.mjs';
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -221,6 +222,136 @@ describe('runBackup', () => {
     await B.runBackup({ io: mkIo(b, { d1: 'z', store: 'z' }), now: at('2026-11-20') });
     const ledger = JSON.parse(b.m.get('cf/ledger.json')!.toString());
     expect(Object.keys(ledger.objects).some(k => k.includes('2026-11-02'))).toBe(false);
+  });
+});
+
+describe('many slots a day (Ruling BACKUP-WATCH-1)', () => {
+  const t = (h: string) => new Date(`2026-12-09T${h}:00Z`); // a Wednesday: daily tier only
+  const st = () => ({ d1: 'a'.repeat(3000), store: 'b'.repeat(3000) });
+  const due = async (b: ReturnType<typeof bucket>, now: Date) =>
+    (
+      await B.backupDue({
+        io: {
+          ...b,
+          media: { listStored: async () => [...b.m].map(([key, v]) => ({ key, size: v.length })) },
+        },
+        now,
+      })
+    ).due;
+
+  it('due on an empty bucket and on a new day; not due again until the set is 12 hours old', async () => {
+    const b = bucket();
+    expect(await due(b, t('02:17'))).toBe(true);
+    await B.runBackup({ io: mkIo(b, st()), now: t('02:17') });
+    expect(await due(b, t('05:17'))).toBe(false);
+    expect(await due(b, t('14:16'))).toBe(false);
+    expect(await due(b, t('14:17'))).toBe(true);
+    expect(await due(b, new Date('2026-12-10T00:05:00Z'))).toBe(true);
+  });
+
+  it('doubt means due: manifest gone, sign-in database missing, broken JSON, storage unreadable, date in the future', async () => {
+    const man = 'cf/daily/2026-12-09/manifest.json';
+    const damage: ((b: ReturnType<typeof bucket>) => unknown)[] = [
+      b => b.m.delete(man),
+      b => b.m.set(man, Buffer.from('{"artifacts":{"d1-ebda-platform":{}}}')),
+      b => b.m.set(man, Buffer.from('{')),
+      b => (b.r2Get = async () => Promise.reject(new Error('r2 down'))),
+      b =>
+        b.m.set(
+          'cf/latest.json',
+          Buffer.from('{"day":"2026-12-09","takenAt":"2026-12-09T23:00:00Z"}')
+        ),
+    ];
+    for (const d of damage) {
+      const b = bucket();
+      await B.runBackup({ io: mkIo(b, st()), now: t('02:17') });
+      expect(await due(b, t('05:17'))).toBe(false);
+      d(b);
+      expect(await due(b, t('05:17')), String(d)).toBe(true);
+    }
+  });
+
+  it('a damaged set of today is due at the next slot: object gone, object cut short, no store in the set', async () => {
+    const man = 'cf/daily/2026-12-09/manifest.json';
+    type Entry = { key: string };
+    const read = (b: ReturnType<typeof bucket>) =>
+      JSON.parse(b.m.get(man)!.toString()) as { artifacts: Record<string, Entry> };
+    const damage: ((b: ReturnType<typeof bucket>) => unknown)[] = [
+      b => b.m.delete(read(b).artifacts['do-s1'].key),
+      b => b.m.set(read(b).artifacts['d1-ebda-platform'].key, Buffer.from('x')),
+      b => {
+        const m = read(b);
+        delete m.artifacts['do-s1'];
+        b.m.set(man, Buffer.from(JSON.stringify(m)));
+      },
+    ];
+    for (const d of damage) {
+      const b = bucket();
+      await B.runBackup({ io: mkIo(b, st()), now: t('02:17') });
+      expect(await due(b, t('05:17'))).toBe(false);
+      d(b);
+      expect(await due(b, t('05:17')), String(d)).toBe(true);
+    }
+  });
+
+  it('the real job asks the BACKUP bucket for the sizes, not the media bucket', async () => {
+    const { restMediaIo } = await import('../../../scripts/ops/lib/cf-backup-io.mjs');
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      urls.push(url);
+      return Response.json({ success: true, result: [{ key: 'cf/a', etag: 'e', size: '7' }] });
+    });
+    try {
+      const io = restMediaIo({ accountId: 'acc', token: 't', rps: 1000 });
+      expect(await io.listStored()).toEqual([{ key: 'cf/a', etag: 'e', size: 7 }]);
+      expect(urls).toEqual([expect.stringContaining('/r2/buckets/ebda-db-backups/objects?')]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('a second run that dies half-way leaves the first set of the day whole', async () => {
+    const b = bucket();
+    await B.runBackup({ io: mkIo(b, st()), now: t('02:17') });
+    const io = mkIo(b, { d1: 'changed', store: 'changed' });
+    io.exportStore = async () => ({ raw: Buffer.from('changed'), tables: {} as never });
+    const put = io.r2Put;
+    io.r2Put = async (k, v) => {
+      if (k.includes('do-s1')) throw new Error('runner lost');
+      return put(k, v);
+    };
+    await expect(B.runBackup({ io, now: t('14:17') })).rejects.toThrow('runner lost');
+    const set = await B.fetchBackupSet({
+      io: b,
+      day: '2026-12-09',
+      decrypt: async (x: Buffer) => dec(x),
+    });
+    expect(Object.keys(set.manifest.artifacts)).toHaveLength(3);
+  });
+
+  it('a small second run does not pull the size history down', async () => {
+    const b = bucket();
+    await B.runBackup({
+      io: mkIo(b, { d1: randomBytes(50_000).toString('hex'), store: 'b' }),
+      now: t('02:17'),
+    });
+    const runs = () => JSON.parse(b.m.get('cf/ledger.json')!.toString()).runs;
+    const first = runs();
+    await B.runBackup({ io: mkIo(b, { d1: 'tiny', store: 'b' }), now: t('14:17') });
+    expect(runs()).toEqual(first);
+  });
+
+  it('notes when the drill last passed, and writes nothing when no pass is known', async () => {
+    const b = bucket();
+    expect(await B.recordDrill({ io: b, listRuns: async () => [] })).toBeNull();
+    expect(b.m.has('cf/drill.json')).toBe(false);
+    await B.recordDrill({
+      io: b,
+      listRuns: async () => [{ id: 7, run_started_at: '2026-12-07T16:19:33Z' }],
+    });
+    expect(JSON.parse(b.m.get('cf/drill.json')!.toString()).lastPassedAt).toBe(
+      '2026-12-07T16:19:33Z'
+    );
   });
 });
 
@@ -634,6 +765,70 @@ describe('StoreDO replay order + stray tables (drill 3: FOREIGN KEY constraint f
         .slice(1)
         .map((l: string) => JSON.parse(l)[0])
     ).toEqual(['k1', 'k2', 'k3']);
+  });
+  it('do_flags is replayed last, so a closed store (closed=1) is not locked out of its own restore', async () => {
+    const seen: string[] = [];
+    const post = async (p: string, body: string) => {
+      if (p.endsWith('__import')) seen.push(JSON.parse(body.split('\n')[0]).table);
+      return { tables: {}, fk: { violations: 0 } };
+    };
+    const withFlags = [
+      ...dump,
+      { table: 'do_flags', columns: ['name', 'value'], pk: ['name'], rows: [['closed', 1]] },
+      { table: 'zz_late', columns: ['id'], pk: ['id'], rows: [['x']] },
+    ];
+    const get = async (p: string) =>
+      p.endsWith('__tables')
+        ? { tables: ['a_child', 'categories', 'z_parent', 'do_flags', 'zz_late'] }
+        : { tables: fks };
+    await D.restoreStoreOverHttp(post, 's1', withFlags, 'b-test-3', get);
+    expect(seen[seen.length - 1]).toBe('do_flags');
+  });
+  it('do_flags: backup + exactly gold_reprice=0 passes; a flipped closed flag or gold_reprice=1 fails', async () => {
+    const cols = ['name', 'value'];
+    const mk = async (rows: unknown[][]) => {
+      const d = new TableDigest();
+      for (const r of rows) await d.add(cols, r, ['name']);
+      return d.finish();
+    };
+    const dumpFlags = [{ table: 'do_flags', columns: cols, pk: ['name'], rows: [['closed', 1]] }];
+    const entry = { do_flags: await mk([['closed', 1]]) };
+    const run = (rows: unknown[][]) =>
+      mk(rows).then(g => D.compareRestoredStore(entry, { do_flags: g }, dumpFlags));
+    expect(
+      (
+        await run([
+          ['closed', 1],
+          ['gold_reprice', 0],
+        ])
+      ).every((c: any) => c.ok)
+    ).toBe(true);
+    expect((await run([['closed', 1]])).every((c: any) => c.ok)).toBe(true);
+    expect(
+      (
+        await run([
+          ['closed', 0],
+          ['gold_reprice', 0],
+        ])
+      ).every((c: any) => c.ok)
+    ).toBe(false);
+    expect(
+      (
+        await run([
+          ['closed', 1],
+          ['gold_reprice', 1],
+        ])
+      ).every((c: any) => c.ok)
+    ).toBe(false);
+    expect(
+      (
+        await run([
+          ['closed', 1],
+          ['gold_reprice', 0],
+          ['x', 1],
+        ])
+      ).every((c: any) => c.ok)
+    ).toBe(false);
   });
   it('a table the target does not have is named (all of them) before anything is written', async () => {
     const writes: string[] = [];

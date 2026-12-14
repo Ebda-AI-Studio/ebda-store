@@ -66,7 +66,6 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
-  'customer_auth_cutover.__all',
 ];
 const EMAIL = 'nat-shopper@exit-test.invalid';
 const PW = 'Passw0rd!xyz';
@@ -96,6 +95,7 @@ const COUNTED_ON_ANY_STORE = [
   'GET /public/:storeId/loyalty/info',
   'GET /public/:storeId/loyalty/my-points',
   'GET /public/:storeId/loyalty/my-transactions',
+  'GET /public/:storeId/pages',
   'GET /public/:storeId/pages/:slug',
   'GET /public/:storeId/products/:productId/recommendations',
   'GET /public/:storeId/search/suggest',
@@ -105,7 +105,10 @@ const COUNTED_ON_ANY_STORE = [
   'GET /public/cart/whatsapp-optin',
   'GET /public/categories',
   'GET /public/customers/me/reorder',
+  'GET /public/feed/google.xml',
+  'GET /public/feed/meta.xml',
   'GET /public/feed/products.json',
+  'GET /public/feed/tiktok.csv',
   'GET /public/health',
   'GET /public/lifecycle-emails/unsubscribe',
   // LAUNCH-RL-MISS-3: a token-guarded guest read (signed order link, own orderStatusLimiter). Its 404 answers a bad or expired token, i.e. a guess,
@@ -153,6 +156,7 @@ const COUNTED_ON_ANY_STORE = [
   'POST /public/orders/:id/verify-payment',
   'POST /public/orders/quote',
   'POST /public/pricing/resolve',
+  'POST /public/returns/guest',
   'POST /public/reviews/submit',
   'POST /public/sms-consent/unsubscribe',
   'POST /public/wholesale/apply',

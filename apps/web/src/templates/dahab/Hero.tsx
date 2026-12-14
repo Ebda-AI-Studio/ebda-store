@@ -13,6 +13,7 @@
  * first slide is the LCP element: eager, high priority.
  */
 import { useEffect, useRef, useState } from 'react';
+import type React from 'react';
 import Link from '../../components/StoreLink';
 import { heroObjectPosition } from '@ebda/shared';
 import type { HeroBannerProps, HeroProps, HeroSliderProps } from '../types';
@@ -143,13 +144,21 @@ function Slide({
 // Below lg the frame takes its height from its content (photo block + copy); from lg it is a fixed full-bleed stage.
 const FRAME =
   'relative isolate w-full overflow-hidden bg-background lg:h-[min(84vh,760px)] lg:min-h-[520px]';
+// A shape picked in Page settings > Image shapes > Hero banner: from lg the stage is that shape
+// (its width sets the height) instead of the fixed stage; a store with no pick keeps FRAME as is.
+const FRAME_SHAPED =
+  'relative isolate w-full overflow-hidden bg-background lg:h-auto lg:aspect-[var(--hero-d-aspect)] lg:min-h-[420px]';
+const frameFor = (aspect?: string) => (aspect ? FRAME_SHAPED : FRAME);
+const shapeStyle = (aspect?: string) =>
+  aspect ? ({ '--hero-d-aspect': aspect } as React.CSSProperties) : undefined;
 
 export function DahabHeroBanner(props: HeroBannerProps) {
   const { isRtl: ctxIsRtl } = useLanguage();
   const isRtl = props.isRtl ?? ctxIsRtl;
   return (
     <section
-      className={FRAME}
+      className={frameFor(props.desktopAspect)}
+      style={shapeStyle(props.desktopAspect)}
       aria-label={pick(isRtl, props.headline, props.headlineAr) || undefined}
     >
       <Slide slide={props} isRtl={isRtl} urlPrefix={props.urlPrefix ?? ''} priority />
@@ -162,6 +171,7 @@ export function DahabHeroSlider({
   autoplayMs = 6000,
   isRtl: isRtlProp,
   urlPrefix = '',
+  desktopAspect,
 }: HeroSliderProps) {
   const { isRtl: ctxIsRtl, t } = useLanguage();
   const isRtl = isRtlProp ?? ctxIsRtl;
@@ -192,11 +202,20 @@ export function DahabHeroSlider({
   }, [index, paused, count, autoplayMs, rest]);
 
   if (count === 0) return null;
-  if (count === 1) return <DahabHeroBanner {...slides[0]} isRtl={isRtl} urlPrefix={urlPrefix} />;
+  if (count === 1)
+    return (
+      <DahabHeroBanner
+        {...slides[0]}
+        isRtl={isRtl}
+        urlPrefix={urlPrefix}
+        desktopAspect={desktopAspect}
+      />
+    );
 
   return (
     <section
-      className={cx(FRAME, 'grid lg:block')}
+      className={cx(frameFor(desktopAspect), 'grid lg:block')}
+      style={shapeStyle(desktopAspect)}
       aria-roledescription="carousel"
       aria-label={t('Featured', 'مختارات')}
       onMouseEnter={() => setPaused(true)}

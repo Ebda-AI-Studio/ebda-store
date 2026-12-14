@@ -121,6 +121,50 @@ describe('bulkAdjustProducts', () => {
   });
 });
 
+describe('every stock write has a movement row with reason and actor (Ruling INV-AUDIT-3)', () => {
+  it('setVariantInventory records the variant before/after, the actor and a reason; an unchanged value writes none', () => {
+    const r = rig();
+    r.op('setVariantInventory', {
+      productId: 'pv',
+      updates: [
+        { variantId: 'v1', inventory: 9 },
+        { variantId: 'v2', inventory: 4 }, // unchanged
+      ],
+      userId: 'u1',
+      reason: 'stocktake',
+    });
+    const rows = r.q('SELECT * FROM inventory_history');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      product_id: 'pv',
+      type: 'adjustment',
+      quantity: 6,
+      previous_stock: 3,
+      new_stock: 9,
+      reason: 'stocktake',
+      created_by: 'u1',
+    });
+  });
+
+  it('setWarehouseStock records a row in the adjustWarehouseStock shape (warehouse before/after, reference = warehouse)', () => {
+    const r = rig();
+    r.raw.exec(
+      `INSERT INTO warehouses (id, store_id, name, code, is_default) VALUES ('w1', 's1', 'Main', 'MAIN', 1)`
+    );
+    r.op('setWarehouseStock', { warehouseId: 'w1', productId: 'p1', quantity: 7, userId: 'u2' });
+    const rows = r.q('SELECT * FROM inventory_history');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      product_id: 'p1',
+      type: 'adjustment',
+      new_stock: 7,
+      reference: 'w1',
+      created_by: 'u2',
+    });
+    expect(rows[0].reason).toContain('[Warehouse: MAIN]');
+  });
+});
+
 describe('setVariantInventory', () => {
   it('sets per variant; a variant of another product fails alone; a missing product is 404', () => {
     const r = rig();
@@ -134,6 +178,53 @@ describe('setVariantInventory', () => {
     expect(out).toMatchObject({ updated: 1, failed: 1 });
     expect(r.q('SELECT inventory FROM product_variants WHERE id = ?', 'v1')[0].inventory).toBe(9);
     expect(r.code('setVariantInventory', { productId: 'nope', updates: [] })).toBe('NOT_FOUND/404');
+  });
+
+  it('with `expected` the typed number is written only when the stock is still the seen one (a compare, not a delta)', () => {
+    const r = rig();
+    // seen 3 (the rig), typed 8: written as 8, one history row 3 -> 8
+    const out = r.op('setVariantInventory', {
+      productId: 'pv',
+      updates: [{ variantId: 'v1', inventory: 8, expected: 3 }],
+    });
+    expect(out).toMatchObject({ updated: 1, failed: 0 });
+    expect(r.q('SELECT inventory FROM product_variants WHERE id = ?', 'v1')[0].inventory).toBe(8);
+    const h = r.q(
+      'SELECT quantity, previous_stock, new_stock FROM inventory_history ORDER BY rowid DESC LIMIT 1'
+    )[0];
+    expect(h).toMatchObject({ quantity: 5, previous_stock: 3, new_stock: 8 });
+  });
+
+  it('a sale between load and save: STOCK_CHANGED with the live number, the sale stays, nothing written', () => {
+    const r = rig();
+    const before = r.q('SELECT count(*) AS n FROM inventory_history')[0].n as number;
+    // merchant saw 10, the stock is 3 now (sales), typed 12
+    const out = r.op('setVariantInventory', {
+      productId: 'pv',
+      updates: [{ variantId: 'v1', inventory: 12, expected: 10 }],
+    }) as {
+      updated: number;
+      failed: number;
+      results: Array<{ reason?: string; current?: number }>;
+    };
+    expect(out).toMatchObject({ updated: 0, failed: 1 });
+    expect(out.results[0]).toMatchObject({ reason: 'STOCK_CHANGED', current: 3 });
+    expect(r.q('SELECT inventory FROM product_variants WHERE id = ?', 'v1')[0].inventory).toBe(3);
+    expect(r.q('SELECT count(*) AS n FROM inventory_history')[0].n).toBe(before);
+  });
+
+  it('the same save twice: the second finds live = typed, succeeds, writes nothing and no second history row', () => {
+    const r = rig();
+    const save = () =>
+      r.op('setVariantInventory', {
+        productId: 'pv',
+        updates: [{ variantId: 'v1', inventory: 8, expected: 3 }],
+      });
+    save();
+    const rows = r.q('SELECT count(*) AS n FROM inventory_history')[0].n as number;
+    expect(save()).toMatchObject({ updated: 1, failed: 0 });
+    expect(r.q('SELECT inventory FROM product_variants WHERE id = ?', 'v1')[0].inventory).toBe(8);
+    expect(r.q('SELECT count(*) AS n FROM inventory_history')[0].n).toBe(rows);
   });
 });
 
@@ -204,7 +295,7 @@ describe('warehouses', () => {
     expect(inv(r, 'p1')).toBe(5);
     expect(
       r.q(
-        'SELECT type, quantity, previous_stock, new_stock, reason, reference FROM inventory_history'
+        "SELECT type, quantity, previous_stock, new_stock, reason, reference FROM inventory_history WHERE type = 'manual_remove'"
       )[0]
     ).toEqual({
       type: 'manual_remove',

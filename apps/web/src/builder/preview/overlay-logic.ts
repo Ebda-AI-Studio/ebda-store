@@ -259,6 +259,8 @@ export function toolbarStateFor(doc: PageDefinition, target: CanvasTarget): Tool
         moveUp: at.index === 0,
         moveDown: at.index === doc.sections.length - 1,
         duplicate: sameType >= def.maxCount,
+        // Already hidden (its placeholder is what is selected): the bar's "Show" is the way back.
+        hide: at.node.hidden === true,
       },
     };
   }

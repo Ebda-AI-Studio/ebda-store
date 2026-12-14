@@ -1,9 +1,26 @@
 import { currentStoreId, prisma, Prisma } from '@ebda/database';
 import { customerRows } from '../lib/customer-directory';
-import { ON_HAND_SQL, storeStockValueFils } from '../lib/effective-inventory-sql';
+import {
+  ON_HAND_SQL,
+  storeStockCostCoverage,
+  storeStockValueFils,
+} from '../lib/effective-inventory-sql';
 import { storeDb, storeMoney, storeRepo } from '../lib/repo-factory';
-import { CUSTOMER_KEY_SQL } from '../lib/customer-key-sql';
+import { countDistinctCustomersGrouped } from '../lib/buyer-counts';
 import { redis } from './redis.service';
+import { getCached } from '../lib/public-cache';
+import { analyticsDashboardPrefix } from '../lib/revenue-cache';
+import { netRevenue } from './revenue.service';
+import { topCustomersNet } from '../lib/order-refunds';
+import { waitingForPayment } from '../lib/waiting-for-payment';
+import {
+  netLinesInnerSql,
+  netLinesWrapSql,
+  NON_REVENUE_PAYMENT_STATUSES,
+  orderNetRevenueSql,
+  refundJoinsSql,
+  revenueOrderPredicateSql,
+} from '../lib/revenue-sql';
 import { profitAndLoss } from './accounting/reports.service';
 import {
   NON_REVENUE_ORDER_STATUSES,
@@ -29,6 +46,69 @@ export function currentMonthStart(now: Date): Date {
 }
 export function currentYearStart(now: Date): Date {
   return regionMonthStart(`${regionYearMonth(now).slice(0, 4)}-01`);
+}
+
+/**
+ * Postgres twin of `analyticsItems`: order lines of revenue-population orders grouped by product or price source, each line net of
+ * its pro-rata share of the order's partial refund (REVENUE-DEF-1, lib/revenue-sql.ts).
+ */
+async function pgLineRevenue(
+  storeId: string,
+  startDate: Date,
+  endDate: Date,
+  by: 'product' | 'priceSource',
+  limit?: number
+): Promise<
+  Array<{
+    productId: string;
+    priceSource: string | null;
+    priceGroupApplied: boolean | null;
+    quantity: number;
+    total: number;
+  }>
+> {
+  const wrap = netLinesWrapSql('pg');
+  const inner = Prisma.raw(netLinesInnerSql('pg'));
+  const head = Prisma.raw(wrap.head);
+  const tail = Prisma.raw(wrap.tail);
+  const counts = Prisma.raw(revenueOrderPredicateSql('o', 'pg'));
+  const rows =
+    by === 'product'
+      ? await prisma.$queryRaw<Array<Record<string, unknown>>>`
+        SELECT l.product_id AS "productId", COALESCE(SUM(l.quantity), 0)::bigint AS quantity,
+               COALESCE(SUM(l.net_total), 0)::bigint AS total
+          FROM ${head}${inner}
+         WHERE o.store_id = ${storeId} AND o.created_at >= ${startDate} AND o.created_at <= ${endDate} AND ${counts}${tail}
+         GROUP BY l.product_id ORDER BY total DESC, l.product_id ASC LIMIT ${limit ?? 100000}`
+      : await prisma.$queryRaw<Array<Record<string, unknown>>>`
+        SELECT l.price_source AS "priceSource", l.price_group_applied AS "priceGroupApplied",
+               COALESCE(SUM(l.quantity), 0)::bigint AS quantity, COALESCE(SUM(l.net_total), 0)::bigint AS total
+          FROM ${head}${inner}
+         WHERE o.store_id = ${storeId} AND o.created_at >= ${startDate} AND o.created_at <= ${endDate} AND ${counts}${tail}
+         GROUP BY l.price_source, l.price_group_applied`;
+  return rows.map(r => ({
+    productId: String(r.productId ?? ''),
+    priceSource: (r.priceSource as string | null) ?? null,
+    priceGroupApplied: r.priceGroupApplied == null ? null : Boolean(r.priceGroupApplied),
+    quantity: Number(r.quantity),
+    total: Number(r.total),
+  }));
+}
+
+/**
+ * The named contact on an order's shipping address, shaped like the customer relation. An order whose account did not join (a
+ * guest, an erased account, directory lag) still carries the name the buyer typed; the Customers page shows that name, so the
+ * recent-orders card must not call the same buyer a visitor (STORE-QA-22). Null only when no name was given.
+ */
+function shippingContact(
+  shipping: unknown
+): { firstName: string; lastName: string; email: string } | null {
+  const a = (shipping ?? null) as Record<string, unknown> | null;
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const firstName = str(a?.firstName);
+  const lastName = str(a?.lastName);
+  if (!firstName && !lastName) return null;
+  return { firstName, lastName, email: str(a?.email) };
 }
 
 // ==========================================
@@ -137,9 +217,16 @@ interface DashboardStats {
    */
   conversionRate: number | null;
   conversionRateBasis: 'orders_per_product_view';
+  /** Product views behind `conversionRate` (its denominator), so a client can apply the small-base rule (UIUX F6). `null` when unknown. */
+  conversionViews: number | null;
   revenueChange: number;
   ordersChange: number;
   customersChange: number;
+  /** Previous-period revenue/orders, so a client can tell "up 100%" from "first sales" (previous = 0). */
+  previousRevenue: number;
+  previousOrders: number;
+  previousCustomers: number;
+  previousProfit: number | null;
   /**
    * Sum of (price - costPrice) * quantity over the period's order lines that
    * carry a cost snapshot (orders not cancelled/refunded). `null` when lines
@@ -245,6 +332,52 @@ async function doNewAndReturning(
   return { newCustomers: ids.length - returning, returningCustomers: returning };
 }
 
+/**
+ * Cost of goods sold in a ledger P&L: the account-code rule (50xx = COGS) lives HERE and nowhere else, so the finance
+ * dashboard, the assistant tool and the analytics GL window cannot drift apart.
+ */
+export function cogsFromPnl(pnl: { expenses: Array<{ code: string; balance: number }> }): number {
+  return pnl.expenses.filter(e => e.code.startsWith('50')).reduce((sum, e) => sum + e.balance, 0);
+}
+
+/** How far a ledger window's profit can be trusted (QA 2026-11-17 N1, money review M1). */
+export type LedgerCostsStatus = 'known' | 'partial' | 'unknown';
+
+/** The three response fields every ledger-profit surface carries: status, and the missing/total sold lines. */
+export function ledgerCostsFields(
+  revenue: number,
+  cogs: number,
+  coverage: { soldLines: number; missingLines: number }
+) {
+  return {
+    costsStatus: ledgerCostsStatus({ revenue, cogs, ...coverage }),
+    costsMissing: coverage.missingLines,
+    costsTotal: coverage.soldLines,
+  };
+}
+
+/**
+ * Whether a ledger window's profit figures can be trusted. The primary signal is the sold-line cost coverage (order
+ * lines in the window with / without a cost snapshot, the same count behind the analytics "cost not entered" note):
+ * - `known`: every sold line has a cost (also when refunds reverse COGS to exactly 0);
+ * - `partial`: some sold lines have no cost, so the profit includes the full margin of those lines and is overstated;
+ * - `unknown`: nothing sold has a cost, so profit cannot be told apart from revenue.
+ * With no sold lines at all the ledger alone decides: revenue with no cost of goods booked is `unknown`.
+ */
+export function ledgerCostsStatus(input: {
+  revenue: number;
+  cogs: number;
+  soldLines: number;
+  missingLines: number;
+}): LedgerCostsStatus {
+  if (input.revenue <= 0) return 'known';
+  if (input.soldLines > 0) {
+    if (input.missingLines <= 0) return 'known';
+    return input.missingLines >= input.soldLines ? 'unknown' : 'partial';
+  }
+  return input.cogs === 0 ? 'unknown' : 'known';
+}
+
 export class AnalyticsService {
   /**
    * Get dashboard overview stats
@@ -260,9 +393,12 @@ export class AnalyticsService {
     const endDate = dateRange?.endDate || endOfMinute(now);
 
     // Build a cache key that includes the date range so different periods don't collide
-    const cacheKey = `analytics:dashboard:${storeId}:${startDate.toISOString()}:${endDate.toISOString()}`;
+    const cacheKey = `${analyticsDashboardPrefix(storeId)}${startDate.toISOString()}:${endDate.toISOString()}`;
 
-    return getCachedAnalytics(cacheKey, 120, async () => {
+    // STORE-QA-74: revenue is NEVER-stale. The generation-guarded cache (public-cache) so every order / payment / refund / return write
+    // of the store drops this entry (`invalidateStoreRevenueCaches`, called from the money-op transport); the 120 s TTL is only the
+    // backstop for a Redis outage.
+    return getCached(cacheKey, 120, async () => {
       return this._computeDashboardStats(storeId, startDate, endDate);
     });
   }
@@ -278,16 +414,15 @@ export class AnalyticsService {
     const prevEndDate = new Date(startDate.getTime() - 1);
 
     // Current period stats
-    const [currentStats, prevStats, totalCustomers, totalProducts, conversionRate] =
-      await Promise.all([
-        this.getPeriodStats(storeId, startDate, endDate),
-        this.getPeriodStats(storeId, prevStartDate, prevEndDate),
-        this.getAllTimeCustomers(storeId),
-        (await storeDb(storeId)).product.count({
-          where: { storeId, status: 'active' },
-        }),
-        this.getViewsConversionRate(storeId, startDate, endDate),
-      ]);
+    const [currentStats, prevStats, totalCustomers, totalProducts, conversion] = await Promise.all([
+      this.getPeriodStats(storeId, startDate, endDate),
+      this.getPeriodStats(storeId, prevStartDate, prevEndDate),
+      this.getAllTimeCustomers(storeId),
+      (await storeDb(storeId)).product.count({
+        where: { storeId, status: 'active' },
+      }),
+      this.getViewsConversion(storeId, startDate, endDate),
+    ]);
     // Same population on both sides of customersChange (it compared users of
     // ANY order status against order groups that excluded cancelled/refunded).
     const customerCount = currentStats.customers;
@@ -341,11 +476,16 @@ export class AnalyticsService {
       allTimeCustomers: totalCustomers,
       totalProducts,
       averageOrderValue: currentStats.orders > 0 ? currentStats.revenue / currentStats.orders : 0,
-      conversionRate,
+      conversionRate: conversion.rate,
       conversionRateBasis: 'orders_per_product_view',
+      conversionViews: conversion.views,
       revenueChange: Math.round(revenueChange * 10) / 10,
       ordersChange: Math.round(ordersChange * 10) / 10,
       customersChange: Math.round(customersChange * 10) / 10,
+      previousRevenue: prevStats.revenue,
+      previousOrders: prevStats.orders,
+      previousCustomers: prevStats.customers,
+      previousProfit: profitComparable ? prevStats.profit : null,
       totalProfit: currentStats.profit,
       profitItemsMissingCost: currentStats.itemsMissingCost,
       profitRevenueMissingCost: currentStats.revenueMissingCost,
@@ -377,7 +517,7 @@ export class AnalyticsService {
   /**
    * Distinct customers with a (non-deleted) order in the store — optionally
    * only orders created in [startDate, endDate] — keyed exactly like the
-   * Customers page (`CUSTOMER_KEY_SQL`, the SQL twin of `customerKeyOf`).
+   * Customers page (`CustomerGroups`, Ruling QA98-ALIAS-1).
    * Every order status counts, as the list's rows do; the page's `buyers`
    * KPI (non-cancelled/refunded) and its zero-order registered rows are
    * intentionally different measures — docs/RULINGS.md.
@@ -387,28 +527,28 @@ export class AnalyticsService {
     startDate?: Date,
     endDate?: Date
   ): Promise<number> {
-    // Ruling NZ-INTEG-1: a Durable Object store answers from its DO (no Postgres)
-    const money = await storeMoney(storeId);
-    if (money)
-      return (
-        await money.analyticsPeriod({
-          startMs: startDate && endDate ? startDate.getTime() : 0,
-          endMs: startDate && endDate ? endDate.getTime() : 8_640_000_000_000_000,
-          nonRevenue: NON_REVENUE,
-        })
-      ).customers;
-    const windowSql =
-      startDate && endDate
-        ? Prisma.sql`AND o.created_at >= ${startDate} AND o.created_at <= ${endDate}`
+    // QA98-ALIAS-1: both backends return identity rows and the ONE customer grouping folds them (lib/buyer-counts.ts).
+    const windowed = !!(startDate && endDate);
+    const start = windowed ? startDate! : new Date(0);
+    const end = windowed ? endDate! : new Date(8_640_000_000_000_000);
+    return countDistinctCustomersGrouped(storeId, start, end, async () => {
+      // Postgres store: exact GROUP BY of the (customer id, email, phone) buckets, grouped in JS by the one customer grouping.
+      // All-time has no window clause (an extreme Date does not serialise as a query parameter).
+      const windowSql = windowed
+        ? Prisma.sql`AND o.created_at >= ${start} AND o.created_at <= ${end}`
         : Prisma.empty;
-    const rows = await prisma.$queryRaw<Array<{ n: bigint }>>`
-      SELECT COUNT(DISTINCT ${CUSTOMER_KEY_SQL})::bigint AS n
-      FROM public.orders o
-      WHERE o.store_id = ${storeId}
-        AND o.deleted_at IS NULL
-        ${windowSql}
-    `;
-    return Number(rows[0]?.n ?? 0);
+      const rows = await prisma.$queryRaw<
+        Array<{ customerId: string | null; email: string | null; phone: string | null; n: number }>
+      >`
+        SELECT NULLIF(o.customer_id::text, '') AS "customerId",
+               LOWER(CASE WHEN jsonb_typeof(o.shipping_address -> 'email') = 'string' THEN o.shipping_address ->> 'email' END) AS email,
+               CASE WHEN jsonb_typeof(o.shipping_address -> 'phone') = 'string' THEN o.shipping_address ->> 'phone' END AS phone,
+               COUNT(*)::int AS n
+        FROM public.orders o
+        WHERE o.store_id = ${storeId} AND o.deleted_at IS NULL ${windowSql}
+        GROUP BY 1, 2, 3`;
+      return rows.map(r => ({ ...r, n: Number(r.n) }));
+    });
   }
 
   /**
@@ -417,11 +557,11 @@ export class AnalyticsService {
    * rounded to 2 dp. `null` (unknown) when no snapshot rows fall in the
    * window or none recorded a view — never a fabricated 0.
    */
-  static async getViewsConversionRate(
+  static async getViewsConversion(
     storeId: string,
     startDate: Date,
     endDate: Date
-  ): Promise<number | null> {
+  ): Promise<{ rate: number | null; views: number | null }> {
     const agg = await (
       await storeDb(currentStoreId())
     ).funnelSnapshot.aggregate({
@@ -429,9 +569,9 @@ export class AnalyticsService {
       _sum: { productViews: true, ordersCompleted: true },
     });
     const views = agg._sum.productViews ?? 0;
-    if (views <= 0) return null;
+    if (views <= 0) return { rate: null, views: null };
     const orders = agg._sum.ordersCompleted ?? 0;
-    return Math.round((orders / views) * 10000) / 100;
+    return { rate: Math.round((orders / views) * 10000) / 100, views };
   }
 
   private static async getPeriodStats(storeId: string, startDate: Date, endDate: Date) {
@@ -439,14 +579,6 @@ export class AnalyticsService {
     // analytics. Schema marks Order soft-deletable but no caller sets
     // deletedAt today; future archive-order workflows would otherwise
     // double-count revenue here.
-    const where: Prisma.OrderWhereInput = {
-      storeId,
-      deletedAt: null,
-      createdAt: { gte: startDate, lte: endDate },
-      status: { notIn: [...NON_REVENUE_ORDER_STATUSES] },
-      paymentStatus: { not: 'failed' }, // revenue excludes FAILED payments (issue 2235); unpaid COD still counts
-    };
-
     const money = await storeMoney(storeId);
     if (money) {
       const d = await money.analyticsPeriod({
@@ -457,8 +589,9 @@ export class AnalyticsService {
       return {
         revenue: d.revenue,
         orders: d.orders,
-        customers: d.customers,
+        customers: await AnalyticsService.countDistinctCustomers(storeId, startDate, endDate),
         profit: d.costedLines === 0 ? (d.missingLines > 0 ? null : 0) : (d.profit ?? 0),
+        costedLines: d.costedLines,
         itemsMissingCost: d.missingLines,
         revenueMissingCost: d.missingRevenue,
       };
@@ -466,11 +599,8 @@ export class AnalyticsService {
 
     // Use aggregate for revenue and order count — avoids loading all rows into JS
     const [aggregate, customerCount, profitRows] = await Promise.all([
-      prisma.order.aggregate({
-        where,
-        _sum: { total: true },
-        _count: { id: true },
-      }),
+      // ONE revenue definition (lib/revenue-sql.ts): excludes refunded orders, nets partial refunds.
+      netRevenue(storeId, { from: startDate, to: endDate }),
       // Distinct customers who ordered in the window, keyed like the
       // Customers page (guests included, every order status, as that page
       // counts them) — see lib/customer-key.ts.
@@ -500,8 +630,7 @@ export class AnalyticsService {
           AND o.deleted_at IS NULL
           AND o.created_at >= ${startDate}
           AND o.created_at <= ${endDate}
-          AND o.status NOT IN ('cancelled', 'refunded', 'awaiting_payment_confirmation')
-          AND o.payment_status <> 'failed'
+          AND ${Prisma.raw(revenueOrderPredicateSql('o', 'pg'))}
       `,
     ]);
 
@@ -513,10 +642,11 @@ export class AnalyticsService {
     const profit = costedLines === 0 ? (itemsMissingCost > 0 ? null : 0) : Number(p?.profit ?? 0);
 
     return {
-      revenue: aggregate._sum.total ?? 0,
-      orders: aggregate._count.id,
+      revenue: aggregate.revenue,
+      orders: aggregate.orders,
       customers: customerCount,
       profit,
+      costedLines,
       itemsMissingCost,
       revenueMissingCost: Number(p?.missing_revenue ?? 0),
     };
@@ -591,14 +721,14 @@ export class AnalyticsService {
       : await prisma.$queryRaw<Array<{ period: Date; revenue: number; orders: bigint }>>`
       SELECT
         date_trunc(${granularity}, "created_at" + (${tzOffsetMinutes}::int * interval '1 minute')) AS period,
-        COALESCE(SUM(total), 0) AS revenue,
+        COALESCE(SUM(${Prisma.raw(orderNetRevenueSql('o', 'pg'))}), 0) AS revenue,
         COUNT(*)::bigint AS orders
-      FROM public.orders
+      FROM public.orders o
+      ${Prisma.raw(refundJoinsSql('o', 'pg'))}
       WHERE store_id = ${storeId}
         AND created_at >= ${startDate}
         AND created_at <= ${endDate}
-        AND status NOT IN ('cancelled', 'refunded', 'awaiting_payment_confirmation')
-        AND payment_status <> 'failed'
+        AND ${Prisma.raw(revenueOrderPredicateSql('o', 'pg'))}
       GROUP BY period
       ORDER BY period ASC
     `;
@@ -658,18 +788,11 @@ export class AnalyticsService {
           priceGroupApplied: r.priceGroupApplied ?? null,
           _sum: { quantity: r.quantity, total: r.total },
         }))
-      : await prisma.orderItem.groupBy({
-          by: ['priceSource', 'priceGroupApplied'],
-          where: {
-            order: {
-              storeId,
-              createdAt: { gte: startDate, lte: endDate },
-              status: { notIn: [...NON_REVENUE_ORDER_STATUSES] },
-              paymentStatus: { not: 'failed' },
-            },
-          },
-          _sum: { quantity: true, total: true },
-        });
+      : (await pgLineRevenue(storeId, startDate, endDate, 'priceSource')).map(r => ({
+          priceSource: r.priceSource,
+          priceGroupApplied: r.priceGroupApplied,
+          _sum: { quantity: r.quantity, total: r.total },
+        }));
     const bucket = { revenue: 0, units: 0 };
     const out = { retail: { ...bucket }, tier: { ...bucket }, group: { ...bucket } };
     for (const g of grouped) {
@@ -718,20 +841,10 @@ export class AnalyticsService {
           productId: r.productId as string,
           _sum: { quantity: r.quantity, total: r.total },
         }))
-      : await prisma.orderItem.groupBy({
-          by: ['productId'],
-          where: {
-            order: {
-              storeId,
-              createdAt: { gte: startDate, lte: endDate },
-              status: { notIn: [...NON_REVENUE_ORDER_STATUSES] },
-              paymentStatus: { not: 'failed' }, // revenue excludes FAILED payments (issue 2235); unpaid COD still counts
-            },
-          },
-          _sum: { quantity: true, total: true },
-          orderBy: { _sum: { total: 'desc' } },
-          take: limit,
-        });
+      : (await pgLineRevenue(storeId, startDate, endDate, 'product', limit)).map(r => ({
+          productId: r.productId,
+          _sum: { quantity: r.quantity, total: r.total },
+        }));
 
     if (grouped.length === 0) return [];
 
@@ -797,18 +910,10 @@ export class AnalyticsService {
             nonRevenue: NON_REVENUE,
           })
         ).map(r => ({ productId: r.productId as string, _sum: { total: r.total } }))
-      : await prisma.orderItem.groupBy({
-          by: ['productId'],
-          where: {
-            order: {
-              storeId,
-              createdAt: { gte: startDate, lte: endDate },
-              status: { notIn: [...NON_REVENUE_ORDER_STATUSES] },
-              paymentStatus: { not: 'failed' }, // revenue excludes FAILED payments (issue 2235); unpaid COD still counts
-            },
-          },
-          _sum: { total: true },
-        });
+      : (await pgLineRevenue(storeId, startDate, endDate, 'product')).map(r => ({
+          productId: r.productId,
+          _sum: { total: r.total },
+        }));
 
     if (grouped.length === 0) return [];
 
@@ -973,20 +1078,8 @@ export class AnalyticsService {
             return { newCustomers, returningCustomers };
           })(),
 
-      // Top customers by total spend — aggregate at DB level, return top 10
-      odb.order.groupBy({
-        by: ['customerId'],
-        where: {
-          storeId,
-          deletedAt: null,
-          status: { notIn: [...NON_REVENUE_ORDER_STATUSES] },
-          paymentStatus: { not: 'failed' }, // revenue excludes FAILED payments (issue 2235); unpaid COD still counts
-        },
-        _sum: { total: true },
-        _count: true,
-        orderBy: { _sum: { total: 'desc' } },
-        take: 10,
-      }),
+      // Top customers by NET spend (REVENUE-DEF-1), through the store's own backend, never raw SQL on public.orders.
+      topCustomersNet(odb, storeId, 10),
     ]);
 
     // Resolve customer details for the top spenders in a single query
@@ -1046,11 +1139,13 @@ export class AnalyticsService {
         const c = o.customerId ? byId.get(o.customerId) : undefined;
         return {
           ...o,
-          customer: c ? { firstName: c.firstName, lastName: c.lastName, email: c.email } : null,
+          customer: c
+            ? { firstName: c.firstName, lastName: c.lastName, email: c.email }
+            : shippingContact(o.shippingAddress),
         };
       });
     }
-    return prisma.order.findMany({
+    const pgOrders = await prisma.order.findMany({
       where: { storeId, deletedAt: null },
       orderBy: { createdAt: 'desc' },
       take: limit,
@@ -1072,10 +1167,14 @@ export class AnalyticsService {
         },
       },
     });
+    return pgOrders.map(o => ({
+      ...o,
+      customer: o.customer ?? shippingContact(o.shippingAddress),
+    }));
   }
 
   /**
-   * Get low stock products
+   * The 20 products with the least stock at or under the threshold; `totalMatches` on each row is how many there are in all.
    */
   static async getLowStockProducts(storeId: string, threshold = 10) {
     // Variant-aware. This filtered and sorted on `products.inventory`, which
@@ -1086,26 +1185,35 @@ export class AnalyticsService {
     //
     // Raw SQL because the filter and the sort both need the computed on-hand.
     const money = await storeMoney(storeId);
-    if (money)
-      return (await money.analyticsLowStock({ threshold })).map(r => ({
+    if (money) {
+      type LowStockRow = Awaited<ReturnType<typeof money.analyticsLowStock>>[number];
+      const low: Array<LowStockRow & { nameAr?: string | null }> = await money.analyticsLowStock({
+        threshold,
+      });
+      return low.map(r => ({
         id: r.id,
         name: r.name,
+        nameAr: r.nameAr ?? null,
         slug: r.slug,
         sku: r.sku,
         inventory: r.inventory,
         images: r.imageUrl ? [{ url: r.imageUrl }] : [],
+        totalMatches: r.totalMatches,
       }));
+    }
     const rows = await prisma.$queryRaw<
       Array<{
         id: string;
         name: string;
+        name_ar: string | null;
         slug: string;
         sku: string | null;
         inventory: bigint | number;
         image_url: string | null;
+        total_matches: bigint | number;
       }>
     >`
-      SELECT p.id, p.name, p.slug, p.sku, ${ON_HAND_SQL} AS inventory,
+      SELECT p.id, p.name, p.name_ar, p.slug, p.sku, ${ON_HAND_SQL} AS inventory, COUNT(*) OVER () AS total_matches,
              (SELECT pi.url FROM public.product_images pi
                WHERE pi.product_id = p.id ORDER BY pi.position ASC LIMIT 1) AS image_url
       FROM public.products p
@@ -1121,11 +1229,25 @@ export class AnalyticsService {
     return rows.map(r => ({
       id: r.id,
       name: r.name,
+      nameAr: r.name_ar,
       slug: r.slug,
       sku: r.sku,
       inventory: Number(r.inventory),
       images: r.image_url ? [{ url: r.image_url }] : [],
+      totalMatches: Number(r.total_matches),
     }));
+  }
+
+  /** The dashboard's "waiting for payment" figure (lib/waiting-for-payment.ts). Not a revenue figure. */
+  static async getWaitingForPayment(
+    storeId: string,
+    dateRange?: DateRange
+  ): Promise<{ orders: number; amount: number }> {
+    const now = new Date();
+    return waitingForPayment(await storeDb(storeId), storeId, {
+      from: dateRange?.startDate || currentMonthStart(now),
+      to: dateRange?.endDate || now,
+    });
   }
 
   /**
@@ -1180,16 +1302,29 @@ export class AnalyticsService {
    * Refund-aware and deferred-COGS-aware (journal lines are the source of truth).
    */
   static async glRevenueWindow(storeId: string, from: Date, to: Date) {
-    const pnl = await profitAndLoss(storeId, from, to);
-    const cogs = pnl.expenses
-      .filter(e => e.code.startsWith('50'))
-      .reduce((s, e) => s + e.balance, 0);
+    const [pnl, coverage] = await Promise.all([
+      profitAndLoss(storeId, from, to),
+      this.soldLineCostCoverage(storeId, from, to),
+    ]);
+    const cogs = cogsFromPnl(pnl);
     return {
       revenue: pnl.totalRevenue,
       cogs,
       grossProfit: pnl.totalRevenue - cogs,
       netIncome: pnl.netIncome,
+      // Revenue with no (or only some) cost of goods is not a profit: "revenue − 0" would repeat the revenue as gross
+      // profit AND net income (N1), and a partly costed period overstates it (M1). Callers render unknown / partial.
+      ...ledgerCostsFields(pnl.totalRevenue, cogs, coverage),
     };
+  }
+
+  /**
+   * Sold order lines in the window and how many have no cost snapshot: the shared "is the profit built on missing
+   * costs" signal (same predicate as the analytics profit card, both backends via getPeriodStats).
+   */
+  static async soldLineCostCoverage(storeId: string, from: Date, to: Date) {
+    const s = await this.getPeriodStats(storeId, from, to);
+    return { soldLines: s.costedLines + s.itemsMissingCost, missingLines: s.itemsMissingCost };
   }
 
   /**
@@ -1205,15 +1340,18 @@ export class AnalyticsService {
       ]);
       return {
         stockValue: d.stockValue,
+        stockedProducts: d.stockedProducts,
+        uncostedProducts: d.uncostedProducts,
         openBackorderCount: d.backorderCount,
         backorderedDemandValue: d.backorderValue,
         reorderRulesCount: rulesCount,
       };
     }
-    const [stockValue, backorderRow, rulesCount] = await Promise.all([
+    const [stockValue, coverage, backorderRow, rulesCount] = await Promise.all([
       // Variant-aware quantity AND cost, active variants only — the finance
       // dashboard's own query (storeStockValueFils), so the two cannot drift.
       storeStockValueFils(storeId),
+      storeStockCostCoverage(storeId),
       prisma.$queryRaw<{ count: bigint; value: bigint }[]>`
         SELECT
           COUNT(*) AS count,
@@ -1229,6 +1367,7 @@ export class AnalyticsService {
     ]);
     return {
       stockValue,
+      ...coverage,
       openBackorderCount: Number(backorderRow[0]?.count ?? 0),
       backorderedDemandValue: Number(backorderRow[0]?.value ?? 0),
       reorderRulesCount: rulesCount,

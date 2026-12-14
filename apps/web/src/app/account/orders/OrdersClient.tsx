@@ -7,22 +7,27 @@ import Image from 'next/image';
 import { api, type Order } from '@/lib/api';
 import { useStore, useStoreUrl } from '../../../contexts/StoreContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
+import { AccountLoadError, loadFailure, type LoadFailure } from '../AccountLoadError';
+import { useAuth } from '../../../contexts/AuthContext';
 import { formatDate as formatStoreDate } from '@/lib/format-date';
 import { groupOrderLinesForDisplay, storeNumerals } from '@ebda/shared';
 import { orderStatusLabel } from '@/lib/order-labels';
 
 export default function OrdersClient() {
   const storeUrl = useStoreUrl();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
   const { store } = useStore();
   const { t, language } = useLanguage();
   const formatPrice = useLocalePrice();
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoadFailure | null>(null);
 
   useEffect(() => {
+    // STORE-QA-43: no authed call for a guest (the account layout sends them to sign-in).
+    if (authLoading || !isAuthenticated) return;
     fetchOrders();
-  }, []);
+  }, [authLoading, isAuthenticated]);
 
   async function fetchOrders() {
     setError(null);
@@ -32,16 +37,11 @@ export default function OrdersClient() {
       if (result.success && result.data) {
         setOrders(result.data.orders);
       } else if (result.error) {
-        setError(result.error.message || t('Failed to load orders', 'فشل تحميل الطلبات'));
+        setError(loadFailure(result.error.code));
       }
     } catch (err) {
       console.error('Failed to fetch orders:', err);
-      setError(
-        t(
-          'Unable to load orders. Please check your connection.',
-          'معرفناش نحمّل الطلبات. اتأكد من اتصالك بالإنترنت.'
-        )
-      );
+      setError('offline');
     } finally {
       setIsLoading(false);
     }
@@ -98,33 +98,7 @@ export default function OrdersClient() {
         </p>
       </div>
 
-      {/* Error Display */}
-      {error && (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4">
-          <div className="flex items-center gap-3">
-            <svg
-              className="h-5 w-5 text-destructive-ink flex-shrink-0"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-              />
-            </svg>
-            <p className="text-destructive-ink flex-1">{error}</p>
-            <button
-              onClick={() => fetchOrders()}
-              className="px-3 py-1 text-sm bg-destructive/20 text-destructive-ink rounded hover:bg-destructive/30 transition-colors"
-            >
-              {t('Retry', 'إعادة المحاولة')}
-            </button>
-          </div>
-        </div>
-      )}
+      {error && <AccountLoadError failure={error} onRetry={() => fetchOrders()} />}
 
       {!error && orders.length > 0 ? (
         <div className="space-y-4">

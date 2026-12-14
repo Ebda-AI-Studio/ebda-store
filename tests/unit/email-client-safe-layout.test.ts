@@ -70,12 +70,17 @@ import { lowStockAlertTemplate } from '@api/services/email-templates/low-stock-a
 import { GOLD_RATE_NOTICES } from '@api/services/email-templates/gold-rate-notices';
 import { planLimitReachedTemplate } from '@api/services/email-templates/plan-limit-reached';
 import { lifecycleContent } from '@api/services/email-templates/lifecycle';
+import { ownerNewOrderTemplate } from '@api/services/email-templates/owner-new-order';
 import { contactEnquiryReceipt } from '@api/services/email-templates/contact-enquiry';
 import { webhookDisabledTemplate } from '@api/services/email-templates/webhook-disabled';
 import { subscriptionBillingTemplate } from '@api/services/email-templates/subscription-billing';
 import { staffInviteTemplate } from '@api/services/email-templates/staff-invite';
 import { factorEnrolCodeTemplate } from '@api/services/email-templates/factor-enrol-code';
+import { loginCodeTemplate } from '@api/services/email-templates/login-code';
+import { credentialChangeNoticeTemplate } from '@api/services/email-templates/credential-change-notice';
 import { factorAddedNoticeTemplate } from '@api/services/email-templates/factor-added-notice';
+import { recoveryCodesChangedNoticeTemplate } from '@api/services/email-templates/recovery-codes-changed-notice';
+import { chatMemberAddedTemplate } from '@api/services/email-templates/chat-member-added';
 import { legalNoticeTemplate } from '@api/services/email-templates/legal-notice';
 import { passkeyNoticeTemplate } from '@api/services/email-templates/passkey-notice';
 import { wholesaleNotice } from '@api/services/email-templates/wholesale';
@@ -194,6 +199,14 @@ const LIFECYCLE_SAMPLE = {
   daysLeft: 4,
 };
 
+const OWNER_NEW_ORDER_SAMPLE = {
+  orderNumber: 'EB-1001',
+  total: 125050,
+  currency: 'EGP',
+  storeName: 'Demo Store',
+  orderUrl: 'https://s.test/stores/s/orders/o1',
+};
+
 type Tpl = Record<Locale, (...a: never[]) => string>;
 const TEMPLATES: Record<string, Tpl> = {
   welcome: welcomeTemplate,
@@ -247,7 +260,11 @@ const TEMPLATES: Record<string, Tpl> = {
   subscriptionBilling: subscriptionBillingTemplate,
   staffInvite: staffInviteTemplate,
   factorEnrolCode: factorEnrolCodeTemplate,
+  loginCode: loginCodeTemplate,
   factorAddedNotice: factorAddedNoticeTemplate,
+  credentialChangeNotice: credentialChangeNoticeTemplate,
+  recoveryCodesChangedNotice: recoveryCodesChangedNoticeTemplate,
+  chatMemberAdded: chatMemberAddedTemplate,
   passkeyNotice: passkeyNoticeTemplate,
   // Recovery email takes a data object, not the (data, storeName, url) triple.
   cartRecovery: {
@@ -258,6 +275,10 @@ const TEMPLATES: Record<string, Tpl> = {
   lifecycle: {
     en: () => lifecycleContent(LIFECYCLE_SAMPLE, 'en'),
     ar: () => lifecycleContent(LIFECYCLE_SAMPLE, 'ar'),
+  },
+  ownerNewOrder: {
+    en: () => ownerNewOrderTemplate.content(OWNER_NEW_ORDER_SAMPLE, 'en'),
+    ar: () => ownerNewOrderTemplate.content(OWNER_NEW_ORDER_SAMPLE, 'ar'),
   },
   // One bilingual body for every recipient (Ruling LEGAL-6), so both locale keys render the same.
   // One entry covers wholesale.ts (received / approved / rejected share a single layout).
@@ -437,7 +458,7 @@ describe('invoice email', () => {
       resolve(__dirname, '../../apps/api/src/lib/inngest/functions/invoice-email.ts'),
       'utf8'
     );
-    expect(src).toContain('InvoiceService.generateInvoiceEmail(storeId, orderId)');
+    expect(src).toContain('InvoiceService.generateInvoiceEmail(storeId, orderId, language)');
     expect(src).not.toMatch(/InvoiceService\.generateInvoice\(/);
   });
 

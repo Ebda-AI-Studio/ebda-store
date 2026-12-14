@@ -14,6 +14,9 @@ const { accountsFetch, push, replace } = vi.hoisted(() => ({
   replace: vi.fn(),
 }));
 
+vi.mock('@/lib/auth', () => ({
+  useAuth: () => ({ isAuthenticated: false, user: null, logout: () => undefined }),
+}));
 vi.mock('../../lib/accounts', () => ({
   accountsFetch,
   AccountsError: class AccountsError extends Error {
@@ -101,7 +104,9 @@ describe('reset-password page', () => {
     visit(LINK);
     renderPage();
     await fill('weakpass');
-    expect(screen.getByText('auth.reset.passwordWeak')).toBeTruthy();
+    expect(
+      document.querySelector('#reset-password-rules [data-rule="case"]')?.getAttribute('data-state')
+    ).toBe('failed');
     await fill(STRONG, `${STRONG}x`);
     expect(screen.getByText('auth.reset.mismatch')).toBeTruthy();
     expect(accountsFetch).not.toHaveBeenCalled();
@@ -118,6 +123,16 @@ describe('reset-password page', () => {
       expect(push).toHaveBeenCalledWith('/forgot-password');
     }
   );
+
+  it('a password the server rejects (VALIDATION_ERROR) shows a sentence besides aria-invalid', async () => {
+    visit(LINK);
+    const { AccountsError } = await import('../../lib/accounts');
+    accountsFetch.mockRejectedValue(new AccountsError(400, 'VALIDATION_ERROR', 'x'));
+    renderPage();
+    await fill(STRONG);
+    expect(await screen.findByText('auth.reset.passwordRejected')).toBeTruthy();
+    expect(screen.getByLabelText('auth.reset.password').getAttribute('aria-invalid')).toBe('true');
+  });
 
   it('a used / expired code (INVALID_CODE) shows the invalid-link screen', async () => {
     visit(LINK);
