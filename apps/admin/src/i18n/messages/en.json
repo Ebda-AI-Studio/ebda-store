@@ -6058,9 +6058,6 @@
         "auditLogsLink": "View audit logs"
       },
       "modals": {
-        "changePlanTitle": "Change Plan",
-        "changePlanBody": "Changing plan to <b>{plan}</b>. Feature overrides will be preserved. Continue?",
-        "suspendBody": "Suspend {name}? Customers will not be able to access or purchase from the store.",
         "resetBody": "This will clear ALL feature overrides for this store. The store will fall back to its <b>{plan}</b> plan baseline. This cannot be undone.",
         "resetAllButton": "Reset All Overrides"
       },
