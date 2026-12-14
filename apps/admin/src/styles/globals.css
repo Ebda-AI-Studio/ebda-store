@@ -195,10 +195,10 @@
   html:has(#ebda-consent) [data-testid='auth-form-body'] {
     padding-block: 16px;
   }
-  /* The register's exact sign-up sentences are longer than the old ones and wrapped to two lines in 400px: a wider column keeps them on
-     one line so the submit still clears the bar at 1440 x 900. */
-  html:has(#ebda-consent) [data-testid='auth-form-column'] > div {
-    max-width: 480px;
+  /* Whatever the copy length: a control focused or scrolled to inside the form column lands above the bar (the column ends where the bar
+     starts), with a little air under it. */
+  html:has(#ebda-consent) [data-testid='auth-form-column'] {
+    scroll-padding-bottom: 24px;
   }
 }
 
