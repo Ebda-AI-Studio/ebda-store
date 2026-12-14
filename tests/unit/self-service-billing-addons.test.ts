@@ -533,7 +533,7 @@ describe('A9 AI top-up raises the STORE cap only; platform caps still apply', ()
     h.events = [
       ev({ planCode: 'addon:ai:topup_300', forPeriodEnd: new Date(Date.now() + 10 * DAY) }),
     ];
-    await expect(assertAiQuota({ storeId: 's1' })).resolves.toBeUndefined();
+    await expect(assertAiQuota({ storeId: 's1' })).resolves.toHaveProperty('release'); // passes, and hands back its slot to release (AI-SLICE-ATOMIC-1)
   });
   it('an expired pack raises nothing', async () => {
     const { assertAiQuota } = await import('@api/lib/ai-quota');
@@ -588,7 +588,7 @@ describe('A9 AI top-up raises the STORE cap only; platform caps still apply', ()
     // store B: no pack, nothing used today, the shared pool is only half spent
     h.events = [];
     h.aiStoreToday.mockResolvedValue(0);
-    await expect(assertAiQuota({ storeId: 's2' })).resolves.toBeUndefined();
+    await expect(assertAiQuota({ storeId: 's2' })).resolves.toHaveProperty('release'); // passes, and hands back its slot to release (AI-SLICE-ATOMIC-1)
     delete process.env.AI_DAILY_REQUEST_CAP;
   });
   it('P6: pack-funded calls pause at 70% of the pool, base-slice calls of other stores keep working', async () => {
@@ -603,10 +603,10 @@ describe('A9 AI top-up raises the STORE cap only; platform caps still apply', ()
       code: 'AI_QUOTA_DAILY_EXCEEDED',
     });
     h.aiStoreToday.mockResolvedValue(100); // still inside the base slice: unaffected by the reserve
-    await expect(assertAiQuota({ storeId: 's1' })).resolves.toBeUndefined();
+    await expect(assertAiQuota({ storeId: 's1' })).resolves.toHaveProperty('release'); // passes, and hands back its slot to release (AI-SLICE-ATOMIC-1)
     h.events = [];
     h.aiStoreToday.mockResolvedValue(10); // another store, no pack
-    await expect(assertAiQuota({ storeId: 's3' })).resolves.toBeUndefined();
+    await expect(assertAiQuota({ storeId: 's3' })).resolves.toHaveProperty('release'); // passes, and hands back its slot to release (AI-SLICE-ATOMIC-1)
     delete process.env.AI_DAILY_REQUEST_CAP;
   });
   it('P6 at the prod cap (1800/day, 54000/month): +300 is sold, +1000 is refused (listing is covered in addons-list-history)', async () => {
