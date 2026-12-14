@@ -15,6 +15,7 @@ import { addOrderEvent, addPaymentEvent } from './payments';
 import { reconcileToAggregate } from './stock-ops';
 import { issueCodReceiptTolerant } from './fiscal';
 import { refundableBalance } from './refundable';
+import { courierCashGivenBack, type CodCashPaymentRow } from './cod-cash-given-back';
 
 /**
  * The accounting and scan stock flows on the StoreDO (INFRA-CF-1 R7, Ruling CF-R7-1). They were `postgresOnly` in the flip
@@ -1399,28 +1400,24 @@ function settleCodFromStatement(
     // wallet give-back): given back = refunded > 0 and nothing left to refund. It is flagged 'order_refunded' (information only).
     // Nothing given back, or only part of it, stays 'order_closed' (the merchant decides). Safer rule: when in doubt, ask.
     const bal = refundableBalance(db, storeId, o.id as string);
-    // The courier's cash must be inside what was captured, or it is extra money nobody gave back. An uncaptured order's balance
-    // holds only a wallet share. A captured one counts the cash only when the COD payment is what captured it: a COMPLETED COD
-    // row, and no non-COD payment that was captured or refunded (a prepaid order the courier ALSO collected from is paid twice;
-    // pending / cancelled / failed COD rows count for nothing). Any gross above that COD payment's amount is extra money too.
-    // The uncovered part is added back, so a small refund cannot silence the ask.
-    const captured = ['paid', 'disputed', 'refunded'].includes(String(o.payment_status));
-    const pays = db.all(
-      'SELECT provider, status, amount, refunded_amount FROM payments WHERE order_id = ?',
-      [o.id]
+    // What the courier collected for this order in total (this line included; suspected duplicates and undone lines excluded).
+    const collectedTotal = Number(
+      db.all(
+        `SELECT COALESCE(SUM(r.gross_amount), 0) AS s FROM cod_remittances r JOIN shipments sh ON sh.id = r.shipment_id AND sh.store_id = r.store_id
+          WHERE r.store_id = ? AND sh.order_id = ? AND r.source NOT LIKE '%' || ? AND r.source NOT LIKE '%' || ?`,
+        [storeId, o.id, SUSPECTED_DUPLICATE, UNDONE]
+      )[0]?.s ?? 0
     );
-    const otherCaptured = pays.some(
-      p =>
-        p.provider !== 'cod' &&
-        (['completed', 'refunded', 'partially_refunded'].includes(String(p.status)) ||
-          Number(p.refunded_amount) > 0)
-    );
-    const codPaid = pays
-      .filter(p => p.provider === 'cod' && p.status === 'completed')
-      .reduce((sum, p) => sum + Number(p.amount), 0);
-    const uncovered =
-      captured && !otherCaptured && codPaid > 0 ? Math.max(0, line.gross - codPaid) : line.gross;
-    const paidBack = bal.refunded > 0 && bal.refundable + uncovered <= 0;
+    const paidBack = courierCashGivenBack({
+      paymentStatus: String(o.payment_status),
+      payments: db.all(
+        'SELECT provider, status, amount, refunded_amount FROM payments WHERE order_id = ?',
+        [o.id]
+      ) as unknown as CodCashPaymentRow[],
+      refunded: bal.refunded,
+      refundable: bal.refundable,
+      collectedTotal: Math.max(collectedTotal, line.gross),
+    });
     addOrderEvent(
       db,
       storeId,

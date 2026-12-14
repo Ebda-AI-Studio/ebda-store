@@ -701,6 +701,33 @@ describe('COD statement marks the order paid (S3-O7)', () => {
     );
   });
 
+  it('a COD order whose COD payment was itself refunded is order_refunded; two lines whose sum exceeds the COD amount ask', () => {
+    const r = rigCod();
+    r.raw.exec(`
+      INSERT INTO orders (id, store_id, order_number, status, payment_status, subtotal, total, shipping_address, billing_address) VALUES
+        ('o14','s1','14','refunded','paid',2000,2000,'{}','{}'), ('o15','s1','15','refunded','paid',2000,2000,'{}','{}');
+      INSERT INTO payments (id, order_id, provider, status, amount, refunded_amount) VALUES
+        ('p14','o14','cod','refunded',2000,2000), ('p15','o15','cod','completed',2000,0);
+      INSERT INTO returns (id, store_id, order_id, customer_id, return_number, type, status, reason, refund_amount, refund_method) VALUES
+        ('r15','s1','o15','u1','R-15','return','completed','x',2000,'cash');
+      INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES
+        ('sh14','s1','o14','bosta','T14','delivered',2000,'{}','{}'), ('sh15','s1','o15','bosta','T15','delivered',2000,'{}','{}');
+    `);
+    const out = r.op('importCodRemittances', {
+      carrier: 'bosta',
+      rows: [row('T14', 'L14', 2000), row('T15', 'L15a', 1200, 10), row('T15', 'L15b', 1200, 20)],
+    });
+    expect(out.flagged).toEqual(
+      expect.arrayContaining([
+        { orderId: 'o14', reason: 'order_refunded' },
+        { orderId: 'o15', reason: 'order_closed' },
+      ])
+    );
+    expect(out.flagged.filter((f: any) => f.orderId === 'o14')).toEqual([
+      { orderId: 'o14', reason: 'order_refunded' },
+    ]);
+  });
+
   it('a fee-only line (gross 0) on a cancelled or refunded order is booked but never flagged', () => {
     const r = rigCod();
     r.raw.exec(`UPDATE orders SET status = 'refunded' WHERE id = 'o2'`);
