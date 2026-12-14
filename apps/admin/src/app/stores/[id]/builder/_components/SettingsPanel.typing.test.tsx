@@ -140,3 +140,27 @@ describe('slow typing across the autosave tick', () => {
     }
   });
 });
+
+describe('a synchronous burst of keystrokes (3408)', () => {
+  it('54 change events with no await keep all 54 letters and raise no update-depth error', async () => {
+    apiGet.mockResolvedValue({
+      data: { rev: 1, definition: doc, source: 'draft', draftRev: 1, publishedRev: null },
+      error: null,
+    });
+    apiPut.mockImplementation(async () => ({ data: { rev: 2, warnings: [] }, error: null }));
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<Harness />);
+    const field = (await screen.findByTestId('field-alt')) as HTMLInputElement;
+    // real events, not wrapped in act(): the way a browser delivers a burst of keys
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    for (let i = 0; i < 54; i++) {
+      setValue.call(field, field.value + 'a');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    expect(field.value).toHaveLength(54);
+    expect(errors.mock.calls.map(c => String(c[0])).join('\n')).not.toMatch(/Maximum update depth/);
+    errors.mockRestore();
+  });
+});
