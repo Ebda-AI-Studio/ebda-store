@@ -52,6 +52,7 @@ import { assertValidTransition } from './order-status-machine';
 import { sendEventAfterCommit } from '../lib/inngest/send-after-commit';
 import { CI_PAYMENT_FAILED_EVENT } from '../lib/ci/events';
 import { claimOrderFailed, claimOrderPaid, lockPaymentRow } from './payment-state-claims';
+import { orderContact } from '../lib/order-contact';
 
 /**
  * Which pull-side path asked the provider for this status.
@@ -361,15 +362,8 @@ export async function confirmPaymentFromProviderStatus(
           },
         });
         if (!detail) return;
-        const shippingAddress = detail.shippingAddress as Record<string, unknown> | null;
-        const guestFirstName =
-          typeof shippingAddress?.firstName === 'string' ? shippingAddress.firstName : '';
-        const guestLastName =
-          typeof shippingAddress?.lastName === 'string' ? shippingAddress.lastName : '';
-        const customerName =
-          `${detail.customer?.firstName || guestFirstName} ${detail.customer?.lastName || guestLastName}`.trim() ||
-          detail.customer?.email ||
-          'Customer';
+        // the order's own contact (typed at checkout), not the signed-in profile
+        const customerName = orderContact(detail).name;
         const store = await prisma.store
           .findUnique({ where: { id: order.storeId }, select: { name: true } })
           .catch(() => null);

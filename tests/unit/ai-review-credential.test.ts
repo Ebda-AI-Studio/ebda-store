@@ -6,6 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -38,11 +39,17 @@ beforeAll(() => {
   mkdirSync(path.join(dir, 'bin'));
   mkdirSync(path.join(dir, '.github/ai-review'), { recursive: true });
   writeFileSync(path.join(dir, '.github/ai-review/prompt.md'), 'prompt');
+  // the step reads the schema and runs the REAL verdict check on the fake CLI's output
+  for (const f of ['verdict.schema.json', 'verdict.mjs'])
+    copyFileSync(
+      path.resolve(__dirname, '../../.github/ai-review', f),
+      path.join(dir, '.github/ai-review', f)
+    );
   writeFileSync(path.join(dir, 'pr.diff'), 'diff');
   // fake CLI: records whether each variable is SET (even empty) or unset, never the value
   writeFileSync(
     path.join(dir, 'bin/claude'),
-    '#!/bin/sh\nprintf "oauth=%s api=%s\\n" "${CLAUDE_CODE_OAUTH_TOKEN+set}" "${ANTHROPIC_API_KEY+set}" >> "$SEEN"\necho "{}"\n'
+    '#!/bin/sh\nprintf "oauth=%s api=%s\\n" "${CLAUDE_CODE_OAUTH_TOKEN+set}" "${ANTHROPIC_API_KEY+set}" >> "$SEEN"\necho "{\\"is_error\\":false,\\"structured_output\\":{\\"summary\\":\\"ok\\",\\"findings\\":[]}}"\n'
   );
   // `timeout` is not on every dev machine: a shim keeps the step's own command line unchanged
   writeFileSync(path.join(dir, 'bin/timeout'), '#!/bin/sh\nshift\nexec "$@"\n');
@@ -171,6 +178,9 @@ describe('where the secrets are wired', () => {
     const raw = readFileSync(WF_FILE, 'utf8');
     expect(raw.match(/secrets\.ANTHROPIC_API_KEY/g)?.length).toBe(2);
     expect(raw.match(/secrets\.CLAUDE_CODE_OAUTH_TOKEN/g)?.length).toBe(2);
-    expect(reviewStep.run).toMatch(/--disallowedTools '\*'/);
+    // no tools for the reviewer, and the verdict forced through the schema (a '*' deny also denies the structured-output call)
+    expect(reviewStep.run).toContain('--tools ""');
+    expect(reviewStep.run).toContain('--json-schema "$schema"');
+    expect(reviewStep.run).not.toContain('--disallowedTools');
   });
 });

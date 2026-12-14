@@ -43,7 +43,9 @@ describe('end of the trial', () => {
     expect(UNPAID_PAUSE_DAYS).toBe(INSTAPAY_GRACE_DAYS);
     for (const lang of ['ar', 'en'] as const) {
       const { signup, flow } = messages(lang).onboarding;
-      expect(signup.subtitle).toContain(String(TRIAL_DAYS));
+      // The sign-up line is the register's exact sentence (it says when you choose how to pay and that nothing is charged
+      // today); the trial length is stated at the plan step below.
+      expect(signup.subtitle).toBeTruthy();
       expect(flow.plan.subtitle).toContain(String(TRIAL_DAYS));
       expect(flow.plan.trialNote).toContain('{days}');
     }
