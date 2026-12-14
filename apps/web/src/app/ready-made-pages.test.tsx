@@ -106,6 +106,18 @@ describe('returns and shipping pages', () => {
     expect(src('shipping/ShippingClient.tsx')).not.toMatch(/you'll receive an email|هيوصلك إيميل/);
   });
 
+  it('the returns page speaks Egyptian outside the statutory paragraph (no «لتكون مؤهلاً», «كيفية», «سنقوم»)', () => {
+    const arabicOnly = src('returns/ReturnsClient.tsx').replace(
+      /'وفقاً لقانون حماية المستهلك[^']*'/,
+      ''
+    );
+    expect(arabicOnly).not.toMatch(
+      /لتكون مؤهلاً|كيفية إرجاع|سنقوم|قم بتغليف|سيتم إرجاع المبلغ|أهلية الإرجاع|معلومات الاسترداد/
+    );
+    expect(arabicOnly).toContain('عشان ينفع ترجّع، لازم المنتج يكون:');
+    expect(arabicOnly).toContain('إزاي ترجّع منتج');
+  });
+
   it('the paragraph on the 14-day right is word for word the same', () => {
     expect(src('returns/ReturnsClient.tsx')).toContain(
       "'وفقاً لقانون حماية المستهلك المصري (رقم 181 لسنة 2018) يحق لك إرجاع المنتج أو استبداله خلال 14 يوماً من استلامه دون إبداء سبب. ولا ينطبق ذلك على المنتجات التي لا يمكن إرجاعها بطبيعتها أو بسبب عبوتها، والسلع سريعة التلف، والمنتجات التي غيّرتها، والمنتجات المصنوعة حسب الطلب، والكتب والصحف والبرامج.'"

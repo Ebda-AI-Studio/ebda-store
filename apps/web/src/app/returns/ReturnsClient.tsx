@@ -606,7 +606,7 @@ function StandardReturns() {
       <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6 lg:px-8">
         <div className="text-center">
           <h1 className="text-3xl font-bold text-foreground">
-            {t('Returns & Refunds', 'المرتجعات واسترداد الأموال')}
+            {t('Returns & Refunds', 'المرتجعات واسترداد فلوسك')}
           </h1>
           {hasWindow && (
             <p className="mt-2 text-muted-foreground">
@@ -644,12 +644,12 @@ function StandardReturns() {
           {hasWindow && (
             <section className="rounded-xl border bg-card p-6 shadow-sm">
               <h2 className="text-xl font-semibold text-foreground">
-                {t('Return Eligibility', 'أهلية الإرجاع')}
+                {t('Return Eligibility', 'إمتى ينفع ترجّع')}
               </h2>
               <p className="mt-2 text-muted-foreground">
                 {t(
                   'To be eligible for a return, items must be:',
-                  'لتكون مؤهلاً للإرجاع، يجب أن تكون العناصر:'
+                  'عشان ينفع ترجّع، لازم المنتج يكون:'
                 )}
               </p>
               <ul className="mt-4 space-y-3">
@@ -668,7 +668,7 @@ function StandardReturns() {
                     />
                   </svg>
                   <span className="text-muted-foreground">
-                    {t('Unused and in original condition', 'غير مستخدمة وبحالتها الأصلية')}
+                    {t('Unused and in original condition', 'ما اتستخدمش وبحالته الأصلية')}
                   </span>
                 </li>
                 <li className="flex items-start gap-3">
@@ -688,7 +688,7 @@ function StandardReturns() {
                   <span className="text-muted-foreground">
                     {t(
                       'In original packaging with all tags attached',
-                      'في العبوة الأصلية مع جميع البطاقات'
+                      'في علبته الأصلية ومعاه كل الكروت والتاجات'
                     )}
                   </span>
                 </li>
@@ -709,7 +709,7 @@ function StandardReturns() {
                   <span className="text-muted-foreground">
                     {t(
                       'Accompanied by the original receipt or proof of purchase',
-                      'مرفقة بالإيصال الأصلي أو إثبات الشراء'
+                      'معاه الإيصال الأصلي أو أي إثبات للشراء'
                     )}
                   </span>
                 </li>
@@ -720,7 +720,7 @@ function StandardReturns() {
           {hasWindow && (
             <section className="rounded-xl border bg-card p-6 shadow-sm">
               <h2 className="text-xl font-semibold text-foreground">
-                {t('How to Return an Item', 'كيفية إرجاع منتج')}
+                {t('How to Return an Item', 'إزاي ترجّع منتج')}
               </h2>
               <div className="mt-4 space-y-4">
                 {[
@@ -739,26 +739,26 @@ function StandardReturns() {
                   },
                   {
                     step: '2',
-                    title: t('Agree on the Handover', 'الاتفاق على طريقة الاستلام'),
+                    title: t('Agree on the Handover', 'تتفقوا على طريقة الاستلام'),
                     desc: t(
                       'The store reviews your request and agrees with you how to collect the item.',
-                      'يراجع المتجر طلبك ويتفق معك على طريقة استلام المنتج.'
+                      'المتجر هيراجع طلبك ويتفق معاك على طريقة استلام المنتج.'
                     ),
                   },
                   {
                     step: '3',
-                    title: t('Hand Over the Item', 'تسليم المنتج'),
+                    title: t('Hand Over the Item', 'سلّم المنتج'),
                     desc: t(
                       'Pack the item securely and hand it over the way you agreed.',
-                      'قم بتغليف المنتج بشكل آمن وتسليمه بالطريقة المتفق عليها.'
+                      'غلّف المنتج كويس وسلّمه بالطريقة اللي اتفقتوا عليها.'
                     ),
                   },
                   {
                     step: '4',
-                    title: t('Receive Refund', 'استلام المبلغ المسترد'),
+                    title: t('Receive Refund', 'استلم فلوسك'),
                     desc: t(
                       "Once we receive and inspect the item, we'll process your refund.",
-                      'بمجرد استلام المنتج وفحصه، سنقوم بمعالجة استرداد المبلغ.'
+                      'أول ما المتجر يستلم المنتج ويفحصه، هيبدأ يرجّعلك فلوسك.'
                     ),
                   },
                 ].map(({ step, title, desc }) => (
@@ -779,19 +779,19 @@ function StandardReturns() {
           {hasWindow && (
             <section className="rounded-xl border bg-card p-6 shadow-sm">
               <h2 className="text-xl font-semibold text-foreground">
-                {t('Refund Information', 'معلومات الاسترداد')}
+                {t('Refund Information', 'عن استرداد فلوسك')}
               </h2>
               <ul className="mt-4 space-y-2 text-muted-foreground">
                 <li>
                   {t(
                     'Refunds will be credited to your original payment method',
-                    'سيتم إرجاع المبلغ إلى طريقة الدفع الأصلية'
+                    'فلوسك هترجع على نفس طريقة الدفع اللي دفعت بيها'
                   )}
                 </li>
                 <li>
                   {t(
                     'Refund timing depends on your payment method and bank',
-                    'يختلف موعد ظهور المبلغ المسترد حسب وسيلة الدفع والبنك'
+                    'معاد ظهور الفلوس بيختلف حسب طريقة الدفع والبنك'
                   )}
                 </li>
                 {declared && (

@@ -91,7 +91,7 @@ async function show(l: 'ar' | 'en', days: number | null | undefined, own: boolea
 
 const HASSLE = /hassle-free|سياسة إرجاع سهلة/;
 const BLOCKS =
-  /Return Eligibility|How to Return an Item|Refund Information|أهلية الإرجاع|كيفية إرجاع منتج|معلومات الاسترداد/;
+  /Return Eligibility|How to Return an Item|Refund Information|إمتى ينفع ترجّع|إزاي ترجّع منتج|عن استرداد فلوسك/;
 const FORM = /Request a Return|طلب إرجاع/;
 
 describe('window of 0: returns are not accepted', () => {
@@ -116,9 +116,9 @@ describe('window of 14 days: as before', () => {
     it(`${l}: hassle-free line, eligibility, steps, refunds and the form`, async () => {
       const text = await show(l, 14, false);
       expect(text).toMatch(HASSLE);
-      expect(text).toMatch(/Return Eligibility|أهلية الإرجاع/);
-      expect(text).toMatch(/How to Return an Item|كيفية إرجاع منتج/);
-      expect(text).toMatch(/Refund Information|معلومات الاسترداد/);
+      expect(text).toMatch(/Return Eligibility|إمتى ينفع ترجّع/);
+      expect(text).toMatch(/How to Return an Item|إزاي ترجّع منتج/);
+      expect(text).toMatch(/Refund Information|عن استرداد فلوسك/);
       expect(text).toMatch(FORM);
       expect(text).toMatch(/14/);
     });
