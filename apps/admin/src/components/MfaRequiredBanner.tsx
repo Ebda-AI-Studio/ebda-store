@@ -83,7 +83,7 @@ export function MfaRequiredBanner() {
     return (
       <div className="px-4 pt-2 lg:px-6" data-testid="mfa-required-banner" data-compact="true">
         <div className="flex flex-wrap items-center gap-x-3 rounded-lg border border-border bg-muted/40 px-3 py-1 text-sm">
-          <span className="min-w-0 flex-1">{t('bodyOwner')}</span>
+          <span className="min-w-0 basis-full py-1 sm:flex-1 sm:basis-0">{t('bodyOwner')}</span>
           <Link
             href={SECURITY_PATH}
             className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-2 hover:underline"
