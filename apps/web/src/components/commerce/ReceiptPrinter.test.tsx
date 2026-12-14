@@ -245,8 +245,10 @@ describe('ReceiptPrinter', () => {
   it('feeds first, then swaps the spinner for the final state on animationend', () => {
     render(<ReceiptPrinter order={order} paymentState="cod" store={store} />);
     expect(screen.getByTestId('receipt-paper').getAttribute('data-feeding')).toBe('true');
-    expect(screen.getByTestId('receipt-status-icon').getAttribute('data-state')).toBe('printing');
-    expect(screen.getByRole('status').textContent).toContain('بنطبع فاتورتك…');
+    // COD-RECEIPT-LABEL-1: an unpaid COD order never reads «Printing your receipt…», even during the feed.
+    expect(screen.getByTestId('receipt-status-icon').getAttribute('data-state')).toBe('cod');
+    expect(screen.getByRole('status').textContent).not.toContain('بنطبع فاتورتك…');
+    expect(screen.getByRole('status').textContent).toContain('طلبك اتسجل');
     // The receipt is real text during the feed: nothing is hidden from screen readers.
     expect(screen.getByText('الإجمالي')).toBeTruthy();
     finishFeed();
@@ -258,12 +260,12 @@ describe('ReceiptPrinter', () => {
   it('settles the status even if animationend never fires', () => {
     vi.useFakeTimers();
     try {
-      render(<ReceiptPrinter order={order} paymentState="cod" store={store} />);
+      render(<ReceiptPrinter order={order} paymentState="paid" store={store} />);
       expect(screen.getByTestId('receipt-status-icon').getAttribute('data-state')).toBe('printing');
       act(() => {
         vi.advanceTimersByTime(2300);
       });
-      expect(screen.getByTestId('receipt-status-icon').getAttribute('data-state')).toBe('cod');
+      expect(screen.getByTestId('receipt-status-icon').getAttribute('data-state')).toBe('paid');
     } finally {
       vi.useRealTimers();
     }
@@ -309,10 +311,15 @@ describe('ReceiptPrinter', () => {
     }
   });
 
-  it('while loading: printer with spinner, empty slot', () => {
-    render(<ReceiptPrinter order={null} loading paymentState="cod" store={store} />);
+  it('while loading: printer with spinner, empty slot; a COD order shows its status at once', () => {
+    const { unmount } = render(
+      <ReceiptPrinter order={null} loading paymentState="paid" store={store} />
+    );
     expect(screen.queryByTestId('receipt-paper')).toBeNull();
     expect(screen.getByTestId('receipt-status-icon').getAttribute('data-state')).toBe('printing');
+    unmount();
+    render(<ReceiptPrinter order={null} loading paymentState="cod" store={store} />);
+    expect(screen.getByTestId('receipt-status-icon').getAttribute('data-state')).toBe('cod');
   });
 
   it('names the payment method through the shared labels', () => {
@@ -355,7 +362,7 @@ describe('ReceiptPrinter', () => {
   });
 
   it('crossfades the status: the old line fades out over the new one, then leaves', () => {
-    render(<ReceiptPrinter order={order} paymentState="cod" store={store} />);
+    render(<ReceiptPrinter order={order} paymentState="paid" store={store} />);
     expect(screen.queryByTestId('receipt-status-leaving')).toBeNull(); // no fade on first paint
     finishFeed();
     const leaving = screen.getByTestId('receipt-status-leaving');
@@ -364,7 +371,7 @@ describe('ReceiptPrinter', () => {
     expect(leaving.textContent).toContain('بنطبع فاتورتك…');
     const current = screen.getByTestId('receipt-status-current');
     expect(current.className).toContain(styles.statusIn);
-    expect(current.textContent).toContain('طلبك اتسجل، الدفع عند الاستلام');
+    expect(current.textContent).toContain('اتدفع، طلبك اتأكد');
     fireEvent(leaving, new Event('animationend', { bubbles: true }));
     fireEvent(leaving, new Event('webkitAnimationEnd', { bubbles: true }));
     expect(screen.queryByTestId('receipt-status-leaving')).toBeNull();
@@ -440,7 +447,7 @@ describe('ReceiptPrinter', () => {
   });
 
   it('a bubbling animationend from inside the leaving status line does not end the crossfade', () => {
-    render(<ReceiptPrinter order={order} paymentState="cod" store={store} />);
+    render(<ReceiptPrinter order={order} paymentState="paid" store={store} />);
     finishFeed();
     const leaving = screen.getByTestId('receipt-status-leaving');
     const child = leaving.querySelector('span')!;

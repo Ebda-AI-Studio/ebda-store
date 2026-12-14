@@ -162,14 +162,34 @@ test.describe('cookie bar vs the auth pages', () => {
           `AT-REST ${info.project.name} ${path.split('?')[0]} barTop=${b.y.toFixed(1)} colBottom=${(c.y + c.height).toFixed(1)} submitBottom=${sb ? (sb.y + sb.height).toFixed(1) : 'n/a'} overlapPx=${Math.max(0, c.y + c.height - b.y).toFixed(1)}`
         );
       }
-      // the submit is above the bar at rest whenever the viewport minus the bar can hold it
+      // the bar never covers the submit, at any copy length or window height: what the visitor can see of the submit (clipped by the
+      // scrolling form column) does not intersect the bar at rest, and once the submit is focused (the browser scrolls it into view
+      // inside the column) the whole button sits inside the column, i.e. above the bar.
       if (hasSubmit) {
         const bar = await boxOf(page, '#ebda-consent');
+        const col = await boxOf(page, '[data-testid="auth-form-column"]');
+        const vh = page.viewportSize()!.height;
+        const sbRest = await boxOf(page, 'button[type="submit"]');
+        const seen = visiblePart(sbRest, col, vh);
+        expect(
+          seen !== null && overlaps(seen, bar),
+          'the visible part of the submit at rest is not under the bar'
+        ).toBe(false);
+        await page.locator('button[type="submit"]').first().focus();
         const sb = await boxOf(page, 'button[type="submit"]');
-        if (path === '/login' || path === '/forgot-password' || narrow === false)
-          expect(sb.y + sb.height, 'submit visible above the bar at rest').toBeLessThanOrEqual(
-            bar.y
-          );
+        const cb = await boxOf(page, '[data-testid="auth-form-column"]');
+        expect(overlaps(sb, bar), 'the focused submit does not intersect the bar').toBe(false);
+        expect(
+          sb.y + sb.height,
+          'the focused submit ends inside the form column'
+        ).toBeLessThanOrEqual(cb.y + cb.height + 0.5);
+        await page.evaluate(() => {
+          window.scrollTo(0, 0);
+          for (const el of document.querySelectorAll<HTMLElement>(
+            '[data-testid="auth-form-column"]'
+          ))
+            el.scrollTop = 0;
+        });
       }
 
       await scrollToBottom(page);

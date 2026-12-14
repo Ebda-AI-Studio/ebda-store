@@ -195,6 +195,11 @@
   html:has(#ebda-consent) [data-testid='auth-form-body'] {
     padding-block: 16px;
   }
+  /* Whatever the copy length: a control focused or scrolled to inside the form column lands above the bar (the column ends where the bar
+     starts), with a little air under it. */
+  html:has(#ebda-consent) [data-testid='auth-form-column'] {
+    scroll-padding-bottom: 24px;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
