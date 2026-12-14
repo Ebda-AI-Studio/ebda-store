@@ -25,16 +25,18 @@ export function ProviderLogo({
   if (entry.asset) {
     return (
       <span
-        className={`inline-flex ${sm ? 'h-7 w-12' : 'h-10 w-16'} flex-shrink-0 items-center justify-center rounded-lg border border-border bg-white px-1.5 ${className}`}
+        className={`inline-flex ${sm ? 'h-7 w-14' : 'h-10 w-20'} flex-shrink-0 items-center justify-center overflow-hidden rounded-lg border ${entry.onDark ? 'border-border bg-black' : 'border-border bg-white'} p-1 ${className}`}
         data-testid={`provider-logo-${code}`}
       >
+        {/* mylerz.webp (213x64) has a WHITE "my": on the white tile only "lerz" showed (first live Bosta order, 2026-12-14), so
+            such a mark gets a dark tile (`onDark`). The image fills the padded, clipped box and object-contain fits a wide mark in it. */}
         <Image
           src={entry.asset}
           alt={name}
-          width={sm ? 36 : 52}
-          height={sm ? 20 : 28}
+          width={sm ? 48 : 72}
+          height={sm ? 20 : 32}
           unoptimized
-          className={`${sm ? 'max-h-5' : 'max-h-7'} w-auto max-w-full object-contain`}
+          className="h-full w-full object-contain"
         />
       </span>
     );

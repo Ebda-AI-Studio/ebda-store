@@ -7192,6 +7192,7 @@
     "orderTimeline": {
       "sectionTitle": "Order Timeline",
       "empty": "No timeline events yet",
+      "loadFailed": "Could not load the order timeline. Refresh and try again",
       "by": "by {actorName}"
     },
     "smartPalette": {
@@ -13071,6 +13072,8 @@
   },
   "providerUnverified": {
     "chip": "New connection",
+    "provenChip": "Proven by a real order",
+    "provenNote": "Your store has already completed a real order with this provider, which confirms the connection works end to end.",
     "note": "We do not have a recorded full test of this provider yet. Save your credentials: we check them straight away, and your first real order confirms the full flow. If anything goes wrong, the Ebda Store team is alerted and follows it up with you.",
     "pendingChip": "Pending verification",
     "pendingNote": "You can connect this provider, but it is NOT offered to your customers at checkout yet: Ebda Store cannot confirm its payments until the provider confirms how it notifies us. We switch it on for your store the moment that is confirmed."

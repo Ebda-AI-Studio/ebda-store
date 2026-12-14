@@ -52,6 +52,7 @@ const CUSTOMER_HIDDEN_AUDIT_ACTIONS = new Set<string>([
 ]);
 import { InvoiceService } from '../services/invoice.service';
 import { hasPermission, requirePermission, type Role } from '../middleware/rbac';
+import { ORDER_WORKFLOW_ROLES } from '../middleware/order-workflow-roles';
 import { hasCapturedPayment } from '../services/order-refund-gating';
 import { adminReadLimiter, auditLog, writeLimiter, exportLimiter } from '../middleware/security';
 import { getAuthUser } from '../utils/store-helpers';
@@ -69,6 +70,7 @@ import {
   receiptPendingList,
 } from '../lib/order-receipt-state';
 import { listAuditWithActors } from '../lib/audit-actors';
+import { STATUS_AUDIT_ACTION, statusTimelineRows } from '../lib/order-timeline';
 import { InstapayService } from '../services/payment-providers/instapay.service';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
 import multer from 'multer';
@@ -759,7 +761,7 @@ router.put(
   authenticate,
   // A store's order workflow (confirm/ship/cancel/refund) is the merchant's to run:
   // Ebda's super-admin approves subscriptions, never a store's own orders (ruling ORDER-MONEY-SUPERADMIN).
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   writeLimiter,
@@ -2568,6 +2570,18 @@ interface TimelineRow {
   location?: string;
 }
 
+/** The order's status changes; the timeline sorts the merged rows itself. */
+async function readStatusEvents(storeId: string, orderId: string) {
+  return (await (
+    await storeDb(storeId)
+  ).orderEvent.findMany({
+    where: { storeId, orderId },
+    orderBy: { createdAt: 'asc' },
+    take: 200,
+    select: { fromStatus: true, toStatus: true, createdAt: true },
+  })) as Array<{ fromStatus: string | null; toStatus: string; createdAt: Date }>;
+}
+
 interface ShipmentHistoryEntry {
   status: string;
   timestamp: string;
@@ -2615,10 +2629,6 @@ router.get(
           shippedAt: true,
           deliveredAt: true,
           createdAt: true,
-          // Order has a single optional Shipment relation (not an array).
-          shipment: {
-            select: { statusHistory: true },
-          },
         },
       });
 
@@ -2644,8 +2654,19 @@ router.get(
         200
       );
 
+      // 1b. Every status change (confirm / ship / cancel ...), whoever made it: see lib/order-timeline.ts.
+      // Best-effort like the shipment history below: a failed read never empties the whole timeline.
+      let statusEvents: Awaited<ReturnType<typeof readStatusEvents>> = [];
+      try {
+        statusEvents = await readStatusEvents(storeId, orderId);
+      } catch (err) {
+        logger.warn({ err, orderId, storeId }, '[ORDER-TIMELINE] status events unreadable');
+      }
+
       const auditKinds = new Set<string>();
       for (const a of audits) {
+        // The status route's audit row is shown through its OrderEvent (same change, with from/to).
+        if (a.action === STATUS_AUDIT_ACTION && statusEvents.length > 0) continue;
         // A coupon-rule override (#1370) is the merchant's internal record —
         // who waived which rule and why — never shown to the customer.
         // BE:S-26: the merchant's internal override records (coupon waiver, MOQ waiver, custom shipping fee) are never shown to the customer.
@@ -2656,8 +2677,8 @@ router.get(
           at: a.createdAt.toISOString(),
           source: 'audit',
           kind: a.action,
-          fromStatus: d?.fromStatus ?? d?.from,
-          toStatus: d?.toStatus ?? d?.to,
+          fromStatus: d?.fromStatus ?? d?.from ?? d?.previousStatus,
+          toStatus: d?.toStatus ?? d?.to ?? d?.newStatus,
           details: d?.notes ?? d?.description,
           actorName:
             isStoreViewer && a.user
@@ -2666,8 +2687,26 @@ router.get(
         });
       }
 
-      // 2. Shipment status history entries
-      const shipment = order.shipment;
+      rows.push(
+        ...statusTimelineRows(
+          statusEvents,
+          audits.map(a => ({
+            action: a.action,
+            createdAt: a.createdAt,
+            details: a.details,
+            actorName: a.user
+              ? `${a.user.firstName ?? ''} ${a.user.lastName ?? ''}`.trim()
+              : undefined,
+          })),
+          isStoreViewer
+        )
+      );
+      const eventStatuses = new Set(statusEvents.map(e => e.toStatus));
+
+      // 2. Shipment status history entries (the Order has a single optional Shipment, not an array)
+      const shipment = await db.shipment
+        .findFirst({ where: { orderId, storeId }, select: { statusHistory: true } })
+        .catch(() => null);
       if (shipment) {
         const history = (shipment.statusHistory as unknown as ShipmentHistoryEntry[]) ?? [];
         for (const entry of history) {
@@ -2683,10 +2722,14 @@ router.get(
 
       // 3. Synthetic order-level events for shippedAt/deliveredAt when no
       //    matching audit log entry exists (avoids duplication)
-      if (order.shippedAt && !auditKinds.has('order.shipped')) {
+      if (order.shippedAt && !auditKinds.has('order.shipped') && !eventStatuses.has('shipped')) {
         rows.push({ at: order.shippedAt.toISOString(), source: 'order', kind: 'order.shipped' });
       }
-      if (order.deliveredAt && !auditKinds.has('order.delivered')) {
+      if (
+        order.deliveredAt &&
+        !auditKinds.has('order.delivered') &&
+        !eventStatuses.has('delivered')
+      ) {
         rows.push({
           at: order.deliveredAt.toISOString(),
           source: 'order',

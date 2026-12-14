@@ -57,7 +57,11 @@ import {
   type CarrierCredentialUpdate,
 } from './carriers/carrier-connection.service';
 import { isProviderUsableForStore } from './payment-providers/provider-gate';
-import { recordProviderOperation, reportConnectionCheck } from './provider-verification.service';
+import {
+  provenLiveProviders,
+  recordProviderOperation,
+  reportConnectionCheck,
+} from './provider-verification.service';
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import { describeConnectionCheck, type CredentialMode } from '@ebda/shared';
 import {
@@ -170,7 +174,12 @@ class ShippingCarrierService {
   /** Config rows for the ADMIN: write-only credentials (hints), no ciphertext, no secret. */
   async getPublicCarrierConfigs(storeId: string) {
     const rows = await this.getConfigRows(storeId);
-    return rows.map(cfg => publicCarrierConfig(cfg));
+    const proven = await provenLiveProviders(storeId);
+    return rows.map(cfg => {
+      const pub = publicCarrierConfig(cfg);
+      pub.liveProven = proven.has(String(cfg.carrier));
+      return pub;
+    });
   }
 
   async getCarrierConfig(storeId: string, carrier: CarrierCode) {
@@ -896,6 +905,15 @@ class ShippingCarrierService {
     );
 
     try {
+      // Booking a parcel is the merchant's decision to fulfil: a never-confirmed order is confirmed
+      // IN THE SAME STEP (first live Bosta order, 2026-12-14: pending went straight to shipped and the
+      // timeline showed no confirmation). Two real transitions, so the audit row, the customer's
+      // confirmed fan-out and the timeline record both.
+      if (order.status === 'pending') {
+        await runInStoreCtx(storeId, () =>
+          setOrderStatusGuarded(prisma, storeId, orderId, 'confirmed')
+        );
+      }
       await runInStoreCtx(storeId, () =>
         setOrderStatusGuarded(prisma, storeId, orderId, 'shipped')
       );

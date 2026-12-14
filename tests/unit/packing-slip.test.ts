@@ -19,7 +19,12 @@ vi.mock('@api/lib/repo-factory', () => ({
   }),
 }));
 
-const { PackingSlipService, PACKING_SLIP_MAX_ORDERS } =
+import QRCode from 'qrcode';
+import { Resvg } from '@resvg/resvg-js';
+import { scanCodeFor } from '@ebda/shared';
+import { decodeCode128 } from '../helpers/zxing';
+
+const { PackingSlipService, PACKING_SLIP_MAX_ORDERS, slipOrderUrl, slipProductUrl, thumbUrlFor } =
   await import('@api/services/packing-slip.service');
 
 const STORE = '3f2a91c4-7b1e-4d0a-9c55-0e8a1f2b3c4d';
@@ -160,18 +165,19 @@ describe('packing slip content', () => {
 });
 
 describe('barcode on the slip', () => {
-  it('uses the merchant shape when it meets the size floor (palm at A4), plain when not (label)', async () => {
+  it('a shape needs the module floor, and the FULL printed number is 211 modules: so a slip prints plain, never a shape', async () => {
     const withShape = (shape: string) => ({
       store: { ...order(O1, 'x').store, settings: { receiptBarcodeShape: shape } },
     });
     findMany.mockResolvedValue([order(O1, 'ORD-T5JK9Q-AB3XY', withShape('palm'))]);
-    expect(await PackingSlipService.generate(STORE, [O1], { size: 'a4' })).toContain('<mask');
+    // SLIP-SCAN-1 (exact number): palm at A4 is under 2px/module now, so it falls back to plain on both sizes
+    expect(await PackingSlipService.generate(STORE, [O1], { size: 'a4' })).not.toContain('<mask');
     expect(await PackingSlipService.generate(STORE, [O1], { size: 'label' })).not.toContain(
       '<mask'
-    ); // 320px: palm < 2px/module
+    );
     findMany.mockResolvedValue([order(O1, 'ORD-T5JK9Q-AB3XY', withShape('off'))]);
     const off = await PackingSlipService.generate(STORE, [O1], { size: 'a4' });
-    expect(off).not.toContain('<svg');
+    expect(off).not.toContain('class="barcode"');
     expect(off).toContain('ORD-T5JK9Q-AB3XY'); // the number is still printed
   });
 });
@@ -235,5 +241,122 @@ describe('skipped ids (M4)', () => {
     expect(
       (await PackingSlipService.generateDetailed(STORE, [O1, O2], { size: 'a4' })).skippedIds
     ).toEqual([]);
+  });
+});
+
+describe('SLIP-SCAN-1: what a phone camera finds on the slip', () => {
+  const NUM = 'ORD-ABC123-XYZ98';
+  const svgOf = (html: string) =>
+    html.match(/<div class="barcode"><bdi dir="ltr">(<svg[\s\S]*?<\/svg>)/)![1]!;
+  const withProduct = (slug: string | undefined, url: string) =>
+    order(O1, NUM, {
+      store: {
+        ...order(O1, 'x').store,
+        slug: 'nile',
+        domain: 'shop.nile.example',
+      },
+      items: [
+        {
+          id: 'l1',
+          productName: 'Linen abaya',
+          sku: 'ABA',
+          quantity: 1,
+          bundleGroupId: null,
+          product: { nameAr: 'عباية', slug, images: [{ url }] },
+        },
+      ],
+    });
+
+  it('the slip barcode DECODES to exactly the printed order number at both slip sizes (not the packed 18 digits)', async () => {
+    findMany.mockResolvedValue([order(O1, NUM)]);
+    for (const [size, px] of [
+      ['a4', 460],
+      ['label', 340],
+    ] as const) {
+      const slip = await PackingSlipService.generate(STORE, [O1], { size });
+      // rasterised at the width it prints at (1x, the worst case), then read with a real Code 128 reader
+      const png = new Resvg(svgOf(slip), {
+        fitTo: { mode: 'width', value: px },
+        background: 'white',
+        font: { loadSystemFonts: false },
+      })
+        .render()
+        .asPng();
+      const out = await decodeCode128(png);
+      expect(out, size).toContain(NUM);
+      expect(out, size).not.toContain(scanCodeFor(NUM));
+      // no packed digits are printed as a second code
+      expect(slip).not.toContain('barcode-digits');
+      expect(slip).not.toContain(scanCodeFor(NUM));
+    }
+  });
+
+  it('one QR opens the order in the admin; it prints even when the barcode is off', async () => {
+    findMany.mockResolvedValue([
+      order(O1, NUM, {
+        store: { ...order(O1, 'x').store, settings: { receiptBarcodeShape: 'off' } },
+      }),
+    ]);
+    const html = await PackingSlipService.generate(STORE, [O1], { size: 'a4' });
+    expect(html).toContain('data-qr="order"');
+    expect(html).not.toContain('class="barcode"');
+    const qr = html.match(/data-qr="order"><div>(<svg[\s\S]*?<\/svg>)/)![1]!;
+    expect(qr).toBe(
+      (
+        await QRCode.toString(slipOrderUrl(STORE, O1), {
+          type: 'svg',
+          margin: 0,
+          errorCorrectionLevel: 'M',
+        })
+      ).trim()
+    );
+    expect(slipOrderUrl(STORE, O1)).toMatch(new RegExp(`/stores/${STORE}/orders/${O1}$`));
+  });
+
+  it('each item line has a small QR that opens the product on the store own domain (custom domain, else <slug>.ebda.app)', async () => {
+    findMany.mockResolvedValue([withProduct('linen-abaya', 'https://cdn.ebda.app/a.jpg')]);
+    const html = await PackingSlipService.generate(STORE, [O1], { size: 'label' });
+    const cell = html.match(/<td class="q"><div class="qr-sm">(<svg[\s\S]*?<\/svg>)/)![1]!;
+    const url = 'https://shop.nile.example/products/linen-abaya';
+    expect(slipProductUrl({ slug: 'nile', domain: 'shop.nile.example' }, 'linen-abaya')).toBe(url);
+    expect(cell).toBe(
+      (await QRCode.toString(url, { type: 'svg', margin: 0, errorCorrectionLevel: 'M' })).trim()
+    );
+    expect(slipProductUrl({ slug: 'nile', domain: null }, 'linen-abaya')).toBe(
+      'https://nile.ebda.app/products/linen-abaya'
+    );
+    // a line whose product is gone has an empty cell, never a broken link
+    findMany.mockResolvedValue([withProduct(undefined, 'https://cdn.ebda.app/a.jpg')]);
+    expect(await PackingSlipService.generate(STORE, [O1], { size: 'label' })).toContain(
+      '<td class="q"></td>'
+    );
+  });
+
+  it('the 4x6 label has the same codes as A4', async () => {
+    const html = await PackingSlipService.generate(STORE, [O1], { size: 'label' });
+    expect(html).toContain('data-qr="order"');
+    expect(html).toContain('class="barcode"');
+  });
+
+  it('the thumbnail is the order-page photo (first BY POSITION) as the small variant when it exists', async () => {
+    await PackingSlipService.generate(STORE, [O1], { size: 'a4' });
+    const select = findMany.mock.calls.at(-1)![0].select.items.select.product.select;
+    expect(select.images).toMatchObject({ take: 1, orderBy: { position: 'asc' } });
+
+    const original = 'https://media.ebda.app/stores/x/products/p.jpg';
+    const variant = 'https://media.ebda.app/stores/x/products/p.w480.webp';
+    const calls: string[] = [];
+    const ok = (async (u: string) => (calls.push(u), { ok: true })) as unknown as typeof fetch;
+    const missing = (async () => ({ ok: false })) as unknown as typeof fetch;
+    const down = (async () => {
+      throw new Error('timeout');
+    }) as unknown as typeof fetch;
+    expect(await thumbUrlFor(original, ok)).toBe(variant);
+    expect(calls).toEqual([variant]);
+    expect(await thumbUrlFor(original, missing)).toBe(original); // a photo from before the backfill
+    expect(await thumbUrlFor(original, down)).toBe(original);
+    // a merchant-supplied host is never fetched
+    expect(await thumbUrlFor('https://evil.example/p.jpg', ok)).toBe('https://evil.example/p.jpg');
+    expect(calls).toHaveLength(1);
   });
 });
