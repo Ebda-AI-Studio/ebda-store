@@ -74,6 +74,7 @@ export async function timePhase<T>(name: string, fn: () => Promise<T>): Promise<
 }
 
 /** The fixed word an API path is filed under. Never the path itself. */
+// pq-allow(unused-export): test seam, imported by apps/web/request-timing.test.ts
 export function apiPhaseOf(pathname: string): 'resolve' | 'auth' | 'data' {
   if (/\/public\/store\/resolve\/?$/.test(pathname)) return 'resolve';
   if (/\/auth(\/|$)/.test(pathname)) return 'auth';
@@ -81,6 +82,7 @@ export function apiPhaseOf(pathname: string): 'resolve' | 'auth' | 'data' {
 }
 
 /** `d1;desc="2";dur=60.0, auth-state;dur=12` -> the kinds we know, with their durations. Anything else is ignored. */
+// pq-allow(unused-export): test seam, imported by apps/web/request-timing.test.ts
 export function parseApiServerTiming(value: string | null): Array<{ kind: string; ms: number }> {
   if (!value) return [];
   const out: Array<{ kind: string; ms: number }> = [];
@@ -139,6 +141,7 @@ export function timedR2<B extends object>(bucket: B | undefined): B | undefined 
 const fmt = (n: number): string => n.toFixed(1);
 
 /** The header value for the phases recorded so far, or null when nothing ran in a timing context. */
+// pq-allow(unused-export): test seam, imported by apps/web/request-timing.test.ts
 export function serverTimingValue(edgeState?: string | null): string | null {
   const t = als.getStore();
   if (!t) return null;
