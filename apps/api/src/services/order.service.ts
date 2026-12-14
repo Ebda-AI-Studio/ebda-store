@@ -46,6 +46,7 @@ import { assertGoldLinesPriceable, assertSameRates } from './gold-rate/gate';
 import { assertGoldPaymentAllowed } from './gold-rate/payment-policy';
 import { redactOrderForCustomer } from './gold-rate/public';
 import { ANONYMOUS_BUYER, type BuyerIdentity } from '../lib/buyer-identity';
+import { checkoutContactOver } from '../lib/order-contact';
 import { canSeeWholesaleOnly } from '../lib/audience';
 import {
   assertMoqSatisfied,
@@ -524,9 +525,16 @@ async function attachCustomers<T extends { customerId: string | null }>(
         })
       : [];
   const byId = new Map(users.map(u => [u.id, u]));
+  // The order shows the contact typed at checkout (name, e-mail) over the signed-in shopper's profile: the customer id and the
+  // rest of the account stay, so the order still links to the account (checkoutContactOver; blank typed fields fall back).
   return rows.map(r => ({
     ...r,
-    customer: r.customerId ? (byId.get(r.customerId) ?? null) : null,
+    customer: r.customerId
+      ? (checkoutContactOver(
+          byId.get(r.customerId) as { email?: string | null } | undefined,
+          (r as { shippingAddress?: unknown }).shippingAddress
+        ) ?? null)
+      : null,
   }));
 }
 /** The include of an order read: on a DO store without the `customer` relation (see `attachCustomers`). */

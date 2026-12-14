@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { cfWaitUntil } from '../cf/bindings';
 import { storeDb, storeMoney } from '../lib/repo-factory';
 import { ORDER_ALREADY_PAID, paymentRefusal } from '../lib/order-payable';
+import { orderContact } from '../lib/order-contact';
 import {
   requestHoldsOrderStatusLink,
   requestHoldsOrderViewToken,
@@ -644,10 +645,9 @@ router.post(
                 status: order.status,
               },
               customer: {
-                name:
-                  `${order.customer?.firstName ?? shipping.firstName ?? ''} ${order.customer?.lastName ?? shipping.lastName ?? ''}`.trim() ||
-                  'Customer',
-                email: order.customer?.email || shipping.email || '',
+                // the contact typed at checkout wins over the account (orderContact)
+                name: orderContact(order).name,
+                email: orderContact(order).email,
                 phone: shipping.phone || undefined,
               },
               userId: req.user?.userId ?? null,
@@ -883,10 +883,9 @@ router.post(
               // Stable id so providers hashing the customer for 3D-Secure /
               // fraud scoring see a consistent value across retries.
               id: req.user?.userId ?? `guest-${order.id}`,
-              name:
-                `${order.customer?.firstName ?? shipping.firstName ?? ''} ${order.customer?.lastName ?? shipping.lastName ?? ''}`.trim() ||
-                'Customer',
-              email: order.customer?.email || shipping.email || '',
+              // the contact typed at checkout wins over the account (orderContact)
+              name: orderContact(order).name,
+              email: orderContact(order).email,
               phone: shipping.phone || undefined,
             };
           })(),
