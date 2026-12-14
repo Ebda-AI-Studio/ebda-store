@@ -57,4 +57,36 @@ describe('loadBuilderAiCatalogue', () => {
     expect(c.allow.linkPaths.has('/products/ghost')).toBe(false);
     expect(c.store).toMatchObject({ name: 'Amelia', look: 'qamar.atelier' });
   });
+
+  it('never lets a soft-deleted category reach the prompt, the slug allow-list or the link allow-list', async () => {
+    // a soft delete sets only deletedAt and leaves isActive true: the query itself must filter it out
+    const rows = [
+      { slug: 'rings', name: 'Rings', nameAr: 'خواتم', isActive: true, deletedAt: null },
+      {
+        slug: 'bracelets',
+        name: 'Bracelets',
+        nameAr: 'أساور',
+        isActive: true,
+        deletedAt: new Date(),
+      },
+    ];
+    categoryFind.mockImplementation(
+      async ({ where }: { where: { isActive?: boolean; deletedAt?: null } }) =>
+        rows.filter(
+          r =>
+            (where.isActive === undefined || r.isActive === where.isActive) &&
+            (where.deletedAt !== null || r.deletedAt === null)
+        )
+    );
+    productFind.mockResolvedValue([]);
+    const c = (await loadBuilderAiCatalogue('s1'))!;
+    expect(categoryFind.mock.calls.at(-1)![0].where).toMatchObject({
+      storeId: 's1',
+      isActive: true,
+      deletedAt: null,
+    });
+    expect(c.allow.categorySlugs).toEqual(new Set(['rings']));
+    expect(c.allow.linkPaths.has('/products?category=bracelets')).toBe(false);
+    expect(JSON.stringify(c.categories ?? c)).not.toContain('bracelets');
+  });
 });

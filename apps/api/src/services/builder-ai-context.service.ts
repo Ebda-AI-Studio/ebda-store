@@ -53,7 +53,7 @@ export async function loadBuilderAiCatalogue(storeId: string): Promise<BuilderAi
         },
       }),
       db.category.findMany({
-        where: { storeId, isActive: true },
+        where: { storeId, isActive: true, deletedAt: null },
         orderBy: { position: 'asc' },
         take: AI_CONTEXT_MAX_CATEGORIES,
         select: { slug: true, name: true, nameAr: true },
