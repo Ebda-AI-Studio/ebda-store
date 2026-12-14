@@ -3,12 +3,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const { apiGet, apiPost, suggest } = vi.hoisted(() => ({
+const { apiGet, apiPost, apiPut, suggest } = vi.hoisted(() => ({
   apiGet: vi.fn(),
   apiPost: vi.fn(),
+  apiPut: vi.fn(),
   suggest: vi.fn(),
 }));
-vi.mock('../../../lib/api', () => ({ apiGet, apiPost }));
+vi.mock('../../../lib/api', () => ({ apiGet, apiPost, apiPut }));
 vi.mock('../../../lib/ebda-tracker', () => ({ getEbdaTracker: () => null }));
 vi.mock('./store-link', () => ({ suggestStoreLinks: suggest }));
 vi.mock('@/components/support/RequestForm', () => ({ RequestForm: () => null }));
@@ -148,6 +149,45 @@ describe('StoreStep link group', () => {
       slug: 'my-shop',
       language: 'en',
     });
+  });
+
+  it('the shop number typed in setup is saved to the store contact, and the sign-up number is not sent', async () => {
+    suggest.mockReturnValue(['my-shop']);
+    checkReturns({ available: true, slug: 'my-shop', host: 'my-shop.ebda.app' });
+    apiPost.mockResolvedValue({ data: { store: { id: 's1', name: 'My Shop' } }, error: null });
+    apiPut.mockResolvedValue({ data: {}, error: null });
+    const onCreated = vi.fn();
+    render(<StoreStep onCreated={onCreated} />);
+    expect(screen.getByText('onboarding.flow.store.shopPhoneHelp')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('onboarding.flow.store.name'), {
+      target: { value: 'My Shop' },
+    });
+    fireEvent.change(screen.getByLabelText('onboarding.flow.store.shopPhone'), {
+      target: { value: '010 1234 5678' },
+    });
+    const next = screen.getByRole('button', { name: 'onboarding.flow.next' }) as HTMLButtonElement;
+    await waitFor(() => expect(next.disabled).toBe(false), { timeout: 2000 });
+    fireEvent.click(next);
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(apiPut).toHaveBeenCalledWith('/api/v1/stores/s1/contact', { phone: '010 1234 5678' });
+    expect(JSON.stringify(apiPost.mock.calls[0][1])).not.toContain('5678');
+  });
+
+  it('an invalid shop number stops the creation with its own message; empty is fine', async () => {
+    suggest.mockReturnValue(['my-shop']);
+    checkReturns({ available: true, slug: 'my-shop', host: 'my-shop.ebda.app' });
+    render(<StoreStep onCreated={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('onboarding.flow.store.name'), {
+      target: { value: 'My Shop' },
+    });
+    fireEvent.change(screen.getByLabelText('onboarding.flow.store.shopPhone'), {
+      target: { value: 'abc' },
+    });
+    const next = screen.getByRole('button', { name: 'onboarding.flow.next' }) as HTMLButtonElement;
+    await waitFor(() => expect(next.disabled).toBe(false), { timeout: 2000 });
+    fireEvent.click(next);
+    expect(await screen.findByText('onboarding.flow.store.shopPhoneInvalid')).toBeTruthy();
+    expect(apiPost).not.toHaveBeenCalled();
   });
 
   it('an empty name shows the name-required copy', async () => {

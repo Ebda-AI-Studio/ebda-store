@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Input } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
-import { canonicalStoreSuffix, validateStoreSlug } from '@ebda/shared';
+import { canonicalStoreSuffix, phoneBusinessOrBlankSchema, validateStoreSlug } from '@ebda/shared';
 import { storeCreatedEventId } from '@ebda/shared';
-import { apiGet, apiPost } from '../../../lib/api';
+import { apiGet, apiPost, apiPut } from '../../../lib/api';
 import { getEbdaTracker } from '../../../lib/ebda-tracker';
 import { suggestStoreLinks } from './store-link';
 import { StepFrame } from './StepFrame';
@@ -53,6 +53,9 @@ export function StoreStep({
 }) {
   const t = useT('onboarding.flow.store');
   const [name, setName] = useState('');
+  // The number customers call about the shop. Shown on the store's contact page; the private sign-up number is never reused.
+  const [shopPhone, setShopPhone] = useState('');
+  const [phoneError, setPhoneError] = useState('');
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
   // The shop name is what the merchant types and the link follows it, so the name says whether anything would be lost.
@@ -148,6 +151,10 @@ export function StoreStep({
       setNameError(t('nameRequired'));
       return;
     }
+    if (!phoneBusinessOrBlankSchema.safeParse(shopPhone.trim()).success) {
+      setPhoneError(t('shopPhoneInvalid'));
+      return;
+    }
     if (settling) {
       setWaiting(true);
       return;
@@ -193,6 +200,11 @@ export function StoreStep({
       } else setFormError(t('createFailed'));
       return;
     }
+    // The shop number is saved to the store's contact details. If that fails the store is still made: the number
+    // can be added later in the store's contact settings.
+    if (shopPhone.trim()) {
+      await apiPut(`/api/v1/stores/${data.store.id}/contact`, { phone: shopPhone.trim() });
+    }
     // StoreCreated: same event_id as the server's Conversions API event (dedup).
     getEbdaTracker()?.track('store_created', { eventId: storeCreatedEventId(data.store.id) });
     clearStoredSignupSlug();
@@ -236,6 +248,23 @@ export function StoreStep({
           error={nameError || undefined}
           autoComplete="organization"
         />
+        <Input
+          id="store-phone"
+          name="shop-phone"
+          type="tel"
+          dir="ltr"
+          inputMode="tel"
+          autoComplete="off"
+          label={t('shopPhone')}
+          value={shopPhone}
+          onChange={e => {
+            setShopPhone(e.target.value);
+            setPhoneError('');
+          }}
+          placeholder={t('shopPhonePlaceholder')}
+          error={phoneError || undefined}
+        />
+        <p className="-mt-3 text-sm text-muted-foreground">{t('shopPhoneHelp')}</p>
         <div>
           <label htmlFor="store-slug" className="block text-sm font-medium text-foreground">
             {t('slug')}
