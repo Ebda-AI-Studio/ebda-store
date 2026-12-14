@@ -33,7 +33,18 @@ describe('prisma-meta module', () => {
     await expect(loadFirst(['a', 'b'], load({ a: broken, b: notFound('b') }))).rejects.toBe(broken);
   });
 
-  it('with both paths missing, the first not-found is reported; the first path that loads wins', async () => {
+  it('stops at the first path that loads and never tries the next', async () => {
+    const tried: string[] = [];
+    await expect(
+      loadFirst(['a', 'b'], async s => {
+        tried.push(s);
+        return `meta-${s}`;
+      })
+    ).resolves.toBe('meta-a');
+    expect(tried).toEqual(['a']);
+  });
+
+  it('with both paths missing, the first not-found is reported; a later path that loads is used', async () => {
     const first = notFound('a');
     await expect(
       loadFirst(['a', 'b'], async s => {
