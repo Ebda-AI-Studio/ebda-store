@@ -86,6 +86,7 @@ declare module '@ebda-src/repo' {
       trackInventory: boolean;
       bundleGroupId: string | null;
     }>;
+    shipping: number;
     estimate: number | null;
     figures: RefundFigures | null;
     coversWholeOrder: boolean;

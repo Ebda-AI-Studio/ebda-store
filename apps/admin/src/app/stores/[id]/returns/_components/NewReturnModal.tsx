@@ -255,6 +255,20 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
                       amount: minorToDecimalString(quote.estimate),
                       currency: quote.currency,
                     })}
+              {items.length > 0 &&
+                !loading &&
+                quote.estimate !== null &&
+                (quote.shipping ?? 0) > 0 && (
+                  <span
+                    className="mt-1 block text-muted-foreground"
+                    data-testid="new-return-delivery"
+                  >
+                    {t(quote.coversWholeOrder ? 'deliveryDependsOnMethod' : 'deliveryKept', {
+                      amount: minorToDecimalString(quote.shipping ?? 0),
+                      currency: quote.currency,
+                    })}
+                  </span>
+                )}
             </p>
             <div>
               <label
