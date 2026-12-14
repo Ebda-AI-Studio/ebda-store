@@ -20,6 +20,8 @@ export interface ClaimRow {
   storeSlug: string;
   storeStatus: string;
   planCode: string;
+  /** An InstaPay add-on purchase: approving it turns the add-on on, it never touches the plan. */
+  isAddon?: boolean;
   billingInterval: 'monthly' | 'yearly';
   amountMinor: number;
   method: string;
@@ -36,6 +38,8 @@ export interface ClaimRow {
   suggestedPeriodEnd?: string | null;
   subscriptionStatus?: string | null;
   storeSuspendedReason?: string | null;
+  /** Overdue but open: this receipt keeps the store open until we answer, or (after two rejections) no longer does. */
+  receiptHold?: 'keeps_open' | 'no_more_time' | null;
 }
 
 const STATUSES = ['pending', 'confirmed', 'rejected'] as const;
@@ -86,7 +90,20 @@ export function ClaimsPanel({
     void fetchRows();
   }, [fetchRows, refreshKey]);
 
+  async function approveAddon(r: ClaimRow) {
+    setBusy(true);
+    const { error } = await apiPost(`/api/v1/admin/billing/claims/${r.id}/approve-addon`, {
+      storeId: r.storeId,
+    });
+    setBusy(false);
+    if (error) return onChanged(t('addonApproveFailed'));
+    onChanged(t('addonApproved'));
+    void fetchRows();
+  }
+
   function confirmClaim(r: ClaimRow) {
+    // An add-on claim has its own approval: the plan form would record a PLAN payment.
+    if (r.isAddon) return void approveAddon(r);
     onConfirm({
       storeId: r.storeId,
       storeName: r.storeName,
@@ -141,7 +158,16 @@ export function ClaimsPanel({
     {
       header: t('columns.store'),
       primaryOnMobile: true,
-      cell: r => <span className="font-medium text-foreground">{r.storeName}</span>,
+      cell: r => (
+        <span className="font-medium text-foreground">
+          {r.storeName}
+          {r.receiptHold && (
+            <span className="block text-xs font-normal text-muted-foreground">
+              {t(`receiptHold.${r.receiptHold}`)}
+            </span>
+          )}
+        </span>
+      ),
     },
     {
       header: t('columns.plan'),

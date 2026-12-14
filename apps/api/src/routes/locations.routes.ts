@@ -4,6 +4,7 @@ import { requireStoreAccess } from '../middleware/store-access';
 import { writeLimiter } from '../middleware/security';
 import { LocationsService } from '../services/locations.service';
 import { locationInputSchema } from '@ebda/shared';
+import { omitUnchangedLegacyPhones } from '../lib/legacy-phone';
 import { tenantContext } from '../middleware/tenant-context';
 import { storeDb } from '../lib/repo-factory';
 
@@ -124,7 +125,11 @@ router.put(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;
-      const data = locationInputSchema.partial().parse(req.body);
+      // An old branch phone that no longer meets the rule, sent back unchanged, is not a phone change.
+      const body = await omitUnchangedLegacyPhones(req.body, ['phone', 'whatsapp'], async () =>
+        (await LocationsService.list(storeId)).find(l => l.id === id)
+      );
+      const data = locationInputSchema.partial().parse(body);
       const location = await LocationsService.update(storeId, id, data);
       if (!location) {
         res

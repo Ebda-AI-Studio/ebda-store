@@ -15,7 +15,6 @@
 import { prisma } from '@ebda/database';
 import { copyStoreSettings, storeDb, storeUpdate, storeWritesToDo } from '../lib/repo-factory';
 import {
-  getLook,
   SETUP_GUIDE_ITEMS,
   isSetupGuideKey,
   type SetupGuideKey,
@@ -31,14 +30,6 @@ interface StoredGuide {
 function readStored(settings: unknown): StoredGuide {
   const raw = (settings as { setupGuide?: unknown } | null)?.setupGuide;
   return raw && typeof raw === 'object' ? (raw as StoredGuide) : {};
-}
-
-function hasBrandColor(theme: unknown): boolean {
-  const t = theme as { primaryColor?: unknown; primary?: unknown } | null;
-  return (
-    (typeof t?.primaryColor === 'string' && t.primaryColor.length > 0) ||
-    (typeof t?.primary === 'string' && t.primary.length > 0)
-  );
 }
 
 /**
@@ -123,22 +114,25 @@ export class SetupGuideService {
 
     // the catalogue, zones, orders and gateways live in the store's backend (Durable Object or Postgres)
     const db = await storeDb(storeId);
-    const [products, zones, areaRates, orders, paidOrders, otherMethods] = await Promise.all([
-      db.product.count({ where: { storeId, deletedAt: null } }),
-      db.shippingZone.count({ where: { storeId, isActive: true } }),
-      db.shippingAreaRate.count({ where: { storeId, isActive: true } }),
-      db.order.count({ where: { storeId } }),
-      db.order.count({ where: paidOrDeliveredCodWhere(storeId) }),
-      db.paymentConfig.count({ where: { storeId, isEnabled: true, provider: { not: 'cod' } } }),
-    ]);
+    const [products, zones, areaRates, orders, paidOrders, otherMethods, instapay] =
+      await Promise.all([
+        db.product.count({ where: { storeId, deletedAt: null } }),
+        db.shippingZone.count({ where: { storeId, isActive: true } }),
+        db.shippingAreaRate.count({ where: { storeId, isActive: true } }),
+        db.order.count({ where: { storeId } }),
+        db.order.count({ where: paidOrDeliveredCodWhere(storeId) }),
+        db.paymentConfig.count({ where: { storeId, isEnabled: true, provider: { not: 'cod' } } }),
+        db.paymentConfig.count({ where: { storeId, isEnabled: true, provider: 'instapay' } }),
+      ]);
 
     const stored = readStored(store.settings);
     const manual = stored.manual ?? {};
 
     const fromData: Record<SetupGuideKey, boolean> = {
       add_product: products > 0,
-      // A look IS a brand palette: a look store has its colours without storing any (LOOKS-14).
-      brand: !!store.logo || !!getLook(store.look) || hasBrandColor(store.theme),
+      // Ahmad 2026-12-09: the step is "add your logo", so only a logo ticks it. A chosen look (which carries its own
+      // palette, LOOKS-14) or a main colour does not: a store with a look and no logo is not finished.
+      brand: !!store.logo,
       // C3: delivery rates are zones OR per-area rates (an area-rate-only store was shown as not done).
       shipping: zones > 0 || areaRates > 0,
       // COD is on by default, so "enabled" alone proves nothing: payment is
@@ -170,6 +164,7 @@ export class SetupGuideService {
       requiredTotal: required.length,
       dismissed: stored.dismissed === true,
       paidOrders,
+      instapayOn: instapay > 0,
     };
   }
 

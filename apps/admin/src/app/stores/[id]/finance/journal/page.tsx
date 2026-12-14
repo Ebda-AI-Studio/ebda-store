@@ -1,12 +1,13 @@
 'use client';
 
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { AdminLayout } from '../../../../../components/AdminLayout';
 import { DateRangePicker } from '../../../../../components/DateRangePicker';
 import { useT } from '@/i18n/useT';
-import { apiGetPage, type PageMeta } from '@/lib/api';
+import { apiGet, apiGetPage, apiPut, type PageMeta } from '@/lib/api';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { Button } from '@/components/ui/Button';
 import { PageControls } from '../../../../../components/PageControls';
@@ -18,6 +19,8 @@ import { useNotifications, useUiRefresh } from '@/contexts/NotificationContext';
 import type { Period, ResolvedDateRange } from '../../analytics/_components/types';
 import { resolveDateRange } from '../../analytics/_components/types';
 import { withNumerals } from '@ebda/shared';
+import { useLocale } from 'next-intl';
+import { journalSourceKey, memoForLocale } from '@/lib/journal-memo';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -35,6 +38,7 @@ interface JournalEntry {
   postedAt: string;
   source: string;
   memo: string | null;
+  memoAr?: string | null;
   status: 'posted' | 'reversed' | 'draft';
   lines: JournalLine[];
 }
@@ -43,15 +47,79 @@ const PER_PAGE = 100;
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
+/** The closed-months card (ACCT-AUDIT-4): pick the last day that is final, or reopen. */
+function PeriodLockCard({ storeId }: { storeId: string }) {
+  const t = useT('finance.journal');
+  const [through, setThrough] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiGet<{ through: string | null }>(`/api/v1/stores/${storeId}/finance/period-lock`)
+      .then(({ data }) => {
+        if (data) {
+          setThrough(data.through);
+          setDraft(data.through ?? '');
+        }
+      })
+      .catch(() => undefined);
+  }, [storeId]);
+
+  async function save(next: string | null) {
+    setMsg(null);
+    const { error } = await apiPut(`/api/v1/stores/${storeId}/finance/period-lock`, {
+      through: next,
+    }).catch(() => ({ error: { message: t('lockFailed') } }));
+    if (error) {
+      setMsg(error.message || t('lockFailed'));
+      return;
+    }
+    setThrough(next);
+    setDraft(next ?? '');
+    setMsg(t('lockSaved'));
+  }
+
+  return (
+    <section className="mb-4 page-full rounded-lg border border-border bg-card p-4 space-y-3">
+      <h2 className="text-sm font-semibold">{t('lockTitle')}</h2>
+      <p className="text-sm text-muted-foreground">{t('lockHelp')}</p>
+      <p className="text-sm" data-testid="period-lock-status">
+        {through ? t('lockCurrent', { date: through }) : t('lockNone')}
+      </p>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="space-y-1">
+          <span className="text-sm font-medium">{t('lockThrough')}</span>
+          <input
+            type="date"
+            value={draft}
+            onChange={e => setDraft(e.target.value)}
+            className={`${FIELD_CLASSES} sm:w-auto`}
+          />
+        </label>
+        <Button onClick={() => void save(draft || null)} disabled={!draft}>
+          {t('lockSave')}
+        </Button>
+        {through && (
+          <Button variant="secondary" onClick={() => void save(null)}>
+            {t('lockReopen')}
+          </Button>
+        )}
+      </div>
+      {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
+    </section>
+  );
+}
+
 export default function JournalListPage() {
   const params = useParams();
   const storeId = params?.id as string;
   const t = useT('finance.journal');
+  const locale = useLocale();
   const tNew = useT('finance.newEntry');
   const tc = useT('common');
   const router = useRouter();
   const { user } = useAuth();
-  const isSuperAdmin = user?.role === 'super_admin';
+  const isSuperAdmin = user?.role === 'super_admin' || user?.role === 'store_admin';
 
   const { subscribeToStore, unsubscribeFromStore } = useNotifications();
 
@@ -137,7 +205,11 @@ export default function JournalListPage() {
       header: t('source'),
       hideOnMobile: true,
       cell: entry => (
-        <span className="text-muted-foreground capitalize">{entry.source.replace(/_/g, ' ')}</span>
+        <span className="text-muted-foreground">
+          {journalSourceKey(entry.source)
+            ? t(journalSourceKey(entry.source) as string)
+            : entry.source.replace(/_/g, ' ')}
+        </span>
       ),
     },
     {
@@ -146,9 +218,9 @@ export default function JournalListPage() {
       cell: entry => (
         <span
           className="block max-w-[12rem] truncate text-muted-foreground"
-          title={entry.memo ?? undefined}
+          title={memoForLocale(entry, locale, t) ?? undefined}
         >
-          {entry.memo ?? '—'}
+          {memoForLocale(entry, locale, t) ?? '—'}
         </span>
       ),
     },
@@ -191,7 +263,7 @@ export default function JournalListPage() {
       title={t('title')}
       subtitle={t('description')}
       actions={
-        // Only super_admin can post manual journal entries.
+        // store_admin and super_admin can post manual journal entries.
         isSuperAdmin ? (
           <Button onClick={() => router.push(`/stores/${storeId}/finance/journal/new`)}>
             {tNew('addNew')}
@@ -199,6 +271,8 @@ export default function JournalListPage() {
         ) : undefined
       }
     >
+      {isSuperAdmin && <PeriodLockCard storeId={storeId} />}
+
       <DateRangePicker
         period={period}
         custom={customRange}
@@ -222,7 +296,7 @@ export default function JournalListPage() {
       )}
 
       {entries && (
-        <div className="max-w-5xl space-y-4">
+        <div className="page-full space-y-4">
           {entries.length === 0 ? (
             <p className="text-muted-foreground text-sm">{t('noEntries')}</p>
           ) : (

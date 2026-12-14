@@ -55,6 +55,11 @@ import {
 } from '../../lib/carrier-http';
 import { IdempotencyCache } from '../payment-providers/gateway-http';
 import { canonicalGovernorate, normalizeName, pickByName } from './egypt-areas';
+import { requestInflight } from '../../lib/request-memo';
+
+// How long a request waits for another request's login to the same account before logging in itself.
+const LOGIN_WAIT_MS = 10_000;
+const LOGIN_POLL_MS = 50;
 
 export const MYLERZ_BASE_URLS = {
   // Mylerz publishes no sandbox. Empty = "no host": sandbox mode refuses unless MYLERZ_BASE_URL is set.
@@ -143,7 +148,9 @@ export class MylerzCarrier implements ShippingCarrierProvider {
   // Keyed by sha256(username + password + host): never the raw credentials, never shared
   // between two merchants.
   private readonly tokens = new Map<string, { token: string; expiresAt: number }>();
-  private readonly logins = new Map<string, Promise<string>>();
+  // When a login for a key started in this isolate: a number, never a promise (a Worker promise belongs to the request
+  // that made it, EBDA-API-2H). Another request that finds one waits for the token to land instead of logging in again.
+  private readonly loginStartedAt = new Map<string, number>();
   private readonly zones = new Map<string, { at: number; list: Body[] }>();
   private readonly created = new IdempotencyCache<CarrierShipmentResponse>();
 
@@ -196,9 +203,7 @@ export class MylerzCarrier implements ShippingCarrierProvider {
   ): Promise<string> {
     const hit = this.tokens.get(key);
     if (!force && hit && hit.expiresAt > Date.now()) return hit.token;
-    const inflight = this.logins.get(key);
-    if (inflight) return inflight;
-    const run = (async () => {
+    const run = async (): Promise<string> => {
       const body = new URLSearchParams({
         grant_type: 'password',
         username: c.username,
@@ -249,13 +254,41 @@ export class MylerzCarrier implements ShippingCarrierProvider {
       this.tokens.set(key, { token, expiresAt: Date.now() + ttl * 1000 - TOKEN_SKEW_MS });
       cap(this.tokens);
       return token;
-    })();
-    this.logins.set(key, run);
-    try {
-      return await run;
-    } finally {
-      this.logins.delete(key);
+    };
+    // Callers in THIS request share one wait-or-login; another request's login is only ever seen as a start time and a settled
+    // token, never as its promise (EBDA-API-2H).
+    return requestInflight(`mylerz-login:${key}`, async () => {
+      const started = this.loginStartedAt.get(key);
+      if (started !== undefined && Date.now() - started < LOGIN_WAIT_MS) {
+        const fresh = await this.tokenFromOtherLogin(key, started, hit?.token);
+        if (fresh) return fresh;
+      }
+      const mine = Date.now();
+      this.loginStartedAt.set(key, mine);
+      try {
+        return await run();
+      } finally {
+        if (this.loginStartedAt.get(key) === mine) this.loginStartedAt.delete(key);
+      }
+    });
+  }
+
+  /**
+   * Wait for a login another request started at `started`; its token if one landed that is not `stale`, else undefined. The
+   * wait ends LOGIN_WAIT_MS after that login STARTED, not after this caller arrived: a request cancelled mid-login never clears
+   * its start time, and a caller that finds an old one must not wait the full window again.
+   */
+  private async tokenFromOtherLogin(
+    key: string,
+    started: number,
+    stale: string | undefined
+  ): Promise<string | undefined> {
+    const until = started + LOGIN_WAIT_MS;
+    while (this.loginStartedAt.get(key) === started && Date.now() < until) {
+      await new Promise(r => setTimeout(r, LOGIN_POLL_MS));
     }
+    const t = this.tokens.get(key);
+    return t && t.token !== stale && t.expiresAt > Date.now() ? t.token : undefined;
   }
 
   /**

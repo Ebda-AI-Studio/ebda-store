@@ -11,7 +11,7 @@ import {
   contrastRatio,
   resolveBackgroundPreset,
 } from '@ebda/shared';
-import { getPackStyles, type PackId } from './pack-styles';
+import { getPackStyles, headingAlign, type PackId } from './pack-styles';
 import type { ResolvedZone } from './section-typography';
 import { responsiveFontSize } from './section-typography';
 import {
@@ -36,6 +36,8 @@ interface SectionHeadingProps {
   /** When provided, renders a "see all" link at the end of the heading row. */
   seeAllHref?: string;
   pack?: PackId;
+  /** Builder section type; only a "moment" section (MOMENT_SECTIONS) may centre by default. */
+  sectionType?: string;
   /**
    * Flanking hairlines around the kicker text. Default true preserves the
    * editorial divider look; set false to keep the kicker text alone.
@@ -102,6 +104,7 @@ export function SectionHeading({
   isRtl,
   seeAllHref,
   pack,
+  sectionType,
   showKickerLines = true,
   showSubtitleLines = true,
   headingZone,
@@ -232,10 +235,9 @@ export function SectionHeading({
   // the flanking editorial-divider hairlines auto-suppress because they only
   // read well on a centered line. Wrapper uses items-stretch so each child
   // takes the full row width and self-aligns via its own textAlign.
-  const packAlign = getPackStyles(pack).sectionHeadingAlign ?? 'center';
-  const kickerAlign = kickerZone?.textAlign ?? packAlign;
-  const titleAlign = headingZone?.textAlign ?? packAlign;
-  const subtitleAlign = subtitleZone?.textAlign ?? packAlign;
+  const kickerAlign = headingAlign(pack, sectionType, kickerZone?.textAlign);
+  const titleAlign = headingAlign(pack, sectionType, headingZone?.textAlign);
+  const subtitleAlign = headingAlign(pack, sectionType, subtitleZone?.textAlign);
   // 2026-05-20: removed the `&& align === 'center'` gate that previously
   // auto-suppressed flanking hairlines for non-centered text. That was
   // me second-guessing the merchant — if they explicitly enable the

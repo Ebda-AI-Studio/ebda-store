@@ -36,11 +36,7 @@ const {
     return: { findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
     // create() counts units a backorder single-line cancel already took back.
     orderEvent: { findMany: vi.fn().mockResolvedValue([]) },
-    // create() takes the order's returns lock (pg_advisory_xact_lock).
-    $executeRaw: vi.fn().mockResolvedValue(1),
-    // create() takes the order's returns lock with the bounded
-    // pg_try_advisory_xact_lock poll (issues 2004 / 2030): report it granted.
-    $queryRaw: vi.fn().mockResolvedValue([{ locked: true }]),
+    // No raw SQL: create() takes no advisory lock any more (Ruling NZ-REFUND-LOCK-1).
   },
   runInTenantContextMock: vi.fn(
     async (_storeId: string | undefined, fn: () => Promise<unknown>, _userId?: string) => fn()
@@ -183,5 +179,19 @@ describe('ReturnService.create — confirmation email dispatch', () => {
 
     expect(emailServiceMock.sendReturnConfirmation).toHaveBeenCalledTimes(1);
     expect(runInTenantContextMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an Arabic account takes the order that has no language of its own', 'ar', 'ar'],
+    ['an old account holding English leaves it to the shop default', 'en', undefined],
+  ])('language: %s', async (_n, account, expected) => {
+    const order = await prismaMock.order.findFirst();
+    prismaMock.order.findFirst.mockResolvedValue({
+      ...order,
+      locale: null,
+      customer: { ...order.customer, language: account },
+    });
+    await ReturnService.create(STORE_ID, input);
+    expect(emailServiceMock.sendReturnConfirmation.mock.calls[0][2]).toBe(expected);
   });
 });

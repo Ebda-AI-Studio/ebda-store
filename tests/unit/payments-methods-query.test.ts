@@ -54,6 +54,7 @@ vi.mock('@api/middleware/rbac', () => ({
 }));
 vi.mock('@api/middleware/security', () => ({
   paymentLimiter: (_req: any, _res: any, next: any) => next(),
+  instapayReadLimiter: (_req: any, _res: any, next: any) => next(),
   uploadLimiter: (_req: any, _res: any, next: any) => next(),
   dailyUploadLimiter: (_req: any, _res: any, next: any) => next(),
   auditLog: (...a: unknown[]) => h.auditLog(...a),

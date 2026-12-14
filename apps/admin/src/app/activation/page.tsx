@@ -113,7 +113,7 @@ function Inner() {
   if (!available) return <p className="text-sm text-muted-foreground">{t('unavailable')}</p>;
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="page-full space-y-6">
       <section aria-labelledby="act-funnel" className="rounded-md border bg-card p-4">
         <h2 id="act-funnel" className="text-base font-semibold text-foreground">
           {t('funnel.title')}

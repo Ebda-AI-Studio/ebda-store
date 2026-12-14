@@ -8,6 +8,7 @@
  * targeting and group-scoped pricing, so a feature gate here would gate those.
  */
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
@@ -69,6 +70,7 @@ export default function CustomerGroupsPage() {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<CustomerGroup | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  useInlineFormGuard(showModal, form, editing?.id ?? null);
 
   const fetchGroups = useCallback(async () => {
     try {
@@ -238,7 +240,7 @@ export default function CustomerGroupsPage() {
         </Button>
       }
     >
-      <div className="mx-auto max-w-4xl px-4 py-6">
+      <div className="mx-auto page-reading px-4 py-6">
         {error && (
           <div
             role="alert"

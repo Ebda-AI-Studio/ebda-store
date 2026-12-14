@@ -34,6 +34,8 @@ import {
   applyWebhookEvent,
   cancelSubscription,
   changePlan,
+  getSubscriptionBillingState,
+  termBasisOf,
   previewChangePlan,
   findDueSubscriptionIds,
   listLedger,
@@ -524,9 +526,12 @@ describe.skipIf(!hasDb)('renewal is idempotent', () => {
   });
 
   it('M-023: a charge the gateway really took but whose answer was lost is found by the sweep and settled once', async () => {
-    const { storeId, subId } = await subscribedStore({});
+    // Due NOW, not at the fixed T0: the sweep runs on the real clock (the row's createdAt is the database's), and a period
+    // lapsed by a whole interval restarts at the settle time by design. With T0 this went red on 2026-12-03.
+    const dueAt = new Date();
+    const { storeId, subId } = await subscribedStore({ periodEnd: dueAt });
     stub.timeoutNextCharges(1, true);
-    expect(await renewSubscription(subId, T0, stub)).toMatchObject({ status: 'pending' });
+    expect(await renewSubscription(subId, dueAt, stub)).toMatchObject({ status: 'pending' });
     const later = new Date(Date.now() + 2 * 3_600_000);
     const out = await sweepStuckCharges(later, stub);
     expect(out.settled).toBeGreaterThanOrEqual(1);
@@ -534,12 +539,12 @@ describe.skipIf(!hasDb)('renewal is idempotent', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].status).toBe('succeeded');
     expect((await getSub(storeId)).currentPeriodEnd!.toISOString()).toBe(
-      addInterval(T0, 'monthly').toISOString()
+      addInterval(dueAt, 'monthly').toISOString()
     );
     await sweepStuckCharges(later, stub); // idempotent
     expect(stub.chargeCalls).toHaveLength(1); // never re-sent
     expect((await getSub(storeId)).currentPeriodEnd!.toISOString()).toBe(
-      addInterval(T0, 'monthly').toISOString()
+      addInterval(dueAt, 'monthly').toISOString()
     );
   });
 
@@ -1076,6 +1081,36 @@ describe.skipIf(!hasDb)('cancel, upgrade, downgrade', () => {
     expect((await storeTier(storeId)).plan).toBe('starter');
   });
 
+  it('with card billing off a downgrade is still scheduled (it charges nothing); an upgrade is the typed 409', async () => {
+    const prev = process.env.BILLING_PROVIDER;
+    process.env.BILLING_PROVIDER = 'none';
+    // the suite injects the stub provider (which answers whatever the env says): drop it so the real resolver runs
+    setBillingProviderForTests(null);
+    try {
+      const down = await subscribedStore({ planCode: PRO, periodEnd: T0 });
+      // no `provider` argument: the real resolver runs and would throw for "none" if it were asked for too early
+      const out = await changePlan({
+        storeId: down.storeId,
+        planCode: LITE,
+        now: addDays(T0, -5),
+      });
+      expect(out).toMatchObject({ mode: 'scheduled', planCode: LITE });
+      expect(await getSub(down.storeId)).toMatchObject({ planCode: PRO, pendingPlanCode: LITE });
+      const up = await subscribedStore({ planCode: LITE, periodEnd: T0 });
+      expect(
+        (
+          await changePlan({ storeId: up.storeId, planCode: PRO, now: addDays(T0, -5) }).catch(
+            e => e
+          )
+        ).code
+      ).toBe('CARD_BILLING_DISABLED');
+    } finally {
+      setBillingProviderForTests(stub);
+      if (prev === undefined) delete process.env.BILLING_PROVIDER;
+      else process.env.BILLING_PROVIDER = prev;
+    }
+  });
+
   it('refuses to change a comped store or to a null-price plan', async () => {
     const comped = await subscribedStore({
       planCode: 'comped',
@@ -1092,6 +1127,88 @@ describe.skipIf(!hasDb)('cancel, upgrade, downgrade', () => {
       (await changePlan({ storeId: paid.storeId, planCode: NOPRICE, provider: stub }).catch(e => e))
         .code
     ).toBe('PLAN_PRICE_NOT_SET');
+  });
+});
+
+const planCodes = async () =>
+  (await prisma.plan.findMany({ select: { code: true } })).map(p => p.code);
+
+describe.skipIf(!hasDb)('B2: term basis and the renewal window', () => {
+  it('a plan set with no payment is "assigned"; a succeeded plan payment this period makes it "paid"; comped is comped', async () => {
+    const now = new Date();
+    const { storeId, subId } = await subscribedStore({
+      planCode: PRO,
+      periodEnd: addDays(now, 360),
+    });
+    // the period started 5 days ago (the fixture's start is not meaningful here)
+    await withRlsBypass(tx =>
+      tx.storeSubscription.update({
+        where: { storeId },
+        data: { currentPeriodStart: addDays(now, -5) },
+      })
+    );
+    const sub = await getSub(storeId);
+    expect(await termBasisOf(storeId, sub, await planCodes())).toBe('assigned');
+    // add-on purchases (21 of them, more than any page cap) and a row with no plan never count as paying for the term
+    await withRlsBypass(tx =>
+      tx.billingEvent.createMany({
+        data: [
+          ...Array.from({ length: 21 }, () => ({
+            storeId,
+            subscriptionId: subId,
+            type: 'upgrade',
+            planCode: 'addon:feature:loyalty',
+            amountMinor: 9900,
+            currency: 'EGP',
+            provider: 'stub',
+            idempotencyKey: `b2-addon-${crypto.randomUUID()}`,
+            status: 'succeeded' as const,
+          })),
+          {
+            storeId,
+            subscriptionId: subId,
+            type: 'checkout',
+            planCode: null,
+            amountMinor: 49900,
+            currency: 'EGP',
+            provider: 'stub',
+            idempotencyKey: `b2-noplan-${crypto.randomUUID()}`,
+            status: 'succeeded' as const,
+          },
+        ],
+      })
+    );
+    expect(await termBasisOf(storeId, sub, await planCodes())).toBe('assigned');
+    await withRlsBypass(tx =>
+      tx.billingEvent.create({
+        data: {
+          storeId,
+          subscriptionId: subId,
+          type: 'manual_payment',
+          planCode: PRO,
+          amountMinor: 49900,
+          currency: 'EGP',
+          provider: 'manual',
+          idempotencyKey: `b2-paid-${crypto.randomUUID()}`,
+          status: 'succeeded',
+        },
+      })
+    );
+    expect(await termBasisOf(storeId, sub, await planCodes())).toBe('paid');
+    const comped = await subscribedStore({ planCode: 'comped', status: 'comped', token: null });
+    expect(await termBasisOf(comped.storeId, await getSub(comped.storeId), await planCodes())).toBe(
+      'comped'
+    );
+  });
+
+  it('inRenewalWindow is false a year before the due date and true within 7 days', async () => {
+    const now = new Date();
+    const far = await subscribedStore({ planCode: PRO, periodEnd: addDays(now, 360) });
+    expect((await getSubscriptionBillingState(far.storeId)).inRenewalWindow).toBe(false);
+    const near = await subscribedStore({ planCode: PRO, periodEnd: addDays(now, 3) });
+    const st = await getSubscriptionBillingState(near.storeId);
+    expect(st.inRenewalWindow).toBe(true);
+    expect(st.termBasis).toBe('assigned');
   });
 });
 

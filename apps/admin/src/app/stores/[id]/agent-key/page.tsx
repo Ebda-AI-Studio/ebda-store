@@ -146,7 +146,7 @@ export default function AgentKeyPage() {
 
   return (
     <AdminLayout title={t('page.title')} subtitle={t('page.subtitle')}>
-      <div className="max-w-2xl">
+      <div className="page-reading">
         <AgentKeyPanel
           status={status}
           busy={busy}

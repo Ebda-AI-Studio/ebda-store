@@ -5,7 +5,7 @@
  * The return id is not a `refs` kind: state() resolves it through the store-scoped ReturnService.getById, which 404s another store's id.
  */
 import type { ToolSpec, TurnCtx } from '@ebda/shared/smart-layer';
-import { isGatewayRefundMethod } from '../../lib/refund-methods';
+import { refundOfMethod } from '../../lib/refund-methods';
 import { ReturnService, REFUND_METHODS } from '../../services/return.service';
 import { StoreService } from '../../services/store.service';
 import { AppError } from '../../middleware/error-handler';
@@ -113,8 +113,14 @@ const reject = change<{ returnId: string; reason: string }>({
 
 type RefundState = ReturnState & {
   recordedAmount: number;
-  gateway: { available: boolean; amount: number | null; unavailableReason: string | null };
-  storeCreditToWallet: number;
+  walletBack: number;
+  gateway: {
+    available: boolean;
+    amount: number | null;
+    walletShare: number;
+    unavailableReason: string | null;
+  };
+  storeCreditToWallet: number | null;
 };
 const completeRefund = change<{ returnId: string; refundMethod: string }>({
   name: 'return_complete_refund',
@@ -134,6 +140,7 @@ const completeRefund = change<{ returnId: string; refundMethod: string }>({
   policy: 'confirm',
   undo: 'irreversible',
   money: true,
+  stepUp: true, // TEN-4: same step-up as its HTTP twin / money-out rule (smart-layer/step-up.ts)
   messagesCustomers: true,
   // return.routes.ts POST /admin/:id/complete is returns:write + returns, and a gateway / store_credit method also needs orders:refund (staff lack it).
   // The registry limits this capability to the owner, so the whole tool needs orders:refund (never looser than the route for any method).
@@ -151,38 +158,46 @@ const completeRefund = change<{ returnId: string; refundMethod: string }>({
       gateway: {
         available: !!p.gateway?.available,
         amount: p.gateway?.amount ?? null,
+        walletShare: p.gateway?.walletShare ?? 0,
         unavailableReason: p.gateway?.unavailableReason ?? null,
       },
-      storeCreditToWallet: p.storeCreditToWallet ?? 0,
+      walletBack: p.walletBack ?? 0,
+      // null: the customer wallet is off and the shop keeps the credit (then it is `recordedAmount`, never 0)
+      storeCreditToWallet: p.storeCreditToWallet ?? null,
     };
   },
   describe: (_ctx, a, st) => {
     const s = st as RefundState;
     mustBe(s, 'received', 'inspecting');
-    let amount: number;
-    if (isGatewayRefundMethod(a.refundMethod)) {
-      if (!s.gateway.available || s.gateway.amount === null)
-        throw new AppError(
-          409,
-          s.gateway.unavailableReason ?? 'GATEWAY_REFUND_UNAVAILABLE',
-          'The original payment method cannot be refunded for this return; choose another method.'
-        );
-      amount = s.gateway.amount;
-    } else if (a.refundMethod === 'store_credit') {
-      amount = s.storeCreditToWallet;
-    } else {
-      amount = s.recordedAmount;
-    }
+    const back = refundOfMethod(s, a.refundMethod);
+    if (!back)
+      throw new AppError(
+        409,
+        s.gateway.unavailableReason ?? 'GATEWAY_REFUND_UNAVAILABLE',
+        'The original payment method cannot be refunded for this return; choose another method.'
+      );
+    const amount = back.outside + back.wallet;
+    const split = back.outside > 0 && back.wallet > 0;
     return {
       summary: pair(
-        `هكمّل المرتجع ${s.returnNumber} وأرجّع ${egp(amount)} ج.م للعميل عن طريق «${a.refundMethod}». دي فلوس حقيقية والعملية مينفعش تترجع.`,
-        `Complete return ${s.returnNumber} and refund ${egp(amount)} EGP via ${a.refundMethod}. This moves real money and cannot be undone.`
+        `هكمّل المرتجع ${s.returnNumber} وأرجّع ${egp(amount)} ج.م للعميل ${split ? `(${egp(back.wallet)} ج.م لمحفظته و${egp(back.outside)} ج.م عن طريق «${a.refundMethod}»)` : `عن طريق «${a.refundMethod}»`}. دي فلوس حقيقية والعملية مينفعش تترجع.`,
+        `Complete return ${s.returnNumber} and refund ${egp(amount)} EGP ${split ? `(${egp(back.wallet)} EGP to the customer's wallet, ${egp(back.outside)} EGP via ${a.refundMethod})` : `via ${a.refundMethod}`}. This moves real money and cannot be undone.`
       ),
       rows: [
         row('المرتجع', 'Return', s.returnNumber, s.returnNumber),
         row('الأوردر', 'Order', s.orderNumber, s.orderNumber),
         row('طريقة الاسترداد', 'Refund method', null, a.refundMethod),
         row('المبلغ (ج.م)', 'Amount (EGP)', null, egp(amount)),
+        ...(split
+          ? [
+              row(
+                'منه لمحفظة العميل (ج.م)',
+                "Of it to the customer's wallet (EGP)",
+                null,
+                egp(back.wallet)
+              ),
+            ]
+          : []),
         row('الحالة', 'Status', s.status, 'completed'),
       ],
       affectedCount: 1,

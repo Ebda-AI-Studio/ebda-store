@@ -68,7 +68,7 @@ export function ProductFilters({
           onChange={e => onModel3dFilterChange(e.target.value as '' | 'yes' | 'no')}
           aria-label={t('model3dAriaLabel')}
           data-testid="filter-has-3d"
-          className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-primary"
+          className={FIELD_CLASSES}
         >
           <option value="">{t('model3dAny')}</option>
           <option value="yes">{t('model3dWith')}</option>

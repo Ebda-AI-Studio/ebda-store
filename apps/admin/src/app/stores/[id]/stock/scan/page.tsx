@@ -828,10 +828,21 @@ function CountMode({ storeId }: { storeId: string }) {
         productId: lookupResult.productId,
         variantId: lookupResult.variantId,
         countedQty: countQty,
+        // The stock the screen showed at the scan: units sold since are not in the count, so the server refuses the line.
+        seenQty: lookupResult.inventory,
       }
     );
     setSubmittingLine(false);
-    if (error || !data) {
+    if (error?.code === 'STOCK_CHANGED') {
+      // Show the live number and let the merchant count again: the typed count stays in the field.
+      const live = (error.details as { current?: unknown } | undefined)?.current;
+      if (typeof live === 'number') {
+        setLookupResult({ ...lookupResult, inventory: live });
+        setLineErr(t('counting.stockChanged', { current: String(live) }));
+      } else {
+        setLineErr(t('counting.stockChangedNoNumber'));
+      }
+    } else if (error || !data) {
       setLineErr(scanErrorText(t, error, 'counting.errorGeneric'));
     } else {
       // Refresh session

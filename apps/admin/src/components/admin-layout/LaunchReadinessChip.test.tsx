@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { SETUP_GUIDE_ITEMS, type SetupGuideState } from '@ebda/shared';
 
 vi.mock('next-intl', () => {
@@ -46,25 +46,17 @@ function guide(over: Partial<SetupGuideState> & { doneKeys?: string[] } = {}): S
 }
 const allRequired = SETUP_GUIDE_ITEMS.filter(d => !d.optional).map(d => d.key);
 
-describe('launchProgress (same state as the checklist card)', () => {
-  it('counts steps with the card numbers while a required step is open', () => {
-    const g = guide({ doneKeys: ['add_product', 'brand'] });
-    expect(launchProgress(g)).toEqual({ phase: 'steps', done: 2, total: g.totalCount });
+describe('launchProgress (same state as the setup card)', () => {
+  it('counts REQUIRED steps only, with the card numbers', () => {
+    const g = guide({ doneKeys: ['add_product', 'brand', 'domain'] });
+    expect(launchProgress(g)).toEqual({ phase: 'steps', done: 2, total: 6 });
   });
-  it('switches to paid orders once every required step is done (even if the guide was dismissed)', () => {
-    expect(
-      launchProgress(guide({ doneKeys: allRequired, paidOrders: 2, dismissed: true }))
-    ).toEqual({ phase: 'orders', done: 2, total: 5 });
-  });
-  it('4 paid -> still shown, 5 paid -> done', () => {
-    expect(launchProgress(guide({ doneKeys: allRequired, paidOrders: 4 })).phase).toBe('orders');
-    expect(launchProgress(guide({ doneKeys: allRequired, paidOrders: 5 })).phase).toBe('done');
-  });
-  it('older API without paidOrders counts 0', () => {
-    expect(launchProgress(guide({ doneKeys: allRequired, paidOrders: undefined }))).toMatchObject({
-      phase: 'orders',
-      done: 0,
-    });
+  it('is done once every required step is done: there is no paid-orders phase', () => {
+    for (const paidOrders of [0, 2, 4, undefined]) {
+      expect(launchProgress(guide({ doneKeys: allRequired, paidOrders }))).toEqual({
+        phase: 'done',
+      });
+    }
   });
 });
 
@@ -75,42 +67,27 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('<LaunchReadinessChip>', () => {
-  it('shows the steps phase, reads the setup-guide endpoint, and has no dismiss control', async () => {
+  it('shows "{done} of {total} steps" as one link to the setup card, no ring, no popover', async () => {
     apiGet.mockResolvedValue({ data: guide({ doneKeys: ['add_product'] }) });
-    render(<LaunchReadinessChip />);
+    const { container } = render(<LaunchReadinessChip />);
     const chip = await screen.findByTestId('launch-chip');
-    expect(chip.getAttribute('data-phase')).toBe('steps');
+    expect(chip.tagName).toBe('A');
+    expect(chip.getAttribute('href')).toBe('/stores/store-1#setup-guide');
     expect(apiGet).toHaveBeenCalledWith('/api/v1/stores/store-1/setup-guide');
+    expect(chip.textContent).toBe('stepsLabel {"done":1,"total":6}');
+    expect(chip.querySelector('svg')).toBeNull();
+    expect(chip.className).toContain('border');
+    expect(chip.className).toContain('max-sm:hidden'); // the phone bar keeps its room for the title (browser test)
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(screen.queryByText(/dismiss|hide/i)).toBeNull();
   });
-  it('clicking opens the checklist with a link to each open step; Escape closes it', async () => {
-    apiGet.mockResolvedValue({ data: guide({ doneKeys: ['add_product'] }) });
-    render(<LaunchReadinessChip />);
-    fireEvent.click(await screen.findByRole('button'));
-    const dialog = screen.getByRole('dialog');
-    expect(dialog.querySelector('[data-key="add_product"]')?.getAttribute('data-done')).toBe(
-      'true'
-    );
-    const hrefs = Array.from(dialog.querySelectorAll('a')).map(a => a.getAttribute('href'));
-    expect(hrefs).toContain('/stores/store-1/branding');
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-  it('orders phase links to orders', async () => {
-    apiGet.mockResolvedValue({ data: guide({ doneKeys: allRequired, paidOrders: 3 }) });
-    render(<LaunchReadinessChip />);
-    expect((await screen.findByTestId('launch-chip')).getAttribute('data-phase')).toBe('orders');
-    fireEvent.click(screen.getByRole('button'));
-    expect(screen.getByRole('dialog').querySelector('a')?.getAttribute('href')).toBe(
-      '/stores/store-1/orders'
-    );
-  });
-  it('disappears at 5 paid orders', async () => {
-    apiGet.mockResolvedValue({ data: guide({ doneKeys: allRequired, paidOrders: 5 }) });
+  it('never shows an orders goal: it disappears when the required steps are done', async () => {
+    apiGet.mockResolvedValue({ data: guide({ doneKeys: allRequired, paidOrders: 2 }) });
     const { container } = render(<LaunchReadinessChip />);
     await waitFor(() => expect(apiGet).toHaveBeenCalled());
     await Promise.resolve();
     expect(container.innerHTML).toBe('');
+    expect(container.textContent).not.toMatch(/order/i);
   });
   it('renders nothing without a store in the route or when the request fails', async () => {
     params.id = undefined;

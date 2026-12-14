@@ -153,6 +153,24 @@ describe('ReturnService.createForGuest', () => {
     expect(orderDb.order.findFirst.mock.calls[0][0].where).toMatchObject({ customerId: null });
   });
 
+  it.each(['+442079460958', '00442079460958'])(
+    'a foreign guest typing 0044... finds the order whether it stored %s (PR 849: checkout now stores the + form)',
+    async stored => {
+      orderDb.order.findFirst.mockImplementation(async () => ({
+        id: ORDER_ID,
+        shippingAddress: { firstName: 'Gus', lastName: 'Tee', phone: stored, email: EMAIL },
+      }));
+      await withDeferredWork({ storeId: STORE }, () =>
+        ReturnService.createForGuest(STORE, {
+          ...base,
+          orderNumber: 'ORD-1001',
+          phone: '0044 20 7946 0958',
+        })
+      );
+      expect(moneyMock.returnCreate).toHaveBeenCalledTimes(1);
+    }
+  );
+
   it('accepts the email as the second factor, case-insensitive', async () => {
     await withDeferredWork({ storeId: STORE }, () =>
       ReturnService.createForGuest(STORE, {

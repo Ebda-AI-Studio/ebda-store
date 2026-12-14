@@ -36,7 +36,7 @@ export function ArDesktopQr({ url, labels }: { url: string; labels: ArDesktopQrL
         type="button"
         onClick={() => setOpen(o => !o)}
         aria-expanded={open}
-        className="absolute bottom-3 end-3 inline-flex h-10 items-center gap-1.5 rounded-full bg-foreground px-4 text-sm font-medium text-background shadow-md"
+        className="absolute bottom-3 end-3 inline-flex h-11 items-center gap-1.5 rounded-full bg-foreground px-4 text-sm font-medium text-background shadow-md"
       >
         {labels.open}
       </button>

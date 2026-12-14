@@ -103,3 +103,19 @@ export function storeSlugIssueCode(issue: {
   const code = (issue.params as { code?: unknown } | undefined)?.code;
   return typeof code === 'string' && code.startsWith('SLUG_') ? (code as StoreSlugErrorCode) : null;
 }
+
+/**
+ * Slug schema for an UPDATE body: FORMAT only. The reserved / demo / protected rules apply to a slug that CHANGES, and the route
+ * decides that against the stored slug (`assertStoreSlug`), so an unchanged slug that became reserved later (`shop` before MYEBDA-LAYOUT-1)
+ * never blocks editing the rest of the store. Same coded issues as {@link storeSlugSchema} (`SLUG_TOO_SHORT`, ...).
+ */
+export const storeSlugUpdateSchema = z.string().superRefine((value, ctx) => {
+  const result = validateStoreSlugFormat(value);
+  if (!result.ok) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: result.message,
+      params: { code: result.code },
+    });
+  }
+});

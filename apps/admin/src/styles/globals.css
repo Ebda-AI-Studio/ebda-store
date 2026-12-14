@@ -128,29 +128,49 @@
     --sidebar-border: 192 6.33% 15.49%;
   }
 
+  /* FLUID-SIZING-1: page widths by page type, from the foundation tokens (--ebda-page-full: none, --ebda-page-reading: 56rem).
+     Replaces ad-hoc max-w-2xl..7xl on page containers. No padding here (the shell and the page own their gutters); pair with mx-auto to centre. */
+  .page-full {
+    max-inline-size: var(--ebda-page-full);
+  }
+  .page-reading {
+    max-inline-size: var(--ebda-page-reading);
+  }
+
+  /* Single-screen shells (auth: a fixed-height viewport with no scroll) keep the fixed type sizes, so a wider window never pushes the submit
+     button under the cookie bar. The values are the minimums of the fluid clamps. */
+  .type-fixed {
+    --ebda-fluid-text-ui: 0.875rem;
+    --ebda-fluid-text-body: 1rem;
+    --ebda-fluid-text-title-sm: 1.125rem;
+    --ebda-fluid-text-title: 1.25rem;
+    --ebda-fluid-text-kpi: 1.5rem;
+    --ebda-fluid-text-display: 1.875rem;
+  }
+
   /* RTL support. Type is ONE family (IBM Plex Sans Arabic, Arabic + Latin: ruling DS-FONT-1), set on body below.
      Arabic needs more leading than Latin (the Tailwind defaults are 1.43 at text-sm, tight for Arabic marks and
      ascenders), so the scale's Arabic leading from components/ui/tokens.ts TYPE is applied here. No letter-spacing. */
   [dir='rtl'] .text-xs {
-    line-height: 1.25rem;
+    line-height: 1.6667;
   }
   [dir='rtl'] .text-sm {
-    line-height: 1.5rem;
+    line-height: 1.7143;
   }
   [dir='rtl'] .text-base {
-    line-height: 1.75rem;
+    line-height: 1.75;
   }
   [dir='rtl'] .text-lg {
-    line-height: 1.875rem;
+    line-height: 1.6667;
   }
   [dir='rtl'] .text-xl {
-    line-height: 2rem;
+    line-height: 1.6;
   }
   [dir='rtl'] .text-2xl {
-    line-height: 2.25rem;
+    line-height: 1.5;
   }
   [dir='rtl'] .text-3xl {
-    line-height: 2.75rem;
+    line-height: 1.4667;
   }
 }
 
@@ -162,6 +182,18 @@
   html {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* Auth pages while the docked cookie bar shows: the shell is the viewport minus the bar (AuthShell), so on a short desktop window the
+   vertical rhythm tightens by 32px above the submit (16 column + 16 body) and the sign-up submit stays above the bar without scrolling
+   where it would be visible without the bar (1440 x 900). Only while `#ebda-consent` exists; unlayered on purpose (beats the utilities). */
+@media (min-width: 1024px) and (max-height: 960px) {
+  html:has(#ebda-consent) [data-testid='auth-form-column'] {
+    padding-block: 16px;
+  }
+  html:has(#ebda-consent) [data-testid='auth-form-body'] {
+    padding-block: 16px;
   }
 }
 

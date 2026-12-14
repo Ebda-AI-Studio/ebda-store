@@ -22,6 +22,7 @@ import { rethrowAsAppError } from './gemini-errors';
 import { recordUsage } from '../../services/ai.service';
 import { assertAiQuota } from '../ai-quota';
 import { EGYPTIAN_ARABIC_REGISTER } from './arabic-register';
+import { TRUE_FACTS_RULE, NO_SHOP_FACTS, guardFields, sourceTextOf } from './true-facts';
 
 export type MetaAeoKind = 'store' | 'product' | 'category';
 
@@ -71,6 +72,8 @@ Write a meta description that directly answers the question a user might ask an 
 - Between 130-160 characters (English)
 - Naturally include ${naturalInclude}
 - Both English and Arabic. ${EGYPTIAN_ARABIC_REGISTER}
+- Never mention delivery, shipping, returns or sizes in this text (they change; the page owns them).
+- ${TRUE_FACTS_RULE}
 
 Return ONLY a JSON object with keys "en" and "ar". No markdown, no code fences — pure JSON only.
 Example: {"en": "Acme Souq is an Egypt-based online retailer ...", "ar": "أكمي سوق متجر مصري متخصص في ..."}`;
@@ -116,37 +119,50 @@ export async function generateProductMetaAeo(
     generationConfig: { responseMimeType: 'application/json' },
   });
 
-  const prompt = buildMetaAeoPrompt(
+  const basePrompt = buildMetaAeoPrompt(
     'product',
     input.product.name,
     input.product.description ?? '',
     input.storeName
   );
-  let result;
-  try {
-    result = await model.generateContent(prompt);
-  } catch (err) {
-    rethrowAsAppError(err, 'AI product meta AEO generation failed');
-  }
+  const once = async (retryNote?: string): Promise<{ en: string; ar: string }> => {
+    const prompt = retryNote ? `${basePrompt}\n\n${retryNote}` : basePrompt;
+    let result;
+    try {
+      result = await model.generateContent(prompt);
+    } catch (err) {
+      rethrowAsAppError(err, 'AI product meta AEO generation failed');
+    }
 
-  const usage = result.response.usageMetadata;
-  await recordUsage(
-    input.storeId,
-    'aeo',
-    usage?.promptTokenCount ?? 0,
-    usage?.candidatesTokenCount ?? 0,
-    false,
-    { model: modelName }
+    const usage = result.response.usageMetadata;
+    await recordUsage(
+      input.storeId,
+      'aeo',
+      usage?.promptTokenCount ?? 0,
+      usage?.candidatesTokenCount ?? 0,
+      false,
+      { model: modelName }
+    );
+
+    const raw = result.response.text();
+    const out = parseAiJson<{ en?: unknown; ar?: unknown }>(raw);
+    if (typeof out.en !== 'string' || !out.en.trim()) {
+      throw new Error('AI returned unexpected format');
+    }
+    return { en: out.en, ar: typeof out.ar === 'string' ? out.ar : '' };
+  };
+  // TRUE-FACTS-1: a claim outside the product's own words is retried once; a text that still has one is not stored.
+  const { fields: parsed } = await guardFields(
+    once,
+    {
+      facts: NO_SHOP_FACTS,
+      sourceText: sourceTextOf(input.storeName, input.product.name, input.product.description),
+    },
+    { beforeRetry: () => assertAiQuota({ storeId: input.storeId, bulk: input.bulk === true }) }
   );
-
-  const raw = result.response.text();
-  const parsed = parseAiJson<{ en?: unknown; ar?: unknown }>(raw);
-  if (typeof parsed.en !== 'string' || !parsed.en.trim()) {
-    throw new Error('AI returned unexpected format');
-  }
 
   return {
     en: parsed.en.trim().slice(0, 160),
-    ar: typeof parsed.ar === 'string' ? parsed.ar.trim().slice(0, 160) : '',
+    ar: parsed.ar.trim().slice(0, 160),
   };
 }

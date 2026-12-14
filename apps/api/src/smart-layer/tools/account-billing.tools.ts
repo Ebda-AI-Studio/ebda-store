@@ -4,7 +4,7 @@
  * Reads (`free`; owner screens, same role check as `quote_plan`):
  *   - billing_overview (billing.view): GET /stores/:storeId/billing (plan, status, limits, usage, InstaPay state). `getUsageSummary` + `getSubscriptionBillingState`.
  *   - billing_invoices (billing.platform-fee-vat): GET .../billing/invoices (`listStoreCharges`, VAT split included).
- *   - my_features (billing.addons): GET /stores/:storeId/my-features (`authenticate` + store membership only, no role list, so none here either).
+ *   - my_features (billing.my-features): GET /stores/:storeId/my-features (`authenticate` + store membership only, no role list, so none here either).
  *   - list_my_stores (account.multi-store): GET /stores (`StoreService.list` as the owner).
  *   - merchant_mcp_status (mcp.read-tools): GET .../integrations/merchant-keys + write-switch, METADATA ONLY (no key hash, no plaintext: it is never stored).
  * Ruling E1-PLAN-1 - `plan_change` never charges the saved card from chat. A downgrade (or a change that charges nothing) is a confirm card that calls
@@ -47,6 +47,7 @@ import { listStaffWithUsers, removeStaffFromStore } from '../../services/staff-m
 import { storeDb } from '../../lib/repo-factory';
 import { readInStoreContext } from '../../lib/store-scoped-read';
 import { ReadForbidden } from '../merchant-read';
+import { formatMoneyFields } from '../money';
 import { compact } from './read.tools';
 import { change, egp, f, pair, row, shape } from './kit';
 
@@ -124,13 +125,17 @@ const billingInvoices = readTool(
   'My Ebda Store subscription charges and invoices (date, plan, amount, VAT, status). Say: "show my invoices", "what did Ebda Store charge me", "فواتير الاشتراك", "الضريبة على الفاتورة".',
   async ctx => {
     ownerOnly(ctx);
-    return compact(await readInStoreContext(ctx.storeId, () => listStoreCharges(ctx.storeId, 10)));
+    return compact(
+      formatMoneyFields(
+        await readInStoreContext(ctx.storeId, () => listStoreCharges(ctx.storeId, 10))
+      )
+    );
   }
 );
 
 const myFeatures = readTool(
   'my_features',
-  'billing.addons',
+  'billing.my-features',
   'Which features are on or off for my store and why a feature is locked (plan or switched off by Ebda Store). It cannot turn a feature on: that is the Ebda Store team or a plan upgrade. Say: "why is this feature locked", "what features do I have", "الميزة دي مقفولة ليه", "عايز افعل الزر العائم".',
   async ctx => {
     const features = await readInStoreContext(ctx.storeId, () =>
@@ -225,6 +230,8 @@ async function billingState(storeId: string, planCode?: string) {
     planName: { ar: e.planNameAr, en: e.planNameEn },
     status: e.status,
     cancelAtPeriodEnd: e.cancelAtPeriodEnd,
+    /** A receipt waits for our answer: a cancellation waits for it too (RECEIPT-THEN-CANCEL-1). */
+    receiptWaits: !!b.receiptReview?.keepsOpen,
     currentPeriodEnd: e.currentPeriodEnd ? new Date(e.currentPeriodEnd).toISOString() : null,
     interval: (b.billingInterval === 'yearly' ? 'yearly' : 'monthly') as Interval,
     pendingPlanCode: b.pendingPlanCode,
@@ -375,14 +382,30 @@ const subscriptionCancel = change<Record<string, never>>({
   describe: (_ctx, _a, state) => {
     const st = state as BState;
     const overdue = st.status === 'past_due' || !st.currentPeriodEnd;
+    if (st.receiptWaits)
+      return {
+        summary: pair(
+          `إلغاء اشتراكك في ${st.planName.ar}: الإلغاء هيستنى لحد ما نراجع الإيصال اللي بعته. لو أكدنا الدفع، باقتك هتكمل الفترة اللي دفعتها وبعدها تخلص. لو مقدرناش نقبله، باقتك هتخلص على طول، أو في ميعاد الدفع لو لسه مجاش.`,
+          `Cancel ${st.planName.en}: the cancellation waits until we have checked your receipt. If we confirm the payment, your plan runs to the end of the period you paid for, then ends. If we cannot accept it, your plan ends at once, or on its due date if that is later.`
+        ),
+        rows: [
+          row(
+            'الإلغاء',
+            'Cancellation',
+            st.cancelAtPeriodEnd,
+            pair('بعد ما نراجع الإيصال', 'after we check the receipt')
+          ),
+        ],
+        affectedCount: 1,
+      };
     return {
       summary: pair(
         overdue
-          ? `إلغاء اشتراكك في ${st.planName.ar}: هيتحول متجرك للباقة المجانية فورًا.`
-          : `إلغاء اشتراكك في ${st.planName.ar}: هيفضل شغال لحد ${st.currentPeriodEnd} وبعدها يتحول للباقة المجانية.`,
+          ? `إلغاء اشتراكك في ${st.planName.ar}: المتجر مش هيستقبل طلبات جديدة فورًا، ومنتجاتك وطلباتك هتفضل محفوظة.`
+          : `إلغاء اشتراكك في ${st.planName.ar}: هيفضل شغال لحد ${st.currentPeriodEnd}، وبعدها المتجر مش هيستقبل طلبات جديدة، ومنتجاتك وطلباتك هتفضل محفوظة.`,
         overdue
-          ? `Cancel ${st.planName.en}: the store drops to the free plan right away.`
-          : `Cancel ${st.planName.en}: it stays active until ${st.currentPeriodEnd}, then drops to the free plan.`
+          ? `Cancel ${st.planName.en}: the store takes no new orders right away. Your products and orders are kept.`
+          : `Cancel ${st.planName.en}: it stays active until ${st.currentPeriodEnd}, then the store takes no new orders. Your products and orders are kept.`
       ),
       rows: [
         row('الباقة', 'Plan', st.planCode, 'free'),
@@ -414,6 +437,15 @@ const subscriptionResume = change<Record<string, never>>({
   state: ctx => billingState(ctx.storeId),
   describe: (_ctx, _a, state) => {
     const st = state as BState;
+    if (st.receiptWaits)
+      return {
+        summary: pair(
+          `استكمال اشتراكك في ${st.planName.ar}: الإلغاء هيتشال، ولسه بنراجع الإيصال اللي بعته.`,
+          `Keep ${st.planName.en}: the cancellation is removed, and we are still checking your receipt.`
+        ),
+        rows: [row('هيتلغي؟', 'Cancelled?', st.cancelAtPeriodEnd, false)],
+        affectedCount: 1,
+      };
     return {
       summary: pair(
         `استكمال اشتراكك في ${st.planName.ar}: هيتجدد في معاده العادي.`,
@@ -478,7 +510,7 @@ const storeGoLive = change<Record<string, never>>({
   name: 'store_go_live',
   capabilityId: 'onboarding.payment-methods-and-go-live',
   description:
-    'Publish my store so shoppers can see it and order (inactive -> active). It needs a verified e-mail, a valid plan or trial and at least one payment method on. Say: "go live", "publish my store", "افتح المتجر للعملاء", "انشر المتجر".',
+    'Publish my store so shoppers can see it and order (inactive -> active). It needs a verified e-mail, a valid plan or trial, at least one payment method on, and a delivery price or free delivery. Say: "go live", "publish my store", "افتح المتجر للعملاء", "انشر المتجر".',
   schema: shape<Record<string, never>>({}),
   policy: 'confirm',
   undo: 'irreversible', // no merchant-side "unpublish" tool; the registry note: reversible only by a super-admin status change
@@ -526,6 +558,7 @@ const mcpSwitch = change<{ enabled: boolean }>({
     'enabled',
   ]),
   policy: 'confirm',
+  stepUp: true, // TEN-4: same step-up as its HTTP twin / money-out rule (smart-layer/step-up.ts)
   undo: 'reversible',
   // PUT .../integrations/merchant-mcp/write-switch: authorize('store_admin', ...) + requireFeature('merchant_mcp')
   gate: { roles: OWNER, feature: 'merchant_mcp' },
@@ -567,6 +600,7 @@ const staffRemove = change<{ email: string }>({
     ['email']
   ),
   policy: 'confirm',
+  stepUp: true, // TEN-4: same step-up as its HTTP twin / money-out rule (smart-layer/step-up.ts)
   deletes: true,
   // the registry says reversible (remove, then invite again); there is no invite tool, so the tool is declared irreversible (the stricter class)
   undo: 'irreversible',

@@ -33,7 +33,7 @@ import { requireFeature } from '../middleware/feature-gate';
 import { encryption } from '../services/encryption.service';
 import { featureService } from '../services/feature.service';
 import { AGENT_OPEN_WRITES_FEATURE } from '../mcp/agent-auth';
-import { auditLog } from '../middleware/security';
+import { auditLog, adminReadLimiter } from '../middleware/security';
 import { getAuthUser } from '../utils/store-helpers';
 import { storeDb, storeUpdate, storeWriter, storeWritesToDo } from '../lib/repo-factory';
 
@@ -113,6 +113,7 @@ const chain = [
 router.get(
   '/:id/integrations/agent-key',
   ...chain,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id: storeId } = req.params;

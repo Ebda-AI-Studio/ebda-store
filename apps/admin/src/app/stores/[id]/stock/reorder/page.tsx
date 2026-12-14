@@ -9,8 +9,9 @@ import { ArrowStart, ArrowEnd } from '@/components/ArrowStart';
 import { useAuth } from '@/lib/auth';
 import { apiGet, apiPost } from '@/lib/api';
 import { useQueuedScan } from '@/hooks/useQueuedScan';
+import { ScanNotAvailable, type ScanState } from '../_components/ScanNotAvailable';
 import { VariantText, useToast } from '@ebda/ui';
-import { withNumerals } from '@ebda/shared';
+import { intlLocale, withNumerals } from '@ebda/shared';
 
 import { Button, buttonVariants } from '@/components/ui/Button';
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -60,6 +61,11 @@ interface ListMeta {
 }
 
 // ─── Urgency badge ────────────────────────────────────────────────────────────
+
+/** The reasoning in the UI language; the Arabic text may be absent (dropped by the post-check), then English. */
+function reasoningFor(item: { reasoningEn: string; reasoningAr: string | null }, isAr: boolean) {
+  return (isAr && item.reasoningAr) || item.reasoningEn;
+}
 
 function UrgencyBadge({
   days,
@@ -142,13 +148,10 @@ function SuggestionCard({
         <UrgencyBadge days={item.urgencyDays} t={t} />
       </div>
 
-      {/* Bilingual reasoning */}
-      <p className="text-sm text-muted-foreground leading-relaxed">{item.reasoningEn}</p>
-      {item.reasoningAr && (
-        <p className="text-sm text-muted-foreground leading-relaxed" dir="rtl">
-          {item.reasoningAr}
-        </p>
-      )}
+      {/* RO1: both texts are stored, only the UI language renders (Arabic falls back to English when it was dropped) */}
+      <p className="text-sm text-muted-foreground leading-relaxed" dir="auto">
+        {reasoningFor(item, isAr)}
+      </p>
 
       {/* Details row */}
       <div className="grid grid-cols-2 gap-2 text-xs">
@@ -198,8 +201,13 @@ export default function ReorderPage() {
   const storeId = params?.id as string;
   const t = useT('stock.reorder');
   const tc = useT('common');
+  const locale = useLocale();
   const { user } = useAuth();
-  const isSuperAdmin = user?.role === 'super_admin';
+  // The API says whether this shop's plan has the check (the same rule the check itself asks).
+  const [scan, setScan] = useState<ScanState | null>(null);
+  const scanOff = scan?.scanAvailable === false;
+  const canScan =
+    scan?.scanAvailable === true && (user?.role === 'store_admin' || user?.role === 'super_admin');
   const { success: toastSuccess, error: toastError } = useToast();
 
   const [items, setItems] = useState<ReorderSuggestion[]>([]);
@@ -212,18 +220,19 @@ export default function ReorderPage() {
     async (page = 1, silent = false): Promise<string | null> => {
       if (!storeId) return null;
       if (!silent) setLoading(true);
-      const { data, error: apiError } = await apiGet<{
-        data: ReorderSuggestion[];
-        meta: ListMeta;
-      }>(`/api/v1/stores/${storeId}/stock/reorder-suggestions?status=open&page=${page}&perPage=20`);
+      const { data, error: apiError } = await apiGet<
+        { data: ReorderSuggestion[]; meta: ListMeta } & ScanState
+      >(`/api/v1/stores/${storeId}/stock/reorder-suggestions?status=open&page=${page}&perPage=20`);
       setLoading(false);
       if (apiError) {
         if (!silent) setError(apiError.message);
         return null;
       }
       if (data) {
-        setItems(data.data);
-        setMeta(data.meta);
+        const off = data.scanAvailable === false;
+        setItems(off ? [] : data.data);
+        setMeta(off ? null : data.meta);
+        setScan(data);
         if (data.data.length > 0) {
           setLastScanned(data.data[0].scannedAt);
           return data.data[0].scannedAt;
@@ -270,7 +279,7 @@ export default function ReorderPage() {
 
   return (
     <AdminLayout title={t('title')}>
-      <div className="max-w-3xl space-y-6">
+      <div className="page-reading space-y-6">
         {/* Header bar */}
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div className="space-y-1">
@@ -278,28 +287,33 @@ export default function ReorderPage() {
             {lastScanned && (
               <p className="text-xs text-muted-foreground">
                 {t('lastScanned', {
-                  time: new Date(lastScanned).toLocaleString(undefined, withNumerals()),
+                  time: new Intl.DateTimeFormat(
+                    intlLocale(locale),
+                    withNumerals({ dateStyle: 'medium', timeStyle: 'short' })
+                  ).format(new Date(lastScanned)),
                 })}
               </p>
             )}
           </div>
-          <a
-            href={`/stores/${storeId}/stock/reorder/rules`}
-            className={buttonVariants({ variant: 'outline', size: 'sm' })}
-          >
-            {t('rules.manage')}
-          </a>
-          {isSuperAdmin && (
-            <Button
-              type="button"
-              onClick={handleRescan}
-              disabled={rescanning}
-              variant="outline"
-              size="sm"
+          <div className="flex flex-wrap gap-2">
+            <a
+              href={`/stores/${storeId}/stock/reorder/rules`}
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
             >
-              {rescanning ? tc('loading') : t('rescanNow')}
-            </Button>
-          )}
+              {t('rules.manage')}
+            </a>
+            {canScan && (
+              <Button
+                type="button"
+                onClick={handleRescan}
+                disabled={rescanning}
+                variant="outline"
+                size="sm"
+              >
+                {rescanning ? tc('loading') : t('rescanNow')}
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* Error */}
@@ -309,7 +323,10 @@ export default function ReorderPage() {
         {loading && <p className="text-sm text-muted-foreground">{tc('loading')}</p>}
 
         {/* Empty state */}
-        {!loading && !error && items.length === 0 && (
+        {!loading && !error && scan && scanOff && (
+          <ScanNotAvailable scan={scan} unlocks={t('unlocks')} off={t('emptyNoScan')} />
+        )}
+        {!loading && !error && !scanOff && items.length === 0 && (
           <div className="rounded-md border border-border bg-muted/10 p-6 text-center">
             <p className="text-sm text-muted-foreground">{t('empty')}</p>
             <a

@@ -15,6 +15,9 @@ export interface NeedsAction {
   seoMissing: NeedCount;
 }
 
+/** "Running low" = this many pieces or fewer. The tile asks for it and says it, so the two cannot differ. */
+export const LOW_STOCK_LIMIT = 10;
+
 const LOADING: NeedsAction = {
   newOrders: null,
   lowStock: null,
@@ -46,8 +49,11 @@ export function useNeedsAction(storeId: string): { counts: NeedsAction; reload: 
     ).then(({ data, error }) =>
       set('newOrders')(error ? 'error' : (data?.meta?.total ?? data?.pagination?.total ?? 0))
     );
-    void apiGet<{ products?: unknown[] }>(`${base}/analytics/low-stock`).then(({ data, error }) =>
-      set('lowStock')(error ? 'error' : (data?.products?.length ?? 0))
+    // `products` is cut at 20, `total` counts them all.
+    void apiGet<{ products?: unknown[]; total?: number }>(
+      `${base}/analytics/low-stock?threshold=${LOW_STOCK_LIMIT}`
+    ).then(({ data, error }) =>
+      set('lowStock')(error ? 'error' : (data?.total ?? data?.products?.length ?? 0))
     );
     void apiGet<{ stats?: { pending?: number } }>(`${base}/returns/admin/stats`).then(
       ({ data, error }) => set('pendingReturns')(error ? 'error' : (data?.stats?.pending ?? 0))

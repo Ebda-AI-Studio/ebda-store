@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Input, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { AccountsError, accountsFetch, accountsToken } from '../../lib/accounts';
+import { tokenForThisPage } from '@ebda/ui/session-watch';
 import { useT } from '../../i18n/useT';
 
 /**
@@ -33,7 +34,7 @@ export function RecoveryCodesPanel() {
 
   const load = useCallback(async () => {
     try {
-      const grant = await accountsToken();
+      const grant = await tokenForThisPage(accountsToken);
       const r = await accountsFetch<{ remaining: number }>('/mfa/recovery-codes', {
         bearer: grant.access_token,
       });
@@ -57,7 +58,7 @@ export function RecoveryCodesPanel() {
     setBusy(true);
     setError(null);
     try {
-      const grant = await accountsToken();
+      const grant = await tokenForThisPage(accountsToken);
       const r = await accountsFetch<{ backupCodes: string[] }>('/mfa/recovery-codes/regenerate', {
         json: { password, code },
         bearer: grant.access_token,

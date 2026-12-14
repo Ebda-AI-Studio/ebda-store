@@ -35,7 +35,7 @@ describe('StoreNotOperationalNotice', () => {
 
   it('G20: a policy suspension links to the appeal form on the store page, not a dead end', async () => {
     window.history.pushState({}, '', '/stores/s1/products');
-    apiGetQuiet.mockResolvedValue({ data: { kind: 'policy' }, error: null });
+    apiGetQuiet.mockResolvedValue({ data: { suspended: true, kind: 'policy' }, error: null });
     render(<StoreNotOperationalNotice />);
     act(() => {
       window.dispatchEvent(new CustomEvent(STORE_NOT_OPERATIONAL_EVENT));
@@ -47,7 +47,7 @@ describe('StoreNotOperationalNotice', () => {
 
   it('G20: a billing suspension says to pay the invoice and links to the billing page', async () => {
     window.history.pushState({}, '', '/stores/s1/campaigns');
-    apiGetQuiet.mockResolvedValue({ data: { kind: 'billing' }, error: null });
+    apiGetQuiet.mockResolvedValue({ data: { suspended: true, kind: 'billing' }, error: null });
     render(<StoreNotOperationalNotice />);
     act(() => {
       window.dispatchEvent(new CustomEvent(STORE_NOT_OPERATIONAL_EVENT));

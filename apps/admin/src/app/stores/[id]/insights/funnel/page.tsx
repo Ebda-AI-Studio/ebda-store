@@ -8,6 +8,7 @@ import { ErrorState } from '@/components/ErrorState';
 import { AdminSkeletonPage } from '@/components/AdminSkeleton';
 import { useT } from '@/i18n/useT';
 import { pickNarration } from '@/i18n/narration';
+import { useNarration } from '@/hooks/useNarration';
 import { apiGet } from '@/lib/api';
 import { minorToMajor } from '@/lib/format';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
@@ -34,7 +35,6 @@ interface FunnelData {
   days: FunnelDay[];
   /** Store takes guest orders: checkouts/abandoned (from abandoned_carts) miss guest carts. */
   guestCheckout?: boolean;
-  narration?: { en: string; ar: string } | null;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -54,6 +54,7 @@ export default function InsightsFunnelPage() {
   const tGuest = useT('components.guestCheckout');
   const tc = useT('common');
   const locale = useLocale();
+  const aiText = useNarration(storeId, 'funnel');
 
   const [window, setWindow] = useState<Window>('30');
   const [data, setData] = useState<FunnelData | null>(null);
@@ -124,7 +125,7 @@ export default function InsightsFunnelPage() {
   const maxStep = steps.reduce((m, s) => Math.max(m, s.value ?? 0), 1) || 1;
 
   // Locale-aware AI narration body (#1933) — see segments/page.tsx.
-  const narration = pickNarration(data?.narration, locale);
+  const narration = pickNarration(aiText, locale);
 
   const sortedDays = data
     ? [...data.days].sort(
@@ -175,7 +176,7 @@ export default function InsightsFunnelPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('description')}>
-      <div className="max-w-4xl space-y-6">
+      <div className="page-reading space-y-6">
         {/* AI narration callout */}
         {narration && (
           <div className="rounded-md border border-primary/20 bg-primary/5 px-4 py-3 text-sm italic text-muted-foreground">

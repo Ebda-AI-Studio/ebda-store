@@ -11,6 +11,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
 import { render, cleanup } from '@testing-library/react';
+import { lockupFor } from '@ebda/shared';
 
 vi.mock('../../apps/web/src/contexts/StoreContext', () => ({
   useStore: () => ({
@@ -73,4 +74,26 @@ describe('M3: the prominent search form follows the logo link in the DOM, before
     expect(form.compareDocumentPosition(nav) & FOLLOWS).toBeTruthy();
     expect(form.compareDocumentPosition(actions) & FOLLOWS).toBeTruthy();
   });
+});
+
+it('audit row 12: on a phone the first row holds the whole Arabic logo with its Latin line, so the search box does not cover it', () => {
+  const firstRow = (isRtl: boolean) => {
+    const { container } = render(
+      <Header
+        branding={{ name: 'Souq', nameAr: 'سوق', logo: null }}
+        navigation={[]}
+        cartItemCount={0}
+        searchPlacement="prominent"
+        lockup={lockupFor('souq.catalogue')}
+        isRtl={isRtl}
+      />
+    );
+    const grid = container.querySelector('form[data-zone="souq-search"]')?.parentElement;
+    const reserved = parseInt(grid?.style.getPropertyValue('--lh-sm') ?? '', 10);
+    cleanup();
+    return { own: grid?.className.includes('max-md:grid-rows-['), reserved };
+  };
+  // name 30 px x 1.4 + gap 4 + Latin line 13 + the bar's 24 px padding, which the row itself leaves out
+  expect(firstRow(true)).toEqual({ own: true, reserved: 83 });
+  expect(firstRow(false).own).toBe(false); // English: one line, the bar stays as it was
 });

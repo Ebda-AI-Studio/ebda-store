@@ -33,6 +33,18 @@ export function isP2002(err: unknown): boolean {
  * `meta.driverAdapterError.cause.originalMessage` over a driver adapter), so both are read.
  */
 export function isGoldPriceManaged(err: unknown): boolean {
+  return dbErrorMentions(err, 'GOLD_PRICE_MANAGED');
+}
+
+/**
+ * True when the store database refused to make a product active because it belongs to an import whose prices were not read
+ * in EGP and the merchant has not confirmed them (trigger `products_import_currency_gate`, migration 0012).
+ */
+export function isImportCurrencyGate(err: unknown): boolean {
+  return dbErrorMentions(err, 'IMPORT_CURRENCY_NOT_ACKNOWLEDGED');
+}
+
+function dbErrorMentions(err: unknown, token: string): boolean {
   if (!err || typeof err !== 'object') return false;
   const e = err as {
     message?: unknown;
@@ -41,6 +53,6 @@ export function isGoldPriceManaged(err: unknown): boolean {
   };
   const cause = e.meta?.driverAdapterError?.cause;
   return [e.message, cause?.originalMessage, cause?.message, e.cause?.message].some(
-    m => typeof m === 'string' && m.includes('GOLD_PRICE_MANAGED')
+    m => typeof m === 'string' && m.includes(token)
   );
 }

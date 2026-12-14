@@ -47,6 +47,8 @@ router.post(
         email: data.email,
         honeypot: data.company_site,
         formToken: data.formToken,
+        turnstileToken: data.turnstileToken,
+        ip: req.ip,
       });
       if (!gate.allowed) {
         // Honeypot: the generic success, nothing created, nothing logged as a signup.

@@ -16,14 +16,28 @@ export const ERROR_AR: Record<string, string> = {
   NETWORK_ERROR: 'مفيش اتصال بالنت دلوقتي. اتأكد من الاتصال وجرّب تاني.',
   PARSE_ERROR: 'السيرفر رد برد مش مفهوم. جرّب تاني بعد شوية.',
   VALIDATION_ERROR: 'فيه بيانات ناقصة أو غلط. راجع الخانات وجرّب تاني.',
-  STEP_UP_REQUIRED: 'عشان تأكّد التغيير ده لازم تسجّل دخول تاني. هنرجّعك للصفحة بعد ما تدخل.',
+  STEP_UP_REQUIRED: 'لأمانك، لازم تأكّد إنك إنت قبل التغيير ده. ماحصلش أي تغيير وإنت لسه داخل.',
+  STEP_UP_CONFIRMED_RETRY:
+    'اتأكّدنا إنك إنت. دوس على الزرار تاني عشان تكمّل، وكل اللي كتبته لسه موجود.',
+  IMPERSONATION_FORBIDDEN: 'الإجراء ده مش متاح وإنت بتتصفّح بحساب العميل.',
+  MFA_ENROLLMENT_REQUIRED:
+    'فعّل التحقق بخطوتين (تطبيق مصادقة أو مفتاح مرور) قبل ما تشتغل على المتجر ده.',
+
   NOT_FOUND: 'مش لاقيين اللي بتدوّر عليه. ممكن يكون اتمسح أو اتنقل.',
   FORBIDDEN: 'مش مسموحلك تعمل ده. كلّم صاحب المتجر لو محتاج الصلاحية.',
   SERVER_ERROR: 'حصلت مشكلة عندنا. جرّب تاني بعد شوية.',
   INTERNAL_ERROR: 'حصلت مشكلة عندنا. جرّب تاني بعد شوية.',
   REQUEST_FAILED: 'الطلب ما اتمّش. جرّب تاني، ولو المشكلة فضلت كلّمنا.',
+  INSTAPAY_PAYEE_REQUIRED:
+    'إنستاباي محتاج عنوان أو رقم موبايل يتحوّل عليه. لو عايز تمسح الاتنين، اقفل إنستاباي الأول.',
+  INSTAPAY_HANDLE_INVALID:
+    'عنوان إنستاباي شكله غلط. اكتبه زي ما بيظهر في تطبيق إنستاباي، مثلاً name@bank.',
+  INSTAPAY_PHONE_INVALID: 'رقم الموبايل لازم يكون رقم مصري، مثلاً 01012345678.',
   UNAUTHORIZED: 'الجلسة خلصت. سجّل دخول تاني وكمّل.',
   CONFLICT: 'فيه حاجة تانية بنفس البيانات دي. غيّر اللي كتبته وجرّب تاني.',
+  CARD_BILLING_DISABLED: 'الدفع بالكارت مش متاح على «ابدأ ستور» دلوقتي. ادفع بإنستاباي بدل كده.',
+  BARCODE_IN_USE: 'الباركود ده مستخدم في منتج أو متغير تاني في متجرك. اكتب باركود مختلف.',
+  BARCODE_INVALID: 'الباركود مش صحيح. اكتب EAN-13 أو UPC-A صحيح، أو كود حروف وأرقام لحد 100 خانة.',
 };
 
 export const ERROR_EN: Record<string, string> = {
@@ -32,20 +46,46 @@ export const ERROR_EN: Record<string, string> = {
   PARSE_ERROR: 'The server sent a reply we could not read. Try again in a moment.',
   VALIDATION_ERROR: 'Some details are missing or wrong. Check the fields and try again.',
   STEP_UP_REQUIRED:
-    'To confirm this change, please sign in again. We will bring you back here afterwards.',
+    'For your security, confirm it is you before this change. Nothing was changed and you are still signed in.',
+  STEP_UP_CONFIRMED_RETRY:
+    'Confirmed. Press the button once more to finish; everything you typed is still here.',
+  IMPERSONATION_FORBIDDEN: 'This action is not available while you are viewing as another account.',
+  MFA_ENROLLMENT_REQUIRED:
+    'Set up two-factor sign-in (an authenticator app or a passkey) before working on this store.',
+
   NOT_FOUND: 'We could not find what you were looking for. It may have been deleted or moved.',
   FORBIDDEN: 'You are not allowed to do this. Ask the store owner for access.',
   SERVER_ERROR: 'Something went wrong on our side. Try again in a moment.',
   INTERNAL_ERROR: 'Something went wrong on our side. Try again in a moment.',
   REQUEST_FAILED: 'That did not go through. Try again, and contact us if it keeps happening.',
+  INSTAPAY_PAYEE_REQUIRED:
+    'InstaPay needs an address or a mobile number to be paid to. Turn InstaPay off first if you want to clear them both.',
+  INSTAPAY_HANDLE_INVALID:
+    'The InstaPay address looks wrong. Write it exactly as the InstaPay app shows it, like name@bank.',
+  INSTAPAY_PHONE_INVALID:
+    'The mobile number should be an Egyptian mobile number, like 01012345678.',
   UNAUTHORIZED: 'Your session ended. Sign in again to continue.',
   CONFLICT: 'Something with these details already exists. Change them and try again.',
+  CARD_BILLING_DISABLED:
+    'Card payments are not available on Ebda Store right now. Pay by InstaPay instead.',
+  BARCODE_IN_USE:
+    'This barcode already belongs to another product or variant in your store. Use a different one.',
+  BARCODE_INVALID:
+    'That barcode is not valid. Use a correct EAN-13 or UPC-A, or a Code 128 text of up to 100 characters.',
 };
 
 const ARABIC_LETTERS = /[؀-ۿ]/;
 
 /** Codes whose server text is a developer string, replaced in BOTH languages. */
-const DEVELOPER_TEXT_CODES = ['NETWORK_ERROR', 'PARSE_ERROR', 'SERVER_ERROR', 'INTERNAL_ERROR'];
+const DEVELOPER_TEXT_CODES = [
+  'NETWORK_ERROR',
+  'PARSE_ERROR',
+  'SERVER_ERROR',
+  'INTERNAL_ERROR',
+  // The API text says "Sign in again", which the admin no longer asks (Ruling STEP-UP-KEEP-SESSION-1): our sentence wins.
+  'STEP_UP_REQUIRED',
+  'STEP_UP_CONFIRMED_RETRY',
+];
 
 /** The generic code for an HTTP status when the API sent no code of its own. */
 export function codeForStatus(status: number | undefined): string | null {

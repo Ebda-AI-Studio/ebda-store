@@ -131,12 +131,12 @@ function StoreArchiveInner({ storeId }: { storeId: string }) {
               {t('periods.thisMonth')}
             </dt>
             <dd>
-              {t('totals.net')} {formatFiscalMoney(summary.period.net, 'EGP')}
+              {t('totals.net')} {formatFiscalMoney(summary.period.net, 'EGP', locale)}
               <br />
-              {t('totals.vat')} {formatFiscalMoney(summary.period.vat, 'EGP')}
+              {t('totals.vat')} {formatFiscalMoney(summary.period.vat, 'EGP', locale)}
               <br />
               <strong>
-                {t('totals.gross')} {formatFiscalMoney(summary.period.gross, 'EGP')}
+                {t('totals.gross')} {formatFiscalMoney(summary.period.gross, 'EGP', locale)}
               </strong>
             </dd>
           </div>

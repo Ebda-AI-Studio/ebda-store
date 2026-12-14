@@ -56,7 +56,7 @@ export function Segmented<T extends string>({
               refs.current[next]?.focus();
             }}
             className={cn(
-              'h-9 min-w-[3.5rem] rounded-md px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-50',
+              'h-11 min-w-[3.5rem] rounded-md px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-50',
               on
                 ? 'bg-card font-semibold text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'

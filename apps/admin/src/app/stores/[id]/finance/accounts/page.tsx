@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { AdminLayout } from '../../../../../components/AdminLayout';
@@ -77,6 +78,7 @@ export default function AccountsPage() {
   const [creating, setCreating] = useState(false);
   const [createErr, setCreateErr] = useState<string | null>(null);
   const [form, setForm] = useState({ parentId: '', code: '', nameEn: '', nameAr: '' });
+  useInlineFormGuard(showCreate, form);
 
   function loadTree() {
     if (!storeId) return;
@@ -197,7 +199,7 @@ export default function AccountsPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('description')}>
-      <div className="max-w-4xl space-y-6">
+      <div className="page-reading space-y-6">
         {/* Actions: seed COA + add custom account */}
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" onClick={handleSeed} disabled={seeding} variant="default">

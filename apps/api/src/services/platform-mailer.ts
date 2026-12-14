@@ -18,7 +18,7 @@ import { config } from '../config';
 import logger from '../lib/logger';
 import { maskEmail } from '../lib/pii-mask';
 import { isMailTransportConfigured } from './mail-transport';
-import { EmailService, renderBrandedShell } from './email.service';
+import { EmailService, byLang, renderBrandedShell } from './email.service';
 import { emailVerificationTemplate } from './email-templates/email-verification';
 import { passwordResetTemplate } from './email-templates/password-reset';
 import { staffInviteTemplate, type StaffInviteData } from './email-templates/staff-invite';
@@ -42,6 +42,7 @@ import {
   factorEnrolCodeTemplate,
   type FactorEnrolCodeData,
 } from './email-templates/factor-enrol-code';
+import { loginCodeTemplate, type LoginCodeData } from './email-templates/login-code';
 import { legalNoticeTemplate, type LegalNoticeEmailData } from './email-templates/legal-notice';
 import { passkeyNoticeTemplate, type PasskeyNoticeData } from './email-templates/passkey-notice';
 import { escapeHtml } from './email-templates/_util';
@@ -147,13 +148,19 @@ async function deliver(
 type Lang = 'en' | 'ar';
 
 export async function sendMerchantVerificationEmail(
-  data: { email: string; name: string; verificationUrl: string; expiresInHours: number },
+  data: {
+    email: string;
+    name: string;
+    verificationUrl: string;
+    expiresInHours: number;
+    expiresInMinutes?: number;
+  },
   language?: Lang,
   /** Sent on behalf of the shared identity service: master brand (Ebda AI Studio), never the product name. */
   studio = false
 ): Promise<void> {
   const lang: Lang = language ?? resolveDefaultLanguage(undefined);
-  const content = emailVerificationTemplate[lang](
+  const content = byLang(emailVerificationTemplate, lang)(
     data,
     studio ? (lang === 'ar' ? BRAND.nameAr : BRAND.name) : productName(lang)
   );
@@ -171,7 +178,7 @@ export async function sendMerchantVerificationEmail(
   });
   await deliver({
     to: data.email,
-    subject: emailVerificationTemplate.subject[lang](data, ''),
+    subject: byLang(emailVerificationTemplate.subject, lang)(data, ''),
     html,
     ...(studio ? { fromName: BRAND.name } : {}),
   });
@@ -401,6 +408,32 @@ export async function sendChatMemberAddedEmail(
   });
 }
 
+/** Merchant sign-in code (canon decision 46); sent for the shared identity service, so the master brand. */
+export async function sendLoginCodeEmail(data: LoginCodeData, language?: Lang): Promise<void> {
+  const lang: Lang = language ?? resolveDefaultLanguage(undefined);
+  const html = renderBrandedShell(loginCodeTemplate[lang](data), {
+    name: BRAND.name,
+    nameAr: BRAND.nameAr,
+    logo: BRAND_EMAIL_LOGO_URL,
+    theme: null,
+    email: null,
+    phone: null,
+    address: null,
+    defaultLanguage: lang,
+    hidePoweredBy: true,
+  });
+  await deliver(
+    {
+      to: data.email,
+      subject: loginCodeTemplate.subject[lang](data),
+      html,
+      fromName: BRAND.name,
+      replyTo: BRAND.supportEmail,
+    },
+    { redactLinkInLog: true }
+  );
+}
+
 /** Platform-administrator first-factor enrolment code (Ruling ID-15). */
 export async function sendFactorEnrolCodeEmail(
   data: FactorEnrolCodeData,
@@ -500,6 +533,42 @@ export async function sendLegalNoticeEmail(
   await deliver({
     to: data.email,
     subject: legalNoticeTemplate.subject(),
+    html,
+    replyTo: BRAND.supportEmail,
+  });
+}
+
+/**
+ * Notice to the owner of a CLOSED store that its retained records will be permanently deleted on `purgeAt` (Ruling NZ-D15B): the
+ * retention period has ended. One bilingual transactional notice (Arabic first). Throws on a provider error; the caller records
+ * `no_contact` / retries, it never reports a notice as sent that was not.
+ */
+export async function sendClosedStorePurgeNoticeEmail(data: {
+  email: string;
+  storeName: string;
+  purgeAt: Date;
+}): Promise<void> {
+  const when = data.purgeAt.toISOString().slice(0, 10);
+  const esc = (v: string) =>
+    v.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  const body =
+    `<p dir="rtl" style="text-align:right">متجرك «${esc(data.storeName)}» مقفول، وانتهت المدة القانونية لحفظ سجلاته. ` +
+    `هنمسح بياناته المحفوظة نهائيًا يوم ${when}. لو محتاج نسخة من أي سجل، كلّمنا قبل التاريخ ده على ${esc(BRAND.supportEmail)}.</p>` +
+    `<hr/><p>Your store "${esc(data.storeName)}" is closed and the legal retention period for its records has ended. ` +
+    `Its retained data will be permanently deleted on ${when}. If you need a copy of any record, contact ${esc(BRAND.supportEmail)} before that date.</p>`;
+  const html = renderBrandedShell(body, {
+    name: BRAND.name,
+    nameAr: BRAND.nameAr,
+    logo: BRAND_EMAIL_LOGO_URL,
+    theme: null,
+    email: null,
+    phone: null,
+    address: null,
+    defaultLanguage: 'ar',
+  });
+  await deliver({
+    to: data.email,
+    subject: 'متجرك هيتمسح نهائيًا | Your closed store will be deleted',
     html,
     replyTo: BRAND.supportEmail,
   });

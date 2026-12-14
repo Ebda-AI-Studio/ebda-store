@@ -192,6 +192,7 @@ export function StepsSection({
     >
       <div className={spacing.innerContainerClass}>
         <SectionHeader
+          sectionType="steps"
           title={pick(settings.heading, settings.headingAr)}
           subtitle={pick(settings.subheading, settings.subheadingAr)}
           editTitle={

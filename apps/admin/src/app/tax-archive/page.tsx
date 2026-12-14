@@ -107,13 +107,13 @@ function TaxArchiveInner() {
           s.summary ? (
             <div dir="ltr" className="text-sm">
               <p>
-                {t('totals.net')} {formatFiscalMoney(s.summary.period.net, 'EGP')}
+                {t('totals.net')} {formatFiscalMoney(s.summary.period.net, 'EGP', locale)}
               </p>
               <p className="text-muted-foreground">
-                {t('totals.vat')} {formatFiscalMoney(s.summary.period.vat, 'EGP')}
+                {t('totals.vat')} {formatFiscalMoney(s.summary.period.vat, 'EGP', locale)}
               </p>
               <p className="font-semibold text-foreground">
-                {t('totals.gross')} {formatFiscalMoney(s.summary.period.gross, 'EGP')}
+                {t('totals.gross')} {formatFiscalMoney(s.summary.period.gross, 'EGP', locale)}
               </p>
               <p className="text-sm text-muted-foreground">
                 {t('totals.count', { count: s.summary.period.count })}

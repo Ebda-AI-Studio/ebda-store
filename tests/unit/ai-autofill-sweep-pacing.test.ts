@@ -87,6 +87,18 @@ describe('sweepStore pacing (I4)', () => {
     expect(out).toMatchObject({ products: 4, filled: 5, calls: 6, rateLimited: 0 });
   });
 
+  it('reports how many products had no search words when the run started (the gap the run tries to close)', async () => {
+    listProducts.mockResolvedValueOnce([
+      { id: 'p1', updatedAt: new Date(), searchTerms: null },
+      { id: 'p2', updatedAt: new Date(), searchTerms: '  ' },
+      { id: 'p3', updatedAt: new Date(), searchTerms: 'khatem' },
+    ] as never);
+    const fill = vi.fn().mockResolvedValue(res({}));
+    const balance = vi.fn().mockResolvedValue({ balanced: false, calls: 0 });
+    const out = await sweepStore('s1', { fill, balance, sleep, throttleMs: 100 });
+    expect(out).toMatchObject({ products: 3, searchTermGaps: 2 });
+  });
+
   it('a provider 429 is not swallowed: warn + backoff of a full minute window, then continue', async () => {
     const fill = vi
       .fn()

@@ -11,8 +11,7 @@ const root = join(__dirname, '../../apps/api/src');
 const FILES = [
   'services/plan-entitlements.ts',
   'services/campaign.service.ts',
-  'lib/inngest/functions/stock-deadstock-scan.ts',
-  'lib/inngest/functions/stock-reorder-scan.ts',
+  'services/inventory/stock-scan-gate.ts',
   'lib/inngest/functions/answer-engine-citation-scan.ts',
   'lib/inngest/functions/gsc-ingest.ts',
 ];
@@ -23,6 +22,17 @@ describe('single entitlement plan reader', () => {
     it(`${f} reads the plan through readStorePlan`, () => {
       const src = readFileSync(join(root, f), 'utf8');
       expect(src).toMatch(/readStorePlan/);
+      expect(src).not.toMatch(DIRECT);
+    });
+  }
+  // The two on-demand scan jobs read the plan only through stockScanGate (which uses readStorePlan, listed above).
+  for (const [f, kind] of [
+    ['lib/inngest/functions/stock-deadstock-scan.ts', 'deadstock'],
+    ['lib/inngest/functions/stock-reorder-scan.ts', 'reorder'],
+  ] as const) {
+    it(`${f} asks stockScanGate for '${kind}' and has no direct plan read`, () => {
+      const src = readFileSync(join(root, f), 'utf8');
+      expect(src).toContain(`stockScanGate(storeId, '${kind}')`);
       expect(src).not.toMatch(DIRECT);
     });
   }

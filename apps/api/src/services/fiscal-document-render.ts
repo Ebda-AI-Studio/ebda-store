@@ -1,4 +1,4 @@
-import { intlLocale } from '@ebda/shared';
+import { intlLocale, REGION } from '@ebda/shared';
 import { moneyHtml } from './email-templates/_util';
 import { orderBarcodeBlock, ORDER_BARCODE_CSS } from './order-barcode';
 import type { RefundDocumentPayload, SaleDocumentPayload } from './fiscal-document.service';
@@ -221,9 +221,9 @@ export function renderFiscalDocumentHtml(
   doc: RenderableDocument,
   locale: 'ar' | 'en',
   timeZone = 'Africa/Cairo',
-  eta: RenderableEta | null = null,
   /** The store's `settings.receiptBarcodeShape` (unset = plain, `off` = none). */
-  barcodeShape?: unknown
+  barcodeShape?: unknown,
+  eta: RenderableEta | null = null
 ): string {
   const ar = locale === 'ar';
   const l = ar ? L.ar : L.en;
@@ -377,7 +377,7 @@ ${eta.qr && /^https:\/\//.test(eta.qr) ? `<div class="qr">${eta.qrSvg ?? ''}<a h
 <body><div class="page">
 ${doc.status === 'cancelled' ? `<div class="stamp">${esc(l.cancelled)}</div>` : ''}
 <h1>${esc(title)}</h1>
-<div class="muted">${esc(l.number)} <span dir="ltr">${esc(doc.number ?? '—')}</span> · ${esc(l.date)} ${esc(dateTime(doc.issuedAt))}${p.orderNumber ? ` · ${esc(l.order)} <span dir="ltr">${esc(p.orderNumber)}</span>` : ''} · ${esc(l.currency)} <span dir="ltr">${esc(doc.currency)}</span></div>
+<div class="muted">${esc(l.number)} <span dir="ltr">${esc(doc.number ?? '—')}</span> · ${esc(l.date)} ${esc(dateTime(doc.issuedAt))}${p.orderNumber ? ` · ${esc(l.order)} <span dir="ltr">${esc(p.orderNumber)}</span>` : ''} · ${esc(l.currency)} <span dir="ltr">${esc(doc.currency === REGION.currency ? REGION.currencySymbol[locale] : doc.currency)}</span></div>
 ${doc.originalNumber ? `<div class="muted">${esc(l.original)} <span dir="ltr">${esc(doc.originalNumber)}</span> ${esc(l.originalDate)} ${esc(date(doc.originalIssuedAt ?? p.original?.issuedAt))}</div>` : ''}
 <div class="grid">
 ${

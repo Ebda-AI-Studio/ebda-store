@@ -75,6 +75,8 @@ describe('every list screen renders the shared empty state with its CTA', () => 
         onDelete={() => {}}
         onToggleActive={() => {}}
         onCreateFirst={onCreateFirst}
+        filtered={false}
+        onClearFilters={() => {}}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: 'createFirst' }));

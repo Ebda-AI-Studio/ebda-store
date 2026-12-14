@@ -12,6 +12,7 @@ import { getLook, getProductCardTextSizes, resolveColor } from '@ebda/shared';
 import { cn } from '@ebda/ui';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useStore } from '../../contexts/StoreContext';
+import { useImageShapes } from './image-shapes';
 import { useNumerals } from '../../hooks/useNumerals';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
 import { getPackStyles } from './pack-styles';
@@ -149,7 +150,10 @@ function StorefrontProductCardImpl({
   const [isAdding, setIsAdding] = useState(false);
 
   // Item 8 — per-card image aspect + radius overrides.
-  const imgAspectCls = cardImageAspectClass(cardImageAspect);
+  // Page settings > Image shapes > Product photos sits under the card's own Photo ratio.
+  const photoShape = useImageShapes().product;
+  const imgAspectCls =
+    cardImageAspectClass(cardImageAspect) || (shape.radius === 'rounded-full' ? '' : photoShape);
   const imgRadiusCls = cardImageRadiusClass(cardImageRadius);
 
   // Items 6 / 9 — price visibility: store-level master toggle + per-card flag.

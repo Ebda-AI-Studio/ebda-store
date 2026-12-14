@@ -1,5 +1,12 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { fiscalArchiveHub, fiscalArchiveStoresHub } from '../lib/fiscal-archive-hub';
+import { hubStoresById } from '../lib/platform-hub';
+import { archiveBucket, backfillOne } from '../lib/fiscal-archive-do';
+import {
+  listArchivedStores,
+  loadArchive,
+  pageArchivedDocuments,
+} from '../lib/fiscal-archive-store';
 import { hubOnD1 } from '../lib/platform-hub';
 import { z } from 'zod/v3';
 import { prisma, withUser } from '@ebda/database';
@@ -64,7 +71,18 @@ const listQuery = z.object({
   to: z.coerce.date().optional(),
 });
 const periodQuery = z.object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() });
+/** A live store's archive page: the Invoices filters plus `summary=1` (the store card). */
 const archiveListQuery = listQuery.extend({ summary: z.enum(['1']).optional() });
+/** Keyset list of a deleted store's archive: `cursor` is the previous page's `nextCursor`. */
+const deletedArchiveListQuery = z.object({
+  cursor: z
+    .string()
+    .regex(/^\d+:[\w-]+$/)
+    .optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  docType: z.enum(DOC_TYPES).optional(),
+  q: z.string().trim().min(1).max(64).optional(),
+});
 const localeQuery = z.object({ locale: z.enum(['ar', 'en']).optional() });
 const UUID = z.string().uuid();
 
@@ -132,8 +150,8 @@ fiscalDocumentRoutes.get(
           doc,
           lang,
           store?.timezone || 'Africa/Cairo',
-          eta,
-          (store?.settings as { receiptBarcodeShape?: unknown } | null)?.receiptBarcodeShape
+          (store?.settings as { receiptBarcodeShape?: unknown } | null)?.receiptBarcodeShape,
+          eta
         )
       );
     } catch (error) {
@@ -156,6 +174,19 @@ fiscalDocumentRoutes.get(
     }
   }
 );
+
+/**
+ * A DELETED DO store (Ruling FISCAL-ARCHIVE-1): its directory row is retired, so the store DO can no longer be reached through
+ * `storeDb`; its documents are read from the platform archive instead. null = the store is live (or has no archive): use the live path.
+ */
+async function deletedStoreArchive(storeId: string) {
+  const r2 = archiveBucket();
+  if (!r2 || !(await hubOnD1())) return null;
+  if ((await hubStoresById([storeId])).length > 0) return null;
+  const a = await loadArchive(r2, storeId);
+  if (!a) throw new AppError(404, 'NOT_FOUND', 'No archived fiscal records for this store');
+  return a;
+}
 
 const superAdmin = [authenticate, requireMfaEnrolled, authorize('super_admin')];
 
@@ -183,23 +214,28 @@ fiscalArchiveRoutes.get(
         ...(q.from ? { from: q.from } : {}),
         ...(q.to ? { to: q.to } : {}),
       };
-      const userId = req.user!.userId;
-      let base = (await hubOnD1())
-        ? await fiscalArchiveStoresHub()
-        : await withUser(userId, () => fiscalArchiveStores());
+      let stores: Array<{ storeId: string }>;
+      let live: string[];
       if (await hubOnD1()) {
-        // Deleted stores have no live tables: the retained Postgres copy still lists them (7-year retention).
-        const kept = await (async () => withUser(userId, () => fiscalArchiveStores()))().catch(
-          err => {
-            logger.warn({ err }, '[FISCAL] retained archive store list unavailable');
-            return [];
-          }
-        );
-        const have = new Set(base.map(s => s.storeId));
-        base = [...base, ...kept.filter(s => !s.storeExists && !have.has(s.storeId))];
+        const liveRows = await fiscalArchiveStoresHub();
+        const r2 = archiveBucket();
+        const archived: Awaited<ReturnType<typeof listArchivedStores>>['stores'] = [];
+        let cursor: string | undefined;
+        if (r2)
+          do {
+            const page = await listArchivedStores(r2, { cursor, limit: 1000 });
+            archived.push(...page.stores);
+            cursor = page.nextCursor ?? undefined;
+          } while (cursor);
+        const liveIds = new Set(liveRows.map(l => l.storeId));
+        stores = [...liveRows, ...archived.filter(a => !liveIds.has(a.storeId))];
+        live = [...liveIds];
+      } else {
+        const rows = await withUser(req.user!.userId, () => fiscalArchiveStores());
+        stores = rows;
+        live = rows.filter(s => s.storeExists).map(s => s.storeId);
       }
       // Live stores get their period totals + tax / ETA status; a deleted store has no live tables, so null.
-      const live = base.filter(s => s.storeExists).map(s => s.storeId);
       const summaries = new Map(
         (
           await hubFanout(
@@ -209,8 +245,13 @@ fiscalArchiveRoutes.get(
           )
         ).map(r => [r.storeId, r.value])
       );
-      const stores = base.map(s => ({ ...s, summary: summaries.get(s.storeId) ?? null }));
-      res.json({ success: true, data: { stores, period } });
+      res.json({
+        success: true,
+        data: {
+          stores: stores.map(s => ({ ...s, summary: summaries.get(s.storeId) ?? null })),
+          period,
+        },
+      });
     } catch (error) {
       next(error);
     }
@@ -223,44 +264,36 @@ fiscalArchiveRoutes.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = parseInput(UUID, req.params.storeId);
-      const { summary: withSummary, ...f } = parseInput(archiveListQuery, req.query);
-      // Live store = keyset query on its own tables. A store that no longer has live tables (deleted: the 7-year
-      // retention case) is read from the retained Postgres copy through the definer, paged in memory. If neither
-      // source answers, say so (`unavailable`) instead of failing the page.
-      // The source is part of the cursor (`r:` prefix = retained copy), so once a store is served from the retained
-      // copy every later page of it reads the same source.
-      const userId = req.user!.userId;
-      const onHub = await hubOnD1();
-      const inRetained = !!f.cursor?.startsWith('r:');
-      const fl = inRetained ? { ...f, cursor: f.cursor!.slice(2) } : f;
-      const retained = async (tag: boolean) => {
-        const r = await pageFiscalRows(storeId, await archiveRowsViaDefiner(userId, storeId), fl);
-        return { ...r, nextCursor: tag && r.nextCursor ? `r:${r.nextCursor}` : r.nextCursor };
-      };
-      const unavailable = (err: unknown) => {
-        logger.warn({ err, storeId }, '[FISCAL] retained archive unavailable');
-        return { documents: [], nextCursor: null, unavailable: true as const };
-      };
-      let result: Awaited<ReturnType<typeof listFiscalDocuments>> & { unavailable?: true };
-      if (!onHub) result = await retained(false);
-      else if (inRetained) result = await retained(true).catch(unavailable);
-      else {
-        try {
-          result = await listFiscalDocuments(storeId, f);
-          // Empty live first page (any filter): a store with no live tables may still hold retained documents.
-          if (!f.cursor && result.documents.length === 0) {
-            const kept = await retained(true).catch(() => null);
-            if (kept && kept.documents.length) result = kept;
-          }
-        } catch (liveErr) {
-          logger.warn(
-            { err: liveErr, storeId },
-            '[FISCAL] live archive unavailable, trying retained copy'
-          );
-          result = await retained(true).catch(unavailable);
-        }
+      const withSummary = req.query.summary === '1';
+      const deleted = await deletedStoreArchive(storeId);
+      if (deleted) {
+        const q = parseInput(deletedArchiveListQuery, req.query);
+        const { documents, nextCursor } = pageArchivedDocuments(deleted.documents, q);
+        res.json({
+          success: true,
+          data: {
+            documents: documents.map(({ payload, ...d }) => ({
+              ...d,
+              orderNumber: (payload as { orderNumber?: string } | null)?.orderNumber ?? null,
+            })),
+            nextCursor,
+            archive: {
+              exportedAt: deleted.manifest.exportedAt,
+              retainUntilMax: deleted.manifest.retainUntilMax,
+              sha256: deleted.manifest.sha256,
+            },
+            // a deleted store has no live tables: no store card
+            ...(withSummary ? { summary: null } : {}),
+          },
+        });
+        return;
       }
-      // The store card (current month); null for a store that no longer exists.
+      const { summary: _summary, ...f } = parseInput(archiveListQuery, req.query);
+      // A live store: keyset query on its own tables (filters: type, number, issue date); the Postgres path pages the definer rows.
+      const result = (await hubOnD1())
+        ? await listFiscalDocuments(storeId, f)
+        : await pageFiscalRows(storeId, await archiveRowsViaDefiner(req.user!.userId, storeId), f);
+      // The store card (current month).
       const summary = withSummary
         ? await fiscalStoreSummary(storeId, defaultPeriod()).catch(() => null)
         : undefined;
@@ -279,11 +312,57 @@ fiscalArchiveRoutes.get(
       const storeId = parseInput(UUID, req.params.storeId);
       const docId = parseInput(UUID, req.params.docId);
       const { locale } = parseInput(localeQuery, req.query);
+      const deleted = await deletedStoreArchive(storeId);
+      if (deleted) {
+        const d = deleted.documents.find(r => r.id === docId);
+        if (!d) throw new AppError(404, 'NOT_FOUND', 'Document not found');
+        sendFiscalHtml(res, renderFiscalDocumentHtml(d, locale ?? 'ar'));
+        return;
+      }
       const rows = await archiveRows(req.user!.userId, storeId);
       const doc = rows.find(r => r.id === docId);
       if (!doc) throw new AppError(404, 'NOT_FOUND', 'Document not found');
       const eta = await etaForDocument(storeId, doc);
-      sendFiscalHtml(res, renderFiscalDocumentHtml(doc, locale ?? 'ar', 'Africa/Cairo', eta));
+      sendFiscalHtml(
+        res,
+        renderFiscalDocumentHtml(doc, locale ?? 'ar', 'Africa/Cairo', undefined, eta)
+      );
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * Backfill of DO stores deleted before the platform archive existed (Ruling FISCAL-ARCHIVE-1). Super-admin + MFA. Read-only unless
+ * `?apply=1`; idempotent. Refuses anything that is not a retired DO store.
+ */
+fiscalArchiveRoutes.post(
+  '/fiscal-archive/:storeId/backfill',
+  ...superAdmin,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = parseInput(UUID, req.params.storeId);
+      const result = await backfillOne(storeId, req.query.apply === '1');
+      res.json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * Backfill of DO stores deleted before the platform archive existed (Ruling FISCAL-ARCHIVE-1). Super-admin + MFA. Read-only unless
+ * `?apply=1`; idempotent. Refuses anything that is not a retired DO store.
+ */
+fiscalArchiveRoutes.post(
+  '/fiscal-archive/:storeId/backfill',
+  ...superAdmin,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = parseInput(UUID, req.params.storeId);
+      const result = await backfillOne(storeId, req.query.apply === '1');
+      res.json({ success: true, data: result });
     } catch (error) {
       next(error);
     }

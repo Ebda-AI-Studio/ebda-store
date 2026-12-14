@@ -28,8 +28,13 @@ vi.mock('@api/lib/store-ai-switch', () => ({
   assertStoreAiEnabled: async () => undefined,
   requireAiEnabled: (_q: unknown, _s: unknown, next: () => void) => next(),
 }));
+vi.mock('../../apps/api/src/lib/ai-plan-gate', () => ({
+  assertStoreAiPlan: async () => undefined,
+}));
+vi.mock('@api/services/billing/addon-grant', () => ({ activeAddons: async () => [] }));
 vi.mock('@ebda/database', () => ({
   prisma: { aiUsage: { count: h.ambientCount } },
+  withStore: async (_id: string, fn: (t: unknown) => unknown) => fn({}),
 }));
 // The two platform counts go through the SECURITY DEFINER `ebda_ai_usage_count` (a single
 // aggregate across stores); `bypassCount` stands for it.
@@ -55,6 +60,7 @@ describe('assertAiQuota — global caps are cross-tenant (issue 2040, issue 2043
   });
   afterEach(() => {
     process.env = { ...env };
+    vi.useRealTimers();
   });
 
   it('trips the global DAILY cap on the platform total, not the scoped store count', async () => {
@@ -65,6 +71,10 @@ describe('assertAiQuota — global caps are cross-tenant (issue 2040, issue 2043
   });
 
   it('trips the global MONTHLY cap on the platform total', async () => {
+    // Pinned mid-month: on the 1st (UTC) the day window starts at the month start, so the
+    // fake below could not tell the two counts apart and the DAILY cap tripped first.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-15T12:00:00Z'));
     h.bypassCount.mockImplementation(async (args: { where: { createdAt: { gte: Date } } }) => {
       const monthStart = new Date();
       monthStart.setUTCDate(1);

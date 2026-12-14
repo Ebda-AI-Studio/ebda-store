@@ -21,6 +21,9 @@ const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v)
 /** The refund methods that go through the payment provider: those amounts are already in `payments.refundedAmount`. */
 const GATEWAY_RETURN_METHODS = ['original', 'gateway', 'original_payment'];
 
+/** The wallet movements that are a refund of their order. */
+export const WALLET_REFUND_TYPES = ['refund_credit', 'order_payment_reversal'] as const;
+
 export function refundedTotal(
   payments: ReadonlyArray<{ refundedAmount?: number | null; metadata?: unknown }>,
   events: ReadonlyArray<RefundEventLike>,
@@ -28,8 +31,23 @@ export function refundedTotal(
     refundMethod?: string | null;
     refundAmount?: number | null;
     type?: string | null;
+    id?: string;
+  }> = [],
+  /** money that went to the customer wallet on this order (`WALLET_REFUND_TYPES`): store credit, a wallet share, a give-back */
+  walletRows: ReadonlyArray<{
+    amount: number;
+    returnId?: string | null;
+    type?: string;
+    idempotencyKey?: string;
   }> = []
 ): number {
+  const walletIn = walletRows.filter(w => w.amount > 0);
+  // store credit that landed in the wallet is counted from its wallet row, not from its return too
+  const inWallet = new Set(
+    walletIn
+      .filter(w => w.type === 'refund_credit')
+      .map(w => w.returnId ?? w.idempotencyKey?.replace(/^return-credit:/, ''))
+  );
   const mirrored = new Set<string>();
   for (const p of payments) {
     const ids = (p.metadata as { refundEventIds?: unknown } | null)?.refundEventIds;
@@ -48,10 +66,17 @@ export function refundedTotal(
   }
   const viaReturns = completedReturns.reduce(
     (s, r) =>
-      r.type === 'exchange' || GATEWAY_RETURN_METHODS.includes(r.refundMethod ?? '')
+      r.type === 'exchange' ||
+      GATEWAY_RETURN_METHODS.includes(r.refundMethod ?? '') ||
+      (r.refundMethod === 'store_credit' && r.id !== undefined && inWallet.has(r.id))
         ? s
         : s + Math.max(0, num(r.refundAmount)),
     0
   );
-  return payments.reduce((s, p) => s + Math.max(0, num(p.refundedAmount)), 0) + booked + viaReturns;
+  return (
+    payments.reduce((s, p) => s + Math.max(0, num(p.refundedAmount)), 0) +
+    booked +
+    viaReturns +
+    walletIn.reduce((s, w) => s + w.amount, 0)
+  );
 }

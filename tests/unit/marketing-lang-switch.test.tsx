@@ -25,9 +25,9 @@ const anchors = (html: string) => html.match(/<a\b[^>]*>/g) ?? [];
 
 describe('language switch', () => {
   for (const [locale, page, href] of [
-    ['ar', '', '/en'],
+    ['ar', '', '/en/'],
     ['en', '', '/'],
-    ['en', 'store', '/store'],
+    ['en', 'features', '/features/'],
   ] as const) {
     it(`${locale}/${page || 'home'}: every switch anchor is a plain <a>, not next/link`, () => {
       const html = renderToStaticMarkup(<Header locale={locale} page={page} />);

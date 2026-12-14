@@ -75,7 +75,7 @@ describe('dashboard stats cache', () => {
 
   it('the all-time customer count is shared across date ranges', async () => {
     vi.spyOn(AnalyticsService as any, 'getPeriodStats').mockResolvedValue(STATS);
-    vi.spyOn(AnalyticsService, 'getViewsConversionRate').mockResolvedValue(null);
+    vi.spyOn(AnalyticsService, 'getViewsConversion').mockResolvedValue({ rate: null, views: null });
     const { prisma } = await import('@ebda/database');
     (prisma as any).product = { count: vi.fn(async () => 0) };
     const allTime = vi.spyOn(AnalyticsService, 'countDistinctCustomers').mockResolvedValue(7);

@@ -59,6 +59,13 @@ afterEach(() => {
 });
 
 describe('notifications page order', () => {
+  it('says where the new-order email is switched, with a link to that exact setting', async () => {
+    apiGet.mockResolvedValue({ data: null, error: null });
+    render(<NotificationsPage />);
+    const link = await screen.findByText('newOrderEmailLink');
+    expect(link.getAttribute('href')).toBe('/stores/s1/delivery?setting=delivery.new-order-email');
+  });
+
   it('puts the event table before the channel credentials and the broadcast composer', async () => {
     apiGet.mockResolvedValue({ data: null, error: null });
     render(<NotificationsPage />);

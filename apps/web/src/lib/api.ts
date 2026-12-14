@@ -42,7 +42,24 @@ import type {
   PublicSizeChart,
 } from '@ebda/shared';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+/** The real API (server-side fetches and the same-origin proxy's upstream). */
+const UPSTREAM_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+/**
+ * Where code calls the API. On the server: the real API. In the BROWSER: this origin's own `/api/v1` proxy
+ * (app/api/v1/[...path]/route.ts), so the shopper session cookie is first-party on every host (custom domain
+ * or <slug>.ebda.app) and Safari/ITP cannot drop it (STORE-QA-119). Never read NEXT_PUBLIC_API_URL elsewhere
+ * in the storefront: tests/unit/storefront-first-party-api.test.ts fails on it.
+ */
+const API_URL = typeof window === 'undefined' ? UPSTREAM_API_URL : '/api/v1';
+
+/**
+ * The language of the page the shopper is on (`<html lang>`, kept by LanguageProvider): the account requests send it, so the mail
+ * and its link come in that language. Undefined outside a page: the API then uses the stored language or the shop's default.
+ */
+function pageLanguage(): 'ar' | 'en' | undefined {
+  const lang = typeof document === 'undefined' ? '' : document.documentElement.lang;
+  return lang === 'ar' || lang === 'en' ? lang : undefined;
+}
 
 // Common types
 interface User {
@@ -347,6 +364,8 @@ interface Order {
   taxIncludedInPrice?: boolean;
   /** The delivery pick (the first notes line without its prefix); `notes` itself is never sent to a shopper. */
   deliveryLine?: string | null;
+  /** Recorded when the order was placed: `shipping` is 0 because no delivery price was set. null = an order from before the record. */
+  deliveryUnset?: boolean | null;
   /** Payment rows (`ORDER_PAYMENT_SELECT`); the receipt names the method. */
   payments?: Array<{ provider: string; method?: string | null }>;
   items: Array<{
@@ -399,6 +418,11 @@ interface PaginationMeta {
   totalPages: number;
   /** The list is in hybrid relevance order (search with semantic search on, Task 12). */
   ranked?: boolean;
+  /**
+   * The meaning (vector) half of a search was wanted but did not answer in time: the list is the keyword half only. Never cached
+   * server-side; an EMPTY degraded list is not a verdict ("no results"), so the search page asks once more.
+   */
+  degraded?: boolean;
   /** The store's highest price in minor units, variant-aware (PL1): sizes the price filter's slider. */
   priceMax?: number;
 }
@@ -495,6 +519,9 @@ interface CreateOrderData {
   /** Explicit "Send me offers by SMS" tick (issue 206). Sent only when the
    *  box was rendered AND ticked; never a withdrawal. */
   smsOptIn?: boolean;
+  /** The consented affiliate code (cookie `affiliate_ref`), present ONLY after the shopper pressed Accept (Ruling CONSENT-AFFILIATE-1).
+   *  A lookup key: the server credits it only for this store's active affiliate and ignores anything else. */
+  affiliateRef?: string;
   /** The shopper's storefront language. Snapshots Arabic variant titles on the
    *  order lines and picks the transactional-email language. */
   locale?: 'en' | 'ar';
@@ -730,7 +757,8 @@ class ApiClient {
     this.storeId = storeId;
   }
 
-  private getSessionId(): string {
+  /** The random visitor id sent with the cart, the checkout and the affiliate click. */
+  getSessionId(): string {
     if (typeof window === 'undefined') return 'server';
     let sessionId = localStorage.getItem('sessionId');
     if (!sessionId) {
@@ -945,12 +973,18 @@ class ApiClient {
       // 401 happens to trigger the same path.
       let shouldRefreshRetry = response.status === 401;
       let csrfRejected = false;
-      if (response.status === 403) {
+      // A wrong password at the step-up is a 401 too, but not an expired session: sending it again would count it twice.
+      if (
+        response.status === 403 ||
+        (shouldRefreshRetry && endpoint === '/auth/passkeys/step-up')
+      ) {
         try {
           const peek = await response.clone().json();
           if (typeof peek?.error?.code === 'string' && peek.error.code.startsWith('CSRF_')) {
             shouldRefreshRetry = true;
             csrfRejected = true;
+          } else if (peek?.error?.code === 'STEP_UP_FAILED') {
+            shouldRefreshRetry = false;
           }
         } catch {
           // Non-JSON 403 — treat as a normal failure, not a CSRF problem.
@@ -1098,7 +1132,7 @@ class ApiClient {
     // verifies their address (#1256: the type used to promise a token pair).
     return this.request<{ emailVerificationSent: true }>('/auth/register', {
       method: 'POST',
-      body: JSON.stringify(data),
+      body: JSON.stringify({ ...data, language: pageLanguage() }),
     });
   }
 
@@ -1108,7 +1142,10 @@ class ApiClient {
       accessToken: string;
       refreshToken: string;
       csrfToken?: string;
-    }>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password, storeId }) });
+    }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password, storeId, language: pageLanguage() }),
+    });
 
     return this.persistLoginSession(result);
   }
@@ -1167,7 +1204,7 @@ class ApiClient {
       csrfToken?: string;
     }>('/auth/passkeys/authenticate/finish', {
       method: 'POST',
-      body: JSON.stringify({ response }),
+      body: JSON.stringify({ response, language: pageLanguage() }),
     });
     return this.persistLoginSession(result);
   }
@@ -1261,7 +1298,15 @@ class ApiClient {
   async forgotPassword(email: string, storeId?: string) {
     return this.request<{ message: string }>('/auth/forgot-password', {
       method: 'POST',
-      body: JSON.stringify({ email, storeId }),
+      body: JSON.stringify({ email, storeId, language: pageLanguage() }),
+    });
+  }
+
+  /** The confirmation link again; one answer for every address. */
+  async resendVerification(email: string, storeId?: string) {
+    return this.request<{ message: string }>('/auth/resend-verification', {
+      method: 'POST',
+      body: JSON.stringify({ email, storeId, language: pageLanguage() }),
     });
   }
 
@@ -1392,9 +1437,18 @@ class ApiClient {
     });
   }
 
-  async addToCart(productId: string, quantity = 1, variantId?: string, note?: string) {
+  /** `keepalive`: the browser finishes the add also when the shopper leaves the page (or closes the tab) in the middle. */
+  async addToCart(
+    productId: string,
+    quantity = 1,
+    variantId?: string,
+    note?: string,
+    signal?: AbortSignal
+  ) {
     return this.request<{ cart: Cart }>('/public/cart/items', {
       method: 'POST',
+      keepalive: true,
+      signal,
       body: JSON.stringify({ productId, quantity, variantId, ...(note ? { note } : {}) }),
     });
   }
@@ -1476,9 +1530,11 @@ class ApiClient {
   }
 
   /** POST /public/cart/bundles — add a bundle to the cart as its own row. */
-  async addBundleToCart(bundleId: string, quantity = 1) {
+  async addBundleToCart(bundleId: string, quantity = 1, signal?: AbortSignal) {
     return this.request<{ cart: Cart }>('/public/cart/bundles', {
       method: 'POST',
+      keepalive: true, // as addToCart
+      signal,
       body: JSON.stringify({ bundleId, quantity }),
     });
   }
@@ -1580,8 +1636,11 @@ class ApiClient {
     }>('/public/wholesale/status');
   }
 
-  async getOrders() {
-    return this.request<{ orders: Order[] }>('/public/orders');
+  /** The signed-in shopper's own orders, newest first: 20 to a page unless asked otherwise, 50 at most. */
+  async getOrders(at?: { page: number; limit: number }) {
+    return this.request<{ orders: Order[]; meta?: { total?: number; totalPages: number } }>(
+      at ? `/public/orders?page=${at.page}&limit=${at.limit}` : '/public/orders'
+    );
   }
 
   /** "Order again" (Ruling B4-8): the signed-in customer's last distinct product ids. Per customer, never cached. */
@@ -1591,6 +1650,14 @@ class ApiClient {
 
   async getOrder(orderId: string) {
     return this.request<{ order: Order; statusToken?: string }>(`/public/orders/${orderId}`);
+  }
+
+  /** The signed-in shopper cancels their own pending, unpaid COD order (Ruling T01-CANCEL-1). */
+  async cancelOrder(storeId: string, orderId: string) {
+    return this.request<{ changed: boolean; status: string }>(
+      `/stores/${storeId}/my-orders/${orderId}/cancel`,
+      { method: 'POST', body: JSON.stringify({}) }
+    );
   }
 
   /**
@@ -1741,8 +1808,7 @@ class ApiClient {
    * Posts to POST /api/v1/public/:storeId/views so the nightly analytics
    * rollup can count views in FunnelSnapshot.productViews.
    *
-   * Uses `navigator.sendBeacon` when available (non-blocking, survives page
-   * unload) and falls back to a keepalive fetch. Both approaches are
+   * Uses a cookie-less keepalive fetch (non-blocking, survives page unload),
    * fire-and-forget — any error is silently ignored. Guard against SSR.
    *
    * Call once per PDP mount, after verifying we are in a browser context.
@@ -1755,18 +1821,9 @@ class ApiClient {
     const body = JSON.stringify(sessionId ? { productId, sessionId } : { productId });
     const type = 'application/json';
 
-    try {
-      if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
-        const blob = new Blob([body], { type });
-        const sent = navigator.sendBeacon(url, blob);
-        if (sent) return; // sendBeacon succeeded — we're done
-      }
-    } catch {
-      // sendBeacon threw — fall through to fetch keepalive
-    }
-
-    // Keepalive fetch fallback (Chrome/FF when sendBeacon returns false for
-    // large payloads, or in environments without sendBeacon).
+    // A keepalive fetch, not navigator.sendBeacon: a beacon always carries the shopper's sign-in
+    // cookie, and a signed-in shopper's raw write is refused on a shop's own domain. A keepalive
+    // fetch also survives page unload, and can be sent without cookies.
     fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': type },
@@ -1780,7 +1837,7 @@ class ApiClient {
 }
 
 export const api = new ApiClient(API_URL);
-export { API_URL };
+export { API_URL, UPSTREAM_API_URL };
 
 /**
  * `/auth/me` answers that say nothing about the session: the server (or the

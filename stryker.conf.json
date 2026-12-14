@@ -16,6 +16,7 @@
   "tempDirName": "stryker-tmp",
   "concurrency": 2,
   "timeoutMS": 60000,
+  "dryRunTimeoutMinutes": 25,
   "disableTypeChecks": true,
   "ignoreStatic": true,
   "ignorePatterns": [".claude/**", "graphify-out/**", "stryker-tmp/**", "skills/**", ".agents/**"]

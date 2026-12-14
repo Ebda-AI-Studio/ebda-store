@@ -1,4 +1,4 @@
-import { minorToDecimalString, withNumerals } from '@ebda/shared';
+import { formatMoney, minorToDecimalString, withNumerals } from '@ebda/shared';
 
 /** Document kinds the fiscal-document API issues (rulings MONEYB-1, MONEYB-4). */
 export const FISCAL_DOC_TYPES = [
@@ -71,7 +71,8 @@ export function dayBound(day: string, end: boolean): string | null {
   return new Date(`${day}T${end ? '23:59:59.999' : '00:00:00'}`).toISOString();
 }
 
-export function formatFiscalMoney(minor: number, currency: string): string {
+export function formatFiscalMoney(minor: number, currency: string, locale: string): string {
+  if (locale === 'ar') return formatMoney(minor, 'ar', { currency, fixedDecimals: true });
   return `${minorToDecimalString(minor, currency)} ${currency}`;
 }
 

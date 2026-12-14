@@ -1,5 +1,6 @@
 'use client';
 
+import { codeKey } from '../../shopify-import/_lib/codes';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
@@ -274,11 +275,17 @@ export default function CatalogImportReviewPage() {
                 void run(async () => {
                   const r = await publish(storeId, jobId, [...selected]);
                   if (r.data) {
+                    const reasons = [...new Set(r.data.refused.map(x => x.code))].map(c =>
+                      t(codeKey(t, 'review.refusedReasons', c))
+                    );
                     setNotice(
-                      t('review.published', {
-                        published: r.data.published,
-                        refused: r.data.refused.length,
-                      })
+                      [
+                        t('review.published', {
+                          published: r.data.published,
+                          refused: r.data.refused.length,
+                        }),
+                        ...reasons,
+                      ].join(' ')
                     );
                     setSelected(new Set());
                   } else setNotice(t('errors.GENERIC'));

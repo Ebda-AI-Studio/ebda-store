@@ -19,7 +19,16 @@ const h = vi.hoisted(() => {
     storeTaxProfile: { findFirst: vi.fn() },
     etaConnection: { findFirst: vi.fn() },
   };
-  return { db, eta: vi.fn(), alert: vi.fn(async () => 'sent') };
+  return {
+    db,
+    eta: vi.fn(),
+    alert: vi.fn(async () => 'sent'),
+    hubStores: vi.fn(
+      async (ids: string[] = []) => ids.map(id => ({ id, name: 'Pecan Bee' })) as unknown[]
+    ),
+    bucket: vi.fn(() => null as unknown),
+    load: vi.fn(),
+  };
 });
 
 vi.mock('@api/middleware/auth', () => ({
@@ -39,9 +48,18 @@ vi.mock('@api/lib/repo-factory', () => ({ storeDb: async () => h.db }));
 vi.mock('@api/lib/platform-hub', () => ({
   hubOnD1: async () => true,
   hubFanoutStoreIds: async () => ({ ids: [STORE], truncated: false }),
-  hubStoresById: async () => [{ id: STORE, name: 'Pecan Bee' }],
+  hubStoresById: async (ids: string[]) => h.hubStores(ids),
   hubFanout: async (ids: string[], fn: (id: string) => Promise<unknown>) =>
     Promise.all(ids.map(async id => ({ storeId: id, value: await fn(id) }))),
+}));
+vi.mock('@api/lib/fiscal-archive-do', () => ({
+  archiveBucket: () => h.bucket(),
+  backfillOne: vi.fn(),
+}));
+vi.mock('@api/lib/fiscal-archive-store', async orig => ({
+  ...(await orig<typeof import('@api/lib/fiscal-archive-store')>()),
+  loadArchive: (...a: unknown[]) => h.load(...a),
+  listArchivedStores: async () => ({ stores: [], nextCursor: null }),
 }));
 vi.mock('@api/lib/definer', () => ({ fiscalArchive: vi.fn(), fiscalArchiveStores: vi.fn() }));
 vi.mock('@api/services/eta-receipt.service', () => ({
@@ -260,7 +278,13 @@ describe('receipt rendering', () => {
   ].filter(Boolean);
 
   it('renders every field of a full v2 payload (English)', () => {
-    const html = renderFiscalDocumentHtml(doc(V2_PAYLOAD) as any, 'en', 'Africa/Cairo', ETA);
+    const html = renderFiscalDocumentHtml(
+      doc(V2_PAYLOAD) as any,
+      'en',
+      'Africa/Cairo',
+      undefined,
+      ETA
+    );
     for (const n of needles) expect(html, n).toContain(n);
     // line VAT amounts, shipping + COD fee in the totals block
     expect(html).toContain('12.28');
@@ -272,7 +296,13 @@ describe('receipt rendering', () => {
   });
 
   it('renders the Arabic receipt RTL with Arabic labels', () => {
-    const html = renderFiscalDocumentHtml(doc(V2_PAYLOAD) as any, 'ar', 'Africa/Cairo', ETA);
+    const html = renderFiscalDocumentHtml(
+      doc(V2_PAYLOAD) as any,
+      'ar',
+      'Africa/Cairo',
+      undefined,
+      ETA
+    );
     expect(html).toContain('dir="rtl"');
     expect(html).toContain('برطمان عسل');
     expect(html).toContain('الدفع عند الاستلام');
@@ -329,7 +359,7 @@ describe('receipt rendering', () => {
   });
 
   it('never prints a non-https verification link', () => {
-    const html = renderFiscalDocumentHtml(doc(V2_PAYLOAD) as any, 'en', 'Africa/Cairo', {
+    const html = renderFiscalDocumentHtml(doc(V2_PAYLOAD) as any, 'en', 'Africa/Cairo', undefined, {
       ...ETA,
       qr: 'javascript:alert(1)',
     });
@@ -545,79 +575,6 @@ describe('super-admin archive endpoints', () => {
     });
     const gone = () => Object.assign(new Error('store has no live database'), { status: 404 });
 
-    it('lists from the retained copy with filters and a keyset cursor when the live tables are gone', async () => {
-      h.db.fiscalDocument.findMany.mockRejectedValue(gone());
-      vi.mocked(fiscalArchive).mockResolvedValue([
-        mk(1),
-        mk(2),
-        mk(3, 'credit_note'),
-        mk(4),
-      ] as any);
-      const p1 = await request(app).get(`/admin/fiscal-archive/${STORE}?limit=2`);
-      expect(p1.status).toBe(200);
-      expect(p1.body.data.documents.map((d: any) => d.number)).toEqual([
-        'RCT-000004',
-        'RCT-000003',
-      ]);
-      // enrichment cannot reach the dead store: degrades to nulls, never throws
-      expect(p1.body.data.documents[0]).toMatchObject({
-        customerName: null,
-        etaStatus: null,
-        paymentMethod: null,
-      });
-      const p2 = await request(app).get(
-        `/admin/fiscal-archive/${STORE}?limit=2&cursor=${encodeURIComponent(p1.body.data.nextCursor)}`
-      );
-      expect(p2.body.data.documents.map((d: any) => d.number)).toEqual([
-        'RCT-000002',
-        'RCT-000001',
-      ]);
-      const f = await request(app).get(`/admin/fiscal-archive/${STORE}?docType=credit_note`);
-      expect(f.body.data.documents.map((d: any) => d.number)).toEqual(['RCT-000003']);
-    });
-
-    it('an unfiltered first page that is empty live is completed from the retained copy', async () => {
-      h.db.fiscalDocument.findMany.mockResolvedValue([]);
-      vi.mocked(fiscalArchive).mockResolvedValue([mk(1)] as any);
-      const r = await request(app).get(`/admin/fiscal-archive/${STORE}`);
-      expect(r.body.data.documents.map((d: any) => d.number)).toEqual(['RCT-000001']);
-    });
-
-    it('empty-live store: page 1, page 2 and a filter all keep reading the retained copy', async () => {
-      h.db.fiscalDocument.findMany.mockResolvedValue([]); // live answers, but empty - no throw
-      vi.mocked(fiscalArchive).mockResolvedValue([
-        mk(1),
-        mk(2),
-        mk(3, 'credit_note'),
-        mk(4),
-      ] as any);
-      const p1 = await request(app).get(`/admin/fiscal-archive/${STORE}?limit=2`);
-      expect(p1.body.data.documents.map((d: any) => d.number)).toEqual([
-        'RCT-000004',
-        'RCT-000003',
-      ]);
-      expect(p1.body.data.nextCursor).toMatch(/^r:/);
-      h.db.fiscalDocument.findMany.mockClear();
-      const p2 = await request(app).get(
-        `/admin/fiscal-archive/${STORE}?limit=2&cursor=${encodeURIComponent(p1.body.data.nextCursor)}`
-      );
-      expect(p2.body.data.documents.map((d: any) => d.number)).toEqual([
-        'RCT-000002',
-        'RCT-000001',
-      ]);
-      expect(h.db.fiscalDocument.findMany).not.toHaveBeenCalled(); // page 2 never touches the live tables
-      const f = await request(app).get(`/admin/fiscal-archive/${STORE}?docType=credit_note`);
-      expect(f.body.data.documents.map((d: any) => d.number)).toEqual(['RCT-000003']);
-    });
-
-    it('answers 200 with unavailable when neither source can be read', async () => {
-      h.db.fiscalDocument.findMany.mockRejectedValue(gone());
-      vi.mocked(fiscalArchive).mockRejectedValue(new Error('no retained copy'));
-      const r = await request(app).get(`/admin/fiscal-archive/${STORE}`);
-      expect(r.status).toBe(200);
-      expect(r.body.data).toMatchObject({ documents: [], nextCursor: null, unavailable: true });
-    });
-
     it('a live store is unchanged: no definer call when the live page has rows', async () => {
       vi.mocked(fiscalArchive).mockClear();
       h.db.fiscalDocument.findMany.mockResolvedValue([{ ...mk(1), refundRef: null }]);
@@ -626,26 +583,23 @@ describe('super-admin archive endpoints', () => {
       expect(fiscalArchive).not.toHaveBeenCalled();
     });
 
-    it('the store list also shows deleted stores from the retained copy, with no live summary', async () => {
-      const DEAD = '55555555-5555-4555-8555-555555555555';
-      vi.mocked(fiscalArchiveStores).mockResolvedValue([
-        {
-          storeId: DEAD,
-          storeName: null,
-          documentCount: 4,
-          lastIssuedAt: new Date('2026-10-01'),
-          storeExists: false,
+    it('a deleted store is read from the platform archive (FISCAL-ARCHIVE-1), filters apply, its store card is null', async () => {
+      h.hubStores.mockResolvedValueOnce([]); // no directory row any more
+      h.bucket.mockReturnValueOnce({});
+      h.load.mockResolvedValueOnce({
+        documents: [mk(1), mk(2, 'credit_note')],
+        manifest: {
+          exportedAt: '2026-12-01T00:00:00Z',
+          retainUntilMax: '2033-01-01',
+          sha256: 'abc',
         },
-      ] as any);
-      h.db.fiscalDocument.count.mockResolvedValue(0);
-      h.db.fiscalDocument.findFirst.mockResolvedValue(null);
-      h.db.fiscalDocument.aggregate.mockResolvedValue({ _sum: {}, _count: { _all: 0 } });
-      h.db.storeTaxProfile.findFirst.mockResolvedValue(null);
-      h.db.etaConnection.findFirst.mockResolvedValue(null);
-      const r = await request(app).get('/admin/fiscal-archive');
-      const dead = r.body.data.stores.find((s: any) => s.storeId === DEAD);
-      expect(dead).toMatchObject({ storeExists: false, documentCount: 4, summary: null });
-      vi.mocked(fiscalArchiveStores).mockResolvedValue([]);
+      });
+      const r = await request(app).get(`/admin/fiscal-archive/${STORE}?summary=1&docType=receipt`);
+      expect(r.status).toBe(200);
+      expect(r.body.data.documents.map((d: any) => d.number)).toEqual(['RCT-000001']);
+      expect(r.body.data.archive.sha256).toBe('abc');
+      expect(r.body.data.summary).toBeNull();
+      expect(h.db.fiscalDocument.findMany).not.toHaveBeenCalled();
     });
 
     it('the store card of a deleted store is null, not an error', async () => {

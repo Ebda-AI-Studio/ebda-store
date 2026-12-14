@@ -13,7 +13,13 @@ export interface MailerRpc {
   /** Send a one-time code mail (verification or password reset) through the Store mail pipeline. */
   sendCode(input: {
     to: string;
-    kind: 'email_verify' | 'password_reset' | 'staff_invite' | 'factor_enrol' | 'chat_invite';
+    kind:
+      | 'email_verify'
+      | 'password_reset'
+      | 'staff_invite'
+      | 'factor_enrol'
+      | 'chat_invite'
+      | 'login_code';
     code: string;
     language: 'en' | 'ar';
     firstName: string;
@@ -37,11 +43,6 @@ export interface MailerRpc {
       | { kind: 'recovery_codes_changed' }
     )
   ): Promise<void>;
-}
-
-/** Service Binding RPC surface of ebda-wa (its `PlatformOtp` entrypoint, src/index.ts in ebda-whatsapp): sends from the PLATFORM number, no store id. Anything but `ok` means: fall back to the email. */
-export interface WhatsAppOtpRpc {
-  sendCode(phone: string, code: string): Promise<{ ok: true } | { ok: false; reason: string }>;
 }
 
 declare global {
@@ -76,10 +77,6 @@ declare global {
       CLIENT_SECRET_PEPPER?: string;
       STORE_DIRECTORY?: StoreDirectoryRpc;
       MAILER?: MailerRpc;
-      /** ebda-wa `PlatformOtp`. Absent = the WhatsApp channel is off (fail closed); the email path never depends on it. */
-      WHATSAPP_OTP?: WhatsAppOtpRpc;
-      /** 'true' turns the WhatsApp channel on. Default OFF until the platform number exists (Ruling WA-OTP-SENDER-1). */
-      WHATSAPP_OTP_ENABLED?: string;
       TEST_MIGRATIONS?: D1Migration[];
     }
   }

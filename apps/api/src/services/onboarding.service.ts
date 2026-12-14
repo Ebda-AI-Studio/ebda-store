@@ -42,6 +42,8 @@ import { claimOwnerTrial, ownerHasUsedTrial, releaseOwnerTrial } from './billing
 import { MAX_SELF_SERVE_STORES_PER_OWNER, ownerStoreLimit } from './owner-store-limit';
 import { assertStoreCreationBudget, withStoreCreationLock } from './store-creation-limit';
 import { assertStoreMayGoLive } from './billing/go-live-gate';
+import { announceOpening, assertDeliveryBeforeOpening } from './store-opening';
+import { ShippingService, type DeliveryChoice } from './shipping.service';
 import {
   getSubscriptionBillingState,
   loadPayablePlan,
@@ -165,6 +167,7 @@ export class OnboardingService {
     let productCount = 0;
     let codEnabled = false;
     let subscriptionPlan: string | null = null;
+    let delivery: DeliveryChoice = { mode: 'none' };
     if (store) {
       // products, payment_configs and store_subscriptions are all store-scoped.
       const counts = await readInStoreContext(store.id, async () => ({
@@ -188,7 +191,9 @@ export class OnboardingService {
               select: { planCode: true },
             })
           )?.planCode ?? null,
+        delivery: await ShippingService.deliveryChoice(store.id),
       }));
+      delivery = counts.delivery;
       productCount = counts.products;
       codEnabled = counts.cod > 0;
       subscriptionPlan = counts.planCode;
@@ -215,6 +220,7 @@ export class OnboardingService {
         : null,
       productCount,
       codEnabled,
+      delivery,
       billing: store ? await getSubscriptionBillingState(store.id) : null,
     };
   }
@@ -452,6 +458,9 @@ export class OnboardingService {
         },
       });
     }
+    // loaded here: creating a store must not pull in every payment provider
+    const { PaymentService } = await import('./payment.service.js');
+    PaymentService.clearCache(storeId);
     await SetupGuideService.setManual(storeId, 'payment', true);
     await sendOnboardingStepToCi(storeId, 'payment_methods');
     return { cod: methods.cod };
@@ -479,12 +488,14 @@ export class OnboardingService {
       if (methods === 0) {
         throw new AppError(400, 'NO_PAYMENT_METHOD', 'Enable a payment method before going live');
       }
+      await assertDeliveryBeforeOpening(storeId);
       const statusArgs = { where: { id: storeId }, data: { status: 'active' as const } };
       // A DO store's status lives in D1/DO: no Postgres transaction is opened for it.
       if (await storeWritesToDo(storeId)) await storeUpdate(prisma, statusArgs);
       else await withStore(storeId, tx => storeUpdate(tx, statusArgs));
       await bustStoreCaches(store.id, store.slug, store.domain);
       await sendOnboardingStepToCi(store.id, 'went_live');
+      await announceOpening(store.id);
     }
     return {
       id: store.id,

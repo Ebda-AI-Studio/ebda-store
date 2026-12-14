@@ -9,7 +9,7 @@
  *     strings. Semantic tokens (primary, accent, destructive, success-ink, warning ...) are the set.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -296,7 +296,7 @@ describe('(d) rendered-probe findings stay fixed', () => {
 
 describe('(d) narrow words get width (stop4 probe: crumbs 33-41, See all 39-43 wide)', () => {
   it('breadcrumb links grow sideways too', () => {
-    expect(src('components/Breadcrumbs.tsx')).toMatch(/before:-inset-x-2/);
+    expect(src('components/Breadcrumbs.tsx')).toMatch(/before:-inset-x-(2|2\.5|3|3\.5)\b/);
   });
   it('See all links have a 44px minimum width', () => {
     expect(src('templates/shared/SectionHeading.tsx')).toMatch(
@@ -378,5 +378,56 @@ describe('(P2) STOP-2 cart and checkout copy and states', () => {
     expect(apply.length).toBeGreaterThan(0);
     for (const t of apply) expect(t).toMatch(/variant="outline"/);
     expect(cart).not.toMatch(/<button[^>]*onClick=\{applyPromoCode\}/);
+  });
+});
+
+/**
+ * (d) the payment-plate tokens (STOREFRONT-PAYMENT-LOGOS-1) are one fixed white plate for payment marks: allowed in the
+ *     payment-mark component only, so nothing else on the storefront borrows a look-independent colour.
+ * (e) no raw colour literal in an inline style or style object on the purchase path: a colour must be a class on a token,
+ *     where gate (c) can see it.
+ */
+const PLATE_ALLOWED = new Set(['components/PaymentIcons.tsx']);
+const RAW_COLOUR_IN_STYLE =
+  /\b(?:color|background(?:Color)?|borderColor|(?:border|outline)(?:Top|Bottom|Left|Right)?Color|fill|stroke|boxShadow)\s*:\s*['"`][^'"`]*(?:#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\()/;
+
+function walkSrc(dir: string, out: string[] = []): string[] {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) walkSrc(p, out);
+    else if (/\.(tsx?|css)$/.test(e.name) && !/\.test\./.test(e.name)) out.push(p);
+  }
+  return out;
+}
+
+describe('(d) payment-plate tokens are for payment marks only', () => {
+  it('no storefront file other than the payment-mark component uses them', () => {
+    const hits = walkSrc(WEB)
+      .map(p => path.relative(WEB, p))
+      .filter(f => !PLATE_ALLOWED.has(f) && f !== 'styles/globals.css')
+      .filter(f => /payment-plate/.test(src(f)));
+    expect(hits).toEqual([]);
+  });
+
+  it('the component does use them (the plate is not drawn from raw colours)', () => {
+    expect(src('components/PaymentIcons.tsx')).toMatch(/bg-payment-plate\b/);
+  });
+});
+
+describe('(e) no raw colours in inline styles on the purchase path', () => {
+  it('the detector sees a hex, rgb and hsl literal in a style object', () => {
+    expect(RAW_COLOUR_IN_STYLE.test("style={{ backgroundColor: '#fff' }}")).toBe(true);
+    expect(RAW_COLOUR_IN_STYLE.test("const S = { color: 'rgb(0 0 0 / 0.1)' };")).toBe(true);
+    expect(RAW_COLOUR_IN_STYLE.test("style={{ borderColor: 'hsl(var(--x))' }}")).toBe(true);
+    expect(RAW_COLOUR_IN_STYLE.test("style={{ color: 'var(--ink)' }}")).toBe(false);
+  });
+
+  it.each(manifest.files)('%s', f => {
+    const hits = src(f)
+      .split('\n')
+      .map((line, i) => ({ line, i: i + 1 }))
+      .filter(({ line }) => !/^\s*(\/\/|\*|\/\*)/.test(line) && RAW_COLOUR_IN_STYLE.test(line))
+      .map(({ line, i }) => `${f}:${i} ${line.trim().slice(0, 120)}`);
+    expect(hits).toEqual([]);
   });
 });

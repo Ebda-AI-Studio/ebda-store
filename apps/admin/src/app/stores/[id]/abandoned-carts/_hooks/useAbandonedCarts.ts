@@ -108,18 +108,21 @@ export function useAbandonedCarts({ storeId, enabled }: UseAbandonedCartsArgs) {
     setConfig(prev => ({ ...prev, ...patch }));
   }, []);
 
-  const saveConfig = useCallback(async () => {
+  /** Resolves true only when the server accepted the config (the page marks its unsaved-changes guard clean). */
+  const saveConfig = useCallback(async (): Promise<boolean> => {
     setSavingConfig(true);
     try {
       const { error } = await apiPut(`/api/v1/stores/${storeId}/abandoned-carts/config`, config);
       if (!error) {
         toast.success(tMessages('saveSuccessTitle'), tMessages('saveSuccessBody'));
-      } else {
-        toast.error(tMessages('saveErrorTitle'), error.message || tMessages('saveErrorBody'));
+        return true;
       }
+      toast.error(tMessages('saveErrorTitle'), error.message || tMessages('saveErrorBody'));
+      return false;
     } catch (err) {
       console.error('Failed to save config:', err);
       toast.error(tMessages('saveErrorTitle'), tMessages('saveErrorBody'));
+      return false;
     } finally {
       setSavingConfig(false);
     }

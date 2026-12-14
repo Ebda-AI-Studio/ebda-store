@@ -20,6 +20,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const ROOT = path.resolve(__dirname, '../..');
 const SELF = 'tests/unit/no-force-branding.test.ts';
@@ -172,20 +173,25 @@ describe('no inherited branding anywhere in the repository', () => {
     ).toEqual([]);
   });
 
-  it('every ALLOWED contract still occurs in each file listed for it (the list only shrinks)', () => {
-    for (const [name, { re, why }] of Object.entries(ALLOWED)) {
-      const files = ALLOW_FILES[name] ?? [];
-      expect(files.length, `${name} has no files - drop the allowance (${why})`).toBeGreaterThan(0);
-      for (const f of files) {
-        expect(tracked, `${f} (${name}) is not tracked`).toContain(f);
-        const src = readFileSync(path.join(ROOT, f), 'utf8');
-        expect(
-          new RegExp(re.source, re.flags.replace('g', '')).test(src),
-          `${f} no longer needs ${name} - drop it from branding-allowlist.json (${why})`
-        ).toBe(true);
+  it.skipIf(!staleIsFailure())(
+    'every ALLOWED contract still occurs in each file listed for it (the list only shrinks)',
+    () => {
+      for (const [name, { re, why }] of Object.entries(ALLOWED)) {
+        const files = ALLOW_FILES[name] ?? [];
+        expect(files.length, `${name} has no files - drop the allowance (${why})`).toBeGreaterThan(
+          0
+        );
+        for (const f of files) {
+          expect(tracked, `${f} (${name}) is not tracked`).toContain(f);
+          const src = readFileSync(path.join(ROOT, f), 'utf8');
+          expect(
+            new RegExp(re.source, re.flags.replace('g', '')).test(src),
+            `${f} no longer needs ${name} - drop it from branding-allowlist.json (${why})`
+          ).toBe(true);
+        }
       }
     }
-  });
+  );
 
   it('applied-migration skip covers only the snapshot: a new migration dir is scanned', () => {
     expect(

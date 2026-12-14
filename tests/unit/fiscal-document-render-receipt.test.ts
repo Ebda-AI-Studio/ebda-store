@@ -47,13 +47,13 @@ const doc = (over: Partial<RenderableDocument> = {}): RenderableDocument => ({
 
 describe('renderFiscalDocumentHtml', () => {
   it('prints the configured order barcode (QA-69)', () => {
-    const html = renderFiscalDocumentHtml(doc(), 'ar', 'Africa/Cairo', null, 'plain');
+    const html = renderFiscalDocumentHtml(doc(), 'ar', 'Africa/Cairo', 'plain');
     expect(html).toContain('class="doc-barcode"');
     expect(html).toContain('<svg');
   });
   it('prints the barcode by default and not when the store turned it off', () => {
     expect(renderFiscalDocumentHtml(doc(), 'en')).toContain('doc-barcode"');
-    expect(renderFiscalDocumentHtml(doc(), 'en', 'Africa/Cairo', null, 'off')).not.toContain(
+    expect(renderFiscalDocumentHtml(doc(), 'en', 'Africa/Cairo', 'off')).not.toContain(
       'class="doc-barcode"'
     );
   });
