@@ -67,7 +67,7 @@ describe('StoreDO.moneyOp createAdminOrder', () => {
     expect(await place({ couponCode: 'SEVEN' })).toEqual({ shipping: 0, total: 1000, unset: 0 });
     await runInDurableObject(stub, (_i, s) => {
       s.storage.sql.exec(
-        `INSERT INTO shipping_zones (id, store_id, name, areas, delivery_fee) VALUES ('z', ?, 'Egypt', '["egypt"]', 500)`,
+        `INSERT INTO shipping_zones (id, store_id, name, areas, delivery_fee) VALUES ('z', ?, 'Egypt', '[]', 500)`,
         store
       );
     });
