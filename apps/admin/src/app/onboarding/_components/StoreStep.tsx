@@ -254,7 +254,7 @@ export function StoreStep({
           type="tel"
           dir="ltr"
           inputMode="tel"
-          autoComplete="off"
+          autoComplete="tel"
           label={t('shopPhone')}
           value={shopPhone}
           onChange={e => {

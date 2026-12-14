@@ -6,6 +6,7 @@ import { requireStoreAccess } from '../middleware/store-access';
 import { requirePermission } from '../middleware/rbac';
 import { AppError } from '../middleware/error-handler';
 import { storeDb } from '../lib/repo-factory';
+import { adminReadLimiter } from '../middleware/security';
 import { signOrderStatusLinkToken } from '../lib/order-status-link-token';
 
 /**
@@ -28,6 +29,7 @@ const guard = [
 router.get(
   '/:orderId/status-link',
   ...guard,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;

@@ -69,7 +69,7 @@ function trialDid(d: LifecycleEmailData, ar: boolean): string[] {
   } else {
     out.push(
       ar
-        ? `خلال التجربة وصلك ${arOrders(r)}${dl > 0 ? `، وتم تسليم ${dl}` : '، ولسه ما اتسلّمش أي واحد'}.`
+        ? `خلال التجربة وصلك ${arOrders(r)}${dl > 0 ? `، وتم تسليم ${dl}` : '، ولسه مفيش ولا واحد اتسلّم'}.`
         : `During the trial your store received ${r} order${r === 1 ? '' : 's'}${dl > 0 ? ` and delivered ${dl}` : ', none delivered yet'}.`
     );
   }
