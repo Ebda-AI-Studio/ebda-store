@@ -85,7 +85,7 @@ const headers = {
 afterEach(cleanup);
 
 describe.each(Object.keys(headers) as (keyof typeof headers)[])('%s header search', name => {
-  it('becomes an ARIA combobox with a listbox after one Arabic character', async () => {
+  it('becomes an ARIA combobox with a listbox after two Arabic characters', async () => {
     vi.useFakeTimers();
     ctx.store = { ...ctx.store, template: name };
     const { default: Header } = await headers[name]();
@@ -98,7 +98,7 @@ describe.each(Object.keys(headers) as (keyof typeof headers)[])('%s header searc
     expect(inputs.length).toBeGreaterThan(0);
     const input = inputs[0];
     await act(async () => {
-      fireEvent.change(input, { target: { value: 'ش' } });
+      fireEvent.change(input, { target: { value: 'شن' } });
       await vi.advanceTimersByTimeAsync(400);
     });
     expect(input.getAttribute('role')).toBe('combobox');
