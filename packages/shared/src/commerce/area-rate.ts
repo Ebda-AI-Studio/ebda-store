@@ -1,5 +1,5 @@
 import { toAsciiDigits } from '../ascii-digits';
-import { EGYPT_GOVERNORATES } from '../data/egypt-areas';
+import { EGYPT_GOVERNORATES, isAddedArea } from '../data/egypt-areas';
 import { foldPlaceName } from './delivery-window';
 
 /** A delivery price of one area, as the store holds it. Fees are integer piasters. */
@@ -78,12 +78,28 @@ interface Place<R> {
 const keys = (names: ReadonlyArray<string | null | undefined>) =>
   names.map(placeKey).filter(Boolean);
 
-let listed: Array<Omit<Place<never>, 'rate'>> | undefined;
+interface ListedPlace extends Omit<Place<never>, 'rate'> {
+  added: boolean;
+  /** ISO code of its governorate, and the area / governorate as the list spells them. */
+  code: string;
+  en: string;
+  ar: string;
+  governorateEn: string;
+  governorateAr: string;
+}
+
+let listed: ListedPlace[] | undefined;
 const listedPlaces = () =>
   (listed ??= EGYPT_GOVERNORATES.flatMap(g =>
     g.areas.map(a => ({
       governorate: keys([g.en, g.ar]),
       names: keys([a.en, a.ar, ...(ALSO_WRITTEN[a.en] ?? [])]),
+      added: isAddedArea(g.en, a.en),
+      code: g.code,
+      en: a.en,
+      ar: a.ar,
+      governorateEn: g.en,
+      governorateAr: g.ar,
     }))
   ));
 
@@ -107,8 +123,10 @@ function placesOf<R extends AreaRateLike>(rates: readonly R[]): Array<Place<R>> 
   return [
     ...priced,
     ...listedPlaces()
-      .filter(p => !covered.has(p))
-      .map(p => ({ ...p, rate: null })),
+      // An area added to our list after the store was priced has no row, and that is not a closed area: it stays out of
+      // the "all of Egypt has one price" checks exactly as it did before the area existed.
+      .filter(p => !covered.has(p) && !p.added)
+      .map(p => ({ governorate: p.governorate, names: p.names, rate: null })),
   ];
 }
 
@@ -126,12 +144,113 @@ function sharedRate<R extends AreaRateLike>(places: ReadonlyArray<Place<R>>): R 
 }
 
 /**
+ * EGYPT-CITIES-PRICE-1 (rule revised after the AI review of #1440): a governorate's NEW areas (added to our list after the store
+ * was priced) take its price ONLY when the owner covered the WHOLE governorate before the list grew: every ORIGINAL area of
+ * it has an ACTIVE rate row, and all of them carry the same fee and free-over amount. A governorate priced in part (one row,
+ * a few areas, a closed or missing original) opens nothing: its new areas stay unpriced, never free, and the owner is told.
+ * A new area with a row of its own (open or closed) is always answered by that row, so a closed one stays closed.
+ */
+const govCodeByKey = (() => {
+  let m: Map<string, string> | undefined;
+  return () =>
+    (m ??= new Map(
+      EGYPT_GOVERNORATES.flatMap(g => keys([g.en, g.ar]).map(k => [k, g.code] as const))
+    ));
+})();
+
+/** Every rate row of the store by `<governorate code>|<area key>` (each language and each spelling of the row): built ONCE per call. */
+function indexRows<R extends AreaRateLike>(rates: readonly R[]): Map<string, R> {
+  const byCode = govCodeByKey();
+  const index = new Map<string, R>();
+  for (const r of rates) {
+    const code = keys([r.governorate, r.governorateAr])
+      .map(k => byCode.get(k))
+      .find(Boolean);
+    if (!code) continue;
+    for (const k of keys([r.area, r.areaAr]))
+      if (!index.has(`${code}|${k}`)) index.set(`${code}|${k}`, r);
+  }
+  return index;
+}
+
+const rowOf = <R>(index: Map<string, R>, code: string, names: readonly string[]): R | undefined => {
+  for (const k of names) {
+    const r = index.get(`${code}|${k}`);
+    if (r) return r;
+  }
+  return undefined;
+};
+
+/**
+ * The governorates the store priced as ONE whole before the list grew, each with a row that carries the shared price
+ * (governorate code -> that row). Shared with the admin editor so the notice follows the same rule as checkout.
+ */
+export function inheritingGovernorates<R extends AreaRateLike>(
+  rates: readonly R[],
+  index: Map<string, R> = indexRows(rates)
+): Map<string, R> {
+  const out = new Map<string, R>();
+  for (const [code, originals] of originalPlaces()) {
+    let first: R | undefined;
+    let whole = originals.length > 0;
+    for (const names of originals) {
+      const r = rowOf(index, code, names);
+      if (!r || !r.isActive) {
+        whole = false;
+        break;
+      }
+      if (!first) first = r;
+      else if (
+        r.deliveryFee !== first.deliveryFee ||
+        freeOverAmount(r.freeShippingThreshold) !== freeOverAmount(first.freeShippingThreshold)
+      ) {
+        whole = false;
+        break;
+      }
+    }
+    if (whole && first) out.set(code, first);
+  }
+  return out;
+}
+
+/** Per governorate code: the name keys of each ORIGINAL area (the list as it was before EGYPT-CITIES-1). */
+const originalPlaces = (() => {
+  let m: Map<string, string[][]> | undefined;
+  return () =>
+    (m ??= new Map(
+      EGYPT_GOVERNORATES.map(g => [
+        g.code,
+        g.areas
+          .filter(a => !isAddedArea(g.en, a.en))
+          .map(a => keys([a.en, a.ar, ...(ALSO_WRITTEN[a.en] ?? [])])),
+      ])
+    ));
+})();
+
+/** The row a typed NEW area inherits, or null (not a new area, it has a row of its own, or its governorate was not priced whole). */
+function inheritedAreaRate<R extends AreaRateLike>(
+  index: Map<string, R>,
+  covered: Map<string, R>,
+  typed: string,
+  typedGov: string
+): R | null {
+  const fresh = listedPlaces().filter(
+    p => p.added && p.names.includes(typed) && (!typedGov || p.governorate.includes(typedGov))
+  );
+  // the same name in two governorates (no governorate typed): not clear which one is meant
+  if (fresh.length !== 1) return null;
+  const place = fresh[0]!;
+  if (rowOf(index, place.code, place.names)) return null; // its own row, open or closed, is the answer
+  return covered.get(place.code) ?? null;
+}
+
+/**
  * The area price an address gets, for both order engines (apps/api `resolveShippingFee` and the StoreDO port). `rates` holds
  * the switched-off rows too, so an area the owner closed never takes another area's price.
  *
  *  1. Governorate and area as the website sends them (our English names): that row.
  *  2. The area by `placeKey`, English or Arabic; Ebda Chat sends what the shopper typed and no governorate. Two places of that
- *     name count only when they cost the same; with different prices the answer is null, also when a zone has the name. 13
+ *     name count only when they cost the same; with different prices the answer is null, also when a zone has the name. 14
  *     governorates share their name with their capital («المنيا»): without a governorate such a name means all of it.
  *  3. A zone (`zoneOfAddress`), as before.
  *  4. A governorate typed as the area, when all of it has one price.
@@ -175,8 +294,58 @@ export function matchAreaPrice<R extends AreaRateLike, Z>(
   if (zone) return { zone };
   if (!typed || inGov.length === 0) return null;
 
+  // EGYPT-CITIES-PRICE-1: an area added to our list after the store was priced takes its governorate's price only when the
+  // owner priced the WHOLE governorate (every original area active at one price); otherwise it stays unpriced (null), never free.
+  const index = indexRows(rates);
+  const inherited = inheritedAreaRate(index, inheritingGovernorates(rates, index), typed, typedGov);
+  if (inherited) return { rate: inherited };
+
   const wholeGovernorate = sharedRate(inGov.filter(p => p.governorate.includes(typed)));
   if (wholeGovernorate) return { rate: wholeGovernorate };
   const onePrice = zones.length === 0 ? sharedRate(places) : null;
   return onePrice && { rate: onePrice };
+}
+
+/** A new area answered by its governorate's price: a stand-in for a rate row the store does not hold. */
+interface InheritedAreaRate {
+  /** Stable and never a database id: `inherited:<governorate code>:<area key>`. */
+  id: string;
+  governorate: string;
+  governorateAr: string;
+  area: string;
+  areaAr: string;
+  deliveryFee: number;
+  freeShippingThreshold: number | null;
+  isActive: true;
+  inherited: true;
+}
+
+/**
+ * The storefront's list of ACTIVE priced areas plus the new areas that inherit their governorate's price (EGYPT-CITIES-PRICE-1).
+ * `rates` must hold the store's switched-off rows too: an area with ANY row of its own (a closed one included) never inherits,
+ * so a closed new area stays closed. The inheritance map is built once, not per area.
+ */
+export function withInheritedAreaRates<R extends AreaRateLike>(
+  rates: readonly R[]
+): Array<R | InheritedAreaRate> {
+  const index = indexRows(rates);
+  const covered = inheritingGovernorates(rates, index);
+  const out: Array<R | InheritedAreaRate> = rates.filter(r => r.isActive);
+  for (const place of listedPlaces()) {
+    if (!place.added) continue;
+    const from = covered.get(place.code);
+    if (!from || rowOf(index, place.code, place.names)) continue;
+    out.push({
+      id: `inherited:${place.code}:${place.names[0]}`,
+      governorate: place.governorateEn,
+      governorateAr: place.governorateAr,
+      area: place.en,
+      areaAr: place.ar,
+      deliveryFee: from.deliveryFee,
+      freeShippingThreshold: from.freeShippingThreshold,
+      isActive: true,
+      inherited: true,
+    });
+  }
+  return out;
 }
