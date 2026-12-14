@@ -13,6 +13,7 @@
  * No address or no secret: no address header (the old behaviour).
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { timeApiFetch } from './request-timing';
 
 export const CLIENT_IP_HEADER = 'x-ebda-client-ip';
 /** The signed value a render with no shopper behind it forwards (Ruling RL-SSR-IP-6). */
@@ -123,7 +124,8 @@ export function installApiFetchForwarding(apiOrigin: string): boolean {
   const inner = globalThis.fetch;
   const wrapped = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const fwd = store.getStore();
-    if (!fwd || originOf(input) !== apiOrigin) return inner(input, init);
+    if (!fwd || originOf(input) !== apiOrigin)
+      return timeApiFetch(input, apiOrigin, () => inner(input, init));
     const base = init?.headers ?? (input instanceof Request ? input.headers : undefined);
     const headers = new Headers(base);
     // A shopper render forwards the address (address + v2 signature). A render with no shopper forwards ONLY a v2 signature over the address
@@ -150,7 +152,9 @@ export function installApiFetchForwarding(apiOrigin: string): boolean {
     }
     // Keep every other init field (Next's `next: { revalidate, tags }` included). A redirect is NOT followed unless the
     // caller asked for it: the signed address must never be carried to whatever host a 3xx names.
-    return inner(input, { ...init, headers, redirect: init?.redirect ?? 'manual' });
+    return timeApiFetch(input, apiOrigin, () =>
+      inner(input, { ...init, headers, redirect: init?.redirect ?? 'manual' })
+    );
   };
   globalThis.fetch = wrapped as typeof fetch;
   return true;
