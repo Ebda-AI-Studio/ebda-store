@@ -14,6 +14,7 @@ import {
 import { addOrderEvent, addPaymentEvent } from './payments';
 import { reconcileToAggregate } from './stock-ops';
 import { issueCodReceiptTolerant } from './fiscal';
+import { refundableBalance } from './refundable';
 
 /**
  * The accounting and scan stock flows on the StoreDO (INFRA-CF-1 R7, Ruling CF-R7-1). They were `postgresOnly` in the flip
@@ -1386,17 +1387,19 @@ function settleCodFromStatement(
   // fact is never refused), the order is NOT paid, and the merchant is TOLD, on the order timeline and by the caller's alert:
   // cash is held for an order that no longer stands (a refund to the customer, or a return of the parcel, is for a person to
   // decide). Once per booked line: only a line booked now reaches here (a re-import is a duplicate and never gets here).
-  if (!suspectedDuplicate && (o.status === 'cancelled' || o.status === 'refunded')) {
-    // A refunded order whose customer was ALREADY paid back (a payment fully refunded, or payment_status 'refunded') must not be
-    // told to "refund the customer" again: it is flagged 'order_refunded' (information only). A cancelled order, or a 'refunded'
-    // one with nothing actually given back, stays 'order_closed' (the merchant decides). Safer rule: when no refund is recorded, ask.
-    const paidBack =
-      o.status === 'refunded' &&
-      (o.payment_status === 'refunded' ||
-        db.all(
-          'SELECT 1 AS x FROM payments WHERE order_id = ? AND refunded_amount > 0 AND refunded_amount >= amount LIMIT 1',
-          [o.id]
-        ).length > 0);
+  // A fee-only line (gross 0: a refused or returned parcel, net = -fee) collected no cash: it is booked (the caller's journal) but
+  // never flagged "a courier collected cash".
+  if (
+    !suspectedDuplicate &&
+    line.gross > 0 &&
+    (o.status === 'cancelled' || o.status === 'refunded')
+  ) {
+    // An order whose customer was ALREADY paid back must not be told to "refund the customer" again (a second payout). The ONE
+    // source of truth is the refundable balance across every channel (card / InstaPay, cash / bank / manual return, store credit,
+    // wallet give-back): given back = refunded > 0 and nothing left to refund. It is flagged 'order_refunded' (information only).
+    // Nothing given back, or only part of it, stays 'order_closed' (the merchant decides). Safer rule: when in doubt, ask.
+    const bal = refundableBalance(db, storeId, o.id as string);
+    const paidBack = bal.refunded > 0 && bal.refundable <= 0;
     addOrderEvent(
       db,
       storeId,

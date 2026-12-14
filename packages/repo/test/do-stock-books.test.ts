@@ -624,31 +624,51 @@ describe('COD statement marks the order paid (S3-O7)', () => {
     expect(r.q('SELECT count(*) AS n FROM cod_remittances')[0].n).toBe(1);
   });
 
-  it('a refunded order whose customer was already paid back is flagged order_refunded (info), never order_closed; an unrefunded one still asks', () => {
+  it('a closed order whose customer was already paid back (cash / bank / manual / store credit return, or card) is order_refunded (info); nothing or only part given back still asks', () => {
     const r = rigCod();
+    const ord = (id: string, n: string, pay: string) =>
+      `('${id}','s1','${n}','refunded','${pay}',2000,2000,'{}','{}')`;
     r.raw.exec(`
       INSERT INTO orders (id, store_id, order_number, status, payment_status, subtotal, total, shipping_address, billing_address) VALUES
-        ('o5','s1','5','refunded','refunded',2000,2000,'{}','{}'), ('o6','s1','6','refunded','unpaid',2000,2000,'{}','{}'),
-        ('o7','s1','7','refunded','paid',2000,2000,'{}','{}');
+        ${ord('o5', '5', 'paid')}, ${ord('o6', '6', 'paid')}, ${ord('o7', '7', 'paid')}, ${ord('o8', '8', 'paid')},
+        ${ord('o9', '9', 'paid')}, ${ord('o10', '10', 'paid')};
+      INSERT INTO returns (id, store_id, order_id, customer_id, return_number, type, status, reason, refund_amount, refund_method) VALUES
+        ('r5','s1','o5','u1','R-5','return','completed','x',2000,'cash'),
+        ('r7','s1','o7','u1','R-7','return','completed','x',2000,'store_credit'),
+        ('r8','s1','o8','u1','R-8','return','completed','x',500,'cash'),
+        ('r9','s1','o9','u1','R-9','return','completed','x',2000,'bank_transfer');
       INSERT INTO payments (id, order_id, provider, status, amount, refunded_amount) VALUES
-        ('p5','o5','paymob','refunded',2000,2000), ('p6','o6','cod','cod_pending',2000,0), ('p7','o7','paymob','refunded',2000,2000);
+        ('p10','o10','paymob','refunded',2000,2000);
       INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES
         ('sh5','s1','o5','bosta','T5','delivered',2000,'{}','{}'), ('sh6','s1','o6','bosta','T6','delivered',2000,'{}','{}'),
-        ('sh7','s1','o7','bosta','T7','delivered',2000,'{}','{}');
+        ('sh7','s1','o7','bosta','T7','delivered',2000,'{}','{}'), ('sh8','s1','o8','bosta','T8','delivered',2000,'{}','{}'),
+        ('sh9','s1','o9','bosta','T9','delivered',2000,'{}','{}'), ('sh10','s1','o10','bosta','T10','delivered',2000,'{}','{}');
     `);
     const out = r.op('importCodRemittances', {
       carrier: 'bosta',
-      rows: [row('T5', 'L5', 2000), row('T6', 'L6', 2000), row('T7', 'L7', 2000)],
+      rows: ['5', '6', '7', '8', '9', '10'].map(n => row(`T${n}`, `L${n}`, 2000)),
     });
-    expect(out.flagged).toEqual(
-      expect.arrayContaining([
-        { orderId: 'o5', reason: 'order_refunded' },
-        { orderId: 'o6', reason: 'order_closed' },
-        { orderId: 'o7', reason: 'order_refunded' },
-      ])
-    );
+    const reasonOf = (id: string) => out.flagged.find((f: any) => f.orderId === id)?.reason;
+    expect(reasonOf('o5')).toBe('order_refunded'); // full cash return
+    expect(reasonOf('o7')).toBe('order_refunded'); // full store-credit return
+    expect(reasonOf('o9')).toBe('order_refunded'); // full bank-transfer return
+    expect(reasonOf('o10')).toBe('order_refunded'); // card refund
+    expect(reasonOf('o6')).toBe('order_closed'); // nothing given back
+    expect(reasonOf('o8')).toBe('order_closed'); // only part given back
     expect(JSON.parse(r.events('o5')[0].metadata).alreadyRefunded).toBe(true);
     expect(JSON.parse(r.events('o6')[0].metadata).alreadyRefunded).toBe(false);
+  });
+
+  it('a fee-only line (gross 0) on a cancelled or refunded order is booked but never flagged', () => {
+    const r = rigCod();
+    r.raw.exec(`UPDATE orders SET status = 'refunded' WHERE id = 'o2'`);
+    const out = r.op('importCodRemittances', {
+      carrier: 'bosta',
+      rows: [row('T3', 'L3', 0, 40), row('T2', 'L2', 0, 40)],
+    });
+    expect(out.flagged).toEqual([]);
+    expect(r.events('o3')).toHaveLength(0);
+    expect(r.events('o2')).toHaveLength(0);
   });
 
   it('an amount mismatch is booked in full, flagged on the order, and never paid', () => {
