@@ -164,7 +164,7 @@ export async function generateProductMetaAeo(
           await assertAiQuota({
             storeId: input.storeId,
             bulk: input.bulk === true,
-            reserve: false,
+            retry: true,
           });
         },
       }

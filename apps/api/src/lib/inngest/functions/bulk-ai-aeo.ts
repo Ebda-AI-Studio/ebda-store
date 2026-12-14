@@ -459,7 +459,7 @@ No other text, no markdown code fences — pure JSON only.`;
               }),
               {
                 beforeRetry: async () => {
-                  await assertAiQuota({ storeId, bulk: true, reserve: false });
+                  await assertAiQuota({ storeId, bulk: true, retry: true });
                 },
               }
             );
@@ -812,7 +812,7 @@ No markdown, no code fences — pure JSON only.`;
               },
               {
                 beforeRetry: async () => {
-                  await assertAiQuota({ storeId, bulk: true, reserve: false });
+                  await assertAiQuota({ storeId, bulk: true, retry: true });
                 },
               }
             );
@@ -1167,7 +1167,7 @@ const bulkAiMetaAeoFn = inngest.createFunction(
                     { facts: NO_SHOP_FACTS, sourceText: sourceTextOf(s.name, s.description) },
                     {
                       beforeRetry: async () => {
-                        await assertAiQuota({ storeId, bulk: true, reserve: false });
+                        await assertAiQuota({ storeId, bulk: true, retry: true });
                       },
                     }
                   );
@@ -1358,7 +1358,7 @@ const bulkAiMetaAeoFn = inngest.createFunction(
                   },
                   {
                     beforeRetry: async () => {
-                      await assertAiQuota({ storeId, bulk: true, reserve: false });
+                      await assertAiQuota({ storeId, bulk: true, retry: true });
                     },
                   }
                 );

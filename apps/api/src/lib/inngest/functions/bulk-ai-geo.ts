@@ -275,7 +275,7 @@ Use the exact URL format shown above. Keep the output under 2000 characters. Ret
                 },
                 {
                   beforeRetry: async () => {
-                    await assertAiQuota({ storeId, bulk: true, reserve: false });
+                    await assertAiQuota({ storeId, bulk: true, retry: true });
                   },
                 }
               );
@@ -590,7 +590,7 @@ Example: {"en": "Product X is a...\n• Spec 1\n• Spec 2", "ar": "المنتج
                   },
                   {
                     beforeRetry: async () => {
-                      await assertAiQuota({ storeId, bulk: true, reserve: false });
+                      await assertAiQuota({ storeId, bulk: true, retry: true });
                     },
                   }
                 );

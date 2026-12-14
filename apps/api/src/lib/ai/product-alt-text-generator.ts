@@ -111,7 +111,7 @@ Rules:
     },
     {
       beforeRetry: async () => {
-        await assertAiQuota({ storeId: input.storeId, reserve: false });
+        await assertAiQuota({ storeId: input.storeId, retry: true });
       },
     }
   );

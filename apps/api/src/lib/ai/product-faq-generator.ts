@@ -200,7 +200,7 @@ export async function generateProductFaqs(
           await assertAiQuota({
             storeId: input.storeId,
             bulk: input.bulk === true,
-            reserve: false,
+            retry: true,
           });
         },
       }

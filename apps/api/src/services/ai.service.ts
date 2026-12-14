@@ -810,7 +810,7 @@ export class AIService {
         seoCtx,
         {
           beforeRetry: async () => {
-            await assertAiQuota({ storeId: input.storeId, reserve: false });
+            await assertAiQuota({ storeId: input.storeId, retry: true });
           },
         }
       );

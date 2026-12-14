@@ -7,7 +7,7 @@ import { AppError } from '../middleware/error-handler';
 import { AI_DISABLED_BY_MERCHANT_CODE, assertStoreAiEnabled } from './store-ai-switch';
 import { assertStoreAiPlan } from './ai-plan-gate';
 import { takeTrialPoolSlot, trialAiPoolDailyCap, trialAiStoreDailyCap } from './ai-trial-pool';
-import { reserveStoreSlot, type StoreSlot } from './ai-store-reservation';
+import { reserveStoreSlot, storeSlotsInFlight, type StoreSlot } from './ai-store-reservation';
 
 /** The caller's hold on the store's daily slice; release it in a `finally` once the model call is over. */
 type AiQuotaSlot = Pick<StoreSlot, 'release'>;
@@ -185,7 +185,15 @@ export async function storeAiAllowance(storeId: string) {
  * global caps (backward compatible).
  */
 export async function assertAiQuota(
-  opts: { storeId?: string; bulk?: boolean; reserve?: boolean } = {}
+  opts: {
+    storeId?: string;
+    bulk?: boolean;
+    /** false: a check-only probe, no model call follows; it holds nothing and asks whether ONE more call would fit. */
+    reserve?: boolean;
+    /** true: a second model call inside a call that already holds its slot (a TRUE-FACTS retry); it holds nothing new
+     *  and counts every slot in flight, its own included. */
+    retry?: boolean;
+  } = {}
 ): Promise<AiQuotaSlot> {
   // The merchant's own switch comes first: off means no AI spend at all for this store.
   let trial = false;
@@ -200,11 +208,18 @@ export async function assertAiQuota(
   // Reserve the store's slice BEFORE counting (issue #845, ai-store-reservation.ts): the rows are written after the
   // model call, so a count alone lets concurrent calls all pass at cap-1. A refusal gives the slot straight back; an
   // accepted call's caller releases the returned slot in a `finally` once the call is over (Ruling AI-SLICE-ATOMIC-1).
-  // `reserve: false` = a check-only probe (no model call follows, e.g. queue-depth-watch, or an outer pre-check
-  // whose generator reserves itself): it counts, holds nothing.
-  const slot = opts.storeId && opts.reserve !== false ? await reserveStoreSlot(opts.storeId) : null;
+  // `reserve: false` = a check-only probe (no model call follows, e.g. queue-depth-watch): it counts the slots other calls
+  // hold plus the one call it asks about, and holds nothing. `retry: true` = a retry inside a held call: the slots in
+  // flight already include its own, so it adds none. Either way every concurrent call's pending row is counted.
+  const checkOnly = opts.reserve === false || opts.retry === true;
+  const slot = opts.storeId && !checkOnly ? await reserveStoreSlot(opts.storeId) : null;
+  let inFlight = slot?.inFlight ?? 1;
+  if (opts.storeId && checkOnly) {
+    const others = await storeSlotsInFlight(opts.storeId);
+    inFlight = opts.retry === true ? Math.max(1, others) : others + 1;
+  }
   try {
-    await checkQuota(opts, trial, slot?.inFlight ?? 1);
+    await checkQuota(opts, trial, inFlight);
   } catch (err) {
     await slot?.release();
     throw err;
@@ -254,7 +269,7 @@ async function checkQuota(
     throw new AppError(
       429,
       AI_QUOTA_STORE_DAILY_CODE,
-      `This store's daily AI request cap is reached (${storeToday + inFlight - 1}/${storeDailyCap}). Resets at 00:00 UTC. Need more? Buy a request pack in Billing > Add-ons.`
+      `This store's daily AI request cap is reached (${Math.min(storeToday + inFlight - 1, storeDailyCap)}/${storeDailyCap}). Resets at 00:00 UTC. Need more? Buy a request pack in Billing > Add-ons.`
     );
   }
 
@@ -266,7 +281,7 @@ async function checkQuota(
       throw new AppError(
         429,
         AI_QUOTA_STORE_DAILY_CODE,
-        `Your trial's daily AI request cap is reached (${storeToday + inFlight - 1}/${trialCap}). It resets at 00:00 UTC; a paid plan raises it to ${baseSlice} a day.`
+        `Your trial's daily AI request cap is reached (${Math.min(storeToday + inFlight - 1, trialCap)}/${trialCap}). It resets at 00:00 UTC; a paid plan raises it to ${baseSlice} a day.`
       );
     }
     const slot = await takeTrialPoolSlot();
