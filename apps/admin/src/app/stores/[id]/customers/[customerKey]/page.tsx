@@ -95,6 +95,8 @@ interface OrderRow {
   total: number;
   status: string;
   paymentStatus: string;
+  /** piastres given back on this order (completed returns + payment refunds), at most `total`; absent on an older API */
+  refundedMinor?: number;
   createdAt: string;
   items: OrderItemRow[];
   payments: PaymentRow[];
@@ -400,7 +402,13 @@ export default function CustomerDetailPage() {
         return (
           <div>
             <div className="flex items-center gap-2">
-              <StatusChip status={order.paymentStatus} />
+              <StatusChip
+                status={
+                  order.total > 0 && (order.refundedMinor ?? 0) >= order.total
+                    ? 'refunded'
+                    : order.paymentStatus
+                }
+              />
               {order.payments[0] && (
                 <span className="text-xs text-muted-foreground">
                   {t('via')} {order.payments[0].provider}

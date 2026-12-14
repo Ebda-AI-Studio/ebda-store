@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   userFindMany: vi.fn(),
   rfmFindMany: vi.fn(),
   rfmGroupBy: vi.fn(),
+  // completed returns per order: what was given back (spend is netted of it, REVENUE-DEF-1)
+  returnGroupBy: vi.fn(),
   // the SQL customer match behind `?search=` (Search P2: matchingCustomers, a store-scoped definer)
   matching: vi.fn(),
   // The store's snapshot rows; the two mocks below query them faithfully.
@@ -48,8 +50,9 @@ vi.mock('@api/lib/repo-factory', () => ({
     smsMarketingConsent: { findMany: vi.fn().mockResolvedValue([]) },
     store: { findUnique: vi.fn() },
     // spend is netted of refunds already given (REVENUE-DEF-1, lib/order-refunds.ts): none in these fixtures
-    return: { groupBy: vi.fn().mockResolvedValue([]) },
+    return: { groupBy: h.returnGroupBy },
     payment: { groupBy: vi.fn().mockResolvedValue([]) },
+    customer: { findFirst: vi.fn().mockResolvedValue(null) },
   }),
   storeRepo: async () => ({ backend: 'pg' }),
 }));
@@ -146,6 +149,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.matching.mockResolvedValue(noMatches);
   h.caller = { role: 'store_admin', userId: 'admin-a' };
+  h.returnGroupBy.mockResolvedValue([]);
   // u1: 3 orders (one cancelled → 2 counted, still a repeat buyer)
   // u2: 1 order · u3: only a refunded order (not a buyer) · guest: 1 order
   h.orderFindMany.mockResolvedValue([
@@ -364,5 +368,57 @@ describe('GET /customers — segment reads are bounded (issue 2243)', () => {
     for (const [args] of h.rfmFindMany.mock.calls) {
       expect(args.where.segment ?? args.where.customerId).toBeDefined();
     }
+  });
+});
+
+// An order given back in full is no sale (the profile says "after refunds"): spend is net and the average leaves it out.
+describe('given-back orders in spend and average', () => {
+  const U1 = '22222222-2222-4222-8222-222222222222';
+  beforeEach(() => {
+    h.orderFindMany.mockResolvedValue([
+      order('o1', U1, 10000),
+      order('o2', U1, 20000),
+      order('o7', U1, 640000), // delivered + paid, then given back in full by a return
+    ]);
+    h.returnGroupBy.mockResolvedValue([{ orderId: 'o7', _sum: { refundAmount: 640000 } }]);
+  });
+
+  it('the list: total spent is net and the average leaves the fully given-back order out', async () => {
+    const res = await request(app).get(`/api/v1/stores/${STORE}/customers?perPage=10`);
+    const row = res.body.data.data.find((c: { id: string }) => c.id === U1);
+    expect(row.totalSpent).toBe(30000);
+    expect(row.avgOrderValue).toBe(15000); // 30000 / 2 sales, not / 3
+    expect(res.body.data.meta.summary).toMatchObject({
+      orders: 2,
+      totalSpent: 30000,
+      avgOrderValue: 15000,
+    });
+  });
+
+  it('the profile: same figures, each order says how much was given back, a partial stays a sale', async () => {
+    const { getCustomerProfile } = await import('@api/services/customer-aggregate.service');
+    const p = await getCustomerProfile(STORE, U1);
+    expect(p.customer.totalSpent).toBe(30000);
+    expect(p.customer.avgOrderValue).toBe(15000);
+    expect(p.customer.refundedCount).toBe(1);
+    expect(p.customer.totalRefunded).toBe(640000);
+    expect(p.orders.find(o => o.id === 'o7')!.refundedMinor).toBe(640000);
+    expect(p.orders.find(o => o.id === 'o1')!.refundedMinor).toBe(0);
+
+    // half of o2 given back: still a sale, at its net amount, and still in the average
+    h.returnGroupBy.mockResolvedValue([
+      { orderId: 'o7', _sum: { refundAmount: 640000 } },
+      { orderId: 'o2', _sum: { refundAmount: 10000 } },
+    ]);
+    const q = await getCustomerProfile(STORE, U1);
+    expect(q.customer.totalSpent).toBe(20000);
+    expect(q.customer.avgOrderValue).toBe(10000);
+  });
+
+  it('isFullyRefunded: a free order and a partial are not fully given back', async () => {
+    const { isFullyRefunded } = await import('@api/services/customer-aggregate.service');
+    expect(isFullyRefunded(0, 0)).toBe(false);
+    expect(isFullyRefunded(1000, 999)).toBe(false);
+    expect(isFullyRefunded(1000, 1000)).toBe(true);
   });
 });

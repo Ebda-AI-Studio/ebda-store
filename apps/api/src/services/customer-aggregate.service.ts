@@ -131,6 +131,15 @@ export function countsTowardSpend(
 }
 
 /**
+ * An order whose every piastre was given back (completed returns / payment refunds) is no sale at all: it adds nothing to the
+ * spend and it is NOT an order in the average (a 6,400 order given back in full used to halve a customer's average while adding 0).
+ * Free orders (total 0) are never "fully given back". A partial refund keeps the order a sale, at its net amount.
+ */
+export function isFullyRefunded(total: number, refundedMinor: number): boolean {
+  return total > 0 && refundedMinor >= total;
+}
+
+/**
  * Store-wide KPI strip for the Customers page. Computed over the WHOLE
  * aggregated set (never the current page, search or segment), so it
  * describes the store. A rate/average with no denominator is `null` —
@@ -448,7 +457,9 @@ async function aggregateCustomersUncached(
     }
     if (status) statusSet.add(status);
 
-    const counts = countsTowardSpend(status, paymentStatus, order.payments ?? []);
+    const counts =
+      countsTowardSpend(status, paymentStatus, order.payments ?? []) &&
+      !isFullyRefunded(order.total, refundedByOrder.get(order.id) ?? 0);
     if (counts) {
       const counted = countedByKey.get(key) ?? { orders: 0, spent: 0 };
       counted.orders += 1;
@@ -958,7 +969,10 @@ export async function getCustomerProfile(storeId: string, customerKey: string) {
   let countedOrders = 0;
   for (const o of orders) {
     // Same population as the list/KPI (STORE-QA-22): refunded/cancelled/failed orders add no spend.
-    if (countsTowardSpend(o.status, o.paymentStatus, o.payments ?? [])) {
+    if (
+      countsTowardSpend(o.status, o.paymentStatus, o.payments ?? []) &&
+      !isFullyRefunded(o.total, refundedByOrder.get(o.id) ?? 0)
+    ) {
       totalSpent += netOrderRevenueMinor({
         total: o.total,
         status: o.status,
@@ -971,9 +985,13 @@ export async function getCustomerProfile(storeId: string, customerKey: string) {
     const ps = o.paymentStatus;
     // Refund takes precedence — a refunded order shouldn't double-count
     // as paid + refunded in the customer header.
-    if (ps === 'refunded' || o.status === 'refunded') {
+    const givenBack = refundedByOrder.get(o.id) ?? 0;
+    if (ps === 'refunded' || o.status === 'refunded' || isFullyRefunded(o.total, givenBack)) {
       refundedCount += 1;
-      for (const p of o.payments ?? []) totalRefunded += p.refundedAmount ?? 0;
+      let onPayments = 0;
+      for (const p of o.payments ?? []) onPayments += p.refundedAmount ?? 0;
+      // a return refunded outside the card leaves no refunded amount on the payment row: the order's own total is the truth
+      totalRefunded += Math.max(onPayments, Math.min(o.total, givenBack));
     } else if (ps === 'paid') paidCount += 1;
     else if (o.status === 'cancelled') cancelledCount += 1;
     else if (ps === 'failed') failedCount += 1;
@@ -1061,7 +1079,17 @@ export async function getCustomerProfile(storeId: string, customerKey: string) {
     customer.phone
   );
 
-  return { customer: { ...customer, groupId, group }, orders, truncated, smsMarketingConsent };
+  // Each order carries what was given back on it, so the profile can say "refunded in full" instead of a bare PAID.
+  const ordersWithRefunds = orders.map(o => ({
+    ...o,
+    refundedMinor: Math.min(o.total, refundedByOrder.get(o.id) ?? 0),
+  }));
+  return {
+    customer: { ...customer, groupId, group },
+    orders: ordersWithRefunds,
+    truncated,
+    smsMarketingConsent,
+  };
 }
 
 /**
