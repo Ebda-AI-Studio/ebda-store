@@ -66,7 +66,10 @@ describe('TEN-2: the impersonation token is only as alive as the impersonator', 
   });
   it('fails closed (503) when the identity service cannot answer', async () => {
     h.down = true;
-    await expect(assertImpersonatorLive(tok)).rejects.toMatchObject({ statusCode: 503 });
+    await expect(assertImpersonatorLive(tok)).rejects.toMatchObject({
+      statusCode: 503,
+      cause: { name: 'IdentityFailure', message: expect.stringMatching(/^impersonator check: /) },
+    });
   });
   it('is a no-op for an ordinary token', async () => {
     h.accounts.clear();

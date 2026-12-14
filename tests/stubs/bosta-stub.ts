@@ -91,9 +91,15 @@ const CITIES = CITY_ROWS.map(([code, name, nameAr, _id, dropOff]) => ({
 }));
 
 /** STUB-CHOICE: a compact subset of districts (the real list is large). */
-const DISTRICTS: Record<string, Array<[string, string, string, string]>> = {
-  // cityId -> [zoneId, zoneName, districtId, districtName]
+const DISTRICTS: Record<string, Array<[string, string, string, string, string?]>> = {
+  // cityId -> [zoneId, zoneName, districtId, districtName, districtOtherName (Arabic)]
+  g3GchTSmCgR2JynsJ: [['zDamanhur', 'Damanhur', 'dDamanhur1', 'Damanhur']],
+  ruBSjGBDX9wpRa3cc: [
+    ['zMenouf', 'Menouf City', 'dMenouf1', 'Menouf City', 'مدينه منوف'],
+    ['zMenouf', 'Menouf City', 'dKhatatbah1', 'ElKhatatbah', 'الخطاطبه'],
+  ],
   FceDyHXwpSYYF9zGW: [
+    ['zDown', 'Downtown Cairo', 'dDowntown1', 'Downtown Cairo', 'وسط البلد'],
     ['zNasr', 'Nasr City', 'dNasr1', 'Nasr City'],
     ['zMaadi', 'Maadi', 'dMaadi1', 'Maadi'],
     ['zHeli', 'Heliopolis', 'dHeli1', 'Heliopolis'],
@@ -101,19 +107,21 @@ const DISTRICTS: Record<string, Array<[string, string, string, string]>> = {
   '0064Qb0OgcA': [
     ['zDokki', 'Dokki', 'dDokki1', 'Dokki'],
     ['zHaram', 'Haram', 'dHaram1', 'Haram'],
-    ['zOct', '6th of October', 'dOct1', '6th of October'],
+    // the zone as Bosta's published list names it; the first district is made up
+    ['zOct', '6 October', 'dOctFirst', 'First District'],
+    ['zOct', '6 October', 'dPalmOct', 'Palm Hills - October City'],
   ],
   Jrb6X6ucjiYgMP4T7: [['zSmouha', 'Smouha', 'dSmouha1', 'Smouha']],
 };
 
 const districtRows = (cityId: string) =>
-  (DISTRICTS[cityId] ?? []).map(([zoneId, zoneName, districtId, districtName]) => ({
+  (DISTRICTS[cityId] ?? []).map(([zoneId, zoneName, districtId, districtName, otherName]) => ({
     zoneId,
     zoneName,
     zoneOtherName: zoneName,
     districtId,
     districtName,
-    districtOtherName: districtName,
+    districtOtherName: otherName ?? districtName,
     pickupAvailability: true,
     dropOffAvailability: true,
   }));
@@ -163,6 +171,8 @@ export class BostaStub {
   keyScope: 'write' | 'full' = 'full';
   /** STUB-CHOICE: the search endpoint is documented Bearer-only; `true` makes it refuse an API key. */
   searchRequiresBearer = false;
+  /** The documented search answer is ONE object in `data`; `list` is the older assumed shape (both are read). */
+  searchShape: 'list' | 'single' = 'list';
   /** STUB-CHOICE: the AWB answers JSON `{ data: base64 }` or the raw base64 text. */
   awbFormat: 'json' | 'raw' = 'json';
   /** Pickup locations the account owns. */
@@ -222,6 +232,19 @@ export class BostaStub {
       const hits = [...this.parcels.values()].filter(
         p => p.businessReference === body?.businessReference
       );
+      if (this.searchShape === 'single') {
+        const p = hits[0];
+        return ok(
+          p
+            ? {
+                _id: p.id,
+                trackingNumber: p.trackingNumber,
+                businessReference: p.businessReference,
+                state: { code: p.state, value: STATE_NAME[p.state] },
+              }
+            : {}
+        );
+      }
       return ok({
         deliveries: hits.map(p => ({
           _id: p.id,
@@ -310,17 +333,26 @@ export class BostaStub {
     if (method === 'GET' && m) {
       const p = this.parcelByTracking(decodeURIComponent(m[1]));
       if (!p) return fail(404, 'Delivery not found', 1066);
+      // The DOCUMENTED shape (api.yaml, "Business view delivery"): `history` = [{ title, date, subs: [{ title, date }] }],
+      // titles only. Only "Created" is a documented title; the others are the state names (STUB-CHOICE) and honour `historyOrder`.
       const entries = p.events.map(e => ({
-        state: { code: e.code, value: STATE_NAME[e.code] ?? String(e.code) },
+        title: e.code === 10 ? 'Created' : (STATE_NAME[e.code] ?? String(e.code)),
         date: e.date,
+        subs: [{ title: STATE_NAME[e.code] ?? String(e.code), date: e.date }],
       }));
-      // `timeline` is the documented progress track (value / done / date), always oldest first;
-      // `history` entry shape is a STUB-CHOICE (undocumented) and honours `historyOrder`.
-      const timeline = p.events.map(e => ({
-        value: STATE_NAME[e.code] ?? String(e.code),
-        done: true,
-        date: e.date,
-      }));
+      // `timeline` is the documented progress track in ITS OWN names (Created, Picked up, In Transit, Out for delivery,
+      // Delivered; value / done / date), always oldest first. A state with no name there is not on the track.
+      const TRACK: Record<number, string> = {
+        10: 'Created',
+        21: 'Picked up',
+        24: 'In Transit',
+        30: 'In Transit',
+        41: 'Out for delivery',
+        45: 'Delivered',
+      };
+      const timeline = p.events
+        .filter(e => TRACK[e.code])
+        .map(e => ({ value: TRACK[e.code], done: true, date: e.date }));
       const history = this.historyOrder === 'desc' ? [...entries].reverse() : entries;
       return ok({
         _id: p.id,

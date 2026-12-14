@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Modal } from '@ebda/ui';
+import { Modal, SignedNumber } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { apiGet } from '../../../../../lib/api';
@@ -9,11 +9,18 @@ import { apiGet } from '../../../../../lib/api';
 import { tryToMinor } from '@ebda/shared';
 import { formatPrice } from '@/lib/format';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
-type RefundMethod = 'original' | 'store_credit' | 'bank_transfer' | 'manual';
+type RefundMethod = 'original' | 'store_credit' | 'cash' | 'bank_transfer' | 'manual';
 
 // 'manual' ("Already refunded — record only") is offered ONLY when a refund for
 // this return already went to the provider — see `visibleMethods` below.
-const REFUND_METHODS: RefundMethod[] = ['original', 'store_credit', 'bank_transfer', 'manual'];
+// 'cash' is a record only, like 'bank_transfer': the server books both the same way, for the same amount.
+const REFUND_METHODS: RefundMethod[] = [
+  'original',
+  'store_credit',
+  'cash',
+  'bank_transfer',
+  'manual',
+];
 
 /** B2B Task 8b: one return item of a partial return on a tier-priced line (ReturnService.computeLineAdjustments). */
 export interface TierAdjustmentLine {
@@ -47,6 +54,8 @@ interface RefundPreview {
   isFullReturn: boolean;
   /** What a non-gateway completion records, in piastres. */
   recordedAmount: number;
+  /** What the customer wallet gets back first, on top of `recordedAmount`, in piastres. */
+  walletBack?: number;
   /** With the customer wallet on: what store credit puts in the customer's
    *  wallet, in piastres (complete() credits exactly this). Null = wallet off. */
   storeCreditToWallet?: number | null;
@@ -216,6 +225,7 @@ export function RefundMethodModal({
       ? gateway.unavailableReason
       : 'default';
 
+  // Null while no method is chosen or its amount is unknown: nothing can be confirmed without a figure on screen.
   const chosenAmount = method ? amountFor(method) : null;
 
   return (
@@ -246,7 +256,7 @@ export function RefundMethodModal({
               return (
                 <label
                   key={value}
-                  className={`flex items-start gap-3 rounded-lg border border-border p-3 has-[:checked]:border-primary has-[:checked]:bg-primary/5 ${
+                  className={`flex w-full items-start gap-3 rounded-lg border border-border p-3 has-[:checked]:border-primary has-[:checked]:bg-primary/5 ${
                     disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-muted/50'
                   }`}
                 >
@@ -297,7 +307,7 @@ export function RefundMethodModal({
             <Button
               variant="default"
               onClick={() => setStep('confirm')}
-              disabled={isLoading || !method || previewState === 'loading'}
+              disabled={isLoading || previewState === 'loading' || chosenAmount == null}
             >
               {t('continue')}
             </Button>
@@ -333,8 +343,11 @@ export function RefundMethodModal({
                             {t('tierAdjustment.adjustment')}
                           </dt>
                           <dd className="tabular-nums">
-                            {l.adjustment > 0 ? '-' : l.adjustment < 0 ? '+' : ''}
-                            {formatCurrency(Math.abs(l.adjustment))}
+                            <SignedNumber
+                              value={-l.adjustment}
+                              plus
+                              format={abs => formatCurrency(abs)}
+                            />
                           </dd>
                           <dt className="font-semibold text-foreground">
                             {t('tierAdjustment.adjusted')}
@@ -464,6 +477,15 @@ export function RefundMethodModal({
                 })}
               </p>
             )}
+            {method !== 'original' &&
+              !(method === 'store_credit' && storeCreditToWallet != null) &&
+              (preview?.walletBack ?? 0) > 0 && (
+                <p className="text-sm text-foreground">
+                  {t('confirmOriginalWalletShare', {
+                    amount: formatCurrency(preview?.walletBack ?? 0),
+                  })}
+                </p>
+              )}
           </div>
           <div className="mt-6 flex justify-end gap-3">
             <Button variant="outline" onClick={() => setStep('choose')} disabled={isLoading}>
@@ -474,7 +496,7 @@ export function RefundMethodModal({
               onClick={() =>
                 method && (overridesKey === '{}' ? onConfirm(method) : onConfirm(method, overrides))
               }
-              disabled={isLoading || !method || hasDraftErrors}
+              disabled={isLoading || chosenAmount == null || hasDraftErrors}
               isLoading={isLoading}
             >
               {method === 'original' ? t('confirmSendRefund') : t('refundMethodConfirm')}

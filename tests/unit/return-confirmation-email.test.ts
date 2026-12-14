@@ -180,4 +180,18 @@ describe('ReturnService.create — confirmation email dispatch', () => {
     expect(emailServiceMock.sendReturnConfirmation).toHaveBeenCalledTimes(1);
     expect(runInTenantContextMock).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['an Arabic account takes the order that has no language of its own', 'ar', 'ar'],
+    ['an old account holding English leaves it to the shop default', 'en', undefined],
+  ])('language: %s', async (_n, account, expected) => {
+    const order = await prismaMock.order.findFirst();
+    prismaMock.order.findFirst.mockResolvedValue({
+      ...order,
+      locale: null,
+      customer: { ...order.customer, language: account },
+    });
+    await ReturnService.create(STORE_ID, input);
+    expect(emailServiceMock.sendReturnConfirmation.mock.calls[0][2]).toBe(expected);
+  });
 });

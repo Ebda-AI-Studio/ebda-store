@@ -422,6 +422,8 @@ export interface HeroProps {
  * any slides at all fall back to the per-store hero text in T.Hero.
  */
 export interface HeroBannerProps {
+  /** CSS aspect-ratio from `sm` up (Page settings > Image shapes > Hero banner); unset = the standard wide banner. */
+  desktopAspect?: string;
   /** Builder canvas only: the document block id of this slide (selects it on click). */
   builderBlockId?: string;
   image: string;
@@ -522,6 +524,8 @@ export interface HeroBannerProps {
  * direction automatically via the parent's `dir` attribute.
  */
 export interface HeroSliderProps {
+  /** See HeroBannerProps.desktopAspect. */
+  desktopAspect?: string;
   slides: HeroBannerProps[];
   /** Autoplay interval in ms; 0 disables autoplay (manual swipe only). */
   autoplayMs?: number;
@@ -1004,6 +1008,17 @@ export interface OrderSummaryProps {
    * amount. Takes precedence over `freeShipping`/`shipping`. Default false.
    */
   shippingPending?: boolean;
+  /** With `shippingPending`: the server's delivery answer ("EGP 50 to EGP 90") instead of "Calculated at checkout". */
+  shippingText?: string | null;
+  /**
+   * If true, this shop charges VAT but the server's delivery answer (which carries the live rate) has
+   * not arrived yet. The VAT row is drawn now with a neutral placeholder so its height is already
+   * taken when the answer lands (CLS: the row used to appear 0.7 s after the cart, moving the
+   * checkout button down ~36 px). Default false.
+   */
+  taxPending?: boolean;
+  /** Name of the total row when it is not the final amount ("Total before delivery"). */
+  totalLabel?: string;
   tax?: number;
   /** The store's active VAT rate as a percentage (e.g. 5 for 5%) — used to
    *  label the `tax` row ("VAT (5%)"). Ignored when `tax` is 0. */

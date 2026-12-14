@@ -117,6 +117,11 @@ const nextConfig = {
               browser: '@sentry/nextjs',
               default: './src/lib/sentry-worker-stub.ts',
             },
+            // browser-only analytics: about 300 KB the Worker never runs (posthog-worker-stub.ts)
+            'posthog-js': {
+              browser: 'posthog-js',
+              default: './src/lib/posthog-worker-stub.ts',
+            },
           },
         },
       }

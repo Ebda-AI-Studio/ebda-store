@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest';
 import { env } from 'cloudflare:test';
 import { call, emailCodeFor, login, seedUser } from './helpers';
 import { SoftAuthenticator } from './authenticator';
+import { totpAt } from '../src/totp';
 
 const ADMIN = 'https://store.ebda.app';
 const hdr = () => ({
@@ -110,6 +111,50 @@ async function gate(c: Ctx, e: (typeof ENDPOINTS)[number], bearer: string, extra
 }
 const refused = (r: { status: number; code?: string }) =>
   r.status === 403 && r.code === 'STEP_UP_REQUIRED';
+
+describe('passkey removal on an account that also has an authenticator app', () => {
+  /** The setup above plus a really enrolled authenticator app. */
+  async function withApp() {
+    const c = await setup();
+    const enrol = await call('/mfa/enroll', { json: {}, bearer: c.hwk, headers: hdr() });
+    expect(enrol.status, await enrol.clone().text()).toBe(200);
+    const { secret } = ((await enrol.json()) as { data: { secret: string } }).data;
+    const done = await call('/mfa/enroll/verify', {
+      json: { code: await totpAt(secret) },
+      bearer: c.hwk,
+      headers: hdr(),
+    });
+    expect(done.status, await done.clone().text()).toBe(200);
+    // let the next code use the current time step
+    await env.DB.prepare(`UPDATE users SET mfa_last_step = mfa_last_step - 5 WHERE id = ?1`)
+      .bind(c.u.id)
+      .run();
+    return { ...c, secret };
+  }
+  const remove = async (c: Ctx, bearer: string, json: Record<string, unknown>) => {
+    const res = await call(`/passkeys/${c.passkeyId}/delete`, { json, bearer, headers: hdr() });
+    return [res.status, ((await res.json()) as { error?: { code?: string } }).error?.code];
+  };
+
+  it('a fresh passkey session needs a right code and no password', async () => {
+    const c = await withApp();
+    expect(await remove(c, c.hwk, {})).toEqual([403, 'MFA_REQUIRED']);
+    expect(await remove(c, c.hwk, { code: 'abcdef' })).toEqual([403, 'MFA_REQUIRED']);
+    expect(await remove(c, c.hwk, { code: await totpAt(c.secret) })).toEqual([200, undefined]);
+  }, 60_000);
+
+  it('a password session still needs the password AND the code', async () => {
+    const c = await withApp();
+    expect(await remove(c, c.pwd, { code: await totpAt(c.secret) })).toEqual([
+      403,
+      'STEP_UP_REQUIRED',
+    ]);
+    expect(await remove(c, c.pwd, { password: c.u.password })).toEqual([403, 'MFA_REQUIRED']);
+    expect(
+      await remove(c, c.pwd, { password: c.u.password, code: await totpAt(c.secret) })
+    ).toEqual([200, undefined]);
+  }, 60_000);
+});
 
 describe.each(ENDPOINTS)('passkey step-up: $name', e => {
   it('a fresh passkey-verified session with NO password passes the gate', async () => {

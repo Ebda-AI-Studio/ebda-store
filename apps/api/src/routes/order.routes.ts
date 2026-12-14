@@ -24,6 +24,7 @@ import { requireStoreAccess, checkStoreAccess } from '../middleware/store-access
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
 import { requireFeature } from '../middleware/feature-gate';
 import { featureService } from '../services/feature.service';
+import { markCashOnDelivery } from '../services/order-cash-on-delivery';
 import {
   OrderService,
   assertValidTransition,
@@ -51,18 +52,26 @@ const CUSTOMER_HIDDEN_AUDIT_ACTIONS = new Set<string>([
 ]);
 import { InvoiceService } from '../services/invoice.service';
 import { hasPermission, requirePermission, type Role } from '../middleware/rbac';
+import { ORDER_WORKFLOW_ROLES } from '../middleware/order-workflow-roles';
 import { hasCapturedPayment } from '../services/order-refund-gating';
-import { auditLog, writeLimiter, exportLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter, exportLimiter } from '../middleware/security';
 import { getAuthUser } from '../utils/store-helpers';
 import { prisma } from '@ebda/database';
 import { inngest } from '../lib/inngest/client';
 import { invoiceRecipient, queueInvoiceEmail } from '../services/order-invoice-email.service';
+import { orderContact } from '../lib/order-contact';
 import logger from '../lib/logger';
 import { PaymentService } from '../services/payment-providers/payment.factory';
 import { settleRefundEvent, matchRefundToClaim } from '../services/payment-providers/refund-settle';
 import { recordPaymentEvent, recordPaymentEventForStore } from '../services/payment-event.service';
 import { storeDb, storeMoney } from '../lib/repo-factory';
+import {
+  COD_RECEIPT_REPAIR_MAX_AGE_DAYS,
+  codReceiptRepairWindowStart,
+  receiptPendingList,
+} from '../lib/order-receipt-state';
 import { listAuditWithActors } from '../lib/audit-actors';
+import { STATUS_AUDIT_ACTION, statusTimelineRows } from '../lib/order-timeline';
 import { InstapayService } from '../services/payment-providers/instapay.service';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
 import multer from 'multer';
@@ -753,7 +762,7 @@ router.put(
   authenticate,
   // A store's order workflow (confirm/ship/cancel/refund) is the merchant's to run:
   // Ebda's super-admin approves subscriptions, never a store's own orders (ruling ORDER-MONEY-SUPERADMIN).
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   writeLimiter,
@@ -944,7 +953,7 @@ router.post(
   '/:orderId/mark-paid',
   authenticate,
   // A store's order money is the merchant's to settle: Ebda's super-admin never marks it paid.
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   async (req: Request, res: Response, next: NextFunction) => {
@@ -977,6 +986,48 @@ router.post(
 );
 
 // ==========================================
+// Cash on delivery: the merchant says the courier collects the cash (a phone order)
+// ==========================================
+
+/**
+ * POST /stores/:storeId/orders/:orderId/cash-on-delivery
+ * Makes the one cash row of an unpaid order that has none; the amount is worked out here (total minus the wallet part),
+ * never sent. Who may: as "Mark paid". Pressing twice answers the same row.
+ */
+router.post(
+  '/:orderId/cash-on-delivery',
+  authenticate,
+  authorize(...ORDER_WORKFLOW_ROLES),
+  requireStoreAccess,
+  requirePermission('orders:manage'),
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, orderId } = req.params;
+      const user = getAuthUser(req);
+      const { orderNumber, amount, replayed } = await markCashOnDelivery(
+        storeId,
+        orderId,
+        user.userId
+      );
+      if (!replayed)
+        await auditLog({
+          action: 'order.cash_on_delivery_set',
+          userId: user.userId,
+          resourceType: 'order',
+          resourceId: orderId,
+          details: { orderNumber, amount },
+          ip: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+      res.json({ success: true, data: { orderNumber, amount, changed: !replayed } });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// ==========================================
 // InstaPay: the merchant confirms the transfer arrived (SP6a)
 // ==========================================
 
@@ -996,7 +1047,7 @@ router.post(
 router.post(
   '/:orderId/confirm-instapay',
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   writeLimiter,
@@ -1028,7 +1079,7 @@ router.post(
 // InstaPay receipts on a store order: the merchant reviews (never Ebda's super-admin).
 const orderPaymentReviewer = [
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
 ] as const;
 
@@ -1178,7 +1229,7 @@ router.post(
   '/bulk-mark-paid',
   authenticate,
   // A store's order money is the merchant's to settle: Ebda's super-admin never marks it paid.
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   async (req: Request, res: Response, next: NextFunction) => {
@@ -1307,6 +1358,81 @@ router.post(
           receiptsPending: pending.map(p => ({ orderId: p.orderId, orderNumber: p.orderNumber })),
         },
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * GET /stores/:storeId/orders/receipts/pending
+ * The paid orders that have no receipt yet, and which of them a retry can still reach. When the state cannot be read the
+ * answer carries no number and no list (unknown is never 0).
+ */
+router.get(
+  '/receipts/pending',
+  ...adminMiddleware,
+  requirePermission('orders:read'),
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const list = await receiptPendingList(req.params.storeId);
+      res.json({
+        success: true,
+        data: { retryWindowDays: COD_RECEIPT_REPAIR_MAX_AGE_DAYS, ...(list ?? {}) },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * POST /stores/:storeId/orders/receipts/retry
+ * The merchant runs the hourly receipt repair now, with the job's own window. No body: the store's Durable Object selects the
+ * orders. Idempotent per order (an order that holds a receipt is never selected), so a second press issues nothing.
+ */
+router.post(
+  '/receipts/retry',
+  authenticate,
+  // As bulk-mark-paid: a store's order documents are the merchant's, never Ebda's super-admin's.
+  authorize(...ORDER_WORKFLOW_ROLES),
+  requireStoreAccess,
+  requirePermission('orders:manage'),
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = req.params;
+      const money = await storeMoney(storeId);
+      if (!money)
+        throw new AppError(
+          409,
+          'RECEIPT_RETRY_UNAVAILABLE',
+          'Receipts cannot be retried for this store right now'
+        );
+      const { repaired, failed } = await money.codReceiptRepair({
+        paidAfterMs: codReceiptRepairWindowStart(Date.now()),
+      });
+      if (failed.length > 0)
+        logger.warn(
+          { storeId, failed: failed.length },
+          '[order] merchant receipt retry: some receipts are still pending'
+        );
+      await auditLog({
+        action: 'order.receipts_retried',
+        userId: getAuthUser(req).userId,
+        storeId,
+        resourceType: 'order',
+        details: {
+          issued: repaired.length,
+          failed: failed.length,
+          orderNumbers: repaired.map(r => r.orderNumber).join(', '),
+        },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      // The reason of a failure is the operator's (the hourly job alerts on it); the merchant gets the counts.
+      res.json({ success: true, data: { issued: repaired.length, failed: failed.length } });
     } catch (error) {
       next(error);
     }
@@ -1905,7 +2031,7 @@ const refundViaProviderSchema = z.object({
 router.post(
   '/:orderId/refund-via-provider',
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   // Triggers a real provider refund + flips Payment.status — staff lacks
   // 'orders:refund' (see rolePermissions in middleware/rbac.ts), so only the
@@ -2034,7 +2160,7 @@ const partialRefundSchema = z
 router.get(
   '/:orderId/refund-quote',
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('returns:read'),
   async (req: Request, res: Response, next: NextFunction) => {
@@ -2055,7 +2181,8 @@ router.get(
       const money = await storeMoney(storeId);
       if (!money)
         throw new AppError(409, 'RETURNS_NEED_DO_STORE', 'Refunds by line are not available here');
-      const quote = await money.analyticsRefundQuote({ orderId, items });
+      const walletFeature = await featureService.isFeatureEnabled(storeId, 'customer_wallet');
+      const quote = await money.analyticsRefundQuote({ orderId, items, walletFeature });
       res.json({
         success: true,
         data: {
@@ -2084,7 +2211,7 @@ router.get(
 router.post(
   '/:orderId/partial-refund',
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   rejectImpersonated, // sends money back: an impersonated session is read-only here (Ruling FP-3)
   requireStoreAccess,
   // money goes back to the customer: `orders:refund` like every refund route (staff lack it and open returns from /returns instead)
@@ -2120,6 +2247,7 @@ router.post(
           returnNumber: ret.returnNumber,
           refundMethod: data.refundMethod,
           refundAmount: ret.refundAmount,
+          refund: ret.refund ?? null,
           items: data.items,
           reason: data.reason,
         },
@@ -2212,7 +2340,7 @@ router.post(
   '/admin',
   authenticate,
   // BE:S-33: Ebda's super-admin never places or edits a store's orders (ruling ORDER-MONEY-SUPERADMIN), like status / mark-paid.
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   writeLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -2359,12 +2487,11 @@ router.post(
       const storefrontBaseUrl = orderStore ? storefrontOrigin(orderStore) : config.webUrl;
 
       const shipping = (order.shippingAddress ?? {}) as Record<string, string | undefined>;
-      const customerName =
-        `${orderCustomer?.firstName ?? shipping.firstName ?? ''} ${
-          orderCustomer?.lastName ?? shipping.lastName ?? ''
-        }`.trim() || 'Customer';
-      const customerEmail = orderCustomer?.email || shipping.email || '';
-      const customerPhone = orderCustomer?.phone || shipping.phone || undefined;
+      // the contact typed at checkout wins over the account (orderContact)
+      const contact = orderContact({ customer: orderCustomer, shippingAddress: shipping });
+      const customerName = contact.name;
+      const customerEmail = contact.email;
+      const customerPhone = contact.phone || undefined; // the phone typed at checkout wins over the profile's
 
       const result = await PaymentService.createPayment(
         {
@@ -2443,6 +2570,18 @@ interface TimelineRow {
   location?: string;
 }
 
+/** The order's status changes; the timeline sorts the merged rows itself. */
+async function readStatusEvents(storeId: string, orderId: string) {
+  return (await (
+    await storeDb(storeId)
+  ).orderEvent.findMany({
+    where: { storeId, orderId },
+    orderBy: { createdAt: 'asc' },
+    take: 200,
+    select: { fromStatus: true, toStatus: true, createdAt: true },
+  })) as Array<{ fromStatus: string | null; toStatus: string; createdAt: Date }>;
+}
+
 interface ShipmentHistoryEntry {
   status: string;
   timestamp: string;
@@ -2490,10 +2629,6 @@ router.get(
           shippedAt: true,
           deliveredAt: true,
           createdAt: true,
-          // Order has a single optional Shipment relation (not an array).
-          shipment: {
-            select: { statusHistory: true },
-          },
         },
       });
 
@@ -2519,8 +2654,19 @@ router.get(
         200
       );
 
+      // 1b. Every status change (confirm / ship / cancel ...), whoever made it: see lib/order-timeline.ts.
+      // Best-effort like the shipment history below: a failed read never empties the whole timeline.
+      let statusEvents: Awaited<ReturnType<typeof readStatusEvents>> = [];
+      try {
+        statusEvents = await readStatusEvents(storeId, orderId);
+      } catch (err) {
+        logger.warn({ err, orderId, storeId }, '[ORDER-TIMELINE] status events unreadable');
+      }
+
       const auditKinds = new Set<string>();
       for (const a of audits) {
+        // The status route's audit row is shown through its OrderEvent (same change, with from/to).
+        if (a.action === STATUS_AUDIT_ACTION && statusEvents.length > 0) continue;
         // A coupon-rule override (#1370) is the merchant's internal record —
         // who waived which rule and why — never shown to the customer.
         // BE:S-26: the merchant's internal override records (coupon waiver, MOQ waiver, custom shipping fee) are never shown to the customer.
@@ -2531,8 +2677,8 @@ router.get(
           at: a.createdAt.toISOString(),
           source: 'audit',
           kind: a.action,
-          fromStatus: d?.fromStatus ?? d?.from,
-          toStatus: d?.toStatus ?? d?.to,
+          fromStatus: d?.fromStatus ?? d?.from ?? d?.previousStatus,
+          toStatus: d?.toStatus ?? d?.to ?? d?.newStatus,
           details: d?.notes ?? d?.description,
           actorName:
             isStoreViewer && a.user
@@ -2541,8 +2687,26 @@ router.get(
         });
       }
 
-      // 2. Shipment status history entries
-      const shipment = order.shipment;
+      rows.push(
+        ...statusTimelineRows(
+          statusEvents,
+          audits.map(a => ({
+            action: a.action,
+            createdAt: a.createdAt,
+            details: a.details,
+            actorName: a.user
+              ? `${a.user.firstName ?? ''} ${a.user.lastName ?? ''}`.trim()
+              : undefined,
+          })),
+          isStoreViewer
+        )
+      );
+      const eventStatuses = new Set(statusEvents.map(e => e.toStatus));
+
+      // 2. Shipment status history entries (the Order has a single optional Shipment, not an array)
+      const shipment = await db.shipment
+        .findFirst({ where: { orderId, storeId }, select: { statusHistory: true } })
+        .catch(() => null);
       if (shipment) {
         const history = (shipment.statusHistory as unknown as ShipmentHistoryEntry[]) ?? [];
         for (const entry of history) {
@@ -2558,10 +2722,14 @@ router.get(
 
       // 3. Synthetic order-level events for shippedAt/deliveredAt when no
       //    matching audit log entry exists (avoids duplication)
-      if (order.shippedAt && !auditKinds.has('order.shipped')) {
+      if (order.shippedAt && !auditKinds.has('order.shipped') && !eventStatuses.has('shipped')) {
         rows.push({ at: order.shippedAt.toISOString(), source: 'order', kind: 'order.shipped' });
       }
-      if (order.deliveredAt && !auditKinds.has('order.delivered')) {
+      if (
+        order.deliveredAt &&
+        !auditKinds.has('order.delivered') &&
+        !eventStatuses.has('delivered')
+      ) {
         rows.push({
           at: order.deliveredAt.toISOString(),
           source: 'order',

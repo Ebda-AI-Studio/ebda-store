@@ -22,9 +22,14 @@ import { useT } from '@/i18n/useT';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useFeatures } from '@/hooks/useFeatures';
 import { useLocale } from 'next-intl';
-import { VariantText } from '@ebda/ui';
+import { VariantText, SignedNumber } from '@ebda/ui';
 import { apiGet, apiPost } from '@/lib/api';
-import { orderLineVariantTitle, searchQueryHeaders, withNumerals } from '@ebda/shared';
+import {
+  orderLineVariantTitle,
+  searchQueryHeaders,
+  withNumerals,
+  formatSigned,
+} from '@ebda/shared';
 
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
@@ -828,10 +833,21 @@ function CountMode({ storeId }: { storeId: string }) {
         productId: lookupResult.productId,
         variantId: lookupResult.variantId,
         countedQty: countQty,
+        // The stock the screen showed at the scan: units sold since are not in the count, so the server refuses the line.
+        seenQty: lookupResult.inventory,
       }
     );
     setSubmittingLine(false);
-    if (error || !data) {
+    if (error?.code === 'STOCK_CHANGED') {
+      // Show the live number and let the merchant count again: the typed count stays in the field.
+      const live = (error.details as { current?: unknown } | undefined)?.current;
+      if (typeof live === 'number') {
+        setLookupResult({ ...lookupResult, inventory: live });
+        setLineErr(t('counting.stockChanged', { current: String(live) }));
+      } else {
+        setLineErr(t('counting.stockChangedNoNumber'));
+      }
+    } else if (error || !data) {
       setLineErr(scanErrorText(t, error, 'counting.errorGeneric'));
     } else {
       // Refresh session
@@ -865,7 +881,7 @@ function CountMode({ storeId }: { storeId: string }) {
     const ok = await askConfirm({
       object: t('counting.reconcileObject', {
         count: changed.length,
-        units: `${netUnits > 0 ? '+' : ''}${netUnits}`,
+        units: formatSigned(netUnits, { plus: true }),
       }),
       consequence: t('counting.reconcileConsequence'),
       confirmLabel: t('counting.reconcileAction'),
@@ -1082,7 +1098,7 @@ function CountMode({ storeId }: { storeId: string }) {
                         : 'text-muted-foreground'
                   }`}
                 >
-                  {line.variance > 0 ? `+${line.variance}` : line.variance}
+                  <SignedNumber value={line.variance} plus />
                 </span>
               ),
             },

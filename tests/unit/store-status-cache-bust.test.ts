@@ -12,6 +12,12 @@ vi.mock('../../apps/api/src/lib/repo-factory', async importOriginal => ({
   ...(await importOriginal<typeof import('../../apps/api/src/lib/repo-factory')>()),
   // stand-in for the StoreDO write: a store served by its DO, whose status write returns the updated row
   storeWritesToDo: async () => true,
+  // an open store: what `guardStatusChange` reads before the write
+  storeDb: async () => ({
+    store: {
+      findUnique: async () => ({ status: 'active', settings: {}, billingSuspendedReason: null }),
+    },
+  }),
   storeUpdateOnDo: async (id: string, args: { data: { status: string } }) => {
     calls.writes.push(args.data);
     return { id, slug: 'ssc-slug', domain: 'ssc.example.test', status: args.data.status };
@@ -49,9 +55,9 @@ describe('store status write busts the public store caches', () => {
   it('StoreService.setStatus writes the status and then busts the public caches with the store slug + domain', async () => {
     calls.del.length = 0;
     calls.writes.length = 0;
-    const store = await StoreService.setStatus('store-1', 'SUSPENDED' as never);
-    expect(calls.writes).toEqual([{ status: 'SUSPENDED' }]);
-    expect(store.status).toBe('SUSPENDED');
+    const store = await StoreService.setStatus('store-1', 'suspended');
+    expect(calls.writes).toEqual([{ status: 'suspended' }]);
+    expect(store.status).toBe('suspended');
     const joined = calls.del.join('|');
     expect(joined).toContain('public:store:resolve:ssc.example.test');
     expect(joined).toContain('public:store:ssc-slug');

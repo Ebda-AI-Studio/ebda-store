@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { requestsOfThisPage } from '@ebda/ui/session-watch';
 import { useParams, useRouter } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { FormFooter } from '@/components/FormFooter';
@@ -182,7 +183,7 @@ export default function NewExpensePage() {
       if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
       if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`;
 
-      const uploadRes = await fetch(
+      const uploadRes = await requestsOfThisPage().send(
         `${getApiUrl()}/api/v1/stores/${storeId}/expenses/upload-receipt`,
         {
           method: 'POST',

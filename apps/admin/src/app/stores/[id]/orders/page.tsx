@@ -16,11 +16,13 @@ import { useT } from '@/i18n/useT';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { exportFilename, moveSearchToHeader, orderListFilterParams } from '@ebda/shared';
+import { MissingReceipts } from './_components/MissingReceipts';
 import { OrdersFilters } from './_components/OrdersFilters';
 import { OrdersBulkBar } from './_components/OrdersBulkBar';
 import { OrdersTable } from './_components/OrdersTable';
 import { OrdersPagination } from './_components/OrdersPagination';
 import { STATUS_FILTERS } from './_components/types';
+import { PULSE_PERIODS } from '../_hooks/useStorePulse';
 import type { Order, Pagination, StatusFilter } from './_components/types';
 import { ConfirmActionModal } from '../../../../components/ConfirmActionModal';
 import type { Period, ResolvedDateRange } from '../analytics/_components/types';
@@ -70,7 +72,9 @@ export default function StoreOrdersPage() {
     return [10, 25, 50, 100].includes(parsed) ? parsed : 25;
   })();
 
-  const [period, setPeriod] = useState<Period>('last_30');
+  // The dashboard figure also sends its own period, so the list holds the orders it counted.
+  const requestedPeriod = PULSE_PERIODS.find(p => p === searchParams?.get('period'));
+  const [period, setPeriod] = useState<Period>(requestedPeriod ?? 'last_30');
   const [customRange, setCustomRange] = useState<ResolvedDateRange | undefined>(undefined);
 
   const [orders, setOrders] = useState<Order[]>([]);
@@ -108,7 +112,9 @@ export default function StoreOrdersPage() {
     (): URLSearchParams =>
       orderListFilterParams({
         range: resolveDateRange(period, customRange),
-        status: statusFilter === 'all' ? undefined : statusFilter,
+        ...(statusFilter === 'waiting_payment'
+          ? { paymentStatus: 'waiting' }
+          : { status: statusFilter === 'all' ? undefined : statusFilter }),
         search: debouncedSearch,
       }),
     [period, customRange, statusFilter, debouncedSearch]
@@ -148,7 +154,11 @@ export default function StoreOrdersPage() {
       if (!isLatest()) return;
 
       if (apiError) {
-        setError(apiError.message || t('errors.fetchFailed'));
+        setError(
+          apiError.code === 'ORDER_SEARCH_TOO_BROAD'
+            ? t('errors.searchTooBroad')
+            : apiError.message || t('errors.fetchFailed')
+        );
       } else {
         setOrders(data?.orders || []);
         const pageMeta = data?.meta ?? data?.pagination;
@@ -456,6 +466,15 @@ export default function StoreOrdersPage() {
       }
     >
       <PlanLimitNotice storeId={storeId} keys={['maxOrdersPerMonth']} />
+
+      {/* The API refuses the retry for Ebda's super-admin: a store's documents are the merchant's. */}
+      <MissingReceipts
+        key={storeId}
+        storeId={storeId}
+        canRetry={!!user && user.role !== 'super_admin'}
+        pageReady={!isLoading}
+        refreshKey={refreshKey}
+      />
 
       <DateRangePicker
         period={period}

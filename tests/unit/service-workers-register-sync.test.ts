@@ -7,10 +7,10 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { REAL_SW } from '../../apps/web/src/lib/pwa/sw-source';
 
 const ROOT = join(__dirname, '../..');
 const WORKERS = [
-  'apps/web/public/sw.js',
   'apps/orders/public/sw.js',
   'apps/web/public/OneSignalSDKWorker.js',
   'apps/admin/public/OneSignalSDKWorker.js',
@@ -29,4 +29,15 @@ describe('service workers register their listeners on the first evaluation', () 
       }
     });
   }
+
+  // The storefront worker is a string served by the /sw.js route (PWA-OFF-KILLSWITCH-1), not a static file.
+  it('apps/web /sw.js REAL_SW: message + push + notificationclick at top level', () => {
+    const src = REAL_SW;
+    for (const ev of ['message', 'push', 'notificationclick']) {
+      expect(
+        new RegExp(`^self\\.addEventListener\\(\\s*'${ev}'`, 'm').exec(src),
+        `REAL_SW has no top-level '${ev}' listener`
+      ).not.toBeNull();
+    }
+  });
 });

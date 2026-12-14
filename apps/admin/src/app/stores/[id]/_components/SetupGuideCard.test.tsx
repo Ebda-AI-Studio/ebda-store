@@ -247,4 +247,22 @@ describe('setup card', () => {
     render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
     expect(await screen.findByRole('alert')).toBeTruthy();
   });
+
+  it('the payment line names InstaPay only when InstaPay is on', async () => {
+    apiGet.mockResolvedValue({ data: guide(['add_product']), error: null });
+    const { unmount } = render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
+    await screen.findByText('onboarding.setupGuide.items.brand.title');
+    expect(row('payment').textContent).toContain('onboarding.setupGuide.items.payment.desc');
+    expect(row('payment').textContent).not.toContain('descInstapay');
+    unmount();
+    apiGet.mockResolvedValue({
+      data: { ...guide(['add_product', 'payment']), instapayOn: true },
+      error: null,
+    });
+    render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
+    await screen.findByText('onboarding.setupGuide.items.brand.title');
+    expect(row('payment').textContent).toContain(
+      'onboarding.setupGuide.items.payment.descInstapay'
+    );
+  });
 });

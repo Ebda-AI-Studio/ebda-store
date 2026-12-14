@@ -11,8 +11,9 @@
  *   - `normalizeName`: Arabic-aware folding (alef / ya / ta-marbuta variants, diacritics, tatweel,
  *     "محافظة" / "governorate" prefixes) so names compare by meaning, not by spelling;
  *   - `pickByName`: the one matching rule adapters use against a carrier's own location list:
- *     exact folded match first (including each side of a bilingual "عربي - English" label), then
- *     a unique containment match; ambiguity is NOT resolved by guessing (null = NEEDS_MAPPING).
+ *     exact folded match only (including each side of a bilingual "عربي - English" label). Never a
+ *     part of a name: "6th of October City" is not "Palm Hills - October City". Ambiguity is NOT
+ *     resolved by guessing (null = NEEDS_MAPPING).
  *
  * The per-carrier id lookups (which need the merchant's key) stay in each adapter.
  */
@@ -194,9 +195,8 @@ function foldedNames(label: string): string[] {
 }
 
 /**
- * The single item whose name(s) match `query`: exact folded equality (either side of a bilingual
- * label) beats a unique containment match. More than one candidate at the same tier is ambiguous
- * and answers null: an adapter must ask the merchant (NEEDS_MAPPING), never guess a location id.
+ * The single item one of whose names IS `query` after folding (either side of a bilingual label).
+ * No match, or more than one, answers null: the merchant chooses, a location id is never guessed.
  */
 export function pickByName<T>(
   items: readonly T[],
@@ -205,16 +205,6 @@ export function pickByName<T>(
 ): T | null {
   const q = normalizeName(query ?? '');
   if (!q) return null;
-  const exact: T[] = [];
-  const partial: T[] = [];
-  for (const item of items) {
-    const names = namesOf(item).flatMap(foldedNames);
-    if (names.includes(q)) exact.push(item);
-    else if (q.length >= 3 && names.some(n => n.length >= 3 && (n.includes(q) || q.includes(n)))) {
-      partial.push(item);
-    }
-  }
-  if (exact.length === 1) return exact[0];
-  if (exact.length > 1) return null;
-  return partial.length === 1 ? partial[0] : null;
+  const exact = items.filter(item => namesOf(item).flatMap(foldedNames).includes(q));
+  return exact.length === 1 ? exact[0] : null;
 }

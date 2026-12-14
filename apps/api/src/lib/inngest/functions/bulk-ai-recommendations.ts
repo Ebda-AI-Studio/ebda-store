@@ -5,6 +5,7 @@ import { Prisma, prisma, runInStoreScope } from '@ebda/database';
 import { GeminiFailoverClient } from '../../ai/gemini-keys';
 import { config } from '../../../config';
 import { assertAiQuota, isAiQuotaCapError } from '../../ai-quota';
+import { TRUE_FACTS_RULE } from '../../ai/true-facts';
 import logger from '../../logger';
 import { callWithRetry } from '../ai-retry';
 import { inngest } from '../client';
@@ -450,7 +451,7 @@ Ranking priority:
 2. Genuine complements that pair with the source product's use (accessories, consumables, items completing a set/recipe/outfit).
 3. Avoid substitutes (another item that REPLACES the source) and avoid near-identical products.
 
-Output ONLY a JSON array, no prose.
+Output ONLY a JSON array, no prose. The reason is shown to shoppers: base it only on the data below and on the co-purchase signal; ${TRUE_FACTS_RULE}
 
 Source product:
   id: ${product.id}

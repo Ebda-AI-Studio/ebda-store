@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { Button } from '@/components/ui/Button';
 import { useAuth, postLoginDestination, goAfterSignIn, type MfaChallenge } from '../../lib/auth';
 import { isPasskeyCancel, passkeyAutofillSupported, passkeysSupported } from '../../lib/passkeys';
@@ -11,6 +12,10 @@ import { Field, TextInput } from '@/components/ui/Field';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { signInProduct, type SignInProduct } from '../../lib/sign-in-return';
 import { consumeSessionEnded } from '../../lib/session-ended';
+import { SignInError } from '../../lib/sign-in-error';
+import { SIGN_IN_CODE_TTL_MINUTES, promisedTime } from '@ebda/shared';
+import { ResendConfirmation } from '@/components/auth/ResendConfirmation';
+import { useResendConfirmation } from '@/components/auth/useResendConfirmation';
 
 const REMEMBER_EMAIL_KEY = 'force-admin-remember-email';
 
@@ -38,13 +43,18 @@ export default function LoginPage() {
     isAuthenticated,
   } = useAuth();
   const [email, setEmail] = useState('');
+  const resend = useResendConfirmation(email);
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState('');
+  // Offer a new confirmation link: the account is unconfirmed, or it may be (a fresh sign-up gets the wrong-password answer
+  // until its email is confirmed). Shown for every address alike, so it says nothing about who has an account.
+  const [confirmHelp, setConfirmHelp] = useState<'unconfirmed' | 'maybe' | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
   // A revoked session sends people here with ?ended=1 (and the flag): say why, calmly, once.
   const [sessionEnded, setSessionEnded] = useState(false);
+  const [signInAgain, setSignInAgain] = useState(false);
   const [stepUp, setStepUp] = useState(false);
   useEffect(() => {
     const flagged = consumeSessionEnded();
@@ -52,6 +62,7 @@ export default function LoginPage() {
       typeof window !== 'undefined' &&
       new URLSearchParams(window.location.search).get('ended') === '1';
     if (flagged || queried) setSessionEnded(true);
+    if (new URLSearchParams(window.location.search).get('ended') === 'again') setSignInAgain(true);
     if (new URLSearchParams(window.location.search).get('stepup') === '1') setStepUp(true);
   }, []);
 
@@ -107,7 +118,7 @@ export default function LoginPage() {
     } catch (err) {
       if (!isPasskeyCancel(err)) {
         setError(
-          err instanceof Error && err.message === t('accessDenied')
+          err instanceof SignInError || (err instanceof Error && err.message === t('accessDenied'))
             ? err.message
             : t('passkeyFailed')
         );
@@ -125,6 +136,7 @@ export default function LoginPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    setConfirmHelp(null);
     setIsLoading(true);
 
     try {
@@ -145,6 +157,10 @@ export default function LoginPage() {
       // ?returnTo= destination (or '/') via postLoginDestination()
     } catch (err) {
       setError(err instanceof Error ? err.message : t('loginFailed'));
+      if (err instanceof SignInError) {
+        if (err.key === 'emailNotVerified') setConfirmHelp('unconfirmed');
+        else if (err.key === 'invalidCredentials') setConfirmHelp('maybe');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -229,7 +245,7 @@ export default function LoginPage() {
         title={t('mfaRequired')}
         subtitle={useBackupCode ? t('mfaBackupSubtitle') : t('mfaSubtitle')}
       >
-        <form className="space-y-4" onSubmit={handleMfaSubmit}>
+        <ReadyForm className="space-y-4" onSubmit={handleMfaSubmit}>
           {error && (
             <div
               role="alert"
@@ -299,7 +315,7 @@ export default function LoginPage() {
               {useBackupCode ? t('mfaTotpLink') : t('mfaBackupLink')}
             </button>
           </div>
-        </form>
+        </ReadyForm>
       </AuthShell>
     );
   }
@@ -311,9 +327,12 @@ export default function LoginPage() {
         product={product}
         docTitle={tp('title')}
         title={t('codeTitle')}
-        subtitle={t('codeSubtitle', { email: codeEmail })}
+        subtitle={t('codeSubtitle', {
+          email: codeEmail,
+          ...promisedTime(SIGN_IN_CODE_TTL_MINUTES),
+        })}
       >
-        <form className="space-y-4" onSubmit={handleCodeSubmit}>
+        <ReadyForm className="space-y-4" onSubmit={handleCodeSubmit}>
           {codeResent && !error && (
             <div
               role="status"
@@ -380,7 +399,7 @@ export default function LoginPage() {
               {t('codeBack')}
             </button>
           </div>
-        </form>
+        </ReadyForm>
       </AuthShell>
     );
   }
@@ -406,13 +425,13 @@ export default function LoginPage() {
         ) : undefined
       }
     >
-      <form className="space-y-4" onSubmit={handleSubmit}>
-        {sessionEnded && !error && (
+      <ReadyForm className="space-y-4" onSubmit={handleSubmit}>
+        {(sessionEnded || signInAgain) && !error && (
           <div
             role="status"
             className="rounded-lg border border-border bg-muted p-4 text-sm text-foreground"
           >
-            {t('sessionEnded')}
+            {t(sessionEnded ? 'sessionEnded' : 'signInAgain')}
           </div>
         )}
         {stepUp && !sessionEnded && !error && (
@@ -429,6 +448,14 @@ export default function LoginPage() {
             className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive-ink"
           >
             {error}
+          </div>
+        )}
+        {error && confirmHelp && (
+          <div className="space-y-2" data-testid="confirm-email-help">
+            {confirmHelp === 'maybe' && (
+              <p className="text-sm text-foreground">{t('justSignedUp')}</p>
+            )}
+            <ResendConfirmation resend={resend} />
           </div>
         )}
 
@@ -539,7 +566,7 @@ export default function LoginPage() {
             {t('codeLink')}
           </button>
         </div>
-      </form>
+      </ReadyForm>
     </AuthShell>
   );
 }

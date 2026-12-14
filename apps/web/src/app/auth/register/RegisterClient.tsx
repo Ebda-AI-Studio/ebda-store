@@ -6,6 +6,7 @@ import { registrationRefusalText, validateRegistration } from './validate-regist
 import { useRouter } from 'next/navigation';
 import Link from '../../../components/StoreLink';
 import { Button, Input } from '@ebda/ui';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { api } from '@/lib/api';
 import { MinimalChrome } from '../../../components';
 import { useStoreUrl, useStore } from '../../../contexts/StoreContext';
@@ -129,7 +130,7 @@ export default function RegisterClient() {
               </div>
             )}
 
-            <form ref={formRef} onSubmit={handleSubmit} className="space-y-5">
+            <ReadyForm ref={formRef} onSubmit={handleSubmit} className="space-y-5">
               <div className="grid grid-cols-2 gap-4">
                 <Input
                   label={t('First name', 'الاسم الأول')}
@@ -216,7 +217,7 @@ export default function RegisterClient() {
               >
                 {t('Create account', 'إنشاء حساب')}
               </Button>
-            </form>
+            </ReadyForm>
           </div>
         </div>
       </div>

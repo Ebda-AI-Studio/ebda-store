@@ -16,6 +16,7 @@ import { useT } from '@/i18n/useT';
 import { useAuth } from '@/lib/auth';
 import { apiGetQuiet } from '@/lib/api';
 import { accountsFetch, accountsToken } from '@/lib/accounts';
+import { tokenForThisPage } from '@ebda/ui/session-watch';
 
 const MFA_BANNER_DISMISS_KEY = 'ebda.mfaRequiredBanner.dismissed';
 const SECURITY_PATH = '/account/security';
@@ -34,7 +35,7 @@ async function hasSecondFactor(): Promise<boolean | null> {
   if (me.error || !me.data) return null;
   if (me.data.user?.mfaEnabled) return true;
   try {
-    const grant = await accountsToken();
+    const grant = await tokenForThisPage(accountsToken);
     const res = await accountsFetch<{ passkeys: unknown[] }>('/passkeys', {
       bearer: grant.access_token,
     });

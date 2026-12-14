@@ -394,7 +394,7 @@ test.describe('commerce b0 flow @local-stack', () => {
     await page.getByTestId('sticky-cart-total').getByRole('link').click();
     await page.waitForURL(/\/checkout/, { waitUntil: 'domcontentloaded' });
     await fillCheckout(page, RUN_EMAIL);
-    await page.getByRole('button', { name: 'المتابعة للدفع' }).click();
+    await page.getByRole('button', { name: 'كمّل للدفع' }).click();
     await page.getByText('الدفع عند الاستلام').first().click();
     await page
       .getByRole('button', { name: /تأكيد الطلب|إتمام الطلب|إتمام|تأكيد/ })

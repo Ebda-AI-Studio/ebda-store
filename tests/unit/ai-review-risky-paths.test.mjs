@@ -54,22 +54,26 @@ describe('ai-review classifier (fail closed: only docs, markdown and NEWLY ADDED
       riskyPaths(['M\ttests/guard.test.ts', 'A\ttests/new.test.ts', 'A\tapps/api/src/x.ts'])
     ).toEqual(['tests/guard.test.ts', 'apps/api/src/x.ts']);
   });
-  it('a label event gets its own concurrency group, so adding a label never cancels a running bot review', () => {
+  it('nothing cancels a running bot review: one run at a time per head, later events wait', () => {
     const wf = readFileSync('.github/workflows/ai-review.yml', 'utf8');
     expect(/^  group: (.*)$/m.exec(wf)?.[1] ?? '').toMatch(
-      /github\.event\.action == 'labeled' && 'label' \|\| 'review'/
+      /github\.event\.workflow_run\.head_sha \}\}$/
     );
+    expect(wf).toMatch(/^  cancel-in-progress: false$/m);
   });
-  it('the workflow: base checkout, 400 KB fails, name-status, fork-gate red until labelled', () => {
+  // forks: red until labelled is decided in target.mjs (tests/unit/pr-target-retired.test.ts); here: the jobs a fork reaches hold no secret
+  it('the workflow: default-branch checkout, 400 KB fails, name-status, no secret outside the review job', () => {
     const wf = readFileSync('.github/workflows/ai-review.yml', 'utf8');
-    expect((wf.match(/ref: \$\{\{ github\.base_ref \}\}/g) ?? []).length).toBe(2);
+    const refs = [...wf.matchAll(/^ +ref: (.*)$/gm)].map(m => m[1]);
+    expect(refs).toEqual(Array(4).fill('${{ github.event.repository.default_branch }}'));
     expect(wf).not.toMatch(/head -c/);
     expect(wf).toMatch(/-ge 400000/);
     expect(wf).toMatch(/git diff --name-status --no-renames/);
-    const fork = wf.slice(wf.indexOf('  fork-gate:'));
-    expect(fork).toMatch(/head\.repo\.full_name != github\.repository/);
-    expect(fork).toMatch(/exit 1/);
-    expect(fork).not.toMatch(/CLAUDE_CODE_OAUTH_TOKEN/);
+    const jobs = wf.slice(wf.indexOf('\njobs:'));
+    const outside =
+      jobs.slice(0, jobs.indexOf('\n  review:')) + jobs.slice(jobs.indexOf('\n  verdict:'));
+    expect(outside).not.toMatch(/CLAUDE_CODE_OAUTH_TOKEN/);
+    expect(outside).toMatch(/node \.github\/ai-review\/target\.mjs verdict/);
   });
   it('Ruling AI-REVIEW-LABEL-1: only a real critical verdict may remove ai-review-passed; refusal/infra paths leave labels alone', () => {
     const wf = readFileSync('.github/workflows/ai-review.yml', 'utf8');
@@ -81,7 +85,7 @@ describe('ai-review classifier (fail closed: only docs, markdown and NEWLY ADDED
     );
     expect(classify).not.toMatch(/remove-label ai-review-passed/);
     expect(sizeStep).not.toMatch(/--remove-label|--add-label|gh pr edit/);
-    const review = wf.slice(wf.indexOf('  review:'), wf.indexOf('  manual-pass:'));
+    const review = wf.slice(wf.indexOf('\n  review:'), wf.indexOf('\n  verdict:'));
     // the review job's single removal is gated on the verdict output
     const step = review.slice(
       review.indexOf('- name: Drop ai-review-passed'),
@@ -89,8 +93,11 @@ describe('ai-review classifier (fail closed: only docs, markdown and NEWLY ADDED
     );
     expect(step).toMatch(/if: always\(\) && steps\.gate\.outputs\.verdict == 'critical'/);
     expect(step).toMatch(/--remove-label ai-review-passed/);
-    // the only other removal is the fork-gate (fork PRs never get a bot review)
+    // the only other removal is the fork step (fork PRs never get a bot review)
     expect(removals.length).toBe(2);
+    const fork = wf.slice(wf.indexOf('- name: Fork PR'), wf.indexOf('- name: Publish the verdict'));
+    expect(fork).toMatch(/if: needs\.target\.outputs\.drop_label == 'true'/);
+    expect(fork).toMatch(/--remove-label ai-review-passed/);
     expect(readFileSync('.github/ai-review/review.mjs', 'utf8')).toMatch(/verdict=critical/);
   });
 });

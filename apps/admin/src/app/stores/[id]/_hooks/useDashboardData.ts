@@ -1,8 +1,7 @@
 'use client';
 
-import { invalidateSuspension } from '@/lib/suspension-read';
 import { useCallback, useEffect, useState } from 'react';
-import { apiPatch, apiPut } from '../../../../lib/api';
+import { apiPut } from '../../../../lib/api';
 import { StoreFetchError, useCurrentStore } from '../../../../hooks/useCurrentStore';
 import type { Store, StoreEditForm, StoreFormErrors } from '../_components/types';
 
@@ -15,7 +14,6 @@ export interface DashboardData {
   storeError: StoreLoadError;
   isEditing: boolean;
   isSaving: boolean;
-  isChangingStatus: boolean;
   editForm: StoreEditForm;
   formErrors: StoreFormErrors;
   setIsLoading: (loading: boolean) => void;
@@ -24,7 +22,6 @@ export interface DashboardData {
   setFormErrors: React.Dispatch<React.SetStateAction<StoreFormErrors>>;
   fetchStore: () => Promise<void>;
   handleSave: (translateError: (key: string) => string) => Promise<void>;
-  handleStatusChange: (newStatus: string) => Promise<void>;
   resetEditForm: () => void;
 }
 
@@ -53,7 +50,6 @@ export function useDashboardData(storeId: string): DashboardData {
   const [storeError, setStoreError] = useState<StoreLoadError>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [isChangingStatus, setIsChangingStatus] = useState(false);
   const [editForm, setEditForm] = useState<StoreEditForm>({
     name: '',
     slug: '',
@@ -133,7 +129,8 @@ export function useDashboardData(storeId: string): DashboardData {
           }
         );
         if (data?.store) {
-          setStore(data.store);
+          // a save changes nothing about the owner, and its answer does not say whether the address is confirmed
+          setStore(prev => ({ ...data.store, owner: prev?.owner ?? data.store.owner }));
           setIsEditing(false);
           setFormErrors({});
         } else if (apiError) {
@@ -150,20 +147,6 @@ export function useDashboardData(storeId: string): DashboardData {
     // validateForm closes over editForm/setFormErrors; those are stable setState / state referenced here
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [storeId, editForm]
-  );
-
-  const handleStatusChange = useCallback(
-    async (newStatus: string) => {
-      setIsChangingStatus(true);
-      try {
-        await apiPatch(`/api/v1/stores/${storeId}/status`, { status: newStatus });
-        invalidateSuspension(storeId);
-        await fetchStore();
-      } finally {
-        setIsChangingStatus(false);
-      }
-    },
-    [storeId, fetchStore]
   );
 
   const resetEditForm = useCallback(() => {
@@ -184,7 +167,6 @@ export function useDashboardData(storeId: string): DashboardData {
     storeError,
     isEditing,
     isSaving,
-    isChangingStatus,
     editForm,
     formErrors,
     setIsLoading,
@@ -193,7 +175,6 @@ export function useDashboardData(storeId: string): DashboardData {
     setFormErrors,
     fetchStore,
     handleSave,
-    handleStatusChange,
     resetEditForm,
   };
 }

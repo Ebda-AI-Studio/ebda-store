@@ -38,6 +38,7 @@ import {
 import { smoothScrollLeftTo, smoothScrollLeftBy } from '@/lib/smooth-scroll';
 import { BrandPill } from './BrandPill';
 import { useStore } from '../../contexts/StoreContext';
+import { useImageShapes } from './image-shapes';
 import { useNumerals } from '../../hooks/useNumerals';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
 import { getLook, getProductCardTextSizes, resolveColor } from '@ebda/shared';
@@ -45,7 +46,7 @@ import { cn } from '@ebda/ui';
 import type { ProductCarouselProps } from '../types';
 import { DahabProductCarousel } from '../dahab/ProductCarousel';
 import { responsiveFontSize, guardedCtaColor } from './section-typography';
-import { getDiscountBadgeText, isOnSale } from '../../lib/product-pricing';
+import { getDiscountBadgeText, isOnSale, variantSellPrices } from '../../lib/product-pricing';
 import { getDiscountBadgeColor } from './discount-badge';
 import { getCustomBadgeColor, getCustomBadgeTextColor, resolveCardBadges } from './custom-badge';
 import { SwatchDots } from '../../components/commerce/SwatchDots';
@@ -183,7 +184,10 @@ function SharedProductCarousel({
     'aspect-square sm:aspect-[3/4]';
 
   // Item 8 — per-card image aspect + radius overrides.
-  const imgAspectCls = cardImageAspectClass(cardImageAspect);
+  // Page settings > Image shapes > Product photos sits under the card's own Photo ratio.
+  const photoShape = useImageShapes().product;
+  const imgAspectCls =
+    cardImageAspectClass(cardImageAspect) || (shape.radius === 'rounded-full' ? '' : photoShape);
   const imgRadiusCls = cardImageRadiusClass(cardImageRadius);
   // Effective image aspect: explicit override wins, else shape/carousel default.
   const effectiveAspectCls = imgAspectCls || aspectCls;
@@ -400,7 +404,7 @@ function SharedProductCarousel({
             // setting on newArrivals + bestSellers; the previous hard-
             // coded gap-4/6/8 ignored merchant saves entirely.
             data-part="product-grid"
-            className={`-mx-4 flex justify-[safe_center] snap-x snap-mandatory ${gridGapClass(cardGap)} overflow-x-auto overscroll-x-contain touch-pan-x px-4 pb-4 scroll-smooth`}
+            className={`-mx-4 flex justify-[safe_center] snap-x snap-mandatory scroll-px-4 ${gridGapClass(cardGap)} overflow-x-auto overscroll-x-contain touch-pan-x px-4 pb-4 scroll-smooth`}
             style={{ scrollbarWidth: 'thin' }}
           >
             {products.map((product, i) => {
@@ -418,7 +422,6 @@ function SharedProductCarousel({
                       pack={pack}
                       onAddToCart={onAddToCart}
                       urlPrefix={urlPrefix}
-                      priority={i < 4}
                       cardImageAspect={cardImageAspect}
                       cardImageRadius={cardImageRadius}
                       showCardName={showCardName}
@@ -582,7 +585,6 @@ function SharedProductCarousel({
                               src={img}
                               alt={product.images?.[0]?.alt || name}
                               fill
-                              priority={i < 4}
                               sizes={CARD_CAROUSEL_SIZES}
                               // Only fade out on hover when there's a second
                               // image to crossfade IN. Without this guard,
@@ -709,9 +711,7 @@ function SharedProductCarousel({
                           // Variant-aware pricing for carousel cards.
                           const carouselPricing = (() => {
                             const variants = product.variants ?? [];
-                            const prices = variants
-                              .map(v => v.price)
-                              .filter((p): p is number => typeof p === 'number');
+                            const prices = variantSellPrices(variants, product.price);
                             const minVariantPrice = prices.length > 0 ? Math.min(...prices) : null;
                             const hasVariants = variants.length > 0;
                             if (hasVariants && minVariantPrice !== null) {

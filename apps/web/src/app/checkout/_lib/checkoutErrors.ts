@@ -15,6 +15,32 @@ export function subscriptionRequiredCopy(code: string, t: (en: string, ar: strin
   );
 }
 
+/** From how many open orders the signed-in shopper is told early. The limit itself is the server's (per shop). */
+export const OPEN_ORDERS_NOTICE_FROM = 2;
+
+/** Orders that still wait for the shop or for the money: the ones the server counts towards its limit. */
+export function countOpenOrders(
+  orders: ReadonlyArray<{ status: string; paymentStatus: string }> | null | undefined
+): number {
+  return (orders ?? []).filter(
+    o =>
+      (o.status === 'pending' || o.status === 'awaiting_payment_confirmation') &&
+      (o.paymentStatus === 'unpaid' || o.paymentStatus === 'failed')
+  ).length;
+}
+
+/**
+ * `TOO_MANY_OPEN_HOLDS`. One code covers two cases the page cannot tell apart (this shopper's own open orders, or many
+ * orders from a shared network), so the sentence is true for both and the way forward is the shop.
+ */
+export function tooManyOpenOrdersCopy(code: string, t: (en: string, ar: string) => string) {
+  if (code !== 'TOO_MANY_OPEN_HOLDS') return null;
+  return t(
+    'This order was not placed. The shop cannot take another unpaid order right now, because earlier ones are still open. Contact the shop to confirm them, or cancel one you no longer need, then try again.',
+    'الطلب ده متسجلش. المتجر مش هيقدر ياخد طلب جديد من غير دفع دلوقتي، عشان فيه طلبات قبله لسه مفتوحة. كلّم المتجر يأكدها، أو الغي طلب مش محتاجه، وجرّب تاني.'
+  );
+}
+
 interface PersonalisationRefusal {
   name?: string;
   nameAr?: string | null;

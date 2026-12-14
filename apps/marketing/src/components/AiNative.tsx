@@ -1,138 +1,41 @@
-import { CAPABILITIES, THEMES } from '../lib/capabilities';
 import type { Locale } from '../lib/site';
+import { AiProductScreen } from './AiProductScreen';
 
 /**
- * The AI section (approved audit S4): three visual tiles, each a real before and after drawn in HTML (not a screenshot of a demo store), then the
- * other five AI capabilities in a collapsed list, so every capability tagged `ai` still appears once
- * (tests/unit/marketing-capability-registry.test.tsx). The examples are illustrative; each says only what the capability's own copy says.
- * Arabic uses Western digits (digits-1-western-only).
+ * The AI section (Rulings AI-NATIVE-POSITIONING-1, HOME-MORE-TECH-1; claims trimmed to what is proven live, 2026-12-07): one night band with ONE
+ * view of the product's own screen (AiProductScreen, labelled as an illustrative example) and two plain sentences. What is proven live: the AI
+ * writes the Google title in Arabic and English, the merchant reviews before saving, and a shopper's AI assistant can search a store's products.
+ * Nothing here claims the AI fills the description or the English name, answers for search engines, reads receipts, protects typed text, works for
+ * the merchant's own assistant, or delivers anywhere. The bigger capability list lives on /features, not here.
  */
-type Tile = {
-  id: 'ai' | 'search' | 'assistant';
-  title: string;
-  before: { label: string; lines: readonly string[] };
-  after: { label: string; lines: readonly string[] };
-};
-
 const COPY = {
   ar: {
-    title: 'إنت بتبيع، وابدأ ستور بيخلّص الباقي.',
-    lead: 'الذكاء الاصطناعي بيجهّز الشغل، وإنت اللي بتراجع وتنشر.',
-    more: 'باقي إمكانيات الذكاء الاصطناعي',
-    note: 'أمثلة توضيحية.',
-    tiles: [
-      {
-        id: 'ai',
-        title: 'بيكتب',
-        before: { label: 'قبل', lines: ['خاتم دهب عيار 21، سوليتير'] },
-        after: {
-          label: 'بعد',
-          lines: [
-            'خاتم سوليتير من الدهب عيار 21، بتصميم هادي يلبس كل يوم ويتهادى في المناسبات.',
-            'A solitaire ring in 21k gold, a quiet design for every day and for gifts.',
-          ],
-        },
-      },
-      {
-        id: 'search',
-        title: 'بيدوّر',
-        before: { label: 'عميلك كتب', lines: ['gazma'] },
-        after: { label: 'البحث لقى', lines: ['جزمة جلد رجالي', 'حذاء كاجوال', 'جزمة رياضية'] },
-      },
-      {
-        id: 'assistant',
-        title: 'بيرد',
-        before: { label: 'إنت سألت', lines: ['فيه كام طلب جديد النهارده؟'] },
-        after: { label: 'المساعد رد', lines: ['3 طلبات جديدة، وواحد منهم محتاج تأكيد دفع.'] },
-      },
-    ],
+    title: 'بضغطة واحدة، عنوان منتجك في جوجل يتكتب بالعربي والإنجليزي.',
+    lead: 'بتقراه، وتعدّله لو محتاج، وبعدين تحفظه.',
+    foot: 'ومساعد الذكاء الاصطناعي اللي مع عميلك يقدر يبحث في منتجاتك بالعربي أو الإنجليزي، حتى لو وصف اللي عايزه بالمعنى.',
   },
   en: {
-    title: 'You sell. Ebda Store does the rest.',
-    lead: 'The AI prepares the work. You review and publish.',
-    more: 'More AI features',
-    note: 'Illustrative examples.',
-    tiles: [
-      {
-        id: 'ai',
-        title: 'Writes',
-        before: { label: 'Before', lines: ['21k gold ring, solitaire'] },
-        after: {
-          label: 'After',
-          lines: [
-            'A solitaire ring in 21k gold, a quiet design for every day and for gifts.',
-            'خاتم سوليتير من الدهب عيار 21، بتصميم هادي يلبس كل يوم ويتهادى في المناسبات.',
-          ],
-        },
-      },
-      {
-        id: 'search',
-        title: 'Searches',
-        before: { label: 'Your shopper typed', lines: ['gazma'] },
-        after: {
-          label: 'Search found',
-          lines: ['Men’s leather shoes', 'Casual shoes', 'Sports shoes'],
-        },
-      },
-      {
-        id: 'assistant',
-        title: 'Answers',
-        before: { label: 'You asked', lines: ['How many new orders today?'] },
-        after: {
-          label: 'The assistant replied',
-          lines: ['3 new orders, and one needs a payment check.'],
-        },
-      },
-    ],
+    title: 'One click, and your product’s Google title is written in Arabic and English.',
+    lead: 'You read it, edit it if needed, then save it.',
+    foot: 'And the AI assistant a shopper uses can search your products in Arabic or English, even when they describe what they want by meaning.',
   },
 } as const;
 
 export function AiNative({ locale }: { locale: Locale }) {
-  const theme = THEMES.find(t => t.id === 'ai')!;
   const c = COPY[locale];
-  const tiled = new Set<string>(c.tiles.map(t => t.id));
   return (
     <section id="ainative" className="section band-dark ainative" aria-labelledby="ainative-h">
       <div className="wrap">
-        <h2 id="ainative-h" data-rv>
-          {c.title}
-        </h2>
-        <p className="lead">{c.lead}</p>
-        <ul className="ai-tiles">
-          {(c.tiles as readonly Tile[]).map((t, i) => (
-            <li key={t.id} data-ai-area={t.id} data-rv style={{ '--i': i } as React.CSSProperties}>
-              <h3>{t.title}</h3>
-              <div className="ai-ba">
-                <div className="ai-before">
-                  <span className="ai-tag">{t.before.label}</span>
-                  {t.before.lines.map(l => (
-                    <p key={l}>{l}</p>
-                  ))}
-                </div>
-                <div className="ai-after">
-                  <span className="ai-tag">{t.after.label}</span>
-                  {t.after.lines.map(l => (
-                    <p key={l}>{l}</p>
-                  ))}
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
-        <p className="muted small ai-note">{c.note}</p>
-        <details className="ai-more">
-          <summary>{c.more}</summary>
-          <ul className="ai-flow" role="list">
-            {theme.ids
-              .filter(id => !tiled.has(id))
-              .map(id => (
-                <li key={id} data-ai-area={id}>
-                  <h3>{CAPABILITIES[locale][id].t}</h3>
-                  <p>{CAPABILITIES[locale][id].d}</p>
-                </li>
-              ))}
-          </ul>
-        </details>
+        <div className="ai-grid">
+          <div className="ai-text">
+            <h2 id="ainative-h" data-rv>
+              {c.title}
+            </h2>
+            <p className="lead">{c.lead}</p>
+            <p className="ai-foot">{c.foot}</p>
+          </div>
+          <AiProductScreen locale={locale} />
+        </div>
       </div>
     </section>
   );

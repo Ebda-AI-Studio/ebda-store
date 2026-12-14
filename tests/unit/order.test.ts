@@ -825,7 +825,25 @@ describe('OrderService', () => {
 
       it('control: without the coupon the delivery fee is charged', async () => {
         await OrderService.create(mockStoreId, mockCustomerId, mockSessionId, createOrderData);
-        expect(capturedOrderData?.shipping).toBe(1500);
+        expect(capturedOrderData).toMatchObject({ shipping: 1500, deliveryUnset: false });
+      });
+
+      it('records that no delivery price was set; a free-delivery coupon is an answer', async () => {
+        vi.spyOn(ShippingService, 'calculateShipping').mockResolvedValue({
+          shippingCost: 0,
+          freeShipping: false,
+          matched: false,
+          storeHasAreaRates: false,
+        } as never);
+        await OrderService.create(mockStoreId, mockCustomerId, mockSessionId, createOrderData);
+        expect(capturedOrderData).toMatchObject({ shipping: 0, deliveryUnset: true });
+
+        vi.mocked(prisma.coupon.findFirst).mockResolvedValue(freeShipCoupon({}) as any);
+        await OrderService.create(mockStoreId, mockCustomerId, mockSessionId, {
+          ...createOrderData,
+          couponCode: 'FREESHIP',
+        });
+        expect(capturedOrderData).toMatchObject({ shipping: 0, deliveryUnset: false });
       });
 
       // Ruling T01-SHIP-1: a shipping-lookup failure used to ship at 0 (silent undercharge).
@@ -1252,6 +1270,31 @@ describe('OrderService', () => {
       );
       expect(create.mock.calls[0][0].data.shipping).toBe(2500);
     });
+
+    it.each([
+      [undefined, true],
+      [0, false],
+    ])(
+      'no price found, the merchant typed %s: recorded as without a price = %s',
+      async (shippingOverride, deliveryUnset) => {
+        const create = vi.fn().mockResolvedValue(mockOrder);
+        vi.mocked(prisma.$transaction).mockImplementationOnce(async (fn: any) =>
+          fn({
+            order: { create, count: txOrderCount },
+            orderEvent: { create: vi.fn() },
+            $executeRaw: vi.fn().mockResolvedValue(1),
+            $queryRaw: vi.fn().mockResolvedValue([]),
+          } as any)
+        );
+        await OrderService.createAdminOrder(
+          mockStoreId,
+          mockAdminUserId,
+          { ...baseAdminOrderData, shippingOverride },
+          { role: 'store_admin' }
+        );
+        expect(create.mock.calls[0][0].data).toMatchObject({ shipping: 0, deliveryUnset });
+      }
+    );
 
     beforeEach(() => {
       // the shipping lookup answers (a failed lookup is refused now, T01-SHIP-1); a store with no zones charges 0

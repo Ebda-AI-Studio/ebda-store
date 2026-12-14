@@ -21,6 +21,7 @@ import {
 import { isSessionIntentPath } from '../lib/session-intent';
 import { useStore } from './StoreContext';
 import { runPasskeyAuthentication } from '../lib/passkeys';
+import { forgetCheckoutOnSignOut } from '../app/checkout/_lib/savedCheckout';
 
 interface AuthContextType {
   user: User | null;
@@ -174,9 +175,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    // First, so a slow or failed request cannot leave the address and phone behind.
+    forgetCheckoutOnSignOut(store.id);
     await api.logout();
     setUser(null);
-  }, []);
+  }, [store.id]);
 
   return (
     <AuthContext.Provider

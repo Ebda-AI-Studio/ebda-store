@@ -23,6 +23,7 @@ vi.mock('../../apps/admin/src/components/mobile/DataTable', () => ({
     <div>
       {rows.map((r: any) => (
         <div key={r.id} data-testid={`row-${r.id}`}>
+          {columns.find(c => c.header === 'columns.store')!.cell(r)}
           {columns.find(c => c.header === 'columns.action')!.cell(r)}
         </div>
       ))}
@@ -79,5 +80,24 @@ describe('ClaimsPanel: an add-on claim has its own approval', () => {
     fireEvent.click(await screen.findByText('confirm'));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('RECEIPT-KEEPS-SHOP-OPEN-1: the queue says which receipts keep an overdue store open, and which no longer do', async () => {
+    const plan = { planCode: 'growth', isAddon: false };
+    api.get.mockResolvedValue({
+      data: {
+        claims: [
+          claim({ ...plan, id: 'holds', receiptHold: 'keeps_open' }),
+          claim({ ...plan, id: 'third', receiptHold: 'no_more_time' }),
+          claim({ ...plan, id: 'early', receiptHold: null }),
+        ],
+      },
+    });
+    render(<ClaimsPanel refreshKey={0} onConfirm={vi.fn()} onChanged={vi.fn()} />);
+    expect((await screen.findByTestId('row-holds')).textContent).toContain(
+      'receiptHold.keeps_open'
+    );
+    expect(screen.getByTestId('row-third').textContent).toContain('receiptHold.no_more_time');
+    expect(screen.getByTestId('row-early').textContent).not.toContain('receiptHold');
   });
 });

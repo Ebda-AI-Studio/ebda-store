@@ -191,7 +191,8 @@ describe('POST /auth/forgot-password — enumeration oracle closed', () => {
     expect(mockRequestPasswordReset).toHaveBeenCalledWith(
       'real@example.test',
       'store-1',
-      expect.any(Function)
+      expect.any(Function),
+      undefined
     );
   });
 });
@@ -246,7 +247,7 @@ describe('POST /auth/resend-verification — enumeration oracle closed', () => {
 
     await handler(req, res, next);
 
-    expect(mockResendVerificationEmail).toHaveBeenCalledWith('real@example.test', null);
+    expect(mockResendVerificationEmail).toHaveBeenCalledWith('real@example.test', null, undefined);
   });
 });
 

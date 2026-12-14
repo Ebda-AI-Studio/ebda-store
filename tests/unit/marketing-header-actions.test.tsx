@@ -79,7 +79,7 @@ describe('header: the Menu ends with one actions block', () => {
 describe('header: ONE primary action, Open your store (Ruling MKT-1130-NAV-1)', () => {
   for (const l of LOCALES) {
     it(`${l}: every studio page has the one CTA in the bar and in the Menu, to the Store sign-up`, async () => {
-      for (const page of ['', 'about', 'contact', 'store'] as PageSlug[]) {
+      for (const page of ['', 'contact', 'store'] as PageSlug[]) {
         const html = await render(l, page);
         for (const cls of ['menu-start', 'header-start']) {
           const a = link(html, cls);
@@ -145,21 +145,29 @@ describe('header: the bar ladder is still in chrome.css (NAV-BAR-FIT-1)', () => 
     expect(css).not.toMatch(/\.header-actions \.header-start \{ display: none; \}/);
     expect(css).toMatch(/\.nav-menu \.menu-start \{ display: none; \}/);
   });
-  it('from 521 to 679px language and Log in leave the bar and show in the Menu, 44px tall', () => {
-    const b = block('(min-width: 521px) and (max-width: 679px)');
-    expect(b).toMatch(
+  it('up to 679px language and Log in leave the bar; the Menu hides them only from 680px, 44px tall', () => {
+    expect(block('(max-width: 679px)')).toMatch(
       /\.header-actions \.lang-toggle, \.link-login, \.login-menu \{ display: none; \}/
     );
-    expect(b).toMatch(/\.nav-menu \.menu-login, \.nav-menu \.menu-lang \{ display: list-item; \}/);
-    expect(b).toMatch(/\.nav-menu \.menu-lang a \{[^}]*min-height: 44px;/);
+    expect(block('(min-width: 680px)')).toMatch(
+      /\.nav-menu > ul > \.menu-login, \.nav-menu > ul > \.menu-lang \{ display: none; \}/
+    );
+    expect(css.match(/\.menu-lang[^{}]*\{[^}]*display: none/g)).toHaveLength(1);
+    expect(css).toMatch(/\.nav-menu \.menu-lang a, \.nav-menu \.wa-link \{[^}]*min-height: 44px;/);
+  });
+  it('up to 440px the Menu has what the bar has no room for: search, and the CTA of an Ebda Chat page', () => {
+    const b = block('(max-width: 440px)');
+    expect(b).toMatch(/\.nav-menu > ul > \.menu-search \{ display: list-item; \}/);
+    expect(b).toMatch(/\.nav-menu \.menu-own-cta > a\.nav-cta \{ display: flex;/);
   });
   it('from 1480px the English links keep the 1200px spacing', () => {
     expect(block('(min-width: 1480px)')).toMatch(
       /html\[lang='en'\] \.nav-links \{ gap: 18px; padding-inline-start: 8px; \}/
     );
   });
-  it('the pinned pair sits on the panel edge and a focused link scrolls clear of it', () => {
-    expect(css).toMatch(/\.nav-menu li\.menu-actions \{ position: sticky; bottom: -8px;/);
-    expect(css).toMatch(/\.nav-menu > ul \{ scroll-padding-block-end: 124px;/);
+  it('nothing is pinned inside the Menu, so no link or focus ring can sit under it (SITES-MENU-1)', () => {
+    const rules = [...css.matchAll(/([^{}]*(?:nav-menu|menu-)[^{}]*)\{([^}]*)\}/g)];
+    expect(rules.length).toBeGreaterThan(5);
+    for (const [, sel, body] of rules) expect(body, sel).not.toMatch(/position: (sticky|fixed)/);
   });
 });

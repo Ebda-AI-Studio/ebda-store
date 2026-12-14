@@ -26,6 +26,12 @@ type OrderCreatedEvent = EventPayload & {
   };
 };
 
+/** An order the owner has to act on (InstaPay waiting for its transfer, or found by the hourly check): starts only the owner's mail. */
+type OrderPlacedEvent = EventPayload & {
+  name: 'order/placed';
+  data: { orderId: string; storeId: string };
+};
+
 type BulkImportStartedEvent = EventPayload & {
   name: 'bulk-import/started';
   data: {
@@ -47,6 +53,11 @@ type InvoiceEmailRequestedEvent = EventPayload & {
 
 type CatalogImportStartedEvent = EventPayload & {
   name: 'catalog-import/started';
+  data: { jobId: string; storeId: string };
+};
+
+type ShopifyImportStartedEvent = EventPayload & {
+  name: 'shopify-import/started';
   data: { jobId: string; storeId: string };
 };
 
@@ -420,15 +431,16 @@ type WebhookInventoryLowEvent = EventPayload & {
   };
 };
 
-// A self-serve store was provisioned with its signup trial: starts the sleeping lifecycle-emails run
-// (setup nudges + trial recap). Emitted once, after the provisioning transaction committed.
-type StoreSelfServeProvisionedEvent = EventPayload & {
-  name: 'store/self-serve-provisioned';
-  data: { storeId: string };
+// A closed store was opened, by its owner or a super admin (store-opening.ts announceOpening): starts the sleeping
+// lifecycle-emails run (setup nudges). One fixed event id per store.
+type StoreWentLiveEvent = EventPayload & {
+  name: 'store/went-live';
+  data: { storeId: string; liveAt: string };
 };
 
 export type AppEvent =
   | OrderCreatedEvent
+  | OrderPlacedEvent
   | BulkImportStartedEvent
   | InvoiceEmailRequestedEvent
   | BulkAiTranslateEvent
@@ -457,6 +469,7 @@ export type AppEvent =
   | BulkAiTagsEvent
   | CatalogImportStartedEvent
   | CatalogImportCreateDraftsEvent
+  | ShopifyImportStartedEvent
   | AccountErasedEvent
   | AnswerEngineScanRequestedEvent
   | GscIngestRequestedEvent
@@ -471,7 +484,7 @@ export type AppEvent =
   | StorefrontOrderPurgeRequestedEvent
   | WebhookDeliveryRequestedEvent
   | WebhookInventoryLowEvent
-  | StoreSelfServeProvisionedEvent;
+  | StoreWentLiveEvent;
 
 /**
  * The background-job client. `createFunction` registers a handler in the job registry (the

@@ -1,9 +1,12 @@
-import { refuseUnconfirmedEnable } from '../lib/provider-confirm-gate';
+import { recordAdminEnable } from '../services/provider-activation.service';
+import { adminEnableNeedsLedger, refuseUnconfirmedEnable } from '../lib/provider-confirm-gate';
 import { Router, Request, Response, NextFunction } from 'express';
 import { customerRow, customerRows, isLiveCustomer } from '../lib/customer-directory';
 import { z } from 'zod/v3';
 import { storeDb, storeRepo } from '../lib/repo-factory';
 import { authenticate, authorize, rejectImpersonated } from '../middleware/auth';
+import { ORDER_WORKFLOW_ROLES } from '../middleware/order-workflow-roles';
+import { requirePermission } from '../middleware/rbac';
 import { requireStoreAccess, checkStoreAccess } from '../middleware/store-access';
 import { shippingCarrierRouteContext } from '../middleware/tenant-context';
 import { requireFeature } from '../middleware/feature-gate';
@@ -22,7 +25,7 @@ import {
   requestPickup,
 } from '../services/shipment-pickup.service';
 import { assertMayConfigureCarrier } from '../services/carriers/carrier-connection.service';
-import { auditLog } from '../middleware/security';
+import { adminReadLimiter, auditLog } from '../middleware/security';
 import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { AppError } from '../middleware/error-handler';
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
@@ -67,6 +70,23 @@ const shipOrderSchema = z
         trackingNumber: z.string().trim().min(1).max(80),
       })
       .optional(),
+    // The cash (piastres) the card showed before the press; a changed amount answers 409.
+    expectedCod: z.number().int().min(0).max(100_000_000).optional(),
+    // The place the merchant chose from the courier's own list (checked against that list).
+    place: z
+      .object({
+        regionId: z.string().trim().min(1).max(80),
+        areaId: z.string().trim().min(1).max(80),
+      })
+      .optional(),
+  })
+  .refine(v => !v.place || !!v.carrier, {
+    message: 'a chosen place belongs to one carrier',
+    path: ['carrier'],
+  })
+  .refine(v => v.carrier === 'manual' || v.expectedCod !== undefined, {
+    message: 'say the cash you saw on the card',
+    path: ['expectedCod'],
   })
   .refine(v => v.carrier !== 'manual' || !!v.manual, {
     message: 'manual shipments need a carrier name and a tracking number',
@@ -117,7 +137,7 @@ function carrierErrorToHttp(err: unknown): unknown {
       return new AppError(
         502,
         'CARRIER_UNAVAILABLE',
-        'The carrier is not answering. The order is unchanged; booking is retried automatically, or try again shortly.'
+        'The carrier is not answering. The order is unchanged; try again shortly.'
       );
     case 'CARRIER_MISCONFIGURED':
       return new AppError(
@@ -127,6 +147,8 @@ function carrierErrorToHttp(err: unknown): unknown {
       );
     case 'COD_NOT_SUPPORTED':
       return new AppError(409, 'COD_NOT_SUPPORTED', err.message);
+    case 'NOT_SERVED':
+      return new AppError(422, 'NOT_SERVED', err.message);
     case 'NEEDS_MAPPING':
       return new AppError(422, 'NEEDS_MAPPING', err.message);
     default:
@@ -149,6 +171,18 @@ const adminMiddleware = [
   authenticate,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
+  requireFeature('shipping_carriers'),
+];
+
+// The order-workflow routes (book / cancel a shipment, request or cancel a pickup, move a manual
+// shipment) run the store's own order workflow: the SAME roles and permission as
+// PUT /orders/:id/status (ORDER_WORKFLOW_ROLES), so a role that can confirm an order can ship it
+// and the reverse. Carrier setup and reads stay on adminMiddleware.
+const orderWorkflowMiddleware = [
+  authenticate,
+  authorize(...ORDER_WORKFLOW_ROLES),
+  requireStoreAccess,
+  requirePermission('orders:manage'),
   requireFeature('shipping_carriers'),
 ];
 
@@ -230,12 +264,12 @@ router.put(
       }
       // Checkout-visible: a merchant turns a carrier ON through /provider-activation/.../activate (confirm step).
       // Only the OFF -> ON transition: re-sending enabled:true for a carrier that is already on (a settings save) is not an enable.
-      if (body.enabled === true) {
-        const existing = (await shippingCarrierService.getPublicCarrierConfigs(storeId)).find(
-          c => c.carrier === carrier
-        );
-        if (!existing?.enabled) refuseUnconfirmedEnable(req.user?.role, carrier);
-      }
+      // The row as it is NOW, never the cached rows - read ONCE, because the ledger row below must obey the same transition.
+      const wasOn =
+        body.enabled === true
+          ? await shippingCarrierService.isCarrierOnNow(storeId, carrier)
+          : false;
+      if (body.enabled === true && !wasOn) refuseUnconfirmedEnable(req.user?.role, carrier);
       const result = await shippingCarrierService.upsertCarrierConfig(storeId, carrier, {
         credentials: body.credentials
           ? { mode: body.mode!, fields: body.credentials }
@@ -247,6 +281,25 @@ router.put(
         isDefault: body.isDefault,
         settings: body.settings,
       });
+
+      // The super-admin override leaves the same append-only ledger row as a self-activation (reverted if it cannot be written).
+      // Only the OFF -> ON transition (the same `wasOn` the confirm gate used): a re-send for a carrier that is already on writes
+      // no row, and its failure must never switch off a carrier this request did not turn on.
+      if (
+        body.enabled === true &&
+        !wasOn &&
+        result.config.enabled &&
+        adminEnableNeedsLedger(req.user?.role, carrier)
+      ) {
+        await recordAdminEnable({
+          storeId,
+          provider: carrier,
+          mode: result.config.testMode === false ? 'live' : 'sandbox',
+          revert: async () => {
+            await shippingCarrierService.upsertCarrierConfig(storeId, carrier, { enabled: false });
+          },
+        });
+      }
 
       // Names of the fields that changed, never their values.
       await auditLog({
@@ -436,17 +489,17 @@ router.post(
 
 router.post(
   '/:storeId/orders/:orderId/ship',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, orderId } = req.params;
-      const { carrier, manual } = shipOrderSchema.parse(req.body);
+      const { carrier, manual, place, expectedCod } = shipOrderSchema.parse(req.body);
 
       const shipment = await shippingCarrierService.createShipmentForOrder(
         storeId,
         orderId,
         carrier,
-        { manual }
+        { manual, expectedCod, place: place && carrier ? { carrier, ...place } : undefined }
       );
 
       res.status(201).json({ success: true, data: { shipment } });
@@ -463,7 +516,7 @@ router.post(
 
 router.post(
   '/:storeId/orders/:orderId/ship/cancel',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, orderId } = req.params;
@@ -500,7 +553,7 @@ router.post(
 
 router.get(
   '/:storeId/orders/:orderId/shipment',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, orderId } = req.params;
@@ -513,13 +566,44 @@ router.get(
 );
 
 // ==========================================
+// GET /:storeId/orders/:orderId/shipment/places?carrier=bosta[&regionId=...]
+// The courier's own places for this order: the certain one, or the list to choose from.
+// ==========================================
+
+const placesQuerySchema = z.object({
+  carrier: z.enum(CARRIER_CODES),
+  regionId: z.string().trim().min(1).max(80).optional(),
+});
+
+router.get(
+  '/:storeId/orders/:orderId/shipment/places',
+  adminReadLimiter,
+  ...orderWorkflowMiddleware,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, orderId } = req.params;
+      const { carrier, regionId } = placesQuerySchema.parse(req.query);
+      const places = await shippingCarrierService.getPlacesForOrder(
+        storeId,
+        orderId,
+        carrier,
+        regionId
+      );
+      res.json({ success: true, data: { places } });
+    } catch (error) {
+      next(carrierErrorToHttp(error));
+    }
+  }
+);
+
+// ==========================================
 // GET /:storeId/shipments/:id/label
 // The printable label: a hosted URL, or the PDF as base64.
 // ==========================================
 
 router.get(
   '/:storeId/shipments/:id/label',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;
@@ -552,7 +636,7 @@ router.get(
 
 router.get(
   '/:storeId/shipments/:id/pickup',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = await getPickupState(req.params.storeId, req.params.id);
@@ -565,7 +649,7 @@ router.get(
 
 router.get(
   '/:storeId/shipments/:id/pickup/windows',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const windows = await listPickupWindows(req.params.storeId, req.params.id);
@@ -578,7 +662,7 @@ router.get(
 
 router.post(
   '/:storeId/shipments/:id/pickup',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const input = requestPickupSchema.parse(req.body ?? {});
@@ -596,7 +680,7 @@ router.post(
 
 router.post(
   '/:storeId/shipments/:id/pickup/:pickupId/cancel',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const pickup = await cancelPickup(req.params.storeId, req.params.id, req.params.pickupId, {
@@ -618,7 +702,7 @@ router.post(
 
 router.post(
   '/:storeId/shipments/:id/status',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;
@@ -848,7 +932,7 @@ router.get(
 
 router.post(
   '/:storeId/shipments/:id/track',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;

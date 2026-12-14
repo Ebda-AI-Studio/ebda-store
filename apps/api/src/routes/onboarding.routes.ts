@@ -1,6 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod/v3';
-import { phoneOrBlankSchema } from '@ebda/shared';
+import { ONE_DELIVERY_PRICE_MAX, phoneOrBlankSchema } from '@ebda/shared';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireVerifiedEmail } from '../middleware/require-verified-email';
@@ -17,6 +17,7 @@ import {
   type TrustDb,
 } from '../services/trust-requests.service';
 import { OnboardingService } from '../services/onboarding.service';
+import { ShippingService } from '../services/shipping.service';
 import { createStoreSchema } from './onboarding.schemas';
 import { applyOnboardingInstapay } from '../services/onboarding-instapay';
 import { toSafeStoreResponse } from '../lib/store-response';
@@ -236,6 +237,57 @@ router.put(
         success: true,
         data: instapayResult ? { ...data, instapay: instapayResult.instapay } : data,
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// The delivery question of setup (DELIVERY-PRICE-BEFORE-OPEN-1). A price of 0 is refused: free delivery is its own answer.
+// `loaded` is the choice the page was opened with; left out = nothing was decided yet.
+const loadedDelivery = z
+  .union([
+    z.object({ mode: z.enum(['none', 'free', 'custom']) }).strict(),
+    // settings takes any amount, so a loaded price has no upper limit here
+    z.object({ mode: z.literal('one_price'), feeMinor: z.number().int().min(1) }).strict(),
+  ])
+  .optional();
+const deliverySchema = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('free'), loaded: loadedDelivery }).strict(),
+  z
+    .object({
+      mode: z.literal('one_price'),
+      feeMinor: z.number().int().min(1).max(ONE_DELIVERY_PRICE_MAX),
+      loaded: loadedDelivery,
+    })
+    .strict(),
+]);
+
+// PUT /onboarding/stores/:storeId/delivery - one price for all of Egypt (piasters), or free delivery. GET /onboarding/state
+// answers what is decided so far. 409 DELIVERY_PRICE_CHANGED (with `details.current`) when the store no longer holds `loaded`.
+router.put(
+  '/stores/:storeId/delivery',
+  ...merchantOnly,
+  requireStoreAccess,
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const input = deliverySchema.parse(req.body);
+      const data = await ShippingService.setOneDeliveryPrice(
+        req.params.storeId,
+        input.mode === 'free' ? 0 : input.feeMinor,
+        input.loaded
+      );
+      await auditLog({
+        action: 'shipping.one_price_set',
+        userId: req.user!.userId,
+        resourceType: 'store',
+        resourceId: req.params.storeId,
+        details: { storeId: req.params.storeId, ...data, via: 'onboarding' },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      res.json({ success: true, data });
     } catch (error) {
       next(error);
     }

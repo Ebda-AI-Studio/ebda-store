@@ -1,4 +1,3 @@
-import { whatsappUrl } from '@ebda/shared/brand';
 import type { Locale } from '../lib/site';
 import { SiteLink } from './SiteLink';
 
@@ -29,8 +28,11 @@ export function WhatsApp({
   label,
   ariaLabel,
   locale,
+  href,
   compact = false,
 }: {
+  /** The link with its ready message (lib/setup-help.ts): it names the page the visitor came from. */
+  href: string;
   label: string;
   ariaLabel: string;
   locale: Locale;
@@ -39,7 +41,7 @@ export function WhatsApp({
   return (
     <span className={`wa${compact ? ' wa-compact' : ''}`}>
       <SiteLink
-        href={whatsappUrl()}
+        href={href}
         locale={locale}
         className="wa-link"
         aria-label={ariaLabel}

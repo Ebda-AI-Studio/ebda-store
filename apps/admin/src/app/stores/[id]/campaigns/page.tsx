@@ -25,6 +25,7 @@ import { OrderStatusBadge } from '../../../../components/OrderStatusBadge';
 import { apiGet, apiPost } from '../../../../lib/api';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
 import { Button } from '@/components/ui/Button';
+import { CAMPAIGN_LAST_ERROR_KEYS } from './_components/campaignErrorKeys';
 
 type CampaignStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'failed';
 
@@ -48,17 +49,6 @@ interface AudienceInfo {
   sentLast24h: number;
   remainingToday: number;
 }
-
-// Known lastError codes the send job can leave behind (campaign-send.ts) —
-// translated when recognized (shared `campaigns.errors` namespace, also used
-// by the editor/detail page), shown raw otherwise so a new backend code is
-// still visible rather than silently swallowed.
-const LAST_ERROR_KEYS: Record<string, string> = {
-  DAILY_CAP_EXCEEDED: 'dailyCapExceeded',
-  EMPTY_AUDIENCE: 'emptyAudience',
-  SEND_JOB_FAILED: 'sendJobFailed',
-  ALL_RECIPIENTS_FAILED: 'allRecipientsFailed',
-};
 
 export default function CampaignsListPage() {
   const { gate } = useRequireFeature('email_campaigns');
@@ -147,7 +137,7 @@ export default function CampaignsListPage() {
 
   const lastErrorText = (code: string | null) => {
     if (!code) return null;
-    const key = LAST_ERROR_KEYS[code];
+    const key = CAMPAIGN_LAST_ERROR_KEYS[code];
     return key ? tErr(key) : code;
   };
 
@@ -225,7 +215,12 @@ export default function CampaignsListPage() {
                       {c.name}
                     </Button>
                     {lastErrorText(c.lastError) && (
-                      <p className="mt-0.5 text-xs text-destructive-ink">
+                      // its own direction: the cell follows the campaign's name, which can be in the other language
+                      <p
+                        className="mt-0.5 text-start text-sm text-destructive-ink"
+                        dir={isRtl ? 'rtl' : 'ltr'}
+                        data-testid="campaign-stopped"
+                      >
                         {lastErrorText(c.lastError)}
                       </p>
                     )}

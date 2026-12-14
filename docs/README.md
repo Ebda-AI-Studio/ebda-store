@@ -24,6 +24,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [CHANGELOG-2026-11-09-admin-audit-closure-p2-api-web.md](CHANGELOG-2026-11-09-admin-audit-closure-p2-api-web.md) - Admin audit closure, API and storefront rows (2026-11-09)
 - [CHANGELOG-2026-11-09-admin-audit-closure-p2-store-do.md](CHANGELOG-2026-11-09-admin-audit-closure-p2-store-do.md) - Atomic StoreDO settings patch (2026-11-09)
 - [CHANGELOG-2026-11-12-suspended-store-readonly.md](CHANGELOG-2026-11-12-suspended-store-readonly.md) - A suspended store is read-only in the admin API (TEN-1, TEN-6) (2026-11-12)
+- [CHANGELOG-2026-11-14-provider-turn-on-needs-confirm.md](CHANGELOG-2026-11-14-provider-turn-on-needs-confirm.md) - Providers can only be turned on through the confirm flow (2026-11-14)
 - [CHANGELOG-2026-11-04-admin-fix-pass-t5.md](CHANGELOG-2026-11-04-admin-fix-pass-t5.md) - Admin fix pass, T5 UI catalog + sales (2026-11-04)
 - [DB-BACKUP-RESTORE.md](DB-BACKUP-RESTORE.md) - Database backup, restore & disaster recovery
 - [DB-INDEX-MIGRATIONS.md](DB-INDEX-MIGRATIONS.md) - DB index migrations — lock procedure
@@ -37,6 +38,10 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [ROLLBACK.md](ROLLBACK.md) - Production rollback — Ebda
 - [RULINGS.md](RULINGS.md) - Rulings ledger (moved)
 - [SCALING.md](SCALING.md) - Horizontal Scaling Guide — Ebda Store API
+
+## agent - Agent instruction detail (on demand)
+
+- [agent/store-detail.md](agent/store-detail.md) - The long form of the repo-root CLAUDE.md (kept out of the always-loaded file by its 16 KB cap)
 
 ## admin - Admin app standards
 
@@ -118,6 +123,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [cf/neon-zero-routes-b.md](cf/neon-zero-routes-b.md) - NEON-ZERO routes group B (per-store admin): sweep before/after and what is left
 - [cf/orders-on-do.md](cf/orders-on-do.md) - Orders on the store Durable Object: create, confirm, cancel, expire hold (INFRA-CF-1 PR D2b-2)
 - [cf/loyalty-do-migration.md](cf/loyalty-do-migration.md) - Loyalty on Durable Object stores: one-off ledger migration (Ruling FP-2)
+- [runbooks/closed-store-purge.md](runbooks/closed-store-purge.md) - Closed-store purge (NZ-D15B): before the first live run, the R2 lock on the archive, what to do when it alerts
 - [runbooks/customer-auth-cutover.md](runbooks/customer-auth-cutover.md) - Customer auth cutover to the store Durable Object: copy, verify, flip (N-9)
 - [cf/default-category-backfill.md](cf/default-category-backfill.md) - Default category Arabic name: backfill for DO stores
 - [cf/opus-review-closure.md](cf/opus-review-closure.md) - Opus review of #356 closed item by item with the proving test and its result, the leftovers closed, and the merge point for feat/cf-r6b (INFRA-CF-1)
@@ -135,12 +141,15 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 ## design - Design and UI work
 
 - [design/DESIGNER-ONBOARDING.md](design/DESIGNER-ONBOARDING.md) - Designer onboarding: redesign branch workflow, running the marketing site, brand rules
+- [design/api-bundle-prisma-engine-out.md](design/api-bundle-prisma-engine-out.md) - Design note: the Postgres engine and driver leave the API worker.js (gzip headroom)
 - [design/api-bundle-registry-lazy-module.md](design/api-bundle-registry-lazy-module.md) - Design note: the assistant capability registry leaves the API worker.js as a lazy Worker module (raw-size headroom)
 - [design/api-bundle-barcode-masks-lazy-module.md](design/api-bundle-barcode-masks-lazy-module.md) - Design note: barcode shape masks leave the API worker.js as a lazy Worker module (gzip headroom)
+- [design/api-bundle-prisma-meta-lazy-module.md](design/api-bundle-prisma-meta-lazy-module.md) - Design note: the prisma-lite model metadata leaves the API worker.js as its own Worker module (gzip headroom)
 
 ## decisions - Decision logs
 
 - [decisions/2026-10-10-product-company-naming.md](decisions/2026-10-10-product-company-naming.md) - Product and company naming
+- [decisions/2026-12-12-merge-approval.md](decisions/2026-12-12-merge-approval.md) - Merge approval: six pull requests on 2026-12-12
 
 ## ebda - Ebda program: plans, research, brand, templates
 

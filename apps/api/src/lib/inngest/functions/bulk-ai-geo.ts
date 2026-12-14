@@ -8,6 +8,7 @@ import { prisma, runInStoreScope } from '@ebda/database';
 import { GeminiFailoverClient } from '../../ai/gemini-keys';
 import { config } from '../../../config';
 import { assertAiQuota, isAiQuotaCapError } from '../../ai-quota';
+import { TRUE_FACTS_RULE, NO_SHOP_FACTS, guardFields, sourceTextOf } from '../../ai/true-facts';
 import logger from '../../logger';
 import { callWithRetry } from '../ai-retry';
 import { inngest } from '../client';
@@ -234,7 +235,9 @@ Generate a concise llms.txt file with the following sections:
 2. A brief > blockquote description (1-2 sentences, plain text)
 3. ## Store pages section listing key pages
 4. ## Product categories section listing all categories with URLs
-5. ## Notes section with any AI-relevant context (language support, currency, region)
+5. ## Notes section with only: languages the store offers, currency EGP, and that the store is Egypt-based. No delivery, shipping, returns or payment statements.
+
+${TRUE_FACTS_RULE}
 
 Use the exact URL format shown above. Keep the output under 2000 characters. Return ONLY the raw markdown text — no code fences, no extra commentary.`;
 
@@ -243,19 +246,36 @@ Use the exact URL format shown above. Keep the output under 2000 characters. Ret
 
             const genAI = getGenAI();
             const model = genAI.getGenerativeModel({ model: MODEL });
-            const genResult = await callWithRetry(
-              () => model.generateContent(prompt),
-              `llms-txt:${storeId}`
-            ).catch((err: unknown) => rethrowAsAppError(err, 'AI llms.txt sweep failed'));
-            const usage = genResult.response.usageMetadata;
-            await recordUsage(
-              storeId,
-              'geo',
-              usage?.promptTokenCount ?? 0,
-              usage?.candidatesTokenCount ?? 0,
-              false
+            // TRUE-FACTS-1: a claim outside the store's own words is retried once; a file that still has one is not stored.
+            const { fields: llms } = await guardFields(
+              async retryNote => {
+                const genResult = await callWithRetry(
+                  () => model.generateContent(retryNote ? `${prompt}\n\n${retryNote}` : prompt),
+                  `llms-txt:${storeId}`
+                ).catch((err: unknown) => rethrowAsAppError(err, 'AI llms.txt sweep failed'));
+                const usage = genResult.response.usageMetadata;
+                await recordUsage(
+                  storeId,
+                  'geo',
+                  usage?.promptTokenCount ?? 0,
+                  usage?.candidatesTokenCount ?? 0,
+                  false
+                );
+                return { text: genResult.response.text().trim() };
+              },
+              {
+                facts: NO_SHOP_FACTS,
+                sourceText: sourceTextOf(
+                  store.name,
+                  store.nameAr,
+                  store.description,
+                  catList,
+                  prodList
+                ),
+              },
+              { beforeRetry: () => assertAiQuota({ storeId, bulk: true }) }
             );
-            const text = genResult.response.text().trim();
+            const text = llms.text;
 
             if (text.length > 50 && !isPlaceholderText(text)) {
               await writeBulkStoreFields(
@@ -526,25 +546,43 @@ Description: ${p.description || 'Not provided.'}
 
 Write a citation-optimised product description:
 1. First sentence: definitional ("${p.name} is a...") — 1 clear factual sentence
-2. Key specs/attributes block: 2-4 bullet points of the most citable facts
+2. Up to 4 bullet points, each a fact written in the product data above; no material, quality grade, audience, origin, delivery or returns that is not written there. If there are no such facts, write the first sentence only.
+
+${TRUE_FACTS_RULE}
 
 Return ONLY a JSON object with keys "en" and "ar". Both fields are plain text (no markdown). Under 300 chars each. ${EGYPTIAN_ARABIC_REGISTER}
 Example: {"en": "Product X is a...\n• Spec 1\n• Spec 2", "ar": "المنتج X هو...\n• المعيار 1"}`;
 
-              const genResult = await callWithRetry(
-                () => model.generateContent(prompt),
-                `citation-copy:product:${p.id}`
-              ).catch((err: unknown) => rethrowAsAppError(err, 'AI citation-copy sweep failed'));
-              const usage = genResult.response.usageMetadata;
-              await recordUsage(
-                storeId,
-                'geo',
-                usage?.promptTokenCount ?? 0,
-                usage?.candidatesTokenCount ?? 0,
-                false
+              // TRUE-FACTS-1: one retry on a claim outside the product's own words, then the text is not stored.
+              const { fields: parsed } = await guardFields(
+                async retryNote => {
+                  const genResult = await callWithRetry(
+                    () => model.generateContent(retryNote ? `${prompt}\n\n${retryNote}` : prompt),
+                    `citation-copy:product:${p.id}`
+                  ).catch((err: unknown) =>
+                    rethrowAsAppError(err, 'AI citation-copy sweep failed')
+                  );
+                  const usage = genResult.response.usageMetadata;
+                  await recordUsage(
+                    storeId,
+                    'geo',
+                    usage?.promptTokenCount ?? 0,
+                    usage?.candidatesTokenCount ?? 0,
+                    false
+                  );
+                  const raw = sanitizeJsonControlChars(stripFences(genResult.response.text()));
+                  const out = JSON.parse(raw) as { en?: unknown; ar?: unknown };
+                  return {
+                    en: typeof out.en === 'string' ? out.en : '',
+                    ar: typeof out.ar === 'string' ? out.ar : '',
+                  };
+                },
+                {
+                  facts: NO_SHOP_FACTS,
+                  sourceText: sourceTextOf(storeName, p.name, p.nameAr, p.description),
+                },
+                { beforeRetry: () => assertAiQuota({ storeId, bulk: true }) }
               );
-              const raw = sanitizeJsonControlChars(stripFences(genResult.response.text()));
-              const parsed = JSON.parse(raw) as { en: string; ar: string };
 
               if (
                 typeof parsed.en === 'string' &&
@@ -557,7 +595,10 @@ Example: {"en": "Product X is a...\n• Spec 1\n• Spec 2", "ar": "المنتج
                   p,
                   {
                     citationCopy: parsed.en.trim().slice(0, 500),
-                    citationCopyAr: parsed.ar?.trim().slice(0, 500),
+                    // an emptied Arabic text never overwrites the stored one
+                    ...(parsed.ar?.trim()
+                      ? { citationCopyAr: parsed.ar.trim().slice(0, 500) }
+                      : {}),
                   },
                   { overwrite: force }
                 );
@@ -777,11 +818,11 @@ Generate a JSON object with the following structure:
   "keyCategories": ["category1", "category2", ...],
   "languages": ["Arabic", "English"],
   "contactMethods": ["email", "whatsapp"],
-  "region": "GCC",
+  "region": "Egypt",
   "currency": "EGP"
 }
 
-Populate using only the information provided above. For keyCategories, use the category names. For contactMethods, only include what was explicitly stated. Keep it concise. Return ONLY the raw JSON object — no markdown, no code fences.`;
+Populate using only the information provided above. "region" is where the store operates: Egypt only; never GCC, Gulf or Arab countries. For keyCategories, use the category names. For contactMethods, only include what was explicitly stated. Keep it concise. Return ONLY the raw JSON object — no markdown, no code fences.`;
 
           try {
             await assertAiQuota({ storeId, bulk: true });

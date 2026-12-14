@@ -8,7 +8,10 @@ import { z } from 'zod/v3';
  */
 
 const idSchema = z
-  .union([z.number().int().nonnegative(), z.string().regex(/^\d+$/)])
+  .union([
+    z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    z.string().regex(/^\d{1,20}$/),
+  ])
   .transform(String);
 /** Money as Shopify prints it: a decimal string ("130.00"). Parsed to piasters by the mapper, never here. */
 const moneyString = z.string().max(32);

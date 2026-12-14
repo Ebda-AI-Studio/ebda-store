@@ -658,8 +658,8 @@ export default function BundlesPage() {
                 <span className="mb-1 block text-sm font-medium">{t('image')}</span>
                 <ImageUpload
                   value={form.image || undefined}
-                  onUpload={url => setForm({ ...form, image: url })}
-                  onRemove={() => setForm({ ...form, image: '' })}
+                  onUpload={url => setForm(f => ({ ...f, image: url }))}
+                  onRemove={() => setForm(f => ({ ...f, image: '' }))}
                   folder="misc"
                   storeId={storeId}
                   label={t('uploadImage')}

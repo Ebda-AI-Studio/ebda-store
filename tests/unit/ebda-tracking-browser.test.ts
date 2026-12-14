@@ -211,10 +211,14 @@ describe('banner', () => {
       ...(bar.querySelector('div') as HTMLElement).querySelectorAll('button'),
     ];
     expect(reject!.style.cssText).toBe(accept!.style.cssText);
-    const custom = [...bar.querySelectorAll('p button')].find(
+    const custom = [...bar.querySelectorAll('button')].find(
       b => b.textContent === 'تخصيص'
     ) as HTMLButtonElement;
     expect(custom).toBeTruthy();
+    // link style, and a full 44px target beside the buttons (inside the sentence it was 31px)
+    expect(custom.style.textDecoration).toContain('underline');
+    expect(custom.style.minHeight).toBe('44px');
+    expect(custom.closest('p')).toBeNull();
     custom.click();
     const boxes = [...bar.querySelectorAll('input[type=checkbox]')] as HTMLInputElement[];
     expect(boxes).toHaveLength(2);

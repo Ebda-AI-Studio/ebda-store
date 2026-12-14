@@ -31,6 +31,7 @@ import {
 } from './admin-layout/buildPaletteItems';
 import { SidebarHeader } from './admin-layout/SidebarHeader';
 import { CommandPalette } from './CommandPalette';
+import AdminLanguageSwitcher from './AdminLanguageSwitcher';
 import { SidebarNav } from './admin-layout/SidebarNav';
 import { useAttention } from '../hooks/useAttention';
 import { SidebarFooter } from './admin-layout/SidebarFooter';
@@ -42,6 +43,7 @@ import { SettingsRail } from './admin-layout/SettingsRail';
 import { DocumentTitle } from './DocumentTitle';
 import { FocusTopBar } from './admin-layout/FocusTopBar';
 import { MobileBottomNav } from './mobile/MobileBottomNav';
+import { storeIdFromPath } from '@/lib/store-path';
 import { ConfirmHost } from '../hooks/useConfirm';
 import { useFocusMode } from '../contexts/FocusModeContext';
 
@@ -104,9 +106,7 @@ export function AdminLayout({
   // The match deliberately excludes `/stores` (the list), `/stores/new`
   // (creation flow), and the literal `/stores/[id]` dynamic-route token
   // that Next.js normalises in some edge cases.
-  const storeScopeMatch = pathname.match(/^\/stores\/([^/]+)/);
-  const isStoreScopedPath =
-    !!storeScopeMatch && storeScopeMatch[1] !== 'new' && storeScopeMatch[1] !== '[id]';
+  const isStoreScopedPath = storeIdFromPath(pathname) !== null;
 
   // Derive the mode from the authenticated user's role unless the page
   // explicitly opts out. A store_admin can never see super_admin chrome
@@ -231,8 +231,10 @@ export function AdminLayout({
   // Extract store ID from prop, URL path, or global store selector
   const currentStoreId = useMemo(() => {
     if (storeId) return storeId;
-    const match = pathname.match(/\/stores\/([^/]+)/);
-    if (match?.[1]) return match[1];
+    const pathStoreId = storeIdFromPath(pathname);
+    if (pathStoreId) return pathStoreId;
+    // Creating a store: no store exists yet, so nothing to link into (3351).
+    if (/^\/stores\/new(\/|$)/.test(pathname)) return null;
     // Fall back to global store selector (if a specific store is selected)
     if (globalStoreId && globalStoreId !== 'all') return globalStoreId;
     return null;
@@ -323,6 +325,8 @@ export function AdminLayout({
       ? buildSuperAdminNav(navLabels)
       : buildStoreAdminNav(navStoreId, navLabels);
   const navItems = allNavItems.filter(item => {
+    // A store-admin menu with no store to point at (the creation flow) would only hold `/stores//...` links.
+    if (mode === 'store_admin' && !navStoreId) return false;
     if (item.featureKey && !isFeatureEnabled(item.featureKey)) return false;
     if (item.superAdminOnly && user?.role !== 'super_admin') return false;
     // Staff users cannot access store settings (billing, branding, payment config, etc.)
@@ -439,6 +443,9 @@ export function AdminLayout({
           </kbd>
         </bdi>
       </Button>
+      {/* On a phone the top bar has no room for the language switch: it sits here, under the search, named in its own
+          language. From 640 px it is back in the bar. */}
+      <AdminLanguageSwitcher className="mx-3 mt-2 min-h-11 w-[calc(100%-1.5rem)] shrink-0 justify-start gap-2 sm:hidden" />
       <SidebarNav
         navItems={navItems}
         pathname={pathname}
@@ -583,10 +590,8 @@ export function AdminLayout({
             hubs (Dashboard, Analytics, Settings). */}
         {hubTabs.length > 0 && <HubTabs items={hubTabs} />}
 
-        {/* Page Content. `pb-20` on mobile reserves room for the
-            fixed bottom-nav so primary actions / save buttons aren't
-            hidden behind it; the sidebar shell already absorbs that
-            on desktop so the padding is mobile-scoped. */}
+        {/* Page Content. `pb-20` on mobile clears the fixed bottom-nav; the Assistant lives in the top bar, so nothing
+            floats over the page's end. */}
         {showSettingsRail ? (
           <div className="flex gap-6 p-4 pb-20 lg:p-6 lg:pb-6">
             <SettingsRail storeId={navStoreId} />

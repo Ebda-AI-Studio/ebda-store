@@ -3,6 +3,7 @@ import { env, runInDurableObject } from 'cloudflare:test';
 import { createDoClient, decodeRpc, encodeRpc } from '@ebda-src/repo';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 
+// @runtime: workers
 // D09-033 + D09-035 (AUDIT-MATRIX s3 item 21): the two-store negative control on real workerd (StoreDO SQLite + D1).
 // Two stores, each with its own rows; every route family is probed AS store A against store B's ids and must answer
 // refused / empty / not-found, and store B's rows must be byte-identical afterwards. The scope has two layers and each

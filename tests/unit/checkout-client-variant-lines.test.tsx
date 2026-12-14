@@ -145,9 +145,7 @@ describe('an empty submit announces once (P2-N8)', () => {
     lang.v = 'ar';
     const { container } = render(<CheckoutClient />);
     await screen.findAllByText('وردي · S · 52');
-    const submit = screen
-      .getAllByRole('button')
-      .find(b => /المتابعة للدفع/.test(b.textContent ?? ''))!;
+    const submit = screen.getAllByRole('button').find(b => /كمّل للدفع/.test(b.textContent ?? ''))!;
     fireEvent.click(submit);
     await new Promise(r => setTimeout(r, 50));
     const invalid = container.querySelectorAll('[aria-invalid="true"]');

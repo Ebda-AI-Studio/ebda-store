@@ -6,6 +6,7 @@ import { ConnectionStatus } from '../../../../../components/ConnectionStatus';
 import { useT } from '@/i18n/useT';
 import type { ChannelConfig, TestStatus } from './types';
 import { usePushStatus } from './usePushStatus';
+import { WebPushToggleCard } from './WebPushToggleCard';
 
 interface PushChannelCardProps {
   storeId: string;
@@ -87,6 +88,11 @@ export function PushChannelCard({
         {pushStatus.available === false && (
           <p className="mt-1 text-sm text-muted-foreground">{t('unavailableHint')}</p>
         )}
+      </div>
+
+      {/* The shopper opt-in switch lives in this same block: one push block on the page, not two. */}
+      <div className="mb-4 border-b border-border pb-4">
+        <WebPushToggleCard storeId={storeId} bare />
       </div>
 
       <div className="flex items-center gap-3">

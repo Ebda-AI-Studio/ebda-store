@@ -455,7 +455,7 @@ export function PaymentEventsTimeline({ paymentId, userRole }: PaymentEventsTime
         data-ui="row"
         type="button"
         onClick={handleToggle}
-        className="flex w-full items-center gap-2 text-sm font-medium text-primary hover:opacity-80 transition-opacity cursor-pointer"
+        className="flex min-h-11 w-full items-center gap-2 text-sm font-medium text-primary hover:opacity-80 transition-opacity cursor-pointer"
         aria-expanded={expanded}
       >
         <svg

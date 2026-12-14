@@ -13,7 +13,10 @@ vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(s
 vi.mock('../../apps/web/src/contexts/StoreContext', () => ({
   useStore: () => ({ store: { id: 'store-1' } }),
 }));
-vi.mock('../../apps/web/src/lib/api', () => ({ API_URL: 'https://api.test/api/v1' }));
+vi.mock('../../apps/web/src/lib/api', () => ({
+  API_URL: 'https://api.test/api/v1',
+  api: { getSessionId: () => 'visitor-1' },
+}));
 
 import { ConsentProvider, useConsent } from '../../apps/web/src/contexts/ConsentContext';
 import { AffiliateTracker } from '../../apps/web/src/components/AffiliateTracker';
@@ -76,6 +79,9 @@ describe('Accept after an in-app navigation (the reload path)', () => {
     accept(); // the reload timer has NOT run yet
     expect(aff()).toBe('affiliate_ref=ABC123');
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][1]).toMatchObject({ keepalive: true });
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({
+      keepalive: true,
+      headers: { 'X-Session-ID': 'visitor-1' },
+    });
   });
 });

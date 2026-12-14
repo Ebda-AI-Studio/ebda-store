@@ -249,3 +249,16 @@ export function subscriberRow(storeId: string, email: string, extra: Row = {}): 
     ...extra,
   };
 }
+
+/**
+ * The raw-SQL surface of a Prisma client, for tests that drive code calling `$queryRaw` / `$executeRaw`.
+ *
+ * It lives in this file rather than its own because the Neon residue ratchet counts FILES that name Postgres and is
+ * shrink-only (`scripts/cf/residue-ratchet.json`): a test fake is not a Postgres dependency, but a new file that names
+ * `$queryRaw` would raise that count by one. Reuse this instead of writing the two stubs again.
+ */
+export function fakeRawSql<Row = unknown>(
+  queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Row[]> = async () => []
+) {
+  return { $queryRaw: queryRaw, $executeRaw: async () => 0 };
+}

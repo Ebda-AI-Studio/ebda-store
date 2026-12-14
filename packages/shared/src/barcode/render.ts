@@ -18,6 +18,11 @@ export interface RenderBarcodeOptions {
    * a module under `MIN_MODULE_CSS_PX` renders plain instead (Ruling BARCODE-4).
    */
   displayPx?: number;
+  /**
+   * Encode `value` itself, not the packed scan code: a phone camera that scans a slip must read the PRINTED order number
+   * (ruling SLIP-SCAN-1). The packed code stays the default on the receipt and invoice, where width is tight.
+   */
+  exact?: boolean;
 }
 
 const INK = /^(currentColor|#[0-9a-fA-F]{3,8})$/;
@@ -60,10 +65,10 @@ export function renderBarcodeSvg(opts: RenderBarcodeOptions): string {
   const ink = opts.ink && INK.test(opts.ink) ? opts.ink : 'currentColor';
   const shape =
     opts.displayPx !== undefined
-      ? resolveBarcodeShape(opts.shape ?? 'plain', value, opts.displayPx)
+      ? resolveBarcodeShape(opts.shape ?? 'plain', value, opts.displayPx, opts.exact === true)
       : (opts.shape ?? 'plain');
   // The compact reversible scan code is what the bars carry; the number is the label.
-  const mods = code128Modules(scanCodeFor(value));
+  const mods = code128Modules(opts.exact === true ? value : scanCodeFor(value));
   const data = shape === 'plain' ? undefined : barcodeShapeData(shape);
   const text = (cx: number, y: number) =>
     label

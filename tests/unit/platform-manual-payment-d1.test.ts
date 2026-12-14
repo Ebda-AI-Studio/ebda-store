@@ -30,6 +30,11 @@ const h = vi.hoisted(() => ({
     async (): Promise<{ amountMinor?: number; planCode?: string } | null> => null
   ),
   approve: vi.fn(async () => ['rcpt-1']),
+  bust: vi.fn(async (_id: string): Promise<void> => undefined),
+}));
+vi.mock('../../apps/api/src/services/store.service', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  bustStoreCachesById: h.bust,
 }));
 vi.mock('../../apps/api/src/lib/repo-factory', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -289,6 +294,30 @@ describe('manual payment on D1 fails closed', () => {
     expect(h.storeUpdate).toHaveBeenCalledTimes(2); // the failed try + the heal
     expect(h.claimUpdateMany).toHaveBeenCalledTimes(1);
     expect(db.prepare('SELECT COUNT(*) n FROM billing_events').get()).toEqual({ n: 1 }); // no second ledger row
+  });
+
+  it('RESOLVE-SWR-2: the paid plan clears the storefront lookup after the write, also when a replay wrote it', async () => {
+    world();
+    await recordManualPayment(input(A));
+    expect(h.bust.mock.calls).toEqual([[A]]);
+    expect(h.storeUpdate.mock.invocationCallOrder[0]).toBeLessThan(
+      h.bust.mock.invocationCallOrder[0]
+    );
+
+    world();
+    h.bust.mockClear();
+    h.storeUpdate.mockRejectedValueOnce(new Error('postgres down'));
+    await expect(recordManualPayment(input(A))).rejects.toThrow('postgres down');
+    expect(h.bust).not.toHaveBeenCalled();
+    expect(await recordManualPayment(input(A))).toMatchObject({ duplicate: true });
+    expect(h.bust.mock.calls).toEqual([[A]]);
+  });
+
+  it('RESOLVE-SWR-2: a clear that fails is tried again and never fails the recorded payment', async () => {
+    world();
+    h.bust.mockRejectedValueOnce(new Error('kv down')).mockRejectedValueOnce(new Error('kv down'));
+    expect(await recordManualPayment(input(A))).toMatchObject({ duplicate: false });
+    expect(h.bust).toHaveBeenCalledTimes(2);
   });
 
   it('a replay never drags stores.plan back once the subscription has moved to another plan', async () => {

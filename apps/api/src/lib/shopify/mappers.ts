@@ -1,6 +1,7 @@
 import { slugify } from '@ebda/shared';
 import { parsePriceCell } from '../../services/price-cell';
 import { htmlToText } from './html-text';
+import { importerUrlProblem } from './url-rules';
 import type { ShopifyCollection, ShopifyPage, ShopifyProduct } from './schemas';
 
 /**
@@ -16,7 +17,7 @@ import type { ShopifyCollection, ShopifyPage, ShopifyProduct } from './schemas';
 export const MAX_VARIANTS = 100;
 // pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export const MAX_IMAGES_PER_PRODUCT = 30;
-const MAX_TAGS = 30;
+export const MAX_TAGS = 30;
 const MAX_TAG_LENGTH = 50;
 const SLUG_MAX = 80;
 
@@ -98,8 +99,8 @@ export function safeImageUrl(raw: string | null | undefined): string | null {
   if (!t) return null;
   try {
     const u = new URL(t.startsWith('//') ? `https:${t}` : t);
-    if (u.protocol !== 'https:') return null;
-    if (u.username || u.password) return null;
+    // https, no credentials, default port, never one of our own hosts (the importer's rules, also applied to every redirect hop)
+    if (importerUrlProblem(u)) return null;
     return u.toString();
   } catch {
     return null;

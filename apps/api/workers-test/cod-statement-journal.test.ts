@@ -35,7 +35,6 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
-  'customer_auth_cutover.__all',
 ];
 let ip = 0;
 const freshIp = () => `10.83.${(ip >> 8) & 255}.${ip++ & 255}`;

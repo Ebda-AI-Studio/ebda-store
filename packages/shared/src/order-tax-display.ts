@@ -31,6 +31,33 @@ export function orderTaxPlacement(order: {
   return { taxRow: order.tax, includedTaxCaption: null };
 }
 
+export type OrderSumLine = 'subtotal' | 'discount' | 'shipping' | 'codFee' | 'tax';
+
+/**
+ * The lines a placed order's receipt prints above its total, signed, in print order: they add up to `order.total`. The receipt
+ * renders exactly these, and the Worker test adds them up for real orders. Delivery is printed when free too (0).
+ */
+export function orderSumLines(order: {
+  subtotal?: number | null;
+  discount?: number | null;
+  shipping?: number | null;
+  codFee?: number | null;
+  tax?: number | null;
+  taxIncludedInPrice?: boolean | null;
+}): Array<{ line: OrderSumLine; amount: number }> {
+  const { taxRow } = orderTaxPlacement({
+    tax: order.tax ?? 0,
+    taxIncludedInPrice: order.taxIncludedInPrice,
+  });
+  const lines: Array<{ line: OrderSumLine; amount: number }> = [];
+  if (typeof order.subtotal === 'number') lines.push({ line: 'subtotal', amount: order.subtotal });
+  if ((order.discount ?? 0) > 0) lines.push({ line: 'discount', amount: -(order.discount ?? 0) });
+  if (typeof order.shipping === 'number') lines.push({ line: 'shipping', amount: order.shipping });
+  if ((order.codFee ?? 0) > 0) lines.push({ line: 'codFee', amount: order.codFee ?? 0 });
+  if ((taxRow ?? 0) > 0) lines.push({ line: 'tax', amount: taxRow ?? 0 });
+  return lines;
+}
+
 /**
  * Whether a PLACED order's documents are a TAX invoice (ruling TAX-2): only
  * when the order froze a seller tax registration number at sale time, which

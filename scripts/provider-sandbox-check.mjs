@@ -30,7 +30,7 @@
  *
  * Output: a sanitized record (no secret, no PII: ids and amounts only) is written to
  * tests/contracts/<provider>/sandbox-run-<timestamp>.json. Only a run where EVERY step passed is
- * evidence to flip `verified: true` and set `verification.sandboxVerifiedAt` in the catalog.
+ * evidence to flip `verified: true` and set `verification.evidence` (runAt + that file as runRef).
  *
  * Needs the built API and shared packages: `npm run build -w packages/shared -w apps/api`.
  *

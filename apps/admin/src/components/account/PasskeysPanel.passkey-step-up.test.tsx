@@ -10,6 +10,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 const h = vi.hoisted(() => ({
   calls: [] as Array<{ path: string; json: Record<string, unknown> }>,
   optionsRefuses: false,
+  /** The service's answers to the next passkey removals, in order ('ok' once used up). */
+  removeAnswers: [] as string[],
   outcome: 'confirmed' as 'confirmed' | 'cancelled',
   requestStepUp: vi.fn(),
 }));
@@ -55,6 +57,10 @@ vi.mock('../../lib/accounts', () => {
         return { challenge: 'c' };
       }
       if (path === '/passkey/register/verify') return { requiresSignIn: false };
+      if (path === '/passkeys/p1/delete') {
+        const answer = h.removeAnswers.shift() ?? 'ok';
+        if (answer !== 'ok') throw new AccountsError(403, answer, 'x');
+      }
       return { ok: true };
     },
   };
@@ -72,6 +78,7 @@ import { PasskeysPanel } from './PasskeysPanel';
 beforeEach(() => {
   h.calls = [];
   h.optionsRefuses = false;
+  h.removeAnswers = [];
   h.requestStepUp.mockReset();
   h.requestStepUp.mockImplementation(async () => h.outcome);
   h.outcome = 'confirmed';
@@ -113,5 +120,64 @@ describe('PasskeysPanel step-up with a passkey', () => {
     await clickAdd();
     await waitFor(() => expect(document.getElementById('passkey-stepup-password')).toBeTruthy());
     expect(h.requestStepUp).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PasskeysPanel: passkey confirmed, account also has an authenticator app', () => {
+  const removals = () => h.calls.filter(c => c.path === '/passkeys/p1/delete').map(c => c.json);
+  const codeField = () => document.getElementById('passkey-stepup-code') as HTMLInputElement | null;
+  const passwordField = () => document.getElementById('passkey-stepup-password');
+
+  async function removeUntilForm() {
+    render(
+      <ToastProvider>
+        <PasskeysPanel mfaEnabled />
+      </ToastProvider>
+    );
+    await waitFor(() => expect(screen.getByText('Laptop')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'removeConfirmCta' }));
+    await waitFor(() => expect(codeField()).toBeTruthy());
+  }
+  async function submitCode(value: string) {
+    const confirm = () =>
+      screen.getByRole('button', { name: 'stepUpConfirm' }) as HTMLButtonElement;
+    fireEvent.change(codeField()!, { target: { value } });
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    fireEvent.click(confirm());
+  }
+
+  it('asks for the code alone and sends no password', async () => {
+    h.removeAnswers = ['MFA_REQUIRED'];
+    await removeUntilForm();
+    expect(passwordField()).toBeNull();
+    await submitCode('123456');
+    await waitFor(() => expect(removals()).toEqual([{}, { code: '123456' }]));
+    await waitFor(() => expect(codeField()).toBeNull());
+  });
+
+  it('a wrong code keeps the code-only form and says so', async () => {
+    h.removeAnswers = ['MFA_REQUIRED', 'MFA_REQUIRED'];
+    await removeUntilForm();
+    expect(screen.queryByText('stepUpCodeFailed')).toBeNull();
+    await submitCode('000000');
+    await waitFor(() => expect(screen.getByText('stepUpCodeFailed')).toBeTruthy());
+    expect(passwordField()).toBeNull();
+    expect(h.requestStepUp).toHaveBeenCalledTimes(1);
+  });
+
+  it('a confirmation that is too old by then asks for the passkey again', async () => {
+    h.removeAnswers = ['MFA_REQUIRED', 'STEP_UP_REQUIRED', 'MFA_REQUIRED'];
+    await removeUntilForm();
+    await submitCode('123456');
+    await waitFor(() => expect(h.requestStepUp).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(codeField()).toBeTruthy());
+    expect(passwordField()).toBeNull();
+  });
+
+  it('a service that still wants the password gets the full form, as before', async () => {
+    h.removeAnswers = ['STEP_UP_REQUIRED'];
+    await removeUntilForm();
+    expect(passwordField()).toBeTruthy();
   });
 });

@@ -23,6 +23,8 @@ import {
 import { proposeBuilderPatch } from '../services/builder-ai-patch.service';
 import { BUILDER_PAGE_KEYS } from '../services/page-builder.service';
 import { AppError } from '../middleware/error-handler';
+import logger from '../lib/logger';
+import { safeProviderCause } from '../lib/ai/gemini-errors';
 import { inngest } from '../lib/inngest/client';
 import { generateProductFaqs } from '../lib/ai/product-faq-generator';
 import { generateProductMetaAeo } from '../lib/ai/product-meta-aeo-generator';
@@ -42,7 +44,7 @@ import {
 } from '../services/catalogue-replace-backup.service';
 import { requestStoreReindex, touchesEmbedDoc } from '../lib/search/reindex';
 import { sendOnboardingHelpToCi } from '../lib/ci/emit';
-import { resolveAiCaps } from '../lib/usage-caps';
+import { storeAiDailyLimit } from '../services/billing/addons.service';
 import aiBulkEstimateRoutes from './ai-bulk-estimate.routes';
 
 const router = Router({ mergeParams: true });
@@ -100,7 +102,16 @@ router.put('/settings', writeLimiter, async (req: Request, res: Response, next: 
   }
 });
 
-router.use(requireAiEnabled);
+/**
+ * The merchant's OWN usage history is a read of data they already own: it stays readable while the switch is off (or the store
+ * is suspended), so the admin shows "AI is off" next to the past usage instead of a 403 in the console. Nothing here spends AI.
+ * An exact allowlist (method + path), never a prefix, so a future `/usage/...` route that does spend stays behind the switch.
+ */
+const USAGE_READS = new Set(['/usage/summary', '/usage/log']);
+router.use((req: Request, res: Response, next: NextFunction) => {
+  if (req.method === 'GET' && USAGE_READS.has(req.path)) return next();
+  return requireAiEnabled(req, res, next);
+});
 
 const translateSchema = z.object({
   text: z.string().min(1).max(10_000),
@@ -466,7 +477,12 @@ router.post(
         // through unchanged. Only a genuine JSON-parse/shape failure (thrown
         // as a plain Error) becomes AI_PARSE_ERROR.
         if (err instanceof AppError) throw err;
-        throw new AppError(502, 'AI_PARSE_ERROR', 'AI returned unexpected format');
+        // EBDA-API-28: keep the reason (the error's class name only, never the model's text) for the logs and Sentry
+        const cause = safeProviderCause(err);
+        logger.warn({ errName: cause.name }, '[ai] product-meta-aeo: result could not be used');
+        throw new AppError(502, 'AI_PARSE_ERROR', 'AI returned unexpected format', undefined, {
+          cause,
+        });
       }
 
       // AI usage is recorded inside generateProductMetaAeo() itself (feature
@@ -1099,9 +1115,9 @@ router.get('/usage/summary', async (req: Request, res: Response, next: NextFunct
     startOfMonth.setUTCDate(1);
     startOfMonth.setUTCHours(0, 0, 0, 0);
 
-    const { dailyCap, monthlyCap } = resolveAiCaps();
-
-    const [todayCount, monthCount, todayCost, monthCost, last30] = await Promise.all([
+    const [dailyCap, todayCount, monthCount, todayCost, monthCost, last30] = await Promise.all([
+      // The store's OWN daily limit (what assertAiQuota enforces), not the platform-wide cap.
+      storeAiDailyLimit(storeId),
       prisma.aiUsage.count({
         where: { storeId, createdAt: { gte: startOfDay }, cachedHit: false },
       }),
@@ -1123,7 +1139,9 @@ router.get('/usage/summary', async (req: Request, res: Response, next: NextFunct
         today: todayCount,
         thisMonth: monthCount,
         dailyCap,
-        monthlyCap,
+        // A store has NO monthly limit of its own (only the platform pool is capped per month), so 0 = none and the
+        // admin hides the bar instead of showing the pool as if it were this store's.
+        monthlyCap: 0,
         // Micros of the store's billing currency; null when nothing in the
         // window has a configured rate. unpriced*Count is how many rows
         // that total excludes, so the admin surface can label it a partial

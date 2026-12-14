@@ -1,12 +1,38 @@
-/* ---------- /compare/<vendor> (Rulings MKT-1130, MKT-DESIGN-V2): verdict first, hairline table, Ebda column ruled in gold ---------- */
+/* ---------- /compare and /compare/<vendor> (Rulings MKT-1130, MKT-DESIGN-V2): verdict first, hairline table, Ebda column ruled in gold ---------- */
 .cmp-head {
   margin-bottom: clamp(20px, 3vw, 32px);
 }
 .cmp-head .lead {
   margin-bottom: 0;
 }
+.cmp-links {
+  list-style: none;
+  margin: 0 0 32px;
+  padding: 0;
+  display: grid;
+}
+.cmp-links a,
+.cmp-updated a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.cmp-links a {
+  font-weight: 600;
+}
 .cmp-box {
+  display: grid;
+  gap: 28px;
   margin-top: 0;
+}
+@media (min-width: 760px) {
+  .cmp-box {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.cmp-box h2 {
+  font-size: 1.3rem;
+  margin-bottom: 12px;
 }
 .cmp-box > div {
   padding: 20px;
@@ -18,10 +44,105 @@
 .cmp-updated {
   margin: 16px 0 0;
 }
+.cmp-wrap {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+}
+.cmp-note {
+  margin-top: 20px;
+}
+.cmp {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.98rem;
+}
+.cmp caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.cmp th,
+.cmp td {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+}
+.cmp thead th {
+  background: var(--raise);
+}
+.cmp thead th:nth-child(2) {
+  box-shadow: inset 0 2px 0 var(--gold);
+}
+.cmp tbody th {
+  font-weight: 500;
+  font-size: 0.875rem;
+  color: var(--muted);
+  width: 22%;
+}
+.cmp td:nth-child(2) {
+  font-weight: 500;
+  color: var(--fg);
+}
+.cmp tr:last-child th,
+.cmp tr:last-child td {
+  border-bottom: 0;
+}
+.cmp-verdict {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.cmp tr[data-verdict='ebda'] td:nth-child(2) {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+@media (max-width: 639px) {
+  .cmp thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .cmp tr {
+    display: block;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .cmp th,
+  .cmp td {
+    display: block;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+  .cmp tbody th {
+    width: auto;
+    margin-bottom: 8px;
+    font-size: 0.875rem;
+  }
+  .cmp td {
+    margin-top: 6px;
+  }
+  .cmp td::before {
+    content: attr(data-label) ': ';
+    font-weight: 600;
+    color: var(--fg);
+  }
+}
 .cmp-sticky {
   display: none;
 }
 @media (max-width: 759px) {
+  .cmp tr td:nth-child(2) {
+    font-weight: 600;
+  }
   .cmp-sticky {
     display: block;
     position: sticky;

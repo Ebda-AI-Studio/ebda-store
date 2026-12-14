@@ -64,6 +64,7 @@ import { apiGet, apiPost, apiPut } from '../../../../../lib/api';
 import { getBuilderPreviewOrigin } from '../../../../../lib/store-url';
 import { useBuilderDocument } from '../_lib/useBuilderDocument';
 import { setCanvasHover } from '../_lib/canvas-hover-store';
+import { publishedMessageKey } from '../_lib/published-message';
 import { describeMove, describeStructure } from '../_lib/announce-move';
 import { rovingKeyDown } from '../_lib/roving';
 import { useDrawerA11y } from '../_lib/use-drawer-a11y';
@@ -83,6 +84,7 @@ import { PageSwitcher, type PreviewProduct } from './PageSwitcher';
 import { PageSettingsPanel } from './PageSettingsPanel';
 import { TemplateGallery } from './TemplateGallery';
 import { LookSwitchPane, type LookDesignChoice, type LookPreviewResult } from './LookSwitchPane';
+import { ShortcutSheet } from './ShortcutSheet';
 
 interface StoreInfo {
   id: string;
@@ -93,6 +95,8 @@ interface StoreInfo {
   theme?: StoreTheme;
   look?: string | null;
   template?: string | null;
+  /** 'active' = the shop is open; anything else is closed (or suspended). */
+  status?: string | null;
 }
 
 type StartTab = 'sections' | 'theme' | 'ai' | 'history';
@@ -514,7 +518,7 @@ export function BuilderEditor({
   const publish = async () => {
     const r = await b.publish();
     if (r === 'ok') {
-      toastSuccess(t('published'));
+      toastSuccess(t(publishedMessageKey(store?.status)));
       void refreshStore();
       void refreshTypography();
       // The header/footer and typography patches are live now; re-open the page so the next edit
@@ -897,6 +901,11 @@ export function BuilderEditor({
       chromeEdit={{
         chrome: b.doc.chrome,
         liveVersion: b.publishedRev,
+        // A footer contact switch is a theme flag in the draft, saved at once so the canvas redraws.
+        onTheme: patch => {
+          b.replaceDocument({ ...b.doc!, theme: { ...b.doc!.theme, ...patch } as DraftTheme });
+          void b.saveDraftNow();
+        },
         // Header / footer links ride the draft document (autosave) and go
         // live only on Publish. Each edit carries one key; merge it into the
         // LATEST document so quick edits to different lists never drop each other.
@@ -935,7 +944,11 @@ export function BuilderEditor({
   );
 
   return (
-    <div className="flex h-screen flex-col bg-background text-foreground" data-testid="builder">
+    <div
+      className="editor-shell flex h-screen flex-col bg-background text-foreground"
+      data-testid="builder"
+    >
+      <ShortcutSheet />
       <div
         role="status"
         aria-live="polite"
@@ -945,7 +958,10 @@ export function BuilderEditor({
       >
         {announcement}
       </div>
-      <div className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:start-2 focus-within:top-2 focus-within:z-50 focus-within:flex focus-within:gap-2 focus-within:rounded-lg focus-within:bg-background focus-within:p-2 focus-within:shadow-md">
+      <div
+        className="sr-only focus-within:not-sr-only focus-within:flex focus-within:shrink-0 focus-within:gap-2 focus-within:border-b focus-within:border-border focus-within:bg-background focus-within:p-2"
+        data-testid="editor-skip-row"
+      >
         <Button
           variant="outline"
           size="sm"
@@ -1190,7 +1206,7 @@ export function BuilderEditor({
           id="builder-sections-pane"
           collapsed={folded.start}
           aria-label={t('panes.start')}
-          className={`${drawer === 'start' ? 'absolute inset-y-0 start-0 z-20 flex w-80 max-w-[85vw] shadow-xl' : 'hidden'} flex-col border-e border-border bg-card lg:relative lg:flex lg:shadow-none`}
+          className={`${drawer === 'start' ? 'editor-motion-drawer-start absolute inset-y-0 start-0 z-20 flex w-80 max-w-[85vw] shadow-xl' : 'hidden'} flex-col border-e border-border bg-card lg:relative lg:flex lg:shadow-none`}
         >
           {startPane}
         </ResizablePane>
@@ -1238,7 +1254,7 @@ export function BuilderEditor({
           id="builder-settings"
           tabIndex={-1}
           aria-label={t('panes.end')}
-          className={`${drawer === 'end' ? 'absolute inset-y-0 end-0 z-20 flex w-80 max-w-[85vw] shadow-xl' : 'hidden'} flex-col border-s border-border bg-card lg:relative lg:flex lg:shadow-none`}
+          className={`${drawer === 'end' ? 'editor-motion-drawer-end absolute inset-y-0 end-0 z-20 flex w-80 max-w-[85vw] shadow-xl' : 'hidden'} flex-col border-s border-border bg-card lg:relative lg:flex lg:shadow-none`}
         >
           {endPane}
         </ResizablePane>

@@ -1,5 +1,6 @@
 import '@/app/vertical.css';
 import type { CSSProperties } from 'react';
+import { SetupHelp } from './SetupHelp';
 import { SiteLink } from './SiteLink';
 import { COPY } from '../lib/content';
 import { PLANS, PRICING_PUBLISHED } from '../lib/plans';
@@ -8,12 +9,11 @@ import { Journey } from './Journey';
 import { verticalJourney, SAMPLE_PRODUCT } from '../lib/vertical-journeys';
 import { getLook } from '@ebda/shared';
 import { jsonLd } from '../lib/seo';
-import { DEMO_STORES, SIGNUP_URL, type Locale } from '../lib/site';
+import { demoStoreUrl, SIGNUP_URL, type Locale } from '../lib/site';
 import { VERTICALS, verticalLooks, type VerticalSlug } from '../lib/verticals';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { JsonLd } from './JsonLd';
-import { BRAND } from '@ebda/shared/brand';
 
 const RADIUS = { none: '0', sm: '4px', md: '8px', lg: '12px', xl: '18px' } as const;
 
@@ -24,8 +24,7 @@ const K = {
     demo: 'شوف متجر تجريبي',
     open: 'افتح الشكل',
     note: 'أمثلة توضيحية: الأسعار والمنتجات للشرح فقط.',
-    journeyLabel: 'رحلة طلب واحد من السؤال للشحن',
-    from: 'اشتراك شهري يبدأ من',
+    journeyLabel: 'رحلة طلب واحد من صفحة المنتج للشحن',
     perMonth: 'في الشهر',
     factsLabel: 'الأسعار والشروط',
     commission: 'عمولة على الطلبات',
@@ -46,8 +45,7 @@ const K = {
     demo: 'See a demo store',
     open: 'Open this look',
     note: 'Illustrative examples: products and prices are samples.',
-    journeyLabel: 'One order, from the question to the shipment',
-    from: 'Monthly plans from',
+    journeyLabel: 'One order, from the product page to the shipment',
     perMonth: 'a month',
     factsLabel: 'Pricing and terms',
     commission: 'commission on orders',
@@ -71,8 +69,9 @@ const K = {
 export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalSlug }) {
   const v = VERTICALS[slug][locale];
   const k = K[locale];
+  const { priceFact } = COPY[locale].hero;
   const looks = verticalLooks(slug, locale);
-  const demo = `https://${DEMO_STORES[VERTICALS[slug].template].host}${BRAND.domains.storeSuffix}/`;
+  const demo = demoStoreUrl(VERTICALS[slug].template, locale);
   const from = PRICING_PUBLISHED
     ? Math.min(...PLANS.flatMap(p => (p.price ? [p.price.amountMinor] : [])))
     : 0;
@@ -98,6 +97,7 @@ export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalS
                   {k.demo}
                 </a>
               </p>
+              <SetupHelp locale={locale} place={`for/${slug}`} />
               <dl className="vt-facts" aria-label={k.factsLabel}>
                 <div>
                   <dt>{k.commission}</dt>
@@ -109,14 +109,19 @@ export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalS
                 </div>
                 {from > 0 && (
                   <div>
-                    <dt>{k.from}</dt>
-                    <dd>{egp(locale, from / 100)}</dd>
+                    <dt>{priceFact.l}</dt>
+                    <dd>
+                      {priceFact.from} {(from / 100).toLocaleString('en-US')}
+                    </dd>
                   </div>
                 )}
               </dl>
             </div>
             <div className="vt-journey">
               <Journey steps={verticalJourney(slug, locale)} label={k.journeyLabel} />
+              <p className="muted small vt-note" data-sample-label="">
+                {COPY[locale].hero.sampleNote}
+              </p>
             </div>
           </div>
         </div>
@@ -171,7 +176,7 @@ export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalS
                 );
               })}
             </ul>
-            <p className="muted small">{k.note}</p>
+            <p className="muted small vt-note">{k.note}</p>
           </section>
           <p className="actions">
             <SiteLink href={signup} locale={locale} className="btn btn-primary btn-lg">
@@ -180,7 +185,7 @@ export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalS
           </p>
         </div>
       </main>
-      <Footer locale={locale} />
+      <Footer locale={locale} page={`for/${slug}`} />
     </>
   );
 }

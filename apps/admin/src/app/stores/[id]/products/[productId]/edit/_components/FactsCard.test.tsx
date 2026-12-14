@@ -116,11 +116,10 @@ describe('FactsCard presets per template family (B7.3)', () => {
     expect(next[1]).toMatchObject({ key: 'Karat', keyAr: 'العيار', value: '', valueAr: '' });
   });
 
-  it('quick-add chips are 32px outline buttons that keep the 44px touch hit area', () => {
+  it('quick-add chips are 44px outline buttons at every width (rule 28)', () => {
     render(<FactsCard storeId="s" facts={[]} onChange={() => {}} template="dahab" />);
     const chip = screen.getByText('Karat').closest('button')!;
-    expect(chip.className).toContain('h-8');
-    expect(chip.className).toContain('before:-inset-y-1.5');
-    expect(chip.className).toContain('sm:[@media(pointer:fine)]:before:hidden');
+    expect(chip.className).toContain('h-11');
+    expect(chip.className).not.toContain('h-8');
   });
 });

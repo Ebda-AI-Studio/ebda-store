@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import { groupOrderLinesForDisplay } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { orderActionKey } from './order-action';
 import { OrderStatusBadge } from '@/components/OrderStatusBadge';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { EmptyOrdersState } from './EmptyOrdersState';
@@ -85,6 +86,8 @@ export function OrdersTable({
   onToggleSelected,
 }: OrdersTableProps) {
   const t = useT('orders.list');
+  const tAction = useT('orders.action');
+  const tStatus = useT('orders.status');
   const locale = useLocale();
   const params = useParams();
   const router = useRouter();
@@ -122,7 +125,7 @@ export function OrdersTable({
         return (
           <Link
             href={`/stores/${storeId}/orders/${order.id}`}
-            className="font-mono text-xs font-medium text-primary hover:underline break-all"
+            className="-my-2.5 inline-flex min-h-11 min-w-11 items-center font-mono text-xs font-medium text-primary hover:underline break-all"
             onClick={(e: React.MouseEvent) => e.stopPropagation()}
             title={full}
           >
@@ -201,7 +204,7 @@ export function OrdersTable({
             {agentBadge}
             <select
               aria-label={t('actions.updateStatusLabel')}
-              className={FIELD_CLASSES}
+              className={`${FIELD_CLASSES} min-w-[8.5rem]`}
               disabled={isUpdating}
               defaultValue=""
               onChange={e => {
@@ -217,7 +220,7 @@ export function OrdersTable({
               </option>
               {transitions.map(s => (
                 <option key={s} value={s}>
-                  {t(`status.${s}`)}
+                  {orderActionKey(s) ? tAction(s) : tStatus(s)}
                 </option>
               ))}
             </select>

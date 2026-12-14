@@ -14,7 +14,7 @@
 
 import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from 'react';
-import { Input, Textarea, useToast } from '@ebda/ui';
+import { Input, Textarea, useToast, PlusGlyph } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPost, apiPut, apiDelete } from '@/lib/api';
@@ -311,7 +311,7 @@ export const ProductFaqSection = forwardRef<ProductFaqSectionHandle, Props>(
     return (
       <div className="rounded-md border bg-card p-6 shadow-sm">
         {/* Section header with collapse toggle */}
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <Button
             type="button"
             variant="ghost"
@@ -525,7 +525,7 @@ export const ProductFaqSection = forwardRef<ProductFaqSectionHandle, Props>(
               />
             ) : (
               <Button type="button" variant="outline" size="sm" onClick={startNew} className="mt-2">
-                + {t('addFaq')}
+                <PlusGlyph /> {t('addFaq')}
               </Button>
             )}
           </>

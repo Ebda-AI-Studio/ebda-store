@@ -1,28 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { EMAIL_CONFIRM_LINK_TIME } from '@ebda/shared';
+import { useResendConfirmation } from '@/components/auth/useResendConfirmation';
 import { Button } from '@/components/ui/Button';
-import { apiPost } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
 
 /** Shown instead of the stepper until the account's email is verified. */
 export function VerifyGate({ email, onRefresh }: { email: string; onRefresh: () => void }) {
   const t = useT('onboarding.flow.verifyGate');
-  const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState(false);
-  const [error, setError] = useState<'rateLimited' | 'sendFailed' | null>(null);
-
-  async function handleResend() {
-    setSending(true);
-    setSent(false);
-    setError(null);
-    const { error: apiError } = await apiPost('/api/v1/auth/merchant/resend-verification', {
-      email,
-    });
-    setSending(false);
-    setError(apiError ? (apiError.status === 429 ? 'rateLimited' : 'sendFailed') : null);
-    setSent(!apiError);
-  }
+  const { outcome, send, disabled } = useResendConfirmation(email);
 
   return (
     <div className="space-y-4 text-center">
@@ -34,17 +20,17 @@ export function VerifyGate({ email, onRefresh }: { email: string; onRefresh: () 
         <Button type="button" onClick={onRefresh}>
           {t('refresh')}
         </Button>
-        <Button type="button" variant="outline" disabled={sending} onClick={handleResend}>
+        <Button type="button" variant="outline" disabled={disabled} onClick={send}>
           {t('resend')}
         </Button>
-        {error && (
+        {(outcome === 'rateLimited' || outcome === 'failed') && (
           <p role="alert" className="text-sm text-destructive-ink">
-            {t(error)}
+            {t(outcome === 'rateLimited' ? 'rateLimited' : 'sendFailed')}
           </p>
         )}
-        {sent && (
+        {outcome === 'sent' && (
           <p role="status" className="text-sm text-muted-foreground">
-            {t('resent')}
+            {t('resent', EMAIL_CONFIRM_LINK_TIME)}
           </p>
         )}
       </div>

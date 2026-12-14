@@ -29,6 +29,7 @@ import type { ProductCardProps } from '../types';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useStore } from '../../contexts/StoreContext';
 import { lookImageAspectClass } from '../shared/card-size';
+import { useImageShapes } from '../shared/image-shapes';
 import { useNumerals } from '../../hooks/useNumerals';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
 import { getProductPricing, getDiscountBadgeText, isOnSale } from '../../lib/product-pricing';
@@ -61,6 +62,7 @@ export default function DahabProductCard({
 }: DahabProductCardProps) {
   const { isRtl: ctxIsRtl, t } = useLanguage();
   const { store } = useStore();
+  const photoShape = useImageShapes().product;
   const renderNow = useRenderNow();
   const { numerals } = useNumerals();
   const formatPrice = useLocalePrice();
@@ -127,9 +129,11 @@ export default function DahabProductCard({
           <div
             data-part="card-image"
             className={cx(
-              lookImageAspectClass(store.look)
-                ? `relative w-full ${lookImageAspectClass(store.look)}`
-                : 'relative aspect-[4/5] w-full',
+              photoShape
+                ? `relative w-full ${photoShape}`
+                : lookImageAspectClass(store.look)
+                  ? `relative w-full ${lookImageAspectClass(store.look)}`
+                  : 'relative aspect-[4/5] w-full',
               !orderable && 'opacity-60'
             )}
           >

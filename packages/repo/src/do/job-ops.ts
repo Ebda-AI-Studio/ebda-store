@@ -225,6 +225,8 @@ interface ReorderRow {
   supplierId: string | null;
   reasoningEn: string;
   reasoningAr: string | null;
+  /** This run got no reason from the AI: an existing suggestion keeps the reasons it has; the texts here are for a new row only. */
+  keepReasons?: boolean;
 }
 
 /**
@@ -246,9 +248,10 @@ export function reorderUpsertOp(
       db.transactionSync(() => {
         const vid = raw.variantId ?? null;
         const existing = db.all(
-          `SELECT id FROM reorder_suggestions WHERE store_id = ? AND product_id = ? AND ${vid === null ? 'variant_id IS NULL' : 'variant_id = ?'} AND status = 'open' ORDER BY scanned_at DESC LIMIT 1`,
+          `SELECT id, reasoning_en, reasoning_ar FROM reorder_suggestions WHERE store_id = ? AND product_id = ? AND ${vid === null ? 'variant_id IS NULL' : 'variant_id = ?'} AND status = 'open' ORDER BY scanned_at DESC LIMIT 1`,
           vid === null ? [storeId, raw.productId] : [storeId, raw.productId, vid]
         )[0];
+        const keep = existing && raw.keepReasons === true;
         const vals = [
           raw.suggestedQty,
           raw.velocity7d,
@@ -258,8 +261,8 @@ export function reorderUpsertOp(
           raw.openBacklog,
           raw.urgencyDays,
           raw.supplierId ?? null,
-          raw.reasoningEn,
-          raw.reasoningAr ?? null,
+          keep ? (existing.reasoning_en as string) : raw.reasoningEn,
+          keep ? (existing.reasoning_ar as string | null) : (raw.reasoningAr ?? null),
           scannedAt,
         ];
         if (existing) {

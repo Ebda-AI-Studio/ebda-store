@@ -49,6 +49,7 @@ export function BillingStatusBanner({ storeId }: { storeId: string }) {
   const urgent =
     kind === 'suspended' ||
     kind === 'unpaid' ||
+    kind === 'receiptRejected' ||
     kind === 'overdue' ||
     kind === 'graceEnding' ||
     kind === 'overStoreLimit';

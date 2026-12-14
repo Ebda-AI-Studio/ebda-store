@@ -87,7 +87,11 @@ export async function quoteAddon(
   const item = itemOf(sku);
   await assertPayableStore(storeId);
   if (opts.card && resolveTrialCardMode() !== 'card_on_file') {
-    throw new AppError(409, 'CARD_PAYMENTS_DISABLED', 'Card payments are not available yet');
+    throw new AppError(
+      409,
+      'CARD_BILLING_DISABLED',
+      'Card payments are not available on Ebda Store right now. Pay by InstaPay instead.'
+    );
   }
   // An InstaPay payment for this add-on is already waiting for a super admin: never sell it a second way meanwhile.
   const waiting = await withStore(storeId, tx =>
@@ -359,6 +363,15 @@ async function addonClaims(storeId: string, take: number) {
       },
     })
   );
+}
+
+/**
+ * The ONE daily AI request limit that applies to this store: its base slice plus any running pack, never above the store's
+ * maximum share of the platform day (`storeAiAllowance().cap`, the number `assertAiQuota` enforces). Every screen that shows
+ * "of N" for the store must show this and not the platform-wide cap (the shared pool the whole studio draws on).
+ */
+export async function storeAiDailyLimit(storeId: string): Promise<number> {
+  return (await storeAiAllowance(storeId)).cap;
 }
 
 export async function listAddons(storeId: string) {

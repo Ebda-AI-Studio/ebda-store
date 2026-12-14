@@ -89,7 +89,9 @@ export function OrderDocumentsCard({ storeId, orderId }: OrderDocumentsCardProps
                 <p className="text-xs text-muted-foreground">
                   {formatFiscalDate(d.issuedAt, locale, store?.timezone)}
                   {' · '}
-                  <span dir="ltr">{formatFiscalMoney(d.totalAmount, d.currency)}</span>
+                  <span dir={locale === 'ar' ? 'rtl' : 'ltr'}>
+                    {formatFiscalMoney(d.totalAmount, d.currency, locale)}
+                  </span>
                 </p>
               </div>
               <div className="flex items-center gap-2">

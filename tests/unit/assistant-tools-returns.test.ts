@@ -231,6 +231,27 @@ describe('return confirm tools', () => {
       ).toBe(false);
     });
 
+    it('names both places and their total; store credit the shop keeps is never 0', async () => {
+      m.preview = {
+        recordedAmount: 9000,
+        walletBack: 3000,
+        storeCreditToWallet: null,
+        gateway: { available: true, amount: 8000, walletShare: 1000, unavailableReason: null },
+      };
+      for (const [method, total, wallet] of [
+        ['cash', '120', '30'],
+        ['store_credit', '120', '30'],
+        ['original', '90', '10'],
+      ]) {
+        const d = await tool('return_complete_refund').preview!(
+          ctx(),
+          parse('return_complete_refund', { returnId: 'R1', refundMethod: method })
+        );
+        expect(d.rows.find(r => r.label.en === 'Amount (EGP)')!.after).toBe(total);
+        expect(d.rows.find(r => r.label.en.startsWith('Of it'))!.after).toBe(wallet);
+      }
+    });
+
     it('a gateway method the provider cannot take is refused at preview', async () => {
       m.preview = {
         ...m.preview,

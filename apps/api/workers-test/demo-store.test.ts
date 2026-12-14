@@ -1,6 +1,5 @@
 /// <reference types="@cloudflare/vitest-pool-workers/types" />
 import { describe, expect, it, beforeAll } from 'vitest';
-import { env } from 'cloudflare:workers';
 import { bootstrapMerchant, call, type Merchant } from './merchant-fixture';
 import { doAuthOp, doRead, doSetStoreFields } from './do-read';
 
@@ -13,9 +12,6 @@ import { doAuthOp, doRead, doSetStoreFields } from './do-read';
 // serves the flag from its own database, which every case below reads). Affiliate and push on the MERCHANT store are only asserted to not be
 // DEMO_STORE (both are plan-gated and the fixture's trial plan lacks them); the demo refusal on both runs before that gate., and the Inngest / identity-service spies ("nothing queued", "the demo
 // owner is never handed to the identity service": the Worker has no in-process hook; the generic-answer half is asserted).
-const e = env as unknown as {
-  PLATFORM_DB: { prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown> } } };
-};
 const DEMO_AR = 'ده متجر تجريبي — الخاصية دي مقفولة هنا';
 const DEMO_EN = 'This is a demo store: this is turned off here';
 const ADDRESS = {
@@ -78,12 +74,6 @@ describe('demo store on the Worker', () => {
     demoProduct = await mkProduct(demo);
     shopProduct = await mkProduct(shop);
     await doSetStoreFields(demo.storeId, { isDemo: true });
-    // customer accounts live in the store's DO once the store's cutover marker is on (the register path has no Postgres fallback)
-    await e.PLATFORM_DB.prepare(
-      'INSERT OR REPLACE INTO system_settings (id, key, value) VALUES (?1, ?2, \'{"on":true}\')'
-    )
-      .bind(`dms-auth-${shop.storeId}`, `customer_auth_cutover.${shop.storeId}`)
-      .run();
   }, 120_000);
 
   describe('refuses orders', () => {

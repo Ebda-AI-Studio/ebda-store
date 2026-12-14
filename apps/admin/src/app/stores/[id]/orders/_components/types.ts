@@ -102,6 +102,8 @@ export const STATUS_FILTERS = [
   'pending',
   // InstaPay orders waiting for the merchant's "payment received" (SP6a).
   'awaiting_payment_confirmation',
+  // Not an order status: the orders behind the dashboard figure "waiting for payment" (cash to collect, unconfirmed InstaPay).
+  'waiting_payment',
   'confirmed',
   'processing',
   'shipped',

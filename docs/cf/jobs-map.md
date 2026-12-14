@@ -36,9 +36,12 @@ Generated from `apps/api/src/lib/jobs/jobs-map.ts` (the code is the source of tr
 | `queue-depth-watch`                        | 1-observability | queue    | cron    |             |
 | `abandoned-cart-purge-weekly`              | 2-housekeeping  | queue    | cron    | yes         |
 | `account-erased-propagation`               | 2-housekeeping  | workflow | event   |             |
+| `store-deletion-execute`                   | 2-housekeeping  | workflow | event   |             |
 | `audit-log-archive-weekly`                 | 2-housekeeping  | queue    | cron    | yes         |
 | `bulk-import-orphan-cleanup`               | 2-housekeeping  | queue    | cron    | yes         |
 | `domain-claim-sweep`                       | 2-housekeeping  | queue    | cron    |             |
+| `closed-store-purge`                       | 2-housekeeping  | queue    | cron    |             |
+| `legal-evidence-retention`                 | 2-housekeeping  | queue    | cron    |             |
 | `instapay-receipt-retention-daily`         | 2-housekeeping  | queue    | cron    |             |
 | `order-anonymize-5y-monthly`               | 2-housekeeping  | queue    | cron    |             |
 | `r2-orphan-sweep`                          | 2-housekeeping  | queue    | cron    |             |
@@ -113,7 +116,7 @@ Generated from `apps/api/src/lib/jobs/jobs-map.ts` (the code is the source of tr
 | `invoice-email`                            | 6-comms         | workflow | event   |             |
 | `legal-notice-send`                        | 6-comms         | workflow | event   |             |
 | `lifecycle-emails`                         | 6-comms         | workflow | event   |             |
-| `lifecycle-first-order`                    | 6-comms         | queue    | event   |             |
+| `lifecycle-first-order`                    | 6-comms         | workflow | event   |             |
 | `order-created-fanout`                     | 6-comms         | workflow | event   |             |
 | `order-status-changed-fanout`              | 6-comms         | workflow | event   |             |
 | `review-moderation`                        | 6-comms         | workflow | event   |             |

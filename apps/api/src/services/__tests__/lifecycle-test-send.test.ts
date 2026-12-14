@@ -24,6 +24,11 @@ vi.mock('../../lib/jobs/store-db', () => ({ customersById: vi.fn(), runInStoreCt
 vi.mock('../../lib/demo-store', () => ({ isDemoStore: vi.fn() }));
 vi.mock('../setup-guide.service', () => ({ SetupGuideService: { get: vi.fn() } }));
 vi.mock('../email.service', () => ({ EmailService: { sendLifecycleEmail } }));
+const receipt = vi.hoisted(() => ({ waiting: false }));
+vi.mock('../billing/receipt-hold', () => ({ receiptReview: async () => receipt }));
+vi.mock('../owner-mails-switch.service', () => ({ getOwnerMailsSwitch: vi.fn() }));
+vi.mock('../plan-entitlements', () => ({ getEntitlements: vi.fn() }));
+vi.mock('../plan-limit.service', () => ({ ordersOpenFor: vi.fn() }));
 vi.mock('../../lib/lifecycle-unsubscribe-token', () => ({
   lifecycleUnsubscribeUrl: (id: string) => `https://api.ebda.app/unsub?token=${id}.sig`,
 }));
@@ -66,6 +71,15 @@ describe('sendLifecycleTestEmail', () => {
     expect(data.daysLeft).toBe(4);
     expect(lang).toBe('en');
     expect(createMany).not.toHaveBeenCalled();
+  });
+
+  it('says nothing about the payment while a receipt waits for our check', async () => {
+    await sendLifecycleTestEmail(STORE, 'trial_recap', 'owner-1');
+    expect(sendLifecycleEmail.mock.calls[0][0].trialEnd).toMatchObject({ method: 'none' });
+    receipt.waiting = true;
+    await sendLifecycleTestEmail(STORE, 'trial_recap', 'owner-1');
+    receipt.waiting = false;
+    expect(sendLifecycleEmail.mock.calls[1][0].trialEnd).toBeUndefined();
   });
 
   it('refuses anyone who is not the owner (staff / super admin) and sends nothing', async () => {

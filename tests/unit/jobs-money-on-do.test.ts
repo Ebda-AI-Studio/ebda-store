@@ -5,6 +5,8 @@
  * apps/api/workers-do/jobs-money.test.ts; the DO ops themselves in packages/repo/test/do-job-ops.test.ts.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { orderRefundedTemplate } from '../../apps/api/src/services/email-templates/order-refunded';
+import type { OrderRefundEmailData } from '../../apps/api/src/services/email.service';
 vi.mock('@api/lib/store-operational', () => ({
   STORE_NOT_OPERATIONAL: 'STORE_NOT_OPERATIONAL',
   isStoreOperational: (s: unknown) => s === 'active',
@@ -31,6 +33,7 @@ const h = vi.hoisted(() => ({
   doDb: {
     order: { findMany: vi.fn(), findUnique: vi.fn() },
     payment: { findMany: vi.fn() },
+    store: { findUnique: vi.fn() },
     paymentEvent: { findMany: vi.fn() },
     // the sale posting looks for pre-sale refunds to replay (replayPreSaleRefunds): none here
     journalEntry: { findFirst: vi.fn() },
@@ -43,6 +46,16 @@ const h = vi.hoisted(() => ({
     paymentEventRecord: vi.fn(async () => ({ recorded: true })),
     abandonStamp: vi.fn(async () => ({ stamped: true })),
     trialBalance: vi.fn(async () => ({ debit: 100, credit: 100 })),
+    refundOverchargeSweep: vi.fn(
+      async (): Promise<{
+        scanned: number;
+        found: number;
+        unchanged: number;
+        changed: Array<Record<string, unknown>>;
+        errors: string[];
+        capped: boolean;
+      }> => ({ scanned: 0, found: 0, unchanged: 0, changed: [], errors: [], capped: false })
+    ),
     periodGlCredits: vi.fn(async () => ({ total: 50 })),
     journalSale: vi.fn(async () => ({ posted: true, entries: 2 })),
     journalRepairSales: vi.fn(
@@ -69,6 +82,7 @@ const h = vi.hoisted(() => ({
     markerClaim: vi.fn(async () => ({ claimed: true })),
     markerRelease: vi.fn(async () => ({ released: 1 })),
     refundNotifyClaim: vi.fn(async () => ({ channels: ['email', 'dispatch', 'push'] })),
+    analyticsReturnMoney: vi.fn(async () => ({ returns: {}, orderWalletBack: 0 })),
     refundNotifyRelease: vi.fn(async () => ({ released: ['email'] })),
     reversalClaim: vi.fn(async () => ({ claimed: true })),
     affiliateReverse: vi.fn(async () => ({ amount: null })),
@@ -103,6 +117,7 @@ const h = vi.hoisted(() => ({
     })),
   },
   reconcileSku: vi.fn(async () => ({ reconciled: false, diff: 0 })),
+  userRow: null as Record<string, unknown> | null,
   sendConfirmation: vi.fn(async () => undefined),
   sendShipped: vi.fn(async () => undefined),
   sendRefunded: vi.fn(async () => undefined),
@@ -132,7 +147,7 @@ vi.mock('@ebda/database', async () =>
       withStore: async (_s: string, fn: (tx: unknown) => unknown) =>
         fn({
           store: { findUnique: async () => ({ name: 'Demo', settings: {} }) },
-          user: { findFirst: async () => null },
+          user: { findFirst: async () => h.userRow },
         }),
     },
   })
@@ -186,7 +201,11 @@ vi.mock('@api/lib/wa/standing-state', () => ({
   }),
 }));
 vi.mock('@api/services/shipping-carrier.service', () => ({
-  shippingCarrierService: { createShipmentForOrder: h.createShipment },
+  shippingCarrierService: {
+    createShipmentForOrder: h.createShipment,
+    // the default courier has automatic booking switched on (COURIER-BOOK-BY-HAND-1: off unless the shop did)
+    autoBookCarrier: async () => 'bosta',
+  },
 }));
 vi.mock('@api/services/onesignal.service', () => ({
   OneSignalService: {
@@ -208,7 +227,11 @@ vi.mock('@api/services/notification-dispatcher.service', () => ({
   notificationDispatcher: { dispatch: vi.fn(async () => undefined) },
 }));
 vi.mock('@api/services/affiliate.service', () => ({
-  affiliateService: { reverseCommission: vi.fn(async () => null), processCommission: vi.fn() },
+  affiliateService: {
+    reverseCommission: vi.fn(async () => null),
+    processCommission: vi.fn(),
+    orderCameBack: async () => false,
+  },
 }));
 vi.mock('@api/services/warehouse.service', () => ({
   WarehouseService: {
@@ -240,6 +263,8 @@ import { accountingPostStockAdjustmentJournal } from '@api/lib/inngest/functions
 import { handleOrderStatusChanged } from '@api/lib/inngest/functions/order-status-changed';
 import { handleOrderRefunded } from '@api/lib/inngest/functions/order-refunded';
 import { orderCreated } from '@api/lib/inngest/functions/order-created';
+import { notificationDispatcher } from '@api/services/notification-dispatcher.service';
+import { renderSmsTemplate, SMS_TEMPLATES } from '../../packages/shared/src/notifications';
 import { bookShipment } from '@api/lib/inngest/functions/shipment-create';
 import { accountingDailyClose } from '@api/lib/inngest/functions/accounting-daily-close';
 import { sweepAllWarehouseStores } from '@api/lib/inngest/functions/warehouse-reconcile-sweep';
@@ -255,7 +280,9 @@ const step = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.userRow = null;
   for (const m of Object.values(h.doDb)) for (const f of Object.values(m)) f.mockReset();
+  h.doDb.payment.findMany.mockResolvedValue([]);
   vi.stubEnv('JOBS_ON_DO', '1');
   vi.stubEnv('STORE_DO_ENABLED_IDS', DO_STORE);
 });
@@ -303,6 +330,46 @@ describe('order-created-stuck-sweep on a DO store', () => {
       })
     );
   });
+
+  it('starts the owner mail again for the cash and InstaPay orders of the last 6 hours only; one failed start stops nothing', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    h.doDb.store.findUnique.mockResolvedValue({ settings: { emailMeNewOrders: true } });
+    h.doDb.payment.findMany.mockResolvedValue([{ orderId: 'cash-1' }, { orderId: 'insta-1' }]);
+    h.send.mockRejectedValueOnce(new Error('workflows down'));
+    const before = Date.now();
+    await handleOrderCreatedStuckSweep(step, alarm);
+    const { where } = h.doDb.payment.findMany.mock.calls[0]![0] as {
+      where: { order: unknown; provider: unknown; createdAt: { gt: Date; lt: Date } };
+    };
+    expect(where).toMatchObject({
+      order: { storeId: DO_STORE },
+      provider: { in: ['cod', 'instapay'] },
+    });
+    expect(before - where.createdAt.gt.getTime()).toBeLessThanOrEqual(6 * 3_600_000);
+    expect(before - where.createdAt.lt.getTime()).toBeGreaterThanOrEqual(10 * 60_000 - 5_000);
+    expect(h.send.mock.calls.map(c => (c as unknown[])[0])).toEqual(
+      ['cash-1', 'insta-1'].map(orderId => ({
+        name: 'order/placed',
+        data: { orderId, storeId: DO_STORE },
+      }))
+    );
+  });
+
+  it('starts no owner mail for a shop that has it switched off', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    h.doDb.store.findUnique.mockResolvedValue({ settings: { emailMeNewOrders: false } });
+    h.doDb.payment.findMany.mockResolvedValue([{ orderId: 'cash-1' }]);
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it('a failed check of the owner mails does not stop the re-send of the paid orders', async () => {
+    h.doDb.store.findUnique.mockRejectedValue(new Error('read failed'));
+    h.doDb.order.findMany.mockResolvedValue([
+      { id: 'o1', storeId: DO_STORE, locale: 'ar', createdAt: new Date(Date.now() - 20 * 60_000) },
+    ]);
+    expect((await handleOrderCreatedStuckSweep(step, alarm)).resent).toBe(1);
+  });
 });
 
 describe('order-created-stuck-sweep: journal reconcile (Ruling JOURNAL-RECONCILE-1)', () => {
@@ -339,6 +406,46 @@ describe('order-created-stuck-sweep: journal reconcile (Ruling JOURNAL-RECONCILE
     expect(h.sendAlert).toHaveBeenCalledWith(
       expect.objectContaining({ level: 'p1', source: 'journal.reconcile.failed' })
     );
+  });
+  it('a courier receipt that could not be applied pages P1 with the order, even when nothing else is wrong', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    h.money.journalRepairSales.mockResolvedValueOnce({
+      repaired: [],
+      failed: [],
+      applyFailed: [{ orderId: 'o3', orderNumber: 'ORD-3', error: 'ACCOUNT_NOT_FOUND' }],
+    } as never);
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.sendAlert).toHaveBeenCalledTimes(1);
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'p1',
+        source: 'journal.reconcile.cod_apply_failed',
+        store: expect.objectContaining({ id: DO_STORE }),
+        body: expect.stringContaining('ACCOUNT_NOT_FOUND'),
+        context: expect.objectContaining({ orders: ['ORD-3'] }),
+      })
+    );
+  });
+  it('a daily counter that failed pages P1 by name once a day, never read as "0 found"', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    const counted = (countedAt: number) =>
+      ({ missing: 0, counterErrors: ['refundMissing'], countedAt }) as never;
+    h.money.journalStaleCount.mockResolvedValueOnce(counted(Date.now()));
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.sendAlert).toHaveBeenCalledTimes(1);
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'p1',
+        source: 'journal.reconcile.counter_failed',
+        body: expect.stringContaining('refundMissing'),
+        context: expect.objectContaining({ counterErrors: ['refundMissing'] }),
+      })
+    );
+    // the keyed replay later the same day does not page again
+    h.sendAlert.mockClear();
+    h.money.journalStaleCount.mockResolvedValueOnce(counted(Date.now() - 60 * 60_000));
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.sendAlert).not.toHaveBeenCalled();
   });
   it('paid orders past the window with no entry page P1 journal.reconcile.stale once a day (keyed per UTC day)', async () => {
     h.doDb.order.findMany.mockResolvedValue([]);
@@ -578,6 +685,143 @@ describe('accounting jobs on a DO store', () => {
     expect(await run()).toEqual({ stores: 1, drifts: 1 });
     expect(h.sendAlert).toHaveBeenCalledWith(expect.objectContaining({ level: 'p0' }));
   });
+  it('the daily close pages P1 only for a NEW or CHANGED refund overshoot (unchanged = no page) and survives a failing sweep or alert', async () => {
+    const run = () => (accountingDailyClose as unknown as Handler).handler({ event: alarm, step });
+    const finding = (over: number) => ({
+      orderId: 'o1',
+      orderNumber: '1001',
+      level: 'payment',
+      overMinor: over,
+      chargedMinor: 5000,
+      refundedMinor: 5000 + over,
+    });
+    const pages = () =>
+      h.sendAlert.mock.calls.filter(
+        c => (c[0] as { source?: string }).source === 'cron.refund-overcharge'
+      ).length;
+    h.sendAlert.mockClear();
+    await run();
+    expect(h.money.refundOverchargeSweep).toHaveBeenCalled();
+    expect(pages()).toBe(0); // nothing found: no page
+    // night 1: new overshoot pages once; night 2: the DO reports it unchanged (empty `changed`): no page
+    h.money.refundOverchargeSweep.mockResolvedValueOnce({
+      scanned: 1,
+      found: 1,
+      unchanged: 0,
+      changed: [finding(700)],
+      errors: [],
+      capped: false,
+    });
+    await run();
+    expect(pages()).toBe(1);
+    h.money.refundOverchargeSweep.mockResolvedValueOnce({
+      scanned: 1,
+      found: 1,
+      unchanged: 1,
+      changed: [],
+      errors: [],
+      capped: false,
+    });
+    await run();
+    expect(pages()).toBe(1);
+    // night 3: the amount changed: second page
+    h.money.refundOverchargeSweep.mockResolvedValueOnce({
+      scanned: 1,
+      found: 1,
+      unchanged: 0,
+      changed: [finding(900)],
+      errors: [],
+      capped: false,
+    });
+    await run();
+    expect(pages()).toBe(2);
+    expect(h.sendAlert).toHaveBeenLastCalledWith(
+      expect.objectContaining({ level: 'p1', source: 'cron.refund-overcharge' })
+    );
+    // a throwing sweep and a throwing alert never fail the close
+    h.money.refundOverchargeSweep.mockRejectedValueOnce(new Error('boom'));
+    await expect(run()).resolves.toEqual({ stores: 1, drifts: 0 });
+    h.money.refundOverchargeSweep.mockResolvedValueOnce({
+      scanned: 1,
+      found: 1,
+      unchanged: 0,
+      changed: [finding(100)],
+      errors: [],
+      capped: false,
+    });
+    h.sendAlert.mockRejectedValueOnce(new Error('telegram down'));
+    await expect(run()).resolves.toEqual({ stores: 1, drifts: 0 });
+  });
+  it('a page that was not delivered is sent again without running the sweep again', async () => {
+    h.sendAlert.mockClear();
+    h.money.refundOverchargeSweep.mockClear();
+    h.money.refundOverchargeSweep.mockResolvedValueOnce({
+      scanned: 12,
+      found: 12,
+      unchanged: 0,
+      changed: Array.from({ length: 12 }, (_, i) => ({
+        orderId: `o${i}`,
+        orderNumber: `10${i}`,
+        level: 'payment',
+        overMinor: 700,
+        chargedMinor: 18_000,
+        refundedMinor: 18_700,
+      })),
+      errors: [],
+      capped: false,
+    });
+    h.sendAlert.mockResolvedValueOnce('failed' as never);
+    // the job runner: a step that throws is run again, a finished step is not
+    const retrying = {
+      ...step,
+      run: async (_id: string, fn: () => Promise<unknown>) => fn().catch(() => fn()),
+    };
+    await (accountingDailyClose as unknown as Handler).handler({ event: alarm, step: retrying });
+    const pages = h.sendAlert.mock.calls
+      .map(c => c[0] as { source?: string; body: string })
+      .filter(a => a.source === 'cron.refund-overcharge');
+    expect(pages).toHaveLength(2);
+    expect(pages[1].body).toContain('12 order(s)');
+    expect(pages[1].body).toContain('refunded EGP 187 on EGP 180 charged, EGP 7 over');
+    expect(pages[1].body).toContain('and 2 more');
+    expect(h.money.refundOverchargeSweep).toHaveBeenCalledTimes(1);
+  });
+  it('a failed or errored refund sweep is named in ONE incomplete alert (unknown is not empty); a capped one is not', async () => {
+    const run = () => (accountingDailyClose as unknown as Handler).handler({ event: alarm, step });
+    const incompleteAlerts = () =>
+      h.sendAlert.mock.calls.filter(
+        c => (c[0] as { title?: string }).title === 'Refund over-charge sweep incomplete'
+      );
+    const done = (extra: Partial<{ errors: string[]; capped: boolean }>) => ({
+      scanned: 1,
+      found: 0,
+      unchanged: 0,
+      changed: [],
+      errors: [],
+      capped: false,
+      ...extra,
+    });
+    h.sendAlert.mockClear();
+    await run();
+    expect(incompleteAlerts()).toHaveLength(0); // a clean sweep says nothing
+    h.money.refundOverchargeSweep.mockResolvedValueOnce(done({ capped: true }));
+    await run();
+    expect(incompleteAlerts()).toHaveLength(0); // capped resumes tomorrow from its cursor: not an alert
+    h.money.refundOverchargeSweep.mockResolvedValueOnce(done({ errors: ['o1: corrupt row'] }));
+    await run();
+    expect(incompleteAlerts()).toHaveLength(1);
+    expect(incompleteAlerts()[0][0]).toMatchObject({
+      level: 'info',
+      scope: 'platform',
+      body: expect.stringContaining(DO_STORE),
+    });
+    h.money.refundOverchargeSweep.mockRejectedValueOnce(new Error('boom'));
+    await expect(run()).resolves.toEqual({ stores: 1, drifts: 0 });
+    expect(incompleteAlerts()).toHaveLength(2); // a thrown sweep is incomplete too, still ONE alert per night
+    h.money.refundOverchargeSweep.mockResolvedValueOnce(done({ errors: ['x'] }));
+    h.sendAlert.mockRejectedValueOnce(new Error('telegram down'));
+    await expect(run()).resolves.toEqual({ stores: 1, drifts: 0 }); // a failing alert never fails the close
+  });
   it('the daily close re-posts courier remittance lines per DO store and alerts P1 for lines still not in the ledger', async () => {
     const run = () => (accountingDailyClose as unknown as Handler).handler({ event: alarm, step });
     h.sendAlert.mockClear();
@@ -681,6 +925,21 @@ describe('order-created-fanout on a DO store', () => {
     await fire();
     expect(h.sendConfirmation).toHaveBeenCalledTimes(1);
   });
+  it('the SMS / push total of an 18000 piastre order reads 180 pounds', async () => {
+    const dispatch = vi.mocked(notificationDispatcher.dispatch);
+    dispatch.mockClear();
+    h.doDb.order.findUnique.mockResolvedValue({ ...orderRow, total: 18_000 });
+    h.money.orderNotifyClaim.mockResolvedValueOnce({ claimed: true });
+    await fire();
+    const [, event, data] = dispatch.mock.calls[0]!;
+    expect(event).toBe('order_confirmed');
+    expect(renderSmsTemplate(SMS_TEMPLATES.order_confirmed.ar, data, 'ar')).toContain(
+      'الإجمالي: 180 ج.م.'
+    );
+    expect(renderSmsTemplate(SMS_TEMPLATES.order_confirmed.en, data, 'en')).toContain(
+      'Total: 180 EGP.'
+    );
+  });
 });
 
 describe('order-status-changed-fanout on a DO store', () => {
@@ -725,11 +984,12 @@ describe('order-refunded-fanout on a DO store', () => {
     items: [{ productId: 'p1', variantId: null }],
     payments: [{ provider: 'paymob', status: 'refunded', refundedAmount: 1000, metadata: {} }],
   };
+  beforeEach(() => void h.doDb.paymentEvent.findMany.mockResolvedValue([]));
   it('does the fiscal credit, notifies once through the DO claim, reconciles the warehouse and stamps completion - and touches no stock itself', async () => {
     h.doDb.order.findUnique.mockResolvedValue(row);
     await handleOrderRefunded('o1', DO_STORE, true, true, step);
     expect(h.money.fiscalRefund).toHaveBeenCalledWith(
-      expect.objectContaining({ orderId: 'o1', refundRef: 'order:o1:full', amount: 'remaining' })
+      expect.objectContaining({ orderId: 'o1', refundRef: 'order:o1:full', amount: 'refunded' })
     );
     expect(h.money.refundNotifyClaim).toHaveBeenCalledWith({ orderId: 'o1' });
     expect(h.sendRefunded).toHaveBeenCalledTimes(1);
@@ -741,6 +1001,41 @@ describe('order-refunded-fanout on a DO store', () => {
     h.money.refundNotifyClaim.mockResolvedValueOnce({ channels: [] });
     await handleOrderRefunded('o1', DO_STORE, true, true, step);
     expect(h.sendRefunded).not.toHaveBeenCalled();
+  });
+  it('every line returned in cash with the shipping kept: the shopper is told the goods, not the order total, and the wallet part', async () => {
+    h.doDb.order.findUnique.mockResolvedValue({
+      ...row,
+      status: 'delivered',
+      paymentStatus: 'paid',
+      total: 18000,
+      payments: [{ provider: 'cod', status: 'completed', refundedAmount: 0, metadata: {} }],
+    });
+    h.money.analyticsReturnMoney.mockResolvedValueOnce({
+      returns: {
+        r1: { completed: true, method: 'cash', everyLine: true, outside: 9000, wallet: 3000 },
+      },
+      orderWalletBack: 3000,
+    } as never);
+    await handleOrderRefunded('o1', DO_STORE, true, true, step);
+    const sent = (h.sendRefunded.mock.calls as unknown[][])[0][1] as OrderRefundEmailData;
+    expect(sent).toMatchObject({ refundAmount: 12000, walletAmount: 3000, paidByShop: true });
+    for (const lang of ['en', 'ar'] as const) {
+      const text = orderRefundedTemplate[lang](sent);
+      for (const amount of ['120', '90', '30']) expect(text).toContain(amount);
+      expect(text).not.toMatch(/payment provider|طريقة الدفع/);
+    }
+  });
+  it('a whole card refund of a part-wallet order names the card and the wallet part together', async () => {
+    h.doDb.order.findUnique.mockResolvedValue({
+      ...row,
+      total: 18000,
+      payments: [{ provider: 'paymob', status: 'refunded', refundedAmount: 15000, metadata: {} }],
+    });
+    h.money.analyticsReturnMoney.mockResolvedValueOnce({ returns: {}, orderWalletBack: 3000 });
+    await handleOrderRefunded('o1', DO_STORE, true, true, step);
+    const sent = (h.sendRefunded.mock.calls as unknown[][])[0][1] as OrderRefundEmailData;
+    expect(sent).toMatchObject({ refundAmount: 18000, walletAmount: 3000, paidByShop: false });
+    expect(orderRefundedTemplate.en(sent)).toContain('payment provider');
   });
   it('a cancelled order whose reversal never finished is finished by the idempotent DO cancel', async () => {
     h.doDb.order.findUnique.mockResolvedValue({
@@ -754,11 +1049,90 @@ describe('order-refunded-fanout on a DO store', () => {
   });
 });
 
+describe('a typed-in order (no language of its own) is told in the right language: mail, SMS and push', () => {
+  const buyer = (language: string | null) => ({
+    id: 'u1',
+    email: 'mona@example.test',
+    firstName: 'Mona',
+    lastName: 'A',
+    phone: '0100',
+    status: 'active',
+    deletedAt: null,
+    language,
+  });
+  const base = {
+    id: 'o1',
+    orderNumber: '1001',
+    customerId: 'u1',
+    locale: null,
+    status: 'refunded',
+    paymentStatus: 'refunded',
+    total: 1000,
+    subtotal: 1000,
+    currency: 'EGP',
+    couponCode: null,
+    walletAmount: 0,
+    createdAt: new Date(),
+    shippingAddress: { firstName: 'A', lastName: 'B', phone: '0100' },
+    items: [],
+    appliedPromotion: null,
+    payments: [{ provider: 'paymob', status: 'refunded', refundedAmount: 1000, metadata: {} }],
+  };
+  const cases = [
+    ['an Arabic account', 'ar', 'ar'],
+    ['an old account holding a never-chosen English: the shop default', 'en', undefined],
+  ] as const;
+
+  it.each(cases)('order confirmation, %s', async (_n, account, expected) => {
+    const dispatch = vi.mocked(notificationDispatcher.dispatch);
+    dispatch.mockClear();
+    h.userRow = buyer(account);
+    h.doDb.order.findUnique.mockResolvedValue({ ...base, paymentStatus: 'unpaid' });
+    h.money.orderNotifyClaim.mockResolvedValueOnce({ claimed: true });
+    await (orderCreated as unknown as Handler).handler({
+      event: {
+        name: 'order/created',
+        data: { orderId: 'o1', storeId: DO_STORE, paymentMethod: 'cod' },
+      },
+      step,
+    });
+    expect(h.sendConfirmation.mock.calls[0]![2]).toBe(expected);
+    expect((dispatch.mock.calls[0]![2] as { locale?: string }).locale).toBe(expected);
+  });
+
+  it.each(cases)('order shipped, %s', async (_n, account, expected) => {
+    const dispatch = vi.mocked(notificationDispatcher.dispatch);
+    dispatch.mockClear();
+    h.userRow = buyer(account);
+    h.doDb.order.findUnique.mockResolvedValue({ ...base, status: 'shipped' });
+    h.money.statusFanoutClaim.mockResolvedValueOnce({ claimed: true });
+    await handleOrderStatusChanged('o1', DO_STORE, 'shipped', false, step);
+    expect(h.sendShipped.mock.calls[0]![2]).toBe(expected);
+    expect((dispatch.mock.calls[0]![2] as { locale?: string }).locale).toBe(expected);
+  });
+
+  it.each(cases)('order refunded, %s', async (_n, account, expected) => {
+    h.userRow = buyer(account);
+    h.doDb.paymentEvent.findMany.mockResolvedValue([]);
+    h.doDb.order.findUnique.mockResolvedValue(base);
+    await handleOrderRefunded('o1', DO_STORE, true, true, step);
+    expect(h.sendRefunded.mock.calls[0]![2]).toBe(expected);
+  });
+
+  it("the order's own language wins over the account", async () => {
+    h.userRow = buyer('ar');
+    h.doDb.order.findUnique.mockResolvedValue({ ...base, status: 'shipped', locale: 'en' });
+    h.money.statusFanoutClaim.mockResolvedValueOnce({ claimed: true });
+    await handleOrderStatusChanged('o1', DO_STORE, 'shipped', false, step);
+    expect(h.sendShipped.mock.calls[0]![2]).toBe('en');
+  });
+});
+
 describe('shipment-create on a DO store', () => {
   it('books through the carrier service with no Postgres transaction', async () => {
     const r = await bookShipment({ storeId: DO_STORE, orderId: 'o1' });
     expect(r).toEqual({ shipmentId: 'sh1', status: 'created' });
-    expect(h.createShipment).toHaveBeenCalledWith(DO_STORE, 'o1', undefined);
+    expect(h.createShipment).toHaveBeenCalledWith(DO_STORE, 'o1', 'bosta');
   });
 });
 

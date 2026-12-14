@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { useT } from '@/i18n/useT';
 import { STATUS_FILTERS, type StatusFilter } from './types';
 
@@ -19,25 +20,38 @@ export function OrdersFilters({
   onSearchChange,
 }: OrdersFiltersProps) {
   const t = useT('orders.list');
+  // On a phone the strip is wider than the screen: a link that opens one tab must show which tab it opened.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    strip.current
+      ?.querySelector('[aria-pressed="true"]')
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+  }, [statusFilter]);
 
   return (
     <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-      <div className="flex items-center gap-1 rounded-md bg-muted p-1 overflow-x-auto">
+      <div
+        ref={strip}
+        data-tap48=""
+        className="flex items-center gap-1 rounded-md bg-muted p-1 overflow-x-auto"
+      >
         {STATUS_FILTERS.map(status => (
           <Button
             type="button"
             key={status}
+            aria-pressed={statusFilter === status}
             onClick={() => onStatusFilterChange(status)}
             variant={statusFilter === status ? 'soft' : 'ghost'}
             size="sm"
-            className="whitespace-nowrap"
+            // 48 px hit area (one-handed flow) with the 13 px chip text: the 44 px chip grows 2 px each way by a hit box, not by font or padding
+            className="relative whitespace-nowrap before:absolute before:inset-x-0 before:-inset-y-0.5 before:content-['']"
           >
             {t(`filters.${status}`)}
           </Button>
         ))}
       </div>
 
-      <div className="relative w-full sm:w-72">
+      <div data-tap48="" className="relative w-full sm:w-72">
         <svg
           className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
           fill="none"
@@ -56,7 +70,7 @@ export function OrdersFilters({
           placeholder={t('search.placeholder')}
           value={search}
           onChange={e => onSearchChange(e.target.value)}
-          className={FIELD_CLASSES}
+          className={`${FIELD_CLASSES} min-h-12 ps-10`}
         />
       </div>
     </div>

@@ -29,7 +29,14 @@ export interface RefundQuote {
     trackInventory: boolean;
     bundleGroupId: string | null;
   }>;
+  /** the delivery fee the customer paid (piastres): not in `estimate`. Absent: an older API. */
+  shipping?: number;
   estimate: number | null;
+  /** per way of paying back: what goes outside the customer wallet and what goes to it. Absent: an older API. */
+  figures?: Record<
+    'original' | 'outside' | 'storeCredit',
+    { outside: number; wallet: number } | null
+  > | null;
   coversWholeOrder: boolean;
   canRefundToOriginal: boolean;
   /** REFUND-GATE-1: false = the plan lacks `returns`: money still refunds, but nothing is restocked (no restock choice). Absent (older API) = on. */

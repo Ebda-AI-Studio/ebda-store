@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button, Input, Textarea, useToast } from '@ebda/ui';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { ShopChrome } from '../../components';
 import { useStore } from '../../contexts/StoreContext';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
@@ -95,7 +96,7 @@ export default function ContactClient() {
         </div>
 
         <div className="mt-12 rounded-xl border bg-card p-6 shadow-sm sm:p-8">
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <ReadyForm onSubmit={handleSubmit} className="space-y-6">
             <div
               aria-hidden="true"
               style={{
@@ -151,11 +152,12 @@ export default function ContactClient() {
             <Button type="submit" className="w-full" isLoading={isSubmitting}>
               {t('Send Message', 'إرسال رسالة')}
             </Button>
-          </form>
+          </ReadyForm>
         </div>
 
-        <div className="mt-12 grid gap-8 sm:grid-cols-3">
-          <div className="text-center">
+        {/* Only the details the owner filled in: an empty line tells the shopper nothing. */}
+        <div className="mt-12 flex flex-wrap justify-center gap-8">
+          <div className="w-full text-center sm:w-48" hidden={!emailHref}>
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
               <svg
                 className="h-6 w-6 text-primary"
@@ -175,16 +177,14 @@ export default function ContactClient() {
               {t('Email', translations['Email'])}
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">
-              {emailHref ? (
+              {emailHref && (
                 <a href={emailHref} className={linkClass}>
                   {store.email}
                 </a>
-              ) : (
-                t('Not available', 'غير متوفر')
               )}
             </p>
           </div>
-          <div className="text-center">
+          <div className="w-full text-center sm:w-48" hidden={!phoneHref}>
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
               <svg
                 className="h-6 w-6 text-primary"
@@ -204,16 +204,14 @@ export default function ContactClient() {
               {t('Phone', translations['Phone'])}
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">
-              {phoneHref ? (
+              {phoneHref && (
                 <a href={phoneHref} className={linkClass} dir="ltr">
                   {store.phone}
                 </a>
-              ) : (
-                t('Not available', 'غير متوفر')
               )}
             </p>
           </div>
-          <div className="text-center">
+          <div className="w-full text-center sm:w-48" hidden={!store.address}>
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
               <svg
                 className="h-6 w-6 text-primary"
@@ -237,21 +235,17 @@ export default function ContactClient() {
             </div>
             <h3 className="mt-4 font-semibold text-foreground">{t('Location', 'الموقع')}</h3>
             <p className="mt-1 text-sm text-muted-foreground">
-              {store.address ? (
-                addressHref ? (
-                  <a
-                    href={addressHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={linkClass}
-                  >
-                    {store.address}
-                  </a>
-                ) : (
-                  store.address
-                )
+              {store.address && addressHref ? (
+                <a
+                  href={addressHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={linkClass}
+                >
+                  {store.address}
+                </a>
               ) : (
-                t('Not available', 'غير متوفر')
+                store.address
               )}
             </p>
           </div>

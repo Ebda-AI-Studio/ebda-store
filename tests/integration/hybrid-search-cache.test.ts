@@ -118,12 +118,26 @@ const get = (storeId: string, qs: string, headers: Record<string, string> = {}) 
 const idsOf = (res: { body: { data: { products: Array<{ id: string }> } } }) =>
   res.body.data.products.map(p => p.id);
 
+/**
+ * A budget-spent list is cached only while 120 s or more remain before the next Cairo day
+ * (`cacheIf` in public.routes, SEARCH-T12-10). A run in the last 2 minutes of a Cairo day would
+ * see these lists uncached by design, so the two budget-spent tests pin the clock to midday Cairo.
+ */
+function pinClockToCairoMidday(): void {
+  const cairoDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(
+    new Date()
+  );
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(`${cairoDay}T10:00:00Z`));
+}
+
 beforeAll(async () => {
   if (!hasDb) return;
   await redis.connect();
   expect(redis.isAvailable()).toBe(true);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   setEmbeddingProviderForTests(undefined);
   clearQueryVectorCacheForTests();
@@ -167,6 +181,7 @@ describe.skipIf(!hasDb)('/public/products cache keys and caching (Ruling SEARCH-
   });
 
   it('budget spent (cap 0): the keyword-only list IS cached under its own mode key', async () => {
+    pinClockToCairoMidday();
     const s = await seedStore('spent0', [{ name: 'Canvas shoes' }]);
     setEmbeddingProviderForTests({
       model: EMBED_MODEL,
@@ -185,6 +200,7 @@ describe.skipIf(!hasDb)('/public/products cache keys and caching (Ruling SEARCH-
   });
 
   it('budget spent by use: discovered once (uncached), then cached under the spent mode', async () => {
+    pinClockToCairoMidday();
     const s = await seedStore('spentuse', [{ name: 'Sport trainer' }]);
     setEmbeddingProviderForTests({
       model: EMBED_MODEL,

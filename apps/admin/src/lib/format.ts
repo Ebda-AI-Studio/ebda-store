@@ -2,6 +2,7 @@ import {
   intlLocale,
   formatPrice as sharedFormatPrice,
   minorToDecimalString,
+  signedText,
   tryToMinor,
 } from '@ebda/shared';
 import { defaultLocale } from '../i18n/config';
@@ -76,6 +77,15 @@ export function formatDateTime(date: string | null | undefined): string {
  *  or for <input value> fields that need a plain decimal. */
 export function minorToMajor(piastres: number): string {
   return minorToDecimalString(piastres);
+}
+
+/**
+ * A change in percent with its sign ("+8.0%", "-3.2%"), isolated left to right: in an Arabic line the bare text reads "%8.0+".
+ */
+export function formatSignedPercent(percent: number, digits = 1): string {
+  // the shared SIGN-1 helper isolates the sign and the number (the guard bans a hand-built "+")
+  if (percent > 0) return signedText('+', `${percent.toFixed(digits)}%`);
+  return `⁦${percent.toFixed(digits)}%⁩`;
 }
 
 export function formatNumber(num: number): string {

@@ -268,13 +268,15 @@ function initForHop(init: RequestInit | undefined, status: number, sameOrigin: b
 export async function safeFetch(
   rawUrl: string,
   init?: TimedRequestInit,
-  opts: { httpsOnly?: boolean } = {}
+  opts: { httpsOnly?: boolean; assertUrl?: (u: URL) => void } = {}
 ): Promise<Response> {
   let current = rawUrl;
   let currentInit = init;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     // `httpsOnly` is checked on EVERY hop: an https URL that redirects to http is refused too.
     const validated = await assertPublicHttpUrl(current, opts);
+    // a caller's own rule (the Shopify importer: default port, never our own hosts) also holds on every hop, before any connection
+    opts.assertUrl?.(validated);
     const res = await fetchWithTimeout(current, { ...currentInit, redirect: 'manual' });
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get('location');
@@ -311,6 +313,8 @@ export interface BoundedFetchOptions {
   contentTypes?: string[];
   /** ONE deadline for the whole call: headers, redirects AND reading the body (a slow-drip server is cut off). Default 8 s. */
   timeoutMs?: number;
+  /** A caller's own rule for every hop (first URL and each redirect): throw to refuse it. Runs before the connection is made. */
+  assertUrl?: (u: URL) => void;
 }
 
 // pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
@@ -365,7 +369,7 @@ export async function safeFetchBounded(
       safeFetch(
         rawUrl,
         { ...init, headers, credentials: 'omit', signal: ac.signal, timeoutMs: budgetMs },
-        { httpsOnly: opts.httpsOnly ?? true }
+        { httpsOnly: opts.httpsOnly ?? true, assertUrl: opts.assertUrl }
       ),
       expired,
     ]);

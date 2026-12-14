@@ -1,5 +1,6 @@
 import type { HeroFeatures } from '../lib/content';
 import type { Locale } from '../lib/site';
+import { Notice } from './Notice';
 
 function Glyph({ d }: { d: string }) {
   return (
@@ -24,7 +25,19 @@ function Glyph({ d }: { d: string }) {
  * editor beside a crop of a real look, a WhatsApp order message with the push it triggers. The UI is illustrative and not
  * interactive, so each visual is one labelled image to assistive tech. Server-rendered, no JS.
  */
-export function FeatureVisuals({ copy, locale }: { copy: HeroFeatures; locale: Locale }) {
+export function FeatureVisuals({
+  copy,
+  locale,
+  sampleNote,
+  notice,
+}: {
+  copy: HeroFeatures;
+  locale: Locale;
+  /** The app name and "now" of the notification. */
+  notice: { app: string; now: string };
+  /** Said under the sample order. */
+  sampleNote: string;
+}) {
   const dir = locale === 'ar' ? 'rtl' : 'ltr';
   const { editor, orders } = copy;
   return (
@@ -84,17 +97,14 @@ export function FeatureVisuals({ copy, locale }: { copy: HeroFeatures; locale: L
               {orders.send}
             </span>
           </div>
-          <div className="fx-ui fx-push" dir={dir}>
-            <span className="fx-push-mark" />
-            <span>
-              <strong>{orders.pushT}</strong>
-              <span>{orders.pushD}</span>
-            </span>
+          <div className="fx-push" dir={dir}>
+            <Notice as="div" {...notice} title={orders.pushT} line={orders.pushD} />
           </div>
         </div>
         <div className="fx-copy">
           <h3>{orders.t}</h3>
           <p>{orders.d}</p>
+          <p className="muted small">{sampleNote}</p>
         </div>
       </li>
     </ul>

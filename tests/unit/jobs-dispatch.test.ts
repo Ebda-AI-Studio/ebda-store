@@ -35,7 +35,7 @@ beforeEach(() => {
     { id: 'accounting-post-order-journal', triggers: [{ event: 'order/created' }] },
     handler
   );
-  registerJob({ id: 'lifecycle-first-order', triggers: [{ event: 'order/created' }] }, handler);
+  registerJob({ id: 'cart-recovery-email', triggers: [{ event: 'order/created' }] }, handler);
   registerJob(
     {
       id: 'webhook-deliver',

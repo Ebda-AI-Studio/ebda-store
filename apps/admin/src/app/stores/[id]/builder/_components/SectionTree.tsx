@@ -140,7 +140,7 @@ function Row({
         <button
           data-ui="handle"
           type="button"
-          className="inline-flex min-h-6 w-6 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+          className="inline-flex min-h-11 min-w-11 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={t('drag', { name })}
           {...attributes}
           {...listeners}

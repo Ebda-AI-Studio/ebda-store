@@ -7,6 +7,7 @@
  * is verified the person goes to `/login?product=chat&return=<chat>` and lands in Ebda Chat, never in the Store.
  */
 import { BRAND } from '../../../packages/shared/src/brand/index';
+import { PAGE_NOT_READY_COPY } from '../../../packages/shared/src/utils/page-not-ready';
 import { safeSignInReturn } from '../../admin/src/lib/sign-in-return';
 import { authShellHtml, type SignInLang } from './sign-in-page';
 
@@ -149,6 +150,7 @@ export function renderSignupPage({ lang, returnTo }: SignupPageInput): string {
 <h1>${esc(c.heading)}</h1>
 <p class="sub">${esc(c.subtitle)}</p>
 <noscript><p class="alert">${esc(c.noscript)}</p></noscript>
+<p class="late" id="late">${esc(PAGE_NOT_READY_COPY[lang].waiting)}</p>
 <p class="alert" id="error" role="alert" tabindex="-1" hidden></p>
 <form id="signup-form" method="post" novalidate>
 <div class="field"><label for="first-name">${esc(c.firstName)}</label>
@@ -201,6 +203,7 @@ export const SIGNUP_JS = `(function () {
   var loginUrl = main.getAttribute('data-login') || '/login?product=chat';
   var lang = main.getAttribute('data-lang') === 'en' ? 'en' : 'ar';
   var $ = function (id) { return document.getElementById(id); };
+  $('late').hidden = true;
   var email = '';
   var password = '';
 

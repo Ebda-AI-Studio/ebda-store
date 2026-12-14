@@ -338,6 +338,9 @@ const submitCountLineSchema = z.object({
   productId: z.string().uuid(),
   variantId: z.string().uuid().optional(),
   countedQty: z.number().int().min(0),
+  // The stock the screen showed when the item was scanned: the count is taken only while the live stock still is this number
+  // (else 409 STOCK_CHANGED with the live number). Without it: today's behaviour.
+  seenQty: z.number().int().optional(),
 });
 
 // GET /stores/:storeId/inventory/lookup?barcode=X

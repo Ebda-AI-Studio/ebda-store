@@ -76,3 +76,19 @@ describe('doStoreDelegate include (GET/PUT /stores/:id 501 STORE_READ_UNSUPPORTE
     expect(d1Store.findUnique).not.toHaveBeenCalled();
   });
 });
+
+describe('doStoreDelegate owner fields', () => {
+  it.each(['select', 'include'])(
+    'an owner field it does not serve is refused, never undefined (%s)',
+    async how => {
+      const s = stub();
+      await expect(
+        delegate(s).findUnique({
+          where: { id: 's1' },
+          [how]: { owner: { select: { email: true, status: true } } },
+        })
+      ).rejects.toMatchObject({ code: 'STORE_READ_UNSUPPORTED' });
+      expect(s.storeRecord).not.toHaveBeenCalled();
+    }
+  );
+});

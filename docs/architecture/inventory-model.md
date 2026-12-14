@@ -374,3 +374,19 @@ Full diagnosis and fix:
 Repair migration: `20260830090000_zero_variant_parent_inventory`.
 
 Gold-rate pricing changes a product's PRICE, never its stock: the repricer writes `price` only, and `inventory` rules above are untouched (`docs/architecture/gold-rate-pricing.md`).
+
+## Writes from a screen carry the stock the merchant saw
+
+A typed stock number is a compare, not a blind write: the screen sends the number it showed, and the server writes only
+while the live stock still equals it, else it answers `409 STOCK_CHANGED` with the live number (a sale in between is never
+undone). A repeated identical save writes nothing. A caller that sends no seen number keeps the old behaviour.
+
+| Screen                                      | Field sent                            | Where it is compared                                                                                                       |
+| ------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Product page, size card                     | `expectedInventory`                   | `ProductService.update` / `VariantService`, DO `setVariantInventory` `expected`                                            |
+| Bulk edit, "set" for products without sizes | `fields.inventory.seen` (per product) | `ProductService.bulkUpdate`, DO `bulkSetInventory` `expected`; a changed product is left alone and named in `stockChanged` |
+| New stock adjustment line                   | `items[].seenQty`                     | `createAdjustment` (Postgres) and the DO `createStockAdjustment`; the draft is refused                                     |
+| Scan screen count line                      | `seenQty`                             | `submitCountLine` (Postgres and DO): units sold after the scan are not in the count                                        |
+
+Reconcile of a count session already applies the line's variance as a change on the live stock (`countDelta`), so a sale after
+the scan stays sold. Cart and other non-stock fields are not part of this rule.

@@ -20,6 +20,10 @@ import { useEffect, useState } from 'react';
 import { useLocale } from 'next-intl';
 import {
   FOOTER_COLUMNS,
+  FOOTER_CONTACT_FLAGS,
+  footerIconFlag,
+  footerSocialKeysOf,
+  resolveFooterContacts,
   MAX_FOOTER_LINKS_PER_COLUMN,
   MAX_NAV_ITEMS,
   MAX_UTILITY_LINKS,
@@ -291,26 +295,122 @@ interface Props {
   /** Changes when a publish/restore moved the live values, so they are re-read. */
   liveVersion: number | null;
   onChange: (patch: DraftChrome) => void;
+  /** The effective theme (live + draft) and a writer for ONE footer contact switch (a draft edit). */
+  theme?: Record<string, unknown>;
+  onTheme?: (patch: Record<string, boolean>) => void;
 }
 
-export function ChromeContentPanel({ storeId, kind, chrome, liveVersion, onChange }: Props) {
+/** What the live store has to show in the footer: the lines and the icons the switches act on. */
+interface StoreContacts {
+  email: string;
+  phone: string;
+  whatsapp: string;
+  socialLinks: Record<string, string | undefined>;
+}
+
+/**
+ * Footer contacts: one switch per line and per social icon the shop has. A switch shows what the footer
+ * shows now (the shared rule decides until the merchant chooses), and a click stores the choice.
+ */
+function FooterContactSwitches({
+  contacts,
+  theme,
+  onTheme,
+}: {
+  contacts: StoreContacts;
+  theme: Record<string, unknown>;
+  onTheme: (patch: Record<string, boolean>) => void;
+}) {
+  const t = useT('builder.settings');
+  const socialKeys = footerSocialKeysOf(contacts.socialLinks, contacts.whatsapp);
+  const shown = resolveFooterContacts({ ...contacts, socialKeys, theme });
+  const rows: Array<{ flag: string; label: string; on: boolean }> = [];
+  if (contacts.email.trim())
+    rows.push({ flag: FOOTER_CONTACT_FLAGS[0], label: t('chromeContactEmail'), on: shown.email });
+  if (contacts.phone.trim())
+    rows.push({ flag: FOOTER_CONTACT_FLAGS[1], label: t('chromeContactPhone'), on: shown.phone });
+  // The labelled line shows only for a number WhatsApp can open.
+  if (contacts.whatsapp.trim())
+    rows.push({
+      flag: FOOTER_CONTACT_FLAGS[2],
+      label: t('chromeContactWhatsapp'),
+      on: shown.whatsappLine,
+    });
+  for (const k of socialKeys)
+    rows.push({
+      flag: footerIconFlag(k),
+      label: t('chromeContactIcon', { name: t(`chromeSocial_${k}`) }),
+      on: shown.icons.includes(k),
+    });
+  if (rows.length === 0) return null;
+  return (
+    <fieldset
+      className="space-y-2"
+      data-testid="footer-contacts"
+      data-setting-id="builder.footer-contacts"
+    >
+      <legend className="text-sm font-semibold text-foreground">{t('chromeContactsTitle')}</legend>
+      <p className="text-sm text-muted-foreground">{t('chromeContactsHint')}</p>
+      {rows.map(r => (
+        <label
+          key={r.flag}
+          className="flex min-h-11 items-center justify-between gap-2 text-sm"
+          data-testid={`footer-contact-${r.flag}`}
+        >
+          <span>{r.label}</span>
+          <Toggle checked={r.on} onChange={on => onTheme({ [r.flag]: on })} label={r.label} />
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+export function ChromeContentPanel({
+  storeId,
+  kind,
+  chrome,
+  liveVersion,
+  onChange,
+  theme,
+  onTheme,
+}: Props) {
   const t = useT('builder.settings');
   const locale = useLocale();
   const [live, setLive] = useState<Settings | null>(null);
   const [liveLogos, setLiveLogos] = useState({ logo: '', logoAr: '' });
+  const [contacts, setContacts] = useState<StoreContacts>({
+    email: '',
+    phone: '',
+    whatsapp: '',
+    socialLinks: {},
+  });
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setLive(null);
     setFailed(false);
-    void apiGet<{ store: { settings?: Settings; logo?: string | null; logoAr?: string | null } }>(
-      `/api/v1/stores/${storeId}`
-    ).then(r => {
+    void apiGet<{
+      store: {
+        settings?: Settings;
+        logo?: string | null;
+        logoAr?: string | null;
+        email?: string | null;
+        phone?: string | null;
+        whatsapp?: string | null;
+        socialLinks?: Record<string, string | undefined> | null;
+      };
+    }>(`/api/v1/stores/${storeId}`).then(r => {
       if (cancelled) return;
       if (r.error || !r.data) setFailed(true);
       else {
         setLiveLogos({ logo: r.data.store?.logo ?? '', logoAr: r.data.store?.logoAr ?? '' });
+        setContacts({
+          email: r.data.store?.email ?? '',
+          phone: r.data.store?.phone ?? '',
+          whatsapp: r.data.store?.whatsapp ?? '',
+          socialLinks: r.data.store?.socialLinks ?? {},
+        });
         setLive(obj(r.data.store?.settings));
       }
     });
@@ -437,6 +537,9 @@ export function ChromeContentPanel({ storeId, kind, chrome, liveVersion, onChang
               label={t('chromeNewsletter')}
             />
           </label>
+          {onTheme && (
+            <FooterContactSwitches contacts={contacts} theme={theme ?? {}} onTheme={onTheme} />
+          )}
         </>
       )}
     </div>

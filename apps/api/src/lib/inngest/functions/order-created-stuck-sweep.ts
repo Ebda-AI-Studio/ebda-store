@@ -2,10 +2,14 @@ import type { JobDef } from '../../jobs/types';
 import logger from '../../logger';
 import { inngest } from '../client';
 import { sendAlert } from '../../../services/alerts.service';
-import { storeNameOf, sweepStoresDb } from '../../jobs/store-db';
+import { storeNameOf, sweepStoresDb, withStoreDb } from '../../jobs/store-db';
 import { stepRunUnlessEmpty } from '../empty-exit';
 import { alarmStoreId } from '../../jobs/store-scope';
 import { storeMoney } from '../../repo-factory';
+import {
+  COD_RECEIPT_REPAIR_MAX_AGE_DAYS,
+  codReceiptRepairWindowStart,
+} from '../../order-receipt-state';
 import { logSweepRun } from '../sweep-run-log';
 import { codReceiptStaleCountCall, journalStaleCountCall } from '../../jobs/daily-keyed-count';
 
@@ -64,14 +68,12 @@ const STUCK_ORDER_NOTIFY_MINUTES = Number(process.env.STUCK_ORDER_NOTIFY_MINUTES
 // within minutes; 12h is a generous ceiling that safely excludes old orders.
 const STUCK_ORDER_MAX_AGE_MINUTES = Number(process.env.STUCK_ORDER_MAX_AGE_MINUTES) || 720;
 const SWEEP_TAKE = 200;
+const OWNER_MAIL_MAX_AGE_HOURS = 6;
 // The journal reconcile looks back further than the re-send: a missing books entry is silent for the shopper, so an
 // outage over a weekend must still be repaired. Bounded so a store that turns accounting on never back-posts its history.
 const JOURNAL_REPAIR_MAX_AGE_HOURS = Number(process.env.JOURNAL_REPAIR_MAX_AGE_HOURS) || 72;
 // A stale count whose countedAt is older than this came from an earlier tick today (a keyed replay): already reported.
 const STALE_COUNT_FRESH_MS = 10 * 60_000;
-// COD-RECEIPT-ATOMIC-1: a COD order whose cash was recorded but whose receipt failed (a "pending receipt") is completed when
-// it was collected inside this window. Bounded so a store never gets receipts back-issued for ancient history.
-const COD_RECEIPT_REPAIR_MAX_AGE_DAYS = Number(process.env.COD_RECEIPT_REPAIR_MAX_AGE_DAYS) || 30;
 
 /** Minimal shape of the Inngest `step` this handler uses (kept for unit tests). */
 interface SweepStep {
@@ -94,6 +96,10 @@ export async function handleOrderCreatedStuckSweep(
 }> {
   const journalsRepaired = await repairMissingJournals(step, event);
   const codReceiptsRepaired = await repairMissingCodReceipts(step, event);
+  // After the step's own retries: a mail to the owner must not keep the paid orders below from their re-send.
+  await restartOwnerMails(step, event).catch((err: unknown) =>
+    logger.error({ err }, '[order-created-stuck-sweep] owner mails not checked this time')
+  );
   const cutoff = new Date(Date.now() - STUCK_ORDER_NOTIFY_MINUTES * 60_000);
   const floorCutoff = new Date(Date.now() - STUCK_ORDER_MAX_AGE_MINUTES * 60_000);
 
@@ -192,6 +198,52 @@ export async function handleOrderCreatedStuckSweep(
 }
 
 /**
+ * The owner's new-order mail for a cash or InstaPay order whose start event was lost (the re-send below sees paid orders only, and
+ * these are paid later). No state is needed: the order id is the run id, so an order that already had its run starts nothing.
+ * Six hours back is enough for an hourly tick. An order from before the owner switched the mail on (so every order from before
+ * this job existed) starts a run that sends nothing: `emailMeNewOrdersSince` in lib/owner-new-order-mail.ts. A store with the
+ * mail switched off starts nothing.
+ */
+async function restartOwnerMails(
+  step: SweepStep,
+  event: { data?: unknown } | undefined
+): Promise<void> {
+  const storeId = alarmStoreId(event);
+  if (!storeId) return;
+  await step.run('restart-owner-mails', async () => {
+    const now = Date.now();
+    const placed = await withStoreDb(storeId, async db => {
+      const store = await db.store.findUnique({
+        where: { id: storeId },
+        select: { settings: true },
+      });
+      const settings = store?.settings as { emailMeNewOrders?: unknown } | null | undefined;
+      if (settings?.emailMeNewOrders !== true) return [];
+      return db.payment.findMany({
+        where: {
+          order: { storeId },
+          provider: { in: ['cod', 'instapay'] },
+          createdAt: {
+            lt: new Date(now - STUCK_ORDER_NOTIFY_MINUTES * 60_000),
+            gt: new Date(now - OWNER_MAIL_MAX_AGE_HOURS * 3_600_000),
+          },
+        },
+        select: { orderId: true },
+        orderBy: { createdAt: 'desc' },
+        take: SWEEP_TAKE,
+      });
+    });
+    for (const { orderId } of placed)
+      await inngest
+        .send({ name: 'order/placed', data: { orderId, storeId } })
+        .catch((err: unknown) =>
+          logger.error({ err, orderId }, '[order-created-stuck-sweep] owner mail restart failed')
+        );
+    return placed.length;
+  });
+}
+
+/**
  * Ruling JOURNAL-RECONCILE-1: post the missing sale entry of each recently paid order on a Durable Object store's tick.
  * Only an alarm run of one store does work (the books live in that store's DO); the platform cron tick opens no step, so
  * an empty tick still costs one execution (Ruling INNGEST-BUDGET-1). Returns how many orders were repaired.
@@ -234,11 +286,15 @@ async function repairMissingJournals(
       refundMissing: freshCount ? (stale.refundMissing?.returns ?? 0) : 0,
       refundMissingSample: freshCount ? (stale.refundMissing?.sample ?? []) : [],
       refundLoyaltyMissing: freshCount ? (stale.refundLoyaltyMissing?.orders ?? 0) : 0,
+      counterErrors: freshCount ? (stale.counterErrors ?? []) : [],
     };
   });
+  const counterErrors = (r as { counterErrors?: string[] }).counterErrors ?? [];
   if (
     r.repaired.length === 0 &&
     r.failed.length === 0 &&
+    counterErrors.length === 0 &&
+    !(r as { applyFailed?: unknown[] }).applyFailed?.length &&
     r.staleMissing === 0 &&
     r.refundExcess === 0 &&
     r.refundMissing === 0 &&
@@ -313,7 +369,8 @@ async function repairMissingJournals(
         title: 'Books: refunds were paid but never booked',
         body:
           `${r.refundMissing} completed cash / bank / manual refund return(s) have no refund journal entry, so the ` +
-          `books still show the sale as kept. Re-run the order's refund journal (idempotent per return); ledger rows are never edited. Reported once a day.`,
+          `books still show the sale as kept. Run the refund-journal repair for this store (POST /admin/accounting/refund-journal-repair, ` +
+          `a dry run first; it books each return once); ledger rows are never edited. Reported once a day.`,
         context: { storeId, count: r.refundMissing, returns: r.refundMissingSample },
       }).catch(() => undefined);
     }
@@ -332,6 +389,45 @@ async function repairMissingJournals(
           `${r.refundLoyaltyMissing} refunded order(s) earned loyalty points that were never taken back. ` +
           `Re-run the order's loyalty reversal (idempotent). Reported once a day.`,
         context: { storeId, count: r.refundLoyaltyMissing },
+      }).catch(() => undefined);
+    }
+    if (counterErrors.length > 0) {
+      logger.error(
+        { storeId, counterErrors },
+        '[order-created-stuck-sweep] a daily books counter failed'
+      );
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store,
+        source: 'journal.reconcile.counter_failed',
+        title: 'Books: a daily check could not run',
+        body:
+          `The daily books check could not count: ${counterErrors.join(', ')}. The other checks ran. ` +
+          `Zero here does not mean clean for these. Reported once a day.`,
+        context: { storeId, counterErrors },
+      }).catch(() => undefined);
+    }
+    const applyFailed = (
+      r as { applyFailed?: Array<{ orderId: string; orderNumber: string; error: string }> }
+    ).applyFailed;
+    if (applyFailed && applyFailed.length > 0) {
+      logger.error(
+        { storeId, orders: applyFailed.map(o => o.orderId) },
+        '[order-created-stuck-sweep] sale journals posted but the courier receipt could not be applied'
+      );
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store,
+        source: 'journal.reconcile.cod_apply_failed',
+        title: 'Books: a courier receipt could not be applied to its delivered order',
+        body:
+          `${applyFailed.length} order(s) had their sale posted by the repair, but the cash the courier collected ` +
+          `(first error: ${applyFailed[0]?.error ?? 'unknown'}) is still parked on the courier clearing account (2170) ` +
+          `and not on COD cash (1020). The sale is correct; the nightly parked-courier-receipts job tries again. ` +
+          `This alert is sent once per order.`,
+        context: { storeId, orders: applyFailed.slice(0, 20).map(o => o.orderNumber) },
       }).catch(() => undefined);
     }
     if (r.failed.length > 0) {
@@ -372,7 +468,7 @@ async function repairMissingCodReceipts(
     const money = await storeMoney(storeId);
     if (!money) return { repaired: [], failed: [], staleMissing: 0 };
     const now = Date.now();
-    const windowStart = now - COD_RECEIPT_REPAIR_MAX_AGE_DAYS * 86_400_000;
+    const windowStart = codReceiptRepairWindowStart(now);
     const fixed = await money.codReceiptRepair({ paidAfterMs: windowStart, take: SWEEP_TAKE });
     // A receipt that keeps failing must not go silent when it ages out of the repair window: count them once a UTC day
     // (keyed op: a same-day replay returns the stored count with its original countedAt) and page. Only orders paid since

@@ -14,7 +14,7 @@ capabilities:
 <Callout title="New connections: we watch the first order">
   Ebda Store builds each provider from the provider's official documentation, and your own account is
   what proves it works. When you save your keys we check them straight away. The first real payment through a
-  provider is watched by the Ebda Store team, so if anything is off we see it immediately and fix it.
+  provider is watched by the Ebda Store team: if anything goes wrong we are alerted and follow it up with you.
 </Callout>
 
 ## What is available
@@ -31,9 +31,10 @@ only a credentials step in **Settings > Payments**:
 2. Paste each value. Every field has a **Where do I find this?** link that opens the exact page in the
    provider's dashboard. Secret keys are saved encrypted and are never shown again: the page only
    shows "Saved ••••" and the last 4 characters.
-3. Press **Save**. Ebda Store immediately makes one harmless call to the provider with your keys (the mode
-   you just saved, Sandbox first); nothing is charged. You see one of: **Connected**, **Credentials
-   wrong** (the provider refused them: check and save again) or **Provider not reachable** (your keys are
+3. Press **Save credentials**. Ebda Store immediately makes one harmless call to the provider with your keys (the mode
+   you just saved, Sandbox first); nothing is charged. You see one of: "Connected: the provider accepted your
+   credentials", "The provider rejected these credentials" (check them and save again; if they look like the other
+   mode's keys it tells you to check the mode) or "Could not reach the provider" (your keys are
    saved; press **Test connection** again in a few minutes). A provider that has no safe test call is
    marked **unverified**: it still connects, and your first real order confirms it.
 4. Once the check passes, switch the provider **on**. Changing a key later turns it off until it is

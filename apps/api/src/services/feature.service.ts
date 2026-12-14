@@ -11,6 +11,7 @@ import { platformDb } from '../lib/platform-db';
 import { postgresRemovedOnThisWorker } from '../lib/postgres-present';
 import { currentSweepScope, forgetSweepMemo, seedSweepMemo } from '../lib/sweep-scope';
 import { readStorePlan } from '../lib/store-plan';
+import { SharedFlight } from '../lib/shared-flight';
 import { storeRepo, storeUpdate } from '../lib/repo-factory';
 import { activeAddons, activeAddonTermsForStores } from './billing/addon-grant';
 import { ADDON_CATALOG } from './billing/addon-catalog';
@@ -90,7 +91,7 @@ class FeatureService {
    * check) exposed to a TTL-boundary herd (M1, see
    * docs/audits/2026-07-13-cache-stampede.md).
    */
-  private inFlight = new Map<string, Promise<Record<FeatureKey, boolean>>>();
+  private inFlight = new SharedFlight<Record<FeatureKey, boolean>>();
 
   /** When a read last failed on a connection error AFTER its retry (issue 1991). */
   private connectionOutageAt = 0;
@@ -312,7 +313,7 @@ class FeatureService {
    * `bustStoreCaches`'s own error handling: a Redis outage here must not
    * fail the admin write that already committed.
    */
-  private async bustPublicStoreCache(storeId: string): Promise<void> {
+  async bustPublicStoreCache(storeId: string): Promise<void> {
     try {
       // `stores` is under RLS (R-EBDA-005): read in the store's own scope.
       const store = await withStore(storeId, tx =>
@@ -498,10 +499,8 @@ class FeatureService {
     // (2 queries) instead of each running their own. A late waiter that
     // arrives after the fetch resolved re-reads the now-warm cache on its
     // next call.
-    const existing = this.inFlight.get(storeId);
-    if (existing) return existing;
-
-    const pending = (async () => {
+    // (SharedFlight: a disconnecting first caller cannot leave a dead read behind, CANCELLED-LEADER-1)
+    return this.inFlight.run(storeId, async () => {
       logger.debug({ storeId }, '[FeatureService] Cache miss, reading from DB');
       const inOutage = Date.now() - this.connectionOutageAt < RETRY_SUSPEND_AFTER_OUTAGE_MS;
       let features: Record<FeatureKey, boolean>;
@@ -527,14 +526,7 @@ class FeatureService {
       await this.writeToCache(storeId, features, ttlFor(soonestAddonEnd, Date.now()));
 
       return features;
-    })();
-
-    this.inFlight.set(storeId, pending);
-    try {
-      return await pending;
-    } finally {
-      this.inFlight.delete(storeId);
-    }
+    });
   }
 
   /**

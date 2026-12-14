@@ -105,6 +105,8 @@ export interface OrderDetail {
    * Absent when the API could not read the state: treat only an explicit `true` as pending.
    */
   receiptPending?: boolean;
+  /** False when the receipt is pending and the order was paid too long ago for a retry to reach it. */
+  receiptCanRetry?: boolean;
   /** Piastres handed back across every recorded channel (API-computed; includes merchant-booked partial refunds). */
   refundedTotal?: number | null;
   /**

@@ -39,7 +39,7 @@ afterEach(() => {
   requestConfirm.mockReset();
 });
 
-async function setup(answer: boolean) {
+async function setup(answer: boolean, opts?: { force?: boolean }) {
   vi.stubGlobal('localStorage', mockLocalStorage());
   localStorage.setItem('accessToken', 'a');
   const fetchMock = vi
@@ -56,7 +56,7 @@ async function setup(answer: boolean) {
     wrapper: ({ children }) => <AuthProvider>{children}</AuthProvider>,
   });
   await act(async () => {
-    await result.current.logout();
+    await result.current.logout(opts);
   });
   unregister();
   return fetchMock;
@@ -74,6 +74,14 @@ describe('logout with a dirty form', () => {
 
   it('signs out after the user confirms', async () => {
     await setup(true);
+    expect(localStorage.getItem('accessToken')).toBeNull();
+    expect(push).toHaveBeenCalledWith('/login');
+  });
+
+  it('a forced sign-out asks nothing and completes, even where the answer would be "stay"', async () => {
+    const fetchMock = await setup(false, { force: true });
+    expect(requestConfirm).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.some(c => String(c[0]).includes('logout'))).toBe(true);
     expect(localStorage.getItem('accessToken')).toBeNull();
     expect(push).toHaveBeenCalledWith('/login');
   });

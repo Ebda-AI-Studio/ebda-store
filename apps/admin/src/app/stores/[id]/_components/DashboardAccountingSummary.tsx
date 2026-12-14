@@ -33,21 +33,11 @@ interface StockSnapshot {
   reorderRulesCount: number;
 }
 
+/** GET /insights/segments row (the field is `segment`: this card once read `name` and never showed its tile). */
 interface SegmentRow {
-  name: string;
+  segment: string;
   count: number;
-  revenue: number;
 }
-
-const SEGMENT_LABEL: Record<string, string> = {
-  vip: 'VIP',
-  loyal: 'Loyal',
-  potential: 'Active Buyer',
-  new_customer: 'New',
-  at_risk: 'At Risk',
-  hibernating: 'Dormant',
-  lost: 'Lost',
-};
 
 interface Props {
   storeId: string;
@@ -65,6 +55,7 @@ function fmtMoney(minor: number) {
  */
 export function DashboardAccountingSummary({ storeId }: Props) {
   const t = useT('stores.dashboard.accountingSummary');
+  const tSegment = useT('insights.segments.segment');
   const [fin, setFin] = useState<FinanceDashboard | null>(null);
   const [stock, setStock] = useState<StockSnapshot | null>(null);
   const [topSegment, setTopSegment] = useState<string | null>(null);
@@ -111,7 +102,7 @@ export function DashboardAccountingSummary({ storeId }: Props) {
         if (segData?.segments?.length) {
           // Top segment = highest customer count
           const top = segData.segments.reduce((a, b) => (b.count > a.count ? b : a));
-          setTopSegment(top.name);
+          setTopSegment(top.segment);
         }
         if (!f && !s) setError(t('error'));
       })
@@ -151,6 +142,7 @@ export function DashboardAccountingSummary({ storeId }: Props) {
       label: t('revenueThisMonth'),
       value: fmtMoney(fin.thisMonth.revenue),
       unit: '',
+      note: t('revenueBasis'),
       tone: 'primary' as const,
     },
     fin && {
@@ -189,7 +181,7 @@ export function DashboardAccountingSummary({ storeId }: Props) {
     topSegment && {
       href: `/stores/${storeId}/insights/segments`,
       label: t('topRfmSegment'),
-      value: SEGMENT_LABEL[topSegment] ?? topSegment,
+      value: tSegment(topSegment),
       unit: '',
       tone: 'primary' as const,
     },
@@ -213,9 +205,7 @@ export function DashboardAccountingSummary({ storeId }: Props) {
 
   return (
     <section className="space-y-3">
-      <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-        {t('title')}
-      </h2>
+      <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {tiles.map(tile => (
           <Link
@@ -224,7 +214,7 @@ export function DashboardAccountingSummary({ storeId }: Props) {
             className={`block rounded-lg border p-4 transition-colors bg-card ${toneClass[tile.tone]}`}
           >
             <p className="text-xs font-medium text-muted-foreground">{tile.label}</p>
-            <p className="mt-2 text-2xl font-bold tracking-tight">
+            <p className="mt-2 text-2xl font-bold">
               {tile.value}
               {tile.unit && (
                 <span className="ms-1 text-sm font-medium text-muted-foreground">{tile.unit}</span>

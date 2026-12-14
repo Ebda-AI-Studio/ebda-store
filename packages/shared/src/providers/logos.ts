@@ -14,6 +14,8 @@ export interface ProviderLogoEntry {
   asset: string | null;
   /** Why there is no asset (null when there is one). */
   missing: 'brand-kit-needed' | 'not-a-brand' | null;
+  /** The mark has LIGHT parts (mylerz: a white "my"): it needs a dark tile, on white only the dark part is seen ("lerz"). */
+  onDark?: true;
 }
 
 const asset = (code: string, ext: 'webp' | 'svg' = 'webp'): ProviderLogoEntry => ({
@@ -29,7 +31,8 @@ export const PROVIDER_LOGOS: Record<string, ProviderLogoEntry> = {
   instapay: asset('instapay'),
   bosta: asset('bosta'),
   shipblu: asset('shipblu'),
-  mylerz: asset('mylerz'),
+  // the "my" of the mylerz mark is white: on the white tile only "lerz" showed (first live Bosta order, 2026-12-14)
+  mylerz: { ...asset('mylerz'), onDark: true },
   aramex: asset('aramex'),
   // Geidea: official logo SVG from geidea.net's own asset CDN (no public brand kit page exists; see SOURCES.md).
   geidea: asset('geidea', 'svg'),

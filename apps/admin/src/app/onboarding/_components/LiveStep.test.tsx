@@ -27,6 +27,7 @@ vi.mock('@/i18n/useT', () => ({
 }));
 
 import { LiveStep } from './LiveStep';
+import type { DeliveryChoice } from './types';
 
 afterEach(() => {
   cleanup();
@@ -47,10 +48,20 @@ const store = {
   planCode: 'growth',
 };
 
-function setup(over: { productCount?: number; paymentDone?: boolean; storeName?: string } = {}) {
+function setup(
+  over: {
+    productCount?: number;
+    paymentDone?: boolean;
+    storeName?: string;
+    delivery?: DeliveryChoice;
+  } = {}
+) {
   const onEdit = vi.fn();
+  const onDeliveryMissing = vi.fn();
   render(
     <LiveStep
+      delivery={over.delivery ?? { mode: 'free' }}
+      onDeliveryMissing={onDeliveryMissing}
       store={{ ...store, name: over.storeName ?? store.name }}
       productCount={over.productCount ?? 2}
       paymentDone={over.paymentDone ?? true}
@@ -59,7 +70,7 @@ function setup(over: { productCount?: number; paymentDone?: boolean; storeName?:
       onGoToBilling={vi.fn()}
     />
   );
-  return { onEdit };
+  return { onEdit, onDeliveryMissing };
 }
 const published = () =>
   apiPost.mockResolvedValue({
@@ -68,17 +79,17 @@ const published = () =>
   });
 
 describe('LiveStep checklist', () => {
-  it('has four rows: name, look, products, payment, each with an edit link that jumps to its step', () => {
+  it('has five rows: name, look, products, payment, delivery, each with an edit link that jumps to its step', () => {
     const { onEdit } = setup();
     const rows = screen.getAllByRole('listitem');
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(5);
     expect(rows.every(r => r.getAttribute('data-done') === 'true')).toBe(true);
-    const targets = ['store', 'template', 'product', 'payment'];
+    const targets = ['store', 'template', 'product', 'payment', 'delivery'];
     rows.forEach((row, i) => {
       fireEvent.click(within(row).getByRole('button', { name: /onboarding\.flow\.live\.edit/ }));
       expect(onEdit).toHaveBeenLastCalledWith(targets[i]);
     });
-    expect(onEdit).toHaveBeenCalledTimes(4);
+    expect(onEdit).toHaveBeenCalledTimes(5);
     expect(rows[0]!.className).toContain('min-h-12');
   });
 
@@ -100,6 +111,32 @@ describe('LiveStep checklist', () => {
   it('an unset payment row is not done', () => {
     setup({ paymentDone: false });
     expect(screen.getAllByRole('listitem')[3]!.getAttribute('data-done')).toBe('false');
+  });
+
+  it('without a delivery price the row says so and its button leads to the question', () => {
+    const { onEdit } = setup({ delivery: { mode: 'none' } });
+    const row = screen.getAllByRole('listitem')[4]!;
+    expect(row.getAttribute('data-done')).toBe('false');
+    expect(row.textContent).toContain('onboarding.flow.live.deliveryMissing');
+    fireEvent.click(within(row).getByRole('button', { name: 'onboarding.flow.live.setDelivery' }));
+    expect(onEdit).toHaveBeenCalledWith('delivery');
+  });
+
+  it('a refusal for the missing price shows the server sentence and leads to the question, never the general error', async () => {
+    const { onEdit, onDeliveryMissing } = setup({ delivery: { mode: 'custom' } });
+    apiPost.mockResolvedValue({
+      data: null,
+      error: { status: 400, code: 'DELIVERY_PRICE_REQUIRED', message: 'حدد سعر التوصيل' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.live.publish' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('حدد سعر التوصيل');
+    expect(alert.textContent).not.toContain('publishFailed');
+    expect(onDeliveryMissing).toHaveBeenCalled();
+    fireEvent.click(
+      within(alert).getByRole('button', { name: 'onboarding.flow.live.setDelivery' })
+    );
+    expect(onEdit).toHaveBeenCalledWith('delivery');
   });
 });
 

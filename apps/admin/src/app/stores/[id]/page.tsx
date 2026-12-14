@@ -8,6 +8,7 @@ import { buttonVariants } from '@/components/ui/Button';
 import Link from 'next/link';
 import { AdminLayout } from '../../../components/AdminLayout';
 import { PlanLimitNotice } from '@/components/billing/PlanLimitNotice';
+import { StoreOwnerUnconfirmedNotice } from '@/components/OwnerUnconfirmedNotice';
 import { useAuth } from '../../../lib/auth';
 import { getStoreDisplayUrl, getStoreHref } from '../../../lib/store-url';
 import { useT } from '@/i18n/useT';
@@ -19,6 +20,7 @@ import { StorePulseBlock, TopProductsCard } from './_components/StorePulse';
 import { useStorePulse, usePulsePeriod } from './_hooks/useStorePulse';
 import { NeedsAction } from './_components/NeedsAction';
 import { NextStepSlot } from './_components/NextStepSlot';
+import { PwaInstallHint } from '../../../components/PwaInstallHint';
 import { OrderAlertsPromptCard } from '../../../components/OrderAlertsPromptCard';
 import { DashboardAccountingSummary } from './_components/DashboardAccountingSummary';
 import { StoreDetailsCard } from './_components/StoreDetailsCard';
@@ -27,7 +29,6 @@ import { AcquisitionCard } from './_components/AcquisitionCard';
 import { AssistantModeCard } from './_components/AssistantModeCard';
 import { QuickActions } from './_components/QuickActions';
 import { SettingsLink } from './_components/SettingsLink';
-import { SuspendStoreModal } from './_components/SuspendStoreModal';
 import { DangerZone } from './_components/DangerZone';
 import { useDeleteStore } from '../_components/useDeleteStore';
 import { StoreLoadingSkeleton } from './_components/StoreLoadingSkeleton';
@@ -53,7 +54,6 @@ export default function StoreDetailPage() {
     storeError,
     isEditing,
     isSaving,
-    isChangingStatus,
     editForm,
     formErrors,
     setIsLoading,
@@ -62,11 +62,9 @@ export default function StoreDetailPage() {
     setFormErrors,
     fetchStore,
     handleSave,
-    handleStatusChange,
     resetEditForm,
   } = useDashboardData(storeId);
 
-  const [showSuspendModal, setShowSuspendModal] = useState(false);
   // While the setup card is on screen it owns the page's one gold button; the header's editor link steps down.
   const [setupCardVisible, setSetupCardVisible] = useState(false);
   const [period, setPeriod] = usePulsePeriod();
@@ -118,18 +116,21 @@ export default function StoreDetailPage() {
         storeId={store.id}
         keys={['maxProducts', 'maxOrdersPerMonth', 'maxStaff', 'maxStorageMb', 'ai']}
       />
+      <StoreOwnerUnconfirmedNotice store={store} />
       {/* B3.1: the setup card is the first block of the body, outside the next-step slot. */}
       <SetupGuideCard
         storeId={store.id}
         storeUrl={getStoreHref(store)}
+        closed={store.status === 'inactive'}
         onVisibleChange={setSetupCardVisible}
       />
       <NeedsAction storeId={store.id} />
 
-      {/* UX:D-5: one next step at a time: the order-alerts prompt, else the stale gold rate. */}
+      {/* UX:D-5: one next step at a time: the order-alerts prompt, else the stale gold rate, else (iPhone) the install hint. */}
       <NextStepSlot>
         <OrderAlertsPromptCard storeId={store.id} />
         <GoldRateBanner storeId={store.id} />
+        <PwaInstallHint />
       </NextStepSlot>
 
       <StorePulseBlock
@@ -165,7 +166,7 @@ export default function StoreDetailPage() {
             setIsEditing(false);
             resetEditForm();
           }}
-          onActivate={() => setIsEditing(true)}
+          onActivate={() => router.push(`/stores/${store.id}/billing#go-live`)}
           onEdit={() => setIsEditing(true)}
         />
         <div className="space-y-6">
@@ -189,23 +190,12 @@ export default function StoreDetailPage() {
           onRequestDelete={() =>
             requestDelete({ id: store.id, name: store.name, slug: store.slug })
           }
+          storeId={store.id}
+          storeName={store.name}
           status={store.status}
-          isChangingStatus={isChangingStatus}
-          onRequestSuspend={() => setShowSuspendModal(true)}
-          onActivate={() => handleStatusChange('active')}
+          onStatusChanged={fetchStore}
         />
       )}
-
-      <SuspendStoreModal
-        isOpen={showSuspendModal}
-        storeName={store.name}
-        isChangingStatus={isChangingStatus}
-        onClose={() => setShowSuspendModal(false)}
-        onConfirm={() => {
-          setShowSuspendModal(false);
-          handleStatusChange('suspended');
-        }}
-      />
 
       {isSuperAdmin && deleteDialog}
     </AdminLayout>

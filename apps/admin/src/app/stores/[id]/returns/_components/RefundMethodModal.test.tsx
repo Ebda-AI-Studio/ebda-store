@@ -29,6 +29,9 @@ const apiGet = vi.fn();
 vi.mock('../../../../../lib/api', () => ({ apiGet: (...a: unknown[]) => apiGet(...a) }));
 
 import { RefundMethodModal } from './RefundMethodModal';
+import ar from '../../../../../i18n/messages/ar.json';
+import en from '../../../../../i18n/messages/en.json';
+import { REFUND_METHODS } from '../../../../../../../api/src/lib/refund-methods';
 
 type Gateway = {
   available: boolean;
@@ -127,6 +130,24 @@ describe('RefundMethodModal', () => {
     expect(radio('original')?.disabled).toBe(true);
   });
 
+  it.each(['cash', 'bank_transfer', 'store_credit'])(
+    'the amount could not load: %s cannot be confirmed without a figure',
+    async value => {
+      apiGet.mockResolvedValue({
+        data: null,
+        error: { code: 'SERVER_ERROR', message: 'x', status: 500 },
+      });
+      const onConfirm = renderModal();
+      await waitFor(() => expect(screen.getByText('previewError')).toBeTruthy());
+      fireEvent.click(radio(value)!);
+      const next = screen.getByRole('button', { name: 'continue' }) as HTMLButtonElement;
+      expect(next.disabled).toBe(true);
+      fireEvent.click(next);
+      expect(screen.queryByRole('button', { name: 'refundMethodConfirm' })).toBeNull();
+      expect(onConfirm).not.toHaveBeenCalled();
+    }
+  );
+
   it('sends nothing until the amount is confirmed on the second step', async () => {
     previewWith(GATEWAY_OK);
     const onConfirm = renderModal();
@@ -141,6 +162,49 @@ describe('RefundMethodModal', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'confirmSendRefund' }));
     expect(onConfirm).toHaveBeenCalledWith('original');
+  });
+
+  it('a cash-on-delivery return can be recorded as cash, for the bank transfer amount', async () => {
+    previewWith(
+      {
+        available: false,
+        amount: null,
+        refundableRemaining: null,
+        unavailableReason: 'NO_COMPLETED_PAYMENT',
+      },
+      12345
+    );
+    const onConfirm = renderModal();
+    await waitFor(() => expect(radio('cash')?.disabled).toBe(false));
+
+    const shown = (v: string) => /123\.45/.exec(radio(v)!.closest('label')!.textContent ?? '')?.[0];
+    expect(shown('cash')).toBe('123.45');
+    expect(shown('cash')).toBe(shown('bank_transfer'));
+
+    fireEvent.click(radio('cash')!);
+    fireEvent.click(screen.getByRole('button', { name: 'continue' }));
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(/confirmManual .*123\.45.*refundMethodOptions\.cash\.label/)
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'refundMethodConfirm' }));
+    expect(onConfirm).toHaveBeenCalledWith('cash');
+  });
+
+  it('every offered method has its own words in Arabic and English, and the server takes it', () => {
+    const methods = ['original', 'store_credit', 'cash', 'bank_transfer', 'manual'];
+    for (const messages of [ar, en]) {
+      const options = messages.returns.modal.refundMethodOptions as Record<
+        string,
+        { label: string; description: string }
+      >;
+      expect(Object.keys(options).sort()).toEqual([...methods].sort());
+      for (const m of methods) {
+        expect(options[m].label.trim(), m).not.toBe('');
+        expect(options[m].description.trim(), m).not.toBe('');
+      }
+    }
+    for (const m of methods) expect(REFUND_METHODS as readonly string[]).toContain(m);
   });
 
   it('offers "record only" only when a refund for this return already went out', async () => {
