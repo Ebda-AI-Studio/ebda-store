@@ -24,16 +24,15 @@ import {
   REFUND_RELEASED_EVENT,
 } from './payments';
 import {
-  PROVIDER_TO_CASH_CODE,
   clampLinesToRoom,
   everyUnitReturned,
   healableAccountId,
   postEntry,
   postRefundJournal,
+  refundCashAccountId,
   refundDebitLines,
   refundJournalHeadroom,
   refundVat,
-  saleCashAccount,
   systemAccountId,
   type JournalLine,
 } from './ledger';
@@ -1767,12 +1766,6 @@ export function postPartialReturnJournal(
     const order = orderMoney(db, storeId, orderId);
     if (!order) return { posted: 0, skipped: 'order-not-found' };
     const lines = orderLines(db, storeId, orderId);
-    const provider =
-      (db.all(
-        `SELECT provider FROM payments WHERE order_id = ?1 AND status IN ('completed', 'partially_refunded', 'refunded')
-          ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-        [orderId]
-      )[0]?.provider as string | undefined) ?? 'cod';
     const baseSourceId = `${orderId}:partial:${refundKey}`;
 
     if (
@@ -1823,9 +1816,7 @@ export function postPartialReturnJournal(
     let posted = 0;
     if (cashCredit > 0) {
       // mirror the ORIGINAL sale entry's own cash account (never its wallet line: 2150 is credited by the wallet leg only)
-      const cashAccountId =
-        saleCashAccount(db, storeId, cashOriginal.id as string) ??
-        systemAccountId(db, storeId, PROVIDER_TO_CASH_CODE[provider] ?? '1000');
+      const cashAccountId = refundCashAccountId(db, storeId, orderId, cashOriginal.id as string);
       const legs = isBackorderCancel
         ? null
         : resolveReturnRefundLegs(db, { storeId, orderId, returnId: refundKey });
@@ -1987,18 +1978,8 @@ export function postAmountOnlyRefundJournal(
     )[0];
     if (!sale) return { posted: 0, skipped: 'no-original-entry' };
     if (sale.status === 'reversed') return { posted: 0, skipped: 'original-reversed' };
-    const cashAccountId =
-      saleCashAccount(db, storeId, sale.id as string) ??
-      (db.all(
-        `SELECT account_id FROM journal_lines WHERE entry_id = ?1 AND debit > 0 ORDER BY rowid LIMIT 1`,
-        [sale.id]
-      )[0]?.account_id as string | undefined);
-    if (!cashAccountId)
-      throw new MoneyError(
-        'SALE_ENTRY_WITHOUT_DEBIT',
-        `postAmountOnlyRefundJournal: sale entry for ${orderId} has no debit line`,
-        409
-      );
+    // never the wallet account of a wallet-paid sale (see refundCashAccountId)
+    const cashAccountId = refundCashAccountId(db, storeId, orderId, sale.id as string);
     // the refund-reversal invariant (ledger.ts refundJournalHeadroom): never take more than the sale still has booked;
     // clamp, record and alert, never abort the refund
     const room = refundJournalHeadroom(db, { storeId, orderId }).headroom;
