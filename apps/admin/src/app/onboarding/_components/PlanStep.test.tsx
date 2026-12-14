@@ -9,6 +9,11 @@ const { apiPut, apiGet, apiPost } = vi.hoisted(() => ({
 }));
 vi.mock('../../../lib/api', () => ({ apiPut, apiGet, apiPost }));
 vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
+// The trial-end text lives in packages/shared: read its source so this test never depends on a built dist/.
+vi.mock('@ebda/shared', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  ...(await import('../../../../../../packages/shared/src/trial-end')),
+}));
 vi.mock('@/i18n/useT', () => {
   const useT = (ns?: string) => (key: string, vars?: Record<string, unknown>) =>
     `${ns ? `${ns}.` : ''}${key}${vars ? `:${JSON.stringify(vars)}` : ''}`;
@@ -38,6 +43,8 @@ afterEach(() => {
 });
 
 const plan = (name: RegExp) => screen.getByRole('radio', { name }) as HTMLInputElement;
+const price = (code: string) =>
+  card(code).querySelector('[data-testid="plan-price"]') as HTMLElement;
 const card = (code: string) => document.querySelector(`[data-plan="${code}"]`) as HTMLElement;
 
 function setup(
@@ -66,16 +73,31 @@ describe('PlanStep', () => {
     expect(STATIC_PLANS.map(p => p.code)).toEqual(['basic', 'growth', 'business']);
     setup();
     expect(screen.getByText(/onboarding.flow.plan.trialNote/)).toBeTruthy();
-    expect(card('basic').textContent).toContain('EGP 1,490.00');
-    expect(card('growth').textContent).toContain('EGP 3,490.00');
-    expect(card('business').textContent).toContain('EGP 9,990.00');
+    expect(screen.getByTestId('trial-end').textContent).toContain('Your trial ends on');
+    expect(card('basic').textContent).toContain('EGP 1,490');
+    expect(card('growth').textContent).toContain('EGP 3,490');
+    expect(card('business').textContent).toContain('EGP 9,990');
     expect(plan(/Growth/).checked).toBe(true);
     expect(card('basic').textContent).toContain('onboarding.flow.plan.perMonth');
 
     fireEvent.click(screen.getByRole('button', { name: /onboarding\.flow\.plan\.yearly/ }));
     // Annual = 25% off: nine monthly payments for twelve months.
-    expect(card('basic').textContent).toContain('EGP 13,410.00');
+    expect(card('basic').textContent).toContain('EGP 13,410');
     expect(card('basic').textContent).toContain('onboarding.flow.plan.perYear');
+  });
+
+  it('prices are whole pounds without ".00" and never break over two lines or touch the card edge', () => {
+    setup();
+    for (const code of ['basic', 'growth', 'business']) {
+      expect(price(code).textContent).not.toMatch(/\.00/);
+      const amount = price(code).querySelector('[data-testid="plan-amount"]') as HTMLElement;
+      expect(amount.className).toContain('whitespace-nowrap');
+      expect(amount.textContent).toMatch(/^EGP [\d,]+$/);
+    }
+    // three narrow columns inside the setup card: tighter padding and figure so the amount keeps its edge room
+    const face = card('basic').querySelector('[data-testid="plan-face"]') as HTMLElement;
+    expect(face.className).toContain('md:p-4');
+    expect(price('basic').className).toContain('md:text-xl');
   });
 
   it('card anatomy matches marketing pricing: name, price, who it is for, four lines with a check, a radio', () => {

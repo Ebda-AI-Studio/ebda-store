@@ -10,7 +10,7 @@ describe('normalizeBrandFacts', () => {
     expect(
       normalizeBrandFacts({
         location: 'Egypt',
-        region: 'GCC',
+        region: 'Egypt',
         currency: 'EGP',
         languages: ['Arabic', 'English'],
         keyCategories: ['Nuts'],
@@ -18,7 +18,7 @@ describe('normalizeBrandFacts', () => {
       })
     ).toEqual({
       location: 'Egypt',
-      region: 'GCC',
+      region: 'Egypt',
       currency: 'EGP',
       languages: ['Arabic', 'English'],
       keyCategories: ['Nuts'],

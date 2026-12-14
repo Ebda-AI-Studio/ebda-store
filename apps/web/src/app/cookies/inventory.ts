@@ -21,7 +21,7 @@ const TAB = { en: 'until you close the tab', ar: 'حتى تغلق التبويب
 export const COOKIE_INVENTORY: readonly CookieEntry[] = [
   {
     id: 'consent',
-    name: 'force-cookie-consent',
+    name: 'ebda-cookie-consent',
     kind: 'cookie',
     consent: 'none',
     en: { what: 'Remembers your choice on the cookie bar.', life: YEAR.en },
@@ -29,7 +29,7 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
   },
   {
     id: 'language-cookie',
-    name: 'force-language',
+    name: 'ebda-language',
     kind: 'cookie',
     consent: 'none',
     en: { what: 'Remembers the language you picked.', life: YEAR.en },
@@ -65,7 +65,7 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
   },
   {
     id: 'preview-draft',
-    name: 'force-preview-draft',
+    name: 'ebda-preview-draft',
     kind: 'cookie',
     consent: 'none',
     en: {
@@ -97,25 +97,31 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     kind: 'local',
     consent: 'optin',
     en: {
-      what: 'Only if you tick "save my info" at checkout (it is off by default): a copy of the details you typed (name, phone, email, address, notes) so the next order is quicker. It is written when you place the order with the box ticked; placing an order with the box unticked removes the copy. It stays on this device and is not sent anywhere by itself.',
+      what: 'Only if you tick "save my info" at checkout (it is off by default): a copy of the details you typed (name, phone, email, address, notes), and the number of your account if you are signed in, so the next order is quicker. It is written when you place the order with the box ticked; placing an order with the box unticked, signing out or deleting your account removes the copy. It stays on this device and is not sent anywhere by itself.',
       life: CLEARED.en,
     },
     ar: {
-      what: 'فقط إذا فعّلت «احفظ بياناتي» عند الدفع (وهو غير مفعّل افتراضيًا): نسخة من البيانات التي كتبتها (الاسم والهاتف والبريد والعنوان والملاحظات) ليكون طلبك القادم أسرع. وتُكتب عند إتمام الطلب والخانة مفعّلة، وإتمام طلب والخانة غير مفعّلة يزيل النسخة. تبقى على هذا الجهاز ولا تُرسل إلى أي جهة من تلقاء نفسها.',
+      what: 'فقط إذا فعّلت «احفظ بياناتي» عند الدفع (وهو غير مفعّل افتراضيًا): نسخة من البيانات التي كتبتها (الاسم والهاتف والبريد والعنوان والملاحظات)، ورقم حسابك إذا كنت مسجّل الدخول، ليكون طلبك القادم أسرع. وتُكتب عند إتمام الطلب والخانة مفعّلة، وتُزال النسخة عند إتمام طلب والخانة غير مفعّلة، أو عند تسجيل الخروج، أو عند حذف حسابك. تبقى على هذا الجهاز ولا تُرسل إلى أي جهة من تلقاء نفسها.',
       life: CLEARED.ar,
     },
   },
   {
     id: 'cart',
-    name: 'force-store-cart:<store id>',
+    name: 'ebda-store-cart:<store id>',
     kind: 'local',
     consent: 'none',
-    en: { what: 'Your cart (products, quantities, bundles).', life: CLEARED.en },
-    ar: { what: 'سلتك (المنتجات والكميات والحزم).', life: CLEARED.ar },
+    en: {
+      what: 'Your cart (products, quantities, bundles), and what is being added to it at this moment.',
+      life: CLEARED.en,
+    },
+    ar: {
+      what: 'سلتك (المنتجات والكميات والحزم)، وما تجري إضافته إليها في هذه اللحظة.',
+      life: CLEARED.ar,
+    },
   },
   {
     id: 'language-storage',
-    name: 'force-language',
+    name: 'ebda-language',
     kind: 'local',
     consent: 'none',
     en: { what: 'The language you picked (a second copy of the cookie).', life: CLEARED.en },
@@ -188,11 +194,11 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     kind: 'session',
     consent: 'none',
     en: {
-      what: 'Short-lived notes for what you are doing in this tab, kept in this tab only and never sent anywhere by themselves: the checkout form draft (it holds the name, phone, email and address you have typed so far), a coupon code you applied, the list you came from, a token to view your order, the email waiting for verification, and a cart-restore token from a reminder link.',
+      what: 'Short-lived notes for what you are doing in this tab, kept in this tab only and never sent anywhere by themselves: the checkout form draft (it holds the name, phone, email and address you have typed so far), the number of the account it belongs to if you are signed in, a coupon code you applied, the list you came from, a token to view your order, the email waiting for verification, and a cart-restore token from a reminder link.',
       life: TAB.en,
     },
     ar: {
-      what: 'ملاحظات قصيرة العمر لما تفعله في هذا التبويب، تبقى في هذا التبويب فقط ولا تُرسل إلى أي جهة من تلقاء نفسها: مسودة نموذج الدفع (وفيها الاسم والهاتف والبريد والعنوان الذي كتبته حتى الآن)، وكود الخصم الذي طبّقته، والقائمة التي جئت منها، ورمز عرض طلبك، والبريد المنتظر للتحقق، ورمز استعادة السلة من رابط التذكير.',
+      what: 'ملاحظات قصيرة العمر لما تفعله في هذا التبويب، تبقى في هذا التبويب فقط ولا تُرسل إلى أي جهة من تلقاء نفسها: مسودة نموذج الدفع (وفيها الاسم والهاتف والبريد والعنوان الذي كتبته حتى الآن)، ورقم الحساب الذي تخصه المسودة إذا كنت مسجّل الدخول، وكود الخصم الذي طبّقته، والقائمة التي جئت منها، ورمز عرض طلبك، والبريد المنتظر للتحقق، ورمز استعادة السلة من رابط التذكير.',
       life: TAB.ar,
     },
   },

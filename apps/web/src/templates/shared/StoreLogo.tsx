@@ -63,7 +63,7 @@ export function StoreLogo({
   const size = (store.theme?.logoSize as LogoSize | undefined) ?? 'auto';
   const [aspect, setAspect] = useState<number | null>(null);
 
-  const mult = size === 'auto' ? 1 : SIZE_MULT[size];
+  const mult = size === 'auto' ? 1 : (SIZE_MULT[size] ?? 1);
 
   // Wide wordmarks (aspect > 2.6 — e.g. a long horizontal logo) hit the width
   // cap before the height cap, rendering short and small. Grant up to 1.6× width

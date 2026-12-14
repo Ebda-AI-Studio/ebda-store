@@ -32,7 +32,9 @@ export function StepUpDialog() {
   const t = useT('auth.stepUp');
   const tl = useT('auth.login');
   const { user } = useAuth();
-  const settleRef = useRef<((o: StepUpOutcome) => void) | null>(null);
+  const settleRef = useRef<((o: StepUpOutcome) => boolean) | null>(null);
+  // The prompt had already timed out when the person confirmed: the change they asked for was given up (see requestStepUp).
+  const [expired, setExpired] = useState(false);
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -52,6 +54,7 @@ export function StepUpDialog() {
     setPasskeyOnly(false);
     setError('');
     setBusy(false);
+    setExpired(false);
     setMode('password');
   }, []);
 
@@ -83,10 +86,16 @@ export function StepUpDialog() {
   const close = useCallback(
     (outcome: StepUpOutcome) => {
       const settle = settleRef.current;
+      const accepted = settle ? settle(outcome) : true;
+      if (outcome === 'confirmed' && !accepted) {
+        // Confirmed too late: the refused request was already given up. Keep the dialog open and say plainly to press the button again.
+        setBusy(false);
+        setExpired(true);
+        return;
+      }
       settleRef.current = null;
       setOpen(false);
       reset();
-      settle?.(outcome);
     },
     [reset]
   );
@@ -102,6 +111,34 @@ export function StepUpDialog() {
   }, [open, busy, close, challenge]);
 
   if (!open || !user) return null;
+
+  if (expired) {
+    return (
+      <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/40 p-4 sm:items-center">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="stepup-title"
+          className="w-full max-w-md space-y-4 rounded-md border bg-card p-5 shadow-xl"
+        >
+          <h2 id="stepup-title" className="text-base font-semibold text-foreground">
+            {t('title')}
+          </h2>
+          <p data-testid="stepup-expired" className="text-sm text-foreground">
+            {t('expired')}
+          </p>
+          <Button
+            type="button"
+            size="lg"
+            className="w-full sm:w-auto"
+            onClick={() => close('cancelled')}
+          >
+            {t('close')}
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   async function confirmWithPasskey() {
     if (submittingRef.current || !user) return;

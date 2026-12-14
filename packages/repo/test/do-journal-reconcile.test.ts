@@ -240,6 +240,23 @@ describe('journalStaleCount: detection past the repair window (JOURNAL-RECONCILE
     expect(r.op('journalStaleCount', { day: DAY, maxAgeHours: 72 }).missing).toBe(0);
   });
 
+  it('one counter that throws is named and the others still answer', () => {
+    const r = rig();
+    const booked = r.paid();
+    r.at(booked.orderId, dayStart - 10 * 24 * HOUR, dayStart - 10 * 24 * HOUR);
+    r.op('journalSale', { orderId: booked.orderId });
+    r.raw.prepare('UPDATE journal_entries SET created_at = ?').run(dayStart - 10 * 24 * HOUR);
+    const lost = r.paid();
+    r.at(lost.orderId, dayStart - 5 * 24 * HOUR, dayStart - 5 * 24 * HOUR);
+    r.raw.exec('DROP TABLE returns'); // the two refund-return counters read it and now throw
+    const s = r.op('journalStaleCount', { day: DAY, maxAgeHours: 72 });
+    expect(s.missing).toBe(1); // the stale-sale count is not taken down
+    expect(s.counterErrors).toEqual(
+      expect.arrayContaining(['refundMissing', 'refundLoyaltyMissing'])
+    );
+    expect(s.refundMissing).toBeUndefined(); // unknown, never reported as 0
+  });
+
   it('a store with no journal entry at all counts 0 (books never started)', () => {
     const r = rig();
     const o = r.paid();

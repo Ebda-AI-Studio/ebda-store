@@ -13,6 +13,7 @@ import {
 } from '../../../services/gold-rate/sentinel';
 import { sendAlert } from '../../../services/alerts.service';
 import { EmailService } from '../../../services/email.service';
+import { sendUnlessSuppressed } from '../../../services/mail-transport';
 import { rateAgeMinutes } from '../../../services/gold-rate/gate';
 import { config } from '../../../config';
 
@@ -122,17 +123,25 @@ export async function handleGoldRateStalenessWatch(
           // No owner address: a warning is NOT marked sent (nothing was queued, and an address added before the limit still gets it).
           if (!validTo && !isBlocked) return { sent: false, kind };
           if (validTo) {
-            await EmailService.sendGoldRateNotice(storeId, kind, {
-              to,
-              storeName: info?.name ?? storeId,
-              adminUrl: config.adminUrl,
-              hours: Math.floor(age / 60),
-              maxHours: Math.round(oldest.maxAgeMinutes / 60),
-            });
-            logger.info(
-              { storeId, to: maskEmail(to), kind },
-              'gold-rate-staleness-watch: notice sent'
+            // A suppressed owner address is routine: no mail, no "failed to send" page, and the rest
+            // of this run (the blocked P1 alert, the sentinel) still happens.
+            const delivered = await sendUnlessSuppressed(
+              () =>
+                EmailService.sendGoldRateNotice(storeId, kind, {
+                  to,
+                  storeName: info?.name ?? storeId,
+                  adminUrl: config.adminUrl,
+                  hours: Math.floor(age / 60),
+                  maxHours: Math.round(oldest.maxAgeMinutes / 60),
+                }),
+              { job: 'gold-rate-staleness-watch', storeId, kind }
             );
+            if (delivered) {
+              logger.info(
+                { storeId, to: maskEmail(to), kind },
+                'gold-rate-staleness-watch: notice sent'
+              );
+            }
           }
           if (isBlocked) {
             await sendAlert({

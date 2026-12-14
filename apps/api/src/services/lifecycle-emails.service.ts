@@ -17,20 +17,28 @@
  */
 import { isDemoStore } from '../lib/demo-store';
 import { prisma, withStore } from '@ebda/database';
+import { getAccountState } from '../lib/identity-client';
+import { orderNoNews } from '../lib/order-news';
 import { storeDb } from '../lib/repo-factory';
 import { customersById, runInStoreCtx } from '../lib/jobs/store-db';
 import {
   LIFECYCLE_EMAIL_KINDS,
   LIFECYCLE_OPTOUT_KIND,
   REFERRAL_UTM,
+  cairoDaysUntil,
   referralUrl,
   storeOrigin,
   type LifecycleEmailKind,
   type LifecycleStatus,
+  type TrialEndMethod,
 } from '@ebda/shared';
 import { config } from '../config';
 import logger from '../lib/logger';
+import { receiptReview } from './billing/receipt-hold';
 import { EmailService } from './email.service';
+import { getOwnerMailsSwitch } from './owner-mails-switch.service';
+import { getEntitlements } from './plan-entitlements';
+import { ordersOpenFor } from './plan-limit.service';
 import { SetupGuideService } from './setup-guide.service';
 import { lifecycleUnsubscribeUrl } from '../lib/lifecycle-unsubscribe-token';
 
@@ -40,7 +48,46 @@ export type LifecycleResult =
   | { status: 'failed'; reason: string }
   | { status: 'duplicate' }
   /** Nothing recorded (the trigger does not apply to this store/order); the next trigger may retry. */
-  | { status: 'ignored'; reason: string };
+  | { status: 'ignored'; reason: string }
+  /** The platform switch could not be read: nothing sent, nothing recorded, the job asks again later. */
+  | { status: 'later' };
+
+/**
+ * A mail more than a day late is not sent: counted from its due time, or from the moment the first order was placed. The job keeps
+ * the due days at least two apart, so never two of them on one day.
+ */
+const LATE_MS = 86_400_000;
+
+/** A shop with this many orders before is past its first one, whoever placed them. */
+const EARLIER_ORDERS = 20;
+
+const TRIAL_END_SELECT = {
+  trialEndsAt: true,
+  cancelAtPeriodEnd: true,
+  billingMethod: true,
+  provider: true,
+  providerPaymentMethodRef: true,
+} as const;
+
+/** The end-of-trial case of this subscription, in the order `renewSubscription` decides it. */
+export function trialEndOf(
+  sub: {
+    trialEndsAt: Date | null;
+    cancelAtPeriodEnd: boolean;
+    billingMethod: string | null;
+    provider: string | null;
+    providerPaymentMethodRef: string | null;
+  } | null
+): { method: TrialEndMethod; trialEndsAt: Date } | undefined {
+  if (!sub?.trialEndsAt) return undefined;
+  if (sub.cancelAtPeriodEnd) return { method: 'cancelled', trialEndsAt: sub.trialEndsAt };
+  const hasCard = !!sub.provider && !!sub.providerPaymentMethodRef;
+  const method = sub.billingMethod === 'instapay' ? 'instapay' : hasCard ? 'card' : 'none';
+  return { method, trialEndsAt: sub.trialEndsAt };
+}
+
+const receiptWaits = async (storeId: string, dueAt: Date | null | undefined): Promise<boolean> =>
+  (await receiptReview(storeId, dueAt ?? null)).waiting;
 
 /** Facts the skip rules read. Plain data so the rules are unit-testable without a database. */
 export interface LifecycleFacts {
@@ -104,7 +151,7 @@ export interface LifecycleEnrollment {
   trialEndsAt: string | null;
 }
 
-/** A self-serve store is one that started a signup trial; null = unknown store or not enrolled. */
+/** The dates the setup mails are planned with. A store made by a super admin has no trial; null = unknown store. */
 export async function getEnrollment(storeId: string): Promise<LifecycleEnrollment | null> {
   return withStore(storeId, async tx => {
     const store = await tx.store.findUnique({
@@ -116,10 +163,9 @@ export async function getEnrollment(storeId: string): Promise<LifecycleEnrollmen
       where: { storeId },
       select: { trialEndsAt: true },
     });
-    if (!sub?.trialEndsAt) return null;
     return {
       createdAt: store.createdAt.toISOString(),
-      trialEndsAt: sub.trialEndsAt.toISOString(),
+      trialEndsAt: sub?.trialEndsAt?.toISOString() ?? null,
     };
   });
 }
@@ -127,7 +173,7 @@ export async function getEnrollment(storeId: string): Promise<LifecycleEnrollmen
 export async function processLifecycleEmail(
   storeId: string,
   kind: LifecycleEmailKind,
-  opts: { orderId?: string; now?: Date } = {}
+  opts: { orderId?: string; now?: Date; dueAt?: Date } = {}
 ): Promise<LifecycleResult> {
   const ctx = await withStore(storeId, async tx => {
     const store = await tx.store.findUnique({
@@ -138,20 +184,20 @@ export async function processLifecycleEmail(
         domain: true,
         status: true,
         settings: true,
-        owner: { select: { email: true, status: true } },
+        ownerId: true,
       },
     });
     if (!store) return null;
     const sub = await tx.storeSubscription.findUnique({
       where: { storeId },
-      select: { status: true, trialEndsAt: true },
+      select: { status: true, ...TRIAL_END_SELECT },
     });
     return { store, sub };
   });
   if (!ctx) return { status: 'ignored', reason: 'store_missing' };
   const { store, sub } = ctx;
-  // Not a self-serve store (super-admin provisioned, "done for you"): these emails are not for it.
-  if (!sub?.trialEndsAt) return { status: 'ignored', reason: 'not_self_serve' };
+  // Setup and first-order mails are for every shop, also one a super admin made. Only the trial mail needs a trial.
+  if (kind === 'trial_recap' && !sub?.trialEndsAt) return { status: 'ignored', reason: 'no_trial' };
   // A showroom has no merchant to nudge (its owner address is the operator's own).
   if (await isDemoStore(storeId)) return { status: 'ignored', reason: 'demo_store' };
 
@@ -160,10 +206,21 @@ export async function processLifecycleEmail(
   const skip = async (reason: string): Promise<LifecycleResult> =>
     (await record_('skipped', reason)) ? { status: 'skipped', reason } : { status: 'duplicate' };
 
+  const now = opts.now ?? new Date();
   if (await isOptedOut(storeId)) return skip('opted_out');
-  if (store.status !== 'active' || store.owner?.status !== 'active')
+  // A run that starts or wakes late never sends the series of the days before in one go.
+  if (opts.dueAt && now.getTime() - opts.dueAt.getTime() > LATE_MS) return skip('moment_passed');
+  // The account lives in the identity service; the store record's `owner` relation has no status on a Durable Object store, so
+  // every one of these mails was skipped there. An outage throws (the job runs the step again) and is never recorded as a skip.
+  const owner = await getAccountState(store.ownerId);
+  // The trial runs out for a shop that was never opened too; a suspended one gets nothing.
+  const closed = store.status === 'inactive';
+  if (
+    (store.status !== 'active' && !(closed && kind === 'trial_recap')) ||
+    owner?.status !== 'active'
+  )
     return skip('store_not_active');
-  if (!store.owner?.email) return skip('no_recipient');
+  if (!owner.email || !owner.emailVerified) return skip('no_recipient');
 
   // Real state, read through the same service the dashboard checklist uses.
   const guide = await runInStoreCtx(storeId, () => SetupGuideService.get(storeId));
@@ -173,39 +230,92 @@ export async function processLifecycleEmail(
     paymentDone: done('payment'),
     shippingDone: done('shipping'),
     hasOrder: done('test_order'),
-    trialing: sub.status === 'trialing',
+    trialing: sub?.status === 'trialing',
   };
 
   if (kind === 'first_order') {
     // The owner placing a test order from their own storefront is not "the first order".
     if (!opts.orderId) return { status: 'ignored', reason: 'no_order_id' };
-    const found = await (
-      await storeDb(storeId)
-    ).order.findUnique({
+    const db = await storeDb(storeId);
+    const order = await db.order.findUnique({
       where: { id: opts.orderId, storeId },
-      select: { status: true, shippingAddress: true, customerId: true },
+      select: { status: true, shippingAddress: true, customerId: true, createdAt: true },
     });
-    // the buyer is a platform `User`, attached after the read (Ruling CF-JOBS-4)
-    const order = found
-      ? {
-          ...found,
-          customer: (await customersById(storeId, [found.customerId])).get(found.customerId ?? ''),
-        }
-      : null;
     if (!order || order.status === 'cancelled')
       return { status: 'ignored', reason: 'order_unusable' };
-    const shipEmail = (order.shippingAddress as { email?: unknown } | null)?.email;
-    const buyer = (
-      order.customer?.email || (typeof shipEmail === 'string' ? shipEmail : '')
-    ).toLowerCase();
-    if (buyer && buyer === store.owner.email.toLowerCase()) {
-      return { status: 'ignored', reason: 'owner_test_order' };
-    }
+    // An old cash order that is paid or delivered now, or an order the shop typed in, is not the news "your first order is in".
+    const placed = { id: opts.orderId, createdAt: order.createdAt };
+    const noNews = await orderNoNews(placed, LATE_MS, now);
+    if (noNews) return { status: 'ignored', reason: noNews };
+    const before = await db.order.findMany({
+      where: { storeId, createdAt: { lt: order.createdAt } },
+      select: {
+        status: true,
+        paymentStatus: true,
+        shippingAddress: true,
+        customerId: true,
+        payments: { select: { provider: true } },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: EARLIER_ORDERS,
+    });
+    if (before.length === EARLIER_ORDERS) return { status: 'ignored', reason: 'not_first_order' };
+    // A cancelled order was still an order, unless it is a payment in advance that never came.
+    const earlier = before.filter(
+      o =>
+        o.status !== 'cancelled' ||
+        !['unpaid', 'failed'].includes(o.paymentStatus) ||
+        o.payments.some(p => p.provider === 'cod')
+    );
+    // the buyer is a platform `User`, attached after the read (Ruling CF-JOBS-4)
+    const customers = await customersById(
+      storeId,
+      [order, ...earlier].map(o => o.customerId)
+    );
+    const ownerEmail = owner.email.toLowerCase();
+    const byOwner = (o: { shippingAddress: unknown; customerId: string | null }) => {
+      const shipEmail = (o.shippingAddress as { email?: unknown } | null)?.email;
+      const buyer =
+        customers.get(o.customerId ?? '')?.email ||
+        (typeof shipEmail === 'string' ? shipEmail : '');
+      return buyer.toLowerCase() === ownerEmail;
+    };
+    if (byOwner(order)) return { status: 'ignored', reason: 'owner_test_order' };
+    // "Your first order" must be true. No row: the job of the second order can run before the job of the first.
+    if (earlier.some(o => !byOwner(o))) return { status: 'ignored', reason: 'not_first_order' };
     facts.hasOrder = true;
   }
 
   const why = skipReason(kind, facts);
   if (why) return skip(why);
+
+  // Every read comes before the row: one that fails after it would leave a mail recorded as sent that never went out.
+  let recoveredCarts: number | undefined;
+  if (kind === 'trial_recap') {
+    // While we check a receipt, this mail may neither ask for the payment nor say that nothing is due (a cancelled plan waits for
+    // our answer too, RECEIPT-THEN-CANCEL-1). No row, like the payment reminder.
+    if (await receiptWaits(storeId, sub?.trialEndsAt))
+      return { status: 'ignored', reason: 'receipt_waiting' };
+    recoveredCarts = await (
+      await storeDb(storeId)
+    ).abandonedCart.count({ where: { storeId, recoveredAt: { not: null } } });
+  }
+
+  // "Try an order" and "share your link" are wrong for a shop whose plan ended: it stays open but refuses every order.
+  if (kind === 'test_order' || kind === 'share_link') {
+    const plan = await getEntitlements(storeId);
+    if (!plan || !ordersOpenFor(plan, now)) return skip('orders_closed');
+  }
+
+  // The platform switch, last. Off is recorded as skipped, so switching it on again never sends what was due in between.
+  let seriesOn: boolean;
+  try {
+    seriesOn = (await getOwnerMailsSwitch()).enabled;
+  } catch (err) {
+    logger.error({ err, storeId, kind }, '[lifecycle-email] platform switch unreadable, not sent');
+    return { status: 'later' };
+  }
+  if (!seriesOn) return skip('series_off');
 
   // Win the row first; only the winner sends.
   if (!(await record_('sent', null))) return { status: 'duplicate' };
@@ -214,31 +324,27 @@ export async function processLifecycleEmail(
     (store.settings as { defaultLanguage?: string } | null)?.defaultLanguage === 'en' ? 'en' : 'ar';
   const admin = `${(config.adminUrl ?? '').replace(/\/$/, '')}/stores/${storeId}`;
   const storefront = store.domain ? `https://${store.domain}` : storeOrigin(store.slug);
-  let recoveredCarts: number | undefined;
-  if (kind === 'trial_recap') {
-    recoveredCarts = await (
-      await storeDb(storeId)
-    ).abandonedCart.count({ where: { storeId, recoveredAt: { not: null } } });
-  }
-  const now = opts.now ?? new Date();
   try {
     await EmailService.sendLifecycleEmail(
       {
         kind,
-        to: store.owner.email,
+        to: owner.email,
         storeName: store.name,
         links: {
           products: `${admin}/products`,
           payment: `${admin}/payment-settings`,
           storefront,
           billing: `${admin}/billing`,
+          dashboard: admin,
         },
         unsubscribeUrl: lifecycleUnsubscribeUrl(storeId),
         recoveredCarts,
-        daysLeft: sub.trialEndsAt
-          ? Math.max(0, Math.ceil((sub.trialEndsAt.getTime() - now.getTime()) / 86_400_000))
-          : undefined,
+        closed,
+        daysLeft: sub?.trialEndsAt ? cairoDaysUntil(sub.trialEndsAt, now) : undefined,
+        trialEnd: kind === 'trial_recap' ? trialEndOf(sub) : undefined,
         referralUrl: kind === 'first_order' ? referralUrl('email', store.slug) : undefined,
+        orderUrl:
+          kind === 'first_order' && opts.orderId ? `${admin}/orders/${opts.orderId}` : undefined,
       },
       lang
     );
@@ -291,12 +397,12 @@ export async function sendLifecycleTestEmail(
     if (!store) return null;
     const sub = await tx.storeSubscription.findUnique({
       where: { storeId },
-      select: { trialEndsAt: true },
+      select: TRIAL_END_SELECT,
     });
-    return { store, trialEndsAt: sub?.trialEndsAt ?? null };
+    return { store, sub, trialEndsAt: sub?.trialEndsAt ?? null };
   });
   if (!ctx) return { status: 'not_found' };
-  const { store, trialEndsAt } = ctx;
+  const { store, sub, trialEndsAt } = ctx;
   if (store.ownerId !== actorUserId) return { status: 'not_owner' };
   const to = store.owner?.email;
   if (!to) return { status: 'no_recipient' };
@@ -316,13 +422,19 @@ export async function sendLifecycleTestEmail(
           payment: `${admin}/payment-settings`,
           storefront: store.domain ? `https://${store.domain}` : storeOrigin(store.slug),
           billing: `${admin}/billing`,
+          dashboard: admin,
         },
         unsubscribeUrl: lifecycleUnsubscribeUrl(storeId),
         recoveredCarts: kind === 'trial_recap' ? 0 : undefined,
         daysLeft: trialEndsAt
-          ? Math.max(0, Math.ceil((trialEndsAt.getTime() - now.getTime()) / 86_400_000))
+          ? cairoDaysUntil(trialEndsAt, now)
           : kind === 'trial_recap'
             ? 4
+            : undefined,
+        // the test copy leaves out the sentence about the payment while a receipt waits
+        trialEnd:
+          kind === 'trial_recap' && !(await receiptWaits(storeId, trialEndsAt))
+            ? trialEndOf(sub)
             : undefined,
         referralUrl: kind === 'first_order' ? referralUrl('email', store.slug) : undefined,
       },

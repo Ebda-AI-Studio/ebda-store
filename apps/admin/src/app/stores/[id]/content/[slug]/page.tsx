@@ -3,14 +3,16 @@
 import { Button } from '@/components/ui/Button';
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useToast } from '@ebda/ui';
 import { recommendedSizeText } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../../components/AdminLayout';
 import { Toggle } from '../../../../../components/Toggle';
 import { ImageUpload } from '../../../../../components/ImageUpload';
-import { apiGet, apiPut } from '../../../../../lib/api';
+import { apiDelete, apiGet, apiPut } from '../../../../../lib/api';
+import { useConfirm } from '@/hooks/useConfirm';
+import { isProtectedPageSlug } from '../page-slug';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 
 // ---------- Block schema (mirrors apps/api/src/services/pages.service.ts) ----------
@@ -134,6 +136,7 @@ const BUILT_IN_TITLES: Record<string, { en: string; ar: string }> = {
   privacy: { en: 'Privacy Policy', ar: 'سياسة الخصوصية' },
   terms: { en: 'Terms of Service', ar: 'الشروط والأحكام' },
   shipping: { en: 'Shipping Policy', ar: 'سياسة الشحن' },
+  returns: { en: 'Returns and exchanges', ar: 'الإرجاع والاستبدال' },
   faq: { en: 'FAQ', ar: 'الأسئلة الشائعة' },
 };
 
@@ -196,6 +199,16 @@ export default function ContentEditorPage() {
   const storeId = params?.id as string;
   const slug = decodeURIComponent((params?.slug as string) || '');
   const t = useT('content.editor');
+  const router = useRouter();
+  const askConfirm = useConfirm();
+  // One read of the query string: the hook has to run the same number of times on every render, so it is never
+  // called inside the short-circuit below.
+  const searchParams = useSearchParams();
+  // Name-first creation hands the typed title over here; Arabic text fills the Arabic title, anything else the English one.
+  const startTitle = searchParams?.get('title')?.trim() ?? '';
+  // "Add a page" opens a slug that has no row yet; any other slug with no row (and not a standard page) is not a page.
+  // The name-first link carries ?title= instead of ?new=1, so both open a page that has no row yet.
+  const startedNew = searchParams?.get('new') === '1' || startTitle !== '';
   const { success: toastSuccess, error: toastError } = useToast();
 
   const [data, setData] = useState<StorePageData>({
@@ -209,23 +222,35 @@ export default function ContentEditorPage() {
   });
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [loadState, setLoadState] = useState<'ok' | 'missing' | 'failed'>('ok');
+  // A page opened from "Add a page" has no row until its first save: there is nothing to delete yet.
+  const [hasRow, setHasRow] = useState(false);
 
   const fetchPage = useCallback(async () => {
     if (!storeId || !slug) return;
     setIsLoading(true);
+    setLoadState('ok');
+    setHasRow(false);
     const { data: payload, error } = await apiGet<{ page: StorePageData }>(
       `/api/v1/stores/${storeId}/pages/${encodeURIComponent(slug)}`
     );
-    if (error) {
+    if (error && error.code !== 'NOT_FOUND') {
+      // A failed load is not an empty page: never open the editor over text that may exist.
+      setLoadState('failed');
+    } else if (error && !BUILT_IN_TITLES[slug] && !startedNew) {
+      setLoadState('missing');
+    } else if (error) {
       const builtIn = BUILT_IN_TITLES[slug];
+      const isArabicTitle = /[؀-ۿ]/.test(startTitle);
       setData(prev => ({
         ...prev,
-        title: builtIn?.en ?? '',
-        titleAr: builtIn?.ar ?? '',
+        title: builtIn?.en ?? (isArabicTitle ? '' : startTitle),
+        titleAr: builtIn?.ar ?? (isArabicTitle ? startTitle : ''),
         contentBlocks: [],
         contentBlocksAr: [],
       }));
     } else if (payload?.page) {
+      setHasRow(true);
       setData({
         ...payload.page,
         title: payload.page.title ?? '',
@@ -236,11 +261,29 @@ export default function ContentEditorPage() {
       });
     }
     setIsLoading(false);
-  }, [storeId, slug]);
+  }, [storeId, slug, startTitle, startedNew]);
 
   useEffect(() => {
     fetchPage();
   }, [fetchPage]);
+
+  const handleDelete = async () => {
+    const ok = await askConfirm({
+      object: t('deleteObject', { name: data.title?.trim() || data.titleAr?.trim() || slug }),
+      consequence: t('deleteConsequence'),
+      confirmLabel: t('deleteConfirm'),
+    });
+    if (!ok) return;
+    const { error } = await apiDelete(
+      `/api/v1/stores/${storeId}/pages/${encodeURIComponent(slug)}`
+    );
+    if (error) {
+      toastError(t('deleteError'));
+      return;
+    }
+    toastSuccess(t('deleted'));
+    router.push(`/stores/${storeId}/content`);
+  };
 
   const handleSave = async () => {
     if (!storeId || !slug) return;
@@ -257,6 +300,7 @@ export default function ContentEditorPage() {
     if (error) {
       toastError(t('saveError'));
     } else {
+      setHasRow(true);
       toastSuccess(t('saved'));
     }
   };
@@ -286,14 +330,26 @@ export default function ContentEditorPage() {
           >
             {t('backToList')}
           </Link>
-          <Button
-            type="button"
-            onClick={handleSave}
-            disabled={isSaving || isLoading}
-            className="gap-2 font-semibold"
-          >
-            {isSaving ? t('saving') : t('save')}
-          </Button>
+          {loadState === 'ok' && (
+            <Button
+              type="button"
+              onClick={handleSave}
+              disabled={isSaving || isLoading}
+              className="gap-2 font-semibold"
+            >
+              {isSaving ? t('saving') : t('save')}
+            </Button>
+          )}
+          {loadState === 'ok' && hasRow && !isProtectedPageSlug(slug) && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleDelete()}
+              disabled={isSaving || isLoading}
+            >
+              {t('deletePage')}
+            </Button>
+          )}
         </div>
       }
     >
@@ -302,8 +358,37 @@ export default function ContentEditorPage() {
           <div className="rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">
             …
           </div>
+        ) : loadState !== 'ok' ? (
+          <div
+            role={loadState === 'failed' ? 'alert' : undefined}
+            className="rounded-lg border border-border bg-card p-8 text-center"
+          >
+            <h2 className="text-lg font-semibold text-foreground">
+              {loadState === 'failed' ? t('loadError') : t('notFoundTitle')}
+            </h2>
+            {loadState === 'missing' && (
+              <p className="mt-2 text-sm text-muted-foreground">{t('notFoundBody')}</p>
+            )}
+            <Link
+              href={`/stores/${storeId}/content`}
+              className="mt-4 inline-flex min-h-11 items-center text-sm font-medium text-primary-ink underline underline-offset-2"
+            >
+              {t('notFoundBack')}
+            </Link>
+          </div>
         ) : (
           <>
+            {slug === 'returns' && (
+              <p className="rounded-lg border border-border bg-muted/40 p-4 text-sm text-foreground">
+                <span>{t('returnsWindowNote')}</span>{' '}
+                <Link
+                  href={`/stores/${storeId}/shipping`}
+                  className="font-medium text-primary-ink underline underline-offset-2"
+                >
+                  {t('returnsWindowLink')}
+                </Link>
+              </p>
+            )}
             {/* Deep-link callout for the two slugs whose customer-facing
                 content actually lives in a different surface: the FAQ
                 accordion items live in `store_faqs` (managed at /seo)

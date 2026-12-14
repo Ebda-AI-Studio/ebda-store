@@ -71,7 +71,7 @@ export function LookTabs({
       role="tablist"
       aria-label={label}
       onKeyDown={e => rovingKeyDown(e, 'tab')}
-      className="flex gap-1 overflow-x-auto border-b border-border pb-2"
+      className="flex gap-1 overflow-x-auto border-b border-border pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible"
     >
       {tabs.map(id => (
         <button

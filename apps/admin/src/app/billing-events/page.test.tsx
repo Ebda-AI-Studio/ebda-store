@@ -337,6 +337,24 @@ describe('billing ledger: signup-funnel additions', () => {
     expect(apiPost.mock.calls[0][1]).not.toHaveProperty('overrideAmountReason');
   });
 
+  it.each([
+    ['PERIOD_NOT_IN_CLAIM', 409, 'periodNotInClaim'],
+    ['INVALID_PERIOD', 400, 'periodTooLong'],
+  ])(
+    'PERIOD-INTERVALS-1: a %s refusal shows its own message, not the generic failure',
+    async (code, status, key) => {
+      mockTabs();
+      apiPost.mockResolvedValue({ data: null, error: { code, message: 'x', status } });
+      render(<BillingEventsPage />);
+      openTab('tabs.subscriptions');
+      fireEvent.click((await screen.findAllByRole('button', { name: 'record' }))[0]);
+      fireEvent.change(screen.getByLabelText('reference'), { target: { value: 'IPN-2' } });
+      fireEvent.click(screen.getByRole('button', { name: 'submit' }));
+      expect(await screen.findByText(key)).toBeTruthy();
+      expect(screen.queryByText('failed')).toBeNull();
+    }
+  );
+
   it('manual payment: a 409 REFERENCE_USED_ELSEWHERE explains the voided-payment path', async () => {
     mockTabs();
     apiPost.mockResolvedValue({

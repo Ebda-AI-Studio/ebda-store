@@ -61,7 +61,6 @@ beforeAll(async () => {
     'platform_cutover.payments',
     'platform_cutover.ops',
     'platform_cutover.audit',
-    'customer_auth_cutover.__all',
   ].entries())
     await e.PLATFORM_DB.prepare(
       'INSERT OR REPLACE INTO system_settings (id, key, value) VALUES (?1, ?2, \'{"on":true}\')'

@@ -64,7 +64,7 @@ export default function AdminLanguageSwitcher({ className = '' }: { className?: 
           d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9S14.5 18.3 12 21c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"
         />
       </svg>
-      {next === 'ar' ? t('nativeAr') : t('nativeEn')}
+      <span>{next === 'ar' ? t('nativeAr') : t('nativeEn')}</span>
     </Button>
   );
 }

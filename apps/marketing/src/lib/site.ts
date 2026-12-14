@@ -20,14 +20,18 @@ export const DEMO_STORES = {
 } as const;
 export type DemoTemplate = keyof typeof DEMO_STORES;
 export const isDemoTemplate = (id: string): id is DemoTemplate => id in DEMO_STORES;
-export const demoLookUrl = (template: DemoTemplate, look: string) =>
-  `https://${DEMO_STORES[template].host}${BRAND.domains.storeSuffix}/?look=${template}.${look}`;
+/**
+ * A demo store's address in the reader's language: shops live in the store zone (BRAND.hosts.storeZone, the ONE setting).
+ * The bare host answers with a redirect to Arabic, so the language is always in the path.
+ */
+export const demoStoreUrl = (template: DemoTemplate, locale: Locale) =>
+  `https://${DEMO_STORES[template].host}.${BRAND.hosts.storeZone}/${locale}`;
+export const demoLookUrl = (template: DemoTemplate, look: string, locale: Locale) =>
+  `${demoStoreUrl(template, locale)}?look=${template}.${look}`;
 export const SECURITY_EMAIL = `security@${BRAND.domains.marketing}`;
 
 /** Home path per locale. Arabic is the default and lives at the root. */
 export const HOME: Record<Locale, string> = { ar: '/', en: '/en' };
-/** The Ebda Store landing (Ruling MKT-HOME-1): `/` is the Ebda AI Studio home, the Store landing lives here, unchanged. */
-export const STORE_HOME: Record<Locale, string> = { ar: '/store', en: '/en/store' };
 
 export const LEGAL_SLUGS = [
   'legal',
@@ -68,13 +72,12 @@ export const FOR_PAGES: readonly ForPage[] = FOR_SLUGS.map(s => `for/${s}` as co
 export type ComparePage = `compare/${CompareSlug}`;
 export type PageSlug =
   | ''
-  | 'about'
   | 'contact'
   | 'credits'
   | 'support'
   | 'features'
-  | 'store'
   | 'whatsapp'
+  | 'compare'
   | ComparePage
   | ForPage
   | LegalSlug
@@ -88,12 +91,11 @@ export const COMPARE_PAGES: readonly ComparePage[] = COMPARE_SLUGS.map(
 /** Every public marketing page (same set in both locales). The sitemap is generated from this. */
 export const SITE_PAGES = [
   '',
-  'store',
   'features',
   'whatsapp',
+  'compare',
   ...COMPARE_PAGES,
   ...FOR_PAGES,
-  'about',
   'contact',
   'credits',
   'support',
@@ -111,15 +113,14 @@ export function pagePath(locale: Locale, page: PageSlug): string {
 export const absoluteUrl = (p: string) =>
   `${SITE_URL}${p === '/' ? '/' : p + '/'}`.replace(/\/\/$/, '/');
 
-/** Section ids of /store, in page order (approved audit S3, 2026-11-30): hero + fact strip are rendered by
+/** Section ids of the home (the Ebda Store page, Ruling HOME-IS-STORE-1), in page order (approved audit S3, 2026-11-30): hero + fact strip are rendered by
  *  Home itself, then how it works (the story: the Dahab store assembling in an iPhone, Ruling STORE-IPHONE-1), the templates, everything to sell
- *  (features + capabilities), the AI band, the 3D product page, pricing, FAQ, close. */
+ *  (features + capabilities), the AI band, pricing, FAQ, close. The 3D product page lives on /features only (book audit 2026-12-08, row 13). */
 export const SECTION_ORDER = [
   'story',
   'looks',
   'features',
   'ainative',
-  'model3d',
   'pricing',
   'faq',
   'start',
@@ -130,14 +131,15 @@ export type SectionId = (typeof SECTION_ORDER)[number];
 export type PageKind = 'studio' | 'store' | 'chat';
 /**
  * Which product a page belongs to (Ruling NAV-PRODUCT-OF-PAGE-1; it replaced MKT-WA-CHROME-1's "everything that is not
- * Chat is Store"). The Store family is an explicit list (the Store landing, /features, /compare/*, /for/*), Chat is its
+ * Chat is Store"). The Store family is an explicit list (the home, which is the Store page, /features, /compare/*, /for/*), Chat is its
  * page and its three documents, and the default is `studio`: a new page is never silently Store.
  */
 export const productOfPage = (page: string): PageKind =>
   page === 'whatsapp' || page.startsWith('legal/whatsapp-')
     ? 'chat'
-    : page === 'store' ||
+    : page === '' ||
         page === 'features' ||
+        page === 'compare' ||
         page.startsWith('compare/') ||
         page.startsWith('for/')
       ? 'store'

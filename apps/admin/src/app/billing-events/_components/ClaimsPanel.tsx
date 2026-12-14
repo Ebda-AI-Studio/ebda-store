@@ -38,6 +38,8 @@ export interface ClaimRow {
   suggestedPeriodEnd?: string | null;
   subscriptionStatus?: string | null;
   storeSuspendedReason?: string | null;
+  /** Overdue but open: this receipt keeps the store open until we answer, or (after two rejections) no longer does. */
+  receiptHold?: 'keeps_open' | 'no_more_time' | null;
 }
 
 const STATUSES = ['pending', 'confirmed', 'rejected'] as const;
@@ -156,7 +158,16 @@ export function ClaimsPanel({
     {
       header: t('columns.store'),
       primaryOnMobile: true,
-      cell: r => <span className="font-medium text-foreground">{r.storeName}</span>,
+      cell: r => (
+        <span className="font-medium text-foreground">
+          {r.storeName}
+          {r.receiptHold && (
+            <span className="block text-xs font-normal text-muted-foreground">
+              {t(`receiptHold.${r.receiptHold}`)}
+            </span>
+          )}
+        </span>
+      ),
     },
     {
       header: t('columns.plan'),

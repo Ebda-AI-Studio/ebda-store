@@ -2,6 +2,7 @@
 import Image from 'next/image';
 import Link from '../../components/StoreLink';
 import { useStore } from '../../contexts/StoreContext';
+import { useImageShapes } from './image-shapes';
 import { SectionHeading } from './SectionHeading';
 import { pickLocalizedName } from './display-helpers';
 import type { CategoryStripProps } from '../types';
@@ -37,6 +38,8 @@ export function CategoryRail({
   sectionBgColor,
 }: CategoryStripProps) {
   const { store } = useStore();
+  // Page settings > Image shapes > Category photos.
+  const photoShape = useImageShapes().category;
   if (!categories || categories.length === 0)
     return <StarterSlot section="categories" pack={pack} />;
   return (
@@ -81,7 +84,9 @@ export function CategoryRail({
                     prefetch={false}
                     className="group flex min-h-11 flex-col items-center gap-2 rounded-[var(--radius)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
-                    <span className="relative block aspect-square w-full overflow-hidden rounded-[var(--radius)] bg-card">
+                    <span
+                      className={`relative block ${photoShape || 'aspect-square'} w-full overflow-hidden rounded-[var(--radius)] bg-card`}
+                    >
                       {c.image ? (
                         <Image
                           src={c.image}
@@ -100,7 +105,7 @@ export function CategoryRail({
                       )}
                     </span>
                     {c.image && (
-                      <span className="line-clamp-2 text-center text-sm font-medium leading-snug text-foreground">
+                      <span className="line-clamp-2 min-h-[calc(2lh+0.15em)] text-balance pb-[0.15em] text-center text-sm font-medium leading-snug text-foreground">
                         {name}
                       </span>
                     )}

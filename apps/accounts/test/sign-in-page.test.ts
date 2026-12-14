@@ -58,11 +58,28 @@ describe('the page', () => {
       expect(csp).toContain(d);
     expect(csp).not.toContain('unsafe-inline');
     expect(csp).not.toContain('unsafe-eval');
-    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(r.headers.get('cache-control')).toBe('no-store, no-transform');
     expect(r.headers.get('x-robots-tag')).toContain('noindex');
     expect(r.headers.get('x-frame-options')).toBe('DENY');
     expect(r.headers.get('referrer-policy')).toBe('no-referrer');
     expect(html).toContain('<meta name="robots" content="noindex, nofollow">');
+  });
+
+  it('every HTML page is no-transform (no analytics script added at the edge) and allows no third-party analytics', async () => {
+    for (const [path, status] of [
+      ['/login', 200],
+      ['/signup?product=chat', 200],
+      ['/no-such-page', 404],
+    ] as const) {
+      const r = await call(path, { headers: { accept: 'text/html' } });
+      expect(r.status, path).toBe(status);
+      expect(r.headers.get('content-type'), path).toContain('text/html');
+      expect(r.headers.get('cache-control'), path).toBe('no-store, no-transform');
+      expect(r.headers.get('content-security-policy'), path).not.toContain('cloudflareinsights');
+    }
+    // the files the page loads stay compressible
+    for (const path of ['/sign-in.js', '/sign-in.css'])
+      expect((await call(path)).headers.get('cache-control'), path).not.toContain('no-transform');
   });
 
   it('has no inline script or inline style (only /sign-in.js and a JSON data block)', async () => {

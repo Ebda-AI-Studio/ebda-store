@@ -1,3 +1,5 @@
+import { recordAdminEnable } from '../services/provider-activation.service';
+import { adminEnableNeedsLedger, refuseUnconfirmedEnable } from '../lib/provider-confirm-gate';
 import { Router, Request, Response, NextFunction } from 'express';
 import { customerRow, customerRows, isLiveCustomer } from '../lib/customer-directory';
 import { z } from 'zod/v3';
@@ -21,7 +23,7 @@ import {
   requestPickup,
 } from '../services/shipment-pickup.service';
 import { assertMayConfigureCarrier } from '../services/carriers/carrier-connection.service';
-import { auditLog } from '../middleware/security';
+import { adminReadLimiter, auditLog } from '../middleware/security';
 import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { AppError } from '../middleware/error-handler';
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
@@ -66,6 +68,23 @@ const shipOrderSchema = z
         trackingNumber: z.string().trim().min(1).max(80),
       })
       .optional(),
+    // The cash (piastres) the card showed before the press; a changed amount answers 409.
+    expectedCod: z.number().int().min(0).max(100_000_000).optional(),
+    // The place the merchant chose from the courier's own list (checked against that list).
+    place: z
+      .object({
+        regionId: z.string().trim().min(1).max(80),
+        areaId: z.string().trim().min(1).max(80),
+      })
+      .optional(),
+  })
+  .refine(v => !v.place || !!v.carrier, {
+    message: 'a chosen place belongs to one carrier',
+    path: ['carrier'],
+  })
+  .refine(v => v.carrier === 'manual' || v.expectedCod !== undefined, {
+    message: 'say the cash you saw on the card',
+    path: ['expectedCod'],
   })
   .refine(v => v.carrier !== 'manual' || !!v.manual, {
     message: 'manual shipments need a carrier name and a tracking number',
@@ -116,7 +135,7 @@ function carrierErrorToHttp(err: unknown): unknown {
       return new AppError(
         502,
         'CARRIER_UNAVAILABLE',
-        'The carrier is not answering. The order is unchanged; booking is retried automatically, or try again shortly.'
+        'The carrier is not answering. The order is unchanged; try again shortly.'
       );
     case 'CARRIER_MISCONFIGURED':
       return new AppError(
@@ -126,6 +145,8 @@ function carrierErrorToHttp(err: unknown): unknown {
       );
     case 'COD_NOT_SUPPORTED':
       return new AppError(409, 'COD_NOT_SUPPORTED', err.message);
+    case 'NOT_SERVED':
+      return new AppError(422, 'NOT_SERVED', err.message);
     case 'NEEDS_MAPPING':
       return new AppError(422, 'NEEDS_MAPPING', err.message);
     default:
@@ -227,6 +248,14 @@ router.put(
       if ((body.credentials || body.activate) && !body.mode) {
         throw new AppError(422, 'MODE_REQUIRED', 'Say which mode (sandbox or live) these are for');
       }
+      // Checkout-visible: a merchant turns a carrier ON through /provider-activation/.../activate (confirm step).
+      // Only the OFF -> ON transition: re-sending enabled:true for a carrier that is already on (a settings save) is not an enable.
+      // The row as it is NOW, never the cached rows - read ONCE, because the ledger row below must obey the same transition.
+      const wasOn =
+        body.enabled === true
+          ? await shippingCarrierService.isCarrierOnNow(storeId, carrier)
+          : false;
+      if (body.enabled === true && !wasOn) refuseUnconfirmedEnable(req.user?.role, carrier);
       const result = await shippingCarrierService.upsertCarrierConfig(storeId, carrier, {
         credentials: body.credentials
           ? { mode: body.mode!, fields: body.credentials }
@@ -238,6 +267,25 @@ router.put(
         isDefault: body.isDefault,
         settings: body.settings,
       });
+
+      // The super-admin override leaves the same append-only ledger row as a self-activation (reverted if it cannot be written).
+      // Only the OFF -> ON transition (the same `wasOn` the confirm gate used): a re-send for a carrier that is already on writes
+      // no row, and its failure must never switch off a carrier this request did not turn on.
+      if (
+        body.enabled === true &&
+        !wasOn &&
+        result.config.enabled &&
+        adminEnableNeedsLedger(req.user?.role, carrier)
+      ) {
+        await recordAdminEnable({
+          storeId,
+          provider: carrier,
+          mode: result.config.testMode === false ? 'live' : 'sandbox',
+          revert: async () => {
+            await shippingCarrierService.upsertCarrierConfig(storeId, carrier, { enabled: false });
+          },
+        });
+      }
 
       // Names of the fields that changed, never their values.
       await auditLog({
@@ -431,13 +479,13 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, orderId } = req.params;
-      const { carrier, manual } = shipOrderSchema.parse(req.body);
+      const { carrier, manual, place, expectedCod } = shipOrderSchema.parse(req.body);
 
       const shipment = await shippingCarrierService.createShipmentForOrder(
         storeId,
         orderId,
         carrier,
-        { manual }
+        { manual, expectedCod, place: place && carrier ? { carrier, ...place } : undefined }
       );
 
       res.status(201).json({ success: true, data: { shipment } });
@@ -499,6 +547,37 @@ router.get(
       res.json({ success: true, data });
     } catch (error) {
       next(error);
+    }
+  }
+);
+
+// ==========================================
+// GET /:storeId/orders/:orderId/shipment/places?carrier=bosta[&regionId=...]
+// The courier's own places for this order: the certain one, or the list to choose from.
+// ==========================================
+
+const placesQuerySchema = z.object({
+  carrier: z.enum(CARRIER_CODES),
+  regionId: z.string().trim().min(1).max(80).optional(),
+});
+
+router.get(
+  '/:storeId/orders/:orderId/shipment/places',
+  adminReadLimiter,
+  ...adminMiddleware,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, orderId } = req.params;
+      const { carrier, regionId } = placesQuerySchema.parse(req.query);
+      const places = await shippingCarrierService.getPlacesForOrder(
+        storeId,
+        orderId,
+        carrier,
+        regionId
+      );
+      res.json({ success: true, data: { places } });
+    } catch (error) {
+      next(carrierErrorToHttp(error));
     }
   }
 );

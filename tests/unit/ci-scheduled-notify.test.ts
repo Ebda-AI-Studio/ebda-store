@@ -52,6 +52,15 @@ describe('scheduled workflows alert on failure', () => {
     }
   });
 
+  it('the backup notifiers also page on a job that was cancelled (a job-level timeout reports cancelled, not failure)', () => {
+    for (const f of ['cf-backup.yml', 'cf-backup-drill.yml']) {
+      const n = Object.entries(jobs(read(f))).find(([id]) => /notify/.test(id))!;
+      const cond = (n[1].match(/^\s{4}if:\s*(.+)$/m) ?? [])[1] ?? '';
+      expect(cond, `${f} notifier must page on 'failure'`).toMatch(/result\s*==\s*'failure'/);
+      expect(cond, `${f} notifier must page on 'cancelled'`).toMatch(/result\s*==\s*'cancelled'/);
+    }
+  });
+
   for (const f of scheduled.filter(x => !OWN_NOTIFIER.includes(x))) {
     it(`${f} calls ${REUSABLE} from a final always() job`, () => {
       const js = jobs(read(f));

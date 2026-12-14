@@ -3,8 +3,8 @@
  * content fixes, so they cannot drift back.
  *  - C3: the Arabic studio name is always the FULL «ابدأ ستوديو للذكاء الاصطناعي» in copy (the legal entity
  *    «ابدأ ستوديو لتكنولوجيا المعلومات» and the product «ابدأ ستوديو للتسعير» are other names, not truncations).
- *  - C1/C2: a live product (Ebda Store, Ebda Chat) is never listed as coming soon; the 404's coming-soon list is CRM and ERP
- *    only, from BRAND.comingProducts.
+ *  - C1/C2: a live product (Ebda Store, Ebda Chat) is never listed as coming soon; the 404 map names live products
+ *    only (SITES-NO-CRM-ERP-1).
  *  - C12: the Store sign-up action has one label, «افتح متجرك» / "Open your store".
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -12,7 +12,6 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BRAND } from '../../packages/shared/src/brand/index';
 import { NOT_FOUND } from '../../apps/marketing/src/lib/not-found-copy';
-import { comingSoonItems } from '../../apps/marketing/src/lib/coming-soon';
 
 const ROOT = path.resolve(__dirname, '../..');
 const walk = (d: string): string[] =>
@@ -36,13 +35,6 @@ const COPY_FILES = [
   )
   .filter(f => /\.(ts|tsx|mdx|md|txt)$/.test(f));
 
-const LIVE = [
-  BRAND.product.nameAr,
-  BRAND.product.nameEn,
-  BRAND.productWhatsapp.nameAr,
-  BRAND.productWhatsapp.nameEn,
-];
-
 describe('content audit rules', () => {
   it('C3: «ابدأ ستوديو» is never truncated in copy', () => {
     const bad: string[] = [];
@@ -63,25 +55,15 @@ describe('content audit rules', () => {
     expect(bad).toEqual([]);
   });
 
-  it('C1/C2: the 404 coming-soon list is BRAND.comingProducts and never names a live product', () => {
+  it('C1/C2: the 404 map names no coming-soon product, and every entry is a real link', () => {
     for (const lang of ['ar', 'en'] as const) {
-      const soon = NOT_FOUND[lang].groups.flatMap(g => g.links).filter(l => l.soon);
-      // "coming soon" is for CRM and ERP only (Ahmad, 2026-11-11)
-      expect(soon.map(l => l.label)).toEqual(
-        BRAND.comingProducts
-          .filter(p => p.id === 'crm' || p.id === 'erp')
-          .map(p => (lang === 'ar' ? p.nameAr : p.nameEn))
-      );
-      for (const l of soon) expect(LIVE).not.toContain(l.label);
-      // Ebda Chat is linked as a live product
       const links = NOT_FOUND[lang].groups.flatMap(g => g.links);
-      expect(links.some(l => l.href === `https://${BRAND.domains.whatsappApp}/`)).toBe(true);
+      for (const l of links) expect(l.href, l.label).not.toBe('');
+      for (const p of BRAND.comingProducts)
+        expect(JSON.stringify(NOT_FOUND[lang])).not.toContain(lang === 'ar' ? p.nameAr : p.nameEn);
+      // Ebda Chat is linked as a live product
+      expect(links.some(l => l.href === `https://${BRAND.hosts.chat}/`)).toBe(true);
     }
-  });
-
-  it('C1/C2: no coming-soon card on the site names a live product', () => {
-    for (const lang of ['ar', 'en'] as const)
-      for (const c of comingSoonItems(lang)) expect(LIVE).not.toContain(c.name);
   });
 
   it('C12: the Store sign-up action has one label', () => {

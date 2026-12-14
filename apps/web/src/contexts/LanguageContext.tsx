@@ -4,6 +4,7 @@ import { createContext, useContext, useState, useEffect, useLayoutEffect, ReactN
 import { BRAND } from '@ebda/shared';
 
 import { resolveDefaultLanguage } from '@ebda/shared';
+import { LANG_COOKIE, LEGACY_LANG_COOKIE } from '../lib/cookie-names';
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 type Language = 'en' | 'ar';
@@ -29,7 +30,8 @@ const LanguageContext = createContext<LanguageContextType | undefined>(undefined
 function getInitialLanguage(storeDefault?: Language): Language {
   if (typeof window === 'undefined') return storeDefault || resolveDefaultLanguage(undefined);
   if (storeDefault === 'en' || storeDefault === 'ar') return storeDefault;
-  const savedLang = localStorage.getItem('force-language') as Language;
+  const savedLang = (localStorage.getItem(LANG_COOKIE) ??
+    localStorage.getItem(LEGACY_LANG_COOKIE)) as Language;
   if (savedLang && ['en', 'ar'].includes(savedLang)) {
     return savedLang;
   }
@@ -78,8 +80,8 @@ export function LanguageProvider({ children, defaultLanguage }: LanguageProvider
       : language === 'ar'
         ? 'var(--font-arabic), var(--font-sans), sans-serif'
         : 'var(--font-sans), sans-serif';
-    localStorage.setItem('force-language', language);
-    writeCookie('force-language', language);
+    localStorage.setItem(LANG_COOKIE, language);
+    writeCookie(LANG_COOKIE, language);
   }, [language, direction]);
 
   const setLanguage = (lang: Language) => {
@@ -89,7 +91,7 @@ export function LanguageProvider({ children, defaultLanguage }: LanguageProvider
     // Without this the user keeps the AR/EN-rendered HTML they already
     // have until they navigate away.
     if (typeof window !== 'undefined') {
-      writeCookie('force-language', lang);
+      writeCookie(LANG_COOKIE, lang);
       // Language in the URL (LOCALE-PATHS-1): on a `/ar|/en` page the other language is another URL, so go there
       // instead of reloading the same one (the middleware would keep the URL's language and ignore the cookie).
       const target = swapLocalePrefix(window.location.pathname, lang);

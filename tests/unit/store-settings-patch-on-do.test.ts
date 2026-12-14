@@ -74,6 +74,23 @@ describe('settings writers on a DO store send a key patch (BE:F-2 / BE:F-3)', ()
     expect(h.update).not.toHaveBeenCalled();
   });
 
+  it('"email me every new order" keeps the moment it was switched on, which a client cannot write', async () => {
+    const planted = { emailMeNewOrders: true, emailMeNewOrdersSince: '2020-01-01T00:00:00.000Z' };
+    const before = Date.now();
+    await StoreService.update(ID, { settings: planted } as never);
+    await StoreService.updateBrandingBundle(ID, { settings: planted });
+    for (const [, patch] of h.patch.mock.calls)
+      expect(Date.parse(patch.json.settings.set.emailMeNewOrdersSince)).toBeGreaterThanOrEqual(
+        before
+      );
+    vi.spyOn(StoreService, 'getById').mockResolvedValue({
+      ...h.row,
+      settings: { emailMeNewOrders: true },
+    } as never);
+    await StoreService.update(ID, { settings: planted } as never);
+    expect(h.patch.mock.calls[2][1].json.settings.set).toEqual({ emailMeNewOrders: true });
+  });
+
   it('a per-key setter replaces exactly one key (server-owned keys included: the dedicated route owns them)', async () => {
     await StoreService.setMcpWriteEnabled(ID, true);
     expect(h.patch.mock.calls[0][1]).toEqual({

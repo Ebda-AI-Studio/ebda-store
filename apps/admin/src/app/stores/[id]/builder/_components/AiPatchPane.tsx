@@ -7,7 +7,7 @@
  * Apply only writes the DRAFT (Undo works, nothing goes live before Publish).
  */
 import { Button } from '@/components/ui/Button';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { TEXTAREA_CLASSES } from '@/components/ui/tokens';
@@ -61,6 +61,7 @@ export function AiPatchPane({
   const t = useT('builder.aiPatch');
   const locale = useLocale() === 'ar' ? 'ar' : 'en';
   const [text, setText] = useState('');
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   return (
     <div
@@ -158,6 +159,7 @@ export function AiPatchPane({
           <>
             <textarea
               id="ai-patch-input"
+              ref={inputRef}
               aria-labelledby="ai-patch-title"
               dir="auto"
               rows={4}
@@ -169,13 +171,16 @@ export function AiPatchPane({
               className={TEXTAREA_CLASSES}
             />
             <div className="flex flex-wrap gap-2">
-              {(['example1', 'example2'] as const).map(k => (
+              {(['example1', 'example2', 'example3', 'example4'] as const).map(k => (
                 <Button
                   variant="outline"
                   size="sm"
                   key={k}
                   type="button"
-                  onClick={() => setText(t(k))}
+                  onClick={() => {
+                    setText(t(k));
+                    inputRef.current?.focus();
+                  }}
                 >
                   {t(k)}
                 </Button>

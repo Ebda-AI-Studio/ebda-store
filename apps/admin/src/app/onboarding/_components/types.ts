@@ -29,11 +29,17 @@ export interface OnboardingStore {
   planCode: string | null;
 }
 
+/** What is decided about delivery (API `ShippingService.deliveryChoice`). `custom` = prices set in shipping settings. */
+export type DeliveryChoice =
+  | { mode: 'none' | 'free' | 'custom' }
+  | { mode: 'one_price'; feeMinor: number };
+
 export interface OnboardingState {
   user: { email: string; name: string; emailVerified: boolean };
   store: OnboardingStore | null;
   productCount: number;
   codEnabled: boolean;
+  delivery: DeliveryChoice;
   billing: BillingInfo | null;
 }
 

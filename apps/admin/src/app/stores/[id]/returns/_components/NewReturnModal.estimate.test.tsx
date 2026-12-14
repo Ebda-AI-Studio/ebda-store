@@ -69,6 +69,25 @@ afterEach(() => {
   apiGet.mockReset();
 });
 
+describe('New return: finding the order', () => {
+  it.each([
+    ['ORDER_SEARCH_TOO_BROAD', 'searchTooBroad'],
+    ['INTERNAL_ERROR', 'fetchFailed'],
+  ])('a search refused with %s says so, never "no order"', async (code, text) => {
+    apiGet.mockResolvedValueOnce({ data: null, error: { code, message: 'x' } });
+    render(<NewReturnModal open storeId="s1" onClose={() => {}} onCreated={() => {}} />);
+    fireEvent.change(screen.getByLabelText('orderLabel'), { target: { value: '0' } });
+    fireEvent.click(screen.getByText('search'));
+    expect((await screen.findByRole('alert')).textContent).toBe(text);
+    expect(screen.queryByText('noDeliveredOrder')).toBeNull();
+    // the next search that really finds nothing: the old message is gone
+    apiGet.mockResolvedValueOnce({ data: { orders: [] }, error: null });
+    fireEvent.click(screen.getByText('search'));
+    expect(await screen.findByText('noDeliveredOrder')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
 describe('New return: refund total on the line-selection step', () => {
   it('shows the server-quoted total for the ticked lines and re-quotes on change', async () => {
     apiGet.mockImplementation(async (url: string) => {

@@ -55,6 +55,9 @@ const IDENTICAL_VALUE_ALLOWLIST = new Set<string>([
   'components.languageSwitcher.nativeAr',
   // Digits-only example: the admin shows Western digits in both languages (Ruling NUMERALS-1).
   'taxVerification.form.trnPlaceholder',
+  // Digits-only barcode example (an EAN-13), same in both locales (Ruling NUMERALS-1).
+  'products.new.fields.barcodePlaceholder',
+  'products.edit.fields.barcodePlaceholder',
   // Self-serve onboarding: LTR example values (email address, Egyptian mobile
   // in local format, a price in EGP) shown inside dir="ltr" inputs.
   // InstaPay settings (SP6a): an example address and a local-format mobile, LTR in both locales.

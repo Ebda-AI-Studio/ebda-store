@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { Miniflare } from 'miniflare';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { MAX_ARABIC_ESCAPES, utf8EscapeProblems } from '../../scripts/ci/assert-utf8-bundle.mjs';
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -58,7 +58,10 @@ function wranglerBundle(withPreload: boolean): string {
 }
 
 async function serve(script: string): Promise<Uint8Array> {
-  const mf = new Miniflare({ modules: true, script, compatibilityDate: '2025-08-16' });
+  // Miniflare 5 takes a new options shape; its own converter keeps this one-worker form.
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({ modules: true, script, compatibilityDate: '2025-08-16' })
+  );
   try {
     const res = await mf.dispatchFetch('http://probe.local/');
     return new Uint8Array(await res.arrayBuffer());
@@ -184,9 +187,21 @@ describe('assert-utf8-bundle (the post-build guard)', () => {
     const budget = readFileSync(path.join(ROOT, 'scripts/ci/worker-startup-budget.mjs'), 'utf8');
     expect(budget).toContain('utf8EscapeProblems');
     expect(budget).toContain('esbuild-utf8.cjs');
-    for (const wf of ['cf-web-deploy.yml', 'cf-admin-deploy.yml', 'ci.yml'])
+    for (const wf of ['cf-web-deploy.yml', 'cf-admin-deploy.yml', 'cf-api-deploy.yml', 'ci.yml'])
       expect(readFileSync(path.join(ROOT, '.github/workflows', wf), 'utf8'), wf).toContain(
         'scripts/ci/esbuild-utf8.cjs'
       );
+  });
+  it('the API Worker is built with the preload everywhere it is built: CI dry-run, budget, boot smoke, deploy', () => {
+    const read = (p: string) => readFileSync(path.join(ROOT, p), 'utf8');
+    // one build setting: what CI measures and boots is what the deploy ships
+    expect(read('.github/workflows/ci.yml')).toMatch(
+      /matrix\.app }}" = api \]; then export NODE_OPTIONS=.*esbuild-utf8\.cjs/
+    );
+    expect(read('.github/workflows/cf-api-deploy.yml')).toMatch(
+      /NODE_OPTIONS=.*esbuild-utf8\.cjs"[^\n]*\n\s+npx wrangler deploy/
+    );
+    expect(read('scripts/ci/workerd-smoke.mjs')).toContain('scripts/ci/esbuild-utf8.cjs');
+    expect(read('scripts/ci/worker-startup-budget.mjs')).toContain("APP_NAME !== 'api'");
   });
 });

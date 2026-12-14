@@ -85,7 +85,7 @@ import { WalletService } from './wallet.service';
 import { affiliateService } from './affiliate.service';
 import { auditLog } from '../middleware/security';
 import { hasCapturedPayment, shouldApplyRefundEffects } from './order-refund-gating';
-import { refundedTotal } from './order-refunded-total';
+import { refundedTotal, WALLET_REFUND_TYPES } from './order-refunded-total';
 import logger from '../lib/logger';
 import { lineAllowsBackorder } from '../lib/effective-inventory';
 import { frozenTaxInvoiceFields, resolveActiveTaxRate } from '../lib/order-tax';
@@ -113,6 +113,7 @@ import {
   type CreateOrderArgs,
   type MoneyClient,
 } from '../lib/repo-factory';
+import { waitingForPaymentWhere } from '../lib/waiting-for-payment';
 
 /**
  * The store's `settings` + `timezone` from its own backend (NEON-ZERO-1 N-4): a Durable Object store's record is its DO, a
@@ -378,11 +379,16 @@ const GUEST_CONTACT_FIELDS = ['firstName', 'lastName', 'email', 'phone'] as cons
 /**
  * What a barcode scanner types: the 18 digits of `scanCodeFor('ORD-xxxxxx-xxxxx')`
  * (Ruling BARCODE-4). Returns the real order number, or null for anything that is
- * not a scan code (typed searches, phones, `EBD-` payment numbers).
+ * not a scan code or a complete number (typed searches, phones, `EBD-` payment numbers).
  */
+const ORD_COMPLETE = /^ORD-(?:[0-9A-Z]{6,7}-[0-9A-Z]{5}|\d{13}-[0-9A-Fa-f]{8})$/;
+
 export function orderNumberFromScan(input: string): string | null {
   const n = orderNumberFromScanCode(input.trim());
-  return n.startsWith('ORD-') ? n : null;
+  // Only a COMPLETE number is a scan; "ORD-" or "ORD-TPQ30Y" is a merchant typing half a number and goes to the normal search.
+  // Every shape the code ever generated: `ORD-<6-7 base36 seconds>-<5 base36>` (utils/order-number.ts, do/order-number.ts; 7
+  // seconds-chars from 2038) and the old `ORD-<13-digit ms>-<8 hex>` that existing orders keep.
+  return ORD_COMPLETE.test(n) ? n : null;
 }
 
 /**
@@ -548,7 +554,9 @@ export class OrderService {
     // also pollute analytics aggregates that count off this query).
     const where: Prisma.OrderWhereInput = { storeId, deletedAt: null };
     if (status) where.status = status as OrderStatus;
-    if (paymentStatus)
+    // under AND: the search below owns `where.OR`
+    if (paymentStatus === 'waiting') where.AND = [waitingForPaymentWhere()];
+    else if (paymentStatus)
       where.paymentStatus = paymentStatus as Prisma.OrderWhereInput['paymentStatus'];
 
     // Orders-PWA confirmed-only filter: exclude unconfirmed online-payment
@@ -754,7 +762,7 @@ export class OrderService {
       order.status === 'refunded'
     ) {
       try {
-        const [partialA, partialB, payMeta, doneReturns] = await Promise.all([
+        const [partialA, partialB, payMeta, doneReturns, walletRows] = await Promise.all([
           repo.db.orderEvent.findMany({
             where: { storeId, orderId, toStatus: 'partial_refund_recorded' },
             select: { metadata: true },
@@ -771,10 +779,19 @@ export class OrderService {
           repo.db.return.findMany({
             // an EXCHANGE moves no money (its refundAmount is only the create-time estimate): never a refund
             where: { storeId, orderId, status: 'completed', type: { not: 'exchange' } },
-            select: { refundMethod: true, refundAmount: true, type: true },
+            select: { id: true, refundMethod: true, refundAmount: true, type: true },
+          }),
+          repo.db.walletTransaction.findMany({
+            where: { storeId, orderId, type: { in: [...WALLET_REFUND_TYPES] } },
+            select: { amount: true, returnId: true, type: true, idempotencyKey: true },
           }),
         ]);
-        refundedTotalMinor = refundedTotal(payMeta, [...partialA, ...partialB], doneReturns);
+        refundedTotalMinor = refundedTotal(
+          payMeta,
+          [...partialA, ...partialB],
+          doneReturns,
+          walletRows
+        );
       } catch (err) {
         // Display-only figure: the order must still load. The card falls back to summing its payment rows.
         logger.warn({ err, storeId, orderId }, '[order.getById] refunded total unavailable');
@@ -1032,6 +1049,7 @@ export class OrderService {
         customerId,
         data,
         cart: { id: cart.id, items: cart.items, bundles: cartBundles },
+        sessionId,
         referralCode,
         requestContext,
       });
@@ -1474,6 +1492,8 @@ export class OrderService {
     // parity; disambiguates same-named areas across governorates).
     const shippingGovernorate = typeof addr.governorate === 'string' ? addr.governorate : undefined;
     let shipping = 0;
+    // Kept on the order: a 0 without a price is not "free", whatever the owner's prices are later.
+    let deliveryUnset = false;
     try {
       const result = await ShippingService.calculateShipping(
         storeId,
@@ -1493,6 +1513,7 @@ export class OrderService {
         );
       }
       shipping = result.freeShipping ? 0 : result.shippingCost;
+      deliveryUnset = !result.matched;
     } catch (err) {
       // The not-deliverable guard is a deliberate rejection — re-throw it so
       // the order is refused (don't swallow it into a 0-shipping fallback).
@@ -1596,6 +1617,7 @@ export class OrderService {
         // naturally with the store's own free-shipping threshold — whichever
         // zeros first wins, and both mean the customer pays no delivery fee.
         shipping = 0;
+        deliveryUnset = false;
       } else {
         couponDiscount = evalResult.discount;
       }
@@ -2192,6 +2214,7 @@ export class OrderService {
               // when VAT was collected under a VERIFIED profile (ruling TAX-2).
               ...frozenTaxInvoiceFields(activeTax),
               shipping,
+              deliveryUnset,
               codFee,
               taxableAmount,
               discount,
@@ -2496,9 +2519,7 @@ export class OrderService {
     // `deferAfterTenantCommit` (lib/after-tenant-commit.ts) instead — this one
     // must not, because the order response depends on it having happened.
     if (referralCode) {
-      await affiliateService
-        .linkOrderToReferral(storeId, order.id, referralCode)
-        .catch(err => logger.error({ err }, 'Affiliate referral link failed'));
+      await affiliateService.linkPlacedOrder(storeId, order.id, referralCode, sessionId);
     }
 
     // SMS-marketing consent (issue 206). Only an explicit tick records
@@ -2605,6 +2626,7 @@ export class OrderService {
         }>;
         bundles: Array<{ id?: string; bundleId: string; quantity: number }>;
       };
+      sessionId: string;
       referralCode?: string;
       requestContext?: {
         checkoutIp?: string | null;
@@ -2731,9 +2753,12 @@ export class OrderService {
     // the engine consumed the cart (its rows were deleted in the order's section)
     if (!placed.replayed) {
       if (c.referralCode)
-        await affiliateService
-          .linkOrderToReferral(storeId, placed.orderId, c.referralCode)
-          .catch(err => logger.error({ err }, 'Affiliate referral link failed'));
+        await affiliateService.linkPlacedOrder(
+          storeId,
+          placed.orderId,
+          c.referralCode,
+          c.sessionId
+        );
       if (data.paymentMethod === 'cod' || placed.paymentStatus === 'paid') {
         inngest
           .send({
@@ -3616,12 +3641,27 @@ export class OrderService {
       include: { items: true },
     });
     // the customer lives in the directory database (a DO store has no join to it): attach it as the Postgres include does
-    const customer = r.customerId
-      ? await prisma.customer.findFirst({
-          where: { id: r.customerId, storeId },
-          select: { id: true, email: true, firstName: true, lastName: true },
-        })
-      : null;
+    // The status is already committed and every side effect already enqueued: this read only decorates the answer, so it
+    // reads the DO identity directory (Postgres is gone from the Worker; `prisma.customer` threw POSTGRES_REMOVED here
+    // for every customer-linked order, turning a saved change into a 500) and a failure of it never fails the request.
+    let customer: { id: string; email: string; firstName: string; lastName: string } | null = null;
+    if (r.customerId) {
+      try {
+        const row = await customerRow(storeId, r.customerId);
+        if (row && isLiveCustomer(row))
+          customer = {
+            id: row.id,
+            email: row.email,
+            firstName: row.firstName,
+            lastName: row.lastName,
+          };
+      } catch (err) {
+        logger.warn(
+          { err, storeId, orderId },
+          '[order.updateStatus] customer read for the response failed; status was saved'
+        );
+      }
+    }
     return { ...updated, customer } as never;
   }
 
@@ -3730,7 +3770,8 @@ export class OrderService {
   /**
    * The fiscal step of the `order/refunded` fanout (ruling MONEYB-1) for a PARTIAL refund event on a store on its Durable
    * Object: the credit note keyed on the refund (the amount is the caller's). A WHOLE-order cancel or refund issues its
-   * document inside the DO's reversal section (`settleFiscalOnReversal`), so it cannot be lost between the two.
+   * document inside the DO's own section (`settleFiscalOnReversal`; a return of every line: at the end of `returnFinish`, after
+   * the store credit is written), so it cannot be lost between the two.
    */
   private static async fiscalOnDo(
     money: MoneyClient,
@@ -4680,6 +4721,7 @@ export class OrderService {
         ? (data.shippingAddress.governorate as string)
         : undefined;
     let shipping = 0;
+    let deliveryUnset = false; // kept on the order: no price was found and the merchant typed none
     try {
       // NOTE: this is the ADMIN manual-order path (createAdminOrder). Unlike
       // the customer checkout, it is intentionally NOT guarded against an
@@ -4692,6 +4734,7 @@ export class OrderService {
         shippingGovernorate
       );
       shipping = res.freeShipping ? 0 : res.shippingCost;
+      deliveryUnset = !res.matched;
     } catch (err) {
       // Ruling T01-SHIP-1: with no explicit override a failed lookup is refused, never booked as 0 shipping.
       // A negotiated `shippingOverride` does not need the lookup, so it may proceed.
@@ -4720,6 +4763,7 @@ export class OrderService {
     if (typeof data.shippingOverride === 'number') {
       const calculatedShipping = shipping;
       shipping = data.shippingOverride;
+      deliveryUnset = false;
       logger.info(
         { storeId, shippingOverride: data.shippingOverride, calculatedShipping },
         '[Admin-Order] shipping override applied'
@@ -4810,6 +4854,7 @@ export class OrderService {
       }
       if (appliedCoupon.type === 'free_shipping') {
         shipping = 0;
+        deliveryUnset = false;
       } else {
         couponDiscount = CouponService.adminOrderCouponDiscount(
           appliedCoupon,
@@ -4928,6 +4973,7 @@ export class OrderService {
           // when VAT was collected under a VERIFIED profile (ruling TAX-2).
           ...frozenTaxInvoiceFields(activeTax),
           shipping,
+          deliveryUnset,
           taxableAmount,
           discount: couponDiscount,
           total,

@@ -327,6 +327,13 @@ describe('money guards on the generic writer and the new ops (Ruling NZ-FEAT-1, 
     expect(r.q(`SELECT order_id, status FROM affiliate_referrals WHERE id = 'r1'`)).toEqual([
       { order_id: 'o1', status: 'converted' },
     ]);
+    // a repeated link of the SAME order never takes a second click
+    r.raw.exec(
+      `INSERT INTO affiliate_referrals (id, store_id, affiliate_id, referral_code, cookie_expires_at) VALUES ('r2', 's1', 'af1', 'A1', 4102444800000)`
+    );
+    expect(
+      await r.proc('affiliateReferralLink', { id: 'r2', storeId: S, orderId: 'o1', convertedAt: 3 })
+    ).toBe(0);
   });
 
   it('I-2: a double reversal takes the commission back once', async () => {

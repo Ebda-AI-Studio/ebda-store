@@ -41,6 +41,12 @@ export interface ImportRowPlan {
   tagIds: string[] | null;
   imageUrls: string[] | null;
   variants: ImportVariantRow[] | null;
+  /**
+   * Optional, off by default (the catalogue import never sets it). Only for a row that updates an existing product: the write is
+   * refused, inside the same transaction, unless the product still has this `updated_at`, is still a draft and has no variant,
+   * option or tag row. Used by the Shopify import so a merchant edit made after the draft was created is never overwritten.
+   */
+  onlyIfUntouchedAt?: number;
 }
 
 const FIELD_COLS: Record<string, string> = {
@@ -359,6 +365,23 @@ export function importProductsBatch(
             a.storeId,
           ])[0];
           if (!cur) throw new MoneyError('PRODUCT_NOT_FOUND', 'product not found', 404);
+          if (r.onlyIfUntouchedAt !== undefined) {
+            const rows = (t: string) =>
+              Number(
+                db.all(`SELECT COUNT(*) AS n FROM ${t} WHERE product_id = ?`, [productId])[0]?.n ??
+                  0
+              );
+            if (
+              Number(cur.updated_at) !== r.onlyIfUntouchedAt ||
+              cur.status !== 'draft' ||
+              rows('product_variants') + rows('product_options') + rows('product_tags') > 0
+            )
+              throw new MoneyError(
+                'PRODUCT_CHANGED',
+                `row ${r.rowIndex}: product changed since it was created`,
+                409
+              );
+          }
           const sources = stampHumanEdits(
             aiCols,
             JSON.parse((cur.ai_field_sources as string) || '{}'),

@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { vi } from 'vitest';
+import { runInStoreScope } from '@ebda/database';
 import type { InstapayReceiptFields } from '@ebda/shared';
 import { StorageService } from '@api/services/storage.service';
 import { setReceiptModelCallForTests } from '@api/lib/ai/instapay-receipt-reader';
@@ -102,7 +103,8 @@ export async function submitTestSubscriptionReceipt(
     kind: 'subscription',
     file: uniqueImage('receipt-received'),
   });
-  await InstapayReceiptService.runExtraction(storeId, uploaded.id);
+  // Production runs the read inside the store's scope (inngest instapay-receipt-extract).
+  await runInStoreScope(storeId, () => InstapayReceiptService.runExtraction(storeId, uploaded.id));
   return submitSubscriptionReceipt({
     storeId,
     receiptId: uploaded.id,

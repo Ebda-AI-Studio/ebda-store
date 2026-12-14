@@ -39,6 +39,20 @@ describe('withReceiptPending', () => {
     expect(fn.mock.calls[0]![0].orderIds).toEqual(['a', 'b', 'c']);
   });
 
+  it('a pending order the retry no longer reaches carries receiptCanRetry false; no other order has the field', async () => {
+    const codReceiptPending = vi.fn(async () => ({ pending: ['old', 'new'], retryable: ['new'] }));
+    const out = await withReceiptPending(
+      's',
+      [cod('old'), cod('new'), cod('fine')],
+      async () => ({ codReceiptPending }) as never
+    );
+    expect(out).toEqual([
+      { id: 'old', receiptPending: true, receiptCanRetry: false },
+      { id: 'new', receiptPending: true },
+      { id: 'fine', receiptPending: false },
+    ]);
+  });
+
   it('no orders: no read', async () => {
     const money = moneyOf([]);
     await withReceiptPending('s', [], async () => money);

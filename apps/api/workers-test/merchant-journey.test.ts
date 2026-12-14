@@ -186,6 +186,11 @@ describe.skipIf(e.E2E_DB === '1')('new merchant journey on the Postgres-less Wor
       token,
       body: { method: 'instapay' },
     });
+    await call('onboarding delivery', `/onboarding/stores/${storeId}/delivery`, {
+      method: 'PUT',
+      token,
+      body: { mode: 'free' },
+    });
     await call('onboarding go-live', `/onboarding/stores/${storeId}/go-live`, {
       method: 'POST',
       token,
@@ -362,8 +367,20 @@ describe.skipIf(e.E2E_DB === '1')('new merchant journey on the Postgres-less Wor
     await upload(
       'uploads/images (batch)',
       `/uploads/images?folder=products&storeId=${storeId}`,
-      'files'
+      'files',
+      new File([png], 'gallery.png', { type: 'image/png' })
     );
+    // storefront speed: every raster upload gets its three WebP widths, the multi-select gallery one included. The loader only
+    // renames URLs (apps/web/src/lib/image-loader.ts), so a missing sibling is a broken photo once the variants flag is on.
+    const s3Calls: string[] = await (
+      await (env as unknown as { S3_STUB: Fetcher }).S3_STUB.fetch('https://s3-stub.test/__calls')
+    ).json();
+    for (const width of [480, 960, 1600]) {
+      expect(
+        s3Calls.filter(c => c.startsWith('PUT ') && c.includes(`gallery.w${width}.webp`)),
+        `batch upload wrote the ${width}px variant`
+      ).toHaveLength(1);
+    }
     if (productId) {
       await upload(
         'product 3D model upload',

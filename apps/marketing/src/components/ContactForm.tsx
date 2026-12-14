@@ -5,7 +5,6 @@ import { BRAND, BRAND_API_URL } from '@ebda/shared/brand';
 import {
   CONTACT_HONEYPOT_FIELD,
   CONTACT_LIMITS,
-  CONTACT_LINE_TOPICS,
   CONTACT_TOPIC_IDS,
   CONTACT_TOPIC_LABELS,
   normalizeEmail,
@@ -15,6 +14,7 @@ import {
 } from '@ebda/shared/contact-enquiry';
 import { CONTACT_FORM_COPY } from '../lib/contact-form-copy';
 import { pagePath, type Locale } from '../lib/site';
+import { SiteLink } from './SiteLink';
 
 /** Where the form posts (the API's public prefix). It is also the `action`, so the form works without JavaScript. */
 export const CONTACT_ENDPOINT = `${BRAND_API_URL}/api/v1/public/contact/enquiry`;
@@ -80,14 +80,6 @@ export function ContactForm({ locale }: { locale: Locale }) {
   const support: readonly ContactTopicId[] = CONTACT_TOPIC_IDS.filter(
     t => t === 'store-support' || t === 'chat-support'
   );
-  const core = CONTACT_TOPIC_IDS.filter(
-    t =>
-      !support.includes(t) &&
-      t !== 'other' &&
-      t !== 'products' &&
-      !CONTACT_LINE_TOPICS.some(l => l.id === t)
-  );
-  const services = core;
   const showProducts = true;
 
   function focusFirst(e: Errors) {
@@ -289,17 +281,19 @@ export function ContactForm({ locale }: { locale: Locale }) {
                   </option>
                 ))}
               </optgroup>
-              <optgroup label={f.topicServices}>
-                {services.map(t => (
-                  <option key={t} value={t}>
-                    {label(t)}
-                  </option>
-                ))}
-              </optgroup>
               {showProducts && <option value="products">{label('products')}</option>}
               <option value="other">{label('other')}</option>
             </select>
             {err('topic')}
+            <p className="cf-note">
+              {f.servicesLine}{' '}
+              <SiteLink
+                href={`https://${BRAND.hosts.company}${locale === 'en' ? '/en' : ''}/contact/`}
+                locale={locale}
+              >
+                {f.servicesLink}
+              </SiteLink>
+            </p>
           </div>
 
           <div className="cf-row">

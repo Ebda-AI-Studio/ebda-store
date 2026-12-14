@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { Button } from '@/components/ui/Button';
 import { useAuth, postLoginDestination, goAfterSignIn, type MfaChallenge } from '../../lib/auth';
 import { isPasskeyCancel, passkeyAutofillSupported, passkeysSupported } from '../../lib/passkeys';
@@ -11,6 +12,10 @@ import { Field, TextInput } from '@/components/ui/Field';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { signInProduct, type SignInProduct } from '../../lib/sign-in-return';
 import { consumeSessionEnded } from '../../lib/session-ended';
+import { SignInError } from '../../lib/sign-in-error';
+import { SIGN_IN_CODE_TTL_MINUTES, promisedTime } from '@ebda/shared';
+import { ResendConfirmation } from '@/components/auth/ResendConfirmation';
+import { useResendConfirmation } from '@/components/auth/useResendConfirmation';
 
 const REMEMBER_EMAIL_KEY = 'force-admin-remember-email';
 
@@ -32,17 +37,24 @@ export default function LoginPage() {
     login,
     completeMfaLogin,
     loginWithPasskey,
+    requestLoginCode,
+    loginWithCode,
     isLoading: authLoading,
     isAuthenticated,
   } = useAuth();
   const [email, setEmail] = useState('');
+  const resend = useResendConfirmation(email);
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState('');
+  // Offer a new confirmation link: the account is unconfirmed, or it may be (a fresh sign-up gets the wrong-password answer
+  // until its email is confirmed). Shown for every address alike, so it says nothing about who has an account.
+  const [confirmHelp, setConfirmHelp] = useState<'unconfirmed' | 'maybe' | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
   // A revoked session sends people here with ?ended=1 (and the flag): say why, calmly, once.
   const [sessionEnded, setSessionEnded] = useState(false);
+  const [signInAgain, setSignInAgain] = useState(false);
   const [stepUp, setStepUp] = useState(false);
   useEffect(() => {
     const flagged = consumeSessionEnded();
@@ -50,6 +62,7 @@ export default function LoginPage() {
       typeof window !== 'undefined' &&
       new URLSearchParams(window.location.search).get('ended') === '1';
     if (flagged || queried) setSessionEnded(true);
+    if (new URLSearchParams(window.location.search).get('ended') === 'again') setSignInAgain(true);
     if (new URLSearchParams(window.location.search).get('stepup') === '1') setStepUp(true);
   }, []);
 
@@ -105,7 +118,7 @@ export default function LoginPage() {
     } catch (err) {
       if (!isPasskeyCancel(err)) {
         setError(
-          err instanceof Error && err.message === t('accessDenied')
+          err instanceof SignInError || (err instanceof Error && err.message === t('accessDenied'))
             ? err.message
             : t('passkeyFailed')
         );
@@ -123,6 +136,7 @@ export default function LoginPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    setConfirmHelp(null);
     setIsLoading(true);
 
     try {
@@ -143,6 +157,57 @@ export default function LoginPage() {
       // ?returnTo= destination (or '/') via postLoginDestination()
     } catch (err) {
       setError(err instanceof Error ? err.message : t('loginFailed'));
+      if (err instanceof SignInError) {
+        if (err.key === 'emailNotVerified') setConfirmHelp('unconfirmed');
+        else if (err.key === 'invalidCredentials') setConfirmHelp('maybe');
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  // E-mailed sign-in code (merchant owners, canon decision 46). The request answers the same for every address, so the page
+  // always moves to the code step; a code session is weak on purpose (a later money or credential change asks for the password).
+  const [codeEmail, setCodeEmail] = useState<string | null>(null);
+  const [signInCode, setSignInCode] = useState('');
+  const [codeResent, setCodeResent] = useState(false);
+
+  async function handleRequestCode(resend = false) {
+    const address = (resend ? codeEmail : email)?.trim() ?? '';
+    setError('');
+    if (!address) {
+      setError(t('codeNeedsEmail'));
+      document.getElementById('email')?.focus();
+      return;
+    }
+    setIsLoading(true);
+    try {
+      await requestLoginCode(address);
+      setCodeEmail(address);
+      setSignInCode('');
+      setCodeResent(resend);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('loginFailed'));
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  async function handleCodeSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!codeEmail) return;
+    setError('');
+    setIsLoading(true);
+    try {
+      const result = await loginWithCode(codeEmail, signInCode.trim());
+      if (result && result.mfaRequired) {
+        setCodeEmail(null);
+        setMfaChallenge(result);
+      }
+      // void: signed in, loginWithCode navigated to the ?returnTo= destination (or '/')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('invalidCode'));
+      setSignInCode('');
     } finally {
       setIsLoading(false);
     }
@@ -180,7 +245,7 @@ export default function LoginPage() {
         title={t('mfaRequired')}
         subtitle={useBackupCode ? t('mfaBackupSubtitle') : t('mfaSubtitle')}
       >
-        <form className="space-y-4" onSubmit={handleMfaSubmit}>
+        <ReadyForm className="space-y-4" onSubmit={handleMfaSubmit}>
           {error && (
             <div
               role="alert"
@@ -250,7 +315,91 @@ export default function LoginPage() {
               {useBackupCode ? t('mfaTotpLink') : t('mfaBackupLink')}
             </button>
           </div>
-        </form>
+        </ReadyForm>
+      </AuthShell>
+    );
+  }
+
+  // ── E-mailed code step ─────────────────────────────────────────────────────
+  if (codeEmail) {
+    return (
+      <AuthShell
+        product={product}
+        docTitle={tp('title')}
+        title={t('codeTitle')}
+        subtitle={t('codeSubtitle', {
+          email: codeEmail,
+          ...promisedTime(SIGN_IN_CODE_TTL_MINUTES),
+        })}
+      >
+        <ReadyForm className="space-y-4" onSubmit={handleCodeSubmit}>
+          {codeResent && !error && (
+            <div
+              role="status"
+              className="rounded-lg border border-border bg-muted p-4 text-sm text-foreground"
+            >
+              {t('codeResent')}
+            </div>
+          )}
+          {error && (
+            <div
+              role="alert"
+              className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive-ink"
+            >
+              {error}
+            </div>
+          )}
+
+          <Field label={t('codeLabel')} htmlFor="sign-in-code">
+            <TextInput
+              id="sign-in-code"
+              name="code"
+              type="text"
+              dir="ltr"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              required
+              value={signInCode}
+              onChange={e => setSignInCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              className="text-center"
+              placeholder={t('mfaCodePlaceholder')}
+              maxLength={6}
+            />
+          </Field>
+
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            disabled={isLoading || signInCode.trim().length !== 6}
+          >
+            {isLoading ? t('mfaVerifying') : t('signIn')}
+          </Button>
+
+          <div className="flex flex-wrap items-center justify-between gap-x-4">
+            <button
+              type="button"
+              onClick={() => handleRequestCode(true)}
+              disabled={isLoading}
+              className="inline-flex min-h-11 items-center text-sm text-primary-ink hover:underline disabled:opacity-50"
+            >
+              {t('codeResend')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCodeEmail(null);
+                setSignInCode('');
+                setCodeResent(false);
+                setError('');
+              }}
+              className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:underline"
+            >
+              {t('codeBack')}
+            </button>
+          </div>
+        </ReadyForm>
       </AuthShell>
     );
   }
@@ -276,13 +425,13 @@ export default function LoginPage() {
         ) : undefined
       }
     >
-      <form className="space-y-4" onSubmit={handleSubmit}>
-        {sessionEnded && !error && (
+      <ReadyForm className="space-y-4" onSubmit={handleSubmit}>
+        {(sessionEnded || signInAgain) && !error && (
           <div
             role="status"
             className="rounded-lg border border-border bg-muted p-4 text-sm text-foreground"
           >
-            {t('sessionEnded')}
+            {t(sessionEnded ? 'sessionEnded' : 'signInAgain')}
           </div>
         )}
         {stepUp && !sessionEnded && !error && (
@@ -299,6 +448,14 @@ export default function LoginPage() {
             className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive-ink"
           >
             {error}
+          </div>
+        )}
+        {error && confirmHelp && (
+          <div className="space-y-2" data-testid="confirm-email-help">
+            {confirmHelp === 'maybe' && (
+              <p className="text-sm text-foreground">{t('justSignedUp')}</p>
+            )}
+            <ResendConfirmation resend={resend} />
           </div>
         )}
 
@@ -398,7 +555,18 @@ export default function LoginPage() {
             </Button>
           </>
         )}
-      </form>
+
+        <div className="text-center">
+          <button
+            type="button"
+            onClick={() => handleRequestCode(false)}
+            disabled={isLoading}
+            className="inline-flex min-h-11 items-center text-sm text-primary-ink hover:underline disabled:opacity-50"
+          >
+            {t('codeLink')}
+          </button>
+        </div>
+      </ReadyForm>
     </AuthShell>
   );
 }

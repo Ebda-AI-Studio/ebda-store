@@ -128,7 +128,8 @@ describe('B1.4: one vocabulary (G8, the glossary Never column)', () => {
     });
     expect(ar.onboarding.signup).toMatchObject({
       title: 'افتح متجرك',
-      subtitle: '14 يوم ببلاش، ومش هنخصم منك حاجة النهارده.',
+      subtitle: '14 يوم ببلاش، واختار طريقة الدفع قبل ما تنشر.',
+      phoneHelp: 'رقم موبايل مصري نوصلك عليه بخصوص حسابك.',
       submit: 'افتح المتجر',
       submitting: 'بنفتح متجرك…',
       noAccount: 'جديد على ابدأ ستور؟',
@@ -175,5 +176,17 @@ describe('F5: no cookie bar on auth and onboarding routes', () => {
     for (const r of ['login', 'signup', 'forgot-password', 'reset-password', 'onboarding']) {
       expect(existsSync(join(webApp, r))).toBe(false);
     }
+  });
+});
+
+describe('"Need help?" does not open a mail program', () => {
+  it('links the help article on sign-in problems, in a new tab, and that article exists', () => {
+    const shell = read('components/auth/AuthShell.tsx');
+    expect(shell).not.toContain('mailto:');
+    expect(shell).toContain('href={signInHelpUrl(locale)}');
+    expect(shell).toContain('help.ebda.app/${locale');
+    expect(shell).toContain('account-security/');
+    expect(existsSync(join(SRC, '../../help/content/en/account-security.mdx'))).toBe(true);
+    expect(existsSync(join(SRC, '../../help/content/ar/account-security.mdx'))).toBe(true);
   });
 });

@@ -1,4 +1,5 @@
 import { redeemWaCheckout } from '../lib/wa/bridge/redeem';
+import { redeemAgentCheckout } from '../lib/agent-checkout/link';
 import { signOrderStatusLinkToken } from '../lib/order-status-link-token';
 import { Router, Request, Response, NextFunction } from 'express';
 import { ipKeyGenerator } from 'express-rate-limit';
@@ -62,6 +63,7 @@ import { getStoreIdFromRequest } from '../utils/store-helpers';
 import { assertNotDemoStore } from '../services/plan-limit.service';
 import logger from '../lib/logger';
 import { featureService } from '../services/feature.service';
+import { LoyaltyService } from '../services/loyalty.service';
 import { renderFeed } from '../lib/catalogue-feed/service';
 import { gateBackorderPayload } from '../lib/effective-inventory';
 import { notificationDispatcher } from '../services/notification-dispatcher.service';
@@ -78,6 +80,7 @@ import {
   getCached,
   invalidateStoreProductCachesAfterOrder,
 } from '../lib/public-cache';
+import { edgeGenValuesOf } from '../lib/edge-gens';
 import { storeLookupForHost } from '../lib/store-host';
 import { lookupStore, publicStorePage, type StoreStatusName } from '../lib/definer';
 import { lookupStoreCached } from '../lib/store-directory';
@@ -455,6 +458,15 @@ router.get('/products', async (req: Request, res: Response, next: NextFunction) 
       JSON.stringify({ ...listOptions, semantic: semanticMode })
     );
 
+    // Per request and uncached by us (FeatureService has its own cache): read in its own scope so a
+    // route that opens no request transaction (Ruling LAZY-TX-1) never touches the DB unscoped.
+    // Started HERE, in parallel with the cache read/fill (it does not depend on it): one round trip off every
+    // request instead of one after it. The backorder flag is applied to the payload after both finish (below).
+    const backorderRead = readInStoreContext(storeId, () =>
+      featureService.isFeatureEnabled(storeId, 'inventory.backorder')
+    );
+    backorderRead.catch(() => undefined); // awaited below; never an unhandled rejection if the list read throws first
+
     const result = await getCached(
       cacheKey,
       120,
@@ -467,6 +479,10 @@ router.get('/products', async (req: Request, res: Response, next: NextFunction) 
           })
         ),
       {
+        // The edge fill snapshot already read this store's generations before any data read: reuse them as
+        // the fill's "before" instead of a second AuthState round trip in front of the data read. A list key
+        // only: product writes bust the `public:products:<store>:` prefix, never one list key.
+        prefixGens: edgeGenValuesOf(req),
         // Never cache a degraded list (transient: race lost, provider/SQL error, searcher limit, or
         // the request that DISCOVERS a spent budget, whose key still says `on`). A budget-spent list
         // is cached for 120 s only while 120 s remain before the next Cairo day (TTL floor), so no
@@ -511,11 +527,8 @@ router.get('/products', async (req: Request, res: Response, next: NextFunction) 
     // an edge-cached listing/PDP can show the old pre-order state for up to
     // sMaxAge 60s + staleWhileRevalidate 300s. BOUNDED-stale by design: the cart and
     // checkout re-read the feature uncached (lineAllowsBackorder) and stay authoritative.
-    // Per request and uncached by us (FeatureService has its own cache): read in its own scope so a
-    // route that opens no request transaction (Ruling LAZY-TX-1) never touches the DB unscoped.
-    const backorderOn = await readInStoreContext(storeId, () =>
-      featureService.isFeatureEnabled(storeId, 'inventory.backorder')
-    );
+    // (Read above, in parallel with the cache read.)
+    const backorderOn = await backorderRead;
     // A hybrid-ranked list (semantic search on) depends on the mode and on the provider's health at
     // that moment, which no edge key can see: never shared-cacheable (SEARCH-T12-7). Every other
     // list keeps the edge policy unchanged.
@@ -1202,7 +1215,9 @@ router.post(
       }
       const { token } = z.object({ token: z.string().max(4000) }).parse(req.body);
       const storeId = await getStoreIdFromRequest(req);
-      const result = await redeemWaCheckout(storeId, token, sessionId);
+      // Two link kinds share this one path (no new page on the web Worker): an assistant's link (AGENT-CHECKOUT-LINK-1), then Chat's.
+      const agent = await redeemAgentCheckout(storeId, token, sessionId);
+      const result = agent.redeemed ? agent : await redeemWaCheckout(storeId, token, sessionId);
       if (!result.redeemed) {
         res
           .status(400)
@@ -2264,6 +2279,21 @@ router.get('/stores', async (req: Request, res: Response, next: NextFunction) =>
 });
 
 /**
+ * The features a shopper may be told about. The plan can include loyalty while the merchant's own switch is off (the default): an
+ * order then earns nothing, so the shop must not promise points. `loyalty.switched_off` takes its place: the account pages then ask
+ * whether this shopper still has points, and keep the link to them.
+ */
+const shopperFeatureKeys = (keys: string[], loyaltyOn: boolean): string[] =>
+  loyaltyOn ? keys : keys.map(k => (k === 'loyalty' ? 'loyalty.switched_off' : k));
+
+/** The merchant's own switch. An unreadable one counts as off. */
+const loyaltySwitchedOn = (storeId: string): Promise<boolean> =>
+  LoyaltyService.getSettings(storeId).then(
+    s => s.loyaltyEnabled,
+    () => false
+  );
+
+/**
  * The store's active FAQs + how-tos for the public store payloads below.
  *
  * `store_faqs` / `store_howtos` carry STRICT RLS policies — `store_id =
@@ -2383,7 +2413,8 @@ async function storePayloadParts(store: {
     smsMarketingOptIn,
     cartEmailOptIn,
     whatsappMarketingOptIn,
-    enabledFeatures,
+    planFeatures,
+    loyaltyOn,
     locations,
   ] = await Promise.all([
     resolveActiveTaxRate(store.id),
@@ -2392,6 +2423,7 @@ async function storePayloadParts(store: {
     cartEmailOptInAvailable(store.id),
     whatsappOptInAvailable(store.id),
     featureService.getEnabledFeatureKeys(store.id),
+    loyaltySwitchedOn(store.id),
     fetchFooterLocations(store),
   ]);
   return {
@@ -2400,7 +2432,7 @@ async function storePayloadParts(store: {
     smsMarketingOptIn,
     cartEmailOptIn,
     whatsappMarketingOptIn,
-    enabledFeatures,
+    enabledFeatures: shopperFeatureKeys(planFeatures, loyaltyOn),
     locations,
   };
 }

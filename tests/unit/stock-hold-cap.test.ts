@@ -195,11 +195,30 @@ describe('stock-hold-cap', () => {
       });
       expect(t.$queryRaw).toHaveBeenCalledTimes(1);
       const callArgs = t.$queryRaw.mock.calls[0];
-      // Tagged-template call: [strings, ...values] — values are phone, email (x2 each,
-      // once per FILTER null-guard + comparison), ip (x2), storeId.
+      // Tagged-template call: [strings, ...values] — values are every spelling of the phone, email (x2: null guard +
+      // comparison), ip (x2), storeId.
       expect(callArgs.slice(1)).toEqual(
-        expect.arrayContaining(['+201000000000', 'a@b.com', '1.2.3.4', 'store1'])
+        expect.arrayContaining([
+          ['+201000000000', '201000000000', '01000000000'],
+          'a@b.com',
+          '1.2.3.4',
+          'store1',
+        ])
       );
+    });
+
+    it('0044... and +44... take the same lock and look for the same orders', async () => {
+      const calls = [];
+      for (const phone of ['00442079460958', '+442079460958']) {
+        const t = tx(0);
+        await assertStockHoldCapNotExceeded(t, 'store1', 'cod', { phone });
+        calls.push([
+          t.$executeRaw.mock.calls.map(c => c.slice(1)),
+          t.$queryRaw.mock.calls[0].slice(1),
+        ]);
+      }
+      expect(calls[0]).toEqual(calls[1]);
+      expect(calls[0][1]).toContainEqual(['+442079460958', '442079460958', '00442079460958']);
     });
   });
 

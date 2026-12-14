@@ -29,10 +29,12 @@ describe('old /services URLs go to the company site', () => {
     for (const sub of ['', '/marketing', '/design', '/events']) {
       for (const slash of ['', '/']) {
         const from = `${prefix}/services${sub}${slash}`;
-        it(`${from} -> ${co}${target}/services${sub}/ (301)`, () => {
+        // design and events have no page on the company site any more: straight to the index, never a second hop.
+        const to = sub === '/design' || sub === '/events' ? '' : sub;
+        it(`${from} -> ${co}${target}/services${to}/ (301)`, () => {
           const r = rule(from);
           expect(r, from).toBeTruthy();
-          expect(r![1]).toBe(`${co}${target}/services${sub}/`);
+          expect(r![1]).toBe(`${co}${target}/services${to}/`);
           expect(r![2]).toBe('301');
         });
       }

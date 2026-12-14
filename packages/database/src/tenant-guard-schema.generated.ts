@@ -43,9 +43,7 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
       triggeredAffiliateEvents: 'AffiliateEvent',
       triggeredOrderEvents: 'OrderEvent',
       staffMemberships: 'StoreStaff',
-      legalAcceptances: 'LegalAcceptance',
       passkeyCredentials: 'PasskeyCredential',
-      legalNoticeDeliveries: 'LegalNoticeDelivery',
       wholesaleApplications: 'WholesaleApplication',
     },
   },
@@ -144,6 +142,8 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
       bulkImportJobs: 'BulkImportJob',
       catalogImportJobs: 'CatalogImportJob',
       catalogImportFiles: 'CatalogImportFile',
+      shopifyImportJobs: 'ShopifyImportJob',
+      shopifyImportItems: 'ShopifyImportItem',
       catalogImportItems: 'CatalogImportItem',
       aiUsage: 'AiUsage',
       bulkAiJobs: 'BulkAiJob',
@@ -686,9 +686,7 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
     name: 'LegalAcceptance',
     table: 'legal_acceptances',
     storeId: false,
-    relations: {
-      user: 'User',
-    },
+    relations: {},
   },
   {
     name: 'PasskeyCredential',
@@ -708,9 +706,7 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
     name: 'LegalNoticeDelivery',
     table: 'legal_notice_deliveries',
     storeId: false,
-    relations: {
-      user: 'User',
-    },
+    relations: {},
   },
   {
     name: 'StoreFeature',
@@ -1650,6 +1646,24 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
     table: 'eta_receipts',
     storeId: true,
     relations: {
+      store: 'Store',
+    },
+  },
+  {
+    name: 'ShopifyImportJob',
+    table: 'shopify_import_jobs',
+    storeId: true,
+    relations: {
+      store: 'Store',
+      items: 'ShopifyImportItem',
+    },
+  },
+  {
+    name: 'ShopifyImportItem',
+    table: 'shopify_import_items',
+    storeId: true,
+    relations: {
+      job: 'ShopifyImportJob',
       store: 'Store',
     },
   },

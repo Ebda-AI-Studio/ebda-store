@@ -1,11 +1,17 @@
 import { assertStoreOperational } from '../lib/store-operational';
-import { randomBytes, randomUUID } from 'crypto';
-import { prisma, Prisma, hasTenantContext, withMoneyTx } from '@ebda/database';
+import { createHash, randomBytes, randomUUID } from 'crypto';
+import { prisma, Prisma, hasTenantContext, withMoneyTx, withStore } from '@ebda/database';
+import { cfWaitUntil } from '../cf/bindings';
+import { customerRow } from '../lib/customer-directory';
+import { inngest } from '../lib/inngest/client';
 import { AppError } from '../middleware/error-handler';
+import { auditLog } from '../middleware/security';
 import { storeDb, storeMoney, storeWriter, storeWritesToDo } from '../lib/repo-factory';
 import { opKey } from '../lib/money-idempotency';
 import logger from '../lib/logger';
-import { affiliateCommissionMinor } from '@ebda/shared';
+import { affiliateCommissionMinor, phoneMatchKey } from '@ebda/shared';
+import { loadPriorReversedQty } from './accounting/posting/prior-reversed-qty';
+import { sendAlert } from './alerts.service';
 import { recordAffiliateEvent, affiliateEventCreate } from './affiliate-event.service';
 
 // ==========================================
@@ -43,6 +49,53 @@ function inAffiliateMoneyTx<T>(fn: (db: Prisma.TransactionClient) => Promise<T>)
   return hasTenantContext()
     ? fn(prisma as unknown as Prisma.TransactionClient)
     : withMoneyTx(prisma, fn);
+}
+
+/** The longest a checkout waits for its affiliate link; after that the retry job takes over. */
+const LINK_WAIT_MS = 3000;
+
+export const AFFILIATE_LINK_RETRY_EVENT = 'affiliate/order-link.retry';
+export interface AffiliateLinkRetry {
+  storeId: string;
+  orderId: string;
+  referralCode: string;
+  sessionKey: string;
+}
+
+/** How a click remembers its visitor: a digest, because the session id itself opens the visitor's cart. */
+function affiliateSessionKey(storeId: string, sessionId: string): string {
+  return createHash('sha256').update(`affiliate-click:${storeId}:${sessionId}`).digest('hex');
+}
+
+/**
+ * Affiliates earn nothing on their own orders (AHMAD-LIST-D1-D10, D9): the buyer's account, or a contact on the order, has the
+ * affiliate's email or phone. Contacts are compared in one spelling and never logged.
+ */
+async function isOwnOrder(
+  storeId: string,
+  affiliate: { email: string; phone: string | null },
+  order: { customerId: string | null; shippingAddress: unknown; billingAddress: unknown }
+): Promise<boolean> {
+  type Contact = { email?: unknown; phone?: unknown } | null | undefined;
+  const mail = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
+  const phone = (v: unknown) => (typeof v === 'string' ? phoneMatchKey(v) : '');
+  const ownMail = mail(affiliate.email);
+  const ownPhone = phone(affiliate.phone);
+  const isOwn = (c: Contact) =>
+    (ownMail !== '' && mail(c?.email) === ownMail) ||
+    (ownPhone !== '' && phone(c?.phone) === ownPhone);
+  if (isOwn(order.shippingAddress as Contact) || isOwn(order.billingAddress as Contact))
+    return true;
+  if (!order.customerId) return false;
+  const id = order.customerId;
+  const onDo = await customerRow(storeId, id);
+  return isOwn(
+    onDo === undefined
+      ? await withStore(storeId, tx =>
+          tx.user.findFirst({ where: { id }, select: { email: true, phone: true } })
+        )
+      : onDo
+  );
 }
 
 interface ApplyAffiliateData {
@@ -483,7 +536,7 @@ class AffiliateService {
         storeId,
         affiliateId: affiliate.id,
         referralCode,
-        sessionId,
+        sessionId: affiliateSessionKey(storeId, sessionId),
         // `status` defaults to 'clicked' (the DO write path refuses a lifecycle column; Ruling NZ-FEAT-1)
         cookieExpiresAt,
       },
@@ -499,7 +552,17 @@ class AffiliateService {
 
   // ---- Link Order to Referral ----
 
-  async linkOrderToReferral(storeId: string, orderId: string, referralCode: string) {
+  /**
+   * Link a placed order to the click of the shopper who placed it. Safe to repeat: an order is linked once, ever. Judged at the
+   * moment the order was placed, so a later retry gives the same answer.
+   * @param sessionKey `affiliateSessionKey` of the checkout: only a click of the SAME visitor counts, never another shopper's.
+   */
+  async linkOrderToReferral(
+    storeId: string,
+    orderId: string,
+    referralCode: string,
+    sessionKey: string
+  ) {
     // The code must belong to THIS store's affiliate and that affiliate must still be approved: the click was checked, but a
     // suspension since then (or a code the client made up) must not link. Silent: a bad ref never fails a checkout.
     const affiliate = await (
@@ -514,17 +577,31 @@ class AffiliateService {
       );
       return null;
     }
-    // Find the most recent active clicked referral for this code
-    const referral = await (
-      await storeDb(storeId)
-    ).affiliateReferral.findFirst({
+    const rdb = await storeDb(storeId);
+    const already = await rdb.affiliateReferral.findFirst({ where: { storeId, orderId } });
+    if (already) return already;
+    const order = await rdb.order.findUnique({ where: { id: orderId, storeId } });
+    // The order was placed, so "not found" is a failure, not an answer: the checkout hands it over (record + alert), the retry
+    // job tries again, and the job layer alerts when its retries are spent.
+    if (!order) throw new Error('affiliate link: the placed order was not found');
+    if (await isOwnOrder(storeId, affiliate, order)) {
+      logger.info(
+        { storeId, orderId, affiliateId: affiliate.id },
+        '[AffiliateService] The buyer is the affiliate: order not linked'
+      );
+      return null;
+    }
+    // The newest click of THIS visitor on this code that was live when the order was placed
+    const referral = await rdb.affiliateReferral.findFirst({
       where: {
         storeId,
         affiliateId: affiliate.id,
         referralCode,
+        sessionId: sessionKey,
         status: 'clicked',
         orderId: null,
-        cookieExpiresAt: { gte: new Date() },
+        createdAt: { lte: order.createdAt },
+        cookieExpiresAt: { gte: order.createdAt },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -553,7 +630,14 @@ class AffiliateService {
         )
       : (
           await prisma.affiliateReferral.updateMany({
-            where: { id: referral.id, storeId, status: 'clicked', orderId: null },
+            where: {
+              id: referral.id,
+              storeId,
+              status: 'clicked',
+              orderId: null,
+              // one referral per order, as on the Durable Object (a code has one affiliate, so its clicks are the candidates)
+              affiliate: { referrals: { none: { storeId, orderId } } },
+            },
             data: { orderId, status: 'converted', convertedAt },
           })
         ).count;
@@ -572,6 +656,98 @@ class AffiliateService {
     );
 
     return updated;
+  }
+
+  /**
+   * The checkout's call, after the order is placed: never throws and never holds the shopper longer than LINK_WAIT_MS. A link
+   * that failed or took too long is recorded, our team is told, and the `affiliate-link-retry` job links it, once.
+   */
+  async linkPlacedOrder(
+    storeId: string,
+    orderId: string,
+    referralCode: string,
+    sessionId: string
+  ): Promise<void> {
+    const sessionKey = affiliateSessionKey(storeId, sessionId);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.linkOrderToReferral(storeId, orderId, referralCode, sessionKey),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('affiliate link timed out')), LINK_WAIT_MS);
+        }),
+      ]);
+    } catch (err) {
+      logger.error({ err, storeId, orderId }, '[AffiliateService] Order link failed: handed over');
+      cfWaitUntil(this.handOverLink({ storeId, orderId, referralCode, sessionKey }));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async handOverLink(data: AffiliateLinkRetry): Promise<void> {
+    const queued = await inngest.send({ name: AFFILIATE_LINK_RETRY_EVENT, data: { ...data } }).then(
+      () => true,
+      err => {
+        logger.error({ err, orderId: data.orderId }, '[AffiliateService] Link retry not queued');
+        return false;
+      }
+    );
+    await Promise.allSettled([
+      auditLog({
+        action: 'affiliate.order_link_failed',
+        resourceType: 'order',
+        resourceId: data.orderId,
+        storeId: data.storeId,
+        details: { referralCode: data.referralCode, queued },
+      }),
+      sendAlert({
+        level: 'p1',
+        source: 'affiliate.order_link',
+        title: queued
+          ? 'An order was not linked to its affiliate: a retry is queued'
+          : 'An order was not linked to its affiliate and no retry is queued',
+        context: { storeId: data.storeId, orderId: data.orderId },
+      }),
+    ]);
+  }
+
+  /** The body of `affiliate-link-retry`. Throws while the link fails, so the jobs queue tries again. */
+  async retryLink(data: AffiliateLinkRetry): Promise<{ linked: boolean }> {
+    const { storeId, orderId } = data;
+    const referral = await this.linkOrderToReferral(
+      storeId,
+      orderId,
+      data.referralCode,
+      data.sessionKey
+    );
+    if (!referral) return { linked: false };
+    // Delivered before the link was there: the delivery found nothing to pay, so it is paid now (claimed once, as always).
+    // An order that came back completely in the meantime earns nothing; one that came back in part earns, as always.
+    const order = await (
+      await storeDb(storeId)
+    ).order.findUnique({ where: { id: orderId, storeId }, select: { status: true } });
+    if (order?.status === 'delivered' && !(await this.orderCameBack(storeId, orderId)))
+      await this.processCommission(storeId, orderId);
+    return { linked: true };
+  }
+
+  /**
+   * Did the whole order come back: its money was given back in full, or its completed returns together cover every line? A
+   * return paid in cash leaves the order `delivered` and `paid`, so the returns themselves must be counted.
+   */
+  async orderCameBack(storeId: string, orderId: string): Promise<boolean> {
+    const db = await storeDb(storeId);
+    const order = await db.order.findUnique({
+      where: { id: orderId, storeId },
+      select: { paymentStatus: true },
+    });
+    if (order?.paymentStatus === 'refunded') return true;
+    const [lines, { prevQty }] = await Promise.all([
+      db.orderItem.findMany({ where: { orderId }, select: { id: true, quantity: true } }),
+      loadPriorReversedQty(db as never, { storeId, orderId }),
+    ]);
+    return lines.length > 0 && lines.every(l => (prevQty.get(l.id) ?? 0) >= l.quantity);
   }
 
   // ---- Process Commission ----
@@ -598,6 +774,15 @@ class AffiliateService {
       logger.warn(
         { storeId, orderId },
         '[AffiliateService] Order not found for commission processing'
+      );
+      return null;
+    }
+
+    // Also here, not only at the link: an order linked before this rule existed, or whose contact was corrected since.
+    if (await isOwnOrder(storeId, referral.affiliate, order)) {
+      logger.info(
+        { storeId, orderId, affiliateId: referral.affiliateId },
+        '[AffiliateService] The buyer is the affiliate: no commission'
       );
       return null;
     }

@@ -9,7 +9,6 @@ import path from 'node:path';
 import { BRAND, productBar } from '../../packages/shared/src/brand';
 import { Home } from '../../apps/marketing/src/components/Home';
 import { LegalPage } from '../../apps/marketing/src/components/LegalPage';
-import { AboutPage } from '../../apps/marketing/src/components/AboutPage';
 import sitemap from '../../apps/marketing/src/app/sitemap';
 import { pageMetadata, jsonLd } from '../../apps/marketing/src/lib/seo';
 import { PLANS, PRICING_PUBLISHED } from '../../apps/marketing/src/lib/plans';
@@ -64,22 +63,22 @@ describe('marketing nav', () => {
       'Pricing',
       'FAQ',
     ]);
-    // anchors are written /store/#id (the canonical trailing slash, so a click costs no redirect hop; audit P1-10). next/link
+    // anchors are written /en/#id: the home IS the Store page (Ruling HOME-IS-STORE-1), so a click costs no redirect hop. next/link
     // drops the slash outside a Next build (trailingSlash is a build flag), so compare without it and pin the data separately.
     const bare = (h: string) => h.replace(/\/(#|$)/, '$1');
     expect(links.map(m => bare(m[1]))).toEqual([
-      '/en/store#story',
-      '/en/store#looks',
+      '/en#story',
+      '/en#looks',
       '/en/features',
-      '/en/store#pricing',
-      '/en/store#faq',
+      '/en#pricing',
+      '/en#faq',
     ]);
     expect(productBar('store', 'en').links.map(l => l.path)).toEqual([
-      '/en/store/#story',
-      '/en/store/#looks',
+      '/en/#story',
+      '/en/#looks',
       '/en/features/',
-      '/en/store/#pricing',
-      '/en/store/#faq',
+      '/en/#pricing',
+      '/en/#faq',
     ]);
     // every anchor target exists on the page, in the same order as the sections
     const at = (id: string) => en.indexOf(`<section id="${id}"`);
@@ -87,25 +86,25 @@ describe('marketing nav', () => {
     expect(pos.every(p => p > 0)).toBe(true);
     expect([...pos].sort((a, b) => a - b)).toEqual(pos);
   });
-  it('header: the master brand lockup plus a Products menu naming the live products first (Ebda Store, Ebda Chat) and CRM/ERP only as coming soon (BRAND-ARCH-1)', () => {
+  it('header: the master brand lockup plus a Products menu naming the live products only (Ebda Store, Ebda Chat; BRAND-ARCH-1, SITES-NO-CRM-ERP-1)', () => {
     for (const [html, studio, store, wa] of [
       [ar, 'ابدأ ستوديو للذكاء الاصطناعي', 'ابدأ ستور', 'ابدأ شات'],
       [en, 'Ebda AI Studio', 'Ebda Store', 'Ebda Chat'],
     ] as const) {
       const wm = html.match(/<a class="wordmark".*?<\/a>/s)![0];
       expect(wm).toContain(`>${studio}</span>`);
-      // the bar is a flat row: Store, Chat, Pricing, Help (no mega-menu); the Menu's Products group adds the two coming-soon rows
+      // the bar is a flat row: Store, Chat, Pricing, Help (no mega-menu)
       const bar = html.match(/<ul class="nav-links">(.*?)<\/ul>/s)![1];
       const names = [...bar.matchAll(/<li><a [^>]*>([^<]+)/g)].map(m => m[1]);
       expect(names.slice(0, 2)).toEqual([store, wa]);
       expect(names).toHaveLength(4);
-      expect(html.match(/data-coming-soon="(crm|erp)"/g)).toHaveLength(2);
+      expect(html).not.toMatch(/data-coming-soon|\b(CRM|ERP)\b/);
     }
   });
-  it('footer: the Compare and A-store-for columns link every compare and vertical page (MKT-1130-NAV-1, supersedes the 2026-10-23 no-compare note)', () => {
+  it('footer: the A-store-for column links every vertical page and no comparison (COMPARE-OFF-MAIN-1 supersedes the Compare column of MKT-1130-NAV-1)', () => {
     for (const html of [ar, en]) {
       const footer = html.match(/<footer class="site-footer.*?<\/footer>/s)![0];
-      expect(footer.match(/href="[^"]*\/compare\/[a-z]+\/?"/g)).toHaveLength(6);
+      expect(footer).not.toMatch(/\/compare/);
       expect(footer.match(/href="[^"]*\/for\/[a-z]+\/?"/g)).toHaveLength(5);
     }
   });
@@ -116,7 +115,7 @@ describe('marketing nav', () => {
       // the conversion path continues in the SAME tab (audit UI-15): no target, no new-tab note
       expect(html).toMatch(/<a href="https:\/\/store\.ebda\.app\/login">/);
       // a Store page logs in to the Store only (the studio's own pages list both products)
-      expect(html).not.toContain('wa.ebda.app');
+      expect(html).not.toContain('chat.ebda.app');
       // the Store's CTA is the header's own (one primary action); the product bar does not repeat it
       expect(html).toMatch(
         /<a href="https:\/\/store\.ebda\.app\/signup" class="btn btn-primary header-start">/
@@ -128,30 +127,59 @@ describe('marketing nav', () => {
     expect(ar).toContain('>افتح متجرك<');
   });
   it('has a language toggle between / and /en', () => {
-    expect(ar).toMatch(
-      /href="\/en\/store\/?"[^>]*hrefLang="en"|hrefLang="en"[^>]*href="\/en\/store\/?"/i
-    );
-    expect(en).toMatch(/href="\/store"[^>]*hrefLang="ar"|hrefLang="ar"[^>]*href="\/store"/i);
+    expect(ar).toMatch(/href="\/en\/?"[^>]*hrefLang="en"|hrefLang="en"[^>]*href="\/en\/?"/i);
+    expect(en).toMatch(/href="\/"[^>]*hrefLang="ar"|hrefLang="ar"[^>]*href="\/"/i);
   });
 });
 
 describe('marketing hero and structure', () => {
   it('shows the hero in each locale (Egyptian Arabic at /, English at /en)', () => {
-    expect(ar).toContain('افتح متجرك أونلاين في دقايق، بصفر عمولة.');
-    expect(en).toContain('Open your store in minutes, at zero commission.');
+    // Ruling HOME-HEADLINE-A-1
+    expect(ar).toContain('عميلك يطلب بنفسه، والذكاء الاصطناعي يشتغل معاك.');
+    expect(en).toContain('Customers order for themselves. The AI works alongside you.');
+    // the plain promise stays in the first screen: zero commission. "In minutes" has no timed proof, so no page says it (book audit, row 12)
+    expect(ar).toContain('عمولة على طلباتك');
+    expect(en).toContain('commission on your orders');
     // No English sentence on the Arabic hero any more (R-EBDA-COPY-1).
     expect(ar).not.toContain('Your business, your store');
   });
-  it('hero = one promise + sub naming the product + ONE button, no second link, one real storefront crop, a fact strip, no phone and no chips (MKT-1, MKT-DESIGN-V2)', () => {
-    for (const [html, name] of [
-      [ar, 'ابدأ ستور بيديك'],
-      [en, 'Ebda Store gives you'],
+  it('hero = the AI-native promise, one sentence of concrete jobs, ONE main button and one quiet link, the phone, three facts, the product running around it (AI-NATIVE-POSITIONING-1, HOME-MORE-TECH-1)', () => {
+    for (const [html, h1, job] of [
+      [ar, 'عميلك يطلب بنفسه، والذكاء الاصطناعي يشتغل معاك.', 'يكتب عنوان منتجك في جوجل'],
+      [
+        en,
+        'Customers order for themselves. The AI works alongside you.',
+        'writes your product’s Google title',
+      ],
     ] as const) {
-      const hero = html.match(/<section class="hero".*?<\/section>/s)![0];
-      expect(hero).toContain(name);
+      const hero = html.match(
+        /<section class="hero ebda-hero-night ebda-tech band-dark".*?<\/section>/s
+      )![0];
+      expect(hero).toContain(h1);
+      expect(hero).toContain(job);
       expect(hero.match(/class="btn btn-primary btn-lg"/g)).toHaveLength(1);
       expect(hero).toContain(`href="${SIGNUP_URL}"`);
-      expect(hero.match(/<a /g)).toHaveLength(1); // one promise, one button
+      // the main button, the free-setup line's WhatsApp link and ONE quiet link to a live demo store, nothing else (book audit, changes 1, 2 and 5)
+      expect(hero.match(/<a /g)).toHaveLength(3);
+      expect(hero).toMatch(/<p class="setup-help">[^<]+<a href="https:\/\/wa\.me\/\d+\?text=/);
+      expect(hero).toContain('href="https://storedemo.myebda.com/');
+      expect(hero).not.toContain('href="#ainative"');
+      // the notices around the phone are samples, and the hero says so outside the aria-hidden visual
+      expect(hero).toMatch(/data-sample-label="">(مثال توضيحي|Example only)/);
+      // the product's own new-order push notifications around the phone: three at most, the admin's wording («طلب جديد» / "New order", then
+      // "<number> من <customer> — <total> EGP"), no AI-job chips and no parcel chip (the "feels AI-made" pass)
+      // (NOTICE-ONE-LOOK-1: the one foundation `.ebda-notice`, "<customer> · <total>" under the title; no AI-job chip)
+      expect(hero.match(/<li class="ebda-notice"/g)).toHaveLength(3);
+      expect(hero).not.toContain('data-ev="ai"');
+      expect(hero).toMatch(
+        /(طلب جديد|New order)<\/b><span>[^<]+ · (EGP \d{1,3}(,\d{3})*|\d{1,3}(,\d{3})* ج\.م)<\/span>/
+      );
+      // the phone image is the largest paint: eager and high priority, with its size (no layout shift)
+      expect(hero).toMatch(/<img [^>]*loading="eager"/);
+      expect(hero).toMatch(/<img [^>]*fetchPriority="high"/);
+      // the price fact comes from the plan catalogue; the payment and shipping line sits right under the hero
+      expect(hero).toContain('1,490');
+      expect(hero).toContain('class="wrap ebda-strip"');
       // Ruling STORE-IPHONE-1: /store keeps its iPhone (the hero phone shows the finished store); no raster crop of a demo store, no pill chips
       expect(hero).toContain('hero-phone');
       expect(hero).toContain('/devices/dahab-story-4-900.webp');
@@ -194,9 +222,9 @@ describe('marketing hero and structure', () => {
       }
   });
   it('shows the looks picker: 5 template tabs, Qamar rendered, every phone labelled illustrative', () => {
-    for (const [html, badge] of [
-      [ar, 'صور توضيحية'],
-      [en, 'Illustrative'],
+    for (const [html, badge, lang] of [
+      [ar, 'مثال توضيحي', 'ar'],
+      [en, 'Example only, Arabic store', 'en'],
     ] as const) {
       const s = html.match(/<section id="looks".*?<section id="features"/s)![0];
       expect(s.match(/role="tab"/g)).toHaveLength(5);
@@ -211,10 +239,9 @@ describe('marketing hero and structure', () => {
       expect(s).not.toContain('base64');
       // one "open the live store" link per look (Qamar is the rendered tab), and #demo kept as an anchor here
       for (const l of ['atelier', 'lookbook', 'vitrine'])
-        expect(s).toContain(`href="https://storedemo.ebda.app/?look=qamar.${l}"`);
+        expect(s).toContain(`href="https://storedemo.myebda.com/${lang}?look=qamar.${l}"`);
       expect(s).toContain('id="demo"');
     }
-    expect(en).toContain('Every template ships in Arabic and English');
     // the looks fetch is extensionless: Workers Static Assets 307-redirect /looks/x.html to /looks/x
     const showcase = readFileSync(
       path.resolve(__dirname, '../../apps/marketing/src/components/LooksShowcase.tsx'),
@@ -225,16 +252,7 @@ describe('marketing hero and structure', () => {
   });
   it('renders sections in the exact required order', () => {
     // approved audit S3: how it works (story), templates, everything to sell, AI, 3D, pricing, FAQ, close; payments are the strip under the hero
-    const expected = [
-      'story',
-      'looks',
-      'features',
-      'ainative',
-      'model3d',
-      'pricing',
-      'faq',
-      'start',
-    ];
+    const expected = ['story', 'looks', 'features', 'ainative', 'pricing', 'faq', 'start'];
     expect([...SECTION_ORDER]).toEqual(expected);
     for (const html of [ar, en]) {
       const ids = [...html.matchAll(/<section id="([a-z0-9]+)" class="(?:section|story)[" ]/g)].map(
@@ -294,11 +312,46 @@ describe('marketing honesty', () => {
     }
     expect(section(en)).toContain('Start with Growth');
     expect(section(ar)).toContain('ابدأ بباقة النمو');
+    expect(section(ar)).toContain('ابدأ بالباقة الأساسية');
+    expect(section(ar)).not.toContain('بباقة الأساسية');
   });
-  it('has no payment/shipping logo strip (Ahmad 2026-11-30) and no "coming soon" in pricing', () => {
+  it('the strap under the hero names only providers a merchant can switch on today, in two quiet rows that never move (MKT-PROVIDER-STRIP-2, replacing MKT-NO-PROVIDER-STRIP-1 of 2026-11-30); no "coming soon" in pricing', () => {
+    // the old separate payments section and its /logos/ rail stay gone; the strap is one block inside the night hero
     for (const html of [en, ar]) {
       expect(html).not.toContain('id="payments"');
       expect(html).not.toContain('/logos/');
+      const strip = html.match(/<div class="wrap ebda-strip".*?<\/ul><\/div><\/div>/s)![0];
+      expect(strip.match(/class="ebda-strip-row"/g)).toHaveLength(2);
+      const ids = [...strip.matchAll(/src="\/providers\/([a-z]+)\.webp"/g)].map(m => m[1]);
+      // InstaPay is built in; Paymob, Kashier and FawryPay need the merchant's own account (the chip says so); the four carriers have adapters
+      expect(ids).toEqual([
+        'instapay',
+        'paymob',
+        'kashier',
+        'fawry',
+        'bosta',
+        'shipblu',
+        'mylerz',
+        'aramex',
+      ]);
+      for (const id of ids)
+        expect(
+          existsSync(path.resolve(__dirname, `../../apps/marketing/public/providers/${id}.webp`)),
+          id
+        ).toBe(true);
+      // never auto-scrolling, and no provider that is not available at all
+      expect(strip).not.toMatch(/marquee|animation|geidea|stripe|paypal|vodafone/i);
+      for (const name of [
+        'InstaPay',
+        'Paymob',
+        'Kashier',
+        'FawryPay',
+        'Bosta',
+        'ShipBlu',
+        'Mylerz',
+        'Aramex',
+      ])
+        expect(strip).toContain(`alt="${name}"`);
     }
     // "coming soon" now exists, honestly, for registry items (capability-registry.ts), but never in the
     // payments or pricing sections, and never as the pricing placeholder
@@ -320,7 +373,6 @@ describe('marketing honesty', () => {
       'Team members',
       'Stores',
       'Win back shoppers who left their cart',
-      'Run your store from an AI assistant',
       'Analytics',
       'Support',
     ])
@@ -329,13 +381,6 @@ describe('marketing honesty', () => {
     expect(s).toContain('EGP 89,910');
   });
   it('footer ownership line, studio credit and Western digits everywhere', () => {
-    // the studio's line moved off the home page to /about (MKT-1); the footer carries a one-line credit
-    expect(renderToStaticMarkup(<AboutPage locale="ar" />)).toContain(
-      'ابدأ ستوديو للذكاء الاصطناعي — بابك لبدء مشروعك.'
-    );
-    expect(renderToStaticMarkup(<AboutPage locale="en" />)).toContain(
-      'Ebda AI Studio — Your doorway to starting your business.'
-    );
     // one footer on every page: the studio's brand column and a (c) line, never a per-product ownership sentence
     const year = new Date().getUTCFullYear();
     expect(en).toContain(`© ${year} Ebda AI Studio. All rights reserved.`);
@@ -364,21 +409,28 @@ describe('marketing honesty', () => {
         expect(h).not.toMatch(/Ahmad|أحمد|Sharaf|شرف/);
       }
   });
-  it('the 3D band and the story stay on /store (approved audit S3); the Chat band is not here', () => {
+  it('the story stays on the home; the 3D band lives on /features only (book audit, row 13); the Chat band is not here', () => {
     for (const html of [ar, en]) {
-      expect(html).toMatch(/id="model3d"/);
+      expect(html).not.toMatch(/id="model3d"/);
       expect(html).toContain('id="story"');
       expect(html).not.toMatch(/class="wa-teaser"/);
     }
   });
-  it('AI section (approved audit S4): three html before/after tiles, the other five capabilities collapsed, no raster, Western digits', () => {
+  it('AI section (claims trimmed to proven live): one rebuilt product screen labelled as an example, showing only the Google title, no unproven claims', () => {
     for (const html of [ar, en]) {
       const ai = html.match(/<section id="ainative".*?<\/section>/s)![0];
-      expect(ai.match(/class="ai-before"/g)).toHaveLength(3);
-      expect(ai.match(/class="ai-after"/g)).toHaveLength(3);
-      const more = ai.match(/<details class="ai-more">.*?<\/details>/s)![0];
-      expect(more.match(/data-ai-area=/g)).toHaveLength(5);
-      expect(ai).not.toMatch(/<img|<picture|[\u0660-\u0669]/);
+      expect(ai.match(/class="ebda-screen"/g)).toHaveLength(1);
+      expect(ai).not.toMatch(/ai-console|ai-pill|class="ai-ex"|<details/);
+      // only the Google title is shown (both languages), and it is labelled an example, not a real result
+      expect(ai.match(/class="ebda-screen-chip"/g)).toHaveLength(2);
+      expect(ai.match(/class="adm-note"/g)).toHaveLength(1);
+      expect(ai).toMatch(html === ar ? /مثال توضيحي/ : /illustrative example/i);
+      expect(ai).toMatch(html === ar ? /عنوان جوجل/ : /Google title/);
+      // nothing proven-not-live: description, English name, answers for search engines, receipts, invented delivery, merchant assistant
+      expect(ai).not.toMatch(
+        /الوصف|وصف جوجل|Google description|Description|إيصال|receipt|MCP|merchant-mcp|ملا|fills in|الخليج|Gulf/i
+      );
+      expect(ai).not.toMatch(/admin_[a-z_]+|<picture|[٠-٩]/);
     }
   });
   it('pricing: three stacked cards (no tab switcher that hides two prices) and the comparison collapsed in a details', () => {
@@ -413,14 +465,14 @@ describe('marketing honesty', () => {
         expect(p.limits.supportTier).toBe('priority');
     }
   });
-  it('features: two hands-on hero features each with a visual, then a compact list of the rest', () => {
+  it('features: two hands-on hero features each with a visual, then one link to the rest', () => {
     for (const html of [ar, en]) {
       const f = html.match(/<section id="features".*?<\/section>/s)![0];
       expect(f.match(/class="fx-card"/g)).toHaveLength(2);
       for (const k of ['editor', 'orders']) expect(f).toContain(`data-feature="${k}"`);
       expect(f).not.toContain('data-feature="ai"');
       expect(f.match(/class="fx-visual[^"]*" role="img" aria-label="[^"]+"/g)).toHaveLength(2);
-      expect(f.match(/<ul class="feature-list">.*?<\/ul>/s)![0].match(/<li[ >]/g)).toHaveLength(3);
+      expect(f).not.toContain('feature-list'); // the tidy pass: two visuals and one link, the rest lives on /features
       expect(f).not.toMatch(/<svg[^>]*class="[^"]*illustration/);
     }
   });
@@ -430,12 +482,14 @@ describe('marketing honesty', () => {
       const faq = html.match(/<section id="faq".*?<\/section>/s)![0];
       const close = html.match(/<section id="start".*?<\/section>/s)![0];
       for (const part of [header, faq, close]) {
-        expect(part).toContain('href="https://wa.me/201514191411"');
-        expect(part).toMatch(/<a href="https:\/\/wa\.me\/201514191411"[^>]*aria-label="[^"]+"/);
+        // every link opens with a ready message that names the page (book audit, change 1)
+        expect(part).toMatch(
+          /<a href="https:\/\/wa\.me\/201514191411\?text=[^"]{20,}"[^>]*aria-label="[^"]+"/
+        );
         expect(part).toContain('class="wa-icon"');
         expect(part).toMatch(/class="wa-label">(واتساب|WhatsApp)</);
         // the number is never rendered as text or inside an accessible name; only the wa.me href carries it
-        const noHref = part.replace(/href="https:\/\/wa\.me\/201514191411"/g, '');
+        const noHref = part.replace(/href="https:\/\/wa\.me\/201514191411\?text=[^"]*"/g, '');
         expect(noHref).not.toMatch(/201514191411|151 419 1411|wa-num/);
       }
     }
@@ -466,35 +520,40 @@ describe('marketing honesty', () => {
     const org = jsonLd('en')['@graph'][0] as Record<string, unknown>;
     expect(org.name).toBe('Ebda AI Studio');
     expect(org.alternateName).toBe('ابدأ ستوديو للذكاء الاصطناعي');
-    expect(org.url).toBe('https://ebda.app');
+    expect(org.url).toBe('https://ebdaaistudio.com'); // the one Organization is the company site's
     expect(org).not.toHaveProperty('parentOrganization');
     expect(JSON.stringify(org)).not.toMatch(/whisky/i);
   });
-  it('the about page carries the company line, the story and both contact addresses', () => {
-    for (const l of ['ar', 'en'] as const) {
-      const html = renderToStaticMarkup(<AboutPage locale={l} />);
-      // a STUDIO page: AI and software, the two products with their names, one account (not a Store page)
-      expect(html).toContain(
-        l === 'en'
-          ? 'an Egyptian studio for AI and software'
-          : 'شركة مصرية للذكاء الاصطناعي والبرمجيات'
-      );
-      expect(html).toMatch(l === 'en' ? /One account opens both/ : /حساب واحد يفتح الاتنين/);
-      expect(html).toContain(l === 'en' ? 'href="/en/store' : 'href="/store');
-      expect(html).toContain(l === 'en' ? 'href="/en/whatsapp' : 'href="/whatsapp');
-      // the legal entity is one small line linking to the legal notice, not in the hero
-      expect(html).toContain(l === 'en' ? BRAND.company.legalNameEn : BRAND.company.legalNameAr);
-      expect(html.indexOf('ab-legal')).toBeGreaterThan(html.indexOf('ab-hero') + 1000);
-      expect(html).toContain('ahlan@ebda.app');
-      expect(html).toContain('security@ebda.app');
-      expect(html).toContain('+20 151 419 1411');
-      expect(html).not.toMatch(/whisky/i);
-    }
-  });
-  it('the about page is in the sitemap for both locales', () => {
+  it('the about page is on the company site only (DOMAIN-SPLIT-CLEAN-1): no route here, not in the sitemap, every old form is one hop away', () => {
     const urls = sitemap().map(e => e.url);
-    expect(urls).toContain('https://ebda.app/about/');
-    expect(urls).toContain('https://ebda.app/en/about/');
+    expect(urls.filter(u => /\/about\/?$/.test(u))).toEqual([]);
+    expect(existsSync(path.join(process.cwd(), 'apps/marketing/src/app/(ar)/about'))).toBe(false);
+    expect(existsSync(path.join(process.cwd(), 'apps/marketing/src/app/(en)/en/about'))).toBe(
+      false
+    );
+    const redirects = readFileSync(
+      path.join(process.cwd(), 'apps/marketing/public/_redirects'),
+      'utf8'
+    );
+    const target = (from: string) =>
+      redirects
+        .split('\n')
+        .find(l => l.split(/\s+/)[0] === from)
+        ?.split(/\s+/);
+    const company = `https://${BRAND.hosts.company}`;
+    for (const from of [
+      '/about',
+      '/about/',
+      '/ar/about',
+      '/ar/about/',
+      '/about-us',
+      '/about-us/',
+      '/ar/about-us',
+      '/ar/about-us/',
+    ])
+      expect(target(from), from).toEqual([from, `${company}/about/`, '301']);
+    for (const from of ['/en/about', '/en/about/', '/en/about-us', '/en/about-us/'])
+      expect(target(from), from).toEqual([from, `${company}/en/about/`, '301']);
   });
   it('shows no named merchant or invented quote until one has a live store', () => {
     expect(en).not.toContain('data-testid="first-merchant"');
@@ -505,9 +564,10 @@ describe('marketing honesty', () => {
 
 describe('marketing SEO and trust surface', () => {
   it('emits hreflang alternates + canonical per locale', () => {
-    const a = pageMetadata('ar', 'store').alternates!;
-    expect(a.languages).toEqual({ ar: '/store', en: '/en/store', 'x-default': '/store' });
-    expect(a.canonical).toBe('/store');
+    const a = pageMetadata('ar', '').alternates!;
+    expect(a.languages).toEqual({ ar: '/', en: '/en', 'x-default': '/' });
+    expect(a.canonical).toBe('/');
+    expect(pageMetadata('en', '').alternates!.canonical).toBe('/en');
     const h = pageMetadata('ar', '', 'x', 'y', 'studio').alternates!;
     expect(h.languages).toEqual({ ar: '/', en: '/en', 'x-default': '/' });
     expect(h.canonical).toBe('/');

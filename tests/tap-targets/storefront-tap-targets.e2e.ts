@@ -1,6 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 import { countTapTargets, measureTapTargets, MIN_TAP, type TapFinding } from './measure';
+import { partPicker } from './part';
 import { CONSENT_BAR_MAX_VIEWPORT_SHARE } from '../../packages/shared/src/tracking/consent-ui';
+
+/** Asked exactly once per case, right before the case is declared: is it in this run's part? */
+const inThisPart = partPicker(process.env.TAP_PART);
 
 /**
  * Tap-target guard. One test per pack x locale x width; each walks the shopper pages and fails on any interactive
@@ -44,6 +48,7 @@ async function fixtureLinks(page: Page, host: string): Promise<string[]> {
 for (const [pack, host] of Object.entries(PACKS)) {
   for (const locale of LOCALES) {
     for (const width of WIDTHS_FOR(pack)) {
+      if (!inThisPart()) continue;
       test(`${pack} ${locale} ${width}px: every tap target is at least ${MIN_TAP}px`, async ({
         browser,
       }) => {
@@ -334,6 +339,7 @@ for (const vp of BAR_VIEWPORTS) {
   for (const pack of vp.packs) {
     const host = PACKS[pack as keyof typeof PACKS];
     for (const locale of LOCALES) {
+      if (!inThisPart()) continue;
       test(`${pack} ${locale} ${vp.width}x${vp.height}: cookie bar is at most ${budget.toFixed(0)}px (${CONSENT_BAR_MAX_VIEWPORT_SHARE * 100}% of the height, floor ${BAR_MIN_BUDGET_PX}px)`, async ({
         browser,
       }) => {

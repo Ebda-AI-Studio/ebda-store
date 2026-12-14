@@ -19,6 +19,7 @@ import logger from '../lib/logger';
 import { requestStoreReindex } from '../lib/search/reindex';
 import { invalidateStoreCategoriesCaches, invalidateStoreProductCaches } from '../lib/public-cache';
 import { AppError } from '../middleware/error-handler';
+import { isStoreClosedError, noteClosedStoreSkipped } from '../lib/jobs/store-gone';
 
 type ReplaceTool = 'translate_ar' | 'translate_en' | 'categorize' | 'image_alt';
 type ReplaceEntityKind = 'product' | 'category' | 'product_image' | 'product_categories';
@@ -461,10 +462,11 @@ export async function purgeReplaceBackups(
 /** Every store on its Durable Object; one failing store never stops the rest (counted, logged, the job fails loudly after). */
 export async function purgeReplaceBackupsAcrossStores(
   opts: { storeIds?: string[]; now?: Date } = {}
-): Promise<{ purged: number; failedStores: number }> {
+): Promise<{ purged: number; failedStores: number; skippedClosed: number }> {
   const storeIds = opts.storeIds ?? (await doStoreIdList());
   let purged = 0;
   let failedStores = 0;
+  let skippedClosed = 0;
   let next = 0;
   await Promise.all(
     Array.from({ length: Math.min(8, storeIds.length) }, async () => {
@@ -473,11 +475,16 @@ export async function purgeReplaceBackupsAcrossStores(
         try {
           purged += await purgeReplaceBackups(storeId, { now: opts.now });
         } catch (err) {
+          if (isStoreClosedError(err)) {
+            skippedClosed += 1;
+            noteClosedStoreSkipped('ai-replace-backup-purge', storeId);
+            continue;
+          }
           failedStores += 1;
           logger.error({ storeId, err }, '[ai-replace] backup purge failed for store');
         }
       }
     })
   );
-  return { purged, failedStores };
+  return { purged, failedStores, skippedClosed };
 }

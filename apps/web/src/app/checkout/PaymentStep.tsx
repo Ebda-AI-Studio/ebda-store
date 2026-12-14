@@ -285,8 +285,9 @@ export default function PaymentStep({
           >
             {isProcessing
               ? t('Processing...', 'بنكمّل الدفع...')
-              : selectedProvider === 'cod'
+              : selectedProvider === 'cod' || selectedProvider === 'instapay'
                 ? // IA-13 (W4): the confirm button carries the total, like the sticky cart bar.
+                  // InstaPay too: this step only places the order, the transfer comes on the next page.
                   `${t('Place order', 'تأكيد الطلب')} · ${formatPrice(total)}`
                 : `${t('Pay', 'ادفع')} ${formatPrice(total)}`}
           </Button>

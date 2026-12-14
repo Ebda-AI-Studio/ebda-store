@@ -51,6 +51,8 @@ function renderIn(locale: 'ar' | 'en', s = store) {
         store={s}
         productCount={1}
         paymentDone
+        delivery={{ mode: 'one_price', feeMinor: 6000 }}
+        onDeliveryMissing={() => {}}
         onBack={() => {}}
         onEdit={() => {}}
         onGoToBilling={() => {}}

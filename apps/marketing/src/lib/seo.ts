@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import {
   BRAND,
+  FOUNDER,
+  ORGANIZATION_ID,
   SOCIAL_SAME_AS,
   WHATSAPP_PACKAGES,
   officePostalAddress,
@@ -11,25 +13,9 @@ import { CAPABILITIES } from './capabilities';
 import { COPY } from './content';
 import { PLANS, PRICING_PUBLISHED } from './plans';
 
-/**
- * The studio's founder, Ahmad Sharaf, under the same Person @id mypovonai.com and whisky11.com publish, so the three
- * sites' entity graphs join for answer engines (Ahmad, 2026-11-11). Identity only: no role claims beyond founder. Not on
- * the legal pages (operator without a personal name). Declared once, on the studio home (studioJsonLd), where the
- * Organization is described in full; the other graphs reference the same @id (and stay inside their HTML budgets).
- */
-export const FOUNDER = {
-  '@type': 'Person',
-  '@id': 'https://mypovonai.com/#person',
-  name: 'Ahmad Sharaf',
-  // mypovonai.com only: no customer-facing ebda.app surface links whisky11.com (marketing-site.test "marketing honesty");
-  // the shared @id already joins this node to the whisky11.com graph.
-  sameAs: ['https://mypovonai.com'],
-} as const;
 import { WHATSAPP_APP_URL, WHATSAPP_PAGE } from './whatsapp-page';
-import { STUDIO_HOME } from './studio-home';
 import {
   HOME,
-  STORE_HOME,
   SIGNUP_URL,
   SITE_URL,
   absoluteUrl,
@@ -51,6 +37,7 @@ const productAlt = (locale: Locale) =>
  * (ebda.app, by Ebda AI Studio) from being confused with other "Ebda" sites. The product name leads
  * (ruling PRODUCT-NAME-1); the studio is named as the maker, never as the last word of a title.
  */
+// pq-allow(unused-export): test seam, imported by tests/unit/marketing-capabilities.test.tsx
 export const brandLine = () =>
   `${BRAND.product.nameEn} — ${BRAND.product.nameAr}, by ${BRAND.company.shortNameEn} (${BRAND.domains.marketing})`;
 
@@ -181,7 +168,7 @@ export function jsonLd(
   faq: readonly { q: string; a: string }[] = COPY[locale].faq.items
 ) {
   const c = COPY[locale];
-  const org = `${SITE_URL}/#organization`;
+  const org = ORGANIZATION_ID;
   const brand = `${SITE_URL}/#store`;
   // the studio home owns #website (studioJsonLd); this is the Ebda Store site, so it gets its own id
   const site = `${SITE_URL}/#website-store`;
@@ -193,7 +180,7 @@ export function jsonLd(
         '@id': org,
         name: BRAND.company.shortNameEn,
         alternateName: BRAND.company.shortNameAr,
-        url: SITE_URL,
+        url: `https://${BRAND.hosts.company}`,
         logo: `${SITE_URL}/icon-512.png`,
         address: officePostalAddress(),
         ...orgServices(locale),
@@ -210,14 +197,14 @@ export function jsonLd(
         '@id': brand,
         name: BRAND.product.nameEn,
         alternateName: [BRAND.product.nameAr, brandLine()],
-        url: absoluteUrl(STORE_HOME[locale]),
+        url: absoluteUrl(HOME[locale]),
         logo: `${SITE_URL}/logo-store.png`,
         email: BRAND.supportEmail,
       },
       {
         '@type': 'WebSite',
         '@id': site,
-        url: absoluteUrl(STORE_HOME[locale]),
+        url: absoluteUrl(HOME[locale]),
         name: productLabel(locale),
         alternateName: productAlt(locale),
         inLanguage: locale,
@@ -251,7 +238,7 @@ export function jsonLd(
               unitCode: 'MON',
             },
             url: SIGNUP_URL,
-            availability: 'https://schema.org/PreOrder',
+            availability: 'https://schema.org/InStock',
           })),
         }),
       },
@@ -276,9 +263,10 @@ export function jsonLd(
  * JSON-LD of the Ebda AI Studio home (Ruling MKT-HOME-1): the studio is the Organization and the WebSite; each product is
  * its own entity under it (the same ids as on the product pages).
  */
+// pq-allow(unused-export): test seam, imported by tests/unit/studio-nav-footer.test.tsx and two more
 export function studioJsonLd(locale: Locale) {
-  const org = `${SITE_URL}/#organization`;
-  const c = STUDIO_HOME[locale];
+  const org = ORGANIZATION_ID;
+  const c = COPY[locale];
   return {
     '@context': 'https://schema.org',
     '@graph': [
@@ -287,7 +275,7 @@ export function studioJsonLd(locale: Locale) {
         '@id': org,
         name: BRAND.company.shortNameEn,
         alternateName: BRAND.company.shortNameAr,
-        url: SITE_URL,
+        url: `https://${BRAND.hosts.company}`,
         logo: `${SITE_URL}/icon-512.png`,
         address: officePostalAddress(),
         ...orgServices(locale),
@@ -304,7 +292,7 @@ export function studioJsonLd(locale: Locale) {
         url: absoluteUrl(HOME[locale]),
         name: BRAND.company.shortNameEn,
         alternateName: BRAND.company.shortNameAr,
-        description: c.meta.desc,
+        description: c.meta.description,
         inLanguage: locale,
         publisher: { '@id': org },
       },
@@ -313,7 +301,7 @@ export function studioJsonLd(locale: Locale) {
         '@id': `${SITE_URL}/#store`,
         name: BRAND.product.nameEn,
         alternateName: [BRAND.product.nameAr, brandLine()],
-        url: absoluteUrl(STORE_HOME[locale]),
+        url: absoluteUrl(HOME[locale]),
       },
       {
         '@type': 'Brand',
@@ -322,6 +310,28 @@ export function studioJsonLd(locale: Locale) {
         alternateName: [BRAND.productWhatsapp.nameAr, whatsappBrandLine()],
         url: absoluteUrl(pagePath(locale, 'whatsapp')),
       },
+    ],
+  };
+}
+
+/**
+ * JSON-LD of the home, which is the Ebda Store page (Ruling HOME-IS-STORE-1): the studio graph (Organization with its
+ * founder, the one WebSite, both product Brands) plus the Store's product data (SoftwareApplication with its offers) and the FAQ.
+ */
+export function homeJsonLd(locale: Locale) {
+  const studio = studioJsonLd(locale);
+  const store = jsonLd(locale)['@graph'].filter(
+    n => n['@type'] === 'SoftwareApplication' || n['@type'] === 'FAQPage'
+  );
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      ...studio['@graph'].map(n =>
+        n['@id'] === `${SITE_URL}/#store`
+          ? { ...n, logo: `${SITE_URL}/logo-store.png`, email: BRAND.supportEmail }
+          : n
+      ),
+      ...store,
     ],
   };
 }
@@ -344,7 +354,7 @@ export function pageJsonLd(
     legalEntity?: boolean;
   } = {}
 ) {
-  const org = `${SITE_URL}/#organization`;
+  const org = ORGANIZATION_ID;
   const site = `${SITE_URL}/#website`;
   const url = absoluteUrl(pagePath(locale, page));
   return {
@@ -355,7 +365,7 @@ export function pageJsonLd(
         '@id': org,
         name: BRAND.company.shortNameEn,
         alternateName: BRAND.company.shortNameAr,
-        url: SITE_URL,
+        url: `https://${BRAND.hosts.company}`,
         logo: `${SITE_URL}/icon-512.png`,
         address: officePostalAddress(),
         // A plain page names the Organization by identity only (the home and product graphs describe its offers under the same @id);
@@ -395,7 +405,7 @@ export function pageJsonLd(
  * and the page FAQ. Offers come from WHATSAPP_PACKAGES (WA-PRICE-1), the same constant the pricing section renders.
  */
 export function whatsappJsonLd(locale: Locale, faq: readonly { q: string; a: string }[]) {
-  const org = `${SITE_URL}/#organization`;
+  const org = ORGANIZATION_ID;
   const brand = `${SITE_URL}/#whatsapp`;
   const p = WHATSAPP_PAGE[locale];
   return {
@@ -406,7 +416,7 @@ export function whatsappJsonLd(locale: Locale, faq: readonly { q: string; a: str
         '@id': org,
         name: BRAND.company.shortNameEn,
         alternateName: BRAND.company.shortNameAr,
-        url: SITE_URL,
+        url: `https://${BRAND.hosts.company}`,
         logo: `${SITE_URL}/icon-512.png`,
         address: officePostalAddress(),
         ...orgServices(locale),
@@ -431,7 +441,7 @@ export function whatsappJsonLd(locale: Locale, faq: readonly { q: string; a: str
         operatingSystem: 'Web',
         description: p.meta.desc,
         brand: { '@id': brand },
-        featureList: p.features.map(f => f.t),
+        featureList: p.ask.map(f => f.a),
         url: WHATSAPP_APP_URL,
         installUrl: WHATSAPP_APP_URL,
         publisher: { '@id': org },
@@ -455,7 +465,7 @@ export function whatsappJsonLd(locale: Locale, faq: readonly { q: string; a: str
               unitCode: yearly ? 'ANN' : 'MON',
             },
             url: WHATSAPP_APP_URL,
-            availability: 'https://schema.org/PreOrder',
+            availability: 'https://schema.org/InStock',
           };
         }),
       },

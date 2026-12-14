@@ -107,9 +107,12 @@ function rig(migrated: boolean) {
     if (f.startsWith('0001_init') && !migrated) sql = withProductionKindCheck(sql);
     db.exec(sql);
   }
-  db.prepare(`INSERT INTO system_settings (id, key, value) VALUES ('c1', ?, '{}')`).run(
-    cutoverKey('billing')
-  );
+  // `payments`: the cycle reads the store's InstaPay receipts before it pauses anything (RECEIPT-KEEPS-SHOP-OPEN-1)
+  for (const family of ['billing', 'payments'] as const)
+    db.prepare(`INSERT INTO system_settings (id, key, value) VALUES (?, ?, '{}')`).run(
+      `c-${family}`,
+      cutoverKey(family)
+    );
   db.prepare(
     `INSERT INTO plans (id, code, name_en, name_ar, feature_tier, limits) VALUES ('plan-growth','growth','g','g','professional','{}')`
   ).run();

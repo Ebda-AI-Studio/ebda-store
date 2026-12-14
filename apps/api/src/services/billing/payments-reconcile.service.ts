@@ -19,7 +19,7 @@ import logger from '../../lib/logger';
 import { releaseInstapayReference } from '../../lib/instapay-ref-claim';
 import { sendAlert } from '../alerts.service';
 import { platformFamilyOnD1 } from '../platform/cutover';
-import { manualPaymentKey } from './account.service';
+import { manualPaymentKey } from './receipt-hold';
 
 export const RECONCILE_MIN_AGE_MS = 15 * 60_000;
 const LIMIT = 200;

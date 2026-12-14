@@ -13,8 +13,8 @@
  *    `journalPartialReturn` keyed on the return id. Both are idempotent per refund key, so a rerun posts nothing twice.
  *  - GATES mirror the live job and the sale backfill: store accounting setting + plan feature `accounting.basic` (a store failing
  *    either is skipped, counted by reason). A real run needs ONE storeId (400); an unresolved storeId is a 404.
- *  - Returns updated in the last hour are skipped (the detector's grace). A whole-order reversal (every unit back) writes no
- *    per-return entry and is reported as `reversed_whole_order`, not `unresolved`.
+ *  - Returns updated in the last hour are skipped (the detector's grace). An order cancelled / refunded while the
+ *    run reads it is reversed whole, gets no per-return entry and is reported as `reversed_whole_order`, not `unresolved`.
  *  - Never aborts on a money fact: the ops clamp and alert themselves. Integer piasters throughout (the ops own the arithmetic).
  *  - DRY-RUN by default: reports the candidates and writes nothing.
  *  - One failing return or store never stops the run: failures are counted (`errors`) and listed with their code. A return still

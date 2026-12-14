@@ -14,7 +14,7 @@ import path from 'node:path';
 const SRC = path.join(__dirname, '../..');
 
 const PANEL =
-  /<(Modal|Dialog|Sheet|Drawer|BottomSheet)\b|fixed inset-0|role="dialog"|\b(showForm|showModal|showCreate|formOpen|isFormOpen|showAdd|isAdding|showEditor)\b/;
+  /<(Modal|PortalModal|Dialog|Sheet|Drawer|BottomSheet)\b|fixed inset-0|role="dialog"|\b(showForm|showModal|showCreate|formOpen|isFormOpen|showAdd|isAdding|showEditor)\b/;
 const FIELD = /<(input|textarea|select|Input|Textarea|Select|FormField|TextField)\b/;
 const FORM_STATE =
   /useState<[^>]*(Form|Draft|Edit|Values|Input)[A-Za-z]*(\[\])?>|useState\((EMPTY|empty|INITIAL|initial|blank)\w*|useState\(\{\s*\w+:/;
@@ -97,20 +97,7 @@ const EXEMPT: Record<string, string> = {
   'components/assistant/AssistantPanel.tsx': 'chat input, not an edit form',
 };
 
-const FOUND: Record<string, string> = {
-  'app/stores/[id]/payment-settings/_components/InstalmentsCard.tsx':
-    'inline settings card with typed fields: needs a loaded flag, then useInlineFormGuard (backlog)',
-  'app/onboarding/_components/PaymentStep.tsx':
-    'onboarding wizard step with typed fields: decide whether the wizard or the step owns the guard (backlog)',
-  'app/onboarding/_components/StoreStep.tsx':
-    'onboarding wizard step with typed fields: decide whether the wizard or the step owns the guard (backlog)',
-  'app/stores/[id]/products/[productId]/_components/Product3dModelCard.tsx':
-    'inline card with alt-text fields saved with the 3D model: needs a guard (backlog)',
-  'app/onboarding/_components/ProductStep.tsx':
-    'onboarding wizard step with typed fields: decide whether the wizard or the step owns the guard (backlog)',
-  'components/support/RequestForm.tsx':
-    'support request form: a typed message is lost on leave; needs useInlineFormGuard (backlog)',
-};
+const FOUND: Record<string, string> = {};
 
 /**
  * Second pattern (blind spot found on AffiliateCommissionForm): a CONTROLLED form component. It has fields and
@@ -201,6 +188,8 @@ describe('inline panel coverage: every panel with form state is registered with 
   it('detector self-test: a panel with form state is a candidate, a registered one is not', () => {
     const panel = `const [a,setA]=useState(''); const [b,setB]=useState(''); const [c,setC]=useState(''); return <Modal><input/></Modal>`;
     expect(isPanelCandidate(panel)).toBe(true);
+    // the Modal that is mounted under <body> is a panel too
+    expect(isPanelCandidate(panel.replace(/Modal/g, 'PortalModal'))).toBe(true);
     expect(isGuarded(panel)).toBe(false);
     expect(isGuarded(`useInlineFormGuard(open, form);${panel}`)).toBe(true);
     expect(isPanelCandidate(`const [a]=useState(''); return <input/>`)).toBe(false);

@@ -3,13 +3,14 @@
 import {
   BRAND,
   BRAND_MARKETING_URL,
-  SITE_ART_CSS,
+  ORGANIZATION_ID,
   SITE_FOOTER_CSS,
   SITE_NAV_CSS,
+  SITE_SEARCH_ICON,
   brandMarkSvg,
   brandAppIconSvg,
+  siteBarHtml,
   siteFooterHtml,
-  siteMedalHtml,
   siteNavHtml,
   siteWordmarkHtml,
 } from '../../../packages/shared/src/brand/index';
@@ -131,7 +132,7 @@ const fmt = (ms: number): string =>
 const barClass = (checks: number, ok: number): string => {
   if (!checks) return 'nd';
   const p = ok / checks;
-  return p >= 0.995 ? 'up' : p >= 0.95 ? 'part' : 'down';
+  return p >= 0.995 ? 'up' : p >= 0.95 ? 'part-day' : 'down';
 };
 
 function bars(c: ComponentSnapshot, lang: Lang): string {
@@ -157,7 +158,7 @@ function component(c: ComponentSnapshot, lang: Lang): string {
     : '';
   const resp = c.latencyMs === null ? '' : ` · ${esc(t.respTime(c.latencyMs, c.slow))}`;
   return `<li class="comp" id="c-${esc(c.id)}">
-<div class="comp-head"><h3>${esc(name)}</h3><span class="pill ${c.status}"><span class="dot" aria-hidden="true"></span>${esc(t.status[c.status])}</span></div>
+<div class="comp-head"><h4>${esc(name)}</h4><span class="state ${c.status}"><span class="dot" aria-hidden="true"></span>${esc(t.status[c.status])}</span></div>
 ${bars(c, lang)}
 <p class="muted small"><strong class="up30">${esc(t.uptime(up30, HEADLINE_DAYS))}</strong> · <span class="up90">${esc(t.uptimeLong(up90, HISTORY_DAYS))}</span>${checked}${resp}</p>
 </li>`;
@@ -179,63 +180,55 @@ function incident(i: Incident, lang: Lang): string {
 </li>`;
 }
 
+// The light strength of the tech language: ebda.app's night header, the answer on a night band, then a calm cream page of hairlines.
 const CSS =
   `
-:root{--night:${BRAND.colors.night};--gold:${BRAND.colors.gold};--lift:${BRAND.colors.lift};--canvas:#fafafa;--panel:#ffffff;--raise:#f2f2f2;--line:#e2e3e3;--fg:#121314;--muted:#575c5d;--accent-text:color-mix(in srgb,var(--gold) 70%,#000);--ok:#0d7a43;--warn:#8a5a00;--bad:#b42318}
+:root{--night:${BRAND.colors.night};--gold:${BRAND.colors.gold};--lift:${BRAND.colors.lift};--canvas:#faf8f3;--panel:#fffdf9;--raise:#f1eee6;--line:#e4dfd3;--line-strong:#85806f;--fg:#14130f;--muted:#58554b;--accent-text:color-mix(in srgb,var(--gold) 70%,#000);--ok:#0d7a43;--warn:#7a5f33;--bad:#b42318}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--canvas);color:var(--fg);font-family:${BRAND.fonts.stacks.sans};line-height:1.65}
 html[lang=ar] body{font-family:${BRAND.fonts.stacks.arabic};line-height:1.85}
 a{color:var(--accent-text);text-underline-offset:3px}a:hover{color:var(--fg)}
 :focus-visible{outline:3px solid var(--fg);outline-offset:3px;border-radius:4px}
-.wrap{max-width:860px;margin-inline:auto;padding-inline:16px}
-.skip{position:absolute;inset-inline-start:8px;top:-80px;background:var(--lift);color:var(--night);padding:10px 14px;border-radius:8px;font-weight:600}
+[id]{scroll-margin-top:80px}
+.wrap{max-width:1280px;margin-inline:auto;padding-inline:16px}
+.skip{position:absolute;inset-inline-start:8px;top:-80px;z-index:100;background:var(--lift);color:var(--night);padding:10px 14px;border-radius:8px;font-weight:600}
 .skip:focus{top:8px;color:var(--night)}
-header{border-bottom:1px solid var(--line);overflow-x:clip}
-.header-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding-block:12px}.wm-site{color:var(--muted);font-size:.9rem;border-inline-start:1px solid var(--line);padding-inline-start:8px}
-.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-block:12px}
-.wordmark{display:inline-flex;gap:8px;align-items:center;color:var(--fg);text-decoration:none}
-.wm-l{font-weight:600;letter-spacing:.01em}.wm-mk{flex:none}.wm-a{color:var(--lift)}.wm-s{color:var(--muted);font-size:.9rem;border-inline-start:1px solid var(--line);padding-inline-start:8px}
-.lang{padding:6px 10px;border:1px solid var(--line);border-radius:10px;text-decoration:none}
-h1{font-size:clamp(1.5rem,5vw,2.1rem);margin:0;line-height:1.3}
-h2{font-size:1.3rem;margin:2em 0 .6em}h3{font-size:1.05rem;margin:0 0 .2em}
-.banner{margin-block:28px 8px;padding:18px 20px;border-radius:14px;border:1px solid var(--line);background:var(--panel);display:flex;align-items:center;gap:12px}
-.banner.operational{border-color:var(--ok)}.banner.degraded{border-color:var(--warn)}.banner.outage{border-color:var(--bad)}
+.sr-only{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.muted{color:var(--muted)}.small{font-size:.875rem}
+h2,h3{line-height:1.4;font-weight:600}
+h2{font-size:clamp(1.5rem,3vw,2rem);margin:0 0 16px}h3{font-size:1.125rem;margin:0}
+.now{--ok:#5fc48d;--warn:${BRAND.colors.lift};--bad:#ff8f84;padding-block:clamp(40px,6vw,80px);border-bottom:1px solid var(--line)}
+.banner{display:flex;align-items:baseline;gap:.4em;margin:0 0 16px}
+.banner h1{margin:0;font-size:clamp(2.25rem,5.4vw,3.5rem);line-height:1.12;font-weight:600;text-wrap:balance}
+.banner h1:lang(ar){line-height:1.3}.banner h1:lang(en){letter-spacing:-.025em}
+.banner .dot{flex:none;width:18px;height:18px}
+.now p{max-width:68ch;margin:0;color:var(--muted)}.now .note{margin-top:12px}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--muted)}
 .operational .dot{background:var(--ok)}.degraded .dot{background:var(--warn)}.outage .dot{background:var(--bad)}
-.muted{color:var(--muted)}.small{font-size:.875rem}
-.prod h3{font-size:.95rem;margin:1.2em 0 .5em;color:var(--muted)}.comps,.incs,.upd{list-style:none;padding:0;margin:0}
-.comp{min-width:0;border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px;background:var(--panel)}
+.part{padding-block:clamp(32px,4vw,56px)}.part+.part{border-top:1px solid var(--line)}.part>p{margin:0}
+.comps,.incs,.upd{list-style:none;padding:0;margin:0}
+.prod{padding-block:24px;border-top:1px solid var(--line-strong)}
+.prod>h3{font-size:1.25rem;margin-bottom:8px}
+.comp{min-width:0;padding-block:20px}.comp+.comp{border-top:1px solid var(--line)}
 .comp-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
-.pill{display:inline-flex;align-items:center;gap:6px;font-size:.875rem;font-weight:600}
-.pill.operational{color:var(--ok)}.pill.degraded{color:var(--warn)}.pill.outage{color:var(--bad)}.pill.unknown{color:var(--muted)}
-.bars{display:flex;gap:2px;height:30px;direction:ltr;margin-bottom:6px;min-width:0;overflow:hidden}
-.b{flex:1 1 0;min-width:2px;border-radius:2px;background:var(--line)}
-.b.up{background:var(--ok)}.b.part{background:var(--warn)}.b.down{background:var(--bad)}
-.inc{border:1px solid var(--line);border-inline-start:4px solid var(--warn);border-radius:10px;padding:12px 16px;margin-bottom:12px;background:var(--panel)}
-.inc-outage{border-inline-start-color:var(--bad)}
-.tag{border:1px solid var(--gold);color:var(--accent-text);border-radius:999px;padding:0 8px;font-size:.78rem}
-.upd{margin-top:8px}.upd li{padding:6px 0;border-top:1px solid var(--line)}
-.sr-only{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.search{position:relative;display:flex;gap:6px;margin-inline-start:auto}
-.search input{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-width:0;width:190px;font:inherit}
-.search button{background:var(--gold);color:var(--night);border:0;border-radius:10px;padding:8px 14px;font:inherit;font-weight:600;cursor:pointer}
-@media (max-width:640px){.header-row{flex-wrap:nowrap;gap:8px}.wordmark span{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.search{flex:1 1 0;min-inline-size:0;margin-inline-start:0}.search input{inline-size:100%;width:100%;min-block-size:44px}.search button{padding-inline:10px;min-block-size:44px}.lang{flex:none;padding-inline:8px;min-block-size:44px;display:inline-flex;align-items:center}}
-.ta-list,.ta-note{position:absolute;inset-inline-end:0;top:calc(100% + 6px);z-index:30;inline-size:min(420px,calc(100vw - 32px));margin:0;padding:6px;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 40px rgba(0,0,0,.14);text-align:start}
-.ta-note{padding:12px 14px;color:var(--muted)}
-.ta-list[hidden],.ta-note[hidden]{display:none}
-.ta-list a{display:flex;flex-direction:column;gap:2px;min-block-size:44px;justify-content:center;padding:8px 12px;border-radius:8px;color:var(--fg);text-decoration:none}
-.ta-list a[aria-selected=true],.ta-list a:hover{background:var(--raise);outline:1px solid var(--gold)}
-.ta-list mark{background:transparent;color:var(--accent-text);font-weight:700}
-.ta-sec{color:var(--muted);font-size:.8125rem}
-.ta-all{color:var(--muted)!important;font-size:.9rem}
+.comp h4{margin:0;font-size:1.0625rem;font-weight:600}.comp p{margin:0}
+.state{display:inline-flex;align-items:center;gap:8px;font-size:.9375rem;font-weight:600}
+.state.operational{color:var(--ok)}.state.degraded{color:var(--warn)}.state.outage{color:var(--bad)}.state.unknown{color:var(--muted)}
+.bars{display:flex;gap:2px;height:32px;direction:ltr;margin-bottom:8px;min-width:0;overflow:hidden}
+.b{flex:1 1 0;min-width:1px;border-radius:1px;background:var(--line)}
+.b.up{background:var(--ok)}.b.part-day{background:var(--warn)}.b.down{background:var(--bad)}
+.inc{padding-block:20px;border-top:1px solid var(--line-strong)}
+.inc>p{margin:4px 0 0}.tag{font-weight:600;color:var(--warn)}.inc-outage .tag{color:var(--bad)}
+.upd{margin-top:12px}.upd li{padding:10px 0;border-top:1px solid var(--line)}
+.made a{display:inline-flex;align-items:center;min-height:44px}
+@media (min-width:1000px){.prod{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,9fr);gap:0 48px}.prod>h3{margin:20px 0 0}.prod{padding-block:8px}}
 `.replace(/\n/g, '') +
   SITE_NAV_CSS +
-  SITE_FOOTER_CSS +
-  SITE_ART_CSS;
+  SITE_FOOTER_CSS;
 
 const SEARCH = {
-  ar: { label: 'بحث', placeholder: 'دوّر في الخدمات والأحداث والمساعدة' },
-  en: { label: 'Search', placeholder: 'Search services, incidents and help' },
+  ar: { label: 'بحث', placeholder: 'دوّر في الخدمات' },
+  en: { label: 'Search', placeholder: 'Search status' },
 };
 const HELP = `https://${BRAND.domains.help}`;
 
@@ -248,7 +241,7 @@ function searchForm(lang: Lang): string {
   ].join(';');
   return `<form class="search" role="search" action="${HELP}${lang === 'ar' ? '' : '/en'}/search/" method="get" data-sources="${esc(sources)}">
 <label class="sr-only" for="q">${esc(c.label)}</label>
-<input id="q" name="q" type="search" placeholder="${esc(c.placeholder)}" autocomplete="off" enterkeyhint="search">
+${SITE_SEARCH_ICON}<input id="q" name="q" type="search" placeholder="${esc(c.placeholder)}" autocomplete="off" enterkeyhint="search">
 <button type="submit">${esc(c.label)}</button>
 </form>`;
 }
@@ -297,9 +290,9 @@ function socialHead(
     '@graph': [
       {
         '@type': 'Organization',
-        '@id': `${BRAND_MARKETING_URL}/#organization`,
+        '@id': ORGANIZATION_ID,
         name: lang === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn,
-        url: BRAND_MARKETING_URL,
+        url: `https://${BRAND.hosts.company}`,
         logo: `${BRAND_MARKETING_URL}/icon-512.png`,
       },
       {
@@ -307,7 +300,7 @@ function socialHead(
         url,
         name: t.site,
         inLanguage: lang,
-        publisher: { '@id': `${BRAND_MARKETING_URL}/#organization` },
+        publisher: { '@id': ORGANIZATION_ID },
       },
     ],
   }).replace(/</g, '\\u003c');
@@ -360,32 +353,35 @@ ${socialHead(t, lang, origin, home)}
 </head>
 <body>
 <a class="skip" href="#main">${esc(t.skip)}</a>
-<header class="site-header"><div class="wrap header-row">
-${siteWordmarkHtml({ lang, href: home, siteLabel: t.site, markHtml: brandMarkSvg({ size: 28, cls: 'wm-mk' }) })}
+<header class="site-header band-dark"><div class="wrap header-row">
+${siteWordmarkHtml(lang, brandMarkSvg({ size: 28, cls: 'wm-mk' }))}
 ${siteNavHtml(lang, 'status')}
 ${searchForm(lang)}
-<a class="lang" href="${alt}" hreflang="${t.otherLang.lang}" lang="${t.otherLang.lang}">${t.otherLang.label}</a>
+<a class="lang-switch" href="${alt}" hreflang="${t.otherLang.lang}" lang="${t.otherLang.lang}">${t.otherLang.label}</a>
 </div></header>
-<main id="main" class="wrap tess">
+${siteBarHtml(lang, 'status')}
+<main id="main">
+<div class="now band-dark"><div class="wrap">
 <div class="banner ${s.overall}" role="status"><span class="dot" aria-hidden="true"></span><h1>${esc(t.overall[s.overall])}</h1></div>
-<p class="muted small">${esc(t.explain)} ${esc(t.bars)}</p>
+<p>${esc(t.explain)} ${esc(t.bars)}</p>
+</div></div>
+<div class="wrap">
+<div class="part"><h2>${esc(t.activeIncidents)}</h2>
+${active}</div>
+<div class="part"><h2>${esc(t.components)}</h2>
 ${migrationNote(s, t)}
-<h2>${esc(t.activeIncidents)}</h2>
-${active}
-${siteMedalHtml('m8')}
-<h2>${esc(t.components)}</h2>
 ${PRODUCTS.map(prod => {
   const list = s.components.filter(c => COMPONENTS.find(x => x.id === c.id)?.product === prod.id);
   return list.length
     ? `<section class="prod" aria-labelledby="prod-${prod.id}"><h3 id="prod-${prod.id}">${esc(prod.name[lang])}</h3><ul class="comps">${list.map(c => component(c, lang)).join('')}</ul></section>`
     : '';
-}).join('')}
-${siteMedalHtml('m12')}
-<h2>${esc(t.recentIncidents)}</h2>
-${recent}
-<p class="muted small">${esc(t.generated)}: <time datetime="${new Date(s.generatedAt).toISOString()}">${fmt(s.generatedAt)}</time> · <a href="/api/status.json">/api/status.json</a></p>
+}).join('')}</div>
+<div class="part"><h2>${esc(t.recentIncidents)}</h2>
+${recent}</div>
+<p class="muted small made">${esc(t.generated)}: <time datetime="${new Date(s.generatedAt).toISOString()}">${fmt(s.generatedAt)}</time> · <a href="/api/status.json">/api/status.json</a></p>
+</div>
 </main>
-${siteFooterHtml(lang, brandMarkSvg({ size: 24, cls: 'sf-mark' }), new Date(s.generatedAt).getUTCFullYear())}
+${siteFooterHtml(lang, brandMarkSvg({ size: 24, cls: 'sf-mark' }), new Date(s.generatedAt).getUTCFullYear(), `${origin}${home}`)}
 <script src="/assets/site-nav.js" defer></script>
 <script src="/assets/typeahead.js" defer></script>
 </body>

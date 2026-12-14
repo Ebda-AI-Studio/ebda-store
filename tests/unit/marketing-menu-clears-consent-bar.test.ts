@@ -14,25 +14,23 @@ const R = join(__dirname, '../..');
 const css = readFileSync(join(R, 'apps/marketing/src/app/globals.css'), 'utf8');
 const tracker = readFileSync(join(R, 'packages/shared/src/tracking/browser.ts'), 'utf8');
 
-/** The phone (max-width: 520px) rule for the menu panel. */
-function phonePanelRule(): string {
-  const media = css.indexOf('@media (max-width: 520px) {\n  .nav-menu > ul {');
-  expect(media, 'phone .nav-menu > ul rule in marketing globals.css').toBeGreaterThan(-1);
-  const open = css.indexOf('.nav-menu > ul {', media);
-  return css.slice(open, css.indexOf('}', open));
-}
+/** Every rule of the menu sheet: the phone one, then the one from 640px (Ruling SITES-MENU-1). */
+const sheetRules = [...css.matchAll(/\n\s*\.nav-menu > ul \{([^}]*)\}/g)].map(m => m[1]);
+const HEIGHT =
+  /(?:^|\s)(?:max-)?height:\s*calc\(100dvh - (\d+)px - var\(--ebda-consent-h, 0px\)\);/;
 
-describe('phone menu panel vs the cookie bar', () => {
-  it('the panel height subtracts the published bar height, with a 0px fallback', () => {
-    expect(phonePanelRule()).toMatch(
-      /max-height:\s*calc\(100dvh - \d+px - var\(--ebda-consent-h, 0px\)\);/
-    );
+describe('menu sheet vs the cookie bar', () => {
+  it('both sheet heights subtract the published bar height, with a 0px fallback', () => {
+    expect(sheetRules).toHaveLength(2);
+    for (const r of sheetRules) expect(r).toMatch(HEIGHT);
   });
 
-  it('the panel bottom edge never sits lower than the top of the bar', () => {
-    const rule = phonePanelRule();
-    const top = Number(/top:\s*(\d+)px/.exec(rule)![1]);
-    const reserved = Number(/max-height:\s*calc\(100dvh - (\d+)px/.exec(rule)![1]);
+  it.each([0, 1])('sheet rule %i: the bottom edge never sits lower than the top of the bar', n => {
+    // the sheet hangs from the bottom of the header row, whose height is the row's min-height
+    expect(sheetRules[0]).toMatch(/top:\s*100%;/);
+    const row = /\n\.header-row \{([^}]*)\}/.exec(css)![1];
+    const top = Number(/min-height:\s*(\d+)px/.exec(row)![1]);
+    const reserved = Number(HEIGHT.exec(sheetRules[n])![1]);
     // Design v2.1: the bar is docked to the bottom edge (bottom:0), so its offset from the bottom of the screen is 0.
     expect(tracker).toMatch(/position:fixed;inset-inline:0;bottom:0;/);
     const barBottom = 0;

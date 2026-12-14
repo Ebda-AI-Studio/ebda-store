@@ -1,7 +1,7 @@
 {
   "name": "@ebda/foundation",
-  "version": "0.4.9",
-  "foundationCommit": "c4ff8ccb6aa5fc50662da3410f21a83f14956f7a",
+  "version": "0.4.15",
+  "foundationCommit": "daac29f9477ee3d4c63b51d2e4461a34f8b8f8af",
   "private": true,
   "license": "UNLICENSED",
   "exports": {
@@ -18,6 +18,7 @@
     "./cookie-bar": "./cookie-bar.ts",
     "./design-guards": "./design-guards.ts",
     "./erasure": "./erasure.ts",
+    "./facts": "./facts.ts",
     "./glossary": "./glossary.ts",
     "./guards": "./guards.ts",
     "./help-article": "./help-article.ts",
@@ -41,6 +42,8 @@
     "./smart-layer-bypass": "./smart-layer-bypass.ts",
     "./social-icons": "./social-icons.ts",
     "./studio-pages": "./studio-pages.ts",
+    "./tech": "./tech.ts",
+    "./tech.css": "./tech.css",
     "./text": "./text.ts",
     "./tokens": "./tokens.ts",
     "./tokens.css": "./tokens.css",

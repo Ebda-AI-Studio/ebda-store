@@ -17,13 +17,30 @@
  *     the answer is wrong when Arabic letters are under ARABIC_SHARE_MIN (50%) of Arabic + Latin letters, and has at least MIN_LETTERS of them.
  *     Structured calls (the classifier: "JSON only") get no instruction and no check.
  */
-import { readChatResult, type AiBinding } from '@ebda/shared/smart-layer';
+import {
+  francoToArabic,
+  readChatResult,
+  registerScore,
+  type AiBinding,
+} from '@ebda/shared/smart-layer';
 import logger from '../lib/logger';
+import { isHowTo, type Finished } from './answer-finish';
 
 const GLM_REASONING_EFFORT = 'low';
+/** An empty model reply is retried at most this many times per turn (latency: a model that stays empty is not asked a third time) (each retry changes the request, see `callModel`). */
+const MAX_EMPTY_RETRIES = 1;
 /** The engine asks for 700 tokens per call; a reasoning model needs head-room for its (low) thinking plus an Arabic answer. */
 const MIN_OUTPUT_TOKENS = 1200;
 const RETRY_OUTPUT_TOKENS = 4000;
+/**
+ * The model calls of one turn take at most this long (live 2026-12-07: 28 s and 40 s; a normal answer takes 3 to 10 s). The calls that can repeat are an
+ * empty reply asked again with a 4,000-token cap, a regenerate, and the engine's register rewrite, one after the other. After the limit the merchant gets a
+ * short honest answer with the right screen or the guide's steps.
+ */
+// pq-allow(unused-export): asserted by tests/unit/assistant-answers-round-3.test.ts
+export const TURN_LIMIT_MS = 20_000;
+/** No second attempt of any kind starts after this much of the turn is gone. */
+const NO_RETRY_AFTER_MS = 11_000;
 /** Retry cap for a non-reasoning model whose first call had no usable cap (0 or unset). */
 const FALLBACK_RETRY_OUTPUT_TOKENS = 1200;
 /** An Arabic answer needs at least this share of Arabic letters among Arabic + Latin letters (Latin names/tool names are allowed, an English answer is not). */
@@ -86,9 +103,12 @@ export function isWrongEnglishLanguage(text: string): boolean {
  */
 // pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
 export function hasEmptySlot(text: string): boolean {
+  // Code, a [[...]] chip and a well-formed bold span are CONTENT: each stands as one letter. Blanked, "(`SUMMER20`)", "([[cap:x]])" and "like **Giza**
+  // needs" looked empty, and an answer that failed twice became "could not answer". Only bold with nothing inside stays for the test below.
   const t = text
-    .replace(/```[\s\S]*?```|`[^`]*`/g, ' ')
-    .replace(/\[\[[^\]]*\]\]/g, ' ')
+    .replace(/```[\s\S]*?```|`[^`]*`/g, 'x')
+    .replace(/\*\*(?=[^*\n]*[^*\s])[^*\n]+?\*\*/g, 'x')
+    .replace(/\[\[[^\]]*\]\]/g, 'x')
     .replace(/\]\([^)]*\)/g, ']');
   return (
     /(?:«\s*»|“\s*”|""|\*\*\s*\*\*|__\s*__|\(\s*\)|\[\s*\]|\{\s*\}|<\s*>|\{\{[^}]*\}\}|\$\{[^}]*\})/.test(
@@ -112,7 +132,13 @@ const LANG_RULE = {
   // Style of an answer (every answer call): steps first, whole sentences. Live QA 2026-12-01: answers opened with a pointer to the Terms and Policies page
   // although steps existed, and one ended on a lead-in with nothing after it.
   style:
-    '\n\nANSWER STYLE: give the steps first. Do not open with a pointer to the Terms and Policies page when you have the steps. Finish every sentence; never end on a lead-in such as "here:". For any count of areas or zones use the `total` the delivery_rates tool returns, never your own count of the rows shown. For a shipping price, delivery fee or rate (including "how do I change it") call the `delivery_rates` tool first and quote the real fee in EGP for the area asked, then point to the shipping screen: never answer a shipping price question with only a pointer to a page. Never leave a name or value slot empty (no "an area like  needs..."): if you do not have the name, write the word generically.',
+    '\n\nANSWER STYLE: give the steps first. Do not open with a pointer to the Terms and Policies page when you have the steps. Finish every sentence; never end on a lead-in such as "here:". For any count of areas or zones use the `total` the delivery_rates tool returns, never your own count of the rows shown. For a shipping price, delivery fee or rate (including "how do I change it") call the `delivery_rates` tool first and quote the real fee in EGP for the area asked, then point to the shipping screen: never answer a shipping price question with only a pointer to a page. Never leave a name or value slot empty (no "an area like  needs..."): if you do not have the name, write the word generically.' +
+    // Live 2026-12-07: asked for another store's orders it answered with THIS store's figures "for your store" as if they were the other's.
+    '\n\nSTORE SCOPE (CRITICAL): you can only see THIS store, the one the merchant is signed in to. When the merchant asks about another store, another brand or another merchant (by name, or "the other store", "متجر تاني", "matgar tany"), say plainly in your answer that you can only see this store (orders, products, customers and figures) and cannot see or compare other stores; tell the merchant to open that store to see its data. You may name the merchant\'s own other stores (list_my_stores) but never their data. Do not call a data tool for it and never answer with this store\'s figures as if they belonged to the other store.',
+  answerNow:
+    '\n\nANSWER NOW: your previous attempt produced no answer. Reply now, in at most 120 words, with the steps or the figures only. Do not deliberate.',
+  whole:
+    '\n\nWHOLE ANSWER (CRITICAL): part of your previous answer could not be used, because it stated something that is not in the help articles or the tool results of this turn. Write the complete answer again from those sources only: for a how-to, every step in order, starting with step 1; for a figure, the figure the tool returned.',
   slot: '\n\nANSWER SLOT (CRITICAL): your previous answer had an empty slot where a name or value belongs (an empty pair of quotes, brackets or bold, or a gap after "like"). Write the answer again with every name and value filled in; if you do not have a name, say "the area" / "your area" instead of leaving a gap.',
 } as const;
 
@@ -152,17 +178,368 @@ function failureReply(...billed: unknown[]): unknown {
   });
 }
 
+/**
+ * The panel shows plain text: markdown the model writes ("**Coupons**", backticks, "## ") would show as literal characters (live 2026-12-07).
+ * Bold, inline code and headings lose their markers (the words stay); a quoted VALUE (a domain, an e-mail, a code with a dash or a dot) loses its
+ * quotes, because the engine's quoted-label rail removes a quoted word that is not a screen label and left "reachable at ." behind.
+ */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts and tests/unit/assistant-ai-guard.test.ts
+export function plainAnswer(text: string): string {
+  return text
+    .replace(/```[a-z]*\n?([\s\S]*?)```/gi, '$1')
+    .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
+    .replace(/(?<![\p{L}\p{N}_])__([^_\n]+?)__(?![\p{L}\p{N}_])/gu, '$1')
+    .replace(/`([^`\n]*)`/g, '$1')
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '')
+    .replace(/["“]([^"”\n]{1,60})["”]/g, (all, inner: string) =>
+      /[.@/_\-\d]/.test(inner) && !/\s{2,}/.test(inner) && inner.trim() === inner ? inner : all
+    )
+    .replace(/\*\*/g, '');
+}
+
+/** Our own row ids (order, product) are for the tools, never for the merchant: a row id written into an answer is removed with its brackets. */
+// pq-allow(unused-export): asserted by tests/unit/assistant-ai-guard.test.ts
+export function hideRowIds(text: string): string {
+  return text
+    .replace(
+      /[ \t]*[([]?[ \t]*\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b[ \t]*[)\]]?/gi,
+      ''
+    )
+    .replace(/[ \t]{2,}/g, ' ');
+}
+
+type Msg = Record<string, unknown>;
+const msgsOf = (inputs: Inputs): Msg[] =>
+  Array.isArray(inputs.messages) ? (inputs.messages as Msg[]) : [];
+/** Where the engine put the retrieved help hits and the screens it offers, in the composed user message (loop.ts): `[articleId] title` and `capId: title`. */
+function offeredLinks(inputs: Inputs): {
+  help: string[];
+  caps: string[];
+  titles: Map<string, string>;
+} {
+  const users = msgsOf(inputs).filter(m => m?.role === 'user' && typeof m.content === 'string');
+  // The composed question carries the blocks; a later user message (the engine's register nudge) does not: take the latest one that has them.
+  const last =
+    ([...users]
+      .reverse()
+      .find(m => /\nHelp articles \(cite|\nScreens you may cite/.test(m.content as string))
+      ?.content as string | undefined) ?? '';
+  const helpBlock =
+    /\nHelp articles \(cite[^\n]*\n([\s\S]*?)(?=\nScreens you may cite|\nAttached context|$)/.exec(
+      last
+    )?.[1] ?? '';
+  const capBlock =
+    /\nScreens you may cite[^\n]*\n([\s\S]*?)(?=\nAttached context|$)/.exec(last)?.[1] ?? '';
+  return {
+    help: [...helpBlock.matchAll(/^\[([^\]\s]+)\] /gm)].map(m => m[1]!),
+    caps: [...capBlock.matchAll(/^([a-z][\w.-]*): /gm)].map(m => m[1]!),
+    titles: new Map(
+      [...capBlock.matchAll(/^([a-z][\w.-]*): ([^\n]+)$/gm)].map(
+        m => [m[1]!, m[2]!.trim()] as [string, string]
+      )
+    ),
+  };
+}
+
+/** What the guard may need to know about links; the adapter supplies it (the registry and the help corpus load there, not here). */
+type GuardLinks = {
+  /** Capability ids of the screens a help guide belongs to (in the guide order given). */
+  capsOfHelp?: (articleIds: string[]) => Promise<string[]>;
+  /** The capability a tool belongs to (a chip for the screen of a tool this turn called is kept, never swapped in). */
+  capOfTool?: (name: string) => string | undefined;
+  /** Runs the engine's own rails as a dry run and returns the answer in whole sentences (answer-finish.ts). */
+  finish?: (
+    text: string,
+    inputs: Inputs,
+    locale: 'ar' | 'en',
+    truncated: boolean
+  ) => Promise<Finished>;
+  /** The numbered steps a guide gives, ready to ship; null when it has none. */
+  stepsOf?: (articleId: string, inputs: Inputs, locale: 'ar' | 'en') => Promise<string | null>;
+  /** Called when the turn ends in the plain "could not answer" sentence, so the route can record the turn as failed (the engine sees a normal answer). */
+  onFallback?: () => void;
+};
+
+/**
+ * A screen chip (`[[cap:id]]`) is kept when the engine offered that screen (or a tool returned it, or a tool this turn called belongs to it); when the answer cites a guide, a chip of a
+ * screen outside that guide is swapped for the guide's own screen (live 2026-12-07: "connect a domain" ended on the setup checklist). A chip
+ * that was offered is never swapped for the screen of a tool the turn called. A chip nobody offered becomes the screen the turn's tool gave, else
+ * its title when the engine gave one (the sentence keeps its object), else is dropped.
+ */
+// pq-allow(unused-export): asserted by tests/unit/assistant-ai-guard.test.ts
+export async function restrictScreens(
+  text: string,
+  inputs: Inputs,
+  links: GuardLinks | undefined
+): Promise<string> {
+  if (!/\[\[cap:/.test(text)) return text;
+  const shown = msgsOf(inputs)
+    .filter(m => m?.role === 'tool' && typeof m.content === 'string')
+    .flatMap(m =>
+      [...(m.content as string).matchAll(/"capabilityId"\s*:\s*"([^"]+)"/g)].map(x => x[1]!)
+    );
+  const cited = [...text.matchAll(/\[\[help:([^\]\s]+)\]\]/g)].map(m => m[1]!);
+  const guide =
+    cited.length && links?.capsOfHelp ? await links.capsOfHelp(cited).catch(() => []) : [];
+  const offered = offeredLinks(inputs);
+  const titles = offered.titles;
+  const called = msgsOf(inputs)
+    .flatMap(m =>
+      Array.isArray(m?.tool_calls) ? (m.tool_calls as Array<{ function?: { name?: string } }>) : []
+    )
+    .map(c => links?.capOfTool?.(c.function?.name ?? ''))
+    .filter((x): x is string => !!x);
+  const known = new Set([...offered.caps, ...shown, ...called, ...guide]);
+  let used = false;
+  return text
+    .replace(/\[\[cap:([^\]\s]+)\]\]/g, (m, id: string) => {
+      if (guide.length) {
+        if (guide.includes(id)) return m;
+        if (used) return '';
+        used = true; // one replacement chip, never a row of them
+        return `[[cap:${guide[0]}]]`;
+      }
+      if (known.has(id)) return m;
+      // a screen nobody offered: the screen the tool this turn used gave, else its title, else nothing
+      const own = shown[0] ?? called[0];
+      if (own && !used) {
+        used = true;
+        return `[[cap:${own}]]`;
+      }
+      return titles.get(id) ?? '';
+    })
+    .replace(/[ \t]{2,}/g, ' ');
+}
+
+/** The reply with its text replaced (the shape of the reply is kept: OpenAI-style `choices` or the older `{ response }`). */
+function withAnswerText(raw: unknown, text: string): unknown {
+  const r = raw as { choices?: Array<{ message?: Record<string, unknown> }>; response?: unknown };
+  if (Array.isArray(r.choices) && r.choices[0]?.message)
+    return {
+      ...r,
+      choices: [
+        { ...r.choices[0], message: { ...r.choices[0].message, content: text } },
+        ...r.choices.slice(1),
+      ],
+    };
+  return { ...r, response: text };
+}
+
+/** True when the turn read the store. A help_search call belongs to a how-to: counted as a read, it took the guide link away from the coupon questions. */
+const readStore = (inputs: Inputs): boolean =>
+  msgsOf(inputs).some(
+    m => m?.role === 'tool' && m.name !== 'help_search' && m.name !== 'show_me_where'
+  );
+
+const FALLBACK = {
+  screen: {
+    ar: (id: string) => `مقدرتش أكمل الرد ده دلوقتي. هتلاقي المعلومة في الشاشة دي: [[cap:${id}]]`,
+    en: (id: string) =>
+      `I could not finish this answer just now. You will find it on this screen: [[cap:${id}]]`,
+  },
+  steps: {
+    ar: (steps: string, id: string) =>
+      `دي الخطوات زي ما هي في دليل المساعدة:\n${steps}\n\n[[help:${id}]]`,
+    en: (steps: string, id: string) =>
+      `These are the steps from the help guide:\n${steps}\n\n[[help:${id}]]`,
+  },
+  guide: {
+    ar: (id: string) =>
+      `مقدرتش أكتب الرد كامل المرة دي. الخطوات موجودة في الدليل ده: [[help:${id}]]`,
+    en: (id: string) =>
+      `I could not write the full answer this time. The steps are in this guide: [[help:${id}]]`,
+  },
+  plain: {
+    ar: 'مقدرتش أرد على السؤال ده المرة دي. اسألني تاني بكلمات تانية وهرد عليك.',
+    en: 'I could not answer that this time. Please ask me again in other words.',
+  },
+} as const;
+/**
+ * The last resort when the model gave nothing usable twice (empty, or an answer that failed the language or slot check twice): a plain sentence in
+ * the merchant's language with the link to the guide the engine retrieved for the question, never an empty reply (rule 31: an empty reply is a
+ * failure; the merchant is told, and shown where the steps are).
+ */
+// pq-allow(unused-export): asserted by tests/unit/assistant-ai-guard.test.ts
+export function fallbackReply(locale: 'ar' | 'en', inputs: Inputs, ...billed: unknown[]): unknown {
+  // a turn that read the store's figures is not a "how do I" question: the first retrieved guide would be the wrong pointer
+  const read = readStore(inputs);
+  const id = read ? undefined : offeredLinks(inputs).help[0];
+  const content = id
+    ? locale === 'ar'
+      ? FALLBACK.guide.ar(id)
+      : FALLBACK.guide.en(id)
+    : locale === 'ar'
+      ? FALLBACK.plain.ar
+      : FALLBACK.plain.en;
+  const base = failureReply(...billed) as { choices: Array<{ message: Record<string, unknown> }> };
+  return { ...base, choices: [{ ...base.choices[0], message: { role: 'assistant', content } }] };
+}
+
+/** The engine's style rewrite: no tools, and the messages end in the model's own answer followed by one user nudge. */
+function isRewriteCall(inputs: Inputs): boolean {
+  const m = msgsOf(inputs);
+  const a = m[m.length - 2];
+  const u = m[m.length - 1];
+  return (
+    u?.role === 'user' &&
+    typeof u.content === 'string' &&
+    /^(أعد كتابة الرد|Rewrite the reply)/.test(u.content) &&
+    a?.role === 'assistant' &&
+    typeof a.content === 'string' &&
+    a.content.length > 0 &&
+    !(Array.isArray(a.tool_calls) && a.tool_calls.length) &&
+    (!Array.isArray(inputs.tools) || inputs.tools.length === 0)
+  );
+}
+
 const isGlm = (model: string): boolean => /glm/i.test(model);
 const hasArabic = (s: string): boolean => /[؀-ۿ]/.test(s);
 
+/** Franco words the engine's converter does not know (it feeds retrieval; this feeds the reply language). One alone is not enough, see {@link isFranco}. */
+const FRANCO_EXTRA = new Set([
+  'bokra',
+  'bukra',
+  'naharda',
+  'enaharda',
+  'nharda',
+  'delwa2ty',
+  'delwaqty',
+  'talab',
+  'talabat',
+  'talabaat',
+  'dahab',
+  'se3r',
+  'so3r',
+  'as3ar',
+  'montag',
+  'mntg',
+  'sora',
+  'soura',
+  'kam',
+  'kaza',
+  'ghayar',
+  'ghayyar',
+  'gedid',
+  'gedeed',
+  'hayzed',
+  'hayzeed',
+  'haghayar',
+  'ezzay',
+  'fein',
+  'feen',
+  // round 2 (live 2026-12-07: a Franco product question was answered in English): the words a merchant types about stock, quantity and price
+  'fadel',
+  'fadal',
+  'fadl',
+  'kamya',
+  'kmya',
+  'makhzoun',
+  'makhzon',
+  'makhzan',
+  'mkhzn',
+  'mazon',
+  'bta3',
+  'bta3t',
+  'bt3',
+  'menha',
+  'minha',
+  'menhom',
+  'lessa',
+  'lesa',
+  'mawgood',
+  'mawgoud',
+  'momken',
+  'mmkn',
+  'ayez',
+  'ayza',
+  'a2dar',
+  'e3mel',
+  'a3ml',
+  'a3mel',
+  // round 2 (review of #1352): "bekam el tawseel le giza", "fen el orders", "hal fi talabat gdeda"
+  'bekam',
+  'bkam',
+  'bikam',
+  'tawseel',
+  'tawsil',
+  'tawsel',
+  'fen',
+  'hal',
+  'gdeda',
+  'gedida',
+  'gdid',
+  'shahn',
+  'eh',
+  'leh',
+  'delwa2t',
+]);
 /**
- * The language a turn answers (and fails) in: the language of the merchant's message, by the detector `localeOf` uses (an Arabic letter = 'ar').
- * A message with no letters at all (a number, an emoji) says nothing, so the UI locale stands. The engine renders its fixed failure sentences
- * (empty answer, provider failure) from `ctx.locale`, so the turn route passes this as the locale instead of the admin UI language.
+ * English function words: two of them in a message that has no Arabic letter mean English, whatever else it holds ("price of Dahab Sora ring" is
+ * English although "dahab" and "sora" are also Franco words). Content nouns are left out on purpose: "order" is in Franco questions too.
+ */
+const ENGLISH_WORDS = new Set([
+  'the', 'of', 'on', 'in', 'for', 'and', 'or', 'to', 'is', 'are', 'was', 'were', 'my', 'me', 'i', 'you', 'do', 'does', 'did', 'can', 'could',
+  'how', 'what', 'which', 'when', 'where', 'who', 'many', 'much', 'between', 'from', 'with', 'by', 'at', 'this', 'that', 'there', 'any', 'all',
+  'show', 'give', 'tell', 'list', 'have', 'has', 'a', 'an', 'it', 'be', 'not', 'if', 'about', 'last', 'next', 'today', 'yesterday',
+]); // prettier-ignore
+/** What the digit-for-letter rule must not read as Franco: ordinals ("2nd"), sizes ("2xl"), units ("5kg"), and the English short forms with a digit. */
+const NOT_FRANCO_TOKEN =
+  /\b(?:\d+(?:st|nd|rd|th|xl|xs|x|px|kg|g|mg|ml|l|cm|mm|m|gb|mb|k|pm|am|d|h|s)|[a-z]\d[a-z]|\d+[a-z]?\d*(?:xl|x))\b/gi;
+const englishWordCount = (text: string): number =>
+  (text.toLowerCase().match(/[a-z0-9']+/g) ?? []).filter(w => ENGLISH_WORDS.has(w)).length;
+/** Converter words that are also names or English (a bare "Ana" or "mesh") count once, every other Franco word or digit-letter token counts twice. */
+const FRANCO_AMBIGUOUS = new Set([
+  'ana',
+  'el',
+  'mesh',
+  'msh',
+  'tamam',
+  'ahlan',
+  'khalas',
+  'enty',
+  'enta',
+  'dah',
+  'deh',
+]);
+/**
+ * True when Latin-letter text is Egyptian Arabic written in Franco ("ezay a3ayar sora el montag", "3ayez a3rf el talabat"). A Franco question is
+ * answered in Egyptian Arabic, in Arabic letters (live 2026-12-07: both Franco questions were answered in English). Needs a score of 2, so one
+ * name or one English look-alike ("Dahab store", "Ana") never flips an English question.
+ */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
+export function isFranco(raw: string): boolean {
+  if (hasArabic(raw)) return false;
+  // An order number or code in capitals ("ORD-TPOI48-AF32F", "SUMMER10") is an id, not Franco (the digit-for-letter converter read "tpoi48" as Arabic).
+  let text = raw
+    .replace(/\b(?=[A-Z0-9-]*\d)[A-Z0-9]+(?:-[A-Z0-9]+)*\b/g, ' ')
+    .replace(NOT_FRANCO_TOKEN, ' ');
+  if (englishWordCount(text) >= 2) return false;
+  // A capitalised word inside an English sentence is a name ("price of Dahab Sora ring"), not Franco.
+  if (englishWordCount(text) >= 1) text = text.replace(/(?<=\S\s+)[A-Z][a-z0-9]+/g, ' ');
+  let score = 0;
+  // A lower-case word with a digit standing for an Arabic letter inside it ("a3ml", "2olly", "sa3ed") is a Franco signal on its own (worth one; English
+  // words do not have it, and an upper-case order number such as AF32F is never read this way).
+  score += (text.match(/\b[a-z]*[a-z][2357896][a-z]+\b|\b[2357896][a-z]{2,}\b/g) ?? []).length;
+  if (score >= 2) return true;
+  for (const tok of text.toLowerCase().match(/[a-z0-9']+/g) ?? []) {
+    if (francoToArabic(tok) !== tok) score += FRANCO_AMBIGUOUS.has(tok) ? 1 : 2;
+    else if (FRANCO_EXTRA.has(tok)) score += 1;
+    if (score >= 2) return true;
+  }
+  return false;
+}
+/**
+ * The language a turn answers (and fails) in: the language of the merchant's message. An Arabic letter = 'ar'; Franco (Egyptian Arabic in Latin
+ * letters) = 'ar' too; any other text = 'en'. A message with no letters at all (a number, an emoji) says nothing, so the UI locale stands. The
+ * engine renders its fixed failure sentences (empty answer, provider failure) from `ctx.locale`, so the turn route passes this as the locale
+ * instead of the admin UI language.
  */
 // pq-allow(unused-export): imported by routes/assistant.routes.ts
 export function questionLocale(text: string, uiLocale: 'ar' | 'en'): 'ar' | 'en' {
-  if (hasArabic(text)) return 'ar';
+  // An English question with an Arabic product name in it: mostly Latin letters and English function words stay English.
+  if (hasArabic(text))
+    return arabicShare(text).share < 0.5 && englishWordCount(text) >= 2 ? 'en' : 'ar';
+  if (isFranco(text)) return 'ar';
   return /\p{L}/u.test(text) ? 'en' : uiLocale;
 }
 
@@ -184,7 +561,7 @@ function localeOf(inputs: Inputs): 'ar' | 'en' {
     const m = msgs[i];
     // The engine appends the retrieved help excerpts, screen titles and attached context (often Arabic) AFTER the question: only the question counts.
     if (m?.role === 'user' && typeof m.content === 'string')
-      return hasArabic(questionPart(m.content)) ? 'ar' : 'en';
+      return questionLocale(questionPart(m.content), 'en');
   }
   return 'en';
 }
@@ -247,17 +624,73 @@ const defaultLanguageLog: LanguageLog = f =>
     'assistant_reply_language'
   );
 
+/** The turn's time is used up. The message says "timed out": the engine's provider classifies by that word. */
+class TurnTimeout extends Error {
+  constructor() {
+    super('turn timed out');
+  }
+}
+/** The model stopped because its room was used up, not because it was done. */
+const wasCut = (raw: unknown): boolean =>
+  (raw as { choices?: Array<{ finish_reason?: unknown }> } | null)?.choices?.[0]?.finish_reason ===
+  'length';
+
+/** Better than "ask me again": the guide's own steps for a how-to, the screen of the tool that was read for a figure. Null = the plain sentence. */
+async function helpfulFallback(
+  locale: 'ar' | 'en',
+  inputs: Inputs,
+  links: GuardLinks | undefined
+): Promise<string | null> {
+  const msgs = msgsOf(inputs);
+  if (readStore(inputs)) {
+    const cap = msgs
+      .filter(m => m?.role === 'tool')
+      .map(m => links?.capOfTool?.(String(m.name)))
+      .filter((x): x is string => !!x)
+      .at(-1);
+    // A static call target per locale: the scanner cannot see that `locale` is one of two keys, and a map index it
+    // cannot bound is a dynamic dispatch. Both keys exist in the `as const` literal, so behaviour is identical.
+    return cap ? (locale === 'ar' ? FALLBACK.screen.ar : FALLBACK.screen.en)(cap) : null;
+  }
+  const asked = msgs.filter(m => m?.role === 'user' && typeof m.content === 'string').at(-1);
+  const id = offeredLinks(inputs).help[0];
+  if (!id || !links?.stepsOf || !isHowTo(questionPart(String(asked?.content ?? '')))) return null;
+  const steps = await links.stepsOf(id, inputs, locale).catch(() => null);
+  return steps ? (locale === 'ar' ? FALLBACK.steps.ar : FALLBACK.steps.en)(steps, id) : null;
+}
+
 export function guardAssistantAi(
   ai: AiBinding,
   log: AssistantAiLog = defaultLog,
   languageLog: LanguageLog = defaultLanguageLog,
   /** The turn's language, decided once from the merchant's question by the route (`questionLocale`); when absent it is read from the last user message. */
-  turnLocale?: 'ar' | 'en'
+  turnLocale?: 'ar' | 'en',
+  /** Where the screens of a guide / a tool come from (the adapter's registry and help corpus). Without it a screen chip is left as the model wrote it. */
+  links?: GuardLinks
 ): AiBinding {
   // storeAdapter() is built per request, so this guard lives for ONE turn: at most ONE retry per turn, however many model calls it makes.
   // Worst case per turn = 7 model calls x 1200 (first attempts) + 1 retry x 4000 = 12,400 output tokens (before the fix: 7 x 700 = 4,900).
-  let retried = false;
+  let retries = 0;
   let languageRetried = false;
+  const started = Date.now();
+  const spent = (): number => Date.now() - started;
+  const mayRetry = (): boolean => spent() < NO_RETRY_AFTER_MS;
+  /** One model call inside what is left of the turn. */
+  const runInTime = async (model: string, inputs: Inputs): Promise<unknown> => {
+    const left = TURN_LIMIT_MS - spent();
+    if (left <= 0) throw new TurnTimeout();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        ai.run(model, inputs),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new TurnTimeout()), left);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   const callModel = async (model: string, inputs: Inputs): Promise<unknown> => {
     const glm = isGlm(model);
     const asked = typeof inputs.max_tokens === 'number' ? inputs.max_tokens : 0;
@@ -268,10 +701,10 @@ export function guardAssistantAi(
           max_tokens: Math.max(asked, MIN_OUTPUT_TOKENS),
         }
       : inputs;
-    const raw = await ai.run(model, first);
+    const raw = await runInTime(model, first);
     const verdict = isEmptyReply(raw);
     if (!verdict.empty) return raw;
-    const budgetLeft = !retried;
+    const budgetLeft = retries < MAX_EMPTY_RETRIES && mayRetry();
     const base = {
       model,
       locale: localeOf(inputs),
@@ -286,10 +719,11 @@ export function guardAssistantAi(
     });
     // the turn's one retry is spent: the empty reply is returned and the engine shows its failure message
     if (!budgetLeft) return raw;
-    retried = true;
-    // One bounded retry that CHANGES the request: a bigger cap, and reasoning forced to the lowest level on a reasoning model.
+    retries++;
+    // A bounded retry that CHANGES the request: a bigger cap, reasoning forced to the lowest level on a reasoning model, and a rule that says to
+    // answer now (the same request with more room is the request that just spent its room thinking).
     const retry: Inputs = {
-      ...first,
+      ...withLanguage(first, LANG_RULE.answerNow),
       // A small-cap call (the 60-token classifier) is only doubled; an answer/plan call on a reasoning model gets the full retry cap.
       max_tokens: glm
         ? Math.max(RETRY_OUTPUT_TOKENS, base.maxTokens * 2)
@@ -298,7 +732,13 @@ export function guardAssistantAi(
           : FALLBACK_RETRY_OUTPUT_TOKENS,
       ...(glm ? { reasoning_effort: GLM_REASONING_EFFORT } : {}),
     };
-    const raw2 = await ai.run(model, retry);
+    let raw2: unknown;
+    try {
+      raw2 = await runInTime(model, retry);
+    } catch (err) {
+      if (err instanceof TurnTimeout) return raw; // the first (empty, billed) reply: the caller answers with the fallback
+      throw err;
+    }
     const verdict2 = isEmptyReply(raw2);
     if (verdict2.empty)
       log({
@@ -314,43 +754,79 @@ export function guardAssistantAi(
     async run(model, inputs) {
       if (isStructuredCall(inputs)) return callModel(model, inputs);
       const locale = turnLocale ?? localeOf(inputs);
-      const first = await callModel(
-        model,
-        withLanguage(withLanguage(inputs, LANG_RULE[locale]), LANG_RULE.style)
-      );
+      // The engine's register step re-asks with the good answer + a nudge and keeps the first answer when this call comes back empty: so an empty
+      // reply there stays empty (the sentence below would replace a good answer).
+      const rewrite = isRewriteCall(inputs);
+      if (rewrite) {
+        // The engine wants a rewrite of every Arabic answer without an Egyptian marker word ("عندك 12 طلب"): a second full model call for a plain sentence.
+        // Only formal or non-Arabic text is worth the wait; otherwise the first answer stands.
+        const rs = registerScore(String(msgsOf(inputs).at(-2)?.content ?? ''), 'ar');
+        if ((!rs.msaMarkers.length && !rs.englishFirst && rs.arabicRatio >= 0.6) || !mayRetry())
+          return failureReply();
+      }
+      const fail = async (...billed: unknown[]): Promise<unknown> => {
+        if (rewrite) return failureReply(...billed);
+        links?.onFallback?.();
+        const reply = fallbackReply(locale, inputs, ...billed);
+        const better = await helpfulFallback(locale, inputs, links);
+        return better ? withAnswerText(reply, better) : reply;
+      };
+      /** null = the turn's time ran out. */
+      const ask = async (rules: string): Promise<unknown> => {
+        try {
+          return await callModel(model, withLanguage(withLanguage(inputs, rules), LANG_RULE.style));
+        } catch (err) {
+          if (err instanceof TurnTimeout) return null;
+          throw err;
+        }
+      };
+      const first = await ask(LANG_RULE[locale]);
+      // Nothing came back (in time, or even after the retry): never an empty reply (the engine would show "the answer came back empty").
+      if (first === null) return fail();
+      if (isEmptyReply(first).empty) return fail(first);
       const text1 = answerText(first);
       if (text1 === null) return first;
+      // The language and the slot are judged on what the model wrote; the markup is removed from what ships, and what ships is whole sentences.
+      const prepare = async (raw: unknown, text: string): Promise<Finished> => {
+        const plain = await restrictScreens(hideRowIds(plainAnswer(text)), inputs, links);
+        return links?.finish
+          ? links.finish(plain, inputs, locale, wasCut(raw))
+          : { text: plain, damaged: hasEmptySlot(text) };
+      };
       const wrongLang1 = isWrongLanguage(text1, locale);
       const emptySlot1 = !wrongLang1 && hasEmptySlot(text1);
-      if (!wrongLang1 && !emptySlot1) return first;
+      const done1 = wrongLang1 ? null : await prepare(first, text1);
+      if (done1 && !done1.damaged && !emptySlot1) return withAnswerText(first, done1.text);
+      // No better answer came: the first one, when it reads whole without the sentence that was dropped; else the fallback.
+      const settleFor1 = async (...billed: unknown[]): Promise<unknown> =>
+        done1 && !done1.damaged
+          ? billed.reduce<unknown>((acc, b) => addUsage(acc, b), withAnswerText(first, done1.text))
+          : fail(first, ...billed);
       const share = arabicShare(text1).share;
-      if (languageRetried) {
+      if (languageRetried || !mayRetry()) {
         // the turn's one regenerate is spent: an answer in the other language is a failure, never shipped
         languageLog({ model, share, attempt: 1, outcome: 'failed' });
-        return failureReply(first);
+        return settleFor1();
       }
       languageRetried = true;
       languageLog({ model, share, attempt: 1, outcome: 'regenerate' });
-      const second = await callModel(
-        model,
-        withLanguage(
-          withLanguage(
-            inputs,
-            emptySlot1
-              ? LANG_RULE[locale] + LANG_RULE.slot
-              : locale === 'ar'
-                ? LANG_RULE.arStrict
-                : LANG_RULE.enStrict
-          ),
-          LANG_RULE.style
-        )
+      const second = await ask(
+        wrongLang1
+          ? locale === 'ar'
+            ? LANG_RULE.arStrict
+            : LANG_RULE.enStrict
+          : LANG_RULE[locale] + (emptySlot1 ? LANG_RULE.slot : LANG_RULE.whole)
       );
+      if (second === null) return settleFor1();
+      if (isEmptyReply(second).empty) return settleFor1(second);
       const text2 = answerText(second);
-      if (text2 !== null && (isWrongLanguage(text2, locale) || hasEmptySlot(text2))) {
+      if (text2 === null) return addUsage(second, first);
+      const done2 = isWrongLanguage(text2, locale) ? null : await prepare(second, text2);
+      if (!done2 || done2.damaged) {
         languageLog({ model, share: arabicShare(text2).share, attempt: 2, outcome: 'failed' });
-        return failureReply(first, second);
+        return settleFor1(second);
       }
-      return addUsage(second, first);
+      return addUsage(withAnswerText(second, done2.text), first);
     },
   };
 }

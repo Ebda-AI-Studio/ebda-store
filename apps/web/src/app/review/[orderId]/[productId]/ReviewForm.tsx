@@ -23,6 +23,8 @@ interface Props {
   orderId: string;
   productId: string;
   token: string;
+  /** Id of the store resolved for this host (server page); sent as X-Store-ID. */
+  hostStoreId: string;
   product: Product;
   store: Store;
 }
@@ -58,7 +60,7 @@ function errMsg(code: string, lang: 'en' | 'ar'): string {
   return ERROR_MESSAGES[code]?.[lang] || ERROR_MESSAGES.UNKNOWN[lang];
 }
 
-export function ReviewForm({ orderId, productId, token, product, store }: Props) {
+export function ReviewForm({ orderId, productId, token, hostStoreId, product, store }: Props) {
   // Detect language from html[lang] — set by RootLayout from store.settings.defaultLanguage
   const detectedLang =
     typeof document !== 'undefined' && document.documentElement.lang === 'ar' ? 'ar' : 'en';
@@ -97,7 +99,9 @@ export function ReviewForm({ orderId, productId, token, product, store }: Props)
       // re-append it here or the request 404s on /api/v1/api/v1/...
       const res = await fetch(`${API_URL}/public/reviews/submit`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Store-ID': hostStoreId },
+        // The review link's own token authorises this call; no sign-in cookie needed.
+        credentials: 'omit',
         body: JSON.stringify({
           orderId,
           productId,

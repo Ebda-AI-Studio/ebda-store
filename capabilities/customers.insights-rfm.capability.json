@@ -5,10 +5,14 @@
   "version": 1,
   "versionDate": "2026-11-14",
   "titleAr": "تحليلات العملاء والمنتجات",
-  "titleEn": "Customer segments (RFM), cohorts, funnel, product velocity, searches",
+  "titleEn": "Customer segments (RFM), cohorts, funnel, product velocity, searches, sales and stock forecast",
   "screens": ["/stores/[id]/insights/*"],
   "api": [
     "GET .../insights/dashboard|cohorts|funnel|segments|products",
+    "GET /stores/:storeId/insights/narration/segment",
+    "GET /stores/:storeId/insights/narration/funnel",
+    "GET /stores/:storeId/insights/narration/cohort",
+    "GET /stores/:storeId/insights/forecast",
     "GET .../search-insights",
     "GET .../insights/customers/:customerId/rfm"
   ],
@@ -26,18 +30,25 @@
       "مين العملاء اللي بيرجعوا؟",
       "فين بخسر الزباين؟",
       "الزباين بيدوروا على ايه؟",
-      "ايه الاكتر مبيعا؟"
+      "ايه الاكتر مبيعا؟",
+      "هبيع بكام الشهر الجاي؟",
+      "ايه المنتجات اللي هتخلص قريب؟"
     ],
-    "en": ["Who are my best customers?", "Where do I lose shoppers?"]
+    "en": [
+      "Who are my best customers?",
+      "Where do I lose shoppers?",
+      "Which products will run out soon?"
+    ]
   },
   "steps": ["Insights pages."],
   "edgeCases": [
     "MFA required",
+    "Sales forecast: needs 8 weeks since the first sale, otherwise it says there are not enough sales yet; statistics only, covers the 300 best-selling products, no Ramadan, Eid or payday effect",
     "Analytics DO views/QR not recorded: #752 open",
     "Basic plan analyticsTier basic",
     "Mobile: admin pages are responsive; Arabic/RTL: numbers and mixed Arabic/English text must render correctly (Arabic-Indic digits normalised on input)",
     "Plan/feature not allowing it: API returns 403 FEATURE_DISABLED with an upgrade target when the plan is the cause; assistant must name the plan and link Billing, never imply a toggle",
     "Provider/outage or rate limit (writeLimiter) returns an error: assistant reports the exact failure and does not claim success"
   ],
-  "gaps": ["Analytics P0 (#752 open)", "No help article for insights"]
+  "gaps": ["Analytics P0 (#752 open)", "No help article for insights, including the sales forecast"]
 }

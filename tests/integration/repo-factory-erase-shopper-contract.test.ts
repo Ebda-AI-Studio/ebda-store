@@ -7,7 +7,7 @@
  * store's cap), and an ambiguous CRM match scrubs nothing.
  */
 import crypto from 'crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { prisma, withRlsBypass } from '@ebda/database';
 import {
   answerMoneyOp,
@@ -63,7 +63,7 @@ const DAY = 86_400_000;
 let seq = 0;
 
 /** One shopper's store-owned rows. Postgres rows go in with Prisma, DO rows with the same objects into SQLite. */
-async function world(side: Side, opts: { ambiguousCrm?: boolean } = {}) {
+async function world(side: Side, opts: { ambiguousCrm?: boolean; unverified?: boolean } = {}) {
   const S = ids.store;
   const n = ++seq;
   const email = `${tag}${side}${n}@x.test`;
@@ -76,6 +76,8 @@ async function world(side: Side, opts: { ambiguousCrm?: boolean } = {}) {
       firstName: 'Shop',
       lastName: 'Per',
       phone,
+      // an unlinked CRM row is found only by a PROVEN contact (erase-shopper.ts step 1); the unverified case has its own test
+      emailVerified: !opts.unverified,
       storeId: S,
     },
   });
@@ -383,6 +385,20 @@ describe.skipIf(!hasDb)('shopper erasure: Postgres vs the store DO', () => {
     });
   }, 60_000);
 
+  // A record that an erasure leaves as it is still holds the phone every world uses (unique per store): each test starts without the records of the last.
+  afterEach(async () => {
+    if (!ids.store) return;
+    await withRlsBypass(
+      tx => tx.customer.deleteMany({ where: { storeId: ids.store } }) // its addresses go with it
+    );
+    sqlite
+      .prepare(
+        'DELETE FROM customer_addresses WHERE customer_id IN (SELECT id FROM customers WHERE store_id = ?)'
+      )
+      .run(ids.store);
+    sqlite.prepare('DELETE FROM customers WHERE store_id = ?').run(ids.store);
+  });
+
   it('the same rows survive, the same rows are anonymised, and the send cap counts the same', async () => {
     const p = await world('p');
     const d = await world('d');
@@ -439,6 +455,20 @@ describe.skipIf(!hasDb)('shopper erasure: Postgres vs the store DO', () => {
       granted: 0,
       revoked_source: 'whatsapp',
     });
+  });
+
+  it('an unverified contact changes no CRM record on either backend, and both ask for a review', async () => {
+    const p = await world('p', { unverified: true });
+    const d = await world('d', { unverified: true });
+    const outP = await AuthService.eraseAccount(p.U);
+    const outD = await withRepo(doRepo, () => AuthService.eraseAccount(d.U));
+    expect(outP).toEqual({ crmChecked: true, crmRowsScrubbed: 0, crmAmbiguous: true });
+    expect(outD).toEqual(outP);
+    const sp = norm(await stateOf('p', p), p) as any;
+    expect(norm(await stateOf('d', d), d)).toEqual(sp);
+    // the record with the same contact is still readable, the account itself is erased
+    expect(sp.customers.some((c: any) => c.first_name !== 'Erased')).toBe(true);
+    expect(sp.user.firstName).not.toBe('Shop');
   });
 
   it('an ambiguous CRM match scrubs nothing on either backend', async () => {

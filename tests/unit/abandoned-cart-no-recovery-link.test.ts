@@ -40,6 +40,7 @@ vi.mock('@api/config', () => ({
   config: { webUrl: 'https://ebda.app', encryptionKey: 'k'.repeat(32) },
 }));
 
+import { renderSmsTemplate, SMS_TEMPLATES, type NotificationData } from '@ebda/shared';
 import { abandonedCartService } from '@api/services/abandoned-cart.service';
 
 beforeEach(() => vi.clearAllMocks());
@@ -97,8 +98,15 @@ describe('abandoned-cart reminders carry no recovery link (issue 2035)', () => {
       );
     await send(485_000);
     await send(485_050);
-    expect((h.dispatch.mock.calls[0][2] as { cartTotal: string }).cartTotal).toBe('4,850');
-    expect((h.dispatch.mock.calls[1][2] as { cartTotal: string }).cartTotal).toBe('4,850.50');
+    // what the shopper reads, through the real template
+    const sms = (i: number) =>
+      renderSmsTemplate(
+        SMS_TEMPLATES.cart_abandoned_step1.ar,
+        (h.dispatch.mock.calls as unknown as Array<[string, string, NotificationData]>)[i]![2],
+        'ar'
+      );
+    expect(sms(0)).toContain('(4,850 ج.م)');
+    expect(sms(1)).toContain('(4,850.50 ج.م)');
   });
 
   it('the public recovery endpoint is no longer routed', async () => {

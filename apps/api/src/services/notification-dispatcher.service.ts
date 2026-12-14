@@ -24,6 +24,7 @@ import { SmsConsentService } from './sms-consent.service';
 import { signSmsOptOutToken } from '../lib/sms-consent';
 import { smsSegments } from '../lib/sms-segments';
 import { BoundedMap } from '../lib/bounded-map';
+import { SharedFlight } from '../lib/shared-flight';
 import {
   NotificationEvent,
   NotificationData,
@@ -413,7 +414,9 @@ const SMS_OPT_OUT_LABEL = { en: 'Stop offers', ar: 'إيقاف العروض' } a
  * store-independent, so the link still works wherever that domain is served.
  */
 const OPT_OUT_BASE_TTL_MS = 120_000;
-const optOutBaseCache = new BoundedMap<string, { base: Promise<string>; expiresAt: number }>(2000);
+const optOutBaseCache = new BoundedMap<string, { base: string; expiresAt: number }>(2000);
+// recipients 2..N join recipient 1's read; a SharedFlight (CANCELLED-LEADER-1) keeps it alive past a disconnecting first request
+const optOutBaseFlight = new SharedFlight<string>();
 
 async function readStorefrontBase(storeId: string): Promise<{ base: string; found: boolean }> {
   // `stores` is under RLS (R-EBDA-005): read in the store's own scope.
@@ -437,21 +440,14 @@ async function readStorefrontBase(storeId: string): Promise<{ base: string; foun
 
 function storefrontBase(storeId: string): Promise<string> {
   const hit = optOutBaseCache.get(storeId);
-  if (hit && hit.expiresAt > Date.now()) return hit.base;
-  const entry = { expiresAt: Date.now() + OPT_OUT_BASE_TTL_MS } as {
-    base: Promise<string>;
-    expiresAt: number;
-  };
-  const evict = () => {
-    if (optOutBaseCache.get(storeId) === entry) optOutBaseCache.delete(storeId);
-  };
-  entry.base = readStorefrontBase(storeId).then(({ base, found }) => {
-    if (!found) evict();
+  if (hit && hit.expiresAt > Date.now()) return Promise.resolve(hit.base);
+  const expiresAt = Date.now() + OPT_OUT_BASE_TTL_MS;
+  // a failed read and a store that does not exist are never cached
+  return optOutBaseFlight.run(storeId, async () => {
+    const { base, found } = await readStorefrontBase(storeId);
+    if (found) optOutBaseCache.set(storeId, { base, expiresAt });
     return base;
   });
-  entry.base.catch(evict);
-  optOutBaseCache.set(storeId, entry);
-  return entry.base;
 }
 
 /** Test hook: the cached storefront-base read, for asserting how many store reads a fan-out costs. */
@@ -460,6 +456,7 @@ export const __storefrontBaseForTests = storefrontBase;
 /** Test hook: forget cached storefront bases. */
 export function __clearOptOutBaseCacheForTests(): void {
   optOutBaseCache.clear();
+  optOutBaseFlight.clear();
 }
 
 /**

@@ -18,13 +18,13 @@ import { syncStoreDirectoryFromPg } from '../lib/store-directory-sync';
 import { syncSubscriptionFromLegacyPlan } from './plan-sync';
 import { startSignupTrial, type TrialChoice } from './billing/trial';
 import { netRevenue } from './revenue.service';
+import { guardStatusChange } from './store-opening';
 import { assertStoreSlug, deriveStoreSlug } from '../lib/store-slug';
 import { AppError } from '../middleware/error-handler';
 import { EmailService } from './email.service';
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import { resolveDomainService } from './domain-provider';
 import logger from '../lib/logger';
-import { inngest } from '../lib/inngest/client';
 import { maskEmail } from '../lib/pii-mask';
 import {
   isValidTimeZone,
@@ -38,6 +38,7 @@ import {
   isBuiltSkin,
 } from '@ebda/shared';
 import { storeDb, storeUpdate, storeWriter } from '../lib/repo-factory';
+import { newStoreSettings } from '../lib/new-store-settings';
 import {
   finishDoStoreCreate,
   insertDoStore,
@@ -60,11 +61,10 @@ export interface ProvisionStoreInput {
   domainProvider?: 'cloudflare';
   plan?: 'free' | 'starter' | 'professional' | 'enterprise';
   /**
-   * Initial store status. Defaults to `active` (super-admin provisioning).
-   * Self-serve onboarding creates the store `inactive` (unreachable at
-   * `<slug>.ebda.app`) and flips it live at the final step.
+   * Every store starts closed (unreachable at `<slug>.ebda.app`), also one a super admin makes: a new store has no
+   * delivery price yet, and opening it goes through the check in store-opening.ts (DELIVERY-PRICE-BEFORE-OPEN-1).
    */
-  status?: 'active' | 'inactive';
+  status?: 'inactive';
   /** Self-serve only: starts Growth trial inside the provisioning transaction. */
   growthTrial?: boolean;
   /** Self-serve only: the plan + interval chosen at signup, billed at trial end. */
@@ -117,7 +117,7 @@ export class ProvisioningService {
       storeSlug,
       domain,
       plan = 'starter',
-      status = 'active',
+      status = 'inactive',
       template: requestedTemplate,
       storeNameAr,
       ownerEmail,
@@ -359,7 +359,7 @@ export class ProvisioningService {
                   layoutSettings: NEW_STORE_LAYOUT_SETTINGS,
                   plan,
                   ...(isValidTimeZone(requestedZone) ? { timezone: requestedZone } : {}),
-                  settings: {
+                  settings: newStoreSettings({
                     theme: settingsRest.theme || 'default',
                     currency: settingsRest.currency || REGION.currency,
                     ...settingsRest,
@@ -367,7 +367,7 @@ export class ProvisioningService {
                     defaultLanguage:
                       (settingsRest as { defaultLanguage?: string }).defaultLanguage ||
                       REGION.defaultLocale,
-                  },
+                  }) as Prisma.InputJsonObject,
                 },
               })
             );
@@ -460,19 +460,6 @@ export class ProvisioningService {
     // Hotfix N-22: lookups read D1, so the committed store must be mirrored there or it 404s. A failure is loud (the store
     // exists in Postgres; the retry of the idempotent mirror converges).
     if (!onDo) await syncStoreDirectoryFromPg(result.store.id);
-
-    // Self-serve (signup trial): start the lifecycle-emails run (setup nudges, trial recap). The
-    // transaction has committed; an enqueue failure is logged, never fails the provisioning.
-    if (input.growthTrial) {
-      void inngest
-        .send({ name: 'store/self-serve-provisioned', data: { storeId: result.store.id } })
-        .catch((err: unknown) =>
-          logger.warn(
-            { err, storeId: result.store.id },
-            '[PROVISIONING] lifecycle-emails event not sent'
-          )
-        );
-    }
 
     // Store is provisioned — fire-and-forget the welcome email so SMTP latency
     // can't stall the provisioning API response. Post-response work goes through
@@ -652,10 +639,11 @@ export class ProvisioningService {
    * Update store status
    */
   static async updateStoreStatus(storeId: string, status: 'active' | 'inactive' | 'suspended') {
+    const change = await guardStatusChange(storeId, status);
     const store = await withStore(storeId, tx =>
       storeUpdate(tx, {
         where: { id: storeId },
-        data: { status },
+        data: { status: change.status },
       })
     );
     // Account status is NEVER-stale (adversarial audit P1-7) — bust the
@@ -663,6 +651,7 @@ export class ProvisioningService {
     // on EVERY status writer, or a suspended store keeps serving the cached
     // active storefront for up to the TTL.
     await bustStoreCaches(store.id, store.slug, store.domain);
+    await change.written();
     return store;
   }
 

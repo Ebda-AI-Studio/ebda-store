@@ -15,6 +15,7 @@ import {
   establishApiSession,
   type AccessGrant,
 } from './accounts';
+import { requestsOfThisPage, takeSessionTurn, tokenForThisPage } from '@ebda/ui/session-watch';
 import { hasPasskeyHere, passkeyStepUpAssertion, passkeysSupported } from './passkeys';
 import { tokenSubject } from './token-claims';
 import { markSessionEvidence, rememberGrant } from './api';
@@ -31,14 +32,30 @@ export class StepUpAccountMismatch extends Error {
   }
 }
 
-async function finish(grant: AccessGrant, expectedUserId: string): Promise<ReauthStep> {
+/** One confirmation: refused if another account signed in in this browser while the person was answering. */
+function confirmInTurn(
+  page: ReturnType<typeof requestsOfThisPage>,
+  work: (signal: AbortSignal) => Promise<ReauthStep>
+): Promise<ReauthStep> {
+  return takeSessionTurn('sign-in', async signal => {
+    if (!page.mayAct()) throw new StepUpAccountMismatch();
+    return work(signal);
+  });
+}
+
+/** Runs inside the turn that made the grant, so no renewal of this browser comes between the two cookies. */
+async function finish(
+  grant: AccessGrant,
+  expectedUserId: string,
+  signal: AbortSignal
+): Promise<ReauthStep> {
   if (tokenSubject(grant.access_token) !== expectedUserId) {
     // The identity sign-in already set ITS cookie for the other account. Discard that session (the bearer's own, nothing else)
     // so no later refresh can re-establish the Store session for it; the Store session was never touched.
     await accountsRevokeOwnSession(grant.access_token).catch(() => undefined);
     throw new StepUpAccountMismatch();
   }
-  await establishApiSession(grant.access_token);
+  await establishApiSession(grant.access_token, signal);
   markSessionEvidence();
   rememberGrant(grant);
   return { kind: 'done' };
@@ -49,11 +66,13 @@ export async function reauthWithPassword(
   password: string,
   expectedUserId: string
 ): Promise<ReauthStep> {
-  const result = await accountsLogin(email, password);
-  if (result.mfaRequired) return { kind: 'mfa', challenge: result.challenge };
-  // A platform admin whose first factor is a passkey: the server created no session; the dialog says where to confirm.
-  if (result.secondFactorRequired) return { kind: 'passkey-only' };
-  return finish(result, expectedUserId);
+  return confirmInTurn(requestsOfThisPage(), async signal => {
+    const result = await accountsLogin(email, password, signal);
+    if (result.mfaRequired) return { kind: 'mfa', challenge: result.challenge };
+    // A platform admin whose first factor is a passkey: the server created no session; the dialog says where to confirm.
+    if (result.secondFactorRequired) return { kind: 'passkey-only' };
+    return finish(result, expectedUserId, signal);
+  });
 }
 
 export async function reauthWithMfa(
@@ -61,7 +80,9 @@ export async function reauthWithMfa(
   code: string,
   expectedUserId: string
 ): Promise<ReauthStep> {
-  return finish(await accountsLoginMfa(challenge, code), expectedUserId);
+  return confirmInTurn(requestsOfThisPage(), async signal =>
+    finish(await accountsLoginMfa(challenge, code, signal), expectedUserId, signal)
+  );
 }
 
 /**
@@ -71,7 +92,7 @@ export async function reauthWithMfa(
 export async function passkeyStepUpAvailable(): Promise<boolean> {
   if (!passkeysSupported()) return false;
   try {
-    return await hasPasskeyHere((await accountsToken()).access_token);
+    return await hasPasskeyHere((await tokenForThisPage(accountsToken)).access_token);
   } catch {
     return false;
   }
@@ -79,6 +100,10 @@ export async function passkeyStepUpAvailable(): Promise<boolean> {
 
 /** Re-confirm with a passkey (UV required server-side). Same subject check and Store-session exchange as the password path. */
 export async function reauthWithPasskey(expectedUserId: string): Promise<ReauthStep> {
-  const grant = await passkeyStepUpAssertion((await accountsToken()).access_token);
-  return finish(grant, expectedUserId);
+  const page = requestsOfThisPage();
+  const { access_token } = await tokenForThisPage(accountsToken);
+  // The turn begins after the prompt of the browser: a person may take long to answer it.
+  return passkeyStepUpAssertion(access_token, verify =>
+    confirmInTurn(page, async signal => finish(await verify(signal), expectedUserId, signal))
+  );
 }

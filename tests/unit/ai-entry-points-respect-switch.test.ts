@@ -91,9 +91,15 @@ describe('layer 1: HTTP routers', () => {
         refused.push(label);
       else answered.push(label);
     }
-    // Only the switch's own read and write may be reached while it is off.
-    expect(answered.sort()).toEqual(['get /settings', 'put /settings']);
-    expect(refused.length).toBe(registered.length - 2);
+    // Only the switch's own read and write, and the merchant's own usage history reads (nothing there spends AI), may be
+    // reached while it is off (tests/unit/ai-usage-reads-when-ai-off.test.ts proves those answer 200).
+    expect(answered.sort()).toEqual([
+      'get /settings',
+      'get /usage/log',
+      'get /usage/summary',
+      'put /settings',
+    ]);
+    expect(refused.length).toBe(registered.length - 4);
   });
 
   it('every other route file that reaches a model names requireAiEnabled on that route', () => {

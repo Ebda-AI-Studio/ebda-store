@@ -4,7 +4,7 @@ import { useId, useState } from 'react';
 import { getLook, type LookId } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { LookResults } from './LookCard';
-import { LookTabs, defaultPickerTab, pickerTabs } from './LookTabs';
+import { LookTabs, pickerTabs, type PickerTab } from './LookTabs';
 
 interface LookPickerProps {
   value: LookId | null;
@@ -13,7 +13,7 @@ interface LookPickerProps {
 }
 
 /**
- * Pick a storefront look: «All» then one tab per BUILT business type (registry order), its built
+ * Pick a storefront look: one tab per BUILT business type (registry order), its built
  * looks under it. The tabs and cards are the template gallery's own (`LookTabs`, `LookResults`, brief
  * B6); the registry (`LOOKS`, `status`) is the only source of names, copy and what is offered, so a
  * template that ships appears here with no edit. The store's current look (`value`) stays visible
@@ -22,8 +22,12 @@ interface LookPickerProps {
 export function LookPicker({ value, onChange, locale }: LookPickerProps) {
   const t = useT('looks.picker');
   const uid = useId();
-  const tabs = pickerTabs(value);
-  const [active, setActive] = useState(() => defaultPickerTab(getLook(value)?.id));
+  // No «All» here (Ahmad, SETUP-LOOK-NO-ALL-1): one kind of business at a time. The chosen look's own kind is open;
+  // with none chosen, the first kind.
+  const tabs = pickerTabs(value).filter(x => x !== 'all');
+  const [active, setActive] = useState<PickerTab>(
+    () => getLook(value)?.template ?? tabs[0] ?? 'all'
+  );
   const panelId = `${uid}-panel`;
 
   return (

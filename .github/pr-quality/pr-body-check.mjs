@@ -62,7 +62,38 @@ export function enforceFrom(path) {
   } catch { return null; }
 }
 
+const DEPENDABOT = 'dependabot[bot]';
+/**
+ * Dependabot writes its own description (a changelog), so its PR is exempt from the body rules, and only its own: GitHub says Dependabot opened it
+ * from this repository, and every commit is by Dependabot, committed and signed by GitHub. One commit by anyone else and the rules apply in full.
+ */
+export const isDependabotPr = (pull, commits, repo) =>
+  pull?.user?.login === DEPENDABOT &&
+  pull.user.type === 'Bot' &&
+  pull.head?.repo?.full_name === repo &&
+  commits.length > 0 &&
+  commits.length === pull.commits &&
+  commits.every((c) => c.author?.login === DEPENDABOT && c.committer?.login === 'web-flow' && c.commit?.verification?.verified === true);
+
+/** Reads the PR from GitHub, never from the event text; anything unreadable is "not Dependabot" (the rules apply). */
+async function fromDependabot({ PR, GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_API_URL = 'https://api.github.com' }) {
+  if (!/^\d+$/.test(PR ?? '')) return false;
+  const get = async (path) => {
+    const r = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/pulls/${PR}${path}`, { headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: 'application/vnd.github+json' } });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  };
+  try {
+    const pull = await get('');
+    return pull.user?.login === DEPENDABOT && isDependabotPr(pull, await get('/commits?per_page=100'), GITHUB_REPOSITORY);
+  } catch { return false; }
+}
+
 async function main() {
+  if (await fromDependabot(process.env)) {
+    console.log('pr-body: opened and written by Dependabot alone: no description rules');
+    return;
+  }
   const { PR_BODY = '', PR_TITLE = '', PR_BRANCH = '', CHANGED_FILES = '', GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_API_URL = 'https://api.github.com' } = process.env;
   const linked = [];
   const problems = [];

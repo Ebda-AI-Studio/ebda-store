@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { API_URL } from '../../../lib/api';
 import { localizedMetadata } from '../../../lib/seo/localized-metadata';
 import { OrderStatusInstapay } from './OrderStatusInstapay';
+import { shopperOrderStatusLabel } from '@/lib/shopper-order-status';
 
 /**
  * The guest-safe order summary behind the COD WhatsApp button (Ruling WA-COD-V2-2). Server-rendered and read-only:
@@ -33,16 +34,6 @@ type Summary = {
   items: { name: string; variant: string | null; quantity: number }[];
 };
 
-const STATUS: Record<string, [string, string]> = {
-  pending: ['مستني التأكيد', 'Awaiting confirmation'],
-  confirmed: ['اتأكد', 'Confirmed'],
-  processing: ['بيتجهّز', 'Being prepared'],
-  shipped: ['اتشحن', 'Shipped'],
-  delivered: ['اتسلّم', 'Delivered'],
-  cancelled: ['اتلغى', 'Cancelled'],
-  refunded: ['اتردّ', 'Refunded'],
-};
-
 export default async function OrderStatusPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const h = await headers();
@@ -56,7 +47,7 @@ export default async function OrderStatusPage({ params }: { params: Promise<{ to
   const { data } = (await res.json()) as { data: Summary };
   const ar = data.locale === 'ar';
   const L = (a: string, e: string) => (ar ? a : e);
-  const status = STATUS[data.status]?.[ar ? 0 : 1] ?? data.status;
+  const status = shopperOrderStatusLabel(data.status, ar);
   const total = new Intl.NumberFormat(ar ? 'ar-EG-u-nu-latn' : 'en-EG', {
     style: 'currency',
     currency: data.currency,

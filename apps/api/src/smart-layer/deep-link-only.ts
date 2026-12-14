@@ -37,6 +37,10 @@ export const DEEP_LINK_ONLY: Record<string, { secret: string }> = {
   },
   'payment.card-providers': { secret: 'provider API keys' },
   'payment.instapay-merchant': { secret: 'provider credentials' },
+  'self.provider-self-activation': {
+    secret:
+      'provider API keys (the on switch runs a server-side connection test with the saved keys and a single-use, test-run-bound confirmation; chat cannot stand in for that screen)',
+  },
   'account.devices': { secret: 'step-up (password / live code) before logging every device out' },
   'account.export-erase-close': {
     secret:

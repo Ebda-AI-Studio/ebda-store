@@ -11,6 +11,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod/v3';
+import { parseAdminInvite } from '../lib/admin-invite-schema';
 import { authenticate } from '../middleware/auth';
 import {
   eraseIdentityUser,
@@ -104,7 +105,9 @@ import { onAccessD1, storeBriefsD1 } from '../services/platform/access-d1';
 import { eraseHubUserData } from '../services/platform/hub-user-data';
 import { revokeUserMerchantKeysD1 } from '../services/platform/platform-d1';
 import { ownedStoreIds, pageAcrossStores } from '../lib/cross-store';
+import { isDemoStore, platformKpiOrderWhere } from '../lib/demo-store';
 import { planService } from '../services/plan.service';
+import { guardStatusChange } from '../services/store-opening';
 import { referralSignupCounts } from '../services/lifecycle-emails.service';
 import { storeUpdate } from '../lib/repo-factory';
 import { toSafeStoreResponse } from '../lib/store-response';
@@ -345,9 +348,12 @@ router.post(
         userAgent: req.headers['user-agent'],
       });
 
+      // An owner made here starts unconfirmed and is mailed about no order until then: the screen says so. Not known = absent.
+      const account = await getAccountState(result.owner.id).catch(() => null);
+
       res.status(201).json({
         success: true,
-        data: result,
+        data: { ...result, owner: { ...result.owner, emailVerified: account?.emailVerified } },
       });
     } catch (error) {
       next(error);
@@ -571,7 +577,7 @@ router.patch(
         userId: req.user!.userId,
         resourceType: 'store',
         resourceId: id,
-        details: { newStatus: status },
+        details: { newStatus: store.status },
         ip: req.ip,
         userAgent: req.headers['user-agent'],
       });
@@ -1138,7 +1144,9 @@ router.put(
       if (slug !== undefined && slug !== before?.slug && isReservedSlug(slug)) {
         throw new AppError(400, 'SLUG_RESERVED', 'This slug is reserved for a platform host');
       }
-      // Only after the refusal: a refused grant must close no claim.
+      const change = status === undefined ? undefined : await guardStatusChange(id, status);
+      const nextStatus = change?.status;
+      // Only after the refusals: a refused grant must close no claim.
       await closeClaimsOnSlugGrant(req.user!.userId, slug);
 
       const updated = await storeUpdate(prisma, {
@@ -1146,7 +1154,7 @@ router.put(
         data: {
           ...(name !== undefined && { name }),
           ...(slug !== undefined && { slug }),
-          ...(status !== undefined && { status }),
+          ...(nextStatus !== undefined && { status: nextStatus }),
         },
         ...(onHub
           ? {}
@@ -1174,6 +1182,7 @@ router.put(
       if (before?.slug && before.slug !== store.slug) {
         await invalidateCached(`public:store:${before.slug}`);
       }
+      await change?.written();
 
       await auditLog({
         action: 'store.updated',
@@ -1183,7 +1192,7 @@ router.put(
         details: {
           ...(name !== undefined && { name }),
           ...(slug !== undefined && { slug }),
-          ...(status !== undefined && { status }),
+          ...(nextStatus !== undefined && { status: nextStatus }),
         },
         ip: req.ip,
         userAgent: req.headers['user-agent'],
@@ -1343,16 +1352,13 @@ router.post(
   requireRecentLogin, // AUTH-PASSKEY-1 / TEN-4: role change, owner invite and account removal need a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const schema = z.object({
-        email: z.string().email().max(255),
-        firstName: z.string().min(1).max(100),
-        lastName: z.string().min(1).max(100),
-        /** Ignored: the invitee sets their own password from the mailed link (kept so older clients still validate). */
-        password: z.string().min(8).max(255).optional(),
-        // Platform administrators are operator-only (Ruling ID-12): this endpoint can only invite merchants.
-        role: z.literal('store_admin'),
-      });
-      const data = schema.parse(req.body);
+      const result = parseAdminInvite(req.body);
+      if (result.ok === 'generic') throw result.error;
+      if (result.ok === false) {
+        res.status(400).json(result.body);
+        return;
+      }
+      const data = result.data;
       const email = data.email.toLowerCase();
 
       // NEON-ZERO (Ruling NZ-C-4): the identity service is the only account store; `inviteIdentity` below answers "already
@@ -2137,8 +2143,10 @@ router.get(
               : asPlatformOperator(req.user!.userId, () => prisma.user.count()),
           acrossStores(
             async storeId => {
+              // Ruling STOREQA-2: platform KPIs cover real trading only. Showroom (is_demo) stores and seeded DEMO- orders are excluded.
+              if (await isDemoStore(storeId)) return { count: 0, revenue: 0 };
               const [count, revenue] = await Promise.all([
-                (await storeDb(storeId)).order.count({ where: { storeId } }),
+                (await storeDb(storeId)).order.count({ where: platformKpiOrderWhere(storeId) }),
                 // The ONE revenue definition, paid-only (services/revenue.service.ts, STORE-QA-7).
                 netRevenue(storeId, { paidOnly: true }),
               ]);
@@ -2169,19 +2177,23 @@ router.get(
 
             orderKey: (row: { createdAt: Date }) => row.createdAt,
             fetch: async window => ({
-              rows: await (
-                await storeDb(currentStoreId())
-              ).order.findMany({
-                where: { storeId: currentStoreId() },
-                take: window,
-                orderBy: { createdAt: 'desc' },
-                include: {
-                  ...(HUB_ON
-                    ? {}
-                    : { customer: { select: { email: true, firstName: true, lastName: true } } }),
-                  ...(HUB_ON ? {} : { store: { select: { name: true } } }),
-                },
-              }),
+              rows: (await isDemoStore(currentStoreId()))
+                ? []
+                : await (
+                    await storeDb(currentStoreId())
+                  ).order.findMany({
+                    where: platformKpiOrderWhere(currentStoreId()),
+                    take: window,
+                    orderBy: { createdAt: 'desc' },
+                    include: {
+                      ...(HUB_ON
+                        ? {}
+                        : {
+                            customer: { select: { email: true, firstName: true, lastName: true } },
+                          }),
+                      ...(HUB_ON ? {} : { store: { select: { name: true } } }),
+                    },
+                  }),
               total: 0,
             }),
           }),
@@ -2537,10 +2549,24 @@ router.get(
         offset: skip,
       });
 
+      // STORE-QA-17: name the target store (the viewer links `log.store`, which the list never carried).
+      const logStoreIds = new Set(logs.map(l => l.storeId).filter((v): v is string => !!v));
+      const storeNames = new Map<string, string>();
+      if (logStoreIds.size > 0) {
+        for (const s of await storeDirectory(d => logStoreIds.has(d.id)))
+          storeNames.set(s.id, s.name);
+      }
+
       res.json({
         success: true,
         data: {
-          logs,
+          logs: logs.map(l => ({
+            ...l,
+            store:
+              l.storeId && storeNames.has(l.storeId)
+                ? { id: l.storeId, name: storeNames.get(l.storeId)! }
+                : undefined,
+          })),
           meta: {
             page,
             limit,

@@ -6,7 +6,7 @@
 }
 @media (min-width: 900px) {
   .m3d-wrap {
-    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-columns: minmax(0, 1fr) 300px;
     gap: 72px;
     align-items: start;
   }
@@ -53,7 +53,7 @@
   min-width: 0;
 }
 .m3d-phone {
-  width: min(100%, 380px);
+  width: min(100%, 300px);
   margin-inline: auto;
   /* a closed frame: a bottom bezel as deep as the top one, with the home indicator in it */
   padding-bottom: 30px;

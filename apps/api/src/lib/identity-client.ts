@@ -6,6 +6,7 @@ import { cfBindings, type AccountBrief, type AccountsRpc, type AccountState } fr
 import { AppError } from '../middleware/error-handler';
 import { getUserState } from './definer';
 import logger from './logger';
+import { identityFailureCause } from './identity-timeout';
 import { invalidateAccountState, resetLiveIdentityCache } from './identity-live-cache';
 
 let override: AccountsRpc | undefined;
@@ -36,7 +37,13 @@ async function call<T>(
       { call: String(name), errName: (e as Error)?.name ?? typeof e, err: (e as Error)?.message },
       '[identity] RPC failed'
     );
-    throw new AppError(503, 'IDENTITY_UNAVAILABLE', 'Sign-in service unavailable, try again');
+    throw new AppError(
+      503,
+      'IDENTITY_UNAVAILABLE',
+      'Sign-in service unavailable, try again',
+      undefined,
+      { cause: identityFailureCause('identity call', e, String(name)) }
+    );
   }
 }
 
@@ -83,6 +90,8 @@ export const revokeIdentityUser = (userId: string, reason: string) =>
   thenInvalidate({ userId }, () => call('revokeUser', r => r.revokeUser?.(userId, reason)));
 export const createIdentity = (input: Parameters<NonNullable<AccountsRpc['createUser']>>[0]) =>
   call('createUser', r => r.createUser?.(input));
+export const identityAccountIdByEmail = (email: string) =>
+  call('accountIdByEmail', r => r.accountIdByEmail?.(email));
 export const resendIdentityVerification = (email: string) =>
   call('resendVerification', r => r.resendVerification?.(email));
 export const inviteIdentity = (input: Parameters<NonNullable<AccountsRpc['inviteUser']>>[0]) =>
@@ -98,7 +107,8 @@ export const setAccountRole = (
   thenInvalidate({ userId }, () =>
     call('setRole', r => r.setRole?.(userId, role, reason, ifCurrentRole))
   );
-export const eraseIdentityUser = (userId: string) => call('eraseUser', r => r.eraseUser?.(userId));
+export const eraseIdentityUser = (userId: string) =>
+  thenInvalidate({ userId }, () => call('eraseUser', r => r.eraseUser?.(userId)));
 /** PDPL export of the identity service's own rows for the user (profile, sessions, passkey labels; never a hash or key). */
 export const exportIdentityUser = (userId: string) =>
   call('exportUser', r => r.exportUser?.(userId));

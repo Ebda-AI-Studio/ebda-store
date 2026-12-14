@@ -7,7 +7,18 @@ export type SignInMessageKey =
   | 'emailNotVerified'
   | 'tooManyAttempts'
   | 'invalidCode'
-  | 'serverError';
+  | 'serverError'
+  | 'signInBusy';
+
+/** A refused sign-in: our sentence plus which refusal it was, so the page can offer the matching way out. */
+export class SignInError extends Error {
+  constructor(
+    message: string,
+    public readonly key: SignInMessageKey
+  ) {
+    super(message);
+  }
+}
 
 export function signInMessageKey(status: number, code: string | undefined): SignInMessageKey {
   if (code === 'EMAIL_NOT_VERIFIED') return 'emailNotVerified';

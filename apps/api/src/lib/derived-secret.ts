@@ -33,7 +33,8 @@ export type DerivedSecretLabel =
   | 'ebda:search-searcher-salt:v1'
   | 'ebda:barcode-key:v1'
   | 'ebda:wa-checkout-mac:v1'
-  | 'ebda:wa-checkout-bk:v1';
+  | 'ebda:wa-checkout-bk:v1'
+  | 'ebda:agent-checkout-mac:v1';
 
 const SALT = 'ebda:derived-secret';
 

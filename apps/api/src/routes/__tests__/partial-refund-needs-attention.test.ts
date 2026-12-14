@@ -11,6 +11,7 @@ describe('POST /orders/:id/partial-refund response', () => {
       returnId: 'r1',
       returnNumber: 'RET-1',
       refundAmount: 12000,
+      walletAmount: 0,
       replayed: false,
     });
   });

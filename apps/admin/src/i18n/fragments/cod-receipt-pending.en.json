@@ -3,8 +3,10 @@
     "detail": {
       "receiptPending": {
         "title": "The receipt for this order is pending",
-        "bodyDelivered": "This order is delivered and paid. Ebda Store could not issue its receipt yet and keeps retrying automatically. It will show up here once it is issued. There is nothing for you to redo.",
-        "bodyPaid": "This order is paid. Ebda Store could not issue its receipt yet and keeps retrying automatically. It will show up here once it is issued. There is nothing for you to redo."
+        "bodyDelivered": "This order is delivered and paid. Ebda Store could not issue its receipt yet. You can try again from the orders page.",
+        "bodyPaid": "This order is paid. Ebda Store could not issue its receipt yet. You can try again from the orders page.",
+        "bodyTooOld": "This order stays recorded as paid, but its receipt was not issued, and it was paid too long ago for a retry. If you need the receipt, send the order number to the Ebda Store team.",
+        "openList": "Open the orders page"
       }
     }
   }

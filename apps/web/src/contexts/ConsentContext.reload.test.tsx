@@ -41,7 +41,7 @@ describe('consent reload', () => {
       vi.runAllTimers();
     });
     expect(reload).not.toHaveBeenCalled();
-    expect(document.cookie).toContain('force-cookie-consent');
+    expect(document.cookie).toContain('ebda-cookie-consent');
     expect(screen.getByTestId('decided').textContent).toBe('true');
   });
 

@@ -26,8 +26,26 @@ const returns: Row[] = [
   { orderId: 'mixed', refundMethod: 'cash', refundAmount: 9999, type: 'exchange' }, // an exchange moves no money
   { orderId: 'toyzwo', refundMethod: 'cash', refundAmount: 10_000, type: 'return' }, // ...plus a 100 EGP completed partial return outside the gateway
 ];
+returns.push(
+  // every line in cash, 90 outside the wallet; 30 of the checkout wallet spend given back
+  { id: 'rw', orderId: 'split', refundMethod: 'cash', refundAmount: 9000, type: 'return' },
+  // store credit that landed in the wallet: one refund on two rows
+  { id: 'rc', orderId: 'credit', refundMethod: 'store_credit', refundAmount: 4000, type: 'return' },
+  // store credit the shop keeps: only on the return
+  { id: 'rk', orderId: 'kept', refundMethod: 'store_credit', refundAmount: 4000, type: 'return' }
+);
+const wallet: Row[] = [
+  { orderId: 'split', amount: 3000, returnId: 'rw', type: 'order_payment_reversal' },
+  { orderId: 'credit', amount: 4000, returnId: 'rc', type: 'refund_credit' },
+];
 const inIds = (w: any) => w.orderId?.in as string[];
 const fakeDb: any = {
+  walletTransaction: {
+    findMany: async ({ where }: any) =>
+      wallet.filter(
+        w => inIds(where).includes(w.orderId as string) && where.type.in.includes(w.type)
+      ),
+  },
   payment: {
     findMany: async ({ where }: any) =>
       pays.filter(p => inIds(where).includes(p.orderId as string)),
@@ -98,6 +116,11 @@ describe('refundedTotalByOrder', () => {
       },
     ]);
     expect(s).toMatchObject({ refundsMinor: 3500, salesMinor: 6500, collectedOrders: 1 });
+  });
+
+  it('counts the wallet part once: given back beside cash, as store credit, and credit the shop keeps', async () => {
+    const m = await refundedTotalByOrder(fakeDb, 's', ['split', 'credit', 'kept']);
+    expect([m.get('split'), m.get('credit'), m.get('kept')]).toEqual([12000, 4000, 4000]);
   });
 
   it('handles a page larger than the 500-id chunk', async () => {

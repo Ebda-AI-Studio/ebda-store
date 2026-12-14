@@ -481,6 +481,12 @@ export const GENERATED_STORE_DO_REGISTRY: Record<string, TableClass> = {
   shipping_zones: {
     kind: 'no-pii',
   },
+  shopify_import_items: {
+    kind: 'no-pii',
+  },
+  shopify_import_jobs: {
+    kind: 'store-owned',
+  },
   size_charts: {
     kind: 'no-pii',
   },
@@ -640,6 +646,7 @@ export const GENERATED_MERCHANT_PII_PLAN: Array<{ table: string; columns: string
   { table: 'reorder_suggestions', columns: ['dismissed_by'] },
   { table: 'return_items', columns: ['adjustment_override_by'] },
   { table: 'shipment_pickups', columns: ['address', 'requested_by_id'] },
+  { table: 'shopify_import_jobs', columns: ['created_by', 'ownership_confirmed_by'] },
   { table: 'stock_adjustments', columns: ['posted_by', 'created_by'] },
   { table: 'store_credentials', columns: ['agent_api_key'] },
   { table: 'store_locations', columns: ['address', 'address_ar', 'phone', 'whatsapp'] },

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import Link from '../../components/StoreLink';
 import { useLanguage } from '../../contexts/LanguageContext';
 
@@ -34,11 +34,14 @@ export function CheckoutErrorAlert({
   message,
   onClear,
   action,
+  children,
 }: {
   message: string | null;
   onClear: () => void;
   /** Optional way out of the error (e.g. back to the cart). */
   action?: { href: string; label: string };
+  /** More than one way out (e.g. the shop's contacts), under the message. */
+  children?: ReactNode;
 }) {
   const { t } = useLanguage();
   const ref = useRef<HTMLDivElement>(null);
@@ -88,6 +91,7 @@ export function CheckoutErrorAlert({
               {action.label}
             </Link>
           )}
+          {children && <div className="mt-1 text-destructive-ink">{children}</div>}
         </div>
         <button
           type="button"

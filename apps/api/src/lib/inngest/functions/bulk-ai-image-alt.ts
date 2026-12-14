@@ -10,6 +10,7 @@ import { callWithRetry } from '../ai-retry';
 import { inngest } from '../client';
 import { aiRunTotal, productScope } from '../../ai-run-estimate';
 import { generateProductAltText } from '../../ai/product-alt-text-generator';
+import { AiTextWithheld } from '../../ai/true-facts';
 import { AppError } from '../../../middleware/error-handler';
 import { BULK_AI_BATCH_SIZE, chunk } from '../batch-utils';
 import { invalidateStoreProductCaches } from '../../public-cache';
@@ -260,6 +261,8 @@ const bulkAiImageAltFn = inngest.createFunction(
                   else if (productFailed > 0) bFailed++;
                   break outer;
                 }
+                // The guard withheld a text that stated a claim outside the facts: this image is skipped, no failure.
+                if (err instanceof AiTextWithheld) continue;
                 if (bErrors.length < ERROR_CAP) {
                   bErrors.push({
                     entityKind: 'product',

@@ -5,7 +5,7 @@ import { oneClickUnsubscribeHeaders } from '../../lib/lifecycle-unsubscribe-toke
 const base = {
   kind: 'add_products' as const,
   storeName: 'Amelia',
-  links: { products: 'p', payment: 'q', storefront: 's', billing: 'b' },
+  links: { products: 'p', payment: 'q', storefront: 's', billing: 'b', dashboard: 'd' },
   unsubscribeUrl: 'https://api.ebda.app/u?token=x',
 };
 

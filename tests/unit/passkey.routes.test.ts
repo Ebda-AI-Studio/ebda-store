@@ -359,6 +359,24 @@ describe('passkey routes', () => {
     expect((await post('/register/begin').send({})).body.error.code).toBe('STEP_UP_REQUIRED');
   });
 
+  it.each([
+    ['the page language is handed to the sign-in', 'ar', 'ar'],
+    ['an invalid language is ignored, the sign-in still works', 'fr', undefined],
+    ['no language is none', undefined, undefined],
+  ])('%s', async (_n, sent, expected) => {
+    const { PasskeyService } = await import('@api/services/passkey.service');
+    const spy = vi.spyOn(PasskeyService, 'finishAuthentication');
+    const { credential } = await enrolOverHttp();
+    const begin = await post('/authenticate/begin').send({});
+    const fin = await post('/authenticate/finish').send({
+      response: assert(credential, begin.body.data, ADMIN),
+      ...(sent ? { language: sent } : {}),
+    });
+    expect(fin.status).toBe(200);
+    expect(spy.mock.calls[0]![3]).toMatchObject({ language: expected });
+    spy.mockRestore();
+  });
+
   describe('origin binding on the authenticated endpoints (review M4)', () => {
     const STORE_X = 'https://shop-x.ebda.app';
     const as = (method: 'get' | 'post' | 'patch' | 'delete', path: string, origin?: string) => {

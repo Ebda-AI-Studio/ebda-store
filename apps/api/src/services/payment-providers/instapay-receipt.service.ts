@@ -266,6 +266,7 @@ export function toReceiptView(r: ReceiptRow): InstapayReceiptView {
     reviewNote: r.reviewNote,
     submittedAt: r.submittedAt?.toISOString() ?? null,
     reviewedAt: r.reviewedAt?.toISOString() ?? null,
+    imageDeletedAt: r.imageDeletedAt?.toISOString() ?? null,
     createdAt: r.createdAt.toISOString(),
   };
 }

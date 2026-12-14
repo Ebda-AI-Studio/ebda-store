@@ -183,7 +183,11 @@ export function ManualPaymentForm({
           ? t('referenceUsedElsewhere')
           : error?.code === 'NOT_A_VOIDED_PAYMENT'
             ? t('notAVoided')
-            : t('failed')
+            : error?.code === 'PERIOD_NOT_IN_CLAIM'
+              ? t('periodNotInClaim')
+              : error?.code === 'INVALID_PERIOD'
+                ? t('periodTooLong')
+                : t('failed')
       );
       return;
     }

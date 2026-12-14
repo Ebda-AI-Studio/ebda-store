@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const h = vi.hoisted(() => ({ post: vi.fn() }));
-vi.mock('../lib/api', () => ({ api: { post: h.post } }));
+vi.mock('../lib/api', () => ({ api: { resendVerification: h.post } }));
 vi.mock('../contexts/StoreContext', () => ({
   useStore: () => ({ store: { id: 'store-1' } }),
   useStoreUrl: () => (p: string) => p,
@@ -29,16 +29,11 @@ afterEach(() => {
 });
 
 describe('ResendVerification', () => {
-  it('posts email + storeId to /auth/resend-verification and confirms in Arabic', async () => {
+  it('asks for the link with email + storeId and confirms in Arabic', async () => {
     h.post.mockResolvedValue({ success: true, data: {} });
     render(<ResendVerification email="a@b.co" />);
     fireEvent.click(screen.getByRole('button'));
-    await waitFor(() =>
-      expect(h.post).toHaveBeenCalledWith('/auth/resend-verification', {
-        email: 'a@b.co',
-        storeId: 'store-1',
-      })
-    );
+    await waitFor(() => expect(h.post).toHaveBeenCalledWith('a@b.co', 'store-1'));
     expect((await screen.findByRole('status')).textContent).toBe(
       'لو الإيميل ده محتاج تأكيد، بعتنالك رابط جديد. لو اتأكد قبل كده، سجّل دخولك على طول.'
     );

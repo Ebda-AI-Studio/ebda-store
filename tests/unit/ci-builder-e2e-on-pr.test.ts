@@ -99,6 +99,13 @@ describe('Builder E2E on pull requests (BUILDER-E2E-PR-1)', () => {
       'packages/shared/src/design.ts',
       'packages/shared/src/index.ts',
     ],
+    'app build config (CI-AFFECTED-BUILD-CONFIG-1: #1279 got E2E skipping)': [
+      'apps/web/next.config.js',
+      'apps/web/open-next.config.ts',
+      'apps/web/wrangler.jsonc',
+      'apps/web/tsconfig.json',
+      'apps/admin/next.config.mjs',
+    ],
     'ui package': ['packages/ui/src/components/Button.tsx'],
     'database package (built by the job)': ['packages/database/prisma/schema.prisma'],
     'root manifests': ['package.json', 'package-lock.json', 'tsconfig.base.json'],
@@ -136,6 +143,16 @@ describe('Builder E2E on pull requests (BUILDER-E2E-PR-1)', () => {
       'README.md',
     ])
       expect(builderE2eNeeded([f]), f).toBe(false);
+  });
+
+  it('a red run keeps the trace and screenshot for a few days, and the job holds no secret they could show', () => {
+    const upload = job.steps.find((s: { uses?: string }) =>
+      s.uses?.startsWith('actions/upload-artifact@')
+    );
+    expect(upload?.if).toBe('failure()');
+    expect(upload.with.path).toBe('test-results/');
+    expect(upload.with['retention-days']).toBeLessThanOrEqual(7);
+    expect(JSON.stringify(job)).not.toMatch(/secrets\./);
   });
 
   it('the job output is wired from ci-affected into the `changes` job', () => {

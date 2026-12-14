@@ -5,6 +5,7 @@ import Link from '../../components/StoreLink';
 import type { CategoryCardProps } from '../types';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { categorySizeClass, cardShapeClasses } from '../shared/card-size';
+import { useImageShapes } from '../shared/image-shapes';
 import { responsiveFontSize } from '../shared/section-typography';
 import { MissingImage } from '../shared/MissingImage';
 import Image from 'next/image';
@@ -26,7 +27,12 @@ export default function MinimalCategoryCard({
   // Named shape overrides minimal's default aspect-square sm:aspect-[4/3]
   // + rounded-md (added 2026-05-16). Falls back to minimal defaults.
   const shape = cardShapeClasses(cardShape);
-  const aspectClass = shape.aspect || 'aspect-square sm:aspect-[4/3]';
+  // Page settings > Image shapes > Category photos (a round tile stays round).
+  const photoShape = useImageShapes().category;
+  const aspectClass =
+    (shape.radius === 'rounded-full' ? '' : photoShape) ||
+    shape.aspect ||
+    'aspect-square sm:aspect-[4/3]';
   const radiusClass = shape.radius || 'rounded-md';
 
   return (
@@ -54,7 +60,7 @@ export default function MinimalCategoryCard({
         {isOverlay && (
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent px-3 pb-3 pt-10 text-center">
             <h3
-              className="text-white drop-shadow-sm line-clamp-1 text-sm sm:text-base font-semibold"
+              className="text-white drop-shadow-sm line-clamp-2 text-balance pb-[0.15em] leading-snug text-sm sm:text-base font-semibold"
               data-zone="categoryLabel"
               style={{
                 fontFamily: categoryLabelZone?.fontFamily,
@@ -76,7 +82,7 @@ export default function MinimalCategoryCard({
       {/* Title - Simple */}
       {!isOverlay && (
         <h3
-          className="text-xs tracking-[0.22em] uppercase font-light text-muted-foreground group-hover:text-foreground transition-colors duration-500 ease-out"
+          className="line-clamp-2 min-h-[calc(2lh+0.15em)] text-balance pb-[0.15em] leading-snug text-xs tracking-[0.22em] uppercase font-light text-muted-foreground group-hover:text-foreground transition-colors duration-500 ease-out"
           data-zone="categoryLabel"
           style={{
             fontFamily: categoryLabelZone?.fontFamily,

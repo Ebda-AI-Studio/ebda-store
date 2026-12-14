@@ -6,6 +6,7 @@ import { Badge } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { Alert } from '../../../../components/Alert';
+import { OwnerUnconfirmedNotice } from '../../../../components/OwnerUnconfirmedNotice';
 import { apiGet } from '../../../../lib/api';
 import { getPlatformStoreUrl, getStoreDisplayUrl } from '../../../../lib/store-url';
 import { useT } from '@/i18n/useT';
@@ -123,6 +124,10 @@ export function SuccessScreen({ store, owner }: SuccessScreenProps) {
               )}
             </dl>
           </div>
+
+          {owner.emailVerified !== true && (
+            <OwnerUnconfirmedNotice email={owner.email} className="mt-6 text-start" />
+          )}
 
           {/* DNS Instructions (shown when custom domain was provided) */}
           {store.domain && (

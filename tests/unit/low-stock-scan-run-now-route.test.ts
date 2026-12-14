@@ -41,6 +41,11 @@ vi.mock('@api/middleware/feature-gate', () => ({
       next(),
 }));
 
+// The plan rule has its own proof on the built Worker (apps/api/workers-test/scan-stock-now.test.ts).
+vi.mock('@api/services/inventory/stock-scan-gate', () => ({
+  stockScanGate: async () => ({ allowed: true }),
+}));
+
 vi.mock('@ebda/database', () => ({
   prisma: {},
   runInTenantContext: (_storeId: string, fn: () => unknown) => fn(),

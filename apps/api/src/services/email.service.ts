@@ -23,6 +23,7 @@ import {
   type GoldRateNoticeKind,
 } from './email-templates/gold-rate-notices';
 import { passwordResetTemplate } from './email-templates/password-reset';
+import { invoiceEmailSubject } from '../lib/invoice-email-subject';
 import { passkeyNoticeTemplate, type PasskeyNoticeData } from './email-templates/passkey-notice';
 import { emailVerificationTemplate } from './email-templates/email-verification';
 import { resendVerificationTemplate } from './email-templates/resend-verification';
@@ -70,6 +71,7 @@ import {
 } from './email-templates/plan-limit-reached';
 import { oneClickUnsubscribeHeaders } from '../lib/lifecycle-unsubscribe-token';
 import { lifecycleTemplate, type LifecycleEmailData } from './email-templates/lifecycle';
+import { ownerNewOrderTemplate, type OwnerNewOrderData } from './email-templates/owner-new-order';
 import {
   subscriptionBillingTemplate,
   type SubscriptionBillingNoticeData,
@@ -144,7 +146,7 @@ export interface EmailStoreContext {
 }
 
 /** The en / ar variant by an explicit branch, never a computed member call on a caller-supplied key. */
-function byLang<T>(m: { en: T; ar: T }, lang: 'en' | 'ar'): T {
+export function byLang<T>(m: { en: T; ar: T }, lang: 'en' | 'ar'): T {
   return lang === 'ar' ? m.ar : m.en;
 }
 
@@ -200,12 +202,14 @@ export function renderBrandedShell(content: string, store: EmailStoreContext): s
   const font = isArabic ? EMAIL_FONT_AR : EMAIL_FONT;
   const displayName = isArabic && store.nameAr ? store.nameAr : store.name;
   const storeName = escapeHtml(displayName);
-  const platformMark = store.logo === BRAND_EMAIL_LOGO_URL;
+  // A relative / non-https logo cannot load in a mail client (it paints as an empty square): fall back to the wordmark.
+  const logoSrc = store.logo && /^https:\/\//i.test(store.logo.trim()) ? store.logo.trim() : null;
+  const platformMark = logoSrc === BRAND_EMAIL_LOGO_URL;
   // Merchant logos retain their own identity. The platform mark is abbreviated,
   // so it also displays the full localized product name.
-  const header = store.logo
+  const header = logoSrc
     ? emailImage({
-        src: store.logo,
+        src: logoSrc,
         alt: displayName,
         // The platform mark is portrait (135x256 PNG): width 34 = 64 * 135/256, so Outlook (which reads only the
         // width attribute) renders it at the same 34x64 every other client scales it to.
@@ -364,8 +368,12 @@ export interface OrderRefundEmailData {
   customerEmail: string;
   /** Total of the original order in piastres. */
   orderTotal: number;
-  /** Refunded amount in piastres — equals orderTotal for full refunds. */
+  /** All that went back to the customer in piastres, the wallet part included. */
   refundAmount: number;
+  /** The part of it that went to the customer wallet (default 0). */
+  walletAmount?: number;
+  /** true: the part outside the wallet was paid by the shop itself (cash, bank transfer, credit), not through the provider. */
+  paidByShop?: boolean;
   /** Optional admin-supplied reason shown to the customer. */
   reason?: string;
   /** The order's currency; money renders in it (issue 1705). Default EGP. */
@@ -494,18 +502,22 @@ export class EmailService {
       /** Shell direction + brand name; default = the platform default language. */
       language?: 'en' | 'ar';
       headers?: Record<string, string>;
+      /** Mail the studio sends in its own name (not the product's): studio header, copyright, From, no "Powered by". */
+      studio?: boolean;
     },
     opts?: { queue?: boolean }
   ): Promise<void> {
+    const studio = args.studio === true;
     const html = renderBrandedShell(args.content, {
-      name: BRAND.product.nameEn,
-      nameAr: BRAND.product.nameAr,
+      name: studio ? BRAND.name : BRAND.product.nameEn,
+      nameAr: studio ? BRAND.nameAr : BRAND.product.nameAr,
       logo: BRAND_EMAIL_LOGO_URL,
       theme: null,
       email: null,
       phone: null,
       address: null,
       defaultLanguage: args.language ?? resolveDefaultLanguage(undefined),
+      ...(studio ? { hidePoweredBy: true } : {}),
     });
     if (opts?.queue) {
       // Durable retry queue (storeId=null → platform sender on drain).
@@ -514,12 +526,13 @@ export class EmailService {
         subject: args.subject,
         html,
         text: args.text,
+        ...(studio ? { fromName: BRAND.name } : {}),
         ...(args.headers ? { headers: args.headers } : {}),
       });
       return;
     }
     await sendMail({
-      from: brandFrom(),
+      from: studio ? brandFrom(BRAND.name) : brandFrom(),
       to: args.to,
       subject: args.subject,
       html,
@@ -882,8 +895,8 @@ export class EmailService {
       );
     const { resetPath, ...rest } = data;
     const mail = { ...rest, resetUrl: storefrontAuthLink(store, lang, resetPath) };
-    const subject = passwordResetTemplate.subject[lang](mail, store.name);
-    const content = passwordResetTemplate[lang](mail, store.name);
+    const subject = byLang(passwordResetTemplate.subject, lang)(mail, store.name);
+    const content = byLang(passwordResetTemplate, lang)(mail, store.name);
     const preheader = byLang(passwordResetTemplate.preheader, lang)(store.name);
     await this.sendForStore(storeId, {
       to: data.email,
@@ -971,8 +984,8 @@ export class EmailService {
       );
     const { verificationPath, ...rest } = data;
     const mail = { ...rest, verificationUrl: storefrontAuthLink(store, lang, verificationPath) };
-    const subject = emailVerificationTemplate.subject[lang](mail, store.name);
-    const content = emailVerificationTemplate[lang](mail, store.name);
+    const subject = byLang(emailVerificationTemplate.subject, lang)(mail, store.name);
+    const content = byLang(emailVerificationTemplate, lang)(mail, store.name);
     const preheader = byLang(emailVerificationTemplate.preheader, lang)(store.name);
     await this.sendForStore(storeId, {
       to: data.email,
@@ -1172,11 +1185,11 @@ export class EmailService {
   static async sendInvoice(
     storeId: string,
     data: { to: string | string[]; orderNumber: string; html: string },
-    language?: 'en' | 'ar'
+    language: 'en' | 'ar'
   ): Promise<void> {
     await this.sendForStore(storeId, {
       to: data.to,
-      subject: `Invoice ${data.orderNumber}`,
+      subject: invoiceEmailSubject(data.orderNumber, language),
       content: data.html,
       language,
     });
@@ -1358,6 +1371,22 @@ export class EmailService {
     );
   }
 
+  /** "New order" notice to the shop OWNER (platform sender, durable queue). No shopper data in it. */
+  static async sendOwnerNewOrder(
+    data: OwnerNewOrderData & { to: string },
+    language: 'en' | 'ar' = 'ar'
+  ): Promise<void> {
+    await this.sendPlatform(
+      {
+        to: data.to,
+        subject: ownerNewOrderTemplate.subject(data, language),
+        content: ownerNewOrderTemplate.content(data, language),
+        language,
+      },
+      { queue: true }
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Admin / platform-facing emails (no storeId — platform sender)
   // ---------------------------------------------------------------------------
@@ -1414,6 +1443,7 @@ export class EmailService {
       text: contactEnquiryText(data),
       replyTo: data.email,
       language: 'en',
+      studio: true,
     });
   }
 
@@ -1427,6 +1457,7 @@ export class EmailService {
       subject: contactEnquiryReceipt.subject[data.lang],
       content: contactEnquiryReceipt[data.lang](data),
       language: data.lang,
+      studio: true,
     });
   }
 
