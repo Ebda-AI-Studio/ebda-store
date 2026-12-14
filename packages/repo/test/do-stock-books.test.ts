@@ -638,7 +638,8 @@ describe('COD statement marks the order paid (S3-O7)', () => {
         ('r8','s1','o8','u1','R-8','return','completed','x',500,'cash'),
         ('r9','s1','o9','u1','R-9','return','completed','x',2000,'bank_transfer');
       INSERT INTO payments (id, order_id, provider, status, amount, refunded_amount) VALUES
-        ('p10','o10','paymob','refunded',2000,2000);
+        ('p5c','o5','cod','cod_pending',2000,0), ('p6c','o6','cod','cod_pending',2000,0), ('p7c','o7','cod','cod_pending',2000,0),
+        ('p8c','o8','cod','cod_pending',2000,0), ('p9c','o9','cod','cod_pending',2000,0), ('p10','o10','paymob','refunded',2000,2000);
       INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES
         ('sh5','s1','o5','bosta','T5','delivered',2000,'{}','{}'), ('sh6','s1','o6','bosta','T6','delivered',2000,'{}','{}'),
         ('sh7','s1','o7','bosta','T7','delivered',2000,'{}','{}'), ('sh8','s1','o8','bosta','T8','delivered',2000,'{}','{}'),
@@ -652,11 +653,27 @@ describe('COD statement marks the order paid (S3-O7)', () => {
     expect(reasonOf('o5')).toBe('order_refunded'); // full cash return
     expect(reasonOf('o7')).toBe('order_refunded'); // full store-credit return
     expect(reasonOf('o9')).toBe('order_refunded'); // full bank-transfer return
-    expect(reasonOf('o10')).toBe('order_refunded'); // card refund
+    expect(reasonOf('o10')).toBe('order_closed'); // prepaid + refunded online, the courier cash is extra: still asks
     expect(reasonOf('o6')).toBe('order_closed'); // nothing given back
     expect(reasonOf('o8')).toBe('order_closed'); // only part given back
     expect(JSON.parse(r.events('o5')[0].metadata).alreadyRefunded).toBe(true);
     expect(JSON.parse(r.events('o6')[0].metadata).alreadyRefunded).toBe(false);
+  });
+
+  it('an uncaptured cancelled order whose wallet share was given back is still order_closed (the courier cash was never returned)', () => {
+    const r = rigCod();
+    r.raw.exec(`
+      INSERT INTO orders (id, store_id, order_number, status, payment_status, subtotal, total, wallet_amount, shipping_address, billing_address) VALUES
+        ('o11','s1','11','cancelled','unpaid',2000,2000,500,'{}','{}');
+      INSERT INTO payments (id, order_id, provider, status, amount) VALUES ('p11','o11','cod','cod_pending',1500);
+      INSERT INTO returns (id, store_id, order_id, customer_id, return_number, type, status, reason, refund_amount, refund_method) VALUES
+        ('r11','s1','o11','u1','R-11','return','completed','x',500,'store_credit');
+      INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES
+        ('sh11','s1','o11','bosta','T11','delivered',1500,'{}','{}');
+    `);
+    const out = r.op('importCodRemittances', { carrier: 'bosta', rows: [row('T11', 'L11', 1500)] });
+    expect(out.flagged).toEqual([{ orderId: 'o11', reason: 'order_closed' }]);
+    expect(JSON.parse(r.events('o11')[0].metadata).alreadyRefunded).toBe(false);
   });
 
   it('a fee-only line (gross 0) on a cancelled or refunded order is booked but never flagged', () => {
