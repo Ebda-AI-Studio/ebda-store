@@ -8,6 +8,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PAYMENT_METHOD_MARKS } from '@ebda/shared';
 
 const read = (file: string) =>
   readFileSync(join(__dirname, '../../apps/web/src/components', file), 'utf8');
@@ -22,17 +23,20 @@ describe('cart accepted-payment row is information, not controls (P2-6)', () => 
     expect(row).toContain('<PaymentMark');
   });
 
-  it('names each method once: the mark carries the store name, no second hidden copy (QA 2026-12-14: "Cash on delivery" twice)', () => {
-    expect(row).not.toContain('sr-only');
-    expect(row).toContain('accessibleName=');
-    expect(marks).toContain('accessibleName');
-  });
-
   it('neither the row nor the mark is interactive', () => {
     for (const src of [row, marks]) {
       expect(src).not.toMatch(/<(button|a|Link)\b/);
       expect(src).not.toMatch(/\bon(Click|KeyDown|Pointer\w*|Mouse\w*)=/);
       expect(src).not.toMatch(/tabIndex|role="button"|cursor-pointer|\bhover:|group-hover/);
     }
+  });
+});
+
+describe('the cash-on-delivery mark does not say the method twice (QA 2026-12-14)', () => {
+  it('its visible tile word is short, so the page text is not "Cash on delivery" + "Cash on Delivery"', () => {
+    const cod = PAYMENT_METHOD_MARKS.cod;
+    expect(cod.tile.toLowerCase()).not.toBe(cod.name.toLowerCase());
+    expect(cod.tile.length).toBeLessThan(cod.name.length);
+    expect(cod.tileAr).not.toBe(cod.nameAr);
   });
 });

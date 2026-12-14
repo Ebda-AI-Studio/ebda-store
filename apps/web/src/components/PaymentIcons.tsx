@@ -68,19 +68,16 @@ export function PaymentMark({
   id,
   labelled = false,
   decorative = false,
-  accessibleName,
 }: {
   id: string;
   labelled?: boolean;
   decorative?: boolean;
-  /** The store's own name for the method, read out instead of the default one (one name, not a second sr-only copy beside the mark). */
-  accessibleName?: string;
 }) {
   const { t } = useLanguage();
   const code: PaymentMethodCode | null = resolvePaymentMethodCode(id);
   if (!code) return <DefaultPaymentMark decorative={decorative} />;
   const mark = PAYMENT_METHOD_MARKS[code];
-  const name = accessibleName || t(mark.name, mark.nameAr);
+  const name = t(mark.name, mark.nameAr);
   const a11y = decorative
     ? ({ 'aria-hidden': true } as const)
     : ({ role: 'img', 'aria-label': name } as const);
