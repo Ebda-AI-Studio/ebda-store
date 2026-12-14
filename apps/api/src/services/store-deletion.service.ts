@@ -559,7 +559,7 @@ export interface RecoveryResult {
 }
 
 /** The retry event's id: a second delivery of the same failure (a re-run failure handler, two racing runs) queues nothing new. */
-export function recoveryEventId(requestId: string, attempt: number): string {
+function recoveryEventId(requestId: string, attempt: number): string {
   return `${requestId}:recovery:${attempt}`;
 }
 
