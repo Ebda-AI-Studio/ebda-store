@@ -1399,15 +1399,28 @@ function settleCodFromStatement(
     // wallet give-back): given back = refunded > 0 and nothing left to refund. It is flagged 'order_refunded' (information only).
     // Nothing given back, or only part of it, stays 'order_closed' (the merchant decides). Safer rule: when in doubt, ask.
     const bal = refundableBalance(db, storeId, o.id as string);
-    // The courier's cash must be inside what was captured, or it is extra money nobody gave back: an uncaptured order's balance
-    // holds only a wallet share, and a captured one counts the cash only when the order has a COD payment (a prepaid order the
-    // courier ALSO collected from is paid twice). Otherwise the line's gross is added back, so a small refund cannot silence the ask.
+    // The courier's cash must be inside what was captured, or it is extra money nobody gave back. An uncaptured order's balance
+    // holds only a wallet share. A captured one counts the cash only when the COD payment is what captured it: a COMPLETED COD
+    // row, and no non-COD payment that was captured or refunded (a prepaid order the courier ALSO collected from is paid twice;
+    // pending / cancelled / failed COD rows count for nothing). Any gross above that COD payment's amount is extra money too.
+    // The uncovered part is added back, so a small refund cannot silence the ask.
     const captured = ['paid', 'disputed', 'refunded'].includes(String(o.payment_status));
-    const codInCaptured =
-      captured &&
-      db.all("SELECT 1 AS x FROM payments WHERE order_id = ? AND provider = 'cod' LIMIT 1", [o.id])
-        .length > 0;
-    const paidBack = bal.refunded > 0 && bal.refundable + (codInCaptured ? 0 : line.gross) <= 0;
+    const pays = db.all(
+      'SELECT provider, status, amount, refunded_amount FROM payments WHERE order_id = ?',
+      [o.id]
+    );
+    const otherCaptured = pays.some(
+      p =>
+        p.provider !== 'cod' &&
+        (['completed', 'refunded', 'partially_refunded'].includes(String(p.status)) ||
+          Number(p.refunded_amount) > 0)
+    );
+    const codPaid = pays
+      .filter(p => p.provider === 'cod' && p.status === 'completed')
+      .reduce((sum, p) => sum + Number(p.amount), 0);
+    const uncovered =
+      captured && !otherCaptured && codPaid > 0 ? Math.max(0, line.gross - codPaid) : line.gross;
+    const paidBack = bal.refunded > 0 && bal.refundable + uncovered <= 0;
     addOrderEvent(
       db,
       storeId,

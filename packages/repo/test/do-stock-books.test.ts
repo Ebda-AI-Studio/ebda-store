@@ -638,8 +638,8 @@ describe('COD statement marks the order paid (S3-O7)', () => {
         ('r8','s1','o8','u1','R-8','return','completed','x',500,'cash'),
         ('r9','s1','o9','u1','R-9','return','completed','x',2000,'bank_transfer');
       INSERT INTO payments (id, order_id, provider, status, amount, refunded_amount) VALUES
-        ('p5c','o5','cod','cod_pending',2000,0), ('p6c','o6','cod','cod_pending',2000,0), ('p7c','o7','cod','cod_pending',2000,0),
-        ('p8c','o8','cod','cod_pending',2000,0), ('p9c','o9','cod','cod_pending',2000,0), ('p10','o10','paymob','refunded',2000,2000);
+        ('p5c','o5','cod','completed',2000,0), ('p6c','o6','cod','completed',2000,0), ('p7c','o7','cod','completed',2000,0),
+        ('p8c','o8','cod','completed',2000,0), ('p9c','o9','cod','completed',2000,0), ('p10','o10','paymob','refunded',2000,2000);
       INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES
         ('sh5','s1','o5','bosta','T5','delivered',2000,'{}','{}'), ('sh6','s1','o6','bosta','T6','delivered',2000,'{}','{}'),
         ('sh7','s1','o7','bosta','T7','delivered',2000,'{}','{}'), ('sh8','s1','o8','bosta','T8','delivered',2000,'{}','{}'),
@@ -674,6 +674,31 @@ describe('COD statement marks the order paid (S3-O7)', () => {
     const out = r.op('importCodRemittances', { carrier: 'bosta', rows: [row('T11', 'L11', 1500)] });
     expect(out.flagged).toEqual([{ orderId: 'o11', reason: 'order_closed' }]);
     expect(JSON.parse(r.events('o11')[0].metadata).alreadyRefunded).toBe(false);
+  });
+
+  it('the courier cash is not counted as captured unless the COD payment captured the order (prepaid + pending COD, or gross above the COD amount) -> order_closed', () => {
+    const r = rigCod();
+    r.raw.exec(`
+      INSERT INTO orders (id, store_id, order_number, status, payment_status, subtotal, total, shipping_address, billing_address) VALUES
+        ('o12','s1','12','refunded','paid',2000,2000,'{}','{}'), ('o13','s1','13','refunded','paid',2000,2000,'{}','{}');
+      INSERT INTO payments (id, order_id, provider, status, amount, refunded_amount) VALUES
+        ('p12c','o12','cod','cod_pending',2000,0), ('p12m','o12','paymob','refunded',2000,2000),
+        ('p13c','o13','cod','completed',1500,0);
+      INSERT INTO returns (id, store_id, order_id, customer_id, return_number, type, status, reason, refund_amount, refund_method) VALUES
+        ('r13','s1','o13','u1','R-13','return','completed','x',2000,'cash');
+      INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES
+        ('sh12','s1','o12','bosta','T12','delivered',2000,'{}','{}'), ('sh13','s1','o13','bosta','T13','delivered',2000,'{}','{}');
+    `);
+    const out = r.op('importCodRemittances', {
+      carrier: 'bosta',
+      rows: [row('T12', 'L12', 2000), row('T13', 'L13', 2000)],
+    });
+    expect(out.flagged).toEqual(
+      expect.arrayContaining([
+        { orderId: 'o12', reason: 'order_closed' },
+        { orderId: 'o13', reason: 'order_closed' },
+      ])
+    );
   });
 
   it('a fee-only line (gross 0) on a cancelled or refunded order is booked but never flagged', () => {
