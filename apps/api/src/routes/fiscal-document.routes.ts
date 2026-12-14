@@ -350,21 +350,3 @@ fiscalArchiveRoutes.post(
     }
   }
 );
-
-/**
- * Backfill of DO stores deleted before the platform archive existed (Ruling FISCAL-ARCHIVE-1). Super-admin + MFA. Read-only unless
- * `?apply=1`; idempotent. Refuses anything that is not a retired DO store.
- */
-fiscalArchiveRoutes.post(
-  '/fiscal-archive/:storeId/backfill',
-  ...superAdmin,
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const storeId = parseInput(UUID, req.params.storeId);
-      const result = await backfillOne(storeId, req.query.apply === '1');
-      res.json({ success: true, data: result });
-    } catch (error) {
-      next(error);
-    }
-  }
-);

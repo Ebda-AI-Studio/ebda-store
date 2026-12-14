@@ -612,6 +612,20 @@ describe('super-admin archive endpoints', () => {
     });
   });
 
+  it('every archive route is registered once (the backfill route was pasted twice by a merge)', () => {
+    const seen = new Map<string, number>();
+    for (const layer of (fiscalArchiveRoutes as any).stack) {
+      const r = layer.route;
+      if (!r) continue;
+      for (const m of Object.keys(r.methods)) {
+        const k = `${m} ${r.path}`;
+        seen.set(k, (seen.get(k) ?? 0) + 1);
+      }
+    }
+    expect(seen.get('post /fiscal-archive/:storeId/backfill')).toBe(1);
+    expect([...seen].filter(([, n]) => n > 1)).toEqual([]);
+  });
+
   it('never uses an offset when there is no cursor', async () => {
     h.db.fiscalDocument.findMany.mockResolvedValue([row]);
     await request(app).get(`/admin/fiscal-archive/${STORE}`);
