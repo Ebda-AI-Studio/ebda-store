@@ -31,7 +31,15 @@ bundle() { # <app>: wrangler's own bundle, with the UTF-8 preload the deploys us
 for app in "${APPS[@]}"; do
   start=$SECONDS
   case "$app" in
-    accounts | api) bundle "$app" ;;
+    accounts | api)
+      bundle "$app"
+      # a Worker with an `assets` block (accounts serves its Plex fonts) needs that directory next to its bundle: stack.mjs points
+      # `assets.directory` at <app>-assets
+      rm -rf "${OUT:?}/$app-assets"
+      if [ -d "$ROOT/apps/$app/public" ] && grep -q '"assets"' "$ROOT/apps/$app/wrangler.jsonc"; then
+        cp -R "$ROOT/apps/$app/public" "$OUT/$app-assets"
+      fi
+      ;;
     web | admin)
       mkdir -p "$KEEP/apps/$app"
       cp "$ROOT/apps/$app/wrangler.jsonc" "$ROOT/apps/$app/open-next.config.ts" "$ROOT/apps/$app/next-env.d.ts" "$KEEP/apps/$app/"
