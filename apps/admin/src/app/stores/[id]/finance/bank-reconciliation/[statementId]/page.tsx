@@ -520,7 +520,7 @@ export default function StatementDetailPage() {
                       {fmt(tx.date)}
                     </td>
                     <td
-                      className="max-w-[220px] truncate px-3 py-2.5 text-foreground"
+                      className="max-w-56 truncate px-3 py-2.5 text-foreground"
                       title={tx.description}
                     >
                       {tx.description}

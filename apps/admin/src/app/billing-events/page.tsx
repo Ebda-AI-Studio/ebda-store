@@ -239,7 +239,7 @@ function LedgerPanel({
         // Empty while Ebda VAT is off: nothing is submitted, so nothing to show.
         if (!r.tax || (r.tax.etaStatus === 'not_submitted' && (r.vatMinor ?? 0) === 0)) return '';
         return (
-          <span className="block max-w-[200px] text-xs">
+          <span className="block max-w-48 text-xs">
             <Badge
               variant={
                 r.tax.etaStatus === 'accepted'
@@ -283,10 +283,7 @@ function LedgerPanel({
       header: t('columns.reference'),
       hideOnMobile: true,
       cell: r => (
-        <span
-          className="block max-w-[200px] truncate text-muted-foreground"
-          title={r.idempotencyKey}
-        >
+        <span className="block max-w-48 truncate text-muted-foreground" title={r.idempotencyKey}>
           {r.provider} · {r.providerRef ?? '—'}
         </span>
       ),
@@ -296,7 +293,7 @@ function LedgerPanel({
       hideOnMobile: true,
       cell: r => (
         <span
-          className="block max-w-[220px] truncate text-destructive-ink"
+          className="block max-w-56 truncate text-destructive-ink"
           title={r.failureReason ?? ''}
         >
           {r.failureReason ?? '—'}

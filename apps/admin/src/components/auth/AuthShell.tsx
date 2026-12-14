@@ -71,7 +71,7 @@ export function AuthShell({
         data-testid="auth-form-column"
         className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-6 lg:px-8 lg:py-8"
       >
-        <div className="mx-auto flex w-full max-w-[400px] flex-1 flex-col">
+        <div className="mx-auto flex w-full max-w-sm flex-1 flex-col">
           <header className="flex h-10 items-center justify-between gap-4">
             <SignInBrand product={product} />
             <AdminLanguageSwitcher />

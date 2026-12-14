@@ -153,7 +153,7 @@ export default function SmsQueuePage() {
     {
       header: t('columns.error'),
       cell: e => (
-        <span className="block max-w-[240px] truncate text-destructive-ink" title={e.error || ''}>
+        <span className="block max-w-60 truncate text-destructive-ink" title={e.error || ''}>
           {e.error || '—'}
         </span>
       ),

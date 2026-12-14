@@ -173,7 +173,7 @@ export default function PurchaseOrderDetailPage() {
       header: tDetail('colProduct'),
       primaryOnMobile: true,
       cell: item => (
-        <span className="truncate max-w-[12rem] block">
+        <span className="truncate max-w-48 block">
           {item.product ? productLabel(item.product, isAr ? 'ar' : 'en') : '—'}
           {item.variant && (
             <span className="block text-xs text-muted-foreground truncate">

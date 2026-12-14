@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import {
   CONTROL,
   FONT,
+  INFO,
   MOTION,
   NAV,
   RADIUS,
@@ -126,6 +127,24 @@ describe('admin consumes the foundation tokens', () => {
     ).toBe(TOKENS.gold.toLowerCase());
     for (const r of [...roles(light), ...roles(dark)])
       expect(isOrange(r.hex), `--${r.name} ${r.hex}`).toBe(false);
+  });
+
+  it('info is foundation steel, never saturated blue (register 677, UIUX F2)', async () => {
+    const { infoIssues } = await import('../../packages/shared/src/foundation/design-guards');
+    expect(infoIssues(css)).toEqual([]);
+    const light = css.match(/:root \{([\s\S]*?)\n  \}/)![1]!;
+    const dark = css.match(/\.dark \{([\s\S]*?)\n  \}/)![1]!;
+    const near = (a: string, b: string) => {
+      const d = [1, 3, 5].map(i =>
+        Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16))
+      );
+      return Math.max(...d) <= 3; // an HSL triplet rounds to whole percents
+    };
+    const hex = (block: string, name: string) => roles(block).find(r => r.name === name)!.hex;
+    expect(near(hex(light, 'info'), INFO.solid)).toBe(true);
+    expect(near(hex(light, 'info-ink'), INFO.ink)).toBe(true);
+    expect(near(hex(dark, 'info'), INFO.dark.solid)).toBe(true);
+    expect(near(hex(dark, 'info-ink'), INFO.dark.ink)).toBe(true);
   });
 
   it('one font family: the admin loads IBM Plex Sans Arabic for Arabic and Latin and no other next/font face', () => {

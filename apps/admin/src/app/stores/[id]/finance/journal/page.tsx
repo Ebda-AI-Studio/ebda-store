@@ -217,7 +217,7 @@ export default function JournalListPage() {
       hideOnMobile: true,
       cell: entry => (
         <span
-          className="block max-w-[12rem] truncate text-muted-foreground"
+          className="block max-w-48 truncate text-muted-foreground"
           title={memoForLocale(entry, locale, t) ?? undefined}
         >
           {memoForLocale(entry, locale, t) ?? '—'}
