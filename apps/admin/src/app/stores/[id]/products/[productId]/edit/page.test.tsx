@@ -15,7 +15,7 @@ const api = vi.hoisted(() => ({
   apiPut: vi.fn(),
   apiDelete: vi.fn(),
 }));
-const nav = vi.hoisted(() => ({ push: vi.fn() }));
+const nav = vi.hoisted(() => ({ push: vi.fn(), search: '' }));
 const sizes = vi.hoisted(() => ({
   status: 'ready' as 'loading' | 'failed' | 'ready',
   validate: null as string | null,
@@ -44,10 +44,12 @@ vi.mock('next-intl', () => ({ useTranslations: () => tHolder.t, useLocale: () =>
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: 'store-1', productId: 'p1' }),
   useRouter: () => ({ push: nav.push, refresh: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(nav.search),
 }));
 vi.mock('next/link', () => ({
-  default: ({ children }: { children: ReactNode }) => <a>{children}</a>,
+  default: ({ children, href }: { children: ReactNode; href?: string }) => (
+    <a href={href}>{children}</a>
+  ),
 }));
 vi.mock('../../../../../../components/AdminLayout', () => ({
   AdminLayout: ({ children, title }: { children: ReactNode; title?: string }) => (
@@ -187,6 +189,32 @@ afterEach(() => {
 
 const save = () => fireEvent.click(screen.getByText('actions.saveProduct'));
 const loaded = () => screen.findByTestId('product-name-group');
+
+describe('after creating a product (first-week next step)', () => {
+  afterEach(() => {
+    nav.search = '';
+  });
+
+  it('a draft says shoppers cannot see it yet, and points to the rest of the setup', async () => {
+    nav.search = 'created=1';
+    renderPage();
+    await loaded();
+    expect(screen.getByText('createdBannerDraft')).toBeTruthy();
+    expect(screen.queryByText('createdBanner')).toBeNull();
+    expect(screen.getByText('createdNextSteps').closest('a')!.getAttribute('href')).toBe(
+      '/stores/store-1'
+    );
+  });
+
+  it('a product that is already active keeps the short banner', async () => {
+    nav.search = 'created=1';
+    store.product = { ...baseProduct(), status: 'active' };
+    renderPage();
+    await loaded();
+    expect(screen.getByText('createdBanner')).toBeTruthy();
+    expect(screen.queryByText('createdBannerDraft')).toBeNull();
+  });
+});
 
 describe('edit product page wiring (B7)', () => {
   it('an Arabic store meets the Arabic name first, an English store the English one', async () => {

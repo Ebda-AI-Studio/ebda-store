@@ -1041,6 +1041,8 @@
       "faqAnswerArSample": "مثال: متوفر بمقاسات S وM وL وXL.",
       "viewInStore": "View in store",
       "moreMenu": "More product options",
+      "createdBannerDraft": "Product added as a draft, so shoppers cannot see it yet. Next step: set its status to Active and save, and add sizes or colours if it has any.",
+      "createdNextSteps": "Finish setting up your store",
       "createdBanner": "Product added. Next step: add sizes or colours if it has any.",
       "addVariants": "Add variants",
       "toast": {

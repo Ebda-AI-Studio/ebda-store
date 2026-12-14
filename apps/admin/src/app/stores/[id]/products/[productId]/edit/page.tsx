@@ -1153,13 +1153,21 @@ export default function EditProductPage() {
             role="status"
             className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-success-ink/30 bg-success/10 p-4 text-sm text-success-ink"
           >
-            <span>{t('createdBanner')}</span>
-            <Link
-              href={`/stores/${storeId}/products/${product.id}/variants`}
-              className={buttonVariants({ variant: 'outline', size: 'sm' })}
-            >
-              {t('addVariants')}
-            </Link>
+            <span>{t(product.status === 'active' ? 'createdBanner' : 'createdBannerDraft')}</span>
+            <span className="flex flex-wrap gap-2">
+              <Link
+                href={`/stores/${storeId}/products/${product.id}/variants`}
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                {t('addVariants')}
+              </Link>
+              <Link
+                href={`/stores/${storeId}`}
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                {t('createdNextSteps')}
+              </Link>
+            </span>
           </div>
         )}
         {error && (
