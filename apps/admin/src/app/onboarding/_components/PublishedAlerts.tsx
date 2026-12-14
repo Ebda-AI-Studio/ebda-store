@@ -11,7 +11,7 @@ const EnableOrderAlertsButton = lazy(() =>
 type Mode = 'hidden' | 'button' | 'iphone';
 
 /** What this browser can do for order alerts. iPhone Safari has no `Notification` until the app is on the home screen. */
-export function alertsMode(): Mode {
+function alertsMode(): Mode {
   if (typeof window === 'undefined') return 'hidden';
   const ua = window.navigator.userAgent || '';
   const iOS =
