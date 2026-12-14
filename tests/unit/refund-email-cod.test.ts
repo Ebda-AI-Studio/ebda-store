@@ -22,7 +22,7 @@ describe('refund email: cash on delivery', () => {
     expect(body).toContain('recorded by the store');
     expect(body).toContain('the store (or the courier) returns the cash');
     expect(body).not.toMatch(
-      /payment provider\s*\.|submitted to the|5–10|business days|original payment method/
+      /payment provider|submitted to the|5–10|business days|original payment method/
     );
   });
   it('says the same in Egyptian Arabic', () => {

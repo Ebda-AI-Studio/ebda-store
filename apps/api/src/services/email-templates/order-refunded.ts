@@ -28,7 +28,7 @@ export const orderRefundedTemplate = {
       A refund of <strong>${emailMoney(d.refundAmount, d.currency, 'en')}</strong>
       for order <strong>#${escapeHtml(d.orderNumber)}</strong> has been ${
         cod(d)
-          ? `recorded by the store. You paid cash on delivery, so no payment provider
+          ? `recorded by the store. You paid cash on delivery, so no card or bank
       is involved: the store (or the courier) returns the cash to you directly. If you have
       not received it, reply to this email.`
           : viaProvider(d)

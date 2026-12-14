@@ -537,6 +537,22 @@ async function attachCustomers<T extends { customerId: string | null }>(
       : null,
   }));
 }
+/** The same checkout-contact override on the Postgres read (where the customer is a relation): both backends show the same order (repo-factory contract). */
+function withCheckoutContact<T extends { customer?: { email?: string | null } | null }>(
+  rows: T[]
+): T[] {
+  return rows.map(r =>
+    r.customer
+      ? {
+          ...r,
+          customer: checkoutContactOver(
+            r.customer,
+            (r as { shippingAddress?: unknown }).shippingAddress
+          ),
+        }
+      : r
+  );
+}
 /** The include of an order read: on a DO store without the `customer` relation (see `attachCustomers`). */
 function forBackend<const I extends { customer?: unknown }>(onDo: boolean, include: I): I {
   if (!onDo) return include;
@@ -673,7 +689,7 @@ export class OrderService {
           lastName: true,
           phone: true,
         })
-      : found;
+      : withCheckoutContact(found);
 
     const pageRows = cursor && ordersRaw.length > limit ? ordersRaw.slice(0, limit) : ordersRaw;
     // QA-D1: the list rows carried only `payments[]`, so a consumer reading `paymentMethod` got null. The
@@ -745,7 +761,7 @@ export class OrderService {
             lastName: true,
           })
         )[0]
-      : found;
+      : withCheckoutContact([found])[0];
 
     // InstaPay (SP6a): what the merchant needs to match the transfer against their
     // InstaPay app: the reference the customer entered and the hold deadline. A
@@ -853,7 +869,8 @@ export class OrderService {
         customer: { select: { id: true, email: true, firstName: true, lastName: true } },
       }),
     });
-    if (!found || !onDo) return found;
+    if (!found) return found;
+    if (!onDo) return withCheckoutContact([found])[0];
     return (
       await attachCustomers(storeId, [found], { email: true, firstName: true, lastName: true })
     )[0];
@@ -897,7 +914,7 @@ export class OrderService {
       ? (
           await attachCustomers(storeId, [found], { email: true, firstName: true, lastName: true })
         )[0]
-      : found;
+      : withCheckoutContact([found])[0];
     if (opts.withReceiptState) {
       const [withState] = await withReceiptPending(storeId, [order]);
       return withState as typeof order & { receiptPending?: boolean };
