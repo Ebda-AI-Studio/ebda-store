@@ -42,8 +42,9 @@ export function OrdersFilters({
             aria-pressed={statusFilter === status}
             onClick={() => onStatusFilterChange(status)}
             variant={statusFilter === status ? 'soft' : 'ghost'}
-            size="lg"
-            className="whitespace-nowrap"
+            size="sm"
+            // 48 px hit area (one-handed flow) with the 13 px chip text: the 44 px chip grows 2 px each way by a hit box, not by font or padding
+            className="relative whitespace-nowrap before:absolute before:inset-x-0 before:-inset-y-0.5 before:content-['']"
           >
             {t(`filters.${status}`)}
           </Button>
