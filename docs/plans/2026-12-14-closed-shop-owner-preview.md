@@ -83,6 +83,22 @@ happens for a closed shop. After opening, the data is the same public catalogue,
   - writes and non-catalogue paths;
   - the cache headers, the edge key, and the storefront fetch options.
 
+## Review follow-up (independent review of #1457)
+
+- **The token stays out of every telemetry sink.** The canvas token travels in the page address (`?_builder=`) and in
+  the `x-builder-preview-token` header, so the reviewer found it could reach Sentry, PostHog and, with consent, the ad
+  pixels. `_builder` and `_layoutDraft` (the other editor token in the page address) are now private keys in the
+  Store's scrub layer (`packages/shared/src/utils/sentry-url-scrub.ts`). That layer runs ahead of the foundation scrub
+  in every Sentry hook (event, breadcrumb, spans, transaction, recorded headers) and in the PostHog `before_send`.
+  `urlCarriesSensitiveQuery` turns them on, so the Meta, Google and TikTok pixels stay off a canvas page. The header is
+  redacted in any recorded header map.
+- **Where the change lives.** The foundation `observe/url-scrub.ts` is byte-pinned by `foundation.lock.json` and is
+  left unchanged. The keys should move to the foundation list in its next release. Test:
+  `packages/shared/src/__tests__/preview-token-scrub.test.ts`.
+- **The token lifetime stays at 1 h.** The editor (`BuilderEditor.tsx`) mints one token when it opens and reuses it on
+  every canvas reload, with no re-mint. With 15 minutes, an editing session longer than 15 minutes would make every
+  canvas reload 404 on a closed shop and lose the draft view. A shorter lifetime needs a re-mint on reload first.
+
 ## Residual risk
 
 - If a staff member is removed, their already-minted token keeps working for up to 1 h (the TTL), for catalogue reads of
