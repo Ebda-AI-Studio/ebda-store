@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { getStore, getStoreOrNotFound } from '../../../lib/store-resolver';
 import { decodeRouteParam } from '../../../lib/route-params';
 import { resolveStorefrontLocale } from '../../../lib/seo/resolve-locale';
+import { withLocaleAlternates } from '../../../lib/seo/locale-alternates';
 import { BundleDetailBody, buildBundleMetadata, fetchInitialBundle } from './BundleDetailBody';
 
 /**
@@ -31,7 +32,11 @@ export async function generateMetadata({
     const storeDefaultLanguage = (store.settings as Record<string, unknown> | undefined)
       ?.defaultLanguage as string | undefined;
     const locale = await resolveStorefrontLocale(storeDefaultLanguage);
-    return buildBundleMetadata(bundle, store, locale);
+    return withLocaleAlternates(
+      buildBundleMetadata(bundle, store, locale),
+      store,
+      `/bundles/${slug}`
+    );
   } catch {
     return { title: 'Bundle' };
   }

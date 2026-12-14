@@ -2180,6 +2180,8 @@ export interface OrderRefundQuote {
     trackInventory: boolean;
     bundleGroupId: string | null;
   }>;
+  /** the delivery fee the customer paid (piastres, 0 = none): never part of `estimate`; the dialog says so instead of leaving it unsaid */
+  shipping: number;
   /** only when `items` was asked: what those lines pay back in all outside the card (piastres): the goods' share */
   estimate: number | null;
   /** only when `items` was asked: the same per way of paying back, and how much of it goes to the customer wallet */
@@ -2304,6 +2306,7 @@ export function quoteOrderRefund(
       trackInventory: tracked.has(l.productId),
       bundleGroupId: l.bundleGroupId,
     })),
+    shipping: Math.max(0, order.shipping),
     estimate,
     figures,
     coversWholeOrder,

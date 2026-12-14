@@ -43,4 +43,16 @@ describe('every variant-title surface isolates each option value', () => {
       expect(readFileSync(join(R, f), 'utf8'), f).toContain('orderLineVariantTitle');
     }
   });
+
+  it('cart and checkout surfaces localize the title through localizeVariantTitle (3215)', () => {
+    for (const f of [
+      'apps/web/src/app/cart/CartClient.tsx',
+      'apps/web/src/app/checkout/OrderSummary.tsx',
+      'apps/web/src/templates/base/CartTable.tsx',
+      'apps/web/src/templates/dahab/CartTable.tsx',
+      'apps/web/src/templates/dahab/CartDrawer.tsx',
+    ]) {
+      expect(readFileSync(join(R, f), 'utf8'), f).toContain('localizeVariantTitle');
+    }
+  });
 });

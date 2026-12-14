@@ -430,11 +430,21 @@ describe('merge-gate.sh safety rails in the script itself', () => {
     expect(wrapper).toContain('--repo Ebda-AI-Studio/ebda-store');
     expect(wrapper).not.toContain('gh pr merge');
   });
-  it('the real merge is pinned to the reviewed commit and squash-deletes the branch', () => {
-    // F10: scripts/ci/merge-gate.sh is a thin wrapper; the gate itself is the vendored foundation script
+  it('the real merge is pinned to the evaluated commit: no queue deletes the branch, a queue never does and never re-reads the head', () => {
+    // F10: scripts/ci/merge-gate.sh is a thin wrapper; the gate itself is the vendored foundation script (v0.4.16: merge-queue aware, FDN #327/#328)
     const src = readFileSync(join(ROOT, 'scripts/foundation/merge-gate.sh'), 'utf8');
-    expect(src).toContain('--match-head-commit "$sha"');
-    expect(src).toContain('--squash --delete-branch');
+    // no merge queue: the configured method ("--$m"), --delete-branch, pinned to the evaluated sha
+    expect(src).toContain('"--$m" --delete-branch --match-head-commit "$sha"');
+    // merge queue: pinned to the evaluated FULL sha, never --delete-branch (GitHub refuses it on a queue repo)
+    expect(src).toContain('full="$sha"');
+    expect(src).toContain('"--$m" --match-head-commit "$full"');
+    expect(src).not.toMatch(/gh pr merge[^\n]*"\$full"[^\n]*--delete-branch/);
+    // nothing between the evaluated read and the merge re-reads the head of the PR
+    const body = src.slice(
+      src.indexOf('merge_pr()'),
+      src.indexOf('merge-gate: PR $pr was NOT confirmed')
+    );
+    expect(body).not.toMatch(/headRefOid|pr view/);
   });
 });
 

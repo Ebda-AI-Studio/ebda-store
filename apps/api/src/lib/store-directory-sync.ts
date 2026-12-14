@@ -19,6 +19,7 @@
 import { tombstoneStoreDirectoryRow } from './store-directory-tombstone';
 import { withStore } from '@ebda/database';
 import { cfBindings } from '../cf/bindings';
+import { prismaMeta } from '../cf/prisma-meta';
 import { AppError } from '../middleware/error-handler';
 import { STORE_D1_ONLY_FIELDS, STORE_MIRROR_FIELDS, d1StorePatch } from './store-columns';
 
@@ -39,7 +40,7 @@ const ALL_FIELDS = [...STORE_MIRROR_FIELDS, ...STORE_D1_ONLY_FIELDS] as const;
 
 /** Prisma field name -> D1 column, from the generated model metadata (one source). */
 async function columnOf(): Promise<Record<string, string>> {
-  const meta = (await import('@ebda-src/prisma-meta')).default as unknown as {
+  const meta = (await prismaMeta()) as {
     models: { Store: { fields: Record<string, { column?: string; kind: string }> } };
   };
   const out: Record<string, string> = {};
