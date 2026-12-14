@@ -1,0 +1,60 @@
+name: Verify the API deploy from the outside
+# Canon D07-011 / register row 925 (deploy-verify.mjs existed in scripts/foundation but ran nowhere). Every 6 hours, and on demand, prove the
+# LAST API deploy from OUTSIDE its own run, with the four checks a green merge never implies (the foundation script, consumed vendored, never
+# copied): the deploy run is COMPLETED+SUCCESS, /health reports that commit, the Worker's live cron list on Cloudflare equals
+# apps/api/wrangler.jsonc, and Cloudflare recorded a scheduled tick. A check that cannot run (no Cloudflare token) is a SKIP with its reason,
+# never a PASS. Red = a deploy that did not happen or half happened (or a missed cron), which a green merge never shows; it never rolls back
+# (deploy-guard.mjs did that inside the deploy). It is a schedule, not a workflow_run, on purpose: a deploy secret must never be reachable from a
+# PR-adjacent trigger (tests/unit/deploy-secrets-never-on-pr.test.ts), and a cron also catches a deploy that silently stopped running.
+# Not wired here (needs foundation or a production change first, listed in the PR): the company site (a static Worker with no /health
+# commit), zone-probe (not vendored yet), a visual gate.
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cf-api-deploy-verify
+  cancel-in-progress: false
+jobs:
+  verify:
+    name: Deploy verify (API)
+    if: github.repository == 'Ebda-AI-Studio/ebda-store'
+    # short-job: a few GETs and one read-only GraphQL query (RUNNER-ANY-1)
+    runs-on: ${{ fromJSON(vars.EBDA_ANY_RUNS_ON || vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 15
+    environment: production
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Which commit did the API deploy last ship?
+        id: last
+        run: |
+          set -eu
+          # the newest main run of the deploy workflow whose `deploy` JOB succeeded (a push that changed no API path completes green with the
+          # deploy job skipped: it shipped nothing and is not the commit to expect)
+          ids="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/cf-api-deploy.yml/runs?branch=main&status=success&per_page=20" --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')"
+          sha=""
+          while read -r id head; do
+            [ -n "$id" ] || continue
+            concl="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" --paginate --jq '[.jobs[] | select(.name == "deploy") | .conclusion] | first // "none"')"
+            if [ "$concl" = success ]; then sha="$head"; break; fi
+          done <<< "$ids"
+          if [ -z "$sha" ]; then echo "::error::no successful API deploy run found in the last 20 runs on main: the deploy has not shipped anything"; exit 1; fi
+          echo "the last shipped API commit is $sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: deploy-verify (deploy run green, /health commit, live schedules, one tick)
+        env:
+          RUN_SHA: ${{ steps.last.outputs.sha }}
+        run: >
+          node scripts/foundation/deploy-verify.mjs
+          --base https://api.ebda.app --expect "$RUN_SHA" --repo "$GITHUB_REPOSITORY"
+          --workflow cf-api-deploy --worker ebda-api --wrangler apps/api/wrangler.jsonc
