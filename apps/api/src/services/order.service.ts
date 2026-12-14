@@ -541,17 +541,18 @@ async function attachCustomers<T extends { customerId: string | null }>(
 function withCheckoutContact<T extends { customer?: { email?: string | null } | null }>(
   rows: T[]
 ): T[] {
-  return rows.map(r =>
-    r.customer
-      ? {
-          ...r,
-          customer: checkoutContactOver(
-            r.customer,
-            (r as { shippingAddress?: unknown }).shippingAddress
-          ),
-        }
-      : r
-  );
+  return rows.map(r => {
+    if (!r.customer) return r;
+    const shown = checkoutContactOver(
+      r.customer,
+      (r as { shippingAddress?: unknown }).shippingAddress
+    );
+    // the SAME row object when nothing differs: callers (getById) attach fields to the row they were handed
+    const same = Object.keys(shown ?? {}).every(
+      k => (shown as Record<string, unknown>)[k] === (r.customer as Record<string, unknown>)[k]
+    );
+    return same ? r : { ...r, customer: shown };
+  });
 }
 /** The include of an order read: on a DO store without the `customer` relation (see `attachCustomers`). */
 function forBackend<const I extends { customer?: unknown }>(onDo: boolean, include: I): I {
