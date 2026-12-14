@@ -14,6 +14,7 @@ import {
 import { apiPost } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
 import { StepFrame } from './StepFrame';
+import { PublishedAlerts } from './PublishedAlerts';
 import type { DeliveryChoice, OnboardingStore, StepKey } from './types';
 import { useLocale } from 'next-intl';
 
@@ -186,6 +187,7 @@ export function LiveStep({
             {t('whatsapp')}
           </a>
         </div>
+        <PublishedAlerts />
       </div>
     );
   }
