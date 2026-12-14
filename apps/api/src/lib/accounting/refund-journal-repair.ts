@@ -1,5 +1,5 @@
 /**
- * Refund-journal repair: book the refund entry of a completed cash / bank / manual refund return that has none.
+ * Refund-journal repair: book the refund entry of a completed refund return that has none (manual methods; every method for an order with every unit back).
  *
  * Why: until the LIKE-pattern fix (a460705d6) the refund journal threw inside its transaction on workerd for a uuid order id and
  * the whole entry rolled back, so refunds recorded before the fix have the sale + COGS entries and NO refund entry. The daily
@@ -8,7 +8,7 @@
  *  - SELECTION mirrors the reconcile detector (`countRefundJournalMissing`): a completed return/refund with a manual method and
  *    refund amount > 0, of an order that still stands (not cancelled / refunded), whose sale entry is posted, finished over an hour ago, and with no
  *    `<orderId>:partial:<returnId>` entry (or its `:cogs` twin).
- *    The one difference: an order with EVERY unit back is booked whole by `journalRefund`, which writes an entry for each of its
+ *    One difference from the detector's method filter: an order with EVERY unit back is booked whole by `journalRefund`, which writes an entry for each of its
  *    unbooked returns whatever the method, so for such an order the dry run lists them all (a trial that showed one entry while
  *    the real run wrote two was the BOOKS finding of 2026-12-08). A partly-returned order lists only manual returns.
  *  - ROUTING mirrors accounting-post-refund-journal: every unit of the order back => the whole-order op `journalRefund` (books each

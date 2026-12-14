@@ -439,7 +439,7 @@ export interface StockClient {
     /** delivered COD orders whose statement amount did not match: left unpaid, flagged on the order timeline */
     flagged: Array<{
       orderId: string;
-      reason: 'amount_mismatch' | 'suspected_duplicate' | 'order_closed';
+      reason: 'amount_mismatch' | 'suspected_duplicate' | 'order_closed' | 'order_refunded';
     }>;
     /** the ONE balanced journal entry the import posted (plan shape B); `skipped` says why none was */
     journal: {

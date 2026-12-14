@@ -369,7 +369,7 @@ async function repairMissingJournals(
         source: 'journal.reconcile.refund_missing',
         title: 'Books: refunds were paid but never booked',
         body:
-          `${r.refundMissing} completed cash / bank / manual refund return(s) have no refund journal entry, so the ` +
+          `${r.refundMissing} completed refund return(s) have no refund journal entry, so the ` +
           `books still show the sale as kept. Run the refund-journal repair for this store (POST /admin/accounting/refund-journal-repair, ` +
           `a dry run first; it books each return once); ledger rows are never edited. Reported once a day.`,
         context: { storeId, count: r.refundMissing, returns: r.refundMissingSample },

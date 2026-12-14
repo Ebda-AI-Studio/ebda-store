@@ -1334,7 +1334,7 @@ interface CodStatementSettled {
 }
 interface CodStatementFlagged {
   orderId: string;
-  reason: 'amount_mismatch' | 'suspected_duplicate' | 'order_closed';
+  reason: 'amount_mismatch' | 'suspected_duplicate' | 'order_closed' | 'order_refunded';
 }
 /** `cod_remittances.source` suffix of a line that repeats an already-booked one (S3-O7); excluded from the collected sum. */
 const SUSPECTED_DUPLICATE = ':suspected_duplicate';
@@ -1387,16 +1387,26 @@ function settleCodFromStatement(
   // cash is held for an order that no longer stands (a refund to the customer, or a return of the parcel, is for a person to
   // decide). Once per booked line: only a line booked now reaches here (a re-import is a duplicate and never gets here).
   if (!suspectedDuplicate && (o.status === 'cancelled' || o.status === 'refunded')) {
+    // A refunded order whose customer was ALREADY paid back (a payment fully refunded, or payment_status 'refunded') must not be
+    // told to "refund the customer" again: it is flagged 'order_refunded' (information only). A cancelled order, or a 'refunded'
+    // one with nothing actually given back, stays 'order_closed' (the merchant decides). Safer rule: when no refund is recorded, ask.
+    const paidBack =
+      o.status === 'refunded' &&
+      (o.payment_status === 'refunded' ||
+        db.all(
+          'SELECT 1 AS x FROM payments WHERE order_id = ? AND refunded_amount > 0 AND refunded_amount >= amount LIMIT 1',
+          [o.id]
+        ).length > 0);
     addOrderEvent(
       db,
       storeId,
       o.id as string,
       o.status as string,
       'cod_statement_order_closed',
-      { ...ref, statementGross: line.gross, orderStatus: o.status },
+      { ...ref, statementGross: line.gross, orderStatus: o.status, alreadyRefunded: paidBack },
       now
     );
-    flagged.push({ orderId: o.id as string, reason: 'order_closed' });
+    flagged.push({ orderId: o.id as string, reason: paidBack ? 'order_refunded' : 'order_closed' });
     return;
   }
   // only an order still waiting for its cash is touched: a paid one gets no event

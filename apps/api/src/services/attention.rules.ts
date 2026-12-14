@@ -252,7 +252,7 @@ export function computeAttention(f: AttentionFacts): AttentionItem[] {
   }
 
   // BOOKS 759: a refund was given and paid, but writing it into the books failed in the background. The money is safe and the
-  // refund stands; the books repair themselves within the hour and the team is alerted. Until then the merchant is not shown
+  // refund stands; there is no automatic retry: the team is alerted and repairs the books by hand. Until then the merchant is not shown
   // a clean success.
   if (f.refundsNotBooked > 0) {
     items.push({
@@ -261,8 +261,8 @@ export function computeAttention(f: AttentionFacts): AttentionItem[] {
       section: 'orders',
       title: { en: 'Refunds not in your books yet', ar: 'مرتجعات لسه ما اتسجلتش في دفاترك' },
       message: {
-        en: 'A refund was paid but could not be written into your accounting yet. The refund itself stands. We retry every hour and the team is alerted; if this is still here tomorrow, contact support.',
-        ar: 'المرتجع اتدفع بس لسه ما اتسجلش في المحاسبة. المرتجع نفسه سليم. بنعيد المحاولة كل ساعة والفريق اتنبّه؛ لو لسه ظاهر بكرة كلّم الدعم.',
+        en: 'A refund was paid but could not be written into your accounting yet. The refund itself stands. Our team has been alerted and will fix your books; no action needed from you.',
+        ar: 'المرتجع اتدفع بس لسه ما اتسجلش في المحاسبة. المرتجع نفسه سليم. الفريق اتنبّه وهيظبّط دفاترك، مش مطلوب منك حاجة.',
       },
       count: f.refundsNotBooked,
     });

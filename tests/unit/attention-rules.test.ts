@@ -82,6 +82,15 @@ describe('computeAttention', () => {
     expect(ids(facts)).toContain(id);
   });
 
+  it('refunds_not_booked promises no hourly retry (none exists; the team repairs by hand)', () => {
+    const item = computeAttention({ ...clean, refundsNotBooked: 1 }).find(
+      i => i.id === 'refunds_not_booked'
+    );
+    expect(item).toBeDefined();
+    expect(`${item!.message.en} ${item!.message.ar}`).not.toMatch(/every hour|كل ساعة/);
+    expect(item!.message.en).toMatch(/no action needed/);
+  });
+
   it('signals turn off when the cause is fixed', () => {
     expect(ids({ domain: { pendingDomain: null, domainStatus: 'active' } })).not.toContain(
       'domain_unverified'

@@ -179,8 +179,18 @@ export class CodReconciliationService {
           scope: 'store',
           store,
           source: 'cod.remittance.order_closed',
-          title: 'A courier collected cash for a cancelled or refunded order',
-          body: `${closed.length} statement line(s) from ${carrier} are for orders that are cancelled or refunded. The cash is booked as a courier receipt and NOT applied to the order. Decide for each: refund the customer, or keep the cash if the parcel was not returned. Each order's timeline has the line.`,
+          title: 'A courier collected cash for a cancelled or unrefunded closed order',
+          body: `${closed.length} statement line(s) from ${carrier} are for orders that are cancelled, or refunded with nothing paid back to the customer. The cash is booked as a courier receipt and NOT applied to the order. Decide for each: refund the customer, or keep the cash if the parcel was not returned. Each order's timeline has the line.`,
+        });
+      const alreadyRefunded = r.flagged.filter(f => f.reason === 'order_refunded');
+      if (alreadyRefunded.length > 0)
+        void sendAlert({
+          level: 'info',
+          scope: 'store',
+          store,
+          source: 'cod.remittance.order_refunded',
+          title: 'A courier collected cash for an order already refunded',
+          body: `${alreadyRefunded.length} statement line(s) from ${carrier} are for orders whose customer was already refunded. The cash is booked as a courier receipt and NOT applied to the order. Information only: no refund is needed. Each order's timeline has the line.`,
         });
       if (r.heldDuplicates.length > 0)
         void sendAlert({

@@ -624,6 +624,33 @@ describe('COD statement marks the order paid (S3-O7)', () => {
     expect(r.q('SELECT count(*) AS n FROM cod_remittances')[0].n).toBe(1);
   });
 
+  it('a refunded order whose customer was already paid back is flagged order_refunded (info), never order_closed; an unrefunded one still asks', () => {
+    const r = rigCod();
+    r.raw.exec(`
+      INSERT INTO orders (id, store_id, order_number, status, payment_status, subtotal, total, shipping_address, billing_address) VALUES
+        ('o5','s1','5','refunded','refunded',2000,2000,'{}','{}'), ('o6','s1','6','refunded','unpaid',2000,2000,'{}','{}'),
+        ('o7','s1','7','refunded','paid',2000,2000,'{}','{}');
+      INSERT INTO payments (id, order_id, provider, status, amount, refunded_amount) VALUES
+        ('p5','o5','paymob','refunded',2000,2000), ('p6','o6','cod','cod_pending',2000,0), ('p7','o7','paymob','refunded',2000,2000);
+      INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES
+        ('sh5','s1','o5','bosta','T5','delivered',2000,'{}','{}'), ('sh6','s1','o6','bosta','T6','delivered',2000,'{}','{}'),
+        ('sh7','s1','o7','bosta','T7','delivered',2000,'{}','{}');
+    `);
+    const out = r.op('importCodRemittances', {
+      carrier: 'bosta',
+      rows: [row('T5', 'L5', 2000), row('T6', 'L6', 2000), row('T7', 'L7', 2000)],
+    });
+    expect(out.flagged).toEqual(
+      expect.arrayContaining([
+        { orderId: 'o5', reason: 'order_refunded' },
+        { orderId: 'o6', reason: 'order_closed' },
+        { orderId: 'o7', reason: 'order_refunded' },
+      ])
+    );
+    expect(JSON.parse(r.events('o5')[0].metadata).alreadyRefunded).toBe(true);
+    expect(JSON.parse(r.events('o6')[0].metadata).alreadyRefunded).toBe(false);
+  });
+
   it('an amount mismatch is booked in full, flagged on the order, and never paid', () => {
     const r = rigCod();
     const out = r.op('importCodRemittances', { carrier: 'bosta', rows: [row('T2', 'L2', 2500)] });
