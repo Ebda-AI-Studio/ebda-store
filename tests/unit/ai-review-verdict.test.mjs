@@ -22,6 +22,19 @@ describe('ai-review verdict contract', () => {
     expect(parseVerdict({ result: '```json\n' + JSON.stringify(GOOD) + '\n```' }).ok).toBe(true);
     expect(parseVerdict({ result: 'Here: ' + JSON.stringify(GOOD) }).ok).toBe(true);
   });
+  it('a bare findings array with no summary is not a clean pass (text or structured)', () => {
+    expect(parseVerdict({ result: '{"findings":[]}' }).ok).toBe(false);
+    expect(parseVerdict({ structured_output: { findings: [] } }).ok).toBe(false);
+    expect(parseVerdict({ result: '{"summary":"  ","findings":[]}' }).ok).toBe(false);
+  });
+  it('is_error from the CLI is a failed attempt even with a verdict-shaped body', () => {
+    expect(parseVerdict({ is_error: true, structured_output: GOOD }).ok).toBe(false);
+    expect(parseVerdict({ is_error: true, result: JSON.stringify(GOOD) }).ok).toBe(false);
+    expect(parseVerdict({ is_error: false, structured_output: GOOD }).ok).toBe(true);
+  });
+  it('the CLI is pinned to the version this contract was tested on', () => {
+    expect(wf).toContain('@anthropic-ai/claude-code@2.1.346');
+  });
   it('the retry-loop CLI exits 1 on the logged markup and 0 on a verdict', () => {
     const dir = mkdtempSync(join(tmpdir(), 'verdict-'));
     try {

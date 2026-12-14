@@ -162,7 +162,7 @@ jobs:
       - name: Install the Claude CLI (pinned)
         # Into this job's RUNNER_TEMP, never --global: a global install writes into the shared Mac host's Homebrew prefix.
         run: |
-          npm install --prefix "$RUNNER_TEMP/claude-cli" --no-save --ignore-scripts @anthropic-ai/claude-code@2.1.310
+          npm install --prefix "$RUNNER_TEMP/claude-cli" --no-save --ignore-scripts @anthropic-ai/claude-code@2.1.346
           # --ignore-scripts skips the package's postinstall, which copies the per-platform native binary over the bin/claude.exe
           # stub ("claude native binary not installed"); link the binary npm installed for this platform ourselves.
           bin="$(ls "$RUNNER_TEMP"/claude-cli/node_modules/@anthropic-ai/claude-code-*/claude 2>/dev/null | head -1)"

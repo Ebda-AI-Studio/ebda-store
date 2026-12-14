@@ -11,6 +11,8 @@ export function extractJson(s) {
 
 // Returns { ok: true, verdict, text } or { ok: false, reason, text }. Never throws.
 export function parseVerdict(envelope) {
+  if (envelope && typeof envelope === 'object' && envelope.is_error === true)
+    return { ok: false, reason: 'Claude CLI reported is_error', text: '' };
   const so = envelope && typeof envelope === 'object' ? envelope.structured_output : undefined;
   const text = typeof envelope === 'string' ? envelope : envelope?.result;
   let verdict = so && typeof so === 'object' ? so : undefined;
@@ -22,8 +24,14 @@ export function parseVerdict(envelope) {
       return { ok: false, reason: 'Model did not return valid JSON', text };
     }
   }
-  if (!verdict || !Array.isArray(verdict.findings))
-    return { ok: false, reason: 'Model JSON has no findings array', text: text ?? '' };
+  // the full shape, from either source: a bare {"findings":[]} is not a clean pass
+  if (
+    !verdict ||
+    typeof verdict.summary !== 'string' ||
+    !verdict.summary.trim() ||
+    !Array.isArray(verdict.findings)
+  )
+    return { ok: false, reason: 'Model JSON is not a full verdict (summary + findings)', text: text ?? '' };
   return { ok: true, verdict, text: text ?? '' };
 }
 
