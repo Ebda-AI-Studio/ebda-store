@@ -6,6 +6,7 @@ import { formatDate } from '../../../../lib/format';
 import { getStoreDisplayUrl } from '../../../../lib/store-url';
 import { useT } from '@/i18n/useT';
 import { statusColors, type Store, type StoreEditForm, type StoreFormErrors } from './types';
+import { storeHostSuffix } from '@/lib/store-url';
 
 interface StoreDetailsCardProps {
   store: Store;
@@ -17,7 +18,7 @@ interface StoreDetailsCardProps {
   onClearFieldError: (field: keyof StoreFormErrors) => void;
   onSave: () => void;
   onCancel: () => void;
-  /** Opens the edit form on the status field: an inactive store gets a visible way to go live (audit D-1). */
+  /** Leads to the publish button: an inactive store gets a visible way to go live (audit D-1). */
   onActivate?: () => void;
   /** Start editing; the page header no longer carries "edit store" (its primary is the editor). */
   onEdit?: () => void;
@@ -47,7 +48,7 @@ export function StoreDetailsCard({
   // any merchant-visible or super-admin UI.
 
   return (
-    <div className="lg:col-span-2 rounded-xl border bg-card shadow-sm">
+    <div className="lg:col-span-2 rounded-md border bg-card shadow-sm">
       <div className="flex items-center justify-between border-b p-4">
         <h2 className="font-semibold text-foreground">{t('title')}</h2>
         {!isEditing && onEdit && (
@@ -112,24 +113,9 @@ export function StoreDetailsCard({
               <p className="mt-1 text-xs text-muted-foreground">
                 {t('slugHint', {
                   slug: editForm.slug || t('slugHintPlaceholder'),
+                  suffix: storeHostSuffix(),
                 })}
               </p>
-            </div>
-            <div>
-              <Label htmlFor="status">{t('status')}</Label>
-              <select
-                id="status"
-                value={editForm.status}
-                onChange={e => {
-                  const value = e.target.value;
-                  onChangeForm(prev => ({ ...prev, status: value }));
-                }}
-                className="mt-1 w-full rounded-lg border px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-              >
-                <option value="active">{t('statusActive')}</option>
-                <option value="inactive">{t('statusInactive')}</option>
-                <option value="suspended">{t('statusSuspended')}</option>
-              </select>
             </div>
           </>
         ) : (

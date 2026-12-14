@@ -10,7 +10,7 @@
  * offer inline editing; it is only present on preview renders.
  */
 import React from 'react';
-import { sanitizeUrl } from '@ebda/shared';
+import { sanitizeUrl, isPlaceholderCopy, isStarterHeading } from '@ebda/shared';
 import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { sectionBgStyle } from '../../templates/shared/section-bg';
@@ -66,8 +66,14 @@ export function ImageTextSection({
   const storeUrl = useStoreUrl();
   const ar = language === 'ar';
   const pick = (en?: string, arv?: string) => (ar ? arv || en : en || arv) || '';
-  const heading = pick(settings.heading, settings.headingAr);
-  const body = pick(settings.body, settings.bodyAr);
+  // A starter page's sample text ("Tell customers what makes your products special.") is a prompt
+  // for the merchant, never for shoppers: publicly it is dropped, and the sample heading above
+  // it goes with it. The editor keeps both so they can be written over.
+  const rawBody = pick(settings.body, settings.bodyAr);
+  const rawHeading = pick(settings.heading, settings.headingAr);
+  const starterBody = !editorMode && isPlaceholderCopy(rawBody);
+  const body = starterBody ? '' : rawBody;
+  const heading = starterBody && isStarterHeading(rawHeading, 'imageTextHeading') ? '' : rawHeading;
   const button = pick(settings.buttonText, settings.buttonTextAr);
   const image = pick(settings.image, settings.imageAr);
   const alt = pick(settings.alt, settings.altAr);

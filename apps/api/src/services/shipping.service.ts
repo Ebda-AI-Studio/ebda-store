@@ -1,13 +1,22 @@
 import { Prisma } from '@ebda/database';
 import { storeDb, storeWriter } from '../lib/repo-factory';
 import { AppError } from '../middleware/error-handler';
-import { zoneForAddress } from '@ebda/shared';
+import {
+  EGYPT_GOVERNORATES,
+  matchAreaPrice,
+  ONE_DELIVERY_PRICE_MAX,
+  reachesFreeOver,
+  REGION,
+  zoneForAddress,
+} from '@ebda/shared';
 
 // ─── Pure fee resolver (no DB) ────────────────────────────────────────────────
 
 interface AreaRate {
   area: string;
+  areaAr?: string | null;
   governorate: string;
+  governorateAr?: string | null;
   deliveryFee: number;
   freeShippingThreshold: number | null;
   isActive: boolean;
@@ -35,72 +44,41 @@ export interface ResolvedShippingFee {
 }
 
 /**
- * Pure function — no DB calls.
- *
- * Priority:
- *  1. Exact per-area rate (case-insensitive EN match on area name).
- *     When governorate is provided/non-empty, also matches rate.governorate
- *     case-insensitively to disambiguate same-named areas across governorates.
- *  2. Legacy ShippingZone match (`zoneForAddress`: whole folded names, area then governorate)
- *  3. Nothing matched → { shippingCost:0, freeShipping:false, matched:false, source:'none' }
+ * Pure function, no DB calls. `matchAreaPrice` (shared with the StoreDO engine) decides which area rate or zone the address
+ * gets; this only prices it. Nothing matched: { shippingCost: 0, freeShipping: false, matched: false, source: 'none' }.
  */
 export function resolveShippingFee(
   rates: AreaRate[],
   zones: ZoneLike[],
   { governorate, area, orderTotal }: ResolveInput
 ): ResolvedShippingFee {
-  // Priority 1 — per-area rate
-  const activeRates = rates.filter(r => r.isActive);
-  const matchedRate = activeRates.find(r => {
-    const areaMatch = r.area.toLowerCase() === area.toLowerCase();
-    if (!areaMatch) return false;
-    // Governorate disambiguation: when caller supplies a non-empty governorate,
-    // require it to match so same-named areas in different governorates resolve
-    // to the correct rate (the same area name can exist in two governorates).
-    if (governorate && governorate.trim() !== '') {
-      return r.governorate.toLowerCase() === governorate.toLowerCase();
-    }
-    return true;
-  });
-  if (matchedRate) {
-    const freeShipping =
-      matchedRate.freeShippingThreshold != null && orderTotal >= matchedRate.freeShippingThreshold;
+  const address = { area, governorate };
+  const hit = matchAreaPrice(rates, zones, address, () =>
+    // The receipt's rule (`zoneForAddress`), so the zone the shopper is charged for is the zone whose window the receipt
+    // promises. Whole names after folding, area first, then governorate; never a substring ("Victoria" is not "Tor";
+    // B0-46 T15 carry 5).
+    zoneForAddress(
+      address,
+      zones as Array<ZoneLike & { areas?: string[] | null; areasAr?: string[] | null }>
+    )
+  );
+  if (!hit) {
     return {
-      shippingCost: freeShipping ? 0 : matchedRate.deliveryFee,
-      freeShipping,
-      matched: true,
-      source: 'area-rate',
+      shippingCost: 0,
+      freeShipping: false,
+      matched: false,
+      source: 'none',
       matchedZone: null,
     };
   }
-
-  // Priority 2 — legacy zone matching: the receipt's rule (`zoneForAddress`), so the
-  // zone the shopper is charged for is the zone whose window the receipt promises.
-  // Whole names after folding, area first, then governorate; never a substring
-  // ("Victoria" is not "Tor"; B0-46 T15 carry 5).
-  const matchedZone = zoneForAddress(
-    { area, governorate },
-    zones as Array<ZoneLike & { areas?: string[] | null; areasAr?: string[] | null }>
-  );
-  if (matchedZone) {
-    const freeShipping =
-      matchedZone.freeShippingThreshold != null && orderTotal >= matchedZone.freeShippingThreshold;
-    return {
-      shippingCost: freeShipping ? 0 : matchedZone.deliveryFee,
-      freeShipping,
-      matched: true,
-      source: 'zone',
-      matchedZone,
-    };
-  }
-
-  // Priority 3 — nothing matched
+  const price = 'rate' in hit ? hit.rate : hit.zone;
+  const freeShipping = reachesFreeOver(price.freeShippingThreshold, orderTotal);
   return {
-    shippingCost: 0,
-    freeShipping: false,
-    matched: false,
-    source: 'none',
-    matchedZone: null,
+    shippingCost: freeShipping ? 0 : price.deliveryFee,
+    freeShipping,
+    matched: true,
+    source: 'rate' in hit ? 'area-rate' : 'zone',
+    matchedZone: 'zone' in hit ? hit.zone : null,
   };
 }
 
@@ -128,7 +106,190 @@ interface ListShippingZonesOptions {
   isActive?: boolean;
 }
 
+/** What setup shows for the delivery question. Fees are integer piasters. */
+export type DeliveryChoice =
+  | { mode: 'none' | 'free' | 'custom' }
+  | { mode: 'one_price'; feeMinor: number };
+
+const sameDeliveryChoice = (a: DeliveryChoice, b: DeliveryChoice) =>
+  a.mode === b.mode &&
+  (a.mode !== 'one_price' || b.mode !== 'one_price' || a.feeMinor === b.feeMinor);
+
+/** Setup's answer is refused because the store holds another one; `details.current` is what it holds. */
+const deliveryChanged = (current: DeliveryChoice) =>
+  current.mode === 'custom'
+    ? new AppError(
+        409,
+        'DELIVERY_SET_IN_SETTINGS',
+        'This store already has delivery prices. Change them in shipping settings.'
+      )
+    : new AppError(
+        409,
+        'DELIVERY_PRICE_CHANGED',
+        'The delivery price was changed after this page was opened. Nothing was saved.',
+        {
+          current,
+          messageEn:
+            'The delivery price was changed after this page was opened. Nothing was saved.',
+          messageAr: 'سعر التوصيل اتغيّر بعد ما فتحت الصفحة، فاللي كتبته متحفظش.',
+        }
+      );
+
+const refuse = (code: string, messageEn: string, messageAr: string) =>
+  new AppError(400, code, messageEn, { messageEn, messageAr });
+
+/** Every write of a "free over" amount: above 0, or none (`freeOverAmount` says why 0 is not an amount). */
+function checkFreeOver(threshold: number | null | undefined): void {
+  if (threshold == null || (Number.isSafeInteger(threshold) && threshold > 0)) return;
+  throw refuse(
+    'INVALID_FREE_OVER',
+    'The free delivery amount must be above 0. Leave it empty for none, or set the delivery price to 0 for free delivery.',
+    'مبلغ الشحن المجاني لازم يكون أكبر من 0. سيبه فاضي لو مش عايزه، أو خلّي سعر التوصيل 0 لو التوصيل مجاني.'
+  );
+}
+
+/** An area that is off with a price of 0 was never priced: switching it on needs a price, or a 0 sent on purpose. */
+export const areaNeedsPrice = () =>
+  refuse(
+    'DELIVERY_FEE_REQUIRED',
+    'This area has no delivery price. Send the price too, or 0 if delivery there is free.',
+    'المنطقة دي من غير سعر توصيل. اكتب السعر كمان، أو 0 لو التوصيل هناك مجاني.'
+  );
+
+interface AreaRateInput {
+  country: string;
+  countryAr: string;
+  governorate: string;
+  governorateAr: string;
+  area: string;
+  areaAr: string;
+  deliveryFee: number;
+  freeShippingThreshold?: number | null;
+  isActive?: boolean;
+  position?: number;
+}
+
+const ALL_AREAS = EGYPT_GOVERNORATES.flatMap(g =>
+  g.areas.map(a => ({ governorate: g.en, governorateAr: g.ar, area: a.en, areaAr: a.ar }))
+);
+
 export class ShippingService {
+  /**
+   * What the owner decided about delivery, for the setup question (DELIVERY-PRICE-BEFORE-OPEN-1): nothing yet, one price
+   * everywhere, free everywhere, or prices set in settings (`custom`: a zone, a free-over amount, different prices, a
+   * closed area, an area of the owner's own). Setup never writes over `custom`.
+   */
+  static async deliveryChoice(storeId: string): Promise<DeliveryChoice> {
+    const db = await storeDb(storeId);
+    const [zones, rates] = await Promise.all([
+      // only what checkout uses (and the opening check counts): a switched-off price is not an answer
+      db.shippingZone.count({ where: { storeId, isActive: true } }),
+      db.shippingAreaRate.findMany({ where: { storeId, isActive: true } }),
+    ]);
+    if (zones === 0 && rates.length === 0) return { mode: 'none' };
+    const known = new Set(ALL_AREAS.map(a => `${a.governorate}|${a.area}`));
+    const fee = rates[0]?.deliveryFee;
+    const onePrice =
+      zones === 0 &&
+      rates.length === ALL_AREAS.length &&
+      rates.every(
+        r =>
+          r.deliveryFee === fee &&
+          r.freeShippingThreshold == null &&
+          r.country === REGION.countryName.en &&
+          known.has(`${r.governorate}|${r.area}`)
+      );
+    if (!onePrice || fee === undefined) return { mode: 'custom' };
+    return fee === 0 ? { mode: 'free' } : { mode: 'one_price', feeMinor: fee };
+  }
+
+  /**
+   * The setup answer: one price (integer piasters) or free (an explicit 0) for all of Egypt. It writes the SAME rows as the
+   * "one price" card in shipping settings, one area rate per area, so checkout needs no new money code and a governorate
+   * price set later changes only its own rows. NOT one country-wide zone: once a store has any area rate, an address
+   * without its own rate is refused, so the first governorate price would have closed the rest of the country.
+   *
+   * `loaded` is what the setup page showed. When the store holds something else by now (changed in settings, another tab), the
+   * answer is refused with the current choice. The write repeats that condition (only rows still at the loaded price, or only
+   * rows that do not exist yet), so a settings save in between is not written over either. The same answer twice is fine.
+   */
+  static async setOneDeliveryPrice(
+    storeId: string,
+    feeMinor: number,
+    loaded: DeliveryChoice = { mode: 'none' }
+  ): Promise<DeliveryChoice> {
+    if (!Number.isSafeInteger(feeMinor) || feeMinor < 0 || feeMinor > ONE_DELIVERY_PRICE_MAX) {
+      throw new AppError(400, 'INVALID_DELIVERY_FEE', 'The delivery price is not valid');
+    }
+    const answer: DeliveryChoice =
+      feeMinor === 0 ? { mode: 'free' } : { mode: 'one_price', feeMinor };
+    const current = await this.deliveryChoice(storeId);
+    if (sameDeliveryChoice(current, answer)) return current;
+    if (current.mode === 'custom' || !sameDeliveryChoice(current, loaded))
+      throw deliveryChanged(current);
+
+    const w = await storeWriter(storeId);
+    if (current.mode !== 'none') {
+      await w.shippingAreaRate.updateMany({
+        where: {
+          storeId,
+          isActive: true,
+          deliveryFee: current.mode === 'one_price' ? current.feeMinor : 0,
+          freeShippingThreshold: null,
+        },
+        data: { deliveryFee: feeMinor },
+      });
+    } else {
+      const rows = ALL_AREAS.map((a, position) => ({
+        country: REGION.countryName.en,
+        countryAr: REGION.countryName.ar,
+        ...a,
+        deliveryFee: feeMinor,
+        position,
+      }));
+      // rates that are all switched off are switched on again with the new price
+      const switchedOff = await (
+        await storeDb(storeId)
+      ).shippingAreaRate.count({ where: { storeId } });
+      if (switchedOff > 0) await this.saveAreaRates(storeId, rows);
+      else
+        await w.shippingAreaRate.createMany({
+          data: rows.map(r => ({ storeId, ...r })),
+          skipDuplicates: true,
+        });
+    }
+    const saved = await this.deliveryChoice(storeId);
+    if (!sameDeliveryChoice(saved, answer)) throw deliveryChanged(saved);
+    return saved;
+  }
+
+  /**
+   * The save of area rates in shipping settings: "Save" and the "one price" card (`PUT .../area-rates/bulk`). Upserts on the unique key in one transaction; a rate that is not sent stays as it is. Fees are integer piasters.
+   */
+  static async saveAreaRates(storeId: string, rates: AreaRateInput[]): Promise<void> {
+    for (const rate of rates) checkFreeOver(rate.freeShippingThreshold);
+    const w = await storeWriter(storeId);
+    await w.$transaction(
+      rates.map(rate => {
+        const { country, governorate, area } = rate;
+        const values = {
+          countryAr: rate.countryAr,
+          governorateAr: rate.governorateAr,
+          areaAr: rate.areaAr,
+          deliveryFee: rate.deliveryFee,
+          freeShippingThreshold: rate.freeShippingThreshold ?? null,
+          isActive: rate.isActive ?? true,
+          position: rate.position ?? 0,
+        };
+        return w.shippingAreaRate.upsert({
+          where: { storeId_country_governorate_area: { storeId, country, governorate, area } },
+          create: { storeId, country, governorate, area, ...values },
+          update: values,
+        });
+      })
+    );
+  }
+
   /**
    * Area rates of THIS store by id (the screen's own rows). Fees are integer piasters. A foreign id is simply absent from the result
    * (store-scoped read), so a caller that needs every id to exist compares lengths. Used by the assistant `shipping_rate_set` tool.
@@ -137,6 +298,18 @@ export class ShippingService {
     const db = await storeDb(storeId);
     return db.shippingAreaRate.findMany({
       where: { storeId, id: { in: ids } },
+      orderBy: [{ position: 'asc' }, { governorate: 'asc' }, { area: 'asc' }],
+    });
+  }
+
+  /**
+   * Every area rate of THIS store, in the order the shipping screen lists them (fees are integer piasters). The read the assistant
+   * `delivery_rates` tool answers "how much is shipping" from; store-scoped by the query layer.
+   */
+  static async listAreaRates(storeId: string) {
+    const db = await storeDb(storeId);
+    return db.shippingAreaRate.findMany({
+      where: { storeId },
       orderBy: [{ position: 'asc' }, { governorate: 'asc' }, { area: 'asc' }],
     });
   }
@@ -155,11 +328,22 @@ export class ShippingService {
       [k: string]: unknown;
     }
   ) {
+    checkFreeOver(data.freeShippingThreshold);
     const db = await storeDb(storeId);
     const w = await storeWriter(storeId);
-    const rate = await w.shippingAreaRate.updateMany({ where: { id, storeId }, data });
-    if (rate.count === 0) return null;
-    return db.shippingAreaRate.findFirst({ where: { id, storeId } });
+    const needsPrice = data.isActive === true && data.deliveryFee === undefined;
+    const { count } = await w.shippingAreaRate.updateMany({
+      where: {
+        id,
+        storeId,
+        ...(needsPrice ? { OR: [{ isActive: true }, { deliveryFee: { gt: 0 } }] } : {}),
+      },
+      data,
+    });
+    const rate = await db.shippingAreaRate.findFirst({ where: { id, storeId } });
+    if (count > 0) return rate;
+    if (rate && needsPrice) throw areaNeedsPrice();
+    return null;
   }
 
   static async list(storeId: string, options: ListShippingZonesOptions = {}) {
@@ -208,6 +392,7 @@ export class ShippingService {
   }
 
   static async create(storeId: string, data: CreateShippingZoneData) {
+    checkFreeOver(data.freeShippingThreshold);
     const db = await storeDb(storeId);
     const w = await storeWriter(storeId);
     // Get the highest position for this store
@@ -237,6 +422,7 @@ export class ShippingService {
   }
 
   static async update(storeId: string, zoneId: string, data: UpdateShippingZoneData) {
+    checkFreeOver(data.freeShippingThreshold);
     const w = await storeWriter(storeId);
     await this.getById(storeId, zoneId);
 
@@ -310,7 +496,7 @@ export class ShippingService {
    * Calculate shipping cost for an order based on delivery area.
    *
    * Fee resolution priority:
-   *  1. Exact per-area ShippingAreaRate (case-insensitive EN match)
+   *  1. Per-area ShippingAreaRate, matched by `matchAreaPrice` (its comment has the order)
    *  2. Legacy ShippingZone, matched by WHOLE place name after folding, area first then
    *     governorate (`zoneForAddress`, Ruling FU46-13)
    *  3. Fallback to first zone when no area rates exist (legacy behaviour, unchanged)
@@ -327,18 +513,18 @@ export class ShippingService {
   ) {
     const db = await storeDb(storeId);
     // Fetch active zones and per-area rates in parallel
-    const [zones, areaRates] = await Promise.all([
+    const [zones, allRates] = await Promise.all([
       db.shippingZone.findMany({
         where: { storeId, isActive: true },
         orderBy: { position: 'asc' },
       }),
-      db.shippingAreaRate.findMany({
-        where: { storeId, isActive: true },
-      }),
+      // the switched-off rates too: an area the owner closed must not take another area's price
+      db.shippingAreaRate.findMany({ where: { storeId } }),
     ]);
+    const areaRates = allRates.filter(r => r.isActive);
 
     // Try the priority resolver (area-rate → zone match)
-    const resolved = resolveShippingFee(areaRates, zones, {
+    const resolved = resolveShippingFee(allRates, zones, {
       governorate: governorate ?? '',
       area,
       orderTotal,
@@ -386,9 +572,7 @@ export class ShippingService {
     // (preserves existing behaviour for stores with zones only).
     if (areaRates.length === 0 && zones.length > 0) {
       const fallbackZone = zones[0];
-      const freeShipping =
-        fallbackZone.freeShippingThreshold != null &&
-        orderTotal >= fallbackZone.freeShippingThreshold;
+      const freeShipping = reachesFreeOver(fallbackZone.freeShippingThreshold, orderTotal);
       return {
         matched: true,
         storeHasAreaRates: false,

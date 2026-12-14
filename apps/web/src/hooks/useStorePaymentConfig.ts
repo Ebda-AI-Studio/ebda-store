@@ -15,8 +15,10 @@ const manualMethod = z
   .optional();
 const paymentConfig = z.object({
   methods: z.record(z.string(), z.array(z.object({ code: z.string() }))).optional(),
+  providers: z.array(z.string()).optional(),
   cod: manualMethod,
   instapay: manualMethod,
+  goldPrepaidOnly: z.boolean().optional(),
 });
 
 /**

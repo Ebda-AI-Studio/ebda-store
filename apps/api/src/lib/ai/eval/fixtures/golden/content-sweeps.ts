@@ -95,7 +95,7 @@ export const CONTENT_SWEEPS_GOLDEN: GoldenCase[] = [
       keyCategories: ['Kitchen & Dining', 'Home Decor'],
       languages: ['Arabic', 'English'],
       contactMethods: ['email'],
-      region: 'GCC',
+      region: 'Egypt',
       currency: 'EGP',
     },
   },

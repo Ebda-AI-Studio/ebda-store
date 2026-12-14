@@ -13,9 +13,9 @@
  *   POST /:storeId/stock/deadstock-flags/:id/dismiss     — mark dismissed
  *   GET  /:storeId/finance/anomalies                     — paginated, filter by severity + acknowledged
  *   POST /:storeId/finance/anomalies/:id/acknowledge     — mark acknowledged
- *   POST /:storeId/stock/reorder-scan/run-now            — super_admin: fire on-demand scan
- *   POST /:storeId/stock/low-stock-scan/run-now          — super_admin: fire on-demand scan
- *   POST /:storeId/stock/deadstock-scan/run-now          — super_admin: fire on-demand scan
+ *   POST /:storeId/stock/reorder-scan/run-now            — store owner (once an hour per store) or super_admin: fire on-demand scan
+ *   POST /:storeId/stock/low-stock-scan/run-now          — store owner (once an hour per store) or super_admin: fire on-demand scan
+ *   POST /:storeId/stock/deadstock-scan/run-now          — store owner (once an hour per store) or super_admin: fire on-demand scan
  */
 
 import { Router, Request, Response, NextFunction } from 'express';
@@ -28,8 +28,18 @@ import { requireFeature } from '../middleware/feature-gate';
 import { createPoFromSuggestion } from '../services/accounting/purchase-order.service';
 import { createClearanceCouponFromFlag } from '../services/accounting/deadstock-scan.service';
 import { acknowledgeProfitAnomaly } from '../services/accounting/profit-anomaly.service';
-import { inngest } from '../lib/inngest/client';
 import { runInStoreCtx } from '../lib/jobs/store-db';
+import { stockScanNow } from '../middleware/stock-scan-now';
+import { stockScanGate, type StockScanKind } from '../services/inventory/stock-scan-gate';
+
+/** What the screen shows: the button only when the rule the scan itself asks says yes, else the plan that has the check (or none). */
+async function scanOnScreen(storeId: string, kind: StockScanKind) {
+  const scan = await stockScanGate(storeId, kind);
+  return {
+    scanAvailable: scan.allowed,
+    scanUpgradeTo: scan.allowed ? null : scan.upgradeTo,
+  };
+}
 
 const router = Router({ mergeParams: true });
 
@@ -92,8 +102,12 @@ router.get(
           db.reorderSuggestion.count({ where }),
         ]);
       });
+      const scan = await scanOnScreen(req.params.storeId, 'reorder');
 
-      res.json({ success: true, data: { data: items, meta: pageMeta(page, perPage, total) } });
+      res.json({
+        success: true,
+        data: { data: items, meta: pageMeta(page, perPage, total), ...scan },
+      });
     } catch (err) {
       next(err);
     }
@@ -182,7 +196,7 @@ router.get(
           (await storeDb(req.params.storeId)).deadStockFlag.findMany({
             where,
             include: {
-              product: { select: { id: true, name: true, sku: true } },
+              product: { select: { id: true, name: true, nameAr: true, sku: true } },
             },
             // Known values first, largest first; flags whose product has no
             // cost price (value unknown = NULL) after them. `id` keeps the
@@ -198,9 +212,16 @@ router.get(
         ])
       );
 
+      const scan = await scanOnScreen(req.params.storeId, 'deadstock');
+
       res.json({
         success: true,
-        data: { data: items, meta: pageMeta(page, perPage, total), valueUnknownCount },
+        data: {
+          data: items,
+          meta: pageMeta(page, perPage, total),
+          valueUnknownCount,
+          ...scan,
+        },
       });
     } catch (err) {
       next(err);
@@ -342,19 +363,9 @@ router.post(
   '/:storeId/stock/reorder-scan/run-now',
   authenticate,
   requireMfaEnrolled,
-  authorize('super_admin'),
+  authorize('store_admin', 'super_admin'),
   requireStoreAccess,
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      await inngest.send({
-        name: 'stock/reorder-scan-requested',
-        data: { storeId: req.params.storeId, requestedBy: req.user?.userId },
-      });
-      res.status(202).json({ data: { queued: true } });
-    } catch (err) {
-      next(err);
-    }
-  }
+  stockScanNow('reorder')
 );
 
 // ─── POST /:storeId/stock/low-stock-scan/run-now ─────────────────────────────
@@ -370,19 +381,9 @@ router.post(
   '/:storeId/stock/low-stock-scan/run-now',
   authenticate,
   requireMfaEnrolled,
-  authorize('super_admin'),
+  authorize('store_admin', 'super_admin'),
   requireStoreAccess,
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      await inngest.send({
-        name: 'stock/low-stock-scan-requested',
-        data: { storeId: req.params.storeId, requestedBy: req.user?.userId },
-      });
-      res.status(202).json({ data: { queued: true } });
-    } catch (err) {
-      next(err);
-    }
-  }
+  stockScanNow('low-stock')
 );
 
 // ─── POST /:storeId/stock/deadstock-scan/run-now ─────────────────────────────
@@ -391,19 +392,9 @@ router.post(
   '/:storeId/stock/deadstock-scan/run-now',
   authenticate,
   requireMfaEnrolled,
-  authorize('super_admin'),
+  authorize('store_admin', 'super_admin'),
   requireStoreAccess,
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      await inngest.send({
-        name: 'stock/deadstock-scan-requested',
-        data: { storeId: req.params.storeId, requestedBy: req.user?.userId },
-      });
-      res.status(202).json({ data: { queued: true } });
-    } catch (err) {
-      next(err);
-    }
-  }
+  stockScanNow('deadstock')
 );
 
 export default router;

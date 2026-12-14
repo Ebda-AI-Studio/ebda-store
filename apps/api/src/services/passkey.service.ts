@@ -255,12 +255,16 @@ export interface PasskeyActor {
 const stepUpKey = (userId: string, sessionId: string) =>
   `passkey:stepup:${userId}:${crypto.createHash('sha256').update(sessionId).digest('hex')}`;
 
-async function requireStepUp(actor: PasskeyActor): Promise<void> {
+/** Also guards a shopper's stored phone number (PUT /auth/me, Ruling SHOPPER-PHONE-PROOF-1). */
+export async function requireStepUp(
+  actor: PasskeyActor,
+  message = 'Confirm your password to manage passkeys'
+): Promise<void> {
   const held = actor.sessionId
     ? await challengeClient().get(stepUpKey(actor.userId, actor.sessionId))
     : null;
   if (held !== actor.userId) {
-    throw new AppError(403, 'STEP_UP_REQUIRED', 'Confirm your password to manage passkeys');
+    throw new AppError(403, 'STEP_UP_REQUIRED', message);
   }
 }
 
@@ -583,7 +587,7 @@ export class PasskeyService {
     origin: string | undefined,
     response: AuthenticationResponseJSON,
     onFailure?: (reason: string, userId?: string) => void,
-    meta: { ip?: string } = {}
+    meta: { ip?: string; language?: 'en' | 'ar' } = {}
   ) {
     // Filled in as the account becomes known; read by the failure helpers below.
     const known: { userId?: string; lockoutKey?: string } = {};
@@ -719,6 +723,7 @@ export class PasskeyService {
         userId: user.id,
         counter: next,
         backedUp: verified.authenticationInfo.credentialBackedUp,
+        language: meta.language,
       });
       if (!t.touched) return failKnown('counter_race');
       await loginGate.recordSuccess(lockoutKey, meta.ip).catch(() => undefined);

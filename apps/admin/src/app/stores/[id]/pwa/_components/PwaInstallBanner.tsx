@@ -48,7 +48,7 @@ export function PwaInstallBanner({ settings, pwaEnabled, onChange }: PwaInstallB
   const t = useT('pwa.features');
 
   return (
-    <div className="bg-card rounded-xl border border-border p-6">
+    <div className="bg-card rounded-md border border-border p-6">
       <h2 className="text-lg font-semibold text-foreground mb-4">{t('title')}</h2>
       <div className="space-y-4">
         <ToggleRow
@@ -60,7 +60,7 @@ export function PwaInstallBanner({ settings, pwaEnabled, onChange }: PwaInstallB
         />
 
         {/* Offline-support toggle removed: the storefront service worker has no
-            fetch handler and caches nothing (apps/web/public/sw.js is push-only),
+            fetch handler and caches nothing (apps/web/src/lib/pwa/sw-source.ts is push-only),
             so this toggle was a no-op that promised offline caching we don't do. */}
         <ToggleRow
           title={t('push.title')}

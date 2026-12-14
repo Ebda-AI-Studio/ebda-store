@@ -95,6 +95,7 @@ export async function readEdgeGensForHit(names: string[]): Promise<string | null
 }
 
 const SNAPSHOT = Symbol('ebda.edgeSnapshot');
+const SNAPSHOT_VALUES = Symbol('ebda.edgeSnapshotValues');
 
 /**
  * Called once the request's store id is resolved and BEFORE any data read. Only for a request the Worker's
@@ -105,13 +106,22 @@ export async function captureEdgeSnapshot(req: Request, storeId: string): Promis
   if (req.headers[EDGE_FILL_HEADER] !== '1') return;
   const lookup = storeLookupForHost(req.headers['x-store-domain'] as string | undefined);
   if (!lookup) return;
-  const gens = await readEdgeGens(edgeDepNames(storeId, lookup.cacheHost));
-  if (gens === null) return;
-  (req as unknown as Record<symbol, EdgeSnapshot>)[SNAPSHOT] = {
-    storeId,
-    host: lookup.cacheHost,
-    gens,
-  };
+  const names = edgeDepNames(storeId, lookup.cacheHost);
+  const values = await readEdgeGenValues(names);
+  if (values === null) return;
+  const r = req as unknown as Record<symbol, unknown>;
+  r[SNAPSHOT] = { storeId, host: lookup.cacheHost, gens: stamp(values) } satisfies EdgeSnapshot;
+  r[SNAPSHOT_VALUES] = new Map(names.map((n, i) => [n, values[i]]));
+}
+
+/**
+ * The generation values the fill snapshot read (name -> value, taken before any data read), or undefined when this request
+ * took no snapshot. A fill that needs some of the same names (`getCached` `prefixGens`) reuses them instead of reading again.
+ */
+export function edgeGenValuesOf(req: Request | undefined): ReadonlyMap<string, string> | undefined {
+  return req
+    ? (req as unknown as Record<symbol, ReadonlyMap<string, string> | undefined>)[SNAPSHOT_VALUES]
+    : undefined;
 }
 
 export function edgeSnapshotOf(req: Request | undefined): EdgeSnapshot | undefined {

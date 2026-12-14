@@ -20,7 +20,7 @@ import { config } from '../config';
 import { AppError } from '../middleware/error-handler';
 import { AuthService } from '../services/auth.service';
 import { PasskeyService, assertPasskeyOrigin } from '../services/passkey.service';
-import { setSessionCookies } from './auth.routes';
+import { pageLanguage, setSessionCookies } from './auth.routes';
 
 /**
  * Passkeys (WebAuthn). Mounted at `/auth/passkeys`. Design + rulings: docs/plans/done/2026-10-21-passkeys.md.
@@ -131,7 +131,7 @@ router.post(
           reason = r;
           failedUserId = uid;
         },
-        { ip: req.ip }
+        { ip: req.ip, language: pageLanguage(req.body?.language) }
       );
       const result = await AuthService.issueSessionFor(verified.user);
 

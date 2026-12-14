@@ -90,7 +90,13 @@ describe('provider credentials', () => {
 
 describe('normalizeProviderSettings', () => {
   it('InstaPay: enabling needs a handle or phone; a disabled draft may be partial', () => {
-    expect(() => normalizeProviderSettings('instapay', {}, true)).toThrow(/handle/i);
+    // an enabled InstaPay with no way to be paid is refused with its own code and a plain sentence (no field key)
+    expect(() => normalizeProviderSettings('instapay', {}, true)).toThrow(
+      expect.objectContaining({
+        code: 'INSTAPAY_PAYEE_REQUIRED',
+        message: expect.stringMatching(/address or a mobile number/i),
+      })
+    );
     expect(normalizeProviderSettings('instapay', { accountName: 'A' }, false)).toMatchObject({
       accountName: 'A',
     });

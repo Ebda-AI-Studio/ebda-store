@@ -80,6 +80,53 @@ describe('InstapayReceiptReview', () => {
     expect(apiFetch).toHaveBeenCalledWith('/img/1');
   });
 
+  it('a picture deleted on purpose is not asked for, and the reason fits the receipt', () => {
+    const at = '2026-10-05T12:00:00.000Z';
+    const { rerender } = render(
+      <InstapayReceiptReview
+        receipt={receipt({ status: 'approved', imageDeletedAt: at })}
+        imageEndpoint="/img/1"
+      />
+    );
+    const text = () => screen.getByTestId('instapay-image-deleted').textContent;
+    expect(text()).toBe('imageDeletedApproved');
+    rerender(
+      <InstapayReceiptReview
+        receipt={receipt({ kind: 'subscription', status: 'approved', imageDeletedAt: at })}
+        imageEndpoint="/img/1"
+      />
+    );
+    expect(text()).toBe('imageDeletedApprovedPlan');
+    rerender(
+      <InstapayReceiptReview
+        receipt={receipt({ status: 'rejected', imageDeletedAt: at })}
+        imageEndpoint="/img/1"
+      />
+    );
+    expect(text()).toBe('imageDeleted');
+    expect(screen.queryByText('imageFailed')).toBeNull();
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it('a 410 (deleted between the list and the picture) is "deleted", not a fault', async () => {
+    apiFetch.mockResolvedValue({ ok: false, status: 410 });
+    render(
+      <InstapayReceiptReview receipt={receipt({ status: 'approved' })} imageEndpoint="/img/1" />
+    );
+    expect(await screen.findByText('imageDeletedApproved')).toBeTruthy();
+    expect(screen.queryByText('imageFailed')).toBeNull();
+  });
+
+  it('a real fault says so and "try again" loads the picture', async () => {
+    apiFetch.mockResolvedValueOnce({ ok: false, status: 500 });
+    render(<InstapayReceiptReview receipt={receipt()} imageEndpoint="/img/1" />);
+    expect(await screen.findByText('imageFailed')).toBeTruthy();
+    expect(screen.queryByTestId('instapay-image-deleted')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'imageRetry' }));
+    expect(await screen.findByRole('img')).toBeTruthy();
+    expect(screen.queryByText('imageFailed')).toBeNull();
+  });
+
   it('SEC-11: always shows the AI-is-advisory note, even with no flags', async () => {
     render(<InstapayReceiptReview receipt={receipt({ flags: [] })} imageEndpoint="/img/1" />);
     expect(screen.getByTestId('instapay-ai-advisory').textContent).toBe('aiAdvisory');

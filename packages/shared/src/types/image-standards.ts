@@ -27,6 +27,10 @@ export interface ImageStandard {
    * dimensions so mobile crops don't lose the message. Unset = full canvas.
    */
   safeZone?: { width: number; height: number };
+  /** Best file size in KB. Only the product photo states one. */
+  bestUnderKb?: number;
+  /** Largest file the upload accepts, in MB. Only the product photo states one. */
+  maxMb?: number;
   /** One-line description shown to merchants in admin hints. */
   description: string;
   /**
@@ -82,11 +86,14 @@ export const IMAGE_STANDARDS = {
       "Full-width promotional banner — mobile. Near-square crop (9:7) per Ahmad 2026-05-18 reference set. Subject/CTA must fit inside the 700×600 center safe zone so iPhone-mini crops don't lose the message.",
   },
   productPrimary: {
-    width: 600,
-    height: 800,
-    aspect: '3:4',
+    width: 1200,
+    height: 1500,
+    aspect: '4:5',
     formats: ['JPEG', 'WebP'],
-    description: 'Product photo — canonical 3:4 portrait. No baked-in text or sale badges.',
+    bestUnderKb: 300,
+    maxMb: 10,
+    description:
+      'Product photo — upright 4:5, keep the product in the middle. No baked-in text or sale badges.',
   },
   productSquare: {
     width: 800,
@@ -207,6 +214,28 @@ export const IMAGE_STANDARDS = {
 } as const satisfies Record<string, ImageStandard>;
 
 export type ImageStandardKey = keyof typeof IMAGE_STANDARDS;
+
+/**
+ * The one product-photo hint the product forms show. The numbers come from
+ * `IMAGE_STANDARDS.productPrimary`; the sentence lives in the admin messages
+ * (`fields.mediaSizeHint`) and takes these as its values.
+ */
+export function productPhotoHintValues(): {
+  width: number;
+  height: number;
+  ratio: string;
+  bestKb: number;
+  maxMb: number;
+} {
+  const s = IMAGE_STANDARDS.productPrimary;
+  return {
+    width: s.width,
+    height: s.height,
+    ratio: s.aspect,
+    bestKb: s.bestUnderKb,
+    maxMb: s.maxMb,
+  };
+}
 
 /**
  * Helper — format a recommended-size hint string for admin UI.

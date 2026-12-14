@@ -15,6 +15,7 @@ import {
   lookTheme,
   resolveLayoutSettings,
   snapshotEditableTheme,
+  FOOTER_CONTACT_THEME_KEYS,
 } from '@ebda/shared';
 import { themeSchema, THEME_BOOLEAN_KEYS } from '../../apps/api/src/lib/theme-schema';
 
@@ -55,7 +56,7 @@ describe('product-card theme switches (VE-17)', () => {
   });
 
   it('PUT /theme takes them as strict booleans', () => {
-    expect([...THEME_BOOLEAN_KEYS].sort()).toEqual([...KEYS].sort());
+    expect([...THEME_BOOLEAN_KEYS].sort()).toEqual([...KEYS, ...FOOTER_CONTACT_THEME_KEYS].sort());
     for (const k of KEYS) {
       expect(themeSchema.safeParse({ [k]: true }).success).toBe(true);
       expect(themeSchema.safeParse({ [k]: null }).success).toBe(true);

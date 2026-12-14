@@ -1,5 +1,5 @@
 /** Sale-journal backfill: gates, partial-refund replay, reasons in the dry run, budget counts every store visited. */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 
 const h = vi.hoisted(() => ({
   d1: vi.fn(),
@@ -27,12 +27,20 @@ import { runSaleJournalBackfill } from '@api/lib/accounting/sale-journal-backfil
 // source ids of journal entries -> createdAt (ms); the sale of a run is stamped AFTER every refund event below
 const journalled = new Map<string, number>([['o2', 500]]);
 const calls: string[] = [];
-const journalSale = vi.fn(async ({ orderId }: { orderId: string }) => {
-  calls.push(`sale:${orderId}`);
-  if (orderId === 'o6') return { posted: false, skipped: 'accounting_disabled', entries: 0 };
-  journalled.set(orderId, 5000);
-  return { posted: true, entries: 2 };
-});
+// `sale:` = the sale posted with the courier-receipt apply DEFERRED; `apply:` = the second call that applies it
+// (only after the pre-sale refunds are replayed, they credit 1020)
+const journalSale = vi.fn(
+  async ({ orderId, deferCodApply }: { orderId: string; deferCodApply?: boolean }) => {
+    calls.push(`${deferCodApply ? 'sale' : 'apply'}:${orderId}`);
+    if (orderId === 'o6') return { posted: false, skipped: 'accounting_disabled', entries: 0 };
+    journalled.set(orderId, 5000);
+    return { posted: true, entries: 2 } as {
+      posted: boolean;
+      entries: number;
+      codReceiptApplyError?: string;
+    };
+  }
+);
 const journalPartialReturn = vi.fn(async (a: { orderId: string; refundKey: string }) => {
   calls.push(`return:${a.refundKey}`);
   journalled.set(`${a.orderId}:partial:${a.refundKey}`, 5001);
@@ -150,10 +158,12 @@ describe('runSaleJournalBackfill', () => {
     const r = await runSaleJournalBackfill({ dryRun: false });
     expect(calls).toEqual([
       'sale:o1',
+      'apply:o1',
       'sale:o3',
       'return:ret-1',
       'return:backorder:line1',
       'amount:refund:re_9',
+      'apply:o3', // the parked courier receipt is applied AFTER the refunds were replayed
       'sale:o6',
     ]);
     expect(journalPartialReturn).toHaveBeenCalledWith({
@@ -201,11 +211,34 @@ describe('runSaleJournalBackfill', () => {
     expect(dry.stores[0].reasons.refund_replay_needed).toBe(1);
     expect(calls).toEqual([]);
     const second = await runSaleJournalBackfill({ dryRun: false });
-    expect(calls).toEqual(['return:backorder:line1', 'amount:refund:re_9', 'sale:o6']);
+    expect(calls).toEqual(['return:backorder:line1', 'amount:refund:re_9', 'apply:o3', 'sale:o6']);
     expect(second.stores[0].reasons.refunds_replayed).toBe(2);
     calls.length = 0;
     await runSaleJournalBackfill({ dryRun: false });
     expect(calls).toEqual(['sale:o6']);
+  });
+
+  it('a courier-receipt apply that fails is reported on the run, never ignored; the sale stays posted', async () => {
+    const original = journalSale.getMockImplementation()!;
+    onTestFinished(() => void journalSale.mockImplementation(original));
+    journalSale.mockImplementation(
+      async ({ orderId, deferCodApply }: { orderId: string; deferCodApply?: boolean }) => {
+        calls.push(`${deferCodApply ? 'sale' : 'apply'}:${orderId}`);
+        if (orderId === 'o6') return { posted: false, skipped: 'accounting_disabled', entries: 0 };
+        journalled.set(orderId, 5000);
+        return deferCodApply
+          ? { posted: true, entries: 2 }
+          : { posted: true, entries: 0, codReceiptApplyError: 'PERIOD_LOCKED' };
+      }
+    );
+    const r = await runSaleJournalBackfill({ dryRun: false });
+    const s1 = r.stores.find(s => s.storeId === 's1')!;
+    expect(s1.posted).toBe(2);
+    expect(s1.errors).toEqual([
+      { orderId: 'o1', code: 'COD_RECEIPT_APPLY:PERIOD_LOCKED' },
+      { orderId: 'o3', code: 'COD_RECEIPT_APPLY:PERIOD_LOCKED' },
+    ]);
+    expect(s1.reasons.cod_receipt_apply_failed).toBe(2);
   });
 
   it('a refund made AFTER the sale existed is never replayed', async () => {

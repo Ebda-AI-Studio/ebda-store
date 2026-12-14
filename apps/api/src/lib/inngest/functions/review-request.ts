@@ -1,11 +1,14 @@
 import { prisma, runInTenantContext } from '@ebda/database';
 import { EmailService } from '../../../services/email.service';
+import { sendUnlessSuppressed } from '../../../services/mail-transport';
 import { signReviewToken } from '../../review-token';
 import logger from '../../logger';
 import type { JobDef } from '../../jobs/types';
 import { inngest } from '../client';
 import { featureService } from '../../../services/feature.service';
-import { storeOrigin } from '@ebda/shared';
+import { resolveShopperLocale } from '../../../services/notification-dispatcher.service';
+import { orderMailLanguage } from '../../order-contact';
+import { storefrontBase } from '../../storefront-auth-link';
 import { storeDb, storeMoney } from '../../repo-factory';
 import { customersById, runInStoreCtx, storeActiveForJob, withStoreDb } from '../../jobs/store-db';
 
@@ -148,8 +151,9 @@ export const reviewRequest: JobDef = inngest.createFunction(
       'there';
 
     // ── Resolve language ───────────────────────────────────────────────────
-    const language: 'en' | 'ar' =
-      order.locale === 'ar' || order.customer?.language === 'ar' ? 'ar' : 'en';
+    const language = await step.run('mail-language', () =>
+      resolveShopperLocale(storeId, orderMailLanguage(order, order.customer))
+    );
 
     // ── Resolve store base URL ─────────────────────────────────────────────
     const store = await step.run('load-store', () =>
@@ -167,7 +171,8 @@ export const reviewRequest: JobDef = inngest.createFunction(
       return { skipped: 'store-missing' };
     }
 
-    const base = store.domain ? `https://${store.domain}` : storeOrigin(store.slug);
+    // With the language prefix: the review page opens in the language of the mail.
+    const base = storefrontBase(store, language);
 
     // ── Build per-item review links ────────────────────────────────────────
     type OrderItemForReview = {
@@ -191,9 +196,20 @@ export const reviewRequest: JobDef = inngest.createFunction(
     });
 
     // ── Send email (single consolidated email, all items) ─────────────────
-    await step.run('send-email', () =>
-      EmailService.sendReviewRequest(storeId, { to: recipientEmail, customerName, items }, language)
+    const delivered = await step.run('send-email', () =>
+      sendUnlessSuppressed(
+        () =>
+          EmailService.sendReviewRequest(
+            storeId,
+            { to: recipientEmail, customerName, items },
+            language
+          ),
+        { job: 'review-request', storeId, orderId }
+      )
     );
+    // A suppressed address (bounce / complaint) is routine: nothing was sent, so the order is NOT
+    // stamped, and the job ends as skipped (no retry, no page).
+    if (!delivered) return { skipped: 'recipient-suppressed' };
 
     // ── Mark order so retries are idempotent ──────────────────────────────
     await step.run('mark-sent', async () => {

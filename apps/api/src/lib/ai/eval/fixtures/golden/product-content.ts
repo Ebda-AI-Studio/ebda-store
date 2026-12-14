@@ -25,18 +25,10 @@ export const PRODUCT_CONTENT_GOLDEN: GoldenCase[] = [
           'لا يحدد وصف المنتج ما إذا كان آمنًا للميكروويف — نوصي بالتواصل معنا قبل استخدامه في الميكروويف لتجنب تلف الطلاء.',
       },
       {
-        question: 'How long does delivery take in Egypt?',
-        questionAr: 'كم تستغرق مدة التوصيل داخل مصر؟',
-        answer: 'Standard delivery within Egypt takes 2-4 business days from order confirmation.',
-        answerAr: 'يستغرق التوصيل القياسي داخل مصر من 2 إلى 4 أيام عمل من تاريخ تأكيد الطلب.',
-      },
-      {
-        question: 'What is the return policy if the mug arrives damaged?',
-        questionAr: 'ما هي سياسة الإرجاع في حال وصول الكوب متضررًا؟',
-        answer:
-          'You can request a return or exchange within our standard return window if the item arrives damaged.',
-        answerAr:
-          'يمكنك طلب استرجاع أو استبدال ضمن فترة الإرجاع القياسية في حال وصول المنتج متضررًا.',
+        question: 'Where do I see the other options for this mug?',
+        questionAr: 'فين ألاقي الاختيارات التانية للكوب ده؟',
+        answer: 'Open the product page and check the option list before you order.',
+        answerAr: 'افتح صفحة المنتج وبص على قايمة الاختيارات قبل ما تطلب.',
       },
     ],
   },

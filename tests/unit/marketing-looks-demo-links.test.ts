@@ -26,9 +26,14 @@ describe('marketing looks section: one demo host per template', () => {
         expect(COPY[locale].looks.items[tpl]).toHaveLength(3);
         expect(COPY[locale].looks.items[tpl].every(i => i.name && i.idea)).toBe(true);
       }
-      const urls = DEMO_STORES[tpl].looks.map(l => demoLookUrl(tpl, l));
-      expect(new Set(urls).size).toBe(3);
-      for (const u of urls) expect(u.startsWith(`https://${DEMO_HOSTS[tpl]}.`)).toBe(true);
+      for (const locale of ['ar', 'en'] as const) {
+        const urls = DEMO_STORES[tpl].looks.map(l => new URL(demoLookUrl(tpl, l, locale)));
+        expect(new Set(urls.map(String)).size).toBe(3);
+        for (const u of urls) {
+          expect(u.host.startsWith(`${DEMO_HOSTS[tpl]}.`)).toBe(true);
+          expect(u.pathname).toBe(`/${locale}`);
+        }
+      }
     });
   }
 

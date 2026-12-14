@@ -16,6 +16,9 @@ vi.mock('@ebda/database', async importOriginal => ({
       update: vi.fn(async () => ({})),
     },
     productVariant: { findFirst: vi.fn(), update: vi.fn(async () => ({ options: [] })) },
+    // the import tables the currency-gate lookup reads: a store with no Shopify import has none
+    shopifyImportJob: { findMany: vi.fn(async () => []) },
+    shopifyImportItem: { findMany: vi.fn(async () => []) },
   },
   hasTenantContext: () => false,
 }));

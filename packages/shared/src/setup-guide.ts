@@ -60,10 +60,9 @@ export interface SetupGuideState {
   dismissed: boolean;
   /** Orders whose payment is `paid` (the launch chip's "first 5 paid orders" goal). Absent on an older API. */
   paidOrders?: number;
+  /** InstaPay is switched on for the store: the payment step's line names it only then. Absent on an older API. */
+  instapayOn?: boolean;
 }
-
-/** Salla-style launch goal: the top-bar chip stays until the store has this many paid orders. */
-export const FIRST_PAID_ORDERS_GOAL = 5;
 
 export function isSetupGuideKey(v: unknown): v is SetupGuideKey {
   return typeof v === 'string' && (SETUP_GUIDE_KEYS as readonly string[]).includes(v);

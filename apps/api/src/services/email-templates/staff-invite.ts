@@ -46,6 +46,7 @@ export const staffInviteTemplate = {
     <p>Sign in with the email and password you already use.</p>
     `
     }
+    <p>Staff accounts need two-factor sign-in (an authenticator app or a passkey). After you sign in, open Account &gt; Security to set it up; until then the store stays locked for you.</p>
     <p>If you weren't expecting this, contact the store owner.</p>
   `,
 
@@ -77,6 +78,7 @@ export const staffInviteTemplate = {
     <p>سجّل الدخول بنفس البريد وكلمة المرور اللي عندك بالفعل.</p>
     `
     }
+    <p>حسابات الموظفين محتاجة تحقق بخطوتين (تطبيق مصادقة أو مفتاح مرور). بعد ما تسجّل الدخول افتح الحساب &gt; الأمان وفعّله؛ لحد ما تفعّله المتجر هيفضل مقفول عليك.</p>
     <p>لو ده حصل من غير ما تتوقعه، كلّم صاحب المتجر.</p>
   `,
 };

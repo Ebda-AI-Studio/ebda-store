@@ -22,4 +22,12 @@ describe('assistant conversation id', () => {
     ).toEqual([]);
     expect(conversationIdFor('s1', 'staff')).not.toBe(staff);
   });
+
+  it('never picks up the id of a chat opened before the safety record existed (those turns have no record and stay strict)', () => {
+    const old = '11111111-1111-4111-8111-111111111111';
+    sessionStorage.setItem('assistant.conversation.s9.owner', old);
+    const fresh = conversationIdFor('s9', 'owner');
+    expect(fresh).not.toBe(old);
+    expect(conversationIdFor('s9', 'owner')).toBe(fresh);
+  });
 });

@@ -8,11 +8,19 @@ import { apiGet } from '../../../../../lib/api';
 
 import { tryToMinor } from '@ebda/shared';
 import { formatPrice } from '@/lib/format';
-type RefundMethod = 'original' | 'store_credit' | 'bank_transfer' | 'manual';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
+type RefundMethod = 'original' | 'store_credit' | 'cash' | 'bank_transfer' | 'manual';
 
 // 'manual' ("Already refunded — record only") is offered ONLY when a refund for
 // this return already went to the provider — see `visibleMethods` below.
-const REFUND_METHODS: RefundMethod[] = ['original', 'store_credit', 'bank_transfer', 'manual'];
+// 'cash' is a record only, like 'bank_transfer': the server books both the same way, for the same amount.
+const REFUND_METHODS: RefundMethod[] = [
+  'original',
+  'store_credit',
+  'cash',
+  'bank_transfer',
+  'manual',
+];
 
 /** B2B Task 8b: one return item of a partial return on a tier-priced line (ReturnService.computeLineAdjustments). */
 export interface TierAdjustmentLine {
@@ -46,6 +54,8 @@ interface RefundPreview {
   isFullReturn: boolean;
   /** What a non-gateway completion records, in piastres. */
   recordedAmount: number;
+  /** What the customer wallet gets back first, on top of `recordedAmount`, in piastres. */
+  walletBack?: number;
   /** With the customer wallet on: what store credit puts in the customer's
    *  wallet, in piastres (complete() credits exactly this). Null = wallet off. */
   storeCreditToWallet?: number | null;
@@ -90,6 +100,8 @@ interface RefundMethodModalProps {
   /** The store has the customer wallet on: store credit lands in the
    *  customer's wallet balance instead of being settled off-platform. */
   walletEnabled?: boolean;
+  /** A guest return (no account): store credit has no wallet to land in, so that option is disabled with the reason. */
+  guestReturn?: boolean;
 }
 
 /**
@@ -113,6 +125,7 @@ export function RefundMethodModal({
   onClose,
   isLoading = false,
   walletEnabled = false,
+  guestReturn = false,
 }: RefundMethodModalProps) {
   const t = useT('returns.modal');
   const [method, setMethod] = useState<RefundMethod | null>(null);
@@ -212,6 +225,7 @@ export function RefundMethodModal({
       ? gateway.unavailableReason
       : 'default';
 
+  // Null while no method is chosen or its amount is unknown: nothing can be confirmed without a figure on screen.
   const chosenAmount = method ? amountFor(method) : null;
 
   return (
@@ -236,12 +250,13 @@ export function RefundMethodModal({
               </p>
             )}
             {visibleMethods.map(value => {
-              const disabled = value === 'original' && !gatewayEnabled;
+              const noWallet = value === 'store_credit' && guestReturn;
+              const disabled = (value === 'original' && !gatewayEnabled) || noWallet;
               const amount = amountFor(value);
               return (
                 <label
                   key={value}
-                  className={`flex items-start gap-3 rounded-lg border border-border p-3 has-[:checked]:border-primary has-[:checked]:bg-primary/5 ${
+                  className={`flex w-full items-start gap-3 rounded-lg border border-border p-3 has-[:checked]:border-primary has-[:checked]:bg-primary/5 ${
                     disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-muted/50'
                   }`}
                 >
@@ -270,6 +285,11 @@ export function RefundMethodModal({
                         ? t('refundMethodOptions.store_credit.descriptionWallet')
                         : t(`refundMethodOptions.${value}.description`)}
                     </span>
+                    {noWallet && (
+                      <span className="mt-1 block text-xs text-destructive-ink">
+                        {t('storeCreditNeedsAccount')}
+                      </span>
+                    )}
                     {value === 'original' && disabled && previewState === 'ready' && (
                       <span className="mt-1 block text-xs text-destructive-ink">
                         {t(`gatewayUnavailable.${gatewayReasonKey}`)}
@@ -287,7 +307,7 @@ export function RefundMethodModal({
             <Button
               variant="default"
               onClick={() => setStep('confirm')}
-              disabled={isLoading || !method || previewState === 'loading'}
+              disabled={isLoading || previewState === 'loading' || chosenAmount == null}
             >
               {t('continue')}
             </Button>
@@ -356,7 +376,7 @@ export function RefundMethodModal({
                             {t('tierAdjustment.shortfall', { amount: formatCurrency(l.shortfall) })}
                           </p>
                         )}
-                        <label className="mt-2 flex min-h-11 items-center gap-2 text-xs md:min-h-0">
+                        <label className="mt-2 flex min-h-11 items-center gap-2 text-sm md:min-h-0">
                           <input
                             type="checkbox"
                             checked={d.on}
@@ -371,7 +391,7 @@ export function RefundMethodModal({
                         </label>
                         {d.on && (
                           <div className="mt-1 grid gap-2 sm:grid-cols-2">
-                            <label className="block text-xs">
+                            <label className="block text-sm">
                               {t('tierAdjustment.overrideAmount')}
                               <input
                                 inputMode="decimal"
@@ -384,10 +404,10 @@ export function RefundMethodModal({
                                   })
                                 }
                                 aria-invalid={err === 'amount'}
-                                className="mt-1 min-h-11 w-full rounded-md border px-3 text-sm"
+                                className={`${FIELD_CLASSES} mt-1`}
                               />
                             </label>
-                            <label className="block text-xs">
+                            <label className="block text-sm">
                               {t('tierAdjustment.overrideReason')}
                               <input
                                 value={d.reason}
@@ -399,7 +419,7 @@ export function RefundMethodModal({
                                   })
                                 }
                                 aria-invalid={err === 'reason'}
-                                className="mt-1 min-h-11 w-full rounded-md border px-3 text-sm"
+                                className={`${FIELD_CLASSES} mt-1`}
                               />
                             </label>
                             {err && (
@@ -454,6 +474,15 @@ export function RefundMethodModal({
                 })}
               </p>
             )}
+            {method !== 'original' &&
+              !(method === 'store_credit' && storeCreditToWallet != null) &&
+              (preview?.walletBack ?? 0) > 0 && (
+                <p className="text-sm text-foreground">
+                  {t('confirmOriginalWalletShare', {
+                    amount: formatCurrency(preview?.walletBack ?? 0),
+                  })}
+                </p>
+              )}
           </div>
           <div className="mt-6 flex justify-end gap-3">
             <Button variant="outline" onClick={() => setStep('choose')} disabled={isLoading}>
@@ -464,7 +493,7 @@ export function RefundMethodModal({
               onClick={() =>
                 method && (overridesKey === '{}' ? onConfirm(method) : onConfirm(method, overrides))
               }
-              disabled={isLoading || !method || hasDraftErrors}
+              disabled={isLoading || chosenAmount == null || hasDraftErrors}
               isLoading={isLoading}
             >
               {method === 'original' ? t('confirmSendRefund') : t('refundMethodConfirm')}

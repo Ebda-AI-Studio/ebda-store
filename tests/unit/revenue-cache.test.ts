@@ -59,6 +59,12 @@ describe('moneyOpMayChangeRevenue: classification over the real op list', () => 
       expect(moneyOpMayChangeRevenue(op)).toBe(false);
   });
 
+  it('a platform figure (doMetric) is a read: asking 500 stores must not clear the caches of 500 stores', () => {
+    expect(MONEY_OP_NAMES).toContain('doMetric');
+    expect(moneyOpMayChangeRevenue('doMetric')).toBe(false);
+    expect(moneyOpMayChangeRevenue('doMetricReset')).toBe(true); // the exact name only, never a prefix
+  });
+
   it('the guest checkout hot path is the one documented bounded-stale write', () => {
     expect(moneyOpMayChangeRevenue('createOrder')).toBe(false);
   });
@@ -68,7 +74,7 @@ describe('moneyOpMayChangeRevenue: classification over the real op list', () => 
     // the ONLY silent ops are reads and the documented createOrder: a new op name must not slip into this list unreviewed
     for (const op of silent)
       expect(
-        /^(analytics|search|loyalty(CustomerPoints|History|Members|Stats|StoreTransactions|ImportState)$|receipt(Get|List)$|trialBalance$|periodGlCredits$|accountTotals$|stockValue$|quoteOrder$|paymentIndexCheck$|createOrder$)/.test(
+        /^(analytics|search|loyalty(CustomerPoints|History|Members|Stats|StoreTransactions|ImportState)$|receipt(Get|List)$|trialBalance$|periodGlCredits$|accountTotals$|stockValue$|quoteOrder$|paymentIndexCheck$|doMetric$|createOrder$)/.test(
           op
         ),
         op

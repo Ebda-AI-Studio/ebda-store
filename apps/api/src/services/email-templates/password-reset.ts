@@ -16,6 +16,14 @@ export interface PasswordResetData {
 }
 
 export const passwordResetTemplate = {
+  /** Inbox preview line (hidden preheader): friendly, never the recipient's address. */
+  preheader: {
+    en: (storeName: string) =>
+      `Choose a new password for your ${storeName} account. Didn't ask for this? Ignore this email.`,
+    ar: (storeName: string) =>
+      `اختار كلمة سر جديدة لحسابك في ${storeName}. لو مطلبتش ده، تجاهل الرسالة.`,
+  },
+
   subject: {
     en: (_d: PasswordResetData, _storeName: string) => 'Reset Your Password',
     ar: (_d: PasswordResetData, _storeName: string) => 'إعادة تعيين كلمة المرور',

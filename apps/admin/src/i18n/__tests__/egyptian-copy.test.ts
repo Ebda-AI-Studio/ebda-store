@@ -30,9 +30,9 @@ describe('admin AR copy is Egyptian (QA 2026-11-17)', () => {
     expect(get(key)).not.toMatch(MSA);
   });
 
-  it('C2: product media hint states one ratio (3:4), no contradicting 1000×1000', () => {
+  it('C2: product media hint states one ratio (the {ratio} placeholder main renders), no contradicting 1000×1000', () => {
     for (const k of ['products.edit.fields.mediaSizeHint', 'products.new.fields.mediaSizeHint']) {
-      expect(get(k)).toContain('3:4');
+      expect(get(k)).toContain('{ratio}');
       expect(get(k)).not.toMatch(/1000\s*×\s*1000/);
     }
   });

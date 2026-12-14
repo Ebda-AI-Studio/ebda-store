@@ -128,9 +128,9 @@ describe('finding 2: scope is the exact canonical demo host', () => {
 });
 
 describe('language cookie is a keyed 2-way variant, nothing else', () => {
-  it('force-language=ar|en alone is keyed apart from each other and from cookieless', () => {
-    const ar = demoEdgeKey(req(`${D}/`, { cookie: 'force-language=ar' }));
-    const en = demoEdgeKey(req(`${D}/`, { cookie: 'force-language=en' }));
+  it('ebda-language=ar|en alone is keyed apart from each other and from cookieless', () => {
+    const ar = demoEdgeKey(req(`${D}/`, { cookie: 'ebda-language=ar' }));
+    const en = demoEdgeKey(req(`${D}/`, { cookie: 'ebda-language=en' }));
     const none = demoEdgeKey(req(`${D}/`));
     expect(new Set([ar, en, none]).size).toBe(3);
     expect(ar).toBeTruthy();
@@ -139,11 +139,11 @@ describe('language cookie is a keyed 2-way variant, nothing else', () => {
 
 describe('finding 1: no per-visitor state is ever cached', () => {
   it.each([
-    ['consent cookie', { cookie: 'force-cookie-consent=granted' }],
-    ['language cookie with a second cookie', { cookie: 'force-language=ar; _ga=1' }],
-    ['language cookie with a bad value', { cookie: 'force-language=fr' }],
-    ['language cookie with injected value', { cookie: 'force-language=ar%0d' }],
-    ['draft cookie', { cookie: 'force-preview-draft=x' }],
+    ['consent cookie', { cookie: 'ebda-cookie-consent=granted' }],
+    ['language cookie with a second cookie', { cookie: 'ebda-language=ar; _ga=1' }],
+    ['language cookie with a bad value', { cookie: 'ebda-language=fr' }],
+    ['language cookie with injected value', { cookie: 'ebda-language=ar%0d' }],
+    ['draft cookie', { cookie: 'ebda-preview-draft=x' }],
     ['auth cookie', { cookie: 'token=abc' }],
     ['analytics cookie', { cookie: '_ga=1' }],
     ['authorization header', { authorization: 'Bearer x' }],
@@ -159,7 +159,7 @@ describe('finding 1: no per-visitor state is ever cached', () => {
     let renders = 0;
     const origin = async () => (renders++, html());
     const c = ctx();
-    for (const cookie of ['force-cookie-consent=granted', 'force-cookie-consent=denied'])
+    for (const cookie of ['ebda-cookie-consent=granted', 'ebda-cookie-consent=denied'])
       await serveDemoEdge(req(`${D}/`, { cookie }), c, origin, async () => true, BUILD, cache);
     await c.settle();
     expect(renders).toBe(2);
@@ -292,7 +292,7 @@ describe('first cookie-less visitor on a /ar|/en page (Ruling STORE-EDGE-2, meas
       return new Response('<html>ar</html>', {
         headers: {
           'content-type': 'text/html',
-          'set-cookie': 'force-language=ar; Path=/; Max-Age=31536000; Secure; SameSite=lax',
+          'set-cookie': 'ebda-language=ar; Path=/; Max-Age=31536000; Secure; SameSite=lax',
         },
       });
     };
@@ -302,9 +302,9 @@ describe('first cookie-less visitor on a /ar|/en page (Ruling STORE-EDGE-2, meas
     expect(cache.m.get(`${D}/ar?__build=${BUILD}`)?.headers.get('set-cookie')).toBeNull();
     const hit = await serveDemoEdge(req(`${D}/ar`), ctx(), origin, yes, BUILD, cache);
     expect(hit.headers.get('x-demo-edge')).toBe('HIT');
-    expect(hit.headers.get('set-cookie')).toContain('force-language=ar');
+    expect(hit.headers.get('set-cookie')).toContain('ebda-language=ar');
     const cookied = await serveDemoEdge(
-      req(`${D}/ar`, { cookie: 'force-language=ar' }),
+      req(`${D}/ar`, { cookie: 'ebda-language=ar' }),
       ctx(),
       origin,
       yes,

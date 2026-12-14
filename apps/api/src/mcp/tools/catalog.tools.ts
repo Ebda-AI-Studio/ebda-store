@@ -92,7 +92,8 @@ export function registerCatalogTools(
   server.registerTool(
     'get_store_info',
     {
-      description: 'Basic info about this store (name, currency, whether it accepts orders).',
+      description:
+        'Basic info about this store: its name, slug and currency, and how amounts are written.',
       inputSchema: {},
     },
     async () => ok({ name: store.name, slug: store.slug, currency: store.currency })

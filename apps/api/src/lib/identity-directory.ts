@@ -7,14 +7,18 @@ import { prisma, withUser } from '@ebda/database';
 import { BRAND } from '@ebda/shared';
 import { liveStoreIdsD1, onAccessD1 } from '../services/platform/access-d1';
 import { config } from '../config';
+import logger from './logger';
 import { lookupStore, ownedStoreIds } from './definer';
 import {
   sendMerchantPasswordResetEmail,
   sendStaffInviteEmail,
   sendFactorEnrolCodeEmail,
   sendFactorAddedNoticeEmail,
+  sendCredentialChangeNoticeEmail,
+  sendRecoveryCodesChangedNoticeEmail,
   sendChatMemberAddedEmail,
   sendMerchantVerificationEmail,
+  sendLoginCodeEmail,
 } from '../services/platform-mailer';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -81,7 +85,13 @@ export async function storeActive(storeId: string): Promise<boolean> {
 
 export interface CodeMail {
   to: string;
-  kind: 'email_verify' | 'password_reset' | 'staff_invite' | 'factor_enrol' | 'chat_invite';
+  kind:
+    | 'email_verify'
+    | 'password_reset'
+    | 'staff_invite'
+    | 'factor_enrol'
+    | 'chat_invite'
+    | 'login_code';
   code: string;
   language: 'en' | 'ar';
   firstName: string;
@@ -100,7 +110,9 @@ export async function sendCodeMail(m: CodeMail): Promise<void> {
         email: m.to,
         name: m.firstName,
         verificationUrl: `${config.adminUrl}/verify-email?${q}`,
-        expiresInHours: Math.max(1, Math.round(m.ttlMinutes / 60)),
+        expiresInHours: Math.max(1, Math.ceil(m.ttlMinutes / 60)),
+        // under an hour the copy says minutes: "expires in 1 hours" for a 10 minute code would be a false promise
+        ...(m.ttlMinutes < 60 ? { expiresInMinutes: m.ttlMinutes } : {}),
       },
       m.language,
       true
@@ -110,6 +122,12 @@ export async function sendCodeMail(m: CodeMail): Promise<void> {
       { email: m.to, name: m.firstName, code: m.code, expiresInMinutes: m.ttlMinutes },
       m.language,
       true
+    );
+  } else if (m.kind === 'login_code') {
+    // a sign-in code is NEVER sent as a reset link: this branch must exist before the fall-through below
+    await sendLoginCodeEmail(
+      { email: m.to, name: m.firstName, code: m.code, expiresInMinutes: m.ttlMinutes },
+      m.language
     );
   } else if (m.kind === 'chat_invite') {
     await sendChatMemberAddedEmail(
@@ -135,7 +153,7 @@ export async function sendCodeMail(m: CodeMail): Promise<void> {
       m.language,
       true
     );
-  } else {
+  } else if (m.kind === 'password_reset') {
     await sendMerchantPasswordResetEmail(
       {
         email: m.to,
@@ -146,6 +164,13 @@ export async function sendCodeMail(m: CodeMail): Promise<void> {
       m.language,
       true
     );
+  } else {
+    // Fail closed: a kind this function does not know must never default to a reset link (the old fall-through did). The `never`
+    // check makes a new member of the kind union a compile error until it has its own branch above.
+    const _exhaustive: never = m.kind;
+    void _exhaustive;
+    logger.error({}, 'sendCodeMail: unknown kind refused');
+    throw new Error('sendCodeMail: unknown kind');
   }
 }
 
@@ -156,10 +181,24 @@ export type NoticeMail = {
 } & (
   | { kind: 'factor_added'; factor: 'totp' | 'passkey' }
   | { kind: 'chat_member_added'; workspaceName: string }
+  /** ID-06: MFA disabled, passkey removed or phone changed (other sessions were signed out). */
+  | { kind: 'credential_changed'; change: 'mfa_disabled' | 'passkey_removed' | 'phone_changed' }
+  | { kind: 'recovery_codes_changed' }
 );
 
 /** Security notices from the identity service that carry no code. */
 export async function sendNoticeMail(m: NoticeMail): Promise<void> {
+  if (m.kind === 'credential_changed') {
+    await sendCredentialChangeNoticeEmail(
+      { email: m.to, name: m.firstName, change: m.change },
+      m.language
+    );
+    return;
+  }
+  if (m.kind === 'recovery_codes_changed') {
+    await sendRecoveryCodesChangedNoticeEmail({ email: m.to, name: m.firstName }, m.language, true);
+    return;
+  }
   if (m.kind === 'chat_member_added') {
     await sendChatMemberAddedEmail(
       {
