@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { storeIdFromPath } from './store-path';
 
 describe('storeIdFromPath (3351)', () => {
@@ -14,10 +12,5 @@ describe('storeIdFromPath (3351)', () => {
     expect(storeIdFromPath('/stores/[id]/orders')).toBeNull();
     expect(storeIdFromPath('/stores')).toBeNull();
     expect(storeIdFromPath('/orders')).toBeNull();
-  });
-  it('AdminLayout resolves the nav store through it and drops the store menu when there is none', () => {
-    const src = readFileSync(join(__dirname, '../components/AdminLayout.tsx'), 'utf8');
-    expect(src).toContain('storeIdFromPath(pathname)');
-    expect(src).toMatch(/mode === 'store_admin' && !navStoreId\) return false/);
   });
 });

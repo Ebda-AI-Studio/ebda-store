@@ -16,5 +16,16 @@ export function withUnwrittenAbout(
 
 /** A page's block columns hold text when either language has at least one block. */
 export function hasContentBlocks(...columns: unknown[]): boolean {
-  return columns.some(c => Array.isArray(c) && c.length > 0);
+  return columns.some(c => {
+    // A SQLite-backed store (StoreDO) can hand a JSON column back as its text form.
+    let v = c;
+    if (typeof v === 'string') {
+      try {
+        v = JSON.parse(v);
+      } catch {
+        return false;
+      }
+    }
+    return Array.isArray(v) && v.length > 0;
+  });
 }

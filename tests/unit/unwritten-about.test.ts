@@ -20,5 +20,8 @@ describe('unwritten About page joins disabledCmsSlugs (3413)', () => {
     expect(hasContentBlocks([], null)).toBe(false);
     expect(hasContentBlocks(undefined, [{ type: 'p' }])).toBe(true);
     expect(hasContentBlocks({ not: 'an array' })).toBe(false);
+    // JSON column returned as text (StoreDO)
+    expect(hasContentBlocks('[{"type":"p"}]')).toBe(true);
+    expect(hasContentBlocks('[]', 'not json')).toBe(false);
   });
 });

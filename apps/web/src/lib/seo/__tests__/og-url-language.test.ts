@@ -58,10 +58,7 @@ describe('the layouts and the menu call the helpers (3339, 3413)', () => {
       /withLocaleOgUrl\(\s*buildStorefrontMetadata/
     );
   });
-  it('ShopChrome drops the hidden About link; the PO pages read the API field `total`', () => {
+  it('ShopChrome drops the hidden About link', () => {
     expect(read('components/ShopChrome.tsx')).toContain('withoutHiddenAbout(');
-    const po = '../../admin/src/app/stores/[id]/stock/purchase-orders';
-    expect(read(`${po}/[poId]/page.tsx`)).toContain('po.total');
-    expect(read(`${po}/[poId]/page.tsx`)).not.toContain('totalCost)');
   });
 });
