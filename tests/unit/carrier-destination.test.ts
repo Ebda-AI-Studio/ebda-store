@@ -30,6 +30,16 @@ describe('readDestination', () => {
       { state: 'Alexandria', area: 'Smouha' },
     ],
     [
+      'Ebda Chat (an Alexandria district that checkout offered first: Laurent, then Gleem)',
+      { area: 'Laurent', country: 'EG' },
+      { state: 'Alexandria', area: 'Laurent' },
+    ],
+    [
+      'Ebda Chat (Gleem, added by EGYPT-CITIES-1)',
+      { area: 'Gleem' },
+      { state: 'Alexandria', area: 'Gleem' },
+    ],
+    [
       'assistant (a governorate in city)',
       { city: 'Cairo', state: '' },
       { state: 'Cairo', area: undefined },

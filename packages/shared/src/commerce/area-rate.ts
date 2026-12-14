@@ -1,5 +1,5 @@
 import { toAsciiDigits } from '../ascii-digits';
-import { EGYPT_GOVERNORATES } from '../data/egypt-areas';
+import { EGYPT_GOVERNORATES, isAddedArea } from '../data/egypt-areas';
 import { foldPlaceName } from './delivery-window';
 
 /** A delivery price of one area, as the store holds it. Fees are integer piasters. */
@@ -78,12 +78,13 @@ interface Place<R> {
 const keys = (names: ReadonlyArray<string | null | undefined>) =>
   names.map(placeKey).filter(Boolean);
 
-let listed: Array<Omit<Place<never>, 'rate'>> | undefined;
+let listed: Array<Omit<Place<never>, 'rate'> & { added: boolean }> | undefined;
 const listedPlaces = () =>
   (listed ??= EGYPT_GOVERNORATES.flatMap(g =>
     g.areas.map(a => ({
       governorate: keys([g.en, g.ar]),
       names: keys([a.en, a.ar, ...(ALSO_WRITTEN[a.en] ?? [])]),
+      added: isAddedArea(g.en, a.en),
     }))
   ));
 
@@ -107,8 +108,10 @@ function placesOf<R extends AreaRateLike>(rates: readonly R[]): Array<Place<R>> 
   return [
     ...priced,
     ...listedPlaces()
-      .filter(p => !covered.has(p))
-      .map(p => ({ ...p, rate: null })),
+      // An area added to our list after the store was priced has no row, and that is not a closed area: it stays out of
+      // the "all of Egypt has one price" checks exactly as it did before the area existed.
+      .filter(p => !covered.has(p) && !p.added)
+      .map(({ added: _added, ...p }) => ({ ...p, rate: null })),
   ];
 }
 
@@ -131,7 +134,7 @@ function sharedRate<R extends AreaRateLike>(places: ReadonlyArray<Place<R>>): R 
  *
  *  1. Governorate and area as the website sends them (our English names): that row.
  *  2. The area by `placeKey`, English or Arabic; Ebda Chat sends what the shopper typed and no governorate. Two places of that
- *     name count only when they cost the same; with different prices the answer is null, also when a zone has the name. 13
+ *     name count only when they cost the same; with different prices the answer is null, also when a zone has the name. 14
  *     governorates share their name with their capital («المنيا»): without a governorate such a name means all of it.
  *  3. A zone (`zoneOfAddress`), as before.
  *  4. A governorate typed as the area, when all of it has one price.

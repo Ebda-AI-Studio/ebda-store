@@ -3,6 +3,7 @@ import { storeDb, storeWriter } from '../lib/repo-factory';
 import { AppError } from '../middleware/error-handler';
 import {
   EGYPT_GOVERNORATES,
+  isAddedArea,
   matchAreaPrice,
   ONE_DELIVERY_PRICE_MAX,
   reachesFreeOver,
@@ -189,9 +190,15 @@ export class ShippingService {
     if (zones === 0 && rates.length === 0) return { mode: 'none' };
     const known = new Set(ALL_AREAS.map(a => `${a.governorate}|${a.area}`));
     const fee = rates[0]?.deliveryFee;
+    // Every area the list had when the store was priced must be there; an area added to the list since (EGYPT-CITIES-1)
+    // may be missing, so a store that was one price stays one price after the list grows.
+    const priced = new Set(rates.map(r => `${r.governorate}|${r.area}`));
+    const baselineCovered = ALL_AREAS.every(
+      a => isAddedArea(a.governorate, a.area) || priced.has(`${a.governorate}|${a.area}`)
+    );
     const onePrice =
       zones === 0 &&
-      rates.length === ALL_AREAS.length &&
+      baselineCovered &&
       rates.every(
         r =>
           r.deliveryFee === fee &&

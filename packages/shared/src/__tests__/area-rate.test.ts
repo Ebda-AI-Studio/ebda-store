@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { matchAreaPrice, placeKey } from '../commerce/area-rate';
 import { EGYPT_GOVERNORATES } from '../data/egypt-areas';
+import { ORIGINAL_AREAS } from './egypt-areas-original';
 
 type AreaRateLike = Parameters<typeof matchAreaPrice>[0][number];
 
@@ -21,6 +22,7 @@ const fee = (rates: AreaRateLike[], area: string, governorate = '') => {
   const hit = matchAreaPrice(rates, [], { area, governorate }, () => null);
   return hit && 'rate' in hit ? hit.rate.deliveryFee : null;
 };
+const govCode = (en: string) => EGYPT_GOVERNORATES.find(g => g.en === en)?.code ?? '';
 const cairo50 = egypt(g => (g === 'Cairo' ? 5000 : 8000));
 
 describe('placeKey', () => {
@@ -58,7 +60,7 @@ describe('placeKey', () => {
 });
 
 describe('matchAreaPrice', () => {
-  it('finds every area of the list by either name; without a governorate not the 13 that are also one', () => {
+  it('finds every area of the list by either name; without a governorate not the 14 that are also one', () => {
     let n = 0;
     const rates = egypt(() => ++n);
     const unclear = new Set<string>();
@@ -70,7 +72,7 @@ describe('matchAreaPrice', () => {
         if (alsoGovernorate) unclear.add(r.area);
         expect(fee(rates, area), area).toBe(alsoGovernorate ? null : r.deliveryFee);
       }
-    expect(unclear.size).toBe(13);
+    expect(unclear.size).toBe(14); // + Giza (EGYPT-CITIES-1)
   });
 
   it('a zone does not step in for such a name when its capital has a price of its own', () => {
@@ -133,6 +135,27 @@ describe('matchAreaPrice', () => {
         ' ، '
       )
     ).toBeNull();
+  });
+
+  it('EGYPT-CITIES-1: a store priced before the list grew still prices a new area at its one price, and never invents one', () => {
+    const before = (f: (governorate: string, area: string) => number) =>
+      egypt(f).filter(r => (ORIGINAL_AREAS[govCode(r.governorate)] ?? []).includes(r.area));
+    const oldOnePrice = before(() => 6500);
+    expect(oldOnePrice.length).toBe(Object.values(ORIGINAL_AREAS).flat().length);
+    expect(fee(oldOnePrice, 'Gleem', 'Alexandria')).toBe(6500);
+    expect(fee(oldOnePrice, 'جليم')).toBe(6500);
+    // the owner priced governorates differently: a new area has no price of its own, so none is made up
+    expect(
+      fee(
+        before(g => (g === 'Cairo' ? 5000 : 8000)),
+        'Gleem',
+        'Alexandria'
+      )
+    ).toBeNull();
+    // an area the owner closed still blocks the one price
+    const closedOld = before(() => 6500);
+    closedOld[0]!.isActive = false;
+    expect(fee(closedOld, 'Gleem', 'Alexandria')).toBeNull();
   });
 
   it('is not one price when a free-over amount differs, a zone exists, or only a part of Egypt is priced', () => {

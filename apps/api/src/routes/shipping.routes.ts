@@ -514,11 +514,11 @@ const areaRateSchema = z.object({
 
 const updateAreaRateSchema = areaRateSchema.partial();
 
-const bulkAreaRateSchema = z.object({ rates: z.array(areaRateSchema).max(300) });
+const bulkAreaRateSchema = z.object({ rates: z.array(areaRateSchema).max(1000) });
 
 // ─── ShippingAreaRate import (validate + upsert) ───────────────────────────
 
-const AREA_RATE_IMPORT_ROW_LIMIT = 400;
+const AREA_RATE_IMPORT_ROW_LIMIT = 1000;
 
 const importRowSchema = z.object({
   governorate: z.string().max(60).optional(),

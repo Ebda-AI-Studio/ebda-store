@@ -6,6 +6,10 @@
 import { createRef } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EGYPT_GOVERNORATES } from '@ebda/shared';
+
+/** The number after the slash is the governorate's whole list of areas (it grows with EGYPT-CITIES-1). */
+const CAIRO_AREAS = EGYPT_GOVERNORATES.find(g => g.en === 'Cairo')!.areas.length;
 
 const api = vi.hoisted(() => ({
   apiGet: vi.fn(),
@@ -65,12 +69,12 @@ describe('governorate count', () => {
       rate('Maadi', { isActive: false }),
       rate('Zamalek', { isActive: false, deliveryFee: 4000 }),
     ]);
-    expect(screen.queryByText(/^\d+ \/ 13$/)).toBeNull();
+    expect(screen.queryByText(new RegExp(`^\\d+ / ${CAIRO_AREAS}$`))).toBeNull();
   });
 
   it('counts the areas that are on', async () => {
     await open([rate('Maadi', {}), rate('Zamalek', { isActive: false })]);
-    expect(screen.getByText('1 / 13')).toBeTruthy();
+    expect(screen.getByText(`1 / ${CAIRO_AREAS}`)).toBeTruthy();
   });
 });
 
@@ -85,7 +89,7 @@ describe('one switch per governorate', () => {
     expect(isOn('Zamalek')).toBe(false);
     expect((screen.getByLabelText('feeLabel – Maadi') as HTMLInputElement).value).toBe('50.00');
     expect((screen.getByLabelText('feeLabel – Zamalek') as HTMLInputElement).value).toBe('40.00');
-    expect(screen.queryByText(/^\d+ \/ 13$/)).toBeNull();
+    expect(screen.queryByText(new RegExp(`^\\d+ / ${CAIRO_AREAS}$`))).toBeNull();
     await act(async () => {
       expect(await ref.current!.save()).toBe(true);
     });
@@ -110,6 +114,6 @@ describe('one switch per governorate', () => {
     expect(isOn('Maadi')).toBe(true);
     expect(isOn('Zamalek')).toBe(true);
     expect(isOn('Nasr City')).toBe(false); // no price: stays off
-    expect(screen.getByText('2 / 13')).toBeTruthy();
+    expect(screen.getByText(`2 / ${CAIRO_AREAS}`)).toBeTruthy();
   });
 });
