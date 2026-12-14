@@ -374,6 +374,8 @@ export interface OrderRefundEmailData {
   walletAmount?: number;
   /** true: the part outside the wallet was paid by the shop itself (cash, bank transfer, credit), not through the provider. */
   paidByShop?: boolean;
+  /** true: the order was paid cash on delivery, so there is no provider and no 5–10 days: the store records it and returns the cash. */
+  cashOnDelivery?: boolean;
   /** Optional admin-supplied reason shown to the customer. */
   reason?: string;
   /** The order's currency; money renders in it (issue 1705). Default EGP. */

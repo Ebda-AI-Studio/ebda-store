@@ -961,6 +961,9 @@ export async function handleOrderRefunded(
     refundAmount,
     walletAmount,
     paidByShop: ofReturn ? !isGatewayRefundMethod(ofReturn.method) : false,
+    cashOnDelivery: ['cod', 'cash', 'cash_on_delivery'].includes(
+      String(latestPayment?.provider ?? '').toLowerCase()
+    ),
     currency: order.currency,
     reason:
       typeof (latestPayment?.metadata as Record<string, unknown> | null)?.refundReason === 'string'
