@@ -1252,9 +1252,11 @@ export function countRefundJournalExcess(
 }
 
 /**
- * Detection (daily reconcile): MISSING refund journals. A completed cash / bank / manual refund return of an order that
- * still stands (not cancelled or refunded, sale entry posted) must have its `<orderId>:partial:<returnId>` entry (or the
- * `:cogs` variant); one without it is money refunded and never booked (live defect, the refund entry was rolled back).
+ * Detection (daily reconcile, the merchant's needs-attention flag, and the repair's own set): MISSING refund journals. A completed
+ * cash / bank / manual refund return of an order that still stands (not cancelled or refunded, sale entry posted), or ANY completed
+ * return of such an order whose every unit is back (the whole-order op books each of them), must have its
+ * `<orderId>:partial:<returnId>` entry (or the `:cogs` variant); one without it is money refunded and never booked (live defect,
+ * the refund entry was rolled back).
  * Returns finished inside `graceMs` are skipped: their refund event may still be queued. Excess is counted separately.
  */
 export function countRefundJournalMissing(
@@ -1263,18 +1265,30 @@ export function countRefundJournalMissing(
   graceMs = 3_600_000,
   now = Date.now()
 ): { returns: number; sample: string[] } {
-  const rows = db.all(
-    `SELECT r.order_id AS order_id, r.id AS id FROM returns r JOIN orders o ON o.id = r.order_id
+  // The set the repair books (apps/api refund-journal-repair.ts): a manual return, or ANY return of an order with every unit
+  // back (the whole-order op books each unbooked return whatever its method). The merchant's flag, the daily reconcile and the
+  // repair count this one set. The method test is made per order in code (`everyUnitReturned`), the rest in SQL.
+  const wholeOrder = new Map<string, boolean>();
+  const rows = db
+    .all(
+      `SELECT r.order_id AS order_id, r.id AS id, r.refund_method AS method FROM returns r JOIN orders o ON o.id = r.order_id
       WHERE r.store_id = ?1 AND r.status = 'completed' AND r.type IN ('return', 'refund') AND r.refund_amount > 0
-        AND r.refund_method IN (?2, ?3, ?4) AND r.updated_at <= ?5
+        AND r.updated_at <= ?2
         AND o.deleted_at IS NULL AND o.status NOT IN ('cancelled', 'refunded')
         AND EXISTS (SELECT 1 FROM journal_entries s WHERE s.store_id = r.store_id AND s.source = 'order'
                      AND s.source_id = r.order_id AND s.status = 'posted')
         AND NOT EXISTS (SELECT 1 FROM journal_entries e WHERE e.store_id = r.store_id AND e.source = 'order'
                          AND e.source_id IN (r.order_id || ':partial:' || r.id, r.order_id || ':partial:' || r.id || ':cogs'))
-      ORDER BY r.updated_at LIMIT 2000`,
-    [storeId, ...MANUAL_RETURN_METHODS, now - graceMs]
-  );
+      ORDER BY r.updated_at LIMIT 5000`,
+      [storeId, now - graceMs]
+    )
+    .filter(r => {
+      if ((MANUAL_RETURN_METHODS as readonly string[]).includes(String(r.method))) return true;
+      const oid = r.order_id as string;
+      if (!wholeOrder.has(oid)) wholeOrder.set(oid, everyUnitReturned(db, storeId, oid));
+      return wholeOrder.get(oid) === true;
+    })
+    .slice(0, 2000);
   return {
     returns: rows.length,
     sample: rows.slice(0, 20).map(r => `${r.order_id as string}:partial:${r.id as string}`),
