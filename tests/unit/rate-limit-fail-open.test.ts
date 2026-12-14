@@ -110,6 +110,20 @@ describe('rate-limiter failure posture — fail-open on store error', () => {
         `${rel}: every rateLimit({ config needs passOnStoreError: true (found ${flags}/${configs})`
       ).toBeGreaterThanOrEqual(configs);
       expect(configs).toBeGreaterThan(0);
+      // The count alone is slack (a flag outside a config, or a spare one, covers for a limiter
+      // that flipped to false: the defence mutation record caught exactly that). So also check
+      // EACH config: the text from its start to the next config's start must carry its own flag.
+      const starts = [
+        ...src.matchAll(/rateLimit\(\{(?! \.\.\.options)|(?<!function )plannedRateLimit\(/g),
+      ].map(m => m.index ?? 0);
+      starts.forEach((start, i) => {
+        const block = src.slice(start, starts[i + 1] ?? src.length);
+        const line = src.slice(0, start).split('\n').length;
+        expect(
+          block.includes('passOnStoreError: true'),
+          `${rel}:${line}: this limiter config does not carry passOnStoreError: true`
+        ).toBe(true);
+      });
     }
   });
 });

@@ -8,6 +8,7 @@ import { apiGet } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
 import { useT } from '@/i18n/useT';
 import { intlLocaleForUi } from '@/lib/format';
+import { activityActionLabel, activityEntityLabel, humanizeAuditKey } from '@/lib/audit-labels';
 
 interface ActivityItem {
   id: string;
@@ -24,6 +25,15 @@ interface ActivityPage {
   nextCursor: string | null;
 }
 
+/**
+ * The detail pairs worth showing. The gold-rate feed rows carry raw piaster values and basis points that mean nothing to an owner
+ * (and the technical `via` marker of a super-admin read is noise), so those rows show no detail line.
+ */
+function shownDetails(i: ActivityItem): Array<[string, string | number | boolean | null]> {
+  if (i.action.startsWith('gold_rate.')) return [];
+  return Object.entries(i.details).filter(([k]) => k !== 'via');
+}
+
 /** Store activity log (A24, team.audit-log): read-only, newest first, owner / store_admin only. The API masks every contact field. */
 export default function StoreActivityPage() {
   const params = useParams();
@@ -31,6 +41,8 @@ export default function StoreActivityPage() {
   const router = useRouter();
   const { user } = useAuth();
   const t = useT('activity');
+  const ta = useT('audit'); // the label map the platform audit log uses (one map for both logs)
+  const [automatic, setAutomatic] = useState(false);
   const [items, setItems] = useState<ActivityItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -48,7 +60,10 @@ export default function StoreActivityPage() {
     async (after: string | null) => {
       setLoading(true);
       setError(false);
-      const q = after ? `?cursor=${encodeURIComponent(after)}` : '';
+      const qs = new URLSearchParams();
+      if (after) qs.set('cursor', after);
+      if (automatic) qs.set('automatic', '1');
+      const q = qs.size ? `?${qs.toString()}` : '';
       const { data, error: err } = await apiGet<ActivityPage>(
         `/api/v1/stores/${storeId}/activity${q}`
       );
@@ -59,7 +74,7 @@ export default function StoreActivityPage() {
       }
       setLoading(false);
     },
-    [storeId]
+    [storeId, automatic]
   );
   useEffect(() => {
     // Staff never fire the request (the API would answer 403); they are redirected above.
@@ -71,6 +86,15 @@ export default function StoreActivityPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')}>
+      <label className="mb-4 flex min-h-11 items-center gap-2 text-sm text-muted-foreground">
+        <input
+          type="checkbox"
+          className="size-5"
+          checked={automatic}
+          onChange={e => setAutomatic(e.target.checked)}
+        />
+        {t('showAutomatic')}
+      </label>
       {error && (
         <div
           role="alert"
@@ -99,14 +123,16 @@ export default function StoreActivityPage() {
                   <td className="whitespace-nowrap px-4 py-3">{when(i.at)}</td>
                   <td className="px-4 py-3">{i.actor?.name || t('system')}</td>
                   <td className="px-4 py-3">
-                    <span className="font-mono text-xs" dir="ltr">
-                      {i.action}
+                    <span className="font-medium text-foreground">
+                      {activityActionLabel(i.action, ta)}
                     </span>
-                    <span className="ms-2 text-muted-foreground">{i.resourceType}</span>
-                    {Object.keys(i.details).length > 0 && (
-                      <p className="mt-1 text-sm text-muted-foreground" dir="ltr">
-                        {Object.entries(i.details)
-                          .map(([k, v]) => `${k}: ${String(v)}`)
+                    <span className="ms-2 text-muted-foreground">
+                      {activityEntityLabel(i.resourceType, ta)}
+                    </span>
+                    {shownDetails(i).length > 0 && (
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {shownDetails(i)
+                          .map(([k, v]) => `${humanizeAuditKey(k)}: ${String(v)}`)
                           .join(' · ')}
                       </p>
                     )}

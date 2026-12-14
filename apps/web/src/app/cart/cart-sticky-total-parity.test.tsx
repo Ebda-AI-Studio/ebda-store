@@ -126,6 +126,6 @@ describe('CartClient wiring', () => {
     expect(src.slice(src.indexOf('data-cart-total=""'))).toMatch(/\{totalLabel\}\s*<\/span>/);
     expect(src).not.toMatch(/\{t\('Total', 'الإجمالي'\)\}/);
     // every themed summary and the bar print the ONE storefront format (B1-28)
-    expect(bar).toMatch(/total=\{formatPrice\(total\)\}/);
+    expect(bar).toMatch(/total=\{formatPrice\(shownTotal\)\}/);
   });
 });
