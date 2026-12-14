@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import ar from '../messages/ar.json';
+import en from '../messages/en.json';
 
 const get = (key: string): string => {
   const v = key
@@ -43,5 +44,22 @@ describe('admin AR copy is Egyptian (QA 2026-11-17)', () => {
 
   it('S2: SEO answer-engine placeholder is not a bare English sentence', () => {
     expect(get('seo.page.aeoPlaceholderEn')).toMatch(/[؀-ۿ]/);
+  });
+
+  // Review 2026-12-14 (#897): the tone changes, the meaning does not.
+  it('provider confirmation says gateways REVIEW requests (en: review), never that they reject them', () => {
+    const k = 'orders.detail.refundViaProvider.modalBodyIntro';
+    expect(get(k)).toContain('بتراجع');
+    expect(get(k)).not.toContain('ترفض');
+  });
+
+  it('wallet amount error states the same decimals limit as en and majorToMinor (2)', () => {
+    const k = 'customers.detail.wallet.modal.invalidAmount';
+    const enText = k
+      .split('.')
+      .reduce<unknown>((o, p) => (o as Record<string, unknown>)[p], en) as string;
+    expect(enText).toContain('2 decimals');
+    expect(get(k)).toContain('برقمين');
+    expect(get(k)).not.toMatch(/3|ثلاث/);
   });
 });
