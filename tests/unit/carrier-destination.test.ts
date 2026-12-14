@@ -45,6 +45,11 @@ describe('readDestination', () => {
       { state: 'Cairo', area: undefined },
     ],
     [
+      'Giza as the city of the governorate Giza (also an area of the list since EGYPT-CITIES-1)',
+      { city: 'Giza', state: '' },
+      { state: 'Giza', city: 'Giza' },
+    ],
+    [
       'older order (state and city)',
       { state: 'Giza', city: 'Dokki' },
       { state: 'Giza', area: 'Dokki' },

@@ -9,8 +9,8 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import { useToast } from '@ebda/ui';
-import { EGYPT_GOVERNORATES, isAddedArea, REGION } from '@ebda/shared';
+import { useToast, SignedNumber } from '@ebda/ui';
+import { EGYPT_GOVERNORATES, inheritingGovernorates, isAddedArea, REGION } from '@ebda/shared';
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPut, apiDelete, apiFetch } from '../../../../../lib/api';
@@ -272,6 +272,9 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Areas the store still holds with "free over 0": customers pay their price now (Ruling FREE-OVER-ZERO-1).
   const [chargedNow, setChargedNow] = useState<AreaRate[]>([]);
+  // The saved rates exactly as the server holds them: the inheritance notice follows what checkout will use, not unsaved edits.
+  const [serverRates, setServerRates] = useState<AreaRate[]>([]);
+  const inheriting = useMemo(() => inheritingGovernorates(serverRates), [serverRates]);
 
   // ── Fetch existing rates ──────────────────────────────────────────────────
 
@@ -322,6 +325,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
         }
       }
 
+      setServerRates(data?.rates ?? []);
       setAreaState(map);
       setCustomRows(custom);
       setChargedNow((data?.rates ?? []).filter(hasIgnoredFreeOver));
@@ -1138,7 +1142,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   )}
                   {customAreas.length > 0 && (
                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary-ink">
-                      +{customAreas.length}
+                      <SignedNumber value={customAreas.length} plus />
                     </span>
                   )}
                 </div>
@@ -1149,26 +1153,30 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
               {isOpen && (
                 <div className="bg-background">
                   {(() => {
-                    // EGYPT-CITIES-PRICE-1: new areas of our list inherit this governorate's price when all its priced
-                    // areas share one; when they differ the new areas stay unpriced and the owner is told here.
-                    const stored = gov.areas
-                      .map(a => areaState[`${gov.en}||${a.en}`])
-                      .filter(s => s?.stored && s.isActive);
-                    const newUnpriced = gov.areas.filter(
+                    // EGYPT-CITIES-PRICE-1: a new area of our list follows this governorate's price ONLY when the saved rates
+                    // cover the WHOLE governorate at one price (the rule checkout uses, `inheritingGovernorates`); otherwise it
+                    // stays unpriced and the owner is told here. Nothing to say for a governorate with no saved rate at all.
+                    const fresh = gov.areas.filter(
                       a => isAddedArea(gov.en, a.en) && !areaState[`${gov.en}||${a.en}`]?.stored
                     );
-                    const mixed = stored.some(
-                      s =>
-                        s!.feeMajor !== stored[0]!.feeMajor ||
-                        s!.thresholdMajor !== stored[0]!.thresholdMajor
-                    );
-                    if (stored.length === 0 || newUnpriced.length === 0 || !mixed) return null;
+                    if (fresh.length === 0) return null;
+                    if (inheriting.has(gov.code))
+                      return (
+                        <p
+                          data-testid="new-areas-follow"
+                          className="px-4 py-2 text-sm text-muted-foreground border-b border-border"
+                        >
+                          {t('newAreasFollow', { count: fresh.length })}
+                        </p>
+                      );
+                    const touched = gov.areas.some(a => areaState[`${gov.en}||${a.en}`]?.stored);
+                    if (!touched) return null;
                     return (
                       <p
                         data-testid="new-areas-to-price"
                         className="px-4 py-2 text-sm text-warning-ink bg-warning/10 border-b border-border"
                       >
-                        {t('newAreasToPrice', { count: newUnpriced.length })}
+                        {t('newAreasToPrice', { count: fresh.length })}
                       </p>
                     );
                   })()}

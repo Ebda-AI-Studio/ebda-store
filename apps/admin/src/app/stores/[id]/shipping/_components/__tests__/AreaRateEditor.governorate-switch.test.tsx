@@ -6,7 +6,7 @@
 import { createRef } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EGYPT_GOVERNORATES } from '@ebda/shared';
+import { EGYPT_GOVERNORATES, isAddedArea } from '@ebda/shared';
 
 /** The number after the slash is the governorate's whole list of areas (it grows with EGYPT-CITIES-1). */
 const CAIRO_AREAS = EGYPT_GOVERNORATES.find(g => g.en === 'Cairo')!.areas.length;
@@ -79,16 +79,33 @@ describe('governorate count', () => {
 });
 
 describe('new areas to price (EGYPT-CITIES-PRICE-1)', () => {
-  it('a governorate with different prices tells the owner its new areas are unpriced', async () => {
-    await open([rate('Maadi', {}), rate('Zamalek', { deliveryFee: 4000 })]);
-    fireEvent.click(screen.getByText('Cairo'));
-    expect(screen.getByTestId('new-areas-to-price')).toBeTruthy();
-  });
+  const cairo = EGYPT_GOVERNORATES.find(g => g.en === 'Cairo')!;
+  const wholeCairo = (over: Record<string, unknown> = {}) =>
+    cairo.areas
+      .filter(a => !isAddedArea('Cairo', a.en))
+      .map(a => rate(a.en, { areaAr: a.ar, ...over }));
 
-  it('a governorate with one price says nothing: its new areas inherit it', async () => {
+  it('a governorate priced in part (even at one price) tells the owner its new areas are unpriced', async () => {
     await open([rate('Maadi', {}), rate('Zamalek', {})]);
     fireEvent.click(screen.getByText('Cairo'));
+    expect(screen.getByTestId('new-areas-to-price')).toBeTruthy();
+    expect(screen.queryByTestId('new-areas-follow')).toBeNull();
+  });
+
+  it('a governorate priced as a whole at one price says its new areas follow it', async () => {
+    await open(wholeCairo());
+    fireEvent.click(screen.getByText('Cairo'));
+    expect(screen.getByTestId('new-areas-follow')).toBeTruthy();
     expect(screen.queryByTestId('new-areas-to-price')).toBeNull();
+  });
+
+  it('one different price in the whole governorate takes the follow rule away, like checkout', async () => {
+    const rows = wholeCairo();
+    rows[0] = { ...rows[0]!, deliveryFee: 9000 };
+    await open(rows);
+    fireEvent.click(screen.getByText('Cairo'));
+    expect(screen.getByTestId('new-areas-to-price')).toBeTruthy();
+    expect(screen.queryByTestId('new-areas-follow')).toBeNull();
   });
 });
 

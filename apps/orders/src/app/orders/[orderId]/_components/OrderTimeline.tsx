@@ -25,6 +25,9 @@ interface OrderTimelineProps {
 const KIND_LABELS: Record<string, { en: string; ar: string }> = {
   'order.created': { en: 'Order placed', ar: 'تم إنشاء الطلب' },
   'order.status_changed': { en: 'Status updated', ar: 'تحديث الحالة' },
+  'order.pending': { en: 'Order placed', ar: 'تم استلام الطلب' },
+  'order.confirmed': { en: 'Order confirmed', ar: 'تم تأكيد الطلب' },
+  'order.processing': { en: 'Being prepared', ar: 'جاري تجهيز الطلب' },
   'order.shipped': { en: 'Order shipped', ar: 'تم شحن الطلب' },
   'order.delivered': { en: 'Order delivered', ar: 'تم تسليم الطلب' },
   'order.cancelled': { en: 'Order cancelled', ar: 'إلغاء الطلب' },

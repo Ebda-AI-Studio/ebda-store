@@ -103,3 +103,16 @@ export function missingForFreeText(
     ? `ضيف بـ ${missing} كمان والتوصيل يبقى مجاني.`
     : `Add ${missing} more and delivery is free.`;
 }
+
+/**
+ * The delivery fee the cart can ADD to its total: only when the server answered ONE fee (what delivery adds to the order, its VAT
+ * included when the shop adds VAT on top). A range, a free-for-some answer or no answer is not added: the total then stays named
+ * "before delivery" and the delivery row says what is known. First live Bosta order (2026-12-14): "Total before delivery EGP 500"
+ * sat right under "Shipping EGP 100" for a place whose fee was already known.
+ */
+export function cartAddableDeliveryFee(s: DeliverySummary | null): number | null {
+  if (!s || s.state !== 'one') return null;
+  const lo = s.withVat?.min ?? s.minFee;
+  const hi = s.withVat?.max ?? s.maxFee;
+  return lo === hi && lo > 0 ? lo : null;
+}

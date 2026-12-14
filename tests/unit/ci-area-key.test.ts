@@ -7,6 +7,8 @@ describe('areaKeyFor', () => {
     [{ state: 'القاهرة', city: 'مدينة نصر' }, 'EG-C-nasr-city', 'district'],
     [{ state: 'Giza', area: '6th of October' }, 'EG-GZ-6th-october', 'district'],
     [{ state: 'Alexandria', city: 'Smouha' }, 'EG-ALX-smouha', 'district'],
+    [{ state: 'Giza', city: 'Giza' }, 'EG-GZ', 'governorate'], // the Giza qism added by EGYPT-CITIES-1 is not read as a district
+    [{ city: 'الجيزة' }, 'EG-GZ', 'governorate'],
     [{ state: 'Alexandria', city: 'Laurent' }, 'EG-ALX', 'governorate'], // not pinned as a district: unchanged by EGYPT-CITIES-1
     [{ state: 'Cairo', city: 'Some Unlisted Place' }, 'EG-C', 'governorate'],
     [{ state: 'محافظة الجيزة' }, 'EG-GZ', 'governorate'],

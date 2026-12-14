@@ -1025,8 +1025,10 @@ router.get(
       const { storeId } = req.params;
       const db = await storeDb(storeId);
 
+      // The closed rows are read too (EGYPT-CITIES-PRICE-1): an area the owner switched off must never be handed a price by
+      // inheritance, so inheritance has to see that the area has a row. Only active rows (and the areas that inherit) are sent.
       const rates = await db.shippingAreaRate.findMany({
-        where: { storeId, isActive: true },
+        where: { storeId },
         orderBy: [{ position: 'asc' }, { governorate: 'asc' }, { area: 'asc' }],
         take: AREA_RATES_MAX, // BE:E-5
         select: {
@@ -1036,12 +1038,15 @@ router.get(
           areaAr: true,
           deliveryFee: true,
           freeShippingThreshold: true,
+          isActive: true,
         },
       });
 
       res.json({
         success: true,
-        data: { rates: withInheritedAreaRates(rates) },
+        data: {
+          rates: withInheritedAreaRates(rates).map(({ isActive: _active, ...rate }) => rate),
+        },
       });
     } catch (error) {
       next(error);

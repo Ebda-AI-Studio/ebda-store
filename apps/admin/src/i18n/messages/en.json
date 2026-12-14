@@ -3587,7 +3587,8 @@
       "firstRunSave": "Save this price for all of Egypt",
       "perGovernorateTitle": "Different prices per governorate",
       "perGovernorateHint": "Open a governorate and set the price of each area in it.",
-      "newAreasToPrice": "{count} new areas to price. Prices in this governorate differ, so these areas stay closed at checkout until you set their price.",
+      "newAreasToPrice": "{count, plural, one {{count} new area needs a price.} other {{count} new areas need a price.}} This governorate was not priced as a whole, so they stay closed at checkout until you set their price.",
+      "newAreasFollow": "{count, plural, one {{count} new area follows} other {{count} new areas follow}} this governorate's price at checkout. Add a rate for an area to change its price or close it.",
       "allAreas": "All areas of this governorate",
       "allAreasUnpriced": "{count, plural, one {{count} area has no price and stays off until you price it.} other {{count} areas have no price and stay off until you price them.}}"
     },
@@ -7195,6 +7196,7 @@
     "orderTimeline": {
       "sectionTitle": "Order Timeline",
       "empty": "No timeline events yet",
+      "loadFailed": "Could not load the order timeline. Refresh and try again",
       "by": "by {actorName}"
     },
     "smartPalette": {
@@ -13084,6 +13086,8 @@
   },
   "providerUnverified": {
     "chip": "New connection",
+    "provenChip": "Proven by a real order",
+    "provenNote": "Your store has already completed a real order with this provider, which confirms the connection works end to end.",
     "note": "We do not have a recorded full test of this provider yet. Save your credentials: we check them straight away, and your first real order confirms the full flow. If anything goes wrong, the Ebda Store team is alerted and follows it up with you.",
     "pendingChip": "Pending verification",
     "pendingNote": "You can connect this provider, but it is NOT offered to your customers at checkout yet: Ebda Store cannot confirm its payments until the provider confirms how it notifies us. We switch it on for your store the moment that is confirmed."

@@ -187,6 +187,79 @@ describe('matchAreaPrice', () => {
     expect(withInheritedAreaRates([])).toEqual([]);
   });
 
+  describe('EGYPT-CITIES-PRICE-1: a new area is opened only when the owner priced the WHOLE governorate before the list grew', () => {
+    const originalsOf = (gov: string) =>
+      egypt(() => 8000).filter(
+        r => r.governorate === gov && (ORIGINAL_AREAS[govCode(gov)] ?? []).includes(r.area)
+      );
+    const row = (gov: string, area: string, over: Partial<AreaRateLike> = {}): AreaRateLike => {
+      const g = EGYPT_GOVERNORATES.find(x => x.en === gov)!;
+      const a = g.areas.find(x => x.en === area)!;
+      return {
+        governorate: g.en,
+        governorateAr: g.ar,
+        area: a.en,
+        areaAr: a.ar,
+        deliveryFee: 8000,
+        freeShippingThreshold: null,
+        isActive: true,
+        ...over,
+      };
+    };
+
+    it('one priced area of N does not open the governorate: a new area is unpriced at checkout and not offered', () => {
+      const one = [row('Alexandria', 'Smouha')];
+      expect(fee(one, 'Gleem', 'Alexandria')).toBeNull();
+      expect(fee(one, 'جليم')).toBeNull();
+      expect(withInheritedAreaRates(one).map(r => r.area)).toEqual(['Smouha']);
+      // some, not all, of the original areas
+      const some = originalsOf('Alexandria').slice(0, 4);
+      expect(fee(some, 'Stanley', 'Alexandria')).toBeNull();
+      expect(withInheritedAreaRates(some).some(r => 'inherited' in r)).toBe(false);
+    });
+
+    it('a closed original area, or one never priced, keeps the governorate shut', () => {
+      const closed = originalsOf('Alexandria').map((r, i) =>
+        i === 0 ? { ...r, isActive: false } : r
+      );
+      expect(fee(closed, 'Gleem', 'Alexandria')).toBeNull();
+      expect(withInheritedAreaRates(closed).some(r => 'inherited' in r)).toBe(false);
+      expect(fee(originalsOf('Alexandria').slice(1), 'Gleem', 'Alexandria')).toBeNull();
+    });
+
+    it('the whole governorate at one price: a new area follows it, at checkout and in the storefront list, with a stable id', () => {
+      const whole = originalsOf('Alexandria');
+      expect(fee(whole, 'Gleem', 'Alexandria')).toBe(8000);
+      const offered = withInheritedAreaRates(whole);
+      const gleem = offered.find(r => r.area === 'Gleem')!;
+      expect(gleem).toMatchObject({ deliveryFee: 8000, isActive: true, inherited: true });
+      expect((gleem as { id: string }).id).toBe(
+        (withInheritedAreaRates(whole).find(r => r.area === 'Gleem') as { id: string }).id
+      );
+      expect(offered.filter(r => 'inherited' in r).length).toBeGreaterThan(30);
+      // a different governorate is not opened by it
+      expect(fee(whole, 'Abdeen', 'Cairo')).toBeNull();
+    });
+
+    it('prices that differ inside a covered governorate keep its new areas shut', () => {
+      const split = originalsOf('Alexandria').map((r, i) =>
+        i === 0 ? { ...r, deliveryFee: 9000 } : r
+      );
+      expect(fee(split, 'Gleem', 'Alexandria')).toBeNull();
+    });
+
+    it('a closed row of a new area stays closed: it is neither priced nor listed', () => {
+      const withClosed = [
+        ...originalsOf('Alexandria'),
+        row('Alexandria', 'Gleem', { isActive: false }),
+      ];
+      expect(fee(withClosed, 'Gleem', 'Alexandria')).toBeNull();
+      expect(withInheritedAreaRates(withClosed).some(r => r.area === 'Gleem')).toBe(false);
+      // its neighbours still follow the governorate
+      expect(withInheritedAreaRates(withClosed).some(r => r.area === 'Stanley')).toBe(true);
+    });
+  });
+
   it('is not one price when a free-over amount differs, a zone exists, or only a part of Egypt is priced', () => {
     const over = egypt(() => 6000);
     over[0]!.freeShippingThreshold = 100_000;
