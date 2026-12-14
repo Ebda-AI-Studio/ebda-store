@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
       retryScheduled: boolean;
       exhausted: boolean;
       attempt?: number;
+      settled?: boolean;
     }> => ({ recovered: true, retryScheduled: true, exhausted: false, attempt: 1 })
   ),
 }));
@@ -58,11 +59,37 @@ describe('store-deletion-execute onFailure', () => {
       (await handleStoreDeletionFailure({ storeId: 's1', requestId: 'r1' }, 'boom')).recovered
     ).toBe(false);
     expect(h.alert).toHaveBeenCalledTimes(2);
-    expect(h.alert).toHaveBeenCalledWith(expect.objectContaining({ level: 'p1' }));
     expect(h.alert.mock.calls[0][0]).toMatchObject({
+      level: 'p1',
       body: expect.stringContaining('Retry queued for tomorrow (attempt 1/5)'),
     });
     expect(h.alert.mock.calls[1][0]).toMatchObject({
+      level: 'p1',
+      body: expect.stringContaining('NOT recovered'),
+    });
+  });
+
+  it('does not page when nothing was stuck (the request had moved on): an info alert says so', async () => {
+    const { handleStoreDeletionFailure } =
+      await import('@api/lib/inngest/functions/store-deletion-execute');
+    h.alert.mockClear();
+    h.recover.mockResolvedValueOnce({
+      recovered: false,
+      retryScheduled: false,
+      exhausted: false,
+      settled: true,
+    });
+    await handleStoreDeletionFailure({ storeId: 's1', requestId: 'r1' }, 'boom');
+    // a state the recovery cannot explain is still a page
+    h.recover.mockResolvedValueOnce({ recovered: false, retryScheduled: false, exhausted: false });
+    await handleStoreDeletionFailure({ storeId: 's1', requestId: 'r1' }, 'boom');
+    expect(h.alert).toHaveBeenCalledTimes(2);
+    expect(h.alert.mock.calls[0][0]).toMatchObject({
+      level: 'info',
+      body: expect.stringContaining('Nothing to recover'),
+    });
+    expect(h.alert.mock.calls[1][0]).toMatchObject({
+      level: 'p1',
       body: expect.stringContaining('NOT recovered'),
     });
   });

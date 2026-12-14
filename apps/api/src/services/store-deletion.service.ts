@@ -125,9 +125,12 @@ export interface DeletionDeps {
     action: string;
     userId: string;
     storeId: string;
+    /** The store row is already deleted: the audit row cannot point at it (no FK), the id travels as the resource id. */
+    storeGone?: boolean;
     details?: Record<string, unknown>;
   }): Promise<void>;
-  emit(name: string, data: Record<string, unknown>): Promise<void>;
+  /** `id` makes the send idempotent: a second send with the same id is dropped by the queue (used where a handler can run twice). */
+  emit(name: string, data: Record<string, unknown>, opts?: { id?: string }): Promise<void>;
   notifyOwner(
     kind: 'scheduled' | 'cancelled' | 'executed' | 'voided' | 'exported',
     info: { to: string | null; storeName: string; slug: string; executeAfter?: string }
@@ -525,6 +528,7 @@ async function finishExecution(deps: DeletionDeps, marker: ErasureMarker): Promi
     action: 'STORE_DELETED_BY_OWNER',
     userId: marker.requestedBy,
     storeId: marker.storeId,
+    storeGone: true,
     details: { requestId: marker.requestId, slug: marker.slug, storeName: marker.storeName },
   });
   await deps
@@ -547,74 +551,108 @@ export interface RecoveryResult {
   /** The automatic retries are spent: a person has to act (the caller says so in the P1 alert). */
   exhausted: boolean;
   attempt?: number;
+  /**
+   * Nothing is stuck: the request was cancelled, finished or replaced, or another run already recovered it (the caller logs it, no page).
+   * False with `recovered` false means a state recovery cannot explain (a person has to look).
+   */
+  settled?: boolean;
+}
+
+/** The retry event's id: a second delivery of the same failure (a re-run failure handler, two racing runs) queues nothing new. */
+export function recoveryEventId(requestId: string, attempt: number): string {
+  return `${requestId}:recovery:${attempt}`;
 }
 
 /**
  * The job died for good (retries spent). Two stuck states, and in both nothing else ever starts the job again:
- *  - the request is still `executing` (the delete did not commit): put it back to `pending` (compare-and-set, so a request that moved on is
- *    left alone) with the failure on `lastBlock`, so the owner can cancel;
+ *  - the request is still `executing` or `pending` (the delete did not commit): (re)write it as `pending` (compare-and-set, so a request
+ *    that moved on is left alone) with the failure on `lastBlock`, so the owner can cancel;
  *  - the store is gone but its erasure marker for THIS request is still `pending` (the delete committed, an erasure step kept failing):
  *    the execute path resumes from the marker.
- * Either way the next attempt is queued for tomorrow, up to MAX_EXECUTION_RECOVERIES; the count travels on the request and on the event
- * (`recovery`), because a gone store has no request left to count on. The caller raises the P1 alert with the result.
+ * Either way the next attempt is queued for tomorrow, up to MAX_EXECUTION_RECOVERIES, and the retry event's id is fixed per attempt
+ * (recoveryEventId), so the same failure delivered twice queues one retry. The retry is emitted BEFORE the request moves (as request
+ * creation does): a transition lost to a cancel or a parallel recovery leaves a queued run that finds nothing pending and ends.
+ * The count travels on the request and on the event (`recovery`). A gone store has no request left, so there it is counted per event
+ * chain: an event sent without `recovery` (none is today) would start a new count; the chain still ends when the erasure succeeds.
+ * Spent retries leave the request pending with lastBlock EXECUTION_EXHAUSTED (the owner's card says support has it; the owner can still
+ * cancel). The caller raises the P1 alert with the result.
  */
 export async function recoverFailedExecution(
   input: { storeId: string; requestId: string; reason: string; recovery?: number },
   deps: DeletionDeps
 ): Promise<RecoveryResult> {
   const none: RecoveryResult = { recovered: false, retryScheduled: false, exhausted: false };
-  const queue = async (attempt: number): Promise<RecoveryResult> => {
-    if (attempt > MAX_EXECUTION_RECOVERIES)
-      return { recovered: true, retryScheduled: false, exhausted: true, attempt };
+  const settled: RecoveryResult = { ...none, settled: true };
+  const reason = input.reason.slice(0, 300);
+  /** True when the retry for `attempt` is queued (or already was: same id). */
+  const emitRetry = async (attempt: number): Promise<boolean> => {
     try {
-      await deps.emit('store/deletion.scheduled', {
-        storeId: input.storeId,
-        requestId: input.requestId,
-        executeAfter: new Date(deps.now() + RETRY_DELAY_MS).toISOString(),
-        recovery: attempt,
-      });
-      return { recovered: true, retryScheduled: true, exhausted: false, attempt };
+      await deps.emit(
+        'store/deletion.scheduled',
+        {
+          storeId: input.storeId,
+          requestId: input.requestId,
+          executeAfter: new Date(deps.now() + RETRY_DELAY_MS).toISOString(),
+          recovery: attempt,
+        },
+        { id: recoveryEventId(input.requestId, attempt) }
+      );
+      return true;
     } catch {
-      return { recovered: true, retryScheduled: false, exhausted: false, attempt };
+      return false;
     }
   };
   const store = await deps.loadStore(input.storeId);
   if (!store) {
     const marker = await deps.erasure.read(input.storeId);
-    if (
-      !marker ||
-      marker.requestId !== input.requestId ||
-      marker.state !== 'pending' ||
-      !(await deps.erasure.deleteCommitted(input.storeId))
-    )
-      return none;
-    return queue((input.recovery ?? 0) + 1);
+    // no marker for this request, or a sealed one: deleted another way, or this deletion already finished
+    if (!marker || marker.requestId !== input.requestId || marker.state !== 'pending')
+      return settled;
+    if (!(await deps.erasure.deleteCommitted(input.storeId))) return none;
+    const attempt = (input.recovery ?? 0) + 1;
+    const exhausted = attempt > MAX_EXECUTION_RECOVERIES;
+    const retryScheduled = !exhausted && (await emitRetry(attempt));
+    await deps.audit({
+      action: exhausted ? 'STORE_ERASURE_RETRIES_EXHAUSTED' : 'STORE_ERASURE_RETRY_QUEUED',
+      userId: marker.requestedBy,
+      storeId: input.storeId,
+      storeGone: true,
+      details: { requestId: input.requestId, reason, attempt, retryScheduled },
+    });
+    return { recovered: true, retryScheduled, exhausted, attempt };
   }
   const req = store.deletionRequest;
-  if (!req || req.id !== input.requestId || req.state !== 'executing') return none;
+  // `pending` too: a run that died before it claimed the request (a guard read threw, the cooling-off wait failed) leaves a pending
+  // request with no job behind it, just as stuck as an `executing` one.
+  if (!req || req.id !== input.requestId || (req.state !== 'executing' && req.state !== 'pending'))
+    return settled;
+  // A later attempt already owns this request (this failure was recovered before, or the queued retry is the one running now).
+  if ((req.recoveries ?? 0) > (input.recovery ?? 0)) return settled;
   const attempt = Math.max(req.recoveries ?? 0, input.recovery ?? 0) + 1;
+  const exhausted = attempt > MAX_EXECUTION_RECOVERIES;
+  const retryScheduled = !exhausted && (await emitRetry(attempt));
   const ok = await deps.transition(
     store.id,
-    { id: req.id, state: 'executing' },
+    { id: req.id, state: req.state },
     {
       ...req,
       state: 'pending',
       recoveries: attempt,
       lastBlock: {
-        code: 'EXECUTION_FAILED',
+        code: exhausted ? 'EXECUTION_EXHAUSTED' : 'EXECUTION_FAILED',
         at: new Date(deps.now()).toISOString(),
-        reason: input.reason.slice(0, 300),
+        reason,
       },
     }
   );
-  if (!ok) return none;
+  if (!ok) return settled; // a cancel or a parallel recovery moved it first (the same retry id was sent, so nothing new is queued)
   await deps.audit({
-    action: 'STORE_DELETION_EXECUTION_FAILED',
+    action: exhausted ? 'STORE_DELETION_RETRIES_EXHAUSTED' : 'STORE_DELETION_EXECUTION_FAILED',
     userId: req.requestedBy,
     storeId: store.id,
-    details: { requestId: req.id, reason: input.reason.slice(0, 300), attempt },
+    details: { requestId: req.id, reason, attempt, retryScheduled },
   });
-  return queue(attempt);
+  return { recovered: true, retryScheduled, exhausted, attempt };
 }
 
 /** Step-up for the whole-store export (M2): a single-use token bound to (store, owner), issued to the owner only. */

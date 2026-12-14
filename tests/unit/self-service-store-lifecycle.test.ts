@@ -685,13 +685,115 @@ describe('blocker fixes (re-review of #772)', () => {
         h.deps
       )
     ).toEqual({ recovered: true, retryScheduled: true, exhausted: false, attempt: 1 });
-    expect(h.deps.emit).toHaveBeenCalledWith('store/deletion.scheduled', {
-      storeId: 'store-a',
-      requestId: h.r.id,
-      executeAfter: new Date(h.deps.now() + 86_400_000).toISOString(),
-      recovery: 1,
-    });
+    expect(h.deps.emit).toHaveBeenCalledWith(
+      'store/deletion.scheduled',
+      {
+        storeId: 'store-a',
+        requestId: h.r.id,
+        executeAfter: new Date(h.deps.now() + 86_400_000).toISOString(),
+        recovery: 1,
+      },
+      { id: `${h.r.id}:recovery:1` }
+    );
     expect(h.state.store.deletionRequest?.recoveries).toBe(1);
+  });
+
+  it('review of #1437: the retry is queued BEFORE the request moves, under a fixed id, so the same failure delivered twice queues one retry', async () => {
+    const h = await scheduledStore({ deleteStore: boom() });
+    await failExecuting(h);
+    (h.deps.emit as ReturnType<typeof vi.fn>).mockClear();
+    (h.deps.transition as ReturnType<typeof vi.fn>).mockClear();
+    const { recoverFailedExecution } = await import('@api/services/store-deletion.service');
+    // two deliveries of the same failure race: both read `executing`
+    const results = await Promise.all([
+      recoverFailedExecution({ storeId: 'store-a', requestId: h.r.id, reason: 'boom' }, h.deps),
+      recoverFailedExecution({ storeId: 'store-a', requestId: h.r.id, reason: 'boom' }, h.deps),
+    ]);
+    const emit = h.deps.emit as ReturnType<typeof vi.fn>;
+    const ids = emit.mock.calls.map(c => (c[2] as { id: string }).id);
+    expect(new Set(ids)).toEqual(new Set([`${h.r.id}:recovery:1`]));
+    // one transition wins; the loser reports nothing recovered (its event is the same id, so the queue drops it)
+    expect(results.filter(r => r.recovered)).toHaveLength(1);
+    expect(h.state.store.deletionRequest).toMatchObject({ state: 'pending', recoveries: 1 });
+    // emit came first
+    const transition = h.deps.transition as ReturnType<typeof vi.fn>;
+    expect(emit.mock.invocationCallOrder[0]).toBeLessThan(transition.mock.invocationCallOrder[0]);
+  });
+
+  it('review of #1437: a run that died before it claimed the request (still pending, no job behind it) is re-queued too, once', async () => {
+    const h = await scheduledStore();
+    h.deps.moneyInFlight = vi.fn(async () => {
+      throw new Error('db read failed');
+    });
+    await expect(
+      executeStoreDeletion({ storeId: 'store-a', requestId: h.r.id }, h.deps)
+    ).rejects.toThrow('db read failed');
+    expect(h.state.store.deletionRequest?.state).toBe('pending');
+    (h.deps.emit as ReturnType<typeof vi.fn>).mockClear();
+    const { recoverFailedExecution } = await import('@api/services/store-deletion.service');
+    expect(
+      await recoverFailedExecution(
+        { storeId: 'store-a', requestId: h.r.id, reason: 'db read failed' },
+        h.deps
+      )
+    ).toEqual({ recovered: true, retryScheduled: true, exhausted: false, attempt: 1 });
+    expect(h.state.store.deletionRequest).toMatchObject({
+      state: 'pending',
+      recoveries: 1,
+      lastBlock: { code: 'EXECUTION_FAILED' },
+    });
+    // the same failure delivered again: already recovered, nothing new queued
+    expect(
+      await recoverFailedExecution(
+        { storeId: 'store-a', requestId: h.r.id, reason: 'db read failed' },
+        h.deps
+      )
+    ).toMatchObject({ recovered: false, settled: true });
+    expect(h.deps.emit).toHaveBeenCalledTimes(1);
+  });
+
+  it('review of #1437: a failed send still puts the request back to pending (the owner can cancel) and says the retry was not queued', async () => {
+    const h = await scheduledStore({ deleteStore: boom() });
+    await failExecuting(h);
+    (h.deps.emit as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('inngest down'));
+    const { recoverFailedExecution } = await import('@api/services/store-deletion.service');
+    expect(
+      await recoverFailedExecution({ storeId: 'store-a', requestId: h.r.id, reason: 'x' }, h.deps)
+    ).toEqual({ recovered: true, retryScheduled: false, exhausted: false, attempt: 1 });
+    expect(h.state.store.deletionRequest).toMatchObject({
+      state: 'pending',
+      lastBlock: { code: 'EXECUTION_FAILED' },
+    });
+    expect(h.deps.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'STORE_DELETION_EXECUTION_FAILED',
+        details: expect.objectContaining({ retryScheduled: false }),
+      })
+    );
+  });
+
+  it('review of #1437: the owner cancels during the one-day wait, and the queued retry deletes nothing', async () => {
+    const h = await scheduledStore({ deleteStore: boom() });
+    await failExecuting(h);
+    const { recoverFailedExecution } = await import('@api/services/store-deletion.service');
+    expect(
+      (
+        await recoverFailedExecution(
+          { storeId: 'store-a', requestId: h.r.id, reason: 'boom' },
+          h.deps
+        )
+      ).retryScheduled
+    ).toBe(true);
+    expect((await cancelStoreDeletion({ storeId: 'store-a', userId: OWNER }, h.deps)).state).toBe(
+      'cancelled'
+    );
+    const del = h.deps.deleteStore as ReturnType<typeof vi.fn>;
+    del.mockClear();
+    h.advance(86_400_000);
+    const o = await executeStoreDeletion({ storeId: 'store-a', requestId: h.r.id }, h.deps);
+    expect(o.outcome).toBe('cancelled');
+    expect(del).not.toHaveBeenCalled();
+    expect(h.state.store.deletionRequest?.state).toBe('cancelled');
   });
 
   it('m1: five automatic retries, then the next failure queues nothing and says a person must act', async () => {
@@ -703,9 +805,10 @@ describe('blocker fixes (re-review of #772)', () => {
     const results = [];
     for (let i = 0; i < 6; i++) {
       await failExecuting(h);
+      // the run that died is the original event (no `recovery`), then each queued retry (it carries its attempt number)
       results.push(
         await recoverFailedExecution(
-          { storeId: 'store-a', requestId: h.r.id, reason: 'boom' },
+          { storeId: 'store-a', requestId: h.r.id, reason: 'boom', recovery: i || undefined },
           h.deps
         )
       );
@@ -718,8 +821,17 @@ describe('blocker fixes (re-review of #772)', () => {
       attempt: 6,
     });
     expect(h.deps.emit).toHaveBeenCalledTimes(5);
-    // still pending and cancellable: the owner is never stuck
-    expect(h.state.store.deletionRequest?.state).toBe('pending');
+    // still pending and cancellable: the owner is never stuck, and the request says a person has it (not "we retry tomorrow")
+    expect(h.state.store.deletionRequest).toMatchObject({
+      state: 'pending',
+      lastBlock: { code: 'EXECUTION_EXHAUSTED' },
+    });
+    expect(h.deps.audit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: 'STORE_DELETION_RETRIES_EXHAUSTED' })
+    );
+    expect((await cancelStoreDeletion({ storeId: 'store-a', userId: OWNER }, h.deps)).state).toBe(
+      'cancelled'
+    );
   });
 
   it('m1: a re-queue that fails is reported (retryScheduled false), not hidden', async () => {
@@ -753,7 +865,17 @@ describe('blocker fixes (re-review of #772)', () => {
     ).toEqual({ recovered: true, retryScheduled: true, exhausted: false, attempt: 3 });
     expect(h.deps.emit).toHaveBeenCalledWith(
       'store/deletion.scheduled',
-      expect.objectContaining({ requestId: h.r.id, recovery: 3 })
+      expect.objectContaining({ requestId: h.r.id, recovery: 3 }),
+      { id: `${h.r.id}:recovery:3` }
+    );
+    // the automatic re-run of a committed deletion leaves an audit row (the store row is gone: no FK)
+    expect(h.deps.audit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: 'STORE_ERASURE_RETRY_QUEUED',
+        storeId: 'store-a',
+        storeGone: true,
+        details: expect.objectContaining({ requestId: h.r.id, attempt: 3, retryScheduled: true }),
+      })
     );
     expect(
       await recoverFailedExecution(
@@ -761,6 +883,9 @@ describe('blocker fixes (re-review of #772)', () => {
         h.deps
       )
     ).toMatchObject({ recovered: true, retryScheduled: false, exhausted: true });
+    expect(h.deps.audit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: 'STORE_ERASURE_RETRIES_EXHAUSTED', storeGone: true })
+    );
     // the queued run finds the pending marker and finishes the erasure
     expect(
       (await executeStoreDeletion({ storeId: 'store-a', requestId: h.r.id }, h.deps)).outcome

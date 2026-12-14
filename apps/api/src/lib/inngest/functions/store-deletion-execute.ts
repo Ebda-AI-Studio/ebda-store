@@ -43,18 +43,25 @@ export async function handleStoreDeletionFailure(
   } catch (e) {
     reason = `${reason}; recovery failed: ${e instanceof Error ? e.message : String(e)}`;
   }
+  // Nothing stuck (the owner cancelled, the deletion finished, or another run already recovered it) is not a page: an info alert keeps the
+  // trail. A recovery that threw or found a state it cannot explain, a retry that could not be queued and spent retries are P1.
+  const benign = r.settled === true;
   const outcome = r.exhausted
     ? `NEEDS MANUAL ACTION: the ${MAX_EXECUTION_RECOVERIES} automatic retries are spent.`
     : r.retryScheduled
       ? `Retry queued for tomorrow (attempt ${r.attempt}/${MAX_EXECUTION_RECOVERIES}).`
       : r.recovered
         ? 'The retry could NOT be queued: NEEDS MANUAL ACTION.'
-        : 'Request NOT recovered: check settings.deletionRequest and the erasure marker by hand.';
+        : benign
+          ? 'Nothing to recover: the request was cancelled, finished, replaced or already recovered.'
+          : 'Request NOT recovered: check settings.deletionRequest and the erasure marker by hand.';
   await sendAlert({
-    level: 'p1',
+    level: benign ? 'info' : 'p1',
     scope: 'store',
     source: 'job.store-deletion-execute',
-    title: 'Owner store deletion FAILED',
+    title: benign
+      ? 'Owner store deletion run failed, nothing stuck'
+      : 'Owner store deletion FAILED',
     body: `Store ${storeId}, request ${requestId}: ${reason}. ${outcome}`,
   } as Parameters<typeof sendAlert>[0]).catch(() => undefined);
   return r;
