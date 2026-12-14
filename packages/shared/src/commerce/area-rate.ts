@@ -307,7 +307,7 @@ export function matchAreaPrice<R extends AreaRateLike, Z>(
 }
 
 /** A new area answered by its governorate's price: a stand-in for a rate row the store does not hold. */
-export interface InheritedAreaRate {
+interface InheritedAreaRate {
   /** Stable and never a database id: `inherited:<governorate code>:<area key>`. */
   id: string;
   governorate: string;
