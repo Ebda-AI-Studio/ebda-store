@@ -21,6 +21,7 @@ const ATTENTION_IDS = [
   'staff_invites_pending',
   'instapay_orders_unconfirmed',
   'payments_failed',
+  'refunds_not_booked',
 ];
 
 const clean: AttentionFacts = {
@@ -39,6 +40,7 @@ const clean: AttentionFacts = {
   pendingStaffInvites: 0,
   awaitingInstapayOrders: 0,
   failedPaymentOrders: 0,
+  refundsNotBooked: 0,
 };
 const ids = (f: Partial<AttentionFacts>) => computeAttention({ ...clean, ...f }).map(i => i.id);
 
@@ -75,6 +77,7 @@ describe('computeAttention', () => {
     ['staff_invites_pending', { pendingStaffInvites: 2 }],
     ['instapay_orders_unconfirmed', { awaitingInstapayOrders: 3 }],
     ['payments_failed', { failedPaymentOrders: 1 }],
+    ['refunds_not_booked', { refundsNotBooked: 2 }],
   ] as Array<[string, Partial<AttentionFacts>]>)('%s fires', (id, facts) => {
     expect(ids(facts)).toContain(id);
   });
@@ -101,6 +104,16 @@ describe('computeAttention', () => {
       severity: 'action',
     });
     expect(byId.payments_failed).toMatchObject({ section: 'orders', count: 2, severity: 'action' });
+  });
+
+  it('a refund that is not in the books yet shows with its count, in both languages, and clears when booked', () => {
+    const item = computeAttention({ ...clean, refundsNotBooked: 3 }).find(
+      i => i.id === 'refunds_not_booked'
+    )!;
+    expect(item).toMatchObject({ severity: 'action', section: 'orders', count: 3 });
+    expect(item.title.en).toBeTruthy();
+    expect(item.title.ar).toBeTruthy();
+    expect(ids({ refundsNotBooked: 0 })).not.toContain('refunds_not_booked');
   });
 
   it('a brand-new store with no products is not told to add delivery rates', () => {

@@ -39,6 +39,8 @@ interface AttentionFacts {
   awaitingInstapayOrders: number;
   /** Orders from the last 14 days whose online payment failed and that are still open. */
   failedPaymentOrders: number;
+  /** Refunds the merchant gave that are not in the books yet (accounting on, older than the 1 h grace). 0 when unknown or off. */
+  refundsNotBooked: number;
 }
 
 export function computeAttention(f: AttentionFacts): AttentionItem[] {
@@ -246,6 +248,23 @@ export function computeAttention(f: AttentionFacts): AttentionItem[] {
         ar: 'عملاء حاولوا يدفعوا أونلاين والدفع فشل. كلّمهم أو سيبهم يحاولوا تاني.',
       },
       count: f.failedPaymentOrders,
+    });
+  }
+
+  // BOOKS 759: a refund was given and paid, but writing it into the books failed in the background. The money is safe and the
+  // refund stands; the books repair themselves within the hour and the team is alerted. Until then the merchant is not shown
+  // a clean success.
+  if (f.refundsNotBooked > 0) {
+    items.push({
+      id: 'refunds_not_booked',
+      severity: 'action',
+      section: 'orders',
+      title: { en: 'Refunds not in your books yet', ar: 'مرتجعات لسه ما اتسجلتش في دفاترك' },
+      message: {
+        en: 'A refund was paid but could not be written into your accounting yet. The refund itself stands. We retry every hour and the team is alerted; if this is still here tomorrow, contact support.',
+        ar: 'المرتجع اتدفع بس لسه ما اتسجلش في المحاسبة. المرتجع نفسه سليم. بنعيد المحاولة كل ساعة والفريق اتنبّه؛ لو لسه ظاهر بكرة كلّم الدعم.',
+      },
+      count: f.refundsNotBooked,
     });
   }
 

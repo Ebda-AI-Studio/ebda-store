@@ -7,6 +7,9 @@ const h = vi.hoisted(() => {
   const state = {
     calls: [] as Array<{ model: string; where: any }>,
     store: {} as any,
+    // refunds paid but not yet in the books (what the store's own DO answers); 'throw' = the read fails
+    notBooked: 0 as number | 'throw',
+    moneyCalls: [] as string[],
   };
   const rec = (model: string, ret: unknown) => async (a: any) => {
     state.calls.push({ model, where: a?.where });
@@ -28,6 +31,13 @@ vi.mock('../../apps/api/src/services/staff-invite.service', () => ({
   },
 }));
 vi.mock('../../apps/api/src/lib/repo-factory', () => ({
+  storeMoney: async (storeId: string) => ({
+    booksRefundNotBooked: async () => {
+      h.moneyCalls.push(storeId);
+      if (h.notBooked === 'throw') throw new Error('do down');
+      return { returns: h.notBooked, sample: [] };
+    },
+  }),
   storeDb: async () => ({
     store: { findUnique: h.rec('store', h.store) },
     paymentConfig: {
@@ -73,7 +83,10 @@ beforeEach(() => {
     emailDomainId: null,
     emailDomainVerifiedAt: null,
     taxEnabled: false,
+    accountingEnabled: true,
   };
+  h.notBooked = 0;
+  h.moneyCalls.length = 0;
 });
 
 describe('attention route', () => {
@@ -92,6 +105,27 @@ describe('attention route', () => {
       ])
     );
     expect(res.body.data.actionCount).toBe(3);
+  });
+  it('a refund paid but not in the books yet is shown to the merchant (BOOKS 759), asked of THIS store only', async () => {
+    h.notBooked = 2;
+    const res = await request(app).get('/stores/store-A/attention');
+    const item = res.body.data.items.find((i: any) => i.id === 'refunds_not_booked');
+    expect(item).toMatchObject({ count: 2, severity: 'action' });
+    expect(h.moneyCalls).toEqual(['store-A']);
+  });
+  it('accounting off: nothing is asked and nothing is shown', async () => {
+    h.notBooked = 5;
+    h.store = { ...h.store, accountingEnabled: false };
+    const res = await request(app).get('/stores/store-A/attention');
+    expect(res.body.data.items.map((i: any) => i.id)).not.toContain('refunds_not_booked');
+    expect(h.moneyCalls).toEqual([]);
+  });
+  it('a failed books read never takes the whole list down', async () => {
+    h.notBooked = 'throw';
+    const res = await request(app).get('/stores/store-A/attention');
+    expect(res.status).toBe(200);
+    expect(res.body.data.items.map((i: any) => i.id)).toContain('domain_unverified');
+    expect(res.body.data.items.map((i: any) => i.id)).not.toContain('refunds_not_booked');
   });
   it('every read is scoped to the URL store id', async () => {
     await request(app).get('/stores/store-A/attention');

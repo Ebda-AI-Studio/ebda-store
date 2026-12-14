@@ -1334,7 +1334,7 @@ interface CodStatementSettled {
 }
 interface CodStatementFlagged {
   orderId: string;
-  reason: 'amount_mismatch' | 'suspected_duplicate';
+  reason: 'amount_mismatch' | 'suspected_duplicate' | 'order_closed';
 }
 /** `cod_remittances.source` suffix of a line that repeats an already-booked one (S3-O7); excluded from the collected sum. */
 const SUSPECTED_DUPLICATE = ':suspected_duplicate';
@@ -1382,7 +1382,24 @@ function settleCodFromStatement(
     carrier: line.carrier,
     trackingNumber: line.trackingNumber,
   };
-  // only an order still waiting for its cash is touched: a paid, cancelled or refunded one gets no event
+  // A courier collected cash for an order the merchant has cancelled or refunded: the line is booked in full (an external money
+  // fact is never refused), the order is NOT paid, and the merchant is TOLD, on the order timeline and by the caller's alert:
+  // cash is held for an order that no longer stands (a refund to the customer, or a return of the parcel, is for a person to
+  // decide). Once per booked line: only a line booked now reaches here (a re-import is a duplicate and never gets here).
+  if (!suspectedDuplicate && (o.status === 'cancelled' || o.status === 'refunded')) {
+    addOrderEvent(
+      db,
+      storeId,
+      o.id as string,
+      o.status as string,
+      'cod_statement_order_closed',
+      { ...ref, statementGross: line.gross, orderStatus: o.status },
+      now
+    );
+    flagged.push({ orderId: o.id as string, reason: 'order_closed' });
+    return;
+  }
+  // only an order still waiting for its cash is touched: a paid one gets no event
   // ('failed' too: a gateway attempt on a payment link failed while the COD row stayed cod_pending, the cash is still due)
   if (
     o.status === 'cancelled' ||

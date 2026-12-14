@@ -640,12 +640,30 @@ describe('COD statement marks the order paid (S3-O7)', () => {
     expect(r.events('o2').map(e => e.to_status)).toEqual(['cod_statement_mismatch']);
   });
 
-  it('a cancelled order is untouched even when the statement amount matches', () => {
+  it('a cancelled order is never paid by the statement, but the merchant is told: booked in full, one order event, flagged', () => {
     const r = rigCod();
     const out = r.op('importCodRemittances', { carrier: 'bosta', rows: [row('T3', 'L3', 2000)] });
-    expect(out).toMatchObject({ inserted: 1, settled: [], flagged: [] });
+    expect(out).toMatchObject({
+      inserted: 1,
+      settled: [],
+      flagged: [{ orderId: 'o3', reason: 'order_closed' }],
+    });
     expect(r.pay('o3')).toBe('unpaid');
-    expect(r.events('o3')).toHaveLength(0);
+    expect(r.q("SELECT status FROM payments WHERE id = 'p3'")[0].status).toBe('cod_pending');
+    expect(
+      r.q("SELECT gross_amount FROM cod_remittances WHERE line_ref = 'L3'")[0].gross_amount
+    ).toBe(2000);
+    expect(r.events('o3').map(e => e.to_status)).toEqual(['cod_statement_order_closed']);
+    const meta = JSON.parse(r.events('o3')[0].metadata);
+    expect(meta).toMatchObject({
+      statementRef: 'L3',
+      statementGross: 2000,
+      orderStatus: 'cancelled',
+    });
+    // re-importing the same line is a duplicate: no second event, no second flag
+    const again = r.op('importCodRemittances', { carrier: 'bosta', rows: [row('T3', 'L3', 2000)] });
+    expect(again).toMatchObject({ inserted: 0, duplicates: 1, flagged: [] });
+    expect(r.events('o3')).toHaveLength(1);
   });
 
   it("another store's order in the statement is ignored", () => {
