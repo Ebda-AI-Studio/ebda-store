@@ -9697,7 +9697,7 @@
       "emailLabel": "البريد الإلكتروني",
       "firstNameLabel": "الاسم الأول",
       "lastNameLabel": "اسم العائلة",
-      "fieldRequired": "من فضلك املأ الخانة دي",
+      "fieldRequired": "املأ الخانة دي",
       "emailInvalid": "اكتب بريد إلكتروني صحيح",
       "passwordLabel": "كلمة السر المؤقتة",
       "passwordHint": "شارك هذه مع الموظف. يمكنه تغييرها بعد أول تسجيل دخول.",
