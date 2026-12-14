@@ -1816,7 +1816,21 @@ export function postPartialReturnJournal(
     let posted = 0;
     if (cashCredit > 0) {
       // mirror the ORIGINAL sale entry's own cash account (never its wallet line: 2150 is credited by the wallet leg only)
-      const cashAccountId = refundCashAccountId(db, storeId, orderId, cashOriginal.id as string);
+      // the account of THIS return's refund method: a cash refund of a card sale leaves cash, not the card clearing account
+      const refundMethod = isBackorderCancel
+        ? null
+        : ((db.all('SELECT refund_method FROM returns WHERE id = ?1 AND store_id = ?2', [
+            refundKey,
+            storeId,
+          ])[0]?.refund_method as string | null | undefined) ?? null);
+      const cashAccountId = refundCashAccountId(
+        db,
+        storeId,
+        orderId,
+        cashOriginal.id as string,
+        refundMethod,
+        a.now ?? Date.now()
+      );
       const legs = isBackorderCancel
         ? null
         : resolveReturnRefundLegs(db, { storeId, orderId, returnId: refundKey });

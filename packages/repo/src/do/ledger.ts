@@ -854,17 +854,26 @@ function saleCashAccount(db: SyncSql, storeId: string, saleId: string): string |
 }
 
 /**
- * The account the cash / card leg of a refund is paid out of. The sale's own tender when it had one; for an order paid ONLY from
- * the customer wallet (no cash tender on the sale) the cash account of the order's payment method, exactly as the partial-return
- * path books it. Never the wallet account 2150: a refund paid out in cash must not credit the wallet liability (the books would
- * say the customer holds credit they were just paid, and the cash account would never go down). Both refund paths use this one rule.
+ * The account the cash / card leg of a refund is paid out of: the account of the REFUND METHOD the merchant used, not the sale's.
+ *  - `cash`: the physical-cash account (1020), whatever the order was paid with: cash handed over leaves the cash account, never
+ *    the card clearing account of a card sale (which would stay overstated while cash never went down);
+ *  - `bank_transfer`: the bank account (1030);
+ *  - the provider methods (`original`, `gateway`, `original_payment`), `manual` (record only: the instrument is unknown) and any
+ *    other / unknown method: the sale's own tender account; for an order paid ONLY from the customer wallet (no cash tender on
+ *    the sale) the cash account of the order's payment method. Never the wallet account 2150: a refund paid out in cash must not
+ *    credit the wallet liability (the books would say the customer holds credit they were just paid).
+ * The store-credit and wallet legs are separate lines (2160 / 2150) and are not decided here. All refund paths use this one rule.
  */
 export function refundCashAccountId(
   db: SyncSql,
   storeId: string,
   orderId: string,
-  saleId: string
+  saleId: string,
+  method?: string | null,
+  now: number = Date.now()
 ): string {
+  if (method === 'cash') return healableAccountId(db, storeId, '1020', now);
+  if (method === 'bank_transfer') return healableAccountId(db, storeId, '1030', now);
   const own = saleCashAccount(db, storeId, saleId);
   if (own) return own;
   const provider =
@@ -976,16 +985,16 @@ function postExactRefundJournal(
   // COGS (and so the whole booking) only when every unit is back: the whole-order stock restore ran for this event
   if (!everyUnitReturned(db, storeId, orderId)) return { reversed: 0 };
   let posted = 0;
-  const cashAccountId = refundCashAccountId(db, storeId, orderId, sale.id as string);
   const refunds = db
     .all(
-      `SELECT id, refund_amount FROM returns
+      `SELECT id, refund_amount, refund_method FROM returns
       WHERE store_id = ?1 AND order_id = ?2 AND status = 'completed' AND type IN ('return', 'refund')
       ORDER BY created_at, id`,
       [storeId, orderId]
     )
     .map(r => ({
       id: r.id as string,
+      method: (r.refund_method as string | null) ?? null,
       amount: Number(r.refund_amount ?? 0),
       legs: resolveReturnRefundLegs(db, { storeId, orderId, returnId: r.id as string }),
     }));
@@ -1003,17 +1012,21 @@ function postExactRefundJournal(
     const paid = r.legs ?? { gateway: r.amount, wallet: 0, storeCredit: 0 };
     refunds[0] = {
       id: r.id,
+      method: r.method,
       amount: r.amount + walletBack,
       legs: { ...paid, wallet: paid.wallet + walletBack },
     };
   } else
     refunds.push({
       id: 'wallet-payment',
+      method: null,
       amount: walletBack,
       legs: { gateway: 0, wallet: walletBack, storeCredit: 0 },
     });
-  for (const { id, amount, legs } of refunds) {
+  for (const { id, amount, legs, method } of refunds) {
     const key = `${orderId}:partial:${id}`;
+    // the account of THIS return's refund method (a cash refund of a card sale leaves cash, not the card clearing account)
+    const cashAccountId = refundCashAccountId(db, storeId, orderId, sale.id as string, method, now);
     if (amount <= 0) continue;
     if (
       db.all(
