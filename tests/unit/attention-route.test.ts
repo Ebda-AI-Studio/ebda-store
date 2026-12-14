@@ -10,6 +10,8 @@ const h = vi.hoisted(() => {
     // refunds paid but not yet in the books (what the store's own DO answers); 'throw' = the read fails
     notBooked: 0 as number | 'throw',
     moneyCalls: [] as string[],
+    // the plan feature `accounting.basic`
+    planAccounting: true,
   };
   const rec = (model: string, ret: unknown) => async (a: any) => {
     state.calls.push({ model, where: a?.where });
@@ -54,7 +56,10 @@ vi.mock('../../apps/api/src/lib/repo-factory', () => ({
   }),
 }));
 vi.mock('../../apps/api/src/services/feature.service', () => ({
-  featureService: { isFeatureEnabled: async () => true },
+  featureService: {
+    isFeatureEnabled: async (_id: string, key: string) =>
+      key === 'accounting.basic' ? h.planAccounting : true,
+  },
 }));
 vi.mock('../../apps/api/src/middleware/auth', () => ({
   authenticate: (req: any, _r: any, next: any) => {
@@ -76,6 +81,7 @@ import attentionRoutes from '../../apps/api/src/routes/attention.routes';
 const app = express().use('/stores', attentionRoutes);
 
 beforeEach(() => {
+  h.planAccounting = true;
   h.calls.length = 0;
   h.store = {
     pendingDomain: 'shop.example',
@@ -119,6 +125,16 @@ describe('attention route', () => {
     const res = await request(app).get('/stores/store-A/attention');
     expect(res.body.data.items.map((i: any) => i.id)).not.toContain('refunds_not_booked');
     expect(h.moneyCalls).toEqual([]);
+  });
+  it('accounting on but the plan has no accounting.basic: nothing is asked and nothing is shown (the job and repair refuse it)', async () => {
+    h.notBooked = 5;
+    h.planAccounting = false;
+    const res = await request(app).get('/stores/store-A/attention');
+    expect(res.body.data.items.map((i: any) => i.id)).not.toContain('refunds_not_booked');
+    expect(h.moneyCalls).toEqual([]);
+    h.planAccounting = true;
+    const on = await request(app).get('/stores/store-A/attention');
+    expect(on.body.data.items.map((i: any) => i.id)).toContain('refunds_not_booked');
   });
   it('a failed books read never takes the whole list down', async () => {
     h.notBooked = 'throw';

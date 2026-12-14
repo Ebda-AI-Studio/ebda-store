@@ -153,7 +153,13 @@ export class AttentionService {
       pendingStaffInvites: invites,
       awaitingInstapayOrders,
       failedPaymentOrders,
-      refundsNotBooked: store.accountingEnabled ? await countRefundsNotBooked(storeId) : 0,
+      // Asked only when the store keeps books AND its plan has them: on a plan without `accounting.basic` the refund job and the
+      // repair both refuse (feature_disabled / plan_gate), so the flag could never resolve.
+      refundsNotBooked:
+        store.accountingEnabled &&
+        (await featureService.isFeatureEnabled(storeId, 'accounting.basic'))
+          ? await countRefundsNotBooked(storeId)
+          : 0,
     });
 
     return { items, actionCount: countActionItems(items) };
