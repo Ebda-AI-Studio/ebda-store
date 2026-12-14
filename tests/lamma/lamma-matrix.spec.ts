@@ -280,7 +280,7 @@ test('delivery date chips: today and tomorrow in words, windows per date, arrow 
   const building = page.getByLabel(/Building no\.|رقم المبنى/);
   if (await building.count()) await building.first().fill('12');
   await page
-    .getByRole('button', { name: /Continue to payment|المتابعة للدفع/ })
+    .getByRole('button', { name: /Continue to payment|كمّل للدفع/ })
     .first()
     .click();
   const dates = page.getByRole('radiogroup', { name: 'يوم التوصيل' });

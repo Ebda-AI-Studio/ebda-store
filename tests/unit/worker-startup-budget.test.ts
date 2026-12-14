@@ -118,6 +118,16 @@ describe('banned bundle inputs (Ruling BUNDLE-BUDGET-9)', () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/invoice font/);
   });
+  it('the model metadata may not re-enter worker.js, as the generated module or as the JSON (design note docs/design/api-bundle-prisma-meta-lazy-module.md)', () => {
+    for (const f of [
+      'src/cf/modules/prisma-meta.mjs',
+      '../../packages/cf-schema/generated/prisma-meta.json',
+    ]) {
+      const problems = bannedInputProblems(meta([f]));
+      expect(problems, f).toHaveLength(1);
+      expect(problems[0]).toMatch(/model metadata/);
+    }
+  });
   it('a metafile without worker.js never passes', () => {
     expect(bannedInputProblems({ outputs: {} })).toHaveLength(1);
   });
