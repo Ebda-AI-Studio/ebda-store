@@ -77,9 +77,9 @@ function BadgeRow({
     >
       {badges.map((badge, i) => (
         <li key={`${badge.code}:${i}`} className="flex items-center">
-          <PaymentMark id={badge.code} labelled decorative />
-          {/* The mark is decorative for assistive tech; the store's own name for the method is read out. */}
-          <span className="sr-only">{t(badge.label, badge.labelAr)}</span>
+          {/* One name per method: the mark carries the store's own name for assistive tech. A second hidden copy beside it
+              read as "Cash on delivery" + "Cash on Delivery" twice in the page text (QA 2026-12-14). */}
+          <PaymentMark id={badge.code} labelled accessibleName={t(badge.label, badge.labelAr)} />
         </li>
       ))}
     </ul>

@@ -22,6 +22,12 @@ describe('cart accepted-payment row is information, not controls (P2-6)', () => 
     expect(row).toContain('<PaymentMark');
   });
 
+  it('names each method once: the mark carries the store name, no second hidden copy (QA 2026-12-14: "Cash on delivery" twice)', () => {
+    expect(row).not.toContain('sr-only');
+    expect(row).toContain('accessibleName=');
+    expect(marks).toContain('accessibleName');
+  });
+
   it('neither the row nor the mark is interactive', () => {
     for (const src of [row, marks]) {
       expect(src).not.toMatch(/<(button|a|Link)\b/);

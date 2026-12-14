@@ -6610,6 +6610,12 @@
     "actionLabels": {
       "platform_viewed": "Opened the audit log",
       "audit_platform_viewed": "Opened the audit log",
+      "store_activity_viewed": "Opened the store activity log",
+      "shipping_carrier_config_default_set": "Set the default shipping carrier",
+      "shipping_carrier_config_connection_tested": "Tested a shipping carrier connection",
+      "provider_activation_self_activated": "Activated a provider",
+      "provider_activation_test_run": "Ran a provider test",
+      "gold_rate_set": "Gold rate updated",
       "store_access": "Changed something in a store",
       "store_access_denied": "Was blocked from a store",
       "create": "Created",
@@ -9648,7 +9654,8 @@
     "empty": "No activity yet.",
     "error": "Could not load the activity. Try again in a moment.",
     "loading": "Loading…",
-    "loadMore": "Load more"
+    "loadMore": "Load more",
+    "showAutomatic": "Show automatic updates (gold rate)"
   },
   "staff": {
     "page": {
@@ -9690,6 +9697,8 @@
       "emailLabel": "Email",
       "firstNameLabel": "First name",
       "lastNameLabel": "Last name",
+      "fieldRequired": "Please fill in this field",
+      "emailInvalid": "Enter a valid email address",
       "passwordLabel": "Initial password",
       "passwordHint": "Share this with the staff member. They can change it after first login.",
       "cancelButton": "Cancel",

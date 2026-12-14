@@ -6610,6 +6610,12 @@
     "actionLabels": {
       "platform_viewed": "فتح سجل التدقيق",
       "audit_platform_viewed": "فتح سجل التدقيق",
+      "store_activity_viewed": "فتح سجل نشاط المتجر",
+      "shipping_carrier_config_default_set": "حدّد شركة الشحن الافتراضية",
+      "shipping_carrier_config_connection_tested": "اختبر الاتصال بشركة شحن",
+      "provider_activation_self_activated": "فعّل مزوّد خدمة",
+      "provider_activation_test_run": "أجرى اختبارًا لمزوّد خدمة",
+      "gold_rate_set": "تحديث سعر الذهب",
       "store_access": "غيّر حاجة في متجر",
       "store_access_denied": "اتمنع من دخول متجر",
       "create": "أنشأ",
@@ -9648,7 +9654,8 @@
     "empty": "لسه مفيش نشاط.",
     "error": "ما قدرناش نحمّل النشاط. جرّب تاني بعد شوية.",
     "loading": "بنحمّل…",
-    "loadMore": "هات أكتر"
+    "loadMore": "هات أكتر",
+    "showAutomatic": "اعرض التحديثات التلقائية (سعر الذهب)"
   },
   "staff": {
     "page": {
@@ -9690,6 +9697,8 @@
       "emailLabel": "البريد الإلكتروني",
       "firstNameLabel": "الاسم الأول",
       "lastNameLabel": "اسم العائلة",
+      "fieldRequired": "من فضلك املأ الخانة دي",
+      "emailInvalid": "اكتب بريد إلكتروني صحيح",
       "passwordLabel": "كلمة السر المؤقتة",
       "passwordHint": "شارك هذه مع الموظف. يمكنه تغييرها بعد أول تسجيل دخول.",
       "cancelButton": "إلغاء",
