@@ -67,7 +67,7 @@ const call = async (storeId: string): Promise<Call> => (await storeSmartLayer(st
  * (a coupon's `expiresAt` changed under the merchant would look unchanged). Dates become ISO strings first; the vendored
  * foundation file is not edited here (it lands in ebda-foundation first).
  */
-export const withIsoDates = (v: unknown): unknown => {
+const withIsoDates = (v: unknown): unknown => {
   if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString();
   if (Array.isArray(v)) return v.map(withIsoDates);
   if (v && typeof v === 'object')
