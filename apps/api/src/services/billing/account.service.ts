@@ -1532,6 +1532,10 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
     });
     if (existing) {
       recordedInD1 = true; // a payment stands under this key: a hold made by this call is never freed
+      // The automatic path never repeats the claim/receipt half against a VOIDED payment (an early renewal voided without keepReference):
+      // it answers the duplicate and the caller gives the claim back to a person.
+      if (input.actorId === 'system:auto-confirm' && existing.status !== 'succeeded')
+        return { duplicate: true, billingEventId: existing.id } as ManualPaymentResult;
       // D1: the ledger row is committed BEFORE the Postgres half, so a replay may be the retry of a request whose
       // Postgres half failed. Repeat it (idempotent) while the subscription is still on this payment's plan, never
       // after the store moved on (a stale replay must not drag stores.plan back).
@@ -1992,10 +1996,23 @@ async function recordManualRefundInner(input: ManualRefundInput) {
       periodEnd = target;
       const overdue = target.getTime() <= now.getTime();
       // A full reversal of the payment that owns the period also gives back the PLAN it replaced (an unpaid upgrade must not stay active).
+      // ...but only while the store is STILL on the plan THIS payment bought and still in the period it set: a later plan change or payment
+      // is never undone from here (an alert says the plan was left alone).
+      const stillOnIt = sub.planCode === charge.planCode;
       const prevPlan =
-        fullReversal && !overdue && ownsCurrentPeriod && typeof raw.previousPlanCode === 'string'
+        fullReversal &&
+        !overdue &&
+        ownsCurrentPeriod &&
+        stillOnIt &&
+        typeof raw.previousPlanCode === 'string'
           ? raw.previousPlanCode
           : null;
+      if (fullReversal && !overdue && typeof raw.previousPlanCode === 'string' && !stillOnIt)
+        void sendAlert({
+          level: 'p1',
+          title: 'Billing: a void left the plan alone, the store has moved on',
+          body: `store ${storeId}, payment ${charge.id}: it bought ${charge.planCode}, the store is on ${sub.planCode}; check the plan by hand.`,
+        }).catch(() => undefined);
       const restore =
         prevPlan && prevPlan !== sub.planCode
           ? await tx.plan.findUnique({ where: { code: prevPlan } })

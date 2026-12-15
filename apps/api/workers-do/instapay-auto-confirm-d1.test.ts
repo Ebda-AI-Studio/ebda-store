@@ -669,6 +669,75 @@ describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform
     );
   });
 
+  it('a full void never undoes a LATER plan change: the store left the plan this payment bought, so the plan is left alone', async () => {
+    const s = await store();
+    const oldEnd = Date.now() + 15 * 86_400_000;
+    await run(
+      "UPDATE store_subscriptions SET plan_code = 'basic', status = 'active', billing_interval = 'monthly', current_period_start = ?2, current_period_end = ?3 WHERE store_id = ?1",
+      s,
+      Date.now() - 15 * 86_400_000,
+      oldEnd
+    );
+    await run("UPDATE stores SET plan = 'starter' WHERE id = ?1", s);
+    const c = await seedClaim(s);
+    const done = await decide(s, c.claimId);
+    expect(done.state).toBe('auto_confirmed'); // basic -> growth
+    // the store then moves on to another plan inside the same paid period
+    await run("UPDATE store_subscriptions SET plan_code = 'business' WHERE store_id = ?1", s);
+    await recordManualRefund({
+      eventId: done.billingEventId as string,
+      kind: 'void',
+      refundedAt: new Date(),
+      note: 'recorded in error',
+      actorId: 'admin-2',
+      keepReference: true,
+    });
+    const after = await one<{ plan_code: string }>(
+      'SELECT plan_code FROM store_subscriptions WHERE store_id = ?1',
+      s
+    );
+    expect(after.plan_code).toBe('business'); // not dragged back to 'basic'
+    expect(alerts.sent.map(a => a.title).join()).toMatch(/left the plan alone/);
+  });
+
+  it('an automatic run never confirms a claim against a VOIDED payment (early same-plan renewal, voided without keepReference, refiled)', async () => {
+    const s = await store();
+    await run(
+      "UPDATE store_subscriptions SET plan_code = 'growth', status = 'active', billing_interval = 'monthly', current_period_start = ?2, current_period_end = ?3 WHERE store_id = ?1",
+      s,
+      Date.now() - 15 * 86_400_000,
+      Date.now() + 15 * 86_400_000
+    );
+    await run(
+      "INSERT INTO billing_events (id, store_id, type, amount_minor, provider, idempotency_key, status) VALUES (?1, ?2, 'manual_payment', 5000, 'manual', ?3, 'succeeded')",
+      crypto.randomUUID(),
+      s,
+      `manual:instapay:${crypto.randomUUID()}`
+    );
+    const c1 = await seedClaim(s);
+    const done = await decide(s, c1.claimId);
+    expect(done.state).toBe('auto_confirmed'); // an early renewal of the plan the store is on
+    await recordManualRefund({
+      eventId: done.billingEventId as string,
+      kind: 'void',
+      refundedAt: new Date(),
+      note: 'recorded in error',
+      actorId: 'admin-2',
+    });
+    const c2 = await seedClaim(s, { reference: c1.reference });
+    const again = await decide(s, c2.claimId);
+    expect(again.state).toBe('needs_human');
+    expect(await claimRow(c2.claimId)).toMatchObject({ status: 'pending', reviewed_by: null });
+    expect(
+      (
+        await one<{ n: number }>(
+          "SELECT COUNT(*) AS n FROM instapay_receipts WHERE claim_id = ?1 AND status = 'approved'",
+          c2.claimId
+        )
+      ).n
+    ).toBe(0);
+  });
+
   it('a mistaken "not received" tap burns the receipt, and a super admin can STILL record the real transfer (replacesVoidedEventId, audited)', async () => {
     const s = await store();
     const c = await seedClaim(s);
