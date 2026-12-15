@@ -38,11 +38,17 @@ describe('the API deploy is verified from outside by the foundation deploy-verif
       '--base https://api.ebda.app',
       '--expect "$RUN_SHA"',
       '--repo "$GITHUB_REPOSITORY"',
-      '--workflow cf-api-deploy',
+      '--workflow .github/workflows/cf-api-deploy.yml',
       '--worker ebda-api',
       '--wrangler apps/api/wrangler.jsonc',
     ])
       expect(cmd).toContain(part);
+    // deploy-verify matches --workflow as a SUBSTRING of each run's name and path. It must not match this verify workflow itself,
+    // or the check sees its own in-progress run and fails (2026-12-15 run 49560389645: "deploy job green: ... in_progress/none").
+    const needle = cmd.match(/--workflow (\S+)/)![1].toLowerCase();
+    expect('.github/workflows/cf-api-deploy-verify.yml'.includes(needle)).toBe(false);
+    expect(String(wf.name).toLowerCase().includes(needle)).toBe(false);
+    expect('.github/workflows/cf-api-deploy.yml'.includes(needle)).toBe(true);
     // not continue-on-error: a failed check is a red run
     expect((call as any)['continue-on-error']).toBeUndefined();
   });
