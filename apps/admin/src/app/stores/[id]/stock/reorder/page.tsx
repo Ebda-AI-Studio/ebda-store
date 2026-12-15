@@ -105,13 +105,15 @@ function SuggestionCard({
   tc,
 }: {
   item: ReorderSuggestion;
-  onAccept: (id: string) => void;
+  /** Resolves with the reason when the order could not be created (shown on the card), else null. */
+  onAccept: (id: string) => Promise<string | null>;
   onDismiss: (id: string) => void;
   t: (k: string, p?: Record<string, string | number>) => string;
   tc: (k: string) => string;
 }) {
   const [accepting, setAccepting] = useState(false);
   const [dismissing, setDismissing] = useState(false);
+  const [acceptError, setAcceptError] = useState<string | null>(null);
   const isAr = useLocale() === 'ar';
   const productName = (isAr && item.product.nameAr) || item.product.name;
   const variantName = item.variant ? (isAr && item.variant.titleAr) || item.variant.title : null;
@@ -120,7 +122,9 @@ function SuggestionCard({
   async function handleAccept() {
     if (accepting || dismissing) return;
     setAccepting(true);
-    await onAccept(item.id);
+    setAcceptError(null);
+    const reason = await onAccept(item.id);
+    setAcceptError(reason);
     setAccepting(false);
   }
 
@@ -190,6 +194,16 @@ function SuggestionCard({
           {dismissing ? tc('saving') : t('card.dismiss')}
         </Button>
       </div>
+      {/* A refused order says why on the card itself (the toast alone vanished before it was read). */}
+      {acceptError && (
+        <p
+          role="alert"
+          data-testid="draft-po-error"
+          className="text-sm text-destructive leading-relaxed"
+        >
+          {acceptError}
+        </p>
+      )}
     </div>
   );
 }
@@ -247,17 +261,18 @@ export default function ReorderPage() {
     load();
   }, [load]);
 
-  async function handleAccept(id: string) {
+  async function handleAccept(id: string): Promise<string | null> {
     const { error: apiError } = await apiPost(
       `/api/v1/stores/${storeId}/stock/reorder-suggestions/${id}/accept`,
       {}
     );
     if (apiError) {
       toastError(t('draftPo.failed'), apiError.message || '');
-    } else {
-      setItems(prev => prev.filter(s => s.id !== id));
-      toastSuccess(t('draftPo.created'));
+      return apiError.message ? `${t('draftPo.failed')}: ${apiError.message}` : t('draftPo.failed');
     }
+    setItems(prev => prev.filter(s => s.id !== id));
+    toastSuccess(t('draftPo.created'));
+    return null;
   }
 
   async function handleDismiss(id: string) {

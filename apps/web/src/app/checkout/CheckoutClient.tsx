@@ -555,6 +555,9 @@ export default function CheckoutClient() {
     goldPrepaidOnly &&
     paymentProviders.length > 0 &&
     shownPaymentProviders.length === 0;
+  // The shopper is told why cash on delivery is missing (it is the store's rule for gold, not a fault).
+  const goldHidesDeferred =
+    cartHasGold && goldPrepaidOnly && shownPaymentProviders.length < paymentProviders.length;
   useEffect(() => {
     if (
       shownPaymentProviders.length > 0 &&
@@ -2878,6 +2881,7 @@ export default function CheckoutClient() {
                     onEditShipping={() => setStep(1)}
                     paymentProviders={shownPaymentProviders}
                     goldNeedsOnlinePayment={goldNeedsOnlinePayment}
+                    goldHidesDeferred={goldHidesDeferred}
                     paymentConfigError={paymentConfigError}
                     onRetryPaymentConfig={() => setCheckoutReloadKey(k => k + 1)}
                     selectedProvider={selectedProvider}
