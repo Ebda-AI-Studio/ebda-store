@@ -11673,6 +11673,7 @@
     },
     "searchPlaceholder": "Search by document number",
     "etaNone": "Not submitted",
+    "etaUnknown": "Not recorded",
     "etaStatuses": {
       "queued": "Queued",
       "retrying": "Retrying",

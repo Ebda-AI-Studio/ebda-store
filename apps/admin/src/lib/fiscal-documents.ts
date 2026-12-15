@@ -35,6 +35,8 @@ export interface FiscalDocument {
   paymentStatus?: string | null;
   etaStatus?: string | null;
   etaUuid?: string | null;
+  /** Deleted-store archive only: false = the status could not be read from the archive (show "not recorded", never "not submitted"). */
+  etaKnown?: boolean;
 }
 
 export interface ArchiveStoreSummary {

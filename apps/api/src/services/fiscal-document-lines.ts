@@ -33,7 +33,11 @@ export function allocateLineVat(
   fallback: boolean;
 } {
   const amounts = new Array<number>(lines.length).fill(0);
-  const shares = lines.map(() => ({ vatRateBps, vatAmount: 0 }));
+  // an extra line is outside the VAT base: it prints 0%, never the order's rate
+  const shares = lines.map(l => ({
+    vatRateBps: l.kind === 'extra' ? 0 : vatRateBps,
+    vatAmount: 0,
+  }));
   if (vat <= 0) return { shares, fallback: false };
 
   const isGoods = (l: Pick<FiscalLine, 'kind'>) => l.kind === 'item' || l.kind === 'bundle';

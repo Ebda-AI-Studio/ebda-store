@@ -193,7 +193,9 @@ function extendedColumns(t: Translate): DataTableColumn<FiscalDocument>[] {
             )}
           </div>
         ) : (
-          <span className="text-muted-foreground">{t('etaNone')}</span>
+          <span className="text-muted-foreground">
+            {d.etaKnown === false ? t('etaUnknown') : t('etaNone')}
+          </span>
         ),
     },
     {

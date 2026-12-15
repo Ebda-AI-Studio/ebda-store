@@ -6,6 +6,7 @@ import {
   listArchivedStores,
   loadArchive,
   pageArchivedDocuments,
+  withArchivedEta,
 } from '../lib/fiscal-archive-store';
 import { hubOnD1 } from '../lib/platform-hub';
 import { z } from 'zod/v3';
@@ -82,6 +83,8 @@ const deletedArchiveListQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional(),
   docType: z.enum(DOC_TYPES).optional(),
   q: z.string().trim().min(1).max(64).optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
 });
 const localeQuery = z.object({ locale: z.enum(['ar', 'en']).optional() });
 const UUID = z.string().uuid();
@@ -272,7 +275,7 @@ fiscalArchiveRoutes.get(
         res.json({
           success: true,
           data: {
-            documents: documents.map(({ payload, ...d }) => ({
+            documents: withArchivedEta(documents, deleted.eta).map(({ payload, ...d }) => ({
               ...d,
               orderNumber: (payload as { orderNumber?: string } | null)?.orderNumber ?? null,
             })),

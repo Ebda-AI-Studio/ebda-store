@@ -189,6 +189,13 @@ describe('allocateLineVat (post-discount bases, order VAT is law)', () => {
   const cod = (amount: number) => ({ kind: 'cod_fee' as const, amount });
   const extra = (amount: number) => ({ kind: 'extra' as const, amount });
 
+  it('an extra line outside the VAT base prints 0%, never the order rate (also when the order has no VAT)', () => {
+    const r = allocateLineVat([goods(10000), extra(500)], 0, 1400, 1400, false);
+    expect(r.shares!.map(x => x.vatRateBps)).toEqual([1400, 0]);
+    const none = allocateLineVat([goods(10000), extra(500)], 0, 0, 1400, false);
+    expect(none.shares!.map(x => x.vatRateBps)).toEqual([1400, 0]);
+  });
+
   it('product-only discount: the discount lowers goods VAT, shipping VAT stays its own', () => {
     expect(run([goods(10000), ship(1000)], 2000, 1260, 1400, false)).toEqual({
       v: [1120, 140],

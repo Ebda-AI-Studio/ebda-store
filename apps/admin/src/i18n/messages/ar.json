@@ -11673,6 +11673,7 @@
     },
     "searchPlaceholder": "دوّر برقم المستند",
     "etaNone": "ما اتبعتش",
+    "etaUnknown": "مش مسجّل",
     "etaStatuses": {
       "queued": "في الانتظار",
       "retrying": "بنعيد المحاولة",
