@@ -13,6 +13,8 @@ describe('product filters at phone width', () => {
   it('both selects are inside that wrapper and can shrink', () => {
     const inner = src.slice(src.indexOf('data-testid="filter-selects"'));
     expect(inner.indexOf('filter-has-3d')).toBeGreaterThan(0);
-    expect((src.match(/min-w-0/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    // the wrapper lets its direct selects shrink; each select keeps its plain FIELD_CLASSES (h-11, visible to the target-size gate)
+    expect(src).toContain('[&>select]:min-w-0');
+    expect((src.match(/className=\{FIELD_CLASSES\}/g) ?? []).length).toBeGreaterThanOrEqual(2);
   });
 });

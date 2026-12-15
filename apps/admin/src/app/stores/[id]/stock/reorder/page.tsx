@@ -199,7 +199,7 @@ function SuggestionCard({
         <p
           role="alert"
           data-testid="draft-po-error"
-          className="text-sm text-destructive leading-relaxed"
+          className="text-sm text-destructive-ink leading-relaxed"
         >
           {acceptError}
         </p>
