@@ -10108,6 +10108,8 @@
       "total": "Total",
       "restoreInventory": "Put stock back",
       "refundMethod": "Pay-back method",
+      "refundAmount": "Amount paid back",
+      "walletShare": "Of it to the customer's wallet",
       "reason": "Reason given"
     },
     "reasons": {

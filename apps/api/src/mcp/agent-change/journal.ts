@@ -62,7 +62,21 @@ export type AgentRequest = Omit<PreviewRecord, 'status'> & {
 type Call = (op: string, args: unknown[]) => Promise<unknown>;
 const call = async (storeId: string): Promise<Call> => (await storeSmartLayer(storeId)) as Call;
 
-export const sha = async (v: unknown): Promise<string> => sha256Hex(canonicalJson(v ?? null));
+/**
+ * A Date has no own keys, so the vendored `canonicalJson` turns every Date into `{}` and two different dates hash the same
+ * (a coupon's `expiresAt` changed under the merchant would look unchanged). Dates become ISO strings first; the vendored
+ * foundation file is not edited here (it lands in ebda-foundation first).
+ */
+export const withIsoDates = (v: unknown): unknown => {
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString();
+  if (Array.isArray(v)) return v.map(withIsoDates);
+  if (v && typeof v === 'object')
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, withIsoDates(x)]));
+  return v;
+};
+
+export const sha = async (v: unknown): Promise<string> =>
+  sha256Hex(canonicalJson(withIsoDates(v ?? null)));
 
 /** What the merchant saw: the call and the REAL values before it. Approve must send this back unchanged, or the merchant is shown the new values instead. */
 export const viewHashOf = (tool: string, args: unknown, fields: Record<string, FieldChange>) =>

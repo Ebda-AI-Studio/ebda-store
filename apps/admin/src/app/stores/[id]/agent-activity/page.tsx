@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
+import { useLocale } from 'next-intl';
+import { isMoneyField, moneyText } from './format';
 import { Modal, useToast } from '@ebda/ui';
-import { withNumerals } from '@ebda/shared';
+import { formatDateTime } from '@/lib/format';
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 import { AdminLayout } from '../../../../components/AdminLayout';
@@ -72,13 +74,6 @@ interface Activity {
   currency: string;
 }
 
-const MONEY_KEYS = new Set([
-  'price',
-  'compareAtPrice',
-  'costPrice',
-  'minOrderAmount',
-  'maxDiscount',
-]);
 const LIMIT_KEYS: Array<keyof Limits> = [
   'priceDropPercent',
   'couponPercent',
@@ -119,15 +114,13 @@ export default function AgentActivityPage() {
     void load();
   }, [load]);
 
-  const money = (minor: unknown) =>
-    typeof minor === 'number'
-      ? `${(minor / 100).toLocaleString(undefined, { ...withNumerals(), minimumFractionDigits: 0, maximumFractionDigits: 2 })} ${data?.currency ?? ''}`.trim()
-      : '';
-  const when = (ms: number) => new Date(ms).toLocaleString(undefined, withNumerals());
-  const show = (key: string, v: unknown): string => {
+  const locale = useLocale() === 'ar' ? 'ar' : 'en';
+  const money = (minor: unknown) => moneyText(minor, data?.currency, locale);
+  const when = (ms: number) => formatDateTime(new Date(ms).toISOString());
+  const show = (key: string, v: unknown, fields: Record<string, Field>): string => {
     if (v === null || v === undefined || v === '') return t('value.none');
     if (typeof v === 'boolean') return v ? t('value.yes') : t('value.no');
-    if (MONEY_KEYS.has(key)) return money(v) || String(v);
+    if (isMoneyField(key, fields)) return money(v) || String(v);
     if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v)) return when(Date.parse(v));
     return typeof v === 'object' ? JSON.stringify(v) : String(v);
   };
@@ -251,10 +244,12 @@ export default function AgentActivityPage() {
                       <dt className="text-muted-foreground">{fieldLabel(k)}</dt>
                       <dd className="flex flex-wrap items-center gap-2">
                         <span className="text-muted-foreground line-through">
-                          {show(k, f.before)}
+                          {show(k, f.before, row.fields)}
                         </span>
                         <span aria-hidden>→</span>
-                        <span className="font-medium text-foreground">{show(k, f.after)}</span>
+                        <span className="font-medium text-foreground">
+                          {show(k, f.after, row.fields)}
+                        </span>
                       </dd>
                     </div>
                   ))}
@@ -311,10 +306,10 @@ export default function AgentActivityPage() {
                     <dt className="text-muted-foreground">{fieldLabel(k)}</dt>
                     <dd className="flex flex-wrap items-center gap-2">
                       <span className="text-muted-foreground line-through">
-                        {show(k, f.before)}
+                        {show(k, f.before, row.fields)}
                       </span>
                       <span aria-hidden>→</span>
-                      <span className="text-foreground">{show(k, f.after)}</span>
+                      <span className="text-foreground">{show(k, f.after, row.fields)}</span>
                     </dd>
                   </div>
                 ))}

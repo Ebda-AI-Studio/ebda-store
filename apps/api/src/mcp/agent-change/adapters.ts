@@ -3,6 +3,7 @@ import { OrderService } from '../../services/order.service';
 import { CouponService } from '../../services/coupon.service';
 import { ReturnService } from '../../services/return.service';
 import { InventoryService } from '../../services/inventory.service';
+import { refundOfMethod } from '../../lib/refund-methods';
 import type { InventoryChangeType } from '@ebda/database';
 import type { WriteToolContext } from '../merchant-write';
 import {
@@ -99,8 +100,14 @@ const need = <T>(v: T | undefined, field: string): T => {
     throw new Error(`INVALID_ARGUMENT: ${field} is required`);
   return v;
 };
+/** Tool/service input names whose stored column is named differently (ProductService.update maps `isFeatured` to the `featured` column). */
+const COLUMN_OF: Readonly<Record<string, string>> = { isFeatured: 'featured' };
+const valueOf = (row: Row, key: string): unknown => {
+  const v = row[COLUMN_OF[key] ?? key];
+  return v === undefined ? null : v;
+};
 const pickKeys = (row: Row, keys: string[]): Record<string, unknown> =>
-  Object.fromEntries(keys.map(k => [k, row[k] === undefined ? null : row[k]]));
+  Object.fromEntries(keys.map(k => [k, valueOf(row, k)]));
 const defined = (o: Record<string, unknown>): string[] =>
   Object.keys(o).filter(k => o[k] !== undefined);
 
@@ -273,7 +280,7 @@ const ADAPTERS: Record<string, Adapter> = {
     const fields: Record<string, FieldChange> = {};
     for (const k of keys)
       fields[k] = {
-        before: COMPLEX_KEYS.has(k) ? '(structured)' : (p[k] ?? null),
+        before: COMPLEX_KEYS.has(k) ? '(structured)' : valueOf(p, k),
         after: COMPLEX_KEYS.has(k) ? '(structured)' : changes[k],
       };
     const reasons = priceReasons({
@@ -505,11 +512,19 @@ const ADAPTERS: Record<string, Adapter> = {
     const r = (await ctx.inStore(() =>
       ReturnService.getById(ctx.store.id, need(a.returnId, 'returnId'))
     )) as Row;
+    // The merchant approves real money: show what this method pays back, from the same preview the return flow uses (never the assistant's words).
+    const preview = (await ctx.inStore(() =>
+      ReturnService.refundPreview(ctx.store.id, need(a.returnId, 'returnId'))
+    )) as unknown as Parameters<typeof refundOfMethod>[0];
+    const back = refundOfMethod(preview, String(a.refundMethod));
     return {
       label: String(r.returnNumber ?? a.returnId),
       fields: {
         status: { before: r.status, after: 'completed' },
         refundMethod: { before: null, after: a.refundMethod },
+        // null = the original payment cannot take this method; the completion would be refused, so say so rather than show 0
+        refundAmount: { before: null, after: back ? back.outside + back.wallet : null },
+        ...(back && back.wallet > 0 ? { walletShare: { before: null, after: back.wallet } } : {}),
       },
       reasons: ['refund'],
       productChange: false,

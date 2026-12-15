@@ -1,0 +1,151 @@
+/**
+ * Review fixes on the assistant-change adapters (store#1434): the refund card shows the amount, `featured` undo reads the real column,
+ * and a Date hashes by its value. Services are replaced by doubles; what is pinned is what the merchant sees and what undo restores.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('@ebda/database', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  prisma: new Proxy({}, { get: () => new Proxy({}, { get: () => vi.fn() }) }),
+}));
+vi.mock('@api/lib/logger', () => ({
+  default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+}));
+
+const svc = vi.hoisted(() => ({
+  product: { id: 'p1', name: 'Mug', featured: true, price: 5000 } as Record<string, unknown>,
+  ret: { id: 'r1', returnNumber: 'RET-1', status: 'received' } as Record<string, unknown>,
+  preview: {} as Record<string, unknown>,
+  updates: [] as unknown[],
+}));
+vi.mock('@api/services/product.service', async importOriginal => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    ProductService: {
+      getById: vi.fn(async () => svc.product),
+      update: vi.fn(async (_s: string, _id: string, data: unknown) => {
+        svc.updates.push(data);
+      }),
+    },
+  };
+});
+vi.mock('@api/services/return.service', async importOriginal => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    ReturnService: {
+      getById: vi.fn(async () => svc.ret),
+      refundPreview: vi.fn(async () => svc.preview),
+    },
+  };
+});
+
+import { planFor, applyInverse, readLive } from '@api/mcp/agent-change/adapters';
+import { sha, viewHashOf } from '@api/mcp/agent-change/journal';
+
+const ctx = {
+  store: { id: 's1', currency: 'EGP' },
+  auth: { userId: 'u1' },
+  inStore: <T>(fn: () => Promise<T>) => fn(),
+} as never;
+const env = {
+  settings: {
+    priceDropPercent: 30,
+    couponPercent: 40,
+    couponFixedMinor: 50000,
+    windowHours: 24,
+    productsPerHour: 20,
+  },
+  baseline: () => undefined,
+  windowComplete: true,
+};
+
+beforeEach(() => {
+  svc.updates.length = 0;
+  svc.product = { id: 'p1', name: 'Mug', featured: true, price: 5000 };
+});
+
+describe('admin_complete_return card shows the refund', () => {
+  it('shows the amount and wallet share the return flow would pay, for the chosen method', async () => {
+    svc.preview = {
+      recordedAmount: 120000,
+      walletBack: 20000,
+      storeCreditToWallet: 130000,
+      gateway: { available: true, amount: 100000, walletShare: 20000 },
+    };
+    const { plan } = await planFor(
+      'admin_complete_return',
+      ctx,
+      { returnId: 'r1', refundMethod: 'cash' },
+      env
+    );
+    expect(plan.fields.refundMethod.after).toBe('cash');
+    expect(plan.fields.refundAmount).toEqual({ before: null, after: 140000 }); // outside + wallet
+    expect(plan.fields.walletShare).toEqual({ before: null, after: 20000 });
+    expect(plan.reasons).toContain('refund');
+  });
+
+  it('shows no amount (not 0) when the original payment cannot take the method', async () => {
+    svc.preview = { recordedAmount: 120000, gateway: { available: false } };
+    const { plan } = await planFor(
+      'admin_complete_return',
+      ctx,
+      { returnId: 'r1', refundMethod: 'original_payment' },
+      env
+    );
+    expect(plan.fields.refundAmount).toEqual({ before: null, after: null });
+    expect(plan.fields.walletShare).toBeUndefined();
+  });
+});
+
+describe('featured change undoes to the stored value', () => {
+  it('reads `featured` for the before value and restores it through the input name', async () => {
+    const { plan } = await planFor(
+      'admin_update_product',
+      ctx,
+      { productId: 'p1', changes: { isFeatured: false } },
+      env
+    );
+    expect(plan.fields.isFeatured.before).toBe(true); // was null: the row column is `featured`
+    const inv = await plan.inverse({}, ctx);
+    expect(inv).toEqual({
+      kind: 'product_fields',
+      productId: 'p1',
+      restore: { isFeatured: true },
+    });
+    await applyInverse(inv!, ctx);
+    expect(svc.updates).toEqual([{ isFeatured: true }]);
+  });
+
+  it('the live read the undo guard compares uses the same column', async () => {
+    const live = await readLive(
+      { kind: 'product_fields', productId: 'p1', restore: { isFeatured: true } },
+      ctx
+    );
+    expect(live).toEqual({ isFeatured: true });
+  });
+});
+
+describe('journal hash sees dates', () => {
+  it('two different dates hash differently, the same instant hashes the same', async () => {
+    const a = await sha(new Date('2026-12-01T00:00:00Z'));
+    const b = await sha(new Date('2027-01-01T00:00:00Z'));
+    expect(a).not.toBe(b);
+    expect(a).toBe(await sha(new Date('2026-12-01T00:00:00Z')));
+    expect(await sha({ expiresAt: new Date('2026-12-01T00:00:00Z') })).not.toBe(
+      await sha({ expiresAt: new Date('2026-12-02T00:00:00Z') })
+    );
+  });
+  it('the view hash changes when a date in the before-values changes', async () => {
+    const h = (d: string) =>
+      viewHashOf(
+        'admin_update_coupon',
+        { couponId: 'c1' },
+        {
+          expiresAt: { before: new Date(d), after: null },
+        }
+      );
+    expect(await h('2026-12-01T00:00:00Z')).not.toBe(await h('2026-12-09T00:00:00Z'));
+  });
+});

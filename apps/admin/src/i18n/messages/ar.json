@@ -10108,6 +10108,8 @@
       "total": "الإجمالي",
       "restoreInventory": "رجّع المخزون",
       "refundMethod": "طريقة رد الفلوس",
+      "refundAmount": "المبلغ اللي هيترد",
+      "walletShare": "منه لمحفظة العميل",
       "reason": "السبب المكتوب"
     },
     "reasons": {
