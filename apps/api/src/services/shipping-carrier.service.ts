@@ -127,6 +127,17 @@ type CarrierConfigInput = {
   settings?: Record<string, unknown>;
 };
 
+/** The other carrier rows of a store, read next to a save (the merge base for the store-wide auto-book choice). */
+type CarrierPeer = { isDefault: boolean; settings: unknown };
+
+/** The store's auto-book choice as seen on its other couriers: the previous default's own boolean, else `false` if any says so. */
+function inheritedAutoBook(peers: CarrierPeer[]): boolean | undefined {
+  const flag = (p: CarrierPeer) => (p.settings as { autoBook?: unknown } | null)?.autoBook;
+  const prev = peers.find(p => p.isDefault && typeof flag(p) === 'boolean');
+  if (prev) return flag(prev) as boolean;
+  return peers.some(p => flag(p) === false) ? false : undefined;
+}
+
 class ShippingCarrierService {
   private trackingCronTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -283,7 +294,7 @@ class ShippingCarrierService {
     const entry = carrierEntry(carrier);
     type Existing = Awaited<ReturnType<typeof prisma.shippingCarrierConfig.findUnique>>;
     // The merge of this save over the stored row (a secret: the base is always read fresh, never the cache).
-    const plan = (existing: Existing) => {
+    const plan = (existing: Existing, peers: CarrierPeer[]) => {
       let cipher = existing?.credentials ?? '';
       let hints: unknown = existing?.credentialHints ?? {};
       let activeModeChanged = false;
@@ -342,8 +353,18 @@ class ShippingCarrierService {
       } else {
         const stored = existing?.settings as Record<string, unknown> | null | undefined;
         if (typeof stored?.autoBook === 'boolean') settings.autoBook = stored.autoBook;
+        else if (nextDefault) {
+          // A courier that becomes the default without its own choice inherits the store's: a merchant who switched
+          // auto-booking off (or was migrated off) must not get it back by changing the default courier.
+          const inherited = inheritedAutoBook(peers);
+          if (inherited !== undefined) settings.autoBook = inherited;
+        }
       }
-      const nextSettings = input.settings ? settings : ((existing?.settings as object) ?? {});
+      let nextSettings: object = input.settings ? settings : ((existing?.settings as object) ?? {});
+      if (!input.settings && nextDefault && settings.autoBook !== undefined) {
+        // no settings in this save: the inherited choice is the only thing written into the stored ones
+        nextSettings = { ...nextSettings, autoBook: settings.autoBook };
+      }
 
       if (nextEnabled) {
         assertCarrierEnableAllowed({
@@ -381,7 +402,11 @@ class ShippingCarrierService {
         const existing = await tx.shippingCarrierConfig.findUnique({
           where: { storeId_carrier: { storeId, carrier } },
         });
-        const { data, changed, mustDisable, nextDefault } = plan(existing);
+        const peers = (await tx.shippingCarrierConfig.findMany({
+          where: { storeId, NOT: { carrier } },
+          select: { isDefault: true, settings: true },
+        })) as CarrierPeer[];
+        const { data, changed, mustDisable, nextDefault } = plan(existing, peers);
         if (nextDefault) {
           await tx.shippingCarrierConfig.updateMany({
             where: { storeId, isDefault: true, NOT: { carrier } },
@@ -418,12 +443,16 @@ class ShippingCarrierService {
       mustDisable: boolean;
       nextDefault: boolean;
     },
-  >(storeId: string, carrier: CarrierCode, plan: (existing: R | null) => P) {
+  >(storeId: string, carrier: CarrierCode, plan: (existing: R | null, peers: CarrierPeer[]) => P) {
     const w = await storeWriter(storeId);
     const existing = (await w.shippingCarrierConfig.findUnique({
       where: { storeId_carrier: { storeId, carrier } },
     })) as R | null;
-    const { data, changed, mustDisable, nextDefault } = plan(existing);
+    const peers = (await w.shippingCarrierConfig.findMany({
+      where: { storeId, NOT: { carrier } },
+      select: { isDefault: true, settings: true },
+    })) as CarrierPeer[];
+    const { data, changed, mustDisable, nextDefault } = plan(existing, peers);
     const raced = () =>
       new AppError(
         409,

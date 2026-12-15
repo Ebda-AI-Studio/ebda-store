@@ -37,6 +37,7 @@ describe('generated schema is current', () => {
       'cf-0011_shopify_import_limits',
       'cf-0012_shopify_import_currency_gate',
       'cf-0013_order_delivery_unset',
+      'cf-0014_auto_book_existing_off',
     ]);
     expect(STORE_MIGRATIONS[0].sql).toBe(read('migrations/store/0001_init.sql'));
     expect(STORE_MIGRATIONS[1].sql).toBe(read('migrations/store/0002_invariants.sql'));
@@ -53,6 +54,7 @@ describe('generated schema is current', () => {
     expect(read('migrations/store/0013_order_delivery_unset.sql')).toBe(
       emitLateColumnsSql(out['store-do'], 13, 'StoreDO: columns added after 0001 (migration 13)')
     );
+    expect(STORE_MIGRATIONS[12].sql).toBe(read('migrations/store/0014_auto_book_existing_off.sql'));
     expect(typeof emitStoreMigrationsTs).toBe('function');
   });
   it('platform migration', () => {

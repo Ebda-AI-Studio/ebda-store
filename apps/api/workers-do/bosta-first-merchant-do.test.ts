@@ -3,6 +3,7 @@ import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
 import { runInStoreScope } from '@ebda/database';
 import { decodeRpc, encodeRpc } from '@ebda-src/repo';
 import type { StoreDO } from '../src/cf/store-do/store-do';
+import { runMigrations } from '../src/cf/store-do/migrations';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 
 /**
@@ -400,6 +401,65 @@ describe('autoBook: the enabled default courier books on confirm (AUTO-BOOK-DEFA
       settings: { autoBook: 'yes' as never },
     });
     expect(await read()).toBe(true); // a non-boolean is dropped; the stored value stays
+  });
+});
+
+describe('autoBook for stores that existed before it (AUTO-BOOK-EXISTING-1215: Yupa on, the rest off)', () => {
+  const rerunMigration = (s: string) =>
+    runInDurableObject(stubOf(s), (_i, st) => {
+      st.storage.sql.exec(`DELETE FROM _migrations WHERE id = 'cf-0014_auto_book_existing_off'`);
+      runMigrations(st.storage as never);
+    });
+
+  it('an existing store with an enabled default courier does NOT auto-book after the migration; Yupa does', async () => {
+    await bostaRow(A, { packageSize: 'SMALL' }); // existing store: nobody ever chose autoBook
+    await bostaRow(B, { packageSize: 'SMALL' });
+    await sql(B, `UPDATE store_profile SET slug = 'yupa'`);
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBe('bosta'); // absent = ON before the migration
+    await rerunMigration(A);
+    await rerunMigration(B);
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBeNull();
+    const id = await order(A, { total: 125000, cod: 125000 });
+    expect(await bookShipment({ storeId: A, orderId: id })).toEqual({ skipped: 'auto_book_off' });
+    expect(h.adapter.createShipment).not.toHaveBeenCalled();
+    expect(await shippingCarrierService.autoBookCarrier(B)).toBe('bosta');
+    const row = (await (
+      await realRepo.storeWriter(A)
+    ).shippingCarrierConfig.findFirst({ where: { storeId: A } })) as {
+      settings: Record<string, unknown>;
+    };
+    expect(row.settings).toEqual({ packageSize: 'SMALL', autoBook: false }); // other settings kept
+    await sql(B, `UPDATE store_profile SET slug = 'slug-${B}'`);
+  });
+
+  it('a store created after the migration (no rows when it ran) keeps absent = ON', async () => {
+    await rerunMigration(A); // no courier rows yet: nothing to write
+    await bostaRow(A);
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBe('bosta');
+  });
+
+  it('making another courier the default does not turn auto-book back on for a store that opted out', async () => {
+    await bostaRow(A, { autoBook: false });
+    const w = await realRepo.storeWriter(A);
+    await w.shippingCarrierConfig.create({
+      data: {
+        storeId: A,
+        carrier: 'shipblu',
+        credentials: '',
+        credentialHints: {},
+        testMode: true,
+        enabled: true,
+        isDefault: false,
+        settings: {},
+      } as never,
+    });
+    await shippingCarrierService.upsertCarrierConfig(A, 'shipblu' as never, { isDefault: true });
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBeNull();
+    // the merchant can still switch it on for the new default
+    await shippingCarrierService.upsertCarrierConfig(A, 'shipblu' as never, {
+      settings: { autoBook: true },
+    });
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBe('shipblu');
   });
 });
 
