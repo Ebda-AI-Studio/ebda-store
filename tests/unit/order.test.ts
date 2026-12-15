@@ -112,6 +112,7 @@ vi.mock('@ebda/database', () => ({
     // idempotency guard override this per-call.
     orderEvent: {
       findFirst: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]), // getById reads the warehouse allocations (WAREHOUSE-ROUTE-1)
       create: vi.fn().mockResolvedValue({}),
     },
     coupon: {
@@ -209,6 +210,11 @@ vi.mock('@api/services/plan-limit.service', () => ({
   noteOrderCreated: vi.fn().mockResolvedValue({ over: false }),
 }));
 
+const bustProductCaches = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('@api/lib/public-cache', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  invalidateStoreProductCachesAfterOrder: bustProductCaches,
+}));
 vi.mock('@api/services/feature.service', () => ({
   featureService: {
     isFeatureEnabled: vi.fn().mockResolvedValue(true),
@@ -1256,6 +1262,8 @@ describe('OrderService', () => {
       vi.mocked(prisma.$transaction).mockImplementationOnce(async (fn: any) =>
         fn({
           order: { create, count: txOrderCount },
+          // the admin order's tracked-product lookup for the stock reservation (none tracked here)
+          product: { findMany: vi.fn().mockResolvedValue([]) },
           orderEvent: { create: vi.fn() },
           coupon: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
           $executeRaw: vi.fn().mockResolvedValue(1),
@@ -1281,6 +1289,7 @@ describe('OrderService', () => {
         vi.mocked(prisma.$transaction).mockImplementationOnce(async (fn: any) =>
           fn({
             order: { create, count: txOrderCount },
+            product: { findMany: vi.fn().mockResolvedValue([]) },
             orderEvent: { create: vi.fn() },
             $executeRaw: vi.fn().mockResolvedValue(1),
             $queryRaw: vi.fn().mockResolvedValue([]),
@@ -1325,7 +1334,11 @@ describe('OrderService', () => {
             // can bleed into a LATER describe block (e.g. `updateStatus`)
             // whose own applyRefundEffects call needs these. Kept as safe
             // no-op defaults so that bleed can't throw.
-            product: { update: vi.fn().mockResolvedValue({}) },
+            // findMany: the admin order's tracked-product lookup for the stock reservation (none tracked here)
+            product: {
+              update: vi.fn().mockResolvedValue({}),
+              findMany: vi.fn().mockResolvedValue([]),
+            },
             productVariant: { update: vi.fn().mockResolvedValue({}) },
             inventoryHistory: {
               findFirst: vi.fn().mockResolvedValue(null),
@@ -1391,6 +1404,12 @@ describe('OrderService', () => {
       expect(result.orderNumber).toBeDefined();
     });
 
+    // PR 733 review: a phone order takes stock, so the storefront/admin product caches must be busted after the commit.
+    it('busts the product caches after the commit (stock moved)', async () => {
+      await OrderService.createAdminOrder(mockStoreId, mockAdminUserId, baseAdminOrderData);
+      expect(bustProductCaches).toHaveBeenCalledWith(mockStoreId);
+    });
+
     it('creates an admin order with no coupon (per-user check never runs)', async () => {
       const result = await OrderService.createAdminOrder(
         mockStoreId,
@@ -1444,7 +1463,7 @@ describe('OrderService', () => {
       vi.mocked(prisma.$transaction).mockImplementationOnce(async (fn: any) =>
         fn({
           order: { create, count: txOrderCount },
-          // the admin order's stock_not_taken marker (#633, STOCK-SYMMETRY-1)
+          product: { findMany: vi.fn().mockResolvedValue([]) },
           orderEvent: { create: vi.fn() },
           coupon: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
           $executeRaw: vi.fn().mockResolvedValue(1),
