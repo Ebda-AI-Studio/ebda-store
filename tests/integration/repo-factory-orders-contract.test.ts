@@ -971,6 +971,7 @@ describe.skipIf(!hasDb)('orders (OrderService) on Postgres vs the DO', () => {
       select: { toStatus: true, metadata: true },
     });
     return events
+      .filter((e: any) => e.toStatus !== 'admin_order_placed') // Ruling ACT-1: an actor sign on EVERY admin order, not what these cases trace
       .map((e: any) => ({ to: e.toStatus, meta: canon(e.metadata) }))
       .sort((a: any, b: any) => {
         // the coupon code is random per world, so it cannot be part of the order
