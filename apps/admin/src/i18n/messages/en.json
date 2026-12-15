@@ -12424,7 +12424,7 @@
     "subtitle": "Merchants' requests to activate a provider for their store. Run the test, then activate or reject.",
     "loading": "Loading…",
     "loadFailed": "Could not load the requests.",
-    "empty": "No verification requests in this view. Requests merchants submit for review appear here; try another filter above.",
+    "empty": "No activation requests in this view. Requests merchants send to switch on a provider appear here; try another filter above.",
     "status": {
       "requested": "Pending",
       "activated": "Activated",
