@@ -132,6 +132,37 @@ describe('owner preview of a closed shop: the resolver', () => {
       expect(await resolve(req({ url, storeId: 'closed-a' }))).toBeUndefined();
   });
 
+  it('an allowed path smuggled in the query string of a disallowed endpoint is refused', async () => {
+    for (const url of [
+      '/api/v1/orders?x=/public/products',
+      '/api/v1/public/orders?next=/public/products/gold-ring',
+      '/api/v1/admin/stores?redirect=/public/categories',
+      '/api/v1/public/cart/items#/public/tags',
+      '/other/public/products',
+      '/api/v1/public/products//extra',
+    ])
+      expect(await resolve(req({ url, storeId: 'closed-a' }))).toBeUndefined();
+  });
+
+  it('an allowed path keeps working with any query string', async () => {
+    for (const url of [
+      '/api/v1/public/products?limit=8&q=/public/orders',
+      '/api/v1/public/categories/?page=2',
+      '/api/v1/public/products/gold-ring?x=1',
+    ])
+      expect(await resolve(req({ url, storeId: 'closed-a' }))).toBe('closed-a');
+  });
+
+  it('a cart or order path is never a catalogue read, with or without a query string', async () => {
+    for (const url of [
+      '/api/v1/public/cart',
+      '/api/v1/public/cart?x=/public/products',
+      '/api/v1/public/orders/123',
+      '/api/v1/public/checkout?from=/public/products',
+    ])
+      expect(await resolve(req({ url, storeId: 'closed-a' }))).toBeUndefined();
+  });
+
   it('only a CLOSED (inactive) shop: a suspended shop stays refused even with a valid owner token', async () => {
     redisData.set(key('suspended-d'), { pageKey: 'home', userId: 'owner-d' });
     expect(await resolve(req({ storeId: 'suspended-d' }))).toBeUndefined();
