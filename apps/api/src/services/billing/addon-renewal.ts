@@ -25,6 +25,7 @@ import { runBillingEffects, type BillingEffect } from './billing-notify';
 import { chargeAndSettle, claimEvent } from './subscription-billing.service';
 import { ADDON_CATALOG, ADDON_PLAN_PREFIX, skuOfPlanCode } from './addon-catalog';
 import { activeAddons, isTermCancelled } from './addon-grant';
+import { hasActiveSupportOff } from './support-off';
 
 /** The owner is told this long before the term ends. */
 const NOTICE_AHEAD_DAYS = 3;
@@ -127,10 +128,7 @@ export async function renewDueAddons(now: Date, providerArg?: BillingProvider): 
 
       // Would the charge surprise the owner? Then no charge and a notice; they buy again to consent anew.
       const off = await withStore(c.storeId, tx =>
-        tx.storeFeature.findFirst({
-          where: { storeId: c.storeId, featureKey: item.featureKey!, enabled: false },
-          select: { featureKey: true },
-        })
+        hasActiveSupportOff(tx, c.storeId, item.featureKey!)
       );
       if (off) {
         await notice('disabled');

@@ -317,6 +317,28 @@ describe('finding 3: a renewal that would surprise the merchant is not charged',
     expect(h.claimEvent).not.toHaveBeenCalled();
     expect(h.effects).toContainEqual(expect.objectContaining({ reason: 'disabled' }));
   });
+  it('SF-EXPIRY-1: an EXPIRED super-admin off no longer blocks the renewal (charged, no disabled notice)', async () => {
+    h.events = [term()];
+    h.offRow = {
+      featureKey: 'floating_widget',
+      enabled: false,
+      expiresAt: new Date(Date.now() - DAY),
+    };
+    expect(await secondRun()).toBe(1);
+    expect(h.claimEvent).toHaveBeenCalled();
+    expect(h.effects).not.toContainEqual(expect.objectContaining({ reason: 'disabled' }));
+  });
+  it('SF-EXPIRY-1: a still-active time-boxed off keeps blocking the renewal', async () => {
+    h.events = [term()];
+    h.offRow = {
+      featureKey: 'floating_widget',
+      enabled: false,
+      expiresAt: new Date(Date.now() + DAY),
+    };
+    expect(await secondRun()).toBe(0);
+    expect(h.claimEvent).not.toHaveBeenCalled();
+    expect(h.effects).toContainEqual(expect.objectContaining({ reason: 'disabled' }));
+  });
   it('a cancelled term is never renewed', async () => {
     h.events = [term(), marker('cancel')];
     expect(await secondRun()).toBe(0);
@@ -339,6 +361,60 @@ describe('finding 2: a super-admin off is never deleted and blocks the sale', ()
     await expect(
       previewAddon({ storeId: 's1', userId: 'u1', sku: 'feature:floating_widget' })
     ).rejects.toMatchObject({ code: 'FEATURE_DISABLED_BY_SUPPORT' });
+  });
+  it('SF-EXPIRY-1: an EXPIRED off no longer blocks the quote', async () => {
+    const { previewAddon } = await import('@api/services/billing/addons.service');
+    h.offRow = {
+      featureKey: 'floating_widget',
+      enabled: false,
+      expiresAt: new Date(Date.now() - DAY),
+    };
+    await expect(
+      previewAddon({ storeId: 's1', userId: 'u1', sku: 'feature:floating_widget' })
+    ).resolves.toBeDefined();
+  });
+  it('SF-EXPIRY-1: a still-active time-boxed off keeps blocking the quote', async () => {
+    const { previewAddon } = await import('@api/services/billing/addons.service');
+    h.offRow = {
+      featureKey: 'floating_widget',
+      enabled: false,
+      expiresAt: new Date(Date.now() + DAY),
+    };
+    await expect(
+      previewAddon({ storeId: 's1', userId: 'u1', sku: 'feature:floating_widget' })
+    ).rejects.toMatchObject({ code: 'FEATURE_DISABLED_BY_SUPPORT' });
+  });
+  it('SF-EXPIRY-1: an EXPIRED off at payment time grants the term (applied, no refund effect)', async () => {
+    const { applyAddonGrant } = await import('@api/services/billing/addon-grant');
+    h.offRow = {
+      featureKey: 'floating_widget',
+      enabled: false,
+      expiresAt: new Date(Date.now() - DAY),
+    };
+    const effects: any[] = [];
+    await applyAddonGrant(
+      tx as any,
+      { id: 'e1', storeId: 's1', planCode: 'addon:feature:floating_widget' } as any,
+      NOW,
+      effects
+    );
+    expect(effects).toEqual([{ kind: 'addon_granted', storeId: 's1' }]);
+  });
+  it('SF-EXPIRY-1: a still-active time-boxed off at payment time still refunds', async () => {
+    const { applyAddonGrant } = await import('@api/services/billing/addon-grant');
+    h.offRow = {
+      featureKey: 'floating_widget',
+      enabled: false,
+      expiresAt: new Date(Date.now() + DAY),
+    };
+    const effects: any[] = [];
+    await applyAddonGrant(
+      tx as any,
+      { id: 'e1', storeId: 's1', planCode: 'addon:feature:floating_widget' } as any,
+      NOW,
+      effects
+    );
+    expect(effects).toEqual([{ kind: 'addon_unapplied', storeId: 's1', billingEventId: 'e1' }]);
   });
   it('the grant never deletes an override row', async () => {
     const { applyAddonGrant } = await import('@api/services/billing/addon-grant');
