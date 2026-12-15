@@ -9,6 +9,7 @@ interface GoldRatesState {
 }
 
 /** A store sells by gold weight when a gold-priced product exists or the gold-rate switch is on. */
+// pq-allow(unused-export): test seam, imported by components/admin-layout/__tests__/hub-gold-tab.test.ts
 export function storeSellsGold(state: GoldRatesState | null | undefined): boolean {
   return state?.settings?.enabled === true || (state?.goldProductCount ?? 0) > 0;
 }

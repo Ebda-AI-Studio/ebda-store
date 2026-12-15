@@ -107,6 +107,7 @@ function classifySeverity(delta: number, direction: 'up' | 'down'): AnomalySever
  * margin_drop is only a measurement when BOTH windows booked COGS and BOTH booked revenue. A window with no revenue
  * has no margin (the code falls back to 0 there, which would read as a 100% fall and page P0).
  */
+// pq-allow(unused-export): test seam, imported by tests/unit/profit-anomaly-margin-measurable.test.ts
 export function isMarginMeasurable(w: {
   cogs7d: number;
   cogsPrior: number;
