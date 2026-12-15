@@ -100,6 +100,24 @@ describe('AssistantModeCard', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('a never-set store opens on act (the runtime default) and can be saved as an explicit off', async () => {
+    apiGet.mockResolvedValue({
+      data: { mode: 'act', isDefault: true, lastChange: null },
+      error: null,
+    });
+    apiPut.mockResolvedValue({ data: { mode: 'off' }, error: null });
+    render(<AssistantModeCard storeId="s1" />);
+    await waitFor(() =>
+      expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('act')
+    );
+    const save = screen.getByText('Save mode') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'off' } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() => expect(apiPut).toHaveBeenCalledWith(URL, { mode: 'off' }));
+  });
+
   it('any mode above off needs confirmation before the PUT', async () => {
     apiGet.mockResolvedValue(state('off'));
     apiPut.mockResolvedValue({ data: { mode: 'act' }, error: null });
