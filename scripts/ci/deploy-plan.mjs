@@ -26,7 +26,7 @@ export const wantsForce = message => /\[force-deploy\]/.test(String(message).spl
 const NOT_BUNDLE_INPUTS = [/^scripts\/ci\/deploy-guard\.mjs$/, /^scripts\/ci\/workerd-smoke\./];
 
 /** The `push.paths` globs of a workflow's text (the `- '...'` items under `paths:`), minus the workflow's own file. */
-export function triggerPaths(workflowText) {
+export function triggerPaths(workflowText, { includeGithub = false } = {}) {
   const lines = workflowText.split('\n');
   const start = lines.findIndex(l => /^\s{4}paths:\s*$/.test(l));
   if (start === -1) return [];
@@ -36,7 +36,7 @@ export function triggerPaths(workflowText) {
     if (m) out.push(m[1]);
     else if (!/^\s*(#.*)?$/.test(l)) break;
   }
-  return out.filter(p => !p.startsWith('.github/'));
+  return includeGithub ? out : out.filter(p => !p.startsWith('.github/'));
 }
 
 export function globToRegExp(glob) {
@@ -147,40 +147,46 @@ export function planDeploy({ paths, files, force = false, readLocks }) {
   };
 }
 
-const git = (...args) =>
+export const git = (...args) =>
   execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 }).trim();
 
-function main(argv) {
-  const arg = n => argv[argv.indexOf(`--${n}`) + 1];
-  const app = arg('app');
-  const event = arg('event');
-  const before = arg('before');
-  const sha = arg('sha') || 'HEAD';
+/** The verdict for one app and one push, with git injected only through the module-level helper. */
+export function computePlan({ app, event, before, sha }) {
   const text = readFileSync(path.join(ROOT, '.github/workflows', `cf-${app}-deploy.yml`), 'utf8');
   const paths = triggerPaths(text);
-  let result;
   try {
     if (event === 'workflow_dispatch' || wantsForce(git('log', '-1', '--format=%B', sha))) {
-      result = planDeploy({ paths, files: [], force: true });
-    } else if (!before || /^0+$/.test(before)) {
-      result = { deploy: true, reason: 'no previous commit to diff against; deploying' };
-    } else {
-      const files = git('diff', '--name-only', before, sha).split('\n');
-      result = planDeploy({
-        paths,
-        files,
-        readLocks: () => ({
-          before: JSON.parse(git('show', `${before}:${LOCK}`)),
-          after: JSON.parse(git('show', `${sha}:${LOCK}`)),
-        }),
-      });
+      return planDeploy({ paths, files: [], force: true });
     }
+    if (!before || /^0+$/.test(before)) {
+      return { deploy: true, reason: 'no previous commit to diff against; deploying' };
+    }
+    const files = git('diff', '--name-only', before, sha).split('\n');
+    return planDeploy({
+      paths,
+      files,
+      readLocks: () => ({
+        before: JSON.parse(git('show', `${before}:${LOCK}`)),
+        after: JSON.parse(git('show', `${sha}:${LOCK}`)),
+      }),
+    });
   } catch (e) {
-    result = {
+    return {
       deploy: true,
       reason: `could not compute the changed files (${e.message}); deploying to be safe`,
     };
   }
+}
+
+function main(argv) {
+  const arg = n => argv[argv.indexOf(`--${n}`) + 1];
+  const app = arg('app');
+  const result = computePlan({
+    app,
+    event: arg('event'),
+    before: arg('before'),
+    sha: arg('sha') || 'HEAD',
+  });
   const line = `${result.deploy ? 'DEPLOY' : 'SKIP'} ${app}: ${result.reason}`;
   console.log(line);
   if (process.env.GITHUB_OUTPUT)

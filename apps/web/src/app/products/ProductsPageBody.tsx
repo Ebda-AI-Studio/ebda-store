@@ -3,7 +3,7 @@ import { permanentRedirect } from 'next/navigation';
 import type { ResolvedStore } from '../../lib/store-resolver';
 import { API_URL } from '../../lib/api';
 import { publicLayoutUrl } from '../../lib/preview-draft';
-import { fetchSlugRedirect, storeRedirectUrl } from '../../lib/slug-redirect';
+import { fetchSlugRedirect, localizedRedirectUrl } from '../../lib/slug-redirect';
 import {
   resolveLayoutSettings,
   type ProductCardDefaults,
@@ -18,6 +18,7 @@ import { fetchPageDocument } from '../../lib/page-document';
 import { PageDocumentProvider } from '../../builder/render/PageDocument';
 import { allowedParentOrigins } from '../../builder/preview/allowed-parent-origins';
 import { canBuyNow, inStockNow } from '../../lib/can-buy-now';
+import { catalogueCache, withOwnerPreview } from '../../lib/owner-preview-fetch';
 
 /**
  * Products (PLP) page body — extracted 2026-07-12 (tenant-cacheable
@@ -64,15 +65,20 @@ async function fetchPlpLayoutSettings(
 
 async function fetchInitialData(
   store: { id: string; domain?: string },
-  filters: { category?: string; tag?: string }
+  filters: { category?: string; tag?: string },
+  /** Editor canvas token: a closed shop's catalogue for its owner, never data-cached (owner-preview-fetch.ts). */
+  builderToken?: string
 ) {
   // Always send X-Store-ID so the API doesn't fall back to some other store.
   // x-store-domain is kept as a backup for logging/debugging.
-  const storeHeaders: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'X-Store-ID': store.id,
-    ...(store.domain ? { 'x-store-domain': store.domain } : {}),
-  };
+  const storeHeaders: Record<string, string> = withOwnerPreview(
+    {
+      'Content-Type': 'application/json',
+      'X-Store-ID': store.id,
+      ...(store.domain ? { 'x-store-domain': store.domain } : {}),
+    },
+    builderToken
+  );
 
   // No valid store id — bail with empty data rather than 400-ing the SSR pass.
   if (!store.id || store.id === 'demo') {
@@ -100,13 +106,13 @@ async function fetchInitialData(
   // Fetch categories and first page of products in parallel
   const [categoriesResult, productsResult] = await Promise.all([
     fetch(`${API_URL}/public/categories`, {
-      next: { revalidate: 60, tags: [`categories:${store.id}`] },
+      ...catalogueCache(60, [`categories:${store.id}`], builderToken),
       headers: storeHeaders,
     })
       .then(r => (r.ok ? r.json() : null))
       .catch(() => null),
     fetch(`${API_URL}/public/products?${productsQuery.toString()}`, {
-      next: { revalidate: 60, tags: [`products:${store.id}`] },
+      ...catalogueCache(60, [`products:${store.id}`], builderToken),
       headers: storeHeaders,
     })
       .then(r => (r.ok ? r.json() : null))
@@ -141,7 +147,7 @@ export async function ProductsPageBody({
   // merchant's global productCardDefaults (size, frame color, etc.) and the
   // filterSidebar.enabled / filterSidebar.defaultOpen merchant preferences.
   const [initialData, plpLayout, pageDocument] = await Promise.all([
-    fetchInitialData(store, { category, tag }),
+    fetchInitialData(store, { category, tag }, builderToken),
     fetchPlpLayoutSettings(store, draftToken),
     // The collection page's section document (published, or the draft for the editor canvas).
     fetchPageDocument(store.id, 'collection', builderToken),
@@ -161,7 +167,7 @@ export async function ProductsPageBody({
     const toSlug = await fetchSlugRedirect(store, 'category', category);
     if (toSlug && toSlug !== category) {
       permanentRedirect(
-        storeRedirectUrl(store, `/products?category=${encodeURIComponent(toSlug)}`)
+        await localizedRedirectUrl(store, `/products?category=${encodeURIComponent(toSlug)}`)
       );
     }
   }

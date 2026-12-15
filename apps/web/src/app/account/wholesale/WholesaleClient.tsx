@@ -179,6 +179,8 @@ export default function WholesaleClient() {
             <input
               required
               type="tel"
+              inputMode="tel"
+              autoComplete="tel"
               minLength={6}
               maxLength={40}
               dir="ltr"
@@ -243,7 +245,7 @@ export default function WholesaleClient() {
                 </Link>
                 <p className="mt-1 text-sm text-muted-foreground">
                   {formatPrice(p.price)}
-                  {p.moq ? ` - ${t(`minimum order ${p.moq}`, `الحد الأدنى للطلب ${p.moq}`)}` : ''}
+                  {p.moq ? ` · ${t(`minimum order ${p.moq}`, `الحد الأدنى للطلب ${p.moq}`)}` : ''}
                 </p>
               </li>
             ))}

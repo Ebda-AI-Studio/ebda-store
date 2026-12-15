@@ -7,13 +7,15 @@ import { Badge, Modal, ModalBody, ModalFooter, Input, Label } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../components/AdminLayout';
 import { ErrorState } from '../../components/ErrorState';
-import { apiGet, apiPost } from '../../lib/api';
+import { apiGet, apiPost, fieldErrorsFrom } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useT } from '@/i18n/useT';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { intlLocaleForUi } from '@/lib/format';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 interface User {
   id: string;
@@ -79,13 +81,15 @@ export default function UsersPage() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviteFieldErrors, setInviteFieldErrors] = useState<Record<string, string>>({});
   const [inviteForm, setInviteForm] = useState({
     email: '',
     firstName: '',
     lastName: '',
     password: '',
-    role: 'store_admin' as 'super_admin' | 'store_admin',
+    role: 'store_admin' as const,
   });
+  useInlineFormGuard(inviteOpen, inviteForm);
 
   function resetInviteForm() {
     setInviteForm({
@@ -96,6 +100,7 @@ export default function UsersPage() {
       role: 'store_admin',
     });
     setInviteError(null);
+    setInviteFieldErrors({});
   }
 
   function formatDate(date: string | null) {
@@ -153,10 +158,12 @@ export default function UsersPage() {
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
     setInviteError(null);
+    setInviteFieldErrors({});
     setInviting(true);
     try {
       const { error: apiError } = await apiPost<{ user: User }>('/api/v1/admin/users', inviteForm);
       if (apiError) {
+        setInviteFieldErrors(fieldErrorsFrom(apiError.details));
         setInviteError(apiError.message || t('errorDefault'));
         return;
       }
@@ -199,7 +206,11 @@ export default function UsersPage() {
     {
       header: t('colStatus'),
       mobileBadge: true,
-      cell: user => <Badge variant={statusColors[user.status]}>{t(`status.${user.status}`)}</Badge>,
+      cell: user => (
+        <Badge variant={statusColors[user.status]}>
+          <span className="capitalize">{t(`status.${user.status}`)}</span>
+        </Badge>
+      ),
     },
     {
       header: t('colStores'),
@@ -291,7 +302,7 @@ export default function UsersPage() {
               placeholder={t('searchPlaceholder')}
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="w-full rounded-lg border py-2 ps-10 pe-4 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              className={`${FIELD_CLASSES} ps-10`}
             />
           </div>
           <Button type="submit" variant="outline" size="sm">
@@ -310,7 +321,7 @@ export default function UsersPage() {
               setPagination(prev => ({ ...prev, page: 1 }));
             }}
             aria-label={t('filterRoleLabel')}
-            className="rounded-lg border px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className={FIELD_CLASSES}
           >
             <option value="all">{t('allRoles')}</option>
             <option value="super_admin">{t('roleSuperAdmins')}</option>
@@ -335,12 +346,12 @@ export default function UsersPage() {
           {isLoading ? (
             <div className="space-y-3">
               {Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                <div key={i} className="rounded-md border border-border bg-card p-4 shadow-sm">
                   <div className="flex items-center gap-3">
                     <div className="h-10 w-10 bg-muted rounded-full animate-pulse" />
                     <div className="flex-1 space-y-2">
-                      <div className="h-4 w-32 bg-muted rounded animate-pulse" />
-                      <div className="h-3 w-40 bg-muted rounded animate-pulse" />
+                      <div className="h-4 w-32 bg-muted rounded-md animate-pulse" />
+                      <div className="h-3 w-40 bg-muted rounded-md animate-pulse" />
                     </div>
                   </div>
                 </div>
@@ -353,7 +364,7 @@ export default function UsersPage() {
               rows={users}
               rowKey={user => user.id}
               emptyState={
-                <div className="rounded-xl border bg-card shadow-sm px-6 py-12 text-center">
+                <div className="rounded-md border bg-card shadow-sm px-6 py-12 text-center">
                   <div className="flex flex-col items-center">
                     <svg
                       className="h-12 w-12 text-muted-foreground"
@@ -377,7 +388,7 @@ export default function UsersPage() {
 
           {/* Pagination */}
           {pagination.totalPages > 1 && (
-            <div className="mt-4 flex items-center justify-between rounded-xl border bg-card px-6 py-3 shadow-sm">
+            <div className="mt-4 flex items-center justify-between rounded-md border bg-card px-6 py-3 shadow-sm">
               <p className="text-sm text-muted-foreground">
                 {t('paginationShowing', {
                   from: (pagination.page - 1) * pagination.limit + 1,
@@ -426,6 +437,11 @@ export default function UsersPage() {
                 value={inviteForm.email}
                 onChange={e => setInviteForm({ ...inviteForm, email: e.target.value })}
               />
+              {inviteFieldErrors.email && (
+                <p className="text-sm text-destructive-ink" role="alert">
+                  {inviteFieldErrors.email}
+                </p>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -463,20 +479,23 @@ export default function UsersPage() {
               <Label htmlFor="invite-role">{t('roleLabel')}</Label>
               <select
                 id="invite-role"
-                className="block w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className={`${FIELD_CLASSES} block`}
                 value={inviteForm.role}
-                onChange={e =>
-                  setInviteForm({
-                    ...inviteForm,
-                    role: e.target.value as 'super_admin' | 'store_admin',
-                  })
-                }
+                aria-describedby="invite-role-help"
+                onChange={() => setInviteForm({ ...inviteForm, role: 'store_admin' })}
               >
                 <option value="store_admin">{t('roleStoreAdmins')}</option>
-                <option value="super_admin">{t('roleSuperAdmins')}</option>
               </select>
+              <p id="invite-role-help" className="mt-1 text-sm text-muted-foreground">
+                {t('inviteRoleHelp')}
+              </p>
+              {inviteFieldErrors.role && (
+                <p className="text-sm text-destructive-ink" role="alert">
+                  {inviteFieldErrors.role}
+                </p>
+              )}
             </div>
-            {inviteError && (
+            {inviteError && !Object.values(inviteFieldErrors).includes(inviteError) && (
               <p className="text-sm text-destructive-ink" role="alert">
                 {inviteError}
               </p>

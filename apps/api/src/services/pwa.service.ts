@@ -12,6 +12,7 @@ import { redis } from './redis.service';
 import { sendAlert } from './alerts.service';
 import { storeUpdate, storeWritesToDo } from '../lib/repo-factory';
 import { withStoreRead } from '../lib/store-read';
+import { storefrontForStoreId } from '../lib/definer';
 
 // PWA Settings structure
 export interface PWASettings {
@@ -409,7 +410,16 @@ export class PWAService {
     // same pattern as invalidateStoreProductCaches's revalidateStorefront
     // call — so a merchant doesn't have to wait out the 300s TTL to see a
     // new icon or app name.
-    revalidateStorefront({ tags: [`pwa:${storeId}`] });
+    // PW1: the switch itself decides whether the page links a manifest at all, and that lives in the store record the
+    // layout resolves (and the edge HTML copy): purge by slug/domain too, not only the manifest tag. NEVER-stale class:
+    // an install link that outlives the switch is the bug, so a TTL alone is not enough.
+    // The slug and the ACTIVE custom domain come from the store directory (the store row no longer carries them).
+    const address = await storefrontForStoreId(storeId).catch(() => null);
+    revalidateStorefront({
+      slug: address?.slug,
+      domain: address?.domain,
+      tags: [`pwa:${storeId}`],
+    });
 
     return {
       pwaEnabled: store.pwaEnabled,

@@ -27,7 +27,11 @@ export function StoreNotFound({ store }: { store: ResolvedStore }) {
   // that is already reserved.
   return (
     <main className="flex min-h-[100svh] flex-col items-center justify-start gap-8 bg-background px-6 pb-20 pt-20 text-center text-foreground sm:pt-28">
-      <Link href={homeHref} className="inline-flex items-center" aria-label={storeName}>
+      <Link
+        href={homeHref}
+        className="inline-flex min-h-11 min-w-11 items-center justify-center"
+        aria-label={storeName}
+      >
         {logo ? (
           <>
             {/* PREMIUM-11: both logos when the store has both; the page direction (set from the

@@ -19,7 +19,7 @@
  *  - PER-VISITOR STATE (finding 1): ANY Cookie header (consent, language, draft, analytics, auth),
  *    Authorization, or a non-HTML/RSC/action/prefetch request is ineligible, so the cached body is
  *    the one a cookieless visitor gets, by construction: the storefront server's only per-visitor
- *    inputs are the cookies (`force-language`, `force-cookie-consent`, `force-preview-draft`; the
+ *    inputs are the cookies (`ebda-language`, `ebda-cookie-consent`, `ebda-preview-draft`, and their old `force-*` names; the
  *    headers it reads are host-derived), and none can be present. A visitor who has set the
  *    consent cookie is rendered live, never from this cache. On a `/ar|/en` path the URL decides the
  *    language, so the language cookie is not part of the key there and the one Set-Cookie the render
@@ -35,7 +35,10 @@
  */
 import { getLook } from '@ebda/shared';
 import { retryableUnavailable } from './resolve-unavailable-edge';
+import { suspendedStore503 } from './suspended-store-edge';
+import { langOnlyCookieHeader } from './src/lib/cookie-names';
 import { DEMO_HOSTS } from './src/lib/demo-hosts';
+import { noteDefinitiveMiss } from './resolve-miss-memo';
 import { renewNonce } from './csp-nonce-renew';
 import { buildScopedKey } from './edge-build-id';
 import {
@@ -91,15 +94,15 @@ export function demoEdgeKey(request: Request): string | null {
     if (h.has(name)) return null;
   if (!acceptsHtmlDocument(h.get('accept'))) return null;
   // The ONLY cookie a cacheable request may carry is the storefront's own language cookie, exactly
-  // `force-language=ar|en` and nothing else in the header: the app writes it on every first load, so
+  // `ebda-language=ar|en` (or the old `force-language`) and nothing else in the header: the app writes it on every first load, so
   // refusing it would exclude every visitor after their first page. It selects one of two HTML
   // variants and is part of the key; consent, draft, auth, analytics or any second cookie bypass.
   let lang = '';
   const cookie = h.get('cookie');
   if (cookie !== null) {
-    const m = /^force-language=(ar|en)$/.exec(cookie.trim());
-    if (!m) return null;
-    lang = m[1];
+    const only = langOnlyCookieHeader(cookie);
+    if (only === null) return null;
+    lang = only;
   }
   const path = url.pathname;
   if (
@@ -154,6 +157,7 @@ export async function isDemoStoreHost(
       demoVerdict.set(host, { demo: false, until: now + 60_000, at: known?.at ?? 0 });
       return false;
     }
+    if (res.status === 404) noteDefinitiveMiss(host, now); // QA-90 (never for 429/5xx)
     if (res.ok) {
       const store = (
         (await res.json()) as { data?: { store?: { isDemo?: unknown; status?: unknown } } }
@@ -225,7 +229,9 @@ export async function serveDemoEdge(
 ): Promise<Response> {
   // Ruling RESOLVE-BULLETPROOF-1: a store-unresolvable render leaves as 503 + Retry-After, never 500 (and never stored).
   const origin = (r: Request) =>
-    render(r).then(res => retryableUnavailable(res, new URL(r.url).pathname));
+    render(r)
+      .then(res => retryableUnavailable(res, new URL(r.url).pathname))
+      .then(suspendedStore503);
   const requestKey = build ? demoEdgeKey(request) : null;
   if (!requestKey || !build) return origin(request);
   const key = buildScopedKey(requestKey, build);

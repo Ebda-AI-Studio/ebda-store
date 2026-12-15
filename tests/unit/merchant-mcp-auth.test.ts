@@ -54,6 +54,9 @@ vi.mock('@api/lib/definer', () => ({
   getUserState: (...a: unknown[]) => getUserState(...a),
 }));
 
+// AUTH-PASSKEY-1: the staff second-factor gate has its own test (mcp-staff-second-factor.test.ts); here staff are enrolled.
+vi.mock('@api/middleware/require-mfa', () => ({ assertStaffSecondFactor: async () => undefined }));
+
 vi.mock('@api/lib/logger', () => ({
   default: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));

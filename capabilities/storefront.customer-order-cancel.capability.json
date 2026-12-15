@@ -1,0 +1,39 @@
+{
+  "id": "storefront.customer-order-cancel",
+  "status": "live",
+  "area": "storefront",
+  "version": 1,
+  "versionDate": "2026-11-30",
+  "titleAr": "العميل يلغي طلبه",
+  "titleEn": "A shopper cancels their own pending cash-on-delivery order",
+  "screens": ["storefront /account/orders/[id]"],
+  "api": ["POST /stores/:storeId/my-orders/:orderId/cancel"],
+  "mcpTool": null,
+  "planGate": null,
+  "roles": ["customer"],
+  "policy": "confirm",
+  "undo": {
+    "class": "irreversible",
+    "note": "a cancelled order stays cancelled; the shopper places a new order"
+  },
+  "helpArticle": "orders-and-cod",
+  "questions": {
+    "ar": [
+      "العميل عايز يلغي طلبه",
+      "ازاي العميل يلغي الاوردر بتاعه؟",
+      "ليه مفيش زرار الغاء عند العميل؟",
+      "العميل لغى الطلب بس لسه ظاهر عندي"
+    ],
+    "en": ["How does a shopper cancel their own order?", "Why can the shopper not cancel?"]
+  },
+  "steps": [
+    "The shopper opens the order on the account page and presses Cancel (only a pending, unpaid, cash-on-delivery order shows the button)."
+  ],
+  "edgeCases": [
+    "Paid, online/InstaPay, confirmed or shipped orders cannot be cancelled by the shopper (409); the shopper asks the store for a return or refund",
+    "A repeat on a cancelled order is a no-op (200, changed false)",
+    "Customer token only and only for the store it was issued for; an impersonated session is refused",
+    "Provider/outage or rate limit (writeLimiter) returns an error: assistant reports the exact failure and does not claim success"
+  ],
+  "gaps": []
+}

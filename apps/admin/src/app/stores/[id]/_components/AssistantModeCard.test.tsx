@@ -100,6 +100,24 @@ describe('AssistantModeCard', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('a never-set store opens on act (the runtime default) and can be saved as an explicit off', async () => {
+    apiGet.mockResolvedValue({
+      data: { mode: 'act', isDefault: true, lastChange: null },
+      error: null,
+    });
+    apiPut.mockResolvedValue({ data: { mode: 'off' }, error: null });
+    render(<AssistantModeCard storeId="s1" />);
+    await waitFor(() =>
+      expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('act')
+    );
+    const save = screen.getByText('Save mode') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'off' } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() => expect(apiPut).toHaveBeenCalledWith(URL, { mode: 'off' }));
+  });
+
   it('any mode above off needs confirmation before the PUT', async () => {
     apiGet.mockResolvedValue(state('off'));
     apiPut.mockResolvedValue({ data: { mode: 'act' }, error: null });
@@ -136,5 +154,30 @@ describe('AssistantModeCard', () => {
     fireEvent.click(screen.getByText('Save mode'));
     fireEvent.click(screen.getByText('Yes, change the mode'));
     await waitFor(() => expect(screen.getAllByRole('alert')[0]!.textContent).toBe('MFA required'));
+  });
+
+  it('QA-112: shows why the merchant still sees it off when the saved mode is higher', async () => {
+    apiGet.mockResolvedValue({
+      data: {
+        mode: 'answer-only',
+        effective: { mode: 'off', reason: 'platform_cap_off' },
+        lastChange: null,
+      },
+      error: null,
+    });
+    render(<AssistantModeCard storeId="s1" />);
+    const box = await screen.findByTestId('assistant-mode-effective');
+    expect(box.textContent).toContain('does not see the assistant');
+    expect(box.textContent).toContain('platform-wide cap');
+  });
+
+  it('QA-112: no warning when saved and effective agree', async () => {
+    apiGet.mockResolvedValue({
+      data: { mode: 'off', effective: { mode: 'off', reason: 'store_mode_off' }, lastChange: null },
+      error: null,
+    });
+    render(<AssistantModeCard storeId="s1" />);
+    await screen.findByTestId('assistant-mode-trail');
+    expect(screen.queryByTestId('assistant-mode-effective')).toBeNull();
   });
 });

@@ -20,7 +20,18 @@ const h = vi.hoisted(() => ({
   owner: { firstName: 'Omar', lastName: 'Owner', status: 'active' },
   down: false,
   scopes: [] as string[],
+  account: { mfaEnabled: true, hasPasskey: false } as {
+    mfaEnabled: boolean;
+    hasPasskey?: boolean;
+  } | null,
 }));
+// AUTH-PASSKEY-1: only the identity layer is faked; the REAL staff second-factor gate (middleware/require-mfa) runs.
+vi.mock('../../apps/api/src/cf/bindings', () => ({ cfBindings: () => ({ ACCOUNTS: {} }) }));
+vi.mock('../../apps/api/src/lib/identity-client', () => ({
+  getAccountState: async () => h.account,
+  getAccountsBrief: async () => [],
+}));
+vi.mock('../../apps/api/src/middleware/auth', () => ({ liveIdentityMemo: () => ({}) }));
 
 vi.mock('@ebda/database', () => ({
   withStore: async (storeId: string, fn: (tx: unknown) => unknown) => {
@@ -45,6 +56,7 @@ vi.mock('../../apps/api/src/lib/identity-directory', () => ({
 const { listStoreMembers, memberRole } = await import('../../apps/api/src/lib/store-members');
 
 beforeEach(() => {
+  h.account = { mfaEnabled: true, hasPasskey: false };
   h.memberships = new Map([
     [U1, [{ id: S1, role: 'owner' }]],
     [U2, [{ id: S1, role: 'staff' }]],
@@ -117,6 +129,16 @@ describe('memberRole (v1.4 revocation: re-checked on each staff request, never c
     h.memberships.set(U2, []); // removed from the store
     expect(await memberRole(S1, U2)).toBeNull();
     expect(await memberRole(S2, U1)).toBeNull();
+  });
+
+  it('AUTH-PASSKEY-1: a staff member with no enrolled factor is not a member on the Chat path; owners are untouched', async () => {
+    h.account = { mfaEnabled: false, hasPasskey: false };
+    expect(await memberRole(S1, U2)).toBeNull();
+    expect(await memberRole(S1, U1)).toBe('owner');
+    h.account = { mfaEnabled: false, hasPasskey: true }; // a passkey alone counts
+    expect(await memberRole(S1, U2)).toBe('staff');
+    h.account = null; // unreadable account = not enrolled (fail closed)
+    expect(await memberRole(S1, U2)).toBeNull();
   });
 
   it('refuses malformed ids and fails closed (throws) when the database is down, never answering null', async () => {

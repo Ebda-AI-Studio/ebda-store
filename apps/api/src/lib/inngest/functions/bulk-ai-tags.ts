@@ -7,6 +7,7 @@ import { assertAiQuota, isAiQuotaCapError } from '../../ai-quota';
 import logger from '../../logger';
 import { callWithRetry } from '../ai-retry';
 import { inngest } from '../client';
+import { aiRunTotal, productScope } from '../../ai-run-estimate';
 import { suggestProductTags, MAX_TAGS_PER_PRODUCT } from '../../ai/product-tag-suggester';
 import { AppError } from '../../../middleware/error-handler';
 import { BULK_AI_BATCH_SIZE, chunk } from '../batch-utils';
@@ -120,12 +121,12 @@ const bulkAiTagsFn = inngest.createFunction(
           select: { name: true },
         });
         const products = await sdb.product.findMany({
-          where: { storeId, status: 'active', deletedAt: null },
+          where: productScope.active(storeId),
           select: { id: true },
         });
         await sw.bulkAiJob.update({
           where: { id: jobId, storeId },
-          data: { total: products.length },
+          data: { total: aiRunTotal('tags', { products: products.length, categories: 0 }) },
         });
         return { storeName: store?.name ?? storeId, productIds: products.map(p => p.id) };
       });
@@ -205,53 +206,56 @@ const bulkAiTagsFn = inngest.createFunction(
             }
 
             try {
-              await assertAiQuota({ storeId, bulk: true });
+              const aiSlot = await assertAiQuota({ storeId, bulk: true });
+              try {
+                const suggested = await callWithRetry(
+                  () =>
+                    suggestProductTags(
+                      {
+                        storeId,
+                        storeName,
+                        product: { name: product.name, description: product.description },
+                        existingTagNames,
+                      },
+                      apiKey,
+                      MODEL
+                    ),
+                  `tags:${product.id}`
+                );
 
-              const suggested = await callWithRetry(
-                () =>
-                  suggestProductTags(
-                    {
-                      storeId,
-                      storeName,
-                      product: { name: product.name, description: product.description },
-                      existingTagNames,
-                    },
-                    apiKey,
-                    MODEL
-                  ),
-                `tags:${product.id}`
-              );
+                // Resolve each suggested name to a tag id, creating new Tag rows
+                // only when no case-insensitive match already exists.
+                const toLink: string[] = [];
+                for (const name of suggested) {
+                  if (toLink.length >= remainingSlots) break;
+                  const key = name.toLowerCase();
+                  let tagId = tagByLowerName.get(key);
+                  if (!tagId) {
+                    const created = await (
+                      await storeWriter(storeId)
+                    ).tag.create({ data: { storeId, name } });
+                    tagId = created.id;
+                    tagByLowerName.set(key, tagId);
+                    existingTagNames.push(name);
+                  }
+                  if (!currentTagIds.has(tagId) && !toLink.includes(tagId)) {
+                    toLink.push(tagId);
+                  }
+                }
 
-              // Resolve each suggested name to a tag id, creating new Tag rows
-              // only when no case-insensitive match already exists.
-              const toLink: string[] = [];
-              for (const name of suggested) {
-                if (toLink.length >= remainingSlots) break;
-                const key = name.toLowerCase();
-                let tagId = tagByLowerName.get(key);
-                if (!tagId) {
-                  const created = await (
+                if (toLink.length === 0) {
+                  bSkipped++;
+                } else {
+                  await (
                     await storeWriter(storeId)
-                  ).tag.create({ data: { storeId, name } });
-                  tagId = created.id;
-                  tagByLowerName.set(key, tagId);
-                  existingTagNames.push(name);
+                  ).productTag.createMany({
+                    data: toLink.map(tagId => ({ productId: product.id, tagId })),
+                    skipDuplicates: true,
+                  });
+                  bFilled++;
                 }
-                if (!currentTagIds.has(tagId) && !toLink.includes(tagId)) {
-                  toLink.push(tagId);
-                }
-              }
-
-              if (toLink.length === 0) {
-                bSkipped++;
-              } else {
-                await (
-                  await storeWriter(storeId)
-                ).productTag.createMany({
-                  data: toLink.map(tagId => ({ productId: product.id, tagId })),
-                  skipDuplicates: true,
-                });
-                bFilled++;
+              } finally {
+                await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
               }
             } catch (err) {
               if (isAiQuotaCapError(err)) {

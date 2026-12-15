@@ -46,6 +46,7 @@ import { assertGoldLinesPriceable, assertSameRates } from './gold-rate/gate';
 import { assertGoldPaymentAllowed } from './gold-rate/payment-policy';
 import { redactOrderForCustomer } from './gold-rate/public';
 import { ANONYMOUS_BUYER, type BuyerIdentity } from '../lib/buyer-identity';
+import { checkoutContactOver, orderContact } from '../lib/order-contact';
 import { canSeeWholesaleOnly } from '../lib/audience';
 import {
   assertMoqSatisfied,
@@ -84,6 +85,7 @@ import { WalletService } from './wallet.service';
 import { affiliateService } from './affiliate.service';
 import { auditLog } from '../middleware/security';
 import { hasCapturedPayment, shouldApplyRefundEffects } from './order-refund-gating';
+import { refundedTotal, WALLET_REFUND_TYPES } from './order-refunded-total';
 import logger from '../lib/logger';
 import { lineAllowsBackorder } from '../lib/effective-inventory';
 import { frozenTaxInvoiceFields, resolveActiveTaxRate } from '../lib/order-tax';
@@ -97,6 +99,7 @@ import { assertOrderAllowed, noteOrderCreated } from './plan-limit.service';
 import { amountOnlyRefundKey } from '../lib/refund-methods';
 import { lineUnitCost } from '../lib/order-line-cost';
 import { customerKeyOf } from '../lib/customer-key';
+import { withReceiptPending } from '../lib/order-receipt-state';
 import { SmsConsentService } from './sms-consent.service';
 import {
   assertStockHoldCapNotExceeded,
@@ -110,6 +113,7 @@ import {
   type CreateOrderArgs,
   type MoneyClient,
 } from '../lib/repo-factory';
+import { waitingForPaymentWhere } from '../lib/waiting-for-payment';
 
 /**
  * The store's `settings` + `timezone` from its own backend (NEON-ZERO-1 N-4): a Durable Object store's record is its DO, a
@@ -375,11 +379,16 @@ const GUEST_CONTACT_FIELDS = ['firstName', 'lastName', 'email', 'phone'] as cons
 /**
  * What a barcode scanner types: the 18 digits of `scanCodeFor('ORD-xxxxxx-xxxxx')`
  * (Ruling BARCODE-4). Returns the real order number, or null for anything that is
- * not a scan code (typed searches, phones, `EBD-` payment numbers).
+ * not a scan code or a complete number (typed searches, phones, `EBD-` payment numbers).
  */
+const ORD_COMPLETE = /^ORD-(?:[0-9A-Z]{6,7}-[0-9A-Z]{5}|\d{13}-[0-9A-Fa-f]{8})$/;
+
 export function orderNumberFromScan(input: string): string | null {
   const n = orderNumberFromScanCode(input.trim());
-  return n.startsWith('ORD-') ? n : null;
+  // Only a COMPLETE number is a scan; "ORD-" or "ORD-TPQ30Y" is a merchant typing half a number and goes to the normal search.
+  // Every shape the code ever generated: `ORD-<6-7 base36 seconds>-<5 base36>` (utils/order-number.ts, do/order-number.ts; 7
+  // seconds-chars from 2038) and the old `ORD-<13-digit ms>-<8 hex>` that existing orders keep.
+  return ORD_COMPLETE.test(n) ? n : null;
 }
 
 /**
@@ -516,10 +525,34 @@ async function attachCustomers<T extends { customerId: string | null }>(
         })
       : [];
   const byId = new Map(users.map(u => [u.id, u]));
+  // The order shows the contact typed at checkout (name, e-mail) over the signed-in shopper's profile: the customer id and the
+  // rest of the account stay, so the order still links to the account (checkoutContactOver; blank typed fields fall back).
   return rows.map(r => ({
     ...r,
-    customer: r.customerId ? (byId.get(r.customerId) ?? null) : null,
+    customer: r.customerId
+      ? (checkoutContactOver(
+          byId.get(r.customerId) as { email?: string | null } | undefined,
+          (r as { shippingAddress?: unknown }).shippingAddress
+        ) ?? null)
+      : null,
   }));
+}
+/** The same checkout-contact override on the Postgres read (where the customer is a relation): both backends show the same order (repo-factory contract). */
+function withCheckoutContact<T extends { customer?: { email?: string | null } | null }>(
+  rows: T[]
+): T[] {
+  return rows.map(r => {
+    if (!r.customer) return r;
+    const shown = checkoutContactOver(
+      r.customer,
+      (r as { shippingAddress?: unknown }).shippingAddress
+    );
+    // the SAME row object when nothing differs: callers (getById) attach fields to the row they were handed
+    const same = Object.keys(shown ?? {}).every(
+      k => (shown as Record<string, unknown>)[k] === (r.customer as Record<string, unknown>)[k]
+    );
+    return same ? r : { ...r, customer: shown };
+  });
 }
 /** The include of an order read: on a DO store without the `customer` relation (see `attachCustomers`). */
 function forBackend<const I extends { customer?: unknown }>(onDo: boolean, include: I): I {
@@ -545,7 +578,9 @@ export class OrderService {
     // also pollute analytics aggregates that count off this query).
     const where: Prisma.OrderWhereInput = { storeId, deletedAt: null };
     if (status) where.status = status as OrderStatus;
-    if (paymentStatus)
+    // under AND: the search below owns `where.OR`
+    if (paymentStatus === 'waiting') where.AND = [waitingForPaymentWhere()];
+    else if (paymentStatus)
       where.paymentStatus = paymentStatus as Prisma.OrderWhereInput['paymentStatus'];
 
     // Orders-PWA confirmed-only filter: exclude unconfirmed online-payment
@@ -625,7 +660,8 @@ export class OrderService {
         customer: {
           select: { id: true, email: true, firstName: true, lastName: true, phone: true },
         },
-        items: true,
+        // STORE-QA-8: the line's Arabic name rides the items read (lines snapshot only the English one): one read, no serial wave.
+        items: { include: { product: { select: { nameAr: true } } } },
         payments: { select: { provider: true, status: true } },
         _count: { select: { items: true } },
       }),
@@ -654,7 +690,7 @@ export class OrderService {
           lastName: true,
           phone: true,
         })
-      : found;
+      : withCheckoutContact(found);
 
     const pageRows = cursor && ordersRaw.length > limit ? ordersRaw.slice(0, limit) : ordersRaw;
     // QA-D1: the list rows carried only `payments[]`, so a consumer reading `paymentMethod` got null. The
@@ -663,7 +699,10 @@ export class OrderService {
       const pays = ((o as { payments?: Array<{ provider: string; status: string }> }).payments ??
         []) as Array<{ provider: string; status: string }>;
       const chosen = pays.find(p => p.status === 'completed') ?? pays[0];
-      return { ...o, paymentMethod: chosen?.provider ?? null };
+      const items = (
+        (o as { items?: Array<{ product?: { nameAr?: string | null } | null }> }).items ?? []
+      ).map(i => ({ ...i, product: { nameAr: i.product?.nameAr || null } }));
+      return { ...o, items, paymentMethod: chosen?.provider ?? null };
     });
     const nextCursor =
       cursor && ordersRaw.length > limit ? (ordersRaw[limit] as { id: string }).id : undefined;
@@ -680,7 +719,11 @@ export class OrderService {
     };
   }
 
-  static async getById(storeId: string, orderId: string) {
+  static async getById(
+    storeId: string,
+    orderId: string,
+    opts: { withReceiptState?: boolean } = {}
+  ) {
     const repo = await storeRepo(storeId);
     const onDo = repo.backend === 'do';
     const found = await repo.db.order.findFirst({
@@ -719,13 +762,57 @@ export class OrderService {
             lastName: true,
           })
         )[0]
-      : found;
+      : withCheckoutContact([found])[0];
 
     // InstaPay (SP6a): what the merchant needs to match the transfer against their
     // InstaPay app: the reference the customer entered and the hold deadline. A
     // derived summary, never the raw payment metadata. Only present on an InstaPay
     // order, so every other order keeps exactly the shape it always had.
+    // "Refunded X" on the payment card: payments + merchant-booked partial refunds (refundedTotal's header says why).
+    // Only an order whose money was captured can have been refunded, so the extra reads are skipped otherwise.
+    let refundedTotalMinor: number | null = null;
+    if (
+      ['paid', 'refunded', 'disputed'].includes(order.paymentStatus) ||
+      order.status === 'refunded'
+    ) {
+      try {
+        const [partialA, partialB, payMeta, doneReturns, walletRows] = await Promise.all([
+          repo.db.orderEvent.findMany({
+            where: { storeId, orderId, toStatus: 'partial_refund_recorded' },
+            select: { metadata: true },
+          }),
+          repo.db.orderEvent.findMany({
+            where: { storeId, orderId, toStatus: 'partial_return_restored' },
+            select: { metadata: true },
+          }),
+          repo.db.payment.findMany({
+            where: { orderId },
+            select: { refundedAmount: true, metadata: true },
+          }),
+          // refunds made through the RETURNS path (cash / bank / manual / store credit; gateway ones are on the payment row)
+          repo.db.return.findMany({
+            // an EXCHANGE moves no money (its refundAmount is only the create-time estimate): never a refund
+            where: { storeId, orderId, status: 'completed', type: { not: 'exchange' } },
+            select: { id: true, refundMethod: true, refundAmount: true, type: true },
+          }),
+          repo.db.walletTransaction.findMany({
+            where: { storeId, orderId, type: { in: [...WALLET_REFUND_TYPES] } },
+            select: { amount: true, returnId: true, type: true, idempotencyKey: true },
+          }),
+        ]);
+        refundedTotalMinor = refundedTotal(
+          payMeta,
+          [...partialA, ...partialB],
+          doneReturns,
+          walletRows
+        );
+      } catch (err) {
+        // Display-only figure: the order must still load. The card falls back to summing its payment rows.
+        logger.warn({ err, storeId, orderId }, '[order.getById] refunded total unavailable');
+      }
+    }
     const result: typeof order & {
+      refundedTotal?: number | null;
       instapay?: {
         customerReference: string | null;
         customerReferenceAt: string | null;
@@ -749,6 +836,11 @@ export class OrderService {
       };
     }
 
+    result.refundedTotal = refundedTotalMinor;
+    if (opts.withReceiptState) {
+      const [withState] = await withReceiptPending(storeId, [result]);
+      return withState as typeof result & { receiptPending?: boolean };
+    }
     return result;
   }
 
@@ -778,13 +870,18 @@ export class OrderService {
         customer: { select: { id: true, email: true, firstName: true, lastName: true } },
       }),
     });
-    if (!found || !onDo) return found;
+    if (!found) return found;
+    if (!onDo) return withCheckoutContact([found])[0];
     return (
       await attachCustomers(storeId, [found], { email: true, firstName: true, lastName: true })
     )[0];
   }
 
-  static async getByOrderNumber(storeId: string, orderNumberOrScan: string) {
+  static async getByOrderNumber(
+    storeId: string,
+    orderNumberOrScan: string,
+    opts: { withReceiptState?: boolean } = {}
+  ) {
     // Accepts the typed number or the scanned barcode digits (Ruling BARCODE-4).
     const orderNumber = orderNumberFromScan(orderNumberOrScan) ?? orderNumberOrScan;
     const repo = await storeRepo(storeId);
@@ -814,11 +911,16 @@ export class OrderService {
       throw new AppError(404, 'NOT_FOUND', 'Order not found');
     }
 
-    return onDo
+    const order = onDo
       ? (
           await attachCustomers(storeId, [found], { email: true, firstName: true, lastName: true })
         )[0]
-      : found;
+      : withCheckoutContact([found])[0];
+    if (opts.withReceiptState) {
+      const [withState] = await withReceiptPending(storeId, [order]);
+      return withState as typeof order & { receiptPending?: boolean };
+    }
+    return order;
   }
 
   /**
@@ -960,6 +1062,7 @@ export class OrderService {
         customerId,
         data,
         cart: { id: cart.id, items: cart.items, bundles: cartBundles },
+        sessionId,
         referralCode,
         requestContext,
       });
@@ -1402,6 +1505,8 @@ export class OrderService {
     // parity; disambiguates same-named areas across governorates).
     const shippingGovernorate = typeof addr.governorate === 'string' ? addr.governorate : undefined;
     let shipping = 0;
+    // Kept on the order: a 0 without a price is not "free", whatever the owner's prices are later.
+    let deliveryUnset = false;
     try {
       const result = await ShippingService.calculateShipping(
         storeId,
@@ -1421,15 +1526,23 @@ export class OrderService {
         );
       }
       shipping = result.freeShipping ? 0 : result.shippingCost;
+      deliveryUnset = !result.matched;
     } catch (err) {
       // The not-deliverable guard is a deliberate rejection — re-throw it so
       // the order is refused (don't swallow it into a 0-shipping fallback).
       if (err instanceof AppError) throw err;
-      // Defensive: if the shipping lookup throws, fall back to 0 rather
-      // than fail the entire checkout. Worst case is a one-off undercharge
-      // that surfaces in the merchant's order detail with shipping=0
-      // (visible vs the cart UI shipping line — easy to spot).
-      logger.error({ err, storeId, shippingArea }, 'Shipping calculation failed; defaulting to 0');
+      // Ruling T01-SHIP-1: a failed shipping lookup is NOT a free delivery. It used to log and ship at 0, so a DB blip
+      // silently undercharged the order (and the merchant ate the courier fee). Nothing has been written yet, so refuse
+      // with a retryable 503; the shopper retries and gets the real fee.
+      logger.error(
+        { err, storeId, shippingArea },
+        'Shipping calculation failed; refusing the order'
+      );
+      throw new AppError(
+        503,
+        'SHIPPING_UNAVAILABLE',
+        'Could not work out the delivery fee right now. Please try again in a moment.'
+      );
     }
     // Free-shipping coupon: zero out shipping after we resolved the
     // base fee, so a "Free shipping over X" coupon stacks correctly
@@ -1517,6 +1630,7 @@ export class OrderService {
         // naturally with the store's own free-shipping threshold — whichever
         // zeros first wins, and both mean the customer pays no delivery fee.
         shipping = 0;
+        deliveryUnset = false;
       } else {
         couponDiscount = evalResult.discount;
       }
@@ -2113,6 +2227,7 @@ export class OrderService {
               // when VAT was collected under a VERIFIED profile (ruling TAX-2).
               ...frozenTaxInvoiceFields(activeTax),
               shipping,
+              deliveryUnset,
               codFee,
               taxableAmount,
               discount,
@@ -2351,7 +2466,9 @@ export class OrderService {
           // The sale's fiscal document (tax invoice or receipt) with its gap-free
           // serial, in THIS transaction: the order and its number commit or roll
           // back together (ruling MONEYB-1).
-          await FiscalDocumentService.issueSaleDocument(tx, storeId, newOrder.id);
+          await FiscalDocumentService.issueSaleDocument(tx, storeId, newOrder.id, {
+            cod: data.paymentMethod === 'cod',
+          });
 
           // Check for abandoned cart recovery
           try {
@@ -2415,9 +2532,7 @@ export class OrderService {
     // `deferAfterTenantCommit` (lib/after-tenant-commit.ts) instead — this one
     // must not, because the order response depends on it having happened.
     if (referralCode) {
-      await affiliateService
-        .linkOrderToReferral(storeId, order.id, referralCode)
-        .catch(err => logger.error({ err }, 'Affiliate referral link failed'));
+      await affiliateService.linkPlacedOrder(storeId, order.id, referralCode, sessionId);
     }
 
     // SMS-marketing consent (issue 206). Only an explicit tick records
@@ -2476,10 +2591,8 @@ export class OrderService {
           orderId: order.id,
           orderNumber: order.orderNumber,
           total: order.total,
-          customerName:
-            `${order.customer?.firstName || ''} ${order.customer?.lastName || ''}`.trim() ||
-            order.customer?.email ||
-            'Customer',
+          // the order's own contact (typed at checkout), not the signed-in profile
+          customerName: orderContact(order).name,
         });
       } catch (notifyError) {
         logger.error({ err: notifyError }, 'Failed to send order notification');
@@ -2524,6 +2637,7 @@ export class OrderService {
         }>;
         bundles: Array<{ id?: string; bundleId: string; quantity: number }>;
       };
+      sessionId: string;
       referralCode?: string;
       requestContext?: {
         checkoutIp?: string | null;
@@ -2650,9 +2764,12 @@ export class OrderService {
     // the engine consumed the cart (its rows were deleted in the order's section)
     if (!placed.replayed) {
       if (c.referralCode)
-        await affiliateService
-          .linkOrderToReferral(storeId, placed.orderId, c.referralCode)
-          .catch(err => logger.error({ err }, 'Affiliate referral link failed'));
+        await affiliateService.linkPlacedOrder(
+          storeId,
+          placed.orderId,
+          c.referralCode,
+          c.sessionId
+        );
       if (data.paymentMethod === 'cod' || placed.paymentStatus === 'paid') {
         inngest
           .send({
@@ -2992,6 +3109,59 @@ export class OrderService {
     await bustProductCaches(storeId);
   }
 
+  /**
+   * The shopper cancels their OWN order (Ruling T01-CANCEL-1, audit S3-O10). Allowed only while it is `pending`, unpaid,
+   * and paid for on delivery (a COD payment row, never an online/InstaPay one that could still be settled). Refused with
+   * 409 otherwise; a repeat on an already-cancelled order is an idempotent no-op (`changed: false`). The cancel itself is
+   * the merchant's cancel: stock, coupon, loyalty and wallet are reversed by the same section (`updateStatus`), and
+   * `unpaidOnly` + `codOnly` + `onlyFrom` make "still pending, unpaid and COD" part of that one atomic write on a Durable Object store.
+   */
+  static async customerCancel(
+    storeId: string,
+    orderId: string,
+    customerId: string
+  ): Promise<{ changed: boolean; status: string }> {
+    const order = await this.getById(storeId, orderId);
+    // another customer's order answers exactly like a missing one
+    if (order.customerId !== customerId) throw new AppError(404, 'NOT_FOUND', 'Order not found');
+    if (order.status === 'cancelled') return { changed: false, status: 'cancelled' };
+    if (hasCapturedPayment(order))
+      throw new AppError(
+        409,
+        'ORDER_ALREADY_PAID',
+        'This order is already paid. Ask the store for a return or refund.'
+      );
+    const payments = order.payments ?? [];
+    if (
+      order.status !== 'pending' ||
+      payments.length === 0 ||
+      payments.some(p => p.provider !== 'cod')
+    )
+      throw new AppError(
+        409,
+        'ORDER_NOT_CANCELLABLE',
+        'This order can no longer be cancelled here. Contact the store.'
+      );
+    try {
+      await OrderService.updateStatus(storeId, orderId, 'cancelled', {
+        unpaidOnly: true,
+        codOnly: true,
+        onlyFrom: ['pending'],
+        exceptionNote: 'cancelled by the shopper',
+      });
+    } catch (err) {
+      // the order moved (merchant confirmed it, or a payment landed) between the read and the section
+      if (err instanceof AppError && err.code === 'ORDER_STATUS_MOVED')
+        throw new AppError(
+          409,
+          'ORDER_NOT_CANCELLABLE',
+          'This order can no longer be cancelled here. Contact the store.'
+        );
+      throw err;
+    }
+    return { changed: true, status: 'cancelled' };
+  }
+
   static async updateStatus(
     storeId: string,
     orderId: string,
@@ -3011,9 +3181,16 @@ export class OrderService {
     opts: {
       restoreInventory?: boolean;
       unpaidOnly?: boolean;
+      /** The shopper's own cancel: every payment row COD and none captured, decided in the DO's section (T01-CANCEL-1). */
+      codOnly?: boolean;
       /** Cancel only from these states, decided atomically on a DO store (Fixes #614); see MoneyClient.cancel. */
       onlyFrom?: string[];
       exceptionNote?: string;
+      /**
+       * An internal step of a bigger action (booking a parcel confirms a Pending order first): the transition is recorded as ever,
+       * but its customer fan-out is marked done and never sent, so the shopper gets ONE message for the whole action.
+       */
+      silentFanout?: boolean;
     } = {}
   ) {
     // Cancel on a store's Durable Object (Ruling CF-ORDERS-1): the status flip AND the whole reversal (stock, coupon, loyalty,
@@ -3021,15 +3198,26 @@ export class OrderService {
     if (status === 'cancelled') {
       const money = await storeMoney(storeId);
       if (money) return OrderService.cancelOnDo(money, storeId, orderId, opts);
-      // Postgres store: the caller holds the row lock (lib/wa/store-events-consumer.ts), so this read is current.
-      if (opts.onlyFrom) {
+      // Postgres store (legacy path): the caller of the WhatsApp consumer holds the row lock
+      // (lib/wa/store-events-consumer.ts), so its read is current; the shopper's cancel (`customerCancel`) takes NO lock here, so on
+      // Postgres "still pending, unpaid and COD" is a read-then-write, not atomic. The atomic guarantee is the Durable Object path
+      // (Ruling T01-CANCEL-1).
+      if (opts.onlyFrom || opts.unpaidOnly) {
         const cur = await (
           await storeDb(storeId)
         ).order.findFirst({
           where: { id: orderId, storeId },
-          select: { status: true },
+          select: { status: true, paymentStatus: true, payments: { select: { status: true } } },
         });
-        if (cur && !opts.onlyFrom.includes(cur.status))
+        // `unpaidOnly` (the shopper's own cancel, T01-CANCEL-1) never cancels over captured money; the DO store checks the
+        // same thing inside its section.
+        if (opts.unpaidOnly && cur && hasCapturedPayment(cur))
+          throw new AppError(
+            409,
+            'ORDER_ALREADY_PAID',
+            'This order is already paid; it was not cancelled'
+          );
+        if (cur && opts.onlyFrom && !opts.onlyFrom.includes(cur.status))
           throw new AppError(
             409,
             'ORDER_STATUS_MOVED',
@@ -3046,7 +3234,8 @@ export class OrderService {
           money,
           storeId,
           orderId,
-          status as Exclude<typeof status, 'cancelled'>
+          status as Exclude<typeof status, 'cancelled'>,
+          opts.silentFanout === true
         );
       }
     }
@@ -3091,11 +3280,11 @@ export class OrderService {
       // order-status-fanout-stuck-sweep re-sends it if no fanout ever claims
       // it (an accepted-but-undelivered event, #619).
       statusFanoutRequestedAt: new Date(),
-      statusFanoutClaimedAt: null,
+      statusFanoutClaimedAt: opts.silentFanout ? new Date() : null,
       // WHICH transition (issue 2070): the stuck sweep re-sends this, not
       // whatever status a later direct writer left the row at.
       statusFanoutRequestedStatus: status,
-      statusFanoutCompletedAt: null,
+      statusFanoutCompletedAt: opts.silentFanout ? new Date() : null,
     };
     if (status === 'delivered' && order.status !== 'delivered') {
       statusData.deliveredAt = new Date();
@@ -3105,7 +3294,8 @@ export class OrderService {
     // settles the COD payment the same way "Mark paid" does, so revenue, the GL
     // and the customer's order page stop showing a delivered order as unpaid.
     const codToSettle =
-      status === 'delivered' && order.paymentStatus === 'unpaid'
+      status === 'delivered' &&
+      (order.paymentStatus === 'unpaid' || order.paymentStatus === 'failed')
         ? (order.payments ?? []).find(p => p.provider === 'cod' && p.status === 'cod_pending')
         : undefined;
     if (codToSettle) {
@@ -3154,6 +3344,27 @@ export class OrderService {
         triggeredByUserId: null,
         details: { reason: 'cod_collected_on_delivery', orderNumber: order.orderNumber },
       });
+      // COD-RECEIPT-NUMBER-AT-PAYMENT-1: delivered = the cash is collected, so the receipt number is allocated now.
+      // COD-RECEIPT-ATOMIC-1 + M13 (never abort a write on an external money fact): the delivery and the cash fact always
+      // commit. The receipt runs in its OWN savepoint (tolerant): a failure rolls back only the receipt (no serial burnt),
+      // leaves the order in the derived "paid COD order with no sale document" state that the hourly repair and a bulk
+      // mark-paid re-run complete, and pages an operator. It never throws out of the status change.
+      const r = await FiscalDocumentService.issueOnCodPaymentTolerant(
+        storeId,
+        orderId,
+        order.orderNumber
+      );
+      // The page goes out AFTER the request transaction commits (never inside it: a rolled-back request must not page for a
+      // delivery that did not happen, and the send must not hold the open transaction for its deadline).
+      if (r.status === 'pending')
+        void deferAfterTenantCommit('order.codReceiptPending.alert', () =>
+          FiscalDocumentService.alertCodReceiptsPending(storeId, [r])
+        ).catch(err =>
+          logger.warn(
+            { err, storeId, orderId },
+            '[order.updateStatus] receipt-pending alert failed'
+          )
+        );
       // Same post-payment fan-out as "Mark paid" (journal posting); its
       // notification half is deduped by orderCreatedNotifiedAt.
       void deferAfterTenantCommit('order.codCollectedOnDelivery', () =>
@@ -3244,40 +3455,41 @@ export class OrderService {
           logger.error({ err, orderId }, 'Failed to enqueue order/delivered event')
         );
     }
-    inngest
-      .send({
-        name: 'order/status-changed',
-        data: {
-          orderId,
-          storeId,
-          status,
-          hadCapturedPayment,
-          // When THIS transition was requested (ordering key for downstream consumers).
-          requestedAt: (statusData.statusFanoutRequestedAt as Date).toISOString(),
-        },
-      })
-      .catch((err: unknown) => {
-        // A REJECTED enqueue (Inngest outage / mid-deploy) runs the fanout
-        // in-process right away (same pattern as the payment-webhook inline
-        // fallback) rather than waiting for order-status-fanout-stuck-sweep,
-        // which covers the accepted-but-never-delivered case. Both go through
-        // the fanout's claim, so the two can never both send. `handleOrderStatusChanged` is imported statically at
-        // the top of this file — an earlier revision used a dynamic import to
-        // dodge a load-time cycle and the note outlived the code.
-        // Best-effort + non-blocking.
-        logger.error(
-          { err, orderId, status },
-          'Failed to enqueue order/status-changed — running fanout inline as fallback'
-        );
-        handleOrderStatusChanged(orderId, storeId, status, hadCapturedPayment, {
-          run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn(),
-        }).catch((e: unknown) =>
+    if (!opts.silentFanout)
+      inngest
+        .send({
+          name: 'order/status-changed',
+          data: {
+            orderId,
+            storeId,
+            status,
+            hadCapturedPayment,
+            // When THIS transition was requested (ordering key for downstream consumers).
+            requestedAt: (statusData.statusFanoutRequestedAt as Date).toISOString(),
+          },
+        })
+        .catch((err: unknown) => {
+          // A REJECTED enqueue (Inngest outage / mid-deploy) runs the fanout
+          // in-process right away (same pattern as the payment-webhook inline
+          // fallback) rather than waiting for order-status-fanout-stuck-sweep,
+          // which covers the accepted-but-never-delivered case. Both go through
+          // the fanout's claim, so the two can never both send. `handleOrderStatusChanged` is imported statically at
+          // the top of this file — an earlier revision used a dynamic import to
+          // dodge a load-time cycle and the note outlived the code.
+          // Best-effort + non-blocking.
           logger.error(
-            { err: e, orderId, status },
-            'order/status-changed inline fallback also failed'
-          )
-        );
-      });
+            { err, orderId, status },
+            'Failed to enqueue order/status-changed — running fanout inline as fallback'
+          );
+          handleOrderStatusChanged(orderId, storeId, status, hadCapturedPayment, {
+            run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn(),
+          }).catch((e: unknown) =>
+            logger.error(
+              { err: e, orderId, status },
+              'order/status-changed inline fallback also failed'
+            )
+          );
+        });
 
     // Send real-time notification to customer
     try {
@@ -3373,7 +3585,8 @@ export class OrderService {
     money: MoneyClient,
     storeId: string,
     orderId: string,
-    status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered'
+    status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered',
+    silentFanout = false
   ) {
     const db = await storeDb(storeId);
     const before = await db.order.findFirst({
@@ -3386,7 +3599,9 @@ export class OrderService {
     });
     if (!before) throw new AppError(404, 'NOT_FOUND', 'Order not found');
     const hadCapturedPayment = hasCapturedPayment(before);
-    const r = await OrderService.translateDoStatus(() => money.orderStatus({ orderId, status }));
+    const r = await OrderService.translateDoStatus(() =>
+      money.orderStatus({ orderId, status, ...(silentFanout ? { silentFanout: true } : {}) })
+    );
     void deferAfterTenantCommit('order.updateStatus.invalidateCustomersCache', () =>
       invalidateCustomersCache(storeId)
     ).catch(err =>
@@ -3408,31 +3623,32 @@ export class OrderService {
           logger.error({ err, orderId }, 'Failed to enqueue order/delivered event')
         );
     }
-    inngest
-      .send({
-        name: 'order/status-changed',
-        data: {
-          orderId,
-          storeId,
-          status,
-          hadCapturedPayment,
-          requestedAt: new Date(r.requestedAt).toISOString(),
-        },
-      })
-      .catch((err: unknown) => {
-        logger.error(
-          { err, orderId, status },
-          'Failed to enqueue order/status-changed - running fanout inline as fallback'
-        );
-        handleOrderStatusChanged(orderId, storeId, status, hadCapturedPayment, {
-          run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn(),
-        }).catch((e: unknown) =>
+    if (!silentFanout)
+      inngest
+        .send({
+          name: 'order/status-changed',
+          data: {
+            orderId,
+            storeId,
+            status,
+            hadCapturedPayment,
+            requestedAt: new Date(r.requestedAt).toISOString(),
+          },
+        })
+        .catch((err: unknown) => {
           logger.error(
-            { err: e, orderId, status },
-            'order/status-changed inline fallback also failed'
-          )
-        );
-      });
+            { err, orderId, status },
+            'Failed to enqueue order/status-changed - running fanout inline as fallback'
+          );
+          handleOrderStatusChanged(orderId, storeId, status, hadCapturedPayment, {
+            run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn(),
+          }).catch((e: unknown) =>
+            logger.error(
+              { err: e, orderId, status },
+              'order/status-changed inline fallback also failed'
+            )
+          );
+        });
     try {
       if (r.customerId)
         socketService.orderStatusNotification(r.customerId, {
@@ -3447,12 +3663,27 @@ export class OrderService {
       include: { items: true },
     });
     // the customer lives in the directory database (a DO store has no join to it): attach it as the Postgres include does
-    const customer = r.customerId
-      ? await prisma.customer.findFirst({
-          where: { id: r.customerId, storeId },
-          select: { id: true, email: true, firstName: true, lastName: true },
-        })
-      : null;
+    // The status is already committed and every side effect already enqueued: this read only decorates the answer, so it
+    // reads the DO identity directory (Postgres is gone from the Worker; `prisma.customer` threw POSTGRES_REMOVED here
+    // for every customer-linked order, turning a saved change into a 500) and a failure of it never fails the request.
+    let customer: { id: string; email: string; firstName: string; lastName: string } | null = null;
+    if (r.customerId) {
+      try {
+        const row = await customerRow(storeId, r.customerId);
+        if (row && isLiveCustomer(row))
+          customer = {
+            id: row.id,
+            email: row.email,
+            firstName: row.firstName,
+            lastName: row.lastName,
+          };
+      } catch (err) {
+        logger.warn(
+          { err, storeId, orderId },
+          '[order.updateStatus] customer read for the response failed; status was saved'
+        );
+      }
+    }
     return { ...updated, customer } as never;
   }
 
@@ -3474,6 +3705,7 @@ export class OrderService {
     opts: {
       restoreInventory?: boolean;
       unpaidOnly?: boolean;
+      codOnly?: boolean;
       onlyFrom?: string[];
       exceptionNote?: string;
     }
@@ -3498,6 +3730,7 @@ export class OrderService {
       restoreInventory: opts.restoreInventory !== false,
       // the auto-cancel sweep: the DO refuses (ORDER_ALREADY_PAID) when a payment landed first, in the same section
       ...(opts.unpaidOnly ? { unpaidOnly: true } : {}),
+      ...(opts.codOnly ? { codOnly: true } : {}),
       ...(opts.onlyFrom ? { onlyFrom: opts.onlyFrom, exceptionNote: opts.exceptionNote } : {}),
     });
     if (r.skipped === 'status_moved')
@@ -3559,7 +3792,8 @@ export class OrderService {
   /**
    * The fiscal step of the `order/refunded` fanout (ruling MONEYB-1) for a PARTIAL refund event on a store on its Durable
    * Object: the credit note keyed on the refund (the amount is the caller's). A WHOLE-order cancel or refund issues its
-   * document inside the DO's reversal section (`settleFiscalOnReversal`), so it cannot be lost between the two.
+   * document inside the DO's own section (`settleFiscalOnReversal`; a return of every line: at the end of `returnFinish`, after
+   * the store credit is written), so it cannot be lost between the two.
    */
   private static async fiscalOnDo(
     money: MoneyClient,
@@ -4024,6 +4258,11 @@ export class OrderService {
         'A cancelled or refunded order cannot be marked paid'
       );
 
+    // A 'failed' order (a payment link attempt failed) is collectible only while its COD row is still cod_pending;
+    // refunded / partially refunded / disputed never flip.
+    if (order.paymentStatus === 'failed' && codPayment.status !== 'cod_pending')
+      throw new AppError(409, 'ORDER_NOT_PAYABLE', 'The order can no longer be marked paid');
+
     // Only advance a still-pending order to `confirmed`; COD cash is collected AT delivery, so a
     // further-along order keeps its fulfilment progress.
     const money = await storeMoney(storeId);
@@ -4034,20 +4273,54 @@ export class OrderService {
       if (done.updated.length === 0)
         throw new AppError(409, 'ORDER_NOT_PAYABLE', 'The order can no longer be marked paid');
       flipped = { paymentId: done.updated[0].paymentId, fromStatus: done.updated[0].fromStatus };
+      // The flip and the receipt are written in that one section; a receipt that failed there never undoes the cash, it
+      // comes back `pending` (the hourly repair issues it): report it.
+      const pendingReceipts = done.receipts.filter(r => r.status === 'pending');
+      if (pendingReceipts.length > 0)
+        await FiscalDocumentService.alertCodReceiptsPending(storeId, pendingReceipts);
     } else {
-      await prisma.$transaction([
-        prisma.payment.update({
-          where: { id: codPayment.id },
-          data: { status: 'completed', paidAt: new Date() },
-        }),
-        prisma.order.update({
-          where: { id: orderId, storeId },
+      // COD-RECEIPT-ATOMIC-1: the payment flip runs in ONE unit, the request's tenant transaction when one is
+      // open for this store (`withStore` reuses it), else a single one opened here. The flip is conditional, so two admins or
+      // couriers marking the same order at once flip it once and number it once. (This used a `$transaction([...])` batch
+      // that committed on its own connection, so a later failure left the cash marked paid with no receipt.) The receipt is issued
+      // inside that unit but in its own savepoint (tolerant, M13), so it can never undo the flip.
+      let receipt:
+        | Awaited<ReturnType<typeof FiscalDocumentService.issueOnCodPaymentTolerant>>
+        | undefined;
+      await withStore(storeId, async tx => {
+        const won = await tx.order.updateMany({
+          where: { id: orderId, storeId, paymentStatus: { in: ['unpaid', 'failed'] } },
           data: {
             paymentStatus: 'paid',
             ...(order.status === 'pending' ? { status: 'confirmed' } : {}),
           },
-        }),
-      ]);
+        });
+        if (won.count === 0)
+          throw new AppError(400, 'ALREADY_PAID', 'Order is already marked as paid');
+        await tx.payment.update({
+          where: { id: codPayment.id },
+          data: { status: 'completed', paidAt: new Date() },
+        });
+        // COD-RECEIPT-NUMBER-AT-PAYMENT-1: the cash is in, so the receipt's gapless serial is allocated now, in this same
+        // unit (a Durable Object store did this inside its own section, codMarkPaid). M13 (never abort a write on an external
+        // money fact): TOLERANT, exactly like the delivered path and the DO twin: the receipt runs in its own savepoint, so a
+        // failure rolls back only the receipt (no serial burnt) and never the cash flip; the order is left in the derived
+        // "paid COD order with no sale document" state that the hourly repair and a bulk mark-paid re-run complete.
+        receipt = await FiscalDocumentService.issueOnCodPaymentTolerant(
+          storeId,
+          orderId,
+          order.orderNumber
+        );
+      });
+      if (receipt?.status === 'pending') {
+        const pendingReceipt = receipt;
+        // after the commit, like the delivered path: the page never fires for a flip that rolled back
+        void deferAfterTenantCommit('order.codReceiptPending.alert', () =>
+          FiscalDocumentService.alertCodReceiptsPending(storeId, [pendingReceipt])
+        ).catch((err: unknown) =>
+          logger.warn({ err, storeId, orderId }, '[COD] receipt-pending alert failed')
+        );
+      }
     }
 
     // Append-only audit row for the COD completion.
@@ -4063,9 +4336,10 @@ export class OrderService {
       details: { reason: 'cod_marked_paid', orderNumber: order.orderNumber },
     });
 
-    // Same post-payment fanout the webhook handler fires: the accounting journal relies on it.
-    inngest
-      .send({
+    // Same post-payment fanout the webhook handler fires: the accounting journal relies on it. AFTER the request
+    // transaction commits (the flip is part of it now), so the consumer reads the order as paid.
+    void deferAfterTenantCommit('order.codMarkedPaid', () =>
+      inngest.send({
         name: 'order/created',
         data: {
           orderId,
@@ -4074,9 +4348,9 @@ export class OrderService {
           locale: undefined,
         },
       })
-      .catch((err: unknown) =>
-        logger.error({ err, orderId }, '[COD] Failed to enqueue order/created')
-      );
+    ).catch((err: unknown) =>
+      logger.error({ err, orderId }, '[COD] Failed to enqueue order/created')
+    );
 
     return { orderNumber: order.orderNumber, amount: codPayment.amount };
   }
@@ -4415,8 +4689,7 @@ export class OrderService {
     // after the coupon discount below (#193).
     const activeTax = await resolveActiveTaxRate(storeId);
 
-    // Shipping: try to resolve via ShippingService; fall back to 0 on
-    // error (same defensive posture as public checkout).
+    // Shipping: resolve via ShippingService; a lookup failure is refused unless the admin set an override (T01-SHIP-1).
     const shippingArea =
       typeof data.shippingAddress.area === 'string'
         ? (data.shippingAddress.area as string)
@@ -4426,6 +4699,7 @@ export class OrderService {
         ? (data.shippingAddress.governorate as string)
         : undefined;
     let shipping = 0;
+    let deliveryUnset = false; // kept on the order: no price was found and the merchant typed none
     try {
       // NOTE: this is the ADMIN manual-order path (createAdminOrder). Unlike
       // the customer checkout, it is intentionally NOT guarded against an
@@ -4438,10 +4712,24 @@ export class OrderService {
         shippingGovernorate
       );
       shipping = res.freeShipping ? 0 : res.shippingCost;
+      deliveryUnset = !res.matched;
     } catch (err) {
+      // Ruling T01-SHIP-1: with no explicit override a failed lookup is refused, never booked as 0 shipping.
+      // A negotiated `shippingOverride` does not need the lookup, so it may proceed.
+      if (typeof data.shippingOverride !== 'number') {
+        logger.error(
+          { err: err instanceof Error ? err.message : err, storeId, shippingArea },
+          '[Admin-Order] shipping calculation failed; refusing the order'
+        );
+        throw new AppError(
+          503,
+          'SHIPPING_UNAVAILABLE',
+          'Could not work out the delivery fee. Try again, or set the shipping fee yourself.'
+        );
+      }
       logger.warn(
         { err: err instanceof Error ? err.message : err, storeId, shippingArea },
-        '[Admin-Order] shipping calculation failed; defaulting to 0'
+        '[Admin-Order] shipping calculation failed; using the admin override'
       );
     }
 
@@ -4453,6 +4741,7 @@ export class OrderService {
     if (typeof data.shippingOverride === 'number') {
       const calculatedShipping = shipping;
       shipping = data.shippingOverride;
+      deliveryUnset = false;
       logger.info(
         { storeId, shippingOverride: data.shippingOverride, calculatedShipping },
         '[Admin-Order] shipping override applied'
@@ -4543,6 +4832,7 @@ export class OrderService {
       }
       if (appliedCoupon.type === 'free_shipping') {
         shipping = 0;
+        deliveryUnset = false;
       } else {
         couponDiscount = CouponService.adminOrderCouponDiscount(
           appliedCoupon,
@@ -4661,6 +4951,7 @@ export class OrderService {
           // when VAT was collected under a VERIFIED profile (ruling TAX-2).
           ...frozenTaxInvoiceFields(activeTax),
           shipping,
+          deliveryUnset,
           taxableAmount,
           discount: couponDiscount,
           total,

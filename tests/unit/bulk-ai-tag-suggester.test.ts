@@ -52,7 +52,7 @@ describe('suggestProductTags', () => {
 
   it('de-duplicates suggestions case-insensitively', async () => {
     mockGenerateContent.mockResolvedValue(
-      respond(JSON.stringify({ tags: ['Cotton', 'cotton', 'COTTON', 'summer'] }))
+      respond(JSON.stringify({ tags: ['Tee', 'tee', 'TEE', 'summer'] }))
     );
 
     const result = await suggestProductTags(
@@ -65,7 +65,7 @@ describe('suggestProductTags', () => {
       'gemini-flash-lite-latest'
     );
 
-    expect(result).toEqual(['Cotton', 'summer']);
+    expect(result).toEqual(['Tee', 'summer']);
   });
 
   it('caps the result at MAX_TAGS_PER_PRODUCT', async () => {

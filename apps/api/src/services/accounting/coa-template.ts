@@ -24,6 +24,12 @@ export const COA_TEMPLATE: CoaTemplateRow[] = [
   { code: '1030', nameEn: 'Bank Main', nameAr: 'بنك رئيسي', type: 'asset' },
   { code: '1100', nameEn: 'Accounts Receivable', nameAr: 'الذمم المدينة', type: 'asset' },
   { code: '1200', nameEn: 'Inventory', nameAr: 'المخزون', type: 'asset' },
+  {
+    code: '1300',
+    nameEn: 'VAT Recoverable (Input)',
+    nameAr: 'ضريبة القيمة المضافة المستردة (مدخلات)',
+    type: 'asset',
+  },
   { code: '2000', nameEn: 'Accounts Payable', nameAr: 'الذمم الدائنة', type: 'liability' },
   { code: '2100', nameEn: 'Tax Payable', nameAr: 'الضريبة المستحقة', type: 'liability' },
   // What the store owes customers as credit (owner decision 2026-10-01, M1-8):
@@ -41,6 +47,22 @@ export const COA_TEMPLATE: CoaTemplateRow[] = [
     code: '2160',
     nameEn: 'Store Credit Liability',
     nameAr: 'التزام رصيد المتجر',
+    type: 'liability',
+  },
+  // Cash a courier statement or gateway payout reported that has no paid sale to clear yet (Ruling PAYOUT-ACCT-1): cleared
+  // when the sale is paid. Existing stores get it on first use (template self-heal, DO `healableAccountId`).
+  {
+    code: '2170',
+    nameEn: 'Unapplied Settlement Receipts',
+    nameAr: 'مبالغ محصلة بانتظار الربط',
+    type: 'liability',
+  },
+  // What the store owes a courier when a statement batch nets negative (refused-parcel fees above what it collected),
+  // Ruling PAYOUT-COD-4. 2180 sits after 2170 with the other current liabilities and was free.
+  {
+    code: '2180',
+    nameEn: 'Courier Payable',
+    nameAr: 'مستحقات شركة الشحن',
     type: 'liability',
   },
   { code: '3000', nameEn: "Owner's Equity", nameAr: 'حقوق الملكية', type: 'equity' },
@@ -65,6 +87,8 @@ export const COA_TEMPLATE: CoaTemplateRow[] = [
   { code: '5600', nameEn: 'Software', nameAr: 'اشتراكات برمجية', type: 'expense' },
   { code: '5700', nameEn: 'Courier', nameAr: 'شحن وتوصيل', type: 'expense' },
   { code: '5800', nameEn: 'Bank Fees', nameAr: 'رسوم بنكية', type: 'expense' },
+  // Card / wallet gateway fees, kept apart from bank charges so margin per channel is readable (Ruling PAYOUT-ACCT-1).
+  { code: '5810', nameEn: 'Payment Gateway Fees', nameAr: 'رسوم بوابات الدفع', type: 'expense' },
   { code: '5900', nameEn: 'Damage / Loss', nameAr: 'تلف وفقد', type: 'expense' },
   { code: '5910', nameEn: 'Theft', nameAr: 'سرقة', type: 'expense' },
   { code: '5920', nameEn: 'Write-off', nameAr: 'شطب', type: 'expense' },

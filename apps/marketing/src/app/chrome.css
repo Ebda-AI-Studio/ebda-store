@@ -6,60 +6,130 @@
   inset-inline-end: -18px;
   width: min(260px, calc(100vw - 32px));
 }
-@media (max-width: 520px) {
-  /* a phone has no room for it in the bar: the Menu carries the same Log in group */
-  .login-menu {
-    display: none;
+
+/* The Menu itself (the sheet, its groups, the locked page behind it) is the shared block in globals.css, the same on
+   help, docs and status (Ruling SITES-MENU-1). Here is only what the marketing Menu has besides: search, language,
+   WhatsApp, and the Chat page's own CTA. */
+@media (max-width: 1199px) {
+  /* the button stands at the outer edge, after the bar's actions; keyboard order follows what the eye sees */
+  .header-row {
+    reading-flow: flex-visual;
+  }
+  .nav {
+    order: 3;
+    flex: none;
   }
 }
-/* A closed Menu is display:none, not just collapsed: its links are not rendered, not in the tab order and not
-   measurable as tap targets (a closed <details> only hid them through the UA's content-visibility). */
-.nav-menu:not([open]) > ul {
-  display: none;
-}
 .nav-menu a.nav-cta {
+  align-items: center;
   justify-content: center;
+  min-height: 48px;
+  padding: 0 20px;
+  border-radius: 999px;
   background: var(--gold);
   color: var(--night);
-  border-radius: 10px;
   font-weight: 600;
+  text-decoration: none;
 }
 .nav-menu a.nav-cta:hover {
   background: var(--lift);
-  color: var(--night);
+}
+.nav-menu .menu-lang a,
+.nav-menu .wa-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font-weight: 400;
+  text-decoration: none;
+}
+.nav-menu .menu-lang a:hover,
+.nav-menu .wa-link:hover {
+  color: var(--accent-text);
+}
+.nav-menu .menu-search {
+  display: none;
+}
+.menu-search form {
+  display: flex;
+  gap: 8px;
+}
+.menu-search input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--fg);
+  font: inherit;
+}
+.menu-search input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.menu-search button {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 /* The header bar's budget (Ruling NAV-BAR-FIT-1). Every item in the bar is one line and the header clips sideways, so
    an item that does not fit is cut off without a scrollbar: the CTA sat fully off-screen on a 600px Arabic screen.
    One ladder, items only ever added as the screen widens:
-     up to 520px   wordmark, Menu, search                      (globals.css)
-     from 521px    + WhatsApp, the Menu's label                (globals.css)
+     up to 440px   wordmark, the CTA, Menu                     (globals.css)
+     from 441px    + search
+     from 521px    + the Menu's label
      from 680px    + language, Log in
-     from 800px    + the CTA
      from 1200px   the links sit inline, no Menu               (globals.css)
-   Whatever is not in the bar is in the Menu: language and Log in as rows, the CTA in the pinned pair below. */
-@media (max-width: 799px) {
-  .header-actions .header-start {
-    display: none;
+   Whatever is not in the bar is in the Menu. */
+/* MKT-1130-NAV-2: the ONE gold CTA is in the bar at every width (design brief v2.1 C2), so the Menu carries no second copy of it. */
+.nav-menu .menu-start {
+  display: none;
+}
+@media (max-width: 440px) {
+  .nav-menu > ul > .menu-search {
+    display: list-item;
   }
-  .nav-menu .menu-start {
+  /* An Ebda Chat page has its own CTA in the product bar, which has no room for it here: the Menu is its one place. */
+  .nav-menu .menu-own-cta > a.nav-cta {
     display: flex;
+    flex: 1 0 100%;
   }
 }
-@media (min-width: 521px) and (max-width: 679px) {
+@media (max-width: 679px) {
   .header-actions .lang-toggle,
   .link-login,
   .login-menu {
     display: none;
   }
-  .nav-menu .menu-login,
-  .nav-menu .menu-lang {
-    display: list-item;
+  /* language and WhatsApp share the last row */
+  .nav-menu > ul > .menu-lang,
+  .nav-menu > ul > .menu-actions {
+    flex: 1 0 0;
+    grid-column: auto;
+    border-bottom: 0;
   }
-  .nav-menu .menu-lang a {
-    display: flex;
-    align-items: center;
-    min-height: 44px; /* globals.css gives menu links their 44px only up to 520px; this row is new at these widths (it measured 36px) */
+}
+@media (max-width: 440px) {
+  .nav-menu > ul > .menu-own-cta {
+    grid-column: 1/-1;
+  }
+}
+@media (min-width: 680px) {
+  .nav-menu > ul > .menu-login,
+  .nav-menu > ul > .menu-lang {
+    display: none;
   }
 }
 @media (min-width: 1480px) {
@@ -72,51 +142,12 @@
   }
 }
 
-/* The Menu's actions (Ruling NAV-MENU-ACTIONS-1): the page's CTA and WhatsApp as ONE pair, the last item of the panel,
-   pinned to its bottom edge so both stay in view while the links scroll under them. Before, they were three unrelated
-   rows 420 to 520px below the fold of the panel (measured at 390 and 360px). The CTA shows under 800px (from there it
-   is in the header bar); WhatsApp shows at every Menu width. One row when both fit, two when a label is long: the pair
-   wraps, a label never does. */
-.nav-menu > ul {
-  scroll-padding-block-end: 124px; /* a focused link scrolls clear of the pinned pair (two rows at most) */
-  overscroll-behavior: contain;
-}
-.nav-menu li.menu-actions {
-  position: sticky;
-  bottom: -8px; /* the panel's own bottom padding: at 0 the pair sat 8px up and links showed in the strip under it */
-  z-index: 1;
+/* The Menu's last row. Nothing is pinned: the whole Menu fits a 390px phone, so a pinned button only hid the links above
+   it (Ruling SITES-MENU-1 replaces the pinned pair of NAV-MENU-ACTIONS-1). */
+.nav-menu .menu-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 8px -14px -8px; /* full bleed: cancels the panel's 8px 14px padding */
-  padding: 10px 14px;
-  background: var(--panel);
-  border-top: 1px solid var(--line);
-}
-.nav-menu .menu-actions a.nav-cta {
-  flex: 2 1 auto;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 16px;
-  white-space: nowrap;
-}
-.nav-menu .menu-actions .wa {
-  display: flex;
-  flex: 1 1 auto;
-}
-.nav-menu .menu-actions .wa-link {
-  flex: 1 1 auto;
-  justify-content: center;
-  padding-block: 0;
-  border-radius: 10px; /* the CTA's radius: the two read as a pair, not a bar and a pill */
-}
-@media (min-width: 521px) {
-  /* Tablet and small laptop: the panel hangs from the sticky header, so whatever ran past the bottom of the screen could
-     not be reached at all (the page scrolls, the panel does not). It scrolls inside itself, as on a phone. */
-  .nav-menu > ul {
-    max-height: calc(100dvh - 88px - var(--ebda-consent-h, 0px));
-    overflow-y: auto;
-  }
 }
 
 .product-bar {
@@ -188,7 +219,9 @@
 .product-links a {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-height: 44px;
+  min-width: 44px; /* a short word is still a 44 px target */
   color: var(--fg);
   text-decoration: none;
 }
@@ -208,10 +241,19 @@
 }
 .product-cta {
   flex: none;
+  min-height: 44px;
   margin-inline-start: auto;
 }
+@media (min-width: 1200px) {
+  /* The row above already names the product (marked as the current one) and, on the Store, has the same Pricing link. An
+     Ebda Chat page keeps its Pricing: that one is Chat's. (.header-start beside a product bar = a Store page.) */
+  .product-chip,
+  .site-header:has(.header-start) .product-links li:has(> a[href$='/#pricing']) {
+    display: none;
+  }
+}
 @media (max-width: 440px) {
-  /* the same CTA is in the Menu on a phone */
+  /* the Menu has it on a phone (.menu-own-cta) */
   .product-cta {
     display: none;
   }
@@ -233,6 +275,7 @@
 .sf {
   margin-top: 56px;
   padding-block: 44px 24px;
+  border-top: 1px solid #2f3435;
 }
 .sf a {
   color: #f3f5f4;
@@ -245,18 +288,39 @@
 }
 .sf-grid {
   display: grid;
-  gap: 32px 24px;
+  gap: 8px 24px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .sf-brand {
   grid-column: 1/-1;
+  margin-bottom: 16px;
+}
+.sf-col-legal {
+  grid-column: 1/-1;
+}
+.sf-d {
+  display: none;
+}
+.sf-m {
+  display: list-item;
 }
 @media (min-width: 900px) {
   .sf-grid {
     grid-template-columns: minmax(220px, 1.4fr) repeat(4, minmax(0, 1fr));
+    gap: 32px 24px;
+  }
+  .sf-col-legal {
+    grid-column: auto;
+  }
+  .sf-d {
+    display: list-item;
+  }
+  .sf-m {
+    display: none;
   }
   .sf-brand {
     grid-column: auto;
+    margin-bottom: 0;
   }
 }
 .sf-name {
@@ -282,15 +346,45 @@
 .sf-contact dd {
   margin: 0;
 }
+.sf-contact a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.sf-social {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.sf-social a {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: #f3f5f4;
+  border-radius: 10px;
+}
+.sf-social a:hover {
+  color: #cba873;
+  text-decoration: none;
+  background: #181b1c;
+}
+.sf-social span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .sf-col h2 {
   font-size: 0.8125rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
   color: #cba873;
-  margin: 0 0 10px;
-}
-html[lang='ar'] .sf-col h2 {
-  letter-spacing: 0;
+  margin: 0 0 6px;
 }
 .sf-col ul {
   list-style: none;
@@ -300,9 +394,11 @@ html[lang='ar'] .sf-col h2 {
 }
 .sf-col a,
 .sf-col button {
-  display: inline-block;
-  padding: 9px 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 0;
   min-height: 44px;
+  min-width: 44px;
   color: #f3f5f4;
   background: none;
   border: 0;
@@ -324,5 +420,23 @@ html[lang='ar'] .sf-col h2 {
   margin: 0;
   color: #a9b1af;
 }
-
 /* site-footer:end */
+
+/* The marketing footer carries two more columns than the shared one (Compare, A store for: lib/footer-explore.ts, Ruling DESIGN-LEAD-2 scoped
+   to this site). Brand + six columns from 1200px; three per row from 900px; two on a phone. */
+@media (min-width: 900px) {
+  .sf-grid-wide {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .sf-grid-wide .sf-brand {
+    grid-column: 1/-1;
+  }
+}
+@media (min-width: 1200px) {
+  .sf-grid-wide {
+    grid-template-columns: minmax(220px, 1.4fr) repeat(6, minmax(0, 1fr));
+  }
+  .sf-grid-wide .sf-brand {
+    grid-column: auto;
+  }
+}

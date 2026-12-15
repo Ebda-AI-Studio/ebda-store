@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { useToast } from '@ebda/ui';
+import { useToast, SignedNumber } from '@ebda/ui';
 import { Button, buttonVariants } from '@/components/ui/Button';
 import { AdminLayout } from '../../../../../components/AdminLayout';
 import { apiGet, apiPut, apiPost, apiFetch } from '../../../../../lib/api';
@@ -95,6 +95,10 @@ interface OrderRow {
   total: number;
   status: string;
   paymentStatus: string;
+  /** piastres given back on this order (completed returns + payment refunds), at most `total`; absent on an older API */
+  refundedMinor?: number;
+  /** every item was given back (the delivery fee the store kept does not count); decided by the server */
+  fullyRefunded?: boolean;
   createdAt: string;
   items: OrderItemRow[];
   payments: PaymentRow[];
@@ -103,12 +107,26 @@ interface OrderRow {
 import { formatDate, formatPrice } from '../../../../../lib/format';
 import { ERASURE_REVIEW_PARAM } from '../_components/customerSegments';
 import { useT } from '../../../../../i18n/useT';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 function formatMajor(piastres: number): string {
   return formatPrice(piastres);
 }
 
+const CHIP_STATUSES = new Set([
+  'pending',
+  'confirmed',
+  'processing',
+  'shipped',
+  'delivered',
+  'cancelled',
+  'refunded',
+  'paid',
+  'unpaid',
+]);
+
 function StatusChip({ status }: { status: string }) {
+  const tStatus = useT('orders.status');
   const cls =
     status === 'paid' || status === 'completed' || status === 'confirmed'
       ? 'bg-success/10 text-success-ink'
@@ -119,7 +137,7 @@ function StatusChip({ status }: { status: string }) {
     <span
       className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium uppercase tracking-wide ${cls}`}
     >
-      {status}
+      {CHIP_STATUSES.has(status) ? tStatus(status) : status}
     </span>
   );
 }
@@ -386,7 +404,7 @@ export default function CustomerDetailPage() {
         return (
           <div>
             <div className="flex items-center gap-2">
-              <StatusChip status={order.paymentStatus} />
+              <StatusChip status={order.fullyRefunded ? 'refunded' : order.paymentStatus} />
               {order.payments[0] && (
                 <span className="text-xs text-muted-foreground">
                   {t('via')} {order.payments[0].provider}
@@ -396,8 +414,12 @@ export default function CustomerDetailPage() {
             {refundedPayment && (
               <p className="mt-1 text-xs text-destructive-ink">
                 <span className="font-semibold">{t('refunded')}</span>
-                {' · '}-{formatMajor(refundedPayment.refundedAmount ?? order.total)} {t('via')}{' '}
-                {refundedPayment.provider}
+                {' · '}
+                <SignedNumber
+                  value={-(refundedPayment.refundedAmount ?? order.total)}
+                  format={abs => formatMajor(abs)}
+                />{' '}
+                {t('via')} {refundedPayment.provider}
                 {refundedPayment.metadata?.refundedAt && (
                   <>
                     {' '}
@@ -465,8 +487,8 @@ export default function CustomerDetailPage() {
     >
       {isLoading ? (
         <div className="space-y-4">
-          <div className="h-32 animate-pulse rounded-xl bg-muted" />
-          <div className="h-48 animate-pulse rounded-xl bg-muted" />
+          <div className="h-32 animate-pulse rounded-md bg-muted" />
+          <div className="h-48 animate-pulse rounded-md bg-muted" />
         </div>
       ) : (
         // Always render the error banner when present; then render partial
@@ -474,7 +496,7 @@ export default function CustomerDetailPage() {
         // the first page succeeded). `!customer` stays null-guarded below.
         <>
           {error && (
-            <div className="mb-4 rounded-xl border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive-ink">
+            <div className="mb-4 rounded-md border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive-ink">
               {error}
               <button type="button" className="ms-4 font-medium underline" onClick={fetchDetail}>
                 {t('retry')}
@@ -485,7 +507,7 @@ export default function CustomerDetailPage() {
             <div className="space-y-6">
               {/* Identity + address card */}
               <div className="grid gap-6 lg:grid-cols-2">
-                <div className="rounded-xl border bg-card p-6 shadow-sm">
+                <div className="rounded-md border bg-card p-6 shadow-sm">
                   <h2 className="mb-4 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
                     {t('contactSection')}
                   </h2>
@@ -541,7 +563,7 @@ export default function CustomerDetailPage() {
                             value={customer.groupId ?? ''}
                             disabled={savingGroup}
                             onChange={e => assignGroup(e.target.value || null)}
-                            className="rounded-md border bg-background px-2 py-1 text-sm font-medium text-foreground disabled:opacity-50"
+                            className={FIELD_CLASSES}
                           >
                             <option value="">{t('groupNone')}</option>
                             {groupOptions.map(g => (
@@ -619,7 +641,7 @@ export default function CustomerDetailPage() {
                   </dl>
                 </div>
 
-                <div className="rounded-xl border bg-card p-6 shadow-sm">
+                <div className="rounded-md border bg-card p-6 shadow-sm">
                   <h2 className="mb-4 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
                     {t('shippingSection')}
                   </h2>
@@ -644,13 +666,13 @@ export default function CustomerDetailPage() {
 
               {/* Stats row */}
               <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                <div className="rounded-xl border bg-card p-4">
+                <div className="rounded-md border bg-card p-4">
                   <p className="text-xs uppercase tracking-wider text-muted-foreground">
                     {t('statsOrders')}
                   </p>
                   <p className="mt-1 text-2xl font-bold text-foreground">{customer.totalOrders}</p>
                 </div>
-                <div className="rounded-xl border bg-card p-4">
+                <div className="rounded-md border bg-card p-4">
                   <p className="text-xs uppercase tracking-wider text-muted-foreground">
                     {t('statsSpent')}
                   </p>
@@ -658,7 +680,7 @@ export default function CustomerDetailPage() {
                     {formatMajor(customer.totalSpent)}
                   </p>
                 </div>
-                <div className="rounded-xl border bg-card p-4">
+                <div className="rounded-md border bg-card p-4">
                   <p className="text-xs uppercase tracking-wider text-muted-foreground">
                     {t('statsAvgOrder')}
                   </p>
@@ -666,7 +688,7 @@ export default function CustomerDetailPage() {
                     {formatMajor(customer.avgOrderValue)}
                   </p>
                 </div>
-                <div className="rounded-xl border bg-card p-4">
+                <div className="rounded-md border bg-card p-4">
                   <p className="text-xs uppercase tracking-wider text-muted-foreground">
                     {t('statsLastOrder')}
                   </p>
@@ -747,7 +769,7 @@ export default function CustomerDetailPage() {
                   Role-gated client-side to match the API's authorize()
                   (store_admin/super_admin only — never staff). */}
               {!customer.isGuest && canManagePrivacy && (
-                <div className="rounded-xl border border-destructive/30 bg-card shadow-sm">
+                <div className="rounded-md border border-destructive/30 bg-card shadow-sm">
                   <div className="border-b border-destructive/30 bg-destructive/10 p-4">
                     <h2 className="font-semibold text-destructive-ink">
                       {tPrivacy('sectionTitle')}

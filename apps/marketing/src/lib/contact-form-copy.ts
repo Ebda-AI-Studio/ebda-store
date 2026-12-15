@@ -13,7 +13,9 @@ export interface ContactFormCopy {
   topic: string;
   topicPlaceholder: string;
   topicSupport: string;
-  topicServices: string;
+  /** One line under the topic list: studio services are asked on the company site (DOMAIN-SPLIT-CLEAN-1). */
+  servicesLine: string;
+  servicesLink: string;
   message: string;
   consentBefore: string;
   consentLink: string;
@@ -52,7 +54,9 @@ export const CONTACT_FORM_COPY: Record<Locale, ContactFormCopy> = {
     topic: 'محتاج إيه؟',
     topicPlaceholder: 'اختار من القايمة',
     topicSupport: 'دعم المنتجات',
-    topicServices: 'خدمات الاستوديو',
+    servicesLine:
+      'لو عايز خدمة من الاستوديو (برمجيات، ذكاء اصطناعي، تسويق)، اكتبلنا من موقع الشركة.',
+    servicesLink: 'تواصل مع الاستوديو',
     message: 'رسالتك',
     consentBefore: 'موافق على ',
     consentLink: 'سياسة الخصوصية',
@@ -87,7 +91,9 @@ export const CONTACT_FORM_COPY: Record<Locale, ContactFormCopy> = {
     topic: 'What do you need?',
     topicPlaceholder: 'Choose from the list',
     topicSupport: 'Product support',
-    topicServices: 'Studio services',
+    servicesLine:
+      'For a studio service (software, AI, marketing), write to us on the company site.',
+    servicesLink: 'Contact the studio',
     message: 'Your message',
     consentBefore: 'I agree to the ',
     consentLink: 'privacy policy',

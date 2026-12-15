@@ -31,11 +31,14 @@ function AboutFallback() {
       <div className="max-w-3xl mx-auto">
         <h1 className="text-3xl sm:text-4xl font-bold mb-6 text-foreground">{brandName}</h1>
 
-        {description && (
-          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed mb-12">
-            {description}
-          </p>
-        )}
+        {/* STORE-QA-47: a store with no description still gets a real sentence, never a bare heading. */}
+        <p className="text-base sm:text-lg text-muted-foreground leading-relaxed mb-12">
+          {description ||
+            t(
+              `Welcome to ${brandName}. Browse our collection and message us any time if you need help choosing.`,
+              `أهلاً بيك في ${brandName}. اتفرج على مجموعتنا وكلّمنا في أي وقت لو محتاج مساعدة في الاختيار.`
+            )}
+        </p>
 
         {hasContactDetails && (
           <section className="mb-12">
@@ -48,7 +51,10 @@ function AboutFallback() {
                   <span className="font-medium text-foreground">
                     {t('Email:', 'البريد الإلكتروني:')}
                   </span>{' '}
-                  <a href={`mailto:${store.email}`} className="text-primary hover:underline">
+                  <a
+                    href={`mailto:${store.email}`}
+                    className="inline-flex min-h-11 items-center text-primary hover:underline"
+                  >
                     {store.email}
                   </a>
                 </li>
@@ -58,7 +64,11 @@ function AboutFallback() {
                   <span className="font-medium text-foreground">
                     {t('Phone:', 'رقم الموبايل:')}
                   </span>{' '}
-                  <a href={`tel:${store.phone}`} className="text-primary hover:underline" dir="ltr">
+                  <a
+                    href={`tel:${store.phone}`}
+                    className="inline-flex min-h-11 items-center text-primary hover:underline"
+                    dir="ltr"
+                  >
                     {store.phone}
                   </a>
                 </li>

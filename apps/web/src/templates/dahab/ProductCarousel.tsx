@@ -47,6 +47,7 @@ export function DahabProductCarousel({
     <div className={DAHAB_CONTAINER}>
       <div className="relative">
         <DahabSectionHeading
+          sectionType="product-carousel"
           title={pick(isRtl, title, titleAr)}
           subtitle={pick(isRtl, subtitle, subtitleAr) || undefined}
           actionLabel={seeAllHref ? t('View all', 'عرض الكل') : undefined}

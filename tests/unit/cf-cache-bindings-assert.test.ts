@@ -167,9 +167,13 @@ describe('ci.yml worker-dry-run runs generator → assertion → build → dry-r
     expect(job).toMatch(/node-version: \$\{\{ env\.NODE_VERSION \}\}/);
     // On a PR the matrix comes from scripts/ci-affected.mjs, which only lists apps that have a wrangler config, so an
     // app without one is skipped, not failed. The full lane (`changes` skipped) dry-runs marketing alone, so its
-    // page-weight budget is measured on main (Ruling MKT-LEGAL-HTML-BUDGET-2).
+    // page-weight budget is measured on main (Ruling MKT-LEGAL-HTML-BUDGET-2). A merge group runs the apps its own diff can
+    // move (scripts/ci/mq-scope.mjs: marketing, web, admin; MQ-WEB-DRYRUN-1), and a push to main adds web + admin by `include`.
     expect(job).toContain(
-      `app: \${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.workers || '["marketing"]') }}`
+      `app: \${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.workers || (github.event_name == 'merge_group' && needs.tested-tree.outputs.dry_run_apps || '["marketing"]')) }}`
+    );
+    expect(job).toContain(
+      `include: \${{ fromJSON(github.event_name == 'push' && '[{"app":"web"},{"app":"admin"}]' || '[]') }}`
     );
     expect(job).toContain(
       `if: always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.has_workers == 'true')`

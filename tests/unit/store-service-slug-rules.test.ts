@@ -44,6 +44,13 @@ vi.mock('@ebda/database', () => ({
 }));
 // `stores` is under RLS (R-EBDA-005): slug / domain uniqueness probes are the
 // `ebda_store_id_by_slug` / `ebda_store_id_by_domain` definers (an id, or null when free).
+// R-TRIAL-ONCE-1: the used-trial marker lives in system_settings, not under test here
+vi.mock('@api/services/billing/trial-eligibility', () => ({
+  ownerEmailOf: async () => ({ email: 'o@x.com', unknown: false }),
+  ownerHasUsedTrial: async () => false,
+  claimOwnerTrial: async () => ({ grant: true, owned: false }),
+  releaseOwnerTrial: async () => undefined,
+}));
 vi.mock('@api/lib/definer', async orig => ({
   ...(await orig<typeof import('@api/lib/definer')>()),
   storeIdBySlug: vi.fn(async (slug: string) => (taken.has(slug) ? 'existing' : null)),
@@ -219,5 +226,19 @@ describe('StoreService.create — plan store-count gate (maxStores 1/1/3)', () =
     await StoreService.create('owner-1', { name: 'Ops Shop' }, { platformOperator: true });
     expect(storeGate).not.toHaveBeenCalled();
     expect(storeCreate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('StoreService.create: the new-order mail to the owner', () => {
+  it.each([
+    ['no settings sent', undefined, true],
+    ['settings sent', { defaultLanguage: 'en' }, true],
+    ['switched off by the creator', { emailMeNewOrders: false }, false],
+  ])('%s', async (_name, settings, on) => {
+    await StoreService.create('owner-1', { name: 'Mail Shop', settings } as never);
+    expect(storeCreate.mock.calls[0][0].data.settings).toMatchObject({
+      ...settings,
+      emailMeNewOrders: on,
+    });
   });
 });

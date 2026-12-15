@@ -54,23 +54,39 @@ async function selectCategories(page: Page) {
   await expect(page.getByTestId('field-title')).toBeVisible();
 }
 
-/** Type `text` one key at a time; returns keystroke -> painted latencies in ms. */
-async function typeAndMeasure(page: Page, text: string, delay: number): Promise<number[]> {
-  await page.evaluate(() => {
-    (window as any).__t0 = {};
-    document.addEventListener(
-      'input',
-      e => {
-        const t = e.target as HTMLInputElement;
-        if (
-          t?.dataset?.testid === 'field-title' ||
-          (t as any)?.closest?.('[data-testid="field-title"]')
-        )
-          (window as any).__t0[t.value] = performance.timeOrigin + performance.now();
-      },
-      true
-    );
-  });
+/**
+ * Type `text` one key at a time; returns keystroke -> painted latencies in ms.
+ * `stallMs` is a TEST-ONLY mutation: a capture listener registered AFTER the timestamp listener blocks
+ * the main thread that long on every keystroke (before React sees it), so the self-check below can
+ * prove the measurement fails on a real regression. Nothing in the product reads it.
+ */
+async function typeAndMeasure(
+  page: Page,
+  text: string,
+  delay: number,
+  stallMs = 0
+): Promise<number[]> {
+  await page.evaluate(stall => {
+    const w = window as any;
+    w.__t0 = {};
+    for (const h of w.__perfHandlers ?? []) document.removeEventListener('input', h, true);
+    const stamp = (e: Event) => {
+      const t = e.target as HTMLInputElement;
+      if (
+        t?.dataset?.testid === 'field-title' ||
+        (t as any)?.closest?.('[data-testid="field-title"]')
+      )
+        w.__t0[t.value] = performance.timeOrigin + performance.now();
+    };
+    const handlers = [stamp];
+    if (stall > 0)
+      handlers.push(() => {
+        const end = performance.now() + stall;
+        while (performance.now() < end);
+      });
+    for (const h of handlers) document.addEventListener('input', h, true);
+    w.__perfHandlers = handlers;
+  }, stallMs);
   const field = page.getByTestId('field-title');
   await field.fill('');
   await field.pressSequentially(text, { delay });
@@ -94,24 +110,69 @@ async function typeAndMeasure(page: Page, text: string, delay: number): Promise<
     .map(v => paints[v] - t0[v]);
 }
 
-test('keystroke -> canvas paint stays inside the budget', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium');
-  const phone = width() === 390;
-  const laptop = width() === 1280;
-  test.skip(!phone && !laptop, 'budgets are defined for the laptop and the 390 phone profile');
+const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+
+const SAMPLES = 40; // keystrokes per pass (>= 30)
+const PASSES = 3; // measured passes; the asserted value is the MEDIAN of their p95s
+
+/**
+ * One discarded warm-up pass (JIT, first-render, dev-compile, GC settle), then `passes` measured
+ * passes of `samples` keystrokes. Returns each pass's p95. Each pass types a different character:
+ * the fake canvas records paints keyed by the typed value, so reusing a value would read a stale paint.
+ */
+async function measurePasses(page: Page, samples: number, passes: number, stallMs = 0) {
+  await typeAndMeasure(page, 'w'.repeat(samples), 45, stallMs); // warm-up: discarded
+  const p95s: number[] = [];
+  let n = 0;
+  for (let i = 0; i < passes; i++) {
+    const lat = await typeAndMeasure(page, 'abcdefgh'[i].repeat(samples), 45, stallMs);
+    n = Math.min(...[lat.length, n || lat.length]);
+    expect(lat.length).toBeGreaterThan(5);
+    p95s.push(p95(lat));
+  }
+  return { p95s, n, value: median(p95s) };
+}
+
+async function openBuilder(page: Page, phone: boolean) {
   await open(page);
   await page.goto(`/stores/${STORE_ID}/builder`);
   await expect(page.getByTestId('builder')).toBeVisible({ timeout: 60_000 });
   await selectCategories(page);
   const cdp = await page.context().newCDPSession(page);
   if (phone) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-  const lat = await typeAndMeasure(page, 'x'.repeat(40), 45);
-  const value = p95(lat);
+}
+
+test('keystroke -> canvas paint stays inside the budget', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium');
+  const phone = width() === 390;
+  const laptop = width() === 1280;
+  test.skip(!phone && !laptop, 'budgets are defined for the laptop and the 390 phone profile');
+  await openBuilder(page, phone);
+  const { p95s, n, value } = await measurePasses(page, SAMPLES, PASSES);
   console.log(
-    `PERF keystroke-to-paint ${phone ? 'phone4x' : 'laptop'} n=${lat.length} p95=${value.toFixed(1)}ms`
+    `PERF keystroke-to-paint ${phone ? 'phone4x' : 'laptop'} n=${n} p95=${value.toFixed(1)}ms ` +
+      `(median of ${PASSES} passes: ${p95s.map(v => v.toFixed(1)).join(' / ')})`
   );
-  expect(lat.length).toBeGreaterThan(5);
+  expect(n).toBeGreaterThanOrEqual(30);
   expect(value).toBeLessThan(phone ? 250 : 100);
+});
+
+// Permanent mutation check: the same measuring path, with ~300 ms of synchronous work injected on every
+// keystroke, MUST land over the budget. If this goes red the budget test above can no longer fail.
+test('self-check: a 300 ms stall per keystroke exceeds the budget', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium');
+  const phone = width() === 390;
+  test.skip(
+    !phone && width() !== 1280,
+    'budgets are defined for the laptop and the 390 phone profile'
+  );
+  await openBuilder(page, phone);
+  const { p95s, value } = await measurePasses(page, 10, 1, 300);
+  console.log(`PERF self-check stalled p95=${p95s.map(v => v.toFixed(1)).join(' / ')}ms`);
+  expect(value).toBeGreaterThan(phone ? 250 : 100);
 });
 
 test('admin JS heap after 200 edits stays under 150 MB', async ({ page, browserName }) => {

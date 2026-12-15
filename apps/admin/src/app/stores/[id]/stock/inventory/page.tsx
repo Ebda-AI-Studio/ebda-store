@@ -1,12 +1,13 @@
 'use client';
 
-import { useLocale } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { SearchInput } from '@/components/SearchInput';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { useT } from '@/i18n/useT';
+import { useLocale } from 'next-intl';
+import { productLabel } from '@/lib/product-label';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { apiGet, apiPost } from '@/lib/api';
 import { formatPrice } from '@/lib/format';
@@ -14,6 +15,8 @@ import { useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { RowActions } from '@/components/RowActions';
 import { useConfirm } from '@/hooks/useConfirm';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { collectOpenStockFlags } from '@/lib/collect-pages';
 
 // ─── Select-all checkbox (indeterminate-aware) ─────────────────────────────────
 
@@ -38,7 +41,7 @@ function IndeterminateCheckbox({
       type="checkbox"
       checked={checked}
       onChange={onChange}
-      className="rounded border-border"
+      className="rounded-md border-border"
       aria-label={ariaLabel}
     />
   );
@@ -72,15 +75,6 @@ interface ProductsResponse {
   meta: { total: number; page: number; limit: number; totalPages: number };
 }
 
-interface FlagItem {
-  productId: string;
-}
-
-interface FlagListResponse {
-  data: FlagItem[];
-  meta?: { total: number };
-}
-
 // Rows fetched per inventory page. The server allows up to 500; 100 keeps the
 // table responsive. Larger catalogues are paginated (Prev/Next below the table)
 // rather than silently truncated.
@@ -100,8 +94,8 @@ export default function StockInventoryPage() {
   const storeId = params?.id as string;
   const router = useRouter();
   const searchParams = useSearchParams();
+  const locale = useLocale();
   const t = useT('stock.inventory');
-  const isAr = useLocale() === 'ar';
   const tc = useT('common');
 
   // ?filter= is set when navigating from a KPI card in InventoryStatsCards.
@@ -245,24 +239,14 @@ export default function StockInventoryPage() {
   useEffect(() => {
     if (!storeId) return;
 
-    // Reorder suggestions — fetch all open, build productId set
-    apiGet<FlagListResponse>(
-      `/api/v1/stores/${storeId}/stock/reorder-suggestions?status=open&perPage=500`
-    ).then(({ data }) => {
-      if (data?.data) {
-        setSuggestedSet(new Set(data.data.map((s: FlagItem) => s.productId)));
-      }
+    // Open reorder suggestions + dead-stock flags -> productId sets for the row badges.
+    // The routes cap perPage at 100 (422 above it): collectOpenStockFlags pages through, bounded.
+    collectOpenStockFlags(storeId, 'reorder-suggestions').then(items => {
+      setSuggestedSet(new Set(items.map(s => s.productId)));
     });
-
-    // Dead-stock flags — fetch all open, build productId set
-    apiGet<FlagListResponse>(
-      `/api/v1/stores/${storeId}/stock/deadstock-flags?status=open&perPage=500`
-    ).then(({ data }) => {
-      if (data?.data) {
-        setDeadSet(new Set(data.data.map((f: FlagItem) => f.productId)));
-      }
+    collectOpenStockFlags(storeId, 'deadstock-flags').then(items => {
+      setDeadSet(new Set(items.map(f => f.productId)));
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeId, search, currentPage]);
 
   // Retry handler — bumps the key so the products effect re-fires with the current search/page
@@ -338,7 +322,7 @@ export default function StockInventoryPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('description')} actions={bulkBackorderMenu}>
-      <div className="max-w-6xl">
+      <div className="page-full">
         {/* Search bar — same debounced component the Products page uses. */}
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <SearchInput
@@ -359,7 +343,7 @@ export default function StockInventoryPage() {
                 onChange={e => setThresholdInput(e.target.value)}
                 placeholder={t('lowStockThreshold')}
                 aria-label={t('bulkSetThreshold')}
-                className="w-28 rounded-lg border border-border bg-card px-3 py-1.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={`${FIELD_CLASSES} w-28`}
               />
               <Button size="sm" disabled={bulkBusy} onClick={handleBulkSetThreshold}>
                 {bulkBusy ? '…' : t('bulkSetThreshold')}
@@ -370,7 +354,7 @@ export default function StockInventoryPage() {
 
         {/* Inline error banner: products fetch failed but page stays mounted */}
         {productsErr && (
-          <div className="mb-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive-ink flex items-center justify-between gap-4">
+          <div className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive-ink flex items-center justify-between gap-4">
             <span title={productsErr}>{t('loadFailed', { error: productsErr })}</span>
             <Button
               type="button"
@@ -445,8 +429,8 @@ export default function StockInventoryPage() {
                       checked={selectedIds.includes(p.id)}
                       onChange={() => toggleSelection(p.id)}
                       onClick={e => e.stopPropagation()}
-                      aria-label={(isAr && p.nameAr) || p.name}
-                      className="rounded border-border"
+                      aria-label={productLabel(p, locale)}
+                      className="rounded-md border-border"
                     />
                   ),
                 },
@@ -465,16 +449,14 @@ export default function StockInventoryPage() {
                     const hasDead = deadSet.has(p.id);
                     return (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate max-w-[10rem]">
-                          {(isAr && p.nameAr) || p.name}
-                        </span>
+                        <span className="truncate max-w-[10rem]">{productLabel(p, locale)}</span>
                         {hasReorder && (
-                          <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs font-medium bg-red-100 text-red-800 shrink-0">
+                          <span className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs font-medium bg-destructive/10 text-destructive-ink shrink-0">
                             {t('badgeReorder')}
                           </span>
                         )}
                         {hasDead && (
-                          <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs font-medium bg-yellow-100 text-yellow-800 shrink-0">
+                          <span className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs font-medium bg-warning/10 text-warning-ink shrink-0">
                             {t('badgeDeadstock')}
                           </span>
                         )}
@@ -492,7 +474,7 @@ export default function StockInventoryPage() {
                     return (
                       <span
                         className={`font-mono text-xs font-semibold ${
-                          onHand === 0 ? 'text-red-600' : isLow ? 'text-warning-ink' : ''
+                          onHand === 0 ? 'text-destructive-ink' : isLow ? 'text-warning-ink' : ''
                         }`}
                       >
                         {onHand}

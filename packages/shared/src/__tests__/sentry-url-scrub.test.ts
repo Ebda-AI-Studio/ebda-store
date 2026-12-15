@@ -185,8 +185,10 @@ describe('scrubSentryEvent', () => {
   it('survives cycles and non-string values', () => {
     const a: Record<string, unknown> = { n: 1, b: true, nil: null, url: `/x?q=${PHONE}` };
     a.self = a;
-    expect(() => scrubSentryEvent(a)).not.toThrow();
-    expect(a.url).toBe('/x?q=[Filtered]');
+    // the Store wrapper returns a scrubbed CLONE (it never hands back a raw container); use the return value
+    const out = scrubSentryEvent(a);
+    expect(out.url).toBe('/x?q=[Filtered]');
+    expect(out.self).toBe(out);
   });
 });
 
@@ -216,9 +218,9 @@ describe('copy-on-write for frozen objects', () => {
     expect(scrubSentryEvent(evt).request.query_string).toEqual({ q: '[Filtered]' });
   });
 
-  it('an unchanged object is returned as is (no needless copy)', () => {
+  it('an unchanged frozen object comes back equal (the wrapper always returns a fresh clone)', () => {
     const e = Object.freeze({ url: '/p?page=2' });
-    expect(scrubSentryEvent(e)).toBe(e);
+    expect(scrubSentryEvent(e)).toEqual(e);
   });
 });
 

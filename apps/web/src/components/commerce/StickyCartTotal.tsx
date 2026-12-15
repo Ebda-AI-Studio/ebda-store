@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import Link from '../StoreLink';
 import { useStickyBarHeight } from './useStickyBarHeight';
 import { useAnchorOffscreen } from './useAnchorOffscreen';
@@ -18,6 +18,9 @@ import { useAnchorOffscreen } from './useAnchorOffscreen';
  * safe-area inset in its own padding, and its height feeds `scroll-padding-bottom` so the
  * promo field is never focused under it. Reserves body space via `body[data-sticky-cart]`.
  */
+/** The bar's own height: a 44px button, 8px above and below, the safe-area inset is counted by the observer. */
+const BAR_RESERVE = 60;
+
 export function StickyCartTotal(p: {
   /** The summary row the bar repeats: its "Total" (after discounts; shipping is added at checkout). */
   totalLabel: string;
@@ -31,22 +34,33 @@ export function StickyCartTotal(p: {
   /** The cart summary block; the bar waits until its checkout button is out of view. */
   anchorRef?: RefObject<HTMLElement | null>;
 }) {
-  // The anchor is the summary's checkout button when there is one (declared before the
-  // observer hook so it is resolved when that hook's effect runs).
-  const ctaRef = useRef<Element | null>(null);
+  // The anchor is the summary's checkout button when there is one.
+  const [cta, setCta] = useState<Element | null>(null);
   // STOP-2 P2: the summary's own Total row (`[data-cart-total]`). While it is reachable on screen
-  // the bar would quote the same price a second time, so it waits until the row has left too.
+  // the bar would quote the same price a second time, so its price waits until the row has left too.
   // Without such a row (a pack that does not tag one) the CTA rule alone decides.
-  const totalRef = useRef<Element | null>(null);
+  const [totalRow, setTotalRow] = useState<Element | null>(null);
+  // After EVERY render, on purpose: the cart arrives after the first paint and the summary with it, and the summary swaps its
+  // button element when the checkout gets blocked or free. Looked up once, the bar never showed, or stayed up beside the button.
   useEffect(() => {
     const box = p.anchorRef?.current;
-    ctaRef.current = box?.querySelector('[data-cta="button"]') ?? box ?? null;
-    totalRef.current = box?.querySelector('[data-cart-total]') ?? null;
-  }, [p.anchorRef]);
-  const offscreen = useAnchorOffscreen(ctaRef);
-  const totalOffscreen = useAnchorOffscreen(totalRef);
-  const show =
-    p.itemCount > 0 && (!p.anchorRef || (offscreen && (totalOffscreen || !totalRef.current)));
+    setCta(box?.querySelector('[data-cta="button"]') ?? box ?? null);
+    setTotalRow(box?.querySelector('[data-cart-total]') ?? null);
+  });
+  // The bar stands over the bottom BAR_RESERVE px, so an order button with ANY part above that band is on screen and the
+  // bar stays away: never two order buttons together (the bar used to lie over a half-visible real one).
+  const offscreen = useAnchorOffscreen(cta, { anyPart: true, reserve: BAR_RESERVE });
+  const totalOffscreen = useAnchorOffscreen(totalRow);
+  // The summary's button can sit under the tab bar while its total is still in view: the bar then carries the button alone. There
+  // is always a checkout button in reach, and never the same price twice.
+  // Without IntersectionObserver nothing can tell where the button is: the bar stays (checked after mount, so the
+  // server HTML and the first client render agree).
+  const [noObserver, setNoObserver] = useState(false);
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') setNoObserver(true);
+  }, []);
+  const show = p.itemCount > 0 && (!p.anchorRef || offscreen || noObserver);
+  const showTotal = !p.anchorRef || totalOffscreen || !totalRow;
   // 'blocked' = the bar also carries the one-line blocked message (~24px taller),
   // so globals.css reserves more body space for it.
   const flag = p.disabled && p.blockedMessage ? 'blocked' : '1';
@@ -70,29 +84,32 @@ export function StickyCartTotal(p: {
         <p className="mb-1.5 text-xs text-muted-foreground">{p.blockedMessage}</p>
       )}
       <div className="flex items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-xs text-muted-foreground">
-            {p.totalLabel} · {p.itemCountLabel}
-          </p>
-          <p
-            data-testid="sticky-cart-total-value"
-            className="text-sm font-semibold tabular-nums text-foreground"
-          >
-            {p.total}
-          </p>
-        </div>
+        {showTotal && (
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs text-muted-foreground">
+              {p.totalLabel} · {p.itemCountLabel}
+            </p>
+            <p
+              data-testid="sticky-cart-total-value"
+              className="text-sm font-semibold tabular-nums text-foreground"
+            >
+              {p.total}
+            </p>
+          </div>
+        )}
         {p.disabled ? (
           <button
             type="button"
             disabled
-            className="h-11 rounded-[var(--radius)] bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
+            className={`h-11 rounded-[var(--radius)] bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50 ${showTotal ? '' : 'flex-1'}`}
           >
             {p.label}
           </button>
         ) : (
           <Link
             href={p.href}
-            className="inline-flex h-11 items-center rounded-[var(--radius)] bg-primary px-5 text-sm font-semibold text-primary-foreground"
+            // nowrap + no transition: the button changes width with the price beside it, and a slow change broke its text in two lines
+            className={`inline-flex h-11 items-center justify-center whitespace-nowrap rounded-[var(--radius)] bg-primary px-5 text-sm font-semibold text-primary-foreground !transition-none ${showTotal ? '' : 'flex-1'}`}
           >
             {p.label}
           </Link>

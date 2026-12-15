@@ -1,9 +1,9 @@
 import { normalizeArabicSearch } from '../../../shared/src/search/arabic-normalize';
-import { matchingCustomers, searchOrderNumbers } from './search-customers';
+import { ORDER_SEARCH_CAP, matchingCustomers, searchOrderNumbers } from './search-customers';
 import type { SyncSql } from './sync-sql';
 
 /** The most registered customers / guest orders one admin order search resolves on a DO store (json_each: one bound parameter). */
-export const DO_ORDER_SEARCH_CAP = 20_000;
+export const DO_ORDER_SEARCH_CAP = ORDER_SEARCH_CAP;
 
 export interface OrderSearchIds {
   /** live orders whose number contains the term (typed text, plus its digits alone for a digits-only term of 4+) */

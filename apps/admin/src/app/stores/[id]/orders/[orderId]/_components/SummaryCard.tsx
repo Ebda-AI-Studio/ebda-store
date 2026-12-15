@@ -5,6 +5,7 @@ import { useT } from '@/i18n/useT';
 import { orderTaxPlacement } from '@ebda/shared';
 import { formatMoney } from './format';
 import type { OrderDetail } from './types';
+import { SignedNumber } from '@ebda/ui';
 
 interface SummaryCardProps {
   order: OrderDetail;
@@ -125,7 +126,7 @@ export function SummaryCard({ order }: SummaryCardProps) {
   ];
 
   return (
-    <section className="rounded-2xl border border-border bg-card p-5">
+    <section className="rounded-lg border border-border bg-card p-5">
       <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wide mb-4">
         {t('summary')}
       </h2>
@@ -159,7 +160,10 @@ export function SummaryCard({ order }: SummaryCardProps) {
             <div className="flex items-center justify-between">
               <dt className="text-foreground">{t('paidFromWallet')}</dt>
               <dd className="font-medium text-foreground">
-                −{formatMoney(walletAmount, order.currency)}
+                <SignedNumber
+                  value={-walletAmount}
+                  format={abs => formatMoney(abs, order.currency)}
+                />
               </dd>
             </div>
             <div className="flex items-center justify-between">

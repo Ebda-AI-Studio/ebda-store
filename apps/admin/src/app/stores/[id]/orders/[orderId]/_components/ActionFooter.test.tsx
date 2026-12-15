@@ -47,6 +47,9 @@ vi.mock('./RefundButton', () => ({
     </button>
   ),
 }));
+vi.mock('./PartialRefundButton', () => ({
+  PartialRefundButton: () => <button data-testid="partial-refund-button">partial-refund</button>,
+}));
 vi.mock('./RefreshRefundStatusButton', () => ({
   RefreshRefundStatusButton: () => (
     <button data-testid="refresh-refund-status-button">refresh-refund-status</button>
@@ -140,6 +143,31 @@ describe('ActionFooter — money-safety button visibility (renders the real DOM 
     expect(screen.getByText('markPaid')).toBeTruthy();
     expect(screen.getByText('cancel')).toBeTruthy();
     expect(screen.queryByTestId('refund-button')).toBeNull();
+  });
+
+  it.each(['cancelled', 'refunded'] as const)(
+    'a %s unpaid order shows neither "Mark Paid" nor the payment link',
+    status => {
+      const order = baseOrder({
+        status,
+        paymentStatus: 'unpaid',
+        payments: [payment({ provider: 'cod', status: 'pending' })],
+      });
+      renderFooter(order);
+      expect(screen.queryByText('markPaid')).toBeNull();
+      expect(screen.queryByTestId('payment-link-button')).toBeNull();
+    }
+  );
+
+  it('an open unpaid order shows "Mark Paid" and the payment link', () => {
+    const order = baseOrder({
+      status: 'pending',
+      paymentStatus: 'unpaid',
+      payments: [payment({ provider: 'cod', status: 'pending' })],
+    });
+    renderFooter(order);
+    expect(screen.getByText('markPaid')).toBeTruthy();
+    expect(screen.getByTestId('payment-link-button')).toBeTruthy();
   });
 
   it('shows the Refund control for a paid order with a completed online payment, and hides manual Mark-as-Paid', () => {
@@ -291,6 +319,42 @@ describe('ActionFooter — refund-via-provider amount (#2069)', () => {
 });
 
 // SP6a — InstaPay: the merchant's one primary action while the transfer is unconfirmed.
+// STORE-QA-76: a partial refund (lines + per-line restock) is offered on a delivered, paid order to a refund-capable user only.
+describe('ActionFooter — partial refund (STORE-QA-76)', () => {
+  it('offers Partial refund on a delivered paid order', () => {
+    renderFooter(baseOrder({ status: 'delivered', paymentStatus: 'paid' }));
+    expect(screen.getByTestId('partial-refund-button')).toBeTruthy();
+  });
+
+  it('is gone once everything was handed back, although the order still reads delivered and paid', () => {
+    const order = { status: 'delivered', paymentStatus: 'paid', total: 5000 } as const;
+    renderFooter(baseOrder({ ...order, refundedTotal: 5000 }));
+    expect(screen.queryByTestId('partial-refund-button')).toBeNull();
+    cleanup();
+    renderFooter(baseOrder({ ...order, refundedTotal: 4999 }));
+    expect(screen.getByTestId('partial-refund-button')).toBeTruthy();
+  });
+
+  it('a cancelled unpaid order says what Refresh payment is for, an open one does not', () => {
+    renderFooter(baseOrder({ status: 'cancelled', paymentStatus: 'unpaid' }));
+    expect(screen.getByText('refreshPaidLate')).toBeTruthy();
+    cleanup();
+    renderFooter(baseOrder({ status: 'pending', paymentStatus: 'unpaid' }));
+    expect(screen.queryByText('refreshPaidLate')).toBeNull();
+  });
+
+  it('never offers it to staff (no orders:refund), on an unpaid order, or before delivery', () => {
+    renderFooter(baseOrder({ status: 'delivered', paymentStatus: 'paid' }), () => {}, false);
+    expect(screen.queryByTestId('partial-refund-button')).toBeNull();
+    cleanup();
+    renderFooter(baseOrder({ status: 'delivered', paymentStatus: 'pending' }));
+    expect(screen.queryByTestId('partial-refund-button')).toBeNull();
+    cleanup();
+    renderFooter(baseOrder({ status: 'confirmed', paymentStatus: 'paid' }));
+    expect(screen.queryByTestId('partial-refund-button')).toBeNull();
+  });
+});
+
 describe('ActionFooter — InstaPay awaiting confirmation', () => {
   const awaiting = () =>
     baseOrder({

@@ -13,7 +13,6 @@ const PAGES = [
   'compare/zid',
   'store',
   'services',
-  'about',
   'contact',
   'credits',
   'support',

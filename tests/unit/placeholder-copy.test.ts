@@ -189,3 +189,33 @@ describe('validatePublishReadiness: PLACEHOLDER_COPY', () => {
     expect(validatePublishReadiness(odd)).toEqual([]);
   });
 });
+
+describe('isPlaceholderCopy: trailing punctuation strip', () => {
+  const en = PLACEHOLDER_STARTER_COPY.imageTextBody.en.replace(/[.!؟?…]+$/u, '');
+  const ar = PLACEHOLDER_STARTER_COPY.imageTextBody.ar.replace(/[.!؟?…]+$/u, '');
+
+  it.each(['', '.', '!', '?', '…', '؟', '.!?…', '!!!؟؟؟...', '?!؟…. '])(
+    'starter copy with trailing %j is still placeholder (en + ar)',
+    tail => {
+      expect(isPlaceholderCopy(en + tail)).toBe(true);
+      expect(isPlaceholderCopy(ar + tail)).toBe(true);
+    }
+  );
+
+  it('punctuation only in the middle is not stripped', () => {
+    expect(isPlaceholderCopy(en.replace(' ', '! '))).toBe(false);
+    expect(isPlaceholderCopy('Hello! world')).toBe(false);
+  });
+
+  it('punctuation-only input is not placeholder copy', () => {
+    expect(isPlaceholderCopy('!?!')).toBe(false);
+    expect(isPlaceholderCopy('؟؟؟')).toBe(false);
+  });
+
+  it('a long run of "!" that is not at the end is linear (no ReDoS)', () => {
+    const input = '!'.repeat(200000) + 'a';
+    const start = performance.now();
+    expect(isPlaceholderCopy(input)).toBe(false);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+});

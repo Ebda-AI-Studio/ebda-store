@@ -1,8 +1,15 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
-import { LABEL_PRESETS, layoutLabel } from '@ebda/shared';
+import {
+  LABEL_PRESETS,
+  RECEIPT_BARCODE_SHAPES,
+  labelPresetById,
+  layoutLabel,
+  shapePrintability,
+  type ShapePrintability,
+} from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import {
   canvasToRgb,
@@ -22,6 +29,7 @@ import { ShapePicker } from './_components/ShapePicker';
 import { SheetPreview } from './_components/SheetPreview';
 import { labelQrScene, toLabelItem, useLabels } from './useLabels';
 import { Button, buttonVariants } from '@/components/ui/Button';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 const MAX_TOTAL_COPIES = 2000;
 
@@ -32,6 +40,7 @@ export function LabelsTab({ storeId }: { storeId: string }) {
   const ti = useT('labels.items');
   const tc = useT('labels.content');
   const tp = useT('labels.preview');
+  const tf = useT('labels.fix');
   const ta = useT('labels.actions');
   const locale = useLocale();
   const L = useLabels(storeId);
@@ -75,6 +84,23 @@ export function LabelsTab({ storeId }: { storeId: string }) {
     el.height = labelCanvas.height;
     el.getContext('2d')?.drawImage(labelCanvas, 0, 0);
   }, [labelCanvas]);
+
+  // Printability of every style on the CURRENT label size, from the same layout the preview uses.
+  const printability = useMemo(() => {
+    const out: Record<string, ShapePrintability> = {};
+    for (const id of ['plain', ...RECEIPT_BARCODE_SHAPES])
+      out[id] = shapePrintability(preset, L.previewItem, settings, id);
+    return out;
+  }, [preset, L.previewItem, settings]);
+  // A roll that prints the current style, offered as a one-click way out of the thin-bar error.
+  const rollId = useMemo(
+    () =>
+      LABEL_PRESETS.filter(p => p.continuous).find(
+        p => shapePrintability(p, L.previewItem, settings, settings.shape).printable
+      )?.id,
+    [L.previewItem, settings]
+  );
+  const onRoll = !!labelPresetById(settings.preset)?.continuous;
 
   const printable = L.chosen.filter(c => c.item.barcode);
   const missing = L.chosen.length - printable.length;
@@ -169,7 +195,7 @@ export function LabelsTab({ storeId }: { storeId: string }) {
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="space-y-6">
-        <div className="space-y-6 rounded-xl border border-border bg-card p-5 sm:p-6">
+        <div className="space-y-6 rounded-md border border-border bg-card p-5 sm:p-6">
           <section className="space-y-3" aria-labelledby="lb-items">
             <h2 id="lb-items" className="text-base font-semibold text-foreground">
               {ti('title')}
@@ -180,7 +206,7 @@ export function LabelsTab({ storeId }: { storeId: string }) {
               onChange={e => L.setSearch(e.target.value)}
               placeholder={ti('searchPlaceholder')}
               aria-label={ti('search')}
-              className="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm focus:border-primary focus:ring-2 focus:ring-primary/40"
+              className={FIELD_CLASSES}
             />
             {L.items.length === 0 && !L.itemsLoading ? (
               <p className="text-sm text-muted-foreground">{ti('empty')}</p>
@@ -195,7 +221,7 @@ export function LabelsTab({ storeId }: { storeId: string }) {
                     <li key={i.id} className="flex items-center gap-3 px-3 py-2 text-sm">
                       <input
                         type="checkbox"
-                        className="h-4 w-4 accent-primary"
+                        className="h-5 w-5 accent-primary"
                         checked={!!pick}
                         onChange={() => L.toggle(i)}
                         aria-label={`${name}${variant ? ` / ${variant}` : ''}`}
@@ -205,7 +231,7 @@ export function LabelsTab({ storeId }: { storeId: string }) {
                         {variant && <span className="ms-2 text-muted-foreground">{variant}</span>}
                       </span>
                       {!i.barcode && (
-                        <span className="shrink-0 rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                        <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
                           {ti('noBarcode')}
                         </span>
                       )}
@@ -218,7 +244,7 @@ export function LabelsTab({ storeId }: { storeId: string }) {
                           dir="ltr"
                           aria-label={`${ti('qty')}: ${name}${variant ? ` / ${variant}` : ''}`}
                           onChange={e => L.setQty(i.id, Number(e.target.value))}
-                          className="w-16 shrink-0 rounded-lg border border-input bg-card px-2 py-1 text-center text-sm"
+                          className={`${FIELD_CLASSES} w-16 shrink-0 text-center`}
                         />
                       )}
                     </li>
@@ -258,7 +284,12 @@ export function LabelsTab({ storeId }: { storeId: string }) {
             <h2 id="lb-shape" className="text-base font-semibold text-foreground">
               {t('shape.title')}
             </h2>
-            <ShapePicker value={settings.shape} onChange={shape => set({ shape })} />
+            <ShapePicker
+              value={settings.shape}
+              onChange={shape => set({ shape })}
+              printability={printability}
+              heightMm={preset.heightMm}
+            />
           </section>
 
           <section className="space-y-3 border-t border-border pt-5" aria-labelledby="lb-content">
@@ -270,7 +301,7 @@ export function LabelsTab({ storeId }: { storeId: string }) {
                 <label key={k} className="flex items-center gap-2 text-sm text-foreground">
                   <input
                     type="checkbox"
-                    className="h-4 w-4 accent-primary"
+                    className="h-5 w-5 accent-primary"
                     checked={settings.content[k]}
                     onChange={e => set({ content: { ...settings.content, [k]: e.target.checked } })}
                   />
@@ -297,10 +328,11 @@ export function LabelsTab({ storeId }: { storeId: string }) {
               {t('size.title')}
             </h2>
             <select
+              id="lb-size-select"
               aria-label={t('size.title')}
               value={settings.preset}
               onChange={e => set({ preset: e.target.value })}
-              className="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm focus:border-primary focus:ring-2 focus:ring-primary/40"
+              className={FIELD_CLASSES}
             >
               <optgroup label={t('size.sheets')}>
                 {LABEL_PRESETS.filter(p => p.kind === 'sheet').map(p => (
@@ -343,9 +375,9 @@ export function LabelsTab({ storeId }: { storeId: string }) {
       </div>
 
       <aside className="lg:sticky lg:top-4 lg:self-start">
-        <div className="space-y-4 rounded-xl border border-border bg-card p-5">
+        <div className="space-y-4 rounded-md border border-border bg-card p-5">
           <h2 className="text-base font-semibold text-foreground">{tp('title')}</h2>
-          <div className="flex min-h-[10rem] items-center justify-center rounded-xl border border-border bg-muted/50 p-4">
+          <div className="flex min-h-[10rem] items-center justify-center rounded-md border border-border bg-muted/50 p-4">
             <canvas
               ref={shown}
               role="img"
@@ -368,6 +400,31 @@ export function LabelsTab({ storeId }: { storeId: string }) {
           >
             {tp(status)}
           </p>
+          {status === 'notPrintable' && (
+            <div className="flex flex-wrap gap-2">
+              {settings.shape !== 'plain' && (
+                <button type="button" className={btn} onClick={() => set({ shape: 'plain' })}>
+                  {tf('usePlain')}
+                </button>
+              )}
+              <button
+                type="button"
+                className={btn}
+                onClick={() => {
+                  const el = document.getElementById('lb-size-select');
+                  el?.scrollIntoView({ block: 'center' });
+                  el?.focus();
+                }}
+              >
+                {tf('biggerLabel')}
+              </button>
+              {rollId && !onRoll && (
+                <button type="button" className={btn} onClick={() => set({ preset: rollId })}>
+                  {tf('onRoll')}
+                </button>
+              )}
+            </div>
+          )}
           {layout.dropped.length > 0 && (
             <p className="text-xs text-muted-foreground">
               {tp('dropped', {

@@ -1,5 +1,13 @@
-import type { BillingCard } from './types';
-import { withNumerals } from '@ebda/shared';
+import type { BillingCard, BillingInfo } from './types';
+import { withNumerals, type TrialEndMethod } from '@ebda/shared';
+
+/** Which end-of-trial rule applies to the store NOW: the billing job reads the chosen method first, then a saved card. */
+export function trialEndMethod(
+  info: Pick<BillingInfo, 'billingMethod' | 'hasPaymentMethod'>
+): TrialEndMethod {
+  if (info.billingMethod === 'instapay') return 'instapay';
+  return info.hasPaymentMethod ? 'card' : 'none';
+}
 
 export type UiLocale = 'ar' | 'en';
 

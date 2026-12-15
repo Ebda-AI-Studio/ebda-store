@@ -31,6 +31,7 @@ const doDb = new Proxy({} as Record<string, unknown>, {
         ],
       };
     if (prop === 'orderItem') return { aggregate: orderItemAggregate };
+    if (prop === 'returnItem') return { aggregate: async () => ({ _sum: { quantity: null } }) };
     if (prop === 'purchaseOrderItem')
       return {
         findFirst: async () => null,
@@ -60,6 +61,7 @@ vi.mock('../../apps/api/src/lib/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
+import { callGemini } from '../../apps/api/src/services/accounting/gemini-ai.service';
 import { runReorderScan } from '../../apps/api/src/services/accounting/reorder-scan.service';
 
 describe('runReorderScan on a StoreDO store', () => {
@@ -68,5 +70,31 @@ describe('runReorderScan on a StoreDO store', () => {
     expect(orderItemAggregate).toHaveBeenCalledTimes(2); // 7d + 28d
     expect(upsert).toHaveBeenCalledTimes(1);
     expect(r.suggested).toBe(1);
+  });
+
+  it('asks for the English reason in English only and the Arabic reason in Arabic only', async () => {
+    vi.mocked(callGemini).mockClear();
+    await runReorderScan('store-do');
+    expect(vi.mocked(callGemini).mock.calls[0]![0].prompt).toContain(
+      'Write reasoningEn in English only and reasoningAr in Arabic only'
+    );
+  });
+
+  it('keeps the older reasons when the AI gave none (refused, or it skipped the product), and only then', async () => {
+    const sent = async () => {
+      upsert.mockClear();
+      await runReorderScan('store-do');
+      return (
+        upsert.mock.calls as unknown as Array<[{ items: Array<Record<string, unknown>> }]>
+      )[0]![0].items[0]!;
+    };
+    vi.mocked(callGemini).mockRejectedValueOnce(new Error('AI limit reached'));
+    expect((await sent()).keepReasons).toBe(true);
+    const skipped = await sent(); // the default mock answers with no items
+    expect(skipped.keepReasons).toBe(true);
+    vi.mocked(callGemini).mockResolvedValueOnce({
+      items: [{ key: skipped.variantId ?? skipped.productId, reasoningEn: 'sells fast' }],
+    } as never);
+    expect(await sent()).toMatchObject({ keepReasons: false, reasoningEn: 'sells fast' });
   });
 });

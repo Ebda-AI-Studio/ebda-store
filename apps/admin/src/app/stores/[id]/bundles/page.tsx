@@ -38,6 +38,7 @@
  * back on, which goes through the ordinary PUT.
  */
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
@@ -67,6 +68,7 @@ import {
 } from './bundlePricing';
 
 import { Button } from '@/components/ui/Button';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 interface BundleLineDTO {
   key: string;
   unitPrice: number;
@@ -158,6 +160,7 @@ export default function BundlesPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  useInlineFormGuard(showModal, form, editingId);
   const [slugTouched, setSlugTouched] = useState(false);
   const [allocationSuggestion, setAllocationSuggestion] = useState<number | null>(null);
 
@@ -529,7 +532,7 @@ export default function BundlesPage() {
         </Button>
       }
     >
-      <div className="mx-auto max-w-5xl px-4 py-6">
+      <div className="mx-auto page-full px-4 py-6">
         {error && (
           <div
             role="alert"
@@ -604,7 +607,7 @@ export default function BundlesPage() {
                   <input
                     value={form.name}
                     onChange={e => handleNameChange(e.target.value)}
-                    className="w-full rounded-md border border-input px-3 py-2 text-sm"
+                    className={FIELD_CLASSES}
                   />
                 </label>
                 <label className="block">
@@ -613,7 +616,7 @@ export default function BundlesPage() {
                     value={form.nameAr}
                     onChange={e => setForm({ ...form, nameAr: e.target.value })}
                     dir="rtl"
-                    className="w-full rounded-md border border-input px-3 py-2 text-sm"
+                    className={FIELD_CLASSES}
                   />
                 </label>
               </div>
@@ -627,7 +630,7 @@ export default function BundlesPage() {
                     setForm({ ...form, slug: e.target.value });
                   }}
                   dir="ltr"
-                  className="w-full rounded-md border border-input px-3 py-2 text-sm"
+                  className={FIELD_CLASSES}
                 />
               </label>
 
@@ -637,7 +640,7 @@ export default function BundlesPage() {
                   <input
                     value={form.description}
                     onChange={e => setForm({ ...form, description: e.target.value })}
-                    className="w-full rounded-md border border-input px-3 py-2 text-sm"
+                    className={FIELD_CLASSES}
                   />
                 </label>
                 <label className="block">
@@ -646,7 +649,7 @@ export default function BundlesPage() {
                     value={form.descriptionAr}
                     onChange={e => setForm({ ...form, descriptionAr: e.target.value })}
                     dir="rtl"
-                    className="w-full rounded-md border border-input px-3 py-2 text-sm"
+                    className={FIELD_CLASSES}
                   />
                 </label>
               </div>
@@ -655,8 +658,8 @@ export default function BundlesPage() {
                 <span className="mb-1 block text-sm font-medium">{t('image')}</span>
                 <ImageUpload
                   value={form.image || undefined}
-                  onUpload={url => setForm({ ...form, image: url })}
-                  onRemove={() => setForm({ ...form, image: '' })}
+                  onUpload={url => setForm(f => ({ ...f, image: url }))}
+                  onRemove={() => setForm(f => ({ ...f, image: '' }))}
                   folder="misc"
                   storeId={storeId}
                   label={t('uploadImage')}
@@ -674,7 +677,7 @@ export default function BundlesPage() {
                     onChange={e =>
                       setForm({ ...form, pricingType: e.target.value as BundlePricingType })
                     }
-                    className="w-full rounded-md border border-input px-3 py-2 text-sm"
+                    className={FIELD_CLASSES}
                   >
                     <option value="fixed_price">{t('pricingTypeFixedPrice')}</option>
                     <option value="percentage">{t('pricingTypePercentage')}</option>
@@ -712,7 +715,7 @@ export default function BundlesPage() {
                     step={form.pricingType === 'percentage' ? 0.01 : 0.01}
                     value={form.pricingValueInput}
                     onChange={e => setForm({ ...form, pricingValueInput: e.target.value })}
-                    className="w-full rounded-md border border-input px-3 py-2 text-sm"
+                    className={FIELD_CLASSES}
                   />
                 </label>
               </div>
@@ -733,7 +736,7 @@ export default function BundlesPage() {
                     type="datetime-local"
                     value={form.startsAt}
                     onChange={e => setForm({ ...form, startsAt: e.target.value })}
-                    className="w-full rounded-md border border-input px-3 py-2 text-sm"
+                    className={FIELD_CLASSES}
                   />
                 </label>
                 <label className="block">
@@ -742,7 +745,7 @@ export default function BundlesPage() {
                     type="datetime-local"
                     value={form.expiresAt}
                     onChange={e => setForm({ ...form, expiresAt: e.target.value })}
-                    className="w-full rounded-md border border-input px-3 py-2 text-sm"
+                    className={FIELD_CLASSES}
                   />
                 </label>
               </div>

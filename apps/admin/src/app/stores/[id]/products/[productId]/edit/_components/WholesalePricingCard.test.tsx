@@ -37,6 +37,10 @@ vi.mock('../../../../../../../lib/api', () => ({
 
 import { WholesalePricingCard } from './WholesalePricingCard';
 
+// The plus is its own glyph element (PlusGlyph), so the cell text is split: match the cell, not one text node.
+const tierQty = (n: string) => (_: string, el: Element | null) =>
+  el?.tagName === 'TD' && el.textContent === `${n}+`;
+
 const TIER = {
   id: 't1',
   variantId: null,
@@ -85,7 +89,7 @@ describe('WholesalePricingCard', () => {
   it('lists existing tiers with the VAT basis note, and offers the add form', async () => {
     mockApi();
     renderCard();
-    expect(await screen.findByText('10+')).toBeTruthy();
+    expect(await screen.findByText(tierQty('10'))).toBeTruthy();
     expect(screen.getByText('80.00')).toBeTruthy();
     expect(screen.getByText(/vatExclusive/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'add' })).toBeTruthy();
@@ -94,7 +98,7 @@ describe('WholesalePricingCard', () => {
   it('refuses an above-price tier on the client (the add button stays disabled, nothing is sent)', async () => {
     mockApi();
     renderCard();
-    await screen.findByText('10+');
+    await screen.findByText(tierQty('10'));
     fill('20', '120');
     expect(screen.getByText('problem.TIER_ABOVE_BASE')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'add' }) as HTMLButtonElement).disabled).toBe(true);
@@ -105,7 +109,7 @@ describe('WholesalePricingCard', () => {
     mockApi();
     apiPost.mockResolvedValue({ data: { warnings: [] }, error: null });
     renderCard();
-    await screen.findByText('10+');
+    await screen.findByText(tierQty('10'));
     fill('50', '70');
     expect(screen.getByText(/margin .*"percent":14/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'add' }));
@@ -123,7 +127,7 @@ describe('WholesalePricingCard', () => {
     mockApi();
     apiPost.mockResolvedValue({ data: null, error: { code: 'TIER_DUPLICATE', message: 'dup' } });
     renderCard();
-    await screen.findByText('10+');
+    await screen.findByText(tierQty('10'));
     fill('50', '70');
     fireEvent.click(screen.getByRole('button', { name: 'add' }));
     expect((await screen.findByRole('alert')).textContent).toBe('problem.TIER_DUPLICATE');
@@ -146,7 +150,7 @@ describe('WholesalePricingCard', () => {
     mockApi();
     apiPut.mockResolvedValue({ data: {}, error: null });
     renderCard();
-    await screen.findByText('10+');
+    await screen.findByText(tierQty('10'));
     fireEvent.change(screen.getByLabelText(/^moq/, { selector: 'input' }), {
       target: { value: '1' },
     });

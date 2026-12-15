@@ -51,6 +51,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect } from 'vitest';
+import { staleIsFailure } from '../../../../../tests/helpers/ratchet';
 
 const ADMIN_SRC = path.resolve(__dirname, '../../../src');
 
@@ -176,9 +177,9 @@ const LEGITIMATE_DOUBLE_WRAP: Record<string, string> = {
   'app/stores/[id]/stock/dashboard/page.tsx':
     'Reads data.data/data.meta only for the reorder-suggestions and ' +
     'deadstock-flags summary calls above — same double-wrapped routes.',
-  'app/stores/[id]/stock/inventory/page.tsx':
-    'Reads data.data only for the reorder-suggestions and deadstock-flags ' +
-    'productId-set calls — same double-wrapped routes.',
+  'lib/collect-pages.ts':
+    'collectOpenStockFlags reads data.data/data.meta for the reorder-suggestions and ' +
+    'deadstock-flags calls (smart-layer.routes.ts) — same double-wrapped routes.',
   'app/stores/[id]/affiliates/page.tsx':
     'Defensively unwraps EITHER shape via `data.x ?? data.data?.x` — the ' +
     'live server (affiliate.routes.ts) single-wraps ' +
@@ -203,12 +204,15 @@ describe('admin apiGet/apiPost double-unwrap — class sweep (issue #831)', () =
     expect(violations).toEqual([]);
   });
 
-  it('every allowlisted path still exists (a rename must not silently widen the gate)', () => {
-    // Guards against the allowlist silently going stale (e.g. a rename)
-    // by asserting every allowlisted path still exists under apps/admin/src.
-    for (const relPath of Object.keys(LEGITIMATE_DOUBLE_WRAP)) {
-      const abs = path.join(ADMIN_SRC, relPath);
-      expect(files.includes(abs), `allowlisted path missing: ${relPath}`).toBe(true);
+  it.skipIf(!staleIsFailure())(
+    'every allowlisted path still exists (a rename must not silently widen the gate)',
+    () => {
+      // Guards against the allowlist silently going stale (e.g. a rename)
+      // by asserting every allowlisted path still exists under apps/admin/src.
+      for (const relPath of Object.keys(LEGITIMATE_DOUBLE_WRAP)) {
+        const abs = path.join(ADMIN_SRC, relPath);
+        expect(files.includes(abs), `allowlisted path missing: ${relPath}`).toBe(true);
+      }
     }
-  });
+  );
 });

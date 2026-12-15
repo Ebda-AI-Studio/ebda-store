@@ -87,7 +87,11 @@ describe('locale path rules (pure)', () => {
     expect(decide('/en/manifest.webmanifest/x').kind).toBe('redirect');
     expect(decide('/en//manifest.webmanifest')).toEqual({ kind: 'none' });
     expect(decide('/en/cart')).toEqual({ kind: 'rewrite', locale: 'en', rest: '/cart' });
-    expect(decide('/en/no-such-route')).toEqual({ kind: 'redirect', location: '/no-such-route' });
+    expect(decide('/en/no-such-route')).toEqual({
+      kind: 'rewrite',
+      locale: 'en',
+      rest: '/no-such-route',
+    });
   });
 
   it('a page links the manifest of its own URL language', () => {
@@ -146,7 +150,7 @@ describe('locale path rules (pure)', () => {
     });
     expect(decideLocalePath({ ...base, pathname: '/' })).toEqual({ kind: 'pending', rest: '/' });
   });
-  it('a prefixed route rewrites; a prefixed non-route redirects to the plain URL; the rest is untouched', () => {
+  it('a prefixed route rewrites; a prefixed unknown page is served under its prefix (404 in that language); a prefixed file/API route redirects; the rest is untouched', () => {
     expect(decideLocalePath({ ...base, pathname: '/en/products/x' })).toEqual({
       kind: 'rewrite',
       locale: 'en',
@@ -163,8 +167,17 @@ describe('locale path rules (pure)', () => {
       rest: '/cart',
     });
     expect(decideLocalePath({ ...base, pathname: '/ar/nope', search: '?a=1' })).toEqual({
+      kind: 'rewrite',
+      locale: 'ar',
+      rest: '/nope',
+    });
+    expect(decideLocalePath({ ...base, pathname: '/en/robots.txt', search: '?a=1' })).toEqual({
       kind: 'redirect',
-      location: '/nope?a=1',
+      location: '/robots.txt?a=1',
+    });
+    expect(decideLocalePath({ ...base, pathname: '/en/api/health' })).toEqual({
+      kind: 'redirect',
+      location: '/api/health',
     });
     expect(decideLocalePath({ ...base, pathname: '/cart' })).toEqual({ kind: 'none' });
     expect(decideLocalePath({ ...base, pathname: '/products', method: 'POST' })).toEqual({
@@ -355,10 +368,10 @@ describe('middleware: language in the URL', () => {
         expect(r.status === 301 || r.status === 404 || r.status === 200, `${l}${tail}`).toBe(true);
         expect(loc ?? '', `${l}${tail}`).not.toMatch(/evil\.com/);
       }
-    // the legitimate retired-path redirect still works
-    const ok = middleware(sub('/ar/nope'));
+    // a file route that exists without a prefix still redirects to it, on this origin
+    const ok = middleware(sub('/ar/robots.txt'));
     expect(ok.status).toBe(301);
-    expect(new URL(ok.headers.get('location')!).pathname).toBe('/nope');
+    expect(new URL(ok.headers.get('location')!).pathname).toBe('/robots.txt');
   });
 
   it('marks an old URL pending (the layout redirects it, it has the store) and never caches that response', () => {
@@ -384,7 +397,7 @@ describe('middleware: language in the URL', () => {
     expect(fwd(r, 'x-locale-rest')).toBe('/products/gold-ring');
     expect(fwd(r, 'x-locale-pending')).toBeNull();
     // the URL decides: the cookie follows it
-    expect(r.cookies.get('force-language')?.value).toBe('en');
+    expect(r.cookies.get('ebda-language')?.value).toBe('en');
   });
 
   it('serves the manifest of a /ar|/en page in that language: one route, the language on the request, no cookie (Ruling PWA-MANIFEST-2)', () => {
@@ -400,7 +413,7 @@ describe('middleware: language in the URL', () => {
       expect(fwd(r, 'x-store-domain')).toBe('demo-boutique.ebda.app');
       expect(fwd(r, 'x-locale-pending')).toBeNull();
       // A browser fetches a manifest without cookies and ignores a cookie on the answer; the page sets it.
-      expect(r.cookies.get('force-language')).toBeUndefined();
+      expect(r.cookies.get('ebda-language')).toBeUndefined();
     }
     // The shared URL is not rewritten and carries no URL language: the store default decides.
     const plain = middleware(sub('/manifest.webmanifest'));
@@ -418,15 +431,38 @@ describe('middleware: language in the URL', () => {
 
   it('does not touch the cookie when it already matches', () => {
     on();
+    const r = middleware(sub('/ar/about', { cookie: 'ebda-language=ar' }));
+    expect(r.cookies.get('ebda-language')).toBeUndefined();
+  });
+
+  it('a visitor with only the OLD language cookie is given the new one, and the old name is never written', () => {
+    on();
     const r = middleware(sub('/ar/about', { cookie: 'force-language=ar' }));
+    expect(r.cookies.get('ebda-language')?.value).toBe('ar');
     expect(r.cookies.get('force-language')).toBeUndefined();
   });
 
-  it('a prefixed non-route 301s to the plain URL; cart and checkout are served under the prefix and never marked pending', () => {
+  it('/en/<unknown> and /ar/<unknown> keep their language: served at that URL, no redirect, on a slug host and a custom domain', () => {
+    on();
+    for (const host of ['demo-boutique.ebda.app', 'demo-shop.example'])
+      for (const l of ['ar', 'en'] as const) {
+        const r = middleware(req(host, `/${l}/does-not-exist-xyz`));
+        expect(r.status, `${host} ${l}`).not.toBe(301);
+        expect(r.headers.get('location'), `${host} ${l}`).toBeNull();
+        expect(fwd(r, 'x-locale-path'), `${host} ${l}`).toBe(l);
+        expect(r.headers.get('x-middleware-rewrite'), `${host} ${l}`).toContain(
+          '/does-not-exist-xyz'
+        );
+      }
+  });
+
+  it('a prefixed unknown page is served under its prefix, never 301d to the plain URL (404 keeps the visitor language); cart and checkout are served under the prefix and never marked pending', () => {
     on();
     const r = middleware(sub('/ar/nope'));
-    expect(r.status).toBe(301);
-    expect(r.headers.get('location')).toBe('https://demo-boutique.ebda.app/nope');
+    expect(r.status).not.toBe(301);
+    expect(r.headers.get('location')).toBeNull();
+    expect(r.headers.get('x-middleware-rewrite')).toContain('/nope');
+    expect(fwd(r, 'x-locale-path')).toBe('ar');
     for (const p of [
       '/cart',
       '/checkout',
@@ -465,7 +501,7 @@ describe('middleware: language in the URL', () => {
     process.env.STOREFRONT_TENANT_ROUTING = 'true';
     process.env.STOREFRONT_TENANT_ROUTING_ROUTES = 'all';
     process.env.STOREFRONT_TENANT_ROUTING_STORES = 'demo-boutique:ar';
-    const r = middleware(sub('/en/about', { cookie: 'force-language=ar' }));
+    const r = middleware(sub('/en/about', { cookie: 'ebda-language=ar' }));
     expect(r.headers.get('x-middleware-rewrite')).toBe(
       'https://demo-boutique.ebda.app/tenant-store/demo-boutique.ebda.app/en/about'
     );

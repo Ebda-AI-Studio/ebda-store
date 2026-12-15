@@ -67,9 +67,13 @@ An ACTIVE fixed-price product or variant must have a price above zero (`apps/api
 | `GOLD_CATALOGUE_TOO_LARGE`                                           | repricer        | more than 5000 gold rows in one store (cap)                                                 |
 | `GOLD_IN_BUNDLE`, `GOLD_NO_PRICE_TIERS`, `GOLD_EXCHANGE_UNSUPPORTED` | spec / return   | the exclusions of Ruling B5-19                                                              |
 
+## Warning before the block (manual rates)
+
+A store with gold pricing on and the automatic rate off is on a manual rate: nothing renews it, so it ages into the max-age block. `GOLD_WARN_BEFORE_MINUTES` (240, `@ebda/shared`) is the one window: from then until the block, `GET /gold-rates` returns `expiry.warn = true` (`services/gold-rate/expiry.ts`) and the admin shows «manual rate expires in X h» (dashboard and gold-rates page) with a one-tap "turn on the automatic rate" and a link to the rate editor. The staleness watch e-mails the owner once per rate in the same window, whether or not the store has a gold piece yet; the "selling paused" e-mail and the store P1 stay for stores that sell gold. The one-tap does not fetch a rate: the next automatic update comes with the 6 h feed cron.
+
 ## Runbook: "my checkout is blocked"
 
-1. Admin, Catalog, Gold rates. A yellow banner says which of the two it is: a rate older than the limit, or a pending automatic rate. The dashboard shows the same banner.
+1. Admin, Catalog, Gold rates. A yellow banner says which of the two it is: a rate older than the limit, or a pending automatic rate. (Before the limit, a manual rate shows a "expires in X h" warning, see above.) The dashboard shows the same banner.
 2. Stale: type today's rates and save (the 21 k and 18 k can be filled from 24 k). Every gold product reprices at once; the storefront is purged in the same request.
 3. Pending: confirm or reject the automatic rate in the banner. If the banner says the two sources disagree, it shows both values and the choices (first source, second source, own rate, keep current).
 4. A real market move trips the jump gate: the editor shows the confirm dialog with the size of the jump; applying it sends `confirm: true`. An automatic rate over the gate waits in the pending banner and never applies itself.

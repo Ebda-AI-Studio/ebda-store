@@ -5,6 +5,7 @@ import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { TIER_COLORS, TIER_KEYS, type LoyaltyMember, type TierKey } from './types';
 import { withNumerals } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
+import { SignedNumber } from '@ebda/ui';
 
 interface MembersTableProps {
   members: LoyaltyMember[];
@@ -60,17 +61,28 @@ export function MembersTable({
     },
     {
       header: t('columns.balance'),
-      cell: member => (
-        <span className="font-medium text-foreground">
-          {member.points.toLocaleString(undefined, withNumerals())}
-        </span>
-      ),
+      // #631: a refund can leave a debt; show 0 plus "owes N", never a bare negative (RTL-safe <bdi>)
+      cell: member =>
+        member.points < 0 ? (
+          <span className="flex flex-col">
+            <span className="font-medium text-foreground">
+              {(0).toLocaleString(undefined, withNumerals())}
+            </span>
+            <span data-testid="points-owed" className="text-xs text-warning-ink">
+              {t('owed', { count: (-member.points).toLocaleString(undefined, withNumerals()) })}
+            </span>
+          </span>
+        ) : (
+          <span className="font-medium text-foreground">
+            {member.points.toLocaleString(undefined, withNumerals())}
+          </span>
+        ),
     },
     {
       header: t('columns.totalEarned'),
       cell: member => (
         <span className="text-success-ink">
-          +{member.totalEarned.toLocaleString(undefined, withNumerals())}
+          <SignedNumber value={member.totalEarned} plus />
         </span>
       ),
     },
@@ -78,7 +90,7 @@ export function MembersTable({
       header: t('columns.totalRedeemed'),
       cell: member => (
         <span className="text-primary">
-          -{member.totalRedeemed.toLocaleString(undefined, withNumerals())}
+          <SignedNumber value={-member.totalRedeemed} />
         </span>
       ),
     },
@@ -95,7 +107,7 @@ export function MembersTable({
   ];
 
   const emptyState = (
-    <div className="bg-card rounded-xl border border-border p-12 text-center">
+    <div className="bg-card rounded-md border border-border p-12 text-center">
       <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center mx-auto mb-4">
         <svg
           className="w-8 h-8 text-muted-foreground"
@@ -118,7 +130,7 @@ export function MembersTable({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2 p-4 bg-muted border border-border rounded-xl">
+      <div className="flex flex-wrap gap-2 p-4 bg-muted border border-border rounded-md">
         {FILTER_TIERS.map(tier => (
           <Button
             variant={tierFilter === tier ? 'soft' : 'ghost'}

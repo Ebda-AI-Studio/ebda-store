@@ -3,7 +3,9 @@ import { customerRow, customerRows, pickSelected } from '../lib/customer-directo
 import { customerAuthRoute } from '../lib/customer-auth';
 import { storeDb, storeRepo } from '../lib/repo-factory';
 import { getCached, customersCacheKey } from '../lib/public-cache';
-import { customerKeyOf, rfmKeyFor } from '../lib/customer-key';
+import { rfmKeyFor } from '../lib/customer-key';
+import { CustomerGroups } from '../lib/customer-groups';
+import { loadCustomerGroups } from '../lib/customer-groups-store';
 import { SmsConsentService } from './sms-consent.service';
 import { AppError } from '../middleware/error-handler';
 import { NON_REVENUE_ORDER_STATUSES } from '@ebda/shared';
@@ -12,7 +14,7 @@ import {
   NON_REVENUE_PAYMENT_STATUSES,
   netOrderRevenueMinor,
 } from '../lib/revenue-sql';
-import { refundedMinorByOrder } from '../lib/order-refunds';
+import { refundedTotalByOrder } from '../lib/order-refunds';
 import { matchingCustomers } from './admin-search.service';
 
 /**
@@ -126,6 +128,73 @@ export function countsTowardSpend(
   if ((NON_REVENUE_PAYMENT_STATUSES as readonly string[]).includes(paymentStatus)) return false;
   if (paymentStatus === 'unpaid' && latestPaymentIsOnline(payments)) return false;
   return true;
+}
+
+/**
+ * What was given back on each order, and which orders were given back IN FULL.
+ *
+ * An order given back in full is no sale at all: it adds nothing to the spend and it is NOT an order in the average (a 6,400
+ * order given back in full used to halve a customer's average while adding 0). "In full" is decided by UNITS, never by comparing
+ * money with the total: the total also holds the delivery fee, the COD fee and the VAT on both, which a merchant may keep. So an
+ * order is given back in full when every unit of every line is on a completed return/refund (the same test as the ledger's
+ * `everyUnitReturned`), or when the money given back reaches the whole total (an amount-only refund of everything). A free order
+ * (total 0) or one with nothing given back is never "in full"; a partial return keeps the order a sale, at its net amount.
+ *
+ * `given` sums EVERY channel (payment refunds + returns + wallet), the same rule as the order's payment card, and is the ONE
+ * figure used for the net spend, the refunded amount and "in full".
+ */
+async function givenBackFacts(
+  storeId: string,
+  orders: ReadonlyArray<{
+    id: string;
+    total: number;
+    items?: ReadonlyArray<{ id: string; quantity: number }> | null;
+  }>
+): Promise<{
+  given: Map<string, number>;
+  fully: (o: {
+    id: string;
+    total: number;
+    items?: ReadonlyArray<{ id: string; quantity: number }> | null;
+  }) => boolean;
+}> {
+  const db = await storeDb(storeId);
+  const ids = orders.map(o => o.id);
+  const given = await refundedTotalByOrder(db, storeId, ids);
+  const back = new Map<string, Map<string, number>>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const rows = (await db.return.findMany({
+      where: {
+        storeId,
+        orderId: { in: ids.slice(i, i + 500) },
+        status: 'completed',
+        type: { in: ['return', 'refund'] },
+      },
+      select: { orderId: true, items: { select: { orderItemId: true, quantity: true } } },
+    })) as Array<{
+      orderId: string;
+      items?: Array<{ orderItemId: string; quantity: number }> | null;
+    }>;
+    for (const r of rows) {
+      const m = back.get(r.orderId) ?? new Map<string, number>();
+      for (const it of r.items ?? [])
+        m.set(it.orderItemId, (m.get(it.orderItemId) ?? 0) + Number(it.quantity));
+      back.set(r.orderId, m);
+    }
+  }
+  const fully = (o: {
+    id: string;
+    total: number;
+    items?: ReadonlyArray<{ id: string; quantity: number }> | null;
+  }): boolean => {
+    const g = given.get(o.id) ?? 0;
+    if (o.total <= 0 || g <= 0) return false;
+    if (g >= o.total) return true;
+    const lines = o.items ?? [];
+    const m = back.get(o.id);
+    return lines.length > 0 && !!m && lines.every(l => (m.get(l.id) ?? 0) >= Number(l.quantity));
+  };
+  return { given, fully };
 }
 
 /**
@@ -390,11 +459,7 @@ async function aggregateCustomersUncached(
   const orders = truncated ? fetched.slice(0, MAX_ORDERS_SCANNED) : fetched;
   // REVENUE-DEF-1: spend is net of refunds already given on an order (completed returns / payment refunds), not just the
   // whole-order exclusions.
-  const refundedByOrder = await refundedMinorByOrder(
-    await storeDb(storeId),
-    storeId,
-    orders.map(o => o.id)
-  );
+  const { given: givenBackByOrder, fully: fullyBack } = await givenBackFacts(storeId, orders);
   const netOf = (o: {
     id: string;
     total: number;
@@ -405,7 +470,7 @@ async function aggregateCustomersUncached(
       total: o.total,
       status: o.status ?? '',
       paymentStatus: o.paymentStatus ?? '',
-      refundedMinor: refundedByOrder.get(o.id) ?? 0,
+      refundedMinor: givenBackByOrder.get(o.id) ?? 0,
     });
 
   // Per-key transient tracking sets so we can emit comma-joined fields
@@ -416,6 +481,8 @@ async function aggregateCustomersUncached(
   const countedByKey = new Map<string, { orders: number; spent: number }>();
 
   const map = new Map<string, AggregatedCustomer>();
+  // QA98-ALIAS-1: guests who share an email or a phone (transitively) are ONE row, addressed by the group's smallest key.
+  const groups = CustomerGroups.fromOrders(orders);
   for (const order of orders) {
     const shipping = (order.shippingAddress ?? null) as ShippingAddressShape | null;
     // A guest is an order with no customer ACCOUNT on it (customerId null), not one whose account row failed to join.
@@ -423,7 +490,7 @@ async function aggregateCustomersUncached(
     // `customerKeyOf` is the grouping the RFM rollup also uses, so a segment's
     // members resolve to these rows. A guest order with no contact is its own
     // row, keyed by the order.
-    const key = customerKeyOf(order) ?? `guest:${order.id}`;
+    const key = groups.keyOf(order) ?? `guest:${order.id}`;
 
     const firstName = order.customer?.firstName ?? shipping?.firstName ?? '';
     const lastName = order.customer?.lastName ?? shipping?.lastName ?? '';
@@ -444,7 +511,8 @@ async function aggregateCustomersUncached(
     }
     if (status) statusSet.add(status);
 
-    const counts = countsTowardSpend(status, paymentStatus, order.payments ?? []);
+    const counts =
+      countsTowardSpend(status, paymentStatus, order.payments ?? []) && !fullyBack(order);
     if (counts) {
       const counted = countedByKey.get(key) ?? { orders: 0, spent: 0 };
       counted.orders += 1;
@@ -719,7 +787,11 @@ export async function aggregateCustomers(storeId: string): Promise<{
  * `key`: newest first, at most MAX_CUSTOMER_ORDERS + 1. Postgres answers with its JSON operators; a Durable Object store has
  * no JSON-path filter, so its guest orders are scanned newest-first in bounded pages (the same 20k cap as the list's scan).
  */
-async function guestOrderIdsForKey(storeId: string, key: string): Promise<Array<{ id: string }>> {
+async function guestOrderIdsForKeys(
+  storeId: string,
+  keys: string[]
+): Promise<Array<{ id: string }>> {
+  const keySet = new Set(keys);
   if ((await storeRepo(storeId)).backend === 'do') {
     const odb = await storeDb(storeId);
     const out: Array<{ id: string }> = [];
@@ -740,7 +812,8 @@ async function guestOrderIdsForKey(storeId: string, key: string): Promise<Array<
         const a = (o.shippingAddress ?? {}) as Record<string, unknown>;
         const email = typeof a.email === 'string' ? a.email : '';
         const phone = typeof a.phone === 'string' ? a.phone : '';
-        if (email.toLowerCase() === key || (email === '' && phone === key)) out.push({ id: o.id });
+        if (keySet.has(email.toLowerCase()) || (email === '' && keySet.has(phone)))
+          out.push({ id: o.id });
       }
       if (page.length < PAGE) break;
     }
@@ -753,9 +826,9 @@ async function guestOrderIdsForKey(storeId: string, key: string): Promise<Array<
         AND deleted_at IS NULL
         AND customer_id IS NULL
         AND (
-              LOWER(shipping_address->>'email') = ${key}
+              LOWER(shipping_address->>'email') = ANY(${keys}::text[])
            OR (COALESCE(shipping_address->>'email', '') = ''
-               AND shipping_address->>'phone' = ${key})
+               AND shipping_address->>'phone' = ANY(${keys}::text[]))
         )
       ORDER BY created_at DESC
       LIMIT ${MAX_CUSTOMER_ORDERS + 1}
@@ -778,10 +851,13 @@ export async function getCustomerProfile(storeId: string, customerKey: string) {
   // row the merchant clicked. Resolved by id first (a JSON-path equality in
   // Prisma cannot lowercase), then loaded through the one typed query below.
   let orderScope: Prisma.OrderWhereInput;
+  let guestGroups: CustomerGroups | null = null;
   if (isUuid) {
     orderScope = { customerId: decodedKey };
   } else {
-    const guestOrderIds = await guestOrderIdsForKey(storeId, decodedKey);
+    // QA98-ALIAS-1: the key may be any stored spelling of a guest group (bookmarks keep working); the profile is the whole group.
+    guestGroups = await loadCustomerGroups(storeId);
+    const guestOrderIds = await guestOrderIdsForKeys(storeId, guestGroups.memberKeysOf(decodedKey));
     orderScope = { id: { in: guestOrderIds.map(r => r.id) } };
   }
 
@@ -918,11 +994,7 @@ export async function getCustomerProfile(storeId: string, customerKey: string) {
 
   const truncated = fetchedOrders.length > MAX_CUSTOMER_ORDERS;
   const orders = truncated ? fetchedOrders.slice(0, MAX_CUSTOMER_ORDERS) : fetchedOrders;
-  const refundedByOrder = await refundedMinorByOrder(
-    await storeDb(storeId),
-    storeId,
-    orders.map(o => o.id)
-  );
+  const { given: givenBackByOrder, fully: fullyBack } = await givenBackFacts(storeId, orders);
 
   // Aggregate stats from the order list (capped at MAX_CUSTOMER_ORDERS —
   // see `truncated` above). The first order (newest) wins for
@@ -946,12 +1018,12 @@ export async function getCustomerProfile(storeId: string, customerKey: string) {
   let countedOrders = 0;
   for (const o of orders) {
     // Same population as the list/KPI (STORE-QA-22): refunded/cancelled/failed orders add no spend.
-    if (countsTowardSpend(o.status, o.paymentStatus, o.payments ?? [])) {
+    if (countsTowardSpend(o.status, o.paymentStatus, o.payments ?? []) && !fullyBack(o)) {
       totalSpent += netOrderRevenueMinor({
         total: o.total,
         status: o.status,
         paymentStatus: o.paymentStatus,
-        refundedMinor: refundedByOrder.get(o.id) ?? 0,
+        refundedMinor: givenBackByOrder.get(o.id) ?? 0,
       });
       countedOrders += 1;
     }
@@ -959,9 +1031,10 @@ export async function getCustomerProfile(storeId: string, customerKey: string) {
     const ps = o.paymentStatus;
     // Refund takes precedence — a refunded order shouldn't double-count
     // as paid + refunded in the customer header.
-    if (ps === 'refunded' || o.status === 'refunded') {
+    if (ps === 'refunded' || o.status === 'refunded' || fullyBack(o)) {
       refundedCount += 1;
-      for (const p of o.payments ?? []) totalRefunded += p.refundedAmount ?? 0;
+      // every channel summed (payment refunds + returns + wallet), never one channel's larger figure
+      totalRefunded += Math.min(o.total, givenBackByOrder.get(o.id) ?? 0);
     } else if (ps === 'paid') paidCount += 1;
     else if (o.status === 'cancelled') cancelledCount += 1;
     else if (ps === 'failed') failedCount += 1;
@@ -972,7 +1045,7 @@ export async function getCustomerProfile(storeId: string, customerKey: string) {
   }
 
   const customer = {
-    id: newest.customer?.id ?? decodedKey,
+    id: newest.customer?.id ?? guestGroups?.keyOf(newest) ?? decodedKey,
     isGuest: !newest.customer?.id,
     firstName: newest.customer?.firstName ?? newestShipping?.firstName ?? '',
     lastName: newest.customer?.lastName ?? newestShipping?.lastName ?? '',
@@ -1049,7 +1122,18 @@ export async function getCustomerProfile(storeId: string, customerKey: string) {
     customer.phone
   );
 
-  return { customer: { ...customer, groupId, group }, orders, truncated, smsMarketingConsent };
+  // Each order carries what was given back on it, so the profile can say "refunded in full" instead of a bare PAID.
+  const ordersWithRefunds = orders.map(o => ({
+    ...o,
+    refundedMinor: Math.min(o.total, givenBackByOrder.get(o.id) ?? 0),
+    fullyRefunded: fullyBack(o),
+  }));
+  return {
+    customer: { ...customer, groupId, group },
+    orders: ordersWithRefunds,
+    truncated,
+    smsMarketingConsent,
+  };
 }
 
 /**

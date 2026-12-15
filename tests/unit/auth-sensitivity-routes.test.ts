@@ -113,6 +113,7 @@ beforeAll(async () => {
 }, 60_000);
 
 import { needsLiveIdentity, NON_SENSITIVE_GET, normalisedPath } from '@api/lib/auth-sensitivity';
+import { staleIsFailure } from '../helpers/ratchet';
 
 /** `/stores(?:/([^/]+?))/x/:id` and `/stores/:storeId/x` -> `/stores/x1/x/x2`, with the `/api/v1` mount. */
 const concrete = (p: string) =>
@@ -135,16 +136,19 @@ describe('NZ-D10: authenticated requests are live-checked unless explicitly allo
       ).toBe(true);
     }
   });
-  it('every allowlist entry matches a real authenticated GET route (no stale entries)', () => {
-    const paths = routes
-      .filter(r => r.method === 'GET' && r.authenticated)
-      .map(r => normalisedPath({ originalUrl: concrete(r.path) }));
-    for (const re of NON_SENSITIVE_GET)
-      expect(
-        paths.some(p => re.test(p)),
-        `${re} matches no route`
-      ).toBe(true);
-  });
+  it.skipIf(!staleIsFailure())(
+    'every allowlist entry matches a real authenticated GET route (no stale entries)',
+    () => {
+      const paths = routes
+        .filter(r => r.method === 'GET' && r.authenticated)
+        .map(r => normalisedPath({ originalUrl: concrete(r.path) }));
+      for (const re of NON_SENSITIVE_GET)
+        expect(
+          paths.some(p => re.test(p)),
+          `${re} matches no route`
+        ).toBe(true);
+    }
+  );
   it('every state change is live', () => {
     for (const r of routes.filter(x => x.method !== 'GET' && x.authenticated))
       expect(

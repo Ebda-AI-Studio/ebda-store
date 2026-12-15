@@ -3,6 +3,7 @@ import { customersById, runInStoreCtx, withStoreDb } from '../../lib/jobs/store-
 import { currentStoreId, prisma, Prisma, runInTenantContext, withStore } from '@ebda/database';
 import { AppError } from '../../middleware/error-handler';
 import logger from '../../lib/logger';
+import { SharedFlight } from '../../lib/shared-flight';
 import { OrderService, assertValidTransition } from '../order.service';
 import {
   claimOrderFailed,
@@ -22,7 +23,9 @@ import { alertUnbookedRefund } from './unbooked-refund-alert';
 import { alertOrphanedProviderInvoice } from './orphaned-invoice-alert';
 import { recordPaymentEvent } from '../payment-event.service';
 import { invalidateCustomersCache } from '../../lib/public-cache';
+import { revalidateStorefront } from '../../lib/revalidate-storefront';
 import { buildPaymentLineItems } from '../../lib/payment-line-items';
+import { paymentRefusal } from '../../lib/order-payable';
 import { storefrontReturnUrls } from '../../lib/storefront-auth-link';
 import { resolveDefaultLanguage } from '@ebda/shared';
 import {
@@ -69,13 +72,13 @@ import {
 import {
   settleRefundEvent,
   settleClaimRelease,
-  inSettlementTx,
-  lockPayment,
+  readPayment,
   absorbedRefundIdFor,
 } from './refund-settle';
 
 import { REGION } from '@ebda/shared';
 import { paymentWebhookUrl } from './webhook-url';
+import { orderContact } from '../../lib/order-contact';
 import {
   storeDb,
   storeMoney,
@@ -124,11 +127,24 @@ interface CachedProviders {
   timestamp: number;
 }
 
+const flightKey = (storeId: string | null): string => storeId ?? '__platform__';
+
 class PaymentFactory {
   // Cache providers by storeId (null = global)
   private cache: Map<string | null, CachedProviders> = new Map();
   private cacheTimeout = 5 * 60 * 1000; // 5 minutes
-  private initializationPromises: Map<string | null, Promise<void>> = new Map();
+  // One provider read per store at a time across the isolate. SharedFlight keeps the leader's read alive with waitUntil and
+  // lets a follower read again past its limit, so a later request never waits on a promise whose request has ended
+  // (CANCELLED-LEADER-1; Sentry EBDA-API-2H was the plain Map<key, Promise> this replaces).
+  private readonly flight = new SharedFlight<CachedProviders>();
+  // Bumped by clearCache for that store (or for every store). A read that started before a clear still answers its own
+  // callers, but it must not write its result to the cache: a fresher read may already have cached the new config, and the
+  // stale one would win for 5 minutes. Per store, so saving one store's settings does not stop other stores' reads caching.
+  private epoch = 0;
+  private readonly generations = new Map<string | null, number>();
+  private generation(storeId: string | null): string {
+    return `${this.epoch}:${this.generations.get(storeId) ?? 0}`;
+  }
 
   /**
    * Get or initialize providers for a store (or global if storeId is null)
@@ -142,29 +158,16 @@ class PaymentFactory {
       return cached;
     }
 
-    // Check if already initializing to prevent concurrent initialization
-    const existingPromise = this.initializationPromises.get(cacheKey);
-    if (existingPromise) {
-      await existingPromise;
-      return this.cache.get(cacheKey)!;
-    }
-
-    // Initialize providers
-    const initPromise = this.initializeProviders(cacheKey);
-    this.initializationPromises.set(cacheKey, initPromise);
-
-    try {
-      await initPromise;
-      return this.cache.get(cacheKey)!;
-    } finally {
-      this.initializationPromises.delete(cacheKey);
-    }
+    // The value the read built is returned, not a re-read of the cache: a clearCache between the read's cache.set and a
+    // re-read would otherwise hand back undefined.
+    return this.flight.run(flightKey(cacheKey), () => this.initializeProviders(cacheKey));
   }
 
   /**
    * Initialize providers from database configuration
    */
-  private async initializeProviders(storeId: string | null): Promise<void> {
+  private async initializeProviders(storeId: string | null): Promise<CachedProviders> {
+    const startedAt = this.generation(storeId);
     const providers = new Map<PaymentProvider, IPaymentProvider>();
     const configs = new Map<PaymentProvider, ProviderConfig>();
     let defaultProvider: PaymentProvider | null = null;
@@ -295,22 +298,26 @@ class PaymentFactory {
         '[PAYMENT] Initialized providers'
       );
 
-      this.cache.set(storeId, {
+      const loaded: CachedProviders = {
         providers,
         configs,
         defaultProvider,
         timestamp: Date.now(),
-      });
+      };
+      if (this.generation(storeId) === startedAt) this.cache.set(storeId, loaded);
+      return loaded;
     } catch (error) {
       // A failed read is cached for 5 s only (not the full window): a transient error must
       // not hide every provider for five minutes, and there is no env fallback to cover it.
       logger.error({ err: error }, '[PAYMENT] Failed to initialize providers');
-      this.cache.set(storeId, {
+      const failed: CachedProviders = {
         providers: new Map(),
         configs: new Map(),
         defaultProvider: null,
         timestamp: Date.now() - this.cacheTimeout + 5_000,
-      });
+      };
+      if (this.generation(storeId) === startedAt) this.cache.set(storeId, failed);
+      return failed;
     }
   }
 
@@ -402,10 +409,17 @@ class PaymentFactory {
    * Clear cache for a store (call when config changes)
    */
   clearCache(storeId?: string | null): void {
+    // a read already in flight began before the change: a later caller must start a new one, not join it, and the old
+    // read must not cache what it built
     if (storeId === undefined) {
+      this.epoch++;
+      this.generations.clear();
       this.cache.clear();
+      this.flight.clear();
     } else {
+      this.generations.set(storeId, (this.generations.get(storeId) ?? 0) + 1);
       this.cache.delete(storeId);
+      this.flight.delete(flightKey(storeId));
     }
   }
 
@@ -576,6 +590,11 @@ function commitOnOwnTransaction<T>(storeId: string | undefined, fn: () => Promis
   return runInTenantContext(storeId, fn);
 }
 
+/** Does this event count for `refundKey`? A release names only its claim (no key): it is matched by claimId instead. */
+const isOfRefundKey = (row: { eventType: string; details: unknown }, refundKey: string): boolean =>
+  row.eventType === REFUND_RELEASED_EVENT ||
+  (row.details as Record<string, unknown> | null)?.refundKey === refundKey;
+
 /**
  * Claim ids for `refundKey` on this payment that were never released — each is
  * a refund that went out, or may have. A released claim (the provider refused,
@@ -586,18 +605,21 @@ export async function findOutstandingRefundClaims(
   refundKey: string,
   storeId: string
 ): Promise<string[]> {
-  const rows = await prisma.paymentEvent.findMany({
+  // the store's own database: the refund preview of a card order reads this before any claim exists
+  const rows = await (
+    await storeDb(storeId)
+  ).paymentEvent.findMany({
     where: {
       storeId,
       paymentId,
       eventType: { in: [REFUND_CLAIM_EVENT, REFUND_RELEASED_EVENT] },
-      details: { path: ['refundKey'], equals: refundKey },
     },
     select: { eventType: true, details: true },
   });
   const claimed = new Set<string>();
   const released = new Set<string>();
   for (const row of rows) {
+    if (!isOfRefundKey(row, refundKey)) continue;
     const id = (row.details as Record<string, unknown> | null)?.claimId;
     if (typeof id !== 'string') continue;
     (row.eventType === REFUND_CLAIM_EVENT ? claimed : released).add(id);
@@ -635,13 +657,13 @@ export async function reconcileOutstandingRefundClaims(input: {
           REFUND_RECONCILED_EVENT,
         ],
       },
-      details: { path: ['refundKey'], equals: input.refundKey },
     },
     select: { eventType: true, details: true, paymentId: true, provider: true },
   });
   const claims = new Map<string, { paymentId: string; provider: string | null; amount: unknown }>();
   const closed = new Set<string>();
   for (const row of rows) {
+    if (!isOfRefundKey(row, input.refundKey)) continue;
     const d = (row.details as Record<string, unknown> | null) ?? {};
     const id = d.claimId;
     if (typeof id !== 'string') continue;
@@ -786,6 +808,7 @@ export class PaymentService {
     provider?: PaymentProvider,
     storeId?: string
   ): Promise<PaymentResponse> {
+    if (storeId) await PaymentService.assertOrderPayableNow(storeId, request.orderId);
     const { providerName, response } = await PaymentService.requestProviderPayment(
       request,
       provider,
@@ -796,10 +819,26 @@ export class PaymentService {
       await runInStoreCtx(storeId, () =>
         PaymentService.recordProviderPayment(providerName, request, response, storeId)
       );
+      // The gateway can take seconds: an order closed or paid meanwhile gets no link. The opened payment is on record first, so money
+      // that still arrives on it is recognised.
+      await PaymentService.assertOrderPayableNow(storeId, request.orderId);
     } else {
       await PaymentService.recordProviderPayment(providerName, request, response, storeId);
     }
     return response;
+  }
+
+  /** Refuse (409) when the order is closed or already paid NOW: reads it again, never trusts a row the caller read earlier in the request. */
+  private static async assertOrderPayableNow(storeId: string, orderId: string): Promise<void> {
+    const order = await (
+      await storeDb(storeId)
+    ).order.findFirst({
+      where: { id: orderId, storeId, deletedAt: null },
+      select: { status: true, paymentStatus: true },
+    });
+    if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found');
+    const refusal = paymentRefusal(order);
+    if (refusal) throw new AppError(409, refusal.code, refusal.message);
   }
 
   /**
@@ -1446,7 +1485,7 @@ export class PaymentService {
     // would silently fail to release anything.
     const releaseClaim = async (reason: string, err: unknown) => {
       try {
-        // ONE function decides under the payment lock: released, or (a webhook already absorbed the claim) flagged for review
+        // ONE function decides: released, or (a webhook already absorbed the claim) flagged for review
         const outcome = await commitOnOwnTransaction(moneyStoreId, () =>
           settleClaimRelease({
             paymentId: payment.id,
@@ -1547,9 +1586,9 @@ export class PaymentService {
     // caller the money moved.
     try {
       await commitOnOwnTransaction(moneyStoreId, async () => {
-        // Under the payment LOCK, from the LOCKED row: a webhook that committed meanwhile (its id, its status map) must not be
-        // overwritten by a stale spread, or its redelivery would be booked a second time.
-        const locked = await lockPayment(payment.id);
+        // From the RE-READ row: a webhook that committed meanwhile (its id, its status map) must not be overwritten by a stale
+        // spread, or its redelivery would be booked a second time. No row lock (Ruling NZ-REFUND-LOCK-1, Postgres path only).
+        const locked = await readPayment(payment.id);
         const currentMetadata = locked?.metadata ?? payment.metadata;
         // A settle webhook already ABSORBED this claim under a different refund id than the one the provider just answered
         // with: two refunds were reconciled as one. Nothing is overwritten; a human reviews it.
@@ -1920,11 +1959,13 @@ export class PaymentService {
     // re-mutate the order's payment lifecycle every time a refund updates.
     if (webhookData.refund) {
       const refundEvent = webhookData.refund;
-      // The whole refund branch (lock, decide, effects, write) is ONE transaction holding the payment row lock.
-      return await inSettlementTx(payment.order?.storeId ?? storeId ?? '', async () => {
-        // ONE function settles a refund event against the payment: it takes the payment row lock, re-reads the payment and its
-        // refund events, decides (absorb only a COMPLETED event; Kashier/Fawry hold rules) and returns the decision. The
-        // effects below run under that lock; `settle.commit` writes the payment patch and the consumed claim atomically.
+      // Postgres path only (Node: unit tests, local dev); no row lock (Ruling NZ-REFUND-LOCK-1). On the Worker a store took
+      // `handleWebhookOnDo` above, where the whole refund webhook is ONE `transactionSync` (applyPaymentEventSync ->
+      // applyRefundWebhook), and a `pg` store answers 410 before reaching here.
+      {
+        // ONE function settles a refund event against the payment: it re-reads the payment and its refund events, decides
+        // (absorb only a COMPLETED event; Kashier/Fawry hold rules) and returns the decision; `settle.commit` writes the
+        // payment patch and the consumed claim.
         const settle = await settleRefundEvent({
           paymentId: payment.id,
           storeId: payment.order?.storeId ?? storeId ?? '',
@@ -1943,7 +1984,7 @@ export class PaymentService {
         const prevMeta = settle.payment.metadata;
         const newStatus = refundEvent.status;
 
-        // Idempotent — a REDELIVERY of this same refund at this same state is a no-op (decided under the lock).
+        // Idempotent — a REDELIVERY of this same refund at this same state is a no-op (decided by settleRefundEvent).
         if (settle.seen) {
           logger.info(
             {
@@ -2252,7 +2293,7 @@ export class PaymentService {
         }
 
         return { success: true, status: newStatus, orderId: payment.orderId };
-      });
+      }
     }
 
     // Paid-amount reconciliation (money-integrity audit F3, 2026-07-02).
@@ -2496,12 +2537,8 @@ export class PaymentService {
     // Idempotency lives upstream in the webhook route (checkIdempotency), so a
     // duplicate webhook never reaches this code path twice.
     const order = payment.order;
-    const shipping = (order.shippingAddress ?? {}) as Record<string, string | undefined>;
-    const customerName =
-      `${order.customer?.firstName ?? shipping.firstName ?? ''} ${order.customer?.lastName ?? shipping.lastName ?? ''}`.trim() ||
-      order.customer?.email ||
-      shipping.email ||
-      'Customer';
+    // the order's own contact (typed at checkout), not the signed-in profile
+    const customerName = orderContact(order).name;
 
     if (webhookData.status === 'completed' && orderClaim === 'claimed') {
       // PROVIDERS-3: a settled live payment is evidence for the provider (same call as the pull-side confirm).
@@ -3004,8 +3041,6 @@ export class PaymentService {
         'INVALID_REFUND_AMOUNT',
         'Refund amount must be greater than zero. Omit it to refund the full payment.'
       );
-    const alreadyRefunded = payment.refundedAmount ?? 0;
-    const refundableRemaining = payment.amount - alreadyRefunded;
     let claim;
     try {
       claim = await money.refundBegin({
@@ -3040,6 +3075,29 @@ export class PaymentService {
         );
       }
     };
+    if (!Number.isSafeInteger(claim.amount) || claim.amount <= 0) {
+      const bad = new AppError(
+        500,
+        'REFUND_CLAIM_WITHOUT_AMOUNT',
+        'This refund has no valid amount, so nothing was sent to the payment provider.'
+      );
+      await release('claim_without_amount', bad);
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store: { id: storeId, name: storeId },
+        source: 'payment.refund.claim_without_amount',
+        title: 'A refund claim has no valid amount',
+        body: 'Nothing was sent to the payment provider. Check the payment timeline of the order.',
+        context: {
+          storeId,
+          paymentId: payment.id,
+          orderId: payment.orderId,
+          claimId: claim.claimId,
+        },
+      }).catch(() => undefined);
+      throw bad;
+    }
     let providerImpl: IPaymentProvider;
     try {
       providerImpl = await factory.getProvider(providerName, storeId);
@@ -3052,8 +3110,9 @@ export class PaymentService {
       response = await providerImpl.refund({
         transactionId: request.transactionId,
         reason: request.reason,
-        amount:
-          request.amount == null && alreadyRefunded > 0 ? refundableRemaining : request.amount,
+        // Always the claimed amount, as a number: no amount means "all that is left on the payment" to a provider, and the claim
+        // is capped by what is left on the ORDER (cash, store credit and wallet refunds count).
+        amount: claim.amount,
       });
     } catch (providerError) {
       if (providerError instanceof ProviderRejectedError) {
@@ -3231,9 +3290,17 @@ export class PaymentService {
 
   /**
    * Clear provider cache (call when config changes)
+   *
+   * Also purges the store's storefront pages: the product page says whether cash on delivery is offered, so a payment
+   * setting is part of what a cached page shows. Every payment-settings write ends here (Ruling RESOLVE-SWR-2).
    */
   static clearCache(storeId?: string): void {
     factory.clearCache(storeId);
+    // after the commit, so a page rendered in between cannot read the old row again
+    if (storeId)
+      void deferAfterTenantCommit('payment.storefront-purge', async () =>
+        revalidateStorefront({ tags: [`layout:${storeId}`] })
+      );
   }
 }
 

@@ -1,4 +1,7 @@
 import { readAuditByResource } from '../lib/audit-read';
+import { FiscalDocumentService, type CodReceiptOutcome } from '../services/fiscal-document.service';
+import { bulkCollectCodPostgres } from '../services/cod-collection.service';
+import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import { Router, Request, Response, NextFunction } from 'express';
 import { ipKeyGenerator } from 'express-rate-limit';
 import { z } from 'zod/v3';
@@ -20,6 +23,8 @@ import {
 import { requireStoreAccess, checkStoreAccess } from '../middleware/store-access';
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
 import { requireFeature } from '../middleware/feature-gate';
+import { featureService } from '../services/feature.service';
+import { markCashOnDelivery } from '../services/order-cash-on-delivery';
 import {
   OrderService,
   assertValidTransition,
@@ -34,6 +39,7 @@ import {
   excelMoneyFormat,
   BRAND,
   storefrontOrigin,
+  phoneOrBlankSchema,
 } from '@ebda/shared';
 import { COUPON_OVERRIDE_AUDIT_ACTION } from '../lib/coupon-override';
 
@@ -46,22 +52,26 @@ const CUSTOMER_HIDDEN_AUDIT_ACTIONS = new Set<string>([
 ]);
 import { InvoiceService } from '../services/invoice.service';
 import { hasPermission, requirePermission, type Role } from '../middleware/rbac';
+import { ORDER_WORKFLOW_ROLES } from '../middleware/order-workflow-roles';
 import { hasCapturedPayment } from '../services/order-refund-gating';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter, exportLimiter } from '../middleware/security';
 import { getAuthUser } from '../utils/store-helpers';
 import { prisma } from '@ebda/database';
 import { inngest } from '../lib/inngest/client';
 import { invoiceRecipient, queueInvoiceEmail } from '../services/order-invoice-email.service';
+import { orderContact } from '../lib/order-contact';
 import logger from '../lib/logger';
 import { PaymentService } from '../services/payment-providers/payment.factory';
-import {
-  settleRefundEvent,
-  matchRefundToClaim,
-  inSettlementTx,
-} from '../services/payment-providers/refund-settle';
+import { settleRefundEvent, matchRefundToClaim } from '../services/payment-providers/refund-settle';
 import { recordPaymentEvent, recordPaymentEventForStore } from '../services/payment-event.service';
 import { storeDb, storeMoney } from '../lib/repo-factory';
+import {
+  COD_RECEIPT_REPAIR_MAX_AGE_DAYS,
+  codReceiptRepairWindowStart,
+  receiptPendingList,
+} from '../lib/order-receipt-state';
 import { listAuditWithActors } from '../lib/audit-actors';
+import { STATUS_AUDIT_ACTION, statusTimelineRows } from '../lib/order-timeline';
 import { InstapayService } from '../services/payment-providers/instapay.service';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
 import multer from 'multer';
@@ -71,7 +81,10 @@ import { confirmPaymentFromProviderStatus } from '../services/payment-confirm.se
 import { config } from '../config';
 import type { Currency, PaymentProvider } from '../services/payment-providers/types';
 import { AppError } from '../middleware/error-handler';
-import { idempotencyKeyOf } from '../lib/money-idempotency';
+import { idempotencyKeyOf, withIdempotencyKey } from '../lib/money-idempotency';
+import { ReturnService, REFUND_METHODS } from '../services/return.service';
+import { partialRefundBody, type PartialRefundResult } from '../lib/partial-refund-response';
+import { refundMayHaveExecuted } from '../services/payment-providers/refund-outcome';
 import {
   lookupRefundTarget,
   refundThroughProvider,
@@ -190,6 +203,7 @@ router.get(
   requirePermission('orders:read'),
   // SEC-14: the order sheet carries every customer's name, phone and address.
   requirePermission('customers:export'),
+  exportLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -519,7 +533,7 @@ const addressSchema = z.object({
   floor: z.string().max(50).optional(),
   apartment: z.string().max(50).optional(),
   country: z.string().trim().min(2).max(60),
-  phone: z.string().max(40).optional(),
+  phone: phoneOrBlankSchema.optional(),
   email: z.string().email().optional().or(z.literal('')),
 });
 
@@ -665,7 +679,12 @@ router.get(
         }
       }
 
-      const order = await OrderService.getById(storeId, id);
+      // The id segment is the order's id OR its human order number (the number printed on the
+      // invoice, the chat and the shopper email): a non-UUID resolves by number, scoped to this store.
+      const withReceiptState = { withReceiptState: isStoreViewer };
+      const order = z.string().uuid().safeParse(id).success
+        ? await OrderService.getById(storeId, id, withReceiptState)
+        : await OrderService.getByOrderNumber(storeId, id, withReceiptState);
 
       // Another customer's order answers exactly like a missing one: no existence oracle.
       if (!isStoreViewer && order.customerId !== req.user?.userId) {
@@ -743,7 +762,7 @@ router.put(
   authenticate,
   // A store's order workflow (confirm/ship/cancel/refund) is the merchant's to run:
   // Ebda's super-admin approves subscriptions, never a store's own orders (ruling ORDER-MONEY-SUPERADMIN).
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   writeLimiter,
@@ -761,6 +780,11 @@ router.put(
       // a payment that was actually captured, and a refund on record — a
       // provider refund, or the merchant's own confirmation recorded below.
       let recordManualRefund = false;
+      // QA-96: a repeat refund of an order with nothing left to refund is a refusal the
+      // merchant can see, not a silent 200 (the first refund stays the only effect).
+      if (status === 'refunded' && previousOrder.status === 'refunded') {
+        throw alreadyRefundedError();
+      }
       if (status === 'refunded' && previousOrder.status !== 'refunded') {
         if (!hasPermission(actor.role as Role, 'orders:refund')) {
           throw new AppError(
@@ -829,7 +853,7 @@ router.get(
   authenticate,
   authorize('store_admin', 'super_admin', 'staff'),
   requireStoreAccess,
-  // accounting.invoicing is a Professional-tier addon (Egypt-compliant tax
+  // accounting.invoicing is a Professional-tier feature (Egypt-compliant tax
   // invoice + PDF). Previously ungated at every layer — every plan incl. free
   // could generate it. Gate the merchant-facing generation; the customer-facing
   // public receipt route is intentionally left open (don't 403 a paying buyer).
@@ -929,7 +953,7 @@ router.post(
   '/:orderId/mark-paid',
   authenticate,
   // A store's order money is the merchant's to settle: Ebda's super-admin never marks it paid.
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   async (req: Request, res: Response, next: NextFunction) => {
@@ -962,6 +986,48 @@ router.post(
 );
 
 // ==========================================
+// Cash on delivery: the merchant says the courier collects the cash (a phone order)
+// ==========================================
+
+/**
+ * POST /stores/:storeId/orders/:orderId/cash-on-delivery
+ * Makes the one cash row of an unpaid order that has none; the amount is worked out here (total minus the wallet part),
+ * never sent. Who may: as "Mark paid". Pressing twice answers the same row.
+ */
+router.post(
+  '/:orderId/cash-on-delivery',
+  authenticate,
+  authorize(...ORDER_WORKFLOW_ROLES),
+  requireStoreAccess,
+  requirePermission('orders:manage'),
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, orderId } = req.params;
+      const user = getAuthUser(req);
+      const { orderNumber, amount, replayed } = await markCashOnDelivery(
+        storeId,
+        orderId,
+        user.userId
+      );
+      if (!replayed)
+        await auditLog({
+          action: 'order.cash_on_delivery_set',
+          userId: user.userId,
+          resourceType: 'order',
+          resourceId: orderId,
+          details: { orderNumber, amount },
+          ip: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+      res.json({ success: true, data: { orderNumber, amount, changed: !replayed } });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// ==========================================
 // InstaPay: the merchant confirms the transfer arrived (SP6a)
 // ==========================================
 
@@ -981,7 +1047,7 @@ router.post(
 router.post(
   '/:orderId/confirm-instapay',
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   writeLimiter,
@@ -1013,7 +1079,7 @@ router.post(
 // InstaPay receipts on a store order: the merchant reviews (never Ebda's super-admin).
 const orderPaymentReviewer = [
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
 ] as const;
 
@@ -1163,7 +1229,7 @@ router.post(
   '/bulk-mark-paid',
   authenticate,
   // A store's order money is the merchant's to settle: Ebda's super-admin never marks it paid.
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   async (req: Request, res: Response, next: NextFunction) => {
@@ -1175,17 +1241,20 @@ router.post(
         .object({ orderIds: z.array(z.string().uuid()).min(1).max(50) })
         .parse(req.body);
 
-      // Fetch all orders with their COD payments
+      // Fetch the requested orders with their COD payments. Already-paid orders are fetched too: a re-run of this request
+      // completes the receipt of an order whose cash was recorded but whose receipt failed (COD-RECEIPT-ATOMIC-1).
       const orders = await db.order.findMany({
         where: {
           id: { in: orderIds },
           storeId,
-          paymentStatus: { not: 'paid' },
+          status: { notIn: ['cancelled', 'refunded'] },
         },
-        include: { payments: { where: { provider: 'cod' } } },
+        include: {
+          payments: { where: { provider: 'cod' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+        },
       });
 
-      // Filter to only COD orders with pending payments
+      // Filter to only COD orders
       const codOrders = orders.filter(o => o.payments.length > 0);
 
       if (codOrders.length === 0) {
@@ -1196,43 +1265,32 @@ router.post(
         return;
       }
 
-      // Build update operations. As in single mark-paid: only advance a
-      // still-pending order to `confirmed`; never regress a further-along
+      // As in single mark-paid: only advance a still-pending order to `confirmed`; never regress a further-along
       // (processing/shipped/delivered) order that's being paid after fulfilment.
       const money = await storeMoney(storeId);
-      // The orders that were actually flipped, with the payment row and prior status that were flipped. On a Durable Object
-      // store this is the section's answer (an order that was paid / cancelled in the meantime is skipped there); events,
-      // fan-out and counts below come from it, never from the requested list.
-      let flippedOrders = codOrders.map(o => ({
-        order: o,
-        paymentId: o.payments[0].id,
-        fromStatus: o.payments[0].status as string,
-      }));
+      // The orders whose cash was actually recorded now, with the payment row and prior status that were flipped, and the
+      // receipt outcome of every order the call numbered. Audit, fan-out and counts below come from these, never from the
+      // requested list.
+      let flipped: Array<{ orderId: string; paymentId: string; fromStatus: string }>;
+      let receipts: CodReceiptOutcome[];
       if (money) {
-        // Durable Object store (Ruling NZ-A-2): the whole batch in ONE section there.
+        // Durable Object store (Ruling NZ-A-2): the whole batch in ONE section there, each order's flip and receipt in it.
         const done = await money.codMarkPaid({ orderIds: codOrders.map(o => o.id) });
-        const byOrder = new Map(done.updated.map(u => [u.orderId, u]));
-        flippedOrders = codOrders.flatMap(o => {
-          const u = byOrder.get(o.id);
-          return u ? [{ order: o, paymentId: u.paymentId, fromStatus: u.fromStatus }] : [];
-        });
+        flipped = done.updated;
+        receipts = done.receipts;
       } else {
-        const updates = codOrders.flatMap(order => [
-          prisma.payment.update({
-            where: { id: order.payments[0].id },
-            data: { status: 'completed', paidAt: new Date() },
-          }),
-          prisma.order.update({
-            where: { id: order.id, storeId },
-            data: {
-              paymentStatus: 'paid',
-              ...(order.status === 'pending' ? { status: 'confirmed' } : {}),
-            },
-          }),
-        ]);
-
-        await prisma.$transaction(updates);
+        // Postgres store: every flip and receipt in ONE transaction (the request's), see the service.
+        ({ flipped, receipts } = await bulkCollectCodPostgres(storeId, codOrders));
       }
+      const byOrder = new Map(codOrders.map(o => [o.id, o]));
+      const flippedOrders = flipped.flatMap(f => {
+        const order = byOrder.get(f.orderId);
+        return order ? [{ order, paymentId: f.paymentId, fromStatus: f.fromStatus }] : [];
+      });
+      // A receipt that could not be issued never undoes the cash: the order stays recorded as paid, is listed as pending in
+      // the answer, raises an alert, and the next mark-paid of it (or the hourly repair on a Durable Object store) issues it.
+      const pending = receipts.filter(r => r.status === 'pending');
+      if (pending.length > 0) await FiscalDocumentService.alertCodReceiptsPending(storeId, pending);
 
       // Append-only audit rows — one per payment flipped. Fire-and-forget
       // (Promise.allSettled) so a transient log-write failure on one row
@@ -1256,23 +1314,21 @@ router.post(
       // Fire one order/created event per updated order so the accounting journal
       // receives the paid notification. Promise.allSettled so
       // one failed enqueue doesn't block the response or the others.
-      await Promise.allSettled(
-        flippedOrders.map(({ order: o }) =>
-          inngest
-            .send({
-              name: 'order/created',
-              data: {
-                orderId: o.id,
-                storeId: o.storeId,
-                paymentMethod: o.payments[0].provider,
-                locale: undefined,
-              },
-            })
-            .catch((err: unknown) =>
-              logger.error({ err, orderId: o.id }, '[COD bulk] Failed to enqueue order/created')
-            )
-        )
-      );
+      // AFTER the request transaction commits (the flip is part of it now), so the accounting consumer reads the order as paid.
+      for (const { order: o } of flippedOrders)
+        void deferAfterTenantCommit('order.codBulkMarkedPaid', () =>
+          inngest.send({
+            name: 'order/created',
+            data: {
+              orderId: o.id,
+              storeId: o.storeId,
+              paymentMethod: o.payments[0].provider,
+              locale: undefined,
+            },
+          })
+        ).catch((err: unknown) =>
+          logger.error({ err, orderId: o.id }, '[COD bulk] Failed to enqueue order/created')
+        );
 
       await auditLog({
         action: 'order.cod_bulk_marked_paid',
@@ -1281,6 +1337,8 @@ router.post(
         details: {
           count: flippedOrders.length,
           orderNumbers: flippedOrders.map(f => f.order.orderNumber).join(', '),
+          receiptsIssued: receipts.length - pending.length,
+          receiptsPending: pending.map(p => p.orderNumber).join(', '),
         },
         ip: req.ip,
         userAgent: req.headers['user-agent'],
@@ -1294,8 +1352,87 @@ router.post(
           message: `${flippedOrders.length} order(s) marked as paid`,
           updated: flippedOrders.length,
           skipped: orderIds.length - flippedOrders.length,
+          // COD-RECEIPT-ATOMIC-1: the truth per order. `receiptsPending` lists the orders recorded as paid whose receipt
+          // number is not issued yet; sending them again completes it.
+          receiptsIssued: receipts.length - pending.length,
+          receiptsPending: pending.map(p => ({ orderId: p.orderId, orderNumber: p.orderNumber })),
         },
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * GET /stores/:storeId/orders/receipts/pending
+ * The paid orders that have no receipt yet, and which of them a retry can still reach. When the state cannot be read the
+ * answer carries no number and no list (unknown is never 0).
+ */
+router.get(
+  '/receipts/pending',
+  ...adminMiddleware,
+  requirePermission('orders:read'),
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const list = await receiptPendingList(req.params.storeId);
+      res.json({
+        success: true,
+        data: { retryWindowDays: COD_RECEIPT_REPAIR_MAX_AGE_DAYS, ...(list ?? {}) },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * POST /stores/:storeId/orders/receipts/retry
+ * The merchant runs the hourly receipt repair now, with the job's own window. No body: the store's Durable Object selects the
+ * orders. Idempotent per order (an order that holds a receipt is never selected), so a second press issues nothing.
+ */
+router.post(
+  '/receipts/retry',
+  authenticate,
+  // As bulk-mark-paid: a store's order documents are the merchant's, never Ebda's super-admin's.
+  authorize(...ORDER_WORKFLOW_ROLES),
+  requireStoreAccess,
+  requirePermission('orders:manage'),
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = req.params;
+      const money = await storeMoney(storeId);
+      if (!money)
+        throw new AppError(
+          409,
+          'RECEIPT_RETRY_UNAVAILABLE',
+          'Receipts cannot be retried for this store right now'
+        );
+      const { repaired, failed } = await money.codReceiptRepair({
+        paidAfterMs: codReceiptRepairWindowStart(Date.now()),
+      });
+      if (failed.length > 0)
+        logger.warn(
+          { storeId, failed: failed.length },
+          '[order] merchant receipt retry: some receipts are still pending'
+        );
+      await auditLog({
+        action: 'order.receipts_retried',
+        userId: getAuthUser(req).userId,
+        storeId,
+        resourceType: 'order',
+        details: {
+          issued: repaired.length,
+          failed: failed.length,
+          orderNumbers: repaired.map(r => r.orderNumber).join(', '),
+        },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      // The reason of a failure is the operator's (the hourly job alerts on it); the merchant gets the counts.
+      res.json({ success: true, data: { issued: repaired.length, failed: failed.length } });
     } catch (error) {
       next(error);
     }
@@ -1474,16 +1611,14 @@ router.post(
               orderId,
             })
           ).result
-        : await inSettlementTx(storeId, () =>
-            matchRefundToClaim({
-              paymentId: payment.id,
-              storeId,
-              orderId,
-              providerRefundId: body.providerRefundId,
-              claimId: body.claimId,
-              actorUserId: user.userId,
-            })
-          );
+        : await matchRefundToClaim({
+            paymentId: payment.id,
+            storeId,
+            orderId,
+            providerRefundId: body.providerRefundId,
+            claimId: body.claimId,
+            actorUserId: user.userId,
+          });
       await auditLog({
         action: 'refund.match_claim',
         userId: user.userId,
@@ -1631,13 +1766,13 @@ router.post(
       // Update Payment.metadata with the fresh status. If the provider says the refund completed and our Payment row isn't
       // marked refunded yet (out-of-band path), promote it now.
       //
-      // The whole read-decide-write runs in ONE transaction that holds the payment row lock (`inSettlementTx` joins the
-      // ambient tenant transaction or opens one): every patch below is built from the LOCKED copy, never from the row read
-      // before the lock, so a concurrent webhook cannot interleave and have its metadata overwritten by a stale spread.
+      // Postgres path only (Node: unit tests, local dev). Every patch below is built from the copy `settleRefundEvent` re-read,
+      // never from the row read before it. No row lock (Ruling NZ-REFUND-LOCK-1): on the Worker a store takes the DO branch
+      // above, where the refund-webhook section is one `transactionSync`; a `pg` store answers 410 before reaching here.
       const updateData: Record<string, unknown> = {};
-      // the LOCKED row: everything computed from the payment after the lock (raised amount, status) uses this, never the row read before it
+      // the re-read row: everything computed from the payment (raised amount, status) uses this, never the row read before it
       const lockedHolder: { v: { refundedAmount: number; status: string } | null } = { v: null };
-      await inSettlementTx(storeId, async () => {
+      {
         const settleRes = await settleRefundEvent({
           paymentId: payment.id,
           storeId,
@@ -1705,7 +1840,7 @@ router.post(
         }
         if (!settleRes.seen) await settleRes.commit({ data: updateData });
         else await prisma.payment.update({ where: { id: payment.id }, data: updateData });
-      });
+      }
 
       // Append-only audit row. Records the refund-status refresh — fromStatus
       // is the pre-update payment status; toStatus is what we just wrote (or
@@ -1875,6 +2010,19 @@ router.post(
  * provider), is refused 409 and the claim stays open for reconciliation; the key is also the DO claim's attempt key, so a
  * second claim under it is refused even if the key store lost it.
  */
+/** QA-96: 409 with a bilingual sentence; `details.messageAr` is for the admin's localizer. */
+function alreadyRefundedError(): AppError {
+  return new AppError(
+    409,
+    'ALREADY_REFUNDED',
+    'This order has already been fully refunded. Nothing was changed. / الطلب ده اتسترد بالكامل قبل كده. مفيش حاجة اتغيّرت.',
+    {
+      messageEn: 'This order has already been fully refunded. Nothing was changed.',
+      messageAr: 'الطلب ده اتسترد بالكامل قبل كده. مفيش حاجة اتغيّرت.',
+    }
+  );
+}
+
 const refundViaProviderSchema = z.object({
   amount: z.number().int().positive().optional(),
   reason: z.string().max(500).optional(),
@@ -1883,7 +2031,7 @@ const refundViaProviderSchema = z.object({
 router.post(
   '/:orderId/refund-via-provider',
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   // Triggers a real provider refund + flips Payment.status — staff lacks
   // 'orders:refund' (see rolePermissions in middleware/rbac.ts), so only the
@@ -1924,16 +2072,7 @@ router.post(
         });
         return;
       }
-      if (target.kind === 'already_refunded') {
-        res.status(400).json({
-          success: false,
-          error: {
-            code: 'ALREADY_REFUNDED',
-            message: 'This order has already been fully refunded.',
-          },
-        });
-        return;
-      }
+      if (target.kind === 'already_refunded') throw alreadyRefundedError();
       const { order, payment } = target;
       const result = await refundThroughProvider({
         storeId,
@@ -1980,6 +2119,144 @@ router.post(
           provider: result.provider,
           status: result.status,
         },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * STORE-QA-76 - partial refund from the admin order page.
+ *
+ * GET  /stores/:storeId/orders/:orderId/refund-quote[?items=<json [{orderItemId, quantity}]>]
+ *      what the dialog shows: the ONE refundable balance, each line's remaining quantity, and (with `items`) what refunding those
+ *      lines would pay back. Read-only; the same helpers the writer enforces with.
+ * POST /stores/:storeId/orders/:orderId/partial-refund
+ *      refund the chosen lines (per-line restock) by one method. An `Idempotency-Key` header is REQUIRED (one per dialog open): the
+ *      same key answers the first result, a second one can never pay twice. The server refuses more than paid - already refunded
+ *      (#624) whatever the client sent. `orders:refund` (store admin); staff open a return from /returns instead.
+ */
+const partialRefundItemSchema = z
+  .object({
+    orderItemId: z.string().uuid(),
+    quantity: z.number().int().min(1).max(100_000),
+    restock: z.boolean().optional(),
+  })
+  .strict();
+const partialRefundItemsSchema = z
+  .array(partialRefundItemSchema)
+  .min(1)
+  .max(100)
+  .refine(a => new Set(a.map(i => i.orderItemId)).size === a.length, 'a line is listed twice');
+const partialRefundSchema = z
+  .object({
+    items: partialRefundItemsSchema,
+    reason: z.string().trim().min(1).max(500),
+    refundMethod: z.enum(REFUND_METHODS),
+  })
+  .strict();
+
+router.get(
+  '/:orderId/refund-quote',
+  authenticate,
+  authorize(...ORDER_WORKFLOW_ROLES),
+  requireStoreAccess,
+  requirePermission('returns:read'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, orderId } = req.params;
+      let items: z.infer<typeof partialRefundItemsSchema> | undefined;
+      if (typeof req.query.items === 'string' && req.query.items !== '') {
+        try {
+          items = partialRefundItemsSchema.parse(JSON.parse(req.query.items));
+        } catch {
+          throw new AppError(
+            400,
+            'VALIDATION_ERROR',
+            'items must be a JSON array of { orderItemId, quantity }'
+          );
+        }
+      }
+      const money = await storeMoney(storeId);
+      if (!money)
+        throw new AppError(409, 'RETURNS_NEED_DO_STORE', 'Refunds by line are not available here');
+      const walletFeature = await featureService.isFeatureEnabled(storeId, 'customer_wallet');
+      const quote = await money.analyticsRefundQuote({ orderId, items, walletFeature });
+      res.json({
+        success: true,
+        data: {
+          quote: {
+            ...quote,
+            // the gateway leg is `orders:refund` only (staff lack it, like the return completion)
+            canRefundToOriginal: hasPermission(req.user!.role as Role, 'orders:refund'),
+            // REFUND-GATE-1: money refunds are never plan-gated; the restock choice (the returns workflow) is
+            returnsEnabled: await featureService.isFeatureEnabled(storeId, 'returns').catch(err => {
+              // a failed lookup must not 500 the quote: off = no restock choice, the refund itself is unaffected
+              logger.error(
+                { err, storeId },
+                '[order] returns feature lookup failed; quote says off'
+              );
+              return false;
+            }),
+          },
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.post(
+  '/:orderId/partial-refund',
+  authenticate,
+  authorize(...ORDER_WORKFLOW_ROLES),
+  rejectImpersonated, // sends money back: an impersonated session is read-only here (Ruling FP-3)
+  requireStoreAccess,
+  // money goes back to the customer: `orders:refund` like every refund route (staff lack it and open returns from /returns instead)
+  requirePermission('orders:refund'),
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, orderId } = req.params;
+      const user = getAuthUser(req);
+      const data = partialRefundSchema.parse(req.body ?? {});
+      const idem = idempotencyKeyOf(req.header('idempotency-key'));
+      if (!idem)
+        throw new AppError(
+          400,
+          'IDEMPOTENCY_KEY_REQUIRED',
+          'This refund needs an Idempotency-Key header (one per refund attempt). Nothing was done.'
+        );
+      const out = await withIdempotencyKey(
+        `partial-refund:${user.userId}:${orderId}`,
+        idem,
+        () => ReturnService.adminPartialRefund(storeId, user.userId, { orderId, ...data }, idem),
+        refundMayHaveExecuted,
+        { required: true }
+      );
+      const ret = out.value as PartialRefundResult;
+      await auditLog({
+        action: 'order.partial_refund',
+        userId: user.userId,
+        resourceType: 'order',
+        resourceId: orderId,
+        details: {
+          returnId: ret.id,
+          returnNumber: ret.returnNumber,
+          refundMethod: data.refundMethod,
+          refundAmount: ret.refundAmount,
+          refund: ret.refund ?? null,
+          items: data.items,
+          reason: data.reason,
+        },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      res.json({
+        success: true,
+        data: partialRefundBody(ret, out.replayed),
       });
     } catch (error) {
       next(error);
@@ -2063,7 +2340,7 @@ router.post(
   '/admin',
   authenticate,
   // BE:S-33: Ebda's super-admin never places or edits a store's orders (ruling ORDER-MONEY-SUPERADMIN), like status / mark-paid.
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   writeLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -2210,12 +2487,11 @@ router.post(
       const storefrontBaseUrl = orderStore ? storefrontOrigin(orderStore) : config.webUrl;
 
       const shipping = (order.shippingAddress ?? {}) as Record<string, string | undefined>;
-      const customerName =
-        `${orderCustomer?.firstName ?? shipping.firstName ?? ''} ${
-          orderCustomer?.lastName ?? shipping.lastName ?? ''
-        }`.trim() || 'Customer';
-      const customerEmail = orderCustomer?.email || shipping.email || '';
-      const customerPhone = orderCustomer?.phone || shipping.phone || undefined;
+      // the contact typed at checkout wins over the account (orderContact)
+      const contact = orderContact({ customer: orderCustomer, shippingAddress: shipping });
+      const customerName = contact.name;
+      const customerEmail = contact.email;
+      const customerPhone = contact.phone || undefined; // the phone typed at checkout wins over the profile's
 
       const result = await PaymentService.createPayment(
         {
@@ -2294,6 +2570,18 @@ interface TimelineRow {
   location?: string;
 }
 
+/** The order's status changes; the timeline sorts the merged rows itself. */
+async function readStatusEvents(storeId: string, orderId: string) {
+  return (await (
+    await storeDb(storeId)
+  ).orderEvent.findMany({
+    where: { storeId, orderId },
+    orderBy: { createdAt: 'asc' },
+    take: 200,
+    select: { fromStatus: true, toStatus: true, createdAt: true },
+  })) as Array<{ fromStatus: string | null; toStatus: string; createdAt: Date }>;
+}
+
 interface ShipmentHistoryEntry {
   status: string;
   timestamp: string;
@@ -2341,10 +2629,6 @@ router.get(
           shippedAt: true,
           deliveredAt: true,
           createdAt: true,
-          // Order has a single optional Shipment relation (not an array).
-          shipment: {
-            select: { statusHistory: true },
-          },
         },
       });
 
@@ -2370,8 +2654,19 @@ router.get(
         200
       );
 
+      // 1b. Every status change (confirm / ship / cancel ...), whoever made it: see lib/order-timeline.ts.
+      // Best-effort like the shipment history below: a failed read never empties the whole timeline.
+      let statusEvents: Awaited<ReturnType<typeof readStatusEvents>> = [];
+      try {
+        statusEvents = await readStatusEvents(storeId, orderId);
+      } catch (err) {
+        logger.warn({ err, orderId, storeId }, '[ORDER-TIMELINE] status events unreadable');
+      }
+
       const auditKinds = new Set<string>();
       for (const a of audits) {
+        // The status route's audit row is shown through its OrderEvent (same change, with from/to).
+        if (a.action === STATUS_AUDIT_ACTION && statusEvents.length > 0) continue;
         // A coupon-rule override (#1370) is the merchant's internal record —
         // who waived which rule and why — never shown to the customer.
         // BE:S-26: the merchant's internal override records (coupon waiver, MOQ waiver, custom shipping fee) are never shown to the customer.
@@ -2382,8 +2677,8 @@ router.get(
           at: a.createdAt.toISOString(),
           source: 'audit',
           kind: a.action,
-          fromStatus: d?.fromStatus ?? d?.from,
-          toStatus: d?.toStatus ?? d?.to,
+          fromStatus: d?.fromStatus ?? d?.from ?? d?.previousStatus,
+          toStatus: d?.toStatus ?? d?.to ?? d?.newStatus,
           details: d?.notes ?? d?.description,
           actorName:
             isStoreViewer && a.user
@@ -2392,8 +2687,26 @@ router.get(
         });
       }
 
-      // 2. Shipment status history entries
-      const shipment = order.shipment;
+      rows.push(
+        ...statusTimelineRows(
+          statusEvents,
+          audits.map(a => ({
+            action: a.action,
+            createdAt: a.createdAt,
+            details: a.details,
+            actorName: a.user
+              ? `${a.user.firstName ?? ''} ${a.user.lastName ?? ''}`.trim()
+              : undefined,
+          })),
+          isStoreViewer
+        )
+      );
+      const eventStatuses = new Set(statusEvents.map(e => e.toStatus));
+
+      // 2. Shipment status history entries (the Order has a single optional Shipment, not an array)
+      const shipment = await db.shipment
+        .findFirst({ where: { orderId, storeId }, select: { statusHistory: true } })
+        .catch(() => null);
       if (shipment) {
         const history = (shipment.statusHistory as unknown as ShipmentHistoryEntry[]) ?? [];
         for (const entry of history) {
@@ -2409,10 +2722,14 @@ router.get(
 
       // 3. Synthetic order-level events for shippedAt/deliveredAt when no
       //    matching audit log entry exists (avoids duplication)
-      if (order.shippedAt && !auditKinds.has('order.shipped')) {
+      if (order.shippedAt && !auditKinds.has('order.shipped') && !eventStatuses.has('shipped')) {
         rows.push({ at: order.shippedAt.toISOString(), source: 'order', kind: 'order.shipped' });
       }
-      if (order.deliveredAt && !auditKinds.has('order.delivered')) {
+      if (
+        order.deliveredAt &&
+        !auditKinds.has('order.delivered') &&
+        !eventStatuses.has('delivered')
+      ) {
         rows.push({
           at: order.deliveredAt.toISOString(),
           source: 'order',

@@ -7,18 +7,18 @@
   "titleAr": "امسح منتج",
   "titleEn": "Delete a product",
   "screens": ["/stores/[id]/products"],
-  "api": ["DELETE /stores/:storeId/products/:id"],
+  "api": ["DELETE /stores/:storeId/products/:id", "POST /stores/:storeId/products/:id/restore"],
   "mcpTool": "admin_delete_product",
   "planGate": null,
   "roles": ["owner", "super_admin"],
   "policy": "confirm",
   "undo": {
-    "class": "irreversible",
-    "note": "no (hide/draft instead)"
+    "class": "compensating",
+    "note": "yes - the admin shows an 8 s Undo after delete (POST .../restore clears the soft delete); no undo from the assistant"
   },
   "helpArticle": "products-and-csv-import",
   "questions": {
-    "ar": ["امسح المنتج ده", "ينفع ارجع منتج اتمسح؟"],
+    "ar": ["امسح المنتج ده", "ينفع ارجع منتج اتمسح؟", "ازاي اشيل منتج من المتجر؟"],
     "en": ["Delete a product", "Can I restore a deleted product?"]
   },
   "steps": ["Product list > delete."],

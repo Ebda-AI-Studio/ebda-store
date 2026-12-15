@@ -23,6 +23,7 @@
 import React from 'react';
 import {
   sanitizeUrl,
+  isStarterHeading,
   type BlockNode,
   type SectionPaddingMaxWidthVisibility,
   type TemplateId,
@@ -155,7 +156,8 @@ export function SignatureSection({
 
   const empty =
     type === 'editorial-collage'
-      ? photos.length === 0 && !title
+      ? // a collage with no photo and its sample title is a starter section nobody filled in
+        photos.length === 0 && (!title || (!editorMode && isStarterHeading(title, 'collageTitle')))
       : type === 'piece-window'
         ? !image && !title
         : type === 'spec-sheet'

@@ -43,15 +43,20 @@ const RUNTIME_TABLES = {
   vector_usage: 'store_id, day, texts: a per-day embedding counter',
 };
 /**
- * Runtime tables of the assistant's journal (Smart Layer, Ruling SL-STORE-1; packages/repo do/smart-layer.ts). The text in them is masked by the
- * engine before it is stored (secrets, phones, e-mails, cards), they hold the merchant's own conversation and preview rows, no customer subject
- * key: they are store-owned, retained 90 days and removed with the store (and per merchant user by `scrubUserFromStoreDo` (packages/repo/src/platform-erasure.ts, StoreDO.scrubActor), and a shopper's name by eraseShopper).
+ * Runtime tables of the assistant's journal (Smart Layer, Ruling SL-STORE-1; packages/repo do/smart-layer.ts). They are store-owned (no customer subject key), kept 90 days
+ * and removed with the store (and per merchant user by `scrubUserFromStoreDo` (packages/repo/src/platform-erasure.ts, StoreDO.scrubActor)).
+ * Chat and audit text is masked before it is stored (secrets, phones, e-mails, cards). Change cards are NOT masked: they keep the values they would write.
+ * When a shopper is erased, eraseShopper blanks their data in every card that carries one of their ids or, in the few tools that take contact details, their proven e-mail
+ * or phone (packages/repo/src/do/redact-cards.ts). It never searches by name: a shopper's name in a card without such a link, typically an older card or a free text, can
+ * stay until the 90-day clean-up.
  */
 const RUNTIME_STORE_OWNED = {
-  sl_turns: 'the merchant\'s own masked assistant messages',
+  sl_turns: "the merchant's own masked assistant messages",
   sl_audit: 'one masked audit row per assistant turn',
-  sl_previews: 'previews of a change (before/after labels of the merchant\'s own data)',
-  sl_applied: 'what an applied assistant change did and its inverse',
+  sl_previews:
+    "change cards with their values; may hold a shopper's data, blanked at erasure when linked by id, otherwise a name can stay up to 90 days",
+  sl_applied:
+    "what an applied assistant change did and its inverse; a linked shopper's inverse is dropped at erasure, otherwise it stays up to 90 days",
   sl_approvals: 'server-issued single-use approvals (token hash only)',
   sl_decisions: 'who pressed confirm or reject',
   sl_counters: 'sliding-window rate-limit hits, no content',
@@ -182,7 +187,12 @@ export async function generate() {
   for (const t of tables) {
     const e = entries[t];
     if (e.class !== 'merchant-pii' || e.action === 'retain' || !e.piiColumns?.length) continue;
-    const names = new Set(db.prepare(`PRAGMA table_info("${t}")`).all().map(c => c.name));
+    const names = new Set(
+      db
+        .prepare(`PRAGMA table_info("${t}")`)
+        .all()
+        .map(c => c.name)
+    );
     for (const c of e.piiColumns)
       if (!names.has(c)) throw new Error(`${t}.${c} (merchant-pii) is not a column`);
     merchantPlan.push({ table: t, columns: [...e.piiColumns] });
@@ -198,7 +208,11 @@ import type { TableClass } from './registry';
 
 export const GENERATED_STORE_DO_REGISTRY: Record<string, TableClass> = ${body};
 
-export const GENERATED_MERCHANT_PII_PLAN: Array<{ table: string; columns: string[] }> = ${JSON.stringify(merchantPlan).replace(/"([a-z_A-Z][a-zA-Z_0-9]*)":/g, '$1:').replace(/"/g, "'")};
+export const GENERATED_MERCHANT_PII_PLAN: Array<{ table: string; columns: string[] }> = ${JSON.stringify(
+    merchantPlan
+  )
+    .replace(/"([a-z_A-Z][a-zA-Z_0-9]*)":/g, '$1:')
+    .replace(/"/g, "'")};
 `;
   // formatted with the repo's own prettier config so the committed file is a fixed point of lint-staged
   const prettier = await import('prettier');

@@ -147,6 +147,52 @@ describe('ConfirmCard', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('confirm.failed.used'));
   });
 
+  it('a change that was switched off says so, and the dead card has no "yes" left', async () => {
+    mount({ confirm: async () => ({ error: { code: 'ASSISTANT_CHANGE_OFF' } }) });
+    fireEvent.click(screen.getByRole('button', { name: 'confirm.yes' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('confirm.failed.off'));
+    expect(screen.queryByRole('button', { name: 'confirm.yes' })).toBeNull();
+  });
+
+  it('the buttons stay in view while a long card scrolls, and are 44 px high', () => {
+    mount({});
+    const yes = screen.getByRole('button', { name: 'confirm.yes' });
+    expect(yes.className).toContain('h-11');
+    expect(screen.getByRole('button', { name: 'confirm.no' }).className).toContain('h-11');
+    expect(yes.closest('.sticky')).toBeTruthy();
+  });
+
+  const undoCard = (undo: (id: string) => Ok<UndoData>) => {
+    const confirm = vi.fn(async (_id: string, _token: string) => ({
+      data: { status: 'applied' as const, appliedId: 'ad1', undoUntil: Date.now() + 3_600_000 },
+    }));
+    mount({ confirm, undo });
+    fireEvent.click(screen.getByRole('button', { name: 'confirm.yes' }));
+    return confirm;
+  };
+  it('an undo that fails keeps the change as done: Undo stays, "yes" does not come back', async () => {
+    undoCard(async () => ({ error: { code: 'X' } }));
+    fireEvent.click(await screen.findByRole('button', { name: /card\.undo/ }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('card.undoFailed'));
+    expect(screen.getByRole('button', { name: /card\.undo/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'confirm.yes' })).toBeNull();
+  });
+  it('an undo that answers with a new card is confirmed with the NEW token', async () => {
+    const fresh = card({ previewId: 'pv9', approvalId: 'ap9', undo: 'reversible' });
+    const confirm = undoCard(async () => ({
+      data: {
+        status: 'stale',
+        card: fresh,
+        approvals: [{ approvalId: 'ap9', token: 'new-token' }],
+      },
+    }));
+    fireEvent.click(await screen.findByRole('button', { name: /card\.undo/ }));
+    await screen.findByText('card.stale');
+    fireEvent.click(screen.getByRole('button', { name: 'confirm.yes' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+    expect(confirm.mock.calls[1]).toEqual(['ap9', 'new-token']);
+  });
+
   it('row text is never markup', () => {
     const { container } = mount({
       card: card({

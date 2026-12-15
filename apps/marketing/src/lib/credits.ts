@@ -44,21 +44,6 @@ export const MODEL_CREDITS: readonly ModelCredit[] = [
     triangles: 20308,
   },
   {
-    file: 'brass-diya-lantern.glb',
-    title: 'Brass Diya Lantern',
-    author: 'Bhargav Kubal',
-    sourceUrl: 'https://polyhaven.com/a/brass_diya_lantern',
-    sourceName: 'Poly Haven',
-    license: 'CC0 1.0',
-    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
-    changes: {
-      ar: 'اتشالت السلسلة المعلّقة، واتحسّن للويب (meshopt وWebP). CC0 مش بتطلب نسب، وبنذكرها تقديرًا.',
-      en: 'Hanging chain removed; optimised for the web (meshopt, WebP). CC0 needs no attribution; it is given as a courtesy.',
-    },
-    use: { ar: 'فانوس سوق في قسم صفحة المنتج 3D', en: 'The Souq lantern in the 3D product page' },
-    triangles: 8138,
-  },
-  {
     file: 'lamma-clay-pot.glb',
     title: 'Ceramic Pot',
     author: 'Aron Łyczek',
