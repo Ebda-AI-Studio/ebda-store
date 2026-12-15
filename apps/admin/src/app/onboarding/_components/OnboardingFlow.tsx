@@ -197,6 +197,7 @@ export function OnboardingFlow() {
     return (
       <StoreStep
         plan={plan}
+        signupPhone={state.user.phone ?? ''}
         onCreated={async (created, lookApplied) => {
           setLookFailed(!lookApplied);
           const createdBilling = await fetchBilling();
