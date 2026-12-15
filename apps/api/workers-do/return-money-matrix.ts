@@ -382,7 +382,8 @@ async function run(
     expect(income + tax - vat).toBe(total - refunded);
     expect(await net('2150')).toBe(toWallet - wallet);
     expect(await net('2160')).toBe(pay.method === 'store_credit' && !pay.on ? back : 0);
-    const cash = 0 - (await net('1000')) - (await net('1020'));
+    // a refund leaves the account of its refund method (cash 1020, bank 1030, card clearing 1000), so the money still held is the sum
+    const cash = 0 - (await net('1000')) - (await net('1020')) - (await net('1030'));
     const cashOut = refunded - toWallet - (pay.method === 'store_credit' && !pay.on ? back : 0);
     expect(cash).toBe(total - wallet - cashOut);
     expect([await net('5000'), await net('1200')]).toEqual([0, 0]);
