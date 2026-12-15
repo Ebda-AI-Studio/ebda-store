@@ -2,7 +2,7 @@
 // reference: the contract test compares the documents of both backends field for field, so a drift in any line below fails the build.
 // (packages/repo cannot import from apps/api, hence the copy; the pure logic is identical.)
 
-export interface VatLine {
+interface VatLine {
   kind: 'item' | 'bundle' | 'shipping' | 'cod_fee' | 'extra';
   amount: number;
 }
