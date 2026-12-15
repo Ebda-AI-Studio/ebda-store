@@ -247,7 +247,7 @@ export function Canvas({
       <div
         role="group"
         aria-label={t('zoomLabel')}
-        className="absolute bottom-4 end-4 z-10 inline-flex h-6 items-center rounded-full border border-border bg-card text-xs font-medium tabular-nums text-foreground"
+        className="absolute bottom-4 end-4 z-10 inline-flex h-11 items-center rounded-full border border-border bg-card text-xs sm:h-6 font-medium tabular-nums text-foreground"
       >
         <span data-testid="canvas-zoom" className="px-2.5">
           <bdi dir="ltr">{`${percent}%`}</bdi>
@@ -260,7 +260,7 @@ export function Canvas({
             data-testid={`zoom-${z}`}
             data-ui="canvas"
             onClick={() => setZoom(z)}
-            className={`relative inline-flex h-6 min-w-11 items-center justify-center rounded-full px-2.5 transition-colors sm:min-w-0 duration-150 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:before:hidden ${
+            className={`relative inline-flex h-11 min-w-11 items-center sm:h-6 justify-center rounded-full px-2.5 transition-colors sm:min-w-0 duration-150 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:before:hidden ${
               zoom === z ? 'bg-primary/15 text-foreground' : 'text-foreground hover:bg-accent'
             }`}
           >
