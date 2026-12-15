@@ -9,6 +9,7 @@
 // section that throws (an unbalanced invoice, a refused order) rolls the bump back with the document: no gaps, no duplicates.
 import { MoneyError, type SyncSql } from './sync-sql';
 import { mulDivRound } from './tax';
+import { allocateLineVat } from './fiscal-lines';
 
 export type SaleDocType = 'tax_invoice' | 'receipt';
 export type RefundDocType = 'credit_note' | 'refund_receipt';
@@ -43,6 +44,12 @@ interface FiscalLine {
   priceLabel?: string | null;
   priceLabelAr?: string | null;
   listPrice?: number | null;
+  /** v2: per-line VAT rate / share and ETA item identity (see `allocateLineVat`). */
+  vatRateBps?: number | null;
+  vatAmount?: number | null;
+  internalCode?: string | null;
+  etaItemType?: 'EGS' | null;
+  etaItemCode?: string | null;
 }
 interface FiscalDiscount {
   kind: 'coupon' | 'promotion' | 'loyalty' | 'other';
@@ -459,7 +466,40 @@ export function issueSaleDocument(
 
   const isTaxInvoice = !!order.sellerTaxRegistrationNumber;
   const docType: SaleDocType = isTaxInvoice ? 'tax_invoice' : 'receipt';
-  const { lines, discounts } = buildSaleLines(order);
+  // v2 (twin of the Postgres issuer): the ETA seller fields when the store has a connection, and per-line VAT + item codes. A failed read never aborts the issue.
+  let eta: {
+    branch_code: string | null;
+    activity_code: string | null;
+    pos_serial: string | null;
+    default_item_code: string | null;
+    address: unknown;
+  } | null = null;
+  try {
+    const r = db.all(
+      'SELECT branch_code, activity_code, pos_serial, default_item_code, address FROM eta_connections WHERE store_id = ? LIMIT 1',
+      [storeId]
+    )[0];
+    if (r) eta = r as unknown as NonNullable<typeof eta>;
+  } catch {
+    eta = null;
+  }
+  const { lines: baseLines, discounts } = buildSaleLines(order);
+  const shares = allocateLineVat(
+    baseLines,
+    order.discount,
+    order.tax,
+    order.taxRateBps,
+    order.taxIncludedInPrice
+  ).shares;
+  const etaItemCode = eta?.default_item_code ?? null;
+  const lines: FiscalLine[] = baseLines.map((l, i) => ({
+    ...l,
+    ...(shares ? { vatRateBps: shares[i]!.vatRateBps, vatAmount: shares[i]!.vatAmount } : {}),
+    internalCode: l.sku ?? null,
+    etaItemType:
+      etaItemCode && (l.kind === 'item' || l.kind === 'bundle') ? ('EGS' as const) : null,
+    etaItemCode: etaItemCode && (l.kind === 'item' || l.kind === 'bundle') ? etaItemCode : null,
+  }));
   const off = documentBalance({
     lines,
     discounts,
@@ -502,7 +542,7 @@ export function issueSaleDocument(
     );
   const serial = allocateSerial(db, storeId, docType, now);
   const payload = {
-    version: 1,
+    version: 2,
     orderNumber: order.orderNumber,
     orderDate: new Date(order.createdAt).toISOString(),
     currency: order.currency,
@@ -514,6 +554,14 @@ export function issueSaleDocument(
       address: (store.address as string | null) ?? null,
       phone: (store.phone as string | null) ?? null,
       email: (store.email as string | null) ?? null,
+      ...(eta
+        ? {
+            branchCode: eta.branch_code,
+            activityCode: eta.activity_code,
+            posSerial: eta.pos_serial,
+            branchAddress: json(eta.address),
+          }
+        : {}),
     },
     // PDPL minimisation (ruling MONEYB-4): only a tax invoice names the buyer and address.
     buyer: isTaxInvoice
@@ -538,6 +586,7 @@ export function issueSaleDocument(
       total: order.total,
     },
     paymentMethod: order.paymentProvider,
+    paymentStatus: order.paymentStatus,
   };
   const id = crypto.randomUUID();
   const number = fiscalNumber(docType, serial);
@@ -730,11 +779,12 @@ export function issueRefundDocument(
     orderNumber: string;
     seller: unknown;
     buyer?: { name?: string };
+    paymentMethod?: string | null;
   };
   const docType: RefundDocType = sale.doc_type === 'tax_invoice' ? 'credit_note' : 'refund_receipt';
   const serial = allocateSerial(db, storeId, docType, now);
   const payload = {
-    version: 1,
+    version: 2,
     orderNumber: salePayload.orderNumber,
     currency: sale.currency,
     isTaxInvoice: sale.doc_type === 'tax_invoice',
@@ -749,6 +799,7 @@ export function issueRefundDocument(
     reason: a.reason ?? null,
     scope: total === sale.total_amount ? 'full' : 'partial',
     totals: { net: total - vat, vat, total, vatRateBps: sale.vat_rate_bps },
+    paymentMethod: salePayload.paymentMethod ?? null,
   };
   const number = fiscalNumber(docType, serial);
   db.run(
