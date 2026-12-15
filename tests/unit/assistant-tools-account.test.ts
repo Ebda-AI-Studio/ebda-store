@@ -29,16 +29,18 @@ import { MerchantForbidden } from '@api/mcp/run-as-merchant';
 import { applyThenUndo } from './helpers/undo-roundtrip';
 import { accountTools } from '@api/smart-layer/tools/account.tools';
 
-const ctx = (role = 'store_admin'): TurnCtx => ({
-  product: 'store',
-  storeId: 'S1',
-  userId: 'u1',
-  role,
-  locale: 'ar',
-  now: 1_800_000_000_000,
-  conversationId: 'c1',
-  releaseId: 'r',
-});
+const ctx = (role = 'store_admin', authTime?: number): TurnCtx =>
+  ({
+    product: 'store',
+    storeId: 'S1',
+    userId: 'u1',
+    role,
+    locale: 'ar',
+    now: 1_800_000_000_000,
+    conversationId: 'c1',
+    releaseId: 'r',
+    authTime: authTime === undefined ? Math.floor(Date.now() / 1000) : authTime,
+  }) as TurnCtx;
 const t = (): ToolSpec => accountTools().find(x => x.name === 'profile_update')!;
 const parse = (a: unknown) => t().args.parse(a) as never;
 
@@ -92,6 +94,37 @@ describe('profile_update', () => {
     expect(m.insertAuditLog.mock.calls[0][0].details).toMatchObject({
       actor: 'assistant',
       tool: 'profile_update',
+    });
+  });
+
+  describe('a phone change needs a recent sign-in, like the profile route', () => {
+    const STALE = Math.floor(Date.now() / 1000) - 3600 * 24;
+    it('preview and apply refuse a changed phone on a stale sign-in; the service is never called', async () => {
+      const args = parse({ phone: '0111' });
+      await expect(t().preview!(ctx('store_admin', STALE), args)).rejects.toThrow(
+        /STEP_UP_REQUIRED/
+      );
+      await expect(t().apply!(ctx('store_admin', STALE), args, {} as never)).rejects.toThrow(
+        /STEP_UP_REQUIRED/
+      );
+      expect(m.updateProfile).not.toHaveBeenCalled();
+    });
+    it('clearing the stored phone is refused too, a name-only edit and an unchanged phone are free', async () => {
+      await expect(t().preview!(ctx('store_admin', STALE), parse({ phone: '' }))).rejects.toThrow(
+        /STEP_UP_REQUIRED/
+      );
+      await expect(
+        t().preview!(ctx('store_admin', STALE), parse({ firstName: 'Ahmed', phone: '0100' }))
+      ).resolves.toBeTruthy();
+      const args = parse({ lastName: 'Sharaf' });
+      const r = await t().apply!(ctx('store_admin', STALE), args, {} as never);
+      expect(r.ok).toBe(true);
+    });
+    it('a recent sign-in may change the phone', async () => {
+      const args = parse({ phone: '0111' });
+      const r = await t().apply!(ctx(), args, await t().preview!(ctx(), args));
+      expect(r.ok).toBe(true);
+      expect(m.updateProfile).toHaveBeenCalledWith('u1', { phone: '0111' }, { storeId: null });
     });
   });
 

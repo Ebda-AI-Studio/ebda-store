@@ -1,5 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import { authenticate } from '../middleware/auth';
+import { authenticate, authorize } from '../middleware/auth';
+import { requireMfaEnrolled } from '../middleware/require-mfa';
+import { answerEngineRunNow } from '../middleware/answer-engine-run-now';
 import { requirePermission } from '../middleware/rbac';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
@@ -64,5 +66,25 @@ router.get(
     }
   }
 );
+
+// POST /stores/:storeId/answer-engine/scan/run-now and /gsc/run-now  ("Check now" buttons)
+//
+// Send the existing `answer-engine/scan-requested` / `gsc/ingest-requested` event (nothing sent
+// them before). Owner once an hour per store, super_admin unlimited. The GSC one also makes the
+// store's Search Console property and submits its sitemap before the ingest (gsc-ingest.ts).
+for (const [path, kind] of [
+  ['/scan/run-now', 'scan'],
+  ['/gsc/run-now', 'gsc'],
+] as const) {
+  router.post(
+    path,
+    authenticate,
+    requireMfaEnrolled,
+    authorize('store_admin', 'super_admin'),
+    requireStoreAccess,
+    requireFeature('answer_engine_insights'),
+    answerEngineRunNow(kind)
+  );
+}
 
 export default router;
