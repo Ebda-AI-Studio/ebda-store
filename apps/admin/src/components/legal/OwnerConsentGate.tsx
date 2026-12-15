@@ -93,7 +93,7 @@ export function OwnerConsentGate() {
         aria-labelledby="owner-consent-title"
         aria-describedby="owner-consent-body"
         onKeyDown={onKeyDown}
-        className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-xl"
+        className="w-full max-w-md rounded-lg border border-border bg-card p-6 shadow-xl"
       >
         <h2 id="owner-consent-title" className="text-lg font-semibold text-foreground">
           {t('title')}
