@@ -445,11 +445,32 @@ export const CustomerAuthFlows = {
   },
 
   /** Compare in the Worker, then ONE DO section (new hash + passkeys gone + everything revoked) that re-checks the hash is current. */
-  async changePassword(c: CustomerAuthClient, userId: string, current: string, next: string) {
+  async changePassword(
+    c: CustomerAuthClient,
+    userId: string,
+    current: string,
+    next: string,
+    email?: string
+  ) {
+    // Found-money 3156: the current-password check is a password guess, so it spends the SAME per-account lockout budget as
+    // sign-in (a stolen session could otherwise brute-force the password here, unlimited). Locked: 429 before any compare.
+    const lockoutKey = loginGate.lockoutKey(email || `uid:${userId}`, c.storeId);
+    await loginGate.assertNotLocked(lockoutKey);
     const cred = await c.call<{ id: string; hash: string } | null>('credentialById', { userId });
     if (!cred) throw new AppError(404, 'NOT_FOUND', 'User not found');
-    if (!(await bcrypt.compare(current, cred.hash)))
+    if (!(await bcrypt.compare(current, cred.hash))) {
+      const res = await loginGate.recordFailure(lockoutKey);
+      if (res.locked) {
+        const minutes = Math.ceil((res.lockoutDurationMs || 0) / 60000);
+        throw new AppError(
+          429,
+          'ACCOUNT_LOCKED',
+          `Account has been locked due to too many failed attempts. Please try again in ${minutes} minutes.`
+        );
+      }
       throw new AppError(400, 'INVALID_PASSWORD', 'Current password is incorrect');
+    }
+    await loginGate.recordSuccess(lockoutKey);
     const newHash = await bcrypt.hash(next, SALT_ROUNDS);
     return c.call<{
       tokenVersion: number;

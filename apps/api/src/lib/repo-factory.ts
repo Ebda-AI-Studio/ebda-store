@@ -778,6 +778,8 @@ export interface MoneyClient {
       restoreInventory?: boolean;
       note?: string;
       unpaidOnly?: boolean;
+      /** The nightly sweep: refused (ORDER_SWITCHED_TO_CASH) when a cash payment row exists, decided in the DO's section. */
+      unlessCod?: boolean;
       /** The shopper's own cancel: only while every payment row is COD and none is captured, decided in the DO's section. */
       codOnly?: boolean;
       /** Cancel only while the order is in one of these states (checked in the DO's section, Fixes #614); otherwise the
@@ -1018,6 +1020,8 @@ export interface MoneyClient {
     shipping: number;
     tax: number;
     total: number;
+    /** placed over a stock shortage by a store admin's override */
+    stockOverridden?: boolean;
   }>;
   /** The step-3 abandoned-cart recovery coupon, created or re-activated and linked to the cart in one section (Ruling CF-R4-5). */
   recoveryCoupon(

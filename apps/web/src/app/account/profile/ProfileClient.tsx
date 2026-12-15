@@ -9,8 +9,9 @@ import { useLanguage } from '../../../contexts/LanguageContext';
 import { useStoreUrl } from '../../../contexts/StoreContext';
 import ConfirmPassword from '../../../components/ConfirmPassword';
 import { newPasswordProblem, saveErrorText } from '../save-error';
+import { optionalPhoneError } from '../../checkout/_lib/phoneField';
 
-import { REGION, isPasswordPolicyMet } from '@ebda/shared';
+import { REGION, isPasswordPolicyMet, isUnchangedLegacyPhone } from '@ebda/shared';
 import { PasswordChecklist } from '../../../components/PasswordChecklist';
 import { authRefusalText } from '../../../lib/auth-refusal';
 export default function ProfileClient() {
@@ -63,6 +64,15 @@ export default function ProfileClient() {
   async function handleSaveProfile(e?: React.FormEvent) {
     e?.preventDefault();
     setConfirming(false);
+    // Same shopper sentence as checkout, before anything is sent (register 732).
+    // An old stored number that fails today's rule, sent back unchanged, is not a change (the API accepts it too).
+    const phoneProblem = isUnchangedLegacyPhone(profile.phone, user?.phone)
+      ? undefined
+      : optionalPhoneError(profile.phone, t);
+    if (phoneProblem) {
+      toastError(t('Update failed', 'معرفناش نحدّث'), phoneProblem);
+      return;
+    }
     setIsSaving(true);
     // An older "saved" message must not read as the answer to this save.
     toasts.forEach(x => x.type === 'success' && removeToast(x.id));

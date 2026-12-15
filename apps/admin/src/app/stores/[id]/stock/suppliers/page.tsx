@@ -126,9 +126,7 @@ export default function SuppliersPage() {
               {
                 header: t('name'),
                 primaryOnMobile: true,
-                cell: s => (
-                  <span className="font-medium truncate max-w-[12rem] block">{s.name}</span>
-                ),
+                cell: s => <span className="font-medium truncate max-w-48 block">{s.name}</span>,
               },
               {
                 header: t('contact'),

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkoutPhoneError, serverPhoneError } from './phoneField';
+import { checkoutPhoneError, optionalPhoneError, serverPhoneError } from './phoneField';
 
 const en = (e: string) => e;
 const ar = (_e: string, a: string) => a;
@@ -69,4 +69,22 @@ describe('checkoutPhoneError length cap', () => {
     expect(checkoutPhoneError('(+20) 100 123 4567', en)).toBeUndefined();
     expect(checkoutPhoneError('+20 (0) 100 123 4567', en)).toBeUndefined();
   });
+});
+
+describe('optionalPhoneError and the account forms (register 732)', () => {
+  it('lets an empty box stay empty and says a bad number in a full shopper sentence', () => {
+    expect(optionalPhoneError('', en)).toBeUndefined();
+    expect(optionalPhoneError('   ', en)).toBeUndefined();
+    expect(optionalPhoneError('12', en)).toBe(
+      'Please enter a valid phone number (e.g. 01012345678)'
+    );
+    expect(optionalPhoneError('01012345678', en)).toBeUndefined();
+  });
+  it.each(['account/profile/ProfileClient.tsx', 'account/addresses/AddressesClient.tsx'])(
+    '%s checks a typed number with the shared rule before it sends',
+    file => {
+      const form = readFileSync(join(__dirname, '../..', file), 'utf8');
+      expect(form).toMatch(/optionalPhoneError\(/);
+    }
+  );
 });

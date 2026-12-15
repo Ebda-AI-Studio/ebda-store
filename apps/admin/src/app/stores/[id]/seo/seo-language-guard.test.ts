@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  aeoAnswerIsEmpty,
   applyAiLanguagePair,
   applyAiSeoSuggestion,
   arabicInEnglishFields,
@@ -157,4 +158,15 @@ describe('every /ai/seo caller in admin goes through the guard (QA P2-2 class)',
       expect(readFileSync(f, 'utf8')).toMatch(/applyAiSeoSuggestion\(/);
     });
   }
+});
+
+describe('aeoAnswerIsEmpty (register 3429)', () => {
+  it('an answer with no text in either language is empty', () => {
+    expect(aeoAnswerIsEmpty({ en: '', ar: '' })).toBe(true);
+    expect(aeoAnswerIsEmpty({ en: '  ', ar: undefined })).toBe(true);
+    expect(aeoAnswerIsEmpty(undefined)).toBe(true);
+  });
+  it('one language with text is an answer', () => {
+    expect(aeoAnswerIsEmpty({ en: 'Hello', ar: '' })).toBe(false);
+  });
 });

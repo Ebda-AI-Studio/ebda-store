@@ -1816,7 +1816,21 @@ export function postPartialReturnJournal(
     let posted = 0;
     if (cashCredit > 0) {
       // mirror the ORIGINAL sale entry's own cash account (never its wallet line: 2150 is credited by the wallet leg only)
-      const cashAccountId = refundCashAccountId(db, storeId, orderId, cashOriginal.id as string);
+      // the account of THIS return's refund method: a cash refund of a card sale leaves cash, not the card clearing account
+      const refundMethod = isBackorderCancel
+        ? null
+        : ((db.all('SELECT refund_method FROM returns WHERE id = ?1 AND store_id = ?2', [
+            refundKey,
+            storeId,
+          ])[0]?.refund_method as string | null | undefined) ?? null);
+      const cashAccountId = refundCashAccountId(
+        db,
+        storeId,
+        orderId,
+        cashOriginal.id as string,
+        refundMethod,
+        a.now ?? Date.now()
+      );
       const legs = isBackorderCancel
         ? null
         : resolveReturnRefundLegs(db, { storeId, orderId, returnId: refundKey });
@@ -1979,8 +1993,22 @@ export function postAmountOnlyRefundJournal(
     if (!sale) return { posted: 0, skipped: 'no-original-entry' };
     if (sale.status === 'reversed') return { posted: 0, skipped: 'original-reversed' };
     // never the wallet account of a wallet-paid sale (see refundCashAccountId)
-    const cashAccountId = refundCashAccountId(db, storeId, orderId, sale.id as string);
-    // the refund-reversal invariant (ledger.ts refundJournalHeadroom): never take more than the sale still has booked;
+    // an item-less manual return is booked here under its own id: its refund method decides the account; a provider refund has
+    // a key that matches no return, so it keeps the sale's tender (the card clearing account)
+    const refundMethod =
+      (db.all(
+        'SELECT refund_method FROM returns WHERE id = ?1 AND store_id = ?2 AND order_id = ?3',
+        [refundKey, storeId, orderId]
+      )[0]?.refund_method as string | null | undefined) ?? null;
+    const cashAccountId = refundCashAccountId(
+      db,
+      storeId,
+      orderId,
+      sale.id as string,
+      refundMethod,
+      a.now ?? Date.now()
+    );
+    //the refund-reversal invariant (ledger.ts refundJournalHeadroom): never take more than the sale still has booked;
     // clamp, record and alert, never abort the refund
     const room = refundJournalHeadroom(db, { storeId, orderId }).headroom;
     if (room < amount) {

@@ -57,7 +57,7 @@ jobs:
         run: >
           node scripts/foundation/deploy-verify.mjs
           --base https://api.ebda.app --expect "$RUN_SHA" --repo "$GITHUB_REPOSITORY"
-          --workflow cf-api-deploy --worker ebda-api --wrangler apps/api/wrangler.jsonc
+          --workflow .github/workflows/cf-api-deploy.yml --worker ebda-api --wrangler apps/api/wrangler.jsonc
 
   notify-failure:
     name: Notify on scheduled failure

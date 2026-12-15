@@ -1,0 +1,24 @@
+{
+  "components": {
+    "adminLayout": {
+      "hubTabs": {
+        "fxRates": "أسعار الصرف",
+        "profitAnomalies": "شذوذات الربحية"
+      }
+    }
+  },
+  "orders": {
+    "detail": {
+      "cancelDialog": {
+        "keepLabel": "سيب الأوردر"
+      }
+    }
+  },
+  "products": {
+    "edit": {
+      "seoSection": {
+        "emptyAnswer": "الذكاء الاصطناعي رجّع رد فاضي، جرّب تاني"
+      }
+    }
+  }
+}

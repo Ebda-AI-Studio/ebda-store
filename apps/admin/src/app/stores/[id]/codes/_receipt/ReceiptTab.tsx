@@ -33,7 +33,7 @@ export function ReceiptTab({ storeId }: { storeId: string }) {
       </div>
     );
   return (
-    <div className="max-w-3xl space-y-4">
+    <div className="page-reading space-y-4">
       <p className="text-sm text-muted-foreground">{t('intro')}</p>
       <ReceiptBarcodePicker
         storeId={storeId}

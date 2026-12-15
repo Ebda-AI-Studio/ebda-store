@@ -32,7 +32,7 @@ vi.mock('../../../../../lib/auth', () => ({ useAuth: () => ({ user: { role: 'own
 vi.mock('@/hooks/useFeatures', () => ({
   useFeatures: () => ({ isEnabled: () => false, isLoading: false }),
 }));
-const askConfirm = vi.fn(async (_o: { consequence: string }) => false);
+const askConfirm = vi.fn(async (_o: { consequence: string; cancelLabel?: string }) => false);
 vi.mock('@/hooks/useConfirm', () => ({ useConfirm: () => askConfirm }));
 vi.mock('@/components/ArrowStart', () => ({ ArrowStart: () => null }));
 vi.mock('./_components/DeliveryCard', () => ({ DeliveryCard: () => null }));
@@ -119,6 +119,11 @@ describe('order detail: cancelling an order whose parcel is still with the couri
       expect(text).not.toContain('parcelStillOut');
     }
   );
+
+  it('the way out of the dialog is named «keep the order», not a second «cancel»', async () => {
+    await cancelWith(null);
+    expect(askConfirm.mock.calls[0][0].cancelLabel).toBe('cancelDialog.keepLabel');
+  });
 
   it('no shipment at all adds nothing to the question', async () => {
     const text = await cancelWith(null);

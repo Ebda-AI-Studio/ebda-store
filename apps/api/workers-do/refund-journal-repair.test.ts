@@ -211,6 +211,9 @@ describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
         `${ORD_BAD}:partial:${rBad}`,
       ].sort()
     );
+    // found-money 3321: the trial reports the route the real run takes (the whole-order reversal for ORD_ALL, the amount-only
+    // routing for ORD_BAD) as reasons; the keys stay the per-return keys the merchant's flag counts (main's BOOKS 3213 test)
+    expect(r.totals.byReason).toMatchObject({ whole_order_reversal: 1, routed_amount_only: 1 });
     expect(await refundEntries()).toBe(0);
   });
 

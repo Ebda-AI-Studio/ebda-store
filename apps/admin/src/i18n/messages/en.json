@@ -984,7 +984,8 @@
         "failureAeo": "AEO ({message})",
         "failureFaqs": "FAQs (failed)",
         "genericFailed": "failed",
-        "networkError": "Network error contacting AI"
+        "networkError": "Network error contacting AI",
+        "emptyAnswer": "the AI sent back no text, try again"
       },
       "facts": {
         "title": "Product details",
@@ -1686,6 +1687,13 @@
         "overrideHint": "Apply this coupon even if the order breaks its rules (customer group, first order, products, dates, usage limits). Your name and reason are recorded on the order.",
         "overrideReasonLabel": "Reason for the override"
       },
+      "stockSection": {
+        "shortHeading": "Not enough stock for this order",
+        "shortBody": "A phone order takes stock the same way an online order does, and one or more lines are more than what is on the shelf. Lower the quantity, or ask a store admin to place it anyway.",
+        "overrideLabel": "Place the order anyway",
+        "overrideHint": "The order takes whatever is on hand and the missing units are not deducted. Your name and reason are recorded on the order.",
+        "overrideReasonLabel": "Reason for placing it over the stock"
+      },
       "footer": {
         "itemCount": "{count, plural, one {{count, number, latn} item} other {{count, number, latn} items}}",
         "creating": "Creating…",
@@ -1700,7 +1708,9 @@
         "overrideReasonRequired": "Enter a reason (at least 3 characters) to override the coupon rules",
         "variantsLoadFailed": "Couldn't load this product's sizes and options. Try again.",
         "variantRequired": "Pick a size or option for every product that has them.",
-        "variantInactive": "A size on this order is disabled. Re-enable it on the product page or pick another size."
+        "variantInactive": "A size on this order is disabled. Re-enable it on the product page or pick another size.",
+        "insufficientStock": "Not enough stock for one or more products. Lower the quantity, or a store admin can place it anyway with a reason.",
+        "stockOverrideReasonRequired": "Enter a reason (at least 3 characters) to place the order over the stock shortage"
       },
       "toast": {
         "created": "Order {orderNumber} created"
@@ -1781,6 +1791,8 @@
         "statusUpdated": "Order status updated"
       },
       "notes": "Order notes",
+      "fulfilledFrom": "Fulfilled from",
+      "splitHint": "This order ships from more than one branch. Pick each quantity from its own branch.",
       "customerNotes": "Customer notes",
       "address": {
         "block": "Block",
@@ -1959,7 +1971,8 @@
         "consequence": "The order is cancelled and its status cannot be restored.",
         "confirmLabel": "Cancel the order",
         "parcelStillOut": "The parcel is still with {carrier}. Cancelling the order does not cancel it. To stop it, cancel the shipment on this page first (before the courier picks it up).",
-        "parcelUnchecked": "We could not check whether a parcel is booked for this order. Look at the Shipment card on this page before you cancel: cancelling the order does not cancel a parcel."
+        "parcelUnchecked": "We could not check whether a parcel is booked for this order. Look at the Shipment card on this page before you cancel: cancelling the order does not cancel a parcel.",
+        "keepLabel": "Keep the order"
       },
       "partialRefund": {
         "button": "Partial refund",
@@ -6076,7 +6089,21 @@
         "overridesClearedDescription": "Store is now using plan defaults.",
         "resetFailed": "Reset failed"
       },
-      "baselineTierNote": "Features below are measured against the {plan} feature set, which follows the store's subscription plan."
+      "baselineTierNote": "Features below are measured against the {plan} feature set, which follows the store's subscription plan.",
+      "expiry": {
+        "edit": "Expiry",
+        "title": "Override expiry",
+        "hint": "After this date the override stops and the feature goes back to the plan's default. Leave the date empty for no expiry.",
+        "dateLabel": "Expires on",
+        "reasonLabel": "Reason",
+        "reasonPlaceholder": "For example: bundles add-on, paid until 16 Dec",
+        "save": "Save",
+        "expiresOn": "Expires {date}",
+        "expired": "Expired {date}, plan default applies",
+        "saved": "Expiry saved",
+        "saveFailed": "Could not save the expiry",
+        "pastDate": "Pick a date in the future"
+      }
     }
   },
   "template": {
@@ -7086,7 +7113,9 @@
         "wholesaleApplications": "Wholesale applications",
         "customerIntelligence": "Smart hints",
         "categories": "Categories",
-        "accountantGroup": "For your accountant"
+        "accountantGroup": "For your accountant",
+        "fxRates": "FX rates",
+        "profitAnomalies": "Profit anomalies"
       },
       "superAdmin": "Super Admin",
       "superAdminHint": "Full platform access",
@@ -7473,7 +7502,7 @@
     },
     "mfaRequiredBanner": {
       "title": "Two-factor sign-in is now required for staff",
-      "bodyOwner": "Staff on your stores can't use the admin or Orders until they turn on two-factor sign-in. Turn it on for your own account too, so it stays protected.",
+      "bodyOwner": "Turn on two-factor sign-in. Your staff will need it too.",
       "bodyStaff": "You can't use the admin or Orders until you turn on two-factor sign-in. It takes about a minute.",
       "cta": "Set up two-factor",
       "dismiss": "Hide for now"
@@ -11096,7 +11125,16 @@
     "gotIt": "Got it",
     "saving": "Saving…",
     "ackFailed": "Could not save. Please try again.",
-    "readAria": "Read the {title}"
+    "readAria": "Read the {title}",
+    "consent": {
+      "title": "One thing before you continue",
+      "body": "Please read the documents below and agree to them. Until then you can look around, but you cannot make changes. Your store and your customers' orders keep running.",
+      "checkbox": "I have read and agree to the Terms and the Privacy policy",
+      "agree": "I agree",
+      "saving": "Saving…",
+      "failed": "Could not save your agreement. Please try again.",
+      "readAria": "Read the {title}"
+    }
   },
   "looks": {
     "picker": {
@@ -11736,7 +11774,7 @@
     },
     "duplicate": "Same number on {count} other store(s)",
     "review": "Review",
-    "empty": "No submissions in this view.",
+    "empty": "No verification requests in this view. Requests merchants submit for review appear here; try another filter above.",
     "loading": "Loading…",
     "loadFailed": "Could not load submissions.",
     "detail": {
@@ -12478,7 +12516,7 @@
     "subtitle": "Merchants' requests to activate a provider for their store. Run the test, then activate or reject.",
     "loading": "Loading…",
     "loadFailed": "Could not load the requests.",
-    "empty": "No verification requests in this view. Requests merchants submit for review appear here; try another filter above.",
+    "empty": "No activation requests in this view. Requests merchants send to switch on a provider appear here; try another filter above.",
     "status": {
       "requested": "Pending",
       "activated": "Activated",
@@ -12993,6 +13031,20 @@
       "urlLabel": "Address (HTTPS)",
       "urlPlaceholder": "https://example.com/ebda-webhook",
       "urlHelp": "It must be a public HTTPS address on your own server. Local and private addresses and Ebda AI Studio domains (ebda.app) are not accepted.",
+      "urlErrors": {
+        "invalid": "This is not a web address we can send to. Use a full HTTPS address like https://example.com/hook.",
+        "not_a_url": "This is not a web address. Use a full address like https://example.com/hook.",
+        "https_required": "The address must start with https://. Plain http:// is not accepted.",
+        "credentials_not_allowed": "Remove the username and password from the address.",
+        "port_not_allowed": "Remove the port number. Only the standard HTTPS port is accepted.",
+        "ip_literal_not_allowed": "Use a domain name, not an IP address.",
+        "public_hostname_required": "Use a full domain name like hooks.example.com.",
+        "internal_hostname_not_allowed": "Local and internal names like localhost are not accepted. Use a public domain.",
+        "platform_host_not_allowed": "You cannot send webhooks to an address on this platform. Use your own server.",
+        "dns_unresolved": "We could not find this domain. Check the spelling.",
+        "private_address": "This domain points to a private address. Use a public one.",
+        "rejected": "This address cannot be used. Use a public HTTPS address."
+      },
       "descriptionLabel": "Note (optional)",
       "eventsLabel": "Events to send",
       "customerLabel": "Include customer name, email and phone in order events",

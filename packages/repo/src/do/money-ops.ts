@@ -702,6 +702,19 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       if (cur && (cur.payment_status === 'paid' || cur.payment_status === 'refunded'))
         throw new MoneyError('ORDER_ALREADY_PAID', 'the order was paid; not cancelled', 409);
     }
+    // Found-money 3393: the nightly sweep read its list a while ago; an order the merchant or shopper switched to cash since
+    // then (a cash payment row now exists) is not abandoned, the shopper pays the courier. Decided in THIS section.
+    if (a.unlessCod === true) {
+      const cod = db.all("SELECT 1 FROM payments WHERE order_id = ? AND provider = 'cod' LIMIT 1", [
+        orderId,
+      ]);
+      if (cod.length > 0)
+        throw new MoneyError(
+          'ORDER_SWITCHED_TO_CASH',
+          'the order was switched to cash on delivery; not cancelled',
+          409
+        );
+    }
     // The shopper's own cancel (Ruling T01-CANCEL-1): only an order whose EVERY payment row is cash on delivery and none captured.
     // Decided in THIS section, not only in the service read before it: a gateway payment created for the order between that
     // read and this write (a pending non-COD row) must block the cancel, or a webhook could later settle money on a cancelled order.
@@ -1308,7 +1321,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       userCap: typeof a.userCap === 'number' && a.userCap > 0 ? a.userCap : undefined,
       guestCap: typeof a.guestCap === 'number' && a.guestCap > 0 ? a.guestCap : undefined,
     }),
-  /** A merchant's manual order (Ruling CF-R4-2): priced from the DO's rows, no stock reserved, overrides recorded in the section. */
+  /** A merchant's manual order (Ruling CF-R4-2): priced from the DO's rows, stock reserved (422 INSUFFICIENT_STOCK unless overridden, STOCK-SYMMETRY-1), overrides recorded in the section. */
   createAdminOrder: (db, storeId, a) => {
     const { storeId: _s, now: _n, ...rest } = a as Partial<AdminOrderInput>;
     return placeAdminOrder(db, { ...(rest as AdminOrderInput), storeId });

@@ -41,6 +41,7 @@ const KIND_LABELS: Record<string, { en: string; ar: string }> = {
   'order.note_added': { en: 'Note added', ar: 'تمت إضافة ملاحظة' },
   'order.payment_link_issued': { en: 'Payment link issued', ar: 'تم إصدار رابط الدفع' },
   'order.coupon_override': { en: 'Coupon rules overridden', ar: 'تم تجاوز شروط الكوبون' },
+  'order.stock_override': { en: 'Placed over a stock shortage', ar: 'الطلب اتسجل رغم نقص المخزون' },
   'shipment.created': { en: 'Shipment created', ar: 'إنشاء الشحنة' },
   'shipment.picked_up': { en: 'Package picked up', ar: 'استلام الطرد' },
   'shipment.in_transit': { en: 'In transit', ar: 'في الطريق' },
@@ -94,7 +95,7 @@ function TimelineIcon({ type }: { type: IconType }) {
     );
   if (type === 'ship')
     return (
-      <span className={`${base} bg-info/10 text-info-ink`}>
+      <span className={`${base} bg-info/10 text-info-ink ring-1 ring-inset ring-info/70`}>
         <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden>
           <path
             strokeLinecap="round"

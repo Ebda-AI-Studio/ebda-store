@@ -1,0 +1,24 @@
+{
+  "components": {
+    "adminLayout": {
+      "hubTabs": {
+        "fxRates": "FX rates",
+        "profitAnomalies": "Profit anomalies"
+      }
+    }
+  },
+  "orders": {
+    "detail": {
+      "cancelDialog": {
+        "keepLabel": "Keep the order"
+      }
+    }
+  },
+  "products": {
+    "edit": {
+      "seoSection": {
+        "emptyAnswer": "the AI sent back no text, try again"
+      }
+    }
+  }
+}

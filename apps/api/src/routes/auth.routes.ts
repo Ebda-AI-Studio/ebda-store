@@ -179,6 +179,7 @@ const registerSchema = z
     // Storefront sends the current tenant's storeId so registrations
     // are isolated per store. Admin app omits it.
     storeId: z.string().uuid().optional(),
+    /** The shopper's storefront language at sign-up; picks the verification email's language. */
     language: pageLanguageSchema.optional(),
   })
   .refine(data => data.name || data.firstName, {
@@ -1314,6 +1315,7 @@ router.post(
       const data = changePasswordSchema.parse(req.body);
       await AuthService.changePassword(req.user!.userId, data.currentPassword, data.newPassword, {
         storeId: req.user!.storeId,
+        email: req.user!.email,
       });
 
       res.json({

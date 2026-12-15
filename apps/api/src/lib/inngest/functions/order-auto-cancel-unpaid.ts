@@ -394,22 +394,30 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
                 // the normal cancel tail (refund fanout, status fanout, push) runs inside `updateStatus`.
                 await OrderService.updateStatus(order.storeId, order.id, 'cancelled', {
                   unpaidOnly: true,
+                  unlessCod: true,
                 }).then(
                   () => true,
                   (err: { code?: string }) => {
-                    if (err?.code === 'ORDER_ALREADY_PAID') return false;
+                    // paid first, or switched to cash since the list was read (found-money 3393): left as it is
+                    if (
+                      err?.code === 'ORDER_ALREADY_PAID' ||
+                      err?.code === 'ORDER_SWITCHED_TO_CASH'
+                    )
+                      return false;
                     throw err;
                   }
                 )
               : await runInTenantContext(order.storeId, async () => {
                   const rows = await prisma.$queryRaw<
-                    Array<{ status: string; payment_status: string }>
+                    Array<{ status: string; payment_status: string; has_cod?: boolean }>
                   >`
-                SELECT status::text AS status, payment_status::text AS payment_status
+                SELECT status::text AS status, payment_status::text AS payment_status,
+                       EXISTS (SELECT 1 FROM payments p WHERE p.order_id = orders.id AND p.provider = 'cod') AS has_cod
                   FROM orders WHERE id = ${order.id} AND store_id = ${order.storeId} FOR UPDATE`;
                   const cur = rows[0];
                   if (!cur || cur.payment_status === 'paid' || cur.payment_status === 'refunded')
                     return false;
+                  if (cur.has_cod) return false; // switched to cash since the list was read (found-money 3393)
                   await OrderService.updateStatus(order.storeId, order.id, 'cancelled');
                   return true;
                 });

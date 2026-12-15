@@ -1717,7 +1717,7 @@ export class AuthService {
     userId: string,
     currentPassword: string,
     newPassword: string,
-    scope?: { storeId?: string | null }
+    scope?: { storeId?: string | null; email?: string }
   ) {
     const route = await customerAuthRoute(scope?.storeId, { write: true });
     if (route.kind === 'do') {
@@ -1726,7 +1726,8 @@ export class AuthService {
         route.client,
         userId,
         currentPassword,
-        newPassword
+        newPassword,
+        scope?.email
       );
       await pushTokenVersion(userId, r.tokenVersion, 'auth.changePassword.setTokenVersion');
       await announcePasskeyPurge({
@@ -1747,10 +1748,24 @@ export class AuthService {
       throw new AppError(404, 'NOT_FOUND', 'User not found');
     }
 
+    // Found-money 3156: same lockout budget as sign-in (see CustomerAuthFlows.changePassword)
+    const lockoutKey = loginGate.lockoutKey(
+      scope?.email || user.email || `uid:${userId}`,
+      scope?.storeId ?? null
+    );
+    await loginGate.assertNotLocked(lockoutKey);
     const isValid = await bcrypt.compare(currentPassword, user.passwordHash);
     if (!isValid) {
+      const res = await loginGate.recordFailure(lockoutKey);
+      if (res.locked)
+        throw new AppError(
+          429,
+          'ACCOUNT_LOCKED',
+          'Account has been locked due to too many failed attempts. Please try again later.'
+        );
       throw new AppError(400, 'INVALID_PASSWORD', 'Current password is incorrect');
     }
+    await loginGate.recordSuccess(lockoutKey);
 
     const passwordHash = await bcrypt.hash(newPassword, this.SALT_ROUNDS);
     // Ruling PASSKEY-13: a password CHANGE removes every passkey, in the SAME transaction as the new
