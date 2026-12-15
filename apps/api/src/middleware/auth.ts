@@ -353,7 +353,15 @@ export async function enforceOwnerConsent(
 ): Promise<void> {
   if (user.role !== 'store_admin' || user.impersonatedBy) return;
   if (!ownerConsentGateEnabled() || !isGatedRequest(req.method, req.originalUrl)) return;
-  if (await consentGiven(user.userId)) return;
+  let given: boolean;
+  try {
+    given = await consentGiven(user.userId);
+  } catch (err) {
+    // The consent read failing is not a bad token: fail closed on the write, but never as a 401 that logs the owner out.
+    logger.error({ err: (err as Error).message }, '[auth] owner consent check failed');
+    throw new AppError(503, 'CONSENT_UNAVAILABLE', 'Could not check your agreement, try again');
+  }
+  if (given) return;
   throw new AppError(
     403,
     'CONSENT_REQUIRED',
