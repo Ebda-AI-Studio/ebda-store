@@ -3,7 +3,7 @@ import { z } from 'zod/v3';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { tenantContext } from '../middleware/tenant-context';
-import { writeLimiter } from '../middleware/security';
+import { adminReadLimiter, writeLimiter } from '../middleware/security';
 import { SetupGuideService } from '../services/setup-guide.service';
 
 /**
@@ -20,6 +20,8 @@ router.get(
   authenticate,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
+  // per-user read limit: GETs skip the global mutation limiter
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({ success: true, data: await SetupGuideService.get(req.params.storeId) });

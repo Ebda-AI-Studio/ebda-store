@@ -162,7 +162,35 @@ describe('order-status-changed fanout', () => {
     expect(h.processCommission).not.toHaveBeenCalled();
   });
 
-  it('confirmed → payment-success email, and the shipment event is sent (the job checks the feature flag)', async () => {
+  it.each([
+    ['an order of its own language wins over the account', 'en', 'ar', 'en'],
+    ['a typed-in order takes an Arabic account', null, 'ar', 'ar'],
+    ['a typed-in order with an old English account takes the shop default', null, 'en', undefined],
+    ['a typed-in order with no account language takes the shop default', null, null, undefined],
+  ])('shipped language: %s (mail, SMS and push alike)', async (_n, locale, account, expected) => {
+    h.orderFindUnique.mockResolvedValue({
+      ...ORDER,
+      locale,
+      customer: { ...ORDER.customer, language: account },
+    });
+    await handleOrderStatusChanged('o1', 's1', 'shipped', false, stepStub);
+    expect(h.sendOrderShipped.mock.calls[0][2]).toBe(expected);
+    expect(h.dispatch.mock.calls[0][2].locale).toBe(expected);
+  });
+
+  it('payment received: a typed-in order takes an Arabic account for the mail', async () => {
+    h.orderFindUnique.mockResolvedValue({
+      ...ORDER,
+      locale: null,
+      paymentStatus: 'paid',
+      customer: { ...ORDER.customer, language: 'ar' },
+    });
+    await handleOrderStatusChanged('o1', 's1', 'confirmed', false, stepStub);
+    expect(h.sendPaymentSuccess.mock.calls[0][2]).toBe('ar');
+  });
+
+  it('confirmed (paid) → payment-success email, and the shipment event is sent (the job checks the feature flag)', async () => {
+    h.orderFindUnique.mockResolvedValue({ ...ORDER, paymentStatus: 'paid' });
     await handleOrderStatusChanged('o1', 's1', 'confirmed', false, stepStub);
     expect(h.sendPaymentSuccess).toHaveBeenCalled();
     expect(h.createShipment).not.toHaveBeenCalled();
@@ -187,10 +215,16 @@ describe('order-status-changed fanout', () => {
     expect(h.sendPaymentSuccess).toHaveBeenCalledTimes(1);
   });
 
-  it('an active store sends the payment-success mail whatever the payment status (unchanged)', async () => {
+  it('PAID-MAIL-1: an active store sends the payment-success mail only when the money was taken', async () => {
     h.orderFindUnique.mockResolvedValue({ ...ORDER, paymentStatus: 'cod_pending' });
     await handleOrderStatusChanged('o1', 's1', 'confirmed', false, stepStub);
-    expect(h.sendPaymentSuccess).toHaveBeenCalled();
+    expect(h.sendPaymentSuccess).not.toHaveBeenCalled();
+    h.orderFindUnique.mockResolvedValue({ ...ORDER, paymentStatus: 'unpaid' });
+    await handleOrderStatusChanged('o1', 's1', 'confirmed', false, stepStub);
+    expect(h.sendPaymentSuccess).not.toHaveBeenCalled();
+    h.orderFindUnique.mockResolvedValue({ ...ORDER, paymentStatus: 'paid' });
+    await handleOrderStatusChanged('o1', 's1', 'confirmed', false, stepStub);
+    expect(h.sendPaymentSuccess).toHaveBeenCalledTimes(1);
   });
 
   it('refunded WITHOUT captured payment → no refund email/dispatch', async () => {

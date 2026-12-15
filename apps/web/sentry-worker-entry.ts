@@ -41,23 +41,29 @@
 import { default as nextHandler } from './.open-next/worker.js';
 import * as Sentry from '@sentry/cloudflare';
 import {
+  formFieldRedirect,
   healthResponse,
   isHealthRequest,
   scrubSentryBreadcrumb,
   scrubSentryEvent,
 } from '@ebda/shared';
 import { companyHostRoute } from './company-host-route';
+import { legacyStoreRedirectStatus, legacyStoreRedirectTarget } from '@ebda/shared';
 import { edgeLocaleRedirect, type RedirectCache } from './locale-redirect-edge';
+import { withLocalized404 } from './localized-404-edge';
 import { DEMO_EDGE_API_URL, isDemoStoreHost, serveDemoEdge } from './demo-edge-cache';
 import { edgeBuildId } from './edge-build-id';
 import {
   bumpEpochs,
   edgeAllowlistFromEnv,
+  rememberedResolve,
   serveStoreEdge,
   storeVerdict,
   type R2Like,
 } from './store-edge-cache';
+import { withHostSecurityHeaders } from './host-security-headers';
 import { installApiFetchForwarding, withClientAddress } from './ssr-client-address';
+import { runTimed, timePhase, timedR2, withServerTiming } from './request-timing';
 
 // Ruling RL-SSR-IP-6: server-side fetches to the API carry the shopper's signed address (ssr-client-address.ts).
 installApiFetchForwarding(new URL(DEMO_EDGE_API_URL).origin);
@@ -75,6 +81,8 @@ interface WorkerEnv {
   STOREFRONT_HTML_EDGE_HOSTS?: string;
   /** One-step off switch (Ruling STORE-EDGE-2): the Worker secret `1` turns the store HTML edge cache off at once. */
   STOREFRONT_HTML_EDGE_OFF?: string;
+  /** Ruling DOMAINS-1: `true` = a free store host under a non-canonical suffix 301s to the canonical one. Default off. */
+  LEGACY_STORE_HOST_REDIRECT?: string;
   /** The OpenNext incremental-cache bucket; the purge epochs live under `html-epoch/`. */
   NEXT_INC_CACHE_R2_BUCKET?: R2Like;
   /** Shared with the API (cache purges); also signs the shopper address forwarded to the API (Ruling RL-SSR-IP-6). */
@@ -116,8 +124,13 @@ function warnNoBuildId(): void {
  */
 const baseHandler = {
   fetch(request: Request, env: WorkerEnv, ctx: unknown): Promise<Response> {
-    return withClientAddress(request, env.REVALIDATE_SECRET, () =>
-      handleRequest(request, env, ctx)
+    // Ruling HSTS-HOST-CLASS-1: the LAST layer on every response this Worker returns (pages, redirects, route handlers,
+    // 404s, health, the company proxy), so the HSTS value is the host-class one and appears once.
+    // Ruling WEB-TTFB-TIMING-1: the phases this request waited for, in the Server-Timing header of an HTML response.
+    return runTimed(() =>
+      withClientAddress(request, env.REVALIDATE_SECRET, () =>
+        handleRequest(request, env, ctx)
+      ).then(res => withServerTiming(withHostSecurityHeaders(res, request.url)))
     );
   },
 };
@@ -127,14 +140,46 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
   if (isHealthRequest(request)) return healthResponse('web', env, request.method);
   const { hostname, pathname, search } = new URL(request.url);
   const route = companyHostRoute(hostname, pathname, search);
-  if (route.kind === 'redirect') {
-    return Response.redirect(route.location, route.status);
-  }
   if (route.kind === 'proxy') {
     // `new Request(url, request)` copies method/headers/body; the outbound
     // Host is derived from the proxy origin so Pages serves the company site.
     return fetch(new Request(route.origin + pathname + search, request));
   }
+  // Addresses are tidied first; the middleware applies the same rule to the same paths.
+  const tidied = /^\/(api|_next)\//.test(pathname)
+    ? null
+    : formFieldRedirect({
+        method: request.method,
+        url: request.url,
+        nextUrl: { pathname, search },
+      });
+  if (tidied) return tidied;
+  if (route.kind === 'redirect') {
+    return Response.redirect(route.location, route.status);
+  }
+  // A free store host on the OLD base domain (flag-gated, GET/HEAD, never machine paths): 301 to the canonical host before
+  // any render or edge-cache read (Ruling DOMAINS-1).
+  const legacyStatus = legacyStoreRedirectStatus(env as Record<string, string | undefined>);
+  const legacy = legacyStoreRedirectTarget({
+    host: hostname,
+    pathname,
+    search,
+    method: request.method,
+    enabled: legacyStatus !== null,
+  });
+  if (legacy) {
+    // 302 (`LEGACY_STORE_HOST_REDIRECT=temporary`, week one) is not cached by browsers; 301 (`true`) is permanent.
+    return new Response(null, {
+      status: legacyStatus ?? 301,
+      headers: {
+        location: legacy,
+        'cache-control': legacyStatus === 302 ? 'no-store' : 'public, max-age=3600',
+      },
+    });
+  }
+  // The edge checks of a shop read the lookup the pages remember before they ask the API (Ruling RESOLVE-SWR-2).
+  const r2 = timedR2(env.NEXT_INC_CACHE_R2_BUCKET);
+  const lookup = rememberedResolve(r2);
   // An old unprefixed URL of a locale-path store: an empty-body redirect here, never a render (Ruling
   // LOCALE-REDIRECT-EDGE-1). Null = undecidable, Next handles it exactly as before.
   const cacheApi = (globalThis as unknown as { caches?: { default?: RedirectCache } }).caches
@@ -143,7 +188,7 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
     request,
     env,
     async host => {
-      const v = await storeVerdict(host, DEMO_EDGE_API_URL);
+      const v = await storeVerdict(host, DEMO_EDGE_API_URL, lookup);
       return v.ok ? (v.defaultLanguage ?? null) : null;
     },
     cacheApi
@@ -158,12 +203,17 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
   // routed to the Next storefront exactly as before this carve-out.
   // Demo showroom hosts only (Ruling DEMO-EDGE-1): served from the edge cache when eligible.
   const waitCtx = ctx as { waitUntil(p: Promise<unknown>): void };
-  const origin = (r: Request) => nextHandler.fetch(r, env, ctx);
+  const rawOrigin = (r: Request) =>
+    timePhase<Response>('origin', () => nextHandler.fetch(r, env, ctx));
+  // Ruling LOCALIZED-404-EDGE-1: a notFound() thrown from a page comes back as Next's bare error shell; answer the
+  // localized not-found instead. Wrapped here so the edge caches below see the fixed 404.
+  const origin = async (r: Request): Promise<Response> =>
+    withLocalized404(r, await rawOrigin(r), rawOrigin);
   const allow = edgeAllowlistFromEnv(env);
   // A storefront purge from the API: after Next accepts it, record the per-store epoch (Ruling STORE-EDGE-1)
   // so every data centre stops serving pages rendered before it. ALWAYS, even while the layer is off (Ruling
   // STORE-EDGE-2): turning it back on must never serve a copy rendered before a purge that happened meanwhile.
-  if (env.NEXT_INC_CACHE_R2_BUCKET && request.method === 'POST' && pathname === '/api/revalidate') {
+  if (r2 && request.method === 'POST' && pathname === '/api/revalidate') {
     let tags: string[] = [];
     try {
       const body = (await request.clone().json()) as { tags?: unknown };
@@ -173,7 +223,7 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
       // not a purge we understand: Next answers it (400); nothing to record
     }
     const res = await origin(request);
-    if (res.ok && tags.length > 0) await bumpEpochs(env.NEXT_INC_CACHE_R2_BUCKET, tags, Date.now());
+    if (res.ok && tags.length > 0) await bumpEpochs(r2, tags, Date.now());
     return res;
   }
   const edgeCache = (
@@ -192,14 +242,14 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
       if (allow.size === 0 || !edgeCache) return origin(r);
       return serveStoreEdge(r, waitCtx, origin, {
         allow,
-        r2: env.NEXT_INC_CACHE_R2_BUCKET,
+        r2,
         cache: edgeCache,
         build,
-        verdict: host => storeVerdict(host, DEMO_EDGE_API_URL),
+        verdict: host => storeVerdict(host, DEMO_EDGE_API_URL, lookup),
         now: Date.now,
       });
     },
-    host => isDemoStoreHost(host, DEMO_EDGE_API_URL),
+    host => isDemoStoreHost(host, DEMO_EDGE_API_URL, lookup),
     build
   );
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getStoreByTenantParam } from '@/lib/store-resolver';
 import { buildStorefrontMetadata } from '@/lib/storefront-metadata';
+import { withLocaleOgUrl } from '@/lib/seo/locale-alternates';
 import { buildThemeStyleTag } from '@/lib/theme-css';
 import { emitZoneCss } from '@/lib/emit-zone-css';
 import { organizationJsonLd } from '@/lib/structured-data';
@@ -20,7 +21,7 @@ import { ConsentGatedMarketingPixels } from './ConsentGatedMarketingPixels';
  * `cookies()` calls — so it participates in Next's Full Route Cache instead
  * of unconditionally forcing every route dynamic.
  *
- * `[locale]` is resolved by the middleware (from the `force-language`
+ * `[locale]` is resolved by the middleware (from the `ebda-language`
  * cookie, before the rewrite) and baked into the path — this layout doesn't
  * need to read it as a cookie itself; Next hands it in as `params.locale`.
  *
@@ -76,7 +77,10 @@ export async function generateMetadata({
   // both, so the prefix check is a complete, unambiguous signal.
   const isOnCustomDomain = !tenant.startsWith('slug:');
 
-  return buildStorefrontMetadata(store, isOnCustomDomain, localeFromRouteParam(locale));
+  return withLocaleOgUrl(
+    buildStorefrontMetadata(store, isOnCustomDomain, localeFromRouteParam(locale)),
+    store
+  );
 }
 
 /**

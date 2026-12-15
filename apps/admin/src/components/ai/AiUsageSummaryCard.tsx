@@ -21,13 +21,13 @@
  * renders the full-width card used on the dedicated AI Usage page.
  */
 
-import { intlLocaleForUi } from '@/lib/format';
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { apiGet } from '../../lib/api';
 import { useT } from '@/i18n/useT';
 import { formatSpend } from '@/lib/ai-spend';
 import { withNumerals } from '@ebda/shared';
+import { useAuth } from '../../lib/auth';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -56,11 +56,13 @@ function SpendFigure({
   unpriced,
   t,
   size,
+  showFloor,
 }: {
   micros: number | null | undefined;
   unpriced: number;
   t: ReturnType<typeof useT>;
   size: 'sm' | 'lg';
+  showFloor: boolean;
 }) {
   return (
     <>
@@ -69,11 +71,10 @@ function SpendFigure({
       >
         {micros == null ? '—' : formatSpend(micros)}
       </p>
-      {unpriced > 0 && (
+      {/* Cost-accounting internals: only the platform team reads this, never a merchant. */}
+      {showFloor && unpriced > 0 && (
         <p className="text-xs text-warning-ink">
-          {t('spendUnpriced', {
-            count: unpriced.toLocaleString(intlLocaleForUi(), withNumerals()),
-          })}
+          {t('spendUnpriced', { count: unpriced.toLocaleString(undefined, withNumerals()) })}
         </p>
       )}
     </>
@@ -156,8 +157,8 @@ function QuotaBar({
     <div>
       <div className="mb-1 flex items-center justify-between text-xs">
         <span className="font-medium text-foreground">
-          {label} — {current.toLocaleString(intlLocaleForUi(), withNumerals())} /{' '}
-          {cap.toLocaleString(intlLocaleForUi(), withNumerals())} ({pct}%)
+          {label} — {current.toLocaleString(undefined, withNumerals())} /{' '}
+          {cap.toLocaleString(undefined, withNumerals())} <bdi dir="ltr">({pct}%)</bdi>
         </span>
       </div>
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
@@ -178,6 +179,8 @@ export function AiUsageSummaryCard({
   onLoaded,
 }: AiUsageSummaryCardProps) {
   const t = useT('components.aiUsageSummaryCard');
+  const { user } = useAuth();
+  const showFloor = user?.role === 'super_admin';
   const [summary, setSummary] = useState<AiUsageSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -214,7 +217,7 @@ export function AiUsageSummaryCard({
   if (loading) {
     return (
       <div
-        className={`rounded-xl border bg-card shadow-sm ${embedded ? 'px-4 py-3' : 'p-6'}`}
+        className={`rounded-md border bg-card shadow-sm ${embedded ? 'px-4 py-3' : 'p-6'}`}
         aria-busy="true"
       >
         <div className="flex items-center gap-2">
@@ -230,7 +233,7 @@ export function AiUsageSummaryCard({
   if (error || !summary) {
     return (
       <div
-        className={`rounded-xl border border-destructive/20 bg-card shadow-sm ${embedded ? 'px-4 py-3' : 'p-6'}`}
+        className={`rounded-md border border-destructive/20 bg-card shadow-sm ${embedded ? 'px-4 py-3' : 'p-6'}`}
       >
         <p className="text-xs text-destructive-ink">{t('loadError')}</p>
       </div>
@@ -238,6 +241,8 @@ export function AiUsageSummaryCard({
   }
 
   const dailyPct = Math.min(100, Math.round((summary.today / Math.max(summary.dailyCap, 1)) * 100));
+  // 0 = the store has no monthly limit of its own: show no bar rather than the platform pool as if it were its limit.
+  const hasMonthlyCap = summary.monthlyCap > 0;
   const monthlyPct = Math.min(
     100,
     Math.round((summary.thisMonth / Math.max(summary.monthlyCap, 1)) * 100)
@@ -252,7 +257,7 @@ export function AiUsageSummaryCard({
 
   if (embedded) {
     return (
-      <div className="rounded-xl border bg-card shadow-sm">
+      <div className="rounded-md border bg-card shadow-sm">
         {/* Header row */}
         <div className="flex items-center justify-between border-b px-4 py-3">
           <div className="flex items-center gap-2">
@@ -275,7 +280,7 @@ export function AiUsageSummaryCard({
           </div>
           <Link
             href={`/stores/${storeId}/ai-usage`}
-            className="text-xs text-primary hover:underline"
+            className="inline-flex min-h-11 items-center text-xs text-primary hover:underline"
           >
             {t('viewLog')}
           </Link>
@@ -291,12 +296,14 @@ export function AiUsageSummaryCard({
               cap={summary.dailyCap}
               pct={dailyPct}
             />
-            <QuotaBar
-              label={t('quotaBarMonthly')}
-              current={summary.thisMonth}
-              cap={summary.monthlyCap}
-              pct={monthlyPct}
-            />
+            {hasMonthlyCap && (
+              <QuotaBar
+                label={t('quotaBarMonthly')}
+                current={summary.thisMonth}
+                cap={summary.monthlyCap}
+                pct={monthlyPct}
+              />
+            )}
           </div>
 
           {/* Right: mini stats + sparkline */}
@@ -306,7 +313,7 @@ export function AiUsageSummaryCard({
               <span
                 className={`font-bold tabular-nums ${remainingWarn ? 'text-destructive-ink' : 'text-foreground'}`}
               >
-                {remaining.toLocaleString(intlLocaleForUi(), withNumerals())}
+                {remaining.toLocaleString(undefined, withNumerals())}
               </span>
             </div>
             <div className="flex items-start justify-between gap-2 text-xs">
@@ -317,6 +324,7 @@ export function AiUsageSummaryCard({
                   unpriced={summary.monthUnpricedCount ?? 0}
                   t={t}
                   size="sm"
+                  showFloor={showFloor}
                 />
               </div>
             </div>
@@ -327,7 +335,8 @@ export function AiUsageSummaryCard({
                   height={40}
                   ariaLabel={t('sparklineAriaLabel')}
                 />
-                <div className="mt-1 flex justify-between text-xs text-muted-foreground">
+                {/* the line is drawn left to right in both languages, so its dates are too */}
+                <div dir="ltr" className="mt-1 flex justify-between text-xs text-muted-foreground">
                   <span>{summary.last30Days[0]?.day ?? ''}</span>
                   <span>{summary.last30Days[summary.last30Days.length - 1]?.day ?? ''}</span>
                 </div>
@@ -342,10 +351,13 @@ export function AiUsageSummaryCard({
   // ── Full standalone layout (used on the /ai-usage page) ───────────
 
   return (
-    <div className="rounded-xl border bg-card p-6 shadow-sm">
+    <div className="rounded-md border bg-card p-6 shadow-sm">
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-base font-semibold text-foreground">{t('standaloneHeader')}</h2>
-        <Link href={`/stores/${storeId}/ai-usage`} className="text-xs text-primary hover:underline">
+        <Link
+          href={`/stores/${storeId}/ai-usage`}
+          className="inline-flex min-h-11 items-center text-xs text-primary hover:underline"
+        >
           {t('viewLog')}
         </Link>
       </div>
@@ -358,12 +370,14 @@ export function AiUsageSummaryCard({
           cap={summary.dailyCap}
           pct={dailyPct}
         />
-        <QuotaBar
-          label={t('quotaBarMonthly')}
-          current={summary.thisMonth}
-          cap={summary.monthlyCap}
-          pct={monthlyPct}
-        />
+        {hasMonthlyCap && (
+          <QuotaBar
+            label={t('quotaBarMonthly')}
+            current={summary.thisMonth}
+            cap={summary.monthlyCap}
+            pct={monthlyPct}
+          />
+        )}
       </div>
 
       {/* Stat chips */}
@@ -371,19 +385,19 @@ export function AiUsageSummaryCard({
         <div className="rounded-lg bg-muted/40 px-3 py-2">
           <p className="text-xs text-muted-foreground">{t('statToday')}</p>
           <p className="text-lg font-bold tabular-nums text-primary">
-            {summary.today.toLocaleString(intlLocaleForUi(), withNumerals())}
+            {summary.today.toLocaleString(undefined, withNumerals())}
           </p>
         </div>
         <div className="rounded-lg bg-muted/40 px-3 py-2">
           <p className="text-xs text-muted-foreground">{t('statThisMonth')}</p>
           <p className="text-lg font-bold tabular-nums text-foreground">
-            {summary.thisMonth.toLocaleString(intlLocaleForUi(), withNumerals())}
+            {summary.thisMonth.toLocaleString(undefined, withNumerals())}
           </p>
         </div>
         <div className="rounded-lg bg-muted/40 px-3 py-2">
           <p className="text-xs text-muted-foreground">{t('statDailyCap')}</p>
           <p className="text-lg font-bold tabular-nums text-foreground">
-            {summary.dailyCap.toLocaleString(intlLocaleForUi(), withNumerals())}
+            {summary.dailyCap.toLocaleString(undefined, withNumerals())}
           </p>
         </div>
         <div className="rounded-lg bg-muted/40 px-3 py-2">
@@ -391,7 +405,7 @@ export function AiUsageSummaryCard({
           <p
             className={`text-lg font-bold tabular-nums ${remainingWarn ? 'text-destructive-ink' : 'text-foreground'}`}
           >
-            {remaining.toLocaleString(intlLocaleForUi(), withNumerals())}
+            {remaining.toLocaleString(undefined, withNumerals())}
           </p>
         </div>
       </div>
@@ -405,6 +419,7 @@ export function AiUsageSummaryCard({
             unpriced={summary.todayUnpricedCount ?? 0}
             t={t}
             size="lg"
+            showFloor={showFloor}
           />
         </div>
         <div className="rounded-lg bg-muted/40 px-3 py-2">
@@ -414,6 +429,7 @@ export function AiUsageSummaryCard({
             unpriced={summary.monthUnpricedCount ?? 0}
             t={t}
             size="lg"
+            showFloor={showFloor}
           />
         </div>
       </div>
@@ -425,7 +441,7 @@ export function AiUsageSummaryCard({
             <span>{t('last30Days')}</span>
           </div>
           <Sparkline data={summary.last30Days} height={60} ariaLabel={t('sparklineAriaLabel')} />
-          <div className="mt-1 flex justify-between text-xs text-muted-foreground">
+          <div dir="ltr" className="mt-1 flex justify-between text-xs text-muted-foreground">
             <span>{summary.last30Days[0]?.day ?? ''}</span>
             <span>{summary.last30Days[summary.last30Days.length - 1]?.day ?? ''}</span>
           </div>

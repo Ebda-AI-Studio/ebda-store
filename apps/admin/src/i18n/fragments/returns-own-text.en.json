@@ -1,0 +1,11 @@
+{
+  "content": {
+    "editor": {
+      "notFoundTitle": "This page does not exist",
+      "notFoundBody": "There is no page with this address in your store. Pick one from the list, or add a new page there.",
+      "notFoundBack": "Back to pages",
+      "returnsWindowNote": "Who can ask for a return is decided only by the return window in your shipping settings. This text is what shoppers read on the returns page.",
+      "returnsWindowLink": "Open the return window in Shipping"
+    }
+  }
+}

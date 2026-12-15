@@ -1,6 +1,8 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { intlLocaleForUi } from '@/lib/format';
+import { webhookUrlErrorKey } from './url-error';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
@@ -13,11 +15,19 @@ import {
   type WebhookEventType,
 } from '@ebda/shared';
 import { AdminLayout } from '../../../../components/AdminLayout';
-import { webhookUrlErrorKey } from './url-error';
-import { apiDelete, apiGet, apiPatch, apiPost, type ApiError } from '../../../../lib/api';
+import {
+  apiDelete,
+  apiGet,
+  apiPatch,
+  apiPost,
+  fieldErrorsFrom,
+  type ApiError,
+} from '../../../../lib/api';
+import { FieldError } from '../../../../components/FieldError';
 import { useT } from '@/i18n/useT';
 import { useLocale } from 'next-intl';
 import { planNamesJoined } from '@/lib/plan-labels';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 /**
  * Merchant outgoing webhooks: endpoints, the once-only signing secret, the delivery log with
@@ -75,8 +85,9 @@ export default function WebhooksPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Endpoint | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  useInlineFormGuard(formOpen, form, editing?.id ?? null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [urlError, setUrlError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const [secret, setSecret] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -135,6 +146,7 @@ export default function WebhooksPage() {
   const openForm = (ep: Endpoint | null) => {
     setEditing(ep);
     setFormError(null);
+    setFieldErrors({});
     setForm(
       ep
         ? {
@@ -157,7 +169,7 @@ export default function WebhooksPage() {
     }
     setBusy('save');
     setFormError(null);
-    setUrlError(null);
+    setFieldErrors({});
     const body = {
       url: form.url.trim(),
       description: form.description.trim() || null,
@@ -169,10 +181,13 @@ export default function WebhooksPage() {
       : await apiPost<{ endpoint: Endpoint; secret: string }>(base, body);
     setBusy(null);
     if (res.error) {
-      // A refused URL is explained under the URL field, in words; anything else stays the form-level message.
+      // A refused URL is explained under the URL field, in words (W1); other fields keep the generic field errors.
       const urlKey = webhookUrlErrorKey(res.error);
-      if (urlKey) setUrlError(t(`form.urlErrors.${urlKey}`));
-      else setFormError(errText(res.error));
+      setFieldErrors({
+        ...fieldErrorsFrom(res.error.details),
+        ...(urlKey ? { url: t(`form.urlErrors.${urlKey}`) } : {}),
+      });
+      setFormError(errText(res.error));
       return;
     }
     setFormOpen(false);
@@ -263,7 +278,7 @@ export default function WebhooksPage() {
 
   const fmt = (v: string | null) =>
     v ? new Date(v).toLocaleString(intlLocaleForUi(), withNumerals()) : t('table.never');
-  const badge = 'rounded px-1.5 py-0.5 text-xs font-medium';
+  const badge = 'rounded-md px-1.5 py-0.5 text-xs font-medium';
 
   return (
     <AdminLayout
@@ -323,7 +338,7 @@ export default function WebhooksPage() {
                   <span
                     className={`${badge} ${
                       ep.active
-                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                        ? 'bg-success/10 text-success-ink'
                         : 'bg-muted text-muted-foreground'
                     }`}
                     dir="auto"
@@ -433,53 +448,41 @@ export default function WebhooksPage() {
         title={editing ? t('form.editTitle') : t('form.addTitle')}
       >
         <div className="space-y-3">
-          <label className="block text-xs font-medium text-foreground" dir="auto">
+          <label className="block text-sm font-medium text-foreground" dir="auto">
             {t('form.urlLabel')}
             <input
-              className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm"
+              className={`${FIELD_CLASSES} mt-1`}
               value={form.url}
-              onChange={e => {
-                setUrlError(null);
-                setForm(f => ({ ...f, url: e.target.value }));
-              }}
+              onChange={e => setForm(f => ({ ...f, url: e.target.value }))}
               placeholder={t('form.urlPlaceholder')}
               maxLength={2048}
               dir="ltr"
               inputMode="url"
-              aria-invalid={urlError ? true : undefined}
-              aria-describedby={urlError ? 'webhook-url-error' : undefined}
             />
-            {urlError && (
-              <span
-                id="webhook-url-error"
-                role="alert"
-                className="mt-1 block text-xs font-normal text-destructive-ink"
-              >
-                {urlError}
-              </span>
-            )}
             <span className="mt-1 block text-xs font-normal text-muted-foreground">
               {t('form.urlHelp')}
             </span>
+            <FieldError message={fieldErrors.url} />
           </label>
-          <label className="block text-xs font-medium text-foreground" dir="auto">
+          <label className="block text-sm font-medium text-foreground" dir="auto">
             {t('form.descriptionLabel')}
             <input
-              className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm"
+              className={`${FIELD_CLASSES} mt-1`}
               value={form.description}
               onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
               maxLength={120}
               dir="auto"
             />
+            <FieldError message={fieldErrors.description} />
           </label>
           <fieldset className="space-y-1">
-            <legend className="text-xs font-medium text-foreground" dir="auto">
+            <legend className="text-sm font-medium text-foreground" dir="auto">
               {t('form.eventsLabel')}
             </legend>
             {WEBHOOK_EVENT_TYPES.map(ev => (
               <label
                 key={ev}
-                className="flex items-center gap-2 text-xs max-md:min-h-11"
+                className="flex items-center gap-2 text-sm max-md:min-h-11"
                 dir="auto"
               >
                 <input
@@ -490,8 +493,9 @@ export default function WebhooksPage() {
                 <span>{eventLabel(ev)}</span>
               </label>
             ))}
+            <FieldError message={fieldErrors.events} />
           </fieldset>
-          <label className="flex items-start gap-2 text-xs" dir="auto">
+          <label className="flex items-start gap-2 text-sm" dir="auto">
             <input
               type="checkbox"
               className="mt-0.5"
@@ -650,7 +654,7 @@ export default function WebhooksPage() {
           ) : null}
           <ul className="space-y-2">
             {log?.map(d => (
-              <li key={d.id} className="rounded-lg border p-2 text-xs">
+              <li key={d.id} className="rounded-lg border p-2 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-foreground" dir="auto">
                     {eventLabel(d.eventType)}
@@ -659,7 +663,7 @@ export default function WebhooksPage() {
                   <span
                     className={`${badge} ${
                       d.status === 'success'
-                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                        ? 'bg-success/10 text-success-ink'
                         : d.status === 'failed'
                           ? 'border border-destructive/40 bg-destructive/5 text-foreground'
                           : 'bg-muted text-muted-foreground'

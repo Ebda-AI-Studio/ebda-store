@@ -25,6 +25,8 @@
       "firstRunSave": "Save this price for all of Egypt",
       "perGovernorateTitle": "Different prices per governorate",
       "perGovernorateHint": "Open a governorate and set the price of each area in it.",
+      "newAreasToPrice": "{count, plural, one {{count} new area needs a price.} other {{count} new areas need a price.}} This governorate was not priced as a whole, so they stay closed at checkout until you set their price.",
+      "newAreasFollow": "{count, plural, one {{count} new area follows} other {{count} new areas follow}} this governorate's price at checkout. Add a rate for an area to change its price or close it.",
       "applyAllGlobal": "Apply one price to all governorates"
     }
   },
@@ -180,11 +182,9 @@
     },
     "sms": {
       "fields": {
-        "appSid": "App key from Unifonic",
         "senderId": "Sender name the customer sees"
       },
       "placeholders": {
-        "appSid": "The key in your Unifonic account",
         "senderId": "e.g. MyStore"
       }
     },
@@ -292,7 +292,6 @@
   },
   "floatingWidget": {
     "pageTitle": "Floating WhatsApp button",
-    "premiumSubtitle": "Extra feature",
     "mainSubtitle": "Fixed buttons your customer sees on every page, like WhatsApp and call",
     "saveChanges": "Save the buttons",
     "savedToast": "Buttons saved",

@@ -7,6 +7,9 @@
 # shellcheck disable=SC2086  # word splitting of the file lists is intended (they are newline/space separated paths without spaces)
 set -euo pipefail
 
+# SLOP-PREPUSH-1: the same slop guard CI runs ("Slop baselines": new unused exports, any, console, ...), only when a .ts/.tsx file changed. See scripts/ci/pre-push-slop.sh.
+bash scripts/ci/pre-push-slop.sh origin/main HEAD
+
 # Cheap related tests: only tests that import/mock a changed module (the planner picks the files and the unit-tier
 # exclude list, PREPUSH-2). Skipped when the planner cannot narrow ("full"), docs-only, or the shared packages are not
 # built (no builds here; a missing dist would only produce environment failures).
@@ -14,6 +17,31 @@ PLAN=$(node scripts/ci/pre-push-plan.mjs --base "$BASE" 2>/dev/null || echo '{"m
 field() { node -e 'const v=JSON.parse(process.argv[1])[process.argv[2]]||[]; console.log(Array.isArray(v)?v.join(" "):v)' "$PLAN" "$1"; }
 MODE=$(node -e 'console.log(JSON.parse(process.argv[1]).mode)' "$PLAN")
 RELATED=$(field related)
+
+# PREPUSH-TOUCHED-ONLY-1 (Ahmad: "Touched tests only"): the push runs lint + typecheck of the touched workspaces and ONLY the tests of the
+# CHANGED files (`vitest related`, below). The full suite, the repo-scanning tests and the integration tier run in GitHub CI before merge (ci.yml unit
+# shards + integration + e2e; tests/unit/ci-full-suite-in-ci.test.ts pins that), so nothing loses coverage. PREPUSH_SKIP_STATIC=1 skips lint/typecheck
+# (an emergency, e.g. a host under load); PREPUSH_SCANNERS=1 brings the old always-run scanner step back.
+if [ "${PREPUSH_SKIP_STATIC:-0}" != "1" ] && [ "$MODE" != "docs" ]; then
+  if [ "$MODE" = "affected" ]; then
+    LINT_WS=$(field lint)   # the plan lists the workspaces as "-w apps/x" entries, handed to npm as given
+    TSC_PROJECTS=$(field typecheck)
+    if [ -n "$LINT_WS" ]; then
+      echo "-> lint (touched workspaces: $LINT_WS)"
+      # shellcheck disable=SC2086
+      bash scripts/ci/prepush-slot.sh npm run lint --if-present $LINT_WS
+    fi
+    for project in $TSC_PROJECTS; do
+      echo "-> typecheck $project"
+      bash scripts/ci/prepush-slot.sh npx tsc --noEmit -p "$project"
+    done
+  else
+    echo "-> lint + typecheck (the plan could not narrow: whole repo)"
+    bash scripts/ci/prepush-slot.sh npm run lint
+    bash scripts/ci/prepush-slot.sh npm run typecheck
+  fi
+fi
+
 if [ "$MODE" = "affected" ]; then
   if [ -n "$RELATED" ] && [ -d packages/database/dist ] && [ -d packages/shared/dist ]; then
     EXCLUDE_ARGS=()
@@ -40,7 +68,9 @@ fi
 # imports, so it misses a gate that walks the whole tree (a banned string in apps/admin, a route-table walk, a git grep):
 # those used to go green here and red in CI. The list is derived by content (scripts/ci/pre-push-plan.mjs SCANNER_RULE), not
 # kept by hand. Same environment guard as the related step (built shared packages).
-SCANNERS=$(field scanners)
+# PREPUSH-TOUCHED-ONLY-1: OFF by default now (Ahmad: touched tests only); CI runs every scanner on every PR. PREPUSH_SCANNERS=1 re-enables.
+SCANNERS=""
+[ "${PREPUSH_SCANNERS:-0}" = "1" ] && SCANNERS=$(field scanners)
 if [ -n "$SCANNERS" ]; then
   if [ -d packages/database/dist ] && [ -d packages/shared/dist ]; then
     # PREPUSH-5: scanners are light (about 100 s CPU, 0.5 GB, measured), so they do NOT take the host-wide heavy lock.

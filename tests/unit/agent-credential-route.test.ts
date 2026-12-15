@@ -58,6 +58,7 @@ vi.mock('@api/middleware/auth', () => ({
 
 vi.mock('@api/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_req: any, _res: any, next: any) => next(),
+  requireRecentLogin: (_req: any, _res: any, next: any) => next(),
 }));
 
 vi.mock('@api/middleware/store-access', () => ({
@@ -73,6 +74,8 @@ vi.mock('@api/middleware/feature-gate', () => ({
 }));
 
 vi.mock('@api/middleware/security', () => ({
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
+  adminReadLimiter: (_q: any, _s: any, n: any) => n(),
   auditLog: mockAuditLog,
 }));
 

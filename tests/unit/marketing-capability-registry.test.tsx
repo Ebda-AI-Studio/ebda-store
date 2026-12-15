@@ -145,8 +145,7 @@ describe('/features has no duplicated capability and keeps all the AI in one pla
   const CONCEPT: Record<string, RegExp> = {
     search: /search|بحث/i,
     'cart recovery': /abandoned|السلات المتروكة|السلة المتروكة/i,
-    assistant: /ai assistant|مساعد ذكاء/i,
-    'ai writing': /writes, translates|كتابة وترجمة/i,
+    'ai writing': /Google title|عنوان منتجك في جوجل/i,
   };
   for (const l of ['ar', 'en'] as const) {
     it(`${l}: no two capabilities share a normalized title`, () => {

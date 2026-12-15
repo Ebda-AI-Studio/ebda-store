@@ -83,6 +83,9 @@ vi.mock('@api/services/search-log.service', () => ({
   SEARCH_LOG_RETENTION_DAYS: 90,
   purgeSearchLogAcrossStores: async () => (h.purged.push(DO_STORE), { purged: 5, failedStores: 0 }),
 }));
+vi.mock('@api/services/catalogue-replace-backup.service', () => ({
+  purgeReplaceBackupsAcrossStores: async () => ({ purged: 0, failedStores: 0 }),
+}));
 vi.mock('@api/services/storage.service', () => ({ StorageService: {} }));
 vi.mock('@api/lib/ai/instapay-receipt-reader', () => ({ readInstapayReceipt: vi.fn() }));
 
@@ -174,7 +177,10 @@ describe('instapay-receipt-retention-daily on a DO store', () => {
 
 describe('search-log-purge-daily and soft-deleted-user-anonymize-monthly', () => {
   it('the search-log purge runs once per fire on analytics rows', async () => {
-    expect(await call(searchLogPurge, { name: 'cron' })).toEqual({ purged: 5 });
+    expect(await call(searchLogPurge, { name: 'cron' })).toEqual({
+      purged: 5,
+      replaceBackupsPurged: 0,
+    });
     expect(h.purged).toHaveLength(1);
   });
 

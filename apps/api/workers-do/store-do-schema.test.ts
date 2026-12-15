@@ -71,6 +71,43 @@ describe('StoreDO schema: full generated cf-schema, versioned, idempotent', () =
     });
   });
 
+  it('a shop that already ran 0012 and has orders gets orders.delivery_unset once and keeps every order as it was', async () => {
+    const stub = stubFor('schema-0013');
+    await stub.schemaVersion();
+    await runInDurableObject(stub, async (_i, state) => {
+      const sql = state.storage.sql;
+      const hasColumn = () =>
+        sql
+          .exec('PRAGMA table_info("orders")')
+          .toArray()
+          .filter(c => c.name === 'delivery_unset').length;
+      const orders = () => sql.exec('SELECT * FROM orders ORDER BY id').toArray();
+      // back to the state of a live shop before this migration
+      sql.exec('ALTER TABLE orders DROP COLUMN delivery_unset');
+      sql.exec("DELETE FROM _migrations WHERE id = 'cf-0013_order_delivery_unset'");
+      for (const [id, shipping, total] of [
+        ['o1', 0, 70_000],
+        ['o2', 5000, 35_000],
+      ])
+        sql.exec(
+          `INSERT INTO orders (id, store_id, order_number, subtotal, shipping, total, shipping_address, billing_address, created_at, updated_at)
+           VALUES (?1, 'schema-0013', ?1, ?3 - ?2, ?2, ?3, '{}', '{}', 1, 1)`,
+          id,
+          shipping,
+          total
+        );
+      expect(hasColumn()).toBe(0);
+      const before = orders();
+      expect(before).toHaveLength(2);
+
+      expect(runMigrations(state.storage)).toEqual(['cf-0013_order_delivery_unset']);
+      expect(hasColumn()).toBe(1);
+      expect(orders()).toEqual(before.map(o => ({ ...o, delivery_unset: null })));
+      expect(runMigrations(state.storage)).toEqual([]);
+      expect(orders()).toHaveLength(2);
+    });
+  });
+
   it('a constraint from the generated invariants is live (an enum outside its CHECK list is refused by the DO itself)', async () => {
     const stub = stubFor('schema-checks');
     await runInDurableObject(stub, async (_i, state) => {

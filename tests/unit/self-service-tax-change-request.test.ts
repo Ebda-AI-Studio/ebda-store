@@ -49,6 +49,7 @@ vi.mock('@api/middleware/tenant-context', () => ({
   tenantContext: (_q: any, _s: any, n: any) => n(),
 }));
 vi.mock('@api/middleware/security', () => ({
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
   uploadLimiter: (_q: any, _s: any, n: any) => n(),
   dailyUploadLimiter: (_q: any, _s: any, n: any) => n(),
   adminReadLimiter: (_q: any, _s: any, n: any) => n(),

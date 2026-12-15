@@ -55,7 +55,7 @@ describe('buildPerStoreBody — agent_checkout MCP advertisement', () => {
     expect(body).toContain('x-agent-key');
     // The read list must NOT claim a credential is needed for reads.
     expect(body).toContain(
-      'Read tools (no credential): search_products, get_product, get_store_info, view_cart, get_order_status'
+      'Read tools (no credential): search_products, get_product, get_store_info, view_cart, get_order_status, create_checkout_link'
     );
   });
 

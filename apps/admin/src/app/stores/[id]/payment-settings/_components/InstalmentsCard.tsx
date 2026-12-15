@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { instalmentsSchema, minorToDecimalString } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { apiGet, apiPut } from '../../../../../lib/api';
 import { buildInstalmentsPayload } from '../../../../../lib/instalments-payload';
 
@@ -22,6 +23,20 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
   const [minPrice, setMinPrice] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // Protected only after the saved values have loaded; markClean after a save (the card stays on screen).
+  const [loaded, setLoaded] = useState(false);
+  const [cleanTick, setCleanTick] = useState(0);
+  const { markClean } = useInlineFormGuard(loaded, {
+    enabled,
+    months,
+    markup,
+    providerEn,
+    providerAr,
+    minPrice,
+  });
+  useEffect(() => {
+    if (cleanTick > 0) markClean();
+  }, [cleanTick, markClean]);
 
   const load = useCallback(async () => {
     const { data, error } = await apiGet<{ settings?: Record<string, unknown> }>(
@@ -29,10 +44,14 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
     );
     if (error) {
       setMsg({ ok: false, text: t('loadFailed') });
+      setLoaded(true);
       return;
     }
     const parsed = instalmentsSchema.safeParse(data?.settings?.instalments);
-    if (!parsed.success) return;
+    if (!parsed.success) {
+      setLoaded(true);
+      return;
+    }
     const s = parsed.data;
     setEnabled(s.enabled);
     setMonths(String(s.months));
@@ -40,6 +59,7 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
     setProviderEn(s.providerEn ?? '');
     setProviderAr(s.providerAr ?? '');
     setMinPrice(s.minPrice ? minorToDecimalString(s.minPrice) : '');
+    setLoaded(true);
   }, [storeId, t]);
 
   useEffect(() => {
@@ -69,13 +89,16 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
       setProviderAr('');
       setMinPrice('');
     }
+    if (!error) setCleanTick(n => n + 1);
     setBusy(false);
   };
 
-  const input = 'rounded-lg border border-border bg-background px-3 py-2 text-sm';
+  // w-full min-w-0: a number input has a width of its own and would push the card past a 360 px phone. min-h-11: 44 px to tap.
+  const input =
+    'block min-h-11 w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm';
   return (
     <section
-      className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-sm"
+      className="space-y-3 rounded-md border border-border bg-card p-4 shadow-sm"
       data-testid="instalments-card"
       data-setting-id="payment.instalments"
     >
@@ -88,8 +111,8 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
         <input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} />
         {t('enable')}
       </label>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label className="flex min-w-0 flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">{t('months')}</span>
           <input
             type="number"
@@ -102,7 +125,7 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
             className={input}
           />
         </label>
-        <label className="flex flex-col gap-1">
+        <label className="flex min-w-0 flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">{t('markup')}</span>
           <input
             type="number"
@@ -115,7 +138,7 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
             className={input}
           />
         </label>
-        <label className="flex flex-col gap-1">
+        <label className="flex min-w-0 flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">{t('providerAr')}</span>
           <input
             type="text"
@@ -126,7 +149,7 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
             dir="rtl"
           />
         </label>
-        <label className="flex flex-col gap-1">
+        <label className="flex min-w-0 flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">{t('providerEn')}</span>
           <input
             type="text"
@@ -137,7 +160,7 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
             dir="ltr"
           />
         </label>
-        <label className="flex flex-col gap-1">
+        <label className="flex min-w-0 flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">{t('minPrice')}</span>
           <input
             type="number"

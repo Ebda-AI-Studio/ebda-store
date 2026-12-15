@@ -16,7 +16,9 @@ import {
   getPurchaseOrder,
   receivePurchaseOrder,
 } from '../../services/accounting/purchase-order.service';
-import { change, egp, f, pair, row, shape } from './kit';
+import type { StockScanKind } from '../../services/inventory/stock-scan-gate';
+import { startStockScanNow } from '../../services/inventory/stock-scan-now';
+import { change, egp, f, pair, row, shape, forField } from './kit';
 import {
   createAdjustment,
   postAdjustment,
@@ -87,7 +89,9 @@ const warehouseUpdate = change<WhArgs>({
         `هعدّل المخزن (${keys.length} حقل)`,
         `Update the warehouse (${keys.length} field(s))`
       ),
-      rows: keys.map(k => row(WH_LABELS[k]![0], WH_LABELS[k]![1], cur[k] ?? null, a[k])),
+      rows: keys.map(k =>
+        forField(k, row(WH_LABELS[k]![0], WH_LABELS[k]![1], cur[k] ?? null, a[k]))
+      ),
       affectedCount: 1,
       restore: Object.fromEntries(keys.map(k => [k, cur[k] ?? null])),
     };
@@ -192,7 +196,11 @@ const warehouseCreate = change<{
         `هضيف مخزن جديد «${a.name}» بكود ${a.code}`,
         `Add warehouse "${a.name}" with code ${a.code}`
       ),
-      rows: [row('الاسم', 'Name', null, a.name), row('الكود', 'Code', null, a.code)],
+      rows: [
+        row('الاسم', 'Name', null, a.name),
+        row('الكود', 'Code', null, a.code),
+        ...(a.priority !== undefined ? [row('الأولوية', 'Priority', null, a.priority)] : []),
+      ],
       affectedCount: 1,
     };
   },
@@ -215,7 +223,9 @@ const warehouseStockAdjust = change<AdjArgs>({
   schema: shape(
     {
       warehouseId: f.id('The warehouse id.'),
-      productId: f.id('The product id.'),
+      productId: f.id(
+        'The product id (from find_product when the merchant named the product; never guess it).'
+      ),
       delta: f.int('Signed whole number of units.', { min: -1_000_000, max: 1_000_000 }),
       reason: f.str('Why (kept in the stock history).', { max: 500 }),
     },
@@ -312,6 +322,9 @@ const supplierCreate = change<{
       ...(a.phone ? [row('التليفون', 'Phone', null, a.phone)] : []),
       ...(a.email ? [row('الإيميل', 'Email', null, a.email)] : []),
       ...(a.paymentTerms ? [row('شروط الدفع', 'Payment terms', null, a.paymentTerms)] : []),
+      ...(a.leadTimeDays !== undefined
+        ? [row('مدة التوريد (يوم)', 'Lead time (days)', null, a.leadTimeDays)]
+        : []),
     ],
     affectedCount: 1,
   }),
@@ -375,16 +388,18 @@ const poCreate = change<PoCreateArgs>({
       items: f.list(
         f.obj(
           {
-            productId: f.id('The product id.'),
+            productId: f.id(
+              'The product id (from find_product when the merchant named the product; never guess it).'
+            ),
             variantId: f.id('The variant id, if the product has variants.'),
             qty: f.int('Units to order.', { min: 1, max: 1_000_000 }),
-            unitCostEgp: f.num('Cost per unit in EGP.', { max: 100_000_000 }),
+            unitCostEgp: f.pounds('Cost per unit in EGP.', { max: 100_000_000 }),
           },
           ['productId', 'qty', 'unitCostEgp']
         ),
         { min: 1, max: 25 }
       ),
-      expectedDate: f.str('Expected delivery date, YYYY-MM-DD.', { max: 30 }),
+      expectedDate: f.day('Expected delivery date'),
       notes: f.str('Notes on the order.', { max: 1000 }),
     },
     ['supplierId', 'items']
@@ -414,6 +429,9 @@ const poCreate = change<PoCreateArgs>({
       })
     );
     const totalMinor = a.items.reduce((n, i) => n + i.qty * toPiasters(i.unitCostEgp), 0);
+    const itemRows = a.items.map((i, n) =>
+      row(`صنف ${n + 1}`, `Item ${n + 1}`, null, `${names[n]}: ${i.qty} × ${i.unitCostEgp} EGP`)
+    );
     return {
       summary: pair(
         `هعمل أمر شراء مسودة للمورد «${s.supplier}»: ${a.items.length} صنف بإجمالي ${egp(totalMinor)} ج.م. لسه مفيش دفع ولا استلام.`,
@@ -421,12 +439,11 @@ const poCreate = change<PoCreateArgs>({
       ),
       rows: [
         row('المورد', 'Supplier', null, s.supplier),
-        ...a.items.map((i, n) =>
-          row(`صنف ${n + 1}`, `Item ${n + 1}`, null, `${names[n]}: ${i.qty} × ${i.unitCostEgp} EGP`)
-        ),
+        ...itemRows,
         row('الإجمالي (ج.م)', 'Total (EGP)', null, egp(totalMinor)),
       ],
       affectedCount: a.items.length,
+      items: { shown: itemRows.length, written: a.items.length },
     };
   },
   run: async (ctx, a) => {
@@ -527,6 +544,8 @@ const poReceive = change<{
         'PO_NOT_RECEIVABLE',
         `A ${s.status} purchase order cannot receive goods.`
       );
+    if (new Set(a.receipts.map(r => r.poItemId)).size !== a.receipts.length)
+      throw new AppError(400, 'PO_ITEM_TWICE', 'Each purchase order line may appear only once.');
     let totalMinor = 0;
     const rows = a.receipts.map(r => {
       const line = s.items.find(i => i.id === r.poItemId);
@@ -547,6 +566,7 @@ const poReceive = change<{
       ),
       rows: [...rows, row('قيمة المستلم (ج.م)', 'Value received (EGP)', null, egp(totalMinor))],
       affectedCount: a.receipts.length,
+      items: { shown: rows.length, written: a.receipts.length },
     };
   },
   run: async (ctx, a) => {
@@ -667,6 +687,7 @@ const stockAdjustmentCreate = change<StockAdjArgs>({
       ),
       rows: [...rows, row('الأثر على التكلفة (ج.م)', 'Cost impact (EGP)', null, egp(impact))],
       affectedCount: changed,
+      items: { shown: rows.length, written: a.items.length },
     };
   },
   run: async (ctx, a) => {
@@ -752,6 +773,7 @@ const barcodeCountSet = change<CountArgs>({
       ),
       rows: [...rows, row('الأثر على التكلفة (ج.م)', 'Cost impact (EGP)', null, egp(impact))],
       affectedCount: changed,
+      items: { shown: rows.length, written: a.lines.length },
       restore: { lines: lines.map(l => ({ productId: l.productId, countedQty: l.inventory })) },
     };
   },
@@ -767,8 +789,80 @@ const barcodeCountSet = change<CountArgs>({
       : null,
 });
 
+/**
+ * The "scan now" buttons. It STARTS something (a job, AI use, an email to the owner, the hour), so it needs the merchant's yes and is
+ * never `free`: a free tool is also offered in answer-only shops and beside text a shopper wrote. The card starts nothing. The plan rule
+ * and the hourly limit are the button's own (`startStockScanNow`) and are judged when the merchant presses yes.
+ * OFF for now (not in proven-changes.ts): the assistant starts no check and links the screen with the button (off-change-note.ts).
+ */
+const STOCK_CHECKS: Record<StockScanKind, { ar: string; en: string }> = {
+  reorder: pair('فحص المنتجات اللي محتاجة تتطلب تاني', 'Products to reorder'),
+  'low-stock': pair('فحص المنتجات اللي قربت تخلص', 'Products running low'),
+  deadstock: pair('فحص البضاعة الراكدة', 'Dead stock'),
+};
+const stockScanArgs = shape<{ check: StockScanKind }>(
+  {
+    check: f.enum(
+      ['reorder', 'low-stock', 'deadstock'],
+      'reorder = what to buy again, low-stock = email the owner about products that newly dropped low, deadstock = what does not sell'
+    ),
+  },
+  ['check']
+);
+const stockScanStart = change<{ check: StockScanKind }>({
+  name: 'stock_scan_start',
+  capabilityId: 'inventory.scan-now',
+  description:
+    'Prepare ONE stock check to start now (once an hour per check); it starts only when the merchant confirms the card. Only when the merchant asks to run or repeat a check, never for a question about how it works. Say: "check my stock now", "run the dead stock scan", "افحص المخزون دلوقتي", "شغّل فحص البضاعة الراكدة".',
+  schema: stockScanArgs,
+  policy: 'confirm',
+  undo: 'none',
+  gate: { roles: OWNER }, // the plan differs per check: startStockScanNow asks it
+  audit: { action: 'stock.scan_started_by_assistant', resourceType: 'store' },
+  state: async (_ctx, { check }) => ({ check }), // a start replaces nothing
+  describe: (_ctx, { check }) => {
+    const name = STOCK_CHECKS[check];
+    const mail = check === 'low-stock';
+    return {
+      summary: pair(
+        `هشغّل ${name.ar} دلوقتي.${mail ? ' ممكن يوصل إيميل لصاحب المتجر.' : ''}`,
+        `Start this stock check now: ${name.en}.${mail ? ' The store owner may get an email.' : ''}`
+      ),
+      rows: [
+        forField('check', row('الفحص', 'Check', null, name)),
+        ...(mail
+          ? [
+              row(
+                'الإيميل',
+                'Email',
+                null,
+                pair(
+                  'لو فيه منتجات جديدة قربت تخلص، هيوصل إيميل بيها لصاحب المتجر.',
+                  'If more products have dropped low, the store owner gets an email about them.'
+                )
+              ),
+            ]
+          : []),
+      ],
+      affectedCount: 1,
+    };
+  },
+  run: async (ctx, { check }) => {
+    const { status, messageAr, messageEn } = await startStockScanNow(check, {
+      storeId: ctx.storeId,
+      userId: ctx.userId,
+      role: ctx.role,
+    });
+    // nothing started: never reported as done
+    if (status !== 'started')
+      throw new AppError(409, 'SCAN_NOT_STARTED', messageEn, { messageAr, messageEn });
+    return { check, status };
+  },
+});
+
 export function opsInventoryTools(): ToolSpec[] {
   return [
+    stockScanStart,
     warehouseUpdate,
     warehouseSetDefault,
     warehouseCreate,

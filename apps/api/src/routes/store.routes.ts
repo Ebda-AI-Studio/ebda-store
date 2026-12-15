@@ -14,7 +14,9 @@ import {
   asPlatformOperator,
 } from '@ebda/database';
 import { StoreService, type SocialLinksPatch } from '../services/store.service';
+import { assertDeliveryBeforeOpening } from '../services/store-opening';
 import { acquisitionForAdmin } from '../services/ebda-ads.service';
+import { assertStoreSlug } from '../lib/store-slug';
 import { toSafeStoreResponse } from '../lib/store-response';
 import { resolveDomainService, type DomainProvider } from '../services/domain-provider';
 import {
@@ -36,6 +38,7 @@ import {
   clearableStr,
   clearableUrl,
   clearableEmail,
+  clearablePhone,
   clearableSafeUrl,
 } from '../lib/clearable-schema';
 import {
@@ -43,6 +46,7 @@ import {
   normalizeEgyptianMobile,
   isValidTimeZone,
   storeSlugSchema,
+  storeSlugUpdateSchema,
   storeSlugIssueCode,
   deliveryDaysSchema,
   instalmentsSchema,
@@ -53,7 +57,10 @@ import {
   normalizeStoredBottomBar,
   reservedSettingsKeys,
   ECHOED_SERVER_OWNED_KEYS,
+  phoneOrBlankSchema,
+  phoneBusinessOrBlankSchema,
 } from '@ebda/shared';
+import { omitUnchangedLegacyPhones } from '../lib/legacy-phone';
 import { preserveMaskedPixelSecrets } from '../lib/marketing-pixels-secrets';
 import { floatingWidgetLinkIssues } from '../lib/floating-widget-links';
 import { themeSchema } from '../lib/theme-schema';
@@ -297,6 +304,8 @@ const heroCtaLinkSchema = z.preprocess(
 // exactly how returnWindowDays/locationsEnabled shipped un-persisted the
 // first time (see that test's header comment).
 export const updateStoreSchema = createStoreSchema.partial().extend({
+  // Format only: reserved/demo/protected apply when the slug CHANGES (checked in PUT /:id against the stored slug).
+  slug: storeSlugUpdateSchema.optional(),
   heroTitle: heroNullableStr(200),
   heroTitleAr: heroNullableStr(200),
   heroSubtitle: heroNullableStr(500),
@@ -337,6 +346,12 @@ const lookPreviewBody = lookBody.omit({ revisionToken: true });
 // Helpers that coerce empty strings and nulls to undefined before validation
 const optionalStr = (maxLen: number) =>
   z.preprocess(v => (v === '' || v === null ? undefined : v), z.string().max(maxLen).optional());
+// A phone-shaped setting (G12): blank means no change, anything else is normalised and must be a real phone number.
+const optionalPhone = () =>
+  z.preprocess(v => (v === null ? undefined : v), phoneOrBlankSchema.optional());
+// The floating widget's call button is a BUSINESS line: a short hotline number is fine there.
+const optionalBusinessPhone = () =>
+  z.preprocess(v => (v === null ? undefined : v), phoneBusinessOrBlankSchema.optional());
 
 // Merchants routinely paste the entire `<meta name="google-site-verification"
 // content="..." />` tag instead of just the content token. Extract the token
@@ -426,8 +441,8 @@ const optionalWhatsappNumber = z.preprocess(
 const contactSchema = z
   .object({
     email: clearableEmail,
-    phone: clearableStr(50),
-    phoneAr: clearableStr(50),
+    phone: clearablePhone(),
+    phoneAr: clearablePhone(),
     whatsapp: optionalWhatsappNumber,
     address: clearableStr(500),
     addressAr: clearableStr(500),
@@ -524,10 +539,10 @@ const floatingButtonSchema = z
     bgColor: optionalStr(50),
     iconColor: optionalStr(50),
     iconUrl: optionalStr(500),
-    whatsappPhone: optionalStr(50),
+    whatsappPhone: optionalPhone(),
     whatsappMessage: optionalStr(500),
     instagramHandle: optionalStr(100),
-    phoneNumber: optionalStr(50),
+    phoneNumber: optionalBusinessPhone(),
     emailAddress: optionalStr(255),
     emailSubject: optionalStr(200),
     musicUrl: optionalStr(500),
@@ -803,6 +818,15 @@ router.put(
       const data = parseStoreBody(updateStoreSchema, req.body);
       const user = getAuthUser(req);
 
+      // An UNCHANGED slug is always acceptable (a store whose slug was reserved after it was created must stay editable); only a change
+      // TO a reserved / demo / protected slug is refused, before the service is called. `stores` has RLS disabled (Ruling FRT-3).
+      if (data.slug !== undefined) {
+        const current = (await prisma.store.findUnique({ where: { id }, select: { slug: true } }))
+          ?.slug;
+        if (current === data.slug) delete data.slug;
+        else assertStoreSlug(data.slug, { allowProtected: user.role === 'super_admin' });
+      }
+
       // The time zone decides which day a sale / expense / VAT period belongs to (Ruling FRT-2), so
       // a change is filing-affecting: a period filed under the old zone no longer re-runs
       // identically. Read the stored value first so the audit row can say from what (issue 2432).
@@ -917,6 +941,8 @@ router.patch(
         tx.store.findUnique({ where: { id: storeId }, select: { status: true } })
       );
       if (!current) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
+      // Before the notes: a refused opening must not close the merchant's appeal.
+      if (status === 'active') await assertDeliveryBeforeOpening(storeId);
       await withStore(storeId, async tx => {
         const trustDb = tx as unknown as TrustDb;
         if (status === 'suspended') {
@@ -959,7 +985,8 @@ router.patch(
         resourceId: req.params.id,
         details: {
           previousStatus: store.status === status ? 'unknown' : 'flipped',
-          newStatus: status,
+          // a store suspended while closed comes back closed (store-opening.ts)
+          newStatus: store.status,
         },
         ip: req.ip ?? null,
         userAgent: req.headers['user-agent'] ?? null,
@@ -1241,7 +1268,11 @@ router.put(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
-      const contact = contactSchema.parse(req.body);
+      // An old phone that no longer meets the rule, sent back unchanged by the contact form, is not a phone change.
+      const body = await omitUnchangedLegacyPhones(req.body, ['phone', 'phoneAr'], () =>
+        StoreService.getById(id)
+      );
+      const contact = contactSchema.parse(body);
 
       const store = await StoreService.updateContactInfo(id, contact);
 
@@ -1322,7 +1353,35 @@ router.put(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
-      const floatingWidget = floatingWidgetSchema.parse(req.body);
+      // The editor sends every button back: an old number that no longer meets the rule, unchanged, must not block the save.
+      const rawWidget = (req.body ?? {}) as { buttons?: unknown };
+      let storedButtons: Map<string, Record<string, unknown>> | null = null;
+      const loadStored = async (btnId: unknown) => {
+        if (!storedButtons) {
+          const st = await StoreService.getById(id);
+          const list = (st.settings as { floatingWidget?: { buttons?: unknown } } | null)
+            ?.floatingWidget?.buttons;
+          storedButtons = new Map(
+            (Array.isArray(list) ? list : [])
+              .filter((b): b is Record<string, unknown> => !!b && typeof b === 'object')
+              .map(b => [String((b as { id?: unknown }).id), b])
+          );
+        }
+        return storedButtons.get(String(btnId));
+      };
+      const widgetBody = Array.isArray(rawWidget.buttons)
+        ? {
+            ...rawWidget,
+            buttons: await Promise.all(
+              rawWidget.buttons.map(b =>
+                omitUnchangedLegacyPhones(b, ['whatsappPhone', 'phoneNumber'], () =>
+                  loadStored((b as { id?: unknown } | null)?.id)
+                )
+              )
+            ),
+          }
+        : rawWidget;
+      const floatingWidget = floatingWidgetSchema.parse(widgetBody);
 
       const store = await StoreService.updateFloatingWidget(
         id,

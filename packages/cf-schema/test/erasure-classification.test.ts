@@ -14,6 +14,8 @@ type Entry = {
   subjectColumns?: string[];
   actorScrub?: Record<string, string | null>;
   retainedUserIds?: Record<string, string>;
+  pseudonymiseColumns?: string[];
+  scrubOnErasure?: string[];
 };
 const cls = readJson<Record<string, Entry>>('erasure-classification.json');
 const DBS = { 'store-do': openDb('store'), d1: openDb('platform') } as const;
@@ -85,7 +87,7 @@ describe('erasure classification', () => {
     expect(missing).toEqual([]);
   });
 
-  it('every user-id column is accounted for exactly once: actorScrub, subjectColumns or retainedUserIds', () => {
+  it('every user-id column is accounted for exactly once: actorScrub, subjectColumns, pseudonymiseColumns or retainedUserIds', () => {
     const problems: string[] = [];
     for (const [id, e] of Object.entries(cls)) {
       const table = id.split(':')[1];
@@ -98,12 +100,15 @@ describe('erasure classification', () => {
         actorScrub: Object.keys(e.actorScrub ?? {}),
         subjectColumns: e.subjectColumns ?? [],
         retainedUserIds: Object.keys(e.retainedUserIds ?? {}),
+        pseudonymiseColumns: e.pseudonymiseColumns ?? [],
       };
       const all = Object.values(groups).flat();
       if ([...new Set(all)].length !== all.length)
         problems.push(`${id}: a column is in two groups`);
       if (JSON.stringify([...all].sort()) !== JSON.stringify([...(e.userIdColumns ?? [])].sort()))
-        problems.push(`${id}: userIdColumns != actorScrub + subjectColumns + retainedUserIds`);
+        problems.push(
+          `${id}: userIdColumns != actorScrub + subjectColumns + retainedUserIds + pseudonymiseColumns`
+        );
       for (const c of userCols)
         if (!(e.userIdColumns ?? []).includes(c)) problems.push(`${id}.${c}: not in userIdColumns`);
       for (const [c, rep] of Object.entries(e.actorScrub ?? {})) {
@@ -114,6 +119,35 @@ describe('erasure classification', () => {
       }
     }
     expect(problems).toEqual([]);
+  });
+
+  // Follow-up of the #1109 review (Ruling NZ-D15B): a store's KEPT platform tables survive a closed-store purge (only a tombstone row
+  // and scrubbed columns remain), so EVERY column of every store-keyed D1 table must have been decided: personal (piiColumns, cleared by
+  // lib/store-tombstone.ts) or reviewed as not personal (reviewedNotPii). A new, unclassified column fails here until someone decides.
+  // Tables the tombstone deletes outright are exempt: their rows go.
+  const DELETED_BY_TOMBSTONE = new Set([
+    'store_staff',
+    'merchant_api_keys',
+    'staff_invites',
+    'SlugRedirect',
+  ]);
+  it('every column of every store-keyed kept D1 table is classified (a new unclassified column fails CI)', () => {
+    const undecided: string[] = [];
+    let checked = 0;
+    for (const table of tableNames(DBS.d1)) {
+      const cols = (
+        DBS.d1.prepare(`PRAGMA table_info("${table}")`).all() as { name: string }[]
+      ).map(c => c.name);
+      if (!cols.includes('store_id') || DELETED_BY_TOMBSTONE.has(table)) continue;
+      const e = cls[`d1:${table}`];
+      if (!e) continue; // "classifies every table" owns a missing entry
+      checked++;
+      const decided = new Set([...e.piiColumns, ...(e.reviewedNotPii ?? [])]);
+      if (decided.has('*')) continue;
+      for (const c of cols) if (!decided.has(c)) undecided.push(`d1:${table}.${c}`);
+    }
+    expect(checked, 'the scan found the kept tables').toBeGreaterThanOrEqual(10);
+    expect(undecided).toEqual([]);
   });
 
   it('every NOT_A_USER exception names a real column (no stale exemption)', () => {

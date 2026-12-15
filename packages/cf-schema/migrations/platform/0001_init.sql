@@ -117,8 +117,7 @@ CREATE TABLE IF NOT EXISTS "billing_reminders" (
   "kind" TEXT NOT NULL,
   "created_at" INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec') * 1000 AS INTEGER)),
   CONSTRAINT "billing_reminders_pkey" PRIMARY KEY ("id"),
-  CONSTRAINT "billing_reminders_store_id_fkey" FOREIGN KEY ("store_id") REFERENCES "stores" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT "billing_reminders_kind_check" CHECK ("kind" IN ('d7', 'd3', 'd1', 'd0', 'suspended'))
+  CONSTRAINT "billing_reminders_store_id_fkey" FOREIGN KEY ("store_id") REFERENCES "stores" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "billing_reminders_subscription_id_due_at_kind_key" ON "billing_reminders" ("subscription_id", "due_at", "kind");
 CREATE INDEX IF NOT EXISTS "billing_reminders_store_id_idx" ON "billing_reminders" ("store_id");
@@ -398,6 +397,7 @@ CREATE TABLE IF NOT EXISTS "provider_verification_events" (
 CREATE INDEX IF NOT EXISTS "provider_verification_events_provider_created_at_idx" ON "provider_verification_events" ("provider", "created_at");
 CREATE INDEX IF NOT EXISTS "provider_verification_events_provider_counted_source_store_id_idx" ON "provider_verification_events" ("provider", "counted", "source_store_id");
 CREATE INDEX IF NOT EXISTS "provider_verification_events_provider_source_store_id_idx" ON "provider_verification_events" ("provider", "source_store_id");
+CREATE UNIQUE INDEX IF NOT EXISTS "provider_verification_events_activation_ref_key" ON "provider_verification_events" ("provider", "source_store_id", "ref") WHERE "op" IN ('activation.activated_self', 'activation.activated_admin') AND "ref" IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS "provider_verifications" (
   "provider" TEXT NOT NULL,

@@ -11,12 +11,13 @@ import { useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { RowActions } from '@/components/RowActions';
 import { useConfirm } from '@/hooks/useConfirm';
-import { apiGetPage, apiPost, type PageMeta } from '@/lib/api';
+import { apiFetch, apiGetPage, apiPost, type PageMeta } from '@/lib/api';
 import { minorToMajor } from '@/lib/format';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import type { Period, ResolvedDateRange } from '../../analytics/_components/types';
 import { resolveDateRange } from '../../analytics/_components/types';
 import { withNumerals } from '@ebda/shared';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -37,9 +38,11 @@ interface ExpenseRow {
   expenseAccount: { nameEn: string } | null;
   amount: number;
   taxAmount: number;
-  totalAmount: number;
+  total: number;
   status: ExpenseStatus;
   createdById: string;
+  /** A public URL (older receipts, or a link typed by hand) or `private:...` (an uploaded receipt in the private bucket). */
+  receiptImageUrl?: string | null;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -164,6 +167,27 @@ export default function ExpensesPage() {
     }
   }
 
+  // An uploaded receipt lives in the PRIVATE bucket: fetched with the admin's credentials (Bearer for the iOS PWA) and
+  // opened as a blob, never a public URL. A public URL (older receipts, a typed link) opens directly.
+  async function openReceipt(exp: ExpenseRow) {
+    const ref = exp.receiptImageUrl ?? '';
+    if (!/^\s*private:/i.test(ref)) {
+      window.open(ref, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const tab = window.open('', '_blank');
+    try {
+      const res = await apiFetch(`/api/v1/stores/${storeId}/expenses/${exp.id}/receipt`);
+      if (!res.ok) throw new Error(String(res.status));
+      const url = URL.createObjectURL(await res.blob());
+      if (tab) tab.location.href = url;
+      else window.open(url, '_blank', 'noopener');
+    } catch {
+      tab?.close();
+      toastError(t('receiptOpenFailed'));
+    }
+  }
+
   const columns: DataTableColumn<ExpenseRow>[] = [
     {
       header: t('number'),
@@ -199,14 +223,14 @@ export default function ExpensesPage() {
     {
       header: t('total'),
       alignEnd: true,
-      cell: exp => <span className="font-mono font-medium">{major(exp.totalAmount)}</span>,
+      cell: exp => <span className="font-mono font-medium">{major(exp.total)}</span>,
     },
     {
       header: t('status'),
       mobileBadge: true,
       cell: exp => (
         <span
-          className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${STATUS_BADGE[exp.status]}`}
+          className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ${STATUS_BADGE[exp.status]}`}
         >
           {t(`statuses.${exp.status}`)}
         </span>
@@ -219,6 +243,11 @@ export default function ExpensesPage() {
         const isActing = actionLoading?.startsWith(exp.id + ':');
         return (
           <div className="flex items-center justify-end gap-1">
+            {exp.receiptImageUrl && (
+              <Button size="sm" variant="ghost" onClick={() => openReceipt(exp)}>
+                {t('actions.receipt')}
+              </Button>
+            )}
             {(exp.status === 'draft' || exp.status === 'pending') && (
               <Button
                 size="sm"
@@ -303,7 +332,7 @@ export default function ExpensesPage() {
             setStatusFilter(e.target.value as ExpenseStatus | 'all');
             setPage(1); // a new filter is a new list, in the same batch (issue 2436)
           }}
-          className="rounded-lg border border-border bg-background px-3 py-1.5 text-sm"
+          className={FIELD_CLASSES}
         >
           <option value="all">{t('allStatuses')}</option>
           {EXPENSE_STATUSES.map(s => (
@@ -315,7 +344,7 @@ export default function ExpensesPage() {
       </label>
 
       {error && (
-        <div className="mb-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive-ink">
+        <div className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -325,7 +354,7 @@ export default function ExpensesPage() {
       )}
 
       {expenses && (
-        <div className="max-w-6xl">
+        <div className="page-full">
           {expenses.length === 0 ? (
             <p className="text-muted-foreground text-sm">{t('emptyState')}</p>
           ) : (

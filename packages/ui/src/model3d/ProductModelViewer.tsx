@@ -20,6 +20,10 @@ import type { ActiveModel3dLook } from '@ebda/shared';
 import { arPlatform, sceneViewerIntent, showDesktopQr, type ArPlatform } from './ar';
 import { ArDesktopQr, type ArDesktopQrLabels } from './ArDesktopQr';
 
+/** Keyboard keys for zoom (they are keys, not signs). */
+const ZOOM_IN_KEYS = ['+', '='];
+const ZOOM_OUT_KEYS = ['-', '_'];
+
 export type ArSource = 'usdz' | 'generated' | 'scene-viewer';
 
 export interface ProductModelViewerLabels {
@@ -202,8 +206,8 @@ export const ProductModelViewer = forwardRef<ProductModelViewerHandle, ProductMo
         else if (e.key === 'ArrowRight') controls.rotateLeft(-step);
         else if (e.key === 'ArrowUp') controls.rotateUp(step);
         else if (e.key === 'ArrowDown') controls.rotateUp(-step);
-        else if (e.key === '+' || e.key === '=') controls.dollyIn(1.1);
-        else if (e.key === '-' || e.key === '_') controls.dollyOut(1.1);
+        else if (ZOOM_IN_KEYS.includes(e.key)) controls.dollyIn(1.1);
+        else if (ZOOM_OUT_KEYS.includes(e.key)) controls.dollyOut(1.1);
         else handled = false;
         if (handled) {
           e.preventDefault();
@@ -482,7 +486,7 @@ export const ProductModelViewer = forwardRef<ProductModelViewerHandle, ProductMo
             type="button"
             onClick={() => void openAr()}
             disabled={arBusy}
-            className="absolute bottom-3 end-3 inline-flex h-10 items-center gap-1.5 rounded-full bg-foreground px-4 text-sm font-medium text-background shadow-md disabled:opacity-60"
+            className="absolute bottom-3 end-3 inline-flex h-11 items-center gap-1.5 rounded-full bg-foreground px-4 text-sm font-medium text-background shadow-md disabled:opacity-60"
           >
             <svg
               aria-hidden="true"

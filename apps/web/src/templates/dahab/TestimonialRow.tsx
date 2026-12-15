@@ -46,12 +46,12 @@ export function DahabTestimonialRow({
     );
   return (
     <div className={DAHAB_CONTAINER}>
-      <DahabSectionHeading title={pick(isRtl, title, titleAr)} align="center" />
+      <DahabSectionHeading sectionType="testimonials" title={pick(isRtl, title, titleAr)} />
       <ul
         // Swipe row on phones: focusable so keyboard users can scroll it.
         tabIndex={0}
         aria-label={pick(isRtl, title, titleAr) || t('Reviews', 'آراء العملاء')}
-        className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto rounded-sm px-4 pb-2 [scrollbar-width:none] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:-mx-6 sm:px-6 lg:mx-0 lg:grid lg:grid-cols-3 lg:gap-8 lg:overflow-visible lg:px-0 [&::-webkit-scrollbar]:hidden"
+        className="-mx-4 flex snap-x snap-mandatory scroll-px-4 sm:scroll-px-6 gap-4 overflow-x-auto rounded-sm px-4 pb-2 [scrollbar-width:none] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:-mx-6 sm:px-6 lg:mx-0 lg:grid lg:grid-cols-3 lg:gap-8 lg:overflow-visible lg:px-0 [&::-webkit-scrollbar]:hidden"
       >
         {testimonials.slice(0, 6).map(r => (
           <li

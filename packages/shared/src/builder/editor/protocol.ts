@@ -11,7 +11,7 @@
  *   child  -> parent `select`     { sectionId, blockId? } a section was clicked
  *   child  -> parent `hover`      { sectionId | null, blockId? }
  *   child  -> parent `patch-text` { sectionId, blockId?, key, value } inline text edit committed
- *   child  -> parent `section-op` { sectionId, blockId?, op }       toolbar button (move / duplicate / hide / remove)
+ *   child  -> parent `section-op` { sectionId, blockId?, op }       toolbar button (move / duplicate / hide / remove), or `show` from a hidden section's placeholder
  *   child  -> parent `move`       { sectionId, blockId?, toIndex }  a drag was dropped (final index in its own list)
  *   child  -> parent `request-add` { list, index }                  "+" between sections
  *   child  -> parent `open-admin`  { target }                      a canvas hint link ("add products"): the parent opens that admin page in a new tab
@@ -35,7 +35,16 @@ const settingKey = z.string().regex(/^[a-zA-Z][a-zA-Z0-9]{0,40}$/);
 const base = { protocol: z.literal(BUILDER_PROTOCOL) };
 
 /** Toolbar operations the canvas may ask for. `remove` always passes an in-app confirmation first. */
-export const SECTION_OPS = ['moveUp', 'moveDown', 'duplicate', 'hide', 'remove', 'aiFill'] as const;
+export const SECTION_OPS = [
+  'moveUp',
+  'moveDown',
+  'duplicate',
+  'hide',
+  'remove',
+  'aiFill',
+  // The "Show" button on a hidden section's placeholder bar (no toolbar button): the inverse of `hide`.
+  'show',
+] as const;
 export type SectionOp = (typeof SECTION_OPS)[number];
 
 /** Admin pages a canvas hint may send the merchant to (a closed list: the child never names a URL). */

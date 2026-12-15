@@ -12,6 +12,7 @@ import { LEGAL_EXTRA_SLUGS, LOCALES, pagePath } from '../../apps/marketing/src/l
 const KEY = {
   'legal/data-deletion': 'dataDeletion',
   refund: 'refund',
+  cookies: 'cookies',
   'legal/whatsapp-terms': 'waTerms',
   'legal/whatsapp-privacy': 'waPrivacy',
   'legal/whatsapp-dpa': 'waDpa',

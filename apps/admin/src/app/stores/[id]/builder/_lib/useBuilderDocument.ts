@@ -222,7 +222,7 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
   useEffect(() => {
     if (!doc || doc === savedRef.current) return;
     if (saveState === 'conflict' || saveState === 'loading') return;
-    setSaveState(s => (s === 'saving' ? s : 'dirty'));
+    // No state write here: «dirty» is derived below. A write per keystroke is a nested update per key (React #185, 3408).
     const timer = window.setTimeout(() => void enqueueSave(), AUTOSAVE_MS);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- saveState transitions must not re-arm the timer
@@ -294,11 +294,14 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
 
   const dirty = !!doc && doc !== savedRef.current;
 
+  // «Unsaved» is derived from the document, never written from an effect.
+  const shownSaveState: SaveState = saveState === 'saved' && dirty ? 'dirty' : saveState;
+
   return {
     doc,
     rev,
     publishedRev,
-    saveState,
+    saveState: shownSaveState,
     errors,
     conflict,
     publishing,

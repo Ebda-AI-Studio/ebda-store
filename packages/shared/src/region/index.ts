@@ -25,6 +25,7 @@ import { zonedDayStart, zonedIsoDay } from '../schemas/report-range';
 import type { Numerals } from './numerals';
 
 export * from './numerals';
+export * from './signed';
 
 export { EGYPT_GOVERNORATE_LIST };
 export type { Governorate };
@@ -337,6 +338,23 @@ export function formatMoney(
 }
 
 /**
+ * Money inside a message to a customer (email, SMS, push), in the order's currency: `180 EGP` / `180 ج.م`, number first in
+ * both languages, Western digits, no zero fraction (`1,299.50` keeps its piastres; Ruling NUMERALS-1). Any other currency
+ * keeps the storefront layout.
+ */
+export function moneyInMessage(
+  minor: number,
+  currency: string | null | undefined,
+  locale: RegionLocale
+): string {
+  const code = currency || REGION.currency;
+  if (code === REGION.currency) {
+    return `${formatMoney(minor, locale, { hideSymbol: true })} ${REGION.currencySymbol[locale]}`;
+  }
+  return formatMoney(minor, 'en', { currency: code });
+}
+
+/**
  * Excel/XLSX number format for a money column holding MAJOR-unit numbers
  * (`1234.5` → `1,234.50`). Decimals come from `currencyExponent`, so a 2-decimal
  * currency never gets a hard-coded `.000`.
@@ -390,6 +408,22 @@ export function normalizePhoneForStorage<T extends string | null | undefined>(in
   const mobile = normalizeEgyptianMobile(trimmed);
   if (mobile) return mobile as T;
   return normalizeNumeric(trimmed).replace(/[\s\-().]/g, '') as T;
+}
+
+/**
+ * Every spelling a stored order may hold this phone under (older rows pre-date today's normalisation): a limit per shopper
+ * compares the stored phone with all of them. Empty for a blank phone.
+ */
+export function phoneVariants(phone: string | null | undefined): string[] {
+  const stored = normalizePhoneForStorage(phone);
+  if (!stored) return [];
+  // a foreign number typed 00<cc>... is the same number as +<cc>...
+  const e164 = stored.startsWith('00') ? `+${stored.slice(2)}` : stored;
+  const digits = e164.replace(/^\+/, '');
+  const out = new Set<string>([e164, digits]);
+  if (digits.startsWith('20') && digits.length === 12) out.add(`0${digits.slice(2)}`);
+  if (e164.startsWith('+') && !digits.startsWith('20')) out.add(`00${digits}`);
+  return [...out];
 }
 
 export function isValidEgyptianMobile(input: string): boolean {

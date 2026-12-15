@@ -12,7 +12,7 @@ import { readMarketingConsentFromCookie } from '@/lib/consent-cookie';
  * until the flag flips — see `middleware.ts`).
  *
  * Consent option (a) from plan §3.6: the cached HTML for this layout can't
- * read the `force-cookie-consent` cookie server-side without re-forcing
+ * read the `ebda-cookie-consent` cookie server-side without re-forcing
  * dynamic rendering (`cookies()` is a Next Dynamic API) — that would defeat
  * the entire point of this route tree. So the HTML never contains the
  * pixel `<script>` tags at all: the initial state is unconditionally

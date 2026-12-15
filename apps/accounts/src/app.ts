@@ -1,3 +1,4 @@
+import { logAuditEvent, logEvent } from './audit-log';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod/v3';
 import bcrypt from 'bcryptjs';
@@ -8,6 +9,7 @@ import {
   isSessionRevoked,
   resolveRefresh,
   revokeAllForUser,
+  revokeOtherSessions,
   revokeSession,
   SESSION_TTL_MS,
   type Resolved,
@@ -38,7 +40,7 @@ import {
   revokeClient,
   rotateClient,
 } from './clients';
-import { jwks } from './keys';
+import { jwks, retiredKeysWithoutExp } from './keys';
 import { isDisposableEmail } from '../../../packages/shared/src/abuse/disposable-email-domains';
 import { renderSignupPage, signupReturn, SIGNUP_JS, SIGNUP_PAGE_HEADERS } from './signup-page';
 import { DUMMY_HASH, hashPassword, passwordPolicy, verifyPassword } from './password';
@@ -53,8 +55,8 @@ import {
   SECOND_FACTOR,
   type Budget,
 } from './throttle';
-import { sendCodeOverWhatsApp } from './whatsapp-otp';
 import { issueOtp, OTP_TTL_MINUTES, verifyOtp, type OtpType, type PendingSignup } from './otp';
+import { issueLoginCode, LOGIN_CODE_TTL_MINUTES, verifyLoginCode } from './login-code';
 import * as passkeys from './passkeys';
 import { newSecret, sealCurrent, totpUri, unsealAny, verifyTotp } from './totp';
 import { csv, iso, nowMs, randomCode, sha256Hex } from './util';
@@ -70,6 +72,7 @@ import {
   signInReturn,
   SIGN_IN_CSS,
   SIGN_IN_JS,
+  HTML_CACHE_CONTROL,
   SIGN_IN_PAGE_HEADERS,
 } from './sign-in-page';
 
@@ -163,6 +166,8 @@ export const SUPER_ADMIN_MAX_AUTH_AGE_MS = 12 * 3600_000;
 
 /** A second factor was used to create the session: TOTP (`otp`) or a passkey (`hwk`). */
 const hasSecondFactor = (amr: string) => /(^|,)(otp|hwk)(,|$)/.test(amr);
+/** The session rests on something stronger than mailbox control: the password, a TOTP code or a passkey. */
+const hasProvenSignIn = (amr: string) => /(^|,)(pwd|otp|hwk)(,|$)/.test(amr);
 
 /**
  * `pa: super_admin` is minted only for a session that (a) was created by a login that used a SECOND FACTOR (TOTP or passkey),
@@ -185,7 +190,10 @@ async function mintFor(
     aud,
     stores: await storesFor(env, user.id),
     ...(admin && hasSecondFactor(session.amr) ? { pa: 'super_admin' as const } : {}),
-    auth_time: Math.floor(session.created_at / 1000),
+    // A session created by an emailed code ALONE (amr 'email') carries no auth_time: every step-up guard reads a missing claim as
+    // "not recently signed in" (fail closed), so it can never release money or change a credential. Code + TOTP (amr 'email,otp')
+    // has a second factor and gets the normal claim. Refresh re-mints from the stored amr, so the rule survives it.
+    ...(hasProvenSignIn(session.amr) ? { auth_time: Math.floor(session.created_at / 1000) } : {}),
     email: user.email,
     email_verified: !!user.email_verified,
   });
@@ -444,8 +452,53 @@ async function bearerAuth(
   return { user, sid: verified.sid, aud: verifiedAud };
 }
 
+/** Unused recovery codes; a null or malformed column (legacy row, operator reset) reads as none instead of a 500. */
+function remainingRecoveryCodes(raw: string | null): number {
+  try {
+    const list: unknown = JSON.parse(raw ?? '[]');
+    return Array.isArray(list) ? list.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** 10 single-use recovery codes: the plain list is shown once, only bcrypt hashes are stored. */
+async function newRecoveryCodes(): Promise<{ plain: string[]; hashed: string[] }> {
+  const plain = Array.from({ length: 10 }, () =>
+    [...crypto.getRandomValues(new Uint8Array(5))]
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('')
+  );
+  return { plain, hashed: await Promise.all(plain.map(x => bcrypt.hash(x, 10))) };
+}
+
 /** Step-up for sensitive changes: the account password again, throttled like a login (a bearer token alone must not allow free guessing). */
-async function requirePassword(c: C, user: UserRow, password: unknown): Promise<void> {
+/** A passkey-verified session counts as a step-up for this long (the passkey step-up / sign-in mints a fresh session). */
+const PASSKEY_STEP_UP_MAX_AGE_MS = 5 * 60_000;
+
+/**
+ * The step-up for credential management. EITHER the account password (as always: throttled, 403 STEP_UP_REQUIRED when wrong) OR,
+ * when NO password is sent, the calling session itself: created by a passkey ceremony (`amr` has hwk: possession + user
+ * verification, single-use challenge, counter checked) at most {@link PASSKEY_STEP_UP_MAX_AGE_MS} ago. A password that IS sent is
+ * always checked, never bypassed by the session. A fresh password-only session (amr pwd) is not a passkey proof: no password, no pass.
+ * Every other factor of an endpoint (TOTP code, e-mail code, enrolment token) is checked after this exactly as before.
+ */
+async function requirePassword(c: C, user: UserRow, password: unknown, sid: string): Promise<void> {
+  if (password === undefined) {
+    const s = await c.env.DB.prepare(
+      `SELECT created_at, amr FROM sessions WHERE sid = ?1 AND user_id = ?2 AND revoked_at IS NULL`
+    )
+      .bind(sid, user.id)
+      .first<{ created_at: number; amr: string }>();
+    if (
+      s &&
+      /(^|,)hwk(,|$)/.test(s.amr) &&
+      nowMs() - s.created_at <= PASSKEY_STEP_UP_MAX_AGE_MS &&
+      nowMs() - s.created_at >= -60_000
+    )
+      return;
+    throw err(403, 'STEP_UP_REQUIRED');
+  }
   const a = await hit(c.env.DB, user.id, clientIp(c), { ...LOGIN, name: 'pw', brake: false });
   if (!a.ok) throw err(429, 'TOO_MANY_ATTEMPTS');
   if (typeof password !== 'string' || !(await verifyPassword(password, user.password_hash)))
@@ -500,13 +553,7 @@ export async function issueAndMail(
 ): Promise<void> {
   const code = await issueOtp(env.DB, user, type, pending, opts.ttlMinutes);
   if (!code) return;
-  // The WhatsApp channel (ID-WA-OTP-1) is only for a password-reset code going to a VERIFIED, non-platform-admin account's own phone. Signup verification and
-  // invitations stay email-only (the phone is not yet proven to belong to the mailbox owner); factor enrolment stays email-only (Ruling ID-15 makes the e-mailed code
-  // the proof of mailbox control); a platform admin's recovery stays email-only.
-  const whatsapp =
-    kind === 'password_reset' && user.role !== 'super_admin'
-      ? sendCodeOverWhatsApp(env, user, code)
-      : Promise.resolve('skipped' as const);
+  // Codes go by email only (Decision 46: no WhatsApp OTP; passkey + email code).
   const mail = (async () => {
     if (!env.MAILER) return;
     try {
@@ -523,8 +570,31 @@ export async function issueAndMail(
       console.error(JSON.stringify({ msg: 'otp mail failed', kind, error: (e as Error).message }));
     }
   })();
-  // Neither channel waits for or can fail the other; sendCodeOverWhatsApp never rejects.
-  await Promise.all([mail, whatsapp]);
+  await mail;
+}
+
+/**
+ * ID-06: after MFA is turned off, a passkey is removed or the recovery phone changes, every OTHER session is signed out (a thief
+ * holding a stolen session loses it; the owner keeps the one they just used) and the mailbox owner is told. The mail is best
+ * effort and runs after the response; the revocation is not and happens before it.
+ */
+async function securityChanged(
+  c: C,
+  user: UserRow,
+  sid: string,
+  change: 'mfa_disabled' | 'passkey_removed' | 'phone_changed'
+): Promise<void> {
+  await revokeOtherSessions(c.env.DB, user.id, sid, change);
+  queueMail(
+    c,
+    c.env.MAILER?.sendNotice({
+      to: user.email,
+      kind: 'credential_changed',
+      change,
+      language: user.language === 'ar' ? 'ar' : 'en',
+      firstName: user.first_name,
+    }) ?? Promise.resolve()
+  );
 }
 
 /** Mail work runs after the response, so every branch of the caller answers in the same time (no registered-address oracle). */
@@ -534,6 +604,32 @@ function queueMail(c: C, job: Promise<unknown>): void {
       console.error(JSON.stringify({ msg: 'background job failed', error: (e as Error).message }))
     )
   );
+}
+
+/**
+ * Send a sign-in code. Eligible: an ACTIVE, VERIFIED merchant owner (`store_admin`). Never staff or a platform admin (they sign in
+ * with a passkey or an authenticator, decision 46), never an unverified account (its proof of the mailbox is the signup code).
+ * Silent for every other address: the caller answers the same 202 whatever happens here.
+ */
+async function requestLoginCodeFor(env: Env, email: string): Promise<void> {
+  const user = await findUserByEmail(env.DB, email);
+  if (!user || user.status !== 'active' || !user.email_verified || user.role !== 'store_admin')
+    return;
+  const code = await issueLoginCode(env.DB, user);
+  if (!code || !env.MAILER) return;
+  try {
+    await env.MAILER.sendCode({
+      to: user.email,
+      kind: 'login_code',
+      code,
+      language: user.language === 'ar' ? 'ar' : 'en',
+      firstName: user.first_name,
+      ttlMinutes: LOGIN_CODE_TTL_MINUTES,
+    });
+  } catch (e) {
+    // eslint-disable-next-line no-console -- pq-allow(no-console): structured worker log, the error only (no address, no code)
+    console.error(JSON.stringify({ msg: 'login code send failed', error: (e as Error).message }));
+  }
 }
 
 /** Mail a password-reset code to an existing active account (generic: silent for an unknown address). */
@@ -775,6 +871,11 @@ export function signInEntryUrl(product: string | undefined, ret: string | undefi
   return url.toString();
 }
 
+/** Ebda Chat sign-up is open only when the deploy var says so (mirror of Chat's STANDALONE_WORKSPACES != off). Fails closed. */
+function chatSignupOpen(env: { CHAT_SIGNUP_OPEN?: string }): boolean {
+  return env.CHAT_SIGNUP_OPEN === 'true';
+}
+
 export function createApp() {
   const app = new Hono<{ Bindings: Env }>();
 
@@ -829,7 +930,7 @@ export function createApp() {
         c.req.method === 'HEAD' ? null : renderStudioPage({ lang, kind: 'not-found' }),
         {
           status: 404,
-          headers: STUDIO_PAGE_HEADERS,
+          headers: { ...STUDIO_PAGE_HEADERS, 'Cache-Control': HTML_CACHE_CONTROL },
         }
       );
     }
@@ -909,7 +1010,7 @@ export function createApp() {
             lang,
             product,
             returnTo,
-            showChatSignup: c.env.CHAT_SIGNUP_LINK === 'true',
+            showChatSignup: chatSignupOpen(c.env),
           }),
       { status: 200, headers: SIGN_IN_PAGE_HEADERS }
     );
@@ -918,6 +1019,8 @@ export function createApp() {
   app.get('/signup', c => {
     if (signInProduct(c.req.query('product')) !== 'chat')
       return c.redirect('https://store.ebda.app/signup', 302);
+    // Closed (Chat's STANDALONE_WORKSPACES is off): nothing to sign up for, so no page and no form.
+    if (!chatSignupOpen(c.env)) return c.text('Not found', 404, { 'Cache-Control': 'no-store' });
     const lang = pickStudioLang(c.req.header('accept-language'), c.req.query('lang'));
     const returnTo = signupReturn(c.req.query('return') ?? c.req.query('return_to'));
     return new Response(c.req.method === 'HEAD' ? null : renderSignupPage({ lang, returnTo }), {
@@ -945,14 +1048,25 @@ export function createApp() {
   );
 
   // ---- discovery ----
-  app.get('/health', c =>
-    c.json({
+  app.get('/health', c => {
+    const noExp = retiredKeysWithoutExp(c.env);
+    if (noExp.length)
+      logEvent('jwt_previous_public_jwks_entry_without_exp', { kids: noExp }, 'error');
+    return c.json({
       status: 'ok',
+      ...(noExp.length
+        ? {
+            warning: 'retired_jwk_without_exp',
+            warningDetail:
+              'a retired JWKS key has no exp, or an exp more than 30 days ahead: it is not published',
+            retiredKeysWithoutExp: noExp,
+          }
+        : {}),
       service: 'accounts',
       commit: c.env.BUILD_COMMIT_SHA || null,
       deploymentId: c.env.CF_VERSION_METADATA?.id ?? null,
-    })
-  );
+    });
+  });
   app.get('/.well-known/jwks.json', async c => {
     c.header('Cache-Control', 'public, max-age=300');
     return c.json(await jwks(c.env));
@@ -1031,7 +1145,7 @@ export function createApp() {
       .bind(id, nowMs())
       .first<{ user_id: string; data: string }>();
     if (!row) throw err(401, 'INVALID_CHALLENGE');
-    const data = JSON.parse(row.data) as { aud: string };
+    const data = JSON.parse(row.data) as { aud: string; first?: 'email' };
     originAudience(c, data.aud);
     const user = await findUserById(c.env.DB, row.user_id);
     if (
@@ -1081,7 +1195,63 @@ export function createApp() {
     const del = await c.env.DB.prepare(`DELETE FROM challenges WHERE id = ?1`).bind(id).run();
     if ((del.meta.changes ?? 0) !== 1) throw err(401, 'INVALID_CHALLENGE');
     await attempt.succeeded();
-    return c.json({ success: true, data: await sessionResponse(c, user, 'pwd,otp', data.aud) });
+    const amr = data.first === 'email' ? 'email,otp' : 'pwd,otp';
+    return c.json({ success: true, data: await sessionResponse(c, user, amr, data.aud) });
+  });
+
+  // ---- sign in with an emailed code (canon decision 46: merchants use a passkey or an e-mail code) ----
+  // request: ALWAYS 202 with the same body, and both limiters key on what the CALLER typed (never on whether the account exists),
+  // exactly like /password/forgot: no status, body or timing tells a registered address from an unknown one. The work runs after the
+  // response (waitUntil).
+  app.post('/login/code/request', async c => {
+    const body = await json(c, z.object({ email: emailSchema }));
+    if (!(await hit(c.env.DB, 'all', clientIp(c), PER_IP_ONLY('login-code', 10))).ok)
+      throw err(429, 'TOO_MANY_ATTEMPTS');
+    if (!(await hit(c.env.DB, body.email, 'n/a', PER_EMAIL('login-code-email', 3))).ok)
+      throw err(429, 'TOO_MANY_ATTEMPTS');
+    queueMail(c, requestLoginCodeFor(c.env, body.email));
+    return c.json({ success: true, data: { status: 'sent_if_registered' } }, 202);
+  });
+
+  // verify: one generic 401 for unknown / ineligible / wrong / expired. The attempt is counted BEFORE the code is checked. A TOTP
+  // holder is handed the normal MFA challenge (the code replaces the password, TOTP stays the second factor); everyone else gets a
+  // session with amr 'email', which mintFor leaves WITHOUT auth_time (see there).
+  app.post('/login/code/verify', async c => {
+    const body = await json(
+      c,
+      z.object({ email: emailSchema, code: z.string().max(10), aud: z.string().optional() })
+    );
+    const aud = audOf(c.env, body.aud);
+    originAudience(c, aud);
+    const attempt = await hit(c.env.DB, body.email, clientIp(c), {
+      ...CODE_GUESS,
+      name: 'login-code-verify',
+    });
+    if (!attempt.ok) throw err(429, 'TOO_MANY_ATTEMPTS');
+    const user = await findUserByEmail(c.env.DB, body.email);
+    const eligible =
+      !!user && user.status === 'active' && !!user.email_verified && user.role === 'store_admin';
+    const ok = eligible && (await verifyLoginCode(c.env.DB, user, body.code));
+    if (!ok || !user) throw err(401, 'INVALID_CODE');
+    await attempt.succeeded();
+    if (user.mfa_enabled && user.mfa_secret) {
+      const challenge = randomCode() + crypto.randomUUID().replaceAll('-', '') + randomCode();
+      await c.env.DB.batch([
+        c.env.DB.prepare(`DELETE FROM challenges WHERE user_id = ?1 AND kind = 'mfa'`).bind(
+          user.id
+        ),
+        c.env.DB.prepare(
+          `INSERT INTO challenges (id, kind, user_id, data, expires_at) VALUES (?1,'mfa',?2,?3,?4)`
+        ).bind(
+          await sha256Hex(challenge),
+          user.id,
+          JSON.stringify({ aud, first: 'email' }),
+          nowMs() + 5 * 60_000
+        ),
+      ]);
+      return c.json({ success: true, data: { mfaRequired: true, challenge } });
+    }
+    return c.json({ success: true, data: await sessionResponse(c, user, 'email', aud) });
   });
 
   // ---- session endpoints (refresh cookie) ----
@@ -1178,6 +1348,9 @@ export function createApp() {
   });
 
   app.post('/signup', async c => {
+    // Server-side gate, not just a hidden form: this endpoint's only HTTP caller is the Chat sign-up page (the Store signs up
+    // through the api's `createUser` RPC), so while Chat sign-up is closed no identity can be registered here.
+    if (!chatSignupOpen(c.env)) throw err(404, 'NOT_FOUND');
     const body = await json(c, signupBody);
     if (!(await hit(c.env.DB, 'all', clientIp(c), PER_IP_ONLY('signup', 10))).ok)
       throw err(429, 'TOO_MANY_ATTEMPTS');
@@ -1302,8 +1475,11 @@ export function createApp() {
   // ---- MFA (TOTP) management ----
   app.post('/mfa/enroll', async c => {
     const { user, sid } = await bearerAuth(c);
-    const body = await json(c, z.object({ password: z.string(), code: z.string().optional() }));
-    await requirePassword(c, user, body.password);
+    const body = await json(
+      c,
+      z.object({ password: z.string().optional(), code: z.string().optional() })
+    );
+    await requirePassword(c, user, body.password, sid);
     if (!user.email_verified) throw err(403, 'EMAIL_NOT_VERIFIED');
     if (user.mfa_enabled) throw err(409, 'MFA_ALREADY_ENABLED');
     if (!c.env.MFA_KEY) throw err(503, 'MFA_UNAVAILABLE');
@@ -1320,9 +1496,9 @@ export function createApp() {
 
   // Mails the one-time code every account needs to enrol its FIRST factor (a platform admin also needs the operator's token).
   app.post('/mfa/bootstrap/code', async c => {
-    const { user } = await bearerAuth(c);
-    const body = await json(c, z.object({ password: z.string() }));
-    await requirePassword(c, user, body.password);
+    const { user, sid } = await bearerAuth(c);
+    const body = await json(c, z.object({ password: z.string().optional() }));
+    await requirePassword(c, user, body.password, sid);
     if (await hasAnyFactor(c.env.DB, user)) throw err(409, 'NOT_REQUIRED');
     if (!(await hit(c.env.DB, user.id, 'n/a', PER_EMAIL('bootstrap-code', 3))).ok)
       throw err(429, 'TOO_MANY_ATTEMPTS');
@@ -1343,12 +1519,7 @@ export function createApp() {
     if (!user.mfa_secret || !c.env.MFA_KEY || user.mfa_enabled) throw err(409, 'MFA_NOT_PENDING');
     if (!(await checkTotp(c, user, body.code))) throw err(400, 'INVALID_CODE');
     const mode = await authorizeEnrolment(c, user, sid, body);
-    const plain = Array.from({ length: 10 }, () =>
-      [...crypto.getRandomValues(new Uint8Array(5))]
-        .map(b => b.toString(16).padStart(2, '0'))
-        .join('')
-    );
-    const hashed = await Promise.all(plain.map(x => bcrypt.hash(x, 10)));
+    const { plain, hashed } = await newRecoveryCodes();
     await c.env.DB.prepare(
       `UPDATE users SET mfa_enabled = 1, mfa_enrolled_at = ?2, mfa_backup_codes = ?3 WHERE id = ?1`
     )
@@ -1358,10 +1529,57 @@ export function createApp() {
     return c.json({ success: true, data: { enabled: true, backupCodes: plain, requiresSignIn } });
   });
 
-  app.post('/mfa/disable', async c => {
+  // Recovery codes (A23): how many are left (never the codes), and a regenerate that retires the whole old set.
+  app.get('/mfa/recovery-codes', async c => {
     const { user } = await bearerAuth(c);
-    const body = await json(c, z.object({ password: z.string(), code: z.string() }));
-    await requirePassword(c, user, body.password);
+    if (!user.mfa_enabled) throw err(409, 'MFA_NOT_ENABLED');
+    return c.json({
+      success: true,
+      data: { remaining: remainingRecoveryCodes(user.mfa_backup_codes) },
+    });
+  });
+
+  // Step-up = the account password AND a live authenticator code (a recovery code is refused: it must not mint more of
+  // itself). Both go through the throttled paths. The new list REPLACES the old one in one statement, so every old code dies.
+  // Super-admin override: staff may still reset MFA via scripts/mfa-reset.ts (last resort, docs/runbooks/mfa-recovery.md).
+  app.post('/mfa/recovery-codes/regenerate', async c => {
+    const { user, sid } = await bearerAuth(c);
+    const body = await json(
+      c,
+      z.object({ password: z.string().optional(), code: z.string().max(20) })
+    );
+    if (!user.mfa_enabled || !user.mfa_secret || !c.env.MFA_KEY) throw err(409, 'MFA_NOT_ENABLED');
+    await requirePassword(c, user, body.password, sid);
+    if (!(await checkTotp(c, user, body.code))) throw err(400, 'INVALID_CODE');
+    const { plain, hashed } = await newRecoveryCodes();
+    // The new set and its audit row land together (no code, no hash in the row; actor 'self').
+    await c.env.DB.batch([
+      c.env.DB.prepare(`UPDATE users SET mfa_backup_codes = ?2 WHERE id = ?1`).bind(
+        user.id,
+        JSON.stringify(hashed)
+      ),
+      c.env.DB.prepare(
+        `INSERT INTO admin_audit (event, user_id, email, actor, at, detail) VALUES ('mfa_recovery_codes_regenerated', ?1, ?2, 'self', ?3, '{}')`
+      ).bind(user.id, user.email.toLowerCase(), nowMs()),
+    ]);
+    // Tell the mailbox owner (best effort; the change already happened): a stolen session regenerating codes must not be silent.
+    queueMail(
+      c,
+      c.env.MAILER?.sendNotice({
+        to: user.email,
+        kind: 'recovery_codes_changed',
+        language: user.language === 'ar' ? 'ar' : 'en',
+        firstName: user.first_name,
+      }) ?? Promise.resolve()
+    );
+    logAuditEvent('mfa_recovery_codes_regenerated', user.id);
+    return c.json({ success: true, data: { backupCodes: plain } });
+  });
+
+  app.post('/mfa/disable', async c => {
+    const { user, sid } = await bearerAuth(c);
+    const body = await json(c, z.object({ password: z.string().optional(), code: z.string() }));
+    await requirePassword(c, user, body.password, sid);
     if (!user.mfa_secret || !c.env.MFA_KEY) throw err(409, 'MFA_NOT_ENABLED');
     if (!(await checkTotp(c, user, body.code))) throw err(400, 'INVALID_CODE');
     if (user.role === 'super_admin') {
@@ -1377,16 +1595,17 @@ export function createApp() {
     )
       .bind(user.id)
       .run();
+    await securityChanged(c, user, sid, 'mfa_disabled');
     return c.json({ success: true, data: { enabled: false } });
   });
 
   // ---- account phone (Ruling PHONE-CHANGE-1) ----
-  // The phone is the WhatsApp reset-code destination (ID-WA-OTP-1), so changing it is a recovery-channel change: a stolen
+  // Changing the phone is still a sensitive profile change: a stolen
   // access token alone must not be enough. Same step-up as /mfa/disable: the current password, plus a TOTP code when the
-  // account has a second factor, and a per-user throttle. Interim: the new number is NOT proven by a code sent to it (the
-  // WhatsApp channel is flag-off); the re-authentication is the proof. Send the code to the new number here when it is on.
+  // account has a second factor, and a per-user throttle. The new number is NOT proven by a code sent to it;
+  // the re-authentication is the proof.
   app.post('/phone', async c => {
-    const { user } = await bearerAuth(c);
+    const { user, sid } = await bearerAuth(c);
     const body = await json(
       c,
       z.object({
@@ -1395,17 +1614,18 @@ export function createApp() {
           .trim()
           .regex(/^\+?[0-9][0-9 ()-]{6,19}$/)
           .transform(v => v.replace(/[ ()-]/g, '')),
-        password: z.string(),
+        password: z.string().optional(),
         code: z.string().optional(),
       })
     );
     if (!(await hit(c.env.DB, user.id, 'n/a', PER_EMAIL('phone-change', 5))).ok)
       throw err(429, 'TOO_MANY_ATTEMPTS');
-    await requirePassword(c, user, body.password);
+    await requirePassword(c, user, body.password, sid);
     await requireSecondFactor(c, user, body.code);
     await c.env.DB.prepare(`UPDATE users SET phone = ?2, updated_at = ?3 WHERE id = ?1`)
       .bind(user.id, body.phone, iso())
       .run();
+    await securityChanged(c, user, sid, 'phone_changed');
     return c.json({ success: true, data: { phone: body.phone } });
   });
 
@@ -1444,10 +1664,57 @@ export function createApp() {
     return c.json({ success: true, data: await sessionResponse(c, res.user, 'hwk', aud) });
   });
 
+  // Step-up (Plan 2026-12-01-step-up-scope-and-passkey): a signed-in user re-confirms with a passkey. The challenge is issued to
+  // THAT user (own kind, 2 min, single use), only their credentials may answer it, user verification is required and the sign
+  // count is compare-and-set, exactly as at sign-in. Success mints a fresh session like a sign-in (a fresh `auth_time` is what the
+  // Store API's step-up guard reads); the old session is left alone, as with the password step-up.
+  app.post('/passkey/step-up/options', async c => {
+    const { user } = await bearerAuth(c);
+    if (!(await hit(c.env.DB, user.id, clientIp(c), PER_IP_ONLY('pk-stepup-options', 30))).ok)
+      throw err(429, 'TOO_MANY_ATTEMPTS');
+    return c.json({
+      success: true,
+      data: await passkeys.beginAuthentication(c.env.DB, c.env, originHeader(c), {
+        userId: user.id,
+      }),
+    });
+  });
+
+  app.post('/passkey/step-up/verify', async c => {
+    const { user } = await bearerAuth(c);
+    const body = await json(c, z.object({ response: z.any(), aud: z.string().optional() }));
+    const aud = audOf(c.env, body.aud);
+    originAudience(c, aud);
+    const ip = clientIp(c);
+    const attempt = await hit(c.env.DB, user.id, ip, {
+      ...LOGIN,
+      name: 'passkey-stepup',
+      brake: false,
+    });
+    if (!attempt.ok) throw err(429, 'TOO_MANY_ATTEMPTS');
+    const res = await passkeys.finishAuthentication(
+      c.env.DB,
+      c.env,
+      originHeader(c),
+      body.response,
+      { userId: user.id }
+    );
+    if ('fail' in res) {
+      // eslint-disable-next-line no-console -- pq-allow(no-console): structured worker log, the failure reason only (no user, no credential)
+      console.log(JSON.stringify({ msg: 'passkey step-up failed', reason: res.fail }));
+      throw err(401, 'PASSKEY_AUTH_FAILED', 'Passkey confirmation failed');
+    }
+    await attempt.succeeded();
+    return c.json({ success: true, data: await sessionResponse(c, res.user, 'hwk', aud) });
+  });
+
   app.post('/passkey/register/options', async c => {
     const { user, sid } = await bearerAuth(c);
-    const body = await json(c, z.object({ password: z.string(), code: z.string().optional() }));
-    await requirePassword(c, user, body.password);
+    const body = await json(
+      c,
+      z.object({ password: z.string().optional(), code: z.string().optional() })
+    );
+    await requirePassword(c, user, body.password, sid);
     // Registering a passkey (which later signs in WITHOUT a second factor) never rests on a token + password alone:
     // see startEnrolment for the policy this call records on the enrolment ticket.
     await startEnrolment(c, user, sid, body.code);
@@ -1492,8 +1759,11 @@ export function createApp() {
 
   app.post('/passkeys/:id/delete', async c => {
     const { user, sid } = await bearerAuth(c);
-    const body = await json(c, z.object({ password: z.string(), code: z.string().optional() }));
-    await requirePassword(c, user, body.password);
+    const body = await json(
+      c,
+      z.object({ password: z.string().optional(), code: z.string().optional() })
+    );
+    await requirePassword(c, user, body.password, sid);
     await requireSecondFactor(c, user, body.code);
     // Removing a platform admin's factor needs the same fresh second-factor session as adding one (a phished password must not
     // be able to strip the only admin's passkey).
@@ -1509,6 +1779,7 @@ export function createApp() {
     }
     if (!(await passkeys.removePasskey(c.env.DB, user.id, c.req.param('id'))))
       throw err(404, 'NOT_FOUND');
+    await securityChanged(c, user, sid, 'passkey_removed');
     return c.json({ success: true, data: { deleted: true } });
   });
 

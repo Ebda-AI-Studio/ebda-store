@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { scanPrismaProductReads } from '../helpers/prisma-product-read-scan';
 import { ORIGINAL_ROOT } from '../helpers/original-repo-root';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const API_SRC = resolve(ORIGINAL_ROOT, 'apps/api/src');
 
@@ -73,9 +74,9 @@ const ALLOW: Record<string, { count: number; reason: string }> = {
     reason: 'the counts paired with the four findMany reads above (same `where`)',
   },
   'services/product.service.ts :: product.findFirst': {
-    count: 6,
+    count: 9,
     reason:
-      'getById / getBySlug / create / update: merchant surface; plus the two reads in readPublicDetail, whose `where` is built by getPublicBySlug / getPublicById WITH the audience filter',
+      'getById / getBySlug / create / update: merchant surface; plus setStockChecked (merchant save of a product without sizes: the live stock by id + storeId after a refused compare, to name it in the 409); plus the two reads in readPublicDetail, whose `where` is built by getPublicBySlug / getPublicById WITH the audience filter; plus the two id-only reads in restore (merchant undo of a soft delete, behind authenticate + products:delete + store access: the deleted row by id + storeId, and the live-SKU collision check)',
   },
 };
 
@@ -101,10 +102,12 @@ describe('Prisma product reads on storefront paths carry the audience filter', (
         problems.push(
           `UNFILTERED ${key} x${n} (add the audience filter, or classify it with a reason)`
         );
-      else if (a.count !== n) problems.push(`COUNT ${key}: expected ${a.count}, found ${n}`);
+      else if (n > a.count) problems.push(`COUNT ${key}: expected ${a.count}, found ${n}`);
+      else if (n < a.count && staleIsFailure())
+        problems.push(`COUNT ${key}: expected ${a.count}, found ${n}`);
     }
     for (const key of Object.keys(ALLOW)) {
-      if (!found.has(key)) problems.push(`STALE allowlist entry ${key}`);
+      if (!found.has(key) && staleIsFailure()) problems.push(`STALE allowlist entry ${key}`);
     }
     expect(problems).toEqual([]);
   });

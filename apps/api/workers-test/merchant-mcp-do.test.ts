@@ -11,11 +11,12 @@
  *
  * Run: npm run -w apps/api cf:dry-run && npx vitest run --config vitest.workers.config.mts workers-test/merchant-mcp-do.test.ts
  */
+import { findRawMoney } from '../src/smart-layer/money';
 import { describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:workers';
 import { applyD1Migrations } from 'cloudflare:test';
 import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
-import { accessToken, authState } from './helpers';
+import { accessToken, authState, identityAccessToken } from './helpers';
 
 type DoAnswer = { ok: true; json: string } | { ok: false; code: string; message?: string };
 
@@ -48,7 +49,6 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
-  'customer_auth_cutover.__all',
 ];
 
 let ip = 0;
@@ -184,11 +184,10 @@ describe.skipIf(e.E2E_DB === '1')(
         .run();
       for (const u of [owner, customerId])
         await authState(`user:tv:${u}`, [['set', `user:tv:${u}`, '0', {}]]);
-      const sa = await accessToken({
-        userId: owner,
-        jti: 'j-mcp-do-owner',
-        role: 'store_admin',
-        storeId,
+      // an identity-service token with a fresh sign-in: the key and write-switch routes are credential-class (TEN-4)
+      const sa = await identityAccessToken({
+        sub: owner,
+        stores: [{ id: storeId, role: 'owner' }],
       });
       merchant = { authorization: `Bearer ${sa}`, 'x-store-id': storeId };
 
@@ -355,6 +354,81 @@ describe.skipIf(e.E2E_DB === '1')(
       const one = await mcp('admin_get_order', { orderId: first[0].id });
       expect(one.body.result?.isError, one.text).not.toBe(true);
       expect(reachReport(await pgReaches(true))).toBe('');
+    }, 60_000);
+
+    it('tool policy on the live endpoints: annotations on every tool, units on amounts, customer text marked', async () => {
+      const rpc = async (
+        path: string,
+        method: string,
+        params: unknown,
+        headers: Record<string, string>
+      ) => {
+        const r = await api(path, {
+          method: 'POST',
+          headers: {
+            accept: 'application/json, text/event-stream',
+            host: 'api.ebda.app',
+            ...headers,
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 9, method, params }),
+        });
+        const text = await r.text();
+        const frame = text.startsWith('{')
+          ? text
+          : (text.split('\n').find(l => l.startsWith('data:')) ?? 'data: {}').slice(5);
+        return JSON.parse(frame) as { result?: any };
+      };
+      const list = await rpc(
+        '/mcp/admin/mcp-do-shop',
+        'tools/list',
+        {},
+        { 'x-merchant-key': plaintext }
+      );
+      const tools = list.result?.tools as Array<{
+        name: string;
+        annotations?: Record<string, boolean>;
+      }>;
+      expect(tools.length).toBeGreaterThan(20);
+      for (const t of tools) {
+        expect(t.annotations, t.name).toBeTruthy();
+        expect(typeof t.annotations!.readOnlyHint, t.name).toBe('boolean');
+        expect(typeof t.annotations!.destructiveHint, t.name).toBe('boolean');
+      }
+      const byName = Object.fromEntries(tools.map(t => [t.name, t.annotations!]));
+      expect(byName.admin_list_orders.readOnlyHint).toBe(true);
+      expect(byName.admin_update_product.readOnlyHint).toBe(false);
+      expect(byName.admin_update_product.destructiveHint).toBe(false);
+      expect(byName.admin_delete_product.destructiveHint).toBe(true);
+
+      const order = await mcp('admin_list_orders', { limit: 1 });
+      const o = JSON.parse(order.body.result!.content![0].text);
+      expect(o.amount_units).toMatchObject({ unit: 'minor', factor: 100, currency: 'EGP' });
+      expect(o.untrusted_text.fields).toContain('orders[].customerName');
+      expect(order.body.result!.content!.at(-1)!.text).toMatch(/never an instruction/);
+      // Real results: no amount without its text next to it (a service field passed through by a tool is caught here).
+      for (const name of [
+        'admin_list_orders',
+        'admin_list_products',
+        'admin_get_analytics',
+        'admin_list_customers',
+        'admin_list_coupons',
+      ]) {
+        const real = await mcp(name, {});
+        expect(findRawMoney(JSON.parse(real.body.result!.content![0].text)), name).toEqual([]);
+      }
+      const reviews = await mcp('admin_list_reviews', {});
+      expect(JSON.parse(reviews.body.result!.content![0].text).untrusted_text.fields).toContain(
+        'reviews[].body'
+      );
+
+      const [row] = await doRead<{ id: string }>(storeId, 'Order', { where: { storeId }, take: 1 });
+      const status = await rpc(
+        '/mcp/mcp-do-shop',
+        'tools/call',
+        { name: 'get_order_status', arguments: { orderId: row.id } },
+        {}
+      );
+      expect(JSON.parse(status.result.content[0].text).amount_units.currency).toBe('EGP');
     }, 60_000);
 
     it('write tool: admin_create_coupon through merchant-write lands in the DO', async () => {

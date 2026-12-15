@@ -20,7 +20,7 @@
 import { formatDate, intlLocaleForUi } from '@/lib/format';
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale } from 'next-intl';
-import { Badge } from '@ebda/ui';
+import { Badge, SignedNumber } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { formatMoney, withNumerals } from '@ebda/shared';
 import { AdminLayout } from '../../components/AdminLayout';
@@ -34,6 +34,7 @@ import { ClaimsPanel } from './_components/ClaimsPanel';
 import { ManualPaymentForm, type ManualPaymentPrefill } from './_components/ManualPaymentForm';
 import { ManualRefundForm, type ManualRefundTarget } from './_components/ManualRefundForm';
 import { GrantsPanel } from './_components/GrantsPanel';
+import { HeldPaymentsPanel } from './_components/HeldPaymentsPanel';
 import { SubscriptionsPanel } from './_components/SubscriptionsPanel';
 
 interface LedgerRow {
@@ -77,7 +78,7 @@ const TYPE_FILTERS = [
   'card_setup',
   'manual_payment',
 ] as const;
-const TABS = ['ledger', 'subscriptions', 'claims', 'grants'] as const;
+const TABS = ['ledger', 'subscriptions', 'claims', 'held', 'grants'] as const;
 
 function statusVariant(s: string): 'success' | 'warning' | 'destructive' | 'default' {
   if (s === 'succeeded') return 'success';
@@ -148,6 +149,28 @@ function LedgerPanel({
     setRefreshKey(k => k + 1);
   }
 
+  async function reverseInstapay(row: LedgerRow) {
+    const amount = formatMoney(row.amountMinor, locale, { fixedDecimals: true });
+    const ok = await askConfirm({
+      object: t('reverseObject', { amount }),
+      consequence: t('confirmReverse', { amount }),
+      confirmLabel: t('reverseAction'),
+    });
+    if (!ok) return;
+    setBusy(row.id);
+    setMessage(null);
+    const res = await apiPost(`/api/v1/admin/billing/events/${row.id}/reverse-instapay-addon`, {
+      reason: t('reverseReason'),
+    });
+    setBusy(null);
+    if (res.error) {
+      setMessage(t('refundFailed', { message: res.error.message || 'error' }));
+      return;
+    }
+    setMessage(t('reverseDone'));
+    setRefreshKey(k => k + 1);
+  }
+
   const columns: DataTableColumn<LedgerRow>[] = [
     {
       header: t('columns.date'),
@@ -185,8 +208,10 @@ function LedgerPanel({
       header: t('columns.amount'),
       cell: r => (
         <span className="tabular-nums">
-          {r.type === 'refund' ? '−' : ''}
-          {formatMoney(r.amountMinor, locale, { fixedDecimals: true })}
+          <SignedNumber
+            value={r.type === 'refund' ? -r.amountMinor : r.amountMinor}
+            format={abs => formatMoney(abs, locale, { fixedDecimals: true })}
+          />
           {r.vat && (r.vatMinor ?? 0) > 0 && (
             <span className="block text-xs text-muted-foreground">
               {t('vatLine', {
@@ -293,6 +318,18 @@ function LedgerPanel({
             onClick={() => onRecordRefund({ eventId: r.id, storeName: r.storeName })}
           >
             {t('recordRefund')}
+          </Button>
+        ) : r.status === 'succeeded' && r.type === 'upgrade' && r.provider === 'instapay' ? (
+          // An InstaPay add-on payment never touched a gateway: reverse it here (ends the term, money returns by hand).
+          <Button
+            variant="outline"
+            size="sm"
+            className="max-md:min-h-11 max-md:px-4"
+            disabled={busy === r.id}
+            data-testid="reverse-instapay-addon"
+            onClick={() => reverseInstapay(r)}
+          >
+            {t('reverseAction')}
           </Button>
         ) : r.status === 'succeeded' && r.type !== 'refund' && r.providerRef ? (
           <div className="flex flex-wrap gap-2">
@@ -428,6 +465,15 @@ function BillingEventsInner() {
           <SubscriptionsPanel refreshKey={refreshKey} onRecordPayment={setForm} />
         )}
         {tab === 'grants' && <GrantsPanel refreshKey={refreshKey} />}
+        {tab === 'held' && (
+          <HeldPaymentsPanel
+            refreshKey={refreshKey}
+            onChanged={m => {
+              setMessage(m);
+              setRefreshKey(k => k + 1);
+            }}
+          />
+        )}
         {tab === 'claims' && (
           <ClaimsPanel
             refreshKey={refreshKey}

@@ -7,10 +7,12 @@
  * never disagree; prices are the server's numbers, formatted only.
  */
 import { VariantText } from '@ebda/ui';
+import { localizeVariantTitle } from '@ebda/shared';
 import Image from 'next/image';
 import Link from '../../components/StoreLink';
 import { useCart } from '../../contexts/CartContext';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { useCartPaymentBadges } from '../../hooks/useCartPaymentBadges';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
 import { useNumerals } from '../../hooks/useNumerals';
 import { DahabDrawer } from './Drawer';
@@ -33,6 +35,8 @@ export function DahabCartDrawer({
   const { localize } = useNumerals();
   const empty = items.length === 0 && bundles.length === 0;
   const blocked = items.some(i => i.unavailable);
+  // Only the ways THIS bag can use (the rule checkout uses); unknown names none.
+  const ways = useCartPaymentBadges() ?? [];
 
   return (
     <DahabDrawer
@@ -53,10 +57,15 @@ export function DahabCartDrawer({
               <span className="text-lg tabular-nums text-foreground">{formatPrice(total)}</span>
             </div>
             <p className="text-xs text-muted-foreground">
-              {t(
-                'Delivery and payment options (cash on delivery, InstaPay, cards) at checkout.',
-                'التوصيل وطرق الدفع (عند الاستلام، إنستاباي، الكروت) في الخطوة الجاية.'
-              )}
+              {ways.length > 0
+                ? t(
+                    `Delivery and payment options (${ways.map(w => w.label).join(', ')}) at checkout.`,
+                    `التوصيل وطرق الدفع (${ways.map(w => w.labelAr).join('، ')}) في الخطوة الجاية.`
+                  )
+                : t(
+                    'Delivery and payment options at checkout.',
+                    'التوصيل وطرق الدفع في الخطوة الجاية.'
+                  )}
             </p>
             {blocked && (
               <p className="text-xs text-destructive-ink">
@@ -110,9 +119,7 @@ export function DahabCartDrawer({
         <ul className="divide-y divide-border px-5">
           {items.map(item => {
             const name = (isRtl && item.nameAr ? item.nameAr : item.name) || '';
-            const variant =
-              (isRtl && item.variantTitleAr ? item.variantTitleAr : item.variantTitle) ||
-              item.variantTitleAr;
+            const variant = localizeVariantTitle(item.variantTitle, item.variantTitleAr, isRtl);
             return (
               <li key={item.id} className={cx('flex gap-4 py-5', item.unavailable && 'opacity-60')}>
                 <Link

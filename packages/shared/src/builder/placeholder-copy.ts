@@ -29,6 +29,24 @@ export const PLACEHOLDER_STARTER_COPY = {
   },
 } as const;
 
+/**
+ * The sample HEADINGS a starter page ships with. They are real words (a merchant may write "Our
+ * story" on purpose), so they are NOT placeholder copy and never stop a publish; they only say that
+ * a starter section was never filled in, together with the sample text next to them.
+ */
+export const STARTER_SECTION_HEADINGS = {
+  imageTextHeading: { en: 'Our story', ar: 'حكايتنا' },
+  collageTitle: { en: 'Our edit', ar: 'اختياراتنا' },
+} as const;
+
+/** True when `v` is still the starter heading `key` was given (either language). */
+export function isStarterHeading(v: unknown, key: keyof typeof STARTER_SECTION_HEADINGS): boolean {
+  if (typeof v !== 'string') return false;
+  const n = normalize(v);
+  const h = STARTER_SECTION_HEADINGS[key];
+  return n === normalize(h.en) || n === normalize(h.ar);
+}
+
 const PLACEHOLDER_PATTERNS: readonly RegExp[] = [
   /^n\/a$/i,
   /^tbd$/i,
@@ -51,12 +69,17 @@ const PLACEHOLDER_PATTERNS: readonly RegExp[] = [
   /^(اكتب|أدخل|ادخل|أضف|اضف)\s[^.!؟\n]{0,40}\sهنا\.?$/,
 ];
 
+const TRAILING_PUNCTUATION = '.!؟?…';
+
+/** Cuts trailing sentence punctuation with a linear scan (no regex backtracking). */
+const stripTrailingPunctuation = (s: string): string => {
+  let end = s.length;
+  while (end > 0 && TRAILING_PUNCTUATION.includes(s[end - 1])) end--;
+  return s.slice(0, end);
+};
+
 const normalize = (v: string): string =>
-  v
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(/[.!؟?…]+$/u, '')
-    .toLowerCase();
+  stripTrailingPunctuation(v.trim().replace(/\s+/g, ' ')).toLowerCase();
 
 const STARTER_COPY_SET: ReadonlySet<string> = new Set(
   Object.values(PLACEHOLDER_STARTER_COPY).flatMap(c => [normalize(c.en), normalize(c.ar)])

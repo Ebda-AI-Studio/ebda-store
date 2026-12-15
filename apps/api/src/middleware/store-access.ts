@@ -2,11 +2,104 @@ import { upgradePlanFor } from '@ebda/shared';
 import { Request, Response, NextFunction } from 'express';
 import { withStore, type Prisma } from '@ebda/database';
 import { AppError } from './error-handler';
+import { assertStaffSecondFactor } from './require-mfa';
 import { auditLog } from './security';
 import { gateRead, onAccessD1 } from '../services/platform/access-d1';
 import { sendOnboardingHelpToCi } from '../lib/ci/emit';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const READ_METHODS = ['GET', 'HEAD', 'OPTIONS'];
+/**
+ * The ONE place that knows which paths are the store's billing routes (Ruling TEN-6: it was an unanchored `/billing(/|$)` that
+ * matched any segment, so `/stores/:id/products/billing` slipped the over-limit gate). Anchored at the `/stores/:id/billing`
+ * mount (case-insensitive, like Express routing).
+ */
+const BILLING_ROUTE_RE = /^(?:\/api\/v\d+)?\/stores\/[^/]+\/billing(?:\/|$)/i;
+// pq-allow(unused-export): exported for unit tests
+export function isStoreBillingRoute(path: string): boolean {
+  return BILLING_ROUTE_RE.test(path);
+}
+
+/**
+ * A suspended store's owner must always be able to ask for it back (#804): the suspension appeal and a support request are
+ * the way out of a suspension, so no suspension (platform or billing) refuses them here. The appeal route itself decides
+ * what can be appealed (a billing suspension is settled on the Billing page, 409), and the over-limit 402 is decided before.
+ */
+const STORE_SUPPORT_RE =
+  /^(?:\/api\/v\d+)?\/stores\/[^/]+\/(?:suspension\/appeal|support-requests)\/?$/i;
+// pq-allow(unused-export): exported for unit tests
+export function isStoreSupportRoute(method: string, path: string): boolean {
+  return method.toUpperCase() === 'POST' && STORE_SUPPORT_RE.test(path);
+}
+
+/**
+ * Ruling SUSPEND-REFUND-1: a suspension never strands a CUSTOMER's money. The routes that send money back to customers (a
+ * refund, recording or settling one, cancelling an order) stay open during a BILLING suspension (unpaid, over limit); a
+ * PLATFORM suspension (abuse / fraud) blocks them for the merchant, and a super admin refunds on the store's behalf
+ * through POST /payments/refund with a reason. Anchored at the order mount; the status route counts only for a cancel or
+ * a refund in the body.
+ */
+const ORDER_MONEY_BACK_RE =
+  /^(?:\/api\/v\d+)?\/stores\/[^/]+\/orders\/[^/]+\/(?:refund-via-provider|instapay-refund|refund-match-claim|refresh-refund-status)\/?$/i;
+const ORDER_STATUS_RE = /^(?:\/api\/v\d+)?\/stores\/[^/]+\/orders\/[^/]+\/status\/?$/i;
+// pq-allow(unused-export): exported for unit tests
+export function isCustomerMoneyBackRoute(method: string, path: string, body?: unknown): boolean {
+  const m = method.toUpperCase();
+  if (m === 'POST' && ORDER_MONEY_BACK_RE.test(path)) return true;
+  if (m === 'PUT' && ORDER_STATUS_RE.test(path)) {
+    const status = (body as { status?: unknown } | undefined)?.status;
+    return status === 'cancelled' || status === 'refunded';
+  }
+  return false;
+}
+
+// pq-allow(unused-export): exported for unit tests
+export const STORE_SUSPENDED_MESSAGES = {
+  /** Suspended by the platform (no billing reason): nothing but reads. */
+  platform: {
+    en: 'This store is suspended, so you can view your data but not change anything. Contact support to bring it back.',
+    ar: 'المتجر ده موقوف دلوقتي، فتقدر تشوف بياناتك بس ومش هتقدر تعدّل أي حاجة. كلّم الدعم عشان نرجّعه تاني.',
+  },
+  /** Suspended for a billing reason: reads plus billing, so the owner can pay. */
+  billing: {
+    en: 'This store is suspended over billing, so you can view your data but not change anything. Settle your subscription from the Billing page to bring it back.',
+    ar: 'المتجر ده موقوف بسبب الاشتراك، فتقدر تشوف بياناتك بس ومش هتقدر تعدّل أي حاجة. جدّد اشتراكك من صفحة الفواتير عشان المتجر يرجع يشتغل تاني.',
+  },
+} as const;
+
+/**
+ * Ruling TEN-1 (live state beats token claims, ebda-foundation PR #28): a merchant/staff token is minted while the store is
+ * live and stays valid for hours, so suspension is read from the store row on EVERY request. A `suspended` store is READ-ONLY
+ * for everyone but a super-admin: every write is refused 403 STORE_SUSPENDED. Exception: with a billing reason
+ * (`billingSuspendedReason` set: unpaid, over_store_limit) the billing routes stay open so the owner can pay.
+ * `over_store_limit` keeps its own 402 upsell, decided before this. Returns the error to throw, or null.
+ */
+// pq-allow(unused-export): exported for unit tests
+export function suspendedWriteBlock(
+  store: { status: string; billingSuspendedReason?: string | null },
+  role: string,
+  method: string,
+  fullPath: string,
+  /** The request body: a status change counts as money back only for a cancel or a refund (SUSPEND-REFUND-1). */
+  body?: unknown,
+  /** The caller IS a customer-money-back action (POST /payments/refund), whatever its path. */
+  moneyBack = false
+): AppError | null {
+  if (role === 'super_admin' || store.status !== 'suspended') return null;
+  if (READ_METHODS.includes(method.toUpperCase())) return null;
+  if (isStoreSupportRoute(method, fullPath)) return null;
+  const billingReason = store.billingSuspendedReason ?? null;
+  if (billingReason && isStoreBillingRoute(fullPath)) return null;
+  // SUSPEND-REFUND-1: a billing suspension never blocks money going back to customers.
+  if (billingReason && (moneyBack || isCustomerMoneyBackRoute(method, fullPath, body))) return null;
+  const m = billingReason ? STORE_SUSPENDED_MESSAGES.billing : STORE_SUSPENDED_MESSAGES.platform;
+  return new AppError(403, 'STORE_SUSPENDED', m.en, {
+    reason: billingReason ?? 'platform',
+    messageEn: m.en,
+    messageAr: m.ar,
+  });
+}
 
 /** The store row an access check decides on, read in that store's own scope; null if none. */
 async function readStoreForAccess<S extends Prisma.StoreSelect>(storeId: string, select: S) {
@@ -30,6 +123,11 @@ async function gateForRequest(req: Request, storeId: string, userId: string): Pr
   const g = await gateRead(storeId, userId); // resolved value shared, never the promise (workerd)
   m.set(k, g);
   return g;
+}
+
+/** `DELETE /stores/:id` (the route's own path), the one call a deleted store still answers. */
+function isStoreDeleteRetry(req: Request): boolean {
+  return req.method === 'DELETE' && req.route?.path === '/:id' && !req.params.storeId;
 }
 
 /**
@@ -83,6 +181,12 @@ export async function requireStoreAccess(
     if (!store) {
       throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
     }
+    // A DELETED store (its directory row retired, data retained for the legal period) no longer resolves on any store-scoped
+    // route: 404 for every role, before any handler reads the store. One exception: the DELETE of the store itself, which is
+    // idempotent and is how a half-finished deletion (anonymisation, identity erase) is re-run.
+    if ('deletedAt' in store && store.deletedAt && !isStoreDeleteRetry(req)) {
+      throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
+    }
 
     // A store beyond the owner's plan allowance is READ-ONLY for the merchant
     // (Ruling EBDA-FUNNEL-10): every write but billing (where they upgrade) is
@@ -90,8 +194,10 @@ export async function requireStoreAccess(
     if (
       user.role !== 'super_admin' &&
       store.billingSuspendedReason === 'over_store_limit' &&
-      !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
-      !/\/billing(\/|$)/.test(`${req.baseUrl}${req.path}`)
+      !READ_METHODS.includes(req.method) &&
+      !isStoreBillingRoute(`${req.baseUrl}${req.path}`) &&
+      // SUSPEND-REFUND-1: money going back to customers is never blocked by a billing gate
+      !isCustomerMoneyBackRoute(req.method, `${req.baseUrl}${req.path}`, req.body)
     ) {
       const messageEn =
         'This store is read-only: your plan covers fewer stores. Upgrade to Business to edit it again.';
@@ -104,6 +210,18 @@ export async function requireStoreAccess(
         messageAr,
       });
     }
+
+    // Suspension is enforced AFTER the ownership/membership decision below, so a stranger never learns a store's status.
+    const refuseIfSuspended = (): void => {
+      const block = suspendedWriteBlock(
+        store,
+        user.role,
+        req.method,
+        `${req.baseUrl}${req.path}`,
+        req.body
+      );
+      if (block) throw block;
+    };
 
     // Super admin can access any store; log only WRITES, not reads.
     // Logging every GET (dashboard polling, notification refresh,
@@ -159,6 +277,8 @@ export async function requireStoreAccess(
         throw new AppError(403, 'FORBIDDEN', 'You do not have access to this store');
       }
 
+      refuseIfSuspended();
+
       // Attach store to request for downstream use
       req.store = store;
       return next();
@@ -191,6 +311,9 @@ export async function requireStoreAccess(
         throw new AppError(403, 'FORBIDDEN', 'You do not have access to this store');
       }
 
+      refuseIfSuspended();
+      // AUTH-PASSKEY-1: staff need an enrolled second factor (403 MFA_ENROLLMENT_REQUIRED until they have one).
+      await assertStaffSecondFactor(req, user.userId);
       req.store = store;
       return next();
     }
@@ -218,17 +341,51 @@ export async function requireStoreAccess(
  */
 export async function checkStoreAccess(
   storeId: string,
+  user: { userId: string; role: string },
+  /**
+   * Pass `write` for a WRITE (upload, delete): a suspended store then refuses exactly like `requireStoreAccess` (TEN-1).
+   * Add `moneyBack` for a refund to a customer: a BILLING suspension then lets it through (SUSPEND-REFUND-1).
+   */
+  opts?: { write?: boolean; moneyBack?: boolean }
+): Promise<StoreAccessResult> {
+  const r = await decideStoreAccess(storeId, user);
+  if (r.ok && opts?.write) {
+    // Callers are non-billing routes, so the billing-route exemption never applies here; money back may.
+    const block = suspendedWriteBlock(r.store, user.role, 'POST', '/', undefined, opts.moneyBack);
+    if (block) {
+      return { ok: false, status: block.statusCode, code: block.code, message: block.message };
+    }
+  }
+  return r;
+}
+
+type StoreAccessResult =
+  | {
+      ok: true;
+      store: {
+        id: string;
+        ownerId: string;
+        status: string;
+        billingSuspendedReason?: string | null;
+      };
+    }
+  | { ok: false; status: number; code: string; message: string };
+
+async function decideStoreAccess(
+  storeId: string,
   user: { userId: string; role: string }
-): Promise<
-  | { ok: true; store: { id: string; ownerId: string; status: string } }
-  | { ok: false; status: number; code: string; message: string }
-> {
+): Promise<StoreAccessResult> {
   const onD1 = UUID_RE.test(storeId) && (await onAccessD1());
   const d1Gate = onD1 ? await gateRead(storeId, user.userId) : null;
   const store = onD1
     ? (d1Gate?.store ?? null)
-    : await readStoreForAccess(storeId, { id: true, ownerId: true, status: true });
-  if (!store) {
+    : await readStoreForAccess(storeId, {
+        id: true,
+        ownerId: true,
+        status: true,
+        billingSuspendedReason: true,
+      });
+  if (!store || ('deletedAt' in store && store.deletedAt)) {
     return { ok: false, status: 404, code: 'STORE_NOT_FOUND', message: 'Store not found' };
   }
   if (user.role === 'super_admin') {
@@ -247,6 +404,14 @@ export async function checkStoreAccess(
           })
         );
     if (membership) {
+      // AUTH-PASSKEY-1: same gate as requireStoreAccess (mixed-audience routes call this instead of the middleware).
+      try {
+        await assertStaffSecondFactor(undefined, user.userId);
+      } catch (e) {
+        if (e instanceof AppError && e.code === 'MFA_ENROLLMENT_REQUIRED')
+          return { ok: false, status: e.statusCode, code: e.code, message: e.message };
+        throw e;
+      }
       return { ok: true, store };
     }
   }

@@ -23,7 +23,7 @@ import {
  *
  *  GET  /      the signed-in user's pending material-change notices (never cached)
  *  POST /ack   { items: [{ docKey, version }] } -> records "Got it" (source notice_ack)
- *  POST /accept { accepted: true } -> the owner's Terms + Privacy acceptance (source consent_gate)
+ *  POST /accept { accepted: true } -> the owner's Terms + Privacy acceptance (source notice_ack)
  *
  * User-level, not store-level: no storeId, no tenantContext; the service opens its own
  * user-scoped transaction. `rejectImpersonated`: an acknowledgement is the merchant's own

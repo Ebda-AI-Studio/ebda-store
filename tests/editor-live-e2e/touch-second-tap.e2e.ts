@@ -149,10 +149,9 @@ async function addTextSection(page: Page): Promise<string | null> {
 async function removeSection(page: Page, id: string) {
   await openTree(page);
   const row = page.getByTestId(`tree-row-${id}`);
-  await row
-    .getByRole('button', { name: /^(حذف|Remove)/ })
-    .first()
-    .click();
+  await row.getByTestId('tree-more').click();
+  await page.getByTestId('tree-menu-delete').click();
+  await page.getByTestId('tree-menu-delete-confirm').click();
   await expect(row).toHaveCount(0);
   await expect(page.getByTestId('save-status'))
     .toHaveAttribute('data-state', 'saved', {

@@ -9,12 +9,12 @@ import { BrandPreview } from './BrandPreview';
 import { ImageUpload } from '../../../../../components/ImageUpload';
 import { ColorField } from '../../../../../components/ColorField';
 import { hexToHsl, hslToHex } from '../../../../../lib/color';
-import type { StoreBranding, StoreTheme } from './types';
+import type { StoreBranding, StoreTheme, BrandingSetter } from './types';
 import type { StoreTheme as SharedStoreTheme } from '@ebda/shared';
 
 interface ThemeTabProps {
   branding: StoreBranding;
-  onChange: (branding: StoreBranding) => void;
+  onChange: BrandingSetter;
   storeId: string;
 }
 
@@ -137,7 +137,7 @@ export function ThemeTab({ branding, onChange, storeId }: ThemeTabProps) {
   }
 
   return (
-    <div className="space-y-6 rounded-xl border bg-card p-6">
+    <div className="space-y-6 rounded-md border bg-card p-6">
       {/* ── Brand colors (seeds only) ────────────────────────────────────── */}
       <div className="space-y-4">
         <div>
@@ -262,7 +262,7 @@ export function ThemeTab({ branding, onChange, storeId }: ThemeTabProps) {
                     theme: { ...branding.theme, footerSocialOriginalColor: e.target.checked },
                   })
                 }
-                className="h-4 w-4 cursor-pointer accent-primary"
+                className="h-5 w-5 cursor-pointer accent-primary"
               />
               <span className="text-xs text-foreground">{t('socialIconColors.footerLabel')}</span>
             </label>
@@ -276,7 +276,7 @@ export function ThemeTab({ branding, onChange, storeId }: ThemeTabProps) {
                     theme: { ...branding.theme, floatingWidgetOriginalColor: e.target.checked },
                   })
                 }
-                className="h-4 w-4 cursor-pointer accent-primary"
+                className="h-5 w-5 cursor-pointer accent-primary"
               />
               <span className="text-xs text-foreground">{t('socialIconColors.widgetLabel')}</span>
             </label>
@@ -301,7 +301,7 @@ export function ThemeTab({ branding, onChange, storeId }: ThemeTabProps) {
                     theme: { ...branding.theme, frameChromeDedup: e.target.checked },
                   })
                 }
-                className="h-4 w-4 cursor-pointer accent-primary"
+                className="h-5 w-5 cursor-pointer accent-primary"
               />
               <span className="text-xs text-foreground">{t('cardFrameDedup.enableLabel')}</span>
             </label>
@@ -321,16 +321,16 @@ export function ThemeTab({ branding, onChange, storeId }: ThemeTabProps) {
             <ImageUpload
               value={branding.theme.footerLogo}
               onUpload={url =>
-                onChange({
-                  ...branding,
-                  theme: { ...branding.theme, footerLogo: url },
-                })
+                onChange(prev => ({
+                  ...prev,
+                  theme: { ...prev.theme, footerLogo: url },
+                }))
               }
               onRemove={() =>
-                onChange({
-                  ...branding,
-                  theme: { ...branding.theme, footerLogo: undefined },
-                })
+                onChange(prev => ({
+                  ...prev,
+                  theme: { ...prev.theme, footerLogo: undefined },
+                }))
               }
               folder="logos"
               storeId={storeId}
@@ -347,7 +347,7 @@ export function ThemeTab({ branding, onChange, storeId }: ThemeTabProps) {
                     theme: { ...branding.theme, footerLogoInvert: e.target.checked },
                   })
                 }
-                className="h-4 w-4 cursor-pointer accent-primary"
+                className="h-5 w-5 cursor-pointer accent-primary"
               />
               <span className="text-xs text-foreground">{t('footerLogo.invertLabel')}</span>
             </label>
@@ -361,7 +361,7 @@ export function ThemeTab({ branding, onChange, storeId }: ThemeTabProps) {
                     theme: { ...branding.theme, hideFooterLogoMobile: e.target.checked },
                   })
                 }
-                className="h-4 w-4 cursor-pointer accent-primary"
+                className="h-5 w-5 cursor-pointer accent-primary"
               />
               <span className="text-xs text-foreground">{t('footerLogo.hideMobileLabel')}</span>
             </label>

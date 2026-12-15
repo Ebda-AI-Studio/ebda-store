@@ -35,9 +35,13 @@ export type StudioHostPlan =
   | { status: 301; kind: 'redirect'; host: string };
 
 const studio = createStudioPages(BRAND, brandMarkSvg);
+/** The same shell for a host that names no upcoming product (the status page's 404): no "what is next" group, so no CRM or ERP. */
+const studioLive = createStudioPages({ ...BRAND, comingProducts: [] }, brandMarkSvg);
 
 /** The page, as a complete HTML document string. */
 export const renderStudioPage: (input: StudioPageInput) => string = studio.renderStudioPage;
+/** The page without the "what is next" group (nothing upcoming is named). */
+export const renderStudioPageLive: (input: StudioPageInput) => string = studioLive.renderStudioPage;
 /**
  * What a bare label under `.ebda.app` (a reserved or malformed one that no Worker serves) should show:
  * a live product's other name redirects to it; the named upcoming products answer 200 "coming soon";

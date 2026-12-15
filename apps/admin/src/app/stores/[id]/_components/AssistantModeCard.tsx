@@ -13,11 +13,16 @@ type AssistantMode = (typeof ASSISTANT_MODES)[number];
 
 interface ModeState {
   mode: AssistantMode;
+  /** True when no mode was ever saved: `mode` is then the default the runtime applies (act), not a saved choice. */
+  isDefault?: boolean;
+  /** What the merchant actually gets (QA-112): the same server decision as the merchant's /assistant/status. */
+  effective?: { mode: AssistantMode; reason: string | null };
   lastChange: { by: string | null; at: string } | null;
 }
 
 /**
- * Super-admin only: the per-store rollout mode of the Ebda assistant (`settings.assistantMode`, default off).
+ * Super-admin only: the per-store rollout mode of the Ebda assistant (`settings.assistantMode`; a store that never saved one reads
+ * as `act` and the GET says so with `isDefault`, so the card opens on what the runtime does and Save turns on for any other choice, off included).
  * Backed by GET/PUT /api/v1/admin/assistant/stores/:storeId/mode, both behind authenticate + requireMfaEnrolled +
  * authorize('super_admin'); the PUT is audited as `assistant.mode`. This card renders nothing for any other role, which is
  * defence in depth, not the gate. Any mode above "off" needs an explicit confirmation.
@@ -69,7 +74,7 @@ export function AssistantModeCard({ storeId }: { storeId: string }) {
   const onSave = () => (choice === 'off' ? void save() : setConfirming(true));
 
   return (
-    <div className="rounded-xl border bg-card shadow-sm" data-testid="assistant-mode-card">
+    <div className="rounded-md border bg-card shadow-sm" data-testid="assistant-mode-card">
       <div className="border-b p-4">
         <h2 className="font-semibold text-foreground">{t('title')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{t('subtitle')}</p>
@@ -96,7 +101,7 @@ export function AssistantModeCard({ storeId }: { storeId: string }) {
             <p className="text-sm text-muted-foreground" data-testid="assistant-mode-meaning">
               {t(`modes.${choice}.meaning`)}
             </p>
-            <p className="text-xs text-muted-foreground" data-testid="assistant-mode-trail">
+            <p className="text-sm text-muted-foreground" data-testid="assistant-mode-trail">
               {state.lastChange
                 ? t('lastChanged', {
                     by: state.lastChange.by ?? t('unknownActor'),
@@ -104,6 +109,20 @@ export function AssistantModeCard({ storeId }: { storeId: string }) {
                   })
                 : t('neverChanged')}
             </p>
+            {state.effective && state.effective.mode !== state.mode && (
+              <p
+                className="rounded-md bg-warning/10 p-2 text-sm text-warning-ink"
+                data-testid="assistant-mode-effective"
+              >
+                {state.effective.mode === 'off'
+                  ? t('effectiveOff', {
+                      reason: state.effective.reason
+                        ? t(`reasons.${state.effective.reason}`)
+                        : t('reasons.unreadable'),
+                    })
+                  : t('effectiveCapped', { mode: t(`modes.${state.effective.mode}.label`) })}
+              </p>
+            )}
             {saveError && (
               <p role="alert" className="text-sm text-destructive-ink">
                 {saveError}

@@ -1,18 +1,80 @@
+import QRCode from 'qrcode';
 import { storeDb } from '../lib/repo-factory';
 import {
-  BARCODE_DISPLAY_PX,
+  canHaveVariants,
   groupOrderLinesForDisplay,
   orderAddressLines,
   orderLineVariantTitle,
   renderBarcodeSvg,
+  storefrontOrigin,
+  variantUrl,
 } from '@ebda/shared';
+import { config } from '../config';
 import { AppError } from '../middleware/error-handler';
 import { escapeHtml } from './email-templates/_util';
+
+/**
+ * Ruling SLIP-SCAN-1: what a phone camera finds on a slip. The barcode is Code 128 of EXACTLY the printed order number, one QR
+ * opens the order in the admin, and each item line has a small QR that opens that product on the store's own domain.
+ */
+// pq-allow(unused-export): test seam, imported by tests/unit/packing-slip.test.ts
+export const slipOrderUrl = (storeId: string, orderId: string): string =>
+  `${config.adminUrl.replace(/\/+$/, '')}/stores/${encodeURIComponent(storeId)}/orders/${encodeURIComponent(orderId)}`;
+
+// pq-allow(unused-export): test seam, imported by tests/unit/packing-slip.test.ts
+export const slipProductUrl = (
+  store: { slug: string; domain?: string | null },
+  productSlug: string
+): string =>
+  `${storefrontOrigin({ slug: store.slug, domain: store.domain ?? null })}/products/${encodeURIComponent(productSlug)}`;
+
+/** The shop's own media host: the only origin whose resized variants are looked for (a merchant-supplied URL is never fetched). */
+const MEDIA_ORIGIN = 'https://media.ebda.app';
+const THUMB_WIDTH = 480; // the smallest stored variant: a 36 px box at 2x print density needs 72
+const THUMB_CHECK_MS = 2500;
+const THUMB_CHECK_PARALLEL = 8;
+
+/**
+ * The picture for a slip's 36 px box: the order page's own first photo (by position), as the small stored variant when it
+ * exists (a photo from before the variant backfill has none: the original shows instead of a broken image; the slip's frame
+ * cannot run a fallback script). Never throws.
+ */
+// pq-allow(unused-export): test seam, imported by tests/unit/packing-slip.test.ts
+export async function thumbUrlFor(
+  original: string,
+  fetchFn: typeof fetch = fetch
+): Promise<string> {
+  try {
+    const u = new URL(original);
+    if (u.origin !== MEDIA_ORIGIN || !canHaveVariants(u.pathname)) return original;
+    const small = variantUrl(original, THUMB_WIDTH);
+    const res = await fetchFn(small, {
+      method: 'HEAD',
+      signal: AbortSignal.timeout(THUMB_CHECK_MS),
+    });
+    return res.ok ? small : original;
+  } catch {
+    return original;
+  }
+}
+
+interface SlipAssets {
+  orderQr: Map<string, string>; // order id -> svg
+  productQr: Map<string, string>; // product url -> svg
+  thumbs: Map<string, string>; // original photo url -> url to print
+}
+
+/** One QR as an inline SVG (its own viewBox: the slip CSS sizes it). */
+const qrSvg = (text: string): Promise<string> =>
+  QRCode.toString(text, { type: 'svg', margin: 0, errorCorrectionLevel: 'M' }).then(s => s.trim());
 
 /** One print job is capped here (a browser print dialog chokes well before the API does). */
 export const PACKING_SLIP_MAX_ORDERS = 100;
 
 export type PackingSlipSize = 'a4' | 'label';
+
+/** Width of the barcode row, CSS px: the exact order number is 231 modules with its quiet zones, so about 1.5 px a module (0.4 mm in print). */
+const SLIP_BARCODE_PX: Record<PackingSlipSize, number> = { a4: 460, label: 340 };
 
 const L = {
   en: {
@@ -28,6 +90,7 @@ const L = {
     items: 'Items',
     notes: 'Order notes',
     bundle: 'Bundle',
+    openOrder: 'Scan to open the order',
   },
   ar: {
     title: 'قائمة التغليف',
@@ -42,6 +105,7 @@ const L = {
     items: 'عدد القطع',
     notes: 'ملاحظات الطلب',
     bundle: 'باقة',
+    openOrder: 'امسح لفتح الطلب',
   },
 } as const;
 
@@ -59,8 +123,15 @@ const CSS = (size: PackingSlipSize) => `
     .logo { max-height: ${size === 'a4' ? '48px' : '32px'}; max-width: 40%; object-fit: contain; }
     .store { font-size: ${size === 'a4' ? '20px' : '15px'}; font-weight: 700; }
     .doc { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+    .scan { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 10px 0 4px; }
+    .scan .barcode { width: 100%; margin: 0; }
     .barcode { text-align: center; margin: 10px 0 4px; }
-    .barcode svg { width: 100%; max-width: ${size === 'a4' ? BARCODE_DISPLAY_PX.packingSlipA4 : BARCODE_DISPLAY_PX.packingSlipLabel}px; height: auto; color: #111; }
+    .qr { text-align: center; flex: none; }
+    .qr svg { display: block; width: ${size === 'a4' ? '72px' : '64px'}; height: ${size === 'a4' ? '72px' : '64px'}; }
+    .qr-cap { font-size: 8px; color: #333; margin-top: 2px; max-width: 130px; }
+    .qr-sm svg { display: block; width: 44px; height: 44px; margin-inline: auto; padding: 2px; background: #fff; }
+    .barcode svg { width: 100%; max-width: ${SLIP_BARCODE_PX[size]}px; height: auto; color: #111; }
+    /* SLIP-SCAN-1: the whole printed number is 211 Code 128 modules (+ quiet zone): a full-width row, never beside the QR. */
     .num { text-align: center; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 15px; letter-spacing: .12em; font-weight: 700; margin-bottom: 8px; }
     .meta { display: flex; gap: 16px; justify-content: space-between; margin: 8px 0; }
     .meta > div { flex: 1; }
@@ -70,6 +141,7 @@ const CSS = (size: PackingSlipSize) => `
     th { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; }
     td.n, th.n { text-align: center; width: 48px; }
     .thumb { width: 36px; height: 36px; object-fit: cover; border: 1px solid #999; display: block; }
+    td.q, th.q { width: 52px; text-align: center; }
     .variant, .note-line { font-size: 11px; color: #222; }
     .tick { display: inline-block; width: 14px; height: 14px; border: 1.5px solid #111; vertical-align: middle; }
     .sub td { padding-inline-start: 18px; }
@@ -87,6 +159,8 @@ const SLIP_STORE_SELECT = {
   logoAr: true,
   timezone: true,
   settings: true,
+  slug: true,
+  domain: true,
 } as const;
 
 /**
@@ -118,7 +192,14 @@ async function loadSlipOrders(storeId: string, ids: string[]) {
           bundleGroupId: true,
           bundleName: true,
           bundleNameAr: true,
-          product: { select: { nameAr: true, images: { take: 1, select: { url: true } } } },
+          // The order page shows the FIRST photo BY POSITION (order.service getById); without the order the slip showed another one.
+          product: {
+            select: {
+              nameAr: true,
+              slug: true,
+              images: { take: 1, orderBy: { position: 'asc' }, select: { url: true } },
+            },
+          },
         },
       },
     },
@@ -131,20 +212,36 @@ async function loadSlipOrders(storeId: string, ids: string[]) {
   return store ? orders.map(o => ({ ...o, store })) : [];
 }
 
-function lineRow(item: SlipOrder['items'][number], ar: boolean, sub: boolean): string {
+function lineRow(
+  order: SlipOrder,
+  item: SlipOrder['items'][number],
+  ar: boolean,
+  sub: boolean,
+  assets: SlipAssets
+): string {
   const name = (ar && item.product?.nameAr) || item.productName;
   const variant = orderLineVariantTitle(item, ar);
-  const thumb = httpsUrl(item.product?.images?.[0]?.url);
+  const photo = httpsUrl(item.product?.images?.[0]?.url);
+  const thumb = photo ? (assets.thumbs.get(photo) ?? photo) : null;
+  const productQr = item.product?.slug
+    ? assets.productQr.get(slipProductUrl(order.store, item.product.slug))
+    : undefined;
   return `<tr class="${sub ? 'sub' : 'line'}">
         <td>${thumb ? `<img class="thumb" src="${escapeHtml(thumb)}" width="36" height="36" alt="" />` : ''}</td>
         <td><strong>${escapeHtml(name)}</strong>${variant ? `<div class="variant"><bdi>${escapeHtml(variant)}</bdi></div>` : ''}${item.personalisation ? `<div class="note-line">&#9998; <bdi>${escapeHtml(item.personalisation)}</bdi></div>` : ''}</td>
         <td><bdi dir="ltr">${escapeHtml(item.sku ?? '')}</bdi></td>
+        <td class="q">${productQr ? `<div class="qr-sm">${productQr}</div>` : ''}</td>
         <td class="n"><strong>${item.quantity}</strong></td>
         <td class="n"><span class="tick"></span></td>
       </tr>`;
 }
 
-function slipHtml(order: SlipOrder, ar: boolean, size: PackingSlipSize): string {
+function slipHtml(
+  order: SlipOrder,
+  ar: boolean,
+  size: PackingSlipSize,
+  assets: SlipAssets
+): string {
   const t = ar ? L.ar : L.en;
   const store = order.store;
   const settings = (store.settings ?? {}) as Record<string, unknown>;
@@ -161,19 +258,26 @@ function slipHtml(order: SlipOrder, ar: boolean, size: PackingSlipSize): string 
   let barcode = '';
   if (shape !== 'off') {
     try {
+      // SLIP-SCAN-1: the bars carry the printed number itself (`exact`), so a camera reads what is on the page.
       barcode = `<div class="barcode"><bdi dir="ltr">${renderBarcodeSvg({
         value: order.orderNumber,
         shape,
+        exact: true,
         label: false,
         ink: '#111111',
         idSuffix: order.id,
-        displayPx:
-          size === 'a4' ? BARCODE_DISPLAY_PX.packingSlipA4 : BARCODE_DISPLAY_PX.packingSlipLabel,
+        displayPx: SLIP_BARCODE_PX[size],
       })}</bdi></div>`;
     } catch {
       barcode = ''; // a number Code 128 cannot carry: the printed number stays
     }
   }
+  // One QR opens this order in the admin. It prints even when the shop hides the barcode.
+  const orderQr = assets.orderQr.get(order.id);
+  const scan =
+    barcode || orderQr
+      ? `<div class="scan">${barcode}${orderQr ? `<div class="qr" data-qr="order"><div>${orderQr}</div><div class="qr-cap">${escapeHtml(t.openOrder)}</div></div>` : ''}</div>`
+      : '';
 
   const rows = groupOrderLinesForDisplay(
     order.items as unknown as Array<Parameters<typeof groupOrderLinesForDisplay>[0][number]>
@@ -184,12 +288,12 @@ function slipHtml(order: SlipOrder, ar: boolean, size: PackingSlipSize): string 
       if (r.kind === 'bundle') {
         const comps = (r.lines as unknown as SlipOrder['items']).map(i => {
           count += i.quantity;
-          return lineRow(i, ar, true);
+          return lineRow(order, i, ar, true, assets);
         });
-        return `<tr class="line"><td></td><td colspan="4"><strong>${escapeHtml(t.bundle)}: ${escapeHtml((ar && r.nameAr) || r.name)}</strong></td></tr>${comps.join('')}`;
+        return `<tr class="line"><td></td><td colspan="5"><strong>${escapeHtml(t.bundle)}: ${escapeHtml((ar && r.nameAr) || r.name)}</strong></td></tr>${comps.join('')}`;
       }
       count += r.item.quantity;
-      return lineRow(r.item as unknown as SlipOrder['items'][number], ar, false);
+      return lineRow(order, r.item as unknown as SlipOrder['items'][number], ar, false, assets);
     })
     .join('');
 
@@ -207,7 +311,7 @@ function slipHtml(order: SlipOrder, ar: boolean, size: PackingSlipSize): string 
       <div>${logo ? `<img class="logo" src="${escapeHtml(logo)}" alt="${escapeHtml(storeName)}" />` : ''}<div class="store">${escapeHtml(storeName)}</div></div>
       <div class="doc">${escapeHtml(t.title)}</div>
     </div>
-    ${barcode}
+    ${scan}
     <div class="num"><bdi dir="ltr">${escapeHtml(order.orderNumber)}</bdi></div>
     <div class="meta">
       <div><div class="label">${escapeHtml(t.shipTo)}</div>
@@ -217,13 +321,56 @@ function slipHtml(order: SlipOrder, ar: boolean, size: PackingSlipSize): string 
       <div><div class="label">${escapeHtml(t.date)}</div><div>${escapeHtml(date)}</div></div>
     </div>
     <table>
-      <thead><tr><th></th><th>${escapeHtml(t.item)}</th><th>${escapeHtml(t.sku)}</th><th class="n">${escapeHtml(t.qty)}</th><th class="n">${escapeHtml(t.packed)}</th></tr></thead>
+      <thead><tr><th></th><th>${escapeHtml(t.item)}</th><th>${escapeHtml(t.sku)}</th><th class="q"></th><th class="n">${escapeHtml(t.qty)}</th><th class="n">${escapeHtml(t.packed)}</th></tr></thead>
       <tbody>${body}</tbody>
     </table>
     <div class="count">${escapeHtml(t.items)}: <strong>${count}</strong></div>
     ${note ? `<div class="notes"><div class="label">${escapeHtml(t.notes)}</div>${escapeHtml(note)}</div>` : ''}
     ${footer ? `<div class="foot">${escapeHtml(footer)}</div>` : ''}
   </section>`;
+}
+
+/**
+ * The codes and pictures of a print job, made once per distinct value: an order QR, a product QR per distinct product page, and
+ * the small photo per distinct original. Each part fails alone (a missing QR or the original photo prints instead).
+ */
+async function slipAssets(storeId: string, orders: SlipOrder[]): Promise<SlipAssets> {
+  const assets: SlipAssets = { orderQr: new Map(), productQr: new Map(), thumbs: new Map() };
+  const productUrls = new Set<string>();
+  const photos = new Set<string>();
+  for (const o of orders) {
+    for (const i of o.items) {
+      if (i.product?.slug) productUrls.add(slipProductUrl(o.store, i.product.slug));
+      const photo = httpsUrl(i.product?.images?.[0]?.url);
+      if (photo) photos.add(photo);
+    }
+  }
+  await Promise.all([
+    ...orders.map(async o => {
+      try {
+        assets.orderQr.set(o.id, await qrSvg(slipOrderUrl(storeId, o.id)));
+      } catch {
+        // no QR on this slip; the barcode and the printed number remain
+      }
+    }),
+    ...[...productUrls].map(async url => {
+      try {
+        assets.productQr.set(url, await qrSvg(url));
+      } catch {
+        // no QR on this line
+      }
+    }),
+  ]);
+  // the variant checks go out a few at a time: a 100-order print can hold hundreds of distinct photos
+  const list = [...photos];
+  for (let i = 0; i < list.length; i += THUMB_CHECK_PARALLEL) {
+    await Promise.all(
+      list.slice(i, i + THUMB_CHECK_PARALLEL).map(async p => {
+        assets.thumbs.set(p, await thumbUrlFor(p));
+      })
+    );
+  }
+  return assets;
 }
 
 export class PackingSlipService {
@@ -278,6 +425,7 @@ export class PackingSlipService {
           : 'en';
     const ar = locale === 'ar';
     const printed = new Set(orders.map(o => o.id));
+    const assets = await slipAssets(storeId, orders);
     const html = `<!doctype html>
 <html lang="${locale}" dir="${ar ? 'rtl' : 'ltr'}">
 <head>
@@ -287,7 +435,7 @@ export class PackingSlipService {
 <style>${CSS(size)}</style>
 </head>
 <body>
-${orders.map(o => slipHtml(o, ar, size)).join('\n')}
+${orders.map(o => slipHtml(o, ar, size, assets)).join('\n')}
 </body>
 </html>`;
     return { html, skippedIds: ids.filter(id => !printed.has(id)) };

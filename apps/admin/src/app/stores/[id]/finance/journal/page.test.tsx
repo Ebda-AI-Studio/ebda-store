@@ -31,6 +31,7 @@ vi.mock('@/contexts/NotificationContext', () => ({
   useUiRefresh: vi.fn(),
 }));
 vi.mock('@/i18n/useT', () => ({ useT: () => (key: string) => key }));
+vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
 vi.mock('@/lib/format', () => ({
   minorToMajor: (n: number) => String(n),
   formatPrice: (n: number) => String(n),

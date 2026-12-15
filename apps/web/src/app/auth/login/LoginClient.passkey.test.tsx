@@ -13,7 +13,6 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('next/link', () => ({ default: ({ children }: { children: unknown }) => children }));
-vi.mock('@/lib/api', () => ({ api: { login: vi.fn() } }));
 vi.mock('../../../components', () => ({
   MinimalChrome: ({ children }: { children: unknown }) => children,
 }));
@@ -28,7 +27,7 @@ vi.mock('../../../contexts/LanguageContext', () => ({
   useLanguage: () => ({ t: (en: string) => en }),
 }));
 vi.mock('../../../contexts/AuthContext', () => ({
-  useAuth: () => ({ loginWithPasskey: h.loginWithPasskey }),
+  useAuth: () => ({ loginWithPasskey: h.loginWithPasskey, login: vi.fn() }),
 }));
 vi.mock('../../../lib/passkeys', () => ({
   passkeysSupported: () => true,

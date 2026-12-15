@@ -1,4 +1,4 @@
-import type { LifecycleEmailKind } from '@ebda/shared';
+import { trialEndText, type LifecycleEmailKind, type TrialEndMethod } from '@ebda/shared';
 import { escapeHtml } from './_util';
 
 /**
@@ -17,14 +17,24 @@ export interface LifecycleEmailData {
     payment: string;
     storefront: string;
     billing: string;
+    /** The store's home page in the admin, with the setup steps. */
+    dashboard: string;
   };
   unsubscribeUrl: string;
   /** trial_recap: carts the abandoned-cart recovery brought back during the trial. */
   recoveredCarts?: number;
   /** trial_recap: whole days left in the trial. */
   daysLeft?: number;
+  /** trial_recap: when the trial ends and how the plan is paid; together they decide what happens then. */
+  trialEnd?: { method: TrialEndMethod; trialEndsAt: Date };
+  /** trial_recap: the store was not opened yet, so the mail says that instead of what the trial did. */
+  closed?: boolean;
   /** first_order: Ebda link carrying the referral UTMs. */
   referralUrl?: string;
+  /** first_order: the admin page of that order. When set the button opens the order (the referral ask comes later). */
+  orderUrl?: string;
+  /** Owner-only "send test to myself": the subject says so, so it is never mistaken for the real one. */
+  isTest?: boolean;
 }
 
 type Lang = 'en' | 'ar';
@@ -50,9 +60,9 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
             heading: `متجر ${name} لسه فاضي`,
             body: [
               'المتجر جاهز بس مفيهوش منتجات. ضيف أول 3 منتجات (صورة وسعر وخلاص) وهتلاقي اللينك جاهز تبعته للعملاء.',
-              'عندك ملف إكسيل أو كتالوج جاهز؟ استورده كله مرة واحدة والوصف وكلمات البحث بيتعملوا بالذكاء الاصطناعي.',
+              'منتجاتك في ملف إكسيل؟ استوردها كلها مرة واحدة من صفحة المنتجات.',
             ],
-            cta: 'أضف المنتجات',
+            cta: 'ضيف المنتجات',
             href: d.links.products,
           }
         : {
@@ -60,7 +70,7 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
             heading: `${name} has no products yet`,
             body: [
               'Your store is ready but empty. Add your first 3 products (a photo and a price is enough) and your link is ready to send to customers.',
-              'Have a spreadsheet or a catalogue? Import it in one go: descriptions and search words are written for you.',
+              'Are your products in a spreadsheet? Import them all in one go from the products page.',
             ],
             cta: 'Add products',
             href: d.links.products,
@@ -69,22 +79,22 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
       return ar
         ? {
             subject: 'الكاش والشحن جاهزين؟',
-            heading: 'فاضل خطوة قبل أول طلب',
+            heading: 'راجع الدفع والشحن قبل أول طلب',
             body: [
-              'عشان العميل يكمّل الطلب لازم الدفع والشحن يكونوا متظبطين: الدفع عند الاستلام أو إنستا باي، ومناطق الشحن وأسعارها.',
-              'خد 3 دقايق وراجعهم دلوقتي.',
+              'شوف طرق الدفع اللي العميل هيلاقيها، زي الدفع عند الاستلام وإنستاباي، وشغّل اللي يناسبك.',
+              'وراجع أسعار الشحن كمان، عشان العميل يشوف السعر الصح وهو بيطلب.',
             ],
-            cta: 'راجع الدفع والشحن',
+            cta: 'راجع طرق الدفع',
             href: d.links.payment,
           }
         : {
             subject: 'Are cash and shipping ready?',
-            heading: 'One step left before your first order',
+            heading: 'Check payment and shipping before your first order',
             body: [
-              'For a customer to finish an order, payment and shipping need to be set: cash on delivery or InstaPay, and your shipping areas with their prices.',
-              'Take 3 minutes and check them now.',
+              'See which payment methods your customers will find, such as cash on delivery and InstaPay, and turn on the ones that suit you.',
+              'Check your shipping prices too, so customers see the right price when they order.',
             ],
-            cta: 'Check payment and shipping',
+            cta: 'Check payment methods',
             href: d.links.payment,
           };
     case 'test_order':
@@ -134,30 +144,43 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
     case 'trial_recap': {
       const n = d.recoveredCarts ?? 0;
       const days = d.daysLeft ?? 0;
+      const end = d.trialEnd ? [trialEndText(d.trialEnd, lang)] : [];
       return ar
         ? {
             subject: `فاضل ${days} أيام على نهاية التجربة`,
-            heading: n > 0 ? `رجّعنالك ${n} سلة` : 'شوف التجربة عملت إيه',
+            heading: d.closed
+              ? 'متجرك لسه مقفول'
+              : n > 0
+                ? `رجّعنالك ${n} سلة`
+                : 'التجربة قربت تخلص',
             body: [
-              n > 0
-                ? `خلال التجربة، استرجاع السلات المتروكة رجّع ${n} سلة لمتجرك. بعد ${days} أيام التجربة بتخلص، واختار الباقة اللي تكمّل بيها.`
-                : `التجربة بتخلص بعد ${days} أيام. لسه مفيش سلات مسترجعة، وده طبيعي لو الطلبات لسه قليلة. شوف الباقات واختار اللي يناسبك.`,
-              'لو مختارتش باقة، المتجر بيفضل شغال على الباقة المجانية بحدودها.',
+              d.closed
+                ? 'العملاء لسه مش شايفين متجرك. كمّل التجهيز من لوحة التحكم وافتحه، عشان تجربه قبل ما التجربة تخلص.'
+                : n > 0
+                  ? `خلال التجربة، استرجاع السلات المتروكة رجّع ${n} سلة لمتجرك.`
+                  : 'لسه مفيش سلات مسترجعة، وده طبيعي لو الطلبات لسه قليلة.',
+              ...end,
             ],
-            cta: 'اختار الباقة',
-            href: d.links.billing,
+            cta: d.closed ? 'كمّل تجهيز المتجر' : 'افتح صفحة الاشتراك',
+            href: d.closed ? d.links.dashboard : d.links.billing,
           }
         : {
             subject: `${days} days left in your trial`,
-            heading: n > 0 ? `We brought back ${n} carts` : 'See what the trial did',
+            heading: d.closed
+              ? 'Your store is still closed'
+              : n > 0
+                ? `We brought back ${n} carts`
+                : 'Your trial is ending',
             body: [
-              n > 0
-                ? `During the trial, abandoned-cart recovery brought ${n} carts back to your store. The trial ends in ${days} days: choose the plan you continue on.`
-                : `The trial ends in ${days} days. No carts have been recovered yet, which is normal while orders are few. Look at the plans and choose what fits.`,
-              'If you do not choose a plan, your store keeps running on the free plan with its limits.',
+              d.closed
+                ? 'Shoppers cannot see your store yet. Finish the setup in your dashboard and open it, so you can try it before the trial ends.'
+                : n > 0
+                  ? `During the trial, abandoned-cart recovery brought ${n} carts back to your store.`
+                  : 'No carts have been recovered yet, which is normal while orders are few.',
+              ...end,
             ],
-            cta: 'Choose a plan',
-            href: d.links.billing,
+            cta: d.closed ? 'Finish the setup' : 'Open billing',
+            href: d.closed ? d.links.dashboard : d.links.billing,
           };
     }
     case 'first_order': {
@@ -165,6 +188,23 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
       const msg = ar
         ? `جربت ابدأ ستور لمتجري وشغال كويس: ${link}`
         : `I run my store on Ebda Store and it works well: ${link}`;
+      if (d.orderUrl) {
+        return ar
+          ? {
+              subject: 'أول طلب وصل!',
+              heading: 'مبروك على أول طلب',
+              body: [`أول طلب في ${name} وصل. افتحه وأكّده وابدأ في تجهيزه.`],
+              cta: 'افتح الطلب وأكّده',
+              href: d.orderUrl,
+            }
+          : {
+              subject: 'Your first order is in!',
+              heading: 'Congratulations on your first order',
+              body: [`The first order in ${name} has arrived. Open it and confirm it.`],
+              cta: 'Open and confirm the order',
+              href: d.orderUrl,
+            };
+      }
       return ar
         ? {
             subject: 'أول طلب وصل!',
@@ -191,15 +231,16 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
 }
 
 export function lifecycleSubject(d: LifecycleEmailData, lang: Lang): string {
-  return copyFor(d, lang).subject;
+  const subject = copyFor(d, lang).subject;
+  return d.isTest ? `${lang === 'ar' ? '[تجربة]' : '[Test]'} ${subject}` : subject;
 }
 
 export function lifecycleContent(d: LifecycleEmailData, lang: Lang): string {
   const c = copyFor(d, lang);
   const ar = lang === 'ar';
   const unsub = ar
-    ? `بتوصلك الرسالة دي لأنك فتحت متجر على ابدأ ستور. <a href="${escapeHtml(d.unsubscribeUrl)}">إلغاء الاشتراك في رسائل البداية</a>`
-    : `You get this because you opened a store on Ebda Store. <a href="${escapeHtml(d.unsubscribeUrl)}">Unsubscribe from setup emails</a>`;
+    ? `بتوصلك الرسالة دي لأن عندك متجر على ابدأ ستور. <a href="${escapeHtml(d.unsubscribeUrl)}">إلغاء الاشتراك في رسائل البداية</a>`
+    : `You get this because you have a store on Ebda Store. <a href="${escapeHtml(d.unsubscribeUrl)}">Unsubscribe from setup emails</a>`;
   return `
     <h2>${escapeHtml(c.heading)}</h2>
     ${c.body.map(p => `<p>${p.startsWith('<a ') ? p : escapeHtml(p)}</p>`).join('\n    ')}

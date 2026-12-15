@@ -1,17 +1,21 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useParams } from 'next/navigation';
 import { useState, useEffect, useCallback } from 'react';
 import { Badge, Modal, ModalBody, ModalFooter, Input, Label, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../../../components/AdminLayout';
-import { apiGet, apiPost, apiDelete } from '../../../../lib/api';
+import { PlanLimitNotice } from '@/components/billing/PlanLimitNotice';
+import { apiGet, apiPost, apiDelete, fieldErrorsFrom } from '../../../../lib/api';
+import { FieldError } from '../../../../components/FieldError';
 import { useAuth } from '../../../../lib/auth';
 import { useRouter } from 'next/navigation';
 import { useT } from '@/i18n/useT';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { intlLocaleForUi } from '@/lib/format';
+import { inviteFormErrors } from '@/lib/invite-form-errors';
 
 interface StaffMember {
   membershipId: string;
@@ -55,11 +59,13 @@ export default function StoreStaffPage() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviteFieldErrors, setInviteFieldErrors] = useState<Record<string, string>>({});
   const [inviteForm, setInviteForm] = useState({
     email: '',
     firstName: '',
     lastName: '',
   });
+  useInlineFormGuard(inviteOpen, inviteForm);
 
   const [invites, setInvites] = useState<PendingInvite[]>([]);
   const [revokeTarget, setRevokeTarget] = useState<PendingInvite | null>(null);
@@ -71,6 +77,7 @@ export default function StoreStaffPage() {
   function resetInviteForm() {
     setInviteForm({ email: '', firstName: '', lastName: '' });
     setInviteError(null);
+    setInviteFieldErrors({});
   }
 
   function formatDate(date: string | null) {
@@ -111,6 +118,13 @@ export default function StoreStaffPage() {
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
     setInviteError(null);
+    // The form is noValidate so an empty field shows OUR message in the page language, not the browser's English bubble.
+    const missing = inviteFormErrors(inviteForm, {
+      required: t('addModal.fieldRequired'),
+      emailInvalid: t('addModal.emailInvalid'),
+    });
+    setInviteFieldErrors(missing);
+    if (Object.keys(missing).length > 0) return;
     setInviting(true);
     try {
       const { data: added, error: apiError } = await apiPost<{ status?: string }>(
@@ -118,6 +132,7 @@ export default function StoreStaffPage() {
         inviteForm
       );
       if (apiError) {
+        setInviteFieldErrors(fieldErrorsFrom(apiError.details));
         setInviteError(apiError.message || t('toasts.addFailedDefault'));
         return;
       }
@@ -266,8 +281,10 @@ export default function StoreStaffPage() {
         </Button>
       }
     >
+      <PlanLimitNotice storeId={storeId} keys={['maxStaff']} />
+
       {error && !isLoading && (
-        <div className="mb-6 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive-ink">
+        <div className="mb-6 rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -275,12 +292,12 @@ export default function StoreStaffPage() {
       {isLoading ? (
         <div className="space-y-3">
           {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="rounded-xl border border-border bg-card p-4 shadow-sm">
+            <div key={i} className="rounded-md border border-border bg-card p-4 shadow-sm">
               <div className="flex items-center gap-3">
                 <div className="h-10 w-10 bg-muted rounded-full animate-pulse" />
                 <div className="flex-1 space-y-2">
-                  <div className="h-4 w-32 bg-muted rounded animate-pulse" />
-                  <div className="h-3 w-40 bg-muted rounded animate-pulse" />
+                  <div className="h-4 w-32 bg-muted rounded-md animate-pulse" />
+                  <div className="h-3 w-40 bg-muted rounded-md animate-pulse" />
                 </div>
               </div>
             </div>
@@ -293,7 +310,7 @@ export default function StoreStaffPage() {
           rows={staff}
           rowKey={member => member.membershipId}
           emptyState={
-            <div className="rounded-xl border bg-card shadow-sm px-6 py-12 text-center">
+            <div className="rounded-md border bg-card shadow-sm px-6 py-12 text-center">
               <div className="flex flex-col items-center">
                 <svg
                   className="h-12 w-12 text-muted-foreground"
@@ -322,7 +339,7 @@ export default function StoreStaffPage() {
             {t('invites.title')}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">{t('invites.description')}</p>
-          <ul className="mt-3 divide-y divide-border rounded-xl border border-border bg-card">
+          <ul className="mt-3 divide-y divide-border rounded-md border border-border bg-card">
             {invites.map(inv => (
               <li key={inv.id} className="flex items-center justify-between gap-3 p-4">
                 <div className="min-w-0">
@@ -357,7 +374,7 @@ export default function StoreStaffPage() {
         title={t('addModal.title')}
         size="md"
       >
-        <form onSubmit={handleInvite}>
+        <form onSubmit={handleInvite} noValidate>
           <ModalBody className="space-y-4">
             <p className="text-sm text-muted-foreground">{t('addModal.description')}</p>
             <div>
@@ -370,6 +387,7 @@ export default function StoreStaffPage() {
                 value={inviteForm.email}
                 onChange={e => setInviteForm({ ...inviteForm, email: e.target.value })}
               />
+              <FieldError message={inviteFieldErrors.email} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -380,6 +398,7 @@ export default function StoreStaffPage() {
                   value={inviteForm.firstName}
                   onChange={e => setInviteForm({ ...inviteForm, firstName: e.target.value })}
                 />
+                <FieldError message={inviteFieldErrors.firstName} />
               </div>
               <div>
                 <Label htmlFor="staff-last">{t('addModal.lastNameLabel')}</Label>
@@ -389,6 +408,7 @@ export default function StoreStaffPage() {
                   value={inviteForm.lastName}
                   onChange={e => setInviteForm({ ...inviteForm, lastName: e.target.value })}
                 />
+                <FieldError message={inviteFieldErrors.lastName} />
               </div>
             </div>
             {inviteError && (

@@ -18,6 +18,7 @@ import {
   computePendingNotices,
   currentLegalVersion,
   feeNoticeTooLate,
+  latestMaterialVersion,
   noticeableVersions,
   baselineMissing,
   findLegalVersion,
@@ -54,7 +55,7 @@ function truncateByCodePoints(value: string, max: number): string {
   return Array.from(value).slice(0, max).join('');
 }
 
-export type LegalAcceptanceSource = 'signup' | 'notice_ack' | 'consent_gate';
+export type LegalAcceptanceSource = 'signup' | 'notice_ack';
 
 let activePolicies: LegalPolicies = LEGAL_POLICIES;
 
@@ -146,9 +147,9 @@ async function sentAndAccepted(
 }
 
 /**
- * Notices this user still has to see. Computed live on every call, never cached (NEVER-stale).
- * Owner: each sent material current version they have not accepted (a CHANGE to a document they accepted).
- * Staff: the privacy and acceptable-use documents they have no record of. Never blocks anything.
+ * Notices this user still has to see. Computed live on every call, never cached
+ * (NEVER-stale). A user with zero acceptance rows (staff-provisioned) simply has
+ * every sent material version pending.
  */
 export async function pendingNoticesFor(
   userId: string,
@@ -205,7 +206,8 @@ export async function consentStatusFor(userId: string, role: string): Promise<Co
 
 /**
  * The owner's affirmative click-wrap: records the Terms and Privacy policy at their CURRENT versions in the
- * same table, with the same evidence (time, IP, user agent) as the signup click-wrap, source `consent_gate`.
+ * same table, with the same evidence (time, IP, user agent) as the signup click-wrap, source `notice_ack`: the table's CHECK allows only signup|notice_ack, and widening it needs a destructive D1 rebuild
+ * (a separate `destructive-migration` PR); the acceptance itself is proven by doc, version, time, IP and user agent.
  * Idempotent. A version already accepted is left alone.
  */
 export async function acceptOwnerConsent(
@@ -224,7 +226,7 @@ export async function acceptOwnerConsent(
           userId,
           docKey,
           currentLegalVersion(activePolicies, docKey).version,
-          'consent_gate',
+          'notice_ack',
           request,
           now
         )
@@ -236,10 +238,9 @@ export async function acceptOwnerConsent(
 }
 
 /**
- * Record "Got it". Every item must be SENT + MATERIAL + CURRENT (A6); one that is already
+ * Record "Got it". Every item must be the newest SENT MATERIAL version of its document (A6); one that is already
  * acknowledged is a harmless no-op. Anything else (a version accepted at signup, a
  * superseded or unsent one) refuses the whole request with 422 NOT_PENDING, writing nothing.
- * Staff may acknowledge the baseline documents they are shown (STAFF_NOTICE_DOCS).
  */
 export async function ackNotices(
   userId: string,
@@ -254,7 +255,7 @@ export async function ackNotices(
     const { sent, accepted } = await sentAndAccepted(tx, userId);
     const same = (a: LegalDocRef, b: LegalDocRef) =>
       a.docKey === b.docKey && a.version === b.version;
-    // The same rule the banner uses (isNoticeable in @ebda/shared): sent + material + current.
+    // The same rule the banner uses (noticeableVersions in @ebda/shared): the newest sent material version.
     const eligible: LegalDocRef[] =
       role === NOTICE_ROLE
         ? noticeableVersions(activePolicies, sent)
@@ -644,7 +645,11 @@ export async function policyOverview(
     const stuckBefore = new Date(now.getTime() - LEGAL_NOTICE_STUCK_AFTER_MS);
     const rows: LegalPolicyOverviewRow[] = [];
     for (const docKey of LEGAL_DOC_KEYS) {
-      const current = currentLegalVersion(activePolicies, docKey);
+      // The version the operator acts on: the newest MATERIAL one when there is one (a later minor fix
+      // does not replace it), else the current one.
+      const current =
+        latestMaterialVersion(activePolicies, docKey) ??
+        currentLegalVersion(activePolicies, docKey);
       const version = current.version;
       const send = sends.find(s => s.docKey === docKey && s.version === version) ?? null;
       const deliveries = { queued: 0, sending: 0, sent: 0, failed: 0 };
@@ -765,21 +770,24 @@ export async function requestNoticeSend(
 ): Promise<{ docKey: string; version: string; sentAt: string }> {
   if (!isLegalDocKey(docKey)) throw new AppError(404, 'NOT_FOUND', 'Unknown legal document');
   const current = currentLegalVersion(activePolicies, docKey);
-  if (current.version !== version) {
+  // Announceable: the current version, or the newest material one when a later minor fix followed it
+  // (a small correction must never hide a material change).
+  const latestMaterial = latestMaterialVersion(activePolicies, docKey);
+  if (version !== current.version && version !== latestMaterial?.version) {
     throw new AppError(
       422,
       'NOT_CURRENT',
-      'Only the current version of a document can be announced'
+      'Only the current or the newest material version of a document can be announced'
     );
   }
-  if (!current.material) {
+  if (!(version === current.version ? current : latestMaterial)!.material) {
     throw new AppError(
       422,
       'NOT_MATERIAL',
       'This version is not marked material in LEGAL_POLICIES'
     );
   }
-  if (feeNoticeTooLate(current, now)) {
+  if (feeNoticeTooLate((version === current.version ? current : latestMaterial)!, now)) {
     throw new AppError(
       422,
       'NOTICE_TOO_LATE',
@@ -855,11 +863,14 @@ async function findSendRow(
 ): Promise<{ id: string }> {
   if (!isLegalDocKey(docKey)) throw new AppError(404, 'NOT_FOUND', 'Unknown legal document');
   // A superseded version can no longer be acknowledged by merchants: never re-mail it.
-  if (currentLegalVersion(activePolicies, docKey).version !== version) {
+  if (
+    currentLegalVersion(activePolicies, docKey).version !== version &&
+    latestMaterialVersion(activePolicies, docKey)?.version !== version
+  ) {
     throw new AppError(
       409,
       'NOT_CURRENT',
-      'This version is no longer the current version of the document'
+      'This version is no longer the current or newest material version of the document'
     );
   }
   const send = await asOperator(operatorId, () =>

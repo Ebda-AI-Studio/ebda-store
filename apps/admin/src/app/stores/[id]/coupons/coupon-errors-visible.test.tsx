@@ -73,6 +73,18 @@ describe('coupons page errors and value validation', () => {
     expect(screen.queryByText('createFirst')).toBeNull();
   });
 
+  it('a search without a hit says so and leads back to all coupons, it never says there are none yet', async () => {
+    renderPage();
+    await screen.findByText('createFirst');
+    const box = screen.getByLabelText('searchPlaceholder') as HTMLInputElement;
+    fireEvent.change(box, { target: { value: 'SUMMER' } });
+    expect(await screen.findByText('noMatchTitle')).toBeTruthy();
+    expect(screen.queryByText('createFirst')).toBeNull();
+    fireEvent.click(screen.getByText('showAll'));
+    expect(await screen.findByText('createFirst')).toBeTruthy();
+    expect(box.value).toBe('');
+  });
+
   it('a 0 value is blocked at the field and nothing is posted', async () => {
     renderPage();
     fireEvent.click(await screen.findByText('create'));

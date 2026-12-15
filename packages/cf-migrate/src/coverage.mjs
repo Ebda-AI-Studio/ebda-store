@@ -111,6 +111,10 @@ export const DO_RUNTIME_TABLES = {
     erasure: 'ttl',
     why: 'the saved scope of a shopper erasure (Ruling CF-R6A-3), purged after 30 days and by the subject erasure; never imported, an erasure in flight at the flip is retried',
   },
+  erasure_retry: {
+    erasure: 'ttl',
+    why: 'backoff state of a stuck shopper closure, keyed by the subject user id (customer-auth.ts); deleted by eraseCustomer (every erasure path ends there) and by noteErasureRetry(ok); never imported',
+  },
   search_dirty: { erasure: 'derived', why: 'queue of rows to re-index' },
   product_vector_state: { erasure: 'derived', why: 'embedding bookkeeping, rebuilt from products' },
   vector_usage: { erasure: 'no-pii', why: 'Workers AI spend counter per day' },

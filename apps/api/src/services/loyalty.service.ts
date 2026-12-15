@@ -403,6 +403,9 @@ export class LoyaltyService {
       })
     );
 
+    // The public shop payload says whether points are on: drop it, or the shop shows the old answer until its TTL.
+    if (data.loyaltyEnabled !== undefined) await featureService.bustPublicStoreCache(storeId);
+
     return {
       loyaltyEnabled: store.loyaltyEnabled,
       settings: store.loyaltySettings as unknown as LoyaltySettings,
@@ -498,6 +501,7 @@ export class LoyaltyService {
           where: { id: storeId },
           select: {
             loyaltySettings: true,
+            loyaltyEnabled: true,
           },
         })
       ),
@@ -541,6 +545,11 @@ export class LoyaltyService {
         pointsToNextTier: tierInfo.pointsToNext,
         pointsValue: doSettings.pointsValue,
       };
+    }
+
+    // The merchant's switch, as the Durable Object checks it above.
+    if (!store.loyaltyEnabled) {
+      throw new AppError(400, 'LOYALTY_DISABLED', 'Loyalty program is not enabled for this store');
     }
 
     // Check if already exists
@@ -624,13 +633,14 @@ export class LoyaltyService {
           where: { id: storeId },
           select: {
             loyaltySettings: true,
+            loyaltyEnabled: true,
           },
         })
       ),
       featureService.isFeatureEnabled(storeId, 'loyalty'),
     ]);
 
-    if (!store || !loyaltyEnabled) {
+    if (!store || !store.loyaltyEnabled || !loyaltyEnabled) {
       return { pointsEarned: 0, newBalance: 0 };
     }
 
@@ -952,7 +962,8 @@ export class LoyaltyService {
       ...(store.loyaltySettings as Partial<LoyaltySettings>),
     };
 
-    return { settings, availablePoints: loyalty.points };
+    // a refund can leave a loyalty DEBT (MONEY-LOYALTY-LOTS-1): nothing is redeemable until it is paid back
+    return { settings, availablePoints: Math.max(0, loyalty.points) };
   }
 
   /**

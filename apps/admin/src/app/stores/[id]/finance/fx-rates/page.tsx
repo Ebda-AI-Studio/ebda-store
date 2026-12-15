@@ -18,13 +18,15 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { FeatureUpgradeGate } from '@/components/FeatureUpgradeGate';
-import { apiGet, apiPost } from '@/lib/api';
+import { apiGet, apiPost, fieldErrorsFrom } from '@/lib/api';
+import { FieldError } from '@/components/FieldError';
 import { ALLOWED_CURRENCIES, withNumerals } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 
 import { Button } from '@/components/ui/Button';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface FxRateEntry {
@@ -66,6 +68,7 @@ export default function FxRatesPage() {
   const [formDate, setFormDate] = useState(todayIso());
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formSuccess, setFormSuccess] = useState(false);
 
   useEffect(() => {
@@ -101,6 +104,7 @@ export default function FxRatesPage() {
 
   async function handleSubmit() {
     setFormError(null);
+    setFieldErrors({});
     setFormSuccess(false);
     if (!formCurrency) {
       setFormError(t('errorCurrencyRequired'));
@@ -120,6 +124,7 @@ export default function FxRatesPage() {
         rateDate: formDate || undefined,
       });
       if (error) {
+        setFieldErrors(fieldErrorsFrom(error.details));
         setFormError(error.message ?? t('errorSaveFailed'));
         return;
       }
@@ -166,9 +171,9 @@ export default function FxRatesPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')}>
-      <div className="max-w-3xl space-y-6">
+      <div className="page-reading space-y-6">
         {/* ── Add Rate Form ─────────────────────────────────────────────── */}
-        <div className="rounded-xl border border-border bg-muted/10 p-5 space-y-4">
+        <div className="rounded-md border border-border bg-muted/10 p-5 space-y-4">
           <p className="text-sm font-semibold">{t('recordNewRate')}</p>
           <p className="text-xs text-muted-foreground">
             {t('rateMeaning')}
@@ -182,7 +187,7 @@ export default function FxRatesPage() {
               <select
                 value={formCurrency}
                 onChange={e => setFormCurrency(e.target.value)}
-                className="w-full border border-border rounded px-3 py-2 text-base sm:text-sm"
+                className={FIELD_CLASSES}
               >
                 {NON_BASE_CURRENCIES.map(c => (
                   <option key={c} value={c}>
@@ -190,6 +195,7 @@ export default function FxRatesPage() {
                   </option>
                 ))}
               </select>
+              <FieldError message={fieldErrors.currency} />
             </label>
 
             <label className="block space-y-1">
@@ -203,8 +209,9 @@ export default function FxRatesPage() {
                 value={formRate}
                 onChange={e => setFormRate(e.target.value)}
                 placeholder={t('rateExample2')}
-                className="w-full border border-border rounded px-3 py-2 text-base sm:text-sm font-mono"
+                className={`${FIELD_CLASSES} font-mono`}
               />
+              <FieldError message={fieldErrors.rate} />
             </label>
 
             <label className="block space-y-1">
@@ -213,8 +220,9 @@ export default function FxRatesPage() {
                 type="date"
                 value={formDate}
                 onChange={e => setFormDate(e.target.value)}
-                className="w-full border border-border rounded px-3 py-2 text-base sm:text-sm"
+                className={FIELD_CLASSES}
               />
+              <FieldError message={fieldErrors.rateDate} />
             </label>
           </div>
 
@@ -229,8 +237,8 @@ export default function FxRatesPage() {
             </p>
           )}
 
-          {formError && <p className="text-red-600 text-sm">{formError}</p>}
-          {formSuccess && <p className="text-green-700 text-sm">{t('rateSaved')}</p>}
+          {formError && <p className="text-destructive-ink text-sm">{formError}</p>}
+          {formSuccess && <p className="text-success-ink text-sm">{t('rateSaved')}</p>}
 
           <Button type="button" onClick={handleSubmit} disabled={submitting} variant="default">
             {submitting ? t('saving') : t('saveRate')}
@@ -244,7 +252,7 @@ export default function FxRatesPage() {
             <select
               value={filterCurrency}
               onChange={e => setFilterCurrency(e.target.value)}
-              className="border border-border rounded px-2 py-1 text-xs"
+              className={FIELD_CLASSES}
             >
               <option value="">{t('allCurrencies')}</option>
               {NON_BASE_CURRENCIES.map(c => (
