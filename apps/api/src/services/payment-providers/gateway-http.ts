@@ -15,7 +15,13 @@
  */
 import crypto from 'node:crypto';
 import { toMinor } from '@ebda/shared';
+import { cfWaitUntil } from '../../cf/bindings';
+import { isEndedRequestError } from '../../lib/identity-timeout';
+import logger from '../../lib/logger';
 import { callProvider } from './provider-call';
+
+/** An open gateway call older than this is lost (the call deadline is 10 s and waitUntil gives 30 s). */
+const IDEMPOTENCY_STUCK_MS = 45_000;
 import {
   PaymentProviderError,
   type PaymentProviderErrorCode,
@@ -199,30 +205,83 @@ export function integerPiastres(value: unknown, what: string): number {
  * remembered, so it can be retried).
  */
 export class IdempotencyCache<T> {
-  private readonly entries = new Map<string, { at: number; value: Promise<T> }>();
+  private readonly entries = new Map<string, { at: number; settled: boolean; value: Promise<T> }>();
   constructor(
     private readonly max = 5_000,
-    private readonly ttlMs = 24 * 3_600_000
+    private readonly ttlMs = 24 * 3_600_000,
+    private readonly stuckMs = IDEMPOTENCY_STUCK_MS
   ) {}
 
+  /**
+   * FOUND-MONEY (third money group): a shopper who disconnects while the gateway call is open used to take the call's entry
+   * with them. The settle handler (and the `finally` that dropped a failed entry) belonged to the dead request, so the
+   * entry stayed for ever and every retry joined a promise that never settled, while the gateway may already have opened
+   * the payment page. Now:
+   *  1. the call is handed to `cfWaitUntil`, so a disconnect does not cancel it; its result is kept and the retry gets the
+   *     SAME answer (the same payment page) instead of a second call;
+   *  2. the entry is cleared by the call's own settle handler, not by a caller's `finally` (a failed call is still never
+   *     remembered);
+   *  3. a retry that finds the call still open waits at most until `stuckMs` after it began, then fails with a retryable
+   *     `PROVIDER_UNAVAILABLE`. A call is NEVER re-run while it may still be running or may have reached the gateway: only
+   *     an entry that stayed open past `stuckMs` (far beyond the 10 s call deadline, so it is lost) is replaced, and that
+   *     is logged as an error so ops can look for a stray payment page.
+   */
   async once(scope: string, key: string, run: () => Promise<T>): Promise<T> {
     const id = `${crypto.createHash('sha256').update(scope).digest('hex').slice(0, 16)}:${key}`;
     const hit = this.entries.get(id);
-    if (hit && Date.now() - hit.at < this.ttlMs) return hit.value;
-    const value = run();
-    this.entries.set(id, { at: Date.now(), value });
+    if (hit) {
+      const age = Date.now() - hit.at;
+      if (hit.settled ? age < this.ttlMs : age < this.stuckMs) return this.join(hit, age);
+      if (!hit.settled) {
+        logger.error(
+          { provider: 'gateway', ageMs: age },
+          '[payment] a gateway call stayed open past its limit; calling again with the same key'
+        );
+      }
+      this.entries.delete(id);
+    }
+    const value = (async () => run())();
+    const entry = { at: Date.now(), settled: false, value };
+    this.entries.set(id, entry);
+    value.then(
+      () => {
+        entry.settled = true;
+      },
+      () => {
+        if (this.entries.get(id) === entry) this.entries.delete(id);
+      }
+    );
+    cfWaitUntil(value);
     if (this.entries.size > this.max) {
       const oldest = this.entries.keys().next().value;
       if (oldest !== undefined) this.entries.delete(oldest);
     }
+    return value;
+  }
+
+  private async join(entry: { settled: boolean; value: Promise<T> }, ageMs: number): Promise<T> {
+    if (entry.settled) return entry.value;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const patience = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(retryLater()), Math.max(0, this.stuckMs - ageMs));
+    });
     try {
-      return await value;
+      return await Promise.race([entry.value, patience]);
     } catch (err) {
-      if (this.entries.get(id)?.value === value) this.entries.delete(id);
+      // The first call belongs to a request that has ended: do not re-run it (it may have reached the gateway).
+      if (isEndedRequestError(err)) throw retryLater();
       throw err;
+    } finally {
+      clearTimeout(timer);
     }
   }
 }
+
+const retryLater = () =>
+  new PaymentProviderError(
+    'PROVIDER_UNAVAILABLE',
+    'the payment is still being opened at the gateway, try again in a moment'
+  );
 
 /** Scope string for `IdempotencyCache.once`: identifies the merchant account without keeping a secret. */
 export function credentialScope(parts: Array<string | undefined>): string {
