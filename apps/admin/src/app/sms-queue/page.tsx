@@ -1,5 +1,6 @@
 'use client';
 
+import { intlLocaleForUi } from '@/lib/format';
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { Badge } from '@ebda/ui';
@@ -127,7 +128,7 @@ export default function SmsQueuePage() {
       header: t('columns.created'),
       cell: e => (
         <span className="text-muted-foreground">
-          {new Date(e.createdAt).toLocaleString(undefined, withNumerals())}
+          {new Date(e.createdAt).toLocaleString(intlLocaleForUi(), withNumerals())}
         </span>
       ),
     },
@@ -153,7 +154,7 @@ export default function SmsQueuePage() {
     {
       header: t('columns.error'),
       cell: e => (
-        <span className="block max-w-[240px] truncate text-destructive-ink" title={e.error || ''}>
+        <span className="block max-w-60 truncate text-destructive-ink" title={e.error || ''}>
           {e.error || '—'}
         </span>
       ),
