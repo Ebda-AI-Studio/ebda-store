@@ -516,12 +516,12 @@ describe('assistant rollout switches (super admin only)', () => {
     expect(h.flagsWritten).toEqual([]);
   });
 
-  it('a super admin reads a store mode (absent = off) and the last assistant.mode audit row', async () => {
+  it('a super admin reads a store mode (absent = act, flagged as the default) and the last assistant.mode audit row', async () => {
     h.user = { userId: 'u-root', role: 'super_admin', storeId: '' };
     const url = `/admin/assistant/stores/${A}/mode`;
     h.audit = [];
     let r = await request(app).get(url);
-    expect(r.body.data).toMatchObject({ mode: 'off', lastChange: null });
+    expect(r.body.data).toMatchObject({ mode: 'act', isDefault: true, lastChange: null });
     h.settings = { assistantMode: 'suggest' };
     h.audit = [
       { action: 'assistant.login', createdAt: '2026-11-15T00:00:00.000Z', user: null },
@@ -534,10 +534,17 @@ describe('assistant rollout switches (super admin only)', () => {
     r = await request(app).get(url);
     expect(r.body.data).toMatchObject({
       mode: 'suggest',
+      isDefault: false,
       lastChange: { by: 'Ada Root', at: '2026-11-14T10:00:00.000Z' },
     });
+    // a saved off is an explicit choice, not the default
+    h.settings = { assistantMode: 'off' };
+    expect((await request(app).get(url)).body.data).toMatchObject({
+      mode: 'off',
+      isDefault: false,
+    });
     h.settings = { assistantMode: 'bogus' };
-    expect((await request(app).get(url)).body.data.mode).toBe('off');
+    expect((await request(app).get(url)).body.data).toMatchObject({ mode: 'act', isDefault: true });
     h.settings = {};
     h.audit = [];
   });

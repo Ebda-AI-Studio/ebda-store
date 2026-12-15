@@ -133,7 +133,9 @@ vi.mock('@api/config', async importOriginal => {
   const actual = await importOriginal<typeof import('@api/config')>();
   return { ...actual, config: { ...actual.config, googleAiKey: 'test-key' } };
 });
-vi.mock('@api/lib/ai-quota', () => ({ assertAiQuota: vi.fn() }));
+vi.mock('@api/lib/ai-quota', () => ({
+  assertAiQuota: vi.fn(async () => ({ release: async () => undefined })),
+}));
 vi.mock('@api/lib/wa/events', () => ({
   buildStoreEvent: async (input: unknown) => input,
   sendStoreEvents: h.sendStoreEvents,

@@ -2,7 +2,7 @@ import type { JobDef } from '../../jobs/types';
 import { writeBulkProductFields, writeBulkRowFields } from '../../../services/ai-autofill.service';
 import { writeBulkStoreFields } from '../../../services/ai-autofill.service';
 import { lazyStoreDb, lazyStoreWriter, withStoreDb } from '../../jobs/store-db';
-import { prisma, runInStoreScope, withStore } from '@ebda/database';
+import { runInStoreScope, withStore } from '@ebda/database';
 import { GeminiFailoverClient } from '../../ai/gemini-keys';
 import { config } from '../../../config';
 import { assertAiQuota, isAiQuotaCapError } from '../../ai-quota';
@@ -416,109 +416,117 @@ Return ONLY a JSON array. Each element must have exactly these keys:
   question, questionAr, answer, answerAr
 No other text, no markdown code fences — pure JSON only.`;
 
-        await assertAiQuota({ storeId, bulk: true });
-
-        const genAI = getGenAI();
-        const model = genAI.getGenerativeModel({
-          model: MODEL,
-          generationConfig: { responseMimeType: 'application/json' },
-        });
-
-        let drafted: DraftedFaq[] = [];
+        const aiSlot = await assertAiQuota({ storeId, bulk: true });
         try {
-          const guarded = await guardList<DraftedFaq>(
-            async retryNote => {
-              const genResult = await callWithRetry(
-                () => model.generateContent(retryNote ? `${prompt}\n\n${retryNote}` : prompt),
-                `faq-aeo:${storeId}`
-              ).catch((err: unknown) => rethrowAsAppError(err, 'AI FAQ AEO sweep failed'));
-              const usage = genResult.response.usageMetadata;
-              await recordUsage(
-                storeId,
-                'aeo',
-                usage?.promptTokenCount ?? 0,
-                usage?.candidatesTokenCount ?? 0,
-                false
-              );
-              const raw = sanitizeJsonControlChars(stripFences(genResult.response.text()));
-              const parsed = JSON.parse(raw);
-              if (!Array.isArray(parsed)) throw new Error('Gemini returned non-array');
-              return parsed.slice(0, count);
-            },
-            f =>
-              [f.question, f.questionAr, f.answer, f.answerAr].map(v =>
-                typeof v === 'string' ? v : ''
-              ),
-            storeFaqClaimContext(shopFacts, {
-              storeName: store.name,
-              storeNameAr: store.nameAr,
-              description: store.description,
-              categoryNames: catNames,
-              productNames: prodNames,
-              paymentWays: paymentMethodsList,
-            }),
-            { beforeRetry: () => assertAiQuota({ storeId, bulk: true }) }
-          );
-          drafted = guarded.items;
-        } catch (err) {
-          if (isAiQuotaCapError(err)) throw err;
-          const msg = err instanceof AppError ? err.message : AI_UNAVAILABLE_MESSAGE;
-          logger.error({ err, storeId, jobId }, 'bulk-ai-faq-aeo: Gemini error');
-          if (errors.length < ERROR_CAP)
-            errors.push({
-              entityKind: 'store',
-              entityId: storeId,
-              entityName: store.name,
-              error: msg,
-            });
-          failed++;
-        }
+          const genAI = getGenAI();
+          const model = genAI.getGenerativeModel({
+            model: MODEL,
+            generationConfig: { responseMimeType: 'application/json' },
+          });
 
-        await sleep(THROTTLE_MS);
-
-        let orderCursor = maxOrder;
-        for (const f of drafted) {
-          if (!f.question?.trim() || !f.answer?.trim()) {
-            skipped++;
-            continue;
-          }
-          if (isPlaceholderText(f.question) || isPlaceholderText(f.answer)) {
-            skipped++;
-            continue;
-          }
-          if (lockedQuestions.has(f.question.trim().toLowerCase())) {
-            skipped++;
-            continue;
-          }
+          let drafted: DraftedFaq[] = [];
           try {
-            orderCursor++;
-            await sw.storeFaq.create({
-              data: {
-                storeId,
-                question: f.question.trim(),
-                questionAr: f.questionAr?.trim() || null,
-                answer: f.answer.trim(),
-                answerAr: f.answerAr?.trim() || null,
-                aiDrafted: true,
-                manuallyEdited: false,
-                orderIndex: orderCursor,
+            const guarded = await guardList<DraftedFaq>(
+              async retryNote => {
+                const genResult = await callWithRetry(
+                  () => model.generateContent(retryNote ? `${prompt}\n\n${retryNote}` : prompt),
+                  `faq-aeo:${storeId}`
+                ).catch((err: unknown) => rethrowAsAppError(err, 'AI FAQ AEO sweep failed'));
+                const usage = genResult.response.usageMetadata;
+                await recordUsage(
+                  storeId,
+                  'aeo',
+                  usage?.promptTokenCount ?? 0,
+                  usage?.candidatesTokenCount ?? 0,
+                  false
+                );
+                const raw = sanitizeJsonControlChars(stripFences(genResult.response.text()));
+                const parsed = JSON.parse(raw);
+                if (!Array.isArray(parsed)) throw new Error('Gemini returned non-array');
+                return parsed.slice(0, count);
               },
-            });
-            filled++;
+              f =>
+                [f.question, f.questionAr, f.answer, f.answerAr].map(v =>
+                  typeof v === 'string' ? v : ''
+                ),
+              storeFaqClaimContext(shopFacts, {
+                storeName: store.name,
+                storeNameAr: store.nameAr,
+                description: store.description,
+                categoryNames: catNames,
+                productNames: prodNames,
+                paymentWays: paymentMethodsList,
+              }),
+              {
+                beforeRetry: async () => {
+                  await assertAiQuota({ storeId, bulk: true, retry: true });
+                },
+              }
+            );
+            drafted = guarded.items;
           } catch (err) {
-            if (errors.length < ERROR_CAP) {
+            if (isAiQuotaCapError(err)) throw err;
+            const msg = err instanceof AppError ? err.message : AI_UNAVAILABLE_MESSAGE;
+            logger.error({ err, storeId, jobId }, 'bulk-ai-faq-aeo: Gemini error');
+            if (errors.length < ERROR_CAP)
               errors.push({
-                entityKind: 'faq',
+                entityKind: 'store',
                 entityId: storeId,
-                entityName: f.question.slice(0, 80),
-                error: err instanceof AppError ? err.message : AI_UNAVAILABLE_MESSAGE,
+                entityName: store.name,
+                error: msg,
               });
-            }
             failed++;
           }
-        }
 
-        return { notFound: false, filled, skipped, failed, errors };
+          await aiSlot.release(); // the model call is over: the throttle wait and the writes below hold no slot (release is idempotent)
+          await sleep(THROTTLE_MS);
+
+          let orderCursor = maxOrder;
+          for (const f of drafted) {
+            if (!f.question?.trim() || !f.answer?.trim()) {
+              skipped++;
+              continue;
+            }
+            if (isPlaceholderText(f.question) || isPlaceholderText(f.answer)) {
+              skipped++;
+              continue;
+            }
+            if (lockedQuestions.has(f.question.trim().toLowerCase())) {
+              skipped++;
+              continue;
+            }
+            try {
+              orderCursor++;
+              await sw.storeFaq.create({
+                data: {
+                  storeId,
+                  question: f.question.trim(),
+                  questionAr: f.questionAr?.trim() || null,
+                  answer: f.answer.trim(),
+                  answerAr: f.answerAr?.trim() || null,
+                  aiDrafted: true,
+                  manuallyEdited: false,
+                  orderIndex: orderCursor,
+                },
+              });
+              filled++;
+            } catch (err) {
+              if (errors.length < ERROR_CAP) {
+                errors.push({
+                  entityKind: 'faq',
+                  entityId: storeId,
+                  entityName: f.question.slice(0, 80),
+                  error: err instanceof AppError ? err.message : AI_UNAVAILABLE_MESSAGE,
+                });
+              }
+              failed++;
+            }
+          }
+
+          return { notFound: false, filled, skipped, failed, errors };
+        } finally {
+          await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+        }
       }
 
       if (result.notFound) {
@@ -754,123 +762,131 @@ Return ONLY a JSON array. Each element must have exactly:
 where steps and stepsAr are arrays of { name, text }.
 No markdown, no code fences — pure JSON only.`;
 
-        await assertAiQuota({ storeId, bulk: true });
-
-        const genAI = getGenAI();
-        const model = genAI.getGenerativeModel({
-          model: MODEL,
-          generationConfig: { responseMimeType: 'application/json' },
-        });
-
-        let drafted: DraftedHowTo[] = [];
+        const aiSlot2 = await assertAiQuota({ storeId, bulk: true });
         try {
-          const guarded = await guardList<DraftedHowTo>(
-            async retryNote => {
-              const genResult = await callWithRetry(
-                () => model.generateContent(retryNote ? `${prompt}\n\n${retryNote}` : prompt),
-                `howto-aeo:${storeId}`
-              ).catch((err: unknown) => rethrowAsAppError(err, 'AI HowTo AEO sweep failed'));
-              const usage = genResult.response.usageMetadata;
-              await recordUsage(
-                storeId,
-                'aeo',
-                usage?.promptTokenCount ?? 0,
-                usage?.candidatesTokenCount ?? 0,
-                false
-              );
-              const raw = sanitizeJsonControlChars(stripFences(genResult.response.text()));
-              const parsed = JSON.parse(raw);
-              if (!Array.isArray(parsed)) throw new Error('Gemini returned non-array');
-              return parsed.slice(0, count);
-            },
-            h =>
-              [h.title, h.titleAr, h.description, h.descriptionAr]
-                .map(v => (typeof v === 'string' ? v : ''))
-                .concat(
-                  [...(h.steps ?? []), ...(h.stepsAr ?? [])].map(
-                    st => `${st?.name ?? ''} ${st?.text ?? ''}`
-                  )
-                ),
-            {
-              // No delivery words at all: a HowTo guide does not state delivery facts.
-              facts: NO_SHOP_FACTS,
-              sourceText: sourceTextOf(
-                store.name,
-                store.nameAr,
-                store.description,
-                catNames,
-                prodSample
-              ),
-            },
-            { beforeRetry: () => assertAiQuota({ storeId, bulk: true }) }
-          );
-          drafted = guarded.items;
-        } catch (err) {
-          if (isAiQuotaCapError(err)) throw err;
-          const msg = err instanceof AppError ? err.message : AI_UNAVAILABLE_MESSAGE;
-          logger.error({ err, storeId, jobId }, 'bulk-ai-howto-aeo: Gemini error');
-          if (errors.length < ERROR_CAP)
-            errors.push({
-              entityKind: 'store',
-              entityId: storeId,
-              entityName: store.name,
-              error: msg,
-            });
-          failed++;
-        }
+          const genAI = getGenAI();
+          const model = genAI.getGenerativeModel({
+            model: MODEL,
+            generationConfig: { responseMimeType: 'application/json' },
+          });
 
-        await sleep(THROTTLE_MS);
-
-        let orderCursor = maxOrder;
-        for (const h of drafted) {
-          if (
-            !h.title?.trim() ||
-            !h.description?.trim() ||
-            !Array.isArray(h.steps) ||
-            h.steps.length === 0
-          ) {
-            skipped++;
-            continue;
-          }
-          if (isPlaceholderText(h.title) || isPlaceholderText(h.description)) {
-            skipped++;
-            continue;
-          }
-          if (lockedTitles.has(h.title.trim().toLowerCase())) {
-            skipped++;
-            continue;
-          }
+          let drafted: DraftedHowTo[] = [];
           try {
-            orderCursor++;
-            await sw.storeHowto.create({
-              data: {
-                storeId,
-                title: h.title.trim(),
-                titleAr: h.titleAr?.trim() || null,
-                description: h.description.trim(),
-                descriptionAr: h.descriptionAr?.trim() || null,
-                steps: h.steps as object,
-                stepsAr: (h.stepsAr || []) as object,
-                aiDrafted: true,
-                manuallyEdited: false,
-                orderIndex: orderCursor,
+            const guarded = await guardList<DraftedHowTo>(
+              async retryNote => {
+                const genResult = await callWithRetry(
+                  () => model.generateContent(retryNote ? `${prompt}\n\n${retryNote}` : prompt),
+                  `howto-aeo:${storeId}`
+                ).catch((err: unknown) => rethrowAsAppError(err, 'AI HowTo AEO sweep failed'));
+                const usage = genResult.response.usageMetadata;
+                await recordUsage(
+                  storeId,
+                  'aeo',
+                  usage?.promptTokenCount ?? 0,
+                  usage?.candidatesTokenCount ?? 0,
+                  false
+                );
+                const raw = sanitizeJsonControlChars(stripFences(genResult.response.text()));
+                const parsed = JSON.parse(raw);
+                if (!Array.isArray(parsed)) throw new Error('Gemini returned non-array');
+                return parsed.slice(0, count);
               },
-            });
-            filled++;
+              h =>
+                [h.title, h.titleAr, h.description, h.descriptionAr]
+                  .map(v => (typeof v === 'string' ? v : ''))
+                  .concat(
+                    [...(h.steps ?? []), ...(h.stepsAr ?? [])].map(
+                      st => `${st?.name ?? ''} ${st?.text ?? ''}`
+                    )
+                  ),
+              {
+                // No delivery words at all: a HowTo guide does not state delivery facts.
+                facts: NO_SHOP_FACTS,
+                sourceText: sourceTextOf(
+                  store.name,
+                  store.nameAr,
+                  store.description,
+                  catNames,
+                  prodSample
+                ),
+              },
+              {
+                beforeRetry: async () => {
+                  await assertAiQuota({ storeId, bulk: true, retry: true });
+                },
+              }
+            );
+            drafted = guarded.items;
           } catch (err) {
-            if (errors.length < ERROR_CAP) {
+            if (isAiQuotaCapError(err)) throw err;
+            const msg = err instanceof AppError ? err.message : AI_UNAVAILABLE_MESSAGE;
+            logger.error({ err, storeId, jobId }, 'bulk-ai-howto-aeo: Gemini error');
+            if (errors.length < ERROR_CAP)
               errors.push({
-                entityKind: 'howto',
+                entityKind: 'store',
                 entityId: storeId,
-                entityName: h.title.slice(0, 80),
-                error: err instanceof AppError ? err.message : AI_UNAVAILABLE_MESSAGE,
+                entityName: store.name,
+                error: msg,
               });
-            }
             failed++;
           }
-        }
 
-        return { notFound: false, filled, skipped, failed, errors };
+          await aiSlot2.release(); // the model call is over: the throttle wait and the writes below hold no slot (release is idempotent)
+          await sleep(THROTTLE_MS);
+
+          let orderCursor = maxOrder;
+          for (const h of drafted) {
+            if (
+              !h.title?.trim() ||
+              !h.description?.trim() ||
+              !Array.isArray(h.steps) ||
+              h.steps.length === 0
+            ) {
+              skipped++;
+              continue;
+            }
+            if (isPlaceholderText(h.title) || isPlaceholderText(h.description)) {
+              skipped++;
+              continue;
+            }
+            if (lockedTitles.has(h.title.trim().toLowerCase())) {
+              skipped++;
+              continue;
+            }
+            try {
+              orderCursor++;
+              await sw.storeHowto.create({
+                data: {
+                  storeId,
+                  title: h.title.trim(),
+                  titleAr: h.titleAr?.trim() || null,
+                  description: h.description.trim(),
+                  descriptionAr: h.descriptionAr?.trim() || null,
+                  steps: h.steps as object,
+                  stepsAr: (h.stepsAr || []) as object,
+                  aiDrafted: true,
+                  manuallyEdited: false,
+                  orderIndex: orderCursor,
+                },
+              });
+              filled++;
+            } catch (err) {
+              if (errors.length < ERROR_CAP) {
+                errors.push({
+                  entityKind: 'howto',
+                  entityId: storeId,
+                  entityName: h.title.slice(0, 80),
+                  error: err instanceof AppError ? err.message : AI_UNAVAILABLE_MESSAGE,
+                });
+              }
+              failed++;
+            }
+          }
+
+          return { notFound: false, filled, skipped, failed, errors };
+        } finally {
+          await aiSlot2.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+        }
       }
 
       if (result.notFound) {
@@ -1118,60 +1134,68 @@ const bulkAiMetaAeoFn = inngest.createFunction(
                 continue;
               }
               try {
-                await assertAiQuota({ storeId, bulk: true });
-                const basePrompt = buildMetaAeoPrompt('store', s.name, s.description ?? '');
-                // TRUE-FACTS-1: no claim outside the merchant's own words; one retry, then the text is not stored.
-                const { fields: parsed } = await guardFields(
-                  async retryNote => {
-                    const genResult = await callWithRetry(
-                      () =>
-                        model.generateContent(
-                          retryNote ? `${basePrompt}\n\n${retryNote}` : basePrompt
-                        ),
-                      `meta-aeo:store:${storeId}`
-                    ).catch((err: unknown) =>
-                      rethrowAsAppError(err, 'AI store meta AEO sweep failed')
-                    );
-                    const usage = genResult.response.usageMetadata;
-                    await recordUsage(
-                      storeId,
-                      'aeo',
-                      usage?.promptTokenCount ?? 0,
-                      usage?.candidatesTokenCount ?? 0,
-                      false
-                    );
-                    const raw = stripFences(genResult.response.text());
-                    const out = JSON.parse(raw) as { en?: unknown; ar?: unknown };
-                    return {
-                      en: typeof out.en === 'string' ? out.en : '',
-                      ar: typeof out.ar === 'string' ? out.ar : '',
-                    };
-                  },
-                  { facts: NO_SHOP_FACTS, sourceText: sourceTextOf(s.name, s.description) },
-                  { beforeRetry: () => assertAiQuota({ storeId, bulk: true }) }
-                );
-                if (
-                  typeof parsed.en === 'string' &&
-                  parsed.en.trim() &&
-                  !isPlaceholderText(parsed.en)
-                ) {
-                  await writeBulkStoreFields(
-                    storeId,
-                    s,
-                    {
-                      metaDescriptionAeo: parsed.en.trim().slice(0, 160),
-                      // an emptied Arabic text never overwrites the stored one
-                      ...(parsed.ar?.trim()
-                        ? { metaDescriptionAeoAr: parsed.ar.trim().slice(0, 160) }
-                        : {}),
+                const aiSlot3 = await assertAiQuota({ storeId, bulk: true });
+                try {
+                  const basePrompt = buildMetaAeoPrompt('store', s.name, s.description ?? '');
+                  // TRUE-FACTS-1: no claim outside the merchant's own words; one retry, then the text is not stored.
+                  const { fields: parsed } = await guardFields(
+                    async retryNote => {
+                      const genResult = await callWithRetry(
+                        () =>
+                          model.generateContent(
+                            retryNote ? `${basePrompt}\n\n${retryNote}` : basePrompt
+                          ),
+                        `meta-aeo:store:${storeId}`
+                      ).catch((err: unknown) =>
+                        rethrowAsAppError(err, 'AI store meta AEO sweep failed')
+                      );
+                      const usage = genResult.response.usageMetadata;
+                      await recordUsage(
+                        storeId,
+                        'aeo',
+                        usage?.promptTokenCount ?? 0,
+                        usage?.candidatesTokenCount ?? 0,
+                        false
+                      );
+                      const raw = stripFences(genResult.response.text());
+                      const out = JSON.parse(raw) as { en?: unknown; ar?: unknown };
+                      return {
+                        en: typeof out.en === 'string' ? out.en : '',
+                        ar: typeof out.ar === 'string' ? out.ar : '',
+                      };
                     },
-                    { overwrite: force, job: 'bulk-ai-meta-aeo' }
+                    { facts: NO_SHOP_FACTS, sourceText: sourceTextOf(s.name, s.description) },
+                    {
+                      beforeRetry: async () => {
+                        await assertAiQuota({ storeId, bulk: true, retry: true });
+                      },
+                    }
                   );
-                  bFilled++;
-                } else {
-                  bSkipped++;
+                  if (
+                    typeof parsed.en === 'string' &&
+                    parsed.en.trim() &&
+                    !isPlaceholderText(parsed.en)
+                  ) {
+                    await writeBulkStoreFields(
+                      storeId,
+                      s,
+                      {
+                        metaDescriptionAeo: parsed.en.trim().slice(0, 160),
+                        // an emptied Arabic text never overwrites the stored one
+                        ...(parsed.ar?.trim()
+                          ? { metaDescriptionAeoAr: parsed.ar.trim().slice(0, 160) }
+                          : {}),
+                      },
+                      { overwrite: force, job: 'bulk-ai-meta-aeo' }
+                    );
+                    bFilled++;
+                  } else {
+                    bSkipped++;
+                  }
+                } finally {
+                  await aiSlot3.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
                 }
-                await sleep(THROTTLE_MS);
+                await sleep(THROTTLE_MS); // after the release: the throttle wait holds no slot
               } catch (err) {
                 if (isAiQuotaCapError(err)) {
                   bQuotaReached = true;
@@ -1214,7 +1238,8 @@ const bulkAiMetaAeoFn = inngest.createFunction(
                 continue;
               }
               try {
-                await assertAiQuota({ storeId, bulk: true });
+                // No outer reservation: generateProductMetaAeo reserves (and releases) the store's slot itself, so a
+                // second one here would hold two slots for one call and refuse it at cap-1 (Ruling AI-SLICE-ATOMIC-1).
                 // Shared core — identical prompt + parse + usage-recording
                 // path as the per-product "Generate with AI" route
                 // (POST /ai/product-meta-aeo). DRY: both call
@@ -1292,70 +1317,78 @@ const bulkAiMetaAeoFn = inngest.createFunction(
               continue;
             }
             try {
-              await assertAiQuota({ storeId, bulk: true });
-              const basePrompt = buildMetaAeoPrompt(
-                'category',
-                c.name,
-                c.description ?? '',
-                storeName
-              );
-              // TRUE-FACTS-1: no claim outside the merchant's own words; one retry, then the text is not stored.
-              const { fields: parsed } = await guardFields(
-                async retryNote => {
-                  const genResult = await callWithRetry(
-                    () =>
-                      model.generateContent(
-                        retryNote ? `${basePrompt}\n\n${retryNote}` : basePrompt
-                      ),
-                    `meta-aeo:category:${c.id}`
-                  ).catch((err: unknown) =>
-                    rethrowAsAppError(err, 'AI category meta AEO sweep failed')
-                  );
-                  const usage = genResult.response.usageMetadata;
-                  await recordUsage(
-                    storeId,
-                    'aeo',
-                    usage?.promptTokenCount ?? 0,
-                    usage?.candidatesTokenCount ?? 0,
-                    false
-                  );
-                  const raw = stripFences(genResult.response.text());
-                  const out = JSON.parse(raw) as { en?: unknown; ar?: unknown };
-                  return {
-                    en: typeof out.en === 'string' ? out.en : '',
-                    ar: typeof out.ar === 'string' ? out.ar : '',
-                  };
-                },
-                {
-                  facts: NO_SHOP_FACTS,
-                  sourceText: sourceTextOf(storeName, c.name, c.description),
-                },
-                { beforeRetry: () => assertAiQuota({ storeId, bulk: true }) }
-              );
-              if (
-                typeof parsed.en === 'string' &&
-                parsed.en.trim() &&
-                !isPlaceholderText(parsed.en)
-              ) {
-                await writeBulkRowFields(
-                  storeId,
+              const aiSlot5 = await assertAiQuota({ storeId, bulk: true });
+              try {
+                const basePrompt = buildMetaAeoPrompt(
                   'category',
-                  c.id,
-                  c,
-                  {
-                    metaDescriptionAeo: parsed.en.trim().slice(0, 160),
-                    // an emptied Arabic text never overwrites the stored one
-                    ...(parsed.ar?.trim()
-                      ? { metaDescriptionAeoAr: parsed.ar.trim().slice(0, 160) }
-                      : {}),
-                  },
-                  { overwrite: force }
+                  c.name,
+                  c.description ?? '',
+                  storeName
                 );
-                bFilled++;
-              } else {
-                bSkipped++;
+                // TRUE-FACTS-1: no claim outside the merchant's own words; one retry, then the text is not stored.
+                const { fields: parsed } = await guardFields(
+                  async retryNote => {
+                    const genResult = await callWithRetry(
+                      () =>
+                        model.generateContent(
+                          retryNote ? `${basePrompt}\n\n${retryNote}` : basePrompt
+                        ),
+                      `meta-aeo:category:${c.id}`
+                    ).catch((err: unknown) =>
+                      rethrowAsAppError(err, 'AI category meta AEO sweep failed')
+                    );
+                    const usage = genResult.response.usageMetadata;
+                    await recordUsage(
+                      storeId,
+                      'aeo',
+                      usage?.promptTokenCount ?? 0,
+                      usage?.candidatesTokenCount ?? 0,
+                      false
+                    );
+                    const raw = stripFences(genResult.response.text());
+                    const out = JSON.parse(raw) as { en?: unknown; ar?: unknown };
+                    return {
+                      en: typeof out.en === 'string' ? out.en : '',
+                      ar: typeof out.ar === 'string' ? out.ar : '',
+                    };
+                  },
+                  {
+                    facts: NO_SHOP_FACTS,
+                    sourceText: sourceTextOf(storeName, c.name, c.description),
+                  },
+                  {
+                    beforeRetry: async () => {
+                      await assertAiQuota({ storeId, bulk: true, retry: true });
+                    },
+                  }
+                );
+                if (
+                  typeof parsed.en === 'string' &&
+                  parsed.en.trim() &&
+                  !isPlaceholderText(parsed.en)
+                ) {
+                  await writeBulkRowFields(
+                    storeId,
+                    'category',
+                    c.id,
+                    c,
+                    {
+                      metaDescriptionAeo: parsed.en.trim().slice(0, 160),
+                      // an emptied Arabic text never overwrites the stored one
+                      ...(parsed.ar?.trim()
+                        ? { metaDescriptionAeoAr: parsed.ar.trim().slice(0, 160) }
+                        : {}),
+                    },
+                    { overwrite: force }
+                  );
+                  bFilled++;
+                } else {
+                  bSkipped++;
+                }
+              } finally {
+                await aiSlot5.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
               }
-              await sleep(THROTTLE_MS);
+              await sleep(THROTTLE_MS); // after the release: the throttle wait holds no slot
             } catch (err) {
               if (isAiQuotaCapError(err)) {
                 bQuotaReached = true;
