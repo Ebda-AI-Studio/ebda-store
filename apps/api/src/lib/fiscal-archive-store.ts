@@ -404,7 +404,8 @@ export function withArchivedEta<
   },
 >(docs: D[], eta: Row[]): Array<D & { etaKnown: boolean }> {
   const bestSale = new Map<string, Row>();
-  for (const r of eta) {
+  for (const r of Array.isArray(eta) ? eta : []) {
+    if (!r || typeof r !== 'object') continue;
     if (r.kind !== 'sale' || typeof r.order_id !== 'string') continue;
     const cur = bestSale.get(r.order_id);
     if (!cur || Number(r.seq) > Number(cur.seq)) bestSale.set(r.order_id, r);

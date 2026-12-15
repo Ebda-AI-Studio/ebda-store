@@ -81,7 +81,13 @@ vi.mock('@api/lib/logger', () => ({
 
 import { renderFiscalDocumentHtml } from '@api/services/fiscal-document-render';
 import { allocateLineVat } from '@api/services/fiscal-document-lines';
-import { maskContact, pageFiscalRows, pickEtaReceipt } from '@api/services/fiscal-document-list';
+import {
+  defaultPeriod,
+  listFiscalDocuments,
+  maskContact,
+  pageFiscalRows,
+  pickEtaReceipt,
+} from '@api/services/fiscal-document-list';
 import { fiscalArchive, fiscalArchiveStores } from '@api/lib/definer';
 import { fiscalArchiveRoutes } from '@api/routes/fiscal-document.routes';
 
@@ -440,6 +446,46 @@ describe('receipt rendering', () => {
 });
 
 describe('list helpers', () => {
+  it('This month starts at the Cairo month boundary, not the UTC one', () => {
+    // 2026-11-30 22:30 UTC is already 2026-12-01 00:30 in Cairo (UTC+2): the month is December
+    expect(defaultPeriod(new Date('2026-11-30T22:30:00Z')).from.toISOString()).toBe(
+      '2026-11-30T22:00:00.000Z'
+    );
+    // summer time (UTC+3): 2026-07-31 21:30 UTC is 2026-08-01 00:30 in Cairo
+    expect(defaultPeriod(new Date('2026-07-31T21:30:00Z')).from.toISOString()).toBe(
+      '2026-07-31T21:00:00.000Z'
+    );
+    // an ordinary mid-month day
+    expect(defaultPeriod(new Date('2026-03-15T12:00:00Z')).from.toISOString()).toBe(
+      '2026-02-28T22:00:00.000Z'
+    );
+  });
+
+  it('when the order / ETA lookup fails the rows say the status is not known', async () => {
+    h.db.fiscalDocument.findMany.mockResolvedValueOnce([
+      {
+        id: 'd1',
+        storeId: STORE,
+        orderId: 'o1',
+        docType: 'receipt',
+        number: 'R-1',
+        status: 'issued',
+        issuedAt: new Date('2026-12-01T10:00:00Z'),
+        currency: 'EGP',
+        netAmount: 1,
+        vatAmount: 0,
+        totalAmount: 1,
+        vatRateBps: null,
+        payload: null,
+        refundRef: null,
+      },
+    ]);
+    h.db.order.findMany.mockRejectedValueOnce(new Error('store has no live database'));
+    h.db.etaReceipt.findMany.mockResolvedValueOnce([]);
+    const r = await listFiscalDocuments(STORE);
+    expect(r.documents[0]).toMatchObject({ etaStatus: null, etaKnown: false });
+  });
+
   it('masks contacts', () => {
     expect(maskContact(PHONE)).toBe('•••••678');
     expect(maskContact('mona@example.test')).toBe('m•••@example.test');

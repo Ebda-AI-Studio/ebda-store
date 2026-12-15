@@ -193,6 +193,7 @@ async function enrichFiscalRows(
       uuid: string | null;
     }>
   >();
+  let lookupFailed = false;
   if (orderIds.length) {
     try {
       const db = await storeDb(storeId);
@@ -221,6 +222,7 @@ async function enrichFiscalRows(
         etaByOrder.set(e.orderId, arr);
       }
     } catch (err) {
+      lookupFailed = true;
       logger.warn({ err, storeId }, '[FISCAL] list enrichment unavailable (deleted store?)');
     }
   }
@@ -244,6 +246,8 @@ async function enrichFiscalRows(
       paymentStatus: p.paymentStatus ?? order?.paymentStatus ?? null,
       etaStatus: eta?.status ?? null,
       etaUuid: eta?.uuid ?? null,
+      // the lookup failed: the ETA status is not known, so the table says "Not recorded", never "Not submitted"
+      ...(lookupFailed && d.orderId ? { etaKnown: false } : {}),
     };
   });
 }
@@ -322,9 +326,29 @@ interface FiscalStoreSummary {
   etaEnvironment: string | null;
 }
 
-/** First instant of the current month (UTC) → now: the default period of the store summary. */
+const CAIRO_PARTS = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Africa/Cairo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+/** Cairo wall clock minus UTC at an instant, in ms (+2 h winter, +3 h summer time). */
+function cairoOffsetMs(at: number): number {
+  const p = Object.fromEntries(CAIRO_PARTS.formatToParts(new Date(at)).map(x => [x.type, x.value]));
+  const wall = Date.UTC(+p.year!, +p.month! - 1, +p.day!, +p.hour!, +p.minute!, +p.second!);
+  return wall - Math.floor(at / 1000) * 1000;
+}
+
+/** First instant of the current month IN CAIRO (Africa/Cairo, same as the list) → now: the default period of the store summary. */
 export function defaultPeriod(now = new Date()): { from: Date; to: Date } {
-  return { from: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)), to: now };
+  const p = Object.fromEntries(CAIRO_PARTS.formatToParts(now).map(x => [x.type, x.value]));
+  const wallStart = Date.UTC(+p.year!, +p.month! - 1, 1);
+  const first = wallStart - cairoOffsetMs(wallStart);
+  return { from: new Date(wallStart - cairoOffsetMs(first)), to: now };
 }
 
 /** Archive card of one LIVE store: counts, last document, issued totals in the period, tax registration + ETA status. */

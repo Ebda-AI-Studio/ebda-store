@@ -275,7 +275,7 @@ fiscalArchiveRoutes.get(
         res.json({
           success: true,
           data: {
-            documents: withArchivedEta(documents, deleted.eta).map(({ payload, ...d }) => ({
+            documents: withArchivedEta(documents, deleted.eta ?? []).map(({ payload, ...d }) => ({
               ...d,
               orderNumber: (payload as { orderNumber?: string } | null)?.orderNumber ?? null,
             })),
