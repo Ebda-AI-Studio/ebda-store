@@ -474,6 +474,41 @@ describe('autoBook for stores that existed before it (AUTO-BOOK-EXISTING-1215: Y
     expect(row.settings.autoBook).toBe(false); // the admin switch reads this
   });
 
+  it('a store-level setting that cannot be read: no booking, and nothing is written into a saved courier', async () => {
+    const svc = shippingCarrierService as unknown as {
+      storeAutoBookOff: (id: string) => Promise<boolean | undefined>;
+    };
+    const spy = vi.spyOn(svc, 'storeAutoBookOff').mockResolvedValue(undefined);
+    try {
+      expect(await shippingCarrierService.autoBookCarrier(A)).toBeNull(); // fail closed for the booking decision
+      await shippingCarrierService.upsertCarrierConfig(A, 'bosta' as never, {
+        settings: { packageSize: 'LARGE' },
+      });
+      const row = (await (
+        await realRepo.storeWriter(A)
+      ).shippingCarrierConfig.findFirst({ where: { storeId: A, carrier: 'bosta' } })) as {
+        settings: Record<string, unknown>;
+      };
+      expect(row.settings.autoBook).toBeUndefined(); // one failed read never becomes a stored opt-out
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBe('bosta'); // read again: no store-level record, ON
+  });
+
+  it('no auto-booking until the store reports the migration applied', async () => {
+    await sql(A, `DELETE FROM _migrations WHERE id = 'cf-0014_auto_book_existing_off'`);
+    try {
+      expect(await shippingCarrierService.autoBookCarrier(A)).toBeNull();
+    } finally {
+      await sql(
+        A,
+        `INSERT INTO _migrations (id, applied_at) VALUES ('cf-0014_auto_book_existing_off', ${T0})`
+      );
+    }
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBe('bosta');
+  });
+
   it('a store created after the migration has no store-level record, so absent = ON', async () => {
     await rerunMigration(A);
     await sql(A, `DELETE FROM store_config`); // a store created after the migration never got the record

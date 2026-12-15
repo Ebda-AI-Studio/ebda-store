@@ -19,6 +19,7 @@ import {
   withMoneyTx,
 } from '@ebda/database';
 import { storeDb, storeMoney, storeRepo, storeWriter } from '../lib/repo-factory';
+import { storeDo } from '../lib/store-backend';
 import { isP2002 } from '../lib/prisma-errors';
 import { platformDb } from '../lib/platform-directory';
 import { listDirectoryStores } from './platform/directory-d1';
@@ -102,6 +103,9 @@ const CARRIER_CONFIG_CACHE_TTL = 300;
 // the readers below would read as "no credentials". Bump it on ANY change to the cached value's
 // shape.
 const CARRIER_CONFIG_CACHE_PREFIX = 'shipping:carrier-configs:v4:';
+
+/** The StoreDO migration that records the store-level auto-book opt-out; booking by itself waits for the DO to report it. */
+const AUTO_BOOK_MIGRATION_ID = 'cf-0014_auto_book_existing_off';
 
 // Redis lock for tracking cron
 const TRACKING_CRON_LOCK = 'shipping:tracking-cron';
@@ -261,19 +265,53 @@ class ShippingCarrierService {
   /**
    * The store-level opt-out (AUTO-BOOK-EXISTING-1215): the migration records `autoBookDefault: false` in the store's settings for
    * every store that existed when auto-book became the default. A courier row without its own `autoBook` follows it, so a new,
-   * re-created or newly-default courier of such a store stays OFF. Read fresh; a store that cannot be read is treated as OFF.
+   * re-created or newly-default courier of such a store stays OFF. Read fresh. `undefined` = it could not be read: the booking
+   * decision then refuses (fail closed) and no save writes anything on its account.
    */
-  private async storeAutoBookOff(storeId: string): Promise<boolean> {
+  private async storeAutoBookOff(storeId: string): Promise<boolean | undefined> {
     try {
       const st = (await (
         await storeDb(storeId)
       ).store.findUnique({ where: { id: storeId }, select: { settings: true } })) as {
         settings?: Record<string, unknown> | null;
       } | null;
-      return st?.settings?.autoBookDefault === false;
+      if (!st) return undefined;
+      return st.settings?.autoBookDefault === false;
     } catch (err) {
       logger.warn({ err, storeId }, '[ShippingCarrierService] store auto-book default unreadable');
-      return true;
+      return undefined;
+    }
+  }
+
+  /** What a courier with no choice of its own inherits: the other couriers' rows and the store-level opt-out, as actually read. */
+  private async autoBookContext(
+    storeId: string,
+    carrier: CarrierCode
+  ): Promise<{ peers: CarrierPeer[]; storeOff: boolean }> {
+    let peers: CarrierPeer[] = [];
+    try {
+      const rows = await (
+        await storeDb(storeId)
+      ).shippingCarrierConfig.findMany({
+        where: { storeId, NOT: { carrier } },
+        select: { isDefault: true, settings: true },
+      });
+      peers = rows as CarrierPeer[];
+    } catch (err) {
+      logger.warn({ err, storeId }, '[ShippingCarrierService] sibling couriers unreadable');
+    }
+    // an unreadable store-level value is NOT written as an opt-out: only what was actually read is persisted
+    return { peers, storeOff: (await this.storeAutoBookOff(storeId)) === true };
+  }
+
+  /** The StoreDO has applied the migration that records the opt-out (fail closed until it reports it; Postgres stores have no DO). */
+  private async autoBookMigrationApplied(storeId: string): Promise<boolean> {
+    try {
+      if ((await storeRepo(storeId)).backend !== 'do') return true;
+      return (await storeDo(storeId).schemaVersion()).applied.includes(AUTO_BOOK_MIGRATION_ID);
+    } catch (err) {
+      logger.warn({ err, storeId }, '[ShippingCarrierService] store schema version unreadable');
+      return false;
     }
   }
 
@@ -293,7 +331,11 @@ class ShippingCarrierService {
     if (!row) return null;
     const s = (row.settings as Record<string, unknown> | null) ?? {};
     if (row.carrier === 'manual' || s.autoBook === false) return null;
-    if (s.autoBook === undefined && (await this.storeAutoBookOff(storeId))) return null;
+    if (s.autoBook === undefined) {
+      // no choice of its own: the store-level record decides, and the DO must have applied the migration that writes it
+      if (!(await this.autoBookMigrationApplied(storeId))) return null;
+      if ((await this.storeAutoBookOff(storeId)) !== false) return null; // opted out, or unreadable: do not book
+    }
     return row.carrier as CarrierCode;
   }
 
@@ -319,7 +361,9 @@ class ShippingCarrierService {
     const entry = carrierEntry(carrier);
     type Existing = Awaited<ReturnType<typeof prisma.shippingCarrierConfig.findUnique>>;
     // The merge of this save over the stored row (a secret: the base is always read fresh, never the cache).
-    const plan = (existing: Existing, peers: CarrierPeer[], storeOff: boolean) => {
+    // What a courier without a choice of its own inherits: read once, here, from the store's own rows and settings.
+    const ctx = await this.autoBookContext(storeId, carrier);
+    const plan = (existing: Existing) => {
       let cipher = existing?.credentials ?? '';
       let hints: unknown = existing?.credentialHints ?? {};
       let activeModeChanged = false;
@@ -381,7 +425,7 @@ class ShippingCarrierService {
         else {
           // A courier without its own choice takes the store's: a merchant who switched auto-booking off (or was migrated
           // off) must not get it back by connecting or defaulting another courier. `setDefaultCarrier` uses the same rule.
-          const inherited = autoBookFor(nextDefault ? peers : [], storeOff);
+          const inherited = autoBookFor(nextDefault ? ctx.peers : [], ctx.storeOff);
           if (inherited !== undefined) settings.autoBook = inherited;
         }
       }
@@ -427,15 +471,7 @@ class ShippingCarrierService {
         const existing = await tx.shippingCarrierConfig.findUnique({
           where: { storeId_carrier: { storeId, carrier } },
         });
-        const peers = (await tx.shippingCarrierConfig.findMany({
-          where: { storeId, NOT: { carrier } },
-          select: { isDefault: true, settings: true },
-        })) as CarrierPeer[];
-        const { data, changed, mustDisable, nextDefault } = plan(
-          existing,
-          peers,
-          await this.storeAutoBookOff(storeId)
-        );
+        const { data, changed, mustDisable, nextDefault } = plan(existing);
         if (nextDefault) {
           await tx.shippingCarrierConfig.updateMany({
             where: { storeId, isDefault: true, NOT: { carrier } },
@@ -472,24 +508,12 @@ class ShippingCarrierService {
       mustDisable: boolean;
       nextDefault: boolean;
     },
-  >(
-    storeId: string,
-    carrier: CarrierCode,
-    plan: (existing: R | null, peers: CarrierPeer[], storeOff: boolean) => P
-  ) {
+  >(storeId: string, carrier: CarrierCode, plan: (existing: R | null) => P) {
     const w = await storeWriter(storeId);
     const existing = (await w.shippingCarrierConfig.findUnique({
       where: { storeId_carrier: { storeId, carrier } },
     })) as R | null;
-    const peers = (await w.shippingCarrierConfig.findMany({
-      where: { storeId, NOT: { carrier } },
-      select: { isDefault: true, settings: true },
-    })) as CarrierPeer[];
-    const { data, changed, mustDisable, nextDefault } = plan(
-      existing,
-      peers,
-      await this.storeAutoBookOff(storeId)
-    );
+    const { data, changed, mustDisable, nextDefault } = plan(existing);
     const raced = () =>
       new AppError(
         409,
@@ -591,21 +615,33 @@ class ShippingCarrierService {
     const w = await storeWriter(storeId);
     const row = await w.shippingCarrierConfig.findUnique({
       where: { storeId_carrier: { storeId, carrier } },
-      select: { enabled: true, settings: true },
+      select: { enabled: true, settings: true, updatedAt: true },
     });
     if (!row?.enabled) {
       throw new AppError(409, 'NOT_ENABLED', 'Enable the carrier before making it the default');
     }
     // The new default takes the store's auto-book choice unless it has its own (same rule as a save that makes it the default).
-    const own = (row.settings as { autoBook?: unknown } | null) ?? {};
-    const peers = (await w.shippingCarrierConfig.findMany({
-      where: { storeId, NOT: { carrier } },
-      select: { isDefault: true, settings: true },
-    })) as CarrierPeer[];
-    const inherited =
-      typeof own.autoBook === 'boolean'
-        ? undefined
-        : autoBookFor(peers, await this.storeAutoBookOff(storeId));
+    const own: { autoBook?: unknown } = (row.settings as { autoBook?: unknown } | null) ?? {};
+    if (typeof own.autoBook !== 'boolean') {
+      const ctx = await this.autoBookContext(storeId, carrier);
+      const inherited = autoBookFor(ctx.peers, ctx.storeOff);
+      if (inherited !== undefined) {
+        // compare-and-swap on updatedAt, as the save path does: a settings save that landed in between wins (409), nothing is lost
+        const stamped = await w.shippingCarrierConfig.updateMany({
+          where: { storeId, carrier, updatedAt: row.updatedAt },
+          data: {
+            settings: { ...(row.settings as object), autoBook: inherited },
+            updatedAt: new Date(),
+          } as never,
+        });
+        if (stamped.count !== 1)
+          throw new AppError(
+            409,
+            'CARRIER_CONFIG_CHANGED',
+            'This carrier was saved from another tab a moment ago. Reload it and try again.'
+          );
+      }
+    }
     await w.$transaction([
       w.shippingCarrierConfig.updateMany({
         where: { storeId, isDefault: true },
@@ -614,12 +650,7 @@ class ShippingCarrierService {
       // still enabled at the moment of the write (a concurrent disable wins: no default on a disabled carrier)
       w.shippingCarrierConfig.updateMany({
         where: { storeId, carrier, enabled: true },
-        data: {
-          isDefault: true,
-          ...(inherited === undefined
-            ? {}
-            : { settings: { ...(row.settings as object), autoBook: inherited } }),
-        },
+        data: { isDefault: true },
       }),
     ]);
 

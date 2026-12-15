@@ -56,7 +56,10 @@ const ALLOWED: Record<string, Record<string, { count: number; why: string }>> = 
       why: 'the Durable Object save: same entry point, compare-and-swap on updatedAt',
     },
     rotateWebhookSecret: { count: 2, why: 'credentials only' },
-    setDefaultCarrier: { count: 2, why: 'default flag; the on switch is not changed' },
+    setDefaultCarrier: {
+      count: 3,
+      why: 'default flag (2); plus one compare-and-swap on updatedAt that stamps the inherited auto-book choice into settings; the on switch is not changed',
+    },
     testConnection: { count: 1, why: 'stores the test result only' },
   },
   'services/onboarding.service.ts': { create: { count: 2, why: 'manual: COD only' } },
