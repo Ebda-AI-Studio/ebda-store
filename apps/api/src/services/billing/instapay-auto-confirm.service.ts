@@ -620,7 +620,10 @@ async function decideAndActivateLocked(args: {
       logger.warn({ err: first, storeId, claimId }, '[instapay-auto] activation retry');
       paid = await activate();
     }
-    if (paid.duplicate && (await isSystemEvent(storeId, paid.billingEventId)) !== true) {
+    const standing = paid.duplicate ? await isSystemEvent(storeId, paid.billingEventId) : true;
+    // an unknown ledger read leaves the row pending_decision and our take on the claim: the stuck sweep decides (never a guess)
+    if (standing === null) return { state: 'skipped', reasons: [] };
+    if (!standing) {
       // a person already recorded this payment: never adopt it as an automatic confirmation (review I1). Our take goes back to the
       // human flow first (a voided-ledger reference replays as a duplicate while the claim is still pending).
       await giveClaimBack(storeId, claimId);
@@ -1365,12 +1368,28 @@ export async function preclaimForHumanConfirm(args: {
   storeId: string;
   claimId: string | null;
   reference: string;
+  /** a person re-records the transfer of a VOIDED payment of this store (a mistaken "not received"): its own burned entry is not a duplicate */
+  replacesVoidedEventId?: string | null;
+  actorId?: string;
 }): Promise<{ release: () => Promise<void> }> {
   const index = getDuplicateIndex();
   const none = { release: async () => undefined };
   if (!index) return none;
   const { storeId } = args;
   const normalized = normalizeInstapayReference(args.reference) ?? args.reference;
+  // the receipts of the voided payment's own claims: a burned entry held by THESE receipts is this store's own, not another payment's
+  const ownVoided = new Set<string>();
+  if (args.replacesVoidedEventId)
+    for (const c of await withStore(storeId, tx =>
+      tx.manualPaymentClaim.findMany({
+        where: { storeId, billingEventId: args.replacesVoidedEventId! },
+        select: { id: true },
+      })
+    ))
+      for (const v of await withStore(storeId, tx =>
+        tx.instapayReceipt.findMany({ where: { storeId, claimId: c.id }, select: { id: true } })
+      ))
+        ownVoided.add(v.id);
   const receipts = await withStore(storeId, async tx => {
     const claims = await tx.manualPaymentClaim.findMany({
       where: args.claimId
@@ -1422,6 +1441,24 @@ export async function preclaimForHumanConfirm(args: {
         details: { claimId: args.claimId ?? null },
       }).catch(() => undefined);
       break;
+    }
+    if ((result === 'duplicate_reference' || result === 'duplicate_image') && ownVoided.has(r.id)) {
+      // M13: the transfer really arrived after a mistaken "not received": the entry the revert burned is THIS store's own receipt of the
+      // voided payment, so the person's re-record names it and goes through (audited, alerted); any other duplicate still refuses.
+      await auditLog({
+        action: 'billing.instapay_burned_receipt_rerecorded',
+        userId: args.actorId,
+        storeId,
+        resourceType: 'instapay_receipt',
+        resourceId: r.id,
+        details: { replacesVoidedEventId: args.replacesVoidedEventId },
+      }).catch(() => undefined);
+      void alertBg({
+        level: 'p1',
+        title: 'InstaPay: a person re-recorded a transfer the revert had burned',
+        body: `store ${storeId}, receipt ${r.id}, voided event ${args.replacesVoidedEventId}: the transfer arrived after a "not received" tap.`,
+      }).catch(() => undefined);
+      continue;
     }
     if (result === 'duplicate_reference' || result === 'duplicate_image') {
       await release();

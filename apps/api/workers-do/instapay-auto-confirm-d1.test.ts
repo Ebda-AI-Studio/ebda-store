@@ -669,6 +669,38 @@ describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform
     );
   });
 
+  it('a mistaken "not received" tap burns the receipt, and a super admin can STILL record the real transfer (replacesVoidedEventId, audited)', async () => {
+    const s = await store();
+    const c = await seedClaim(s);
+    const done = await decide(s, c.claimId);
+    expect(done.state).toBe('auto_confirmed');
+    await revertAutoConfirmed({ id: done.id as string, actor: 'ahmad', reason: 'not received' });
+    // the revert burned both entries (kept reference): a plain claim of this receipt is a duplicate
+    const burned = (await e.INSTAPAY_DEDUPE_DB.prepare(
+      "SELECT COUNT(*) AS n FROM instapay_dedupe WHERE state = 'burned'"
+    ).first()) as { n: number };
+    expect(burned.n).toBeGreaterThanOrEqual(2);
+    // the transfer really arrived: the person re-records it against the voided payment
+    await recordManualPayment({
+      storeId: s,
+      planCode: 'growth',
+      interval: 'monthly',
+      amountMinor: expectedMinor,
+      method: 'instapay',
+      reference: c.reference,
+      paidAt: new Date(),
+      actorId: 'admin-2',
+      claimId: c.claimId,
+      replacesVoidedEventId: done.billingEventId as string,
+      now: new Date(),
+    });
+    const standing = await one<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM billing_events WHERE store_id = ?1 AND type = 'manual_payment' AND status = 'succeeded'",
+      s
+    );
+    expect(standing.n).toBe(1); // the new payment stands, the voided one stays refunded
+  });
+
   it('a FAILED ledger read after an activation error is UNKNOWN: the dedupe hold of a possibly recorded payment is kept, never released', async () => {
     const s = await store();
     const c = await seedClaim(s);

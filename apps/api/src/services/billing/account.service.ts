@@ -1521,6 +1521,8 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
           storeId: input.storeId,
           claimId: input.claimId ?? null,
           reference,
+          replacesVoidedEventId: input.replacesVoidedEventId ?? null,
+          actorId: input.actorId,
         })
       : null;
   let recordedInD1 = false;
@@ -1996,7 +1998,7 @@ async function recordManualRefundInner(input: ManualRefundInput) {
           : null;
       const restore =
         prevPlan && prevPlan !== sub.planCode
-          ? await prisma.plan.findUnique({ where: { code: prevPlan } })
+          ? await tx.plan.findUnique({ where: { code: prevPlan } })
           : null;
       if (restore)
         await storeUpdate(tx, { where: { id: storeId }, data: { plan: restore.featureTier } });
@@ -2099,6 +2101,8 @@ async function recordManualRefundInner(input: ManualRefundInput) {
     throw err;
   });
   if (!out.duplicate) {
+    // the plan may have been given back above (an unpaid upgrade): the remembered store lookup must not keep the old plan
+    await afterStatusChange(storeId).catch(() => undefined);
     await featureService.invalidateCache(storeId).catch(() => undefined);
     await restoreRevokedGrants().catch(() => undefined); // a referrer's side lives in another tenant
   }
