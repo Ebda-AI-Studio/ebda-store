@@ -11,7 +11,9 @@ import { ensurePaymentSchema } from '../src/do/payments';
 const DAY = 86_400_000;
 const COA: Array<[string, string, string]> = [
   ['1000', 'Cash Online', 'asset'],
+  ['1010', 'Cash Card', 'asset'],
   ['1020', 'Cash COD', 'asset'],
+  ['1030', 'Bank Main', 'asset'],
   ['1200', 'Inventory', 'asset'],
   ['2100', 'Tax Payable', 'liability'],
   ['2150', 'Wallet', 'liability'],
@@ -24,7 +26,7 @@ const COA: Array<[string, string, string]> = [
 const TOTAL = 18240;
 
 /** 2 lines of 5000 + shipping 6000 + VAT 14% on all 16000 = 2240: total 18240. `wallet` of it was paid from the customer wallet. */
-function fixture(wallet: number) {
+function fixture(wallet: number, provider = 'cod') {
   const raw = openSqlite();
   const db = nodeSyncSql(raw);
   ensureMoneyOpsSchema(db);
@@ -65,7 +67,8 @@ function fixture(wallet: number) {
   }
   if (wallet < TOTAL)
     x(
-      `INSERT INTO payments (id, order_id, provider, status, amount, created_at, updated_at) VALUES ('pay1', 'o1', 'cod', 'completed', ?, ?, ?)`,
+      `INSERT INTO payments (id, order_id, provider, status, amount, created_at, updated_at) VALUES ('pay1', 'o1', ?, 'completed', ?, ?, ?)`,
+      provider,
       TOTAL - wallet,
       Date.now(),
       Date.now()
@@ -107,7 +110,18 @@ function fixture(wallet: number) {
     op('returnFinish', { returnId, refundMethod: method, userId: 'u1' });
     return returnId;
   };
-  return { op, net, refundLines, returnLine };
+  /** the refund entries' credit lines by account code (what each refund paid out of / into) */
+  const credits = (): string[] =>
+    q(
+      `SELECT a.code AS code FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id JOIN accounts a ON a.id = l.account_id
+        WHERE e.source_id LIKE 'o1:partial:%' AND e.source_id NOT LIKE '%:cogs' AND l.credit > 0 ORDER BY e.created_at, e.rowid, l.rowid`
+    ).map(r => r.code as string);
+  /** record the method the merchant really used (the return flow finished as cash; the journal reads the row) */
+  const setMethod = (method: string) => x(`UPDATE returns SET refund_method = ?`, method);
+  /** an amount-only return: it has no item lines (the repair / replay books it through the amount-only op) */
+  const deleteReturnLines = (returnId: string) =>
+    x(`DELETE FROM return_items WHERE return_id = ?`, returnId);
+  return { op, net, refundLines, returnLine, credits, setMethod, deleteReturnLines };
 }
 
 describe('a wallet-paid order refunded in cash never credits the wallet account', () => {
@@ -161,6 +175,88 @@ describe('a wallet-paid order refunded in cash never credits the wallet account'
       '1020 0/5700',
     ]);
     expect(f.net()['2150'] ?? 0).toBe(0);
+  });
+});
+
+// BOOKS (found by the #1456 review): the refund leg is the account of the REFUND METHOD, not the sale's. A cash refund of a card
+// order used to credit the card clearing account (the sale's), so cash never went down.
+describe('every payment method x refund method: which account the refund leg credits', () => {
+  // the sale's own tender account (PROVIDER_TO_CASH_CODE); a wallet-only sale has none and falls back to the cash-on-delivery account
+  const sale: Array<[string, number, string]> = [
+    ['paymob', 0, '1000'],
+    ['kashier', 0, '1010'],
+    ['instapay', 0, '1000'],
+    ['cod', 0, '1020'],
+    ['(wallet only)', TOTAL, '1020'],
+  ];
+  // method -> account: cash and bank are their own accounts; the provider methods and "manual" (record only) follow the sale's
+  // tender; store credit is a liability, not a payout
+  const expected = (m: string, saleAcct: string): string =>
+    m === 'cash'
+      ? '1020'
+      : m === 'bank_transfer'
+        ? '1030'
+        : m === 'store_credit'
+          ? '2160'
+          : saleAcct; // manual, original
+  const methods = ['cash', 'bank_transfer', 'manual', 'original', 'store_credit'];
+  for (const [provider, wallet, saleAcct] of sale)
+    for (const method of methods) {
+      it(`${provider} sale, ${method} refund: partial return credits ${expected(method, saleAcct)}`, () => {
+        const f = fixture(wallet, provider === '(wallet only)' ? 'cod' : provider);
+        const r = f.returnLine('i1', 'cash');
+        f.setMethod(method);
+        f.op('journalPartialReturn', {
+          orderId: 'o1',
+          refundKey: r,
+          items: [{ orderItemId: 'i1', quantity: 1 }],
+        });
+        expect(f.credits()).toEqual([expected(method, saleAcct)]);
+      });
+      // a provider refund moves the payment's refunded amount, which this node fixture does not run (the whole-sale reversal
+      // handles it, covered by the existing journal tests): the whole-order table covers the methods the merchant books by hand
+      if (method === 'original') continue;
+      it(`${provider} sale, ${method} refund: the whole-order path credits ${expected(method, saleAcct)} too`, () => {
+        const f = fixture(wallet, provider === '(wallet only)' ? 'cod' : provider);
+        f.returnLine('i1', 'cash');
+        f.returnLine('i2', 'cash');
+        f.setMethod(method);
+        f.op('journalRefund', { orderId: 'o1' });
+        expect(f.credits()).toEqual([expected(method, saleAcct), expected(method, saleAcct)]);
+      });
+    }
+
+  for (const [provider, wallet, saleAcct] of sale)
+    for (const method of ['cash', 'bank_transfer', 'manual']) {
+      it(`${provider} sale, item-less ${method} return (amount-only path, as the repair / replay books it): credits ${expected(method, saleAcct)}`, () => {
+        const f = fixture(wallet, provider === '(wallet only)' ? 'cod' : provider);
+        const r = f.returnLine('i1', 'cash');
+        f.setMethod(method);
+        f.deleteReturnLines(r);
+        f.op('journalAmountOnlyRefund', { orderId: 'o1', refundKey: r, amount: 5700 });
+        expect(f.credits()).toEqual([expected(method, saleAcct)]);
+      });
+    }
+  it('a provider refund (a key that matches no return) keeps the sale’s tender: the card clearing account', () => {
+    const f = fixture(0, 'kashier');
+    f.op('journalAmountOnlyRefund', {
+      orderId: 'o1',
+      refundKey: 'refund:provider-1',
+      amount: 3000,
+    });
+    expect(f.credits()).toEqual(['1010']);
+  });
+
+  it('the live case: a CASH refund of a CARD-paid order takes the money out of cash and leaves the card clearing account', () => {
+    const f = fixture(0, 'kashier');
+    const r = f.returnLine('i1', 'cash');
+    f.op('journalPartialReturn', {
+      orderId: 'o1',
+      refundKey: r,
+      items: [{ orderItemId: 'i1', quantity: 1 }],
+    });
+    expect(f.net()['1010']).toBe(TOTAL); // the card clearing account still holds the whole sale: nothing came out of it
+    expect(f.net()['1020']).toBe(-5700); // the cash that was handed over
   });
 });
 

@@ -151,7 +151,7 @@ function PreviewFlankingLines({
       {showLines && (
         <span
           aria-hidden
-          className="flex-1 max-w-[30px]"
+          className="flex-1 max-w-8"
           style={{ borderTopStyle: 'solid', borderTopWidth: thickness, borderTopColor: color }}
         />
       )}
@@ -159,7 +159,7 @@ function PreviewFlankingLines({
       {showLines && (
         <span
           aria-hidden
-          className="flex-1 max-w-[30px]"
+          className="flex-1 max-w-8"
           style={{ borderTopStyle: 'solid', borderTopWidth: thickness, borderTopColor: color }}
         />
       )}

@@ -1,5 +1,6 @@
 'use client';
 
+import { intlLocaleForUi } from '@/lib/format';
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
@@ -113,7 +114,9 @@ export default function PurchaseOrdersPage() {
 
           {meta && (
             <p className="text-sm text-muted-foreground" data-testid="po-total">
-              {t('totalCount', { total: meta.total.toLocaleString(undefined, withNumerals()) })}
+              {t('totalCount', {
+                total: meta.total.toLocaleString(intlLocaleForUi(), withNumerals()),
+              })}
             </p>
           )}
 
@@ -128,9 +131,7 @@ export default function PurchaseOrdersPage() {
               },
               {
                 header: t('supplier'),
-                cell: po => (
-                  <span className="truncate max-w-[10rem] block">{po.supplier.name}</span>
-                ),
+                cell: po => <span className="truncate max-w-40 block">{po.supplier.name}</span>,
               },
               {
                 header: t('status'),

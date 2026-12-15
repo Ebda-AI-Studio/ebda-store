@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { intlLocaleForUi } from '@/lib/format';
 import { withNumerals } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { SparkleIcon } from '@/components/SparkleIcon';
@@ -243,12 +244,12 @@ export function ActiveJobCard({
   const dateText = done
     ? job.completedAt
       ? t('activeJob.statusCompletedAt', {
-          date: new Date(job.completedAt).toLocaleString(undefined, withNumerals()),
+          date: new Date(job.completedAt).toLocaleString(intlLocaleForUi(), withNumerals()),
         })
       : null
     : job.startedAt
       ? t('activeJob.statusStartedAt', {
-          date: new Date(job.startedAt).toLocaleString(undefined, withNumerals()),
+          date: new Date(job.startedAt).toLocaleString(intlLocaleForUi(), withNumerals()),
         })
       : t('activeJob.statusQueued');
   return (

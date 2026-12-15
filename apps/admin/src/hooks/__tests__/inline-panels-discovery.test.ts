@@ -54,6 +54,8 @@ export function isGuarded(src: string): boolean {
 }
 
 const EXEMPT: Record<string, string> = {
+  'components/legal/OwnerConsentGate.tsx':
+    'blocking consent dialog: one tick box and accept, nothing worth keeping',
   'app/billing-events/_components/ClaimsPanel.tsx':
     'action dialog: one or two fields, submit or cancel',
   'app/billing-events/_components/HeldPaymentsPanel.tsx':

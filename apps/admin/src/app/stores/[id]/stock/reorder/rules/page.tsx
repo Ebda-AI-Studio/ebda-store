@@ -265,7 +265,7 @@ export default function ReorderRulesPage() {
                 header: t('col.item'),
                 primaryOnMobile: true,
                 cell: r => (
-                  <span className="block max-w-[16rem] truncate font-medium">{ruleName(r)}</span>
+                  <span className="block max-w-64 truncate font-medium">{ruleName(r)}</span>
                 ),
               },
               { header: t('col.minQty'), alignEnd: true, cell: r => r.minQty },
