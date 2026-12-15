@@ -11,7 +11,7 @@ import ConfirmPassword from '../../../components/ConfirmPassword';
 import { newPasswordProblem, saveErrorText } from '../save-error';
 import { optionalPhoneError } from '../../checkout/_lib/phoneField';
 
-import { REGION } from '@ebda/shared';
+import { REGION, isUnchangedLegacyPhone } from '@ebda/shared';
 export default function ProfileClient() {
   const router = useRouter();
   const { user, isAuthenticated, isLoading: authLoading, refreshUser } = useAuth();
@@ -63,7 +63,10 @@ export default function ProfileClient() {
     e?.preventDefault();
     setConfirming(false);
     // Same shopper sentence as checkout, before anything is sent (register 732).
-    const phoneProblem = optionalPhoneError(profile.phone, t);
+    // An old stored number that fails today's rule, sent back unchanged, is not a change (the API accepts it too).
+    const phoneProblem = isUnchangedLegacyPhone(profile.phone, user?.phone)
+      ? undefined
+      : optionalPhoneError(profile.phone, t);
     if (phoneProblem) {
       toastError(t('Update failed', 'معرفناش نحدّث'), phoneProblem);
       return;
