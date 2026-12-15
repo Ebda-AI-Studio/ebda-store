@@ -108,7 +108,7 @@ describe('assertAiQuota — global caps are cross-tenant (issue 2040, issue 2043
     const err = await assertAiQuota({ storeId: 'store-a' }).catch(e => e);
     expect(err).toMatchObject({ statusCode: 429, code: 'AI_QUOTA_STORE_DAILY_EXCEEDED' });
     expect(isAiQuotaCapError(err)).toBe(true);
-    await expect(assertAiQuota({ storeId: 'store-b' })).resolves.toBeUndefined();
+    await expect(assertAiQuota({ storeId: 'store-b' })).resolves.toHaveProperty('release'); // passes, and hands back its slot to release (AI-SLICE-ATOMIC-1)
   });
 
   it('bulk callers stop below the global cap by the interactive reserve while interactive calls still pass', async () => {
@@ -121,6 +121,6 @@ describe('assertAiQuota — global caps are cross-tenant (issue 2040, issue 2043
     await expect(assertAiQuota({ storeId: 'store-b', bulk: true })).rejects.toMatchObject({
       code: 'AI_QUOTA_DAILY_EXCEEDED',
     });
-    await expect(assertAiQuota({ storeId: 'store-b' })).resolves.toBeUndefined();
+    await expect(assertAiQuota({ storeId: 'store-b' })).resolves.toHaveProperty('release'); // passes, and hands back its slot to release (AI-SLICE-ATOMIC-1)
   });
 });

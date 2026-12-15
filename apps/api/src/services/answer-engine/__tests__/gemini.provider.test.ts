@@ -5,8 +5,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // shared usage recorder rather than calling Gemini or writing usage rows
 // directly. Mock both so the test asserts they were invoked with the
 // right arguments, without touching a real DB or the real Gemini API.
-const { mockAssertAiQuota, mockRecordUsage } = vi.hoisted(() => ({
+const { mockAssertAiQuota, mockRecordUsage, mockReleaseSlot } = vi.hoisted(() => ({
   mockAssertAiQuota: vi.fn(),
+  mockReleaseSlot: vi.fn(),
   mockRecordUsage: vi.fn(),
 }));
 
@@ -47,7 +48,9 @@ describe('GeminiAnswerEngineProvider', () => {
   const originalFetch = global.fetch;
 
   beforeEach(() => {
-    mockAssertAiQuota.mockReset().mockResolvedValue(undefined);
+    mockReleaseSlot.mockReset().mockResolvedValue(undefined);
+    // AI-SLICE-ATOMIC-1: assertAiQuota reserves a slot the caller must release.
+    mockAssertAiQuota.mockReset().mockResolvedValue({ release: mockReleaseSlot });
     mockRecordUsage.mockReset().mockResolvedValue(undefined);
     resetGeminiGroundingWarnOnce();
     resetGeminiKeyState();
@@ -146,6 +149,8 @@ describe('GeminiAnswerEngineProvider', () => {
     await provider.query('store-42', 'prompt text');
 
     expect(mockAssertAiQuota).toHaveBeenCalledTimes(1);
+    // The reserved slot is released exactly once, after the model call.
+    expect(mockReleaseSlot).toHaveBeenCalledTimes(1);
     // The 6th arg carries the model actually invoked, so the usage row is
     // priced at ANSWER_ENGINE_GEMINI_MODEL's rate rather than GEMINI_MODEL's
     // (#1038).

@@ -22,7 +22,7 @@ export { StatusStore } from './store';
 const SECURITY_HEADERS = {
   'content-security-policy':
     // script: only this Worker's own typeahead (/assets/typeahead.js); connect: its own search.json plus the help indexes
-    `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; connect-src 'self' https://${BRAND.domains.help}; base-uri 'none'; form-action https://${BRAND.domains.help}; frame-ancestors 'none'`,
+    `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; font-src 'self'; img-src data:; connect-src 'self' https://${BRAND.domains.help}; base-uri 'none'; form-action https://${BRAND.domains.help}; frame-ancestors 'none'`,
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
   'x-frame-options': 'DENY',
