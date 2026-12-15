@@ -6650,6 +6650,7 @@
       "gold_rate_pending": "A new gold rate is waiting for your confirmation",
       "gold_rate_confirmed": "Confirmed a gold rate",
       "gold_rate_rejected": "Rejected a gold rate",
+      "page_deleted": "Deleted a page",
       "store_access": "Changed something in a store",
       "store_access_denied": "Was blocked from a store",
       "create": "Created",
