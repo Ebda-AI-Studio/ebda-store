@@ -99,6 +99,7 @@ type Answer = { ok: true; json: string } | { ok: false; code: string; status: nu
 const T0 = 1_700_000_000_000;
 const A = '8a1c0000-0000-4000-8000-00000000000a';
 const B = '8a1c0000-0000-4000-8000-00000000000b';
+const C = '8a1c0000-0000-4000-8000-00000000000c';
 const stubOf = (s: string) => e.STORE_DO.get(e.STORE_DO.idFromName(s));
 const sql = (s: string, q: string, ...args: unknown[]) =>
   runInDurableObject(stubOf(s), (_i, st) => void st.storage.sql.exec(q, ...args));
@@ -241,12 +242,14 @@ beforeAll(async () => {
   await applyD1Migrations(e.PLATFORM_DB, e.TEST_PLATFORM_MIGRATIONS as never);
   await mkStore(A);
   await mkStore(B);
+  await mkStore(C);
 });
 beforeEach(async () => {
   for (const f of [...Object.values(h.adapter), ...Object.values(h.other)])
     if (typeof f === 'function' && 'mockReset' in f) f.mockReset();
   h.other.createShipment.mockResolvedValue({ trackingNumber: 'S-1', carrierShipmentId: 'S-1' });
   h.adapter.createShipment.mockResolvedValue(booked);
+  for (const st of [A, B, C]) await sql(st, `DELETE FROM store_config`); // the migration tests write the store-level record
   await bostaRow(A);
 });
 
@@ -432,8 +435,48 @@ describe('autoBook for stores that existed before it (AUTO-BOOK-EXISTING-1215: Y
     await sql(B, `UPDATE store_profile SET slug = 'slug-${B}'`);
   });
 
-  it('a store created after the migration (no rows when it ran) keeps absent = ON', async () => {
-    await rerunMigration(A); // no courier rows yet: nothing to write
+  it('a store that existed with NO courier rows stays OFF when it connects one later; a deleted-and-reconnected courier too', async () => {
+    await rerunMigration(C); // C exists (has a profile) but has no courier row yet
+    await bostaRow(C); // connected after the migration, no choice of its own
+    expect(await shippingCarrierService.autoBookCarrier(C)).toBeNull();
+    const w = await realRepo.storeWriter(C);
+    await w.shippingCarrierConfig.deleteMany({ where: { storeId: C } }); // the merchant's opt-out row is gone
+    await bostaRow(C);
+    expect(await shippingCarrierService.autoBookCarrier(C)).toBeNull();
+    await shippingCarrierService.upsertCarrierConfig(C, 'bosta' as never, {
+      settings: { autoBook: true },
+    });
+    expect(await shippingCarrierService.autoBookCarrier(C)).toBe('bosta'); // the merchant can still opt in
+    await sql(C, `DELETE FROM store_config`);
+  });
+
+  it('the Set default route path (setDefaultCarrier) hands a migrated-off store NO auto-book on the new default', async () => {
+    await bostaRow(A, { autoBook: false });
+    const w = await realRepo.storeWriter(A);
+    await w.shippingCarrierConfig.create({
+      data: {
+        storeId: A,
+        carrier: 'shipblu',
+        credentials: '',
+        credentialHints: {},
+        testMode: true,
+        enabled: true,
+        isDefault: false,
+        settings: {},
+      } as never,
+    });
+    await shippingCarrierService.setDefaultCarrier(A, 'shipblu' as never);
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBeNull();
+    const row = (await w.shippingCarrierConfig.findFirst({
+      where: { storeId: A, carrier: 'shipblu' },
+    })) as { settings: Record<string, unknown>; isDefault: boolean };
+    expect(row.isDefault).toBe(true);
+    expect(row.settings.autoBook).toBe(false); // the admin switch reads this
+  });
+
+  it('a store created after the migration has no store-level record, so absent = ON', async () => {
+    await rerunMigration(A);
+    await sql(A, `DELETE FROM store_config`); // a store created after the migration never got the record
     await bostaRow(A);
     expect(await shippingCarrierService.autoBookCarrier(A)).toBe('bosta');
   });
