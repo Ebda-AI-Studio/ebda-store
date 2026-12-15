@@ -30,9 +30,24 @@ describe('readDestination', () => {
       { state: 'Alexandria', area: 'Smouha' },
     ],
     [
+      'Ebda Chat (an Alexandria district that checkout offered first: Laurent, then Gleem)',
+      { area: 'Laurent', country: 'EG' },
+      { state: 'Alexandria', area: 'Laurent' },
+    ],
+    [
+      'Ebda Chat (Gleem, added by EGYPT-CITIES-1)',
+      { area: 'Gleem' },
+      { state: 'Alexandria', area: 'Gleem' },
+    ],
+    [
       'assistant (a governorate in city)',
       { city: 'Cairo', state: '' },
       { state: 'Cairo', area: undefined },
+    ],
+    [
+      'Giza as the city of the governorate Giza (also an area of the list since EGYPT-CITIES-1)',
+      { city: 'Giza', state: '' },
+      { state: 'Giza', city: 'Giza' },
     ],
     [
       'older order (state and city)',

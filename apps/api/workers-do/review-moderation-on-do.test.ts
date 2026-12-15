@@ -25,7 +25,9 @@ vi.mock('../src/config', async () => {
     }),
   };
 });
-vi.mock('../src/lib/ai-quota', () => ({ assertAiQuota: vi.fn() }));
+vi.mock('../src/lib/ai-quota', () => ({
+  assertAiQuota: vi.fn(async () => ({ release: async () => undefined })),
+}));
 vi.mock('../src/services/feature.service', () => ({
   featureService: { isFeatureEnabled: async () => true },
 }));

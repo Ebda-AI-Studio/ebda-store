@@ -85,6 +85,30 @@ describe('COD statement fan-out', () => {
     });
   });
 
+  it('an already-refunded order raises an info alert and never the "refund the customer" P1; an unrefunded closed one still does', async () => {
+    const base = await h.importCodRemittances();
+    h.importCodRemittances.mockResolvedValue({
+      ...base,
+      settled: [],
+      flagged: [
+        { orderId: 'o5', reason: 'order_refunded' },
+        { orderId: 'o3', reason: 'order_closed' },
+      ],
+    });
+    const { CodReconciliationService } = await import('@api/services/cod-reconciliation.service');
+    await new CodReconciliationService().importSettlement('s1', 'bosta', CSV);
+    const calls = h.alert.mock.calls.map(
+      c => c[0] as { level: string; source: string; body: string }
+    );
+    const closed = calls.filter(a => a.source === 'cod.remittance.order_closed');
+    const refunded = calls.filter(a => a.source === 'cod.remittance.order_refunded');
+    expect(closed).toHaveLength(1);
+    expect(closed[0].body).toMatch(/^1 statement line/);
+    expect(refunded).toHaveLength(1);
+    expect(refunded[0].level).toBe('info');
+    expect(refunded[0].body).not.toMatch(/refund the customer/);
+  });
+
   it('a statement that settles nothing defers nothing', async () => {
     h.importCodRemittances.mockResolvedValue({
       inserted: 0,

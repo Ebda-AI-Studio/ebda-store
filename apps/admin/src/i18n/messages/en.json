@@ -155,7 +155,7 @@
     },
     "dashboard": {
       "editStore": "Edit Store",
-      "loadingTitle": "Store Details",
+      "loadingTitle": "Store",
       "loadingSubtitle": "Loading...",
       "notFoundTitle": "Store Not Found",
       "notFoundSubtitle": "The requested store could not be found",
@@ -420,7 +420,7 @@
       },
       "assistantMode": {
         "title": "Store assistant",
-        "subtitle": "Per-store rollout. Off by default; only a super admin can change it.",
+        "subtitle": "Per-store mode. On by default, up to the platform-wide cap; only a super admin can change it, and a mode saved as off stays off.",
         "modeLabel": "Assistant mode",
         "loading": "Loading…",
         "loadFailed": "Could not load the assistant mode.",
@@ -432,7 +432,7 @@
         "confirmBody": "This store's team will get the assistant in mode \"{mode}\".",
         "saveFailed": "Could not save the mode. Nothing was changed.",
         "lastChanged": "Last changed by {by} at {at}",
-        "neverChanged": "Never changed (default: off).",
+        "neverChanged": "Never changed (default: Act, up to the platform-wide cap).",
         "unknownActor": "an unknown user",
         "modes": {
           "off": {
@@ -1392,7 +1392,7 @@
       "failedTitle": "Could not switch to AI — try again",
       "handBackTitle": "Hand this field back to the AI",
       "retryLabel": "Retry",
-      "switchToAiLabel": "Switch to AI"
+      "switchToAiLabel": "Have AI write it"
     },
     "model3d": {
       "title": "3D model",
@@ -1459,7 +1459,7 @@
   },
   "orders": {
     "list": {
-      "title": "Store Orders",
+      "title": "Orders",
       "subtitle": "View and manage orders for this store",
       "missingReceipts": {
         "title": "Paid orders without a receipt: {count}",
@@ -3587,6 +3587,8 @@
       "firstRunSave": "Save this price for all of Egypt",
       "perGovernorateTitle": "Different prices per governorate",
       "perGovernorateHint": "Open a governorate and set the price of each area in it.",
+      "newAreasToPrice": "{count, plural, one {{count} new area needs a price.} other {{count} new areas need a price.}} This governorate was not priced as a whole, so they stay closed at checkout until you set their price.",
+      "newAreasFollow": "{count, plural, one {{count} new area follows} other {{count} new areas follow}} this governorate's price at checkout. Add a rate for an area to change its price or close it.",
       "allAreas": "All areas of this governorate",
       "allAreasUnpriced": "{count, plural, one {{count} area has no price and stays off until you price it.} other {{count} areas have no price and stay off until you price them.}}"
     },
@@ -11130,7 +11132,7 @@
     "subtitle": "Every subscription charge, renewal retry, upgrade and refund. Rows are append-only.",
     "loading": "Loading ledger…",
     "failedToLoad": "Failed to load the billing ledger.",
-    "empty": "No billing events yet.",
+    "empty": "No billing events yet. Every subscription payment, renewal, upgrade and refund will appear here as it happens.",
     "refresh": "Refresh",
     "all": "All",
     "statusFilter": "Status",
@@ -11774,9 +11776,9 @@
       "stop": "Stop the assistant everywhere",
       "stopHint": "The emergency switch: no store gets the assistant while this is on.",
       "mode": "Highest mode any store can reach",
-      "modeHint": "A store's own mode can never go above this. If it is not set, no store gets the assistant. Per-store modes are set on each store's dashboard.",
+      "modeHint": "A store's own mode can never go above this, and a store with no saved mode follows it. Not set means the assistant is off for every store. A store whose mode was saved as off stays off.",
       "modes": {
-        "inherit": "Not set (same as Off)",
+        "inherit": "Not set (assistant off)",
         "off": "Off",
         "answer-only": "Answer only",
         "suggest": "Suggest",
@@ -12240,6 +12242,7 @@
       "discard": "Discard",
       "draftNote": "This only changes your draft. Nothing goes live until you publish, and Undo works.",
       "applied": "Applied to your draft.",
+      "undo": "Undo",
       "failed": "The assistant could not make a change right now. Try again in a moment.",
       "quota": "The daily AI limit was reached. Try again tomorrow.",
       "moved": "The page changed since the suggestion. Ask again.",
@@ -12251,6 +12254,11 @@
       "added": "Add section",
       "removed": "Remove section",
       "moved_to": "Move to position {pos}",
+      "added_block": "Add item",
+      "removed_block": "Remove item",
+      "moved_block": "Move item to position {pos}",
+      "products_count": "{count} product(s)",
+      "kept": "{count} part(s) were left as they are because you wrote or chose them yourself. The assistant only fills empty places.",
       "theme": "Colours and fonts",
       "bar": "This is a suggestion on a read-only preview. Apply it to your draft or discard it.",
       "on": "on",
@@ -12426,7 +12434,7 @@
     "subtitle": "Merchants' requests to activate a provider for their store. Run the test, then activate or reject.",
     "loading": "Loading…",
     "loadFailed": "Could not load the requests.",
-    "empty": "No requests in this view.",
+    "empty": "No verification requests in this view. Requests merchants submit for review appear here; try another filter above.",
     "status": {
       "requested": "Pending",
       "activated": "Activated",
@@ -13119,7 +13127,7 @@
   },
   "providerVerification": {
     "title": "Provider verification",
-    "subtitle": "No test accounts: the first merchants' real credentials verify each provider. A provider becomes READY when enough different stores settled real live operations; only you confirm it, and until then the first-use and failure alerts keep firing.",
+    "subtitle": "Track the verification status of each payment and shipping provider here. A provider becomes READY when enough different stores settled real live operations; only you confirm it. Until then, first-use and failure alerts work as normal.",
     "loading": "Loading…",
     "loadFailed": "Could not load provider verification.",
     "verifiedCatalog": "Verified (catalog)",
@@ -13134,7 +13142,7 @@
   },
   "aiSwitch": {
     "title": "Use AI features",
-    "onHint": "The assistant can translate, write SEO text, tag products and draft campaigns for this store. Turn it off and no AI call is made for your store.",
+    "onHint": "AI is on by default for your store: the assistant can translate, write SEO text, tag products, draft campaigns and answer your questions. Turn this off and no AI call is made for your store, the store assistant included.",
     "offHint": "AI is off for your store. Nothing is sent to an AI model, and every AI button and automatic fill is paused until you turn it back on.",
     "failed": "Could not change this setting. Try again.",
     "quotaLink": "Get more requests"

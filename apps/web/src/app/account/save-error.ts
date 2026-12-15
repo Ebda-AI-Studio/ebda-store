@@ -1,3 +1,4 @@
+import { failedPasswordRules } from '@ebda/shared';
 import { loadFailure } from './AccountLoadError';
 
 type T = (en: string, ar: string) => string;
@@ -52,27 +53,33 @@ export function saveErrorText(code: string | undefined, t: T): string {
 /** The password rules of POST /auth/change-password, said before the form is sent. null = fine. */
 export function newPasswordProblem(password: string, confirm: string, t: T): string | null {
   if (password !== confirm) return t('Passwords do not match.', 'كلمة المرور وتأكيدها مش زي بعض.');
-  if (password.length < 8)
-    return t(
-      'The new password needs at least 8 characters.',
-      'كلمة المرور الجديدة لازم تكون 8 حروف أو أكتر.'
-    );
-  if (!/[A-Z]/.test(password))
-    return t(
-      'Add a capital letter (A to Z) to the new password.',
-      'ضيف حرف إنجليزي كبير (A لحد Z) لكلمة المرور الجديدة.'
-    );
-  if (!/[a-z]/.test(password))
-    return t(
-      'Add a small letter (a to z) to the new password.',
-      'ضيف حرف إنجليزي صغير (a لحد z) لكلمة المرور الجديدة.'
-    );
-  if (!/[0-9]/.test(password))
-    return t('Add a number to the new password.', 'ضيف رقم لكلمة المرور الجديدة.');
-  if (!/[^A-Za-z0-9]/.test(password))
-    return t(
-      'Add a symbol, like ! or #, to the new password.',
-      'ضيف رمز زي ! أو # لكلمة المرور الجديدة.'
-    );
-  return null;
+  // WHAT is checked is the one shared policy (@ebda/shared password-policy), the same the API enforces: the first rule the
+  // password misses is named here, in this page's wording. A rule added there needs a sentence here (the test pins it).
+  const missed = failedPasswordRules(password)[0];
+  if (!missed) return null;
+  const [en, ar] = UNMET_SENTENCE[missed.id] ?? [
+    'The new password does not meet the password rules.',
+    'كلمة المرور الجديدة مش مطابقة لشروط كلمة المرور.',
+  ];
+  return t(en, ar);
 }
+
+const UNMET_SENTENCE: Record<string, readonly [string, string]> = {
+  length: [
+    'The new password needs at least 8 characters.',
+    'كلمة المرور الجديدة لازم تكون 8 حروف أو أكتر.',
+  ],
+  upper: [
+    'Add a capital letter (A to Z) to the new password.',
+    'ضيف حرف إنجليزي كبير (A لحد Z) لكلمة المرور الجديدة.',
+  ],
+  lower: [
+    'Add a small letter (a to z) to the new password.',
+    'ضيف حرف إنجليزي صغير (a لحد z) لكلمة المرور الجديدة.',
+  ],
+  number: ['Add a number to the new password.', 'ضيف رقم لكلمة المرور الجديدة.'],
+  special: [
+    'Add a symbol, like ! or #, to the new password.',
+    'ضيف رمز زي ! أو # لكلمة المرور الجديدة.',
+  ],
+};

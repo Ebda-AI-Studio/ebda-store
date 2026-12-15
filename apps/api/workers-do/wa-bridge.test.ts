@@ -487,8 +487,8 @@ describe('the delivery fee of a chat order in a shop with area prices', () => {
   // «المنيا» is a governorate and its capital, and a chat order does not say which
   const capitals = EGYPT_GOVERNORATES.filter(g => g.areas.some(a => a.en === g.en));
   const F = '0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f';
-  it('fixture: a shop for the names of 13 governorates and their capitals', async () => {
-    expect(capitals).toHaveLength(13);
+  it('fixture: a shop for the names of 14 governorates and their capitals', async () => {
+    expect(capitals).toHaveLength(14);
     await seedStore(F, 'shop-f', 100);
   });
 
