@@ -210,6 +210,11 @@ vi.mock('@api/services/plan-limit.service', () => ({
   noteOrderCreated: vi.fn().mockResolvedValue({ over: false }),
 }));
 
+const bustProductCaches = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('@api/lib/public-cache', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  invalidateStoreProductCachesAfterOrder: bustProductCaches,
+}));
 vi.mock('@api/services/feature.service', () => ({
   featureService: {
     isFeatureEnabled: vi.fn().mockResolvedValue(true),
@@ -1397,6 +1402,12 @@ describe('OrderService', () => {
         items: [{ productId: 'prod-123', variantId: 'var-m', quantity: 1 }],
       } as any);
       expect(result.orderNumber).toBeDefined();
+    });
+
+    // PR 733 review: a phone order takes stock, so the storefront/admin product caches must be busted after the commit.
+    it('busts the product caches after the commit (stock moved)', async () => {
+      await OrderService.createAdminOrder(mockStoreId, mockAdminUserId, baseAdminOrderData);
+      expect(bustProductCaches).toHaveBeenCalledWith(mockStoreId);
     });
 
     it('creates an admin order with no coupon (per-user check never runs)', async () => {

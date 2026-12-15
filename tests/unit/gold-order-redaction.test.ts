@@ -42,6 +42,17 @@ describe('redactOrderForCustomer', () => {
     expect((out.items[1] as { price: number }).price).toBe(500);
   });
 
+  it('never shows a shopper the warehouse allocations (ids, codes, per-warehouse quantities)', () => {
+    const o = redactOrderForCustomer({
+      id: 'o1',
+      items: [],
+      warehouseAllocations: [{ warehouseId: 'w1', code: 'CAI-1', quantity: 2 }],
+    });
+    expect('warehouseAllocations' in o).toBe(false);
+    const bare = redactOrderForCustomer({ id: 'o2', warehouseAllocations: [{ code: 'CAI-1' }] });
+    expect('warehouseAllocations' in bare).toBe(false);
+  });
+
   it('passes an order with no items array through untouched', () => {
     const o = { id: 'x' };
     expect(redactOrderForCustomer(o)).toBe(o);

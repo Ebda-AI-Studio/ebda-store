@@ -724,7 +724,7 @@ export class OrderService {
   static async getById(
     storeId: string,
     orderId: string,
-    opts: { withReceiptState?: boolean } = {}
+    opts: { withReceiptState?: boolean; withWarehouseAllocations?: boolean } = {}
   ) {
     const repo = await storeRepo(storeId);
     const onDo = repo.backend === 'do';
@@ -771,15 +771,19 @@ export class OrderService {
     // derived summary, never the raw payment metadata. Only present on an InstaPay
     // order, so every other order keeps exactly the shape it always had.
     // WAREHOUSE-ROUTE-1: where each line's stock came from (multi-warehouse stores; [] otherwise), for the admin order page.
-    const allocEvents = await repo.db.orderEvent.findMany({
-      where: { storeId, orderId, toStatus: 'warehouse_allocated' },
-      select: { metadata: true },
-      orderBy: { createdAt: 'asc' },
-    });
-    const warehouseAllocations = allocEvents.flatMap(e => {
-      const a = (e.metadata as { allocations?: unknown } | null)?.allocations;
-      return Array.isArray(a) ? (a as Array<Record<string, unknown>>) : [];
-    });
+    // Store viewers only: warehouse ids, codes and per-warehouse quantities are never shown to a shopper.
+    const warehouseAllocations = opts.withWarehouseAllocations
+      ? (
+          await repo.db.orderEvent.findMany({
+            where: { storeId, orderId, toStatus: 'warehouse_allocated' },
+            select: { metadata: true },
+            orderBy: { createdAt: 'asc' },
+          })
+        ).flatMap(e => {
+          const a = (e.metadata as { allocations?: unknown } | null)?.allocations;
+          return Array.isArray(a) ? (a as Array<Record<string, unknown>>) : [];
+        })
+      : [];
     // "Refunded X" on the payment card: payments + merchant-booked partial refunds (refundedTotal's header says why).
     // Only an order whose money was captured can have been refunded, so the extra reads are skipped otherwise.
     let refundedTotalMinor: number | null = null;
@@ -4277,6 +4281,7 @@ export class OrderService {
           description: data.stockOverrideReason?.trim() ?? '',
         },
       });
+    await bustProductCaches(storeId);
     void deferAfterTenantCommit('plan.noteOrderCreated', () => noteOrderCreated(storeId));
     return order;
   }
@@ -5291,6 +5296,7 @@ export class OrderService {
     );
 
     // Same soft monthly-cap policy as storefront checkout (SP5).
+    await bustProductCaches(storeId);
     void deferAfterTenantCommit('plan.noteOrderCreated', () => noteOrderCreated(storeId));
 
     return order;

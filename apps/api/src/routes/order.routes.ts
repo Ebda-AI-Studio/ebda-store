@@ -684,7 +684,10 @@ router.get(
       // invoice, the chat and the shopper email): a non-UUID resolves by number, scoped to this store.
       const withReceiptState = { withReceiptState: isStoreViewer };
       const order = z.string().uuid().safeParse(id).success
-        ? await OrderService.getById(storeId, id, withReceiptState)
+        ? await OrderService.getById(storeId, id, {
+            ...withReceiptState,
+            withWarehouseAllocations: isStoreViewer,
+          })
         : await OrderService.getByOrderNumber(storeId, id, withReceiptState);
 
       // Another customer's order answers exactly like a missing one: no existence oracle.
