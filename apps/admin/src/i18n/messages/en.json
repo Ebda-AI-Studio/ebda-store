@@ -8012,7 +8012,7 @@
       "deadStockCount": "Dead stock SKUs",
       "viewAll": "View all",
       "couldntLoad": "Couldn't load",
-      "lowStockScanNow": "Send low-stock alert now",
+      "lowStockScanNow": "Email me the low-stock alert now",
       "lowStockScanQueued": "The low-stock check is running. The store owner gets an email if a product newly dropped low.",
       "lowStockScanFailed": "Couldn't start the low-stock scan",
       "checkOff": "This check is not on for your store.",
@@ -8407,7 +8407,7 @@
         "supplierLabel": "Suggested supplier",
         "urgency": "Urgency",
         "urgencyDays": "{days, plural, one {{days, number, latn} day} other {{days, number, latn} days}}",
-        "draftPo": "Draft PO",
+        "draftPo": "Create purchase order",
         "dismiss": "Dismiss",
         "variantLabel": "Variant"
       },
