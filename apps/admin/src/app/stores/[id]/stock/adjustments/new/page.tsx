@@ -225,7 +225,7 @@ function CsvUploadTab({ storeId, onSuccess }: CsvUploadTabProps) {
           header: tNew('colReason'),
           hideOnMobile: true,
           cell: row => (
-            <span className="truncate max-w-[120px] block" title={row.reason ?? undefined}>
+            <span className="truncate max-w-32 block" title={row.reason ?? undefined}>
               {row.reason ?? '—'}
             </span>
           ),

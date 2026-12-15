@@ -41,7 +41,7 @@ export default function ProductFeedsPage() {
         <ErrorState message={error || tError('loadFailed')} onRetry={refetch} />
       ) : (
         <div className="space-y-6">
-          <p className="text-sm text-muted-foreground max-w-3xl" dir="auto">
+          <p className="text-sm text-muted-foreground max-w-prose" dir="auto">
             {t('intro')}
           </p>
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

@@ -488,7 +488,10 @@ export default function StatementDetailPage() {
           ))}
           <span className="ml-auto text-xs text-muted-foreground self-center">
             {tx_t('totalCount', {
-              total: (txMeta?.total ?? txs.length).toLocaleString(undefined, withNumerals()),
+              total: (txMeta?.total ?? txs.length).toLocaleString(
+                intlLocaleForUi(),
+                withNumerals()
+              ),
             })}
           </span>
         </div>
@@ -529,7 +532,7 @@ export default function StatementDetailPage() {
                       {fmt(tx.date)}
                     </td>
                     <td
-                      className="max-w-[220px] truncate px-3 py-2.5 text-foreground"
+                      className="max-w-56 truncate px-3 py-2.5 text-foreground"
                       title={tx.description}
                     >
                       {tx.description}

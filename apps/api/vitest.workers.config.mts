@@ -28,6 +28,9 @@ const apiVars = {
   ONESIGNAL_ADMIN_APP_ID: '00000000-0000-4000-8000-000000000002',
   ONESIGNAL_ADMIN_REST_API_KEY: 'sweep-fake-onesignal-admin-key',
   NODE_ENV: 'development',
+  // Ruling CONSENT-ADMIN-1: the owner consent gate answers 403 on a write by an owner with no acceptance record; these suites seed
+  // owners straight into the stores, so they run with the gate off. The gate's own behaviour: tests/unit/owner-consent-gate.test.ts.
+  OWNER_CONSENT_GATE: '0',
   JWT_SECRET: 'workers-test-jwt-secret-0123456789abcdef',
   SUITE_BUYER_KEY_SECRET: 'workers-test-suite-buyer-key-secret-0123456789',
   ORDER_STATUS_LINK_SECRET: 'workers-test-order-status-link-secret-0123456789',

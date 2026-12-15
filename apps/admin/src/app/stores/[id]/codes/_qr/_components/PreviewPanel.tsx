@@ -99,7 +99,7 @@ export function PreviewPanel({ scene, payload, check, logo, nameForFile }: Props
             ref={ref}
             role="img"
             aria-label={t('alt')}
-            className="h-auto w-full max-w-[17rem] rounded-md"
+            className="h-auto w-full max-w-72 rounded-md"
           />
         ) : (
           <p className="text-sm text-muted-foreground">{tt('pickFirst')}</p>

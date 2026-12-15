@@ -102,7 +102,7 @@ function TimelineIcon({ variant }: { variant: IconVariant }) {
   }
   if (variant === 'received') {
     return (
-      <span className={`${base} bg-info/10 text-info-ink`}>
+      <span className={`${base} bg-info/10 text-info-ink ring-1 ring-inset ring-info/70`}>
         <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden>
           <path
             strokeLinecap="round"
