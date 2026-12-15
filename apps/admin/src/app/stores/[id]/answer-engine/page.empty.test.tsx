@@ -4,6 +4,11 @@ import { cleanup, render, screen } from '@testing-library/react';
 
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 's1' }) }));
 vi.mock('@/i18n/useT', () => ({ useT: () => (k: string) => k }));
+vi.mock('@/lib/auth', () => ({ useAuth: () => ({ user: { role: 'store_admin' } }) }));
+vi.mock('@ebda/ui', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useToast: () => ({ success: () => {}, error: () => {}, info: () => {} }),
+}));
 vi.mock('@ebda/shared', async importOriginal => ({
   ...(await importOriginal<object>()),
   withNumerals: () => ({}),

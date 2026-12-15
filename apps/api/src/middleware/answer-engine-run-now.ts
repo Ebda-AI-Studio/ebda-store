@@ -2,13 +2,15 @@ import type { NextFunction, Request, Response } from 'express';
 import type { Options } from 'express-rate-limit';
 import { inngest } from '../lib/inngest/client';
 import logger from '../lib/logger';
+import { assertStoreAiEnabled } from '../lib/store-ai-switch';
 import { makeRateLimitStore, rateLimitRedisClient } from './security';
 
 /**
  * "Check now" for the answer-engine page: sends the event the Monday scan / daily GSC ingest
  * already listen for. Store owner (once an hour per store and check) or super_admin (not limited).
  * Mounted after authenticate + requireStoreAccess + requireFeature('answer_engine_insights'); the
- * job itself applies the plan gate.
+ * job itself applies the plan gate. The scan spends AI, so it obeys the merchant's AI switch exactly as the weekly cron does
+ * (a store with the switch off is refused here, before the hour is counted).
  */
 type AnswerEngineRunKind = 'scan' | 'gsc';
 
@@ -28,7 +30,7 @@ function hourStore(kind: AnswerEngineRunKind) {
   return stores[kind]!;
 }
 
-/** A counter failure lets the run through: both jobs are safe to run twice. */
+/** A failed hour counter lets the run through (answers true): both jobs are safe to run twice. */
 async function takeHour(storeId: string, kind: AnswerEngineRunKind): Promise<boolean> {
   try {
     return (await hourStore(kind).increment(storeId)).totalHits <= PER_HOUR;
@@ -57,6 +59,7 @@ export function answerEngineRunNow(kind: AnswerEngineRunKind) {
         });
         return;
       }
+      if (kind === 'scan') await assertStoreAiEnabled(storeId);
       const limited = role !== 'super_admin';
       if (limited && !(await takeHour(storeId, kind))) {
         res.status(429).json({
