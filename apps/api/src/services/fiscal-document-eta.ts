@@ -5,13 +5,13 @@ import logger from '../lib/logger';
 
 /**
  * The ETA e-receipt state of a fiscal document, read LIVE at render time (submission to ETA happens after the
- * document is issued, so it can never be part of the immutable payload). Null when the order has no matching
- * receipt, ETA is not connected, or the store no longer exists.
+ * document is issued, so it can never be part of the immutable payload). Null = proven none (the read succeeded and no
+ * matching receipt exists); undefined = unknown (the read failed), so the document prints no ETA statement.
  */
 export async function etaForDocument(
   storeId: string,
   doc: { orderId: string | null; docType: string; refundRef?: string | null }
-): Promise<RenderableEta | null> {
+): Promise<RenderableEta | null | undefined> {
   if (!doc.orderId) return null;
   try {
     const receipts = await EtaReceiptService.listForOrder(storeId, doc.orderId);
@@ -28,6 +28,6 @@ export async function etaForDocument(
     };
   } catch (err) {
     logger.warn({ err, storeId }, '[FISCAL] ETA state unavailable for document render');
-    return null;
+    return undefined;
   }
 }

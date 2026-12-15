@@ -347,12 +347,72 @@ describe('receipt rendering', () => {
       },
       paymentMethod: 'instapay',
     };
-    const html = renderFiscalDocumentHtml(doc(v1, { sellerTrn: '5' }) as any, 'en');
+    const html = renderFiscalDocumentHtml(
+      doc(v1, { sellerTrn: '5' }) as any,
+      'en',
+      'Africa/Cairo',
+      undefined,
+      null
+    );
     expect(html).toContain('Not recorded at issue');
     // branch, activity, line rate, line vat, payment status
     expect((html.match(/data-not-recorded/g) ?? []).length).toBeGreaterThanOrEqual(5);
     expect(html).toContain('InstaPay');
     expect(html).toContain('No e-receipt was submitted');
+  });
+
+  it('prints each charge exactly once and the totals stay the same (shipping + COD fee + extra)', () => {
+    const p = {
+      ...V2_PAYLOAD,
+      lines: [
+        V2_PAYLOAD.lines[0],
+        V2_PAYLOAD.lines[1],
+        { kind: 'cod_fee', description: 'Cash on delivery fee', amount: 500 },
+        { kind: 'extra', description: 'Gift wrap', amount: 300 },
+      ],
+      totals: { ...V2_PAYLOAD.totals, codFee: 500, extra: 300 },
+    };
+    const html = renderFiscalDocumentHtml(doc(p) as any, 'en', 'Africa/Cairo', undefined, null);
+    const count = (s: string) => html.split(s).length - 1;
+    expect(count('>Shipping<')).toBe(1);
+    expect(count('>Cash on delivery fee<')).toBe(1);
+    expect(count('>Gift wrap<')).toBe(1);
+    expect(count('>Additional charge<')).toBe(0);
+    // totals rows are unchanged: net, VAT and total come from the document, not the breakdown
+    expect(html).toContain('<bdi dir="ltr">96.49</bdi>');
+    expect(html).toContain('<bdi dir="ltr">13.51</bdi>');
+    expect(html).toContain('<bdi dir="ltr">110</bdi>');
+    expect(html).toContain('>Subtotal<');
+  });
+
+  it('a total-only charge (no charge line) still prints once in the breakdown', () => {
+    const p = { ...V2_PAYLOAD, totals: { ...V2_PAYLOAD.totals, codFee: 500 } };
+    const html = renderFiscalDocumentHtml(doc(p) as any, 'en', 'Africa/Cairo', undefined, null);
+    expect(html.split('Cash on delivery fee').length - 1).toBe(1);
+  });
+
+  it('ETA line: only for a proven-not-submitted record, silent when the state is unknown', () => {
+    const none = renderFiscalDocumentHtml(
+      doc(V2_PAYLOAD) as any,
+      'en',
+      'Africa/Cairo',
+      undefined,
+      null
+    );
+    expect(none).toContain('data-eta-none');
+    const unknown = renderFiscalDocumentHtml(doc(V2_PAYLOAD) as any, 'en');
+    expect(unknown).not.toContain('data-eta-none');
+    expect(unknown).not.toContain('No e-receipt was submitted');
+    const unknownAr = renderFiscalDocumentHtml(doc(V2_PAYLOAD) as any, 'ar');
+    expect(unknownAr).not.toContain('data-eta-none');
+  });
+
+  it('etaForDocument: null when proven none, undefined when the read fails', async () => {
+    const { etaForDocument } = await import('@api/services/fiscal-document-eta');
+    h.eta.mockResolvedValueOnce([]);
+    expect(await etaForDocument(STORE, { orderId: ORDER, docType: 'receipt' })).toBeNull();
+    h.eta.mockRejectedValueOnce(new Error('db down'));
+    expect(await etaForDocument(STORE, { orderId: ORDER, docType: 'receipt' })).toBeUndefined();
   });
 
   it('escapes user text', () => {

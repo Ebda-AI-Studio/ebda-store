@@ -223,7 +223,8 @@ export function renderFiscalDocumentHtml(
   timeZone = 'Africa/Cairo',
   /** The store's `settings.receiptBarcodeShape` (unset = plain, `off` = none). */
   barcodeShape?: unknown,
-  eta: RenderableEta | null = null
+  /** `null` = proven that no e-receipt was submitted; `undefined` = the ETA state is unknown (print nothing). */
+  eta?: RenderableEta | null
 ): string {
   const ar = locale === 'ar';
   const l = ar ? L.ar : L.en;
@@ -328,30 +329,33 @@ export function renderFiscalDocumentHtml(
     v
       ? `<tr><td colspan="5" class="muted">${esc(label)}</td><td class="n muted">${money(v)}</td></tr>`
       : '';
+  const hasChargeLine = (k: string) => allLines.some(ln => ln.kind === k);
   const breakdown =
     t && hasLines
       ? [
           totalRow(l.subtotal, t.subtotal),
-          totalRow(l.shipping, t.shipping),
-          totalRow(l.codFee, t.codFee),
-          totalRow(l.extra, t.extra),
+          // A charge that already prints as its own row (${charges}) is never repeated here.
+          hasChargeLine('shipping') ? '' : totalRow(l.shipping, t.shipping),
+          hasChargeLine('cod_fee') ? '' : totalRow(l.codFee, t.codFee),
+          hasChargeLine('extra') ? '' : totalRow(l.extra, t.extra),
         ].join('')
       : '';
   const payMethod = p.paymentMethod ? (l.payMethods[p.paymentMethod] ?? p.paymentMethod) : null;
   const payStatus = p.paymentStatus ? (l.payStatuses[p.paymentStatus] ?? p.paymentStatus) : null;
   const refundSign = doc.docType === 'credit_note' || doc.docType === 'refund_receipt' ? '−' : '';
   const needsEta = isSaleOrRefund;
-  const etaBlock = !needsEta
-    ? ''
-    : eta
-      ? `<div class="box" data-eta="1"><strong>${esc(l.eta)}</strong>
+  const etaBlock =
+    !needsEta || eta === undefined
+      ? ''
+      : eta
+        ? `<div class="box" data-eta="1"><strong>${esc(l.eta)}</strong>
 ${row(l.etaStatus, esc(l.etaStatuses[eta.status] ?? eta.status))}
 ${row(l.etaUuid, eta.uuid ? `<span dir="ltr" class="mono">${esc(eta.uuid)}</span>` : '')}
 ${row(l.etaLongId, eta.longId ? `<span dir="ltr" class="mono">${esc(eta.longId)}</span>` : '')}
 ${row(l.etaReceiptNo, eta.receiptNumber ? `<span dir="ltr">${esc(eta.receiptNumber)}</span>` : '')}
 ${row(l.etaEnv, esc(eta.environment))}
 ${eta.qr && /^https:\/\//.test(eta.qr) ? `<div class="qr">${eta.qrSvg ?? ''}<a href="${esc(eta.qr)}" target="_blank" rel="noopener noreferrer">${esc(l.etaVerify)}</a></div>` : ''}</div>`
-      : `<div class="box muted" data-eta-none="1">${esc(l.etaNone)}</div>`;
+        : `<div class="box muted" data-eta-none="1">${esc(l.etaNone)}</div>`;
 
   // QA-69: the order barcode the store configured in /codes (Code 128 of the order number), as the invoice page prints it.
   const barcode = p.orderNumber ? orderBarcodeBlock(p.orderNumber, barcodeShape) : '';
