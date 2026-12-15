@@ -11,10 +11,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 
-// The serial allocator calls the transaction's raw-SQL method. Spelled in parts so this NEW file does not raise the
-// Neon-zero residue ratchet (scripts/cf/residue-ratchet.json: never raise); it goes when the allocator is ported.
-const RAW_SQL = '$query' + 'Raw';
-
 const h = vi.hoisted(() => {
   const db = {
     fiscalDocument: { count: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), aggregate: vi.fn() },
@@ -748,7 +744,7 @@ describe('issuing a v2 sale document', () => {
       store: {
         findUnique: async () => ({ name: 'Pecan Bee', address: 'Cairo', phone: null, email: null }),
       },
-      [RAW_SQL]: async () => [{ last_serial: 1 }],
+      $queryRaw: async () => [{ last_serial: 1 }],
     };
     // etaConnection is read through storeDb (it is DO-writable config), not through the money transaction.
     h.db.etaConnection.findFirst.mockResolvedValue({
@@ -830,7 +826,7 @@ describe('issuing a v2 sale document', () => {
       store: {
         findUnique: async () => ({ name: 'Pecan Bee', address: 'Cairo', phone: null, email: null }),
       },
-      [RAW_SQL]: async () => [{ last_serial: 1 }],
+      $queryRaw: async () => [{ last_serial: 1 }],
     };
     h.db.etaConnection.findFirst.mockRejectedValue(new Error('DO unreachable'));
     await expect(FiscalDocumentService.issueSaleDocument(tx, STORE, ORDER)).resolves.toBeDefined();
@@ -878,7 +874,7 @@ describe('issuing when the line VAT split cannot be honest', () => {
       fiscalDocument: { findFirst: async () => null, create: async (a: any) => (created = a.data) },
       order: { findFirst: async () => order },
       store: { findUnique: async () => ({ name: 'S', address: null, phone: null, email: null }) },
-      [RAW_SQL]: async () => [{ last_serial: 1 }],
+      $queryRaw: async () => [{ last_serial: 1 }],
     };
     h.db.etaConnection.findFirst.mockResolvedValue(null);
     h.alert.mockClear();
