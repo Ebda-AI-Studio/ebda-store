@@ -17,6 +17,7 @@ import { GscNotConnected } from './_components/GscNotConnected';
 import { GscTotalsCards } from './_components/GscTotalsCards';
 import { GscTrendChart } from './_components/GscTrendChart';
 import { GscTopQueriesList } from './_components/GscTopQueriesList';
+import { CheckNowButton } from './_components/CheckNowButton';
 
 /**
  * Merchant-facing answer-engine (AEO/GEO citation) dashboard (Task 7).
@@ -63,6 +64,7 @@ export default function AnswerEnginePage() {
         <ErrorState message={summaryError || tError('loadFailed')} onRetry={refetchSummary} />
       ) : (
         <div className="space-y-6">
+          <CheckNowButton storeId={storeId} kind="scan" />
           {summary.lastRunAt && (
             <p className="text-xs text-muted-foreground">
               {t('lastRunAt', {
@@ -86,9 +88,12 @@ export default function AnswerEnginePage() {
           )}
 
           <div className="pt-2">
-            <h2 className="text-base font-semibold text-foreground mb-4" dir="auto">
-              {tGsc('sectionTitle')}
-            </h2>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-base font-semibold text-foreground" dir="auto">
+                {tGsc('sectionTitle')}
+              </h2>
+              <CheckNowButton storeId={storeId} kind="gsc" />
+            </div>
             {gscLoading ? (
               <GscSectionSkeleton />
             ) : gscError !== null ? (

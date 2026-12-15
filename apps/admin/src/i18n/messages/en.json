@@ -9587,7 +9587,10 @@
       "promptsTitle": "Prompts checked (latest run)",
       "citedInstead": "Cited instead:",
       "recCta": "Run AI citation fix",
-      "lastRunAt": "Last checked {date}"
+      "lastRunAt": "Last checked {date}",
+      "checkNow": "Check now",
+      "checkQueued": "The check is running in the background. Come back in a few minutes.",
+      "checkFailed": "Could not start the check"
     },
     "gsc": {
       "sectionTitle": "Google Search Console",
