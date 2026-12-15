@@ -85,7 +85,9 @@ describe('the loyalty page and the switch of the shop', () => {
     points = null;
     enabled = true;
     render(<LoyaltyClient />);
-    await waitFor(() => expect(screen.getByText('Current Balance')).toBeTruthy());
+    // found-money 3379: no points record yet shows the Join card (the welcome bonus), never «0 points»
+    await waitFor(() => expect(screen.getByText('Join Now')).toBeTruthy());
+    expect(screen.queryByText('Current Balance')).toBeNull();
     expect(screen.queryByText('Loyalty Program Not Enabled')).toBeNull();
   });
 });

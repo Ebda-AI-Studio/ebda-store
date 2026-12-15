@@ -69,11 +69,53 @@ describe('StoreDO.moneyOp createAdminOrder', () => {
     expect(await place({ couponCode: 'SEVEN' })).toEqual({ shipping: 0, total: 1000, unset: 0 });
     await runInDurableObject(stub, (_i, s) => {
       s.storage.sql.exec(
-        `INSERT INTO shipping_zones (id, store_id, name, areas, delivery_fee) VALUES ('z', ?, 'Egypt', '["egypt"]', 500)`,
+        `INSERT INTO shipping_zones (id, store_id, name, areas, delivery_fee) VALUES ('z', ?, 'Egypt', '[]', 500)`,
         store
       );
     });
     expect(await place({})).toEqual({ shipping: 500, total: 1500, unset: 0 });
+  });
+
+  it('a store with delivery zones refuses an address none covers (never 0, never the first zone); a typed fee still goes through; the rest-of-Egypt zone prices it', async () => {
+    const store = 'adm-unmatched';
+    const stub = await seed(store);
+    await runInDurableObject(stub, (_i, s) => {
+      s.storage.sql.exec(
+        `INSERT INTO shipping_zones (id, store_id, name, areas, delivery_fee) VALUES ('z', ?, 'Tanta only', '["Tanta"]', 700)`,
+        store
+      );
+    });
+    const there = {
+      shippingAddress: {
+        firstName: 'A',
+        lastName: 'B',
+        phone: '01012345678',
+        area: 'Nowhere',
+        governorate: 'Nowhere',
+      },
+    };
+    const refused = await op(stub, store, 'createAdminOrder', admin(there));
+    expect(refused.ok).toBe(false);
+    expect(JSON.stringify(refused)).toContain('AREA_NOT_DELIVERABLE');
+    const typed = await op(
+      stub,
+      store,
+      'createAdminOrder',
+      admin({ ...there, shippingOverride: 300 })
+    );
+    expect(typed.ok, JSON.stringify(typed)).toBe(true);
+    await runInDurableObject(stub, (_i, s) => {
+      s.storage.sql.exec(
+        `INSERT INTO shipping_zones (id, store_id, name, areas, delivery_fee) VALUES ('rest', ?, 'Egypt', '[]', 1200)`,
+        store
+      );
+    });
+    const rest = await op(stub, store, 'createAdminOrder', admin(there));
+    expect(rest.ok, JSON.stringify(rest)).toBe(true);
+    const row = await runInDurableObject(stub, (_i, s) =>
+      s.storage.sql.exec('SELECT shipping FROM orders ORDER BY rowid DESC LIMIT 1').one()
+    );
+    expect(row.shipping).toBe(1200);
   });
 
   it('Ruling ACT-1: a FULLY STOCKED phone order still carries the actor-bearing admin sign, so activation reads it as an admin order', async () => {

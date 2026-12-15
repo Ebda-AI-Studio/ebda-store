@@ -696,7 +696,7 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
       }
       throw err;
     }
-    if (!quote.matched && quote.storeHasAreaRates)
+    if (!quote.matched && (quote.storeHasAreaRates || quote.storeHasZones))
       throw new MoneyError(
         'AREA_NOT_DELIVERABLE',
         'Delivery is not available for the selected area',

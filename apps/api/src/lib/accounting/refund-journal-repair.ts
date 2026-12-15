@@ -256,7 +256,19 @@ async function repairStore(
           }
           report.candidates++;
           if (report.keys.length < LIST_CAP) report.keys.push(`${orderId}:partial:${r.id}`);
-          if (dryRun) continue;
+          // Found-money 3321: the trial run reports the SAME route as the real run (the whole-order reversal, once per order,
+          // and the amount-only routing), so what it lists is what the real run writes. Only the writes are skipped.
+          const items = (r.items ?? []) as Array<{ orderItemId: string; quantity: number }>;
+          if (wholeOrder && !wholeDone.has(orderId)) {
+            // keys stay the per-return keys (main's test pins that dry and real list the same set; the flag counts them)
+            bump(report.reasons, 'whole_order_reversal');
+          } else if (!wholeOrder && items.length === 0) {
+            bump(report.reasons, 'routed_amount_only');
+          }
+          if (dryRun) {
+            if (wholeOrder) wholeDone.add(orderId);
+            continue;
+          }
           if (wholeOrder) {
             // the whole-order op books every unjournaled return of the order: once per order per run
             if (!wholeDone.has(orderId)) {
@@ -290,20 +302,16 @@ async function repairStore(
                 }
               }
             }
+          } else if (items.length === 0) {
+            // A return with no lines on a partly-returned order is an amount-only refund: route it through the amount-only op
+            // (the same routing as refund-replay.ts), keyed on the return id. Never skipped: the money already left.
+            await money.journalAmountOnlyRefund({
+              orderId,
+              refundKey: r.id as string,
+              amount: Number(r.refundAmount ?? 0),
+            });
           } else {
-            const items = (r.items ?? []) as Array<{ orderItemId: string; quantity: number }>;
-            if (items.length === 0) {
-              // A return with no lines on a partly-returned order is an amount-only refund: route it through the amount-only op
-              // (the same routing as refund-replay.ts), keyed on the return id. Never skipped: the money already left.
-              bump(report.reasons, 'routed_amount_only');
-              await money.journalAmountOnlyRefund({
-                orderId,
-                refundKey: r.id as string,
-                amount: Number(r.refundAmount ?? 0),
-              });
-            } else {
-              await money.journalPartialReturn({ orderId, refundKey: r.id as string, items });
-            }
+            await money.journalPartialReturn({ orderId, refundKey: r.id as string, items });
           }
           if (await hasRefundEntry(repo, storeId, orderId, r.id as string)) {
             report.repaired++;

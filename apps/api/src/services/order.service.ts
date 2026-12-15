@@ -1536,7 +1536,7 @@ export class OrderService {
       // matches none of them, refuse the order rather than silently ship at
       // 0 (the storefront hides unpriced areas, but a direct API POST could
       // submit one — this prevents an undercharge).
-      if (!result.matched && result.storeHasAreaRates) {
+      if (!result.matched && (result.storeHasAreaRates || result.storeHasZones)) {
         throw new AppError(
           400,
           'AREA_NOT_DELIVERABLE',
@@ -3199,6 +3199,8 @@ export class OrderService {
     opts: {
       restoreInventory?: boolean;
       unpaidOnly?: boolean;
+      /** The nightly sweep: do not cancel an order switched to cash since the sweep read it (found-money 3393). */
+      unlessCod?: boolean;
       /** The shopper's own cancel: every payment row COD and none captured, decided in the DO's section (T01-CANCEL-1). */
       codOnly?: boolean;
       /** Cancel only from these states, decided atomically on a DO store (Fixes #614); see MoneyClient.cancel. */
@@ -3723,6 +3725,7 @@ export class OrderService {
     opts: {
       restoreInventory?: boolean;
       unpaidOnly?: boolean;
+      unlessCod?: boolean;
       codOnly?: boolean;
       onlyFrom?: string[];
       exceptionNote?: string;
@@ -3748,6 +3751,7 @@ export class OrderService {
       restoreInventory: opts.restoreInventory !== false,
       // the auto-cancel sweep: the DO refuses (ORDER_ALREADY_PAID) when a payment landed first, in the same section
       ...(opts.unpaidOnly ? { unpaidOnly: true } : {}),
+      ...(opts.unlessCod ? { unlessCod: true } : {}),
       ...(opts.codOnly ? { codOnly: true } : {}),
       ...(opts.onlyFrom ? { onlyFrom: opts.onlyFrom, exceptionNote: opts.exceptionNote } : {}),
     });

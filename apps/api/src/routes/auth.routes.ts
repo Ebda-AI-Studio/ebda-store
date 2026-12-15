@@ -1314,6 +1314,7 @@ router.post(
       const data = changePasswordSchema.parse(req.body);
       await AuthService.changePassword(req.user!.userId, data.currentPassword, data.newPassword, {
         storeId: req.user!.storeId,
+        email: req.user!.email,
       });
 
       res.json({

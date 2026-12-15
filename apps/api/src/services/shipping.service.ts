@@ -4,6 +4,7 @@ import { AppError } from '../middleware/error-handler';
 import {
   EGYPT_GOVERNORATES,
   isAddedArea,
+  isCatchAllZone,
   matchAreaPrice,
   ONE_DELIVERY_PRICE_MAX,
   reachesFreeOver,
@@ -404,8 +405,34 @@ export class ShippingService {
     return zone;
   }
 
+  /** ZONE-REST-OF-EGYPT-1: a store has at most ONE zone with no areas (the "rest of Egypt" price). */
+  private static async assertOneAreaLessZone(
+    storeId: string,
+    areas: string[] | undefined,
+    areasAr: string[] | undefined,
+    exceptId?: string
+  ) {
+    if ((areas ?? []).length > 0 || (areasAr ?? []).length > 0) return;
+    const db = await storeDb(storeId);
+    const zones = await db.shippingZone.findMany({ where: { storeId } });
+    if (
+      zones.some(
+        z =>
+          z.id !== exceptId &&
+          ((z.areas as string[] | null) ?? []).length === 0 &&
+          ((z.areasAr as string[] | null) ?? []).length === 0
+      )
+    )
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'A store can have only one zone without areas (the rest-of-Egypt price)'
+      );
+  }
+
   static async create(storeId: string, data: CreateShippingZoneData) {
     checkFreeOver(data.freeShippingThreshold);
+    await this.assertOneAreaLessZone(storeId, data.areas, data.areasAr);
     const db = await storeDb(storeId);
     const w = await storeWriter(storeId);
     // Get the highest position for this store
@@ -437,7 +464,14 @@ export class ShippingService {
   static async update(storeId: string, zoneId: string, data: UpdateShippingZoneData) {
     checkFreeOver(data.freeShippingThreshold);
     const w = await storeWriter(storeId);
-    await this.getById(storeId, zoneId);
+    const current = await this.getById(storeId, zoneId);
+    if (data.areas !== undefined || data.areasAr !== undefined)
+      await this.assertOneAreaLessZone(
+        storeId,
+        data.areas ?? (current.areas as string[] | null) ?? [],
+        data.areasAr ?? (current.areasAr as string[] | null) ?? [],
+        zoneId
+      );
 
     const zone = await w.shippingZone.update({
       where: { id: zoneId, storeId },
@@ -583,8 +617,13 @@ export class ShippingService {
     // No area rates exist and no zone matched the area — apply the legacy
     // fallback-to-first-zone behaviour ONLY when no area rates are configured
     // (preserves existing behaviour for stores with zones only).
-    if (areaRates.length === 0 && zones.length > 0) {
-      const fallbackZone = zones[0];
+    // Found-money 3361: only a zone that lists NO areas (the owner's "everywhere" zone) may take an address nothing
+    // matched. A shop whose zones all name areas used to charge the FIRST zone's price to any other address.
+    const catchAllZone = zones.find(z =>
+      isCatchAllZone({ areas: z.areas as string[] | null, areasAr: z.areasAr as string[] | null })
+    );
+    if (areaRates.length === 0 && catchAllZone) {
+      const fallbackZone = catchAllZone;
       const freeShipping = reachesFreeOver(fallbackZone.freeShippingThreshold, orderTotal);
       return {
         matched: true,
@@ -608,6 +647,7 @@ export class ShippingService {
     return {
       matched: false,
       storeHasAreaRates: areaRates.length > 0,
+      storeHasZones: zones.length > 0,
       // C3: the store has no delivery rates at all. Callers must NOT present this as free shipping.
       noRatesConfigured: zones.length === 0 && areaRates.length === 0,
       zone: null,

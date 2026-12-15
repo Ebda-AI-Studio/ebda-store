@@ -235,9 +235,18 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
           subtotal,
           str(addr.governorate) || undefined
         );
+        // Same rule as checkout: a store with delivery prices refuses an address none of them covers (it used to price the first
+        // zone; pricing it 0 would undercharge). The merchant can type a negotiated fee (shippingOverride) instead.
+        if (!q.matched && (q.storeHasAreaRates || q.storeHasZones))
+          throw new MoneyError(
+            'AREA_NOT_DELIVERABLE',
+            'delivery is not available for this address; set the delivery fee by hand',
+            400
+          );
         shipping = q.freeShipping ? 0 : q.shippingCost;
         deliveryUnset = !q.matched;
       } catch (err) {
+        if (err instanceof MoneyError && err.code === 'AREA_NOT_DELIVERABLE') throw err;
         console.error(
           JSON.stringify({
             level: 'error',

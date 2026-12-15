@@ -902,6 +902,7 @@ export default function CheckoutClient() {
         freeShipping: boolean;
         matched?: boolean;
         storeHasAreaRates?: boolean;
+        storeHasZones?: boolean;
         noRatesConfigured?: boolean;
       }>(`/stores/public/${store.id}/shipping/calculate`, {
         area: selectedArea,
@@ -917,7 +918,7 @@ export default function CheckoutClient() {
         // per-area rates but this specific area isn't covered. A store with no
         // shipping config at all (storeHasAreaRates === false) falls back to
         // the resolved cost (typically 0 = free) and must never block checkout.
-        if (hasAreaRates && result.data.matched === false) {
+        if ((hasAreaRates || result.data.storeHasZones === true) && result.data.matched === false) {
           setShippingUnavailable(true);
           setShippingCost(0);
           setFreeShipping(false);
