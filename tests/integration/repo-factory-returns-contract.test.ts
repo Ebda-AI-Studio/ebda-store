@@ -591,7 +591,9 @@ describe.skipIf(!hasDb)(
         });
         const b = (await mkReturn(w, [item(w, 'tee', 1), item(w, 'cap', 1)])) as { id: string };
         await received(b.id);
-        const done2 = await ReturnService.complete(STORE, b.id, 'actor-1', 'bank_transfer');
+        // 'manual' twice, not 'bank_transfer': the DO books a bank-transfer refund out of the bank account (1030, refundCashAccountId)
+        // while the Postgres path keeps the sale's account (owner-money-decisions pins that), so that method is not a parity case.
+        const done2 = await ReturnService.complete(STORE, b.id, 'actor-1', 'manual');
         await fanout(w, b.id, [
           { orderItemId: w.items.tee, quantity: 1 },
           { orderItemId: w.items.cap, quantity: 1 },

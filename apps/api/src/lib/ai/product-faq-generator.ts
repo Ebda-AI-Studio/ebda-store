@@ -139,79 +139,91 @@ export async function generateProductFaqs(
   modelName: string
 ): Promise<GeneratedProductFaq[]> {
   // The budget lives HERE, not in the callers (#838): POST /ai/product-faqs/draft reached Gemini with no quota check.
-  await assertAiQuota({ storeId: input.storeId, bulk: input.bulk === true });
-  const genai = new GeminiFailoverClient(apiKey);
-  const model = genai.getGenerativeModel({ model: modelName });
+  const aiSlot = await assertAiQuota({ storeId: input.storeId, bulk: input.bulk === true });
+  try {
+    const genai = new GeminiFailoverClient(apiKey);
+    const model = genai.getGenerativeModel({ model: modelName });
 
-  const basePrompt = buildProductFaqPrompt(input);
-  const once = async (retryNote?: string): Promise<GeneratedProductFaq[]> => {
-    const prompt = retryNote ? `${basePrompt}\n\n${retryNote}` : basePrompt;
-    let result;
-    try {
-      result = await model.generateContent(prompt);
-    } catch (err) {
-      rethrowAsAppError(err, 'AI product FAQ generation failed');
-    }
+    const basePrompt = buildProductFaqPrompt(input);
+    const once = async (retryNote?: string): Promise<GeneratedProductFaq[]> => {
+      const prompt = retryNote ? `${basePrompt}\n\n${retryNote}` : basePrompt;
+      let result;
+      try {
+        result = await model.generateContent(prompt);
+      } catch (err) {
+        rethrowAsAppError(err, 'AI product FAQ generation failed');
+      }
 
-    const usage = result.response.usageMetadata;
-    await recordUsage(
-      input.storeId,
-      'product-faqs',
-      usage?.promptTokenCount ?? 0,
-      usage?.candidatesTokenCount ?? 0,
-      false,
-      { model: modelName }
-    );
+      const usage = result.response.usageMetadata;
+      await recordUsage(
+        input.storeId,
+        'product-faqs',
+        usage?.promptTokenCount ?? 0,
+        usage?.candidatesTokenCount ?? 0,
+        false,
+        { model: modelName }
+      );
 
-    const raw = result.response.text();
+      const raw = result.response.text();
 
-    // parseAiJson strips code fences + trailing prose (outermost-JSON-span
-    // slice) and sanitises control chars before JSON.parse — the canonical
-    // hardened Gemini parse path.
-    const parsedFaqs = parseAiJson<GeneratedProductFaq[]>(raw);
-    if (!Array.isArray(parsedFaqs)) {
-      throw new Error('AI returned unexpected format');
-    }
-    return parsedFaqs;
-  };
-  // TRUE-FACTS-1: a FAQ that states a claim outside the product's own words is retried once, then left out.
-  const { items: faqs } = await guardList(
-    once,
-    f =>
-      [f.question, f.questionAr, f.answer, f.answerAr].map(v => (typeof v === 'string' ? v : '')),
-    {
-      facts: NO_SHOP_FACTS,
-      sourceText: sourceTextOf(
-        input.storeName,
-        input.product.name,
-        input.product.nameAr,
-        input.product.description,
-        (input.product.options ?? [])
-          .map(
-            o =>
-              `${o.name} ${o.nameAr ?? ''} ${o.values.map(v => `${v.value} ${v.valueAr ?? ''}`).join(' ')}`
-          )
-          .join(' ')
-      ),
-    },
-    { beforeRetry: () => assertAiQuota({ storeId: input.storeId, bulk: input.bulk === true }) }
-  );
-
-  // Deterministic grounding guard — drop any FAQ whose answer states a
-  // measurement (weight/size/volume/dimension) not present in the product's
-  // known facts. This catches the residual "200g" hallucination the prompt
-  // rule alone can't guarantee, on BOTH the draft route and the bulk sweep.
-  const { kept, dropped } = validateFaqGrounding(faqs, input.product);
-  if (dropped.length > 0) {
-    logger.warn(
+      // parseAiJson strips code fences + trailing prose (outermost-JSON-span
+      // slice) and sanitises control chars before JSON.parse — the canonical
+      // hardened Gemini parse path.
+      const parsedFaqs = parseAiJson<GeneratedProductFaq[]>(raw);
+      if (!Array.isArray(parsedFaqs)) {
+        throw new Error('AI returned unexpected format');
+      }
+      return parsedFaqs;
+    };
+    // TRUE-FACTS-1: a FAQ that states a claim outside the product's own words is retried once, then left out.
+    const { items: faqs } = await guardList(
+      once,
+      f =>
+        [f.question, f.questionAr, f.answer, f.answerAr].map(v => (typeof v === 'string' ? v : '')),
       {
-        storeId: input.storeId,
-        product: input.product.name,
-        droppedCount: dropped.length,
-        offending: dropped.flatMap(d => d.offending),
+        facts: NO_SHOP_FACTS,
+        sourceText: sourceTextOf(
+          input.storeName,
+          input.product.name,
+          input.product.nameAr,
+          input.product.description,
+          (input.product.options ?? [])
+            .map(
+              o =>
+                `${o.name} ${o.nameAr ?? ''} ${o.values.map(v => `${v.value} ${v.valueAr ?? ''}`).join(' ')}`
+            )
+            .join(' ')
+        ),
       },
-      'faq-grounding: dropped ungrounded measurement claim(s)'
+      {
+        beforeRetry: async () => {
+          await assertAiQuota({
+            storeId: input.storeId,
+            bulk: input.bulk === true,
+            retry: true,
+          });
+        },
+      }
     );
+
+    // Deterministic grounding guard — drop any FAQ whose answer states a
+    // measurement (weight/size/volume/dimension) not present in the product's
+    // known facts. This catches the residual "200g" hallucination the prompt
+    // rule alone can't guarantee, on BOTH the draft route and the bulk sweep.
+    const { kept, dropped } = validateFaqGrounding(faqs, input.product);
+    if (dropped.length > 0) {
+      logger.warn(
+        {
+          storeId: input.storeId,
+          product: input.product.name,
+          droppedCount: dropped.length,
+          offending: dropped.flatMap(d => d.offending),
+        },
+        'faq-grounding: dropped ungrounded measurement claim(s)'
+      );
+    }
+    return kept;
+  } finally {
+    await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
   }
-  return kept;
 }

@@ -68,12 +68,12 @@ describe('assertAiQuota plan gate', () => {
     ['legacy paid, no subscription', { status: 'none', planCode: 'starter' }],
   ])('allows %s (counts run)', async (_n, ent) => {
     h.ent = ent;
-    await expect(assertAiQuota({ storeId: 's1' })).resolves.toBeUndefined();
+    await expect(assertAiQuota({ storeId: 's1' })).resolves.toHaveProperty('release'); // passes, and hands back its slot to release (AI-SLICE-ATOMIC-1)
     expect(h.counts).toBeGreaterThan(0);
   });
 
   it('a no-storeId (platform) call is not plan-gated', async () => {
     h.ent = { status: 'canceled', planCode: 'free' };
-    await expect(assertAiQuota()).resolves.toBeUndefined();
+    await expect(assertAiQuota()).resolves.toHaveProperty('release'); // passes, and hands back its slot to release (AI-SLICE-ATOMIC-1)
   });
 });

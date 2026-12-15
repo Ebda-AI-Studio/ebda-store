@@ -22,6 +22,9 @@
     "FAIL_THRESHOLD": "2",
     "RECOVER_THRESHOLD": "1",
   },
+  // Self-hosted Plex files for the status page (DS-FONT-1, register 688): ./public/fonts/*.woff2 (the same bytes as packages/site-kit/fonts, pinned by a test).
+  // A file that matches is served first; every other path reaches the Worker as before.
+  "assets": { "directory": "./public" },
   // STATUS_SECRET (shared secret for POST /api/incidents*) is set with `wrangler secret put`.
   // The route is what beats the storefront wildcard (*.ebda.app/*), which runs BEFORE custom domains (cf-routes.cjs).
   "routes": [

@@ -13,7 +13,7 @@ export default function BulkPackingSlipsPage() {
   const t = useT('packingSlip');
   return (
     <AdminLayout mode="store_admin" storeId={storeId} title={t('title')}>
-      <div className="mx-auto max-w-5xl px-4 py-4 sm:px-6">
+      <div className="mx-auto page-reading px-4 py-4 sm:px-6">
         <PackingSlipViewer storeId={storeId} orderIds={ids} />
       </div>
     </AdminLayout>

@@ -329,7 +329,6 @@
     // StoreDO sources (apps/api/src/cf/repo-modules.d.ts explains why these names are not the package names).
     "@ebda-src/repo": "../../packages/repo/src/index.ts",
     "@ebda-src/cf-schema": "../../packages/cf-schema/src/store/migrations.generated.ts",
-    "@ebda-src/prisma-meta": "../../packages/cf-schema/generated/prisma-meta.json",
   },
 
   // Non-secret configuration. BUILD_COMMIT_SHA is overridden per deploy

@@ -30,6 +30,7 @@ const stats = {
   revenueChange: 25,
   ordersChange: -10,
   customersChange: 0,
+  previousOrders: 20,
 };
 const noop = () => {};
 
@@ -185,6 +186,38 @@ describe('small base (UIUX F6)', () => {
     expect(screen.getByText(/^sentence\.small\|/)).toBeTruthy();
     expect(screen.getByTestId('kpi-orders').textContent).toContain('ordersSmall');
     expect(document.body.textContent).not.toContain('2003');
+  });
+});
+
+describe('small base when the API sent no previousOrders (register: «Up 200% from 15 orders» on a base of 5)', () => {
+  it('derives the base from the orders change and shows words, not a percentage', () => {
+    render(
+      <>
+        <SalesHero
+          stats={{
+            ...stats,
+            totalOrders: 15,
+            revenueChange: 200,
+            ordersChange: 200,
+            previousRevenue: 50000,
+            previousOrders: undefined,
+          }}
+          sales={null}
+          period="last_7"
+          onRetry={noop}
+          onShare={noop}
+        />
+        <KpiRow
+          stats={{ ...stats, totalOrders: 15, ordersChange: 200, previousOrders: undefined }}
+          unpaid={null}
+          period="last_7"
+          storeId="s1"
+        />
+      </>
+    );
+    expect(screen.queryAllByTestId('delta')).toHaveLength(0);
+    expect(screen.getByText(/^sentence\.small\|/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain('200');
   });
 });
 

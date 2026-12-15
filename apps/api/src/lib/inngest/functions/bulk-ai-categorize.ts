@@ -223,46 +223,49 @@ const bulkAiCategorizeFn = inngest.createFunction(
               }
 
               try {
-                await assertAiQuota({ storeId, bulk: true });
+                const aiSlot = await assertAiQuota({ storeId, bulk: true });
+                try {
+                  const matches = await callWithRetry(
+                    () =>
+                      suggestProductCategory(
+                        {
+                          storeId,
+                          storeName,
+                          product: { name: product.name, description: product.description },
+                          existingCategories,
+                        },
+                        apiKey,
+                        MODEL
+                      ),
+                    `categorize:${product.id}`
+                  );
 
-                const matches = await callWithRetry(
-                  () =>
-                    suggestProductCategory(
-                      {
-                        storeId,
-                        storeName,
-                        product: { name: product.name, description: product.description },
-                        existingCategories,
-                      },
-                      apiKey,
-                      MODEL
-                    ),
-                  `categorize:${product.id}`
-                );
-
-                const best = matches[0];
-                if (!best) {
-                  bSkipped++;
-                } else {
-                  if (product.categories.length === 0) {
-                    await (
-                      await storeWriter(storeId)
-                    ).productCategory.create({
-                      data: { productId: product.id, categoryId: best.id, position: 0 },
-                    });
-                    bFilled++;
+                  const best = matches[0];
+                  if (!best) {
+                    bSkipped++;
                   } else {
-                    const out = await replaceCategoriesWithBackup(
-                      { storeId, userId: currentJob?.userId ?? null, jobId, tool: 'categorize' },
-                      {
-                        productId: product.id,
-                        previousIds: product.categories.map(c => c.categoryId),
-                        nextIds: [best.id],
-                      }
-                    );
-                    if (out === 'replaced') bFilled++;
-                    else bSkipped++;
+                    if (product.categories.length === 0) {
+                      await (
+                        await storeWriter(storeId)
+                      ).productCategory.create({
+                        data: { productId: product.id, categoryId: best.id, position: 0 },
+                      });
+                      bFilled++;
+                    } else {
+                      const out = await replaceCategoriesWithBackup(
+                        { storeId, userId: currentJob?.userId ?? null, jobId, tool: 'categorize' },
+                        {
+                          productId: product.id,
+                          previousIds: product.categories.map(c => c.categoryId),
+                          nextIds: [best.id],
+                        }
+                      );
+                      if (out === 'replaced') bFilled++;
+                      else bSkipped++;
+                    }
                   }
+                } finally {
+                  await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
                 }
               } catch (err) {
                 if (isAiQuotaCapError(err)) {

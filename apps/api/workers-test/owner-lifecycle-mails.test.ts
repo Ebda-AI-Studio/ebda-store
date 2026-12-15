@@ -151,7 +151,7 @@ describe('the owner mails of a shop on its Durable Object', () => {
     const zone = await call(`/stores/${m.storeId}/shipping`, {
       method: 'POST',
       token,
-      body: { name: 'Egypt', areas: ['Egypt'], deliveryFee: 0 },
+      body: { name: 'Egypt', areas: [], deliveryFee: 0 },
     });
     expect(zone.status, zone.text).toBe(201);
     const opened = await call(`/stores/${m.storeId}/status`, {

@@ -54,6 +54,7 @@ import {
   readPlatformFlags,
   setPlatformFlag,
   storeControls,
+  storeModeOf,
 } from '../smart-layer/controls';
 
 const turnBody = z
@@ -735,7 +736,9 @@ assistantAdminRoutes.get(
       const store = await StoreService.getById(storeId);
       if (!store) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
       const raw = ((store.settings ?? {}) as Record<string, unknown>).assistantMode;
-      const mode = modeBody.shape.mode.safeParse(raw).success ? (raw as string) : 'off';
+      // AI-ON-BY-DEFAULT-1: the same reading the runtime uses (controls.ts storeModeOf): never saved or not a mode = act, flagged as the default.
+      const mode = storeModeOf(raw);
+      const isDefault = !modeBody.shape.mode.safeParse(raw).success;
       const last = (await readAuditByResource(storeId, 'store', storeId, 50)).find(
         r => r.action === 'assistant.mode'
       );
@@ -749,6 +752,7 @@ assistantAdminRoutes.get(
         success: true,
         data: {
           mode,
+          isDefault,
           effective: { mode: st.controls.mode, reason: st.reason },
           lastChange: last ? { by: by || null, at: last.createdAt } : null,
         },

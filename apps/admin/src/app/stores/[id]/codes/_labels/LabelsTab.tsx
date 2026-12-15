@@ -382,7 +382,7 @@ export function LabelsTab({ storeId }: { storeId: string }) {
               ref={shown}
               role="img"
               aria-label={tp('labelAlt')}
-              className="h-auto w-full max-w-[18rem] rounded-sm bg-white shadow-sm"
+              className="h-auto w-full max-w-72 rounded-sm bg-white shadow-sm"
             />
           </div>
           {L.isSample && <p className="text-xs text-muted-foreground">{tp('sampleNote')}</p>}

@@ -109,7 +109,11 @@ Rules:
       facts: NO_SHOP_FACTS,
       sourceText: sourceTextOf(product.name, product.nameAr),
     },
-    { beforeRetry: () => assertAiQuota({ storeId: input.storeId }) }
+    {
+      beforeRetry: async () => {
+        await assertAiQuota({ storeId: input.storeId, retry: true });
+      },
+    }
   );
   const alt = fields.alt;
 

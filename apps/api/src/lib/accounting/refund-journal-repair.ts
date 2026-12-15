@@ -1,5 +1,5 @@
 /**
- * Refund-journal repair: book the refund entry of a completed cash / bank / manual refund return that has none.
+ * Refund-journal repair: book the refund entry of a completed refund return that has none (manual methods; every method for an order with every unit back).
  *
  * Why: until the LIKE-pattern fix (a460705d6) the refund journal threw inside its transaction on workerd for a uuid order id and
  * the whole entry rolled back, so refunds recorded before the fix have the sale + COGS entries and NO refund entry. The daily
@@ -8,6 +8,9 @@
  *  - SELECTION mirrors the reconcile detector (`countRefundJournalMissing`): a completed return/refund with a manual method and
  *    refund amount > 0, of an order that still stands (not cancelled / refunded), whose sale entry is posted, finished over an hour ago, and with no
  *    `<orderId>:partial:<returnId>` entry (or its `:cogs` twin).
+ *    One difference from the detector's method filter: an order with EVERY unit back is booked whole by `journalRefund`, which writes an entry for each of its
+ *    unbooked returns whatever the method, so for such an order the dry run lists them all (a trial that showed one entry while
+ *    the real run wrote two was the BOOKS finding of 2026-12-08). A partly-returned order lists only manual returns.
  *  - ROUTING mirrors accounting-post-refund-journal: every unit of the order back => the whole-order op `journalRefund` (books each
  *    unjournaled return with its own amount, clamped to the sale's headroom); some unit still out => the item-level
  *    `journalPartialReturn` keyed on the return id. Both are idempotent per refund key, so a rerun posts nothing twice.
@@ -184,6 +187,9 @@ async function repairStore(
     if (repo.backend !== 'do' || !money) return skipStore('not_do');
     let after = from;
     const wholeDone = new Set<string>();
+    // returns the whole-order op booked together with the one that triggered it: already counted (candidate + repaired) there,
+    // so their own row, reached later in this run, is not counted a second time and not mistaken for an old entry
+    const bookedWithOrder = new Set<string>();
     while (report.scanned < budget) {
       const take = Math.min(PAGE, budget - report.scanned);
       const rows = await repo.db.return.findMany({
@@ -192,7 +198,9 @@ async function repairStore(
           status: 'completed',
           type: { in: ['return', 'refund'] },
           refundAmount: { gt: 0 },
-          refundMethod: { in: [...MANUAL_RETURN_METHODS] },
+          // Every method: an order with every unit back is booked WHOLE by `journalRefund`, which writes an entry for each of
+          // its unbooked returns whatever the method. The dry run must list exactly those, so the method is judged per return
+          // below (a partly-returned order books only a manual one, like the daily detector).
           updatedAt: { lte: new Date(Date.now() - GRACE_MS) },
           ...(after ? { id: { gt: after } } : {}),
         },
@@ -202,6 +210,7 @@ async function repairStore(
           id: true,
           orderId: true,
           refundAmount: true,
+          refundMethod: true,
           items: { select: { orderItemId: true, quantity: true } },
         },
       });
@@ -230,33 +239,79 @@ async function repairStore(
             bump(report.reasons, 'no_posted_sale');
             continue;
           }
+          if (bookedWithOrder.has(r.id as string)) continue;
           if (await hasRefundEntry(repo, storeId, orderId, r.id as string)) {
             bump(report.reasons, 'already_journaled');
             continue;
           }
+          // ONE routing decision for the dry run and the real run: every unit back => the whole-order op books this return
+          // (any method); otherwise only a manual return has an item-level entry to write.
+          const wholeOrder = await allUnitsBack(repo, storeId, orderId);
+          if (
+            !wholeOrder &&
+            !(MANUAL_RETURN_METHODS as readonly string[]).includes(String(r.refundMethod))
+          ) {
+            bump(report.reasons, 'not_manual_partial_return');
+            continue;
+          }
           report.candidates++;
           if (report.keys.length < LIST_CAP) report.keys.push(`${orderId}:partial:${r.id}`);
-          if (dryRun) continue;
-          if (await allUnitsBack(repo, storeId, orderId)) {
+          // Found-money 3321: the trial run reports the SAME route as the real run (the whole-order reversal, once per order,
+          // and the amount-only routing), so what it lists is what the real run writes. Only the writes are skipped.
+          const items = (r.items ?? []) as Array<{ orderItemId: string; quantity: number }>;
+          if (wholeOrder && !wholeDone.has(orderId)) {
+            // keys stay the per-return keys (main's test pins that dry and real list the same set; the flag counts them)
+            bump(report.reasons, 'whole_order_reversal');
+          } else if (!wholeOrder && items.length === 0) {
+            bump(report.reasons, 'routed_amount_only');
+          }
+          if (dryRun) {
+            if (wholeOrder) wholeDone.add(orderId);
+            continue;
+          }
+          if (wholeOrder) {
             // the whole-order op books every unjournaled return of the order: once per order per run
             if (!wholeDone.has(orderId)) {
               wholeDone.add(orderId);
+              // the op books every unbooked return of the order: list the others NOW, so the real run reports what it writes
+              const others = (
+                await repo.db.return.findMany({
+                  where: {
+                    storeId,
+                    orderId,
+                    status: 'completed',
+                    type: { in: ['return', 'refund'] },
+                    refundAmount: { gt: 0 },
+                    id: { not: r.id as string },
+                  },
+                  select: { id: true },
+                })
+              ).map(x => x.id as string);
+              const unbooked: string[] = [];
+              for (const id of others)
+                if (!(await hasRefundEntry(repo, storeId, orderId, id))) unbooked.push(id);
               await money.journalRefund({ orderId });
+              for (const id of unbooked) {
+                bookedWithOrder.add(id);
+                report.candidates++;
+                if (report.keys.length < LIST_CAP) report.keys.push(`${orderId}:partial:${id}`);
+                if (await hasRefundEntry(repo, storeId, orderId, id)) report.repaired++;
+                else {
+                  report.unresolved++;
+                  bump(report.reasons, 'unresolved_after_repair');
+                }
+              }
             }
+          } else if (items.length === 0) {
+            // A return with no lines on a partly-returned order is an amount-only refund: route it through the amount-only op
+            // (the same routing as refund-replay.ts), keyed on the return id. Never skipped: the money already left.
+            await money.journalAmountOnlyRefund({
+              orderId,
+              refundKey: r.id as string,
+              amount: Number(r.refundAmount ?? 0),
+            });
           } else {
-            const items = (r.items ?? []) as Array<{ orderItemId: string; quantity: number }>;
-            if (items.length === 0) {
-              // A return with no lines on a partly-returned order is an amount-only refund: route it through the amount-only op
-              // (the same routing as refund-replay.ts), keyed on the return id. Never skipped: the money already left.
-              bump(report.reasons, 'routed_amount_only');
-              await money.journalAmountOnlyRefund({
-                orderId,
-                refundKey: r.id as string,
-                amount: Number(r.refundAmount ?? 0),
-              });
-            } else {
-              await money.journalPartialReturn({ orderId, refundKey: r.id as string, items });
-            }
+            await money.journalPartialReturn({ orderId, refundKey: r.id as string, items });
           }
           if (await hasRefundEntry(repo, storeId, orderId, r.id as string)) {
             report.repaired++;

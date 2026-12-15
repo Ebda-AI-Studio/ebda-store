@@ -14,6 +14,7 @@
  * Manual text input is always available.
  */
 
+import { intlLocaleForUi } from '@/lib/format';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
@@ -22,9 +23,14 @@ import { useT } from '@/i18n/useT';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useFeatures } from '@/hooks/useFeatures';
 import { useLocale } from 'next-intl';
-import { VariantText } from '@ebda/ui';
+import { VariantText, SignedNumber } from '@ebda/ui';
 import { apiGet, apiPost } from '@/lib/api';
-import { orderLineVariantTitle, searchQueryHeaders, withNumerals } from '@ebda/shared';
+import {
+  orderLineVariantTitle,
+  searchQueryHeaders,
+  withNumerals,
+  formatSigned,
+} from '@ebda/shared';
 
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
@@ -876,7 +882,7 @@ function CountMode({ storeId }: { storeId: string }) {
     const ok = await askConfirm({
       object: t('counting.reconcileObject', {
         count: changed.length,
-        units: `${netUnits > 0 ? '+' : ''}${netUnits}`,
+        units: formatSigned(netUnits, { plus: true }),
       }),
       consequence: t('counting.reconcileConsequence'),
       confirmLabel: t('counting.reconcileAction'),
@@ -919,8 +925,8 @@ function CountMode({ storeId }: { storeId: string }) {
               >
                 <p className="text-sm font-medium">{s.note || t('countSession')}</p>
                 <p className="text-xs text-muted-foreground">
-                  {new Date(s.createdAt).toLocaleString(undefined, withNumerals())} · {s.lineCount}{' '}
-                  {t('linesSuffix')}
+                  {new Date(s.createdAt).toLocaleString(intlLocaleForUi(), withNumerals())} ·{' '}
+                  {s.lineCount} {t('linesSuffix')}
                 </p>
               </Button>
             ))}
@@ -1093,7 +1099,7 @@ function CountMode({ storeId }: { storeId: string }) {
                         : 'text-muted-foreground'
                   }`}
                 >
-                  {line.variance > 0 ? `+${line.variance}` : line.variance}
+                  <SignedNumber value={line.variance} plus />
                 </span>
               ),
             },
@@ -1142,7 +1148,10 @@ function CountMode({ storeId }: { storeId: string }) {
         <div className="rounded-lg bg-muted/30 border border-border px-4 py-3 text-sm text-muted-foreground">
           {t('sessionReconciledOn', {
             date: activeSession.reconciledAt
-              ? new Date(activeSession.reconciledAt).toLocaleString(undefined, withNumerals())
+              ? new Date(activeSession.reconciledAt).toLocaleString(
+                  intlLocaleForUi(),
+                  withNumerals()
+                )
               : '—',
           })}
           {activeSession.adjustmentId && (

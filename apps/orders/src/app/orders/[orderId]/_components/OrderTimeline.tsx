@@ -25,6 +25,9 @@ interface OrderTimelineProps {
 const KIND_LABELS: Record<string, { en: string; ar: string }> = {
   'order.created': { en: 'Order placed', ar: 'تم إنشاء الطلب' },
   'order.status_changed': { en: 'Status updated', ar: 'تحديث الحالة' },
+  'order.pending': { en: 'Order placed', ar: 'تم استلام الطلب' },
+  'order.confirmed': { en: 'Order confirmed', ar: 'تم تأكيد الطلب' },
+  'order.processing': { en: 'Being prepared', ar: 'جاري تجهيز الطلب' },
   'order.shipped': { en: 'Order shipped', ar: 'تم شحن الطلب' },
   'order.delivered': { en: 'Order delivered', ar: 'تم تسليم الطلب' },
   'order.cancelled': { en: 'Order cancelled', ar: 'إلغاء الطلب' },
@@ -33,6 +36,7 @@ const KIND_LABELS: Record<string, { en: string; ar: string }> = {
   'order.note_added': { en: 'Note added', ar: 'تمت إضافة ملاحظة' },
   'order.payment_link_issued': { en: 'Payment link issued', ar: 'تم إصدار رابط الدفع' },
   'order.coupon_override': { en: 'Coupon rules overridden', ar: 'تم تجاوز شروط الكوبون' },
+  'order.stock_override': { en: 'Placed over a stock shortage', ar: 'الطلب اتسجل رغم نقص المخزون' },
   'shipment.created': { en: 'Shipment created', ar: 'إنشاء الشحنة' },
   'shipment.picked_up': { en: 'Package picked up', ar: 'استلام الطرد' },
   'shipment.in_transit': { en: 'In transit', ar: 'في الطريق' },

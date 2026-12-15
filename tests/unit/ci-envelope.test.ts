@@ -102,6 +102,16 @@ describe('envelope', () => {
     expect(() => assertNoPiiShapes({ n: '٠١٠١٢٣٤٥٦٧٨' })).toThrow();
     expect(() => assertNoPiiShapes({ n: 'x ۰۱۰۱۲۳۴۵۶۷۸' })).toThrow();
     expect(() => assertNoPiiShapes({ areaKey: 'EG-GZ-6th-october' })).not.toThrow();
+    // alert #716: a UUID whose digit-only groups sit side by side is an id, not a phone
+    expect(() =>
+      assertNoPiiShapes({ orderId: '1bb14d0e-4123-8567-9abc-def012345678' })
+    ).not.toThrow();
+    expect(() => assertNoPiiShapes({ orderId: '01HXYZ8K9M2N3P4Q5R6S7T8V9W' })).not.toThrow();
+    // ...but only a WHOLE id: a phone inside or beside an id is still refused
+    expect(() =>
+      assertNoPiiShapes({ n: '1bb14d0e-4123-8567-9abc-def012345678 01012345678' })
+    ).toThrow();
+    expect(() => assertNoPiiShapes({ n: '01012345678' })).toThrow();
   });
 
   it('allows a null buyerKey (an order with no phone), never an invented one', async () => {

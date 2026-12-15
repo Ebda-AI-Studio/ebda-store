@@ -20,7 +20,9 @@ vi.mock('@api/config', async importOriginal => {
   const real = await importOriginal<typeof import('@api/config')>();
   return { ...real, config: { ...real.config, googleAiKey: 'test-key' } };
 });
-vi.mock('@api/lib/ai-quota', () => ({ assertAiQuota: async () => undefined }));
+vi.mock('@api/lib/ai-quota', () => ({
+  assertAiQuota: async () => ({ release: async () => undefined }),
+}));
 vi.mock('@api/services/ai.service', () => ({
   recordUsage: async (storeId: string, feature: string, i: number, o: number) => {
     h.usage.push([storeId, feature, i, o]);

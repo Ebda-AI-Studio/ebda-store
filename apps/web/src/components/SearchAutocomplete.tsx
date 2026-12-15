@@ -39,9 +39,12 @@ async function fetchSuggestions(q: string, signal: AbortSignal): Promise<SearchS
  * Header search-as-you-type. The parent owns the <input>; this component finds it (the input in the
  * same wrapper or form), turns it into an ARIA combobox (role, aria-expanded, aria-controls,
  * aria-activedescendant) and handles Arrow / Home / End / Enter / Escape on it, so no template has
- * to forward keys. Results come from the first character (one Arabic letter is a word), after 150 ms,
+ * to forward keys. Results come from the second letter (the same floor as the results page), after 150 ms,
  * and a slower older response can never replace a newer one (useLiveSearch aborts + ignores it).
  */
+/** The API refuses a one-letter search (abuse guard), so the suggestions follow the same floor (SEARCH-MIN-2-1). */
+const SEARCH_MIN_CHARS = 2;
+
 export function SearchAutocomplete({ query, onSelect, committedQuery }: SearchAutocompleteProps) {
   const storeUrl = useStoreUrl();
   const { language, t } = useLanguage();
@@ -79,10 +82,10 @@ export function SearchAutocomplete({ query, onSelect, committedQuery }: SearchAu
   const { status, results, settledQuery } = useLiveSearch<SearchSuggestion>({
     query,
     search: fetchSuggestions,
-    enabled: editedNow,
+    enabled: editedNow && trimmed.length >= SEARCH_MIN_CHARS,
   });
 
-  const open = editedNow && trimmed.length >= 1 && dismissedFor !== trimmed;
+  const open = editedNow && trimmed.length >= SEARCH_MIN_CHARS && dismissedFor !== trimmed;
   const setOpen = useCallback((next: boolean) => setDismissedFor(next ? null : trimmed), [trimmed]);
 
   const pick = useCallback(

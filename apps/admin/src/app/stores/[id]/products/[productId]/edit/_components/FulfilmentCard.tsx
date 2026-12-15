@@ -53,7 +53,7 @@ export function FulfilmentCard({
               {t('hint')}
             </p>
           </div>
-          <div className="max-w-[240px]">
+          <div className="max-w-60">
             <Input
               label={t('leadTime')}
               type="number"

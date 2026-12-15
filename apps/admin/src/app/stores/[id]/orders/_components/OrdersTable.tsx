@@ -35,6 +35,7 @@ function isInteractive(target: EventTarget | null): boolean {
 import { formatDate, formatPrice } from '@/lib/format';
 
 import { Button } from '@/components/ui/Button';
+import { RowCheckbox } from '@/components/ui/RowCheckbox';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 /**
  * Build a compact, single-line item summary for the orders list row, e.g.
@@ -125,7 +126,7 @@ export function OrdersTable({
         return (
           <Link
             href={`/stores/${storeId}/orders/${order.id}`}
-            className="-my-2.5 inline-flex min-h-11 items-center font-mono text-xs font-medium text-primary hover:underline break-all"
+            className="-my-2.5 inline-flex min-h-11 min-w-11 items-center font-mono text-xs font-medium text-primary hover:underline break-all"
             onClick={(e: React.MouseEvent) => e.stopPropagation()}
             title={full}
           >
@@ -252,14 +253,12 @@ export function OrdersTable({
           <div className="flex items-center gap-2 md:justify-end md:flex-wrap">
             {isCodUnpaid && (
               <div className="flex items-center gap-2" data-row-stop>
-                <input
-                  type="checkbox"
-                  aria-label={t('actions.selectOrderLabel', {
+                <RowCheckbox
+                  ariaLabel={t('actions.selectOrderLabel', {
                     order: order.orderNumber || order.id,
                   })}
                   checked={selectedOrders.has(order.id)}
-                  onChange={e => onToggleSelected(order.id, e.target.checked)}
-                  className="h-5 w-5 rounded-md border-border text-primary focus:ring-primary"
+                  onChange={next => onToggleSelected(order.id, next)}
                 />
                 <Button
                   type="button"

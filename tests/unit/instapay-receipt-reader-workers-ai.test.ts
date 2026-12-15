@@ -8,7 +8,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const recordUsage = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
-const assertAiQuota = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+const assertAiQuota = vi.hoisted(() => vi.fn(async () => ({ release: async () => undefined })));
 vi.mock('@api/lib/ai-quota', () => ({ assertAiQuota }));
 vi.mock('@api/services/ai.service', () => ({ recordUsage }));
 

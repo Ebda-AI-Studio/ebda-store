@@ -21,9 +21,10 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
-import { Badge, Select, useToast } from '@ebda/ui';
+import { Badge, Select, useToast, SignedNumber } from '@ebda/ui';
 import { OrderStatusBadge } from '@/components/OrderStatusBadge';
 import { limitLevel, limitPct } from '@/lib/plan-limits';
+import { planOptionName } from '@/lib/plan-option-label';
 import { billingDisplayStatus, showPeriodEnd, trialDaysLeft } from '@/lib/billing-state';
 import { Button } from '@/components/ui/Button';
 import {
@@ -1484,8 +1485,10 @@ export default function StoreBillingPage() {
                     header: t('invoiceCols.amount'),
                     cell: c => (
                       <span className="tabular-nums">
-                        {c.type === 'refund' ? '−' : ''}
-                        {formatMoney(c.amountMinor, locale, { fixedDecimals: true })}
+                        <SignedNumber
+                          value={c.type === 'refund' ? -c.amountMinor : c.amountMinor}
+                          format={abs => formatMoney(abs, locale, { fixedDecimals: true })}
+                        />
                         {c.vat && (c.vatMinor ?? 0) > 0 && (
                           <span className="block text-xs text-muted-foreground">
                             {t('invoiceVat', {
@@ -1553,9 +1556,10 @@ export default function StoreBillingPage() {
                     onChange={e => setSelectedPlan(e.target.value)}
                     options={allPlans.map(p => ({
                       value: p.code,
-                      // the priced plan by name, code and monthly price; hidden compatibility plans are marked (B1-PLAN-SOT-1)
+                      // the priced plan by name and monthly price; hidden compatibility plans are marked (B1-PLAN-SOT-1). The raw plan
+                      // code ("founding_free") is shown only to tell apart two plans that share a name.
                       label: [
-                        `${planName(p)} (${p.code})`,
+                        planOptionName(p, allPlans, planName),
                         p.priceMonthlyMinor !== null
                           ? `${fmtPrice(p.priceMonthlyMinor)} ${t('perMonth')}`
                           : null,

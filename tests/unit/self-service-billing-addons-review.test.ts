@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   plan: { floating_widget: false } as Record<string, boolean>,
   sentinels: new Set<string>(),
   redisUp: true,
+  getThrowsFor: '' as string,
   chargeFor: vi.fn(),
   sub: {
     id: 'sub1',
@@ -66,7 +67,10 @@ vi.mock('@api/services/redis.service', () => ({
               h.sentinels.add(k);
               return 'OK';
             },
-            get: async (k: string) => (h.sentinels.has(k) ? '1' : null),
+            get: async (k: string) => {
+              if (h.getThrowsFor && k.startsWith(h.getThrowsFor)) throw new Error('read failed');
+              return h.sentinels.has(k) ? '1' : null;
+            },
           }
         : null,
   },
@@ -202,6 +206,7 @@ beforeEach(() => {
   h.offRow = null;
   h.plan = { floating_widget: false };
   h.sentinels = new Set();
+  h.getThrowsFor = '';
   h.redisUp = true;
   h.sub = { id: 'sub1', provider: 'kashier', providerPaymentMethodRef: 'enc', status: 'active' };
   h.chargeFor.mockResolvedValue({ totalMinor: 9900, netMinor: 9900, vatMinor: 0, vat: null });
@@ -317,6 +322,71 @@ describe('finding 3: a renewal that would surprise the merchant is not charged',
     expect(h.claimEvent).not.toHaveBeenCalled();
     expect(h.effects).toContainEqual(expect.objectContaining({ reason: 'disabled' }));
   });
+  it('SF-EXPIRY-1: an EXPIRED super-admin off no longer blocks the renewal (charged, no disabled notice)', async () => {
+    h.events = [term()];
+    h.offRow = {
+      featureKey: 'floating_widget',
+      enabled: false,
+      expiresAt: new Date(Date.now() - DAY),
+    };
+    expect(await secondRun()).toBe(1);
+    expect(h.claimEvent).toHaveBeenCalled();
+    expect(h.effects).not.toContainEqual(expect.objectContaining({ reason: 'disabled' }));
+  });
+  it('SF-EXPIRY-1: a still-active time-boxed off keeps blocking the renewal', async () => {
+    h.events = [term()];
+    h.offRow = {
+      featureKey: 'floating_widget',
+      enabled: false,
+      expiresAt: new Date(Date.now() + DAY),
+    };
+    expect(await secondRun()).toBe(0);
+    expect(h.claimEvent).not.toHaveBeenCalled();
+    expect(h.effects).toContainEqual(expect.objectContaining({ reason: 'disabled' }));
+  });
+  it('ADDON-RENEW-1: upcoming, then a time-boxed off sends `disabled`, then the off expires: NO charge on the old heads-up', async () => {
+    const { renewDueAddons } = await import('@api/services/billing/addon-renewal');
+    h.events = [term()];
+    await renewDueAddons(NOW); // renewal_upcoming sentinel
+    h.offRow = {
+      featureKey: 'floating_widget',
+      enabled: false,
+      expiresAt: new Date(Date.now() + DAY),
+    };
+    await renewDueAddons(new Date(NOW.getTime() + 3600_000)); // off active: `disabled` notice
+    expect(h.effects).toContainEqual(expect.objectContaining({ reason: 'disabled' }));
+    h.claimEvent.mockClear();
+    h.effects = [];
+    h.offRow = { ...h.offRow, expiresAt: new Date(Date.now() - 1000) }; // the off has now expired
+    expect(await renewDueAddons(new Date(NOW.getTime() + 3 * 3600_000))).toBe(0);
+    expect(h.claimEvent).not.toHaveBeenCalled();
+  });
+  it('ADDON-RENEW-1: upcoming, then a time-boxed on sends `now_included`, then it expires: NO charge', async () => {
+    const { renewDueAddons } = await import('@api/services/billing/addon-renewal');
+    h.events = [term()];
+    await renewDueAddons(NOW);
+    h.plan = { floating_widget: true };
+    await renewDueAddons(new Date(NOW.getTime() + 3600_000));
+    expect(h.effects).toContainEqual(expect.objectContaining({ reason: 'now_included' }));
+    h.plan = { floating_widget: false }; // the time-boxed on expired
+    h.claimEvent.mockClear();
+    expect(await renewDueAddons(new Date(NOW.getTime() + 3 * 3600_000))).toBe(0);
+    expect(h.claimEvent).not.toHaveBeenCalled();
+  });
+  it.each(['disabled', 'now_included'])(
+    'ADDON-RENEW-1: an unreadable `%s` notice record means NO charge this run (fail closed)',
+    async reason => {
+      const { renewDueAddons } = await import('@api/services/billing/addon-renewal');
+      h.events = [term()];
+      await renewDueAddons(NOW); // renewal_upcoming sentinel
+      h.getThrowsFor = `addon-notice:${reason}:`;
+      h.claimEvent.mockClear();
+      expect(await renewDueAddons(new Date(NOW.getTime() + 3600_000))).toBe(0);
+      expect(h.claimEvent).not.toHaveBeenCalled();
+      h.getThrowsFor = ''; // readable again, no stale notice: the next run charges as today
+      expect(await renewDueAddons(new Date(NOW.getTime() + 2 * 3600_000))).toBe(1);
+    }
+  );
   it('a cancelled term is never renewed', async () => {
     h.events = [term(), marker('cancel')];
     expect(await secondRun()).toBe(0);
@@ -339,6 +409,60 @@ describe('finding 2: a super-admin off is never deleted and blocks the sale', ()
     await expect(
       previewAddon({ storeId: 's1', userId: 'u1', sku: 'feature:floating_widget' })
     ).rejects.toMatchObject({ code: 'FEATURE_DISABLED_BY_SUPPORT' });
+  });
+  it('SF-EXPIRY-1: an EXPIRED off no longer blocks the quote', async () => {
+    const { previewAddon } = await import('@api/services/billing/addons.service');
+    h.offRow = {
+      featureKey: 'floating_widget',
+      enabled: false,
+      expiresAt: new Date(Date.now() - DAY),
+    };
+    await expect(
+      previewAddon({ storeId: 's1', userId: 'u1', sku: 'feature:floating_widget' })
+    ).resolves.toBeDefined();
+  });
+  it('SF-EXPIRY-1: a still-active time-boxed off keeps blocking the quote', async () => {
+    const { previewAddon } = await import('@api/services/billing/addons.service');
+    h.offRow = {
+      featureKey: 'floating_widget',
+      enabled: false,
+      expiresAt: new Date(Date.now() + DAY),
+    };
+    await expect(
+      previewAddon({ storeId: 's1', userId: 'u1', sku: 'feature:floating_widget' })
+    ).rejects.toMatchObject({ code: 'FEATURE_DISABLED_BY_SUPPORT' });
+  });
+  it('SF-EXPIRY-1: an EXPIRED off at payment time grants the term (applied, no refund effect)', async () => {
+    const { applyAddonGrant } = await import('@api/services/billing/addon-grant');
+    h.offRow = {
+      featureKey: 'floating_widget',
+      enabled: false,
+      expiresAt: new Date(Date.now() - DAY),
+    };
+    const effects: any[] = [];
+    await applyAddonGrant(
+      tx as any,
+      { id: 'e1', storeId: 's1', planCode: 'addon:feature:floating_widget' } as any,
+      NOW,
+      effects
+    );
+    expect(effects).toEqual([{ kind: 'addon_granted', storeId: 's1' }]);
+  });
+  it('SF-EXPIRY-1: a still-active time-boxed off at payment time still refunds', async () => {
+    const { applyAddonGrant } = await import('@api/services/billing/addon-grant');
+    h.offRow = {
+      featureKey: 'floating_widget',
+      enabled: false,
+      expiresAt: new Date(Date.now() + DAY),
+    };
+    const effects: any[] = [];
+    await applyAddonGrant(
+      tx as any,
+      { id: 'e1', storeId: 's1', planCode: 'addon:feature:floating_widget' } as any,
+      NOW,
+      effects
+    );
+    expect(effects).toEqual([{ kind: 'addon_unapplied', storeId: 's1', billingEventId: 'e1' }]);
   });
   it('the grant never deletes an override row', async () => {
     const { applyAddonGrant } = await import('@api/services/billing/addon-grant');

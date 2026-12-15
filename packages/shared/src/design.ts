@@ -4,3 +4,5 @@
  */
 export * from './foundation/tokens';
 export * from './foundation/guards';
+// named, so plain-ESM build scripts (site-kit) can import it: Node cannot see a name behind `export *` of a TypeScript file
+export { surfaceCss } from './foundation/tokens';
