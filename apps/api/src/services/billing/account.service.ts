@@ -1503,10 +1503,18 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
   };
 
   // INSTAPAY-AUTO-1 (review I2): a person's confirmation claims the receipt in the platform-global duplicate index BEFORE money moves. A
-  // receipt already claimed elsewhere (another merchant, Ebda Chat) is refused; an index error is refused; no index bound = today's path.
+  // receipt already claimed elsewhere (another merchant, Ebda Chat) is refused; an index outage lets it through with a P1; no index bound = today's path.
   // A claim this call made is released if the payment then fails.
+  // A payment already recorded under this key is a replay: it skips the pre-check (a repeat approval stays idempotent, and "reopen a paid
+  // plan" still works when the history backfill burned the receipt).
+  const alreadyRecorded = await withStore(input.storeId, (tx: Tx) =>
+    tx.billingEvent.findUnique({
+      where: { idempotencyKey: key, storeId: input.storeId },
+      select: { id: true },
+    })
+  );
   const preclaim =
-    input.actorId !== 'system:auto-confirm' && input.method === 'instapay'
+    !alreadyRecorded && input.actorId !== 'system:auto-confirm' && input.method === 'instapay'
       ? await (
           await import('./instapay-auto-confirm.service.js')
         ).preclaimForHumanConfirm({
@@ -1521,6 +1529,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       where: { idempotencyKey: key, storeId: input.storeId },
     });
     if (existing) {
+      recordedInD1 = true; // a payment stands under this key: a hold made by this call is never freed
       // D1: the ledger row is committed BEFORE the Postgres half, so a replay may be the retry of a request whose
       // Postgres half failed. Repeat it (idempotent) while the subscription is still on this payment's plan, never
       // after the store moved on (a stale replay must not drag stores.plan back).
@@ -1681,6 +1690,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
           'REFERENCE_USED_ELSEWHERE',
           'This reference was recorded for another store'
         );
+      recordedInD1 = true; // unsure until it answers: a timeout after the write landed must keep the hold
       const outcome = await commitManualPaymentD1({
         eventId,
         idempotencyKey: key,
@@ -1702,6 +1712,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
         now,
       });
       if (outcome === 'conflict') {
+        recordedInD1 = false; // the compare-and-set lost: nothing was written
         const racer = await idempotencyKeyStoreD1(key);
         if (racer && racer !== input.storeId)
           throw new AppError(
@@ -1757,6 +1768,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
             'This reference was recorded for another store'
           );
         }
+        recordedInD1 = true;
         return { duplicate: true, billingEventId: winner.id } as ManualPaymentResult;
       }
       if (sub) {

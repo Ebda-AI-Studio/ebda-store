@@ -97,11 +97,24 @@ type RowShape = {
  * Was this ledger row written by the AUTOMATIC path (review I1)? A person's confirmation must never be adopted as `auto_confirmed`: it would
  * enter the digest and become revertable by a Telegram tap. Reads `raw.recordedBy` that `recordManualPayment` stamps on every manual payment.
  */
-async function isSystemEvent(storeId: string, eventId: string): Promise<boolean> {
-  const ev = await withStore(storeId, tx =>
-    tx.billingEvent.findFirst({ where: { id: eventId, storeId }, select: { raw: true } })
-  ).catch(() => null);
-  return (ev?.raw as { recordedBy?: unknown } | null)?.recordedBy === AUTO_ACTOR;
+const systemPayment = (ev: { raw: unknown; status: string } | null | undefined) =>
+  ev?.status === 'succeeded' &&
+  (ev.raw as { recordedBy?: unknown } | null)?.recordedBy === AUTO_ACTOR;
+
+/** true = a STANDING (succeeded, not voided) payment of the auto path; false = a person's, voided or absent; null = the read failed (unknown). */
+async function isSystemEvent(storeId: string, eventId: string): Promise<boolean | null> {
+  try {
+    return systemPayment(
+      await withStore(storeId, tx =>
+        tx.billingEvent.findFirst({
+          where: { id: eventId, storeId },
+          select: { raw: true, status: true },
+        })
+      )
+    );
+  } catch {
+    return null;
+  }
 }
 
 const sortReasons = (r: Iterable<ReasonCode>): ReasonCode[] => {
@@ -607,7 +620,7 @@ async function decideAndActivateLocked(args: {
       logger.warn({ err: first, storeId, claimId }, '[instapay-auto] activation retry');
       paid = await activate();
     }
-    if (paid.duplicate && !(await isSystemEvent(storeId, paid.billingEventId))) {
+    if (paid.duplicate && (await isSystemEvent(storeId, paid.billingEventId)) !== true) {
       // a person already recorded this payment: never adopt it as an automatic confirmation (review I1). Our take goes back to the
       // human flow first (a voided-ledger reference replays as a duplicate while the claim is still pending).
       await giveClaimBack(storeId, claimId);
@@ -634,16 +647,17 @@ async function decideAndActivateLocked(args: {
   } catch (err) {
     // Compensation. Free ONLY the dedupe claim this call made (never `ours`), and only when no ledger row exists for the key: a recorded
     // payment keeps its claim (it must stay unreusable), a failed one frees it for the human flow.
+    // `undefined` = the ledger read FAILED: unknown, never "no payment" (the hold is kept, an alert says so)
     const recorded = await withStore(storeId, tx =>
       tx.billingEvent.findFirst({
         where: { storeId, idempotencyKey: manualPaymentKey('instapay', reference) },
-        select: { id: true },
+        select: { id: true, raw: true, status: true },
       })
-    ).catch(() => null);
+    ).catch(() => undefined);
     const claimNow = await withStore(storeId, tx =>
       tx.manualPaymentClaim.findFirst({ where: { id: claimId, storeId }, select: { status: true } })
     ).catch(() => undefined); // a failed read is unknown: the hold below is then KEPT
-    if (recorded && (await isSystemEvent(storeId, recorded.id))) {
+    if (recorded && systemPayment(recorded)) {
       // Money WAS recorded by this system decision: the row must be auto_confirmed so it reaches the digest and stays revertable
       // (review finding 3). The dedupe claim stays held.
       await settle('decide_auto', {
@@ -662,6 +676,7 @@ async function decideAndActivateLocked(args: {
     }
     // a person confirmed the claim meanwhile (lost race): the payment is real, keep the claim (review finding 2)
     if (
+      recorded === null &&
       !!claimNow &&
       claimNow.status !== 'confirmed' &&
       claimResult === 'claimed' &&
@@ -680,7 +695,7 @@ async function decideAndActivateLocked(args: {
     void alertBg({
       level: 'p1',
       title: 'InstaPay auto-confirm: activation failed, claim pending',
-      body: `store ${storeId}, claim ${claimId}, row ${row.id}, ledger row ${recorded ? 'EXISTS (retry the manual payment)' : 'absent'}: ${(err as Error)?.message ?? err}`,
+      body: `store ${storeId}, claim ${claimId}, row ${row.id}, ledger row ${recorded === undefined ? 'UNKNOWN (read failed, hold kept)' : recorded ? 'EXISTS (retry the manual payment)' : 'absent'}: ${(err as Error)?.message ?? err}`,
     }).catch(() => undefined);
     await notifyWaiting(row, claim.amountMinor, ['EXTRACT_INCOMPLETE']);
     return { state: 'failed', reasons: [], id: row.id };
@@ -757,7 +772,7 @@ async function finishRevert(
         body: `store ${storeId}, row ${row.id}: may be reusable until burned by hand`,
       }).catch(() => undefined);
     }
-    await setStoreAuto(storeId, false, actor, 'reverted payment');
+    await setStoreAuto(storeId, false, actor, 'reverted payment', now);
     await auditLog({
       action: 'billing.instapay_auto_reverted',
       storeId,
@@ -1015,30 +1030,36 @@ export async function sweepStuckAutoConfirmations(now: number = Date.now()): Pro
   // stuck rows whose money the system already recorded must reach the digest / revert even with the kill switch off (review I3)
   await resolveStuckDecisions(now);
   if ((await getAutoMode()) === 'off') return 0;
-  const stale: Array<{ id: string; storeId: string }> = await (
-    await platformScope()
-  ).manualPaymentClaim.findMany({
-    where: {
-      status: 'pending',
-      method: 'instapay',
-      createdAt: { lte: new Date(now - 10 * 60_000) },
-    },
-    select: { id: true, storeId: true },
-    orderBy: { createdAt: 'asc' },
-    take: 100,
-  });
-  if (stale.length === 0) return 0;
-  const decided: Array<{ claimId: string }> = await (
-    await platformScope()
-  ).instapayAutoConfirmation.findMany({
-    where: { claimId: { in: stale.map(c => c.id) } },
-    select: { claimId: true },
-  });
-  const done = new Set(decided.map(d => d.claimId));
+  // Page past claims that already have a decision row: a backlog of claims waiting for a person must not starve newer undecided ones.
   let sent = 0;
-  for (const c of stale) {
-    if (done.has(c.id)) continue;
-    if ((await enqueueAutoConfirm(c.storeId, c.id)) === 'queued') sent++;
+  for (let page = 0, queued = 0; page < 10 && queued < 100; page++) {
+    const stale: Array<{ id: string; storeId: string }> = await (
+      await platformScope()
+    ).manualPaymentClaim.findMany({
+      where: {
+        status: 'pending',
+        method: 'instapay',
+        createdAt: { lte: new Date(now - 10 * 60_000) },
+      },
+      select: { id: true, storeId: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      skip: page * 100,
+      take: 100,
+    });
+    if (stale.length === 0) break;
+    const decided: Array<{ claimId: string }> = await (
+      await platformScope()
+    ).instapayAutoConfirmation.findMany({
+      where: { claimId: { in: stale.map(c => c.id) } },
+      select: { claimId: true },
+    });
+    const done = new Set(decided.map(d => d.claimId));
+    for (const c of stale) {
+      if (done.has(c.id)) continue;
+      queued++;
+      if ((await enqueueAutoConfirm(c.storeId, c.id)) === 'queued') sent++;
+    }
+    if (stale.length < 100) break;
   }
   return sent;
 }
@@ -1260,12 +1281,13 @@ async function resolveStuckDecisions(now: number): Promise<number> {
     // Was money recorded by THIS system's decision? Two shapes: the claim is already confirmed by a system ledger row, or (M13: a crash
     // between the ledger commit and the claim confirm: on D1 the ledger/subscription commit BEFORE the claim is confirmed) the ledger row
     // exists under the payment's key while the claim is still pending. The ledger row decides "paid", never the claim's status alone.
-    let paidEventId: string | null =
-      claim?.status === 'confirmed' &&
-      !!claim.billingEventId &&
-      (await isSystemEvent(r.storeId, claim.billingEventId))
-        ? claim.billingEventId
-        : null;
+    // A STANDING system payment only (succeeded, not voided); a failed read is unknown: skip the row, the next sweep retries it.
+    const confirmedBy =
+      claim?.status === 'confirmed' && claim.billingEventId
+        ? await isSystemEvent(r.storeId, claim.billingEventId)
+        : false;
+    if (confirmedBy === null) continue;
+    let paidEventId: string | null = confirmedBy ? (claim?.billingEventId ?? null) : null;
     if (!paidEventId && claim?.status === 'pending') {
       const ledgerRow = await withStore(r.storeId, tx =>
         tx.billingEvent.findFirst({
@@ -1273,10 +1295,11 @@ async function resolveStuckDecisions(now: number): Promise<number> {
             storeId: r.storeId,
             idempotencyKey: manualPaymentKey('instapay', claimReference(claim)),
           },
-          select: { id: true },
+          select: { id: true, raw: true, status: true },
         })
-      ).catch(() => null);
-      if (ledgerRow && (await isSystemEvent(r.storeId, ledgerRow.id))) {
+      ).catch(() => undefined);
+      if (ledgerRow === undefined) continue;
+      if (ledgerRow && systemPayment(ledgerRow)) {
         paidEventId = ledgerRow.id;
         // finish what the crash left: the same idempotent payment call confirms the claim and approves the receipt (a replay of the
         // ledger key repeats the claim/receipt half only)
@@ -1324,8 +1347,8 @@ async function resolveStuckDecisions(now: number): Promise<number> {
 
 /**
  * Review I2 (matching Chat confirmInstapay): before a PERSON records an InstaPay payment, its receipt(s) are claimed in the platform-global
- * index. Already claimed elsewhere (another merchant, Ebda Chat) = refused 409 RECEIPT_USED_ELSEWHERE; an index error = refused 503 (a money
- * write never proceeds on an unknown duplicate state); no index bound = nothing to claim (today's behaviour). Returns `release`, which frees
+ * index. Already claimed elsewhere (another merchant, Ebda Chat) = refused 409 RECEIPT_USED_ELSEWHERE; an index OUTAGE does not refuse a
+ * person (INSTAPAY-HUMAN-CONFIRM-OUTAGE-1215: the skip is audited and a P1 asks for the check later; the auto path fails closed); no index bound = nothing to claim (today's behaviour). Returns `release`, which frees
  * only the claims THIS call made, for the caller to run when the payment fails.
  */
 export async function preclaimForHumanConfirm(args: {
@@ -1373,16 +1396,22 @@ export async function preclaimForHumanConfirm(args: {
     try {
       result = await index.claim(entry);
     } catch (err) {
-      await release();
+      // INSTAPAY-HUMAN-CONFIRM-OUTAGE-1215 (Ahmad: record + alert): a person's confirm ALWAYS goes through. The duplicate check is skipped,
+      // the skip is recorded on the audit trail and a P1 asks for the check later; only the AUTO path fails closed.
       logger.error({ err, storeId }, '[instapay-auto] dedupe unavailable for a person confirm');
-      throw new AppError(
-        503,
-        'DEDUPE_UNAVAILABLE',
-        'The duplicate check is unavailable; try again',
-        {
-          retryable: true,
-        }
-      );
+      void alertBg({
+        level: 'p1',
+        title: 'InstaPay: a person confirmed a receipt without the duplicate check',
+        body: `store ${storeId}, claim ${args.claimId ?? 'by reference'}, receipt ${r.id}: the duplicate store was down; check this receipt for reuse (backfill) later.`,
+      }).catch(() => undefined);
+      await auditLog({
+        action: 'billing.instapay_duplicate_check_skipped',
+        storeId,
+        resourceType: 'instapay_receipt',
+        resourceId: r.id,
+        details: { claimId: args.claimId ?? null },
+      }).catch(() => undefined);
+      break;
     }
     if (result === 'duplicate_reference' || result === 'duplicate_image') {
       await release();

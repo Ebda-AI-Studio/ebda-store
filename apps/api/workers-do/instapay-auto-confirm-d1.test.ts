@@ -611,6 +611,52 @@ describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform
     expect(await dedupeRows()).toBe(holdsBefore); // freed: the right store can record this transfer
   });
 
+  it('auto-confirm -> void -> refile: the VOIDED ledger row is never adopted as a new automatic confirmation (the claim waits for a person)', async () => {
+    const s = await store();
+    const c1 = await seedClaim(s);
+    const done = await decide(s, c1.claimId);
+    expect(done.state).toBe('auto_confirmed');
+    await recordManualRefund({
+      eventId: done.billingEventId as string,
+      kind: 'void',
+      refundedAt: new Date(),
+      note: 'wrong store, refile',
+      actorId: 'admin-2',
+    });
+    // the store has a clean payment of a person (so the first-payment cap does not apply), then the merchant refiles the SAME transfer
+    // (the void freed the reference): the ledger key is still there, status refunded
+    await run(
+      "INSERT INTO billing_events (id, store_id, type, amount_minor, provider, idempotency_key, status) VALUES (?1, ?2, 'manual_payment', 5000, 'manual', ?3, 'succeeded')",
+      crypto.randomUUID(),
+      s,
+      `manual:instapay:${crypto.randomUUID()}`
+    );
+    const c2 = await seedClaim(s, { reference: c1.reference });
+    const again = await decide(s, c2.claimId);
+    expect(again.state).toBe('needs_human');
+    expect(await claimRow(c2.claimId)).toMatchObject({ status: 'pending', reviewed_by: null });
+    expect((await decisionRow(c2.claimId)).billing_event_id).toBeNull();
+  });
+
+  it('a FAILED ledger read after an activation error is UNKNOWN: the dedupe hold of a possibly recorded payment is kept, never released', async () => {
+    const s = await store();
+    const c = await seedClaim(s);
+    const holdsBefore = await dedupeRows();
+    useHooked();
+    armed = {
+      // the claim confirm fails (and its retry), so the activation throws AFTER the ledger commit...
+      re: /^\s*UPDATE\s+"manual_payment_claims"\s+AS\s+\w+\s+SET\s+"status"/i,
+      failWith: 'binding down',
+      times: 2,
+      // ...and then the compensation's own read of the ledger fails too
+      next: { re: /^\s*SELECT[\s\S]*FROM\s+"billing_events"/i, failWith: 'ledger read down' },
+    };
+    await decide(s, c.claimId);
+    expect(armed).toBeNull();
+    expect(await ledgerRows(s)).toBe(1);
+    expect(await dedupeRows()).toBe(holdsBefore + 2); // kept: unknown is not "no payment"
+  });
+
   it('FAIL CLOSED: going live is refused 409 AUTO_NOT_READY for each missing piece (secret, URL, handle) and the mode stays', async () => {
     await setAutoMode('off', 'workers-do', 'off for the test');
     for (const key of ['INSTAPAY_BRIDGE_SECRET', 'BRAIN_BRIDGE_URL', 'EBDA_INSTAPAY_HANDLE']) {

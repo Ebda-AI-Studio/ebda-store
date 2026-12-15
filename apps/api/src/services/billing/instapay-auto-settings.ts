@@ -113,9 +113,21 @@ export async function setStoreAuto(
   storeId: string,
   enabled: boolean,
   actorId: string,
-  reason: string
+  reason: string,
+  unchangedSince?: number
 ): Promise<boolean> {
   if (!reasonOk(reason)) throw new AppError(400, 'REASON_REQUIRED', 'Write why (5+ characters)');
+  if (unchangedSince !== undefined) {
+    // a REPLAYED revert must not undo a later change of the switch (a re-enable after the first tap)
+    const cur = await (
+      await settingsDb()
+    ).systemSetting.findUnique({
+      where: { key: storeSwitchKey(storeId) },
+      select: { value: true },
+    });
+    const v = cur?.value as { disabled?: boolean; at?: string } | null;
+    if (v && Date.parse(v.at ?? '') > unchangedSince) return v.disabled === false;
+  }
   const before = await isStoreAutoEnabled(storeId);
   const value = {
     disabled: !enabled,

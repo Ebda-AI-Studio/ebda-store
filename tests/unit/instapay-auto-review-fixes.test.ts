@@ -455,27 +455,31 @@ describe('Opus money review (I1 to M7)', () => {
     ).toEqual({ n: 0 });
   });
 
-  it('I2: an index error refuses the person confirm (never a money write on an unknown duplicate state)', async () => {
+  it('INSTAPAY-HUMAN-CONFIRM-OUTAGE-1215: an index outage does NOT refuse the person confirm: it goes through, the skipped check is audited and a P1 asks for the check later', async () => {
     const c = seedClaim(w, { reference: '600000000003' });
     (w.bindings.INSTAPAY_DEDUPE_DB as { batch: unknown }).batch = async () => {
       throw new Error('dedupe down');
     };
-    await expect(
-      recordManualPayment({
-        storeId: A,
-        planCode: 'growth',
-        interval: 'monthly',
-        amountMinor: 5000,
-        method: 'instapay',
-        reference: '600000000003',
-        paidAt: new Date(),
-        actorId: 'ahmad',
-        claimId: c.claimId,
-      })
-    ).rejects.toMatchObject({ statusCode: 503, code: 'DEDUPE_UNAVAILABLE' });
+    await recordManualPayment({
+      storeId: A,
+      planCode: 'growth',
+      interval: 'monthly',
+      amountMinor: 5000,
+      method: 'instapay',
+      reference: '600000000003',
+      paidAt: new Date(),
+      actorId: 'ahmad',
+      claimId: c.claimId,
+    });
     expect(
       w.db.prepare("SELECT COUNT(*) n FROM billing_events WHERE type = 'manual_payment'").get()
-    ).toEqual({ n: 0 });
+    ).toEqual({ n: 1 });
+    expect(h.alert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'p1',
+        title: expect.stringContaining('without the duplicate check'),
+      })
+    );
   });
 
   it('I3: with the kill switch OFF, a stuck row whose money the system recorded still reaches auto_confirmed (digest + revert)', async () => {
