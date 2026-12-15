@@ -13,3 +13,5 @@ What did not change: the gzip ceiling and startup CPU. The capability imports no
 Cost if wrong: a looser ceiling lets the next feature walk further toward the 10 MB platform limit unnoticed; mitigated because the gate is still relative for startup, the gzip ceiling did not move, and the new ceiling is 80,047 B above the measured value (8,700,000 - 8,619,953).
 
 **Amendment (2026-12-16) BUNDLE-RAISE-1435-SAFETY-1215 (Ahmad):** +2,000 B for #1435's money-safety fixes (cap bypass, receipt freed after a recorded payment, void/dedupe); measured 2,350,097 B under Node 22. The gzip ceiling is 2,352,000 B. The raw ceiling is NOT raised after all: the branch now measures 7,929,357 B raw (lazy Worker modules landed on main since this ruling was written), so `bundleBytes` stays at 8,600,000 B and the 8,600,000 -> 8,700,000 raise above is not in force.
+
+2026-12-16 +2,000 B more under BUNDLE-RAISE-1435-SAFETY-1215 for the review-round money-safety fixes (void adoption, unknown reads, upgrade revert, re-record after a mistaken tap): the gzip ceiling is 2,354,000 B (measured 2,352,285 B under Node 22 with main merged in).
