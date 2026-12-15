@@ -63,6 +63,7 @@ import {
   REGION,
   phoneClearableSchema,
   zonedLocalToUtc,
+  addPasswordPolicyIssues,
 } from '@ebda/shared';
 import { approveAddonClaim } from '../services/billing/addon-instapay';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
@@ -308,7 +309,7 @@ const provisionStoreSchema = z.object({
   plan: z.enum(['free', 'starter', 'professional', 'enterprise']).optional(),
   ownerEmail: z.string().email(),
   ownerName: z.string().min(1),
-  ownerPassword: z.string().min(8).optional(),
+  ownerPassword: z.string().max(200).superRefine(addPasswordPolicyIssues).optional(),
   settings: z
     .object({
       theme: z.string().optional(),
@@ -1530,7 +1531,7 @@ router.put(
         // never by this endpoint); it is refused below when it would be a change.
         role: z.enum(['super_admin', 'store_admin', 'customer', 'staff']).optional(),
         status: z.enum(['active', 'inactive', 'suspended']).optional(),
-        password: z.string().min(8).max(255).optional(),
+        password: z.string().max(255).superRefine(addPasswordPolicyIssues).optional(),
         // N-9: names the store of a customer that exists only in its StoreDO (no Postgres row to find)
         storeId: z.string().uuid().optional(),
       });

@@ -37,6 +37,7 @@ vi.mock('../../../hooks/useLocalePrice', () => ({
   useLocalePrice: () => (n: number) => `EGP ${n}`,
 }));
 vi.mock('../../../components/PasskeysCard', () => ({ default: () => null }));
+vi.mock('../../../components/PasswordChecklist', () => ({ PasswordChecklist: () => null }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@ebda/ui', () => ({
   Button: ({

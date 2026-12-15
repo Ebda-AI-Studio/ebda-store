@@ -14,6 +14,7 @@ import {
   siteNavHtml,
   siteWordmarkHtml,
 } from '../../../packages/shared/src/brand/index';
+import { surfaceCss } from '../../../packages/shared/src/foundation/tokens';
 import { COMPONENTS, DEGRADED_LABEL_MS, HISTORY_DAYS, PRODUCTS } from './config';
 import { HEADLINE_DAYS } from './uptime';
 import type { ComponentSnapshot, ComponentStatus, Incident, Snapshot } from './types';
@@ -182,8 +183,8 @@ function incident(i: Incident, lang: Lang): string {
 
 // The light strength of the tech language: ebda.app's night header, the answer on a night band, then a calm cream page of hairlines.
 const CSS =
-  `
-:root{--night:${BRAND.colors.night};--gold:${BRAND.colors.gold};--lift:${BRAND.colors.lift};--canvas:#faf8f3;--panel:#fffdf9;--raise:#f1eee6;--line:#e4dfd3;--line-strong:#85806f;--fg:#14130f;--muted:#58554b;--accent-text:color-mix(in srgb,var(--gold) 70%,#000);--ok:#0d7a43;--warn:#7a5f33;--bad:#b42318}
+  `${surfaceCss('/fonts')}
+:root{--night:${BRAND.colors.night};--gold:${BRAND.colors.gold};--lift:${BRAND.colors.lift};--canvas:var(--ebda-cream-app);--panel:#fffdf9;--raise:#f1eee6;--line:#e4dfd3;--line-strong:#85806f;--fg:#14130f;--muted:#58554b;--accent-text:color-mix(in srgb,var(--gold) 70%,#000);--ok:#0d7a43;--warn:#7a5f33;--bad:#b42318}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--canvas);color:var(--fg);font-family:${BRAND.fonts.stacks.sans};line-height:1.65}
 html[lang=ar] body{font-family:${BRAND.fonts.stacks.arabic};line-height:1.85}

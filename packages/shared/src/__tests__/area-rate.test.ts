@@ -73,7 +73,9 @@ describe('matchAreaPrice', () => {
         expect(fee(rates, area), area).toBe(alsoGovernorate ? null : r.deliveryFee);
       }
     expect(unclear.size).toBe(14); // + Giza (EGYPT-CITIES-1)
-  });
+    // every area x both names x both governorate names: ~12 s on a laptop, 41 s on a loaded CI shard
+    // (merge-queue run 49429187492, 2026-12-15), past vitest's 30 s default. Exhaustive on purpose.
+  }, 120_000);
 
   it('a zone does not step in for such a name when its capital has a price of its own', () => {
     const rates = egypt((_, a) => (a === 'Minya' ? 6000 : 9000));
