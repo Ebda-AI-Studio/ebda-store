@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { apiPost } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { isScanRefusal } from '@/hooks/useQueuedScan';
+import { AI_REFUSAL_COPY, isScanRefusal } from '@/hooks/useQueuedScan';
 
 /**
  * "Check now": starts the citation scan (`scan`) or the Search Console sync, which also registers the
@@ -31,7 +31,9 @@ export function CheckNowButton({ storeId, kind }: { storeId: string; kind: 'scan
       {}
     );
     setBusy(false);
-    if (apiError && isScanRefusal(apiError)) info(apiError.message);
+    if (apiError && AI_REFUSAL_COPY[apiError.code ?? ''])
+      info(t(AI_REFUSAL_COPY[apiError.code ?? '']));
+    else if (apiError && isScanRefusal(apiError)) info(apiError.message);
     else if (apiError) error(t('checkFailed'), apiError.message || '');
     else {
       setQueued(true);
@@ -45,7 +47,6 @@ export function CheckNowButton({ storeId, kind }: { storeId: string; kind: 'scan
         type="button"
         variant="outline"
         size="sm"
-        className="min-h-11"
         onClick={run}
         disabled={busy || queued}
         data-testid={`check-now-${kind}`}
