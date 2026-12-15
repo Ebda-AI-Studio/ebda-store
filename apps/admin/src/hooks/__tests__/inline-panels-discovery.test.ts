@@ -54,6 +54,8 @@ export function isGuarded(src: string): boolean {
 }
 
 const EXEMPT: Record<string, string> = {
+  'app/stores/[id]/features/FeatureMatrix.tsx':
+    'action dialog: an expiry date and a reason for one feature, submit or cancel',
   'app/billing-events/_components/ClaimsPanel.tsx':
     'action dialog: one or two fields, submit or cancel',
   'app/billing-events/_components/HeldPaymentsPanel.tsx':

@@ -58,6 +58,7 @@ vi.mock('@ebda/database', async () => {
     storeFeature: model('StoreFeature', {
       findMany: () => h.rows,
       upsert: () => ({}),
+      updateMany: () => ({ count: 0 }),
       delete: () => ({}),
       deleteMany: () => ({ count: 0 }),
     }),

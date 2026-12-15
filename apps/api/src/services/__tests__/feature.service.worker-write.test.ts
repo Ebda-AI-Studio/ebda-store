@@ -40,7 +40,11 @@ vi.mock('@ebda/database', () => ({
   withStore: vi.fn(async (_id: string, fn: (tx: unknown) => unknown) =>
     fn({
       store: { findUnique: m.storeFind },
-      storeFeature: { upsert: m.upsert, findMany: m.findMany },
+      storeFeature: {
+        upsert: m.upsert,
+        updateMany: vi.fn(async () => ({ count: 0 })),
+        findMany: m.findMany,
+      },
       billingEvent: { findMany: async () => [] }, // running add-ons (none here)
     })
   ),
