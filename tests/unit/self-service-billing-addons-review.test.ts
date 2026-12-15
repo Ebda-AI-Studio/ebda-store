@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   plan: { floating_widget: false } as Record<string, boolean>,
   sentinels: new Set<string>(),
   redisUp: true,
+  getThrowsFor: '' as string,
   chargeFor: vi.fn(),
   sub: {
     id: 'sub1',
@@ -66,7 +67,10 @@ vi.mock('@api/services/redis.service', () => ({
               h.sentinels.add(k);
               return 'OK';
             },
-            get: async (k: string) => (h.sentinels.has(k) ? '1' : null),
+            get: async (k: string) => {
+              if (h.getThrowsFor && k.startsWith(h.getThrowsFor)) throw new Error('read failed');
+              return h.sentinels.has(k) ? '1' : null;
+            },
           }
         : null,
   },
@@ -202,6 +206,7 @@ beforeEach(() => {
   h.offRow = null;
   h.plan = { floating_widget: false };
   h.sentinels = new Set();
+  h.getThrowsFor = '';
   h.redisUp = true;
   h.sub = { id: 'sub1', provider: 'kashier', providerPaymentMethodRef: 'enc', status: 'active' };
   h.chargeFor.mockResolvedValue({ totalMinor: 9900, netMinor: 9900, vatMinor: 0, vat: null });
@@ -368,6 +373,20 @@ describe('finding 3: a renewal that would surprise the merchant is not charged',
     expect(await renewDueAddons(new Date(NOW.getTime() + 3 * 3600_000))).toBe(0);
     expect(h.claimEvent).not.toHaveBeenCalled();
   });
+  it.each(['disabled', 'now_included'])(
+    'ADDON-RENEW-1: an unreadable `%s` notice record means NO charge this run (fail closed)',
+    async reason => {
+      const { renewDueAddons } = await import('@api/services/billing/addon-renewal');
+      h.events = [term()];
+      await renewDueAddons(NOW); // renewal_upcoming sentinel
+      h.getThrowsFor = `addon-notice:${reason}:`;
+      h.claimEvent.mockClear();
+      expect(await renewDueAddons(new Date(NOW.getTime() + 3600_000))).toBe(0);
+      expect(h.claimEvent).not.toHaveBeenCalled();
+      h.getThrowsFor = ''; // readable again, no stale notice: the next run charges as today
+      expect(await renewDueAddons(new Date(NOW.getTime() + 2 * 3600_000))).toBe(1);
+    }
+  );
   it('a cancelled term is never renewed', async () => {
     h.events = [term(), marker('cancel')];
     expect(await secondRun()).toBe(0);
