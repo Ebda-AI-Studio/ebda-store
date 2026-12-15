@@ -335,16 +335,13 @@ class ShippingCarrierService {
       delete settings.sandbox; // the mode is the row's testMode, never a stored setting
       // AUTO-BOOK-DEFAULT-1: `autoBook` is the merchant's switch. A boolean sent in the save is stored as given; when the save does
       // not carry one, the stored value is kept (a settings save never flips it). Anything that is not a boolean is dropped.
-      const sentIn: Record<string, unknown> = { ...(input.settings ?? {}) };
-      const sentAutoBook = sentIn.autoBook;
+      const sentAutoBook = settings.autoBook;
       delete settings.autoBook;
       if (typeof sentAutoBook === 'boolean') {
         settings.autoBook = sentAutoBook;
       } else {
-        const keptSettings: Record<string, unknown> = {
-          ...((existing?.settings as object | null) ?? {}),
-        };
-        if (typeof keptSettings.autoBook === 'boolean') settings.autoBook = keptSettings.autoBook;
+        const stored = existing?.settings as Record<string, unknown> | null | undefined;
+        if (typeof stored?.autoBook === 'boolean') settings.autoBook = stored.autoBook;
       }
       const nextSettings = input.settings ? settings : ((existing?.settings as object) ?? {});
 
