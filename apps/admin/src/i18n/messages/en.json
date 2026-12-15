@@ -1849,7 +1849,7 @@
       "shipment": {
         "title": "Shipment",
         "loadFailed": "We could not load this order's shipping details. Refresh the page to try again.",
-        "teamOnly": "Only this store's own team can ship this order. Ebda's support account can look but not ship.",
+        "teamOnly": "Only this store's own team can ship this order. Ebda Store's support account can look but not ship.",
         "errorTitle": "Error",
         "failed": "Something went wrong. Please try again.",
         "created": "Shipment created",

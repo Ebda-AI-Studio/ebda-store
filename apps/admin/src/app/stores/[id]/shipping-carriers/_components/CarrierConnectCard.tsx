@@ -760,7 +760,7 @@ function CarrierSettingsForm({
             />
             {t('settings.autoBook')}
           </label>
-          <p className="text-xs text-muted-foreground">{t('settings.autoBookHelp')}</p>
+          <p className="text-sm text-muted-foreground">{t('settings.autoBookHelp')}</p>
         </div>
       )}
       <button type="button" onClick={save} disabled={busy || saving} className={btnOutline}>
