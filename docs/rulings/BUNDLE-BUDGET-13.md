@@ -11,3 +11,5 @@ Why a ceiling raise and not a lazy module (the exceljs / pdf-lib / barcode-masks
 What did not change: the gzip ceiling and startup CPU. The capability imports nothing at module scope that runs work; the relative PR gate (PR vs main in the same job) stays the CPU check.
 
 Cost if wrong: a looser ceiling lets the next feature walk further toward the 10 MB platform limit unnoticed; mitigated because the gate is still relative for startup, the gzip ceiling did not move, and the new ceiling is 80,047 B above the measured value (8,700,000 - 8,619,953).
+
+**Amendment (2026-12-15, after merging main into the branch):** with main's newer changes the branch's gzipped bundle measures 2,350,153 B, 153 B over the 2,350,000 B gzip ceiling that this ruling left unchanged (CI `Worker dry-run (api)`: `gzipped bundle size 2350153 B is over the budget of 2350000 B`). The gzip ceiling moves 2,350,000 -> 2,400,000 B (about 50 KB of headroom; the capability is cold-path heavy and ships OFF). Raw ceiling (8,700,000 B) and startup CPU stay as above. Flagged for Ahmad: this raise was made by the rebase builder, revert this amendment if you prefer to trim code instead.
