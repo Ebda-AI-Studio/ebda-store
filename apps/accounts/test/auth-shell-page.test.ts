@@ -5,6 +5,9 @@
 import { describe, it, expect } from 'vitest';
 import { call } from './helpers';
 import { CREAM, SHELL, SIGN_IN_CSS, renderSignInPage } from '../src/sign-in-page';
+import { surfaceCss } from '../../../packages/shared/src/foundation/tokens';
+
+const OWN_CSS = SIGN_IN_CSS.slice(surfaceCss('/fonts').length);
 import { renderSignupPage, SIGNUP_JS } from '../src/signup-page';
 
 const DEFAULT = 'https://store.ebda.app/';
@@ -109,7 +112,8 @@ describe('the shell: same structure and order on both pages', () => {
     expect(SIGN_IN_CSS).toMatch(/@media \(min-width:1024px\)\{[^@]*\.panel\{display:flex/);
     expect(SIGN_IN_CSS).toMatch(/max-inline-size:400px/);
     expect(SIGN_IN_CSS).not.toMatch(/form\{[^}]*(border|box-shadow)/);
-    expect(SIGN_IN_CSS).not.toMatch(/(?:letter-spacing|backdrop-filter|gradient)/);
+    // the page's own rules; the foundation's surfaceCss in front carries the Arabic `letter-spacing:0` reset on purpose
+    expect(OWN_CSS).not.toMatch(/(?:letter-spacing|backdrop-filter|gradient)/);
   });
 });
 
@@ -191,7 +195,7 @@ describe('show/hide button never overlaps the typed text', () => {
 
 describe('colour values (no foundation token exists for these; each is pinned here)', () => {
   it('the :root palette is exactly the reviewed set, derived tokens come from BRAND/CREAM', () => {
-    const root = /:root\{([^}]*)\}/.exec(SIGN_IN_CSS)![1]!;
+    const root = /:root\{([^}]*)\}/.exec(OWN_CSS)![1]!;
     const vars = Object.fromEntries(
       [...root.matchAll(/--([\w-]+):([^;]+)/g)].map(m => [m[1], m[2]])
     );

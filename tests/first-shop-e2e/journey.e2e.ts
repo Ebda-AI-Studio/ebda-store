@@ -283,7 +283,7 @@ async function toAddress(page: Page, name: string, phone: string) {
   await page.getByLabel(/رقم المبنى/).fill('12');
 }
 
-const goOnToPayment = (page: Page) => page.getByRole('button', { name: 'المتابعة للدفع' }).click();
+const goOnToPayment = (page: Page) => page.getByRole('button', { name: 'كمّل للدفع' }).click();
 
 /** From the open cart to the choice of payment. */
 async function toPayment(page: Page, name: string, phone: string) {
@@ -351,8 +351,9 @@ async function piecesOnHand(pieces: number) {
 /** The open cash order, one press per status; delivered means the cash was taken. */
 async function ownerTakesItToDelivered() {
   for (const status of ['confirmed', 'processing', 'shipped', 'delivered']) {
+    // The action button names the move, not the status ("Mark as delivered"), so it is found by the verb.
     const step = orderActions().getByRole('button', {
-      name: ar(`orders.status.${status}`),
+      name: ar(`orders.action.${status}`),
       exact: true,
     });
     await saves(() => step.click(), /\/orders\/[^/]+\/status$/);

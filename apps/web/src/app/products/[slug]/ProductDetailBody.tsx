@@ -6,6 +6,7 @@ import { StoreTemporarilyUnavailableError } from '../../../lib/store-unavailable
 import { publicLayoutUrl } from '../../../lib/preview-draft';
 import { fetchSlugRedirect, localizedRedirectUrl } from '../../../lib/slug-redirect';
 import { fetchPublicShippingZones } from '../../../lib/shipping-public';
+import { catalogueCache, withOwnerPreview } from '../../../lib/owner-preview-fetch';
 import {
   resolveLayoutSettings,
   type StoreLayoutSettings,
@@ -108,7 +109,6 @@ export function buildProductMetadata(
       ? `تسوق ${localizedName} من ${localizedStoreName}. توصيل سريع في مصر.`
       : `Buy ${localizedName} at ${localizedStoreName}. Fast delivery in Egypt.`);
   const ogImage = product.images?.[0]?.url;
-  const category = product.categories?.[0]?.category?.name;
   // Platform-path stores need the `/<slug>` prefix (see storeAbsoluteUrl doc
   // comment) — without it, the canonical/og:url pointed at the wrong
   // (store-less) URL for every non-custom-domain store.
@@ -146,18 +146,20 @@ export function buildProductMetadata(
       description,
       ...(ogImages.length ? { images: [ogImages[0].url] } : {}),
     },
-    other: {
-      ...(category ? { 'product:category': category } : {}),
-      'product:price:amount': String(fromMinor(product.price)),
-      'product:price:currency': REGION.currency,
-    },
+    // product:category / product:price:* are NOT here: `other` renders name=, and Open Graph reads property= (3329).
+    // The page writes them as property tags (see the render).
   };
 }
 
 /** Statuses that mean "try again" (rate limit, bad gateway, load shed, gateway timeout), not "broken". */
 const TRANSIENT_STATUS = new Set([429, 502, 503, 504]);
 
-export async function fetchInitialProduct(slug: string, store: { id: string; domain?: string }) {
+export async function fetchInitialProduct(
+  slug: string,
+  store: { id: string; domain?: string },
+  /** Editor canvas token: a closed shop's product for its owner, never data-cached (owner-preview-fetch.ts). */
+  builderToken?: string
+) {
   const storeId = store.id !== 'demo' ? store.id : null;
   if (!storeId) return null;
 
@@ -170,12 +172,15 @@ export async function fetchInitialProduct(slug: string, store: { id: string; dom
       // the retry skips the data cache so a shed 503 can never be the cached answer
       ...(fresh
         ? { cache: 'no-store' as const }
-        : { next: { revalidate: 60, tags: [`products:${store.id}`] } }),
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Store-ID': store.id,
-        ...(store.domain ? { 'x-store-domain': store.domain } : {}),
-      },
+        : catalogueCache(60, [`products:${store.id}`], builderToken)),
+      headers: withOwnerPreview(
+        {
+          'Content-Type': 'application/json',
+          'X-Store-ID': store.id,
+          ...(store.domain ? { 'x-store-domain': store.domain } : {}),
+        },
+        builderToken
+      ),
     });
   let response = await request(false);
   // The API sheds load with a 503 (+ Retry-After) when its DB pool is saturated: one short, bounded retry rides
@@ -218,7 +223,7 @@ export async function ProductDetailBody({
 }) {
   const [initialProduct, layout, shippingZones, codOffer, instalmentOffer, pageDocument] =
     await Promise.all([
-      fetchInitialProduct(slug, store),
+      fetchInitialProduct(slug, store, builderToken),
       fetchProductDetailLayoutSettings(store.id, draftToken),
       // Feeds `offers.shippingDetails` in the Product JSON-LD below. Resolves to
       // [] on any failure, so it can never turn a product page into an error.
@@ -318,6 +323,13 @@ export async function ProductDetailBody({
     <>
       {/* `other` in the metadata renders name=, which crawlers do not read for Open Graph: a real property tag (React hoists it to <head>) */}
       {initialProduct && <meta property="og:type" content="product" />}
+      {initialProduct?.categories?.[0]?.category?.name && (
+        <meta property="product:category" content={initialProduct.categories[0].category.name} />
+      )}
+      {initialProduct && (
+        <meta property="product:price:amount" content={String(fromMinor(initialProduct.price))} />
+      )}
+      {initialProduct && <meta property="product:price:currency" content={REGION.currency} />}
       {jsonLdScripts.map((jsonLd, i) => (
         <JsonLd key={i} data={jsonLd} />
       ))}

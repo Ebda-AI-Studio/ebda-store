@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/vitest-pool-workers/types" />
+// @runtime: workers
 /**
  * N-17 (NEON-ZERO, Ruling NZ-17-RLS-1): TENANT ISOLATION AS A PROPERTY, on the built Worker + real StoreDOs.
  *

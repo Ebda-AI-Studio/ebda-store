@@ -28,7 +28,7 @@ import { featureService } from './feature.service';
 import { WalletService } from './wallet.service';
 import { evaluateReturnWindow } from '../lib/return-window';
 import { opKey } from '../lib/money-idempotency';
-import { orderMailLanguage } from '../lib/order-contact';
+import { orderContact, orderMailLanguage } from '../lib/order-contact';
 import { storeDb, storeMoney, type MoneyClient } from '../lib/repo-factory';
 
 import {
@@ -375,7 +375,7 @@ export class ReturnService {
     if (!returnRequest) throw new AppError(404, 'NOT_FOUND', 'Return request not found');
     const orderRow = await db.order.findFirst({
       where: { id: data.orderId, storeId },
-      select: { orderNumber: true, locale: true },
+      select: { orderNumber: true, locale: true, shippingAddress: true },
     });
     const doCustomer = data.customerId ? await customerRow(storeId, data.customerId) : null;
     // a deleted / erased / suspended customer is not mailed (N-9); a guest has no customer row at all
@@ -395,13 +395,17 @@ export class ReturnService {
       tx.store.findFirst({ where: { id: storeId }, select: { name: true } })
     );
     const orderLocale = orderMailLanguage(order, order?.customer);
-    const customerName =
-      `${order?.customer?.firstName || ''} ${order?.customer?.lastName || ''}`.trim() || 'Customer';
+    // the contact typed at checkout wins over the account (orderContact), the account only fills a blank
+    const contact = orderContact({
+      customer: order?.customer,
+      shippingAddress: order?.shippingAddress,
+    });
+    const customerName = contact.name;
     void deferAfterTenantCommit('email.returnConfirmation', () =>
       EmailService.sendReturnConfirmation(
         storeId,
         {
-          email: order?.customer?.email || '',
+          email: contact.email,
           customerName,
           storeName: store?.name ?? '',
           returnNumber: returnRequest.returnNumber,
@@ -1109,10 +1113,9 @@ export class ReturnService {
       EmailService.sendReturnConfirmation(
         storeId,
         {
-          email: order.customer?.email || '',
-          customerName:
-            `${order.customer?.firstName || ''} ${order.customer?.lastName || ''}`.trim() ||
-            'Customer',
+          // the contact typed at checkout wins over the account (orderContact)
+          email: orderContact(order).email,
+          customerName: orderContact(order).name,
           storeName: order.store.name,
           returnNumber,
           orderNumber: order.orderNumber,

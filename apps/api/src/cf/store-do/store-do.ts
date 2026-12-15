@@ -68,7 +68,6 @@ import {
   closeIfNoMoneyInFlight,
   reopenAfterFailedDelete,
   type CloseResult,
-  type DoMoneyInFlight,
   ensureSearchIndex,
   purgeErasureLedger,
   scrubUserFromStoreDo,
@@ -96,6 +95,7 @@ import {
 import { unclassifiedTables } from '../erasure/registry';
 import type { Subject } from '../erasure/types';
 import { eraseMerchantAtomically } from '../erasure/merchant-anonymise';
+import { prismaMeta } from '../prisma-meta';
 import {
   buildBackup,
   buildCustomerAuthBackup,
@@ -272,7 +272,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     this.bind(storeId);
     if (!this.liteClient) {
       // Lazy: the 550 KB model metadata is parsed only by an instance that serves a prisma-lite read.
-      const meta = (await import('@ebda-src/prisma-meta')).default as unknown as Meta;
+      const meta = (await prismaMeta()) as Meta;
       this.liteClient = createPrismaLite(meta, doSqlRunner(this.ctx.storage), 'store-do', {
         storeId,
       }) as unknown as Record<string, unknown>;
@@ -629,7 +629,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     try {
       this.bind(storeId);
       if (isStoreClosed(this.sync)) return { ok: false, code: 'STORE_CLOSED', status: 410 };
-      const meta = (await import('@ebda-src/prisma-meta')).default as unknown as Meta;
+      const meta = (await prismaMeta()) as Meta;
       const fields = decodeRpc<Record<string, unknown>>(fieldsJson);
       return {
         ok: true,
@@ -654,10 +654,17 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     try {
       this.bind(storeId);
       if (isStoreClosed(this.sync)) return { ok: false, code: 'STORE_CLOSED', status: 410 };
-      const meta = (await import('@ebda-src/prisma-meta')).default as unknown as Meta;
+      const meta = (await prismaMeta()) as Meta;
       const input = decodeRpc<{
         fields?: Record<string, unknown>;
-        json?: Record<string, { set?: Record<string, unknown>; remove?: string[] }>;
+        json?: Record<
+          string,
+          {
+            set?: Record<string, unknown>;
+            remove?: string[];
+            expect?: Record<string, Record<string, unknown>>;
+          }
+        >;
       }>(inputJson);
       return {
         ok: true,
@@ -681,7 +688,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     try {
       this.bind(storeId);
       if (isStoreClosed(this.sync)) return { ok: false, code: 'STORE_CLOSED', status: 410 };
-      const meta = (await import('@ebda-src/prisma-meta')).default as unknown as Meta;
+      const meta = (await prismaMeta()) as Meta;
       const input = decodeRpc<{ expect: Record<string, unknown>; set: Record<string, unknown> }>(
         inputJson
       );
@@ -707,7 +714,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     try {
       this.bind(storeId);
       if (isStoreClosed(this.sync)) return { ok: false, code: 'STORE_CLOSED', status: 410 };
-      const meta = (await import('@ebda-src/prisma-meta')).default as unknown as Meta;
+      const meta = (await prismaMeta()) as Meta;
       const input = decodeRpc<{
         identity: { name: string; slug: string; ownerId: string };
         fields: Record<string, unknown>;
@@ -738,7 +745,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
   > {
     try {
       this.bind(storeId);
-      const meta = (await import('@ebda-src/prisma-meta')).default as unknown as Meta;
+      const meta = (await prismaMeta()) as Meta;
       const out = readStoreRecord(doSqlRunner(this.ctx.storage), meta, storeId, fields);
       if (!out) return { ok: false, code: 'STORE_NOT_FOUND', status: 404 };
       return { ok: true, data: { json: encodeRpc(out.record), missing: out.missing } };

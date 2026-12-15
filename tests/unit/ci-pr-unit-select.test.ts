@@ -9,10 +9,11 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import yaml from 'js-yaml';
 // @ts-expect-error - plain .mjs script, no type declarations
-import { precheck, needles, select, MAX_TESTS } from '../../scripts/ci/pr-unit-select.mjs';
+import * as prUnitSelect from '../../scripts/ci/pr-unit-select.mjs';
 // @ts-expect-error - plain .mjs script, no type declarations
 import { loadScope, inUnitScope, unitRoots, configExcludes } from '../../scripts/ci/unit-scope.mjs';
 
+const { precheck, needles, select, repoWideTests, MAX_TESTS } = prUnitSelect;
 const ROOT = path.resolve(__dirname, '../..');
 const ci = yaml.load(readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')) as any;
 const none = () => [] as string[];
@@ -176,6 +177,34 @@ describe('pr-unit-select: code + docs, renames, safe list passing', () => {
       env: { ...process.env, GITHUB_OUTPUT: '' },
     });
     expect(r.stdout).toContain('unit_related<<UNIT_RELATED_EOF');
+  });
+});
+
+describe('pr-unit-select: guards that read the whole repo run on every PR (row 800)', () => {
+  const guard = 'tests/unit/no-force-branding.test.ts';
+  it('a code change runs every repo-wide guard, although nothing imports or names them', () => {
+    const r = select(['apps/admin/src/x.tsx'], none, loadScope(), repoWideTests);
+    expect(repoWideTests(['apps/admin/src/x.tsx']).length).toBeGreaterThan(30);
+    expect(r.files).toContain('tests/unit/store-canon-guards.test.ts');
+    expect(r.files).toEqual(expect.arrayContaining(repoWideTests(['apps/admin/src/x.tsx'])));
+    expect(r.files).toContain(guard);
+  });
+  it('a docs-only change lists the guards that can notice docs and is marked docs-only', () => {
+    const r = select(['docs/a.md'], none, loadScope(), repoWideTests);
+    expect(r).toMatchObject({ mode: 'related', docsOnly: true });
+    expect(r.files.length).toBeGreaterThan(10);
+  });
+  it('the CLI hands the real repo-wide list to the selection', () => {
+    expect(readFileSync(path.join(ROOT, 'scripts/ci/pr-unit-select.mjs'), 'utf8')).toContain(
+      'select(files, gitGrepTests, loadScope(), repoWideTests)'
+    );
+  });
+  it('Repo guards runs the docs-only list on a pull request and cannot pass over a failure', () => {
+    const step = ci.jobs.guards.steps.find((s: any) => String(s.run).includes('--docs-list'));
+    expect(step.if).toBe("github.event_name == 'pull_request'");
+    expect(step.run).toContain('npx vitest run "${tests[@]}"');
+    expect(step['continue-on-error']).toBeUndefined();
+    expect(step.run).not.toContain('|| true');
   });
 });
 

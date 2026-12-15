@@ -63,6 +63,7 @@ import {
   REGION,
   phoneClearableSchema,
   zonedLocalToUtc,
+  addPasswordPolicyIssues,
 } from '@ebda/shared';
 import { approveAddonClaim } from '../services/billing/addon-instapay';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
@@ -105,6 +106,8 @@ import { onAccessD1, storeBriefsD1 } from '../services/platform/access-d1';
 import { eraseHubUserData } from '../services/platform/hub-user-data';
 import { revokeUserMerchantKeysD1 } from '../services/platform/platform-d1';
 import { ownedStoreIds, pageAcrossStores } from '../lib/cross-store';
+import { isDemoStore, platformKpiOrderWhere } from '../lib/demo-store';
+import { auditTargetStoreId, firstRealStoreIds } from '../lib/platform-lists';
 import { planService } from '../services/plan.service';
 import { guardStatusChange } from '../services/store-opening';
 import { referralSignupCounts } from '../services/lifecycle-emails.service';
@@ -306,7 +309,7 @@ const provisionStoreSchema = z.object({
   plan: z.enum(['free', 'starter', 'professional', 'enterprise']).optional(),
   ownerEmail: z.string().email(),
   ownerName: z.string().min(1),
-  ownerPassword: z.string().min(8).optional(),
+  ownerPassword: z.string().max(200).superRefine(addPasswordPolicyIssues).optional(),
   settings: z
     .object({
       theme: z.string().optional(),
@@ -1528,7 +1531,7 @@ router.put(
         // never by this endpoint); it is refused below when it would be a change.
         role: z.enum(['super_admin', 'store_admin', 'customer', 'staff']).optional(),
         status: z.enum(['active', 'inactive', 'suspended']).optional(),
-        password: z.string().min(8).max(255).optional(),
+        password: z.string().max(255).superRefine(addPasswordPolicyIssues).optional(),
         // N-9: names the store of a customer that exists only in its StoreDO (no Postgres row to find)
         storeId: z.string().uuid().optional(),
       });
@@ -2142,8 +2145,10 @@ router.get(
               : asPlatformOperator(req.user!.userId, () => prisma.user.count()),
           acrossStores(
             async storeId => {
+              // Ruling STOREQA-2: platform KPIs cover real trading only. Showroom (is_demo) stores and seeded DEMO- orders are excluded.
+              if (await isDemoStore(storeId)) return { count: 0, revenue: 0 };
               const [count, revenue] = await Promise.all([
-                (await storeDb(storeId)).order.count({ where: { storeId } }),
+                (await storeDb(storeId)).order.count({ where: platformKpiOrderWhere(storeId) }),
                 // The ONE revenue definition, paid-only (services/revenue.service.ts, STORE-QA-7).
                 netRevenue(storeId, { paidOnly: true }),
               ]);
@@ -2151,8 +2156,10 @@ router.get(
             },
             { storeIds: dashboardStoreIds, abortOnError: true }
           ),
-          onHub
-            ? hubStorePage({ ownerId: ownerScope, skip: 0, take: 5 }).then(async r => {
+          // "Recent stores" lists real trading stores only (Ruling STOREQA-2, same as the KPIs above): showroom (is_demo) stores are
+          // dropped, so a few more than five are read first.
+          (onHub
+            ? hubStorePage({ ownerId: ownerScope, skip: 0, take: 15 }).then(async r => {
                 const owners = await hubOwners(r.rows.map(s => s.ownerId));
                 return r.rows.map(s => ({
                   ...s,
@@ -2161,12 +2168,20 @@ router.get(
               })
             : prisma.store.findMany({
                 where: storeFilter,
-                take: 5,
+                take: 15,
                 orderBy: { createdAt: 'desc' },
                 include: {
                   owner: { select: { email: true } },
                 },
-              }),
+              })
+          ).then(async rows => {
+            const keep = await firstRealStoreIds(
+              rows.map(s => s.id),
+              5,
+              isDemoStore
+            );
+            return rows.filter(s => keep.has(s.id));
+          }),
           pageAcrossStores({
             storeIds: dashboardStoreIds,
             skip: 0,
@@ -2174,19 +2189,23 @@ router.get(
 
             orderKey: (row: { createdAt: Date }) => row.createdAt,
             fetch: async window => ({
-              rows: await (
-                await storeDb(currentStoreId())
-              ).order.findMany({
-                where: { storeId: currentStoreId() },
-                take: window,
-                orderBy: { createdAt: 'desc' },
-                include: {
-                  ...(HUB_ON
-                    ? {}
-                    : { customer: { select: { email: true, firstName: true, lastName: true } } }),
-                  ...(HUB_ON ? {} : { store: { select: { name: true } } }),
-                },
-              }),
+              rows: (await isDemoStore(currentStoreId()))
+                ? []
+                : await (
+                    await storeDb(currentStoreId())
+                  ).order.findMany({
+                    where: platformKpiOrderWhere(currentStoreId()),
+                    take: window,
+                    orderBy: { createdAt: 'desc' },
+                    include: {
+                      ...(HUB_ON
+                        ? {}
+                        : {
+                            customer: { select: { email: true, firstName: true, lastName: true } },
+                          }),
+                      ...(HUB_ON ? {} : { store: { select: { name: true } } }),
+                    },
+                  }),
               total: 0,
             }),
           }),
@@ -2542,10 +2561,27 @@ router.get(
         offset: skip,
       });
 
+      // STORE-QA-17: name the target store (the viewer links `log.store`, which the list never carried).
+      // A platform-level row ("Changed something in a store (ID: 080fffa8)") carries no storeId: the store it changed is its resourceId.
+      const targetStoreId = auditTargetStoreId;
+      const logStoreIds = new Set(logs.map(targetStoreId).filter((v): v is string => !!v));
+      const storeNames = new Map<string, string>();
+      if (logStoreIds.size > 0) {
+        for (const s of await storeDirectory(d => logStoreIds.has(d.id)))
+          storeNames.set(s.id, s.name);
+      }
+
       res.json({
         success: true,
         data: {
-          logs,
+          logs: logs.map(l => {
+            const sid = targetStoreId(l);
+            return {
+              ...l,
+              store:
+                sid && storeNames.has(sid) ? { id: sid, name: storeNames.get(sid)! } : undefined,
+            };
+          }),
           meta: {
             page,
             limit,

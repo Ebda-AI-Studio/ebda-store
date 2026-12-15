@@ -18,6 +18,7 @@ import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { ConfirmHost } from '@/hooks/useConfirm';
 import { navItemClasses } from '@/components/ui/tokens';
 import { ResizablePane } from './ResizablePane';
+import { applyAiPatchToDraft } from './apply-ai-patch';
 import { PaneToggleButton } from './PaneToggleButton';
 import { PANE_BOUNDS } from '../_lib/pane-width';
 import { usePaneFold } from '../_lib/use-pane-fold';
@@ -84,6 +85,7 @@ import { PageSwitcher, type PreviewProduct } from './PageSwitcher';
 import { PageSettingsPanel } from './PageSettingsPanel';
 import { TemplateGallery } from './TemplateGallery';
 import { LookSwitchPane, type LookDesignChoice, type LookPreviewResult } from './LookSwitchPane';
+import { ShortcutSheet } from './ShortcutSheet';
 
 interface StoreInfo {
   id: string;
@@ -557,7 +559,7 @@ export function BuilderEditor({
       if (!(await settleDraft())) return void setPatchError(t('aiPatch.saveFirst'));
       const r = await apiPost<AiPatchProposal & { candidate: PageDefinition }>(
         `/api/v1/stores/${storeId}/ai/builder-patch`,
-        { pageKey, instruction }
+        { pageKey, instruction, viewport, locale: locale === 'ar' ? 'ar' : 'en' }
       );
       if (r.error || !r.data) {
         const code = r.error?.code ?? '';
@@ -581,9 +583,16 @@ export function BuilderEditor({
       // One undo step, then the normal draft save: a hand edit and an AI edit are the same thing to the page.
       const candidate = patchPreview.candidate;
       setPatchPreview(null);
-      b.replaceDocument(candidate);
-      if (await b.saveDraftNow()) toastSuccess(t('aiPatch.applied'));
-      else setPatchError(t('aiPatch.failed'));
+      const saved = await applyAiPatchToDraft({
+        candidate,
+        replaceDocument: b.replaceDocument,
+        saveDraftNow: b.saveDraftNow,
+        undo: b.undo,
+        addToast,
+        appliedLabel: t('aiPatch.applied'),
+        undoLabel: t('aiPatch.undo'),
+      });
+      if (!saved) setPatchError(t('aiPatch.failed'));
     } finally {
       setPatchBusy(null);
     }
@@ -943,7 +952,11 @@ export function BuilderEditor({
   );
 
   return (
-    <div className="flex h-screen flex-col bg-background text-foreground" data-testid="builder">
+    <div
+      className="editor-shell flex h-screen flex-col bg-background text-foreground"
+      data-testid="builder"
+    >
+      <ShortcutSheet />
       <div
         role="status"
         aria-live="polite"
@@ -953,7 +966,10 @@ export function BuilderEditor({
       >
         {announcement}
       </div>
-      <div className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:start-2 focus-within:top-2 focus-within:z-50 focus-within:flex focus-within:gap-2 focus-within:rounded-lg focus-within:bg-background focus-within:p-2 focus-within:shadow-md">
+      <div
+        className="sr-only focus-within:not-sr-only focus-within:flex focus-within:shrink-0 focus-within:gap-2 focus-within:border-b focus-within:border-border focus-within:bg-background focus-within:p-2"
+        data-testid="editor-skip-row"
+      >
         <Button
           variant="outline"
           size="sm"
@@ -1198,7 +1214,7 @@ export function BuilderEditor({
           id="builder-sections-pane"
           collapsed={folded.start}
           aria-label={t('panes.start')}
-          className={`${drawer === 'start' ? 'absolute inset-y-0 start-0 z-20 flex w-80 max-w-[85vw] shadow-xl' : 'hidden'} flex-col border-e border-border bg-card lg:relative lg:flex lg:shadow-none`}
+          className={`${drawer === 'start' ? 'editor-motion-drawer-start absolute inset-y-0 start-0 z-20 flex w-80 max-w-[85vw] shadow-xl' : 'hidden'} flex-col border-e border-border bg-card lg:relative lg:flex lg:shadow-none`}
         >
           {startPane}
         </ResizablePane>
@@ -1246,7 +1262,7 @@ export function BuilderEditor({
           id="builder-settings"
           tabIndex={-1}
           aria-label={t('panes.end')}
-          className={`${drawer === 'end' ? 'absolute inset-y-0 end-0 z-20 flex w-80 max-w-[85vw] shadow-xl' : 'hidden'} flex-col border-s border-border bg-card lg:relative lg:flex lg:shadow-none`}
+          className={`${drawer === 'end' ? 'editor-motion-drawer-end absolute inset-y-0 end-0 z-20 flex w-80 max-w-[85vw] shadow-xl' : 'hidden'} flex-col border-s border-border bg-card lg:relative lg:flex lg:shadow-none`}
         >
           {endPane}
         </ResizablePane>

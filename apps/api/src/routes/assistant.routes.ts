@@ -54,6 +54,7 @@ import {
   readPlatformFlags,
   setPlatformFlag,
   storeControls,
+  storeModeOf,
 } from '../smart-layer/controls';
 
 const turnBody = z
@@ -101,7 +102,8 @@ async function assertOn(storeId: string): Promise<void> {
     throw new AppError(403, 'ASSISTANT_OFF', 'The assistant is not turned on for this store');
 }
 let contractChecked = false;
-let release: Promise<string> | undefined;
+// the settled id, never the promise: a promise made by one request cannot be awaited by a later one (EBDA-API-2H)
+let releaseId: string | undefined;
 
 /** `adapter` knows only the changes that are on; `forUndo` knows every change tool and is used for undo alone (smart-layer/proven-changes.ts). */
 type Engine = { adapter: SmartLayerAdapter; forUndo: SmartLayerAdapter; ctx: SessionTurnCtx };
@@ -127,7 +129,7 @@ async function engineFor(
     if (problems.length) throw new Error(`assistant adapter contract: ${problems.join('; ')}`);
     contractChecked = true;
   }
-  release ??= computeReleaseId({
+  releaseId ??= await computeReleaseId({
     systemPrompt: buildSystemPrompt('ar'),
     tools: adapter.tools(),
     models: adapter.models,
@@ -144,7 +146,7 @@ async function engineFor(
       locale,
       now: Date.now(),
       conversationId,
-      releaseId: await release,
+      releaseId,
       authTime: (req as Request & { accountsAuthTime?: number }).accountsAuthTime,
     },
   };
@@ -734,7 +736,9 @@ assistantAdminRoutes.get(
       const store = await StoreService.getById(storeId);
       if (!store) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
       const raw = ((store.settings ?? {}) as Record<string, unknown>).assistantMode;
-      const mode = modeBody.shape.mode.safeParse(raw).success ? (raw as string) : 'off';
+      // AI-ON-BY-DEFAULT-1: the same reading the runtime uses (controls.ts storeModeOf): never saved or not a mode = act, flagged as the default.
+      const mode = storeModeOf(raw);
+      const isDefault = !modeBody.shape.mode.safeParse(raw).success;
       const last = (await readAuditByResource(storeId, 'store', storeId, 50)).find(
         r => r.action === 'assistant.mode'
       );
@@ -748,6 +752,7 @@ assistantAdminRoutes.get(
         success: true,
         data: {
           mode,
+          isDefault,
           effective: { mode: st.controls.mode, reason: st.reason },
           lastChange: last ? { by: by || null, at: last.createdAt } : null,
         },

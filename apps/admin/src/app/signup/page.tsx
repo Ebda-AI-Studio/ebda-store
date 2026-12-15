@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/Button';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { PasswordField, PasswordRules } from '@/components/auth/PasswordRules';
 import { Field, TextInput } from '@/components/ui/Field';
-import { apiGet, apiPost } from '../../lib/api';
+import { TurnstileWidget, turnstileSiteKey } from '@/components/auth/TurnstileWidget';
+import { apiGet, apiPost, fieldErrorsFrom } from '../../lib/api';
 import { getEbdaTracker } from '../../lib/ebda-tracker';
 import { useAuth } from '../../lib/auth';
 import { validateSignup, type SignupFields } from '../../lib/onboarding-validation';
@@ -62,6 +63,9 @@ export default function SignupPage() {
   // too fast is refused) and a honeypot input real people never see or fill.
   const [formToken, setFormToken] = useState('');
   const [honeypot, setHoneypot] = useState('');
+  // Turnstile (fake-store hardening): empty while NEXT_PUBLIC_TURNSTILE_SITE_KEY is unset, and then nothing is sent.
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileReset, setTurnstileReset] = useState(0);
   // Click-wrap (Ruling LEGAL-4): required; the API refuses a signup without it too.
   const [agreed, setAgreed] = useState(false);
   const [legalError, setLegalError] = useState(false);
@@ -117,6 +121,12 @@ export default function SignupPage() {
     setLegalError(!agreed);
     if (!agreed && Object.keys(found).length === 0) legalRef.current?.focus();
     if (Object.keys(found).length > 0 || !agreed) return;
+    // With Turnstile configured the API refuses a signup without a token, so ask for the solve here rather than
+    // spending a round trip on it.
+    if (turnstileSiteKey() && !turnstileToken) {
+      setFormError(tErr('turnstile'));
+      return;
+    }
 
     setSubmitting(true);
     const email = fields.email.trim();
@@ -131,19 +141,44 @@ export default function SignupPage() {
       language: document.documentElement.dir === 'rtl' ? 'ar' : 'en',
       formToken,
       company_site: honeypot,
+      ...(turnstileToken ? { turnstileToken } : {}),
       acceptedLegal: true,
       ...(tracking ? { tracking } : {}),
     });
     setSubmitting(false);
     if (error) {
-      if (error.code === 'EMAIL_DOMAIN_NOT_ALLOWED') {
+      // A token is single-use: whatever went wrong, the next attempt needs a fresh one.
+      if (turnstileSiteKey()) {
+        setTurnstileToken('');
+        setTurnstileReset(n => n + 1);
+      }
+      if (error.code === 'TURNSTILE_FAILED') {
+        setFormError(tErr('turnstile'));
+      } else if (error.code === 'EMAIL_DOMAIN_NOT_ALLOWED') {
         setErrors(prev => ({ ...prev, email: 'emailDisposable' }));
       } else if (error.code === 'SIGNUP_TOO_FAST' || error.code === 'SIGNUP_FORM_INVALID') {
         // A used / expired / too-early token: get a fresh one and ask again.
         void loadFormToken();
         setFormError(tErr(error.code === 'SIGNUP_TOO_FAST' ? 'tooFast' : 'formExpired'));
       } else if (error.code === 'VALIDATION_ERROR' && error.details) {
-        setFormError(tErr('generic'));
+        // The API's field-level refusals land under the field they name, with that field's own (ar/en) sentence.
+        const fieldKeys = {
+          name: 'nameRequired',
+          email: 'emailInvalid',
+          phone: 'phoneInvalid',
+          password: 'passwordWeak',
+        } as const;
+        const flagged = Object.keys(fieldErrorsFrom(error.details)).filter(
+          (k): k is keyof typeof fieldKeys => k in fieldKeys
+        );
+        if (flagged.length > 0) {
+          setErrors(prev => ({
+            ...prev,
+            ...Object.fromEntries(flagged.map(k => [k, fieldKeys[k]])),
+          }));
+        } else {
+          setFormError(tErr('generic'));
+        }
       } else {
         setFormError(error.status === 429 ? tErr('rateLimited') : tErr('generic'));
       }
@@ -373,6 +408,7 @@ export default function SignupPage() {
             onChange={e => setHoneypot(e.target.value)}
           />
         </div>
+        <TurnstileWidget onToken={setTurnstileToken} language={locale} resetKey={turnstileReset} />
         <Button type="submit" size="lg" className="w-full" disabled={submitting}>
           {submitting ? t('submitting') : t('submit')}
         </Button>

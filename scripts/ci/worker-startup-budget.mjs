@@ -185,6 +185,10 @@ export const BANNED_BUNDLE_INPUTS = [
     why: 'the assistant capability registry (about 100 KB) bundled into worker.js; it ships as apps/api/src/cf/modules/assistant-registry.mjs, loaded on first use (design note docs/design/api-bundle-registry-lazy-module.md)',
   },
   {
+    re: /(\/cf\/modules\/prisma-meta\.mjs|\/cf-schema\/generated\/prisma-meta\.json)$/,
+    why: 'the prisma-lite model metadata (about 29 KB gzip) bundled into worker.js; it ships as apps/api/src/cf/modules/prisma-meta.mjs, loaded on the first prisma-lite read through apps/api/src/cf/prisma-meta.ts (design note docs/design/api-bundle-prisma-meta-lazy-module.md)',
+  },
+  {
     re: /node_modules\/\.prisma\/client\/query_compiler_bg\.js$/,
     why: 'the Prisma Postgres engine (schema, data model, query compiler; about 52 KB gzip) in worker.js; `npm run db:generate` takes it out (scripts/ci/slim-prisma-client.mjs, design note docs/design/api-bundle-prisma-engine-out.md)',
   },
@@ -222,7 +226,8 @@ const PROBE_BINDINGS = {
 };
 
 async function profileOnce(outdir, compat) {
-  const { Miniflare } = await import('miniflare');
+  // Miniflare 5 takes a new options shape: convert the v4-shaped options below with its own converter.
+  const { Miniflare, convertV4MiniflareOptions } = await import('miniflare');
   const files = readdirSync(outdir);
   const mods = files
     .filter(f => f === BUNDLE_NAME || f.endsWith('.wasm') || f.endsWith('.bin'))
@@ -230,24 +235,26 @@ async function profileOnce(outdir, compat) {
       type: f.endsWith('.wasm') ? 'CompiledWasm' : f.endsWith('.bin') ? 'Data' : 'ESModule',
       path: path.join(outdir, f),
     }));
-  const mf = new Miniflare({
-    name: 'profiler',
-    compatibilityDate: compat.date,
-    compatibilityFlags: compat.flags,
-    modulesRoot: outdir,
-    modules: [
-      {
-        type: 'ESModule',
-        path: path.join(outdir, '__budget_entry.mjs'),
-        contents: `export default { async fetch() {
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      name: 'profiler',
+      compatibilityDate: compat.date,
+      compatibilityFlags: compat.flags,
+      modulesRoot: outdir,
+      modules: [
+        {
+          type: 'ESModule',
+          path: path.join(outdir, '__budget_entry.mjs'),
+          contents: `export default { async fetch() {
           try { await import("./${BUNDLE_NAME}"); return new Response("ok"); }
           catch (e) { return new Response("ERR " + (e && e.stack || e), { status: 500 }); } } }`,
-      },
-      ...mods,
-    ],
-    bindings: PROBE_BINDINGS,
-    inspectorPort: 0,
-  });
+        },
+        ...mods,
+      ],
+      bindings: PROBE_BINDINGS,
+      inspectorPort: 0,
+    })
+  );
   try {
     await mf.ready;
     const WS = globalThis.WebSocket ?? (await import('ws')).default;

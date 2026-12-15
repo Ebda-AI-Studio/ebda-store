@@ -437,7 +437,10 @@ export interface StockClient {
     /** orders the statement marked paid (S3-O7) */
     settled: Array<{ orderId: string; paymentId: string }>;
     /** delivered COD orders whose statement amount did not match: left unpaid, flagged on the order timeline */
-    flagged: Array<{ orderId: string; reason: 'amount_mismatch' | 'suspected_duplicate' }>;
+    flagged: Array<{
+      orderId: string;
+      reason: 'amount_mismatch' | 'suspected_duplicate' | 'order_closed' | 'order_refunded';
+    }>;
     /** the ONE balanced journal entry the import posted (plan shape B); `skipped` says why none was */
     journal: {
       posted: boolean;
@@ -1131,6 +1134,8 @@ export interface MoneyClient {
     items?: Array<{ orderItemId: string; quantity: number }>;
     walletFeature?: boolean;
   }): Promise<import('@ebda-src/repo').OrderRefundQuote>;
+  /** BOOKS 759: completed refunds with no journal entry yet (older than the 1 h grace). A read. */
+  booksRefundNotBooked(): Promise<{ returns: number; sample: string[] }>;
   /** What completing this return pays back per way of paying back, and how much of it goes to the customer wallet. A read. */
   analyticsReturnFigures(a: {
     returnId: string;
@@ -1461,6 +1466,8 @@ export interface MoneyClient {
     a: {
       orderId: string;
       status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered';
+      /** An internal step of a bigger action: its fan-out is marked claimed + done at once and never sent (see OrderService.updateStatus). */
+      silentFanout?: boolean;
     },
     key?: string
   ): Promise<OrderStatusResult>;
@@ -1938,6 +1945,7 @@ export function makeMoneyClient(
     analyticsPeriod: a => call('analyticsPeriod', a),
     analyticsNetRevenue: a => call('analyticsNetRevenue', a),
     analyticsRefundQuote: a => call('analyticsRefundQuote', a),
+    booksRefundNotBooked: () => call('booksRefundNotBooked', {}),
     analyticsReturnFigures: a => call('analyticsReturnFigures', a),
     analyticsReturnMoney: a => call('analyticsReturnMoney', a),
     analyticsNetRevenueDays: a => call('analyticsNetRevenueDays', a),
@@ -2589,7 +2597,15 @@ export async function storePatchOnDo(
   storeId: string,
   patch: {
     fields?: Record<string, unknown>;
-    json?: Record<string, { set?: Record<string, unknown>; remove?: string[] }>;
+    json?: Record<
+      string,
+      {
+        set?: Record<string, unknown>;
+        remove?: string[];
+        /** Precondition checked inside the DO's transaction (compare-and-set), see JsonKeyPatch.expect. */
+        expect?: Record<string, Record<string, unknown>>;
+      }
+    >;
   },
   args: { select?: unknown; include?: { owner?: unknown } } = {}
 ): Promise<any> {
@@ -2605,6 +2621,8 @@ export async function storePatchOnDo(
   };
   const { encodeRpc } = await import('@ebda-src/repo');
   const r = await stub.patchSettings(storeId, encodeRpc({ fields, json: patch.json ?? {} }));
+  if (!r.ok && r.code === 'PATCH_PRECONDITION_FAILED')
+    throw new AppError(409, 'PATCH_PRECONDITION_FAILED', 'The stored value changed first');
   if (!r.ok) throw new AppError(502, 'SETTINGS_COPY_FAILED', `settings patch refused: ${r.code}`);
   if ((await d1StoreWrite({ id: storeId }, d1StorePatch(fields))) === 0)
     throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');

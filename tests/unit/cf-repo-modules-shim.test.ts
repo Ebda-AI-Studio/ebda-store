@@ -33,7 +33,10 @@ describe('repo-modules.d.ts shim', () => {
   it('the names are wired in wrangler, the shared vitest aliases and the DO lane', () => {
     const read = (p: string) => fs.readFileSync(path.resolve(__dirname, '../..', p), 'utf8');
     for (const n of ['@ebda-src/repo', '@ebda-src/cf-schema', '@ebda-src/prisma-meta']) {
-      expect(read('apps/api/wrangler.jsonc'), `wrangler ${n}`).toContain(`"${n}"`);
+      // The Worker loads the model metadata as its own module (apps/api/src/cf/prisma-meta.ts), so wrangler has no alias for it;
+      // scripts/ci/worker-startup-budget.mjs fails the dry-run if it re-enters worker.js by any route.
+      if (n !== '@ebda-src/prisma-meta')
+        expect(read('apps/api/wrangler.jsonc'), `wrangler ${n}`).toContain(`"${n}"`);
       expect(read('vitest.shared.ts'), `vitest.shared ${n}`).toContain(`'${n}'`);
       expect(read('apps/api/vitest.workers-do.config.mts'), `workers-do ${n}`).toContain(`'${n}'`);
     }

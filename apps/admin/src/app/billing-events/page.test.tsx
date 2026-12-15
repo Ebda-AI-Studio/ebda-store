@@ -23,7 +23,8 @@ vi.mock('../../i18n/useT', () => {
     vars ? `${key}:${JSON.stringify(vars)}` : key;
   return { useT: () => t };
 });
-vi.mock('@ebda/ui', () => ({
+vi.mock('@ebda/ui', async importOriginal => ({
+  ...(await importOriginal<typeof import('@ebda/ui')>()),
   Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Button: (p: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...p} />,
   Input: ({

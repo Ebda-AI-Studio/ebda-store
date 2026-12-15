@@ -15,11 +15,15 @@ import { getEntitlements } from '../services/plan-entitlements';
 
 const AI_PLAN_REQUIRED_CODE = 'AI_PLAN_REQUIRED';
 
-export async function assertStoreAiPlan(storeId: string): Promise<void> {
+/**
+ * Returns whether the store is on the signup TRIAL (`status: 'trialing'`). The caller needs that: a trial store is
+ * entitled to AI but draws it from the trial pool, not the day every paying merchant shares (lib/ai-trial-pool.ts).
+ */
+export async function assertStoreAiPlan(storeId: string): Promise<{ trial: boolean }> {
   // A store whose plan cannot be read is NOT entitled: fail closed.
   const e = await getEntitlements(storeId);
   if (e && (e.status === 'trialing' || e.status === 'comped' || e.planCode !== FALLBACK_PLAN_CODE))
-    return;
+    return { trial: e.status === 'trialing' };
   throw new AppError(
     402,
     AI_PLAN_REQUIRED_CODE,

@@ -24,6 +24,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [CHANGELOG-2026-11-09-admin-audit-closure-p2-api-web.md](CHANGELOG-2026-11-09-admin-audit-closure-p2-api-web.md) - Admin audit closure, API and storefront rows (2026-11-09)
 - [CHANGELOG-2026-11-09-admin-audit-closure-p2-store-do.md](CHANGELOG-2026-11-09-admin-audit-closure-p2-store-do.md) - Atomic StoreDO settings patch (2026-11-09)
 - [CHANGELOG-2026-11-12-suspended-store-readonly.md](CHANGELOG-2026-11-12-suspended-store-readonly.md) - A suspended store is read-only in the admin API (TEN-1, TEN-6) (2026-11-12)
+- [CHANGELOG-2026-11-14-provider-turn-on-needs-confirm.md](CHANGELOG-2026-11-14-provider-turn-on-needs-confirm.md) - Providers can only be turned on through the confirm flow (2026-11-14)
 - [CHANGELOG-2026-11-04-admin-fix-pass-t5.md](CHANGELOG-2026-11-04-admin-fix-pass-t5.md) - Admin fix pass, T5 UI catalog + sales (2026-11-04)
 - [DB-BACKUP-RESTORE.md](DB-BACKUP-RESTORE.md) - Database backup, restore & disaster recovery
 - [DB-INDEX-MIGRATIONS.md](DB-INDEX-MIGRATIONS.md) - DB index migrations — lock procedure
@@ -37,6 +38,10 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [ROLLBACK.md](ROLLBACK.md) - Production rollback — Ebda
 - [RULINGS.md](RULINGS.md) - Rulings ledger (moved)
 - [SCALING.md](SCALING.md) - Horizontal Scaling Guide — Ebda Store API
+
+## agent - Agent instruction detail (on demand)
+
+- [agent/store-detail.md](agent/store-detail.md) - The long form of the repo-root CLAUDE.md (kept out of the always-loaded file by its 16 KB cap)
 
 ## admin - Admin app standards
 
@@ -139,10 +144,12 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [design/api-bundle-prisma-engine-out.md](design/api-bundle-prisma-engine-out.md) - Design note: the Postgres engine and driver leave the API worker.js (gzip headroom)
 - [design/api-bundle-registry-lazy-module.md](design/api-bundle-registry-lazy-module.md) - Design note: the assistant capability registry leaves the API worker.js as a lazy Worker module (raw-size headroom)
 - [design/api-bundle-barcode-masks-lazy-module.md](design/api-bundle-barcode-masks-lazy-module.md) - Design note: barcode shape masks leave the API worker.js as a lazy Worker module (gzip headroom)
+- [design/api-bundle-prisma-meta-lazy-module.md](design/api-bundle-prisma-meta-lazy-module.md) - Design note: the prisma-lite model metadata leaves the API worker.js as its own Worker module (gzip headroom)
 
 ## decisions - Decision logs
 
 - [decisions/2026-10-10-product-company-naming.md](decisions/2026-10-10-product-company-naming.md) - Product and company naming
+- [decisions/2026-12-12-merge-approval.md](decisions/2026-12-12-merge-approval.md) - Merge approval: six pull requests on 2026-12-12
 
 ## ebda - Ebda program: plans, research, brand, templates
 

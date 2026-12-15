@@ -26,6 +26,7 @@ import { abuseConfig } from '../lib/abuse-config';
 import { maskEmail } from '../lib/pii-mask';
 import { AppError } from '../middleware/error-handler';
 import { redis } from './redis.service';
+import { verifyTurnstile } from '../lib/turnstile';
 
 /** Consumer providers shared by millions of real people: never capped per domain. */
 export const MAJOR_EMAIL_PROVIDERS: ReadonlySet<string> = new Set([
@@ -146,12 +147,31 @@ export type SignupGate = { allowed: true } | { allowed: false; silent: true };
  * and throws an `AppError` for the rest.
  */
 export async function runSignupGate(
-  input: { email: string; honeypot?: unknown; formToken?: unknown },
+  input: {
+    email: string;
+    honeypot?: unknown;
+    formToken?: unknown;
+    turnstileToken?: unknown;
+    ip?: string;
+  },
   now: number = Date.now()
 ): Promise<SignupGate> {
   if (typeof input.honeypot === 'string' && input.honeypot.trim() !== '') {
     logger.info({ email: maskEmail(input.email) }, 'signup honeypot tripped');
     return { allowed: false, silent: true };
+  }
+
+  // Cloudflare Turnstile (5. layer): a no-op while TURNSTILE_SECRET_KEY is unset, so this changes nothing until the
+  // keys exist. A refused token creates nothing; an unreachable verifier fails OPEN (see lib/turnstile.ts) because the
+  // honeypot, form token, disposable-domain block and the IP budgets above are still standing.
+  const turnstile = await verifyTurnstile(input.turnstileToken, { ip: input.ip });
+  if (turnstile === 'refused') {
+    logger.warn({ email: maskEmail(input.email) }, 'signup refused: turnstile');
+    throw new AppError(
+      400,
+      'TURNSTILE_FAILED',
+      'Please complete the verification and submit again'
+    );
   }
 
   const token = verifySignupFormToken(input.formToken, now);

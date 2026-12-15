@@ -107,3 +107,60 @@ describe('Slide > Image description keeps every typed letter', () => {
     await typeFast('غلاية حمرا على الترابيزة');
   });
 });
+
+describe('slow typing across the autosave tick', () => {
+  it('keeps every letter when the 1.2 s autosave fires and answers mid-word', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      apiGet.mockResolvedValue({
+        data: { rev: 1, definition: doc, source: 'draft', draftRev: 1, publishedRev: null },
+        error: null,
+      });
+      apiPut.mockImplementation(
+        () =>
+          new Promise(r => setTimeout(() => r({ data: { rev: 2, warnings: [] }, error: null }), 80))
+      );
+      render(<Harness />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      const field = screen.getByTestId('field-alt') as HTMLInputElement;
+      const text = 'Grey ring on soft grey velvet cushion with studio light';
+      let expected = '';
+      for (const ch of Array.from(text)) {
+        expected += ch;
+        fireEvent.change(field, { target: { value: field.value + ch } });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(40);
+        });
+        expect(field.value, `after "${expected}"`).toBe(expected);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('a synchronous burst of keystrokes (3408)', () => {
+  it('54 change events with no await keep all 54 letters and raise no update-depth error', async () => {
+    apiGet.mockResolvedValue({
+      data: { rev: 1, definition: doc, source: 'draft', draftRev: 1, publishedRev: null },
+      error: null,
+    });
+    apiPut.mockImplementation(async () => ({ data: { rev: 2, warnings: [] }, error: null }));
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<Harness />);
+    const field = (await screen.findByTestId('field-alt')) as HTMLInputElement;
+    // real events, not wrapped in act(): the way a browser delivers a burst of keys
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    for (let i = 0; i < 54; i++) {
+      setValue.call(field, field.value + 'a');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    expect(field.value).toHaveLength(54);
+    expect(errors.mock.calls.map(c => String(c[0])).join('\n')).not.toMatch(/Maximum update depth/);
+    errors.mockRestore();
+  });
+});
