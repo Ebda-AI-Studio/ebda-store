@@ -85,10 +85,7 @@ export function NotificationsLog({
         <>
           <OrderStatusBadge status={log.status} family="notification" />
           {log.error && (
-            <p
-              className="text-xs text-destructive-ink mt-1 truncate max-w-[200px]"
-              title={log.error}
-            >
+            <p className="text-xs text-destructive-ink mt-1 truncate max-w-48" title={log.error}>
               {log.error}
             </p>
           )}

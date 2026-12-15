@@ -128,9 +128,7 @@ export default function PurchaseOrdersPage() {
               },
               {
                 header: t('supplier'),
-                cell: po => (
-                  <span className="truncate max-w-[10rem] block">{po.supplier.name}</span>
-                ),
+                cell: po => <span className="truncate max-w-40 block">{po.supplier.name}</span>,
               },
               {
                 header: t('status'),

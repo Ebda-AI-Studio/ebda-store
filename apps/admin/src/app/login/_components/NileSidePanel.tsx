@@ -35,7 +35,7 @@ export function NileSidePanel({ children }: { children: ReactNode }) {
           aria-hidden="true"
         />
         <div className="relative flex h-full items-center px-12 text-[var(--ebda-cream)]">
-          <div className="w-full max-w-[360px] text-start">{children}</div>
+          <div className="w-full max-w-sm text-start">{children}</div>
         </div>
       </div>
     </div>
