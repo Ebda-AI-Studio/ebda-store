@@ -23,6 +23,7 @@ vi.mock('../src/services/billing/billing-notify', () => ({
 
 import {
   decideAndActivate,
+  revertAutoConfirmed,
   sweepStuckAutoConfirmations,
 } from '../src/services/billing/instapay-auto-confirm.service';
 import { getAutoMode, setAutoMode } from '../src/services/billing/instapay-auto-settings';
@@ -638,6 +639,36 @@ describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform
     expect((await decisionRow(c2.claimId)).billing_event_id).toBeNull();
   });
 
+  it('a "not received" revert of a mid-period UPGRADE gives the cheaper plan and its period end back (the unpaid upgrade is gone)', async () => {
+    const s = await store();
+    const oldEnd = Date.now() + 15 * 86_400_000;
+    await run(
+      "UPDATE store_subscriptions SET plan_code = 'basic', status = 'active', billing_interval = 'monthly', current_period_start = ?2, current_period_end = ?3 WHERE store_id = ?1",
+      s,
+      Date.now() - 15 * 86_400_000,
+      oldEnd
+    );
+    await run("UPDATE stores SET plan = 'starter' WHERE id = ?1", s);
+    const c = await seedClaim(s); // a claim for 'growth', dearer than the plan the store is on
+    const done = await decide(s, c.claimId);
+    expect(done.state).toBe('auto_confirmed');
+    const mid = await one<{ plan_code: string }>(
+      'SELECT plan_code FROM store_subscriptions WHERE store_id = ?1',
+      s
+    );
+    expect(mid.plan_code).toBe('growth'); // the upgrade is active at once
+    await revertAutoConfirmed({ id: done.id as string, actor: 'ahmad', reason: 'not received' });
+    const after = await one<{ plan_code: string; status: string; current_period_end: number }>(
+      'SELECT plan_code, status, current_period_end FROM store_subscriptions WHERE store_id = ?1',
+      s
+    );
+    expect(after).toMatchObject({ plan_code: 'basic', status: 'active' });
+    expect(Math.abs(Number(after.current_period_end) - oldEnd)).toBeLessThan(1000);
+    expect((await one<{ plan: string }>('SELECT plan FROM stores WHERE id = ?1', s)).plan).toBe(
+      'starter'
+    );
+  });
+
   it('a FAILED ledger read after an activation error is UNKNOWN: the dedupe hold of a possibly recorded payment is kept, never released', async () => {
     const s = await store();
     const c = await seedClaim(s);
@@ -655,6 +686,7 @@ describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform
     expect(armed).toBeNull();
     expect(await ledgerRows(s)).toBe(1);
     expect(await dedupeRows()).toBe(holdsBefore + 2); // kept: unknown is not "no payment"
+    expect((await decisionRow(c.claimId)).state).toBe('pending_decision'); // the sweep reads the ledger again; never 'failed'
   });
 
   it('FAIL CLOSED: going live is refused 409 AUTO_NOT_READY for each missing piece (secret, URL, handle) and the mode stays', async () => {

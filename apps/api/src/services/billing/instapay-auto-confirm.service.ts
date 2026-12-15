@@ -408,7 +408,7 @@ async function decideAndActivateLocked(args: {
   // decides anything still undecided 10 minutes after submission.
   if (
     !parsed &&
-    receipt.extractionStatus === 'pending' &&
+    receipt.extractionStatus !== 'failed' && // 'done' is set BEFORE the auto read lands: wait on the read itself
     now - claim.createdAt.getTime() < 10 * 60_000
   ) {
     return { state: 'skipped', reasons: [] };
@@ -689,13 +689,23 @@ async function decideAndActivateLocked(args: {
           logger.error({ err: releaseErr, storeId }, '[instapay-auto] dedupe release failed')
         );
     }
+    if (recorded === undefined) {
+      // UNKNOWN: a payment may stand in the ledger. Leave the row pending_decision and our take on the claim: the stuck sweep reads the
+      // ledger again and either finishes it as auto_confirmed (digest, revert) or gives the claim back.
+      void alertBg({
+        level: 'p1',
+        title: 'InstaPay auto-confirm: activation failed, ledger unknown',
+        body: `store ${storeId}, claim ${claimId}, row ${row.id}: the ledger read failed, hold kept, the sweep decides: ${(err as Error)?.message ?? err}`,
+      }).catch(() => undefined);
+      return { state: 'skipped', reasons: [] };
+    }
     // give the claim back to the human flow: our take (reviewedBy) would otherwise block a reject ("being approved") for ever
     await giveClaimBack(storeId, claimId);
     await settle('activation_failed').catch(() => undefined);
     void alertBg({
       level: 'p1',
       title: 'InstaPay auto-confirm: activation failed, claim pending',
-      body: `store ${storeId}, claim ${claimId}, row ${row.id}, ledger row ${recorded === undefined ? 'UNKNOWN (read failed, hold kept)' : recorded ? 'EXISTS (retry the manual payment)' : 'absent'}: ${(err as Error)?.message ?? err}`,
+      body: `store ${storeId}, claim ${claimId}, row ${row.id}, ledger row ${recorded ? 'EXISTS (retry the manual payment)' : 'absent'}: ${(err as Error)?.message ?? err}`,
     }).catch(() => undefined);
     await notifyWaiting(row, claim.amountMinor, ['EXTRACT_INCOMPLETE']);
     return { state: 'failed', reasons: [], id: row.id };

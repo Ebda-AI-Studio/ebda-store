@@ -1649,6 +1649,9 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
           : 'max(now, current_end)',
       previousPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,
       previousStatus: sub?.status ?? null,
+      // a full reversal of an UPGRADE gives the plan back (recordManualRefund), not only the time
+      previousPlanCode: sub?.planCode ?? null,
+      previousInterval: sub?.billingInterval ?? null,
       recordedBy: input.actorId,
       ...(explicit ? { periodIntervals } : {}),
       ...(input.amountMinor !== expectedAmountMinor
@@ -1986,18 +1989,42 @@ async function recordManualRefundInner(input: ManualRefundInput) {
     ) {
       periodEnd = target;
       const overdue = target.getTime() <= now.getTime();
+      // A full reversal of the payment that owns the period also gives back the PLAN it replaced (an unpaid upgrade must not stay active).
+      const prevPlan =
+        fullReversal && !overdue && ownsCurrentPeriod && typeof raw.previousPlanCode === 'string'
+          ? raw.previousPlanCode
+          : null;
+      const restore =
+        prevPlan && prevPlan !== sub.planCode
+          ? await prisma.plan.findUnique({ where: { code: prevPlan } })
+          : null;
+      if (restore)
+        await storeUpdate(tx, { where: { id: storeId }, data: { plan: restore.featureTier } });
       await tx.storeSubscription.update({
         where: { storeId },
-        data: overdue
-          ? {
-              currentPeriodEnd: target,
-              status: 'past_due',
-              nextRetryAt: input.graceUntil
-                ? input.graceUntil
-                : new Date(Math.max(now.getTime(), addDays(target, INSTAPAY_GRACE_DAYS).getTime())),
-              ...(input.graceUntil ? { dunningAttempts: 0 } : {}),
-            }
-          : { currentPeriodEnd: target },
+        data: {
+          ...(restore
+            ? {
+                planCode: restore.code,
+                billingInterval:
+                  typeof raw.previousInterval === 'string'
+                    ? (raw.previousInterval as BillingInterval)
+                    : sub.billingInterval,
+              }
+            : {}),
+          ...(overdue
+            ? {
+                currentPeriodEnd: target,
+                status: 'past_due',
+                nextRetryAt: input.graceUntil
+                  ? input.graceUntil
+                  : new Date(
+                      Math.max(now.getTime(), addDays(target, INSTAPAY_GRACE_DAYS).getTime())
+                    ),
+                ...(input.graceUntil ? { dunningAttempts: 0 } : {}),
+              }
+            : { currentPeriodEnd: target }),
+        },
       });
     }
 
