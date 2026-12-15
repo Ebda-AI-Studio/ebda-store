@@ -33,7 +33,16 @@ export async function pollForNewStamp(opts: {
  * "try again later" (or over the upgrade card) contradicts itself.
  */
 export const isScanRefusal = (error: { code?: string }): boolean =>
-  error.code === 'RATE_LIMITED' || error.code === 'FEATURE_DISABLED';
+  error.code === 'RATE_LIMITED' ||
+  error.code === 'FEATURE_DISABLED' ||
+  Boolean(error.code && AI_REFUSAL_COPY[error.code]);
+
+/** An AI scan refused because the merchant switched AI off, billing paused it, or the store is suspended: also answers, not failures. */
+export const AI_REFUSAL_COPY: Record<string, string> = {
+  AI_DISABLED_BY_MERCHANT: 'aiOff',
+  AI_STORE_BILLING_SUSPENDED: 'aiBillingPaused',
+  STORE_AI_SUSPENDED: 'aiStoreSuspended',
+};
 
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
