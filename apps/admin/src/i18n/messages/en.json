@@ -984,7 +984,8 @@
         "failureAeo": "AEO ({message})",
         "failureFaqs": "FAQs (failed)",
         "genericFailed": "failed",
-        "networkError": "Network error contacting AI"
+        "networkError": "Network error contacting AI",
+        "emptyAnswer": "the AI sent back no text, try again"
       },
       "facts": {
         "title": "Product details",
@@ -1970,7 +1971,8 @@
         "consequence": "The order is cancelled and its status cannot be restored.",
         "confirmLabel": "Cancel the order",
         "parcelStillOut": "The parcel is still with {carrier}. Cancelling the order does not cancel it. To stop it, cancel the shipment on this page first (before the courier picks it up).",
-        "parcelUnchecked": "We could not check whether a parcel is booked for this order. Look at the Shipment card on this page before you cancel: cancelling the order does not cancel a parcel."
+        "parcelUnchecked": "We could not check whether a parcel is booked for this order. Look at the Shipment card on this page before you cancel: cancelling the order does not cancel a parcel.",
+        "keepLabel": "Keep the order"
       },
       "partialRefund": {
         "button": "Partial refund",
@@ -7111,7 +7113,9 @@
         "wholesaleApplications": "Wholesale applications",
         "customerIntelligence": "Smart hints",
         "categories": "Categories",
-        "accountantGroup": "For your accountant"
+        "accountantGroup": "For your accountant",
+        "fxRates": "FX rates",
+        "profitAnomalies": "Profit anomalies"
       },
       "superAdmin": "Super Admin",
       "superAdminHint": "Full platform access",
@@ -7498,7 +7502,7 @@
     },
     "mfaRequiredBanner": {
       "title": "Two-factor sign-in is now required for staff",
-      "bodyOwner": "Staff on your stores can't use the admin or Orders until they turn on two-factor sign-in. Turn it on for your own account too, so it stays protected.",
+      "bodyOwner": "Turn on two-factor sign-in. Your staff will need it too.",
       "bodyStaff": "You can't use the admin or Orders until you turn on two-factor sign-in. It takes about a minute.",
       "cta": "Set up two-factor",
       "dismiss": "Hide for now"
@@ -11712,7 +11716,7 @@
     },
     "duplicate": "Same number on {count} other store(s)",
     "review": "Review",
-    "empty": "No submissions in this view.",
+    "empty": "No verification requests in this view. Requests merchants submit for review appear here; try another filter above.",
     "loading": "Loading…",
     "loadFailed": "Could not load submissions.",
     "detail": {
@@ -12454,7 +12458,7 @@
     "subtitle": "Merchants' requests to activate a provider for their store. Run the test, then activate or reject.",
     "loading": "Loading…",
     "loadFailed": "Could not load the requests.",
-    "empty": "No verification requests in this view. Requests merchants submit for review appear here; try another filter above.",
+    "empty": "No activation requests in this view. Requests merchants send to switch on a provider appear here; try another filter above.",
     "status": {
       "requested": "Pending",
       "activated": "Activated",

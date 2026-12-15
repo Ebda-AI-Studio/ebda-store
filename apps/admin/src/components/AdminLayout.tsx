@@ -189,6 +189,8 @@ export function AdminLayout({
     expenses: t('hubTabs.expenses'),
     reports: t('hubTabs.reports'),
     bankRec: t('hubTabs.bankRec'),
+    fxRates: t('hubTabs.fxRates'),
+    profitAnomalies: t('hubTabs.profitAnomalies'),
     accountantGroup: t('hubTabs.accountantGroup'),
     // Analytics tabs (Overview = legacy /analytics; rest = ex-/insights)
     analyticsOverview: t('hubTabs.analyticsOverview'),

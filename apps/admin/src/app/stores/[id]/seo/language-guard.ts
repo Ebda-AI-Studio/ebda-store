@@ -116,3 +116,10 @@ export function applyAiLanguagePair(
     value !== '' && (mode === 'overwrite' || !prev) ? value : (prev ?? '');
   return { en: pick(prevEn, pair.en), ar: pick(prevAr, pair.ar) };
 }
+
+/** The model can answer 200 with no text at all (register 3429): that is a failed answer to say so, never a silent "done". */
+export function aeoAnswerIsEmpty(
+  aeo: { en?: string | null; ar?: string | null } | null | undefined
+): boolean {
+  return !aeo || ((aeo.en ?? '').trim() === '' && (aeo.ar ?? '').trim() === '');
+}

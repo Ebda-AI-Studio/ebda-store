@@ -12,6 +12,7 @@ import { useToast, SignedNumber } from '@ebda/ui';
 import { PointsBalance } from './PointsBalance';
 import { AccountLoadError, loadFailure, type LoadFailure } from '../AccountLoadError';
 import { saveErrorText } from '../save-error';
+import { descriptionLabel, tierLabel, typeLabel } from './loyalty-words';
 
 interface LoyaltyPoints {
   points: number;
@@ -449,7 +450,7 @@ export default function LoyaltyClient() {
                       loyaltyPoints.tier
                     )}`}
                   >
-                    {loyaltyPoints.tier.charAt(0).toUpperCase() + loyaltyPoints.tier.slice(1)}
+                    {tierLabel(loyaltyPoints.tier, language === 'ar' ? 'ar' : 'en')}
                   </span>
                 </div>
               )}
@@ -530,11 +531,13 @@ export default function LoyaltyClient() {
                         {formatDate(txn.createdAt)}
                       </td>
                       <td className="px-6 py-4">
-                        <span className="inline-block rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground capitalize">
-                          {txn.type?.replace(/_/g, ' ') ?? 'transaction'}
+                        <span className="inline-block rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground">
+                          {typeLabel(txn.type, language === 'ar' ? 'ar' : 'en')}
                         </span>
                       </td>
-                      <td className="px-6 py-4 text-foreground">{txn.description || '-'}</td>
+                      <td className="px-6 py-4 text-foreground">
+                        {descriptionLabel(txn.description, language === 'ar' ? 'ar' : 'en')}
+                      </td>
                       <td
                         className={`px-6 py-4 text-right font-semibold ${
                           isPositive ? 'text-success-ink' : 'text-destructive-ink'
