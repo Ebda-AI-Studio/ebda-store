@@ -219,6 +219,24 @@ describe('S4 decide and activate', () => {
     });
   });
 
+  it('a ledger row the auto-confirm itself recorded, whose decision row never settled (a crash), does NOT make the store clean: the first-payment cap still holds', async () => {
+    // the crash window: the ledger row exists (recordedBy = the auto actor) but no auto row carries its billingEventId yet
+    w.db
+      .prepare(
+        `INSERT INTO billing_events (id, store_id, type, amount_minor, provider, idempotency_key, status, raw) VALUES ('s1', ?, 'manual_payment', 5000, 'manual', 'manual:instapay:111222333444', 'succeeded', '{"recordedBy":"system:auto-confirm"}')`
+      )
+      .run(A);
+    const y = seedClaim(w, {
+      interval: 'yearly',
+      read: goodRead({ amountMinor: 50000, reference: '777666555444' }),
+      reference: '777666555444',
+    });
+    expect(await decideAndActivate({ storeId: A, claimId: y.claimId })).toMatchObject({
+      state: 'needs_human',
+      reasons: ['FIRST_PAYMENT_OVER_CAP'],
+    });
+  });
+
   it('a one-piastre amount mismatch waits for a human and Ahmad is told at once', async () => {
     const c = seedClaim(w, { read: goodRead({ amountMinor: 5001 }) });
     expect(await decideAndActivate({ storeId: A, claimId: c.claimId })).toMatchObject({

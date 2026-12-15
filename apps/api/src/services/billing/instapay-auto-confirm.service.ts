@@ -177,7 +177,7 @@ async function hasCleanPayment(storeId: string, now: number): Promise<boolean> {
     Promise.all([
       tx.billingEvent.findMany({
         where: { storeId, type: 'manual_payment', status: 'succeeded' },
-        select: { id: true, createdAt: true },
+        select: { id: true, createdAt: true, raw: true },
         take: 200,
       }),
       tx.instapayAutoConfirmation.findMany({
@@ -200,15 +200,16 @@ async function hasCleanPayment(storeId: string, now: number): Promise<boolean> {
           },
           now
         )
-      : isCleanPayment(
-          {
-            confirmedBy: 'human',
-            confirmedAt: e.createdAt.getTime(),
-            digestSentAt: null,
-            revertedAt: null,
-          },
-          now
-        );
+      : (e.raw as { recordedBy?: unknown } | null)?.recordedBy !== AUTO_ACTOR &&
+          isCleanPayment(
+            {
+              confirmedBy: 'human',
+              confirmedAt: e.createdAt.getTime(),
+              digestSentAt: null,
+              revertedAt: null,
+            },
+            now
+          );
   });
 }
 
@@ -1071,6 +1072,50 @@ export async function releaseDedupeAfterReject(storeId: string, claimId: string)
     .catch(err =>
       logger.error({ err, storeId }, '[instapay-auto] dedupe release after reject failed')
     );
+}
+
+/**
+ * A super-admin VOIDED a payment without keepReference (the transfer is recorded again for the right store): free the global entries its
+ * receipts still HELD, so the re-record is not refused as RECEIPT_USED_ELSEWHERE. `release` only deletes HELD rows: an entry burned by a
+ * revert or by the history backfill stays burned (fail closed; a burned receipt is never reusable). Runs after the void committed.
+ */
+export async function releaseDedupeAfterVoid(storeId: string, eventId: string): Promise<void> {
+  const index = getDuplicateIndex();
+  if (!index) return;
+  const { ev, receipts } = await withStore(storeId, async tx => {
+    const claims = await tx.manualPaymentClaim.findMany({
+      where: { storeId, billingEventId: eventId },
+      select: { id: true },
+    });
+    return {
+      ev: await tx.billingEvent.findFirst({
+        where: { id: eventId, storeId },
+        select: { providerRef: true },
+      }),
+      receipts: await tx.instapayReceipt.findMany({
+        where: { storeId, claimId: { in: claims.map(c => c.id) } },
+        select: { id: true, sha256: true, extracted: true },
+      }),
+    };
+  });
+  for (const r of receipts) {
+    const keys = new Set(
+      [ev?.providerRef, autoReadOf(r.extracted)?.read?.extract?.reference].map(k =>
+        normalizeReferenceKey(k ?? '')
+      )
+    );
+    for (const referenceKey of keys)
+      if (referenceKey)
+        await index
+          .release({
+            referenceKey,
+            imageSha256: r.sha256,
+            product: 'store',
+            ownerId: storeId,
+            paymentId: r.id,
+          })
+          .catch(err => logger.error({ err, storeId }, '[instapay-auto] void release failed'));
+  }
 }
 
 // ───────────────────────────── daily digest + waiting reminders (S8) ─────────────────────────────

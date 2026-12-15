@@ -26,7 +26,11 @@ import {
   sweepStuckAutoConfirmations,
 } from '../src/services/billing/instapay-auto-confirm.service';
 import { getAutoMode, setAutoMode } from '../src/services/billing/instapay-auto-settings';
-import { recordManualPayment, rejectClaim } from '../src/services/billing/account.service';
+import {
+  recordManualPayment,
+  recordManualRefund,
+  rejectClaim,
+} from '../src/services/billing/account.service';
 
 // InstaPay auto-confirm on workerd + the REAL platform D1 and the REAL dedupe D1 (Rule M11; the node twin is
 // tests/unit/instapay-auto-confirm.test.ts). The races cannot be timed on a real database, so each interleave is made exact: the D1
@@ -557,6 +561,54 @@ describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform
     expect(out.state).toBe('needs_human');
     expect(await ledgerRows(s)).toBe(1); // only the person's row
     expect(await claimRow(c.claimId)).toMatchObject({ status: 'pending', reviewed_by: null });
+  });
+
+  it("a PERSON's payment recorded in D1 whose Postgres half then fails keeps the global dedupe hold (the reference was used), and the retry finishes it", async () => {
+    const s = await store();
+    const c = await seedClaim(s);
+    const holdsBefore = await dedupeRows();
+    useHooked();
+    armed = {
+      re: /^\s*UPDATE\s+"manual_payment_claims"\s+AS\s+\w+\s+SET\s+"status"/i,
+      failWith: 'pg half down',
+    };
+    const pay = () =>
+      recordManualPayment({
+        storeId: s,
+        planCode: 'growth',
+        interval: 'monthly',
+        amountMinor: expectedMinor,
+        method: 'instapay',
+        reference: c.reference,
+        paidAt: new Date(),
+        actorId: 'human-1',
+        claimId: c.claimId,
+        now: new Date(),
+      });
+    await expect(pay()).rejects.toThrow('pg half down');
+    expect(armed).toBeNull();
+    expect(await ledgerRows(s)).toBe(1); // D1 holds the payment
+    expect(await dedupeRows()).toBe(holdsBefore + 2); // ...so its reference and image stay held
+    await pay(); // the idempotent retry is not refused as RECEIPT_USED_ELSEWHERE
+    expect(await ledgerRows(s)).toBe(1);
+    expect((await claimRow(c.claimId)).status).toBe('confirmed');
+  });
+
+  it("a super-admin VOID without keepReference frees the voided receipt's held dedupe entries (the void-then-re-record flow with the index bound)", async () => {
+    const s = await store();
+    const c = await seedClaim(s);
+    const holdsBefore = await dedupeRows();
+    const done = await decide(s, c.claimId);
+    expect(done.state).toBe('auto_confirmed');
+    expect(await dedupeRows()).toBe(holdsBefore + 2);
+    await recordManualRefund({
+      eventId: done.billingEventId as string,
+      kind: 'void',
+      refundedAt: new Date(),
+      note: 'recorded for the wrong store',
+      actorId: 'admin-2',
+    });
+    expect(await dedupeRows()).toBe(holdsBefore); // freed: the right store can record this transfer
   });
 
   it('FAIL CLOSED: going live is refused 409 AUTO_NOT_READY for each missing piece (secret, URL, handle) and the mode stays', async () => {

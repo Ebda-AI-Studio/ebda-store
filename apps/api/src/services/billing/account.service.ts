@@ -1515,6 +1515,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
           reference,
         })
       : null;
+  let recordedInD1 = false;
   const result = await withStore(input.storeId, async (tx: Tx) => {
     const existing = await tx.billingEvent.findUnique({
       where: { idempotencyKey: key, storeId: input.storeId },
@@ -1769,12 +1770,14 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       approvedReceiptIds = await pgHalf(tx, eventId);
     } catch (err) {
       // D1 already holds the ledger row + subscription: the retry (same key) repeats this half.
-      if (d1)
+      if (d1) {
+        recordedInD1 = true; // the reference was USED: never free it (M13)
         void sendAlert({
           level: 'p1',
           title: 'Billing: manual payment recorded in D1 but the Postgres half failed',
           body: `store ${input.storeId}, key ${key}, event ${eventId}. Retry the same request (idempotent).`,
         }).catch(() => undefined);
+      }
       throw err;
     }
     return {
@@ -1790,7 +1793,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
           : undefined,
     };
   }).catch(async err => {
-    await preclaim?.release();
+    if (!recordedInD1) await preclaim?.release();
     throw err;
   });
 
@@ -2071,8 +2074,15 @@ export const rejectClaim = async (args: Parameters<typeof rejectClaimInner>[0]) 
   await releaseDedupeAfterReject(args.storeId, args.claimId).catch(() => undefined);
   return out;
 };
-export const recordManualRefund = (input: Parameters<typeof recordManualRefundInner>[0]) =>
-  withClaimReleases(() => recordManualRefundInner(input));
+export const recordManualRefund = async (input: Parameters<typeof recordManualRefundInner>[0]) => {
+  const out = await withClaimReleases(() => recordManualRefundInner(input));
+  // INSTAPAY-AUTO-1: a void that frees the reference frees the global dedupe entries of its receipts too (after the commit).
+  if (input.kind === 'void' && !input.keepReference && !out.duplicate) {
+    const { releaseDedupeAfterVoid } = await import('./instapay-auto-confirm.service.js');
+    await releaseDedupeAfterVoid(out.storeId, input.eventId).catch(() => undefined);
+  }
+  return out;
+};
 /** Same wrapper for both: a plan receipt and an add-on receipt release their reference claims alike. */
 export const submitSubscriptionReceipt = async (
   args: Parameters<typeof submitSubscriptionReceiptInner>[0]
