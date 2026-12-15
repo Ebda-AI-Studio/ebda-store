@@ -40,7 +40,7 @@ export async function notifyBrain(
       signal: ctl.signal,
     });
     if (!res.ok) {
-      logger.warn({ status: res.status, kind }, '[instapay-auto] brain refused the notice');
+      logger.warn({ status: res.status, kind }, '[instapay-auto] brain refused');
       return false;
     }
     const j = (await res.json().catch(() => null)) as { sent?: unknown } | null;

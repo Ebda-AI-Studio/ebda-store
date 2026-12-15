@@ -37,7 +37,7 @@ export async function getAutoMode(): Promise<AutoMode> {
   if (!row) return 'off';
   const m = (row.value as { mode?: unknown } | null)?.mode;
   if (typeof m === 'string' && (MODES as readonly string[]).includes(m)) return m as AutoMode;
-  logger.error({ value: row.value }, '[instapay-auto] stored mode is invalid; treating it as off');
+  logger.error({ value: row.value }, '[instapay-auto] invalid stored mode, using off');
   return 'off';
 }
 
@@ -74,7 +74,7 @@ export async function setAutoMode(
         sendAlert({
           level: 'p1',
           title: 'InstaPay auto-confirm: going live was refused, it is not configured',
-          body: `by ${actorId}; missing: ${ready.missing.join(', ')}`,
+          body: `${actorId}; missing: ${ready.missing.join(', ')}`,
         })
       );
       throw new AppError(

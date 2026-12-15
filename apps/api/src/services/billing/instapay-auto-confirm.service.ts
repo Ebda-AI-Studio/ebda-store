@@ -232,9 +232,8 @@ async function effectiveMode(): Promise<AutoMode> {
   if (ready.ready) return mode;
   void alertBg({
     level: 'p1',
-    title:
-      'InstaPay auto-confirm is switched live but not configured: every receipt waits for a person',
-    body: `missing: ${ready.missing.join(', ')}. Nothing is confirmed automatically until they exist; switch the mode off or set them (Worker secrets / D1 binding).`,
+    title: 'InstaPay auto-confirm is on but not configured',
+    body: `missing: ${ready.missing.join(', ')}. Every receipt waits for a person until set.`,
   }).catch(() => undefined);
   return 'off';
 }
@@ -604,10 +603,7 @@ async function decideAndActivateLocked(args: {
       paid = await activate();
     } catch (first) {
       // one idempotent retry heals a half-finished manual payment (the ledger key makes it a replay)
-      logger.warn(
-        { err: first, storeId, claimId },
-        '[instapay-auto] activation failed, retrying once'
-      );
+      logger.warn({ err: first, storeId, claimId }, '[instapay-auto] activation retry');
       paid = await activate();
     }
     if (paid.duplicate && !(await isSystemEvent(storeId, paid.billingEventId))) {
@@ -659,7 +655,7 @@ async function decideAndActivateLocked(args: {
       void alertBg({
         level: 'p1',
         title: 'InstaPay auto-confirm: payment recorded but the activation did not finish',
-        body: `store ${storeId}, claim ${claimId}, row ${row.id}, event ${recorded.id}: listed in the digest and revertable; retry the manual payment (idempotent) to finish the claim and receipt. ${(err as Error)?.message ?? err}`,
+        body: `store ${storeId}, claim ${claimId}, row ${row.id}, event ${recorded.id}: retry the manual payment (idempotent) to finish. ${(err as Error)?.message ?? err}`,
       }).catch(() => undefined);
       return { state: 'auto_confirmed', reasons: [], billingEventId: recorded.id, id: row.id };
     }
@@ -682,8 +678,8 @@ async function decideAndActivateLocked(args: {
     await settle('activation_failed').catch(() => undefined);
     void alertBg({
       level: 'p1',
-      title: 'InstaPay auto-confirm: activation failed, claim left pending for a human',
-      body: `store ${storeId}, claim ${claimId}, row ${row.id}, ledger row ${recorded ? 'EXISTS (retry the manual payment, it is idempotent)' : 'absent'}: ${(err as Error)?.message ?? err}`,
+      title: 'InstaPay auto-confirm: activation failed, claim pending',
+      body: `store ${storeId}, claim ${claimId}, row ${row.id}, ledger row ${recorded ? 'EXISTS (retry the manual payment)' : 'absent'}: ${(err as Error)?.message ?? err}`,
     }).catch(() => undefined);
     await notifyWaiting(row, claim.amountMinor, ['EXTRACT_INCOMPLETE']);
     return { state: 'failed', reasons: [], id: row.id };
@@ -756,8 +752,8 @@ async function finishRevert(
     } else {
       void alertBg({
         level: 'p1',
-        title: 'InstaPay auto-confirm: a reverted receipt could not be burned in the dedupe index',
-        body: `store ${storeId}, row ${row.id}: the reference/image may be reusable until burned by hand`,
+        title: 'InstaPay auto-confirm: reverted receipt not burned',
+        body: `store ${storeId}, row ${row.id}: may be reusable until burned by hand`,
       }).catch(() => undefined);
     }
     await setStoreAuto(storeId, false, actor, 'reverted payment');
@@ -784,14 +780,11 @@ async function finishRevert(
         },
       ]).catch(err => logger.warn({ err, storeId }, '[instapay-auto] revert notice failed'));
   } catch (err) {
-    logger.error(
-      { err, storeId, id: row.id },
-      '[instapay-auto] revert effects after the void failed'
-    );
+    logger.error({ err, storeId, id: row.id }, '[instapay-auto] revert effects failed');
     void alertBg({
       level: 'p1',
-      title: 'InstaPay auto-confirm: a revert voided the payment but a later step failed',
-      body: `store ${storeId}, row ${row.id}: tap "not received" again (idempotent) to finish the burn / store switch / notice`,
+      title: 'InstaPay auto-confirm: revert voided the payment, a later step failed',
+      body: `store ${storeId}, row ${row.id}: tap "not received" again (idempotent) to finish`,
     }).catch(() => undefined);
   }
 }
@@ -1004,15 +997,9 @@ export async function enqueueAutoConfirm(
     await inngest.send({ name: AUTO_EVENT, data: { storeId, claimId } } as never);
     return 'queued';
   } catch (err) {
-    logger.error(
-      { err, storeId, claimId },
-      '[P2][instapay-auto] enqueue failed; the claim waits for a human'
-    );
+    logger.error({ err, storeId, claimId }, '[P2][instapay-auto] enqueue failed');
     await recordNeedsHuman(storeId, claimId, ['EXTRACT_INCOMPLETE']).catch(e =>
-      logger.error(
-        { err: e, storeId, claimId },
-        '[instapay-auto] could not record the needs_human row'
-      )
+      logger.error({ err: e, storeId, claimId }, '[instapay-auto] needs_human row failed')
     );
     return 'failed';
   }
@@ -1148,8 +1135,8 @@ export async function runAutoDigest(
   if (oldestUndelivered !== null && now - oldestUndelivered > STALE_DIGEST_MS) {
     void alertBg({
       level: 'p1',
-      title: 'InstaPay auto-confirm: the daily digest has not reached Ahmad for over 26 hours',
-      body: `oldest undelivered auto-confirmed payment: ${new Date(oldestUndelivered).toISOString()}. Check the brain bridge (BRAIN_BRIDGE_URL, INSTAPAY_BRIDGE_SECRET) and Telegram.`,
+      title: 'InstaPay auto-confirm: digest undelivered for over 26 hours',
+      body: `oldest undelivered: ${new Date(oldestUndelivered).toISOString()}. Check the brain bridge and Telegram.`,
     }).catch(() => undefined);
   }
 
@@ -1264,7 +1251,7 @@ async function resolveStuckDecisions(now: number): Promise<number> {
         }).catch(err =>
           logger.error(
             { err, storeId: r.storeId, claimId: r.claimId },
-            '[instapay-auto] stuck claim finish failed'
+            '[instapay-auto] stuck finish failed'
           )
         );
       }
