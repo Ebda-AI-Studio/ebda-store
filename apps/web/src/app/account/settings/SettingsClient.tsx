@@ -8,9 +8,12 @@ import { useLanguage, translations } from '../../../contexts/LanguageContext';
 import { useStore, useStoreUrl } from '../../../contexts/StoreContext';
 import { forgetCheckoutOnSignOut } from '../../checkout/_lib/savedCheckout';
 import PasskeysCard from '../../../components/PasskeysCard';
+import { PasswordChecklist } from '../../../components/PasswordChecklist';
+import { authRefusalText } from '../../../lib/auth-refusal';
 import ConfirmPassword from '../../../components/ConfirmPassword';
 import { useLocalePrice } from '../../../hooks/useLocalePrice';
 import { newPasswordProblem, saveErrorText } from '../save-error';
+import { isPasswordPolicyMet } from '@ebda/shared';
 
 interface User {
   id: string;
@@ -203,7 +206,7 @@ export default function SettingsClient() {
           t('Your password has been changed.', 'كلمة المرور اتغيّرت.')
         );
       } else {
-        const msg = saveErrorText(result.error?.code, t);
+        const msg = authRefusalText(result.error, t) || saveErrorText(result.error?.code, t);
         setMessage({ type: 'error', text: msg });
         toastError(t('Update failed', 'معرفناش نحدّث'), msg);
       }
@@ -465,8 +468,11 @@ export default function SettingsClient() {
             type="password"
             value={passwordData.newPassword}
             onChange={e => setPasswordData({ ...passwordData, newPassword: e.target.value })}
+            autoComplete="new-password"
+            aria-describedby="settings-password-rules"
             required
           />
+          <PasswordChecklist id="settings-password-rules" value={passwordData.newPassword} />
 
           <Input
             label={t('Confirm New Password', 'تأكيد كلمة المرور الجديدة')}
@@ -477,7 +483,11 @@ export default function SettingsClient() {
           />
 
           <div className="pt-4">
-            <Button type="submit" isLoading={isSaving}>
+            <Button
+              type="submit"
+              isLoading={isSaving}
+              disabled={!isPasswordPolicyMet(passwordData.newPassword)}
+            >
               {t('Update Password', 'تحديث كلمة المرور')}
             </Button>
           </div>

@@ -211,7 +211,10 @@ function worker(app) {
   o.modules = modulesOf(o.modulesRoot);
   o.bindings = { ...o.bindings, ...VARS[app], BUILD_COMMIT_SHA: BUILD_ID };
   o.outboundService = dispatch;
-  if (o.assets) o.assets = { ...o.assets, directory: path.join(OUT, `${app}-assets`) };
+  // One Miniflare keeps ONE static-files folder for all its Workers (see the head of this file), and that folder is admin's: accounts'
+  // own `assets` block (its Plex fonts, served on the real host) is left out here, as before it had one.
+  if (app === 'accounts') delete o.assets;
+  else if (o.assets) o.assets = { ...o.assets, directory: path.join(OUT, `${app}-assets`) };
   if (app === 'api') {
     o.serviceBindings = {
       ...o.serviceBindings,

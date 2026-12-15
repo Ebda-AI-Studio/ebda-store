@@ -14,6 +14,8 @@ import {
 import { addOrderEvent, addPaymentEvent } from './payments';
 import { reconcileToAggregate } from './stock-ops';
 import { issueCodReceiptTolerant } from './fiscal';
+import { refundableBalance } from './refundable';
+import { courierCashGivenBack, type CodCashPaymentRow } from './cod-cash-given-back';
 
 /**
  * The accounting and scan stock flows on the StoreDO (INFRA-CF-1 R7, Ruling CF-R7-1). They were `postgresOnly` in the flip
@@ -1334,7 +1336,7 @@ interface CodStatementSettled {
 }
 interface CodStatementFlagged {
   orderId: string;
-  reason: 'amount_mismatch' | 'suspected_duplicate';
+  reason: 'amount_mismatch' | 'suspected_duplicate' | 'order_closed' | 'order_refunded';
 }
 /** `cod_remittances.source` suffix of a line that repeats an already-booked one (S3-O7); excluded from the collected sum. */
 const SUSPECTED_DUPLICATE = ':suspected_duplicate';
@@ -1382,7 +1384,53 @@ function settleCodFromStatement(
     carrier: line.carrier,
     trackingNumber: line.trackingNumber,
   };
-  // only an order still waiting for its cash is touched: a paid, cancelled or refunded one gets no event
+  // A courier collected cash for an order the merchant has cancelled or refunded: the line is booked in full (an external money
+  // fact is never refused), the order is NOT paid, and the merchant is TOLD, on the order timeline and by the caller's alert:
+  // cash is held for an order that no longer stands (a refund to the customer, or a return of the parcel, is for a person to
+  // decide). Once per booked line: only a line booked now reaches here (a re-import is a duplicate and never gets here).
+  // A fee-only line (gross 0: a refused or returned parcel, net = -fee) collected no cash: it is booked (the caller's journal) but
+  // never flagged "a courier collected cash".
+  if (
+    !suspectedDuplicate &&
+    line.gross > 0 &&
+    (o.status === 'cancelled' || o.status === 'refunded')
+  ) {
+    // An order whose customer was ALREADY paid back must not be told to "refund the customer" again (a second payout). The ONE
+    // source of truth is the refundable balance across every channel (card / InstaPay, cash / bank / manual return, store credit,
+    // wallet give-back): given back = refunded > 0 and nothing left to refund. It is flagged 'order_refunded' (information only).
+    // Nothing given back, or only part of it, stays 'order_closed' (the merchant decides). Safer rule: when in doubt, ask.
+    const bal = refundableBalance(db, storeId, o.id as string);
+    // What the courier collected for this order in total (this line included; suspected duplicates and undone lines excluded).
+    const collectedTotal = Number(
+      db.all(
+        `SELECT COALESCE(SUM(r.gross_amount), 0) AS s FROM cod_remittances r JOIN shipments sh ON sh.id = r.shipment_id AND sh.store_id = r.store_id
+          WHERE r.store_id = ? AND sh.order_id = ? AND r.source NOT LIKE '%' || ? AND r.source NOT LIKE '%' || ?`,
+        [storeId, o.id, SUSPECTED_DUPLICATE, UNDONE]
+      )[0]?.s ?? 0
+    );
+    const paidBack = courierCashGivenBack({
+      paymentStatus: String(o.payment_status),
+      payments: db.all(
+        'SELECT provider, status, amount, refunded_amount FROM payments WHERE order_id = ?',
+        [o.id]
+      ) as unknown as CodCashPaymentRow[],
+      refunded: bal.refunded,
+      refundable: bal.refundable,
+      collectedTotal: Math.max(collectedTotal, line.gross),
+    });
+    addOrderEvent(
+      db,
+      storeId,
+      o.id as string,
+      o.status as string,
+      'cod_statement_order_closed',
+      { ...ref, statementGross: line.gross, orderStatus: o.status, alreadyRefunded: paidBack },
+      now
+    );
+    flagged.push({ orderId: o.id as string, reason: paidBack ? 'order_refunded' : 'order_closed' });
+    return;
+  }
+  // only an order still waiting for its cash is touched: a paid one gets no event
   // ('failed' too: a gateway attempt on a payment link failed while the COD row stayed cod_pending, the cash is still due)
   if (
     o.status === 'cancelled' ||
