@@ -112,57 +112,69 @@ export async function generateProductMetaAeo(
   modelName: string
 ): Promise<GeneratedMetaAeo> {
   // The budget lives HERE, not in the callers (#838): POST /ai/product-meta-aeo reached Gemini with no quota check.
-  await assertAiQuota({ storeId: input.storeId, bulk: input.bulk === true });
-  const genai = new GeminiFailoverClient(apiKey);
-  const model = genai.getGenerativeModel({
-    model: modelName,
-    generationConfig: { responseMimeType: 'application/json' },
-  });
+  const aiSlot = await assertAiQuota({ storeId: input.storeId, bulk: input.bulk === true });
+  try {
+    const genai = new GeminiFailoverClient(apiKey);
+    const model = genai.getGenerativeModel({
+      model: modelName,
+      generationConfig: { responseMimeType: 'application/json' },
+    });
 
-  const basePrompt = buildMetaAeoPrompt(
-    'product',
-    input.product.name,
-    input.product.description ?? '',
-    input.storeName
-  );
-  const once = async (retryNote?: string): Promise<{ en: string; ar: string }> => {
-    const prompt = retryNote ? `${basePrompt}\n\n${retryNote}` : basePrompt;
-    let result;
-    try {
-      result = await model.generateContent(prompt);
-    } catch (err) {
-      rethrowAsAppError(err, 'AI product meta AEO generation failed');
-    }
+    const basePrompt = buildMetaAeoPrompt(
+      'product',
+      input.product.name,
+      input.product.description ?? '',
+      input.storeName
+    );
+    const once = async (retryNote?: string): Promise<{ en: string; ar: string }> => {
+      const prompt = retryNote ? `${basePrompt}\n\n${retryNote}` : basePrompt;
+      let result;
+      try {
+        result = await model.generateContent(prompt);
+      } catch (err) {
+        rethrowAsAppError(err, 'AI product meta AEO generation failed');
+      }
 
-    const usage = result.response.usageMetadata;
-    await recordUsage(
-      input.storeId,
-      'aeo',
-      usage?.promptTokenCount ?? 0,
-      usage?.candidatesTokenCount ?? 0,
-      false,
-      { model: modelName }
+      const usage = result.response.usageMetadata;
+      await recordUsage(
+        input.storeId,
+        'aeo',
+        usage?.promptTokenCount ?? 0,
+        usage?.candidatesTokenCount ?? 0,
+        false,
+        { model: modelName }
+      );
+
+      const raw = result.response.text();
+      const out = parseAiJson<{ en?: unknown; ar?: unknown }>(raw);
+      if (typeof out.en !== 'string' || !out.en.trim()) {
+        throw new Error('AI returned unexpected format');
+      }
+      return { en: out.en, ar: typeof out.ar === 'string' ? out.ar : '' };
+    };
+    // TRUE-FACTS-1: a claim outside the product's own words is retried once; a text that still has one is not stored.
+    const { fields: parsed } = await guardFields(
+      once,
+      {
+        facts: NO_SHOP_FACTS,
+        sourceText: sourceTextOf(input.storeName, input.product.name, input.product.description),
+      },
+      {
+        beforeRetry: async () => {
+          await assertAiQuota({
+            storeId: input.storeId,
+            bulk: input.bulk === true,
+            retry: true,
+          });
+        },
+      }
     );
 
-    const raw = result.response.text();
-    const out = parseAiJson<{ en?: unknown; ar?: unknown }>(raw);
-    if (typeof out.en !== 'string' || !out.en.trim()) {
-      throw new Error('AI returned unexpected format');
-    }
-    return { en: out.en, ar: typeof out.ar === 'string' ? out.ar : '' };
-  };
-  // TRUE-FACTS-1: a claim outside the product's own words is retried once; a text that still has one is not stored.
-  const { fields: parsed } = await guardFields(
-    once,
-    {
-      facts: NO_SHOP_FACTS,
-      sourceText: sourceTextOf(input.storeName, input.product.name, input.product.description),
-    },
-    { beforeRetry: () => assertAiQuota({ storeId: input.storeId, bulk: input.bulk === true }) }
-  );
-
-  return {
-    en: parsed.en.trim().slice(0, 160),
-    ar: parsed.ar.trim().slice(0, 160),
-  };
+    return {
+      en: parsed.en.trim().slice(0, 160),
+      ar: parsed.ar.trim().slice(0, 160),
+    };
+  } finally {
+    await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+  }
 }

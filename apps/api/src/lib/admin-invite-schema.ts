@@ -1,4 +1,5 @@
 import { z } from 'zod/v3';
+import { addPasswordPolicyIssues } from '@ebda/shared';
 
 /**
  * POST /admin/users body. Platform administrators are operator-only (Ruling ID-12; created by the secure
@@ -9,7 +10,7 @@ const adminInviteSchema = z.object({
   firstName: z.string().min(1).max(100),
   lastName: z.string().min(1).max(100),
   /** Ignored: the invitee sets their own password from the mailed link (kept so older clients still validate). */
-  password: z.string().min(8).max(255).optional(),
+  password: z.string().max(255).superRefine(addPasswordPolicyIssues).optional(),
   role: z.literal('store_admin'),
 });
 

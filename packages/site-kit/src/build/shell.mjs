@@ -14,7 +14,8 @@ import {
   siteNavHtml,
   siteWordmarkHtml,
 } from '@ebda/shared/brand';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { surfaceCss } from '@ebda/shared/design';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -122,12 +123,20 @@ export function writeSiteCss(outDir) {
       SITE_NAV_CSS +
       SITE_FOOTER_CSS
   );
+  // the self-hosted Plex files `surfaceCss(FONT_BASE_URL)` points at (DS-FONT-1, register 688); same-origin, nothing from Google
+  cpSync(path.join(here, '..', '..', 'fonts'), path.join(outDir, FONT_BASE_URL), {
+    recursive: true,
+    filter: src => !src.endsWith('.txt'),
+  });
   // the shared header-nav behaviour: a same-origin static file, no inline code (strict CSP)
   writeFileSync(path.join(outDir, 'assets', 'site-nav.js'), SITE_NAV_JS);
 }
 
+/** Where the page serves the Plex files (relative to the site root); `surfaceCss` is the foundation's one CSS string for them (SURFACE-CSS-1). */
+const FONT_BASE_URL = 'assets/fonts';
+
 const tokensCss = () =>
-  `:root{--night:${BRAND.colors.night};--gold:${BRAND.colors.gold};--lift:${BRAND.colors.lift};` +
+  `${surfaceCss(`/${FONT_BASE_URL}`)}\n:root{--night:${BRAND.colors.night};--gold:${BRAND.colors.gold};--lift:${BRAND.colors.lift};` +
   `--font-ar:${BRAND.fonts.stacks.arabic};--font-sans:${BRAND.fonts.stacks.sans};--font-mono:${BRAND.fonts.stacks.mono}}`;
 
 /**
@@ -153,9 +162,6 @@ const tokensCss = () =>
  * @param {boolean} [p.noHeaderSearch]  omit the header search box (a page that carries its own, e.g. the 404)
  */
 export function renderPage(p) {
-  // UI audit 2026-11-11 (P1): display=swap re-flowed docs/help text when Geist arrived (CLS 0.17 on docs at 1280).
-  // optional never swaps mid-page: a cold first view keeps the system face, every later page uses the cached brand face.
-  const fontsUrl = BRAND.fonts.googleFontsUrl.replace('display=swap', 'display=optional');
   const dir = p.lang === 'ar' ? 'rtl' : 'ltr';
   const alts = (p.alternates ?? [])
     .map(a => `<link rel="alternate" hreflang="${a.hreflang}" href="${esc(a.href)}">`)
@@ -182,8 +188,6 @@ ${socialHead(p)}
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>${tokensCss()}</style>
 <link rel="stylesheet" href="/assets/site.css">
-<script>var l=document.createElement('link');l.rel='stylesheet';l.href=${JSON.stringify(fontsUrl)};document.head.appendChild(l);</script>
-<noscript><link rel="stylesheet" href="${esc(fontsUrl)}"></noscript>
 </head>
 <body${p.theme === 'night' ? ' class="band-dark"' : ''}>
 <a class="skip" href="#main">${esc(p.skipLabel)}</a>
