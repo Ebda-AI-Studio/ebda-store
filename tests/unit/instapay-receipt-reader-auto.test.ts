@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { INSTAPAY_EXTRACT_PROMPT, INSTAPAY_EXTRACT_JSON_SCHEMA } from '@ebda/shared';
 import { clearCfBindings, setCfBindings } from '../../apps/api/src/cf/bindings';
 
-vi.mock('../../apps/api/src/lib/ai-quota', () => ({ assertAiQuota: async () => undefined }));
+vi.mock('../../apps/api/src/lib/ai-quota', () => ({
+  assertAiQuota: async () => ({ release: async () => undefined }),
+}));
 vi.mock('../../apps/api/src/services/ai.service', () => ({ recordUsage: async () => undefined }));
 
 import {

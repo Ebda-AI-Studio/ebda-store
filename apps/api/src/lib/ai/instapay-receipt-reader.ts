@@ -487,39 +487,45 @@ const defaultAutoCall: AutoReadCall = async ({ storeId, imageBase64, mimeType, s
       code: 'AI_UNAVAILABLE',
     });
   }
-  await assertAiQuota({ storeId });
-  const override = cfBindings()?.INSTAPAY_RECEIPT_AI_MODEL ?? process.env.INSTAPAY_RECEIPT_AI_MODEL;
-  const model =
-    (typeof override === 'string' ? override.trim() : '') || INSTAPAY_RECEIPT_AI_MODEL_DEFAULT;
-  const out = await ai.run(
-    model,
-    {
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: INSTAPAY_EXTRACT_PROMPT },
-            { type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBase64}` } },
-          ],
-        },
-      ],
-      guided_json: INSTAPAY_EXTRACT_JSON_SCHEMA,
-      max_tokens: 300,
-      temperature: 0,
-    },
-    { signal }
-  );
-  const usage = (out as { usage?: { prompt_tokens?: number; completion_tokens?: number } } | null)
-    ?.usage;
-  await recordUsage(
-    storeId,
-    'instapay-receipt',
-    usage?.prompt_tokens ?? 0,
-    usage?.completion_tokens ?? 0,
-    false,
-    { model }
-  ).catch(() => undefined);
-  return unwrapWorkersAiAnswer(out);
+  // The slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1).
+  const aiSlot = await assertAiQuota({ storeId });
+  try {
+    const override =
+      cfBindings()?.INSTAPAY_RECEIPT_AI_MODEL ?? process.env.INSTAPAY_RECEIPT_AI_MODEL;
+    const model =
+      (typeof override === 'string' ? override.trim() : '') || INSTAPAY_RECEIPT_AI_MODEL_DEFAULT;
+    const out = await ai.run(
+      model,
+      {
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: INSTAPAY_EXTRACT_PROMPT },
+              { type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBase64}` } },
+            ],
+          },
+        ],
+        guided_json: INSTAPAY_EXTRACT_JSON_SCHEMA,
+        max_tokens: 300,
+        temperature: 0,
+      },
+      { signal }
+    );
+    const usage = (out as { usage?: { prompt_tokens?: number; completion_tokens?: number } } | null)
+      ?.usage;
+    await recordUsage(
+      storeId,
+      'instapay-receipt',
+      usage?.prompt_tokens ?? 0,
+      usage?.completion_tokens ?? 0,
+      false,
+      { model }
+    ).catch(() => undefined);
+    return unwrapWorkersAiAnswer(out);
+  } finally {
+    await aiSlot.release();
+  }
 };
 
 let autoCall: AutoReadCall = defaultAutoCall;
