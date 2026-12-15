@@ -95,6 +95,8 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   'order-capi-conversion',
   'lifecycle-emails',
   'lifecycle-first-order',
+  // weekly summary mail (register row 3263): the numbers are the dashboard's own services (storeDb), the claim row is platform D1
+  'weekly-summary-cron',
   // Ruling CF-JOBS-4B (gold rate): alarm per DO store
   'gold-rate-feed-fetch',
   'gold-rate-staleness-watch',

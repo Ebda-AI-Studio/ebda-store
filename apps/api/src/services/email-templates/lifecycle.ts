@@ -23,6 +23,8 @@ export interface LifecycleEmailData {
   unsubscribeUrl: string;
   /** trial_recap: carts the abandoned-cart recovery brought back during the trial. */
   recoveredCarts?: number;
+  /** trial_recap: the dashboard's order figures for the trial so far (orders received, delivered); absent = not read. */
+  trialFigures?: { orders: number; delivered: number };
   /** trial_recap: whole days left in the trial. */
   daysLeft?: number;
   /** trial_recap: when the trial ends and how the plan is paid; together they decide what happens then. */
@@ -145,6 +147,11 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
       const n = d.recoveredCarts ?? 0;
       const days = d.daysLeft ?? 0;
       const end = d.trialEnd ? [trialEndText(d.trialEnd, lang)] : [];
+      // What the shop did in the trial (register row 3248): the order figures come first; no orders is said plainly, not as "no carts recovered"
+      const f = d.trialFigures;
+      const orders = f?.orders ?? 0;
+      const cartsAr = n > 0 ? ` واسترجاع السلات المتروكة رجّع ${n} سلة.` : '';
+      const cartsEn = n > 0 ? ` Abandoned-cart recovery brought ${n} carts back.` : '';
       return ar
         ? {
             subject: `فاضل ${days} أيام على نهاية التجربة`,
@@ -156,9 +163,11 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
             body: [
               d.closed
                 ? 'العملاء لسه مش شايفين متجرك. كمّل التجهيز من لوحة التحكم وافتحه، عشان تجربه قبل ما التجربة تخلص.'
-                : n > 0
-                  ? `خلال التجربة، استرجاع السلات المتروكة رجّع ${n} سلة لمتجرك.`
-                  : 'لسه مفيش سلات مسترجعة، وده طبيعي لو الطلبات لسه قليلة.',
+                : orders > 0
+                  ? `خلال التجربة وصلك ${orders} طلب، واتوصّل منهم ${f?.delivered ?? 0}.${cartsAr}`
+                  : n > 0
+                    ? `خلال التجربة، استرجاع السلات المتروكة رجّع ${n} سلة لمتجرك.`
+                    : 'لسه مفيش طلبات وصلت خلال التجربة، وده طبيعي في الأيام الأولى.',
               ...end,
             ],
             cta: d.closed ? 'كمّل تجهيز المتجر' : 'افتح صفحة الاشتراك',
@@ -174,9 +183,11 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
             body: [
               d.closed
                 ? 'Shoppers cannot see your store yet. Finish the setup in your dashboard and open it, so you can try it before the trial ends.'
-                : n > 0
-                  ? `During the trial, abandoned-cart recovery brought ${n} carts back to your store.`
-                  : 'No carts have been recovered yet, which is normal while orders are few.',
+                : orders > 0
+                  ? `During the trial you received ${orders} orders, ${f?.delivered ?? 0} of them delivered.${cartsEn}`
+                  : n > 0
+                    ? `During the trial, abandoned-cart recovery brought ${n} carts back to your store.`
+                    : 'No orders have come in during the trial yet, which is normal in the first days.',
               ...end,
             ],
             cta: d.closed ? 'Finish the setup' : 'Open billing',
