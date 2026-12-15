@@ -30,6 +30,7 @@ import { inngest } from '../client';
 import { chunk, BULK_AI_BATCH_SIZE } from '../batch-utils';
 import { isAiEligiblePlan } from '../../ai-plan-eligibility';
 import type { StorePlan } from '@ebda/shared';
+import { isStoreAiEnabled } from '../../store-ai-switch';
 import { featureService } from '../../../services/feature.service';
 import { sendAlert } from '../../../services/alerts.service';
 import { resetGeminiGroundingWarnOnce } from '../../../services/answer-engine/gemini.provider';
@@ -281,8 +282,9 @@ export const answerEngineScanOnDemand: JobDef = inngest.createFunction(
     const { storeId } = event.data;
 
     // One step for both gates: on a Workflow only step bodies hold a database connection.
-    const { enabled, store } = await step.run('gates', async () => ({
+    const { enabled, aiOn, store } = await step.run('gates', async () => ({
       enabled: await featureService.isFeatureEnabled(storeId, 'answer_engine_insights'),
+      aiOn: await isStoreAiEnabled(storeId),
       store: await withStoreDb(storeId, db => readStorePlan(db as never, storeId)),
     }));
     if (!enabled) {
@@ -291,6 +293,12 @@ export const answerEngineScanOnDemand: JobDef = inngest.createFunction(
         'answer-engine-scan-on-demand: answer_engine_insights disabled, skipping'
       );
       return { skipped: true, reason: 'feature_disabled', engineResults: [] };
+    }
+
+    // The merchant's AI switch, as the weekly cron applies it when it lists stores.
+    if (!aiOn) {
+      logger.info({ storeId }, 'answer-engine-scan-on-demand: merchant AI switch is off, skipping');
+      return { skipped: true, reason: 'ai_disabled', engineResults: [] };
     }
 
     // Plan gate — a super-admin `StoreFeature` override can force-enable
