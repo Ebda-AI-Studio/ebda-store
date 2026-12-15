@@ -467,22 +467,23 @@ export function issueSaleDocument(
   const isTaxInvoice = !!order.sellerTaxRegistrationNumber;
   const docType: SaleDocType = isTaxInvoice ? 'tax_invoice' : 'receipt';
   // v2 (twin of the Postgres issuer): the ETA seller fields when the store has a connection, and per-line VAT + item codes. A failed read never aborts the issue.
-  let eta: {
+  const eta = ((): {
     branch_code: string | null;
     activity_code: string | null;
     pos_serial: string | null;
     default_item_code: string | null;
     address: unknown;
-  } | null = null;
-  try {
-    const r = db.all(
-      'SELECT branch_code, activity_code, pos_serial, default_item_code, address FROM eta_connections WHERE store_id = ? LIMIT 1',
-      [storeId]
-    )[0];
-    if (r) eta = r as unknown as NonNullable<typeof eta>;
-  } catch {
-    eta = null;
-  }
+  } | null => {
+    try {
+      const r = db.all(
+        'SELECT branch_code, activity_code, pos_serial, default_item_code, address FROM eta_connections WHERE store_id = ? LIMIT 1',
+        [storeId]
+      )[0];
+      return r ? (r as never) : null;
+    } catch {
+      return null;
+    }
+  })();
   const { lines: baseLines, discounts } = buildSaleLines(order);
   const shares = allocateLineVat(
     baseLines,
