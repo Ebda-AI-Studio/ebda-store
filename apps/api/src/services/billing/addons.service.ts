@@ -42,7 +42,8 @@ import {
 import { activeAddons, appendRenewalMarker } from './addon-grant';
 import { deriveAddonState, type AttemptRow } from './addon-state';
 import { instapayHandle } from './manual-config';
-import { canBuyFeatureOnPlan } from '@ebda/shared';
+import { canBuyFeatureOnPlan, isOverrideExpired } from '@ebda/shared';
+import { hasActiveSupportOff } from './support-off';
 
 const RECENT_ATTEMPTS = 100;
 
@@ -155,12 +156,7 @@ export async function quoteAddon(
   }
   if (item.kind === 'feature') {
     // A super-admin "off" (abuse, dispute) is never sold around: the owner contacts support instead.
-    const off = await withStore(storeId, tx =>
-      tx.storeFeature.findFirst({
-        where: { storeId, featureKey: item.featureKey!, enabled: false },
-        select: { featureKey: true },
-      })
-    );
+    const off = await withStore(storeId, tx => hasActiveSupportOff(tx, storeId, item.featureKey!));
     if (off)
       throw new AppError(
         409,
@@ -384,7 +380,7 @@ export async function listAddons(storeId: string) {
       withStore(storeId, tx =>
         tx.storeFeature.findMany({
           where: { storeId, enabled: true },
-          select: { featureKey: true },
+          select: { featureKey: true, expiresAt: true },
         })
       ),
       addonRows(storeId, RECENT_ATTEMPTS),
@@ -395,7 +391,9 @@ export async function listAddons(storeId: string) {
         tx.store.findUnique({ where: { id: storeId }, select: { plan: true } })
       ),
     ]);
-  const overrideOn = new Set(overrides.map(o => o.featureKey));
+  const overrideOn = new Set(
+    overrides.filter(o => !isOverrideExpired(o.expiresAt, now.getTime())).map(o => o.featureKey)
+  );
   const runningExtra = running.reduce(
     (n, r) => n + (ADDON_CATALOG[r.sku]?.aiExtraRequests ?? 0),
     0

@@ -8,10 +8,11 @@ import { useNumerals } from '../../../hooks/useNumerals';
 import { useFeatures } from '../../../contexts/FeatureContext';
 import { api, API_URL } from '../../../lib/api';
 import { formatDate as formatStoreDate } from '../../../lib/format-date';
-import { useToast } from '@ebda/ui';
+import { useToast, SignedNumber } from '@ebda/ui';
 import { PointsBalance } from './PointsBalance';
 import { AccountLoadError, loadFailure, type LoadFailure } from '../AccountLoadError';
 import { saveErrorText } from '../save-error';
+import { descriptionLabel, tierLabel, typeLabel } from './loyalty-words';
 
 interface LoyaltyPoints {
   points: number;
@@ -33,6 +34,20 @@ async function authFetch(url: string) {
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
   });
+}
+
+/**
+ * The balance out of the my-points answer. `{ points: null }` is "no record yet" (show the Join card); the old
+ * `json.data?.points ?? json.data ?? json` fell through to the wrapper object and showed «0 points» (found-money 3379).
+ */
+function pickPoints(json: {
+  data?: ({ points?: unknown } & Record<string, unknown>) | null;
+}): LoyaltyPoints | null | undefined {
+  const data = json?.data;
+  if (data && typeof data === 'object' && 'points' in data) {
+    return (data.points ?? null) as LoyaltyPoints | null;
+  }
+  return (data ?? json) as LoyaltyPoints | null | undefined;
 }
 
 export default function LoyaltyClient() {
@@ -97,7 +112,7 @@ export default function LoyaltyClient() {
             setLoyaltyDisabled(true);
             return;
           }
-          const pointsData = json.data?.points ?? json.data ?? json;
+          const pointsData = pickPoints(json);
           if (pointsData === null || pointsData === undefined) {
             // Loyalty is enabled for this store (feature gate in layout ensures
             // this page is only reachable when loyalty is active) but the
@@ -185,7 +200,7 @@ export default function LoyaltyClient() {
         const res = await authFetch(`${API_URL}/public/${storeId}/loyalty/my-points`);
         const json = await res.json();
         if (res.ok && json.success) {
-          const pointsData = json.data?.points ?? json.data ?? json;
+          const pointsData = pickPoints(json);
           if (pointsData !== null && pointsData !== undefined) {
             setLoyaltyPoints(pointsData);
           }
@@ -435,7 +450,7 @@ export default function LoyaltyClient() {
                       loyaltyPoints.tier
                     )}`}
                   >
-                    {loyaltyPoints.tier.charAt(0).toUpperCase() + loyaltyPoints.tier.slice(1)}
+                    {tierLabel(loyaltyPoints.tier, language === 'ar' ? 'ar' : 'en')}
                   </span>
                 </div>
               )}
@@ -516,18 +531,19 @@ export default function LoyaltyClient() {
                         {formatDate(txn.createdAt)}
                       </td>
                       <td className="px-6 py-4">
-                        <span className="inline-block rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground capitalize">
-                          {txn.type?.replace(/_/g, ' ') ?? 'transaction'}
+                        <span className="inline-block rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground">
+                          {typeLabel(txn.type, language === 'ar' ? 'ar' : 'en')}
                         </span>
                       </td>
-                      <td className="px-6 py-4 text-foreground">{txn.description || '-'}</td>
+                      <td className="px-6 py-4 text-foreground">
+                        {descriptionLabel(txn.description, language === 'ar' ? 'ar' : 'en')}
+                      </td>
                       <td
                         className={`px-6 py-4 text-right font-semibold ${
                           isPositive ? 'text-success-ink' : 'text-destructive-ink'
                         }`}
                       >
-                        {isPositive ? '+' : ''}
-                        {localize(txn.points.toLocaleString('en-US'))}
+                        <SignedNumber value={txn.points} plus />
                       </td>
                     </tr>
                   );

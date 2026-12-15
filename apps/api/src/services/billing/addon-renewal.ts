@@ -25,6 +25,7 @@ import { runBillingEffects, type BillingEffect } from './billing-notify';
 import { chargeAndSettle, claimEvent } from './subscription-billing.service';
 import { ADDON_CATALOG, ADDON_PLAN_PREFIX, skuOfPlanCode } from './addon-catalog';
 import { activeAddons, isTermCancelled } from './addon-grant';
+import { hasActiveSupportOff } from './support-off';
 
 /** The owner is told this long before the term ends. */
 const NOTICE_AHEAD_DAYS = 3;
@@ -45,6 +46,20 @@ async function claimNotice(key: string): Promise<'first' | 'seen' | 'unknown'> {
   if (!client || !redis.isAvailable()) return 'unknown';
   try {
     return (await client.set(key, '1', 'EX', SENTINEL_TTL_S, 'NX')) === 'OK' ? 'first' : 'seen';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * Tri-state read for a guard that must FAIL CLOSED on money-out: 'unknown' when the record cannot be read (store down,
+ * read threw), so the caller can refuse to charge instead of reading a failure as "no notice".
+ */
+async function noticeState(key: string): Promise<'sent' | 'not_sent' | 'unknown'> {
+  const client = redis.getClient();
+  if (!client || !redis.isAvailable()) return 'unknown';
+  try {
+    return (await client.get(key)) !== null ? 'sent' : 'not_sent';
   } catch {
     return 'unknown';
   }
@@ -127,10 +142,7 @@ export async function renewDueAddons(now: Date, providerArg?: BillingProvider): 
 
       // Would the charge surprise the owner? Then no charge and a notice; they buy again to consent anew.
       const off = await withStore(c.storeId, tx =>
-        tx.storeFeature.findFirst({
-          where: { storeId: c.storeId, featureKey: item.featureKey!, enabled: false },
-          select: { featureKey: true },
-        })
+        hasActiveSupportOff(tx, c.storeId, item.featureKey!)
       );
       if (off) {
         await notice('disabled');
@@ -140,6 +152,19 @@ export async function renewDueAddons(now: Date, providerArg?: BillingProvider): 
         await notice('now_included');
         continue;
       }
+      // A `disabled` / `now_included` notice already told the owner "we did not charge" for THIS term end. The cause
+      // may since have lapsed (a time-boxed override expiring, SF-EXPIRY-1), but the heads-up they hold is stale: no
+      // charge on the old renewal_upcoming sentinel, the term lapses and they buy again to consent anew (ADDON-RENEW-1).
+      // Unreadable record = unknown = no charge this run (retried next run): fail closed on money-out.
+      const staleStates = [
+        await noticeState(`addon-notice:disabled:${stamp}`),
+        await noticeState(`addon-notice:now_included:${stamp}`),
+      ];
+      if (staleStates.includes('unknown')) {
+        logger.warn({ storeId: c.storeId }, '[addons] renewal skipped: notice record unreadable');
+        continue;
+      }
+      if (staleStates.includes('sent')) continue;
       const amount = await chargeFor(item.priceMinor);
       if (amount.totalMinor !== c.amountMinor) {
         await notice('price_changed');

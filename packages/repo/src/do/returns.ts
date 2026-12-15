@@ -24,16 +24,15 @@ import {
   REFUND_RELEASED_EVENT,
 } from './payments';
 import {
-  PROVIDER_TO_CASH_CODE,
   clampLinesToRoom,
   everyUnitReturned,
   healableAccountId,
   postEntry,
   postRefundJournal,
+  refundCashAccountId,
   refundDebitLines,
   refundJournalHeadroom,
   refundVat,
-  saleCashAccount,
   systemAccountId,
   type JournalLine,
 } from './ledger';
@@ -1767,12 +1766,6 @@ export function postPartialReturnJournal(
     const order = orderMoney(db, storeId, orderId);
     if (!order) return { posted: 0, skipped: 'order-not-found' };
     const lines = orderLines(db, storeId, orderId);
-    const provider =
-      (db.all(
-        `SELECT provider FROM payments WHERE order_id = ?1 AND status IN ('completed', 'partially_refunded', 'refunded')
-          ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-        [orderId]
-      )[0]?.provider as string | undefined) ?? 'cod';
     const baseSourceId = `${orderId}:partial:${refundKey}`;
 
     if (
@@ -1823,9 +1816,21 @@ export function postPartialReturnJournal(
     let posted = 0;
     if (cashCredit > 0) {
       // mirror the ORIGINAL sale entry's own cash account (never its wallet line: 2150 is credited by the wallet leg only)
-      const cashAccountId =
-        saleCashAccount(db, storeId, cashOriginal.id as string) ??
-        systemAccountId(db, storeId, PROVIDER_TO_CASH_CODE[provider] ?? '1000');
+      // the account of THIS return's refund method: a cash refund of a card sale leaves cash, not the card clearing account
+      const refundMethod = isBackorderCancel
+        ? null
+        : ((db.all('SELECT refund_method FROM returns WHERE id = ?1 AND store_id = ?2', [
+            refundKey,
+            storeId,
+          ])[0]?.refund_method as string | null | undefined) ?? null);
+      const cashAccountId = refundCashAccountId(
+        db,
+        storeId,
+        orderId,
+        cashOriginal.id as string,
+        refundMethod,
+        a.now ?? Date.now()
+      );
       const legs = isBackorderCancel
         ? null
         : resolveReturnRefundLegs(db, { storeId, orderId, returnId: refundKey });
@@ -1987,19 +1992,23 @@ export function postAmountOnlyRefundJournal(
     )[0];
     if (!sale) return { posted: 0, skipped: 'no-original-entry' };
     if (sale.status === 'reversed') return { posted: 0, skipped: 'original-reversed' };
-    const cashAccountId =
-      saleCashAccount(db, storeId, sale.id as string) ??
+    // never the wallet account of a wallet-paid sale (see refundCashAccountId)
+    // an item-less manual return is booked here under its own id: its refund method decides the account; a provider refund has
+    // a key that matches no return, so it keeps the sale's tender (the card clearing account)
+    const refundMethod =
       (db.all(
-        `SELECT account_id FROM journal_lines WHERE entry_id = ?1 AND debit > 0 ORDER BY rowid LIMIT 1`,
-        [sale.id]
-      )[0]?.account_id as string | undefined);
-    if (!cashAccountId)
-      throw new MoneyError(
-        'SALE_ENTRY_WITHOUT_DEBIT',
-        `postAmountOnlyRefundJournal: sale entry for ${orderId} has no debit line`,
-        409
-      );
-    // the refund-reversal invariant (ledger.ts refundJournalHeadroom): never take more than the sale still has booked;
+        'SELECT refund_method FROM returns WHERE id = ?1 AND store_id = ?2 AND order_id = ?3',
+        [refundKey, storeId, orderId]
+      )[0]?.refund_method as string | null | undefined) ?? null;
+    const cashAccountId = refundCashAccountId(
+      db,
+      storeId,
+      orderId,
+      sale.id as string,
+      refundMethod,
+      a.now ?? Date.now()
+    );
+    //the refund-reversal invariant (ledger.ts refundJournalHeadroom): never take more than the sale still has booked;
     // clamp, record and alert, never abort the refund
     const room = refundJournalHeadroom(db, { storeId, orderId }).headroom;
     if (room < amount) {
@@ -2171,6 +2180,8 @@ export interface OrderRefundQuote {
     trackInventory: boolean;
     bundleGroupId: string | null;
   }>;
+  /** the delivery fee the customer paid (piastres, 0 = none): never part of `estimate`; the dialog says so instead of leaving it unsaid */
+  shipping: number;
   /** only when `items` was asked: what those lines pay back in all outside the card (piastres): the goods' share */
   estimate: number | null;
   /** only when `items` was asked: the same per way of paying back, and how much of it goes to the customer wallet */
@@ -2295,6 +2306,7 @@ export function quoteOrderRefund(
       trackInventory: tracked.has(l.productId),
       bundleGroupId: l.bundleGroupId,
     })),
+    shipping: Math.max(0, order.shipping),
     estimate,
     figures,
     coversWholeOrder,

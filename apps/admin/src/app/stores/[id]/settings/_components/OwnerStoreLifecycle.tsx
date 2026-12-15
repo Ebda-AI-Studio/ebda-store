@@ -34,11 +34,17 @@ export function slugMatches(typed: string, slug: string): boolean {
   return typed.length > 0 && typed === slug;
 }
 
+/** Every code the API can put on a refusal or on `lastBlock`; an unknown code reads as "held, support has it", never as another reason. */
 const REASON_KEYS: Record<string, string> = {
   STORE_HAS_MONEY_IN_FLIGHT: 'reasonMoney',
   STORE_HAS_BILLED_SUBSCRIPTION: 'reasonBilling',
   STORE_IS_BILLING_PARENT: 'reasonParent',
+  ERASURE_NOT_ENABLED: 'reasonErasureNotEnabled',
+  FISCAL_ARCHIVE_FAILED: 'reasonFiscalArchive',
+  EXECUTION_FAILED: 'reasonExecutionFailed',
+  EXECUTION_EXHAUSTED: 'reasonExecutionExhausted',
 };
+const reasonKey = (code: string) => REASON_KEYS[code] ?? 'reasonUnknown';
 
 export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
   const t = useT('storeLifecycle');
@@ -204,7 +210,7 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
             </p>
             {request.lastBlock && (
               <p role="status" className="mt-2 text-sm text-destructive-ink">
-                {t(REASON_KEYS[request.lastBlock.code] ?? 'reasonMoney')}
+                {t(reasonKey(request.lastBlock.code))}
               </p>
             )}
             {request.state === 'pending' && (
@@ -248,7 +254,7 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
             <p className="text-sm font-medium text-foreground">{t('refusedTitle')}</p>
             <ul className="list-disc space-y-1 ps-5 text-sm text-destructive-ink">
               {reasons.map(r => (
-                <li key={r.code}>{t(REASON_KEYS[r.code] ?? 'reasonMoney')}</li>
+                <li key={r.code}>{t(reasonKey(r.code))}</li>
               ))}
             </ul>
           </div>

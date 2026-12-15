@@ -299,7 +299,7 @@ describe('the delivery price before the checkout', () => {
     const zone = await call(`/stores/${shop.storeId}/shipping`, {
       method: 'POST',
       token: shop.token,
-      body: { name: 'Egypt', areas: ['Egypt'], deliveryFee: 0 },
+      body: { name: 'Egypt', areas: ['Egypt', 'Maadi', 'Nasr City'], deliveryFee: 0 },
     });
     expect(zone.status, zone.text).toBeLessThan(300);
     expect(await receiptOrder(id)).toMatchObject({ shipping: 0, deliveryUnset: true });
@@ -320,7 +320,11 @@ describe('the delivery price before the checkout', () => {
     const zones = (path: string, method: string, body?: unknown) =>
       call(`/stores/${shop.storeId}/shipping${path}`, { method, token: shop.token, body });
     const addZone = async (body: object): Promise<string> => {
-      const res = await zones('', 'POST', { name: 'Egypt', areas: ['Egypt'], ...body });
+      const res = await zones('', 'POST', {
+        name: 'Egypt',
+        areas: ['Egypt', 'Maadi', 'Nasr City'],
+        ...body,
+      });
       expect(res.status, res.text).toBeLessThan(300);
       return res.json.data.zone?.id ?? res.json.data.id;
     };

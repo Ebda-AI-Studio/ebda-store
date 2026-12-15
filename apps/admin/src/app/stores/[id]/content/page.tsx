@@ -256,12 +256,15 @@ export default function ContentListPage() {
                       publishedLabel={t('publishedBadge')}
                       draftLabel={t('draftBadge')}
                       editLabel={t('openEditor')}
+                      // The storefront answers 404 for a published page with nothing in it (fetchCustomPage), so a link to
+                      // it is offered only once the page has content; until then the row says what is missing.
                       viewHref={
-                        origin && p.isPublished
+                        origin && p.isPublished && hasContent(p)
                           ? `${origin}/pages/${encodeURIComponent(p.slug)}`
                           : undefined
                       }
                       viewLabel={t('viewPage')}
+                      viewHint={p.isPublished && !hasContent(p) ? t('viewNeedsContent') : undefined}
                       deleteLabel={isProtectedPageSlug(p.slug) ? undefined : t('deletePage')}
                       onDelete={() => void handleDelete(p)}
                     />
@@ -289,6 +292,7 @@ function PageRowCard({
   editLabel,
   viewHref,
   viewLabel,
+  viewHint,
   deleteLabel,
   onDelete,
 }: {
@@ -304,6 +308,7 @@ function PageRowCard({
   editLabel: string;
   viewHref?: string;
   viewLabel?: string;
+  viewHint?: string;
   deleteLabel?: string;
   onDelete?: () => void;
 }) {
@@ -362,6 +367,11 @@ function PageRowCard({
         >
           {viewLabel}
         </a>
+      )}
+      {viewHint && !viewHref && (
+        <span className="max-w-40 shrink-0 self-center text-xs text-muted-foreground">
+          {viewHint}
+        </span>
       )}
       {deleteLabel && onDelete && (
         <Button type="button" variant="outline" onClick={onDelete} className="shrink-0 self-center">

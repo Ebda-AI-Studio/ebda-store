@@ -69,11 +69,11 @@ export const TONE_CLASSES: Record<StatusTone, string> = {
   inactive: 'bg-muted text-muted-foreground',
   success: 'bg-success/10 text-success-ink dark:bg-success/30 dark:text-success-ink',
   warning: 'bg-warning/10 text-warning-ink dark:bg-warning/30 dark:text-warning-ink',
-  info: 'bg-info/10 text-info-ink dark:bg-info/30 dark:text-info-ink',
+  info: 'bg-info/10 text-info-ink ring-1 ring-inset ring-info/70 dark:bg-info/30 dark:text-info-ink',
   danger: 'bg-destructive/10 text-destructive-ink dark:bg-destructive/30 dark:text-destructive-ink',
   brand: 'bg-primary/10 text-primary-ink dark:bg-primary/30 dark:text-primary-ink',
   // Two extra looks built from tokens only (no raw palette): an outlined info chip and a solid night chip.
-  outline: 'bg-card text-info-ink ring-1 ring-inset ring-info/40',
+  outline: 'bg-card text-info-ink ring-1 ring-inset ring-info/70',
   solid: 'bg-foreground text-background',
 };
 

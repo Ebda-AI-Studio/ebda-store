@@ -1,6 +1,7 @@
 'use client';
 
 import { footerDisabledSlugs } from '../../templates/shared/display-helpers';
+import { ADDRESS_NUMBERS_GRID } from './address-grid';
 import { focusFirstError } from '@/lib/focus-first-error';
 import { signedText } from '@/lib/bidi';
 import { randomUuid } from '@/lib/uuid';
@@ -901,6 +902,7 @@ export default function CheckoutClient() {
         freeShipping: boolean;
         matched?: boolean;
         storeHasAreaRates?: boolean;
+        storeHasZones?: boolean;
         noRatesConfigured?: boolean;
       }>(`/stores/public/${store.id}/shipping/calculate`, {
         area: selectedArea,
@@ -916,7 +918,7 @@ export default function CheckoutClient() {
         // per-area rates but this specific area isn't covered. A store with no
         // shipping config at all (storeHasAreaRates === false) falls back to
         // the resolved cost (typically 0 = free) and must never block checkout.
-        if (hasAreaRates && result.data.matched === false) {
+        if ((hasAreaRates || result.data.storeHasZones === true) && result.data.matched === false) {
           setShippingUnavailable(true);
           setShippingCost(0);
           setFreeShipping(false);
@@ -2511,7 +2513,7 @@ export default function CheckoutClient() {
                                 setWhatsAppUnproven(false);
                                 setWhatsAppOptIn(e.target.checked);
                               }}
-                              className="mt-0.5 h-4 w-4 shrink-0 rounded border-input text-primary accent-primary focus:ring-2 focus:ring-primary"
+                              className="mt-0.5 h-6 w-6 shrink-0 rounded border-input text-primary accent-primary focus:ring-2 focus:ring-primary"
                             />
                             <span className="flex flex-col gap-0.5">
                               <span className="text-sm text-foreground">
@@ -2711,7 +2713,7 @@ export default function CheckoutClient() {
                         />
                       </div>
 
-                      <div className="grid grid-cols-3 gap-4">
+                      <div className={ADDRESS_NUMBERS_GRID} data-testid="address-numbers-row">
                         <div data-error={!!formErrors.building}>
                           <Input
                             label={t('Building no.', 'رقم المبنى')}
@@ -3019,7 +3021,7 @@ export default function CheckoutClient() {
                     shippingUnavailable || belowMinimumOrder || goldPriceChanged || !shippingSettled
                   }
                 >
-                  {t('Continue to payment', 'المتابعة للدفع')}
+                  {t('Continue to payment', 'كمّل للدفع')}
                 </Button>
               </div>
             )}

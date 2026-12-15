@@ -85,7 +85,7 @@ export default function OrderInvoicePage() {
       title={t('title')}
       parent={{ label: tDetail('back'), href: `/stores/${storeId}/orders/${orderId}` }}
     >
-      <div className="mx-auto max-w-5xl px-4 py-4 sm:px-6">
+      <div className="mx-auto page-reading px-4 py-4 sm:px-6">
         {/* Toolbar (the back control lives in the header: PAGE-HEADER-BACK-1) */}
         <div className="sticky top-0 z-10 mb-4 flex items-center justify-end gap-2 rounded-lg border border-border bg-background/95 p-2 backdrop-blur print:hidden">
           <div className="flex items-center gap-2">

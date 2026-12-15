@@ -437,7 +437,10 @@ export interface StockClient {
     /** orders the statement marked paid (S3-O7) */
     settled: Array<{ orderId: string; paymentId: string }>;
     /** delivered COD orders whose statement amount did not match: left unpaid, flagged on the order timeline */
-    flagged: Array<{ orderId: string; reason: 'amount_mismatch' | 'suspected_duplicate' }>;
+    flagged: Array<{
+      orderId: string;
+      reason: 'amount_mismatch' | 'suspected_duplicate' | 'order_closed' | 'order_refunded';
+    }>;
     /** the ONE balanced journal entry the import posted (plan shape B); `skipped` says why none was */
     journal: {
       posted: boolean;
@@ -775,6 +778,8 @@ export interface MoneyClient {
       restoreInventory?: boolean;
       note?: string;
       unpaidOnly?: boolean;
+      /** The nightly sweep: refused (ORDER_SWITCHED_TO_CASH) when a cash payment row exists, decided in the DO's section. */
+      unlessCod?: boolean;
       /** The shopper's own cancel: only while every payment row is COD and none is captured, decided in the DO's section. */
       codOnly?: boolean;
       /** Cancel only while the order is in one of these states (checked in the DO's section, Fixes #614); otherwise the
@@ -1015,6 +1020,8 @@ export interface MoneyClient {
     shipping: number;
     tax: number;
     total: number;
+    /** placed over a stock shortage by a store admin's override */
+    stockOverridden?: boolean;
   }>;
   /** The step-3 abandoned-cart recovery coupon, created or re-activated and linked to the cart in one section (Ruling CF-R4-5). */
   recoveryCoupon(
@@ -1131,6 +1138,8 @@ export interface MoneyClient {
     items?: Array<{ orderItemId: string; quantity: number }>;
     walletFeature?: boolean;
   }): Promise<import('@ebda-src/repo').OrderRefundQuote>;
+  /** BOOKS 759: completed refunds with no journal entry yet (older than the 1 h grace). A read. */
+  booksRefundNotBooked(): Promise<{ returns: number; sample: string[] }>;
   /** What completing this return pays back per way of paying back, and how much of it goes to the customer wallet. A read. */
   analyticsReturnFigures(a: {
     returnId: string;
@@ -1461,6 +1470,8 @@ export interface MoneyClient {
     a: {
       orderId: string;
       status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered';
+      /** An internal step of a bigger action: its fan-out is marked claimed + done at once and never sent (see OrderService.updateStatus). */
+      silentFanout?: boolean;
     },
     key?: string
   ): Promise<OrderStatusResult>;
@@ -1938,6 +1949,7 @@ export function makeMoneyClient(
     analyticsPeriod: a => call('analyticsPeriod', a),
     analyticsNetRevenue: a => call('analyticsNetRevenue', a),
     analyticsRefundQuote: a => call('analyticsRefundQuote', a),
+    booksRefundNotBooked: () => call('booksRefundNotBooked', {}),
     analyticsReturnFigures: a => call('analyticsReturnFigures', a),
     analyticsReturnMoney: a => call('analyticsReturnMoney', a),
     analyticsNetRevenueDays: a => call('analyticsNetRevenueDays', a),

@@ -1,6 +1,7 @@
 'use client';
 
 import { VariantText } from '@ebda/ui';
+import { localizeVariantTitle } from '@ebda/shared';
 import Image from 'next/image';
 import Link from '../../components/StoreLink';
 import type { CartTableProps } from '../types';
@@ -30,9 +31,7 @@ export default function DahabCartTable({
     <ul className="divide-y divide-border border-y border-border" dir={isRtl ? 'rtl' : 'ltr'}>
       {items.map(item => {
         const name = (isRtl && item.nameAr ? item.nameAr : item.name) || '';
-        const variant =
-          (isRtl && item.variantTitleAr ? item.variantTitleAr : item.variantTitle) ||
-          item.variantTitleAr;
+        const variant = localizeVariantTitle(item.variantTitle, item.variantTitleAr, isRtl);
         return (
           <li
             key={item.id}

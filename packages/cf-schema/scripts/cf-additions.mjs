@@ -58,12 +58,12 @@ export const LATE_COLUMN_MIGRATIONS = {
   19: 'pending_billing_interval',
   20: 'subscription_cancel_requested_at',
   21: 'provider_activation_claim_token',
+  23: 'store_feature_expiry',
 };
 
 // Columns that ARE in schema.prisma but reached production D1 after 0001 was applied: the generator flags them `since: n`
 // (0001 is emitted without them, the numbered migration adds each once), exactly like an `extraColumns` entry. `{ Model: { field: n } }`.
 export const latePrismaColumns = {
-  // Ruling BILLING-INTERVAL-PENDING-1: the interval an active store picked at checkout, applied when its payment is recorded.
   // Ruling RECEIPT-THEN-CANCEL-1: when the merchant last pressed cancel (before or after an InstaPay receipt).
   StoreSubscription: { pendingBillingInterval: 19, cancelRequestedAt: 20 },
   // G19: when a super admin (or the reactivation close) moved a request out of `open`. 0012 may already be applied, so the
@@ -71,6 +71,8 @@ export const latePrismaColumns = {
   TrustRequest: { decidedAt: 18 },
   // Ruling PROVIDERS-ACTIVATION-3: the confirm token that claimed an activation (identity-keyed healing). Arrives as numbered migration 0021.
   ProviderActivationRequest: { claimToken: 21 },
+  // Ruling SF-EXPIRY-1: StoreFeature override expiry + reason.
+  StoreFeature: { expiresAt: 23, reason: 23 },
 };
 
 // The same for the store's own database (one Durable Object per store): numbers of `migrations/store`, each applied once by the StoreDO.

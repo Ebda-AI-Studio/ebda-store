@@ -343,6 +343,7 @@ export type MoneyOpName =
   | 'analyticsPeriod'
   | 'analyticsNetRevenue'
   | 'analyticsRefundQuote'
+  | 'booksRefundNotBooked'
   | 'analyticsReturnFigures'
   | 'analyticsReturnMoney'
   | 'analyticsNetRevenueDays'
@@ -502,6 +503,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'analyticsPeriod',
   'analyticsNetRevenue',
   'analyticsRefundQuote',
+  'booksRefundNotBooked',
   'analyticsReturnFigures',
   'analyticsReturnMoney',
   'analyticsNetRevenueDays',
@@ -699,6 +701,19 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       ])[0];
       if (cur && (cur.payment_status === 'paid' || cur.payment_status === 'refunded'))
         throw new MoneyError('ORDER_ALREADY_PAID', 'the order was paid; not cancelled', 409);
+    }
+    // Found-money 3393: the nightly sweep read its list a while ago; an order the merchant or shopper switched to cash since
+    // then (a cash payment row now exists) is not abandoned, the shopper pays the courier. Decided in THIS section.
+    if (a.unlessCod === true) {
+      const cod = db.all("SELECT 1 FROM payments WHERE order_id = ? AND provider = 'cod' LIMIT 1", [
+        orderId,
+      ]);
+      if (cod.length > 0)
+        throw new MoneyError(
+          'ORDER_SWITCHED_TO_CASH',
+          'the order was switched to cash on delivery; not cancelled',
+          409
+        );
     }
     // The shopper's own cancel (Ruling T01-CANCEL-1): only an order whose EVERY payment row is cash on delivery and none captured.
     // Decided in THIS section, not only in the service read before it: a gateway payment created for the order between that
@@ -1140,6 +1155,11 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
         ? (a.items as { orderItemId: string; quantity: number }[])
         : undefined,
     }),
+  /**
+   * BOOKS 759: refunds the merchant gave that have no journal entry yet (the same count as the daily reconcile's `refundMissing`,
+   * but asked now, so the merchant's needs-attention list can say so instead of waiting up to a day). Reads only.
+   */
+  booksRefundNotBooked: (db, storeId) => countRefundJournalMissing(db, storeId),
   /** What completing a return pays back per way of paying back (the Returns screen). A read. */
   analyticsReturnFigures: (db, storeId, a) =>
     returnFigures(db, {
@@ -1219,6 +1239,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       storeId,
       orderId: id(a.orderId, 'orderId'),
       status: typeof a.status === 'string' ? a.status : '',
+      silentFanout: a.silentFanout === true,
     }),
   /** GoldRateService.setProductPricing (Ruling CF-LAST-1): spec, variant overrides and the re-price are ONE section. */
   goldSetProductPricing: (db, storeId, a) =>
@@ -1300,7 +1321,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       userCap: typeof a.userCap === 'number' && a.userCap > 0 ? a.userCap : undefined,
       guestCap: typeof a.guestCap === 'number' && a.guestCap > 0 ? a.guestCap : undefined,
     }),
-  /** A merchant's manual order (Ruling CF-R4-2): priced from the DO's rows, no stock reserved, overrides recorded in the section. */
+  /** A merchant's manual order (Ruling CF-R4-2): priced from the DO's rows, stock reserved (422 INSUFFICIENT_STOCK unless overridden, STOCK-SYMMETRY-1), overrides recorded in the section. */
   createAdminOrder: (db, storeId, a) => {
     const { storeId: _s, now: _n, ...rest } = a as Partial<AdminOrderInput>;
     return placeAdminOrder(db, { ...(rest as AdminOrderInput), storeId });

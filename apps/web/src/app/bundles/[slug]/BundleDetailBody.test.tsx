@@ -115,3 +115,29 @@ describe('fetchInitialBundle', () => {
     expect(result).toBeNull();
   });
 });
+
+describe('BundleDetailBody — Open Graph price tags (3329)', () => {
+  it('writes product:price:* as property= meta tags, and never as name=', async () => {
+    global.fetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: { bundle: { id: 'b1', name: 'Box', slug: 'box', price: 25000, items: [] } },
+      }),
+    })) as unknown as typeof fetch;
+    const store = { id: 'store1', slug: 'pecan', domain: undefined } as unknown as ResolvedStore;
+    const tree = await BundleDetailBody({ store, slug: 'box' });
+    const found: Array<Record<string, unknown>> = [];
+    const walk = (n: unknown): void => {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) return n.forEach(walk);
+      const el = n as { type?: unknown; props?: Record<string, unknown> };
+      if (el.type === 'meta' && el.props) found.push(el.props);
+      if (el.props) walk(el.props.children);
+    };
+    walk(tree);
+    expect(found).toContainEqual({ property: 'product:price:amount', content: '250' });
+    expect(found).toContainEqual({ property: 'product:price:currency', content: 'EGP' });
+    expect(found.some(p => 'name' in p)).toBe(false);
+  });
+});

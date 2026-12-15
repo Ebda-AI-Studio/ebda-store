@@ -69,7 +69,7 @@ export function PublicShell({
       {/* This surface has no AdminLayout, so it hosts the confirm dialog itself: the unsaved-changes warning (Back, links)
           opens through it, and without a host the first Back press was a dead press. */}
       <ConfirmHost />
-      <div className="mx-auto flex min-h-[calc(100dvh-2.5rem-var(--ebda-consent-h,0px))] max-w-6xl flex-col">
+      <div className="mx-auto flex min-h-[calc(100dvh-2.5rem-var(--ebda-consent-h,0px))] page-reading flex-col">
         {/* On a phone the brand keeps one line and the account row goes under it. */}
         <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-border pb-4">
           <a

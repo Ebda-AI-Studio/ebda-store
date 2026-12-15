@@ -14,6 +14,7 @@ import { sendAlert } from '../alerts.service';
 import { SETTLE_LEASE, SETTLE_LEASE_MS } from './settle-lease';
 import { claimAddonMarkerD1, onD1, setTermEndOnceD1 } from '../platform/billing-d1';
 import { addDays } from './period';
+import { hasActiveSupportOff } from './support-off';
 import {
   ADDON_CANCEL_PREFIX,
   ADDON_CATALOG,
@@ -396,10 +397,7 @@ export async function applyAddonGrant(
   // payment, grant nothing and hand the money back.
   const item0 = ADDON_CATALOG[sku];
   if (item0.kind === 'feature') {
-    const off = await tx.storeFeature.findFirst({
-      where: { storeId: row.storeId, featureKey: item0.featureKey!, enabled: false },
-      select: { featureKey: true },
-    });
+    const off = await hasActiveSupportOff(tx, row.storeId, item0.featureKey!);
     if (off) {
       effects.push({ kind: 'addon_unapplied', storeId: row.storeId, billingEventId: row.id });
       return;

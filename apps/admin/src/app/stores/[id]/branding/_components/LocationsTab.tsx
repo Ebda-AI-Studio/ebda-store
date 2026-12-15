@@ -258,7 +258,7 @@ export function LocationsTab({ storeId, branding, onChange }: LocationsTabProps)
     {
       header: t('colAddress'),
       hideOnMobile: true,
-      className: 'hidden md:table-cell max-w-[200px] truncate',
+      className: 'hidden md:table-cell max-w-48 truncate',
       cell: loc => <span className="text-muted-foreground">{loc.address}</span>,
     },
     {

@@ -58,6 +58,8 @@ export type HubLabels = {
   expenses: string;
   reports: string;
   bankRec: string;
+  fxRates: string;
+  profitAnomalies: string;
   /** Small caption before the ledger tabs (accounts .. bank rec): who they are for. */
   accountantGroup: string;
   // Analytics tabs — Overview is the legacy /analytics dashboard; the rest
@@ -203,6 +205,9 @@ export const HUBS: HubDefinition[] = [
       { label: labels.expenses, href: `/stores/${storeId}/finance/expenses` },
       { label: labels.reports, href: `/stores/${storeId}/finance/reports` },
       { label: labels.bankRec, href: `/stores/${storeId}/finance/bank-reconciliation` },
+      // Every finance page has a tab (register 3325): both were reachable only from a banner / a link.
+      { label: labels.fxRates, href: `/stores/${storeId}/finance/fx-rates` },
+      { label: labels.profitAnomalies, href: `/stores/${storeId}/finance/anomalies` },
     ],
   },
   {

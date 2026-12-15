@@ -28,7 +28,10 @@ export async function listAuditWithActors(
   }
   const rows = (await db.auditLog.findMany(base)) as AuditLog[];
   const ids = [...new Set(rows.map(r => r.userId).filter((x): x is string => !!x))];
-  const briefs = new Map((ids.length ? await getAccountsBrief(ids) : []).map(b => [b.id, b]));
+  // The names are display-only: an identity call that fails shows the rows without actors, never an empty timeline.
+  const briefs = new Map(
+    (ids.length ? await getAccountsBrief(ids).catch(() => []) : []).map(b => [b.id, b])
+  );
   return rows.map(r => {
     const b = r.userId ? briefs.get(r.userId) : undefined;
     return {

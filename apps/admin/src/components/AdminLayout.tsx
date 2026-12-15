@@ -43,6 +43,7 @@ import { SettingsRail } from './admin-layout/SettingsRail';
 import { DocumentTitle } from './DocumentTitle';
 import { FocusTopBar } from './admin-layout/FocusTopBar';
 import { MobileBottomNav } from './mobile/MobileBottomNav';
+import { storeIdFromPath } from '@/lib/store-path';
 import { ConfirmHost } from '../hooks/useConfirm';
 import { useFocusMode } from '../contexts/FocusModeContext';
 
@@ -105,9 +106,7 @@ export function AdminLayout({
   // The match deliberately excludes `/stores` (the list), `/stores/new`
   // (creation flow), and the literal `/stores/[id]` dynamic-route token
   // that Next.js normalises in some edge cases.
-  const storeScopeMatch = pathname.match(/^\/stores\/([^/]+)/);
-  const isStoreScopedPath =
-    !!storeScopeMatch && storeScopeMatch[1] !== 'new' && storeScopeMatch[1] !== '[id]';
+  const isStoreScopedPath = storeIdFromPath(pathname) !== null;
 
   // Derive the mode from the authenticated user's role unless the page
   // explicitly opts out. A store_admin can never see super_admin chrome
@@ -190,6 +189,8 @@ export function AdminLayout({
     expenses: t('hubTabs.expenses'),
     reports: t('hubTabs.reports'),
     bankRec: t('hubTabs.bankRec'),
+    fxRates: t('hubTabs.fxRates'),
+    profitAnomalies: t('hubTabs.profitAnomalies'),
     accountantGroup: t('hubTabs.accountantGroup'),
     // Analytics tabs (Overview = legacy /analytics; rest = ex-/insights)
     analyticsOverview: t('hubTabs.analyticsOverview'),
@@ -232,8 +233,10 @@ export function AdminLayout({
   // Extract store ID from prop, URL path, or global store selector
   const currentStoreId = useMemo(() => {
     if (storeId) return storeId;
-    const match = pathname.match(/\/stores\/([^/]+)/);
-    if (match?.[1]) return match[1];
+    const pathStoreId = storeIdFromPath(pathname);
+    if (pathStoreId) return pathStoreId;
+    // Creating a store: no store exists yet, so nothing to link into (3351).
+    if (/^\/stores\/new(\/|$)/.test(pathname)) return null;
     // Fall back to global store selector (if a specific store is selected)
     if (globalStoreId && globalStoreId !== 'all') return globalStoreId;
     return null;
@@ -324,6 +327,8 @@ export function AdminLayout({
       ? buildSuperAdminNav(navLabels)
       : buildStoreAdminNav(navStoreId, navLabels);
   const navItems = allNavItems.filter(item => {
+    // A store-admin menu with no store to point at (the creation flow) would only hold `/stores//...` links.
+    if (mode === 'store_admin' && !navStoreId) return false;
     if (item.featureKey && !isFeatureEnabled(item.featureKey)) return false;
     if (item.superAdminOnly && user?.role !== 'super_admin') return false;
     // Staff users cannot access store settings (billing, branding, payment config, etc.)

@@ -5,7 +5,12 @@
  * offers. Nothing here prices on its own, so the cart cannot promise a price the order does not charge
  * (apps/api/workers-test/delivery-summary.test.ts compares the three through a real order). Fees are integer piasters.
  */
-import { computeOrderAmounts, EGYPT_GOVERNORATES, freeOverAmount } from '@ebda/shared';
+import {
+  computeOrderAmounts,
+  EGYPT_GOVERNORATES,
+  freeOverAmount,
+  isCatchAllZone,
+} from '@ebda/shared';
 import { resolveActiveTaxRate } from '../lib/order-tax';
 import { storeDb } from '../lib/repo-factory';
 import { resolveShippingFee } from './shipping.service';
@@ -76,13 +81,16 @@ const LISTED: Place[] = EGYPT_GOVERNORATES.flatMap(g =>
   g.areas.map(a => ({ governorate: g.en, governorateAr: g.ar, area: a.en }))
 );
 
-/** One address, priced as `ShippingService.calculateShipping` does, with its fallback to the first zone. null = refused. */
+/** One address, priced as `ShippingService.calculateShipping` does, with its fallback to the rest-of-Egypt zone only (as checkout). null = refused. */
 function priceOf(rates: Rate[], zones: Zone[], place: Place, orderTotal: number) {
   const input = { governorate: place.governorate, area: place.area, orderTotal };
   const exact = rates.find(r => r.isActive && keyOf(r) === keyOf(place));
   let hit = resolveShippingFee(exact ? [exact] : rates, exact ? [] : zones, input);
-  if (!hit.matched && zones[0] && !rates.some(r => r.isActive)) {
-    hit = resolveShippingFee([], [{ ...zones[0], areas: [place.area] }], input);
+  const restOfEgypt = zones.find(z =>
+    isCatchAllZone({ areas: z.areas as string[] | null, areasAr: z.areasAr as string[] | null })
+  );
+  if (!hit.matched && restOfEgypt && !rates.some(r => r.isActive)) {
+    hit = resolveShippingFee([], [{ ...restOfEgypt, areas: [place.area] }], input);
   }
   if (!hit.matched) return null;
   return {

@@ -28,6 +28,7 @@ import {
   type AccountsClaims,
 } from '../lib/accounts-token';
 
+import { consentGiven, isGatedRequest, ownerConsentGateEnabled } from '../lib/owner-consent';
 import { JWT_AUDIENCES_ACCEPTED, JWT_ISSUERS_ACCEPTED } from '@ebda/shared';
 export interface AuthPayload {
   userId: string;
@@ -340,6 +341,34 @@ export async function assertImpersonatorLive(p: {
     throw new AppError(401, 'TOKEN_REVOKED', 'Session has been revoked');
 }
 
+/**
+ * Ruling CONSENT-ADMIN-1: a store owner who never accepted the Terms and Privacy policy may read but not
+ * write. Server-side so the UI modal is not the only guard. Support impersonation is exempt (not the owner's
+ * own consent to give, and not theirs to block).
+ */
+// pq-allow(unused-export): imported by tests/unit/owner-consent-gate.test.ts
+export async function enforceOwnerConsent(
+  req: Request,
+  user: { userId: string; role: string; impersonatedBy?: string }
+): Promise<void> {
+  if (user.role !== 'store_admin' || user.impersonatedBy) return;
+  if (!ownerConsentGateEnabled() || !isGatedRequest(req.method, req.originalUrl)) return;
+  let given: boolean;
+  try {
+    given = await consentGiven(user.userId);
+  } catch (err) {
+    // The consent read failing is not a bad token: fail closed on the write, but never as a 401 that logs the owner out.
+    logger.error({ err: (err as Error).message }, '[auth] owner consent check failed');
+    throw new AppError(503, 'CONSENT_UNAVAILABLE', 'Could not check your agreement, try again');
+  }
+  if (given) return;
+  throw new AppError(
+    403,
+    'CONSENT_REQUIRED',
+    'Accept the Terms and Privacy policy to continue making changes'
+  );
+}
+
 export async function authenticate(
   req: Request,
   _res: Response,
@@ -372,6 +401,7 @@ export async function authenticate(
       (req as any).accountsSid = claims.sid;
       (req as Request & { accountsAuthTime?: number }).accountsAuthTime = claims.authTime;
       (req as any).accountsStores = claims.stores;
+      await enforceOwnerConsent(req, user);
       return next();
     } catch (err) {
       return next(
@@ -451,6 +481,7 @@ export async function authenticate(
     await assertImpersonatorLive(payload);
 
     req.user = payload;
+    await enforceOwnerConsent(req, payload);
     // Expose the jti on the request so downstream middleware (e.g. logout)
     // can denylist this specific token without re-decoding.
     (req as any).tokenJti = decoded?.jti;
@@ -595,7 +626,7 @@ export async function optionalAuthenticate(
 }
 
 export function authorize(...roles: string[]) {
-  return (req: Request, _res: Response, next: NextFunction): void => {
+  const guard = (req: Request, _res: Response, next: NextFunction): void => {
     if (!req.user) {
       throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');
     }
@@ -606,6 +637,8 @@ export function authorize(...roles: string[]) {
 
     next();
   };
+  // The allowed list rides on the guard so a test can read the real router (routes/__tests__/order-workflow-roles.test.ts).
+  return Object.assign(guard, { allowedRoles: [...roles] });
 }
 
 /**

@@ -72,7 +72,11 @@ import {
   personalisationPayload,
   type PersonalisationForm,
 } from './_components/PersonalisationCard';
-import { applyAiLanguagePair, applyAiSeoSuggestion } from '../../../seo/language-guard';
+import {
+  aeoAnswerIsEmpty,
+  applyAiLanguagePair,
+  applyAiSeoSuggestion,
+} from '../../../seo/language-guard';
 import { queueFlashToast } from '@/lib/flash-toast';
 
 interface Product {
@@ -635,6 +639,8 @@ export default function EditProductPage() {
         failures.push(
           tSeo('failureAeo', { message: aeoResult.error?.message || tSeo('genericFailed') })
         );
+      } else if (aeoAnswerIsEmpty(aeoResult.data.aeo)) {
+        failures.push(tSeo('failureAeo', { message: tSeo('emptyAnswer') }));
       } else {
         const aeo = aeoResult.data.aeo;
         setFormData(prev => {

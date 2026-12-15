@@ -10,6 +10,7 @@
  * allowlist function (Ruling SIGNIN-RETURN-1, imported, not copied), and only the validated URL reaches the page.
  */
 import { BRAND, brandMarkSvg } from '../../../packages/shared/src/brand/index';
+import { surfaceCss } from '../../../packages/shared/src/foundation/tokens';
 import { legalPolicyUrl } from '../../../packages/shared/src/legal/index';
 import { PAGE_NOT_READY_COPY } from '../../../packages/shared/src/utils/page-not-ready';
 import { safeSignInReturn } from '../../admin/src/lib/sign-in-return';
@@ -218,6 +219,11 @@ export const SHELL = {
   },
 } as const;
 
+/** "Need help?" opens the help article on sign-in problems, like the sign-up page, so someone locked out of their email still reaches us. */
+function signInHelpUrl(lang: SignInLang): string {
+  return `https://help.ebda.app/${lang === 'en' ? 'en/' : ''}account-security/`;
+}
+
 export function authShellHtml(i: {
   lang: SignInLang;
   /** Which product's lockup and panel lines; `studio` shows the Store (the sign-in goes to the Store). */
@@ -258,7 +264,7 @@ ${i.scripts}
 <main id="main" ${i.mainAttrs}>
 ${i.body}
 </main>
-<footer><nav class="legal" aria-label="${esc(sh.legal)}"><a href="${legalPolicyUrl('terms', i.lang)}" target="_blank" rel="noopener noreferrer">${esc(sh.terms)}</a><span aria-hidden="true">·</span><a href="${legalPolicyUrl('privacy', i.lang)}" target="_blank" rel="noopener noreferrer">${esc(sh.privacy)}</a><span aria-hidden="true">·</span><a href="mailto:${BRAND.supportEmail}">${esc(sh.help)}</a></nav></footer>
+<footer><nav class="legal" aria-label="${esc(sh.legal)}"><a href="${legalPolicyUrl('terms', i.lang)}" target="_blank" rel="noopener noreferrer">${esc(sh.terms)}</a><span aria-hidden="true">·</span><a href="${legalPolicyUrl('privacy', i.lang)}" target="_blank" rel="noopener noreferrer">${esc(sh.privacy)}</a><span aria-hidden="true">·</span><a href="${signInHelpUrl(i.lang)}">${esc(sh.help)}</a></nav></footer>
 </div>
 </div>
 <aside class="panel"><div><p class="p1">${esc(panelTitle)}</p><p class="p2">${esc(panelBody)}</p></div></aside>
@@ -328,6 +334,7 @@ export const SIGN_IN_PAGE_CSP = [
   "default-src 'none'",
   "script-src 'self'",
   "style-src 'self'",
+  "font-src 'self'",
   "connect-src 'self'",
   `img-src https://${BRAND.domains.marketing}`,
   "form-action 'none'",
@@ -351,7 +358,7 @@ export const SIGN_IN_PAGE_HEADERS: Readonly<Record<string, string>> = {
   'Content-Security-Policy': SIGN_IN_PAGE_CSP,
 };
 
-export const SIGN_IN_CSS = `
+export const SIGN_IN_CSS = `${surfaceCss('/fonts')}
 /* The auth shell (UIUX B1.1): cream form column, night panel from 1024px. Tokens are the foundation's (--ebda-*: night, gold, lift, cream,
    control 12, control-lg 44, display 30); this Worker cannot import the CSS file, so the values are repeated here and pinned by a test. */
 :root{--night:${BRAND.colors.night};--gold:${BRAND.colors.gold};--lift:${BRAND.colors.lift};--cream:${CREAM};--fg:#231f1d;--muted:#6b625b;--ink:#6f5222;--line:#e6e1da;--field-line:#8a8178;--panel:${CREAM.toLowerCase()};--bad:#b01c1c;--good:#166347;--radius:12px}

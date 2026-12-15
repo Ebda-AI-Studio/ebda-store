@@ -1,5 +1,6 @@
 'use client';
 
+import { intlLocaleForUi } from '@/lib/format';
 import { useEffect, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
@@ -15,6 +16,7 @@ import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { isUntrackedForGuests } from '@/lib/guest-checkout';
 import { withNumerals } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
+import { SignedNumber } from '@ebda/ui';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -39,10 +41,13 @@ interface FunnelData {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-function dropoff(from: number, to: number): string {
-  if (from === 0) return '—';
-  const pct = ((from - to) / from) * 100;
-  return `-${pct.toFixed(1)}%`;
+/** Step-to-step change: a drop is negative, a gain is positive (`plus`), zero is plain. */
+function Dropoff({ from, to }: { from: number; to: number }) {
+  if (from === 0) return <>—</>;
+  const change = ((to - from) / from) * 100;
+  return (
+    <SignedNumber value={change} plus fractionDigits={1} format={abs => `${abs.toFixed(1)}%`} />
+  );
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -226,7 +231,7 @@ export default function InsightsFunnelPage() {
                         <div className="flex items-center gap-3">
                           {prevValue !== null && step.value !== null && (
                             <span className="text-xs text-destructive-ink">
-                              {dropoff(prevValue, step.value)}
+                              <Dropoff from={prevValue} to={step.value} />
                             </span>
                           )}
                           {step.value === null ? (
@@ -235,7 +240,7 @@ export default function InsightsFunnelPage() {
                             </span>
                           ) : (
                             <span className="font-mono font-semibold">
-                              {step.value.toLocaleString(undefined, withNumerals())}
+                              {step.value.toLocaleString(intlLocaleForUi(), withNumerals())}
                             </span>
                           )}
                         </div>
