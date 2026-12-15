@@ -243,9 +243,9 @@ class ShippingCarrierService {
   }
 
   /**
-   * The courier the booking job may book with by itself, or null (COURIER-BOOK-BY-HAND-1): the DEFAULT, ENABLED courier whose
-   * settings say `autoBook: true`, read from the store's own rows right now (never the cached rows). Off by default, existing
-   * shops too; there is no "first enabled courier" fallback here.
+   * The courier the booking job may book with by itself, or null (AUTO-BOOK-DEFAULT-1): the DEFAULT, ENABLED courier, unless its
+   * settings say `autoBook: false` (absent = ON), read from the store's own rows right now (never the cached rows). The manual
+   * carrier never books by itself; there is no "first enabled courier" fallback here.
    */
   async autoBookCarrier(storeId: string): Promise<CarrierCode | null> {
     const rows = await (
@@ -257,7 +257,8 @@ class ShippingCarrierService {
     const row = rows[0];
     if (!row) return null;
     const s = (row.settings as Record<string, unknown> | null) ?? {};
-    return s.autoBook === true ? (row.carrier as CarrierCode) : null;
+    if (row.carrier === 'manual' || s.autoBook === false) return null;
+    return row.carrier as CarrierCode;
   }
 
   /**
@@ -332,11 +333,15 @@ class ShippingCarrierService {
       }
       const settings: Record<string, unknown> = { ...(input.settings ?? {}) };
       delete settings.sandbox; // the mode is the row's testMode, never a stored setting
-      // COURIER-BOOK-BY-HAND-1: no save can ever TURN automatic booking on. A value sent in a save is dropped; a switch that
-      // is already on (set outside the screen) is kept, so a settings save does not flip it either way.
+      // AUTO-BOOK-DEFAULT-1: `autoBook` is the merchant's switch. A boolean sent in the save is stored as given; when the save does
+      // not carry one, the stored value is kept (a settings save never flips it). Anything that is not a boolean is dropped.
+      const sentAutoBook = (input.settings as Record<string, unknown> | undefined)?.autoBook;
       delete settings.autoBook;
-      if ((existing?.settings as Record<string, unknown> | null)?.autoBook === true) {
-        settings.autoBook = true;
+      if (typeof sentAutoBook === 'boolean') {
+        settings.autoBook = sentAutoBook;
+      } else {
+        const kept = (existing?.settings as Record<string, unknown> | null)?.autoBook;
+        if (typeof kept === 'boolean') settings.autoBook = kept;
       }
       const nextSettings = input.settings ? settings : ((existing?.settings as object) ?? {});
 

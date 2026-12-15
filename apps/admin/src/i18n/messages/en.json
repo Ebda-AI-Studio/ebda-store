@@ -1848,6 +1848,8 @@
       },
       "shipment": {
         "title": "Shipment",
+        "loadFailed": "We could not load this order's shipping details. Refresh the page to try again.",
+        "teamOnly": "Only this store's own team can ship this order. Ebda's support account can look but not ship.",
         "errorTitle": "Error",
         "failed": "Something went wrong. Please try again.",
         "created": "Shipment created",
@@ -3448,6 +3450,8 @@
           "productTypeHelp": "Ask Aramex which domestic product your account uses.",
           "codEgpConfirmed": "Aramex confirmed in writing that it collects cash on delivery in EGP",
           "codNotice": "Until Aramex confirms this in writing and you tick the box, cash-on-delivery orders cannot be shipped with Aramex (prepaid orders are not affected).",
+          "autoBook": "Book the courier automatically when an order is confirmed",
+          "autoBookHelp": "On: as soon as you confirm an order, the shipment is booked with this courier and you only print the label. Off: you book each shipment yourself from the order page.",
           "save": "Save settings"
         },
         "requestCarrier": "Need another shipping carrier? Tell us"

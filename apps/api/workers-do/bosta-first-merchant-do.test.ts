@@ -6,9 +6,9 @@ import type { StoreDO } from '../src/cf/store-do/store-do';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 
 /**
- * Bosta for the first shop, on workerd with a REAL StoreDO (SQLite): the booking rules of COURIER-BOOK-BY-HAND-1.
+ * Bosta for the first shop, on workerd with a REAL StoreDO (SQLite): the booking rules of AUTO-BOOK-DEFAULT-1 (supersedes COURIER-BOOK-BY-HAND-1).
  *
- *  - B: automatic booking only for the default courier whose settings say `autoBook: true`, read fresh; no settings save can set it;
+ *  - B: automatic booking for the enabled default courier unless its settings say `autoBook: false`, read fresh; a save stores a boolean as given;
  *  - C: ONE cash function for the booking: paid or wallet-covered = 0 (even with an old open cash row), the open cash row only when it
  *    equals total minus wallet, everything else is refused; the press carries the amount the merchant saw (409 when it changed);
  *  - D: after an attempt whose answer was lost or failed, the old courier is asked before any new booking or cancel;
@@ -17,7 +17,7 @@ import { setCfBindings, type CfBindings } from '../src/cf/bindings';
  *
  * Red proofs (each turns the named tests red; recorded in the PR): remove the `cashForBooking` refusal in createShipmentForOrder ->
  * "refused" cash tests; remove the `expectedCod` compare -> "changed"; remove `assertNoEarlierParcel` -> "earlier attempt" tests;
- * remove the `autoBook === true` read in `autoBookCarrier` -> "autoBook"; remove `delete settings.autoBook` -> "no save".
+ * revert `autoBookCarrier` to `autoBook === true` -> "autoBook" tests; revert the save to dropping autoBook -> "a save stores".
  */
 const h = vi.hoisted(() => {
   const adapter = {
@@ -323,44 +323,83 @@ describe('cash: one rule for every booking (piastres)', () => {
   });
 });
 
-describe('autoBook: no parcel without a press', () => {
-  it('off by default: the job books nothing', async () => {
+describe('autoBook: the enabled default courier books on confirm (AUTO-BOOK-DEFAULT-1)', () => {
+  it('a default courier with NO autoBook key books by itself', async () => {
     const id = await order(A, { total: 125000, cod: 125000 });
-    expect(await shippingCarrierService.autoBookCarrier(A)).toBeNull();
-    const out = await bookShipment({ storeId: A, orderId: id });
-    expect(out).toEqual({ skipped: 'auto_book_off' });
-    expect(h.adapter.createShipment).not.toHaveBeenCalled();
-  });
-
-  it('on only for the default courier, read fresh (no 5 minute cache)', async () => {
-    const id = await order(A, { total: 125000, cod: 125000 });
-    expect(await shippingCarrierService.autoBookCarrier(A)).toBeNull(); // warms the cache
-    const w = await realRepo.storeWriter(A);
-    await w.shippingCarrierConfig.updateMany({
-      where: { storeId: A, carrier: 'bosta' },
-      data: { settings: { autoBook: true } },
-    });
     expect(await shippingCarrierService.autoBookCarrier(A)).toBe('bosta');
     const out = await bookShipment({ storeId: A, orderId: id });
     expect(out).toMatchObject({ status: 'created' });
     expect(h.adapter.createShipment).toHaveBeenCalledTimes(1);
   });
 
+  it('autoBook: false books nothing, read fresh (no 5 minute cache)', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBe('bosta'); // warms the cache
+    const w = await realRepo.storeWriter(A);
+    await w.shippingCarrierConfig.updateMany({
+      where: { storeId: A, carrier: 'bosta' },
+      data: { settings: { autoBook: false } },
+    });
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBeNull();
+    const out = await bookShipment({ storeId: A, orderId: id });
+    expect(out).toEqual({ skipped: 'auto_book_off' });
+    expect(h.adapter.createShipment).not.toHaveBeenCalled();
+  });
+
   it('a courier that is not the default is never booked by itself', async () => {
-    await bostaRow(A, { autoBook: true }, false);
+    await bostaRow(A, {}, false);
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBeNull();
+    const id = await order(A, { total: 125000, cod: 125000 });
+    expect(await bookShipment({ storeId: A, orderId: id })).toEqual({ skipped: 'auto_book_off' });
+    expect(h.adapter.createShipment).not.toHaveBeenCalled();
+  });
+
+  it('the manual carrier never books by itself, even as the default', async () => {
+    const w = await realRepo.storeWriter(A);
+    await w.shippingCarrierConfig.deleteMany({ where: { storeId: A } });
+    await w.shippingCarrierConfig.create({
+      data: {
+        storeId: A,
+        carrier: 'manual',
+        credentials: '',
+        credentialHints: {},
+        testMode: true,
+        enabled: true,
+        isDefault: true,
+        settings: {},
+      } as never,
+    });
+    await shippingCarrierService.invalidateCarrierConfigCache(A);
     expect(await shippingCarrierService.autoBookCarrier(A)).toBeNull();
   });
 
-  it('no save can turn it on; one that is already on is kept', async () => {
+  it('a save stores the boolean autoBook as given; a save without it keeps the stored value', async () => {
+    const read = async () =>
+      (
+        (await (
+          await realRepo.storeWriter(A)
+        ).shippingCarrierConfig.findFirst({
+          where: { storeId: A, carrier: 'bosta' },
+        })) as { settings: Record<string, unknown> }
+      ).settings.autoBook;
     await shippingCarrierService.upsertCarrierConfig(A, 'bosta' as never, {
-      settings: { autoBook: true, packageSize: 'SMALL' },
+      settings: { autoBook: false, packageSize: 'SMALL' },
     });
+    expect(await read()).toBe(false);
     expect(await shippingCarrierService.autoBookCarrier(A)).toBeNull();
-    await bostaRow(A, { autoBook: true });
     await shippingCarrierService.upsertCarrierConfig(A, 'bosta' as never, {
       settings: { packageSize: 'LARGE' },
     });
+    expect(await read()).toBe(false); // absent keeps the stored value
+    await shippingCarrierService.upsertCarrierConfig(A, 'bosta' as never, {
+      settings: { autoBook: true },
+    });
+    expect(await read()).toBe(true);
     expect(await shippingCarrierService.autoBookCarrier(A)).toBe('bosta');
+    await shippingCarrierService.upsertCarrierConfig(A, 'bosta' as never, {
+      settings: { autoBook: 'yes' as never },
+    });
+    expect(await read()).toBe(true); // a non-boolean is dropped; the stored value stays
   });
 });
 
