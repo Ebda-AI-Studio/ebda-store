@@ -138,6 +138,14 @@ export async function renewDueAddons(now: Date, providerArg?: BillingProvider): 
         await notice('now_included');
         continue;
       }
+      // A `disabled` / `now_included` notice already told the owner "we did not charge" for THIS term end. The cause
+      // may since have lapsed (a time-boxed override expiring, SF-EXPIRY-1), but the heads-up they hold is stale: no
+      // charge on the old renewal_upcoming sentinel, the term lapses and they buy again to consent anew (ADDON-RENEW-1).
+      if (
+        (await noticeSent(`addon-notice:disabled:${stamp}`)) ||
+        (await noticeSent(`addon-notice:now_included:${stamp}`))
+      )
+        continue;
       const amount = await chargeFor(item.priceMinor);
       if (amount.totalMinor !== c.amountMinor) {
         await notice('price_changed');

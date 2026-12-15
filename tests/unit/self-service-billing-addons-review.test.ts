@@ -339,6 +339,35 @@ describe('finding 3: a renewal that would surprise the merchant is not charged',
     expect(h.claimEvent).not.toHaveBeenCalled();
     expect(h.effects).toContainEqual(expect.objectContaining({ reason: 'disabled' }));
   });
+  it('ADDON-RENEW-1: upcoming, then a time-boxed off sends `disabled`, then the off expires: NO charge on the old heads-up', async () => {
+    const { renewDueAddons } = await import('@api/services/billing/addon-renewal');
+    h.events = [term()];
+    await renewDueAddons(NOW); // renewal_upcoming sentinel
+    h.offRow = {
+      featureKey: 'floating_widget',
+      enabled: false,
+      expiresAt: new Date(Date.now() + DAY),
+    };
+    await renewDueAddons(new Date(NOW.getTime() + 3600_000)); // off active: `disabled` notice
+    expect(h.effects).toContainEqual(expect.objectContaining({ reason: 'disabled' }));
+    h.claimEvent.mockClear();
+    h.effects = [];
+    h.offRow = { ...h.offRow, expiresAt: new Date(Date.now() - 1000) }; // the off has now expired
+    expect(await renewDueAddons(new Date(NOW.getTime() + 3 * 3600_000))).toBe(0);
+    expect(h.claimEvent).not.toHaveBeenCalled();
+  });
+  it('ADDON-RENEW-1: upcoming, then a time-boxed on sends `now_included`, then it expires: NO charge', async () => {
+    const { renewDueAddons } = await import('@api/services/billing/addon-renewal');
+    h.events = [term()];
+    await renewDueAddons(NOW);
+    h.plan = { floating_widget: true };
+    await renewDueAddons(new Date(NOW.getTime() + 3600_000));
+    expect(h.effects).toContainEqual(expect.objectContaining({ reason: 'now_included' }));
+    h.plan = { floating_widget: false }; // the time-boxed on expired
+    h.claimEvent.mockClear();
+    expect(await renewDueAddons(new Date(NOW.getTime() + 3 * 3600_000))).toBe(0);
+    expect(h.claimEvent).not.toHaveBeenCalled();
+  });
   it('a cancelled term is never renewed', async () => {
     h.events = [term(), marker('cancel')];
     expect(await secondRun()).toBe(0);
