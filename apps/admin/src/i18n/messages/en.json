@@ -11692,7 +11692,7 @@
       "net": "Net",
       "vat": "VAT",
       "gross": "Gross",
-      "count": "{count, plural, one {# document} other {# documents}}"
+      "count": "{count, plural, one {{count, number, latn} document} other {{count, number, latn} documents}}"
     },
     "trn": {
       "present": "Tax registration number on file",

@@ -11692,7 +11692,7 @@
       "net": "الصافي",
       "vat": "الضريبة",
       "gross": "الإجمالي",
-      "count": "{count, plural, one {مستند واحد} two {مستندين} few {# مستندات} other {# مستند}}"
+      "count": "{count, plural, one {مستند واحد} two {مستندين} few {{count, number, latn} مستندات} other {{count, number, latn} مستند}}"
     },
     "trn": {
       "present": "رقم التسجيل الضريبي موجود",
