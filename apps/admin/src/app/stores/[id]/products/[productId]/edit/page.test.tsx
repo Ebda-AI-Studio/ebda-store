@@ -15,7 +15,7 @@ const api = vi.hoisted(() => ({
   apiPut: vi.fn(),
   apiDelete: vi.fn(),
 }));
-const nav = vi.hoisted(() => ({ push: vi.fn() }));
+const nav = vi.hoisted(() => ({ push: vi.fn(), created: false }));
 const sizes = vi.hoisted(() => ({
   status: 'ready' as 'loading' | 'failed' | 'ready',
   validate: null as string | null,
@@ -44,10 +44,24 @@ vi.mock('next-intl', () => ({ useTranslations: () => tHolder.t, useLocale: () =>
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: 'store-1', productId: 'p1' }),
   useRouter: () => ({ push: nav.push, refresh: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(nav.created ? 'created=1' : ''),
 }));
 vi.mock('next/link', () => ({
-  default: ({ children }: { children: ReactNode }) => <a>{children}</a>,
+  default: ({
+    children,
+    href,
+    className,
+    ...rest
+  }: {
+    children: ReactNode;
+    href: string;
+    className?: string;
+    'data-testid'?: string;
+  }) => (
+    <a href={href} className={className} data-testid={rest['data-testid']}>
+      {children}
+    </a>
+  ),
 }));
 vi.mock('../../../../../../components/AdminLayout', () => ({
   AdminLayout: ({ children, title }: { children: ReactNode; title?: string }) => (
@@ -187,6 +201,32 @@ afterEach(() => {
 
 const save = () => fireEvent.click(screen.getByText('actions.saveProduct'));
 const loaded = () => screen.findByTestId('product-name-group');
+
+describe('after the first product is created (register 3318)', () => {
+  it('the banner names the next step: add another product (a real link, 44 px) or add variants', async () => {
+    nav.created = true;
+    try {
+      renderPage();
+      await loaded();
+      const another = screen.getByTestId('created-add-another');
+      expect(another.getAttribute('href')).toBe('/stores/store-1/products/new');
+      expect(another.textContent).toBe('addAnother');
+      expect(another.className).toContain('h-11');
+      expect(screen.getByText('createdBanner')).toBeTruthy();
+      expect(screen.getByText('addVariants').getAttribute('href')).toBe(
+        '/stores/store-1/products/p1/variants'
+      );
+    } finally {
+      nav.created = false;
+    }
+  });
+
+  it('an ordinary edit shows no created banner', async () => {
+    renderPage();
+    await loaded();
+    expect(screen.queryByTestId('created-add-another')).toBeNull();
+  });
+});
 
 describe('edit product page wiring (B7)', () => {
   it('an Arabic store meets the Arabic name first, an English store the English one', async () => {
