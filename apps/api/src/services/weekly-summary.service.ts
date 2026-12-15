@@ -27,7 +27,7 @@ import { isOptedOut } from './lifecycle-emails.service';
 import { getOwnerMailsSwitch } from './owner-mails-switch.service';
 import { hasDeliveredOrder, merchantNumbers, nothingToReport } from './merchant-summary-numbers';
 
-export type WeeklyResult =
+type WeeklyResult =
   | { status: 'sent' }
   | { status: 'skipped'; reason: string }
   | { status: 'duplicate' }
@@ -35,10 +35,10 @@ export type WeeklyResult =
   /** Something needed to decide could not be read: nothing sent, nothing recorded, the next run asks again. */
   | { status: 'later'; reason: string };
 
-export const WEEKLY_SUMMARY_CATEGORY = 'weekly-summary';
+const WEEKLY_SUMMARY_CATEGORY = 'weekly-summary';
 const WEEK_MS = 7 * 86_400_000;
 /** Claim rows older than this are deleted (they only exist to stop a second mail in the same week). */
-export const CLAIM_KEEP_DAYS = 60;
+const CLAIM_KEEP_DAYS = 60;
 
 const CAIRO_DAY = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Africa/Cairo',
@@ -48,6 +48,7 @@ const CAIRO_DAY = new Intl.DateTimeFormat('en-CA', {
 });
 
 /** The ISO week (`2026-W51`) of the Cairo calendar day `now` falls on: Monday-based, the same for every run of that week. */
+// pq-allow(unused-export): test seam, imported by apps/api/workers-do/weekly-summary-claim-d1.test.ts
 export function cairoWeekKey(now: Date): string {
   const [y, m, d] = CAIRO_DAY.format(now).split('-').map(Number);
   const day = new Date(Date.UTC(y, m - 1, d));
@@ -58,6 +59,7 @@ export function cairoWeekKey(now: Date): string {
   return `${day.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 }
 
+// pq-allow(unused-export): test seam, imported by apps/api/workers-do/weekly-summary-claim-d1.test.ts
 export const weeklyClaimKey = (storeId: string, week: string) =>
   `weekly-summary:${storeId}:${week}`;
 
@@ -65,6 +67,7 @@ export const weeklyClaimKey = (storeId: string, week: string) =>
  * Win the (store, week) claim: ONE atomic insert-or-skip. `true` only for the run that created the row. `undefined` = the claim
  * store is not reachable (no platform binding / a D1 error): the caller does NOT send, the next run asks again.
  */
+// pq-allow(unused-export): test seam, imported by apps/api/workers-do/weekly-summary-claim-d1.test.ts
 export async function claimWeek(storeId: string, week: string): Promise<boolean | undefined> {
   try {
     const db = await platformDb();
@@ -88,6 +91,7 @@ export async function claimWeek(storeId: string, week: string): Promise<boolean 
 }
 
 /** Give back a claim THIS run created, after its send failed. Never throws. */
+// pq-allow(unused-export): test seam, imported by apps/api/workers-do/weekly-summary-claim-d1.test.ts
 export async function releaseWeek(storeId: string, week: string): Promise<void> {
   try {
     const db = await platformDb();

@@ -14,7 +14,7 @@ import { codReconciliationService } from './cod-reconciliation.service';
 import { OrderService } from './order.service';
 import { storeDb } from '../lib/repo-factory';
 
-export interface MerchantNumbers {
+interface MerchantNumbers {
   orders: number;
   delivered: number;
   /** In piastres. `null` = unknown (the COD report was capped). */

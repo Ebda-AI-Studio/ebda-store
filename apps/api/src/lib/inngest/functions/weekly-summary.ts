@@ -13,10 +13,10 @@ import { pruneWeeklyClaims, processWeeklySummary } from '../../../services/weekl
  * `processWeeklySummary`; the cron weekday is written as 6 (Saturday), which `cron-expr.ts` turns into the Cloudflare name `SAT`
  * (a numeric weekday means something else on Cloudflare: 1 = Sunday, 0 rejected).
  */
-export type StoreOutcome = 'sent' | 'skipped' | 'duplicate' | 'failed' | 'later' | 'error';
+type StoreOutcome = 'sent' | 'skipped' | 'duplicate' | 'failed' | 'later' | 'error';
 
-/** One store, never throws. Exported for the test of the selection. */
-export async function summariseStore(storeId: string, now?: Date): Promise<StoreOutcome> {
+/** One store, never throws. */
+async function summariseStore(storeId: string, now?: Date): Promise<StoreOutcome> {
   try {
     return (await processWeeklySummary(storeId, { now })).status;
   } catch (err) {
