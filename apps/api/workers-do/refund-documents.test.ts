@@ -161,7 +161,8 @@ async function seed(o: Opts = {}) {
         code
       )
     )[0].n as number;
-  const cash = async () => 0 - (await net(provider === 'cod' ? '1020' : '1000'));
+  // a refund leaves the account of its refund method (cash 1020, bank 1030, the sale's card clearing 1000): money still held = the sum
+  const cash = async () => 0 - (await net('1000')) - (await net('1020')) - (await net('1030'));
   const refunded = async () =>
     (await op('analyticsRefundQuote', { orderId: oid })).refunded as number;
   const balanced = async () =>
