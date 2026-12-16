@@ -576,6 +576,35 @@ export function cancelOrder(
 }
 
 /** Units a backordered line never took from stock (qty - stock_taken - qty_fulfilled): they must never be restocked. */
+/**
+ * Units given back per line by earlier partial returns (`refundedItems` on the partial markers). An event written before that
+ * field existed falls back to the units it restocked, which can only under-count (a smaller clawback, never a larger one).
+ */
+function returnedByItem(db: SyncSql, storeId: string, orderId: string): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const e of db.all(
+    'SELECT metadata FROM order_events WHERE store_id = ? AND order_id = ? AND to_status IN (?, ?)',
+    [storeId, orderId, PARTIAL_RESTORE_MARKER, PARTIAL_REFUND_MARKER]
+  )) {
+    let meta: { items?: unknown; refundedItems?: unknown } = {};
+    try {
+      meta = JSON.parse(String(e.metadata)) as typeof meta;
+    } catch {
+      continue;
+    }
+    const list = Array.isArray(meta.refundedItems) ? meta.refundedItems : meta.items;
+    if (!Array.isArray(list)) continue;
+    for (const it of list as Array<{ orderItemId?: unknown; quantity?: unknown }>)
+      if (
+        typeof it?.orderItemId === 'string' &&
+        Number.isInteger(it.quantity) &&
+        (it.quantity as number) > 0
+      )
+        m.set(it.orderItemId, (m.get(it.orderItemId) ?? 0) + (it.quantity as number));
+  }
+  return m;
+}
+
 function neverTakenByItem(db: SyncSql, storeId: string, orderId: string): Map<string, number> {
   const neverTaken = new Map<string, number>();
   // #633: a manual (phone) order takes no stock at all; its marker lists every line it never took, so a cancel / refund
@@ -848,16 +877,13 @@ export function refundOrder(
       }
     }
     if (a.lines !== undefined) {
+      // ONLY units actually returned count (all earlier returns plus this one): never stock bookkeeping such as a line the
+      // order never took stock for, which the customer may well hold
       const items2 = loadItems(db, o.id);
-      const already2 = alreadyRestoredByItem(db, a.storeId, o.id);
-      const never2 = neverTakenByItem(db, a.storeId, o.id);
+      const before = returnedByItem(db, a.storeId, o.id);
       everythingBack =
         items2.length > 0 &&
-        items2.every(
-          i =>
-            (already2.get(i.id) ?? 0) + (never2.get(i.id) ?? 0) + (refunded.get(i.id) ?? 0) >=
-            i.quantity
-        );
+        items2.every(i => (before.get(i.id) ?? 0) + (refunded.get(i.id) ?? 0) >= i.quantity);
     }
     if (walletCredit !== undefined) {
       if (!o.customer_id)
@@ -882,6 +908,15 @@ export function refundOrder(
       {
         refundKey: key,
         items: restored,
+        // the units actually GIVEN BACK per line, independent of restock: what the loyalty clawback counts as returned
+        ...(refunded.size > 0
+          ? {
+              refundedItems: [...refunded].map(([orderItemId, quantity]) => ({
+                orderItemId,
+                quantity,
+              })),
+            }
+          : {}),
         ...(amount !== undefined ? { amount } : {}),
         ...(walletCredit !== undefined ? { walletCredit } : {}),
         // mirrored on payments.refunded_amount: refundableBalance must not count this amount a second time
