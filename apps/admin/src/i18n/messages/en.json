@@ -10116,6 +10116,7 @@
       "price_drop": "a large price drop",
       "price_zero": "a price set to zero",
       "derived_price": "a discount that sets the price",
+      "price_special": "a price change that cannot be checked on its own (sent with other fields, or on a gold-rate or variant product)",
       "stock_via_update": "a stock count sent through a product update",
       "coupon_large": "a large coupon",
       "coupon_open_ended": "a coupon with no end date or no use limit",

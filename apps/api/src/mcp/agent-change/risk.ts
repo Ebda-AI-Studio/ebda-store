@@ -1,3 +1,4 @@
+import { priceCutBlocked, referencePriceOf } from '@ebda/shared';
 import type { AgentApprovalSettings } from './settings';
 
 /**
@@ -8,6 +9,7 @@ export type Reason =
   | 'price_drop'
   | 'price_zero'
   | 'derived_price'
+  | 'price_special'
   | 'stock_via_update'
   | 'coupon_large'
   | 'coupon_open_ended'
@@ -22,6 +24,8 @@ export const REASON_TEXT: Record<Reason, string> = {
   price_drop: 'a large price drop',
   price_zero: 'a price set to zero',
   derived_price: 'a discount that sets the price',
+  price_special:
+    'a price change that cannot be checked on its own (sent together with other fields, or on a gold-rate or variant product): send a price on its own',
   stock_via_update: 'a stock count sent through a product update',
   coupon_large: 'a large coupon',
   coupon_open_ended: 'a coupon with no end date or no use limit',
@@ -39,31 +43,9 @@ export const PRODUCT_DERIVED_PRICE_KEYS = ['discountType', 'discountValue'] as c
 
 type Num = number | null | undefined;
 
-/**
- * The REFERENCE price of `key` for one product: the price the MERCHANT last set by hand inside the window, or the price at the window start
- * when the merchant made no edit. Assistant changes (raises included) never move it. `rows` are the assistant's journaled changes to that
- * product, oldest first (each row's `fields`); a merchant edit is not journaled, but it shows as a break in the chain: a row whose `before`
- * is not the previous row's `after`, or a live price that is not the last row's `after`. With no journaled change the live price is the
- * reference (nothing the assistant did can have moved it).
- */
-export function referencePriceOf(
-  rows: Array<Record<string, { before: unknown; after: unknown }>>,
-  key: string,
-  live: number
-): number {
-  const chain = rows
-    .map(r => r[key])
-    .filter(
-      (f): f is { before: number; after: number } =>
-        typeof f?.before === 'number' && typeof f?.after === 'number'
-    );
-  if (chain.length === 0) return live;
-  let ref = chain[0].before; // the window start
-  for (let i = 1; i < chain.length; i++)
-    if (chain[i].before !== chain[i - 1].after) ref = chain[i].before; // the merchant set it between
-  if (live !== chain[chain.length - 1].after) ref = live; // the merchant set it after the assistant's last change
-  return ref;
-}
+// The reference rule lives in @ebda/shared (agent-price-guard.ts): the store's Durable Object judges and writes a price in one step with
+// the same functions, and these cards use them too.
+export { referencePriceOf };
 
 /**
  * A price (or compare-at price) is risky when it is set to zero, or when it is a cut to below (1 - `priceDropPercent`) x the REFERENCE price
@@ -84,11 +66,15 @@ export function priceReasons(o: {
     const next = o.changes[k];
     if (typeof next !== 'number') continue; // omitted, or cleared with null (a cleared compare-at only removes a discount badge)
     if (next === 0) out.add('price_zero');
-    const cur = o.current[k];
-    if (typeof cur !== 'number' || !(next < cur)) continue; // not a cut (a raise, or no live price to cut from)
-    const ref = o.reference[k] ?? cur;
-    // integer maths: next < ref * (1 - pct / 100)
-    if (ref > 0 && (o.windowComplete === false || next * 100 < ref * (100 - o.s.priceDropPercent)))
+    if (
+      priceCutBlocked({
+        next,
+        cur: o.current[k],
+        reference: o.reference[k],
+        pct: o.s.priceDropPercent,
+        windowComplete: o.windowComplete,
+      })
+    )
       out.add('price_drop');
   }
   const dt = o.changes.discountType;

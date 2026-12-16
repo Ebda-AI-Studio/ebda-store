@@ -27,7 +27,7 @@ import {
   markUndone,
   moveRequest,
   putApplied,
-  putAppliedIfHead,
+  applyAssistantPrice,
   putRequest,
   sha,
   unmarkUndone,
@@ -68,33 +68,20 @@ async function envFor(storeId: string, now: number) {
   // Oldest first (ties by id, the same order the Durable Object uses for the head): the value a field had at the START of the window is
   // the `before` of its oldest journaled change.
   applied.sort((a, b) => a.appliedAt - b.appliedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const of = (productId: string) => applied.filter(r => r.agent.productId === productId);
   return {
     settings,
-    since,
     // Newest first and capped: a full page means the window's oldest changes (the baseline) may be cut off.
     windowComplete: rows.length < APPLIED_WINDOW_CAP,
-    priceReference: (productId: string, key: string, live: number): number => {
-      const mine = of(productId);
-      // A journaled change that has not run yet ('applying', written before the run) is judged as if it had: the live price is not its
-      // `after` yet, and without this a second call would read that gap as a merchant edit and lose the first cut.
-      const last = mine[mine.length - 1];
-      const lastAfter =
-        last?.agent.state === 'applying' ? last.agent.fields[key]?.after : undefined;
-      return referencePriceOf(
-        mine.map(r => r.agent.fields),
+    // For the CARD only (what the merchant is shown). An instant price change is judged by the Durable Object itself, in the same step
+    // that writes it (`applyAssistantPrice`), never by this read.
+    priceReference: (productId: string, key: string, live: number): number =>
+      referencePriceOf(
+        applied.filter(r => r.agent.productId === productId).map(r => r.agent.fields),
         key,
-        typeof lastAfter === 'number' ? lastAfter : live
-      );
-    },
-    /** The newest live journaled change to this product in the window (null = none): what a price decision was judged against. */
-    headOf: (productId: string): string | null => of(productId).at(-1)?.id ?? null,
+        live
+      ),
   };
 }
-
-/** The product's journal moved between the decision and the write: judge the call again. */
-class JournalMoved extends Error {}
-const MAX_JUDGEMENTS = 3;
 
 interface Assessment {
   cls: ChangeClass;
@@ -102,8 +89,6 @@ interface Assessment {
   pending: boolean;
   reasons: Reason[];
   viewHash: string;
-  /** What the decision was judged against, for a change to one product: written back with the journal row only while it still holds. */
-  headGuard?: { productId: string; head: string | null; since: number };
 }
 
 /** `count` = this is a real attempt (counts toward the many-products rule); a view for the admin never counts. */
@@ -129,15 +114,6 @@ async function assess(
     reasons,
     pending: cls === 'pending' || reasons.length > 0,
     viewHash: await viewHashOf(spec.name, args, plan.fields),
-    ...(plan.productId
-      ? {
-          headGuard: {
-            productId: plan.productId,
-            head: env.headOf(plan.productId),
-            since: env.since,
-          },
-        }
-      : {}),
   };
 }
 
@@ -184,7 +160,7 @@ async function runAndJournal(
   spec: Spec,
   args: unknown,
   ctx: WriteToolContext,
-  a: Pick<Assessment, 'cls' | 'plan' | 'reasons' | 'headGuard'>,
+  a: Pick<Assessment, 'cls' | 'plan' | 'reasons'>,
   now: number,
   link: { requestId?: string; approvedBy?: string; keyName?: string } = {}
 ): Promise<Record<string, unknown>> {
@@ -227,21 +203,8 @@ async function runAndJournal(
   };
   // Fail closed like the audit: no journal row, no change (an unjournaled price move would escape the rolling window).
   try {
-    // An instant change to a product is written only while its journal head is the one the price decision read (compare-and-set in the
-    // Durable Object, so two overlapping cuts cannot both be judged against the same journal). A merchant-approved request skips it: the
-    // merchant has seen the values and the hash already matched them.
-    if (a.headGuard && !link.requestId) {
-      const w = await putAppliedIfHead(
-        storeId,
-        base,
-        a.headGuard.productId,
-        a.headGuard.head,
-        a.headGuard.since
-      );
-      if (!w.ok) throw new JournalMoved();
-    } else await putApplied(storeId, base);
+    await putApplied(storeId, base);
   } catch (err) {
-    if (err instanceof JournalMoved) throw err;
     logger.error({ err, tool: spec.name }, '[mcp write] journal write failed; write refused');
     throw unavailable(spec.name, 'the change journal');
   }
@@ -319,6 +282,131 @@ async function runAndJournal(
   };
 }
 
+const PRICE_KEYS = ['price', 'compareAtPrice'] as const;
+
+/**
+ * What an admin_update_product call does to prices: nothing judged ('none'), only prices ('price': the atomic step takes it), or a price
+ * sent together with other fields ('bundled': it cannot be judged on its own, so the merchant decides). Clearing the compare-at price
+ * (null) is not a price change.
+ */
+function priceChangeOf(
+  spec: Spec,
+  args: Record<string, unknown>
+):
+  | { kind: 'none' }
+  | { kind: 'bundled' }
+  | { kind: 'price'; changes: { price?: number; compareAtPrice?: number | null } } {
+  if (spec.name !== 'admin_update_product') return { kind: 'none' };
+  const changes = (args.changes ?? {}) as Record<string, unknown>;
+  // the product schema adds `namePlaceholder: false` to every update that does not touch the name: not a change of the caller's
+  const keys = Object.keys(changes).filter(
+    k => changes[k] !== undefined && !(k === 'namePlaceholder' && changes[k] === false)
+  );
+  const priced = keys.filter(
+    k =>
+      (PRICE_KEYS as readonly string[]).includes(k) &&
+      (typeof changes[k] === 'number' || (k === 'compareAtPrice' && changes[k] === null))
+  );
+  if (priced.length === 0) return { kind: 'none' };
+  if (keys.some(k => !(PRICE_KEYS as readonly string[]).includes(k))) return { kind: 'bundled' };
+  return {
+    kind: 'price',
+    changes: Object.fromEntries(priced.map(k => [k, changes[k]])) as {
+      price?: number;
+      compareAtPrice?: number | null;
+    },
+  };
+}
+
+/** The atomic price step (see `submitAgentWrite`): applied (with the answer for the tool) or refused with the reasons. */
+async function applyPriceAtomically(
+  spec: Spec,
+  args: Record<string, unknown>,
+  ctx: WriteToolContext,
+  a: Assessment,
+  changes: { price?: number; compareAtPrice?: number | null }
+): Promise<
+  { kind: 'applied'; result: Record<string, unknown> } | { kind: 'refused'; reasons: Reason[] }
+> {
+  const storeId = ctx.store.id;
+  const productId = String(args.productId);
+  const settings = await loadAgentApprovalSettings(storeId);
+  // Fail closed like every write: no audit intent, no change.
+  try {
+    await writeMerchantAudit(auditCtx(spec, ctx, args), 'intent', undefined, true);
+  } catch (err) {
+    logger.error({ err, tool: spec.name }, '[mcp write] intent audit failed; write refused');
+    throw unavailable(spec.name, 'the audit log');
+  }
+  const id = crypto.randomUUID();
+  let ans: Awaited<ReturnType<typeof applyAssistantPrice>>;
+  try {
+    ans = await applyAssistantPrice(storeId, {
+      storeId,
+      productId,
+      changes,
+      priceDropPercent: settings.priceDropPercent,
+      windowMs: settings.windowHours * HOUR,
+      row: {
+        id,
+        storeId,
+        previewId: '',
+        userId: ctx.auth.userId,
+        tool: MCP_TOOL_PREFIX + spec.name,
+        agent: {
+          keyId: ctx.auth.keyId,
+          tool: spec.name,
+          label: a.plan.label,
+          reasons: [],
+          ...resourceIdOf(spec, args, { productId }),
+        },
+      },
+    });
+  } catch (err) {
+    logger.error({ err, tool: spec.name }, '[mcp write] atomic price step failed; write refused');
+    throw unavailable(spec.name, 'the change journal');
+  }
+  if (ans.status === 'not_found')
+    throw new AppError(404, 'CHANGE_TARGET_NOT_FOUND', 'That product was not found.');
+  if (ans.status === 'invalid')
+    throw new AppError(400, ans.code, 'That price change is not valid for this product.');
+  if (ans.status === 'needs_approval') return { kind: 'refused', reasons: ans.reasons as Reason[] };
+
+  // Applied: the Durable Object wrote the price and the journal row in one step. From here nothing may throw (the change is made).
+  try {
+    // loaded here, not at the top: the product service is only needed once a price was written
+    const { ProductService } = await import('../../services/product.service.js');
+    await ProductService.afterPriceWrite(storeId, productId, Object.keys(changes));
+  } catch (err) {
+    logger.error(
+      { err, productId },
+      '[mcp write] price written, but its cache / catalog event failed'
+    );
+  }
+  await writeMerchantAudit(auditCtx(spec, ctx, args, { productId }), 'completed', {
+    changeId: id,
+  }).catch(err =>
+    logger.error(
+      { err, changeId: id },
+      '[mcp write] completed audit failed after the price applied'
+    )
+  );
+  return {
+    kind: 'applied',
+    result: {
+      productId,
+      name: ans.name,
+      status: ans.productStatus,
+      change: {
+        id,
+        undoable: true,
+        undoUntil: new Date(ans.appliedAt + UNDO_WINDOW_MS).toISOString(),
+        undoWhere: 'Dashboard > Settings > Assistant activity',
+      },
+    },
+  };
+}
+
 const pendingAnswer = (r: AgentRequest) => ({
   status: 'pending_approval',
   requestId: r.id,
@@ -336,31 +424,23 @@ export async function submitAgentWrite(
   ctx: WriteToolContext
 ): Promise<Record<string, unknown>> {
   const now = Date.now();
-  let a!: Assessment;
-  for (let attempt = 0; attempt < MAX_JUDGEMENTS; attempt++) {
-    try {
-      // only the first judgement counts toward the many-products rule: a re-judgement is the same call
-      a = await assess(spec, args, ctx, now, attempt === 0);
-    } catch (err) {
-      mapStoreScopeError(err, spec.name);
-    }
-    if (a.pending) break;
-    try {
-      return await runAndJournal(spec, args, ctx, a, now);
-    } catch (err) {
-      // Another change to this product was journaled between the decision and the write: judge again against the new journal.
-      if (!(err instanceof JournalMoved)) throw err;
-      a = undefined as never;
-    }
+  let a: Assessment;
+  try {
+    a = await assess(spec, args, ctx, now, true);
+  } catch (err) {
+    mapStoreScopeError(err, spec.name);
   }
-  // The product kept moving under the call: fail closed, the merchant decides.
-  if (!a) {
-    const e = await envFor(ctx.store.id, now);
-    a = {
-      ...(await assess(spec, args, ctx, now, false, e)),
-      pending: true,
-      reasons: ['many_products'],
-    };
+  const price = priceChangeOf(spec, args);
+  // A price sent together with other fields cannot be judged on its own: the merchant decides (send a price by itself).
+  if (price.kind === 'bundled' && !a.pending)
+    a = { ...a, pending: true, reasons: [...a.reasons, 'price_special'] };
+  if (!a.pending) {
+    if (price.kind !== 'price') return runAndJournal(spec, args, ctx, a, now);
+    // An instant PRICE change is ONE atomic step inside the store's Durable Object: it reads the live price and the journal, judges, and
+    // writes the price and the journal row together, so overlapping calls serialize there and none is judged against a stale picture.
+    const done = await applyPriceAtomically(spec, args, ctx, a, price.changes);
+    if (done.kind === 'applied') return done.result;
+    a = { ...a, pending: true, reasons: done.reasons }; // the Durable Object refused: the merchant decides
   }
 
   // The same call repeated while it waits returns the open request, not a second one.

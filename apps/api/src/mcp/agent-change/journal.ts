@@ -1,5 +1,6 @@
 import { canonicalJson, sha256Hex, UNDO_WINDOW_MS } from '@ebda/shared/smart-layer';
 import type { AppliedRecord, PreviewRecord } from '@ebda/shared/smart-layer';
+import type { AssistantPriceAnswer, AssistantPriceCall } from '@ebda-src/repo';
 import { storeSmartLayer } from '../../lib/repo-factory';
 import type { FieldChange } from './adapters';
 import type { Reason } from './risk';
@@ -101,20 +102,17 @@ export async function putApplied(storeId: string, r: AgentApplied): Promise<void
     await call(storeId)
   )('putApplied', [r]);
 }
-/** Writes the row only while the product's newest live journaled change is `expectedHead` (atomic in the Durable Object). */
-export async function putAppliedIfHead(
+/**
+ * An assistant price change as ONE atomic step inside the store's Durable Object: it reads the live price and the journal, judges, and
+ * either answers "needs approval" (nothing written) or writes the product price and the journal row together (`applyAssistantPrice`).
+ */
+export async function applyAssistantPrice(
   storeId: string,
-  r: AgentApplied,
-  productId: string,
-  expectedHead: string | null,
-  since: number
-): Promise<{ ok: boolean; head: string | null }> {
+  a: AssistantPriceCall
+): Promise<AssistantPriceAnswer> {
   return (await (
     await call(storeId)
-  )('putAppliedIfHead', [r, productId, expectedHead, since])) as {
-    ok: boolean;
-    head: string | null;
-  };
+  )('applyAssistantPrice', [a])) as AssistantPriceAnswer;
 }
 export async function getApplied(storeId: string, id: string): Promise<AgentApplied | null> {
   const r = (await (await call(storeId))('getApplied', [storeId, id])) as AgentApplied | null;

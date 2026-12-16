@@ -179,6 +179,38 @@ declare module '@ebda-src/repo' {
   export type SmartLayerAnswer =
     | { ok: true; json: string }
     | { ok: false; code: string; status: number; message: string };
+  /** `applyAssistantPrice`: one atomic price step (judge + product price + journal row) in the DO (do/smart-layer.ts). */
+  export interface AssistantPriceCall {
+    storeId: string;
+    productId: string;
+    changes: { price?: number; compareAtPrice?: number | null };
+    priceDropPercent: number;
+    windowMs: number;
+    row: {
+      id: string;
+      storeId: string;
+      previewId: string;
+      userId: string;
+      tool: string;
+      agent: Record<string, unknown>;
+    };
+  }
+  export type AssistantPriceAnswer =
+    | { status: 'not_found' }
+    | { status: 'invalid'; code: string }
+    | {
+        status: 'needs_approval';
+        reasons: string[];
+        fields: Record<string, { before: number | null; after: number | null }>;
+      }
+    | {
+        status: 'applied';
+        id: string;
+        appliedAt: number;
+        fields: Record<string, { before: number | null; after: number | null }>;
+        name: string;
+        productStatus: string;
+      };
   export function answerSmartLayerOp(db: SyncSql, op: string, argsJson: string): SmartLayerAnswer;
   export function runSmartLayerOp(db: SyncSql, op: string, args: unknown): unknown;
   export function ensureSmartLayerSchema(db: SyncSql): void;
