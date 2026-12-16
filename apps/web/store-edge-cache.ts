@@ -1,5 +1,5 @@
 import { parseStoreHost, resolveDefaultLanguage, storeHost, storeSuffixes } from '@ebda/shared';
-import { langOnlyCookieHeader } from './src/lib/cookie-names';
+import { canonicalEdgeCookie, edgeCookieClass } from './src/lib/cookie-names';
 import { noteDefinitiveMiss } from './resolve-miss-memo';
 import { renewNonce } from './csp-nonce-renew';
 import { buildScopedKey } from './edge-build-id';
@@ -25,8 +25,12 @@ export { urlLocaleOf };
  * put` is a new version at once, no build). Purge epochs keep being recorded while it is off, so switching back on never
  * serves a page rendered before a purge that happened in between.
  *
- * WHAT IS CACHED: an anonymous GET of an HTML page from a visitor carrying no cookie at all (or exactly
- * `ebda-language=ar|en` (or the old `force-language`)). Any other cookie (consent, auth, draft, analytics), Authorization, RSC/prefetch/action headers,
+ * WHAT IS CACHED: an anonymous GET of an HTML page from a visitor whose only cookies are the language cookie
+ * (`ebda-language=ar|en`, or the old `force-language`), the cookie-consent cookie and PostHog's analytics cookie
+ * (COST-LIMITS-1216: after the first click on the banner nearly every visitor carries one). The consent cookie's VALUE changes
+ * the page (pixel scripts are rendered only after marketing consent), so it is part of the key (none / refused / accepted) and
+ * the page is rendered from a canonical cookie header, never from the visitor's own. Any other cookie (auth, draft, cart), a
+ * malformed consent cookie, Authorization, RSC/prefetch/action headers,
  * a spoofed host header, a non-HTML request or a personalised path (cart, checkout, account, auth, wishlist, search,
  * compare, review, unsubscribe, affiliate, ...; with or without a `/ar|/en` prefix) bypasses. A non-200 is never stored.
  * The client is always told `private, no-store`: the copy lives only in this Worker.
@@ -36,7 +40,7 @@ export { urlLocaleOf };
  *   first visitor (no cookie yet = always a Set-Cookie) was never cached: measured on storedemo.ebda.app/ar 2026-11-09,
  *   2.95 s TTFB cookie-less vs a HIT with the cookie. On an unprefixed path the cookie language is part of the key and any
  *   Set-Cookie still refuses storage.
- *   QUERY: none, except click-tracking parameters (utm_*, fbclid, gclid, ttclid, ...) on a `/ar|/en` path, which are
+ *   QUERY: none, except click-tracking parameters (utm_*, fbclid, gclid, ttclid, ...) on any path, which are
  *   dropped from the key AND from the request the page is rendered from, so one visitor's click id never lands in a copy
  *   served to another (the browser keeps its own URL; the Next client router reads `window.location`). Any other
  *   parameter (filters, paging, preview, look) bypasses.
@@ -52,7 +56,7 @@ export { urlLocaleOf };
  *
  * CACHE CLASS: price/stock/gold-rate price/status/theme/layout = NEVER-stale, event-invalidated as above; categories, blog
  * and static pages = BOUNDED-stale under the same purge (category writes purge `categories:<id>` since S2-REVIVE; blog
- * writes purge `blog:<id>` since STORE-EDGE-4). The TTL (fresh 60 s, then served stale for up to {@link STORE_EDGE_STALE_S}
+ * writes purge `blog:<id>` since STORE-EDGE-4). The TTL (fresh 300 s since COST-LIMITS-1216, then served stale for up to {@link STORE_EDGE_STALE_S}
  * = 6 h while one request refreshes) is only an outer bound and applies the same epoch check to the stale copy.
  * STORE-EDGE-4 (quiet hours, measured 2026-11-14/15 on ebda-web: p50 2-4 s, p99 6-12 s at 100-300 req/h because a page
  * not asked for within the old 600 s window was a MISS, a cold render in front of the shopper): the stale window grew from
@@ -76,7 +80,12 @@ export { urlLocaleOf };
  * version's id ({@link buildScopedKey}; `deps.build`): a new version starts from an empty key space and never reads a
  * copy an older build rendered. No version id = the layer does not cache.
  */
-export const STORE_EDGE_FRESH_S = 60;
+export const STORE_EDGE_FRESH_S = 300;
+/**
+ * How long the REMEMBERED STORE LOOKUP (not a page) is used without an epoch check. Kept at 60 s on purpose: a store that was
+ * suspended or re-hosted must stop resolving within a minute, whatever the page TTL is.
+ */
+const LOOKUP_FRESH_S = 60;
 export const STORE_EDGE_STALE_S = 21_600;
 const META = 'x-store-edge-meta';
 
@@ -113,6 +122,8 @@ export interface StoreEdgeDeps {
   build: string | null;
   verdict(host: string): Promise<StoreVerdict>;
   now(): number;
+  /** Counts one outcome (`HIT|STALE|MISS|COALESCED|UNSTORED|BYPASS`, plus the bypass reason); the Worker samples it into Analytics Engine. */
+  count?(state: string, reason: string): void;
 }
 type Ctx = { waitUntil(p: Promise<unknown>): void };
 type Origin = (request: Request) => Promise<Response>;
@@ -151,14 +162,26 @@ export function edgeAllowlistFromEnv(env: {
  * `serveStoreEdge` stores it under the running Worker version (Ruling EDGE-BUILD-1).
  */
 export function storeEdgeKey(request: Request, allow: Set<string>): string | null {
-  if (allow.size === 0 || request.method !== 'GET') return null;
+  return storeEdgeDecision(request, allow).key;
+}
+
+/** Why a request was not cached; `none` = it was not a storefront page request at all (not counted). */
+export type BypassReason = 'none' | 'cookie' | 'query' | 'path' | 'header' | 'host';
+
+/** The key, or the reason there is none (counted by {@link serveStoreEdge}, COST-LIMITS-1216). */
+export function storeEdgeDecision(
+  request: Request,
+  allow: Set<string>
+): { key: string; reason?: undefined } | { key: null; reason: BypassReason } {
+  const no = (reason: BypassReason) => ({ key: null, reason }) as const;
+  if (allow.size === 0 || request.method !== 'GET') return no('none');
   const url = new URL(request.url);
   if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.port !== '')
-    return null;
+    return no('host');
   const host = url.hostname;
-  if (host !== host.toLowerCase() || host.endsWith('.')) return null;
-  if (!allow.has(ALL_HOSTS) && !allow.has(host)) return null;
-  if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(host) || !host.includes('.')) return null;
+  if (host !== host.toLowerCase() || host.endsWith('.')) return no('host');
+  if (!allow.has(ALL_HOSTS) && !allow.has(host)) return no('none');
+  if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(host) || !host.includes('.')) return no('host');
   const h = request.headers;
   for (const name of [
     'authorization',
@@ -171,23 +194,19 @@ export function storeEdgeKey(request: Request, allow: Set<string>): string | nul
     'next-router-prefetch',
     'next-router-state-tree',
   ])
-    if (h.has(name)) return null;
-  if (!acceptsHtmlDocument(h.get('accept'))) return null;
+    if (h.has(name)) return no('header');
+  if (!acceptsHtmlDocument(h.get('accept'))) return no('none');
   const path = url.pathname;
   const urlLocale = urlLocaleOf(path);
   if (url.search !== '') {
-    // Filters, paging, preview and look params bypass; click-tracking params only on a `/ar|/en` path.
-    if (!urlLocale || url.search.length > 600) return null;
-    for (const k of url.searchParams.keys()) if (!TRACKING_PARAM.test(k)) return null;
+    // Filters, paging, preview and look params bypass; click-tracking params are ignored on every path.
+    if (url.search.length > 600) return no('query');
+    for (const k of url.searchParams.keys()) if (!TRACKING_PARAM.test(k)) return no('query');
   }
-  let lang = '';
-  const cookie = h.get('cookie');
-  if (cookie !== null) {
-    // Only the language cookie (new or old name, see cookie-names.ts); any other cookie bypasses.
-    const only = langOnlyCookieHeader(cookie);
-    if (only === null) return null;
-    lang = only;
-  }
+  // The language cookie, the consent cookie (its value is part of the key) and PostHog's cookie; any other cookie bypasses.
+  const cookies = edgeCookieClass(h.get('cookie'));
+  if (!cookies) return no('cookie');
+  const lang = cookies.lang;
   const rest = urlLocale ? path.slice(urlLocale.length + 1) || '/' : path;
   if (
     !SAFE_PATH.test(path) ||
@@ -196,20 +215,36 @@ export function storeEdgeKey(request: Request, allow: Set<string>): string | nul
     path.includes('..') ||
     BYPASS_PATH.test(rest)
   )
-    return null;
+    return no('path');
   // On a `/ar|/en` path the URL decides the language and the cookie is not part of the page (LOCALE-PATHS-1).
   // `__edge=store` keeps this layer's entries apart from the demo layer's in the SAME `caches.default` (Ruling STORE-EDGE-3):
   // the two used to write the same key for a demo host, each read the other's copy as a miss and overwrote it, so the
   // demo layer never hit and this one hit only every other time (measured on storedemo-souq.ebda.app/ar, 2026-11-09).
-  return `https://${host}${path}?__edge=store${lang && !urlLocale ? `&__lang=${lang}` : ''}`;
+  // The consent variant is part of the key only when a consent cookie is present: no cookie keeps the key it always had.
+  const consent = cookies.consent === 'n' ? '' : `&__consent=${cookies.consent}`;
+  return {
+    key: `https://${host}${path}?__edge=store${lang && !urlLocale ? `&__lang=${lang}` : ''}${consent}`,
+  };
 }
 
-/** The request the page is rendered from: the visitor's, minus click-tracking parameters. */
+/**
+ * The request the page is rendered from: the visitor's, minus click-tracking parameters, and with a CANONICAL cookie header
+ * (language + a canonical consent), so a stored copy carries nothing of the visitor that caused the render (not their consent
+ * timestamp, not their PostHog id).
+ */
 function renderRequest(request: Request): Request {
   const url = new URL(request.url);
-  if (url.search === '') return request;
+  const cookie = request.headers.get('cookie');
+  if (url.search === '' && cookie === null) return request;
   url.search = '';
-  return new Request(url.toString(), request);
+  const headers = new Headers(request.headers);
+  const canonical =
+    cookie === null
+      ? null
+      : canonicalEdgeCookie(edgeCookieClass(cookie) ?? { lang: '', consent: 'n' });
+  if (canonical) headers.set('cookie', canonical);
+  else headers.delete('cookie');
+  return new Request(url.toString(), new Request(request, { headers }));
 }
 
 /** The epoch keys a storefront purge tag invalidates. Unmapped tags invalidate everything (`all`). */
@@ -391,7 +426,7 @@ async function lookupReadAt(
     };
     const { at, value } = copy;
     if (typeof at !== 'number' || !value || now - at >= STORE_EDGE_STALE_S * 1000) return is(now);
-    if (now - at < STORE_EDGE_FRESH_S * 1000) return is(Math.min(at, now));
+    if (now - at < LOOKUP_FRESH_S * 1000) return is(Math.min(at, now));
     const id = String(value.data?.store?.id ?? '-');
     const state = lookupEpochState(r2, { at: at - PURGE_SETTLE_MS, host: key, id }, now);
     return { at: state.then(s => (s === 'purged' ? now : at)) };
@@ -493,6 +528,12 @@ async function fill(
     const v = await verdict;
     if (!isStorableHtml(res, urlLocale) || !v.ok || !v.id) {
       settle(null);
+      // A redirect (e.g. an unprefixed URL to its `/ar|/en` page) was computed from the request WITHOUT the click-tracking
+      // parameters; the visitor must keep them, so that one request is asked again as it was sent.
+      if (res.status >= 300 && res.status < 400 && new URL(request.url).search !== '') {
+        void res.body?.cancel().catch(() => {});
+        return origin(request);
+      }
       return res;
     }
     const lookupAt = await lookup.at;
@@ -523,8 +564,14 @@ export async function serveStoreEdge(
   origin: Origin,
   deps: StoreEdgeDeps
 ): Promise<Response> {
-  const requestKey = deps.build ? storeEdgeKey(request, deps.allow) : null;
-  if (!requestKey || !deps.build || !deps.r2) return origin(request);
+  const decision = deps.build
+    ? storeEdgeDecision(request, deps.allow)
+    : { key: null, reason: 'none' as const };
+  const requestKey = decision.key;
+  if (!requestKey || !deps.build || !deps.r2) {
+    if (decision.reason && decision.reason !== 'none') note(deps, 'BYPASS', decision.reason);
+    return origin(request);
+  }
   const key = buildScopedKey(requestKey, deps.build);
   const urlLocale = urlLocaleOf(new URL(request.url).pathname);
   try {
@@ -539,15 +586,29 @@ export async function serveStoreEdge(
       if (age >= 0 && readAge < STORE_EDGE_STALE_S && (await isEntryCurrent(deps.r2, meta, now))) {
         if (age >= STORE_EDGE_FRESH_S) {
           ctx.waitUntil(fill(key, request, ctx, origin, deps, urlLocale).catch(() => {}));
+          note(deps, 'STALE');
           return clientCopy(hit, 'STALE', request, urlLocale);
         }
+        note(deps, 'HIT');
         return clientCopy(hit, 'HIT', request, urlLocale);
       }
     }
   } catch {
     // cache or epoch store unavailable: render normally
   }
-  return fill(key, request, ctx, origin, deps, urlLocale);
+  const res = await fill(key, request, ctx, origin, deps, urlLocale);
+  // MISS / COALESCED = rendered for the cache; no state header = rendered but not storable (non-200, store not active).
+  note(deps, res.headers.get('x-store-edge') ?? 'UNSTORED');
+  return res;
+}
+
+/** One counted outcome for the hit-ratio dashboard (COST-LIMITS-1216); never throws, never waits. */
+function note(deps: StoreEdgeDeps, state: string, reason = ''): void {
+  try {
+    deps.count?.(state, reason);
+  } catch {
+    // a counter must never cost a page
+  }
 }
 
 const verdicts = new Map<string, { v: StoreVerdict; until: number; at: number }>();
