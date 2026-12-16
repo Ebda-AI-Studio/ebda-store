@@ -299,6 +299,18 @@ export function PartialRefundButton({
               data-testid="partial-refund-actions"
               className="sticky -bottom-4 -mx-6 !-mb-4 mt-2 flex justify-end gap-3 border-t border-border bg-background px-6 py-3"
             >
+              {/* The amount sits next to "Refund now", so it is in view on a short screen (register row 3310). */}
+              {items.length > 0 && !loading && figure && (
+                <span
+                  data-testid="refund-footer-amount"
+                  className="me-auto self-center text-sm font-semibold tabular-nums text-foreground"
+                >
+                  {t('footerAmount', {
+                    amount: minorToDecimalString(figure.outside + figure.wallet),
+                    currency,
+                  })}
+                </span>
+              )}
               <Button variant="outline" onClick={close} disabled={busy}>
                 {tCommon('cancel')}
               </Button>

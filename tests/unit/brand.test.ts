@@ -18,7 +18,13 @@ describe('BRAND', () => {
     expect(BRAND.nameAr).toBe('ابدأ ستوديو للذكاء الاصطناعي');
     expect(BRAND.company).toEqual({
       legalNameAr: 'ابدأ ستوديو لتكنولوجيا المعلومات',
-      legalNameEn: 'Ebda Studio',
+      legalNameEn: 'ابدأ ستوديو لتكنولوجيا المعلومات',
+      legalFormAr: 'شركة شخص واحد محدودة المسئولية',
+      legalFormEn: 'One-Person Limited Liability Company',
+      legalFullNameAr: 'ابدأ ستوديو لتكنولوجيا المعلومات شركة شخص واحد محدودة المسئولية',
+      legalFullNameEn: 'ابدأ ستوديو لتكنولوجيا المعلومات, One-Person Limited Liability Company',
+      seatCityAr: 'القاهرة',
+      seatCityEn: 'Cairo',
       shortNameAr: 'ابدأ ستوديو للذكاء الاصطناعي',
       shortNameEn: 'Ebda AI Studio',
       foundedOn: '2026-09-11',

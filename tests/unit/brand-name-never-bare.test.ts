@@ -40,8 +40,7 @@ const EN_ALLOW: RegExp[] = [
   /Ebda-Webhooks/,
   /tag: 'Ebda(?:-(?:API|Admin|Web))?'/,
   /Ebda own ads/,
-  // the registered legal entity (LEGAL-NAME-2): legalNameEn 'Ebda Studio' (the marketing name stays Ebda AI Studio)
-  /legalNameEn:\s*'Ebda Studio'/,
+  // LEGALNAME-ARABIC-1: "Ebda Studio" is no longer a legal name anywhere (the legal name is the Arabic one only), so nothing is allowed here for it
 ];
 
 // SERVICES-IA-1: the coming-soon software (Quote Studio, Events Platform, Marketing Platform) and the three services (Events, Marketing, Design) are full names too

@@ -443,7 +443,9 @@ describe('names and facts (AR-STUDIO-NAME-1)', () => {
       const contact = renderToStaticMarkup(<ContactPage locale={lang} />);
       const legal = renderToStaticMarkup(<LegalPage locale={lang} page="legal" />);
       expect(contact).not.toContain(BRAND.company[lang === 'en' ? 'legalNameEn' : 'legalNameAr']);
-      expect(legal).toMatch(lang === 'en' ? /Ebda Studio\b/ : /ابدأ ستوديو لتكنولوجيا المعلومات/);
+      // LEGALNAME-ARABIC-1: the legal name is the Arabic one on both languages; the English page adds "trading as Ebda AI Studio"
+      expect(legal).toMatch(/ابدأ ستوديو لتكنولوجيا المعلومات/);
+      if (lang === 'en') expect(legal).toMatch(/trading as Ebda AI Studio/);
     }
   });
 });
@@ -533,8 +535,11 @@ describe('the office (BRAND.office): About, Contact and the legal notice show it
         expect(org.foundingDate).toBe('2026-09-11');
         // name is the marketing name, legalName the registered entity (LEGAL-NAME-2)
         expect(org.name).toBe('Ebda AI Studio');
+        // LEGALNAME-ARABIC-1: English prints the Arabic legal name followed by "trading as Ebda AI Studio"
         expect(org.legalName).toBe(
-          lang === 'ar' ? BRAND.company.legalNameAr : BRAND.company.legalNameEn
+          lang === 'ar'
+            ? BRAND.company.legalNameAr
+            : `${BRAND.company.legalNameEn}, trading as ${BRAND.company.shortNameEn}`
         );
       }
     }
