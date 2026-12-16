@@ -1866,7 +1866,12 @@ export function postPartialReturnJournal(
       [storeId, orderId]
     )[0];
     if (!cashOriginal) return { posted: 0, skipped: 'no-original-entry' };
-    if (cashOriginal.status === 'reversed') return { posted: 0, skipped: 'original-reversed' };
+    // a sale reversed whole and then corrected still has the correction's amount to refund against (refundJournalHeadroom)
+    if (
+      cashOriginal.status === 'reversed' &&
+      refundJournalHeadroom(db, { storeId, orderId }).booked === 0
+    )
+      return { posted: 0, skipped: 'original-reversed' };
     const cogsOriginal = db.all(
       `SELECT id, status FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id = ?2`,
       [storeId, `${orderId}:cogs`]
@@ -2076,7 +2081,8 @@ export function postAmountOnlyRefundJournal(
       [storeId, orderId]
     )[0];
     if (!sale) return { posted: 0, skipped: 'no-original-entry' };
-    if (sale.status === 'reversed') return { posted: 0, skipped: 'original-reversed' };
+    if (sale.status === 'reversed' && refundJournalHeadroom(db, { storeId, orderId }).booked === 0)
+      return { posted: 0, skipped: 'original-reversed' };
     // never the wallet account of a wallet-paid sale (see refundCashAccountId)
     // an item-less manual return is booked here under its own id: its refund method decides the account; a provider refund has
     // a key that matches no return, so it keeps the sale's tender (the card clearing account)
