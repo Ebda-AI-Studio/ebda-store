@@ -82,6 +82,20 @@ describe('scheduled workflows alert on failure', () => {
     });
   }
 
+  it('row 722: one alert at a time per watched workflow, and the page goes out BEFORE the issue is touched', () => {
+    const raw = readFileSync(join(WF_DIR, REUSABLE), 'utf8');
+    const src = stripComments(raw);
+    // a concurrency group named after the watched workflow, queued (never cancelled: a page must not be dropped)
+    expect(src).toMatch(
+      /concurrency:\s*\n\s+group: notify-scheduled-failure-\$\{\{ inputs\.workflow-name \}\}\s*\n\s+cancel-in-progress: false/
+    );
+    // the Telegram call comes before `gh issue comment` / `gh issue create`
+    const page = src.indexOf('api.telegram.org');
+    expect(page).toBeGreaterThan(-1);
+    expect(src.indexOf('gh issue comment "$n"')).toBeGreaterThan(page);
+    expect(src.indexOf('gh issue create --label scheduled-red')).toBeGreaterThan(page);
+  });
+
   it('the notifier is safe: no pull_request_target, owner-guarded, never echoes a secret', () => {
     const src = read(REUSABLE);
     expect(src).not.toMatch(/pull_request_target/);
