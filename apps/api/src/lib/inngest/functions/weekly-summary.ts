@@ -1,6 +1,5 @@
 import type { JobDef } from '../../jobs/types';
-import { storeDirectory } from '@ebda/database';
-import { storeFilter } from '../../jobs/store-scope';
+import { allStoresDirectory } from '../../jobs/store-db';
 import logger from '../../logger';
 import { inngest } from '../client';
 import { pruneWeeklyClaims, processWeeklySummary } from '../../../services/weekly-summary.service';
@@ -35,7 +34,9 @@ export const weeklySummaryCron: JobDef = inngest.createFunction(
   },
   async ({ event, step }) => {
     const stores = await step.run('list-stores', () =>
-      storeDirectory(s => storeFilter(event)(s) && s.status === 'active').then(list =>
+      // EVERY store, DO stores included (`allStoresDirectory`): the job's run hides DO stores from `storeDirectory`, and in
+      // production every store is one (ALL_STORES_JOBS in lib/jobs/job-data.ts), so the plain directory visits none.
+      allStoresDirectory(event, s => s.status === 'active').then(list =>
         list.map(s => ({ id: s.id }))
       )
     );

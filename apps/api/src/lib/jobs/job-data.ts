@@ -210,6 +210,9 @@ export const ALL_STORES_JOBS: ReadonlySet<string> = new Set([
   // analytics through its own backend, one failing store never stops the rest
   'gsc-ingest-cron',
   'search-log-purge-daily',
+  // the weekly summary mail lists every store itself (`allStoresDirectory`) and reads each one through its own backend; one failing
+  // store never stops the rest. Without this the run hides the DO stores and visits none in production.
+  'weekly-summary-cron',
 ]);
 
 export const MONEY_JOBS: ReadonlySet<string> = new Set([]);

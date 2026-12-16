@@ -167,9 +167,11 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
                   ? `خلال التجربة وصلك ${orders} طلب، واتوصّل منهم ${f?.delivered ?? 0}.${cartsAr}`
                   : n > 0
                     ? `خلال التجربة، استرجاع السلات المتروكة رجّع ${n} سلة لمتجرك.`
-                    : 'لسه مفيش طلبات وصلت خلال التجربة، وده طبيعي في الأيام الأولى.',
+                    : f
+                      ? 'لسه مفيش طلبات وصلت خلال التجربة، وده طبيعي في الأيام الأولى.'
+                      : '', // the figures could not be read: say nothing about orders, never a wrong "no orders"
               ...end,
-            ],
+            ].filter(Boolean),
             cta: d.closed ? 'كمّل تجهيز المتجر' : 'افتح صفحة الاشتراك',
             href: d.closed ? d.links.dashboard : d.links.billing,
           }
@@ -187,9 +189,11 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
                   ? `During the trial you received ${orders} orders, ${f?.delivered ?? 0} of them delivered.${cartsEn}`
                   : n > 0
                     ? `During the trial, abandoned-cart recovery brought ${n} carts back to your store.`
-                    : 'No orders have come in during the trial yet, which is normal in the first days.',
+                    : f
+                      ? 'No orders have come in during the trial yet, which is normal in the first days.'
+                      : '', // the figures could not be read: say nothing about orders, never a wrong "no orders"
               ...end,
-            ],
+            ].filter(Boolean),
             cta: d.closed ? 'Finish the setup' : 'Open billing',
             href: d.closed ? d.links.dashboard : d.links.billing,
           };

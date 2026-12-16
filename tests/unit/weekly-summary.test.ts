@@ -137,8 +137,22 @@ describe('trial email shows what the shop did (row 3248)', () => {
     );
     expect(en).toContain('No orders have come in during the trial yet');
   });
-  it('figures that were not read change nothing but the no-orders line', () => {
+  it('figures that were not read: no sentence about orders at all, never a wrong "no orders"', () => {
+    for (const lang of ['ar', 'en'] as const) {
+      const none = lifecycleTemplate.content(base, lang); // trialFigures undefined, no carts
+      expect(none, lang).not.toContain('لسه مفيش طلبات');
+      expect(none, lang).not.toContain('No orders have come in');
+      expect(none, lang).not.toMatch(/\b0 orders\b|وصلك 0 /);
+      // the mail still has its heading, the billing button and the unsubscribe line
+      expect(none, lang).toContain('https://b.example');
+      expect(none, lang).toContain('https://u.example');
+    }
     const en = lifecycleTemplate.content({ ...base, recoveredCarts: 3 }, 'en');
-    expect(en).toContain('brought 3 carts back');
+    expect(en).toContain('brought 3 carts back'); // carts are a fact of their own and are still said
+  });
+  it('figures that were read and are zero still say so plainly (the sentence is only dropped when unknown)', () => {
+    expect(
+      lifecycleTemplate.content({ ...base, trialFigures: { orders: 0, delivered: 0 } }, 'en')
+    ).toContain('No orders have come in');
   });
 });
