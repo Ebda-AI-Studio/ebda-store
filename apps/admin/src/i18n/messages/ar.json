@@ -12255,6 +12255,8 @@
       "cropProduct": "صفحة المنتج في الشكل ده",
       "cropMobile": "الصفحة الرئيسية للشكل ده على الموبايل",
       "currentBadge": "الحالي",
+      "previewOpen": "عاين {look} بحجم أكبر",
+      "choose": "اختار الشكل ده",
       "families": "عائلات القوالب",
       "detailLabel": "تفاصيل القالب",
       "confirmTitle": "تطبّق القالب ده؟",
