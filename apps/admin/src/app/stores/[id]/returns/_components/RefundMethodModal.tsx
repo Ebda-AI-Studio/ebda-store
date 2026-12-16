@@ -146,6 +146,20 @@ export function RefundMethodModal({
   // the newest preview read: an older one that lands late is dropped
   const latestRead = useRef(0);
 
+  // The page keeps this modal mounted (`open={refundOpen}`), so everything of one refund is dropped when it CLOSES: the choice, the
+  // drafts, the preview and any read still in flight. Resetting only when it opens is too late: the opening commit still holds the
+  // old choice, so the re-read effect would fire for it, supersede the first read, and be cancelled when the reset lands, leaving
+  // the next refund on "loading" for good.
+  useEffect(() => {
+    if (open) return;
+    latestRead.current++; // a read still in flight for the refund that was closed must not land
+    setDeliveryFee(null);
+    setMethod(null);
+    setDrafts({});
+    setPreview(null);
+    setStep('choose');
+  }, [open]);
+
   // Start every opening from nothing selected, and load what each method
   // would actually move for THIS return.
   useEffect(() => {

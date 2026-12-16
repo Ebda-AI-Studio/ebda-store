@@ -88,6 +88,68 @@ describe('delivery fee choice in the refund dialog', () => {
     expect(onConfirm).toHaveBeenCalledWith('cash', undefined, 'returned');
   });
 
+  // review of 7d285d58c2: the page keeps the modal mounted, so the next refund must start clean
+  it('open, choose a delivery fee, cancel, open another return: its preview loads and Continue enables (the same after a confirm)', async () => {
+    for (const how of ['cancel', 'confirm'] as const) {
+      cleanup();
+      apiGet.mockReset();
+      apiGet.mockResolvedValue(preview(10000));
+      const onConfirm = vi.fn();
+      const onClose = vi.fn();
+      const view = render(
+        <RefundMethodModal
+          open
+          storeId="s1"
+          returnId="r1"
+          onConfirm={onConfirm}
+          onClose={onClose}
+        />
+      );
+      await waitFor(() => expect(radio('refundMethod', 'cash')?.disabled).toBe(false));
+      fireEvent.click(radio('refundMethod', 'cash')!);
+      apiGet.mockResolvedValue(preview(16000));
+      fireEvent.click(radio('deliveryFee', 'returned')!);
+      await waitFor(() => expect(next().disabled).toBe(false));
+      if (how === 'confirm') {
+        fireEvent.click(next());
+        fireEvent.click(await screen.findByRole('button', { name: 'refundMethodConfirm' }));
+        expect(onConfirm).toHaveBeenCalledWith('cash', undefined, 'returned');
+      }
+      // the page closes it (open={false}) and later opens it for another return, the component staying mounted
+      view.rerender(
+        <RefundMethodModal
+          open={false}
+          storeId="s1"
+          returnId="r1"
+          onConfirm={onConfirm}
+          onClose={onClose}
+        />
+      );
+      apiGet.mockReset();
+      apiGet.mockResolvedValue(preview(5000));
+      view.rerender(
+        <RefundMethodModal
+          open
+          storeId="s1"
+          returnId="r2"
+          onConfirm={onConfirm}
+          onClose={onClose}
+        />
+      );
+      await waitFor(() => expect(radio('refundMethod', 'cash')?.disabled).toBe(false));
+      // the first and only read is the plain one for the new return, and nothing is left chosen
+      expect(apiGet).toHaveBeenCalledTimes(1);
+      expect(apiGet).toHaveBeenCalledWith('/api/v1/stores/s1/returns/admin/r2/refund-preview');
+      expect(radio('refundMethod', 'cash')!.checked).toBe(false);
+      fireEvent.click(radio('refundMethod', 'cash')!);
+      expect(radio('deliveryFee', 'returned')!.checked).toBe(false);
+      expect(radio('deliveryFee', 'kept')!.checked).toBe(false);
+      fireEvent.click(radio('deliveryFee', 'kept')!);
+      apiGet.mockResolvedValue(preview(5000));
+      await waitFor(() => expect(next().disabled).toBe(false));
+    }
+  });
+
   // AI review of #1479: a money figure on a confirm screen must be the one for the CURRENT choice
   it('Continue stays disabled while the figure for the new choice is being read, and a failed read blocks it', async () => {
     apiGet.mockResolvedValue(preview(10000));
