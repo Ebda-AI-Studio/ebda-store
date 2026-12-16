@@ -73,7 +73,9 @@ describe('lifecycle email carries the headers through the queue', () => {
       new URL('../../apps/api/src/services/email.service.ts', import.meta.url),
       'utf8'
     );
-    expect(src.match(/oneClickUnsubscribeHeaders\(/g)?.length).toBe(1);
+    // exactly the two mails that carry an unsubscribe link: the lifecycle mail and the weekly summary; an order or billing send has none
+    expect(src.match(/oneClickUnsubscribeHeaders\(/g)?.length).toBe(2);
+    expect(src).toMatch(/sendWeeklySummary[\s\S]*?oneClickUnsubscribeHeaders\(/);
   });
 });
 

@@ -70,6 +70,17 @@ import { lowStockAlertTemplate } from '@api/services/email-templates/low-stock-a
 import { GOLD_RATE_NOTICES } from '@api/services/email-templates/gold-rate-notices';
 import { planLimitReachedTemplate } from '@api/services/email-templates/plan-limit-reached';
 import { lifecycleContent } from '@api/services/email-templates/lifecycle';
+import { weeklySummaryTemplate } from '@api/services/email-templates/weekly-summary';
+
+const WEEKLY_SUMMARY_SAMPLE = {
+  storeName: 'Amelia',
+  orders: 12,
+  delivered: 7,
+  waiting: 3,
+  currency: 'EGP',
+  dashboardUrl: 'https://admin.example/stores/s1',
+  unsubscribeUrl: 'https://api.example/unsub/s1.sig',
+};
 import { ownerNewOrderTemplate } from '@api/services/email-templates/owner-new-order';
 import { contactEnquiryReceipt } from '@api/services/email-templates/contact-enquiry';
 import { webhookDisabledTemplate } from '@api/services/email-templates/webhook-disabled';
@@ -275,6 +286,10 @@ const TEMPLATES: Record<string, Tpl> = {
   lifecycle: {
     en: () => lifecycleContent(LIFECYCLE_SAMPLE, 'en'),
     ar: () => lifecycleContent(LIFECYCLE_SAMPLE, 'ar'),
+  },
+  weeklySummary: {
+    en: () => weeklySummaryTemplate.content(WEEKLY_SUMMARY_SAMPLE, 'en'),
+    ar: () => weeklySummaryTemplate.content(WEEKLY_SUMMARY_SAMPLE, 'ar'),
   },
   ownerNewOrder: {
     en: () => ownerNewOrderTemplate.content(OWNER_NEW_ORDER_SAMPLE, 'en'),

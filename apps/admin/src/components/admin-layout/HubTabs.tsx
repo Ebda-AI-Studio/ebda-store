@@ -24,6 +24,11 @@ export interface HubTab {
    */
   featureKey?: string;
   /**
+   * Shown only for a store that sells by gold weight: a gold-priced product exists or the gold-rate switch is on (the
+   * layout reads that from GET /gold-rates). A clothes shop never sees it; the product editor still links to the page.
+   */
+  goldOnly?: boolean;
+  /**
    * Shows a count badge on the tab. 'wholesalePending' = the wholesale applications waiting for the merchant
    * (B2B review I5); the badge renders only while the count is above 0 and the store is on the plan.
    */

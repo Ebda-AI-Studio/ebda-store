@@ -71,6 +71,8 @@ const SAFE_CALL = /^(mask|redact|hash)/i;
  * adding a line.
  */
 const REVIEWED_SPREADS: Record<string, string> = {
+  'apps/api/src/lib/inngest/functions/weekly-summary.ts|counts':
+    'per-outcome store counts (a Record<StoreOutcome, number> built from numbers only): no store name, id, email or phone',
   'apps/api/src/lib/inngest/sweep-run-log.ts|numbers':
     'sweep run counts → only fields whose value is a finite number are copied in, so no id, name or contact can be logged (tests/unit/sweep-run-summary-log.test.ts)',
   'apps/api/src/lib/inngest/functions/audit-log-archive.ts|cf':

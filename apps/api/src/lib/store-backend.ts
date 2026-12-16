@@ -271,6 +271,8 @@ export async function doStoreIdSet(): Promise<Set<string>> {
 
 type DoResult<T> = { ok: true; data: T } | { ok: false; code: string; status: number };
 interface StoreDoStub {
+  /** The migrations this Durable Object has applied (its own `_migrations` table). */
+  schemaVersion(): Promise<{ current: string; applied: string[] }>;
   listProducts(storeId: string, limit: number): Promise<DoResult<unknown[]>>;
   addCartItem(
     storeId: string,

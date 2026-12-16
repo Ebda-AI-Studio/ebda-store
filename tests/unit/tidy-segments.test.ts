@@ -26,6 +26,17 @@ describe('tidyDanglingLeadIn: a reply never ends on a lead-in with nothing after
   });
 });
 
+describe('tidyDanglingLeadIn: a lead-in that ends on a dash placeholder (live: "Full guide: —")', () => {
+  it('drops the empty "Full guide: —" line and keeps the answer', () => {
+    expect(tidyDanglingLeadIn([t('1. Open Invoices.\n2. Press Issue.\n\nFull guide: —')])).toEqual([
+      t('1. Open Invoices.\n2. Press Issue.'),
+    ]);
+    expect(tidyDanglingLeadIn([t('افتح الفواتير.\nالدليل الكامل: —')])).toEqual([
+      t('افتح الفواتير.'),
+    ]);
+  });
+});
+
 describe('dropStrayPointer: an unrelated plans / terms sentence goes, and nothing about our checks is said (live: an order total, a password refusal)', () => {
   const PLANS = 'See the Plans page for the details.';
   const TERMS = 'شوف التفاصيل في صفحة الشروط والسياسات.';

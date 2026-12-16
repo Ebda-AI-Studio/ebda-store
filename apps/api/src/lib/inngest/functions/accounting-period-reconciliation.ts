@@ -11,7 +11,7 @@ import { netRevenue } from '../../../services/revenue.service';
 import { REGION } from '@ebda/shared';
 /**
  * Cross-check: SUM(Order.total where paymentStatus='paid' AND createdAt in last 24h)
- * MUST equal SUM(JournalLine.credit where account.code IN ('4000','4010','2100')
+ * MUST equal SUM(JournalLine.credit where account.code IN ('4000','4010','4020','2100')
  * AND postedAt in same window) per store. If they diverge, the GL has missed
  * a post — fire P0 alert.
  *
@@ -90,7 +90,7 @@ export const accountingPeriodReconciliation: JobDef = inngest.createFunction(
             WHERE e.store_id = ${store.id}
               AND e.status = 'posted'
               AND e.posted_at >= ${since}
-              AND a.code IN ('4000', '4010', '2100')
+              AND a.code IN ('4000', '4010', '4020', '2100')
           `
         );
         return Number(rows[0].total);
