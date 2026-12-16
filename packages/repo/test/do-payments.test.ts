@@ -1664,6 +1664,91 @@ describe('cash after a declined online payment (COD-SWITCH-1216)', () => {
     ).toContain('closed_by_cash_switch');
   });
 
+  // review of #1513: the merchant refunds the held late capture from the provider dashboard
+  it.each([
+    ['pending', 'pending', 'unpaid', 'cod_pending'],
+    ['shipped', 'shipped', 'unpaid', 'cod_pending'],
+    ['delivered with the cash collected', 'delivered', 'paid', 'completed'],
+  ])(
+    'a provider refund of the held late capture is recorded on its own row only: order %s, the order and the cash row are untouched, a redelivery is idempotent',
+    async (_label, orderStatus, payStatus, cashStatus) => {
+      const { f, o, cash, link } = await closedByCash();
+      await applyPaymentEvent(f.db, capture(o));
+      f.raw.exec(`UPDATE orders SET status = '${orderStatus}', payment_status = '${payStatus}'`);
+      f.raw.exec(`UPDATE payments SET status = '${cashStatus}' WHERE id = '${cash.paymentId}'`);
+      const refund = wh({
+        providerRef: 'T-OLD',
+        eventId: 'late-refund-1',
+        kind: 'refund',
+        refund: { refundId: 'R-LATE', status: 'completed', amount: o.total },
+      });
+      const r = await applyPaymentEvent(f.db, refund);
+      expect(r.outcome).not.toBe('error');
+      const ord = f.one('SELECT status s, payment_status ps FROM orders');
+      expect(ord).toMatchObject({ s: orderStatus, ps: payStatus });
+      expect(f.one('SELECT status s FROM payments WHERE id = ?', cash.paymentId).s).toBe(
+        cashStatus
+      );
+      const row = f.one(
+        "SELECT status s, refunded_amount a, metadata m FROM payments WHERE provider = 'paymob'"
+      );
+      expect(row.a).toBe(o.total);
+      expect(row.s).toBe('refunded');
+      expect(JSON.parse(row.m as string).lateCaptureRefunded).toBe(true);
+      expect(
+        f.rows("SELECT id FROM payment_events WHERE event_type = 'late_capture_refunded'")
+      ).toHaveLength(1);
+      expect(f.rows("SELECT id FROM journal_entries WHERE source = 'refund'")).toHaveLength(0);
+      // the same refund delivered again: nothing changes, no second event
+      const again = await applyPaymentEvent(f.db, { ...refund, eventId: 'late-refund-2' });
+      expect(again.outcome).toBe('ignored');
+      expect(
+        f.rows("SELECT id FROM payment_events WHERE event_type = 'late_capture_refunded'")
+      ).toHaveLength(1);
+      expect(f.one("SELECT refunded_amount a FROM payments WHERE provider = 'paymob'").a).toBe(
+        o.total
+      );
+      expect(link().s).toBe('refunded');
+    }
+  );
+
+  it('a full provider refund on an ordinary pending order is recorded and alerted, never thrown (the reversal refusal does not lose the money fact)', async () => {
+    const f = fx();
+    const o = f.order();
+    createPayment(f.db, {
+      storeId: 's1',
+      orderId: o.orderId,
+      provider: 'paymob',
+      amount: o.total,
+      transactionId: 'T-X',
+      now: NOW,
+    });
+    await applyPaymentEvent(
+      f.db,
+      wh({
+        providerRef: 'T-X',
+        eventId: 'cap',
+        kind: 'payment',
+        status: 'completed',
+        amount: o.total,
+        currency: 'EGP',
+      })
+    );
+    // an order state that cannot move to refunded, with the capture recorded
+    f.raw.exec(`UPDATE orders SET status = 'pending'`);
+    const r = await applyPaymentEvent(
+      f.db,
+      wh({
+        providerRef: 'T-X',
+        eventId: 'rf',
+        kind: 'refund',
+        refund: { refundId: 'R-X', status: 'completed', amount: o.total },
+      })
+    );
+    expect(r.outcome).not.toBe('error');
+    expect(f.one('SELECT refunded_amount a FROM payments').a).toBe(o.total);
+  });
+
   it('a held capture keeps its paidAmount through a later failed or pending notice and a repeated capture (nothing but a merchant action changes it)', async () => {
     const { f, o, link } = await closedByCash();
     await applyPaymentEvent(f.db, capture(o));

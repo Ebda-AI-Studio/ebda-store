@@ -1569,7 +1569,16 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
   // CLAMPED to what was charged, a P1 alert is raised, and the write is never aborted (an abort would lose the debit). One writer owns this clamp.
   const overMinor = raise ? Math.max(0, s.settledTotal - p.amount) : 0;
   const bookedTotal = raise ? Math.min(s.settledTotal, p.amount) : p.refunded_amount;
-  const nextMeta = overMinor > 0 ? { ...next, refundExcessMinor: overMinor } : next;
+  // COD-SWITCH-1216: the money of a LATE CAPTURE (an old link closed by the switch to cash) is refunded from the provider
+  // dashboard once the merchant follows the alert. That refund belongs to THAT payment row only: the order was never paid by this
+  // link, so it is not reversed, and the cash row is not touched. It is recorded in full on the row; a full one is noted so the
+  // late-capture alert is answered.
+  const lateCaptureRow = p.provider !== 'cod' && meta.cancelReason === 'switched_to_cash';
+  const lateRefundedInFull = lateCaptureRow && completed && s.isFullRefund;
+  const nextMeta = {
+    ...(overMinor > 0 ? { ...next, refundExcessMinor: overMinor } : next),
+    ...(lateRefundedInFull ? { lateCaptureRefunded: true } : {}),
+  };
   db.run(
     'UPDATE payments SET metadata = ?, status = ?, refunded_amount = ?, updated_at = ? WHERE id = ?',
     [JSON.stringify(nextMeta), newStatus, bookedTotal, now, p.id]
@@ -1603,13 +1612,40 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
       },
     });
   }
-  const orderAlreadyReversed = o.status === 'refunded';
+  const orderAlreadyReversed = o.status === 'refunded' || lateCaptureRow;
+  if (lateCaptureRow && completed)
+    addPaymentEvent(db, {
+      storeId: input.storeId,
+      paymentId: p.id,
+      orderId: p.order_id,
+      eventType: 'late_capture_refunded',
+      provider: input.provider,
+      details: {
+        refundId: r.refundId,
+        amount: r.amount ?? null,
+        full: s.isFullRefund,
+        note: 'late capture refunded on its own payment row; the order and the cash row are untouched',
+      },
+      now,
+    });
   if (completed && !orderAlreadyReversed && s.isFullRefund) {
     // The gateway SAYS the money went back: that is an external fact, recorded and never rejected (CF-PAY-1). An order
     // state the machine would not leave for `refunded` does not stop the payment bookkeeping; it raises an alert.
     if (ORDER_STATUS_TRANSITIONS[o.status]?.includes('refunded') || o.status === 'refunded') {
-      refundOrder(db, { storeId: input.storeId, orderId: o.id, now });
-      postCommit.push('order_reversed');
+      try {
+        refundOrder(db, { storeId: input.storeId, orderId: o.id, now });
+        postCommit.push('order_reversed');
+      } catch (e) {
+        // an order the reversal refuses (for example an unpaid pending order with no amount) never loses the provider's refund:
+        // the money fact is already recorded above, so alert and carry on (M13); a redelivery then matches the stored status
+        if (!(e instanceof MoneyError)) throw e;
+        alerts.push({
+          kind: 'refund_on_unreversible_order',
+          paymentId: p.id,
+          orderId: p.order_id,
+          body: `Order ${o.order_number}: ${input.provider} reports a full refund but the order could not be reversed (${e.code}). The refund is recorded on the payment; reverse the order by hand.`,
+        });
+      }
     } else
       alerts.push({
         kind: 'refund_on_unreversible_order',
