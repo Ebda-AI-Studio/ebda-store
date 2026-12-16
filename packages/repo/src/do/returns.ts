@@ -1044,15 +1044,17 @@ function computeStoreCreditAmount(
   lines: AllocationLine[],
   items: Array<{ orderItemId: string; quantity: number }>,
   isFullReturn: boolean,
-  thisAdjustment: number
+  thisAdjustment: number,
+  /** a full return only (D8): the delivery fee goes back with the goods, or the shop keeps it */
+  includeShipping: boolean
 ): number {
   const { prevQty, prevAdjustment } = priorReversed(db, storeId, orderId, returnId);
   const order = orderMoney(db, storeId, orderId);
   const alloc = allocatePartialReturn({
     subtotal: order?.subtotal ?? 0,
     discount: order?.discount ?? 0,
-    // every line back as wallet credit gives the shipping back too, so its VAT goes with it
-    tax: (isFullReturn ? order?.tax : order?.goodsTax) ?? 0,
+    // every line back with the shipping gives the shipping back too, so its VAT goes with it; a kept shipping keeps its VAT
+    tax: (isFullReturn && includeShipping ? order?.tax : order?.goodsTax) ?? 0,
     taxIncludedInPrice: order?.taxIncludedInPrice ?? false,
     lines,
     prevQty,
@@ -1061,7 +1063,32 @@ function computeStoreCreditAmount(
     thisAdjustment,
   });
   if (!isFullReturn) return alloc.cashCredit;
-  return Math.max(0, alloc.cashCredit + (order?.shipping ?? 0) - (order?.walletAmount ?? 0));
+  return Math.max(
+    0,
+    alloc.cashCredit + (includeShipping ? (order?.shipping ?? 0) : 0) - (order?.walletAmount ?? 0)
+  );
+}
+
+/**
+ * What giving the delivery fee back adds to a refund of every line: the shipping and, when the VAT is added on top of the prices,
+ * the VAT that was charged on it (`goodsTax` is what the goods alone carry). Integer piastres, from the order's own columns.
+ */
+function deliveryFeeBack(
+  order: { shipping: number; tax: number; goodsTax: number; taxIncludedInPrice: boolean } | null
+): number {
+  if (!order) return 0;
+  const shipping = Math.max(0, order.shipping);
+  return shipping + (order.taxIncludedInPrice ? 0 : Math.max(0, order.tax - order.goodsTax));
+}
+
+/** What the merchant chose for the delivery fee on a refund of the whole order (AHMAD-LIST-D1-D10 D8). */
+export type DeliveryFeeChoice = 'returned' | 'kept';
+
+/** `undefined` = no choice made (the method's own default applies); anything else than the two words is refused. */
+function deliveryFeeOf(v: unknown): DeliveryFeeChoice | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (v === 'returned' || v === 'kept') return v;
+  throw new MoneyError('BAD_ARGS', "deliveryFee must be 'returned' or 'kept'", 400);
 }
 
 /** The decisions `ReturnService.complete` makes before and after the provider call, from the DO's own rows. */
@@ -1073,7 +1100,9 @@ function planReturn(
   overrides: Overrides,
   walletFeature: boolean,
   /** a quote: the lines of a return that does not exist yet, in the shape of its rows */
-  asked?: Row[]
+  asked?: Row[],
+  /** D8: the merchant's choice for the delivery fee of a refund of every line (not the provider, not a partial return) */
+  deliveryFee?: DeliveryFeeChoice
 ): ReturnPlan {
   const returnId = ret.id as string;
   const orderId = (ret.order_id as string | null) ?? null;
@@ -1150,6 +1179,13 @@ function planReturn(
   const walletShare = isGatewayRefund && partial ? partial.walletShare : 0;
   const skipProvider = isGatewayRefund && partial !== null && partial.gatewayShare === 0;
 
+  // D8: does the delivery fee go back with the goods? Only a refund of every line, paid outside the provider, has the choice (a
+  // provider refund sends what was paid; a partial return never refunds shipping). No choice made = what each method did before:
+  // credit in the customer wallet gives it back, cash / bank / record only / credit the merchant keeps leave it with the shop.
+  const feeReturned =
+    deliveryFee !== undefined
+      ? deliveryFee === 'returned'
+      : refundMethod === 'store_credit' && walletFeature;
   let walletCreditAmount: number | null = null;
   if (refundMethod === 'store_credit' && isInventoryRestoring && orderId && walletFeature) {
     walletCreditAmount = computeStoreCreditAmount(
@@ -1160,7 +1196,8 @@ function planReturn(
       allocLines,
       items,
       isFullReturn,
-      tier.total
+      tier.total,
+      feeReturned
     );
     if (!isFullReturn && walletCreditAmount <= 0)
       throw new MoneyError(
@@ -1179,7 +1216,8 @@ function planReturn(
     isFullReturn &&
     !isGatewayRefund &&
     walletCreditAmount === null
-      ? allocateThisReturn(db, storeId, returnId, orderId, allocLines, items, 0).cashCredit
+      ? allocateThisReturn(db, storeId, returnId, orderId, allocLines, items, 0).cashCredit +
+        (feeReturned ? deliveryFeeBack(orderMoney(db, storeId, orderId)) : 0)
       : null;
   const walletBack =
     goodsShare !== null && orderId
@@ -1223,7 +1261,12 @@ export interface RefundFigures {
   storeCredit: RefundFigure | null;
 }
 
-type FigureOptions = { overrides: Overrides; walletFeature: boolean; asked?: Row[] };
+type FigureOptions = {
+  overrides: Overrides;
+  walletFeature: boolean;
+  asked?: Row[];
+  deliveryFee?: DeliveryFeeChoice;
+};
 
 /** What completing a return with `method` pays back: read from the plan the completion itself runs, so it cannot differ. */
 function refundFigure(
@@ -1235,7 +1278,16 @@ function refundFigure(
 ): RefundFigure | null {
   let plan: ReturnPlan;
   try {
-    plan = planReturn(db, storeId, ret, method, o.overrides, o.walletFeature, o.asked);
+    plan = planReturn(
+      db,
+      storeId,
+      ret,
+      method,
+      o.overrides,
+      o.walletFeature,
+      o.asked,
+      o.deliveryFee
+    );
   } catch (e) {
     if (e instanceof MoneyError) return null;
     throw e;
@@ -1392,11 +1444,18 @@ function moneyOfReturn(db: SyncSql, storeId: string, ret: Row): ReturnMoney {
 /** Read-only: the figures of an existing return (the Returns screen's refund step). */
 export function returnFigures(
   db: SyncSql,
-  a: { storeId: string; returnId: string; refundOverrides?: unknown; walletFeature?: boolean }
+  a: {
+    storeId: string;
+    returnId: string;
+    refundOverrides?: unknown;
+    walletFeature?: boolean;
+    deliveryFee?: unknown;
+  }
 ): RefundFigures {
   return refundFigures(db, a.storeId, loadReturn(db, a.storeId, sid(a.returnId, 'returnId')), {
     overrides: overridesOf(a.refundOverrides),
     walletFeature: a.walletFeature === true,
+    deliveryFee: deliveryFeeOf(a.deliveryFee),
   });
 }
 
@@ -1421,6 +1480,8 @@ export interface ReturnClaimArgs {
   refundOverrides?: Overrides;
   /** the platform `customer_wallet` feature, resolved by the caller */
   walletFeature?: boolean;
+  /** D8: 'returned' | 'kept' for a refund of every line paid outside the provider; absent = the method's own default */
+  deliveryFee?: DeliveryFeeChoice;
   now?: number;
 }
 
@@ -1447,7 +1508,9 @@ export function claimReturn(db: SyncSql, a: ReturnClaimArgs): ReturnPlan {
       ret,
       method,
       overridesOf(a.refundOverrides),
-      a.walletFeature === true
+      a.walletFeature === true,
+      undefined,
+      deliveryFeeOf(a.deliveryFee)
     );
     // #624: what THIS return pays out outside the provider must fit the order's one refundable balance (the provider leg is
     // capped by beginRefund). Early refusal for the merchant; finishReturn re-checks in its own section.
@@ -1543,7 +1606,9 @@ export function finishReturn(
       ret,
       method,
       overridesOf(a.refundOverrides),
-      a.walletFeature === true
+      a.walletFeature === true,
+      undefined,
+      deliveryFeeOf(a.deliveryFee)
     );
     const before = plan.orderId ? refundableBalance(db, a.storeId, plan.orderId) : null;
     // what the customer is owed: the partial allocation, else (full gateway) what the gateway was sent, else the estimate stays

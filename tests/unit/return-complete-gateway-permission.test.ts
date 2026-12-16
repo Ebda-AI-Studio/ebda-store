@@ -152,4 +152,37 @@ describe('returns complete — gateway refunds need orders:refund (issue 2024)',
     expect(res.status).toBe(200);
     expect(mockComplete).toHaveBeenCalledWith('store-1', 'ret-1', 'u-1', 'cash', overrides);
   });
+
+  // Register row 3238 (D8): choosing whether the delivery fee goes back changes the amount paid out
+  it('refuses staff the delivery fee choice even with a record-only method, before any refund runs', async () => {
+    state.role = 'staff';
+    const res = await request(app())
+      .post(COMPLETE)
+      .send({ refundMethod: 'cash', deliveryFee: 'returned' });
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('REFUND_PERMISSION_REQUIRED');
+    expect(mockComplete).not.toHaveBeenCalled();
+  });
+
+  it('lets a store_admin send the delivery fee choice to the service; a word other than returned or kept is refused', async () => {
+    state.role = 'store_admin';
+    for (const deliveryFee of ['returned', 'kept']) {
+      mockComplete.mockClear();
+      const res = await request(app()).post(COMPLETE).send({ refundMethod: 'cash', deliveryFee });
+      expect(res.status).toBe(200);
+      expect(mockComplete).toHaveBeenCalledWith('store-1', 'ret-1', 'u-1', 'cash', {}, deliveryFee);
+    }
+    mockComplete.mockClear();
+    const bad = await request(app())
+      .post(COMPLETE)
+      .send({ refundMethod: 'cash', deliveryFee: 'maybe' });
+    expect(bad.status).toBeGreaterThanOrEqual(400);
+    expect(mockComplete).not.toHaveBeenCalled();
+  });
+
+  it('the preview passes the choice on, so the figures shown are the ones complete() will use', async () => {
+    state.role = 'store_admin';
+    await request(app()).get(`${PREVIEW}?deliveryFee=kept`);
+    expect(mockPreview).toHaveBeenCalledWith('store-1', 'ret-1', {}, 'kept');
+  });
 });

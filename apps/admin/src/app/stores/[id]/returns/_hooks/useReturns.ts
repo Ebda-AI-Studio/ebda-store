@@ -23,7 +23,9 @@ interface UseReturnsArgs {
     | string
     | {
         refundMethod: string;
-        refundOverrides: Record<string, { amountMinor: number; reason: string }>;
+        refundOverrides?: Record<string, { amountMinor: number; reason: string }>;
+        /** D8: the delivery fee goes back ('returned') or stays with the shop ('kept'). */
+        deliveryFee?: 'returned' | 'kept';
       }
     | null
   >;
@@ -228,10 +230,15 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
       if (!choice) return false;
       const refundMethod = typeof choice === 'string' ? choice : choice.refundMethod;
       const refundOverrides = typeof choice === 'string' ? undefined : choice.refundOverrides;
+      const deliveryFee = typeof choice === 'string' ? undefined : choice.deliveryFee;
       try {
         const { error } = await apiPost(
           `/api/v1/stores/${storeId}/returns/admin/${returnId}/complete`,
-          refundOverrides ? { refundMethod, refundOverrides } : { refundMethod }
+          {
+            refundMethod,
+            ...(refundOverrides ? { refundOverrides } : {}),
+            ...(deliveryFee ? { deliveryFee } : {}),
+          }
         );
         if (error) {
           // Say WHY. One generic toast for every failure turned "the refund

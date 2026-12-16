@@ -1,0 +1,111 @@
+// @vitest-environment jsdom
+/**
+ * Register row 3238 (D8): on a refund of every line the merchant chooses whether the delivery fee goes back or stays with the shop.
+ * The dialog asks only when the server says there is a fee to choose about (`preview.deliveryFee.applicable`) and the way of paying
+ * back is not the provider; nothing is preselected; the figures shown are re-read for the choice; the choice is sent with the confirm.
+ * Ar + en copy exists, and every choice is a 44 px row.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+vi.mock('next-intl', () => {
+  const t = Object.assign(
+    (key: string, values?: Record<string, unknown>) =>
+      values ? `${key} ${JSON.stringify(values)}` : key,
+    { has: () => true }
+  );
+  return { useTranslations: () => t, useLocale: () => 'en' };
+});
+const apiGet = vi.fn();
+vi.mock('../../../../../lib/api', () => ({ apiGet: (...a: unknown[]) => apiGet(...a) }));
+
+import { RefundMethodModal } from './RefundMethodModal';
+import ar from '../../../../../i18n/messages/ar.json';
+import en from '../../../../../i18n/messages/en.json';
+
+const GATEWAY = {
+  available: false,
+  amount: null,
+  refundableRemaining: null,
+  unavailableReason: 'NO_COMPLETED_PAYMENT',
+};
+const preview = (recordedAmount: number, applicable = true) => ({
+  data: {
+    preview: {
+      isFullReturn: true,
+      recordedAmount,
+      deliveryFee: { applicable, amountMinor: applicable ? 6000 : 0 },
+      gateway: GATEWAY,
+    },
+  },
+  error: null,
+});
+
+const radio = (name: string, value: string) =>
+  document.querySelector(`input[name="${name}"][value="${value}"]`) as HTMLInputElement | null;
+const next = () => screen.getByRole('button', { name: 'continue' }) as HTMLButtonElement;
+
+function open(onConfirm = vi.fn()) {
+  render(
+    <RefundMethodModal open storeId="s1" returnId="r1" onConfirm={onConfirm} onClose={vi.fn()} />
+  );
+  return onConfirm;
+}
+
+beforeEach(() => apiGet.mockReset());
+afterEach(cleanup);
+
+describe('delivery fee choice in the refund dialog', () => {
+  it('asks for a choice, preselects nothing, and Continue waits for it', async () => {
+    apiGet.mockResolvedValue(preview(10000));
+    open();
+    await waitFor(() => expect(radio('refundMethod', 'bank_transfer')?.disabled).toBe(false));
+    expect(document.querySelector('[data-testid="delivery-fee-choice"]')).toBeNull(); // no method yet
+    fireEvent.click(radio('refundMethod', 'bank_transfer')!);
+    expect(document.querySelector('[data-testid="delivery-fee-choice"]')).not.toBeNull();
+    expect(radio('deliveryFee', 'returned')!.checked).toBe(false);
+    expect(radio('deliveryFee', 'kept')!.checked).toBe(false);
+    expect(next().disabled).toBe(true);
+    fireEvent.click(radio('deliveryFee', 'kept')!);
+    await waitFor(() => expect(next().disabled).toBe(false));
+  });
+
+  it('re-reads the figures for the choice, and sends the choice with the confirm', async () => {
+    apiGet.mockResolvedValue(preview(10000));
+    const onConfirm = open();
+    await waitFor(() => expect(radio('refundMethod', 'cash')?.disabled).toBe(false));
+    fireEvent.click(radio('refundMethod', 'cash')!);
+    apiGet.mockResolvedValue(preview(16000));
+    fireEvent.click(radio('deliveryFee', 'returned')!);
+    await waitFor(() =>
+      expect(apiGet).toHaveBeenLastCalledWith(
+        '/api/v1/stores/s1/returns/admin/r1/refund-preview?deliveryFee=returned'
+      )
+    );
+    await waitFor(() => expect(document.body.textContent).toContain('160'));
+    fireEvent.click(next());
+    fireEvent.click(await screen.findByRole('button', { name: 'refundMethodConfirm' }));
+    expect(onConfirm).toHaveBeenCalledWith('cash', undefined, 'returned');
+  });
+
+  it('asks nothing when there is no delivery fee to choose about', async () => {
+    apiGet.mockResolvedValue(preview(10000, false));
+    const onConfirm = open();
+    await waitFor(() => expect(radio('refundMethod', 'cash')?.disabled).toBe(false));
+    fireEvent.click(radio('refundMethod', 'cash')!);
+    expect(document.querySelector('[data-testid="delivery-fee-choice"]')).toBeNull();
+    await waitFor(() => expect(next().disabled).toBe(false));
+    fireEvent.click(next());
+    fireEvent.click(await screen.findByRole('button', { name: 'refundMethodConfirm' }));
+    expect(onConfirm).toHaveBeenCalledWith('cash');
+  });
+
+  it('English and Egyptian Arabic copy exist for the choice', () => {
+    for (const bundle of [en, ar] as const) {
+      const d = (bundle as any).returns.modal.deliveryFee;
+      for (const k of ['legend', 'hint', 'returned', 'kept', 'chooseFirst'])
+        expect(typeof d[k], k).toBe('string');
+      expect(d.legend).toContain('{amount}');
+    }
+  });
+});

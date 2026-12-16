@@ -21,6 +21,8 @@ const approveBodySchema = z.object({ notes: z.string().trim().max(1000).optional
 const rejectBodySchema = z.object({ reason: z.string().trim().min(1).max(1000) });
 const trackingBodySchema = z.object({ trackingNumber: z.string().trim().min(1).max(100) });
 const completeBodySchema = z.object({ refundMethod: z.string().trim().min(1).max(50) });
+/** D8: the merchant's choice for the delivery fee of a refund of every line; absent = each method's default. */
+const deliveryFeeSchema = z.enum(['returned', 'kept']).optional();
 
 /** Task 8b: per RETURN ITEM id, the refund the merchant chose instead of the computed one. Strict; the service checks the range. */
 const overridesSchema = z.record(
@@ -474,7 +476,8 @@ router.get(
       const preview = await ReturnService.refundPreview(
         storeId,
         id,
-        parseOverrides(req.query.overrides)
+        parseOverrides(req.query.overrides),
+        deliveryFeeSchema.parse(req.query.deliveryFee || undefined)
       );
       // Issue 2024: a caller who may complete returns but may not send money
       // back through a gateway (staff — no `orders:refund`) is shown the
@@ -574,12 +577,27 @@ router.post(
         return;
       }
 
+      // D8: choosing whether the delivery fee goes back changes the amount paid out, so it needs the same permission as a refund.
+      const deliveryFee = deliveryFeeSchema.parse(req.body?.deliveryFee ?? undefined);
+      if (deliveryFee && !hasPermission(req.user!.role as Role, 'orders:refund')) {
+        res.status(403).json({
+          success: false,
+          error: {
+            code: 'REFUND_PERMISSION_REQUIRED',
+            message:
+              'Choosing whether the delivery fee is refunded requires the orders:refund permission.',
+          },
+        });
+        return;
+      }
+
       const returnRequest = await ReturnService.complete(
         storeId,
         id,
         req.user!.userId,
         refundMethod,
-        refundOverrides
+        refundOverrides,
+        ...(deliveryFee ? [deliveryFee] : [])
       );
 
       // Audit log
@@ -590,6 +608,8 @@ router.post(
         resourceId: id,
         details: {
           refundMethod,
+          // the delivery fee choice is a money decision: who chose it is in the audit log (D8)
+          ...(deliveryFee ? { deliveryFee } : {}),
           // Who overrode which item's refund, and why (Task 8b): the override is a money decision, so it is audit-logged.
           ...(Object.keys(refundOverrides).length > 0
             ? { refundOverrides, overriddenBy: req.user!.userId }
