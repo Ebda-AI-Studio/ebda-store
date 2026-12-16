@@ -1,5 +1,5 @@
 import { EtaReceiptService } from './eta-receipt.service';
-import { pickEtaReceipt } from './fiscal-document-list';
+import { latestRefundDocIds, pickEtaReceipt } from './fiscal-document-list';
 import type { RenderableEta } from './fiscal-document-render';
 import logger from '../lib/logger';
 
@@ -10,12 +10,15 @@ import logger from '../lib/logger';
  */
 export async function etaForDocument(
   storeId: string,
-  doc: { orderId: string | null; docType: string; refundRef?: string | null }
+  doc: { id?: string; orderId: string | null; docType: string; refundRef?: string | null }
 ): Promise<RenderableEta | null | undefined> {
   if (!doc.orderId) return null;
   try {
     const receipts = await EtaReceiptService.listForOrder(storeId, doc.orderId);
-    const r = pickEtaReceipt(doc, receipts);
+    // a return of every unit has ONE `full` receipt, which belongs to the order's last refund document (see pickEtaReceipt)
+    const latestRefundDoc =
+      !!doc.id && (await latestRefundDocIds(storeId, [doc.orderId])).get(doc.orderId) === doc.id;
+    const r = pickEtaReceipt(doc, receipts, { latestRefundDoc });
     if (!r) return null;
     return {
       status: r.status,

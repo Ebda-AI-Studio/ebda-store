@@ -160,10 +160,18 @@ async function orderIdsMatching(storeId: string, q: string | undefined): Promise
   }
 }
 
-/** Matching ETA receipt of a document: sale docs ↔ the latest sale receipt, refund docs ↔ the return with the same key. */
+/**
+ * Matching ETA receipt of a document: sale docs ↔ the latest sale receipt, refund docs ↔ the return with the same key.
+ *
+ * A return of EVERY unit sends the ETA one receipt keyed `full` (no `partial` on the refund event), while the credit note or
+ * refund receipt of that return (cash, store credit, manual) carries the return's own id as `refundRef`, so the keys never meet.
+ * That receipt belongs to the document that finished the order, so a refund document with no key of its own falls back to it
+ * when `latestRefundDoc` says it is the order's last refund document (an earlier partial return's document never takes it).
+ */
 export function pickEtaReceipt<T extends { kind: string; seq: number; refundKey: string | null }>(
   doc: { docType: string; refundRef?: string | null },
-  receipts: T[]
+  receipts: T[],
+  opts: { latestRefundDoc?: boolean } = {}
 ): T | null {
   const isRefund = (REFUND_DOC_TYPES as readonly string[]).includes(doc.docType);
   const pool = receipts
@@ -171,9 +179,34 @@ export function pickEtaReceipt<T extends { kind: string; seq: number; refundKey:
     .sort((a, b) => b.seq - a.seq);
   if (!isRefund) return pool[0] ?? null;
   const ref = doc.refundRef ?? '';
-  return (
-    pool.find(r => r.refundKey && (ref === r.refundKey || ref.endsWith(`:${r.refundKey}`))) ?? null
+  const own = pool.find(
+    r => r.refundKey && (ref === r.refundKey || ref.endsWith(`:${r.refundKey}`))
   );
+  if (own) return own;
+  return opts.latestRefundDoc ? (pool.find(r => r.refundKey === 'full') ?? null) : null;
+}
+
+/** For each order, the id of its latest refund document (issued last, id breaks a tie). THROWS when unreadable: the caller says "unknown". */
+export async function latestRefundDocIds(
+  storeId: string,
+  orderIds: string[]
+): Promise<Map<string, string>> {
+  const latest = new Map<string, { id: string; at: number }>();
+  if (orderIds.length === 0) return new Map();
+  const docs = await (
+    await storeDb(storeId)
+  ).fiscalDocument.findMany({
+    where: { storeId, orderId: { in: orderIds }, docType: { in: [...REFUND_DOC_TYPES] } },
+    select: { id: true, orderId: true, issuedAt: true },
+  });
+  for (const d of docs) {
+    if (!d.orderId) continue;
+    const at = d.issuedAt.getTime();
+    const cur = latest.get(d.orderId);
+    if (!cur || at > cur.at || (at === cur.at && d.id > cur.id))
+      latest.set(d.orderId, { id: d.id, at });
+  }
+  return new Map([...latest].map(([k, v]) => [k, v.id]));
 }
 
 /** Adds customer / payment / ETA fields. Every lookup is best-effort: a deleted store or an erased order just yields nulls. */
@@ -226,6 +259,16 @@ async function enrichFiscalRows(
       logger.warn({ err, storeId }, '[FISCAL] list enrichment unavailable (deleted store?)');
     }
   }
+  let latestRefund = new Map<string, string>();
+  if (!lookupFailed) {
+    try {
+      latestRefund = await latestRefundDocIds(storeId, orderIds);
+    } catch (err) {
+      // without it a refund document cannot be matched to the `full` receipt: say "not recorded", never "not submitted"
+      lookupFailed = true;
+      logger.warn({ err, storeId }, '[FISCAL] latest refund document lookup unavailable');
+    }
+  }
   return rows.map(({ payload, refundRef, ...d }) => {
     const p = (payload ?? {}) as {
       orderNumber?: string;
@@ -234,7 +277,9 @@ async function enrichFiscalRows(
     };
     const order = d.orderId ? orders.get(d.orderId) : undefined;
     const eta = d.orderId
-      ? pickEtaReceipt({ docType: d.docType, refundRef }, etaByOrder.get(d.orderId) ?? [])
+      ? pickEtaReceipt({ docType: d.docType, refundRef }, etaByOrder.get(d.orderId) ?? [], {
+          latestRefundDoc: latestRefund.get(d.orderId) === d.id,
+        })
       : null;
     const addr = (order?.shippingAddress ?? {}) as Record<string, unknown>;
     return {

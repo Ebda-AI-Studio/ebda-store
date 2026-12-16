@@ -486,6 +486,52 @@ describe('list helpers', () => {
     expect(r.documents[0]).toMatchObject({ etaStatus: null, etaKnown: false });
   });
 
+  it('the list gives the `full` ETA receipt of a return of every unit to the credit note that finished the order', async () => {
+    const doc = (id: string, refundRef: string, at: string) => ({
+      id,
+      storeId: STORE,
+      orderId: 'o1',
+      docType: 'credit_note',
+      number: id,
+      status: 'issued',
+      issuedAt: new Date(at),
+      currency: 'EGP',
+      netAmount: 1,
+      vatAmount: 0,
+      totalAmount: 1,
+      vatRateBps: null,
+      payload: null,
+      refundRef,
+    });
+    const early = doc('d1', 'ret-1', '2026-12-01T10:00:00Z');
+    const last = doc('d2', 'ret-2', '2026-12-02T10:00:00Z');
+    h.db.fiscalDocument.findMany.mockResolvedValueOnce([last, early]); // the page
+    h.db.fiscalDocument.findMany.mockResolvedValueOnce([last, early]); // the order's refund documents
+    h.db.order.findMany.mockResolvedValueOnce([]);
+    h.db.etaReceipt.findMany.mockResolvedValueOnce([
+      {
+        orderId: 'o1',
+        kind: 'return',
+        seq: 1,
+        refundKey: 'ret-1',
+        status: 'accepted',
+        uuid: 'u-1',
+      },
+      {
+        orderId: 'o1',
+        kind: 'return',
+        seq: 2,
+        refundKey: 'full',
+        status: 'accepted',
+        uuid: 'u-full',
+      },
+    ]);
+    const r = await listFiscalDocuments(STORE);
+    const by = Object.fromEntries(r.documents.map(d => [d.id, d]));
+    expect(by.d2).toMatchObject({ etaStatus: 'accepted', etaUuid: 'u-full' });
+    expect(by.d1).toMatchObject({ etaUuid: 'u-1' });
+  });
+
   it('masks contacts', () => {
     expect(maskContact(PHONE)).toBe('•••••678');
     expect(maskContact('mona@example.test')).toBe('m•••@example.test');
@@ -502,6 +548,24 @@ describe('list helpers', () => {
     expect(pickEtaReceipt({ docType: 'credit_note', refundRef: 'ret-1' }, rs)).toBe(rs[2]);
     expect(pickEtaReceipt({ docType: 'credit_note', refundRef: 'order:o:full' }, rs)).toBe(rs[1]);
     expect(pickEtaReceipt({ docType: 'refund_receipt', refundRef: 'zzz' }, rs)).toBeNull();
+  });
+
+  it('a return of every unit (cash, store credit, manual): its document carries the return id, the ETA receipt is keyed `full`', () => {
+    const rs = [
+      { kind: 'sale', seq: 1, refundKey: null },
+      { kind: 'return', seq: 1, refundKey: 'ret-1' },
+      { kind: 'return', seq: 2, refundKey: 'full' },
+    ];
+    // the document that finished the order takes the `full` receipt; an earlier partial return keeps its own
+    const last = { docType: 'credit_note', refundRef: 'ret-2' };
+    expect(pickEtaReceipt(last, rs, { latestRefundDoc: true })).toBe(rs[2]);
+    expect(pickEtaReceipt(last, rs, { latestRefundDoc: false })).toBeNull();
+    expect(pickEtaReceipt(last, rs)).toBeNull();
+    expect(
+      pickEtaReceipt({ docType: 'credit_note', refundRef: 'ret-1' }, rs, { latestRefundDoc: true })
+    ).toBe(rs[1]);
+    // no `full` receipt exists: nothing to fall back to
+    expect(pickEtaReceipt(last, rs.slice(0, 2), { latestRefundDoc: true })).toBeNull();
   });
 
   it('pages in memory with a keyset cursor and filters', async () => {
