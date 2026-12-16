@@ -603,29 +603,49 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(link.getAttribute('href')).toBe('#instapay-upload');
   });
 
-  it('after a REJECTED receipt the plan card never says "Switching to Growth on" with a blank date, and the chosen plan says it was rejected (row 364)', async () => {
+  // Row 364. The rejection is read from the newest PLAN claim the page loads, never from receiptReview (which the server leaves null
+  // for a store with no period end, and which on a due date turns the whole trial section into a notice).
+  it('the chosen plan keeps its name and says its receipt was rejected when the newest plan claim is a rejected one for that exact plan and interval', async () => {
     mockApi(
       billing({
-        subscription: { ...trialing, status: 'active', currentPeriodEnd: null as never },
+        subscription: trialing,
         availablePlans: [{ ...plans[0], code: 'growth' }],
-        plan: { code: 'basic', nameEn: 'Basic', nameAr: 'أساسي', subscribedPlanCode: 'basic' },
-        billing: {
-          ...instapayChosen,
-          pendingPlanCode: 'growth',
-          receiptReview: {
-            waiting: false,
-            keepsOpen: false,
-            rejected: { note: null, last: false },
-          },
-        },
+        billing: { ...instapayChosen, pendingPlanCode: 'growth', billingInterval: 'yearly' },
       }),
       [],
-      [{ ...instapayClaim, status: 'rejected', reviewNote: 'Wrong amount' }]
+      [{ ...instapayClaim, status: 'rejected', reviewNote: 'Wrong amount' }] // growth + yearly
     );
     render(<StoreBillingPage />);
     expect(await screen.findByTestId('chosen-plan-rejected')).toBeTruthy();
     expect(screen.getByTestId('chosen-plan-rejected').textContent).toBe('trial.chosenPlanRejected');
-    expect(screen.queryByText(/pendingPlan/)).toBeNull();
+    // the plan name is still next to it (the notice does not replace it)
+    expect(screen.getByText('trial.chosenPlan').parentElement?.textContent).toContain('Growth');
+  });
+
+  it('a rejection of ANOTHER plan, of another interval, or of an older claim says nothing about the plan just chosen', async () => {
+    const rejected = { ...instapayClaim, status: 'rejected' as const, reviewNote: 'Wrong amount' };
+    for (const [pending, interval, claims] of [
+      ['basic', 'yearly', [rejected]], // chose Basic after a rejected Growth receipt
+      ['growth', 'monthly', [rejected]], // same plan, other interval
+      ['growth', 'yearly', [{ ...instapayClaim, id: 'newer' }, rejected]], // a newer claim is pending
+    ] as const) {
+      cleanup();
+      mockApi(
+        billing({
+          subscription: trialing,
+          availablePlans: [
+            { ...plans[0], code: 'growth' },
+            { ...plans[0], code: 'basic' },
+          ],
+          billing: { ...instapayChosen, pendingPlanCode: pending, billingInterval: interval },
+        }),
+        [],
+        [...claims]
+      );
+      render(<StoreBillingPage />);
+      await screen.findByText('trial.chosenPlan');
+      expect(screen.queryByTestId('chosen-plan-rejected'), `${pending} ${interval}`).toBeNull();
+    }
   });
 
   it('a pending plan switch with NO date is not announced (a blank date is never shown)', async () => {

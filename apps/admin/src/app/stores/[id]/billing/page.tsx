@@ -53,6 +53,7 @@ import {
 } from '../../../../components/billing/format';
 import { EbdaBillingReceipt } from '../../../../components/billing/EbdaBillingReceipt';
 import { pickReceiptCharge } from '../../../../components/billing/receipt-charge';
+import { rejectedChoice } from '../../../../components/billing/rejected-choice';
 import {
   billingNotice,
   isReceiptNotice,
@@ -592,6 +593,8 @@ export default function StoreBillingPage() {
   // RECEIPT-KEEPS-SHOP-OPEN-1: the notice on top says it all, so the renewal section (a past due date, "pay to keep") is not
   // shown beside it. While we check a receipt nothing asks for money again; after a rejection the transfer details come back.
   const review = info?.receiptReview;
+  // row 364: the receipt of the plan just chosen was rejected (from the newest plan claim, not from the renewal review)
+  const choiceRejected = rejectedChoice(claims, info);
   const receiptAnswer = isReceiptNotice(notice);
   const receiptWaiting = receiptAnswer && (!!review?.keepsOpen || !!review?.opensAgain);
   const checkingReceipt = receiptAnswer && !!review?.waiting;
@@ -904,7 +907,7 @@ export default function StoreBillingPage() {
               {/* A switch with no date is not a switch to announce, and a rejected receipt cancels the announcement (row 364). */}
               {data.billing?.pendingPlanCode &&
                 !receiptAnswer &&
-                !review?.rejected &&
+                !choiceRejected &&
                 !!fmtDate(data.subscription.currentPeriodEnd) && (
                   <div className="flex justify-between gap-2 sm:col-span-2">
                     <dt className="text-muted-foreground">
@@ -974,12 +977,14 @@ export default function StoreBillingPage() {
                 {info.pendingPlanCode && (
                   <div className="flex justify-between gap-2">
                     <dt className="text-muted-foreground">{t('trial.chosenPlan')}</dt>
-                    <dd data-testid={review?.rejected ? 'chosen-plan-rejected' : undefined}>
-                      {review?.rejected
-                        ? t('trial.chosenPlanRejected')
-                        : `${planLabel(chosenPlan, info.pendingPlanCode, locale)} · ${t(
-                            info.billingInterval === 'yearly' ? 'intervalYearly' : 'intervalMonthly'
-                          )}`}
+                    <dd>
+                      {planLabel(chosenPlan, info.pendingPlanCode, locale)} ·{' '}
+                      {t(info.billingInterval === 'yearly' ? 'intervalYearly' : 'intervalMonthly')}
+                      {choiceRejected && (
+                        <span className="block text-destructive" data-testid="chosen-plan-rejected">
+                          {t('trial.chosenPlanRejected')}
+                        </span>
+                      )}
                     </dd>
                   </div>
                 )}
