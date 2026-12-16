@@ -36,6 +36,7 @@ vi.mock('../../apps/web/src/components/PushNotificationPrompt', () => ({
   PushNotificationPrompt: Null,
 }));
 vi.mock('../../apps/web/src/components/TypographyProbe', () => ({ TypographyProbe: Null }));
+vi.mock('../../apps/web/src/components/SnowMount', () => ({ SnowMount: Null }));
 vi.mock('../../apps/web/src/components/AffiliateTracker', () => ({ AffiliateTracker: Null }));
 vi.mock('../../apps/web/src/components/StoreMaintenance', () => ({ StoreMaintenance: Pass }));
 vi.mock('../../apps/web/src/components/CookieConsentBanner', () => ({ CookieConsentBanner: Null }));

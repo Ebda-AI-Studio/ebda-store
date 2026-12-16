@@ -23,6 +23,7 @@ import { SkipLink } from '../components/SkipLink';
 import { ScrollToTop } from '../components/ScrollToTop';
 import { PushNotificationPrompt } from '../components/PushNotificationPrompt';
 import { TypographyProbe } from '../components/TypographyProbe';
+import { SnowMount } from '../components/SnowMount';
 import { AffiliateTracker } from '../components/AffiliateTracker';
 import { StoreMaintenance } from '../components/StoreMaintenance';
 import { resolveStorefrontLocale } from '../lib/seo/resolve-locale';
@@ -699,6 +700,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                               {store.isDemo && <DemoLookBar activeLook={store.look} />}
                               <div id="main-content">{children}</div>
                               <PushNotificationPrompt />
+                              {/* Seasonal snow (SNOW-EFFECT-1216): renders nothing unless the merchant turned it on and
+                              every gate holds; the layer is a separate chunk loaded after idle. */}
+                              <SnowMount />
                               {/* Activates ONLY when ?probe=typography is on
                           the URL and the page is in a trusted-admin
                           iframe. Measures real getComputedStyle()

@@ -458,8 +458,28 @@ describe('click-tracking parameters (social / ads links)', () => {
     expect(seen).toBe(`https://${HOST}/ar/products/abaya`);
     expect(storeEdgeKey(req(`https://${HOST}/ar/products?page=2&utm_source=ig`), ALL)).toBeNull();
     expect(storeEdgeKey(req(`https://${HOST}/ar?look=x`), ALL)).toBeNull();
-    // Unprefixed: the locale redirect needs the original query, so it is left alone.
-    expect(storeEdgeKey(req(`https://${HOST}/?utm_source=ig`), ALL)).toBeNull();
+    // Unprefixed (COST-LIMITS-1216): tracking parameters are ignored there too; a redirect keeps them (next test).
+    expect(storeEdgeKey(req(`https://${HOST}/?utm_source=ig`), ALL)).toBe(
+      storeEdgeKey(req(`https://${HOST}/`), ALL)
+    );
+    expect(storeEdgeKey(req(`https://${HOST}/?utm_source=ig&page=2`), ALL)).toBeNull();
+  });
+  it('a redirect answer keeps the visitor’s tracking parameters (the render saw none)', async () => {
+    const seen: string[] = [];
+    const res = await serveStoreEdge(
+      req(`https://${HOST}/?utm_source=ig`),
+      ctx,
+      async r => {
+        seen.push(r.url);
+        return r.url.includes('utm_source')
+          ? new Response(null, { status: 307, headers: { location: '/ar?utm_source=ig' } })
+          : new Response(null, { status: 307, headers: { location: '/ar' } });
+      },
+      deps(ALL)
+    );
+    await Promise.all(waits.splice(0));
+    expect(res.headers.get('location')).toBe('/ar?utm_source=ig');
+    expect(seen).toEqual([`https://${HOST}/`, `https://${HOST}/?utm_source=ig`]);
   });
 });
 

@@ -232,7 +232,13 @@ async function repairStore(
             continue;
           }
           const sale = await repo.db.journalEntry.findFirst({
-            where: { storeId, source: 'order', sourceId: orderId, status: 'posted' },
+            // the sale that stands: the sale itself, or its correction when a part refund reversed it whole
+            where: {
+              storeId,
+              source: 'order',
+              sourceId: { in: [orderId, `${orderId}:correction`] },
+              status: 'posted',
+            },
             select: { id: true },
           });
           if (!sale) {
@@ -317,7 +323,12 @@ async function repairStore(
             report.repaired++;
           } else {
             const saleStillPosted = await repo.db.journalEntry.findFirst({
-              where: { storeId, source: 'order', sourceId: orderId, status: 'posted' },
+              where: {
+                storeId,
+                source: 'order',
+                sourceId: { in: [orderId, `${orderId}:correction`] },
+                status: 'posted',
+              },
               select: { id: true },
             });
             if (!saleStillPosted) {
