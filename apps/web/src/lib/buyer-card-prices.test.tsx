@@ -1,0 +1,129 @@
+// @vitest-environment jsdom
+/**
+ * FOUND 2026-12-16: an approved wholesale buyer saw the RETAIL price on product list cards (the product page showed theirs).
+ * The cards now ask for the buyer's price after mount: ONE request per page, none for a signed-out visitor.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
+
+const auth = vi.hoisted(() => ({ isAuthenticated: true }));
+const resolvePrices = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/api', () => ({ api: { resolvePrices } }));
+vi.mock('../contexts/AuthContext', () => ({ useOptionalAuth: () => ({ ...auth }) }));
+
+import { clearBuyerCardPrices, useBuyerCardPrice } from './buyer-card-prices';
+import { withBuyerPrice } from './product-pricing';
+
+function Card({ id, eligible = true }: { id: string; eligible?: boolean }) {
+  const p = useBuyerCardPrice(id, eligible);
+  return <span data-testid={`p-${id}`}>{p === undefined ? 'retail' : String(p)}</span>;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  resolvePrices.mockReset();
+  auth.isAuthenticated = true;
+  clearBuyerCardPrices();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+const flush = async () => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+};
+
+describe('useBuyerCardPrice', () => {
+  it('one page of cards = ONE request; a card shows the buyer price only when it is below retail', async () => {
+    resolvePrices.mockResolvedValue({
+      success: true,
+      data: {
+        prices: [
+          {
+            productId: 'a',
+            variantId: null,
+            qty: 1,
+            unitPrice: 5580,
+            listPrice: 6200,
+            priceSource: 'group',
+          },
+          {
+            productId: 'b',
+            variantId: null,
+            qty: 1,
+            unitPrice: 4000,
+            listPrice: 4000,
+            priceSource: 'base',
+          },
+        ],
+      },
+    });
+    render(
+      <>
+        <Card id="a" />
+        <Card id="b" />
+        <Card id="c" />
+      </>
+    );
+    await flush();
+    expect(resolvePrices).toHaveBeenCalledTimes(1);
+    expect(resolvePrices.mock.calls[0][0]).toEqual([
+      { productId: 'a', qty: 1 },
+      { productId: 'b', qty: 1 },
+      { productId: 'c', qty: 1 },
+    ]);
+    expect(screen.getByTestId('p-a').textContent).toBe('5580');
+    expect(screen.getByTestId('p-b').textContent).toBe('retail'); // same as retail: nothing buyer-specific
+    expect(screen.getByTestId('p-c').textContent).toBe('retail'); // not in the answer (another store's id never comes back)
+  });
+
+  it('a signed-out visitor makes no request at all', async () => {
+    auth.isAuthenticated = false;
+    render(<Card id="a" />);
+    await flush();
+    expect(resolvePrices).not.toHaveBeenCalled();
+    expect(screen.getByTestId('p-a').textContent).toBe('retail');
+  });
+
+  it('a product with sizes is never asked for, and a failed request leaves retail', async () => {
+    render(<Card id="v" eligible={false} />);
+    await flush();
+    expect(resolvePrices).not.toHaveBeenCalled();
+    resolvePrices.mockRejectedValue(new Error('down'));
+    render(<Card id="z" />);
+    await flush();
+    expect(screen.getByTestId('p-z').textContent).toBe('retail');
+  });
+
+  it('more than 50 ids go in chunks of 50', async () => {
+    resolvePrices.mockResolvedValue({ success: true, data: { prices: [] } });
+    render(
+      <>
+        {Array.from({ length: 51 }, (_, i) => (
+          <Card key={i} id={`m${i}`} />
+        ))}
+      </>
+    );
+    await flush();
+    expect(resolvePrices.mock.calls.map(c => c[0].length)).toEqual([50, 1]);
+  });
+});
+
+describe('withBuyerPrice', () => {
+  const single = { mode: 'single', displayPrice: 6200, displayCompare: null };
+  it('buyer price becomes the price and retail the struck-through one', () => {
+    expect(withBuyerPrice(single, 5580)).toMatchObject({
+      displayPrice: 5580,
+      displayCompare: 6200,
+    });
+  });
+  it('leaves a from-price, an equal or higher price, and no answer alone', () => {
+    const from = { mode: 'fromMin', displayPrice: 6200, displayCompare: null };
+    expect(withBuyerPrice(from, 5000)).toBe(from);
+    expect(withBuyerPrice(single, 6200)).toBe(single);
+    expect(withBuyerPrice(single, undefined)).toBe(single);
+  });
+});
