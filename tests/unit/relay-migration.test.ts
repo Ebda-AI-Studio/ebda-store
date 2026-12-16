@@ -18,7 +18,11 @@ import {
   resolveClientAddress,
   verifyRelaySig,
 } from '@api/cf/ssr-client-ip';
-import { legacyRefreshOutcome, relayMayInstallCookies } from '@api/lib/relay-migration';
+import {
+  legacyRefreshOutcome,
+  refreshAnswerData,
+  relayMayInstallCookies,
+} from '@api/lib/relay-migration';
 import {
   __resetForTests as resetStorefront,
   installApiFetchForwarding,
@@ -114,9 +118,63 @@ describe('legacyRefreshOutcome: every body-token refresh is counted, and the equ
   it('the route uses it for the cookies, the answer and the log', () => {
     const routes = readFileSync(join(ROOT, 'apps/api/src/routes/auth.routes.ts'), 'utf8');
     expect(routes).toContain('legacyRefreshOutcome({');
-    expect(routes).toMatch(
-      /data: viaRelay\s*\?\s*\{ csrfToken, refreshed: true, migrated: true \}/
-    );
+    expect(routes).toMatch(/data: refreshAnswerData\(\{\s*viaRelay,/);
+  });
+});
+
+describe('deploy skew: a storefront tab loaded BEFORE this change keeps its session through a migrated refresh', () => {
+  const tokens = { accessToken: 'at-new', refreshToken: 'rt-new' };
+  /** The pre-deploy client's refresh parser (apps/web api.ts at 87449079a8, simplified): it stores the pair the answer carries and has no idea what `migrated` is. */
+  function oldClientParse(answer: Record<string, unknown>, store: Record<string, string>) {
+    if (answer.refreshToken) store.refreshToken = String(answer.refreshToken);
+    if (answer.accessToken) store.accessToken = String(answer.accessToken);
+    return store;
+  }
+  it('the relay-migrated answer still carries the rotated pair next to migrated:true, so the old script stays signed in', () => {
+    const answer = refreshAnswerData({
+      viaRelay: true,
+      presentedInBody: true,
+      tokens,
+      csrfToken: 'c',
+      staleBodyToken: false,
+    });
+    expect(answer).toMatchObject({ migrated: true, refreshed: true, csrfToken: 'c', ...tokens });
+    // the old script's keys are the NEW tokens, not the revoked ones: its next refresh works
+    expect(oldClientParse(answer, { refreshToken: 'rt-old', accessToken: 'at-old' })).toEqual({
+      refreshToken: 'rt-new',
+      accessToken: 'at-new',
+    });
+  });
+  it('the new script ignores the pair and drops its keys on migrated:true (client test: web-no-token-in-localstorage.test.ts)', () => {
+    const answer = refreshAnswerData({
+      viaRelay: true,
+      presentedInBody: true,
+      tokens,
+      csrfToken: 'c',
+      staleBodyToken: false,
+    });
+    expect(answer.migrated).toBe(true);
+  });
+  it('a body token without the relay lane answers the pair and no migrated flag; a cookie-only refresh never gets a token', () => {
+    const body = refreshAnswerData({
+      viaRelay: false,
+      presentedInBody: true,
+      tokens,
+      csrfToken: 'c',
+      staleBodyToken: false,
+    });
+    expect(body).toMatchObject(tokens);
+    expect(body).not.toHaveProperty('migrated');
+    const cookie = refreshAnswerData({
+      viaRelay: false,
+      presentedInBody: false,
+      tokens,
+      csrfToken: 'c',
+      staleBodyToken: true,
+    });
+    expect(cookie).toEqual({ csrfToken: 'c', refreshed: true, staleRefreshToken: true });
+    expect(cookie).not.toHaveProperty('refreshToken');
+    expect(cookie).not.toHaveProperty('accessToken');
   });
 });
 

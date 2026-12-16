@@ -31,6 +31,27 @@ export function legacyRefreshOutcome(input: {
   };
 }
 
+/**
+ * The body of a refresh answer. A refresh that PRESENTED its token in the body (the legacy cohort) always gets the rotated pair back, relay lane
+ * or not: DEPLOY SKEW. A storefront tab opened before this change (an open iOS tab, a resumed PWA) still runs the old script, which reads
+ * `refreshToken` / `accessToken` from the answer and stores them; an answer without them would sign that person out. The relay lane adds
+ * `migrated: true`: the new script sees it and drops its keys, the old script ignores it, and both stay signed in (the cookies are set either way).
+ * Remove the pair from the relay answer when the 30-day telemetry (legacy_body_token_refresh) shows no `body_only` and no old-script traffic.
+ * A cookie-only refresh never gets a token: an ambient cookie must not be able to read one (see the long note in the route).
+ */
+export function refreshAnswerData(input: {
+  viaRelay: boolean;
+  presentedInBody: boolean;
+  tokens: { accessToken: string; refreshToken: string };
+  csrfToken: string | undefined;
+  staleBodyToken: boolean;
+}): Record<string, unknown> {
+  const { viaRelay, presentedInBody, tokens, csrfToken, staleBodyToken } = input;
+  if (presentedInBody)
+    return { ...tokens, csrfToken, refreshed: true, ...(viaRelay ? { migrated: true } : {}) };
+  return { csrfToken, refreshed: true, ...(staleBodyToken ? { staleRefreshToken: true } : {}) };
+}
+
 export function relayMayInstallCookies(input: {
   verifiedHost: string | undefined;
   origin: string | undefined;

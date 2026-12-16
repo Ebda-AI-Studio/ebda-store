@@ -49,7 +49,11 @@ import {
 } from '../middleware/security';
 import { isPlatformOrigin } from '../lib/cors-cache';
 import { relayVerifiedHosts } from '../cf/ssr-client-ip';
-import { legacyRefreshOutcome, relayMayInstallCookies } from '../lib/relay-migration';
+import {
+  legacyRefreshOutcome,
+  refreshAnswerData,
+  relayMayInstallCookies,
+} from '../lib/relay-migration';
 import { redis } from '../services/redis.service';
 import { resolvePublicStoreId } from '../utils/store-helpers';
 import { customerAuthRoute } from '../lib/customer-auth';
@@ -689,15 +693,13 @@ router.post('/refresh', refreshGuards, async (req: Request, res: Response, next:
     // caller authenticated by the ambient cookie.)
     res.json({
       success: true,
-      data: viaRelay
-        ? { csrfToken, refreshed: true, migrated: true }
-        : presentedInBody
-          ? { ...tokens, csrfToken, refreshed: true }
-          : {
-              csrfToken,
-              refreshed: true,
-              ...(opts.staleBodyToken ? { staleRefreshToken: true } : {}),
-            },
+      data: refreshAnswerData({
+        viaRelay,
+        presentedInBody: !!presentedInBody,
+        tokens,
+        csrfToken,
+        staleBodyToken: !!opts.staleBodyToken,
+      }),
     });
   };
 
