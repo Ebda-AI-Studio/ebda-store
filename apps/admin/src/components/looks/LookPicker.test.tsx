@@ -192,7 +192,7 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
     render(<LookPicker value={null} onChange={onChange} locale="ar" />);
     fireEvent.click(screen.getByRole('tab', { name: 'أزياء' }));
     const c = screen.getAllByRole('radio');
-    expect(c.map(x => x.tabIndex)).toEqual([0, -1, -1]);
+    expect(c.map(x => x.tabIndex)).toEqual([0, -1, -1, -1]);
     c[0]!.focus();
     fireEvent.keyDown(c[0]!, { key: 'ArrowLeft' });
     expect(document.activeElement).toBe(c[1]);

@@ -4,6 +4,7 @@
       "checking": "Checking",
       "confirmed": "Confirmed automatically",
       "waiting": "Waiting for review",
+      "heldAmount": "The receipt shows {receipt} EGP but your plan price is {price} EGP. Our team will review it.",
       "revertedTitle": "The payment did not arrive",
       "revertedBody": "The payment did not arrive. Upload a correct receipt or pay by card before {date} so paid features do not pause.",
       "countdown": "{hours}h {minutes}m left",

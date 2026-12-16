@@ -19,6 +19,7 @@ const router = Router({ mergeParams: true });
 // BE:S-28: the free text of the admin actions lands in the audit log and in the customer's email, so it is bounded.
 const approveBodySchema = z.object({ notes: z.string().trim().max(1000).optional() });
 const rejectBodySchema = z.object({ reason: z.string().trim().min(1).max(1000) });
+const cancelBodySchema = z.object({ reason: z.string().trim().min(1).max(300) });
 const trackingBodySchema = z.object({ trackingNumber: z.string().trim().min(1).max(100) });
 const completeBodySchema = z.object({ refundMethod: z.string().trim().min(1).max(50) });
 /** D8: the merchant's choice for the delivery fee of a refund of every line; absent = each method's default. */
@@ -430,6 +431,36 @@ router.post(
         success: true,
         data: { return: returnRequest },
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// POST /stores/:storeId/returns/admin/:id/cancel - Cancel an approved return before its refund starts (RETURN-CANCEL-1216)
+router.post(
+  '/admin/:id/cancel',
+  authenticate,
+  rejectImpersonated,
+  requirePermission('returns:write'),
+  requireStoreAccess,
+  writeLimiter,
+  requireFeature('returns'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, id } = req.params;
+      const { reason } = cancelBodySchema.parse(req.body ?? {});
+      const returnRequest = await ReturnService.cancel(storeId, id, req.user!.userId, reason);
+      await auditLog({
+        action: 'return.cancelled',
+        userId: req.user!.userId,
+        resourceType: 'return',
+        resourceId: id,
+        details: { returnNumber: returnRequest.returnNumber, reason },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      res.json({ success: true, data: { return: returnRequest } });
     } catch (error) {
       next(error);
     }

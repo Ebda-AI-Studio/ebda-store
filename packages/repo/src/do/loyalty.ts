@@ -1,3 +1,4 @@
+import { earnBaseOf, stripEarnBase, withEarnBase } from '../../../shared/src/loyalty-earn-base';
 import { MoneyError, type SyncSql } from './sync-sql';
 
 /**
@@ -173,11 +174,17 @@ function requireId(v: unknown, name: string): string {
 
 function requireOrder(db: SyncSql, storeId: string, orderId: string) {
   const o = db.all(
-    'SELECT id, customer_id, subtotal, total FROM orders WHERE id = ?1 AND store_id = ?2',
+    'SELECT id, customer_id, subtotal, discount, total FROM orders WHERE id = ?1 AND store_id = ?2',
     [orderId, storeId]
   )[0];
   if (!o) throw new MoneyError('ORDER_NOT_FOUND', 'order not found', 404);
-  return o as { id: string; customer_id: string | null; subtotal: number; total: number };
+  return o as {
+    id: string;
+    customer_id: string | null;
+    subtotal: number;
+    discount: number;
+    total: number;
+  };
 }
 
 /** Store loyalty switches. `null` when the store has no config row. */
@@ -233,6 +240,24 @@ export function quoteRedemption(
   const ctx = getRedeemableContext(db, a);
   if (!ctx) return { pointsToRedeem: 0, discountFils: 0, applied: false };
   return computeRedemption(ctx.settings, a.requestedPoints, a.subtotal, ctx.availablePoints);
+}
+
+/** Why a requested redemption gave no discount, so the checkout can say it instead of showing a discount that never lands. */
+export type RedemptionRefusal = 'program_off' | 'no_points' | 'no_eligible_goods' | 'below_minimum';
+
+export function whyRedemptionRefused(
+  db: SyncSql,
+  a: { storeId: string; customerId: string; subtotal: number; featureEnabled: boolean }
+): RedemptionRefusal {
+  const cfg = loadLoyaltyConfig(db, a.storeId);
+  if (!cfg || !cfg.enabled || a.featureEnabled !== true) return 'program_off';
+  const row = db.all('SELECT points FROM loyalty_points WHERE store_id = ? AND customer_id = ?', [
+    a.storeId,
+    a.customerId,
+  ])[0];
+  if (!row || (row.points as number) <= 0) return 'no_points';
+  if (a.subtotal <= 0) return 'no_eligible_goods';
+  return 'below_minimum';
 }
 
 // ---------------------------------------------------------------- redeem
@@ -357,6 +382,9 @@ export function redeemPoints(
 
 // ---------------------------------------------------------------- earn
 
+// The earn row stores the base its points were earned on (goods after discounts) via the shared helper; an earn WITHOUT it was
+// earned on the order total (before the base moved to goods only) and keeps that denominator.
+
 export interface EarnResult {
   pointsEarned: number;
   newBalance: number;
@@ -414,7 +442,10 @@ export function earnPointsFromPurchase(
     if (already) return { pointsEarned: 0, newBalance: points, replayed: true };
 
     const multiplier = tierMultiplier(totalEarned, settings);
-    const pointsEarned = computeEarnPoints(order.total, settings, totalEarned);
+    // Points are earned on the PRODUCTS only, after every discount (coupon, promotion, the points spent): never on delivery,
+    // the cash-on-delivery fee or VAT added on top (Ahmad, DECISIONS-BATCH2-1216).
+    const earnBase = Math.max(0, order.subtotal - order.discount);
+    const pointsEarned = computeEarnPoints(earnBase, settings, totalEarned);
     if (!Number.isInteger(pointsEarned) || pointsEarned < 0 || pointsEarned > MAX_POINTS)
       throw new MoneyError('BAD_POINTS', 'earned points out of range', 400);
     const newTier = calculateTier(totalEarned + pointsEarned, settings);
@@ -429,7 +460,8 @@ export function earnPointsFromPurchase(
         a.customerId,
         a.orderId,
         pointsEarned,
-        `Points earned from order (${multiplier}x multiplier)`,
+        // the base the points were earned on is stored with the earn, so a partial return reads it back (EARN_BASE_TAG)
+        withEarnBase(`Points earned from order (${multiplier}x multiplier)`, earnBase),
         settings.expirationMonths > 0 ? now + settings.expirationMonths * MONTH_MS : null,
         now,
       ]
@@ -555,7 +587,17 @@ function partialRevoked(db: SyncSql, storeId: string, orderId: string, earnId: s
  */
 export function reverseEarnedPointsPartial(
   db: SyncSql,
-  a: { storeId: string; orderId: string; refundKey: string; value: number; now?: number }
+  a: {
+    storeId: string;
+    orderId: string;
+    refundKey: string;
+    value: number;
+    /** `lines`: `value` is the gross value of returned lines; `amount` (default): a money amount refunded. */
+    kind?: 'lines' | 'amount';
+    /** lines mode: every unit of the order is back after this refund, so what is left of the earn is taken (no rounding leftovers) */
+    everythingBack?: boolean;
+    now?: number;
+  }
 ): { pointsReversed: number; newBalance: number; replayed: boolean } | null {
   requireId(a.storeId, 'storeId');
   requireId(a.orderId, 'orderId');
@@ -563,7 +605,7 @@ export function reverseEarnedPointsPartial(
   return db.transactionSync(() => {
     const order = requireOrder(db, a.storeId, a.orderId);
     const earn = db.all(
-      `SELECT id, customer_id, points FROM loyalty_transactions WHERE store_id = ? AND order_id = ? AND type = 'earn_purchase'`,
+      `SELECT id, customer_id, points, description FROM loyalty_transactions WHERE store_id = ? AND order_id = ? AND type = 'earn_purchase'`,
       [a.storeId, a.orderId]
     )[0];
     if (!earn || (earn.points as number) <= 0) return null;
@@ -583,14 +625,22 @@ export function reverseEarnedPointsPartial(
     if (!cfg) return null;
 
     const earned = earn.points as number;
-    const total = Number(order.total);
-    const share = total > 0 ? Math.min(1, Math.max(0, a.value) / total) : 0;
+    // Lines returned are measured against the goods the points were earned on (gross goods; the earn base is that after discounts,
+    // so the ratio is the same); an earn that stored its base is read that way. An amount-only refund, and an earn from before the
+    // base moved (no stored base), stay proportional to the order total.
+    const goods = Number(order.subtotal);
+    const onGoods = a.kind === 'lines' && earnBaseOf(earn.description) !== null && goods > 0;
+    const denominator = onGoods ? goods : Number(order.total);
+    const share = denominator > 0 ? Math.min(1, Math.max(0, a.value) / denominator) : 0;
     const whole = db.all(
       `SELECT id FROM loyalty_transactions WHERE store_id = ? AND order_id = ? AND type = 'adjust' AND description = ?`,
       [a.storeId, a.orderId, `refund-revoke:${earn.id as string}`]
     )[0];
     const left = whole ? 0 : earned - partialRevoked(db, a.storeId, a.orderId, earn.id as string);
-    const toReverse = Math.min(Math.max(0, left), Math.floor(earned * share));
+    const toReverse = Math.min(
+      Math.max(0, left),
+      onGoods && a.everythingBack ? Math.max(0, left) : Math.floor(earned * share)
+    );
     if (toReverse <= 0)
       return { pointsReversed: 0, newBalance: lp.points as number, replayed: false };
     const newTotalEarned = Math.max(0, (lp.total_earned as number) - toReverse);
@@ -949,6 +999,29 @@ const pageArgs = (page: unknown, limit: unknown) => {
   return { page: p, limit: l, skip: (p - 1) * l };
 };
 
+/**
+ * THE one place a ledger row leaves the repo layer for a screen, a list or an export (history, the store-level log): the
+ * earn-base bookkeeping tag is removed from the description here, so no reader below can leak it. Only the clawback
+ * (reverseEarnedPointsPartial) reads the raw description, straight from the table.
+ */
+function ledgerRowOut(r: Record<string, unknown>) {
+  return {
+    id: r.id as string,
+    storeId: r.store_id as string,
+    customerId: r.customer_id as string,
+    orderId: (r.order_id as string | null) ?? null,
+    type: r.type as string,
+    points: r.points as number,
+    description: stripEarnBase((r.description as string | null) ?? null),
+    expiresAt: (r.expires_at as number | null) ?? null,
+    createdAt: r.created_at as number,
+    order:
+      r.order_id && r.order_number
+        ? { id: r.order_id as string, orderNumber: r.order_number as string }
+        : null,
+  };
+}
+
 /** `LoyaltyService.getTransactionHistory`: newest first, with the order's id + number. */
 export function getTransactionHistory(
   db: SyncSql,
@@ -968,21 +1041,7 @@ export function getTransactionHistory(
     [a.storeId, a.customerId]
   )[0].n as number;
   return {
-    transactions: rows.map(r => ({
-      id: r.id as string,
-      storeId: r.store_id as string,
-      customerId: r.customer_id as string,
-      orderId: (r.order_id as string | null) ?? null,
-      type: r.type as string,
-      points: r.points as number,
-      description: (r.description as string | null) ?? null,
-      expiresAt: (r.expires_at as number | null) ?? null,
-      createdAt: r.created_at as number,
-      order:
-        r.order_id && r.order_number
-          ? { id: r.order_id as string, orderNumber: r.order_number as string }
-          : null,
-    })),
+    transactions: rows.map(ledgerRowOut),
     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
   };
 }
@@ -1267,21 +1326,7 @@ export function listStoreTransactions(
   const total = db.all(`SELECT count(*) AS n FROM loyalty_transactions t WHERE ${where}`, args)[0]
     .n as number;
   return {
-    transactions: rows.map(r => ({
-      id: r.id as string,
-      storeId: r.store_id as string,
-      customerId: r.customer_id as string,
-      orderId: (r.order_id as string | null) ?? null,
-      type: r.type as string,
-      points: r.points as number,
-      description: (r.description as string | null) ?? null,
-      expiresAt: (r.expires_at as number | null) ?? null,
-      createdAt: r.created_at as number,
-      order:
-        r.order_id && r.order_number
-          ? { id: r.order_id as string, orderNumber: r.order_number as string }
-          : null,
-    })),
+    transactions: rows.map(ledgerRowOut),
     total,
   };
 }

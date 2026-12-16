@@ -43,6 +43,17 @@ export interface TierAdjustmentLine {
 export type RefundOverrides = Record<string, { amountMinor: number; reason: string }>;
 /** D8: on a refund of every line the merchant decides whether the delivery fee goes back or stays with the shop. */
 export type DeliveryFeeChoice = 'returned' | 'kept';
+
+/**
+ * RETURN-FEE-PRESELECT-1216: the delivery fee choice a return's reason code starts from (the merchant can change it). The shop's
+ * fault (defective, wrong item, not as described) gives the fee back, a change of mind keeps it, anything else preselects nothing.
+ */
+function feePreselectForReason(reason: string | undefined): DeliveryFeeChoice | null {
+  if (reason === 'defective' || reason === 'wrong_item' || reason === 'not_as_described')
+    return 'returned';
+  if (reason === 'changed_mind') return 'kept';
+  return null;
+}
 interface OverrideDraft {
   on: boolean;
   amount: string;
@@ -110,6 +121,8 @@ interface RefundMethodModalProps {
   walletEnabled?: boolean;
   /** A guest return (no account): store credit has no wallet to land in, so that option is disabled with the reason. */
   guestReturn?: boolean;
+  /** The return's reason code: the delivery fee choice starts from it (see feePreselectForReason). */
+  returnReason?: string;
 }
 
 /**
@@ -134,6 +147,7 @@ export function RefundMethodModal({
   isLoading = false,
   walletEnabled = false,
   guestReturn = false,
+  returnReason,
 }: RefundMethodModalProps) {
   const t = useT('returns.modal');
   const [method, setMethod] = useState<RefundMethod | null>(null);
@@ -141,7 +155,7 @@ export function RefundMethodModal({
   const [preview, setPreview] = useState<RefundPreview | null>(null);
   const [previewState, setPreviewState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [drafts, setDrafts] = useState<Record<string, OverrideDraft>>({});
-  // D8: nothing is preselected; with a delivery fee to give back or keep, the merchant decides before continuing.
+  // D8: with a delivery fee to give back or keep, the merchant decides before continuing.
   const [deliveryFee, setDeliveryFee] = useState<DeliveryFeeChoice | null>(null);
   // the newest preview read: an older one that lands late is dropped
   const latestRead = useRef(0);
@@ -188,6 +202,9 @@ export function RefundMethodModal({
         }
         setPreview(data.preview);
         setPreviewState('ready');
+        // RETURN-FEE-PRESELECT-1216: start the delivery fee choice from the return's reason (the merchant can change it)
+        if (data.preview.deliveryFee?.applicable)
+          setDeliveryFee(feePreselectForReason(returnReason));
       })
       .catch(() => {
         if (!cancelled && ticket === latestRead.current) setPreviewState('error');
@@ -195,6 +212,8 @@ export function RefundMethodModal({
     return () => {
       cancelled = true;
     };
+    // returnReason is read once per opening (the return does not change while the dialog is open)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, storeId, returnId]);
 
   // A VALID override per item (amount within 0..standard, reason of 3+ chars); an incomplete draft is not sent.
@@ -352,6 +371,11 @@ export function RefundMethodModal({
               );
             })}
           </fieldset>
+          {feeChoice?.applicable === true && method === 'original' && (
+            <p className="mt-4 text-sm text-foreground" data-testid="delivery-fee-card-returned">
+              {t('deliveryFee.cardReturned', { amount: formatCurrency(feeChoice.amountMinor) })}
+            </p>
+          )}
           {feeApplies && (
             <fieldset className="mt-4 space-y-2" data-testid="delivery-fee-choice">
               <legend className="block text-sm font-medium text-foreground">

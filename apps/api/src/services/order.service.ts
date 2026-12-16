@@ -245,6 +245,13 @@ export interface OrderQuote {
   /** The amount the server will put on the order (piastres). `expectedTotal` is compared with this. */
   total: number;
   taxIncludedInPrice: boolean;
+  /** The points the shopper asked to spend: the discount they gave, or why none was given. Absent when none were asked. */
+  loyalty?: {
+    requested: number;
+    applied: number;
+    discount: number;
+    reason?: 'program_off' | 'no_points' | 'no_eligible_goods' | 'below_minimum';
+  };
   lines: Array<{
     itemId: string;
     productId: string;
@@ -2772,6 +2779,7 @@ export class OrderService {
         tax: q.tax,
         total: q.total,
         taxIncludedInPrice: q.taxIncludedInPrice,
+        ...(q.loyalty ? { loyalty: q.loyalty } : {}),
         lines: q.lines.map(({ index, ...priced }) => ({
           itemId: c.cart.items[index].id,
           ...priced,

@@ -55,6 +55,7 @@ import {
   JWT_MFA_AUDIENCE,
   PASSWORD_RESET_TTL_MINUTES,
   registrationEventId as registrationEventIdFor,
+  stripEarnBase,
   toE164,
 } from '@ebda/shared';
 import { cfWaitUntil } from '../cf/bindings';
@@ -3353,7 +3354,10 @@ export class AuthService {
       reviews,
       returns,
       loyaltyPoints,
-      loyaltyTransactions,
+      loyaltyTransactions: loyaltyTransactions.map(t => ({
+        ...t,
+        description: stripEarnBase(t.description),
+      })),
       wallets,
       walletTransactions,
       pushSubscriptions,

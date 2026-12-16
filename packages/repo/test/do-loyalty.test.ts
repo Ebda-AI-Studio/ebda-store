@@ -157,6 +157,21 @@ describe('loyalty: earn', () => {
     expect(f.txCount(`type = 'tier_changed' AND order_id = '${o2}'`)).toBe(1);
   });
 
+  it('earns on the products only, after every discount: no points for delivery, the cash fee or tax (Ahmad, BATCH2-1216)', () => {
+    const f = fixture();
+    // the live order: 3690.00 of products + 60.00 delivery = 3750.00 total, no discount
+    const plain = f.order('s1', 'c1', 369000, 375000);
+    expect(
+      earnPointsFromPurchase(f.db, { storeId: 's1', customerId: 'c1', orderId: plain, ...F })
+    ).toMatchObject({ pointsEarned: 3690 }); // not 3750
+    // 51.00 of points spent and a coupon of 9.00 on top: the products after both discounts, 3630.00
+    const disc = f.order('s1', 'c2', 369000, 369900);
+    f.x(`UPDATE orders SET discount = 6000 WHERE id = ?`, disc);
+    expect(
+      earnPointsFromPurchase(f.db, { storeId: 's1', customerId: 'c2', orderId: disc, ...F })
+    ).toMatchObject({ pointsEarned: 3630 });
+  });
+
   it('a replay never double-earns (ledger key), and a different order earns separately', () => {
     const f = fixture();
     const o = f.order('s1', 'c1', 20000);

@@ -2,6 +2,8 @@
  * The words on the shopper's points page (register 3356). The server stores English descriptions and raw type keys
  * («earn_purchase», «refund-revoke:<id>»); the shopper reads them in the shop language. Unknown text is shown as it is.
  */
+import { stripEarnBase } from '@ebda/shared';
+
 type Lang = 'en' | 'ar';
 
 const TIERS: Record<string, { en: string; ar: string }> = {
@@ -33,8 +35,10 @@ export function typeLabel(type: string | undefined, lang: Lang): string {
   return hit ? hit[lang] : type.replace(/_/g, ' ');
 }
 
-export function descriptionLabel(description: string | undefined, lang: Lang): string {
-  if (!description) return '-';
+export function descriptionLabel(raw: string | undefined, lang: Lang): string {
+  if (!raw) return '-';
+  // the earn row carries the base its points were earned on (shared helper): bookkeeping, never shown
+  const description = stripEarnBase(raw);
   if (lang !== 'ar')
     return /^refund-revoke:/.test(description) ? 'Points taken back for a refund' : description;
   const d = description;

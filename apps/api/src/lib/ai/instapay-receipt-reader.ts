@@ -31,6 +31,7 @@ import {
   type ParsedExtraction,
 } from '@ebda/shared';
 import { cfBindings } from '../../cf/bindings';
+import logger from '../logger';
 import { assertAiQuota } from '../ai-quota';
 import { recordUsage } from '../../services/ai.service';
 import { readVisionAnswer, resolveVisionModelId, writeVisionAnswer } from './vision-read-cache';
@@ -322,13 +323,48 @@ export function unwrapWorkersAiAnswer(out: unknown): unknown {
     return v;
   };
   const o = out as Record<string, unknown> | null;
-  if (o && typeof o === 'object') {
-    if ('response' in o) return pick(o.response);
-    const choices = o.choices as Array<{ message?: { content?: unknown } }> | undefined;
-    if (Array.isArray(choices) && choices[0]?.message) return pick(choices[0].message.content);
-    if ('result' in o) return unwrapWorkersAiAnswer(o.result);
+  let answer: unknown;
+  if (o && typeof o === 'object' && 'response' in o) answer = pick(o.response);
+  else if (o && typeof o === 'object' && 'result' in o && !('choices' in o))
+    return unwrapWorkersAiAnswer(o.result);
+  else {
+    const choices = (o as { choices?: Array<{ message?: { content?: unknown } }> } | null)?.choices;
+    answer =
+      Array.isArray(choices) && choices[0]?.message ? pick(choices[0].message.content) : pick(out);
   }
-  return pick(out);
+  // Row P1 1216: `{ response: null }` (or an empty object) used to flow on as "an answer", became an extraction with every field null
+  // and was stored as a finished read: the payer saw an empty form and no error. An answer that is not an object is a failed read.
+  if (
+    answer === null ||
+    answer === undefined ||
+    typeof answer !== 'object' ||
+    Array.isArray(answer)
+  ) {
+    throw Object.assign(new Error('instapay receipt AI answered nothing usable'), {
+      code: 'AI_EMPTY',
+      shape: describeAnswerShape(out),
+    });
+  }
+  return answer;
+}
+
+/**
+ * What an AI answer LOOKED like, never its content: top-level keys, the type of `response`, and the token counts. It goes into the log when a
+ * read produced nothing, so the cause (a null response, output cut at max_tokens, a refusal) is visible without a receipt value ever being logged.
+ */
+// pq-allow(unused-export): test seam, tests/unit/instapay-receipt-reader-empty.test.ts pins what the log may contain
+export function describeAnswerShape(out: unknown): Record<string, unknown> {
+  const o = out as Record<string, unknown> | null;
+  if (!o || typeof o !== 'object') return { type: o === null ? 'null' : typeof o };
+  const usage = o.usage as { prompt_tokens?: number; completion_tokens?: number } | undefined;
+  const r = o.response;
+  return {
+    keys: Object.keys(o).slice(0, 12),
+    responseType: r === null ? 'null' : Array.isArray(r) ? 'array' : typeof r,
+    responseLength: typeof r === 'string' ? r.length : undefined,
+    promptTokens: usage?.prompt_tokens,
+    completionTokens: usage?.completion_tokens,
+  };
 }
 
 /** Bump when the extraction shape or normalizeReceiptExtraction changes: it is part of the cache key. */
@@ -455,6 +491,18 @@ export async function readInstapayReceipt(args: {
       if (!expectedReceivers.some(r => normalizeInstapayReceiver(r) !== null)) {
         out.receiverMatch = null;
       }
+      // A read that found nothing at all is a FAILED read, not a finished one with empty fields: the job marks it failed with this reason,
+      // the payer is told to type the three fields, and the log carries the answer's shape (never a value).
+      if (
+        out.amountMinor === null &&
+        !out.reference &&
+        out.transferDate === null &&
+        out.transferTime === null
+      )
+        throw Object.assign(new Error('instapay receipt AI read nothing from the image'), {
+          code: 'AI_EMPTY',
+          shape: describeAnswerShape(raw),
+        });
       // Only a read that produced something the payer can use is cached: an unreadable answer is retried next time.
       if (out.amountMinor !== null || Boolean(out.reference) || out.transferDate !== null)
         await writeVisionAnswer(read, out);
@@ -561,7 +609,16 @@ export async function readReceiptForAutoConfirm(
       timeout,
     ]);
     return parseReceiptExtraction(raw);
-  } catch {
+  } catch (err) {
+    // null stays the answer (the decision turns it into needs_human), but never silently: the code and the answer's shape, no values
+    logger.warn(
+      {
+        storeId: opts.storeId,
+        code: (err as { code?: string }).code ?? 'AI_FAILED',
+        shape: (err as { shape?: unknown }).shape,
+      },
+      '[instapay-receipt] auto read failed'
+    );
     return null;
   } finally {
     if (timer) clearTimeout(timer);

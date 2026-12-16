@@ -140,7 +140,7 @@ Looks: lamma.table, lamma.notebook, lamma.market
 
 ## qamar
 
-Looks: qamar.atelier, qamar.lookbook, qamar.vitrine
+Looks: qamar.atelier, qamar.lookbook, qamar.vitrine, qamar.drop
 
 | surface | wired | no-op | missing | marker-pending |
 | --- | ---: | ---: | ---: | ---: |

@@ -255,3 +255,16 @@ export function getProductPricing(
     hasVariantDiscount,
   };
 }
+
+/**
+ * A card's pricing with the signed-in buyer's own price on it: the buyer's price becomes the price and the retail price the struck-
+ * through one. Only for a single-price product and only when it is below retail; anything else is returned as it came.
+ */
+export function withBuyerPrice<T extends { mode: string; displayPrice: number }>(
+  pricing: T,
+  buyerPrice: number | undefined
+): T & { displayCompare?: number | null } {
+  if (buyerPrice === undefined || pricing.mode !== 'single' || buyerPrice >= pricing.displayPrice)
+    return pricing;
+  return { ...pricing, displayCompare: pricing.displayPrice, displayPrice: buyerPrice };
+}

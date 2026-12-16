@@ -10,7 +10,13 @@ import { api } from '@/lib/api';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
-import { tierRows, resolveQuantities, buyerPricesByQty, type PublicTier } from '@/lib/b2b-tiers';
+import {
+  tierRows,
+  resolveQuantities,
+  buyerPricesByQty,
+  BUYER_PRICE_LABEL,
+  type PublicTier,
+} from '@/lib/b2b-tiers';
 
 export function B2bPdpPanel({
   productId,
@@ -56,7 +62,7 @@ export function B2bPdpPanel({
       ) : null}
       {yours !== undefined ? (
         <p className="mt-1 font-semibold text-primary">
-          {t('Your wholesale price', 'سعر الجملة بتاعك')}: {formatPrice(yours)}
+          {t(BUYER_PRICE_LABEL.en, BUYER_PRICE_LABEL.ar)}: {formatPrice(yours)}
         </p>
       ) : null}
       {rows.length > 0 ? (

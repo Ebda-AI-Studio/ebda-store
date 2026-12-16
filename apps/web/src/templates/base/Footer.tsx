@@ -17,6 +17,7 @@ import { SocialGlyph } from '../shared/icons';
 import { resolveFooterContactView } from '../shared/footer-contacts';
 import { ResponsiveImg } from '../../components/ResponsiveImg';
 import { ltrText } from '../../lib/bidi';
+import { footerFallbackLinks } from '@ebda/shared';
 
 export default function MinimalFooter({
   branding,
@@ -56,7 +57,7 @@ export default function MinimalFooter({
     footerSections.length > 0
       ? footerSections.flatMap(section => section.links)
       : [
-          ...navigation.map(item => ({
+          ...footerFallbackLinks('base', navigation).map(item => ({
             label: isRtl && item.labelAr ? item.labelAr : item.label,
             href: item.href,
           })),

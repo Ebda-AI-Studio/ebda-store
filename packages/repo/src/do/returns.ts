@@ -770,6 +770,8 @@ export function setReturnStatus(
   const now = a.now ?? Date.now();
   if (!(RETURN_STATUSES as readonly string[]).includes(a.status))
     throw new MoneyError('BAD_STATUS', 'status', 400);
+  // cancelling has its own guarded op (`cancelReturn`): no refund started, a reason, an order event
+  if (a.status === 'cancelled') throw new MoneyError('BAD_STATUS', 'use returnCancel', 400);
   return db.transactionSync(() => {
     loadReturn(db, a.storeId, sid(a.returnId, 'returnId'));
     const sets: string[] = ['status = ?1', 'updated_at = ?2'];
@@ -805,6 +807,64 @@ export function setReturnStatus(
       params
     );
     return { returnId: a.returnId, status: a.status };
+  });
+}
+
+/**
+ * RETURN-CANCEL-1216 (row 3354): the merchant cancels a return that was approved (or is still on its way, received or inspecting)
+ * until its refund is claimed or paid. It moves NO money and NO stock: nothing was refunded, and the units it held are free again
+ * because every reader of returned quantities skips `cancelled`. Refused once the refund started (`refunded_at` is the claim, an
+ * unreleased gateway claim, or wallet credit written for this return). A repeat answers the same state, with no second event.
+ */
+export function cancelReturn(
+  db: SyncSql,
+  a: { storeId: string; returnId: string; userId: string; reason: string; now?: number }
+): { returnId: string; status: 'cancelled'; changed: boolean } {
+  const now = a.now ?? Date.now();
+  const reason = optStr(typeof a.reason === 'string' ? a.reason.trim() : a.reason, 300);
+  if (!reason) throw new MoneyError('BAD_ARGS', 'a reason is required to cancel a return', 400);
+  return db.transactionSync(() => {
+    const ret = loadReturn(db, a.storeId, sid(a.returnId, 'returnId'));
+    if (ret.status === 'cancelled')
+      return { returnId: a.returnId, status: 'cancelled', changed: false };
+    if (!['approved', 'shipped', 'received', 'inspecting'].includes(String(ret.status)))
+      throw new MoneyError(
+        'RETURN_NOT_CANCELLABLE',
+        'Only an approved return that is not paid yet can be cancelled.',
+        409
+      );
+    const orderId = ret.order_id as string | null;
+    const started =
+      (ret.refunded_at !== null && ret.refunded_at !== undefined) ||
+      (orderId !== null &&
+        outstandingClaims(db, a.storeId, orderId, `return:${a.returnId}`).length > 0) ||
+      db.all(
+        `SELECT 1 AS x FROM wallet_transactions WHERE store_id = ?1 AND return_id = ?2 AND type = 'refund_credit' LIMIT 1`,
+        [a.storeId, a.returnId]
+      ).length > 0;
+    if (started)
+      throw new MoneyError(
+        'RETURN_REFUND_STARTED',
+        'The refund of this return has started, so it cannot be cancelled.',
+        409
+      );
+    db.run(
+      `UPDATE returns SET status = 'cancelled', admin_notes = ?1, updated_at = ?2 WHERE id = ?3 AND store_id = ?4 AND refunded_at IS NULL`,
+      [reason, now, a.returnId, a.storeId]
+    );
+    if (orderId)
+      db.run(
+        `INSERT INTO order_events (id, store_id, order_id, from_status, to_status, actor_id, metadata, created_at) VALUES (?1, ?2, ?3, NULL, 'return_cancelled', ?4, ?5, ?6)`,
+        [
+          crypto.randomUUID(),
+          a.storeId,
+          orderId,
+          sid(a.userId, 'userId'),
+          JSON.stringify({ returnId: a.returnId, previous: ret.status, reason }),
+          now,
+        ]
+      );
+    return { returnId: a.returnId, status: 'cancelled', changed: true };
   });
 }
 
@@ -1102,6 +1162,13 @@ function planReturn(
   }));
   const isInventoryRestoring = type === 'return' || type === 'refund';
   const isGatewayRefund = GATEWAY_REFUND_METHODS.includes(refundMethod);
+  // RETURN-FEE-PRESELECT-1216: a card (provider) refund always sends the delivery fee back with the goods; "kept" is refused, never ignored
+  if (isGatewayRefund && deliveryFee === 'kept')
+    throw new MoneyError(
+      'DELIVERY_FEE_RETURNED_FOR_CARD',
+      'A refund to the original payment method always returns the delivery fee.',
+      400
+    );
   // a guest has no wallet to credit: store credit cannot be the refund method (cash / bank / manual / the gateway can)
   if (isGuestReturnCustomer(ret.customer_id) && refundMethod === 'store_credit')
     throw new MoneyError(
@@ -1282,7 +1349,10 @@ function refundFigure(
       o.overrides,
       o.walletFeature,
       o.asked,
-      o.deliveryFee
+      // a card refund always returns the delivery fee: its figure ignores a `kept` choice (the claim refuses it, see planReturn)
+      o.deliveryFee === 'kept' && GATEWAY_REFUND_METHODS.includes(method)
+        ? 'returned'
+        : o.deliveryFee
     );
   } catch (e) {
     if (e instanceof MoneyError) return null;
@@ -2324,6 +2394,7 @@ export function quoteOrderRefund(
   const provider =
     (db.all(
       `SELECT provider FROM payments WHERE order_id = ?1 AND status IN ('completed', 'partially_refunded', 'refunded')
+          AND COALESCE(json_extract(metadata, '$.cancelReason'), '') <> 'switched_to_cash'
         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
       [orderId]
     )[0]?.provider as string | undefined) ?? null;

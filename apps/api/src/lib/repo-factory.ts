@@ -1543,6 +1543,11 @@ export interface MoneyClient {
     a: { returnId: string; status: string; userId: string; notes?: string },
     key?: string
   ): Promise<{ returnId: string; status: string }>;
+  /** RETURN-CANCEL-1216: cancel an approved return until its refund starts; moves no money and no stock. */
+  returnCancel(
+    a: { returnId: string; userId: string; reason: string },
+    key?: string
+  ): Promise<{ returnId: string; status: 'cancelled'; changed: boolean }>;
   returnTracking(
     a: { returnId: string; trackingNumber: string },
     key?: string
@@ -1620,6 +1625,13 @@ export interface OrderQuoteAnswer {
   tax: number;
   total: number;
   taxIncludedInPrice: boolean;
+  /** The points the shopper asked to spend: the discount they gave, or why none was given. Absent when none were asked. */
+  loyalty?: {
+    requested: number;
+    applied: number;
+    discount: number;
+    reason?: 'program_off' | 'no_points' | 'no_eligible_goods' | 'below_minimum';
+  };
   lines: Array<{
     index: number;
     productId: string;
@@ -2086,6 +2098,7 @@ export function makeMoneyClient(
     barcodeEnsure: a => call('barcodeEnsure', a),
     returnCreate: (a, key) => call('returnCreate', a, key),
     returnStatus: (a, key) => call('returnStatus', a, key),
+    returnCancel: (a, key) => call('returnCancel', a, key),
     returnTracking: (a, key) => call('returnTracking', a, key),
     returnClaim: (a, key) => call('returnClaim', a, key),
     returnFinish: (a, key) => call('returnFinish', a, key),

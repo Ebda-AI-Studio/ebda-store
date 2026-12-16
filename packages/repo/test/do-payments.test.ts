@@ -1516,3 +1516,266 @@ describe('refund beyond the charge (M13): record in full, clamp, alert, never ab
     expect(JSON.parse(after.m as string).refundExcessMinor).toBe(500);
   });
 });
+
+describe('cash after a declined online payment (COD-SWITCH-1216)', () => {
+  it('setting cash closes the failed online row; a capture through its old link is recorded and alerted, the order stays cash and unpaid, no double payment', async () => {
+    const f = fx();
+    const o = f.order();
+    createPayment(f.db, {
+      storeId: 's1',
+      orderId: o.orderId,
+      provider: 'paymob',
+      amount: o.total,
+      transactionId: 'T-OLD',
+      now: NOW,
+    });
+    await applyPaymentEvent(
+      f.db,
+      wh({ providerRef: 'T-OLD', eventId: 'declined', kind: 'payment', status: 'failed' })
+    );
+    expect(f.one('SELECT payment_status ps FROM orders').ps).toBe('failed');
+
+    const cash = createPayment(f.db, {
+      storeId: 's1',
+      orderId: o.orderId,
+      provider: 'cod',
+      method: 'cod',
+      amount: o.total,
+      now: NOW,
+    });
+    const old = f.one("SELECT status s, metadata m FROM payments WHERE provider = 'paymob'");
+    expect(old.s).toBe('cancelled');
+    expect(JSON.parse(old.m as string).cancelReason).toBe('switched_to_cash');
+    expect(f.rows("SELECT status s FROM payments WHERE provider = 'cod'")).toEqual([
+      { s: 'cod_pending' },
+    ]);
+
+    // the customer pays the OLD link later: recorded, held, alerted, nothing else moves
+    const r = await applyPaymentEvent(
+      f.db,
+      wh({
+        providerRef: 'T-OLD',
+        eventId: 'late-capture',
+        kind: 'payment',
+        status: 'completed',
+        amount: o.total,
+        currency: 'EGP',
+      })
+    );
+    expect(r.outcome).toBe('held');
+    const ord = f.one('SELECT status s, payment_status ps FROM orders');
+    expect(ord.s).toBe('pending');
+    expect(ord.ps).toBe('failed'); // not paid, not double-counted
+    expect(f.one('SELECT status s FROM payments WHERE id = ?', cash.paymentId).s).toBe(
+      'cod_pending'
+    );
+    const meta = JSON.parse(
+      f.one("SELECT metadata m FROM payments WHERE provider = 'paymob'").m as string
+    );
+    expect(meta).toMatchObject({
+      amountMismatch: true,
+      mismatchReason: 'late_capture_after_cash',
+      paidAmount: o.total,
+    });
+    expect(
+      f
+        .rows("SELECT details d FROM payment_events WHERE event_type = 'reconciliation'")
+        .map(x => JSON.parse(x.d as string).reason)
+    ).toEqual(['late_capture_after_cash']);
+    expect(r.alerts?.map((a: { kind: string }) => a.kind) ?? []).toContain(
+      'late_capture_after_cash'
+    );
+    expect(f.rows("SELECT id FROM journal_entries WHERE source = 'payment'").length).toBe(0);
+  });
+
+  it('a capture for an order with NO cash row still confirms it as before', async () => {
+    const f = fx();
+    const p = await f.paid();
+    expect(f.one('SELECT payment_status ps FROM orders WHERE id = ?', p.orderId).ps).toBe('paid');
+  });
+
+  // review of #1513: a link closed by the cash switch is TERMINAL for everything but a capture, and a capture is always held
+  const closedByCash = async () => {
+    const f = fx();
+    const o = f.order();
+    createPayment(f.db, {
+      storeId: 's1',
+      orderId: o.orderId,
+      provider: 'paymob',
+      amount: o.total,
+      transactionId: 'T-OLD',
+      now: NOW,
+    });
+    await applyPaymentEvent(
+      f.db,
+      wh({ providerRef: 'T-OLD', eventId: 'declined-1', kind: 'payment', status: 'failed' })
+    );
+    const cash = createPayment(f.db, {
+      storeId: 's1',
+      orderId: o.orderId,
+      provider: 'cod',
+      method: 'cod',
+      amount: o.total,
+      now: NOW,
+    });
+    const link = () => f.one("SELECT status s, metadata m FROM payments WHERE provider = 'paymob'");
+    return { f, o, cash, link };
+  };
+  const capture = (o: { total: number }, eventId = 'capture-1') =>
+    wh({
+      providerRef: 'T-OLD',
+      eventId,
+      kind: 'payment',
+      status: 'completed',
+      amount: o.total,
+      currency: 'EGP',
+    });
+
+  it('decline -> cash -> a NEW decline notice -> capture: the notice changes nothing, the capture is held and alerted, the order is not paid', async () => {
+    const { f, o, cash, link } = await closedByCash();
+    const again = await applyPaymentEvent(
+      f.db,
+      wh({ providerRef: 'T-OLD', eventId: 'declined-2', kind: 'payment', status: 'failed' })
+    );
+    expect(again.outcome).toBe('ignored');
+    expect(link().s).toBe('cancelled');
+    const r = await applyPaymentEvent(f.db, capture(o));
+    expect(r.outcome).toBe('held');
+    expect(r.alerts?.map((a: { kind: string }) => a.kind)).toContain('late_capture_after_cash');
+    expect(f.one('SELECT payment_status ps FROM orders').ps).not.toBe('paid');
+    expect(f.one('SELECT status s FROM payments WHERE id = ?', cash.paymentId).s).toBe(
+      'cod_pending'
+    );
+  });
+
+  it('a pending notice after the cash switch leaves the row cancelled and records the event only', async () => {
+    const { f, link } = await closedByCash();
+    const r = await applyPaymentEvent(
+      f.db,
+      wh({ providerRef: 'T-OLD', eventId: 'pending-1', kind: 'payment', status: 'pending' })
+    );
+    expect(r.outcome).toBe('ignored');
+    expect(link().s).toBe('cancelled');
+    expect(JSON.parse(link().m as string).cancelReason).toBe('switched_to_cash');
+    expect(
+      f
+        .rows("SELECT details d FROM payment_events WHERE event_type = 'webhook'")
+        .map(x => JSON.parse(x.d as string).ignored)
+    ).toContain('closed_by_cash_switch');
+  });
+
+  // review of #1513: the merchant refunds the held late capture from the provider dashboard
+  it.each([
+    ['pending', 'pending', 'unpaid', 'cod_pending'],
+    ['shipped', 'shipped', 'unpaid', 'cod_pending'],
+    ['delivered with the cash collected', 'delivered', 'paid', 'completed'],
+  ])(
+    'a provider refund of the held late capture is recorded on its own row only: order %s, the order and the cash row are untouched, a redelivery is idempotent',
+    async (_label, orderStatus, payStatus, cashStatus) => {
+      const { f, o, cash, link } = await closedByCash();
+      await applyPaymentEvent(f.db, capture(o));
+      f.raw.exec(`UPDATE orders SET status = '${orderStatus}', payment_status = '${payStatus}'`);
+      f.raw.exec(`UPDATE payments SET status = '${cashStatus}' WHERE id = '${cash.paymentId}'`);
+      const refund = wh({
+        providerRef: 'T-OLD',
+        eventId: 'late-refund-1',
+        kind: 'refund',
+        refund: { refundId: 'R-LATE', status: 'completed', amount: o.total },
+      });
+      const r = await applyPaymentEvent(f.db, refund);
+      expect(r.outcome).not.toBe('error');
+      const ord = f.one('SELECT status s, payment_status ps FROM orders');
+      expect(ord).toMatchObject({ s: orderStatus, ps: payStatus });
+      expect(f.one('SELECT status s FROM payments WHERE id = ?', cash.paymentId).s).toBe(
+        cashStatus
+      );
+      const row = f.one(
+        "SELECT status s, refunded_amount a, metadata m FROM payments WHERE provider = 'paymob'"
+      );
+      // the row KEEPS status cancelled and refunded_amount 0: the capture and its refund are in its metadata and events only
+      expect(row.a).toBe(0);
+      expect(row.s).toBe('cancelled');
+      expect(JSON.parse(row.m as string)).toMatchObject({
+        lateCaptureMinor: o.total,
+        lateCaptureRefundedMinor: o.total,
+        lateCaptureRefunded: true,
+        cancelReason: 'switched_to_cash',
+      });
+      expect(
+        f.rows("SELECT id FROM payment_events WHERE event_type = 'late_capture_refunded'")
+      ).toHaveLength(1);
+      expect(f.rows("SELECT id FROM journal_entries WHERE source = 'refund'")).toHaveLength(0);
+      // the same refund delivered again: nothing changes, no second event
+      const again = await applyPaymentEvent(f.db, { ...refund, eventId: 'late-refund-2' });
+      expect(again.outcome).toBe('ignored');
+      expect(
+        f.rows("SELECT id FROM payment_events WHERE event_type = 'late_capture_refunded'")
+      ).toHaveLength(1);
+      expect(f.one("SELECT refunded_amount a FROM payments WHERE provider = 'paymob'").a).toBe(0);
+      expect(JSON.parse(link().m as string).lateCaptureRefundedMinor).toBe(o.total);
+      expect(link().s).toBe('cancelled');
+    }
+  );
+
+  it('a full provider refund on an ordinary pending order is recorded and alerted, never thrown (the reversal refusal does not lose the money fact)', async () => {
+    const f = fx();
+    const o = f.order();
+    createPayment(f.db, {
+      storeId: 's1',
+      orderId: o.orderId,
+      provider: 'paymob',
+      amount: o.total,
+      transactionId: 'T-X',
+      now: NOW,
+    });
+    await applyPaymentEvent(
+      f.db,
+      wh({
+        providerRef: 'T-X',
+        eventId: 'cap',
+        kind: 'payment',
+        status: 'completed',
+        amount: o.total,
+        currency: 'EGP',
+      })
+    );
+    // an order state that cannot move to refunded, with the capture recorded
+    f.raw.exec(`UPDATE orders SET status = 'pending'`);
+    const r = await applyPaymentEvent(
+      f.db,
+      wh({
+        providerRef: 'T-X',
+        eventId: 'rf',
+        kind: 'refund',
+        refund: { refundId: 'R-X', status: 'completed', amount: o.total },
+      })
+    );
+    expect(r.outcome).not.toBe('error');
+    expect(f.one('SELECT refunded_amount a FROM payments').a).toBe(o.total);
+  });
+
+  it('a held capture keeps its paidAmount through a later failed or pending notice and a repeated capture (nothing but a merchant action changes it)', async () => {
+    const { f, o, link } = await closedByCash();
+    await applyPaymentEvent(f.db, capture(o));
+    expect(JSON.parse(link().m as string).paidAmount).toBe(o.total);
+    for (const [eventId, status] of [
+      ['late-failed', 'failed'],
+      ['late-pending', 'pending'],
+    ] as const)
+      expect(
+        (
+          await applyPaymentEvent(
+            f.db,
+            wh({ providerRef: 'T-OLD', eventId, kind: 'payment', status })
+          )
+        ).outcome
+      ).toBe('ignored');
+    const again = await applyPaymentEvent(f.db, capture(o, 'capture-2'));
+    expect(again.outcome).toBe('ignored'); // already held: recorded, no second alert
+    expect(again.alerts ?? []).toEqual([]);
+    const meta = JSON.parse(link().m as string);
+    expect(meta).toMatchObject({ paidAmount: o.total, mismatchReason: 'late_capture_after_cash' });
+    expect(link().s).toBe('cancelled');
+    expect(f.one('SELECT payment_status ps FROM orders').ps).not.toBe('paid');
+  });
+});

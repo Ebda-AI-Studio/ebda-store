@@ -110,8 +110,13 @@ export function snapshotEditableTheme(
   const out: DraftTheme = {};
   for (const key of DRAFT_THEME_KEYS) {
     const v = merged[key];
-    if (typeof v === 'string' || typeof v === 'boolean') out[key] = v;
-    else if (patch[key] === null) out[key] = null;
+    // A key with no value is recorded as `null` ("unset"), so rolling back to this snapshot clears a colour a later version set.
+    out[key] = typeof v === 'string' || typeof v === 'boolean' ? v : null;
   }
   return out;
+}
+
+/** True for a snapshot taken by `snapshotEditableTheme` (it lists EVERY editor-managed key); a bare patch from before is not one. */
+export function isFullThemeSnapshot(theme: DraftTheme | undefined): boolean {
+  return !!theme && DRAFT_THEME_KEYS.every(k => k in theme);
 }

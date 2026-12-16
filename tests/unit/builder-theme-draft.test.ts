@@ -75,6 +75,8 @@ describe('theme helpers', () => {
       { primaryColor: 'a', fontFamily: 'serif', showBranchesInFooter: true, categoryCountUnit: {} },
       { primaryColor: 'b' }
     );
-    expect(snap).toEqual({ primaryColor: 'b', fontFamily: 'serif' });
+    expect(snap).toMatchObject({ primaryColor: 'b', fontFamily: 'serif' });
+    expect(snap).not.toHaveProperty('showBranchesInFooter'); // not editor-managed
+    expect(snap.categoryCountUnit).toBeUndefined();
   });
 });

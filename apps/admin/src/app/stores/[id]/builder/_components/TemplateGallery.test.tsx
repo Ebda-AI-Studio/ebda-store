@@ -170,14 +170,14 @@ describe('TemplateGallery card keyboard (roving tabindex)', () => {
     mount();
     fireEvent.click(screen.getByRole('tab', { name: 'Fashion' }));
     const c = cardsOf();
-    expect(c.map(x => x.tabIndex)).toEqual([0, -1, -1]);
+    expect(c.map(x => x.tabIndex)).toEqual([0, -1, -1, -1]);
     c[0]!.focus();
     fireEvent.keyDown(c[0]!, { key: 'ArrowRight' });
     expect(document.activeElement).toBe(c[1]);
     expect(pane()).toBeNull(); // moving never picks
     fireEvent.keyDown(c[1]!, { key: 'End' });
-    expect(document.activeElement).toBe(c[2]);
-    fireEvent.keyDown(c[2]!, { key: 'Home' });
+    expect(document.activeElement).toBe(c[3]); // End = the last of four
+    fireEvent.keyDown(c[3]!, { key: 'Home' });
     expect(document.activeElement).toBe(c[0]);
     fireEvent.keyDown(c[0]!, { key: 'ArrowLeft' });
     expect(document.activeElement).toBe(c[0]); // clamps at the start
@@ -198,7 +198,7 @@ describe('TemplateGallery card keyboard (roving tabindex)', () => {
   it('the picked card is the tab stop of its group', () => {
     mount({ currentLook: qamar[0]!.id });
     fireEvent.click(card(qamar[2]!.id));
-    expect(cardsOf().map(x => x.tabIndex)).toEqual([-1, -1, 0]);
+    expect(cardsOf().map(x => x.tabIndex)).toEqual([-1, -1, 0, -1]);
   });
 
   it('All tab: every business-type group has its own tab stop', () => {
@@ -212,9 +212,10 @@ describe('TemplateGallery details pane', () => {
     mount();
     expect(pane()).toBeNull();
     expect(screen.queryByTestId('look-preview')).toBeNull();
-    // 3 looks per family: three full-width columns, never a 4-column grid with an empty cell
+    // a group of 3 looks gets three full-width columns, never a 4-column grid with an empty cell (Qamar has 4 now: its 4 columns are full)
     for (const g of document.querySelectorAll('[role="radiogroup"]'))
-      expect(g.className).not.toContain('xl:grid-cols-4');
+      if (g.querySelectorAll('[data-look]').length === 3)
+        expect(g.className).not.toContain('xl:grid-cols-4');
   });
 
   it('a group of 4 or more looks uses 4 columns from 1280 before a pick, and 3 after', () => {

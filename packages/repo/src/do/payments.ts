@@ -262,6 +262,37 @@ export function createPayment(
       )[0];
       if (open) return { paymentId: open.id as string, replayed: true };
     }
+    // COD-SWITCH-1216: cash is now how this order is paid, so an online attempt that FAILED or was declined can no longer be paid
+    // through its old link: it is closed in the same section as the cash row (the provider is not asked; a capture that still
+    // arrives is recorded and alerted, see applyPaymentWebhook). Open (pending / processing) rows are left to the callers' refusals.
+    if (a.provider === 'cod')
+      for (const old of db.all(
+        "SELECT id, metadata FROM payments WHERE order_id = ? AND provider <> 'cod' AND status = 'failed'",
+        [o.id]
+      )) {
+        let m: Record<string, unknown> = {};
+        try {
+          m = JSON.parse((old.metadata as string) || '{}') as Record<string, unknown>;
+        } catch {
+          m = {};
+        }
+        db.run('UPDATE payments SET status = ?, metadata = ?, updated_at = ? WHERE id = ?', [
+          'cancelled',
+          JSON.stringify({ ...m, cancelReason: 'switched_to_cash' }),
+          now,
+          old.id,
+        ]);
+        addPaymentEvent(db, {
+          storeId: a.storeId,
+          paymentId: old.id as string,
+          orderId: o.id,
+          eventType: 'status_change',
+          from: 'failed',
+          to: 'cancelled',
+          details: { reason: 'switched_to_cash' },
+          now,
+        });
+      }
     const id = a.paymentId ?? crypto.randomUUID();
     const status = a.provider === 'cod' ? 'cod_pending' : 'pending';
     db.run(
@@ -1091,6 +1122,80 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
     });
     return finish('ignored', 'no downgrade');
   }
+  // COD-SWITCH-1216: the order is being paid in cash (an open cash row) and an ONLINE capture still arrives for it, through a link
+  // that was declined before the merchant switched to cash. The money is a fact: recorded in full on the payment, never rejected
+  // (MONEY-FACT-1 / M13), but the order is NOT confirmed or paid a second time and the cash row is untouched; held like an amount
+  // mismatch (so no cash can be set up or booked over it) and an alert tells the merchant to give the customer the money back.
+  // A link CLOSED by the switch to cash (status cancelled + cancelReason switched_to_cash) is TERMINAL: any notice that is not a
+  // capture (a new decline, a pending transaction, a failed poll, a refund notice) is recorded in payment_events only and never
+  // rewrites the row (status, paidAmount); a capture ALWAYS goes through the hold below; once held, only an explicit merchant /
+  // admin action changes it. (A link opened on purpose for a cash order is a live row and settles the order as before.)
+  if (
+    p.provider !== 'cod' &&
+    p.status === 'cancelled' &&
+    meta.cancelReason === 'switched_to_cash'
+  ) {
+    const alreadyHeld = meta.mismatchReason === 'late_capture_after_cash';
+    if (status !== 'completed' || alreadyHeld) {
+      addPaymentEvent(db, {
+        storeId: input.storeId,
+        paymentId: p.id,
+        orderId: p.order_id,
+        eventType: 'webhook',
+        from: p.status,
+        provider: input.provider,
+        payload: input.rawPayload,
+        details: {
+          ignored: alreadyHeld ? 'late_capture_already_held' : 'closed_by_cash_switch',
+          webhookStatus: status,
+          webhookEvent: input.event ?? null,
+        },
+        now,
+      });
+      return finish('ignored', 'closed by cash switch');
+    }
+    const paid = typeof input.amount === 'number' ? input.amount : null;
+    addPaymentEvent(db, {
+      storeId: input.storeId,
+      paymentId: p.id,
+      orderId: p.order_id,
+      eventType: 'reconciliation',
+      from: p.status,
+      provider: input.provider,
+      payload: input.rawPayload,
+      details: {
+        reason: 'late_capture_after_cash',
+        paidAmountFils: paid,
+        paidCurrency: input.currency ?? null,
+        webhookEvent: input.event ?? null,
+      },
+      now,
+    });
+    db.run('UPDATE payments SET metadata = ?, updated_at = ? WHERE id = ?', [
+      JSON.stringify({
+        ...meta,
+        webhookEvent: input.event ?? null,
+        paymentMethod: input.paymentMethod ?? null,
+        paidCurrency: input.currency ?? null,
+        paidAmount: paid,
+        // the capture is recorded HERE only (the row stays `cancelled`, `refunded_amount` 0): see applyRefundWebhook
+        lateCaptureMinor: paid ?? 0,
+        lateCaptureAt: new Date(now).toISOString(),
+        amountMismatch: true,
+        mismatchReason: 'late_capture_after_cash',
+      }),
+      now,
+      p.id,
+    ]);
+    alerts.push({
+      kind: 'late_capture_after_cash',
+      paymentId: p.id,
+      orderId: p.order_id,
+      body: `Order ${o.order_number}: ${input.provider} captured ${paid ?? 'an unknown amount'} ${input.currency ?? ''} through an old payment link after the order was switched to cash on delivery. The capture is recorded; the order was NOT marked paid twice. Give the customer the money back or cancel the cash collection.`,
+      context: { reason: 'late_capture_after_cash', paid },
+    });
+    return finish('held', 'late_capture_after_cash');
+  }
   // Paid-amount reconciliation (money-integrity F3, review I-4 of PR 455): a `completed` delivery confirms the order ONLY when
   // it states the amount due (within the tolerance) in the payment's currency. Short, over, a missing amount or another
   // currency is an external money fact: recorded in full on the payment (never rejected, never lost), the order NOT marked
@@ -1376,6 +1481,78 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
       });
   };
   const meta = parse(p.metadata);
+  // COD-SWITCH-1216: a link CLOSED by the switch to cash that later took a capture ("late capture", held) is refunded from the
+  // provider dashboard once the merchant follows the alert. That money was never part of this order's books: the row KEEPS its
+  // status `cancelled` and `refunded_amount` stays 0, so no order-level reader (refundable balance, revenue, the cash-account
+  // lookups, the overcharge sweep) can ever count it. The capture and its refund are recorded in the row's metadata and in
+  // payment_events only. The order and the cash row are never touched. Recorded in full, never rejected (M13).
+  if (p.provider !== 'cod' && meta.cancelReason === 'switched_to_cash') {
+    const seen = Array.isArray(meta.lateCaptureRefundIds)
+      ? (meta.lateCaptureRefundIds as string[])
+      : [];
+    if (r.status !== 'completed' || seen.includes(r.refundId)) {
+      addPaymentEvent(db, {
+        storeId: input.storeId,
+        paymentId: p.id,
+        orderId: p.order_id,
+        eventType: 'webhook',
+        from: p.status,
+        provider: input.provider,
+        payload: input.rawPayload,
+        details: {
+          flavour: 'refund',
+          ignored:
+            r.status !== 'completed'
+              ? 'late_capture_refund_not_completed'
+              : 'late_capture_refund_seen',
+          refundId: r.refundId,
+          refundStatus: r.status,
+        },
+        now,
+      });
+      return finish('ignored', 'late capture refund');
+    }
+    const captured = typeof meta.lateCaptureMinor === 'number' ? meta.lateCaptureMinor : 0;
+    const refundedNow = typeof r.amount === 'number' && r.amount > 0 ? Math.round(r.amount) : 0;
+    const refundedTotal =
+      (typeof meta.lateCaptureRefundedMinor === 'number' ? meta.lateCaptureRefundedMinor : 0) +
+      refundedNow;
+    db.run('UPDATE payments SET metadata = ?, updated_at = ? WHERE id = ?', [
+      JSON.stringify({
+        ...meta,
+        lateCaptureRefundIds: [...seen, r.refundId],
+        lateCaptureRefundedMinor: refundedTotal,
+        lateCaptureRefundedAt: new Date(now).toISOString(),
+        lateCaptureRefunded: captured > 0 && refundedTotal >= captured,
+      }),
+      now,
+      p.id,
+    ]);
+    addPaymentEvent(db, {
+      storeId: input.storeId,
+      paymentId: p.id,
+      orderId: p.order_id,
+      eventType: 'late_capture_refunded',
+      provider: input.provider,
+      payload: input.rawPayload,
+      details: {
+        refundId: r.refundId,
+        refundedMinor: refundedNow,
+        refundedTotalMinor: refundedTotal,
+        lateCaptureMinor: captured,
+        note: 'late capture refunded on its own payment row (metadata only); the order and the cash row are untouched',
+      },
+      now,
+    });
+    if (refundedNow === 0 || (captured > 0 && refundedTotal > captured))
+      alerts.push({
+        kind: 'late_capture_refund_unclear',
+        paymentId: p.id,
+        orderId: p.order_id,
+        body: `Order ${o.order_number}: ${input.provider} reported refund ${r.refundId} of a late capture as ${refundedNow === 0 ? 'completed without an amount' : `${refundedTotal} piastres against a capture of ${captured}`}. Recorded on the payment only; check the provider dashboard.`,
+      });
+    return finish('applied', 'late capture refunded');
+  }
   const prevStatus = (meta.refundStatus as string | undefined) ?? 'pending';
   if (
     !fawryAmountless &&
@@ -1506,8 +1683,20 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
     // The gateway SAYS the money went back: that is an external fact, recorded and never rejected (CF-PAY-1). An order
     // state the machine would not leave for `refunded` does not stop the payment bookkeeping; it raises an alert.
     if (ORDER_STATUS_TRANSITIONS[o.status]?.includes('refunded') || o.status === 'refunded') {
-      refundOrder(db, { storeId: input.storeId, orderId: o.id, now });
-      postCommit.push('order_reversed');
+      try {
+        refundOrder(db, { storeId: input.storeId, orderId: o.id, now });
+        postCommit.push('order_reversed');
+      } catch (e) {
+        // an order the reversal refuses (for example an unpaid pending order with no amount) never loses the provider's refund:
+        // the money fact is already recorded above, so alert and carry on (M13); a redelivery then matches the stored status
+        if (!(e instanceof MoneyError)) throw e;
+        alerts.push({
+          kind: 'refund_on_unreversible_order',
+          paymentId: p.id,
+          orderId: p.order_id,
+          body: `Order ${o.order_number}: ${input.provider} reports a full refund but the order could not be reversed (${e.code}). The refund is recorded on the payment; reverse the order by hand.`,
+        });
+      }
     } else
       alerts.push({
         kind: 'refund_on_unreversible_order',
@@ -2002,6 +2191,7 @@ export function recordManualRefund(
     const rows = db.all(
       `SELECT p.id FROM payments p JOIN orders o ON o.id = p.order_id
         WHERE o.store_id = ? AND p.order_id = ? AND p.status IN ('completed', 'partially_refunded')
+          AND COALESCE(json_extract(p.metadata, '$.cancelReason'), '') <> 'switched_to_cash'
         ORDER BY p.created_at, p.id`,
       [a.storeId, a.orderId]
     );

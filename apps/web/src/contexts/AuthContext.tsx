@@ -18,6 +18,7 @@ import {
   isTransientSessionAnswer,
   type User,
 } from '../lib/api';
+import { identityChanged } from '../lib/identity-change';
 import { isSessionIntentPath } from '../lib/session-intent';
 import { useStore } from './StoreContext';
 import { runPasskeyAuthentication } from '../lib/passkeys';
@@ -98,6 +99,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshUser = useCallback(() => checkUser(false), [checkUser]);
+
+  // Who the shopper is (and on which store): when it changes, whatever was cached for the previous identity goes.
+  const identity = `${user?.id ?? ''}|${store.id}`;
+  const lastIdentity = useRef(identity);
+  useEffect(() => {
+    if (lastIdentity.current === identity) return;
+    lastIdentity.current = identity;
+    identityChanged();
+  }, [identity]);
 
   // Console hygiene (audit 2026-11-03 #15): ask the API who this is only when it can matter.
   // A browser that holds a session hint checks on every first mount, as before. One with NO hint is

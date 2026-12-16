@@ -4977,6 +4977,7 @@
       "actions": {
         "approveReturn": "اعتماد الإرجاع",
         "reject": "رفض",
+        "cancelReturn": "إلغاء الإرجاع",
         "markReceived": "تعليم كمستلم",
         "completeRefund": "الإكمال ومعالجة الاسترداد",
         "close": "إغلاق"
@@ -4995,6 +4996,10 @@
       "rejectSuccessBody": "تم رفض الإرجاع.",
       "rejectErrorTitle": "خطأ",
       "rejectErrorBody": "معرفناش نرفض الإرجاع. من فضلك جرّب تاني.",
+      "cancelSuccessTitle": "اتلغى الإرجاع",
+      "cancelSuccessBody": "الإرجاع اتلغى. مفيش فلوس ولا مخزون اتحرك.",
+      "cancelErrorTitle": "معرفناش نلغي",
+      "cancelErrorBody": "الإرجاع ده مينفعش يتلغي: ممكن الاسترداد بتاعه بدأ. حدّث الصفحة وراجع حالته.",
       "receivedSuccessTitle": "تم استلام الإرجاع",
       "receivedSuccessBody": "تم تعليم الإرجاع كمستلم.",
       "receivedErrorTitle": "خطأ",
@@ -5037,6 +5042,11 @@
       "rejectLabel": "سبب الرفض",
       "rejectPlaceholder": "اشرح سبب رفض هذا الإرجاع...",
       "rejectConfirm": "رفض",
+      "cancelTitle": "إلغاء الإرجاع ده",
+      "cancelHint": "مفيش فلوس بتترد ولا مخزون بيتحرك. العميل هيتبلّغ إن الإرجاع اتلغى. استخدمه لو وافقت على إرجاع بالغلط.",
+      "cancelLabel": "سبب الإلغاء",
+      "cancelPlaceholder": "مثلا: وافقت عليه بالغلط",
+      "cancelConfirm": "إلغاء الإرجاع",
       "refundMethodTitle": "إكمال الإرجاع",
       "refundMethodLabel": "اختر طريقة استرداد المبلغ للعميل",
       "refundMethodConfirm": "معالجة الاسترداد",
@@ -5045,7 +5055,8 @@
         "hint": "كل المنتجات راجعة. اختار هل مصاريف التوصيل ترجع للعميل ولا تفضل عندك.",
         "returned": "رجّع مصاريف التوصيل للعميل",
         "kept": "خلّي مصاريف التوصيل عندي",
-        "chooseFirst": "اختار واحد عشان تكمّل."
+        "chooseFirst": "اختار واحد عشان تكمّل.",
+        "cardReturned": "مصاريف التوصيل {amount} هترجع على الكارت مع الاسترداد."
       },
       "refundMethodOptions": {
         "original": {
@@ -6699,6 +6710,7 @@
       "coupon_deleted": "حذف كوبون",
       "return_approved": "وافق على مرتجع",
       "return_rejected": "رفض مرتجع",
+      "return_cancelled": "ألغى مرتجع",
       "return_completed": "أنهى مرتجع",
       "inventory_adjusted": "عدّل المخزون",
       "admin_export_orders": "صدّر الطلبات",
@@ -10720,6 +10732,7 @@
     "trial": {
       "title": "باقتك وتجديدها",
       "chosenPlan": "الباقة المختارة",
+      "chosenPlanRejected": "الدفع اتّرفض. ارفع الإيصال الصح عشان نبدّل باقتك.",
       "nextCharge": "الخصم القادم",
       "nextChargeLine": "{amount} ({interval}) لباقة {plan} بتاريخ {date}",
       "nextChargeNoAmount": "{plan} بتاريخ {date}",
@@ -10876,7 +10889,8 @@
       "countdown": "فاضل {hours} ساعة و{minutes} دقيقة",
       "graceOver": "المهلة خلصت.",
       "uploadReceipt": "ارفع إيصال",
-      "payByCard": "ادفع بالكارت"
+      "payByCard": "ادفع بالكارت",
+      "heldAmount": "الإيصال مكتوب فيه {receipt} ج.م، وسعر باقتك {price} ج.م. فريقنا هيراجعه."
     },
     "addonsLink": "عايز أكتر؟ ضيف مزايا أو طلبات ذكاء اصطناعي",
     "storageUnknown": "مش معروف دلوقتي",
@@ -11174,6 +11188,7 @@
           "stores": "لحد {n} متاجر",
           "cart": "رجّع العملاء اللي سابوا السلة",
           "productsUnlimited": "منتجات من غير حد",
+          "products": "لحد {n} منتج",
           "supportPriority": "دعم بالأولوية",
           "branding": "شيل علامة {product} من متجرك",
           "domain": "دومين خاص بيك"
@@ -12361,6 +12376,8 @@
       "chromeLogoEn": "الشعار الإنجليزي",
       "chromeLogoAr": "الشعار العربي",
       "footerContentNote": "روابط التذييل بتتحفظ في المسودة وبتظهر لعملاءك لما تنشر.",
+      "chromeFooterFromMenu": "التذييل بيعرض القايمة الرئيسية لحد ما تعدّل القايمة دي.",
+      "chromeFooterOverflow": "فيه {n} روابط زيادة من القايمة الرئيسية بتظهر في التذييل دلوقتي، بس العمود هنا بيشيل {max} بس. أول ما تعدّل القايمة دي الروابط دي هتتشال. قصّر القايمة الرئيسية الأول، أو سيب التذييل زي ما هو.",
       "chromeMenuTitle": "روابط القائمة",
       "chromeUtilityTitle": "روابط الشريط العلوي",
       "chromeUtilityEnabled": "إظهار الشريط العلوي",
@@ -12496,12 +12513,13 @@
       "confirmRestore": "إعادة نشر النسخة {rev}؟ المسودة الحالية هتتبدّل.",
       "more": "تحميل المزيد",
       "confirmRestoreTitle": "ترجّع النسخة دي؟",
-      "restoreConfirmButton": "رجّع",
+      "restoreConfirmButton": "استعادة",
       "by": {
         "named": "بواسطة {name}",
         "removed": "مستخدم محذوف"
       },
-      "restoredFrom": "مستعادة من النسخة {rev}"
+      "restoredFrom": "مستعادة من النسخة {rev}",
+      "restoredLayoutOnly": "الألوان وروابط التذييل ماكانتش متسجلة مع النسخة دي، فاتغيّر الشكل بس."
     },
     "pages": {
       "label": "الصفحة",

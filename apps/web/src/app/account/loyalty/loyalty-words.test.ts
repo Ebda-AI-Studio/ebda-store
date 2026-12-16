@@ -20,6 +20,13 @@ describe('points page words (register 3356)', () => {
     expect(descriptionLabel('Points earned from order (1.5x multiplier)', 'ar')).toBe(
       'نقط من أوردر (مضاعف ×1.5)'
     );
+    // the stored earn base is bookkeeping and never shown, in either language
+    expect(
+      descriptionLabel('Points earned from order (1x multiplier) [earn-base:100000]', 'en')
+    ).toBe('Points earned from order (1x multiplier)');
+    expect(
+      descriptionLabel('Points earned from order (1x multiplier) [earn-base:100000]', 'ar')
+    ).toBe('نقط من أوردر (مضاعف ×1)');
     expect(descriptionLabel('Tier bronze → silver (from order earn)', 'ar')).toContain('فضي');
     expect(descriptionLabel('Redeemed 100 points for 10.00 EGP discount', 'ar')).toBe(
       'استبدلت 100 نقطة بخصم 10.00 ج.م'

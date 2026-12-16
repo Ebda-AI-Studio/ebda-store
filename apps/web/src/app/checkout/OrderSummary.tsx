@@ -33,6 +33,8 @@ export interface LoyaltyRedeemControl {
   onPointsChange: (points: number) => void;
   /** Discount (piastres) the redemption currently yields (already capped). */
   loyaltyDiscount: number;
+  /** The server priced the order WITHOUT the points the shopper asked to spend: said under the box, never a silent drop. */
+  notApplied?: boolean;
 }
 
 /** Customer-wallet (store credit, D1) spend control, threaded from
@@ -382,6 +384,14 @@ export function OrderSummary({
                     {t('Max', 'الكل')}
                   </Button>
                 </div>
+                {loyalty.notApplied && (
+                  <p role="status" className="mt-2 text-sm text-destructive-ink">
+                    {t(
+                      'The points could not be applied to this order, so the total does not include them.',
+                      'مقدرناش نخصم النقاط من الطلب ده، فالإجمالي من غيرها.'
+                    )}
+                  </p>
+                )}
                 {loyalty.pointsToRedeem > 0 && loyalty.pointsToRedeem < loyalty.minRedeemPoints && (
                   <p className="mt-2 text-sm text-destructive-ink">
                     {t('Minimum', 'الحد الأدنى')}{' '}
