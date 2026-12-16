@@ -61,7 +61,7 @@ describe('store_lifecycle_emails on the platform D1', () => {
     expect(await kinds('lc-b')).toEqual(['add_products']);
   });
 
-  it('the database refuses an unknown status (the kind is validated in code since 0024, see lifecycle-emails.test.ts)', async () => {
+  it('the database refuses an unknown status (the kind is validated in code since 0025, see lifecycle-emails.test.ts)', async () => {
     await expect(log('lc-a', 'share_link', 'maybe')).rejects.toThrow();
     for (const s of ['sent', 'skipped', 'failed'])
       await log('lc-b', `payment_shipping`, s).catch(() => {});

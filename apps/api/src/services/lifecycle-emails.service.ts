@@ -124,7 +124,7 @@ async function record(
   status: LifecycleStatus,
   reason: string | null
 ): Promise<boolean> {
-  // The kinds are validated HERE, not by a CHECK on the table (migration 0024 removed it, so a new kind never needs a rebuild).
+  // The kinds are validated HERE, not by a CHECK on the table (migration 0025 removed it, so a new kind never needs a rebuild).
   if (kind !== LIFECYCLE_OPTOUT_KIND && !isLifecycleKind(kind))
     throw new Error(`unknown lifecycle email kind: ${kind}`);
   const { count } = await withStore(storeId, tx =>

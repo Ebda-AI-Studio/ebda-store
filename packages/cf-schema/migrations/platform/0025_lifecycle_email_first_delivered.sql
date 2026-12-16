@@ -6,7 +6,7 @@
 -- lifecycle-emails.service.ts and tests/unit/lifecycle-emails.test.ts), so a future kind never needs another rebuild. The
 -- `status` CHECK stays.
 -- DESTRUCTIVE by the expand-only rule (DROP TABLE, RENAME): ships under the `destructive-migration` label, with a D1 Time Travel
--- bookmark recorded right before the production deploy and tests/unit/lifecycle-emails-0024-lossless-copy.test.ts (every row and
+-- bookmark recorded right before the production deploy and tests/unit/lifecycle-emails-0025-lossless-copy.test.ts (every row and
 -- column survives the copy).
 -- Safe on D1: store_lifecycle_emails is a LEAF (nothing references it; its only FK points at stores). Re-run safe: the scratch
 -- table is IF NOT EXISTS, rows are INSERT OR IGNORE, the drop is IF EXISTS, and a second run just rebuilds the same table.

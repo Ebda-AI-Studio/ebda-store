@@ -1,5 +1,5 @@
 /**
- * Migration 0024_lifecycle_email_first_delivered rebuilds `store_lifecycle_emails` once, WITHOUT a CHECK on `kind` (the kinds are
+ * Migration 0025_lifecycle_email_first_delivered rebuilds `store_lifecycle_emails` once, WITHOUT a CHECK on `kind` (the kinds are
  * validated in code), so the new kind `first_delivered` can be recorded (register row 3244). SQLite cannot ALTER a CHECK, so it
  * creates a new table, copies, drops and renames. That is destructive by the expand-only rule (Ahmad approved:
  * MIGRATION-0024-REBUILD-1216); this test is the safeguard: the copy loses nothing, the new kind is accepted, the status CHECK
@@ -16,7 +16,7 @@ const files = fs
   .readdirSync(DIR)
   .filter(f => f.endsWith('.sql'))
   .sort();
-const M24 = files.find(f => f.startsWith('0024_lifecycle_email_first_delivered'))!;
+const M24 = files.find(f => f.startsWith('0025_lifecycle_email_first_delivered'))!;
 const read = (f: string) => fs.readFileSync(new URL(f, DIR), 'utf8');
 
 function before() {
@@ -34,7 +34,7 @@ const insert = (db: DatabaseSync, id: string, kind: string, status = 'sent', sto
     )
     .run(id, store, kind, status);
 
-describe('migration 0024: lifecycle email kind first_delivered', () => {
+describe('migration 0025: lifecycle email kind first_delivered', () => {
   it('the table before it refuses the new kind (this is why the mail could never be sent)', () => {
     const db = before();
     expect(() => insert(db, 'x', 'first_delivered')).toThrow(/CHECK/i);
