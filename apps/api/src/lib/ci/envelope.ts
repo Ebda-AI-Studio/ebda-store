@@ -67,6 +67,11 @@ const dataByType = {
     minutesToConfirm: z.number().int().nonnegative().nullable(),
     areaKey: z.string().max(64).nullable().optional(),
   }),
+  /** The order reached `delivered` on its own status (a merchant who marks it by hand, or a pickup/digital order): no carrier tracking row exists then, so no `shipment.delivered` either. */
+  'order.delivered': z.strictObject({
+    byActor: z.enum(['customer', 'merchant', 'system', 'unknown']),
+    totalMinor: money,
+  }),
   'order.cancelled': z.strictObject({
     reason: short,
     byActor: z.enum(['customer', 'merchant', 'system', 'unknown']),

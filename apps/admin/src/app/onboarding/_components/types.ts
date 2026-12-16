@@ -35,7 +35,8 @@ export type DeliveryChoice =
   | { mode: 'one_price'; feeMinor: number };
 
 export interface OnboardingState {
-  user: { email: string; name: string; emailVerified: boolean };
+  /** `phone` is the private sign-up mobile; setup offers it as the shop contact number, editable. */
+  user: { email: string; name: string; emailVerified: boolean; phone?: string | null };
   store: OnboardingStore | null;
   productCount: number;
   codEnabled: boolean;
