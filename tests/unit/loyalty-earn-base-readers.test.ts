@@ -24,6 +24,30 @@ describe('earn base tag helper', () => {
   });
 });
 
+describe('earn base tag parsing is linear (CodeQL polynomial regex)', () => {
+  it('a 100k-tab or 100k-bracket description is parsed in well under a second', () => {
+    for (const filler of ['\t', ' ', '[earn-base:', '[earn-base:1']) {
+      const hostile = filler.repeat(100_000);
+      const t0 = Date.now();
+      expect(earnBaseOf(hostile)).toBeNull();
+      expect(stripEarnBase(hostile)).toBe(hostile);
+      expect(Date.now() - t0).toBeLessThan(1000);
+    }
+    const real = `${'\t'.repeat(100_000)} [earn-base:42]`;
+    const t1 = Date.now();
+    expect(earnBaseOf(real)).toBe(42);
+    expect(stripEarnBase(real)).toBe('\t'.repeat(100_000));
+    expect(Date.now() - t1).toBeLessThan(1000);
+  });
+
+  it('a broken tag is left alone and a later good tag is still found', () => {
+    expect(earnBaseOf('x [earn-base:] y')).toBeNull();
+    expect(earnBaseOf('x [earn-base:12 y')).toBeNull();
+    expect(earnBaseOf('[earn-base:x] [earn-base:7]')).toBe(7);
+    expect(stripEarnBase('a [earn-base:7] b')).toBe('a b');
+  });
+});
+
 describe('every reader of a ledger description strips the earn base', () => {
   const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
   it.each([
