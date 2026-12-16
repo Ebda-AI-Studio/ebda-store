@@ -1129,6 +1129,10 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
   if (
     status === 'completed' &&
     p.provider !== 'cod' &&
+    // only a link that was CLOSED by the switch to cash: a link the customer opens on purpose for a cash order (pay online
+    // instead of at the door) is a live row and settles the order as before
+    p.status === 'cancelled' &&
+    meta.cancelReason === 'switched_to_cash' &&
     db.all(
       "SELECT 1 AS x FROM payments WHERE order_id = ? AND provider = 'cod' AND status IN ('cod_pending', 'pending', 'processing') LIMIT 1",
       [p.order_id]
