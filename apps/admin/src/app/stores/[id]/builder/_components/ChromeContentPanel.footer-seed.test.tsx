@@ -103,6 +103,22 @@ describe('footer content seed', () => {
     ]);
   });
 
+  it('a store with ANY saved column is never seeded: its empty shop column stays empty (review of store#1498)', async () => {
+    store.settings = {
+      navMenu: NAV,
+      footerLinks: { support: [{ name: 'Help', href: '/faq', enabled: true }] },
+    };
+    const onChange = renderFooter();
+    expect(
+      ((await screen.findByTestId('chrome-footer-support-label-0')) as HTMLInputElement).value
+    ).toBe('Help');
+    expect(screen.queryByTestId('chrome-footer-shop-label-0')).toBeNull();
+    expect(screen.queryByTestId('chrome-footer-from-menu')).toBeNull();
+    fireEvent.click(screen.getByTestId('chrome-footer-company-add'));
+    const patch = onChange.mock.lastCall?.[0] as { footerLinks: Record<string, unknown> };
+    expect(Object.keys(patch.footerLinks)).toEqual(['company']); // nothing written into the shop column
+  });
+
   it('a stored column is shown as stored, never replaced by the menu', async () => {
     store.settings = {
       navMenu: NAV,

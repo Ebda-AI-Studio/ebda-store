@@ -28,8 +28,9 @@ import {
   MAX_NAV_ITEMS,
   MAX_UTILITY_LINKS,
   isSafeUrl,
+  unsavedFooterColumns,
   type DraftChrome,
-  type FooterColumn,
+  type FooterColumnLink,
 } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { MediaPicker } from './MediaPicker';
@@ -77,20 +78,15 @@ const fromDefaults = (
     enabled: true,
   }));
 
-/** How many main-menu links the storefront footer shows when no footer columns are saved (templates: `navigation.slice(0, 6)`). */
-const FOOTER_MENU_FALLBACK_LINKS = 6;
+/** The links of a footer column the storefront renders for a store that saved none, as editor rows. */
+const rowsOfUnsaved = (links: FooterColumnLink[]): Row[] =>
+  links.map(l => ({ label: l.name, labelAr: l.nameAr ?? '', href: l.href, enabled: true }));
 
-/**
- * What the shopper sees for a footer column that was never saved: the main menu (shop column only; the other two are empty).
- * The editor must start from THIS, never from invented defaults, or the first edit would save links the store never had over
- * the ones it shows (data loss, found 2026-12-16).
- */
-function unsetFooterColumn(col: FooterColumn, liveNavMenu: unknown): Row[] {
-  if (col !== 'shop') return [];
-  return rowsFrom(liveNavMenu, 'label', fromDefaults(DEFAULT_MENU)).slice(
-    0,
-    FOOTER_MENU_FALLBACK_LINKS
-  );
+/** What the public store payload (the SAME one the storefront renders from) carries for the footer seed. */
+interface PublicStorePayload {
+  store?: { template?: string | null; settings?: Settings; locationsEnabled?: boolean | null };
+  enabledFeatures?: string[] | null;
+  disabledCmsSlugs?: string[] | null;
 }
 
 /** Rows -> the stored shape (`name` for footer columns, `label` otherwise). */
@@ -382,6 +378,8 @@ export function ChromeContentPanel({
   const t = useT('builder.settings');
   const locale = useLocale();
   const [live, setLive] = useState<Settings | null>(null);
+  /** The footer columns the storefront renders for a store that saved none (null = it saved some). From ONE shared function. */
+  const [unsaved, setUnsaved] = useState<ReturnType<typeof unsavedFooterColumns>>(null);
   const [liveLogos, setLiveLogos] = useState({ logo: '', logoAr: '' });
   const [contacts, setContacts] = useState<StoreContacts>({
     email: '',
@@ -405,19 +403,34 @@ export function ChromeContentPanel({
         whatsapp?: string | null;
         socialLinks?: Record<string, string | undefined> | null;
       };
-    }>(`/api/v1/stores/${storeId}`).then(r => {
+    }>(`/api/v1/stores/${storeId}`).then(async r => {
       if (cancelled) return;
-      if (r.error || !r.data) setFailed(true);
-      else {
-        setLiveLogos({ logo: r.data.store?.logo ?? '', logoAr: r.data.store?.logoAr ?? '' });
-        setContacts({
-          email: r.data.store?.email ?? '',
-          phone: r.data.store?.phone ?? '',
-          whatsapp: r.data.store?.whatsapp ?? '',
-          socialLinks: r.data.store?.socialLinks ?? {},
-        });
-        setLive(obj(r.data.store?.settings));
-      }
+      if (r.error || !r.data) return setFailed(true);
+      // The footer seed reads what the storefront reads: the PUBLIC store payload (settings, template, locations / bundles flags,
+      // hidden pages), through the same function the footers use.
+      const pub = await apiGet<PublicStorePayload>(`/api/v1/public/stores/${storeId}`);
+      if (cancelled) return;
+      if (pub.error || !pub.data) return setFailed(true);
+      const s = obj(pub.data.store?.settings);
+      setLiveLogos({ logo: r.data.store?.logo ?? '', logoAr: r.data.store?.logoAr ?? '' });
+      setContacts({
+        email: r.data.store?.email ?? '',
+        phone: r.data.store?.phone ?? '',
+        whatsapp: r.data.store?.whatsapp ?? '',
+        socialLinks: r.data.store?.socialLinks ?? {},
+      });
+      setUnsaved(
+        unsavedFooterColumns({
+          navMenu: s.navMenu,
+          footerLinks: s.footerLinks,
+          utilityBar: s.utilityBar,
+          template: pub.data.store?.template,
+          locationsEnabled: pub.data.store?.locationsEnabled,
+          enabledFeatures: pub.data.enabledFeatures,
+          disabledCmsSlugs: pub.data.disabledCmsSlugs,
+        })
+      );
+      setLive(obj(r.data.store?.settings));
     });
     return () => {
       cancelled = true;
@@ -518,7 +531,7 @@ export function ChromeContentPanel({
 
       {kind === 'footer' && (
         <>
-          {!current?.footerLinks?.shop && rowsFrom(liveFooter.shop, 'name', []).length === 0 && (
+          {unsaved !== null && !current?.footerLinks?.shop && unsaved.shop.length > 0 && (
             <p className="text-xs text-muted-foreground" data-testid="chrome-footer-from-menu">
               {t('chromeFooterFromMenu')}
             </p>
@@ -532,18 +545,21 @@ export function ChromeContentPanel({
               initial={
                 current?.footerLinks?.[col]
                   ? rowsFrom(current.footerLinks[col], 'name', [])
-                  : rowsFrom(liveFooter[col], 'name', unsetFooterColumn(col, live.navMenu))
+                  : unsaved
+                    ? rowsOfUnsaved(unsaved[col])
+                    : rowsFrom(liveFooter[col], 'name', [])
               }
               onCommit={rows => {
-                // The first edit of a store with no saved columns commits EVERY column as it is shown (the shop column starts from
-                // the main menu), not only the edited one: otherwise the other column's links the shopper sees would be lost.
+                // A store that saved no footer columns shows its main menu: the first edit commits EVERY column as it is shown (the
+                // shared `unsavedFooterColumns`, the same one the footers use), not only the edited one, so no link the shopper
+                // sees is lost. A store with saved columns is never seeded: they stay as stored.
                 const shown: Partial<NonNullable<DraftChrome['footerLinks']>> = {};
-                for (const other of FOOTER_COLUMNS) {
-                  if (other === col || current?.footerLinks?.[other]) continue;
-                  if (rowsFrom(liveFooter[other], 'name', []).length > 0) continue; // saved: stays as stored
-                  const seed = unsetFooterColumn(other, live.navMenu);
-                  if (seed.length > 0) shown[other] = toStored(seed, 'name') as never;
-                }
+                if (unsaved)
+                  for (const other of FOOTER_COLUMNS) {
+                    if (other === col || current?.footerLinks?.[other]) continue;
+                    if (unsaved[other].length > 0)
+                      shown[other] = toStored(rowsOfUnsaved(unsaved[other]), 'name') as never;
+                  }
                 footer({ ...shown, [col]: toStored(rows, 'name') as never });
               }}
             />

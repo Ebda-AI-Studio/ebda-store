@@ -5,14 +5,17 @@ import { useStore, useStoreBranding, useStoreContact, useStoreUrl } from '../con
 import { useLanguage } from '../contexts/LanguageContext';
 import { useCart } from '../contexts/CartContext';
 import { getTemplateChrome } from '../templates/chrome';
-import { withBundlesNavEntry, bundlesNavVisible } from '../lib/bundles-nav';
-import { withoutHiddenAbout } from '../lib/hidden-page-nav';
 import { BottomTabBar } from '../templates/shared/BottomTabBar';
 import { FloatingWidget } from '../templates/shared/FloatingWidget';
 import { SectionDivider, resolveSlotDividerSettings } from '../templates/shared/SectionDivider';
 import { resolveFooterAutoContrastBg } from '../lib/footer-logo-bg';
 import type { FloatingWidgetConfig } from '@ebda/shared';
-import { resolveColor, footerLogoContrastFilter, sanitizeUrl } from '@ebda/shared';
+import {
+  resolveColor,
+  footerLogoContrastFilter,
+  sanitizeUrl,
+  resolveStorefrontNavigation,
+} from '@ebda/shared';
 import type { StoreLayoutSettings } from '@ebda/shared';
 import { sectionVisibilityClass } from '../templates/shared/section-spacing';
 import { openSearch } from '../lib/search-term-state';
@@ -74,115 +77,25 @@ export function ShopChrome({ children, layout: layoutProp }: ShopChromeProps) {
   // default 4-item menu when the setting is missing or malformed.
   // When a page-builder preview draft is active, prefer draftSettings.navMenu
   // over the committed store.settings so unsaved nav changes preview immediately.
-  const defaultNav: NavItem[] = [
-    { label: 'Products', labelAr: 'المنتجات', href: storeUrl('/products') },
-    { label: 'Categories', labelAr: 'الفئات', href: storeUrl('/categories') },
-    { label: 'About', labelAr: 'من نحن', href: storeUrl('/about') },
-    { label: 'Contact', labelAr: 'تواصل معنا', href: storeUrl('/contact') },
-  ];
-  const customNav = draftSettings?.navMenu ?? store.settings?.navMenu;
-  const navigation: NavItem[] = Array.isArray(customNav)
-    ? customNav
-        .filter(
-          (item): item is { label: string; labelAr?: string; href: string } =>
-            !!item &&
-            typeof item === 'object' &&
-            typeof (item as { label?: unknown }).label === 'string' &&
-            typeof (item as { href?: unknown }).href === 'string'
-        )
-        .map(item => ({
-          label: item.label,
-          labelAr: item.labelAr,
-          // Scheme-validate every merchant-supplied href before rendering as <a>.
-          // sanitizeUrl allows http/https/mailto/tel and site-relative paths;
-          // javascript:, data:, vbscript: and other unsafe schemes fall back to '#'.
-          href: sanitizeUrl(item.href.startsWith('http') ? item.href : storeUrl(item.href), '#'),
-        }))
-    : defaultNav;
+  // The whole menu pipeline (the store's menu or the default four, Locations / Bundles auto-added, a hidden About dropped, every href
+  // scheme-validated) is ONE shared function: the visual editor's footer seed calls the same one, so what it starts from is what
+  // this renders (packages/shared storefront-nav).
+  const filteredNavigation: NavItem[] = resolveStorefrontNavigation({
+    navMenu: draftSettings?.navMenu ?? store.settings?.navMenu,
+    footerLinks: store.settings?.footerLinks,
+    utilityBar: store.settings?.utilityBar,
+    locationsEnabled: store.locationsEnabled,
+    enabledFeatures: store.enabledFeatures,
+    disabledCmsSlugs: store.disabledCmsSlugs,
+    path: storeUrl,
+    sanitize: sanitizeUrl,
+  });
 
   // When locationsEnabled is off, suppress any Locations link the merchant may
   // have manually added to nav / footer / utility bar — avoids a live 404 if
   // the merchant placed the link and later toggled the feature off.
   const isLocationsHref = (href: string) =>
     href === storeUrl('/locations') || href.endsWith('/locations');
-
-  // FIX A — safe fallback: if locationsEnabled but no link exists anywhere,
-  // auto-append "Locations" to the header nav so it's never silently lost.
-  // When the merchant HAS explicitly placed a /locations link in nav, footer
-  // columns, or utility bar, do NOT add a duplicate (respect their placement).
-  const hasExplicitLocations =
-    navigation.some(n => isLocationsHref(n.href)) ||
-    (() => {
-      const rawFooter = store.settings?.footerLinks;
-      if (!rawFooter || typeof rawFooter !== 'object' || Array.isArray(rawFooter)) return false;
-      const src = rawFooter as Record<string, unknown>;
-      for (const col of ['shop', 'company', 'support'] as const) {
-        const section = src[col];
-        if (Array.isArray(section)) {
-          for (const item of section) {
-            if (
-              item &&
-              typeof item === 'object' &&
-              typeof (item as { href?: unknown }).href === 'string' &&
-              isLocationsHref((item as { href: string }).href)
-            )
-              return true;
-          }
-        }
-      }
-      return false;
-    })() ||
-    (() => {
-      const rawBar = store.settings?.utilityBar;
-      if (!rawBar || typeof rawBar !== 'object' || Array.isArray(rawBar)) return false;
-      const barLinks = (rawBar as Record<string, unknown>).links;
-      if (!Array.isArray(barLinks)) return false;
-      return barLinks.some(
-        item =>
-          item &&
-          typeof item === 'object' &&
-          typeof (item as { href?: unknown }).href === 'string' &&
-          isLocationsHref((item as { href: string }).href)
-      );
-    })();
-
-  const baseNavigation: NavItem[] = store.locationsEnabled
-    ? navigation
-    : navigation.filter(n => !isLocationsHref(n.href));
-
-  const navigationWithLocations: NavItem[] =
-    store.locationsEnabled && !hasExplicitLocations
-      ? [
-          ...baseNavigation,
-          {
-            label: 'Locations',
-            labelAr: 'الفروع',
-            href: storeUrl('/locations'),
-          },
-        ]
-      : baseNavigation;
-
-  // "Bundles" nav entry — same auto-append shape as Locations above, read
-  // straight off the store-resolve payload.
-  //
-  // P1-6 (final review): this used to call a `useBundlesNavVisible` hook
-  // that issued `GET /stores/public/:storeId/bundles` on mount — from the
-  // component that wraps EVERY storefront page, for every store, with no
-  // memo and no cache. `bundles` is in no plan baseline, so essentially the
-  // entire fleet paid a full round-trip per page view to be told `403
-  // FEATURE_DISABLED`, spending budget on both `publicLimiter` and
-  // `publicTenantLimiter` for a value that is false. The hook's premise —
-  // "no client-visible boolean equivalent" — was simply wrong:
-  // `store.enabledFeatures` is already on the resolve payload and already
-  // read a few lines below for `floating_widget`. The decision itself stays
-  // a pure, unit-tested function (`withBundlesNavEntry`) — see
-  // lib/bundles-nav.ts.
-  const showBundlesNav = bundlesNavVisible(store.enabledFeatures);
-  const filteredNavigation: NavItem[] = withoutHiddenAbout(
-    withBundlesNavEntry(navigationWithLocations, showBundlesNav, storeUrl('/bundles')),
-    storeUrl('/about'),
-    store.disabledCmsSlugs
-  );
 
   // Per-store footer columns are saved in `store.settings.footerLinks` by the
   // admin's pages settings UI. Mirror the navMenu treatment: only forward if
