@@ -425,7 +425,47 @@ describe('processLifecycleEmail', () => {
     });
   });
 
-  it('first_order: a real buyer triggers the referral ask with UTM links; the owner testing does not', async () => {
+  it('first_delivered: the referral ask goes after the first DELIVERED order of a real buyer, once (row 3244)', async () => {
+    const deliveredByOwner = {
+      status: 'delivered',
+      shippingAddress: null,
+      customer: { email: 'OWNER@example.com' },
+    };
+    db.order = deliveredByOwner;
+    expect(await processLifecycleEmail(STORE, 'first_delivered', { orderId: 'o1' })).toEqual({
+      status: 'ignored',
+      reason: 'owner_test_order',
+    });
+    expect(db.rows).toEqual([]); // the first real delivery still gets the ask
+    // an order that is not delivered yet is no reason for the ask
+    db.order = { ...deliveredByOwner, status: 'shipped', customer: { email: 'buyer@example.com' } };
+    expect(await processLifecycleEmail(STORE, 'first_delivered', { orderId: 'o2' })).toEqual({
+      status: 'ignored',
+      reason: 'order_not_delivered',
+    });
+    db.order = { ...deliveredByOwner, customer: { email: 'buyer@example.com' } };
+    expect(await processLifecycleEmail(STORE, 'first_delivered', { orderId: 'o2' })).toEqual({
+      status: 'sent',
+    });
+    const sent = sendMock.mock.calls[0][0];
+    expect(sent.kind).toBe('first_delivered');
+    expect(sent.referralUrl).toContain(`utm_source=${REFERRAL_UTM.email.source}`);
+    expect(sent.orderUrl).toBeUndefined();
+    expect(await processLifecycleEmail(STORE, 'first_delivered', { orderId: 'o3' })).toEqual({
+      status: 'duplicate',
+    });
+  });
+
+  it('first_order: opens the order and carries no referral link (row 3244)', async () => {
+    expect(await processLifecycleEmail(STORE, 'first_order', { orderId: 'o9' })).toEqual({
+      status: 'sent',
+    });
+    const sent = sendMock.mock.calls[0][0];
+    expect(sent.orderUrl).toMatch(/\/orders\/o9$/);
+    expect(sent.referralUrl).toBeUndefined();
+  });
+
+  it('first_order: a real buyer is mailed; the owner testing is not', async () => {
     db.order = {
       status: 'confirmed',
       shippingAddress: null,
@@ -444,9 +484,6 @@ describe('processLifecycleEmail', () => {
     expect(await processLifecycleEmail(STORE, 'first_order', { orderId: 'o2' })).toEqual({
       status: 'sent',
     });
-    const url: string = sendMock.mock.calls[0][0].referralUrl;
-    expect(url).toContain(`utm_source=${REFERRAL_UTM.email.source}`);
-    expect(url).toContain('utm_content=nour');
     // a later order is a duplicate
     expect(await processLifecycleEmail(STORE, 'first_order', { orderId: 'o3' })).toEqual({
       status: 'duplicate',
@@ -658,10 +695,18 @@ describe('templates', () => {
     );
     expect(html).not.toContain('<img src=x');
   });
-  it('the first-order CTA is a WhatsApp share that carries the referral link', () => {
-    const html = lifecycleContent(data('first_order'), 'en');
+  it('the first-delivered CTA is a WhatsApp share that carries the referral link', () => {
+    const html = lifecycleContent(data('first_delivered'), 'en');
     expect(html).toContain('https://wa.me/?text=');
     expect(decodeURIComponent(html)).toContain('utm_source=merchant_email');
+  });
+  it('the first-order button opens the order and never asks for a recommendation (row 3244)', () => {
+    const orderUrl = 'https://store.ebda.app/stores/s/orders/o1';
+    for (const lang of ['ar', 'en'] as const) {
+      const html = lifecycleContent({ ...data('first_order'), orderUrl }, lang);
+      expect(html).toContain(`href="${orderUrl}"`);
+      expect(html).not.toContain('wa.me');
+    }
   });
 });
 

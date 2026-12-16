@@ -129,16 +129,18 @@ const lifecycleEmailsFn = inngest.createFunction(
 const firstOrderFn = inngest.createFunction(
   {
     id: 'lifecycle-first-order',
-    name: 'Lifecycle emails: first order -> referral ask',
+    name: 'Lifecycle emails: first order -> open it; first delivered -> referral ask',
     retries: 3,
     concurrency: { limit: 2 },
-    triggers: [{ event: 'order/created' }],
+    triggers: [{ event: 'order/created' }, { event: 'order/delivered' }],
   },
   async ({ event, step }) => {
     const { storeId, orderId } = (event.data ?? {}) as { storeId?: string; orderId?: string };
     if (!storeId || !orderId) return { skipped: 'missing-ids' };
-    return sendOrAskAgain(step, 'first-order', () =>
-      processLifecycleEmail(storeId, 'first_order', { orderId })
+    // An order that is delivered gets the referral ask (once per shop); a new order gets the "open it" mail.
+    const delivered = event.name === 'order/delivered';
+    return sendOrAskAgain(step, delivered ? 'first-delivered' : 'first-order', () =>
+      processLifecycleEmail(storeId, delivered ? 'first_delivered' : 'first_order', { orderId })
     );
   }
 );

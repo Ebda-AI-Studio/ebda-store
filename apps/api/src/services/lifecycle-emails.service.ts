@@ -112,6 +112,7 @@ export function skipReason(kind: LifecycleEmailKind, f: LifecycleFacts): string 
     case 'trial_recap':
       return f.trialing ? null : 'not_trialing';
     case 'first_order':
+    case 'first_delivered':
       return f.hasOrder ? null : 'no_order';
   }
 }
@@ -287,6 +288,27 @@ export async function processLifecycleEmail(
     facts.hasOrder = true;
   }
 
+  if (kind === 'first_delivered') {
+    // The ask to recommend Ebda comes once the shop has seen an order reach a customer (register row 3244), never for the
+    // owner's own test order, and only for the first delivered order of the shop.
+    if (!opts.orderId) return { status: 'ignored', reason: 'no_order_id' };
+    const db = await storeDb(storeId);
+    const order = await db.order.findUnique({
+      where: { id: opts.orderId, storeId },
+      select: { status: true, shippingAddress: true, customerId: true },
+    });
+    if (!order || order.status !== 'delivered')
+      return { status: 'ignored', reason: 'order_not_delivered' };
+    const buyer = (await customersById(storeId, [order.customerId])).get(order.customerId ?? '');
+    const shipEmail = (order.shippingAddress as { email?: unknown } | null)?.email;
+    const buyerEmail = buyer?.email || (typeof shipEmail === 'string' ? shipEmail : '');
+    if (buyerEmail.toLowerCase() === owner.email.toLowerCase())
+      return { status: 'ignored', reason: 'owner_test_order' };
+    // "First" is kept by the one row per shop and kind (`record` below): a later delivered order finds it and sends nothing,
+    // and an owner's test order, ignored above, leaves no row, so the first real delivery still gets its mail.
+    facts.hasOrder = true;
+  }
+
   const why = skipReason(kind, facts);
   if (why) return skip(why);
 
@@ -359,7 +381,7 @@ export async function processLifecycleEmail(
         closed,
         daysLeft: sub?.trialEndsAt ? cairoDaysUntil(sub.trialEndsAt, now) : undefined,
         trialEnd: kind === 'trial_recap' ? trialEndOf(sub) : undefined,
-        referralUrl: kind === 'first_order' ? referralUrl('email', store.slug) : undefined,
+        referralUrl: kind === 'first_delivered' ? referralUrl('email', store.slug) : undefined,
         orderUrl:
           kind === 'first_order' && opts.orderId ? `${admin}/orders/${opts.orderId}` : undefined,
       },
@@ -453,7 +475,7 @@ export async function sendLifecycleTestEmail(
           kind === 'trial_recap' && !(await receiptWaits(storeId, trialEndsAt))
             ? trialEndOf(sub)
             : undefined,
-        referralUrl: kind === 'first_order' ? referralUrl('email', store.slug) : undefined,
+        referralUrl: kind === 'first_delivered' ? referralUrl('email', store.slug) : undefined,
       },
       lang
     );
