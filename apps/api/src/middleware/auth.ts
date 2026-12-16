@@ -22,6 +22,7 @@ import {
 import { customerAuthRoute } from '../lib/customer-auth';
 import { isPlatformOrigin } from '../lib/cors-cache';
 import {
+  AccountsKeysUnavailableError,
   isAccountsToken,
   sessionRevoked,
   verifyAccountsToken,
@@ -216,7 +217,18 @@ export async function authenticateAccounts(
   let claims: AccountsClaims;
   try {
     claims = await verifyAccountsToken(token);
-  } catch {
+  } catch (err) {
+    // The keys could not be fetched: the token was never judged. An outage (503), not a bad credential (401 signs people out).
+    if (err instanceof AccountsKeysUnavailableError) {
+      logger.error({ errName: err.name }, '[auth] identity key fetch failed');
+      throw new AppError(
+        503,
+        'IDENTITY_UNAVAILABLE',
+        'Sign-in service unavailable, try again',
+        undefined,
+        { cause: identityFailureCause('key fetch', err.cause) }
+      );
+    }
     throw new AppError(401, 'TOKEN_INVALID', 'Invalid or expired token');
   }
   // A platform admin's power needs a FRESH login (Ruling ID-15): at most 12 h since the interactive login that created the

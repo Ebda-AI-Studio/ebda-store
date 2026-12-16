@@ -31,9 +31,9 @@ export interface LifecycleEmailData {
   trialEnd?: { method: TrialEndMethod; trialEndsAt: Date };
   /** trial_recap: the store was not opened yet, so the mail says that instead of what the trial did. */
   closed?: boolean;
-  /** first_order: Ebda link carrying the referral UTMs. */
+  /** first_delivered: Ebda link carrying the referral UTMs. */
   referralUrl?: string;
-  /** first_order: the admin page of that order. When set the button opens the order (the referral ask comes later). */
+  /** first_order: the admin page of that order; the button opens it (the referral ask is `first_delivered`). */
   orderUrl?: string;
   /** Owner-only "send test to myself": the subject says so, so it is never mistaken for the real one. */
   isTest?: boolean;
@@ -199,43 +199,46 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
           };
     }
     case 'first_order': {
-      const link = d.referralUrl ?? '';
-      const msg = ar
-        ? `جربت ابدأ ستور لمتجري وشغال كويس: ${link}`
-        : `I run my store on Ebda Store and it works well: ${link}`;
-      if (d.orderUrl) {
-        return ar
-          ? {
-              subject: 'أول طلب وصل!',
-              heading: 'مبروك على أول طلب',
-              body: [`أول طلب في ${name} وصل. افتحه وأكّده وابدأ في تجهيزه.`],
-              cta: 'افتح الطلب وأكّده',
-              href: d.orderUrl,
-            }
-          : {
-              subject: 'Your first order is in!',
-              heading: 'Congratulations on your first order',
-              body: [`The first order in ${name} has arrived. Open it and confirm it.`],
-              cta: 'Open and confirm the order',
-              href: d.orderUrl,
-            };
-      }
+      // The button opens the order: this mail is about the order, not about Ebda (register row 3244). The ask to recommend
+      // Ebda is the next kind, `first_delivered`. Without an order link (the owner's test copy) it opens the orders list.
+      const href = d.orderUrl ?? `${d.links.dashboard}/orders`;
       return ar
         ? {
             subject: 'أول طلب وصل!',
             heading: 'مبروك على أول طلب',
+            body: [`أول طلب في ${name} وصل. افتحه وأكّده وابدأ في تجهيزه.`],
+            cta: 'افتح الطلب وأكّده',
+            href,
+          }
+        : {
+            subject: 'Your first order is in!',
+            heading: 'Congratulations on your first order',
+            body: [`The first order in ${name} has arrived. Open it and confirm it.`],
+            cta: 'Open and confirm the order',
+            href,
+          };
+    }
+    case 'first_delivered': {
+      const link = d.referralUrl ?? '';
+      const msg = ar
+        ? `جربت ابدأ ستور لمتجري وشغال كويس: ${link}`
+        : `I run my store on Ebda Store and it works well: ${link}`;
+      return ar
+        ? {
+            subject: 'أول طلب اتسلّم',
+            heading: 'أول طلب في متجرك اتسلّم للعميل',
             body: [
-              `أول طلب في ${name} وصل. من هنا وبعدين المتجر بياخد الطلبات لوحده.`,
+              `أول طلب في ${name} وصل للعميل. المتجر بقى شغال من الطلب للتسليم.`,
               'عندك صاحب أو زميل بيبيع أونلاين؟ ابعتله ابدأ ستور.',
             ],
             cta: 'ابعت على واتساب',
             href: waShare(msg),
           }
         : {
-            subject: 'Your first order is in!',
-            heading: 'Congratulations on your first order',
+            subject: 'Your first order was delivered',
+            heading: 'Your first order reached the customer',
             body: [
-              `The first order in ${name} has arrived. From here your store takes orders by itself.`,
+              `The first order in ${name} has been delivered. Your store now works from the order to the doorstep.`,
               'Know a friend or colleague who sells online? Send them Ebda Store.',
             ],
             cta: 'Share on WhatsApp',

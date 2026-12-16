@@ -117,6 +117,8 @@ export interface OrderDetail {
    * Absent when the API could not read the state: treat only an explicit `true` as pending.
    */
   receiptPending?: boolean;
+  /** The shopper's private status link, made by the API for the WhatsApp message the owner sends by hand (absent when the order ended). */
+  statusUrl?: string | null;
   /** False when the receipt is pending and the order was paid too long ago for a retry to reach it. */
   receiptCanRetry?: boolean;
   /** Piastres handed back across every recorded channel (API-computed; includes merchant-booked partial refunds). */

@@ -62,8 +62,24 @@ export function configureAccountsVerifier(f?: FetchJwks): void {
   lastRefetchAt = 0;
 }
 
+/**
+ * The identity service's public keys could not be fetched: an outage on OUR side of the token, not a bad credential. Callers
+ * answer 503 (the browser keeps the session and retries), never 401 (which signs a working merchant out).
+ */
+export class AccountsKeysUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super('identity public keys unavailable', { cause });
+    this.name = 'AccountsKeysUnavailableError';
+  }
+}
+
 async function load(): Promise<void> {
-  const set = await fetchJwks();
+  let set: { keys: JWK[] };
+  try {
+    set = await fetchJwks();
+  } catch (e) {
+    throw new AccountsKeysUnavailableError(e);
+  }
   cache = { at: Date.now(), keys: set.keys, resolver: createLocalJWKSet(set) };
 }
 

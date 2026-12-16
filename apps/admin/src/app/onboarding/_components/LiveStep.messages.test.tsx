@@ -19,6 +19,8 @@ vi.mock('next/link', () => ({
   ),
 }));
 
+vi.mock('@/components/EnableOrderAlertsButton', () => ({ EnableOrderAlertsButton: () => null }));
+
 import { LiveStep } from './LiveStep';
 
 const store = {
