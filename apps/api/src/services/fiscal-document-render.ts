@@ -53,8 +53,6 @@ const L = {
     total: 'Total',
     cancelled: 'CANCELLED',
     reason: 'Reason',
-    deliveryRefunded: 'Of which the delivery fee refunded',
-    deliveryKept: 'Delivery fee kept by the store (not included in this note)',
   },
   ar: {
     tax_invoice: 'فاتورة ضريبية',
@@ -80,8 +78,6 @@ const L = {
     total: 'الإجمالي',
     cancelled: 'ملغى',
     reason: 'السبب',
-    deliveryRefunded: 'منها مصاريف التوصيل المردودة',
-    deliveryKept: 'مصاريف التوصيل المحتفظ بها لدى المتجر (غير مشمولة في هذا الإشعار)',
   },
 } as const;
 
@@ -157,23 +153,6 @@ export function renderFiscalDocumentHtml(
         .join('')
     : '';
 
-  // The delivery fee as its own line on a credit note / refund receipt (REFUND-DELIVERY-FEE-1216): what of this credit is the
-  // delivery fee, and, when the shop kept it, that it is not part of the note. Piastres from the document's own payload.
-  const fee = (p as { deliveryFee?: { total?: number; refunded?: number; kept?: number } })
-    .deliveryFee;
-  const isRefundDoc = doc.docType === 'credit_note' || doc.docType === 'refund_receipt';
-  const deliveryRows =
-    isRefundDoc && fee
-      ? [
-          (fee.refunded ?? 0) > 0
-            ? `<tr class="muted" data-delivery-fee="refunded"><td colspan="3">${esc(l.deliveryRefunded)}</td><td class="n">${money(fee.refunded ?? 0)}</td></tr>`
-            : '',
-          (fee.kept ?? 0) > 0
-            ? `<tr class="muted" data-delivery-fee="kept"><td colspan="3">${esc(l.deliveryKept)}</td><td class="n">${money(fee.kept ?? 0)}</td></tr>`
-            : '',
-        ].join('')
-      : '';
-
   // QA-69: the order barcode the store configured in /codes (Code 128 of the order number), as the invoice page prints it.
   const barcode = p.orderNumber ? orderBarcodeBlock(p.orderNumber, barcodeShape) : '';
 
@@ -208,7 +187,6 @@ ${p.reason ? `<p class="muted">${esc(l.reason)}: ${esc(p.reason)}</p>` : ''}
     <tr><td colspan="3">${esc(l.net)}</td><td class="n">${money(doc.netAmount)}</td></tr>
     <tr><td colspan="3">${esc(l.vat)}${esc(rate)}</td><td class="n">${money(doc.vatAmount)}</td></tr>
     <tr class="tot"><td colspan="3">${esc(l.total)}</td><td class="n">${doc.docType === 'credit_note' || doc.docType === 'refund_receipt' ? minus(doc.totalAmount) : money(doc.totalAmount)}</td></tr>
-    ${deliveryRows}
   </tbody>
 </table>
 ${barcode}

@@ -1145,8 +1145,6 @@ export interface MoneyClient {
     returnId: string;
     refundOverrides?: Record<string, { amountMinor: number; reason: string }>;
     walletFeature?: boolean;
-    /** D8: the delivery fee goes back ('returned') or stays with the shop ('kept'); absent = each method's default. */
-    deliveryFee?: 'returned' | 'kept';
   }): Promise<import('@ebda-src/repo').RefundFigures>;
   /** What these returns (or an order's completed ones) gave or will give back, and how much of it to the customer wallet. A read. */
   analyticsReturnMoney(a: { returnIds?: string[]; orderId?: string }): Promise<{
@@ -1551,8 +1549,6 @@ export interface ReturnCompleteArgs {
   refundMethod: string;
   refundOverrides?: Record<string, { amountMinor: number; reason: string }>;
   walletFeature?: boolean;
-  /** D8: 'returned' | 'kept' for a refund of every line paid outside the provider; absent = the method's default. */
-  deliveryFee?: 'returned' | 'kept';
 }
 export interface DoReturnPlan {
   returnId: string;

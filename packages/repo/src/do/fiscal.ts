@@ -9,7 +9,6 @@
 // section that throws (an unbalanced invoice, a refused order) rolls the bump back with the document: no gaps, no duplicates.
 import { MoneyError, type SyncSql } from './sync-sql';
 import { mulDivRound } from './tax';
-import { deliveryFeeOfOrder } from './delivery-fee';
 
 export type SaleDocType = 'tax_invoice' | 'receipt';
 export type RefundDocType = 'credit_note' | 'refund_receipt';
@@ -671,11 +670,6 @@ export function issueRefundDocument(
     amount: number | 'remaining' | 'refunded';
     reason?: string | null;
     now: number;
-    /**
-     * The delivery fee choice the refund plan of one RETURN recorded (`returnId` is that return's refund ref): only then does that
-     * return's document state the delivery fee as its own line. Absent = no delivery line.
-     */
-    deliveryFeeOf?: { returnId: string; choice: 'returned' | 'kept' };
     /** called when a COD order's pending sale document could not be issued at refund time */
     onRefundWithoutDocument?: (x: { orderId: string; error: string }) => void;
   }
@@ -738,23 +732,6 @@ export function issueRefundDocument(
     buyer?: { name?: string };
   };
   const docType: RefundDocType = sale.doc_type === 'tax_invoice' ? 'credit_note' : 'refund_receipt';
-  // The delivery fee as its own line (REFUND-DELIVERY-FEE-1216): how much of THIS credit is the delivery fee (shipping and the VAT on
-  // it, the same calculation the refund plan uses), and, once every good is credited, how much of it the shop kept. Said only when
-  // there is something to say: a partial return of goods, or an order with no delivery fee, adds no line.
-  const orderRow = db.all(
-    `SELECT subtotal, discount, tax, tax_included_in_price, taxable_amount, shipping FROM orders WHERE id = ? AND store_id = ?`,
-    [orderId, storeId]
-  )[0];
-  const fee = orderRow ? deliveryFeeOfOrder(orderRow) : 0;
-  // Said ONLY when the refund plan of THIS document recorded an explicit choice (the merchant's 'returned' or 'kept', sent with the
-  // completion of this return). A whole-order event, an amount-only refund (goodwill, provider dashboard, InstaPay) or any document
-  // without a recorded choice prints no delivery line at all: it is never worked out from amounts, which an earlier credit can skew.
-  const choice =
-    a.deliveryFeeOf && a.deliveryFeeOf.returnId === refundRef ? a.deliveryFeeOf.choice : undefined;
-  const deliveryFee =
-    fee > 0 && choice
-      ? { total: fee, refunded: choice === 'returned' ? fee : 0, kept: choice === 'kept' ? fee : 0 }
-      : null;
   const serial = allocateSerial(db, storeId, docType, now);
   const payload = {
     version: 1,
@@ -772,7 +749,6 @@ export function issueRefundDocument(
     reason: a.reason ?? null,
     scope: total === sale.total_amount ? 'full' : 'partial',
     totals: { net: total - vat, vat, total, vatRateBps: sale.vat_rate_bps },
-    ...(deliveryFee ? { deliveryFee } : {}),
   };
   const number = fiscalNumber(docType, serial);
   db.run(
@@ -849,13 +825,7 @@ function issueReturnDocuments(
  */
 export function settleFiscalOnReversal(
   db: SyncSql,
-  a: {
-    storeId: string;
-    orderId: string;
-    now: number;
-    /** the delivery fee choice of the return being completed (see `issueRefundDocument`) */
-    deliveryFeeOf?: { returnId: string; choice: 'returned' | 'kept' };
-  }
+  a: { storeId: string; orderId: string; now: number }
 ): void {
   const o = db.all('SELECT payment_status FROM orders WHERE id = ? AND store_id = ?', [
     a.orderId,

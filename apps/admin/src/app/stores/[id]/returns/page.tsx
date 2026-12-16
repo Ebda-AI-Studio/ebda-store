@@ -4,16 +4,10 @@ import { useCallback, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../components/AdminLayout';
-import {
-  RefundMethodModal,
-  type DeliveryFeeChoice,
-  type RefundOverrides,
-} from './_components/RefundMethodModal';
+import { RefundMethodModal, type RefundOverrides } from './_components/RefundMethodModal';
 
-/** The method alone, or the method plus the merchant's per-item refund overrides (B2B 8b) and/or delivery fee choice (D8). */
-type RefundChoice =
-  | string
-  | { refundMethod: string; refundOverrides?: RefundOverrides; deliveryFee?: DeliveryFeeChoice };
+/** The method alone, or (B2B Task 8b) the method plus the merchant's per-item refund overrides. */
+type RefundChoice = string | { refundMethod: string; refundOverrides: RefundOverrides };
 import { RejectReasonModal } from './_components/RejectReasonModal';
 import { NewReturnModal } from './_components/NewReturnModal';
 import { ReturnDetailsDrawer } from './_components/ReturnDetailsDrawer';
@@ -80,20 +74,10 @@ export default function ReturnsPage() {
     rejectResolverRef.current = null;
   };
 
-  const handleRefundConfirm = (
-    method: string,
-    refundOverrides?: RefundOverrides,
-    deliveryFee?: DeliveryFeeChoice
-  ) => {
+  const handleRefundConfirm = (method: string, refundOverrides?: RefundOverrides) => {
     setRefundOpen(false);
     refundResolverRef.current?.(
-      refundOverrides || deliveryFee
-        ? {
-            refundMethod: method,
-            ...(refundOverrides ? { refundOverrides } : {}),
-            ...(deliveryFee ? { deliveryFee } : {}),
-          }
-        : method
+      refundOverrides ? { refundMethod: method, refundOverrides } : method
     );
     refundResolverRef.current = null;
   };

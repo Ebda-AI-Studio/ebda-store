@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, SignedNumber } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
@@ -41,8 +41,6 @@ export interface TierAdjustmentLine {
   overrideReason: string | null;
 }
 export type RefundOverrides = Record<string, { amountMinor: number; reason: string }>;
-/** D8: on a refund of every line the merchant decides whether the delivery fee goes back or stays with the shop. */
-export type DeliveryFeeChoice = 'returned' | 'kept';
 interface OverrideDraft {
   on: boolean;
   amount: string;
@@ -61,8 +59,6 @@ interface RefundPreview {
   /** With the customer wallet on: what store credit puts in the customer's
    *  wallet, in piastres (complete() credits exactly this). Null = wallet off. */
   storeCreditToWallet?: number | null;
-  /** D8: a delivery fee to give back or keep (piastres, VAT on it included); absent on an older API = nothing to choose. */
-  deliveryFee?: { applicable: boolean; amountMinor: number };
   gateway: {
     available: boolean;
     /** What would be sent to the customer's original payment method, in piastres. */
@@ -98,11 +94,7 @@ interface RefundMethodModalProps {
   storeId: string;
   /** The return being completed; its refund preview is loaded on open. */
   returnId: string | null;
-  onConfirm: (
-    method: RefundMethod,
-    overrides?: RefundOverrides,
-    deliveryFee?: DeliveryFeeChoice
-  ) => void;
+  onConfirm: (method: RefundMethod, overrides?: RefundOverrides) => void;
   onClose: () => void;
   isLoading?: boolean;
   /** The store has the customer wallet on: store credit lands in the
@@ -141,31 +133,12 @@ export function RefundMethodModal({
   const [preview, setPreview] = useState<RefundPreview | null>(null);
   const [previewState, setPreviewState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [drafts, setDrafts] = useState<Record<string, OverrideDraft>>({});
-  // D8: nothing is preselected; with a delivery fee to give back or keep, the merchant decides before continuing.
-  const [deliveryFee, setDeliveryFee] = useState<DeliveryFeeChoice | null>(null);
-  // the newest preview read: an older one that lands late is dropped
-  const latestRead = useRef(0);
-
-  // The page keeps this modal mounted (`open={refundOpen}`), so everything of one refund is dropped when it CLOSES: the choice, the
-  // drafts, the preview and any read still in flight. Resetting only when it opens is too late: the opening commit still holds the
-  // old choice, so the re-read effect would fire for it, supersede the first read, and be cancelled when the reset lands, leaving
-  // the next refund on "loading" for good.
-  useEffect(() => {
-    if (open) return;
-    latestRead.current++; // a read still in flight for the refund that was closed must not land
-    setDeliveryFee(null);
-    setMethod(null);
-    setDrafts({});
-    setPreview(null);
-    setStep('choose');
-  }, [open]);
 
   // Start every opening from nothing selected, and load what each method
   // would actually move for THIS return.
   useEffect(() => {
     if (!open) return;
     setMethod(null);
-    setDeliveryFee(null);
     setStep('choose');
     setPreview(null);
     setDrafts({});
@@ -174,14 +147,12 @@ export function RefundMethodModal({
       return;
     }
     setPreviewState('loading');
-    // only the NEWEST read may land: a slow first load must never overwrite the figures of a later choice
-    const ticket = ++latestRead.current;
     let cancelled = false;
     apiGet<{ preview: RefundPreview }>(
       `/api/v1/stores/${storeId}/returns/admin/${returnId}/refund-preview`
     )
       .then(({ data, error }) => {
-        if (cancelled || ticket !== latestRead.current) return;
+        if (cancelled) return;
         if (error || !data?.preview) {
           setPreviewState('error');
           return;
@@ -190,7 +161,7 @@ export function RefundMethodModal({
         setPreviewState('ready');
       })
       .catch(() => {
-        if (!cancelled && ticket === latestRead.current) setPreviewState('error');
+        if (!cancelled) setPreviewState('error');
       });
     return () => {
       cancelled = true;
@@ -212,38 +183,19 @@ export function RefundMethodModal({
   const overridesKey = JSON.stringify(overrides);
   const hasDraftErrors = Object.keys(draftErrors).length > 0;
 
-  // Re-read the preview when the merchant's override or delivery fee choice changes, so every figure shown is the one complete() will use.
+  // Re-read the preview when the merchant's override changes, so every figure shown is the one complete() will use.
   useEffect(() => {
-    if (!open || !returnId || (overridesKey === '{}' && !deliveryFee)) return;
+    if (!open || !returnId || overridesKey === '{}') return;
     let cancelled = false;
-    const ticket = ++latestRead.current;
-    // the figure on screen is stale until this read lands: Continue stays disabled meanwhile (money figure on a confirm screen)
-    setPreviewState('loading');
-    const qs = [
-      overridesKey === '{}' ? '' : `overrides=${encodeURIComponent(overridesKey)}`,
-      deliveryFee ? `deliveryFee=${deliveryFee}` : '',
-    ]
-      .filter(Boolean)
-      .join('&');
     apiGet<{ preview: RefundPreview }>(
-      `/api/v1/stores/${storeId}/returns/admin/${returnId}/refund-preview?${qs}`
-    )
-      .then(({ data, error }) => {
-        if (cancelled || ticket !== latestRead.current) return;
-        if (error || !data?.preview) {
-          setPreviewState('error'); // never confirm on a figure the server did not give for this choice
-          return;
-        }
-        setPreview(data.preview);
-        setPreviewState('ready');
-      })
-      .catch(() => {
-        if (!cancelled && ticket === latestRead.current) setPreviewState('error');
-      });
+      `/api/v1/stores/${storeId}/returns/admin/${returnId}/refund-preview?overrides=${encodeURIComponent(overridesKey)}`
+    ).then(({ data }) => {
+      if (!cancelled && data?.preview) setPreview(data.preview);
+    });
     return () => {
       cancelled = true;
     };
-  }, [open, storeId, returnId, overridesKey, deliveryFee]);
+  }, [open, storeId, returnId, overridesKey]);
 
   const gateway = preview?.gateway;
   const adjustmentLines = (preview?.lines ?? []).filter(
@@ -275,10 +227,6 @@ export function RefundMethodModal({
 
   // Null while no method is chosen or its amount is unknown: nothing can be confirmed without a figure on screen.
   const chosenAmount = method ? amountFor(method) : null;
-  // D8: a refund of every line paid outside the provider has a delivery fee to give back or keep; the merchant decides.
-  const feeChoice = preview?.deliveryFee;
-  const feeApplies = feeChoice?.applicable === true && method !== null && method !== 'original';
-  const feeMissing = feeApplies && deliveryFee === null;
 
   return (
     <Modal isOpen={open} onClose={onClose} title={t('refundMethodTitle')} size="md">
@@ -352,32 +300,6 @@ export function RefundMethodModal({
               );
             })}
           </fieldset>
-          {feeApplies && (
-            <fieldset className="mt-4 space-y-2" data-testid="delivery-fee-choice">
-              <legend className="block text-sm font-medium text-foreground">
-                {t('deliveryFee.legend', { amount: formatCurrency(feeChoice?.amountMinor ?? 0) })}
-              </legend>
-              <p className="text-sm text-muted-foreground">{t('deliveryFee.hint')}</p>
-              {(['returned', 'kept'] as const).map(choice => (
-                <label
-                  key={choice}
-                  className="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg border border-border p-3 has-[:checked]:border-primary has-[:checked]:bg-primary/5"
-                >
-                  <input
-                    type="radio"
-                    name="deliveryFee"
-                    value={choice}
-                    checked={deliveryFee === choice}
-                    onChange={() => setDeliveryFee(choice)}
-                  />
-                  <span className="text-sm text-foreground">{t(`deliveryFee.${choice}`)}</span>
-                </label>
-              ))}
-              {feeMissing && (
-                <p className="text-sm text-muted-foreground">{t('deliveryFee.chooseFirst')}</p>
-              )}
-            </fieldset>
-          )}
           <div className="mt-6 flex justify-end gap-3">
             <Button variant="outline" onClick={onClose} disabled={isLoading}>
               {t('cancel')}
@@ -385,7 +307,7 @@ export function RefundMethodModal({
             <Button
               variant="default"
               onClick={() => setStep('confirm')}
-              disabled={isLoading || previewState !== 'ready' || chosenAmount == null || feeMissing}
+              disabled={isLoading || previewState === 'loading' || chosenAmount == null}
             >
               {t('continue')}
             </Button>
@@ -571,16 +493,10 @@ export function RefundMethodModal({
             </Button>
             <Button
               variant={method === 'original' ? 'destructive' : 'default'}
-              onClick={() => {
-                if (!method) return;
-                const fee = feeApplies && deliveryFee ? deliveryFee : undefined;
-                if (overridesKey === '{}' && !fee) onConfirm(method);
-                else if (!fee) onConfirm(method, overrides);
-                else onConfirm(method, overridesKey === '{}' ? undefined : overrides, fee);
-              }}
-              disabled={
-                isLoading || previewState !== 'ready' || chosenAmount == null || hasDraftErrors
+              onClick={() =>
+                method && (overridesKey === '{}' ? onConfirm(method) : onConfirm(method, overrides))
               }
+              disabled={isLoading || chosenAmount == null || hasDraftErrors}
               isLoading={isLoading}
             >
               {method === 'original' ? t('confirmSendRefund') : t('refundMethodConfirm')}

@@ -1167,7 +1167,6 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       returnId: id(a.returnId, 'returnId'),
       refundOverrides: a.refundOverrides,
       walletFeature: a.walletFeature === true,
-      deliveryFee: a.deliveryFee,
     }),
   /** What returns gave or will give back, outside the customer wallet and to it (list, drawer, messages). A read. */
   analyticsReturnMoney: (db, storeId, a) =>

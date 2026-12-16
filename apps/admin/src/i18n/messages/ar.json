@@ -2011,7 +2011,6 @@
         "estimate": "الاسترداد ده هيرجّع تقريبًا {amount} {currency}، وده نصيب البنود من الخصم والضريبة.",
         "estimateAll": "الاسترداد ده هيرجّع {amount} {currency}، وده كل اللي باقي في الطلب ومعاه الشحن.",
         "estimateSplit": "{wallet} {currency} هيرجعوا لمحفظة العميل، و{outside} {currency} هيرجعوا بالطريقة اللي اخترتها.",
-        "footerAmount": "المبلغ المسترد: {amount} {currency}",
         "toastSuccessTitle": "الاسترداد تم",
         "toastSuccessBody": "اترد مبلغ {amount} {currency}.",
         "toastSuccessSplit": "اترد مبلغ {amount} {currency}: منهم {wallet} {currency} لمحفظة العميل، و{outside} {currency} بالطريقة اللي اخترتها.",
@@ -5036,13 +5035,6 @@
       "refundMethodTitle": "إكمال الإرجاع",
       "refundMethodLabel": "اختر طريقة استرداد المبلغ للعميل",
       "refundMethodConfirm": "معالجة الاسترداد",
-      "deliveryFee": {
-        "legend": "مصاريف التوصيل: {amount}",
-        "hint": "كل المنتجات راجعة. اختار هل مصاريف التوصيل ترجع للعميل ولا تفضل عندك.",
-        "returned": "رجّع مصاريف التوصيل للعميل",
-        "kept": "خلّي مصاريف التوصيل عندي",
-        "chooseFirst": "اختار واحد عشان تكمّل."
-      },
       "refundMethodOptions": {
         "original": {
           "label": "طريقة الدفع الأصلية",
