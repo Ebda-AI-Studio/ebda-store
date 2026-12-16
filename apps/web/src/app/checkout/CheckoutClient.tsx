@@ -1345,6 +1345,12 @@ export default function CheckoutClient() {
   const serverQuote = freshQuote(heldQuote, currentQuoteKey);
   const tax = serverQuote ? serverQuote.tax : localTax;
   const total = serverQuote ? serverQuote.total : localTotal;
+  // The server priced the order without the points the buyer asked to spend (loyalty off in the store, no balance on the server...):
+  // the summary says so and drops the discount line, so the lines add up to the total shown.
+  const loyaltyNotApplied =
+    !!serverQuote?.loyalty &&
+    serverQuote.loyalty.requested > 0 &&
+    serverQuote.loyalty.applied === 0;
   const shownSubtotal = serverQuote ? serverQuote.subtotal : subtotal;
   const shownDiscount = serverQuote ? serverQuote.discount : discount;
   const shownShipping = serverQuote ? serverQuote.shipping : shipping;
@@ -2959,7 +2965,9 @@ export default function CheckoutClient() {
                       onToggle: setRedeemEnabled,
                       pointsToRedeem,
                       onPointsChange: setPointsToRedeem,
-                      loyaltyDiscount,
+                      // the server's answer wins: a discount it did not give is never shown (live bug ORD-TQ4PC1-Z30B8)
+                      loyaltyDiscount: loyaltyNotApplied ? 0 : loyaltyDiscount,
+                      notApplied: loyaltyNotApplied,
                     }
                   : undefined
               }
