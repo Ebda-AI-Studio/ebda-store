@@ -76,6 +76,8 @@ import {
   TRUSTED_SSR_HEADER,
   SSR_BACKGROUND_HEADER,
   trustedSsrRequests,
+  RELAY_VERIFIED_HEADER,
+  relayVerifiedHosts,
 } from './cf/ssr-client-ip';
 import { applySsrBackgroundLimit } from './middleware/public-limiter-keys';
 assertBillingConfigAtBoot();
@@ -149,6 +151,13 @@ app.use((req, res, next) => {
   if (req.headers[TRUSTED_SSR_HEADER] !== undefined) {
     delete req.headers[TRUSTED_SSR_HEADER];
     if (isWorkers) trustedSsrRequests.add(req);
+  }
+  // Row 765: set only after the relay's host-bound signature verified; Node never trusts it. POST /auth/refresh reads the host.
+  const relayVerified = req.headers[RELAY_VERIFIED_HEADER];
+  if (relayVerified !== undefined) {
+    delete req.headers[RELAY_VERIFIED_HEADER];
+    if (isWorkers && typeof relayVerified === 'string' && relayVerified)
+      relayVerifiedHosts.set(req, relayVerified);
   }
   // Ruling DO-BUDGET-2b: a verified no-shopper render (v2 `none`) is limited per STORE here; its address is empty above, so no
   // per-address limiter counts it and the egress address is never a key.
