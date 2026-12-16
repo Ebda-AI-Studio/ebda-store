@@ -250,7 +250,8 @@ export const LOOKS: readonly LookDefinition[] = [
       },
       {
         type: 'product-carousel',
-        preset: { productSource: 'newest', limit: 12, heading: 'Restock', headingAr: 'رجع تاني' },
+        // No heading: the carousel section has no heading setting (the editor matrix fails a preset key with no control).
+        preset: { productSource: 'newest', limit: 12 },
       },
       { type: 'editorial-collage' },
       { type: 'brand-story' },
