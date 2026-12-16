@@ -6,6 +6,7 @@ import { Input, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../../components/AdminLayout';
 import { apiGet, renewStoreSession } from '../../../lib/api';
+import { MFA_REDIRECT_NOTE_KEY } from '../../../lib/mfa-redirect-note';
 import { AccountsError, accountsFetch, accountsToken } from '../../../lib/accounts';
 import { tokenForThisPage } from '@ebda/ui/session-watch';
 import { useAuth } from '../../../lib/auth';
@@ -63,6 +64,18 @@ export default function SecurityPage() {
   const t = useT('account.security');
   const tc = useT('common');
   const { user, logout } = useAuth();
+  // sent here by an API answer "set up two-factor first" (lib/api.ts): said once, read after mount
+  const [sentHere, setSentHere] = useState(false);
+  useEffect(() => {
+    try {
+      if (window.sessionStorage.getItem(MFA_REDIRECT_NOTE_KEY)) {
+        window.sessionStorage.removeItem(MFA_REDIRECT_NOTE_KEY);
+        setSentHere(true);
+      }
+    } catch {
+      /* storage blocked: no sentence */
+    }
+  }, []);
   // A platform admin's FIRST factor ends every session (the password-only one included): sign in again with it.
   const [signInAgain, setSignInAgain] = useState(false);
   const { success: toastSuccess, error: toastError } = useToast();
@@ -229,6 +242,14 @@ export default function SecurityPage() {
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')}>
       <div className="mx-auto page-reading px-4 py-6 sm:px-6 space-y-6">
+        {sentHere && (
+          <p
+            role="status"
+            className="rounded-lg border border-warning/30 bg-warning/10 p-4 text-sm"
+          >
+            {t('mfaSentHere')}
+          </p>
+        )}
         {/* Super-admin required banner */}
         {user?.role === 'super_admin' &&
           status &&
