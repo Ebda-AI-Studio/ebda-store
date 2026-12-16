@@ -380,6 +380,7 @@ describe('settings schemas (drive the Phase 2 auto-generated panel)', () => {
       'buttons',
       'cards',
       'spacing',
+      'effects', // SNOW-EFFECT-1216
     ]);
     for (const g of THEME_SETTINGS_SCHEMA)
       for (const st of g.settings) expect(st.labelAr).not.toBe('');
