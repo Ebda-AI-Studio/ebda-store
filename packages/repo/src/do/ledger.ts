@@ -285,7 +285,8 @@ export function postOrderSaleJournal(
     // a sale booked late may already be partly refunded: its payment still says which cash account the money went to
     const provider =
       (db.all(
-        "SELECT provider FROM payments WHERE order_id = ? AND status IN ('completed', 'partially_refunded', 'refunded') ORDER BY created_at LIMIT 1",
+        // (a link closed by the switch to cash, COD-SWITCH-1216, never names the cash account of this sale)
+        "SELECT provider FROM payments WHERE order_id = ? AND status IN ('completed', 'partially_refunded', 'refunded') AND COALESCE(json_extract(metadata, '$.cancelReason'), '') <> 'switched_to_cash' ORDER BY created_at LIMIT 1",
         [a.orderId]
       )[0]?.provider as string | undefined) ?? 'cod';
     const cash = systemAccountId(db, a.storeId, PROVIDER_TO_CASH_CODE[provider] ?? '1000');
@@ -927,6 +928,7 @@ export function refundCashAccountId(
   const provider =
     (db.all(
       `SELECT provider FROM payments WHERE order_id = ?1 AND status IN ('completed', 'partially_refunded', 'refunded')
+          AND COALESCE(json_extract(metadata, '$.cancelReason'), '') <> 'switched_to_cash'
         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
       [orderId]
     )[0]?.provider as string | undefined) ?? 'cod';
