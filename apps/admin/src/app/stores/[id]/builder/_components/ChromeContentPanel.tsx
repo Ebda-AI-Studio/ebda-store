@@ -532,7 +532,7 @@ export function ChromeContentPanel({
       {kind === 'footer' && (
         <>
           {unsaved !== null && !current?.footerLinks?.shop && unsaved.shop.length > 0 && (
-            <p className="text-xs text-muted-foreground" data-testid="chrome-footer-from-menu">
+            <p className="text-sm text-muted-foreground" data-testid="chrome-footer-from-menu">
               {t('chromeFooterFromMenu')}
             </p>
           )}

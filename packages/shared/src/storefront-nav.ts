@@ -50,7 +50,13 @@ export function withoutHiddenAbout<T extends StorefrontNavItem>(
   disabledCmsSlugs: string[] | null | undefined
 ): T[] {
   if (!disabledCmsSlugs?.includes('about')) return navigation;
-  const bare = (href: string) => href.split(/[?#]/)[0].replace(/\/+$/, '');
+  // No regex on the link (a polynomial pattern on uncontrolled input): cut at ? or #, then drop trailing slashes by hand.
+  const bare = (href: string) => {
+    let end = href.search(/[?#]/);
+    if (end < 0) end = href.length;
+    while (end > 0 && href[end - 1] === '/') end -= 1;
+    return href.slice(0, end);
+  };
   return navigation.filter(n => bare(n.href) !== bare(aboutHref));
 }
 

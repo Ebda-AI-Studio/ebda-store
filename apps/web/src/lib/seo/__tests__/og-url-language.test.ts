@@ -59,6 +59,8 @@ describe('the layouts and the menu call the helpers (3339, 3413)', () => {
     );
   });
   it('ShopChrome drops the hidden About link', () => {
-    expect(read('components/ShopChrome.tsx')).toContain('withoutHiddenAbout(');
+    // the menu pipeline (About dropped while hidden, Locations / Bundles added) is the shared `resolveStorefrontNavigation`
+    expect(read('components/ShopChrome.tsx')).toContain('resolveStorefrontNavigation(');
+    expect(read('components/ShopChrome.tsx')).toContain('disabledCmsSlugs: store.disabledCmsSlugs');
   });
 });
