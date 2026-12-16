@@ -2,13 +2,13 @@
  * PLAN-CAPS-1216: the read-only report of every store that is OVER a new plan cap, so the owner knows who the caps touch before they ship.
  *
  * Products live in each store's Durable Object and storage is an R2 listing, so no single SQL query can count them: this walks the stores
- * with bounded concurrency through the same readers the enforcement uses (`getEntitlements` for the plan, `countUsage` for the numbers).
+ * with bounded concurrency through the same readers the enforcement uses (`getEntitlements` for the plan, `countUsage` for products, `readStorageUsageMb` for storage: an unreadable listing stays null).
  * It compares against PLAN_CAPS (the NEW numbers), not against the stored limits, so it gives the same answer before and after the data
  * migration. Nothing is written. A store whose usage could not be read is listed under `unreadable`, never counted as zero.
  */
 import { PLAN_CAPS } from '@ebda/shared';
 import { getEntitlements } from './plan-entitlements';
-import { countUsage } from './plan-limit.service';
+import { countUsage, readStorageUsageMb } from './plan-limit.service';
 
 type CappedPlan = keyof typeof PLAN_CAPS;
 const isCappedPlan = (code: string): code is CappedPlan & string => Object.hasOwn(PLAN_CAPS, code);
@@ -42,7 +42,10 @@ interface PlanCapsDeps {
 const defaultDeps: PlanCapsDeps = {
   // the plan the store is SUBSCRIBED to (a lapsed store falls back to `free` for enforcement, but the caps are about the plan it pays for)
   plan: async storeId => (await getEntitlements(storeId))?.subscribedPlanCode ?? null,
-  usage: (storeId, key) => countUsage(storeId, key),
+  // storage uses the null-preserving read: the enforcement's own reader fails OPEN to 0, which would show an unreadable store as empty
+  // (and fire the "storage ceiling failing open" alert from a report that enforces nothing)
+  usage: (storeId, key) =>
+    key === 'maxStorageMb' ? readStorageUsageMb(storeId) : countUsage(storeId, key),
 };
 
 export async function planCapsReport(

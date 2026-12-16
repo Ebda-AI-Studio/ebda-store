@@ -45,12 +45,6 @@ const TAGLINES: Record<PlanId, Record<Locale, string>> = {
   business: { ar: 'للمتاجر الكبيرة', en: 'For bigger stores' },
 };
 
-/** Megabytes as a plain size: 2,048 MB is "2 GB", 102,400 MB is "100 GB" (the plan numbers are whole GB). */
-function storageText(mb: number, ar: boolean): string {
-  const gb = mb / 1024;
-  return ar ? `${n(gb)} جيجا` : `${n(gb)} GB`;
-}
-
 /** "300 طلب في الشهر" / "Unlimited orders" etc., from a plan's limits. */
 export function limitText(locale: Locale, key: keyof PlanLimits, l: PlanLimits): string {
   const ar = locale === 'ar';
@@ -70,15 +64,6 @@ export function limitText(locale: Locale, key: keyof PlanLimits, l: PlanLimits):
           ? 'عضوين في الفريق'
           : `${l.maxStaff} ${l.maxStaff <= 10 ? 'أعضاء' : 'عضو'} في الفريق`
         : `${l.maxStaff} team members`;
-    case 'maxProducts':
-      // PLAN-CAPS-1216: every paid plan has a product ceiling; null (unlimited) stays only for our own comped rows.
-      if (l.maxProducts === null) return ar ? 'منتجات من غير حد' : 'Unlimited products';
-      return ar ? `لحد ${n(l.maxProducts)} منتج` : `Up to ${n(l.maxProducts)} products`;
-    case 'maxStorageMb':
-      if (l.maxStorageMb === null) return ar ? 'مساحة من غير حد' : 'Unlimited storage';
-      return ar
-        ? `مساحة ${storageText(l.maxStorageMb, true)}`
-        : `${storageText(l.maxStorageMb, false)} storage`;
     case 'maxStores':
       return ar
         ? l.maxStores === 1
@@ -107,7 +92,9 @@ function headline(locale: Locale, l: PlanLimits): string[] {
         ? ar
           ? 'رجّع العملاء اللي سابوا السلة'
           : 'Win back shoppers who left their cart'
-        : limitText(locale, 'maxProducts', l);
+        : ar
+          ? 'منتجات من غير حد'
+          : 'Unlimited products';
   const fourth =
     l.supportTier === 'priority'
       ? ar
@@ -173,9 +160,6 @@ export function comparisonRows(locale: Locale): { label: string; cells: Cell[] }
     ),
     row(ar ? 'الطلبات في الشهر' : 'Orders a month', p => num(p.limits.maxOrdersPerMonth)),
     row(ar ? 'المنتجات' : 'Products', p => num(p.limits.maxProducts)),
-    row(ar ? 'مساحة التخزين (صور وفيديو)' : 'Storage (images and video)', p =>
-      p.limits.maxStorageMb === null ? unlimited : storageText(p.limits.maxStorageMb, ar)
-    ),
     row(ar ? 'أعضاء الفريق' : 'Team members', p => num(p.limits.maxStaff)),
     row(ar ? 'المتاجر' : 'Stores', p => num(p.limits.maxStores)),
     row(ar ? 'دومين خاص' : 'Custom domain', p => p.limits.customDomain),

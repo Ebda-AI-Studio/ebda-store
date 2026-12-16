@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import {
   DEFAULT_PLAN_SEEDS,
   LOCKED_PUBLIC_PLANS,
-  PLAN_CAPS,
   planIncludesMerchantMcp,
   planLimitsSchema,
 } from '@ebda/shared';
@@ -36,10 +35,7 @@ describe('locked pricing contract (docs/plans/done/2026-10-05-pricing-decisions.
     for (const p of LOCKED_PUBLIC_PLANS) {
       expect(planLimitsSchema.parse(p.limits).platformFeeBps).toBe(0);
       expect(p.limits.customDomain).toBe(true);
-      // PLAN-CAPS-1216: a ceiling, not unlimited
-      expect(p.limits.maxProducts).toBe(
-        PLAN_CAPS[p.code as 'basic' | 'growth' | 'business'].maxProducts
-      );
+      expect(p.limits.maxProducts).toBeNull();
       // wa.me only, EXCEPT Business, which includes the Ebda Chat package (Ruling WA-PKG-1,
       // Ahmad 2026-10-24; migration 20261104000200 and its pin below).
       expect(p.limits.whatsappAutomation).toBe(p.code === 'business');
@@ -82,22 +78,16 @@ describe('locked pricing contract (docs/plans/done/2026-10-05-pricing-decisions.
       // `wholesalePricing` arrived later (20261028000200_b2b_product_columns_order_snapshots UPDATEs it onto the rows,
       // pinned in tests/unit/b2b-plan-gate.test.ts); this migration predates it, so compare every OTHER lever.
       // `whatsappAutomation` for Business was set later by 20261104000200 (WA-PKG-1); pinned below.
-      // `maxProducts` and `maxStorageMb` of the three public plans were capped later by 20261216100000_plan_caps
-      // (PLAN-CAPS-1216); pinned in tests/unit/plan-caps.test.ts.
       const {
         wholesalePricing: _w,
         whatsappAutomation: _wa,
         catalogImportPagesPerMonth: _cs,
-        maxProducts: _mp,
-        maxStorageMb: _ms,
         ...seedLimits
       } = p.limits;
       const {
         wholesalePricing: _m,
         whatsappAutomation: _ma,
         catalogImportPagesPerMonth: _cm,
-        maxProducts: _mpm,
-        maxStorageMb: _msm,
         ...migrated
       } = planLimitsSchema.parse(JSON.parse(json));
       expect(migrated, p.code).toEqual(seedLimits);

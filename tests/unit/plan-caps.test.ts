@@ -1,19 +1,16 @@
 /**
- * PLAN-CAPS-1216 (Ahmad, money/cost): product and storage ceilings on every PAID plan, for all stores, existing and new.
- *   basic 500 products / 2048 MB, growth 5000 / 20480, business 50000 / 102400.
- * One list (PLAN_CAPS) feeds the seeds, the platform D1 data migration, the pricing copy and the over-cap report; this file pins every copy.
- * A store already over a cap keeps its data and cannot add more: that is `assertWithinLimit` (`used + delta > limit`), pinned in plan-limit-boundary.test.ts.
+ * PLAN-CAPS-1216 (Ahmad, money/cost): this change is ONLY the over-cap report (before anything enforces, the owner sees every store the
+ * caps would touch). The numbers: basic 500 products / 2048 MB, growth 5000 / 20480, business 50000 / 102400.
+ * It must enforce nothing: no data migration, no seed change, no pricing copy change. Those ship in the enforcing change, after the report.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PLAN_SEEDS, PLAN_CAPS, planLimitsSchema } from '@ebda/shared';
-import { PLANS, comparisonRows, limitText } from '../../apps/marketing/src/lib/plans';
+import { DEFAULT_PLAN_SEEDS, PLAN_CAPS } from '@ebda/shared';
 import { planCapsReport } from '../../apps/api/src/services/plan-caps-report';
 
 const ROOT = join(__dirname, '../..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
-const CODES = ['basic', 'growth', 'business'] as const;
 
 describe('the numbers', () => {
   it('are the ones Ahmad set', () => {
@@ -23,99 +20,31 @@ describe('the numbers', () => {
       business: { maxProducts: 50000, maxStorageMb: 102400 },
     });
   });
-  it('the seeds carry them on the three public plans and leave the hidden rows alone', () => {
-    const seed = (c: string) => DEFAULT_PLAN_SEEDS.find(p => p.code === c)!.limits;
-    for (const c of CODES) {
-      expect(seed(c).maxProducts, c).toBe(PLAN_CAPS[c].maxProducts);
-      expect(seed(c).maxStorageMb, c).toBe(PLAN_CAPS[c].maxStorageMb);
-    }
-    // hidden compatibility rows: untouched (free 50 / 500, pro 5000 / 20000, comped and founding_free unlimited)
-    expect([seed('free').maxProducts, seed('free').maxStorageMb]).toEqual([50, 500]);
-    expect([seed('pro').maxProducts, seed('pro').maxStorageMb]).toEqual([5000, 20000]);
-    for (const c of ['comped', 'founding_free'])
-      expect([seed(c).maxProducts, seed(c).maxStorageMb], c).toEqual([null, null]);
-    for (const p of DEFAULT_PLAN_SEEDS)
-      expect(planLimitsSchema.safeParse(p.limits).success, p.code).toBe(true);
-  });
 });
 
-describe('the platform D1 data migration sets exactly these numbers on exactly these three rows', () => {
-  const d1 = read('packages/cf-schema/migrations/platform/0026_plan_caps.sql');
-  const block = (sql: string, code: string) =>
-    sql.split('-- PLAN-CAP:').find(b => b.startsWith(`${code}\n`)) ?? '';
-
-  it('is the next free platform number and has no Postgres twin (Postgres is removed: Neon-zero)', () => {
-    const nums = readdirSync(join(ROOT, 'packages/cf-schema/migrations/platform'))
-      .filter(f => f.endsWith('.sql'))
-      .map(f => f.slice(0, 4));
-    expect(nums.filter(n => n === '0026')).toHaveLength(1);
+describe('the report enforces nothing', () => {
+  it('the seeds still say unlimited products and storage on the three public plans', () => {
+    for (const c of ['basic', 'growth', 'business']) {
+      const l = DEFAULT_PLAN_SEEDS.find(p => p.code === c)!.limits;
+      expect([c, l.maxProducts, l.maxStorageMb]).toEqual([c, null, null]);
+    }
+  });
+  it('there is no plan caps data migration (it ships after the report has been seen)', () => {
+    const files = readdirSync(join(ROOT, 'packages/cf-schema/migrations/platform'));
+    expect(files.filter(f => /plan_caps/i.test(f))).toEqual([]);
     expect(
       existsSync(join(ROOT, 'packages/database/prisma/migrations/20261216100000_plan_caps'))
     ).toBe(false);
   });
-  it('json_set of the two keys per plan, every other key kept, nothing deleted', () => {
-    for (const c of CODES) {
-      const b = block(d1, c);
-      expect(b, c).toContain(`WHERE "code" = '${c}'`);
-      expect(b, c).toContain(
-        `'$.maxProducts', ${PLAN_CAPS[c].maxProducts}, '$.maxStorageMb', ${PLAN_CAPS[c].maxStorageMb}`
-      );
-      expect(b, c).toContain('json_set("limits"');
-    }
-    expect(d1).not.toMatch(/\b(DELETE|DROP|ALTER|TRUNCATE)\b/i);
-    expect(d1).not.toMatch(/'(free|pro|comped|founding_free)'/);
-    expect(d1).not.toMatch(/store_subscriptions/i);
+  it('the pricing copy and the help article carry no cap numbers yet', () => {
+    expect(read('apps/marketing/src/lib/plans.ts')).not.toMatch(/PLAN_CAPS|case 'maxProducts'/);
+    expect(read('apps/help/content/en/plans-and-billing.mdx')).not.toMatch(/\|\s+50,000 \|/);
   });
-  it('carries its rollback (both ceilings back to unlimited)', () => {
-    expect(d1).toContain(`json_set("limits", '$.maxProducts', NULL, '$.maxStorageMb', NULL)`);
-  });
-});
-
-describe('the pricing copy says the numbers, in Arabic and English', () => {
-  it('limitText for the products and storage lines', () => {
-    const basic = PLANS.find(p => p.id === 'basic')!.limits;
-    expect(limitText('en', 'maxProducts', basic)).toBe('Up to 500 products');
-    expect(limitText('ar', 'maxProducts', basic)).toBe('لحد 500 منتج');
-    expect(limitText('en', 'maxStorageMb', basic)).toBe('2 GB storage');
-    expect(limitText('ar', 'maxStorageMb', basic)).toBe('مساحة 2 جيجا');
-    // an unlimited row (comped) still reads as unlimited: the words are only for a null
-    expect(limitText('en', 'maxProducts', { ...basic, maxProducts: null })).toBe(
-      'Unlimited products'
-    );
-  });
-  it('no public plan card or comparison row promises unlimited products or storage', () => {
-    for (const locale of ['en', 'ar'] as const) {
-      for (const plan of PLANS)
-        for (const line of plan.features[locale])
-          expect(line, `${plan.id} ${locale}`).not.toMatch(/Unlimited products|منتجات من غير حد/);
-      const rows = comparisonRows(locale);
-      const products = rows.find(r => r.label === (locale === 'ar' ? 'المنتجات' : 'Products'))!;
-      expect(products.cells).toEqual(
-        CODES.map(c => String(PLAN_CAPS[c].maxProducts.toLocaleString('en-US')))
-      );
-      const storage = rows.find(
-        r =>
-          r.label ===
-          (locale === 'ar' ? 'مساحة التخزين (صور وفيديو)' : 'Storage (images and video)')
-      )!;
-      expect(storage.cells).toEqual(
-        locale === 'ar' ? ['2 جيجا', '20 جيجا', '100 جيجا'] : ['2 GB', '20 GB', '100 GB']
-      );
-    }
-  });
-  it('Basic card names its product cap as its third line', () => {
-    expect(PLANS.find(p => p.id === 'basic')!.features.en).toContain('Up to 500 products');
-    expect(PLANS.find(p => p.id === 'basic')!.features.ar).toContain('لحد 500 منتج');
-  });
-  it('the help article table and the over-a-limit paragraph match the numbers (en + ar)', () => {
-    const en = read('apps/help/content/en/plans-and-billing.mdx');
-    const ar = read('apps/help/content/ar/plans-and-billing.mdx');
-    expect(en).toMatch(/\| Products\s+\|\s+500 \|\s+5,000 \|\s+50,000 \|/);
-    expect(en).toMatch(/\| Storage \(images and video\)\s+\|\s+2 GB \|\s+20 GB \|\s+100 GB \|/);
-    expect(en).toContain('nothing is deleted or hidden');
-    expect(ar).toMatch(/\| المنتجات\s+\|\s+500 \|\s+5,000 \|\s+50,000 \|/);
-    expect(ar).toContain('مفيش حاجة بتتمسح ولا بتتخفي');
-    expect(en).not.toMatch(/Products\s+\|\s+Unlimited/);
+  it('nothing outside the report and the seeds file reads PLAN_CAPS', () => {
+    const users = readdirSync(join(ROOT, 'apps/api/src'), { recursive: true })
+      .map(String)
+      .filter(f => f.endsWith('.ts') && /PLAN_CAPS/.test(read(`apps/api/src/${f}`)));
+    expect(users).toEqual(['services/plan-caps-report.ts']);
   });
 });
 
