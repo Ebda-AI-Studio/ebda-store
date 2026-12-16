@@ -28,11 +28,12 @@ import {
   readOrderStatusLink,
 } from './order-view-token';
 import {
-  isIosWebkit,
-  moveSearchToHeader,
-  searchQueryHeaders,
-  type PublicGoldPricing,
-} from '@ebda/shared';
+  legacyRefreshToken,
+  legacyAccessToken,
+  dropLegacyTokens,
+  keepLegacyRotation,
+} from './legacy-session-tokens';
+import { moveSearchToHeader, searchQueryHeaders, type PublicGoldPricing } from '@ebda/shared';
 import type { buildQuoteRequest, OrderQuote } from './checkout-quote';
 import type { ResolvedPrice } from './b2b-tiers';
 import type {
@@ -572,21 +573,6 @@ function markSessionEstablished(): void {
 }
 
 /**
- * The iOS body-lane access token (PR 2301 audit P1): written only from a
- * refresh response that carried the pair, read only on iOS/iPadOS WebKit by
- * `buildHeaders`. Anywhere else a stored copy is residue and is removed.
- * Same key the order-detail page's direct download already reads.
- */
-const ACCESS_TOKEN_KEY = 'accessToken';
-
-function readStoredAccessToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  if (isIosWebkit()) return localStorage.getItem(ACCESS_TOKEN_KEY);
-  localStorage.removeItem(ACCESS_TOKEN_KEY);
-  return null;
-}
-
-/**
  * Drop every JS-visible trace of the session. Called when the session ends
  * (logout, or a refresh the server rejected) so a now-anonymous browser stops
  * counting as evidence. `csrfToken` goes too: with no auth cookie left,
@@ -599,8 +585,7 @@ function clearSessionEvidence(): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(SESSION_MARKER_KEY);
   localStorage.removeItem('csrfToken');
-  localStorage.removeItem('refreshToken');
-  localStorage.removeItem(ACCESS_TOKEN_KEY);
+  dropLegacyTokens();
 }
 
 /**
@@ -725,18 +710,6 @@ export function endpointMayRefresh(endpoint: string): boolean {
  * stored refresh token. Surfacing the distinction lets a caller wait instead
  * of tearing down.
  */
-/**
- * The refresh token lives in localStorage ONLY on iOS/iPadOS WebKit (every
- * write is iOS-gated). Elsewhere it rides the httpOnly cookie, so any
- * localStorage copy is legacy residue: it is removed, never sent.
- */
-function readStoredRefreshToken(ios: boolean): string | null {
-  if (typeof window === 'undefined') return null;
-  if (ios) return localStorage.getItem('refreshToken');
-  localStorage.removeItem('refreshToken');
-  return null;
-}
-
 export class RefreshThrottledError extends Error {
   constructor() {
     super('Refresh was rate-limited');
@@ -797,8 +770,7 @@ class ApiClient {
       // iOS-gated) would otherwise take the body-token branch forever, ship a
       // 365-day token in a JS-visible body, and never refresh from its cookie.
       // That residue is cleared here so it is not carried forward.
-      const ios = isIosWebkit();
-      const storedRefreshToken = readStoredRefreshToken(ios);
+      const storedRefreshToken = legacyRefreshToken();
 
       try {
         const res = await fetch(`${this.baseUrl}/auth/refresh`, {
@@ -834,37 +806,13 @@ class ApiClient {
         if (json.success && json.data) {
           // A server that rotated this session is proof one exists here.
           markSessionEstablished();
-          // Only persist the rotated REFRESH token on iOS. On other browsers
-          // the server already rotated the httpOnly cookies in this response —
-          // no JS-visible token storage needed.
-          if (ios && typeof window !== 'undefined' && json.data.refreshToken) {
-            localStorage.setItem('refreshToken', json.data.refreshToken);
-          }
-          // The iOS body lane (PR 2301 audit P1). On a merchant custom domain
-          // the API rotates a body-presented token WITHOUT Set-Cookie unless
-          // that token is this browser's own cookie (issue 2217 — a
-          // cross-site page must never install a session of its choosing), so
-          // the `token` cookie can stay expired. Persist the rotated access
-          // token and send it as a Bearer (`buildHeaders`), exactly as the
-          // admin and orders clients do — otherwise the shopper loops
-          // 401 → refresh → 401 and is signed out on every account page. A
-          // response with no access token (the cookie lane, or the stale-token
-          // fallback) means the cookies are the fresh credential now, so any
-          // stored Bearer — which outranks the cookie — is dropped.
-          if (ios && typeof window !== 'undefined') {
-            if (json.data.accessToken) {
-              localStorage.setItem(ACCESS_TOKEN_KEY, json.data.accessToken);
-            } else {
-              localStorage.removeItem(ACCESS_TOKEN_KEY);
-            }
-          }
-          // The server rotated the COOKIE session because our stored token was
-          // dead (issue 2170). Re-presenting that stored token would trip
-          // reuse detection and revoke every session of the user — drop it and
-          // continue on the cookie.
-          if (typeof window !== 'undefined' && json.data.staleRefreshToken) {
-            localStorage.removeItem('refreshToken');
-            localStorage.removeItem(ACCESS_TOKEN_KEY);
+          // Row 765: a session never starts a localStorage token. A person who still HOLDS a legacy token (legacy-session-tokens.ts)
+          // either got migrated here (`migrated: true`: cookies installed through the relay, drop both keys) or was answered in the
+          // body (an API/relay that did not migrate): the server revoked the token we sent, so keep the rotation or the next load
+          // trips reuse detection. A cookie-lane answer with `staleRefreshToken` means the stored copy is dead: drop it (issue 2170).
+          if (typeof window !== 'undefined') {
+            if (json.data.migrated || json.data.staleRefreshToken) dropLegacyTokens();
+            else if (storedRefreshToken) keepLegacyRotation(json.data);
           }
           // The CSRF token is stored on EVERY platform, not just iOS. It is a
           // double-submit token: it is *meant* to be JS-readable, and the
@@ -916,9 +864,9 @@ class ApiClient {
       delete headers['Content-Type'];
     }
 
-    // iOS body lane only — see ACCESS_TOKEN_KEY. The cookie still rides along
+    // A session that still holds a legacy token (legacy-session-tokens.ts). The cookie still rides along
     // (credentials: 'include'); the API prefers the Bearer when both exist.
-    const accessToken = readStoredAccessToken();
+    const accessToken = legacyAccessToken();
     if (accessToken && !headers.Authorization) {
       headers.Authorization = `Bearer ${accessToken}`;
     }
@@ -1162,18 +1110,9 @@ class ApiClient {
       // This browser now holds a session, so a later 401 on /auth/me is worth
       // a refresh (see SESSION_MARKER_KEY).
       markSessionEstablished();
-      // The access token is always set as an HTTP-only cookie by the API
-      // response. Persist the refresh token to localStorage ONLY on
-      // iOS/iPadOS WebKit, where the cross-origin httpOnly cookie is
-      // unreliable for installed PWAs (ITP purges it). On every other browser
-      // auth rides the httpOnly cookies and writing the refresh token to
-      // localStorage would needlessly expose it to XSS.
-      if (typeof window !== 'undefined' && isIosWebkit()) {
-        localStorage.setItem('refreshToken', result.data.refreshToken);
-      }
-      // A fresh login sets fresh cookies; a Bearer left from an earlier
-      // session would outrank them (see ACCESS_TOKEN_KEY).
-      if (typeof window !== 'undefined') localStorage.removeItem(ACCESS_TOKEN_KEY);
+      // Row 765: the session is the HttpOnly cookies the relay just installed (first-party, host-only). No token is written to
+      // localStorage on any platform; a legacy one left from before the move is dropped, a fresh login replaces it.
+      dropLegacyTokens();
       // The CSRF token is stored on EVERY platform, not just iOS. It is a
       // double-submit token — it is MEANT to be JS-readable, and the header
       // carrying it is what proves the caller is our own page. Storing it only
@@ -1216,14 +1155,12 @@ class ApiClient {
     // server revokes the refresh_token COOKIE when the body carries none — a
     // leftover localStorage value would make it revoke that stale token and
     // leave the live cookie session standing.
-    const refreshToken = readStoredRefreshToken(isIosWebkit());
+    const refreshToken = legacyRefreshToken();
     await this.request('/auth/logout', {
       method: 'POST',
       body: JSON.stringify({ refreshToken }),
     });
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('refreshToken');
-    }
+    dropLegacyTokens();
     clearSessionEvidence();
   }
 

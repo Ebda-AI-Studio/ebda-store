@@ -1427,6 +1427,27 @@ export class ProductService {
   }
 
   /**
+   * What `update` does AFTER its write, for a price the store's Durable Object wrote itself (the assistant's atomic price step,
+   * `applyAssistantPrice`): drop the product caches and tell Meta Catalog sync that the product changed.
+   */
+  static async afterPriceWrite(
+    storeId: string,
+    productId: string,
+    changedFields: string[]
+  ): Promise<void> {
+    await this.invalidateStoreProductCache(storeId);
+    await sendEventAfterCommit(
+      'product.update',
+      {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same event name `update` sends
+        name: 'product.upserted' as any,
+        data: { storeId, productId, op: 'update', changedFields },
+      },
+      { ifUnhookable: 'send' }
+    );
+  }
+
+  /**
    * `update`'s write step on a store served by its Durable Object (CF-WRITES-2). The Postgres path is one interactive
    * transaction; a DO section cannot be interactive, so the same steps ship as ONE atomic batch: images replaced,
    * category links replaced (the saved drag-sort positions are read first and carried over), the product row, and the
