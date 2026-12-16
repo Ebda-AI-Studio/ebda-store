@@ -1,7 +1,7 @@
 {
   "version": 1,
   "summary": {
-    "wired": 1768,
+    "wired": 1783,
     "no-op": 0,
     "missing": 0,
     "pending-template": 0,
@@ -4040,6 +4040,45 @@
       "control": "showQuickAdd",
       "status": "wired",
       "evidence": "static"
+    },
+    {
+      "id": "dahab|theme|snowDensity",
+      "skin": "dahab",
+      "looks": [
+        "dahab.worn",
+        "dahab.workshop",
+        "dahab.giftbox"
+      ],
+      "surface": "theme",
+      "control": "snowDensity",
+      "status": "wired",
+      "evidence": "static (snow.ts)"
+    },
+    {
+      "id": "dahab|theme|snowEnabled",
+      "skin": "dahab",
+      "looks": [
+        "dahab.worn",
+        "dahab.workshop",
+        "dahab.giftbox"
+      ],
+      "surface": "theme",
+      "control": "snowEnabled",
+      "status": "wired",
+      "evidence": "static (snow.ts)"
+    },
+    {
+      "id": "dahab|theme|snowOnPhones",
+      "skin": "dahab",
+      "looks": [
+        "dahab.worn",
+        "dahab.workshop",
+        "dahab.giftbox"
+      ],
+      "surface": "theme",
+      "control": "snowOnPhones",
+      "status": "wired",
+      "evidence": "static (snow.ts)"
     },
     {
       "id": "dahab|theme|tabBar",
@@ -8772,6 +8811,45 @@
       "control": "showQuickAdd",
       "status": "wired",
       "evidence": "static"
+    },
+    {
+      "id": "jasmine|theme|snowDensity",
+      "skin": "jasmine",
+      "looks": [
+        "jasmine.apothecary",
+        "jasmine.bloom",
+        "jasmine.clinic"
+      ],
+      "surface": "theme",
+      "control": "snowDensity",
+      "status": "wired",
+      "evidence": "static (snow.ts)"
+    },
+    {
+      "id": "jasmine|theme|snowEnabled",
+      "skin": "jasmine",
+      "looks": [
+        "jasmine.apothecary",
+        "jasmine.bloom",
+        "jasmine.clinic"
+      ],
+      "surface": "theme",
+      "control": "snowEnabled",
+      "status": "wired",
+      "evidence": "static (snow.ts)"
+    },
+    {
+      "id": "jasmine|theme|snowOnPhones",
+      "skin": "jasmine",
+      "looks": [
+        "jasmine.apothecary",
+        "jasmine.bloom",
+        "jasmine.clinic"
+      ],
+      "surface": "theme",
+      "control": "snowOnPhones",
+      "status": "wired",
+      "evidence": "static (snow.ts)"
     },
     {
       "id": "jasmine|theme|tabBar",
@@ -13519,6 +13597,45 @@
       "evidence": "static"
     },
     {
+      "id": "lamma|theme|snowDensity",
+      "skin": "lamma",
+      "looks": [
+        "lamma.table",
+        "lamma.notebook",
+        "lamma.market"
+      ],
+      "surface": "theme",
+      "control": "snowDensity",
+      "status": "wired",
+      "evidence": "static (snow.ts)"
+    },
+    {
+      "id": "lamma|theme|snowEnabled",
+      "skin": "lamma",
+      "looks": [
+        "lamma.table",
+        "lamma.notebook",
+        "lamma.market"
+      ],
+      "surface": "theme",
+      "control": "snowEnabled",
+      "status": "wired",
+      "evidence": "static (snow.ts)"
+    },
+    {
+      "id": "lamma|theme|snowOnPhones",
+      "skin": "lamma",
+      "looks": [
+        "lamma.table",
+        "lamma.notebook",
+        "lamma.market"
+      ],
+      "surface": "theme",
+      "control": "snowOnPhones",
+      "status": "wired",
+      "evidence": "static (snow.ts)"
+    },
+    {
       "id": "lamma|theme|tabBar",
       "skin": "lamma",
       "looks": [
@@ -18249,6 +18366,45 @@
       "control": "showQuickAdd",
       "status": "wired",
       "evidence": "static"
+    },
+    {
+      "id": "qamar|theme|snowDensity",
+      "skin": "qamar",
+      "looks": [
+        "qamar.atelier",
+        "qamar.lookbook",
+        "qamar.vitrine"
+      ],
+      "surface": "theme",
+      "control": "snowDensity",
+      "status": "wired",
+      "evidence": "static (snow.ts)"
+    },
+    {
+      "id": "qamar|theme|snowEnabled",
+      "skin": "qamar",
+      "looks": [
+        "qamar.atelier",
+        "qamar.lookbook",
+        "qamar.vitrine"
+      ],
+      "surface": "theme",
+      "control": "snowEnabled",
+      "status": "wired",
+      "evidence": "static (snow.ts)"
+    },
+    {
+      "id": "qamar|theme|snowOnPhones",
+      "skin": "qamar",
+      "looks": [
+        "qamar.atelier",
+        "qamar.lookbook",
+        "qamar.vitrine"
+      ],
+      "surface": "theme",
+      "control": "snowOnPhones",
+      "status": "wired",
+      "evidence": "static (snow.ts)"
     },
     {
       "id": "qamar|theme|tabBar",
@@ -22994,6 +23150,45 @@
       "control": "showQuickAdd",
       "status": "wired",
       "evidence": "static"
+    },
+    {
+      "id": "souq|theme|snowDensity",
+      "skin": "souq",
+      "looks": [
+        "souq.catalogue",
+        "souq.night",
+        "souq.showroom"
+      ],
+      "surface": "theme",
+      "control": "snowDensity",
+      "status": "wired",
+      "evidence": "static (snow.ts)"
+    },
+    {
+      "id": "souq|theme|snowEnabled",
+      "skin": "souq",
+      "looks": [
+        "souq.catalogue",
+        "souq.night",
+        "souq.showroom"
+      ],
+      "surface": "theme",
+      "control": "snowEnabled",
+      "status": "wired",
+      "evidence": "static (snow.ts)"
+    },
+    {
+      "id": "souq|theme|snowOnPhones",
+      "skin": "souq",
+      "looks": [
+        "souq.catalogue",
+        "souq.night",
+        "souq.showroom"
+      ],
+      "surface": "theme",
+      "control": "snowOnPhones",
+      "status": "wired",
+      "evidence": "static (snow.ts)"
     },
     {
       "id": "souq|theme|tabBar",

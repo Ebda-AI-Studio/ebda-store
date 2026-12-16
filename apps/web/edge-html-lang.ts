@@ -57,6 +57,37 @@ export function isStorableHtml(res: Response, urlLocale: UrlLocale): boolean {
   );
 }
 
+/**
+ * Next's OWN Cache-Control for every dynamic page (the root layout reads cookies and headers): `private, no-cache, no-store,
+ * max-age=0, must-revalidate`. Every storefront page leaves the origin with it (measured on a production build), so it says
+ * nothing about THIS page and must not count as "the page asked not to be stored".
+ */
+function isNextDynamicDefault(directives: string[]): boolean {
+  return (
+    directives.includes('private') &&
+    directives.includes('no-cache') &&
+    directives.includes('no-store') &&
+    directives.includes('max-age=0') &&
+    directives.includes('must-revalidate')
+  );
+}
+
+/**
+ * The page ITSELF asked not to be shared: its Cache-Control (set by the app, e.g. `private, no-store` on the guest order link,
+ * a builder canvas or a demo look) has `private` or `no-store`, and it is not just Next's default for a dynamic page. The store
+ * edge cache never stores such a response. (The demo layer is unaffected: it caches look previews, which carry this header on
+ * purpose and are re-keyed by look.)
+ */
+export function isExplicitlyUncacheable(res: Response): boolean {
+  const directives = (res.headers.get('cache-control') ?? '')
+    .toLowerCase()
+    .split(',')
+    .map(d => d.trim())
+    .filter(Boolean);
+  if (isNextDynamicDefault(directives)) return false;
+  return directives.includes('private') || directives.includes('no-store');
+}
+
 /** On a SHARED copy: no stored cookie ever, and the URL's language re-issued when the visitor's cookie differs. */
 export function reissueLangCookie(out: Response, request: Request, urlLocale: UrlLocale): void {
   out.headers.delete('set-cookie');
