@@ -53,6 +53,7 @@ import { edgeLocaleRedirect, type RedirectCache } from './locale-redirect-edge';
 import { withLocalized404 } from './localized-404-edge';
 import { DEMO_EDGE_API_URL, isDemoStoreHost, serveDemoEdge } from './demo-edge-cache';
 import { edgeBuildId } from './edge-build-id';
+import { edgeStatsCounter, type EdgeStatsDataset } from './edge-stats';
 import {
   bumpEpochs,
   edgeAllowlistFromEnv,
@@ -90,6 +91,8 @@ interface WorkerEnv {
   /** The Worker version (wrangler `version_metadata`): `/health` reports its id, and both HTML edge caches key by it
    * so a copy rendered by one build is never served by another (Ruling EDGE-BUILD-1). */
   CF_VERSION_METADATA?: { id?: unknown } | null;
+  /** Analytics Engine dataset for the edge-cache hit-ratio counters (COST-LIMITS-1216); unbound = no counting. */
+  EDGE_STATS?: EdgeStatsDataset;
   [key: string]: unknown;
 }
 
@@ -247,6 +250,7 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
         build,
         verdict: host => storeVerdict(host, DEMO_EDGE_API_URL, lookup),
         now: Date.now,
+        count: edgeStatsCounter(env.EDGE_STATS),
       });
     },
     host => isDemoStoreHost(host, DEMO_EDGE_API_URL, lookup),

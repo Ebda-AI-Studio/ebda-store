@@ -322,7 +322,7 @@ export function taxReportLinesOp(db: SyncSql, storeId: string, a: Record<string,
               COALESCE(SUM(CASE WHEN a.code = '2100' THEN l.credit - l.debit ELSE 0 END), 0) AS tax_delta,
               COALESCE(SUM(CASE WHEN a.code = '4000' THEN l.credit - l.debit ELSE 0 END), 0) AS base_delta,
               o.total AS order_total,
-              (e.source_id = o.id) AS is_sale
+              (e.source_id = o.id OR e.source_id = o.id || ':correction') AS is_sale
          FROM journal_entries e
          JOIN journal_lines l ON l.entry_id = e.id
          JOIN accounts a ON a.id = l.account_id AND a.code IN ('2100', '4000') AND a.store_id = ?1

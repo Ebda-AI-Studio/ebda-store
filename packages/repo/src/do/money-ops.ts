@@ -39,6 +39,7 @@ import {
 } from './payments';
 import { cancelSaleDocument, issueRefundDocument } from './fiscal';
 import { changeOrderStatus } from './order-status';
+import { correctRefundExcess } from './refund-correction';
 import {
   countStaleMissingSaleJournals,
   postOrderSaleJournal,
@@ -242,6 +243,7 @@ export type MoneyOpName =
   | 'journalSale'
   | 'journalRefund'
   | 'journalRepairSales'
+  | 'journalCorrectExcess'
   | 'journalStaleCount'
   | 'goldApplyRates'
   | 'goldDecidePending'
@@ -402,6 +404,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'journalSale',
   'journalRefund',
   'journalRepairSales',
+  'journalCorrectExcess',
   'journalStaleCount',
   'goldApplyRates',
   'goldDecidePending',
@@ -1031,6 +1034,18 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       orderId: id(a.orderId, 'orderId'),
       deferCodApply: a.deferCodApply === true,
     }),
+  /** Super-admin repair: re-book what a whole-sale reversal took beyond the refunds (`<orderId>:correction`); dry run only reports. */
+  journalCorrectExcess: (db, storeId, a) => ({
+    corrections: correctRefundExcess(db, {
+      storeId,
+      orderId: typeof a.orderId === 'string' ? id(a.orderId, 'orderId') : undefined,
+      dryRun: a.dryRun !== false,
+      ...(typeof a.graceMs === 'number' && a.graceMs >= 0 ? { graceMs: a.graceMs } : {}),
+      ...(a.expect && typeof a.expect === 'object'
+        ? { expect: a.expect as Record<string, string> }
+        : {}),
+    }),
+  }),
   /** Lost post-payment fan-out reconcile (Ruling JOURNAL-RECONCILE-1): post the missing sale entries of paid orders. */
   journalRepairSales: (db, storeId, a) =>
     repairMissingSaleJournals(db, {
