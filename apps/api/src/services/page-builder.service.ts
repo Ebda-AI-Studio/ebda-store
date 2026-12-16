@@ -1266,7 +1266,7 @@ export async function rollbackToRevision(args: {
         : {
             restored: {
               theme: isFullThemeSnapshot(v.definition.theme),
-              chrome: isFullChromeSnapshot(v.definition.chrome) && !refusedLogo.dropped,
+              chrome: isFullChromeSnapshot(v.definition.chrome, store) && !refusedLogo.dropped,
             },
           }),
     },

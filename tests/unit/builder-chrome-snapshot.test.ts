@@ -28,14 +28,20 @@ describe('snapshotChrome (what every publish records so a restore brings the foo
     expect(s.navMenu).toEqual([{ label: 'Shop', href: '/products' }]);
   });
 
-  it('a column that is not set is recorded as [] so a restore clears a column added later', () => {
+  it('a column that is not set is recorded as null so a restore removes a column added later; an empty one stays []', () => {
     const s = snapshotChrome(live, undefined);
-    expect(s.footerLinks?.support).toEqual([]);
+    expect(s.footerLinks?.support).toBeNull();
     const later = applyChromePatch(live, {
       footerLinks: { support: [{ name: 'Help', href: '/faq' }] },
     });
-    const restored = applyChromePatch(later, s) as { footerLinks: { support: unknown[] } };
-    expect(restored.footerLinks.support).toEqual([]);
+    const restored = applyChromePatch(later, s) as { footerLinks: Record<string, unknown> };
+    expect('support' in restored.footerLinks).toBe(false);
+    const emptyCol = snapshotChrome({ footerLinks: { support: [] } }, undefined);
+    expect(emptyCol.footerLinks?.support).toEqual([]);
+    expect(
+      (applyChromePatch(later, emptyCol) as { footerLinks: Record<string, unknown> }).footerLinks
+        .support
+    ).toEqual([]);
   });
 
   it('records live + patch, never throws on junk; a column with a row the draft refuses is NOT recorded shortened', () => {
@@ -45,7 +51,7 @@ describe('snapshotChrome (what every publish records so a restore brings the foo
     );
     expect(s.footerLinks?.shop).toBeUndefined(); // left out, so a restore keeps the live column
     expect(s.footerLinks?.company).toHaveLength(1);
-    expect(isFullChromeSnapshot(s)).toBe(false);
+    expect(isFullChromeSnapshot(s, {})).toBe(false);
     expect(draftChromeSchema.safeParse(s).success).toBe(true);
     expect(draftChromeSchema.safeParse(snapshotChrome('junk', undefined)).success).toBe(true);
   });
@@ -59,7 +65,7 @@ describe('snapshotChrome never records a shortened copy (found 2026-12-16 round 
     const live = { navMenu: links(15) };
     const s = snapshotChrome(live, undefined);
     expect(s.navMenu).toBeUndefined();
-    expect(isFullChromeSnapshot(s)).toBe(false);
+    expect(isFullChromeSnapshot(s, {})).toBe(false);
     expect(draftChromeSchema.safeParse(s).success).toBe(true);
     // a restore of that snapshot leaves the 15 links where they are
     const restored = applyChromePatch(live, s) as { navMenu: unknown[] };
@@ -75,7 +81,7 @@ describe('snapshotChrome never records a shortened copy (found 2026-12-16 round 
     expect(s.navMenu).toHaveLength(12);
     expect(s.footerLinks?.shop).toHaveLength(14);
     expect(s.utilityBar?.links).toHaveLength(8);
-    expect(isFullChromeSnapshot(s)).toBe(true);
+    expect(isFullChromeSnapshot(s, {})).toBe(true);
     expect(draftChromeSchema.safeParse(s).success).toBe(true);
   });
   it('15 footer links in a column and 9 utility links are left out the same way', () => {
@@ -84,8 +90,8 @@ describe('snapshotChrome never records a shortened copy (found 2026-12-16 round 
       undefined
     );
     expect(s.footerLinks?.shop).toBeUndefined();
-    expect(s.utilityBar).toBeUndefined();
-    expect(isFullChromeSnapshot(s)).toBe(false);
+    expect(s.utilityBar?.links).toBeUndefined();
+    expect(isFullChromeSnapshot(s, {})).toBe(false);
   });
   it('one part too long does not stop the others being recorded', () => {
     const s = snapshotChrome(
@@ -96,7 +102,7 @@ describe('snapshotChrome never records a shortened copy (found 2026-12-16 round 
     expect(s.footerLinks?.support).toHaveLength(2);
   });
   it('a store with nothing saved is still a full snapshot (null / empty), as before', () => {
-    expect(isFullChromeSnapshot(snapshotChrome({}, undefined))).toBe(true);
+    expect(isFullChromeSnapshot(snapshotChrome({}, undefined), {})).toBe(true);
   });
 });
 
@@ -104,7 +110,7 @@ describe('"not set" is recorded and restored (review of store#1498)', () => {
   it('a store with no menu / utility bar records null, and restoring removes what a later version added', () => {
     const snap = snapshotChrome({}, undefined);
     expect(snap.navMenu).toBeNull();
-    expect(snap.utilityBar).toBeNull();
+    expect(snap.utilityBar).toEqual({ enabled: null, links: null });
     expect(draftChromeSchema.safeParse(snap).success).toBe(true);
     const later = applyChromePatch(
       {},
@@ -116,8 +122,8 @@ describe('"not set" is recorded and restored (review of store#1498)', () => {
     expect(restored.utilityBar).toBeUndefined();
   });
 
-  it('the newsletter switch unset is recorded as on', () => {
-    expect(snapshotChrome({}, undefined).footerLinks?.newsletterEnabled).toBe(true);
+  it('the newsletter switch unset is recorded as null (removed again), not as on', () => {
+    expect(snapshotChrome({}, undefined).footerLinks?.newsletterEnabled).toBeNull();
     expect(
       snapshotChrome({ footerLinks: { newsletterEnabled: false } }, undefined).footerLinks
         ?.newsletterEnabled
@@ -125,9 +131,20 @@ describe('"not set" is recorded and restored (review of store#1498)', () => {
   });
 
   it('a full snapshot is told apart from a bare patch', () => {
-    expect(isFullChromeSnapshot(snapshotChrome({}, undefined))).toBe(true);
-    expect(isFullChromeSnapshot({ footerLinks: { shop: [] } })).toBe(false);
-    expect(isFullChromeSnapshot(undefined)).toBe(false);
+    expect(isFullChromeSnapshot(snapshotChrome({}, undefined), {})).toBe(true);
+    expect(isFullChromeSnapshot({ footerLinks: { shop: [] } }, {})).toBe(false);
+    expect(isFullChromeSnapshot(undefined, {})).toBe(false);
+    // a revision written before absent values were recorded (no nulls, a partial bottom bar) is "not recorded", never full
+    const old = snapshotChrome({}, undefined);
+    expect(
+      isFullChromeSnapshot(
+        { ...old, footerLinks: { ...old.footerLinks, bottomBar: { copyrightOverride: '' } } },
+        {}
+      )
+    ).toBe(false);
+    expect(
+      isFullChromeSnapshot({ ...old, footerLinks: { shop: [], support: [], company: [] } }, {})
+    ).toBe(false);
   });
 });
 
@@ -178,7 +195,7 @@ describe('publish -> publish -> restore (the real snapshot path)', () => {
     const v1 = publish(empty, { logo: A, logoAr: '/uploads/ar-a.png' });
     const v2 = publish(v1.next, { logo: B, logoAr: '/uploads/ar-b.png' });
     expect(v2.next.logo).toBe(B);
-    expect(isFullChromeSnapshot(v1.snapshot)).toBe(true);
+    expect(isFullChromeSnapshot(v1.snapshot, v2.next)).toBe(true);
     const back = restore(v2.next, v1.snapshot);
     expect(back.logo).toBe(A);
     expect(back.logoAr).toBe('/uploads/ar-a.png');
@@ -211,8 +228,9 @@ describe('publish -> publish -> restore (the real snapshot path)', () => {
     const bar = (restore(v2.next, v1.snapshot).settings.footerLinks as any).bottomBar;
     expect(bar.privacyEnabled).toBe(false);
     expect(bar.termsEnabled).toBe(true);
-    expect(bar.copyrightOverride).toBe(''); // cleared: the storefront reads '' as unset
-    expect(bar.copyrightOverrideAr).toBe('');
+    // unset in v1 -> removed again (never written as '', which would hide the English fallback on the Arabic storefront)
+    expect('copyrightOverride' in bar).toBe(false);
+    expect('copyrightOverrideAr' in bar).toBe(false);
     expect(draftChromeSchema.safeParse(v1.snapshot).success).toBe(true);
   });
 
@@ -243,13 +261,18 @@ describe('publish -> publish -> restore (the real snapshot path)', () => {
       media
     );
     expect(legacy.logo).toBeUndefined();
-    expect(legacy.logoAr).toBe('');
+    expect(legacy.logoAr).toBeUndefined(); // no logo is simply not recorded (a restore never clears one)
     expect(legacy.footerLinks?.shop).toHaveLength(1);
-    expect(isFullChromeSnapshot(legacy)).toBe(false);
+    // the live store still has the legacy logo the snapshot could not hold -> not fully restorable
+    expect(isFullChromeSnapshot(legacy, { logo: 'https://old-host.example.com/logo.png' })).toBe(
+      false
+    );
     expect(draftChromeSchema.safeParse(legacy).success).toBe(true);
     const ok = snapshotChrome({}, undefined, { logo: 'https://media.ebda.app/s/a.png' }, media);
     expect(ok.logo).toBe('https://media.ebda.app/s/a.png');
-    expect(isFullChromeSnapshot(ok)).toBe(true);
+    // a store with no Arabic logo has nothing to leave behind; one that has one does
+    expect(isFullChromeSnapshot(ok, {})).toBe(true);
+    expect(isFullChromeSnapshot(ok, { logoAr: 'https://media.ebda.app/s/ar.png' })).toBe(false);
     // a draft logo that was accepted is recorded the same way
     expect(snapshotChrome({}, { logo: 'https://media.ebda.app/s/b.png' }, {}, media).logo).toBe(
       'https://media.ebda.app/s/b.png'
@@ -259,7 +282,7 @@ describe('publish -> publish -> restore (the real snapshot path)', () => {
   it('a logo the draft cannot hold is left out and the snapshot is not "full"', () => {
     const snap = snapshotChrome({}, undefined, { logo: 'javascript:alert(1)', logoAr: '' });
     expect(snap.logo).toBeUndefined();
-    expect(isFullChromeSnapshot(snap)).toBe(false);
+    expect(isFullChromeSnapshot(snap, { logo: 'javascript:alert(1)' })).toBe(false);
   });
 
   it('EVERY key the draft chrome can hold is covered by a snapshot of a fully populated store', () => {
@@ -285,7 +308,7 @@ describe('publish -> publish -> restore (the real snapshot path)', () => {
       (draftChromeSchema.shape.footerLinks as any).unwrap().shape
     ).sort();
     expect(Object.keys(snap.footerLinks ?? {}).sort()).toEqual(footerKeys);
-    expect(isFullChromeSnapshot(snap)).toBe(true);
+    expect(isFullChromeSnapshot(snap, live)).toBe(true);
     // and a restore of it puts every one back
     const changed = publish(live, {
       logo: B,
