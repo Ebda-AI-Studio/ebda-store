@@ -177,6 +177,54 @@ describe('S8 digest', () => {
     h.brain.mockClear();
     expect((await runAutoDigest()).reminded).toBe(0); // stamped: not reminded twice
   });
+  it('quiet rows ahead of a real one never starve it: 6+ switch-only rows are stamped as handled and the real reminder still goes out', async () => {
+    await setAutoMode('shadow', 'ahmad', 'shadow for the test');
+    for (let i = 0; i < 7; i++) {
+      const q = seedClaim(w, {
+        reference: `20000000000${i}`,
+        read: goodRead({ reference: `20000000000${i}` }),
+      });
+      expect((await decideAndActivate({ storeId: A, claimId: q.claimId })).state).toBe(
+        'needs_human'
+      ); // SHADOW_MODE: quiet
+    }
+    await setAutoMode('live', 'ahmad', 'live for the test');
+    const real = seedClaim(w, {
+      reference: '200000000099',
+      read: goodRead({ amountMinor: 5001, reference: '200000000099' }),
+    });
+    await decideAndActivate({ storeId: A, claimId: real.claimId });
+    h.brain.mockClear();
+    const out = await runAutoDigest();
+    expect(out.reminded).toBe(1);
+    expect(h.brain.mock.calls.find(c => c[0] === 'waiting')?.[1][0]).toMatchObject({
+      reasons: ['AMOUNT_MISMATCH'],
+    });
+    // the quiet rows were stamped as handled: the window advanced and nothing is read twice
+    h.brain.mockClear();
+    expect((await runAutoDigest()).reminded).toBe(0);
+  });
+  it('a row the stuck sweep handed back with NO reason is not "quiet": empty reasons are reminded', async () => {
+    await setAutoMode('live', 'ahmad', 'live for the test');
+    const c = seedClaim(w, {
+      reference: '200000000500',
+      read: goodRead({ reference: '200000000500' }),
+    });
+    const out = await decideAndActivate({ storeId: A, claimId: c.claimId });
+    // the shape an older sweep left: needs_human, empty reasons, claim still pending
+    w.db
+      .prepare(
+        "UPDATE instapay_auto_confirmations SET state = 'needs_human', reasons = '[]', billing_event_id = NULL, digest_sent_at = NULL WHERE id = ?"
+      )
+      .run(out.id);
+    w.db
+      .prepare(
+        "UPDATE manual_payment_claims SET status = 'pending', reviewed_by = NULL, billing_event_id = NULL WHERE id = ?"
+      )
+      .run(c.claimId);
+    h.brain.mockClear();
+    expect((await runAutoDigest()).reminded).toBe(1);
+  });
   it('INSTAPAY-CLEAN-1: a payment becomes clean only after its digest was SENT, so a second payment over the cap waits until then', async () => {
     const first = seedClaim(w, { reference: '100000000001' });
     expect((await decideAndActivate({ storeId: A, claimId: first.claimId })).state).toBe(

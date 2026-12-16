@@ -537,6 +537,8 @@ describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform
     await sweepStuckAutoConfirmations(Date.now());
     expect(await claimRow(c.claimId)).toMatchObject({ status: 'pending', reviewed_by: null });
     expect((await decisionRow(c.claimId)).state).toBe('needs_human');
+    // it carries an explicit reason, so the reminder digest does not treat it as a quiet switch outcome
+    expect(JSON.parse((await decisionRow(c.claimId)).reasons)).toEqual(['AUTO_RUN_INTERRUPTED']);
   });
 
   it('a payment a PERSON recorded under the same reference: the replay is a duplicate, the claim is handed back and nothing else is written', async () => {

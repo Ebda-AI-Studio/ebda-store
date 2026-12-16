@@ -60,6 +60,8 @@ import { notifyBrain } from './instapay-notify-brain';
 import { runBillingEffects } from './billing-notify';
 
 const AUTO_ACTOR = 'system:auto-confirm';
+/** The reason a run that crashed before it decided carries when the stuck sweep hands it to a person (not a switch outcome: it is reminded). */
+const INTERRUPTED = 'AUTO_RUN_INTERRUPTED' as ReasonCode;
 /** A pure switch outcome (off / shadow / store off) is the normal manual flow, not "waiting on you". */
 const QUIET_REASONS: ReadonlySet<ReasonCode> = new Set([
   'SHADOW_MODE',
@@ -1240,18 +1242,36 @@ export async function runAutoDigest(
 
   // claims still waiting for a human (a lost immediate notice must not leave one unseen)
   let reminded = 0;
-  const waiting: DigestRow[] = await db.instapayAutoConfirmation.findMany({
-    where: { state: 'needs_human', digestSentAt: null },
-    orderBy: { createdAt: 'asc' },
-    take: REMINDER_MAX,
-  });
-  const live: typeof waiting = [];
-  for (const r of waiting) {
-    const claim = await withStore(r.storeId, tx =>
-      tx.manualPaymentClaim.findFirst({ where: { id: r.claimId, storeId: r.storeId } })
-    );
-    const quiet = (r.reasons as ReasonCode[]).every(x => QUIET_REASONS.has(x));
-    if (claim?.status === 'pending' && !quiet) live.push(r);
+  // The window always advances: a row that needs no reminder (its claim is no longer pending, or it only carries switch reasons) is stamped
+  // "handled" at once (digestSentAt), so it can never sit first for ever and starve a real one behind it. Empty reasons are NOT quiet.
+  const live: DigestRow[] = [];
+  for (let page = 0; page < 10 && live.length < REMINDER_MAX; page++) {
+    const waiting: DigestRow[] = await db.instapayAutoConfirmation.findMany({
+      where: {
+        state: 'needs_human',
+        digestSentAt: null,
+        ...(live.length > 0 ? { id: { notIn: live.map(l => l.id) } } : {}),
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: 25,
+    });
+    if (waiting.length === 0) break;
+    for (const r of waiting) {
+      const claim = await withStore(r.storeId, tx =>
+        tx.manualPaymentClaim.findFirst({ where: { id: r.claimId, storeId: r.storeId } })
+      );
+      const reasons = r.reasons as ReasonCode[];
+      const quiet = reasons.length > 0 && reasons.every(x => QUIET_REASONS.has(x));
+      if (claim?.status === 'pending' && !quiet) {
+        if (live.length < REMINDER_MAX) live.push(r);
+      } else
+        await withStore(r.storeId, tx =>
+          tx.instapayAutoConfirmation.updateMany({
+            where: { id: r.id, storeId: r.storeId },
+            data: { digestSentAt: new Date(now) },
+          })
+        );
+    }
   }
   if (live.length > 0) {
     const ok = await notifyBrain(
@@ -1370,10 +1390,10 @@ async function resolveStuckDecisions(now: number): Promise<number> {
         where: { id: r.id, storeId: r.storeId, state: 'pending_decision' },
         data: paidEventId
           ? { state: 'auto_confirmed', billingEventId: paidEventId, confirmedAt: new Date(now) }
-          : { state: 'needs_human' },
+          : { state: 'needs_human', reasons: [INTERRUPTED] },
       })
     );
-    if (!paidEventId) await notifyWaiting(r, claim?.amountMinor ?? 0, ['EXTRACT_INCOMPLETE']);
+    if (!paidEventId) await notifyWaiting(r, claim?.amountMinor ?? 0, [INTERRUPTED]);
     fixed++;
   }
   return fixed;
