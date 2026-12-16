@@ -10732,6 +10732,7 @@
     "trial": {
       "title": "باقتك وتجديدها",
       "chosenPlan": "الباقة المختارة",
+      "chosenPlanRejected": "الدفع اتّرفض. ارفع الإيصال الصح عشان نبدّل باقتك.",
       "nextCharge": "الخصم القادم",
       "nextChargeLine": "{amount} ({interval}) لباقة {plan} بتاريخ {date}",
       "nextChargeNoAmount": "{plan} بتاريخ {date}",
@@ -10888,7 +10889,8 @@
       "countdown": "فاضل {hours} ساعة و{minutes} دقيقة",
       "graceOver": "المهلة خلصت.",
       "uploadReceipt": "ارفع إيصال",
-      "payByCard": "ادفع بالكارت"
+      "payByCard": "ادفع بالكارت",
+      "heldAmount": "الإيصال مكتوب فيه {receipt} ج.م، وسعر باقتك {price} ج.م. فريقنا هيراجعه."
     },
     "addonsLink": "عايز أكتر؟ ضيف مزايا أو طلبات ذكاء اصطناعي",
     "storageUnknown": "مش معروف دلوقتي",

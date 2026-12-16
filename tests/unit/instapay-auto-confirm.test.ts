@@ -3,6 +3,7 @@
  * (tests/helpers/instapay-auto-world.ts); only the edges that need Postgres, storage, email or Telegram are doubles.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { D1DuplicateIndex } from '@ebda/shared';
 
 const h = vi.hoisted(() => ({
   alert: vi.fn(async () => undefined),
@@ -71,6 +72,7 @@ import {
   B,
   HANDLE,
   buildWorld,
+  d1Over,
   goodRead,
   seedClaim,
   type World,
@@ -109,6 +111,30 @@ describe('S4 decide and activate', () => {
       state: 'auto_confirmed',
       billing_event_id: out.billingEventId,
     });
+  });
+
+  it('an add-on receipt flows as any other: it claims the global duplicate index (Chat sees a duplicate) and a hold raises the waiting notice', async () => {
+    const c = seedClaim(w, {
+      read: goodRead({ amountMinor: 1_234, reference: '246813579024' }),
+      reference: '246813579024',
+    });
+    w.db
+      .prepare("UPDATE manual_payment_claims SET plan_code = 'addon:ai-pack' WHERE id = ?")
+      .run(c.claimId);
+    const out = await decideAndActivate({ storeId: A, claimId: c.claimId });
+    expect(out.state).toBe('needs_human');
+    expect(out.reasons).toContain('AMOUNT_MISMATCH');
+    expect(h.brain).toHaveBeenCalledTimes(1); // the waiting notice (and so the digest reminder) exists for the add-on
+    const chat = new D1DuplicateIndex(d1Over(w.dd) as never);
+    expect(
+      await chat.claim({
+        referenceKey: '246813579024',
+        imageSha256: 'f'.repeat(64),
+        product: 'chat',
+        ownerId: 'chat-owner',
+        paymentId: 'chat-pay',
+      })
+    ).toBe('duplicate_reference');
   });
 
   it('a replay returns the same row and writes no second ledger row', async () => {

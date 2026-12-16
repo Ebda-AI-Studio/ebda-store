@@ -522,7 +522,14 @@ export class InstapayReceiptService {
       return 'done';
     } catch (err) {
       const code = (err as { code?: string }).code ?? 'ai_failed';
-      logger.warn({ err, storeId, receiptId }, '[instapay-receipt] AI read failed, manual entry');
+      // an empty answer is the P1 of 2026-12-16 (every field blank, no error): error level, with the answer's shape and no value
+      if (code === 'AI_EMPTY')
+        logger.error(
+          { storeId, receiptId, code, shape: (err as { shape?: unknown }).shape },
+          '[instapay-receipt] AI read found nothing, manual entry'
+        );
+      else
+        logger.warn({ err, storeId, receiptId }, '[instapay-receipt] AI read failed, manual entry');
       await this.markExtractionFailed(storeId, receiptId, String(code));
       return 'failed';
     }

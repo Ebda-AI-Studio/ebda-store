@@ -59,6 +59,57 @@ describe('S10 merchant states', () => {
       unmount();
     }
   });
+  it('INSTAPAY-HOLD-REASON-1216: a receipt held for its amount says both numbers and that the team will review, in Arabic and English', () => {
+    const held = claim({
+      state: 'needs_human',
+      graceUntil: null,
+      heldAmount: { receiptMinor: 40_000, expectedMinor: 49_900 },
+    });
+    const ar_ = render(<AutoConfirmStatus claim={held} />);
+    expect(screen.getByTestId('auto-held-amount').textContent).toBe(
+      'الإيصال مكتوب فيه 400 ج.م، وسعر باقتك 499 ج.م. فريقنا هيراجعه.'
+    );
+    ar_.unmount();
+    locale.v = 'en';
+    render(<AutoConfirmStatus claim={held} />);
+    expect(screen.getByTestId('auto-held-amount').textContent).toBe(
+      'The receipt shows 400 EGP but your plan price is 499 EGP. Our team will review it.'
+    );
+  });
+  it('no hold line once the claim is no longer pending (a confirmed badge must not sit next to a hold line)', () => {
+    render(
+      <AutoConfirmStatus
+        claim={claim(
+          {
+            state: 'needs_human',
+            graceUntil: null,
+            heldAmount: { receiptMinor: 40_000, expectedMinor: 49_900 },
+          },
+          'confirmed'
+        )}
+      />
+    );
+    expect(screen.queryByTestId('auto-held-amount')).toBeNull();
+  });
+  it('no hold line when the hold is not about the amount, or the receipt amount could not be read', () => {
+    const none = render(
+      <AutoConfirmStatus
+        claim={claim({ state: 'needs_human', graceUntil: null, heldAmount: null })}
+      />
+    );
+    expect(screen.queryByTestId('auto-held-amount')).toBeNull();
+    none.unmount();
+    render(
+      <AutoConfirmStatus
+        claim={claim({
+          state: 'needs_human',
+          graceUntil: null,
+          heldAmount: { receiptMinor: null, expectedMinor: 49_900 },
+        })}
+      />
+    );
+    expect(screen.queryByTestId('auto-held-amount')).toBeNull();
+  });
   it('no automatic check (the switch is off) renders nothing; a rejected claim renders nothing extra', () => {
     const { container } = render(<AutoConfirmStatus claim={claim(null)} />);
     expect(container.textContent).toBe('');
