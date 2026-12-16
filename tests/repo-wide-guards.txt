@@ -1,0 +1,9 @@
+# Repo-wide guards (FLOW-OPT-1 / REPO-WIDE-GUARDS-1): tests that walk a whole tree, so neither the import graph nor a text search finds them
+# from the file that breaks them. Every PR runs them in CI (scripts/ci/pr-unit-select.mjs, even in related mode) and scripts/ci/preflight.sh
+# runs them on the Mac. One path per line. Add a guard here the first time it ejects a PR it was not selected for (#1488:
+# admin-button-system and brand-name-never-bare). Keep each one fast (seconds): the slow scanners stay with the merge queue.
+tests/unit/admin-button-system.test.ts
+tests/unit/brand-name-never-bare.test.ts
+tests/unit/no-force-branding.test.ts
+tests/unit/foundation-parity.test.ts
+tests/unit/legal-followups-1130.test.tsx
