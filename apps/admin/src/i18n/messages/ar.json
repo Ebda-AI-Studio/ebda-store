@@ -11174,6 +11174,7 @@
           "stores": "لحد {n} متاجر",
           "cart": "رجّع العملاء اللي سابوا السلة",
           "productsUnlimited": "منتجات من غير حد",
+          "products": "لحد {n} منتج",
           "supportPriority": "دعم بالأولوية",
           "branding": "شيل علامة {product} من متجرك",
           "domain": "دومين خاص بيك"
