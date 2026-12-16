@@ -751,17 +751,31 @@ export function issueRefundDocument(
           (orderRow.tax_included_in_price === 1 ? 0 : goodsTaxOf(orderRow))
       )
     : 0;
-  const inFee = (credited: number) => Math.min(fee, Math.max(0, credited - goodsOnly));
-  const refundedNow = inFee(creditedTotal + total) - inFee(creditedTotal);
   // Only a document of a RETURN (its own id) or of the whole-order event states it: an amount-only refund (a provider dashboard
-  // refund, a manual amount) is not a decision about the delivery fee, so it is never printed as one.
+  // refund, a manual amount, goodwill) is not a decision about the delivery fee, so it is never printed as one, and it never moves
+  // the split of a later return: the split comes from THIS document's own refund and the earlier RETURN documents only.
   const ofReturn =
     refundRef.startsWith('order:') ||
     db.all('SELECT 1 AS x FROM returns WHERE id = ? AND store_id = ?', [refundRef, storeId])
       .length > 0;
+  const priorReturnCredit = num(
+    db.all(
+      `SELECT COALESCE(SUM(d.total_amount), 0) AS s FROM fiscal_documents d
+        WHERE d.store_id = ?1 AND d.order_id = ?2 AND d.doc_type IN ${REFUND_TYPES}
+          AND (substr(d.refund_ref, 1, 6) = 'order:'
+               OR d.refund_ref IN (SELECT id FROM returns WHERE store_id = ?1 AND order_id = ?2))`,
+      [storeId, orderId]
+    )[0]?.s
+  );
+  // what this refund itself gives back: the amount its return recorded (not the part the sale document can still take), else the
+  // credit of the whole-order event
+  const ownRefund = typeof a.amount === 'number' ? Math.max(0, a.amount) : total;
+  const goodsLeft = Math.max(0, goodsOnly - priorReturnCredit);
+  const feeBackBefore = Math.min(fee, Math.max(0, priorReturnCredit - goodsOnly));
+  const refundedNow = Math.min(fee - feeBackBefore, Math.max(0, ownRefund - goodsLeft));
   const deliveryFee =
-    fee > 0 && ofReturn && (refundedNow > 0 || creditedTotal + total >= goodsOnly)
-      ? { total: fee, refunded: refundedNow, kept: fee - inFee(creditedTotal + total) }
+    fee > 0 && ofReturn && (refundedNow > 0 || ownRefund >= goodsLeft)
+      ? { total: fee, refunded: refundedNow, kept: fee - feeBackBefore - refundedNow }
       : null;
   const serial = allocateSerial(db, storeId, docType, now);
   const payload = {

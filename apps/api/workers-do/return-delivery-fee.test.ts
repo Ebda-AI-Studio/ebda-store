@@ -314,6 +314,31 @@ describe('delivery fee on a refund of every line (row 3238, D8)', () => {
     expect(r.html).not.toContain('data-delivery-fee="kept"');
   });
 
+  // review of dfcfe1ce5b: an earlier AMOUNT-ONLY refund (goodwill, provider dashboard, InstaPay) must not move the split
+  it("an amount-only refund of 2000 before a full return: the credit note split is still the return's own, kept and returned", async () => {
+    const kept = await shop();
+    await kept.val('fiscalRefund', { orderId: 'o1', refundRef: 'refund:goodwill', amount: 2000 });
+    const keptReturn = await kept.complete(await kept.makeReturn(2), 'cash', 'kept');
+    expect(keptReturn.refundAmount).toBe(10000);
+    const returnId = (await kept.q(`SELECT id FROM returns`))[0].id;
+    await kept.val('fiscalRefund', { orderId: 'o1', refundRef: returnId, amount: 10000 });
+    const kdoc = (
+      await kept.q(`SELECT payload FROM fiscal_documents WHERE refund_ref = ?`, returnId)
+    )[0];
+    expect(JSON.parse(kdoc.payload).deliveryFee).toEqual({ total: 6000, refunded: 0, kept: 6000 });
+
+    const back = await shop();
+    await back.val('fiscalRefund', { orderId: 'o1', refundRef: 'refund:goodwill', amount: 2000 });
+    const backReturn = await back.complete(await back.makeReturn(2), 'cash', 'returned');
+    expect(backReturn.refundAmount).toBe(16000);
+    const backId = (await back.q(`SELECT id FROM returns`))[0].id;
+    await back.val('fiscalRefund', { orderId: 'o1', refundRef: backId, amount: 16000 });
+    const bdoc = (
+      await back.q(`SELECT payload FROM fiscal_documents WHERE refund_ref = ?`, backId)
+    )[0];
+    expect(JSON.parse(bdoc.payload).deliveryFee).toEqual({ total: 6000, refunded: 6000, kept: 0 });
+  });
+
   it('an amount-only refund is never printed on the credit note as a decision about the delivery fee', async () => {
     const s = await shop();
     // a provider-dashboard style refund of 12000 (more than the goods): not a return, not the whole-order event
