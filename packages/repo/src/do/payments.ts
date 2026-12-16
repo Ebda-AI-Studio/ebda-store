@@ -262,6 +262,37 @@ export function createPayment(
       )[0];
       if (open) return { paymentId: open.id as string, replayed: true };
     }
+    // COD-SWITCH-1216: cash is now how this order is paid, so an online attempt that FAILED or was declined can no longer be paid
+    // through its old link: it is closed in the same section as the cash row (the provider is not asked; a capture that still
+    // arrives is recorded and alerted, see applyPaymentWebhook). Open (pending / processing) rows are left to the callers' refusals.
+    if (a.provider === 'cod')
+      for (const old of db.all(
+        "SELECT id, metadata FROM payments WHERE order_id = ? AND provider <> 'cod' AND status = 'failed'",
+        [o.id]
+      )) {
+        let m: Record<string, unknown> = {};
+        try {
+          m = JSON.parse((old.metadata as string) || '{}') as Record<string, unknown>;
+        } catch {
+          m = {};
+        }
+        db.run('UPDATE payments SET status = ?, metadata = ?, updated_at = ? WHERE id = ?', [
+          'cancelled',
+          JSON.stringify({ ...m, cancelReason: 'switched_to_cash' }),
+          now,
+          old.id,
+        ]);
+        addPaymentEvent(db, {
+          storeId: a.storeId,
+          paymentId: old.id as string,
+          orderId: o.id,
+          eventType: 'status_change',
+          from: 'failed',
+          to: 'cancelled',
+          details: { reason: 'switched_to_cash' },
+          now,
+        });
+      }
     const id = a.paymentId ?? crypto.randomUUID();
     const status = a.provider === 'cod' ? 'cod_pending' : 'pending';
     db.run(
@@ -1090,6 +1121,57 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
       body: `Order ${o.order_number}: ${input.provider} reported ${status} for a payment already ${p.status}; state kept. Check the provider dashboard.`,
     });
     return finish('ignored', 'no downgrade');
+  }
+  // COD-SWITCH-1216: the order is being paid in cash (an open cash row) and an ONLINE capture still arrives for it, through a link
+  // that was declined before the merchant switched to cash. The money is a fact: recorded in full on the payment, never rejected
+  // (MONEY-FACT-1 / M13), but the order is NOT confirmed or paid a second time and the cash row is untouched; held like an amount
+  // mismatch (so no cash can be set up or booked over it) and an alert tells the merchant to give the customer the money back.
+  if (
+    status === 'completed' &&
+    p.provider !== 'cod' &&
+    db.all(
+      "SELECT 1 AS x FROM payments WHERE order_id = ? AND provider = 'cod' AND status IN ('cod_pending', 'pending', 'processing') LIMIT 1",
+      [p.order_id]
+    ).length > 0
+  ) {
+    const paid = typeof input.amount === 'number' ? input.amount : null;
+    addPaymentEvent(db, {
+      storeId: input.storeId,
+      paymentId: p.id,
+      orderId: p.order_id,
+      eventType: 'reconciliation',
+      from: p.status,
+      provider: input.provider,
+      payload: input.rawPayload,
+      details: {
+        reason: 'late_capture_after_cash',
+        paidAmountFils: paid,
+        paidCurrency: input.currency ?? null,
+        webhookEvent: input.event ?? null,
+      },
+      now,
+    });
+    db.run('UPDATE payments SET metadata = ?, updated_at = ? WHERE id = ?', [
+      JSON.stringify({
+        ...meta,
+        webhookEvent: input.event ?? null,
+        paymentMethod: input.paymentMethod ?? null,
+        paidCurrency: input.currency ?? null,
+        paidAmount: paid,
+        amountMismatch: true,
+        mismatchReason: 'late_capture_after_cash',
+      }),
+      now,
+      p.id,
+    ]);
+    alerts.push({
+      kind: 'late_capture_after_cash',
+      paymentId: p.id,
+      orderId: p.order_id,
+      body: `Order ${o.order_number}: ${input.provider} captured ${paid ?? 'an unknown amount'} ${input.currency ?? ''} through an old payment link after the order was switched to cash on delivery. The capture is recorded; the order was NOT marked paid twice. Give the customer the money back or cancel the cash collection.`,
+      context: { reason: 'late_capture_after_cash', paid },
+    });
+    return finish('held', 'late_capture_after_cash');
   }
   // Paid-amount reconciliation (money-integrity F3, review I-4 of PR 455): a `completed` delivery confirms the order ONLY when
   // it states the amount due (within the tolerance) in the payment's currency. Short, over, a missing amount or another
