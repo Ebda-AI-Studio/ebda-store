@@ -267,7 +267,7 @@ export function postOrderSaleJournal(
   return db.transactionSync(() => {
     const o = db.all(
       `SELECT o.id, o.order_number, o.status, o.payment_status, o.subtotal, o.discount, o.tax, o.shipping, o.total,
-              o.tax_included_in_price, o.wallet_amount, o.coupon_code, pr.name AS promotion_name
+              o.tax_included_in_price, o.wallet_amount, o.cod_fee, o.coupon_code, pr.name AS promotion_name
          FROM orders o LEFT JOIN promotions pr ON pr.id = o.applied_promotion_id AND pr.store_id = o.store_id
         WHERE o.id = ? AND o.store_id = ? AND o.deleted_at IS NULL`,
       [a.orderId, a.storeId]
@@ -349,6 +349,17 @@ export function postOrderSaleJournal(
         debit: 0,
         credit: o.shipping as number,
         lineMemo: 'Shipping fee',
+        ...ref,
+      });
+    // COD-FEE-INCOME-ACCOUNT-1216: the fee is in `total` (and its VAT in `tax`, already credited above), so it must be credited
+    // too or DR exceeds CR and the whole sale journal is refused (JOURNAL_UNBALANCED).
+    const codFee = Number(o.cod_fee ?? 0);
+    if (codFee > 0)
+      lines.push({
+        accountId: healableAccountId(db, a.storeId, '4020', now),
+        debit: 0,
+        credit: codFee,
+        lineMemo: 'Cash on delivery fee',
         ...ref,
       });
     let entries = 0;
@@ -813,13 +824,15 @@ export function refundDebitLines(
   const vat = refundVat(db, a);
   const sales = Math.min(a.amount - vat, left.get('4000') ?? 0);
   const shipping = Math.min(a.amount - vat - sales, left.get('4010') ?? 0);
+  const codFee = Math.min(a.amount - vat - sales - shipping, left.get('4020') ?? 0);
   // nothing booked is left for the rest (an entry written under older rules): it is still a sales return
-  const rest = a.amount - vat - sales - shipping;
+  const rest = a.amount - vat - sales - shipping - codFee;
   return (
     [
       ['4000', sales + rest, a.revenueMemo],
       ['2100', vat, 'Tax reversed (pro-rata)'],
       ['4010', shipping, 'Shipping income reversed'],
+      ['4020', codFee, 'COD fee income reversed'],
     ] as const
   )
     .filter(([, debit]) => debit > 0)
@@ -1369,6 +1382,12 @@ const HEALABLE_ACCOUNTS: Record<string, { nameEn: string; nameAr: string; type: 
   },
   '2160': { nameEn: 'Store Credit Liability', nameAr: 'التزام رصيد المتجر', type: 'liability' },
   '4100': { nameEn: 'Unused Store Credit', nameAr: 'رصيد متجر غير مستخدم', type: 'revenue' },
+  // the COD fee a sale books (Ruling COD-FEE-INCOME-ACCOUNT-1216): a chart that predates it is healed on the first sale that needs it
+  '4020': {
+    nameEn: 'COD Fee Income',
+    nameAr: 'إيرادات رسوم الدفع عند الاستلام',
+    type: 'revenue',
+  },
   '5950': { nameEn: 'Customer Goodwill', nameAr: 'مجاملة العملاء', type: 'expense' },
   // Courier remittance / gateway payout postings (Ruling PAYOUT-ACCT-1): the names equal COA_TEMPLATE's (a test pins it), and a
   // statement import never aborts because a store's chart lacks one of the accounts it needs.

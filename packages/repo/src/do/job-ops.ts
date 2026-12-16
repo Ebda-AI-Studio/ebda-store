@@ -71,7 +71,7 @@ export function trialBalanceOp(db: SyncSql, storeId: string): { debit: number; c
   return { debit: Number(r?.d ?? 0), credit: Number(r?.c ?? 0) };
 }
 
-/** Revenue-side GL credits (sales 4000, 4010, tax payable 2100) posted since `sinceMs`: the period reconciliation's GL half. */
+/** Revenue-side GL credits (sales 4000, 4010, COD fee 4020, tax payable 2100) posted since `sinceMs`: the period reconciliation's GL half. */
 export function periodGlCreditsOp(
   db: SyncSql,
   storeId: string,
@@ -84,7 +84,7 @@ export function periodGlCreditsOp(
        FROM journal_lines l
        JOIN journal_entries e ON e.id = l.entry_id
        JOIN accounts a ON a.id = l.account_id
-      WHERE e.store_id = ? AND e.status = 'posted' AND e.posted_at >= ? AND a.code IN ('4000', '4010', '2100')`,
+      WHERE e.store_id = ? AND e.status = 'posted' AND e.posted_at >= ? AND a.code IN ('4000', '4010', '4020', '2100')`,
     [storeId, a.sinceMs]
   )[0];
   return { total: Number(r?.total ?? 0) };
