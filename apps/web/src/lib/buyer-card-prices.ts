@@ -80,12 +80,14 @@ function want(key: string): void {
 // pq-allow(unused-export): a test seam (buyer-card-prices.test.tsx resets the module cache between cases)
 export function clearBuyerCardPrices(): void {
   generation += 1; // also drops an answer still in flight
-  if (known.size === 0 && pending.size === 0 && failedAt.size === 0) return; // nothing to forget, no re-render storm
   known.clear();
   pending.clear();
   failedAt.clear();
   if (timer) clearTimeout(timer);
   timer = null;
+  // ALWAYS told, even with nothing cached: a card that already asked (its ask was just forgotten with `pending`) must ask again.
+  // Child effects run before the AuthProvider's, so on a hard load the cards ask first and this clears their ask; they re-ask
+  // because `generation` is in their effect deps and this wakes them.
   notify();
 }
 
@@ -104,10 +106,11 @@ export function useBuyerCardPrice(productId: string, eligible = true): number | 
       listeners.delete(l);
     };
   }, []);
+  // The cache generation is a dep: a clear (identity change) empties the asks of every mounted card, so each one asks again.
+  const epoch = generation;
   useEffect(() => {
-    if (!scope) clearBuyerCardPrices();
-    else if (eligible) want(keyOf(scope, productId));
-  }, [scope, eligible, productId]);
+    if (scope && eligible) want(keyOf(scope, productId));
+  }, [scope, eligible, productId, epoch]);
   if (!scope || !eligible) return undefined;
   return known.get(keyOf(scope, productId)) ?? undefined;
 }

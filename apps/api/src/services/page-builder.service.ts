@@ -178,6 +178,9 @@ async function loadStore(storeId: string) {
         theme: true,
         typography: true,
         settings: true,
+        // the logo columns: a publish snapshots them with the rest of the header (round 7)
+        logo: true,
+        logoAr: true,
       },
     })
   );
@@ -560,7 +563,8 @@ function publishedThemeData(
   document: unknown,
   liveTheme: unknown,
   liveTypography: unknown,
-  liveSettings: unknown
+  liveSettings: unknown,
+  liveLogos: { logo?: string | null; logoAr?: string | null }
 ): Record<string, unknown> {
   const doc = document as PageDefinition;
   // A product / collection / cart publish applies none of these (`applyPublishedLayout` returns early for them), so it records
@@ -575,7 +579,7 @@ function publishedThemeData(
     theme: snapshotEditableTheme(liveTheme as Record<string, unknown> | null, doc.theme ?? {}),
     // Rollback restores the whole library + zones as they were once this revision went live.
     typography: snapshotTypography(liveTypography, typography ?? {}),
-    chrome: snapshotChrome(liveSettings, doc.chrome),
+    chrome: snapshotChrome(liveSettings, doc.chrome, liveLogos),
   };
   return { document: snapshotted as unknown as object, docBytes: docBytes(snapshotted) };
 }
@@ -856,7 +860,7 @@ export async function publishDraft(args: {
         status: 'published',
         publishedAt: new Date(),
         ...stamp,
-        ...publishedThemeData(draft.document, store.theme, store.typography, store.settings),
+        ...publishedThemeData(draft.document, store.theme, store.typography, store.settings, store),
       },
     });
     if (count !== 1) throw new RevConflict();

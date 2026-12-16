@@ -611,6 +611,34 @@ describe('visual builder page documents on the Worker', () => {
       expect((after.settings as any).footerLinks.shop[0].name).toBe('Products');
     });
 
+    it('restoring a version brings back its logo and its bottom bar, not only its links (round 7)', async () => {
+      const m = await fresh('pb-restore-logo');
+      await doSetStoreFields(m.storeId, {
+        logo: '/uploads/logo-a.png',
+        settings: { footerLinks: { bottomBar: { privacyEnabled: false } } },
+      });
+      const doc = withRealCopy((await state(m)).definition as PageDefinition);
+      expect((await save(m, 0, doc)).status).toBe(200);
+      expect((await publish(m, 1)).status).toBe(200); // rev 1: logo A, privacy link off
+      // a later version changes both (the logo column is written the way a publish writes it)
+      await doSetStoreFields(m.storeId, {
+        logo: '/uploads/logo-b.png',
+        settings: {
+          footerLinks: { bottomBar: { privacyEnabled: true, copyrightOverride: 'Later text' } },
+        },
+      });
+      expect((await save(m, 1, doc)).status).toBe(200);
+      expect((await publish(m, 2)).status).toBe(200); // rev 2 snapshots logo B
+      const r = await rollback(m, 1, 2);
+      expect(r.status, r.text).toBe(200);
+      expect(r.json.data.restored).toEqual({ theme: true, chrome: true });
+      const after = await doStoreRecord(m.storeId, ['logo', 'settings']);
+      expect(after.logo).toBe('/uploads/logo-a.png');
+      const bar = (after.settings as any).footerLinks.bottomBar;
+      expect(bar.privacyEnabled).toBe(false);
+      expect(bar.copyrightOverride ?? '').toBe('');
+    });
+
     it('restoring a version published when a colour, the menu and the footer were NOT set clears what a later version set', async () => {
       const m = await fresh('pb-restore-unset');
       const doc = withRealCopy((await state(m)).definition as PageDefinition);

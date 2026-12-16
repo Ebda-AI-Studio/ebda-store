@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyChromePatch,
   applyThemePatch,
+  chromeLogoColumns,
   draftChromeSchema,
   isFullChromeSnapshot,
   isFullThemeSnapshot,
@@ -139,5 +140,148 @@ describe('snapshotEditableTheme records unset keys as null', () => {
     expect((later as Record<string, unknown>).showNewBadge).toBe(true);
     expect((applyThemePatch(later, snap) as Record<string, unknown>).showNewBadge).toBeUndefined();
     expect(isFullThemeSnapshot({ showNewBadge: true })).toBe(false);
+  });
+});
+
+/**
+ * Round 7: publish -> publish -> restore through the REAL shared functions the service runs (snapshotChrome at publish,
+ * applyChromePatch + chromeLogoColumns at publish and at restore), over a store that is a `{ settings, logo, logoAr }` record.
+ */
+describe('publish -> publish -> restore (the real snapshot path)', () => {
+  type Store = { settings: Record<string, unknown>; logo: string; logoAr: string };
+  const publish = (store: Store, chrome: Parameters<typeof snapshotChrome>[1]) => {
+    // what publishDraft records (the snapshot of the store as it is once this publish is live) ...
+    const snapshot = snapshotChrome(store.settings, chrome, store);
+    // ... and what it applies
+    const next: Store = {
+      settings: applyChromePatch(store.settings, chrome) as Record<string, unknown>,
+      logo: store.logo,
+      logoAr: store.logoAr,
+    };
+    Object.assign(next, chromeLogoColumns(chrome));
+    return { next, snapshot };
+  };
+  const restore = (store: Store, snapshot: ReturnType<typeof snapshotChrome>) => {
+    const next: Store = {
+      settings: applyChromePatch(store.settings, snapshot) as Record<string, unknown>,
+      logo: store.logo,
+      logoAr: store.logoAr,
+    };
+    Object.assign(next, chromeLogoColumns(snapshot));
+    return next;
+  };
+  const empty: Store = { settings: {}, logo: '', logoAr: '' };
+  const A = '/uploads/logo-a.png';
+  const B = '/uploads/logo-b.png';
+
+  it('logo A -> logo B -> restore v1: logo A is live again (and the Arabic logo too)', () => {
+    const v1 = publish(empty, { logo: A, logoAr: '/uploads/ar-a.png' });
+    const v2 = publish(v1.next, { logo: B, logoAr: '/uploads/ar-b.png' });
+    expect(v2.next.logo).toBe(B);
+    expect(isFullChromeSnapshot(v1.snapshot)).toBe(true);
+    const back = restore(v2.next, v1.snapshot);
+    expect(back.logo).toBe(A);
+    expect(back.logoAr).toBe('/uploads/ar-a.png');
+  });
+
+  it('a version that never touched the logo still records the live one, so a later logo is rolled back', () => {
+    const live: Store = { settings: {}, logo: A, logoAr: '' };
+    const v1 = publish(live, undefined); // this draft edited no chrome
+    const v2 = publish(v1.next, { logo: B });
+    expect(restore(v2.next, v1.snapshot).logo).toBe(A);
+  });
+
+  it('bottomBar: toggles and the copyright text come back, and a text added later is cleared', () => {
+    const v0: Store = {
+      settings: { footerLinks: { bottomBar: { privacyEnabled: false, termsEnabled: true } } },
+      logo: '',
+      logoAr: '',
+    };
+    const v1 = publish(v0, undefined);
+    const v2 = publish(v1.next, {
+      footerLinks: {
+        bottomBar: {
+          privacyEnabled: true,
+          copyrightOverride: 'Later text',
+          copyrightOverrideAr: 'نص',
+        },
+      },
+    });
+    expect((v2.next.settings.footerLinks as any).bottomBar.copyrightOverride).toBe('Later text');
+    const bar = (restore(v2.next, v1.snapshot).settings.footerLinks as any).bottomBar;
+    expect(bar.privacyEnabled).toBe(false);
+    expect(bar.termsEnabled).toBe(true);
+    expect(bar.copyrightOverride).toBe(''); // cleared: the storefront reads '' as unset
+    expect(bar.copyrightOverrideAr).toBe('');
+    expect(draftChromeSchema.safeParse(v1.snapshot).success).toBe(true);
+  });
+
+  it('a stored bottomBar with a null or over-long text is clamped, not refused', () => {
+    const snap = snapshotChrome(
+      {
+        footerLinks: {
+          bottomBar: {
+            copyrightOverride: null,
+            copyrightOverrideAr: 'x'.repeat(500),
+            enabled: true,
+          },
+        },
+      },
+      undefined
+    );
+    expect(draftChromeSchema.safeParse(snap).success).toBe(true);
+    expect(snap.footerLinks?.bottomBar?.copyrightOverrideAr).toHaveLength(200);
+    expect(snap.footerLinks?.bottomBar?.enabled).toBe(true);
+  });
+
+  it('a logo the draft cannot hold is left out and the snapshot is not "full"', () => {
+    const snap = snapshotChrome({}, undefined, { logo: 'javascript:alert(1)', logoAr: '' });
+    expect(snap.logo).toBeUndefined();
+    expect(isFullChromeSnapshot(snap)).toBe(false);
+  });
+
+  it('EVERY key the draft chrome can hold is covered by a snapshot of a fully populated store', () => {
+    const live: Store = {
+      settings: {
+        navMenu: [{ label: 'Shop', href: '/products' }],
+        footerLinks: {
+          shop: [{ name: 'A', href: '/a', enabled: true }],
+          support: [{ name: 'B', href: '/b', enabled: true }],
+          company: [{ name: 'C', href: '/c', enabled: true }],
+          newsletterEnabled: false,
+          bottomBar: { enabled: true, privacyEnabled: true },
+        },
+        utilityBar: { enabled: true, links: [{ label: 'U', href: '/u', enabled: true }] },
+      },
+      logo: A,
+      logoAr: B,
+    };
+    const snap = snapshotChrome(live.settings, undefined, live);
+    const top = Object.keys(draftChromeSchema.shape).sort();
+    expect(Object.keys(snap).sort()).toEqual(top);
+    const footerKeys = Object.keys(
+      (draftChromeSchema.shape.footerLinks as any).unwrap().shape
+    ).sort();
+    expect(Object.keys(snap.footerLinks ?? {}).sort()).toEqual(footerKeys);
+    expect(isFullChromeSnapshot(snap)).toBe(true);
+    // and a restore of it puts every one back
+    const changed = publish(live, {
+      logo: B,
+      navMenu: [{ label: 'X', href: '/x' }],
+      footerLinks: {
+        shop: [{ name: 'Z', href: '/z' }],
+        newsletterEnabled: true,
+        bottomBar: { enabled: false },
+      },
+      utilityBar: { enabled: false, links: [{ label: 'V', href: '/v' }] },
+    }).next;
+    const back = restore(changed, snap);
+    expect(back.logo).toBe(A);
+    expect(back.settings).toMatchObject({
+      navMenu: [{ label: 'Shop', href: '/products' }],
+      footerLinks: { newsletterEnabled: false, bottomBar: { enabled: true, privacyEnabled: true } },
+      utilityBar: { enabled: true },
+    });
+    expect((back.settings.footerLinks as any).shop[0].name).toBe('A');
   });
 });

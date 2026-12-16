@@ -262,11 +262,31 @@ function snapshotLinks<K extends 'name' | 'label'>(
  * published revision records so a later rollback restores exactly this content (a bare patch only restores the keys that
  * revision changed, and a revision with no chrome edit restored nothing: found 2026-12-16). A footer column that is not set
  * is recorded as `[]` (the storefront and the editor both treat an empty column as unset), so rolling back clears a column
- * added later. The legacy bottom bar and the logo columns are not part of it. Always passes `draftChromeSchema`.
+ * added later. The logo columns and the legacy bottom bar ARE part of it (round 7: they were dropped, and a restore still said the
+ * chrome was restored). Always passes `draftChromeSchema`.
  */
-export function snapshotChrome(live: unknown, patch: DraftChrome | undefined): DraftChrome {
+export function snapshotChrome(
+  live: unknown,
+  patch: DraftChrome | undefined,
+  liveLogos: { logo?: string | null; logoAr?: string | null } = {}
+): DraftChrome {
   const merged = applyChromePatch(live, patch);
   const footer = asObject(merged.footerLinks);
+  // EVERY field of the chrome the draft shape can hold is recorded, and a field is left out only when it cannot be written
+  // down losslessly (so a restore leaves the live value alone and `isFullChromeSnapshot` says so):
+  //   logo / logoAr          the `stores` columns after this publish (patch over live column); '' = none yet
+  //   navMenu, utilityBar    lossless list or null (= not set)       footerLinks.shop / support / company   lossless list
+  //   footerLinks.newsletterEnabled   boolean     footerLinks.bottomBar   the stored bar, clamped, with the two text overrides explicit
+  const logos: { logo?: string; logoAr?: string } = {};
+  const patched = chromeLogoColumns(patch);
+  for (const key of ['logo', 'logoAr'] as const) {
+    const stored = typeof liveLogos[key] === 'string' ? (liveLogos[key] as string).trim() : '';
+    const value = patched[key] ?? stored;
+    if (value === '' || logoUrlSchema.safeParse(value).success) logos[key] = value;
+  }
+  const rawBar =
+    footer.bottomBar === undefined ? undefined : normalizeStoredBottomBar(footer.bottomBar);
+  const bar = rawBar === undefined ? undefined : footerBottomBarSchema.safeParse(rawBar);
   const utility = asObject(merged.utilityBar);
   const nav = fittingLinks(merged.navMenu, 'label', MAX_NAV_ITEMS, false);
   const columns: Record<string, Array<Record<string, string | boolean>> | undefined> = {
@@ -276,6 +296,7 @@ export function snapshotChrome(live: unknown, patch: DraftChrome | undefined): D
   };
   const utilityLinks = fittingLinks(utility.links, 'label', MAX_UTILITY_LINKS);
   const out: DraftChrome = {
+    ...logos,
     footerLinks: {
       // A column that does not fit the draft shape LOSSLESSLY is left out (never cut): a restore then leaves the live column
       // alone and `isFullChromeSnapshot` says the content was not fully restored.
@@ -284,6 +305,11 @@ export function snapshotChrome(live: unknown, patch: DraftChrome | undefined): D
       ...(columns.company ? { company: columns.company } : {}),
       // unset means "on" (the storefront shows the form unless it is exactly false)
       newsletterEnabled: footer.newsletterEnabled !== false,
+      // The legacy bottom bar: a restore MERGES it key by key, so the two text overrides are written even when unset (as '') to
+      // clear one a later version added. A stored bar the schema refuses even after clamping is left out.
+      ...(bar?.success && Object.keys(bar.data).length > 0
+        ? { bottomBar: { copyrightOverride: '', copyrightOverrideAr: '', ...bar.data } }
+        : {}),
     } as NonNullable<DraftChrome['footerLinks']>,
   };
   // not set -> null, so a restore removes a menu / utility bar a later version added
@@ -326,6 +352,8 @@ export function isFullChromeSnapshot(chrome: DraftChrome | undefined): boolean {
     Array.isArray(f.shop) &&
     Array.isArray(f.support) &&
     Array.isArray(f.company) &&
+    typeof chrome?.logo === 'string' &&
+    typeof chrome?.logoAr === 'string' &&
     chrome?.navMenu !== undefined &&
     chrome?.utilityBar !== undefined
   );
