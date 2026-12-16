@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request, type Response, type NextFunction } from 'express';
 import authRoutes from './auth.routes';
 import merchantSignupRoutes from './merchant-signup.routes';
 import onboardingRoutes from './onboarding.routes';
@@ -92,7 +92,6 @@ import storeDeletionRoutes from './store-deletion.routes';
 import typographyRoutes from './typography.routes';
 import agentCredentialRoutes from './agent-credential.routes';
 import merchantKeyRoutes from './merchant-key.routes';
-import agentActivityRoutes from './agent-activity.routes';
 import financeRoutes from './finance.routes';
 import smartLayerRoutes from './smart-layer.routes';
 import insightsRoutes from './insights.routes';
@@ -522,7 +521,15 @@ router.use('/public/sms-consent', smsConsentPublicRoutes);
 // scoping comes from `requireStoreAccess` inside the router.
 router.use('/stores', tenantContext, agentCredentialRoutes);
 router.use('/stores', tenantContext, merchantKeyRoutes);
-router.use('/stores', tenantContext, agentActivityRoutes);
+// The Assistant-activity routes build their router (and its schemas) on the first /stores request, not at Worker startup (startup budget,
+// store#1434). The router only answers its own paths and calls next() for every other one, exactly as when it was mounted directly.
+router.use('/stores', tenantContext, (req: Request, res: Response, next: NextFunction) => {
+  import('./agent-activity.routes.js')
+    .then(m =>
+      (m.default as unknown as (q: Request, s: Response, n: NextFunction) => void)(req, res, next)
+    )
+    .catch(next);
+});
 
 // Finance routes (COA tree + general ledger journal).
 // CONTEXT-LESS (Phase 2 candidate, reverted 2026-07-02 PR #499): the

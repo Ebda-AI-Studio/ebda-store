@@ -21,15 +21,8 @@ import { adminReadLimiter, writeLimiter } from '../middleware/security';
 import { AppError } from '../middleware/error-handler';
 import { StoreService } from '../services/store.service';
 import { getAuthUser } from '../utils/store-helpers';
-import { getWriteToolSpec } from '../mcp/tools/admin-write.tools';
 import type { McpStore } from '../mcp/resolve-store';
-import {
-  agentActivityView,
-  approveRequest,
-  rejectRequest,
-  undoChange,
-  type Actor,
-} from '../mcp/agent-change/engine';
+import type { Actor } from '../mcp/agent-change/engine';
 import {
   AGENT_APPROVAL_BOUNDS,
   AGENT_APPROVAL_DEFAULTS,
@@ -38,6 +31,12 @@ import {
 } from '../mcp/agent-change/settings';
 
 const router = Router({ mergeParams: true });
+
+// The change engine, its store adapters and the MCP write-tool declarations are loaded on the first request to these routes, not at Worker
+// startup (a Worker pays for every module it evaluates before its first request: store#1434 startup budget).
+const engine = () => import('../mcp/agent-change/engine.js');
+const writeToolSpec = async () =>
+  (await import('../mcp/tools/admin-write.tools.js')).getWriteToolSpec;
 
 const chain = [
   authenticate,
@@ -67,7 +66,7 @@ router.get(
     try {
       const storeId = req.params.id;
       const store = await storeOf(storeId);
-      const view = await agentActivityView(storeId, store, getWriteToolSpec);
+      const view = await (await engine()).agentActivityView(storeId, store, await writeToolSpec());
       res.setHeader('Cache-Control', 'private, no-store');
       res.json({
         success: true,
@@ -130,12 +129,14 @@ router.post(
       const storeId = req.params.id;
       const requestId = idParam.parse(req.params.requestId);
       const { viewHash } = approveSchema.parse(req.body ?? {});
-      const out = await approveRequest(
+      const out = await (
+        await engine()
+      ).approveRequest(
         await storeOf(storeId),
         requestId,
         viewHash,
         actorOf(req),
-        getWriteToolSpec
+        await writeToolSpec()
       );
       res.setHeader('Cache-Control', 'private, no-store');
       if (out.status === 'applied')
@@ -172,11 +173,9 @@ router.post(
   writeLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const out = await rejectRequest(
-        req.params.id,
-        idParam.parse(req.params.requestId),
-        actorOf(req)
-      );
+      const out = await (
+        await engine()
+      ).rejectRequest(req.params.id, idParam.parse(req.params.requestId), actorOf(req));
       if (out !== 'rejected')
         throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'This request is no longer waiting.');
       res.json({ success: true, data: { status: 'rejected' } });
@@ -194,11 +193,13 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = req.params.id;
-      const out = await undoChange(
+      const out = await (
+        await engine()
+      ).undoChange(
         await storeOf(storeId),
         idParam.parse(req.params.changeId),
         actorOf(req),
-        getWriteToolSpec
+        await writeToolSpec()
       );
       res.setHeader('Cache-Control', 'private, no-store');
       if (out.status === 'undone')

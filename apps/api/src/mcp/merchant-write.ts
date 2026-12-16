@@ -15,7 +15,6 @@ import {
 } from './merchant-auth';
 import type { McpStore } from './resolve-store';
 import { assertMerchantMay } from './run-as-merchant';
-import { submitAgentWrite } from './agent-change/engine';
 import { ok } from './tools/tool-result';
 
 /**
@@ -179,6 +178,8 @@ export function registerMerchantWriteTool<S extends ZodRawShape>(
       // 3. What the call does is decided on the server (agent-change/engine.ts): an everyday reversible change runs at once and is
       //    journaled with a 24-hour undo; a large, deleting, cancelling or refunding one waits for the merchant's approval inside
       //    the dashboard. Nothing the caller sends (no token, no argument) can turn a waiting request into a change.
+      // loaded on the first write, not at Worker startup: the engine pulls the store adapters and the journal (startup budget, store#1434)
+      const { submitAgentWrite } = await import('./agent-change/engine.js');
       return ok(await submitAgentWrite(spec as WriteToolSpec<ZodRawShape>, args, ctx));
     }
   );
