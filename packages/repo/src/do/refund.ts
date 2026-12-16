@@ -812,6 +812,9 @@ export function refundOrder(
     // will not put back on the shelf (skipRestock), a backordered or already-restored unit still refunds money, so
     // the loyalty clawback below must price these, never `restored` (REFUND-988-REV-1 R1)
     const refunded = new Map<string, number>();
+    // every unit of the order is back after this refund (earlier restores + never-taken + this one): the loyalty clawback then
+    // takes what is left of the earn, so rounding across several partial returns never leaves points behind
+    let everythingBack = false;
     if (a.lines !== undefined) {
       const items = new Map(loadItems(db, o.id).map(i => [i.id, i]));
       const already = alreadyRestoredByItem(db, a.storeId, o.id);
@@ -843,6 +846,18 @@ export function refundOrder(
           });
         restored.push({ orderItemId: item.id, quantity: qty });
       }
+    }
+    if (a.lines !== undefined) {
+      const items2 = loadItems(db, o.id);
+      const already2 = alreadyRestoredByItem(db, a.storeId, o.id);
+      const never2 = neverTakenByItem(db, a.storeId, o.id);
+      everythingBack =
+        items2.length > 0 &&
+        items2.every(
+          i =>
+            (already2.get(i.id) ?? 0) + (never2.get(i.id) ?? 0) + (refunded.get(i.id) ?? 0) >=
+            i.quantity
+        );
     }
     if (walletCredit !== undefined) {
       if (!o.customer_id)
@@ -895,6 +910,8 @@ export function refundOrder(
         orderId: o.id,
         refundKey: key,
         value,
+        kind: a.lines !== undefined ? 'lines' : 'amount',
+        everythingBack,
         now,
       });
       out.loyalty = { ...out.loyalty, earnedReversed: e?.pointsReversed ?? 0 };

@@ -33,8 +33,10 @@ export function typeLabel(type: string | undefined, lang: Lang): string {
   return hit ? hit[lang] : type.replace(/_/g, ' ');
 }
 
-export function descriptionLabel(description: string | undefined, lang: Lang): string {
-  if (!description) return '-';
+export function descriptionLabel(raw: string | undefined, lang: Lang): string {
+  if (!raw) return '-';
+  // the earn row carries the base its points were earned on (`[earn-base:N]`): bookkeeping, never shown
+  const description = raw.replace(/\s*\[earn-base:\d+\]/, '');
   if (lang !== 'ar')
     return /^refund-revoke:/.test(description) ? 'Points taken back for a refund' : description;
   const d = description;
