@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Check, Circle } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/Button';
 import {
+  BRAND,
   buildStoreShareMessage,
   formatMoney,
   getLook,
@@ -86,7 +87,16 @@ export function LiveStep({
   // Read after mount (never during render) so the server and the first client paint agree.
   const [onIphone, setOnIphone] = useState(false);
   useEffect(() => {
-    setOnIphone(/iPhone|iPad/.test(window.navigator.userAgent));
+    const nav = window.navigator;
+    // iPadOS reports itself as a Mac with a touch screen; an app already opened from the Home Screen needs no step
+    const apple =
+      /iPhone|iPad/.test(nav.userAgent) ||
+      (/Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1);
+    const standalone =
+      (nav as Navigator & { standalone?: boolean }).standalone === true ||
+      (typeof window.matchMedia === 'function' &&
+        window.matchMedia('(display-mode: standalone)').matches);
+    setOnIphone(apple && !standalone);
   }, []);
   useEffect(
     () => () => {
@@ -201,7 +211,7 @@ export function LiveStep({
               className="rounded-lg border border-border bg-card p-4 text-sm leading-relaxed text-muted-foreground"
             >
               <p className="font-semibold text-foreground">{t('iphoneStepTitle')}</p>
-              <p className="mt-1">{t('iphoneStep')}</p>
+              <p className="mt-1">{t('iphoneStep', { host: BRAND.domains.orders })}</p>
             </div>
           )}
         </div>

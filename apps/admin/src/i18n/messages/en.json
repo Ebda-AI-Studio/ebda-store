@@ -10967,7 +10967,7 @@
         "publishFailed": "We could not publish the store. Please try again.",
         "doneTitle": "Your store is live",
         "iphoneStepTitle": "On iPhone, one step first",
-        "iphoneStep": "Open orders.ebda.app in Safari, tap the Share button, then Add to Home Screen. Open Ebda from its icon on your Home Screen and turn on the alerts there. iPhone only allows alerts for apps added this way.",
+        "iphoneStep": "Open {host} in Safari, tap the Share button, then Add to Home Screen. Open the app from its icon on your Home Screen and turn on the alerts there. iPhone only allows alerts for apps added this way.",
         "visit": "Open the store",
         "copy": "Copy link",
         "copied": "Copied",

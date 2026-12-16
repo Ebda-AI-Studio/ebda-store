@@ -23,7 +23,8 @@ vi.mock('next/link', () => ({
   ),
 }));
 vi.mock('@/i18n/useT', () => ({
-  useT: (ns?: string) => (key: string) => `${ns ? `${ns}.` : ''}${key}`,
+  useT: (ns?: string) => (key: string, params?: object) =>
+    `${ns ? `${ns}.` : ''}${key}${params ? JSON.stringify(params) : ''}`,
 }));
 
 vi.mock('@/components/EnableOrderAlertsButton', () => ({
@@ -135,7 +136,35 @@ describe('LiveStep checklist', () => {
       await screen.findByText('onboarding.flow.live.doneTitle');
       const step = await screen.findByTestId('live-iphone-step');
       expect(step.textContent).toContain('onboarding.flow.live.iphoneStep');
+      // the host comes from the brand file, never typed into the message
+      expect(step.textContent).toContain('"host":"orders.ebda.app"');
     } finally {
+      ua.mockRestore();
+    }
+  });
+
+  it('an iPad (a Mac with a touch screen) sees the step; an app already opened from the Home Screen does not', async () => {
+    const ua = vi.spyOn(window.navigator, 'userAgent', 'get');
+    // jsdom has no maxTouchPoints: define it for the test
+    Object.defineProperty(window.navigator, 'maxTouchPoints', { value: 5, configurable: true });
+    try {
+      ua.mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15');
+      setup();
+      published();
+      fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.live.publish' }));
+      await screen.findByText('onboarding.flow.live.doneTitle');
+      expect(await screen.findByTestId('live-iphone-step')).toBeTruthy();
+      cleanup();
+
+      Object.defineProperty(window.navigator, 'standalone', { value: true, configurable: true });
+      setup();
+      published();
+      fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.live.publish' }));
+      await screen.findByText('onboarding.flow.live.doneTitle');
+      expect(screen.queryByTestId('live-iphone-step')).toBeNull();
+    } finally {
+      delete (window.navigator as unknown as { standalone?: boolean }).standalone;
+      delete (window.navigator as unknown as { maxTouchPoints?: number }).maxTouchPoints;
       ua.mockRestore();
     }
   });
