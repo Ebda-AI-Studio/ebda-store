@@ -219,7 +219,7 @@ describe('S6 revert', () => {
     expect(sub().status).toBe('active');
   });
 
-  it('a payment made during the trial reverts to past_due with the grace (never silently active)', async () => {
+  it('a payment made during the trial reverts to the TRIAL it replaced (never silently active; the snapshot puts back what the payment overwrote)', async () => {
     const c = seedClaim(w);
     w.db
       .prepare('UPDATE store_subscriptions SET trial_ends_at = ? WHERE store_id = ?')
@@ -232,7 +232,8 @@ describe('S6 revert', () => {
       reason: 'not received',
       now: NOW,
     });
-    expect(['past_due', 'active']).toContain(sub().status);
+    // the payment is voided and the store is exactly where it was before it: still inside its trial, with the trial end it had
+    expect(sub().status).toBe('trialing');
     expect(r.graceUntil).toBe(NOW + 48 * HOUR);
   });
 
