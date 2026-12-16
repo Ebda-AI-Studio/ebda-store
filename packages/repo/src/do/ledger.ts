@@ -1374,30 +1374,23 @@ export function refundVatAgainstDocuments(
   storeId: string,
   orderId: string
 ): Array<{ refundRef: string; booked: number; document: number }> {
-  const out: Array<{ refundRef: string; booked: number; document: number }> = [];
-  for (const d of db.all(
-    `SELECT refund_ref, vat_amount FROM fiscal_documents
-      WHERE store_id = ?1 AND order_id = ?2 AND refund_ref IS NOT NULL AND doc_type IN ('credit_note', 'refund_receipt')`,
-    [storeId, orderId]
-  )) {
-    const ref = d.refund_ref as string;
-    const entries = db.all(
-      `SELECT COALESCE(SUM(l.debit), 0) AS s, COUNT(DISTINCT e.id) AS n FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id
-         JOIN accounts a ON a.id = l.account_id AND a.store_id = e.store_id AND a.code = '2100'
-        WHERE e.store_id = ?1 AND e.source = 'order' AND e.status = 'posted'
-          AND e.source_id IN (?2, ?3)`,
-      [storeId, `${orderId}:partial:${ref}`, `${orderId}:partial:${ref}:rebook`]
-    )[0];
-    const exists = db.all(
-      `SELECT 1 AS x FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id IN (?2, ?3) AND status = 'posted' LIMIT 1`,
-      [storeId, `${orderId}:partial:${ref}`, `${orderId}:partial:${ref}:rebook`]
-    )[0];
-    if (!exists) continue;
-    const booked = Number(entries?.s ?? 0);
-    const document = Number(d.vat_amount ?? 0);
-    if (booked !== document) out.push({ refundRef: ref, booked, document });
-  }
-  return out;
+  // one row per refund document that HAS an entry (a refund the books never saw is the excess / missing detectors' job)
+  return db
+    .all(
+      `SELECT d.refund_ref AS ref, d.vat_amount AS doc,
+              (SELECT COALESCE(SUM(l.debit), 0) FROM journal_lines l JOIN accounts a ON a.id = l.account_id AND a.code = '2100'
+                WHERE l.entry_id = e.id AND a.store_id = ?1) AS booked
+         FROM fiscal_documents d JOIN journal_entries e ON e.store_id = ?1 AND e.source = 'order' AND e.status = 'posted'
+          AND e.source_id = ?2 || ':partial:' || d.refund_ref
+        WHERE d.store_id = ?1 AND d.order_id = ?2 AND d.doc_type IN ('credit_note', 'refund_receipt')`,
+      [storeId, orderId]
+    )
+    .filter(r => Number(r.booked) !== Number(r.doc ?? 0))
+    .map(r => ({
+      refundRef: r.ref as string,
+      booked: Number(r.booked),
+      document: Number(r.doc ?? 0),
+    }));
 }
 
 /**
