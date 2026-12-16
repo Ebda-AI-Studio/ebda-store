@@ -102,7 +102,8 @@ describe('delivery fee choice in the refund dialog', () => {
 
   it('English and Egyptian Arabic copy exist for the choice', () => {
     for (const bundle of [en, ar] as const) {
-      const d = (bundle as any).returns.modal.deliveryFee;
+      const d = (bundle as { returns: { modal: { deliveryFee: Record<string, string> } } }).returns
+        .modal.deliveryFee;
       for (const k of ['legend', 'hint', 'returned', 'kept', 'chooseFirst'])
         expect(typeof d[k], k).toBe('string');
       expect(d.legend).toContain('{amount}');
