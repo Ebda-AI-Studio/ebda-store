@@ -1219,22 +1219,32 @@ async function rejectClaimInner(args: {
       tx.billingEvent.findFirst({
         where: {
           storeId: args.storeId,
-          idempotencyKey: manualPaymentKey(
-            claim.method === 'instapay' ? 'instapay' : (claim.method as ManualMethod),
-            claim.payerReference
-          ),
+          // THIS claim's own ledger key: an add-on claim settles under `addon-instapay:<claimId>`, a plan claim under its payer reference
+          idempotencyKey: claim.planCode.startsWith('addon:')
+            ? `addon-instapay:${claim.id}`
+            : manualPaymentKey(
+                claim.method === 'instapay' ? 'instapay' : (claim.method as ManualMethod),
+                claim.payerReference
+              ),
           // only a payment that STANDS: a voided one (`refunded`) keeps the base key for ever, and a resubmitted claim reusing the
           // freed reference must stay rejectable
           status: 'succeeded',
         },
-        select: { id: true },
+        select: { id: true, raw: true },
       }),
       tx.instapayAutoConfirmation.findFirst({
         where: { storeId: args.storeId, claimId: claim.id, state: 'auto_confirmed' },
         select: { id: true },
       }),
     ]);
-    if (recordedPayment || autoConfirmed)
+    // A plan payment a PERSON recorded under the same reference (and no claim) is not this claim's payment: only an add-on row (its key names the
+    // claim) or a row the automatic path recorded for it counts.
+    const ownRecorded =
+      !!recordedPayment &&
+      (claim.planCode.startsWith('addon:') ||
+        (recordedPayment.raw as { recordedBy?: unknown } | null)?.recordedBy ===
+          'system:auto-confirm');
+    if (ownRecorded || autoConfirmed)
       throw new AppError(
         409,
         'PAYMENT_ALREADY_RECORDED',
@@ -2129,6 +2139,9 @@ async function recordManualRefundInner(input: ManualRefundInput) {
   if (!out.duplicate) {
     // the plan may have been given back above (an unpaid upgrade): the remembered store lookup must not keep the old plan
     await afterStatusChange(storeId).catch(() => undefined);
+    // the plan write above (an upgrade given back) is followed like every other plan write: the owner's allowance and the child stores that
+    // mirror this parent's plan are brought back in line
+    await reconcileStoreAccess(storeId).catch(() => undefined);
     await featureService.invalidateCache(storeId).catch(() => undefined);
     await restoreRevokedGrants().catch(() => undefined); // a referrer's side lives in another tenant
   }

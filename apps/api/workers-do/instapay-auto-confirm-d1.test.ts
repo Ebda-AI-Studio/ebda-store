@@ -155,9 +155,9 @@ const decisionRow = (claimId: string) =>
     claimId
   );
 
-async function store() {
+async function store(ownerOf?: string) {
   const id = crypto.randomUUID();
-  const owner = `owner-${next()}`;
+  const owner = ownerOf ?? `owner-${next()}`;
   await run(
     "INSERT INTO stores (id, name, slug, owner_id, plan, storage_backend) VALUES (?1, ?1, ?1, ?2, 'starter', 'do')",
     id,
@@ -697,6 +697,90 @@ describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform
     });
   });
 
+  it('a void that gives the cheaper plan back also brings the CHILD stores in line (parent + child, reconcileStoreAccess)', async () => {
+    const parent = await store();
+    await run(
+      "UPDATE store_subscriptions SET plan_code = 'basic', status = 'active', billing_interval = 'monthly', current_period_start = ?2, current_period_end = ?3 WHERE store_id = ?1",
+      parent,
+      Date.now() - 15 * 86_400_000,
+      Date.now() + 15 * 86_400_000
+    );
+    const owner = (
+      await one<{ owner_id: string }>('SELECT owner_id FROM stores WHERE id = ?1', parent)
+    ).owner_id;
+    const child = await store(owner); // a second store of the same owner
+    const paid = await recordManualPayment({
+      storeId: parent,
+      planCode: 'business', // 3 stores: the child is covered while the parent is on it
+      interval: 'monthly',
+      amountMinor: 99_999_999,
+      overrideAmountReason: 'child test',
+      method: 'instapay',
+      reference: String(600_000_000_000 + next() * 7919),
+      paidAt: new Date(),
+      actorId: 'admin-2',
+      now: new Date(),
+    });
+    expect(
+      (
+        await one<{ plan_code: string }>(
+          'SELECT plan_code FROM store_subscriptions WHERE store_id = ?1',
+          child
+        )
+      ).plan_code
+    ).toBe('business'); // the child mirrors the parent
+    expect(
+      (
+        await withStore(child, tx =>
+          tx.store.findUnique({ where: { id: child }, select: { status: true } })
+        )
+      )?.status
+    ).toBe('active');
+    await recordManualRefund({
+      eventId: paid.billingEventId as string,
+      kind: 'void',
+      refundedAt: new Date(),
+      note: 'recorded in error',
+      actorId: 'admin-2',
+      keepReference: true,
+    });
+    expect(
+      (
+        await one<{ plan_code: string }>(
+          'SELECT plan_code FROM store_subscriptions WHERE store_id = ?1',
+          parent
+        )
+      ).plan_code
+    ).toBe('basic');
+    // the parent is back on a 1-store plan: the child is no longer covered, the allowance suspends it (it stayed active before)
+    expect(
+      (
+        await withStore(child, tx =>
+          tx.store.findUnique({ where: { id: child }, select: { status: true } })
+        )
+      )?.status
+    ).toBe('suspended');
+  });
+
+  it('a hand-recorded payment (reference R, no claim) does not block rejecting an UNRELATED claim with the same reference', async () => {
+    const s = await store();
+    const reference = String(700_000_000_000 + next() * 7919);
+    await recordManualPayment({
+      storeId: s,
+      planCode: 'growth',
+      interval: 'monthly',
+      amountMinor: expectedMinor,
+      method: 'instapay',
+      reference,
+      paidAt: new Date(),
+      actorId: 'admin-2', // a person, no claim
+      now: new Date(),
+    });
+    const c = await seedClaim(s, { reference });
+    await rejectClaim({ storeId: s, claimId: c.claimId, note: 'not this one', actorId: 'admin-2' });
+    expect((await claimRow(c.claimId)).status).toBe('rejected');
+  });
+
   it('a full void of an INTERVAL-only change (Pro monthly -> Pro yearly) gives the interval back', async () => {
     const s = await store();
     await run(
@@ -826,6 +910,8 @@ describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform
     const c2 = await seedClaim(s, { reference: c1.reference });
     const again = await decide(s, c2.claimId);
     expect(again.state).toBe('needs_human');
+    // it waits WITH a reason, so it reaches the digest and the reminders (an empty list reads as a quiet switch outcome)
+    expect(JSON.parse((await decisionRow(c2.claimId)).reasons)).toContain('DUPLICATE_REFERENCE');
     expect(await claimRow(c2.claimId)).toMatchObject({ status: 'pending', reviewed_by: null });
     expect(
       (

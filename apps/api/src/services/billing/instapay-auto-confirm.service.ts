@@ -627,8 +627,12 @@ async function decideAndActivateLocked(args: {
       // a person already recorded this payment: never adopt it as an automatic confirmation (review I1). Our take goes back to the
       // human flow first (a voided-ledger reference replays as a duplicate while the claim is still pending).
       await giveClaimBack(storeId, claimId);
-      const state = await settle('decide_human');
-      return { state, reasons: decision.reasons, id: row.id };
+      // it waits for a person WITH a reason (the reference already has a ledger row, voided or a person's), so it reaches the digest and the
+      // reminders: an empty reason list reads as a quiet switch outcome and nobody would ever see it
+      const why: ReasonCode[] = ['DUPLICATE_REFERENCE'];
+      const state = await settle('decide_human', { reasons: why });
+      await notifyWaiting(row, claim.amountMinor, why);
+      return { state, reasons: why, id: row.id };
     }
     const state = await settle('decide_auto', {
       billingEventId: paid.billingEventId,
@@ -801,15 +805,28 @@ async function finishRevert(
         graceMs: REVERT_GRACE_MS,
       },
     });
-    if (voidedNow)
+    if (voidedNow) {
+      // The notice names the date the merchant must pay by. A store still paid until its period end (an early renewal) is not given a "48 hour
+      // grace" it never needed: the date is when its paid period ends, whichever is later.
+      const subNow = await withStore(storeId, tx =>
+        tx.storeSubscription.findUnique({
+          where: { storeId },
+          select: { status: true, currentPeriodEnd: true },
+        })
+      ).catch(() => null);
+      const payBy = Math.max(
+        graceUntil,
+        subNow?.status === 'active' ? (subNow.currentPeriodEnd?.getTime() ?? 0) : 0
+      );
       await runBillingEffects([
         {
           kind: 'instapay_not_received',
           storeId,
-          graceUntil: new Date(graceUntil),
+          graceUntil: new Date(payBy),
           billingEventId: row.billingEventId ?? undefined,
         },
       ]).catch(err => logger.warn({ err, storeId }, '[instapay-auto] revert notice failed'));
+    }
   } catch (err) {
     logger.error({ err, storeId, id: row.id }, '[instapay-auto] revert effects failed');
     void alertBg({
