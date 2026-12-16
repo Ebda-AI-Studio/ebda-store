@@ -11,6 +11,7 @@ import { api } from '@/lib/api';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { useLocalePrice } from '../../../hooks/useLocalePrice';
 import { checkoutPhoneError } from '../../checkout/_lib/phoneField';
+import { TapCheckbox } from '../../../components/TapCheckbox';
 
 type Status = Awaited<ReturnType<typeof api.getWholesaleStatus>>;
 type CatalogProduct = NonNullable<
@@ -214,12 +215,11 @@ export default function WholesaleClient() {
             />
           </label>
           <label className="flex items-start gap-3 text-sm" data-testid="wholesale-consent">
-            <input
-              type="checkbox"
+            <TapCheckbox
               required
               checked={consent}
               onChange={e => setConsent(e.target.checked)}
-              className="mt-1 h-5 w-5 shrink-0"
+              className="-ms-2.5 -mt-2"
             />
             <span>
               {t(
