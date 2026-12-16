@@ -12196,12 +12196,13 @@
       "confirmRestore": "إعادة نشر النسخة {rev}؟ المسودة الحالية هتتبدّل.",
       "more": "تحميل المزيد",
       "confirmRestoreTitle": "ترجّع النسخة دي؟",
-      "restoreConfirmButton": "رجّع",
+      "restoreConfirmButton": "استعادة",
       "by": {
         "named": "بواسطة {name}",
         "removed": "مستخدم محذوف"
       },
-      "restoredFrom": "مستعادة من النسخة {rev}"
+      "restoredFrom": "مستعادة من النسخة {rev}",
+      "restoredLayoutOnly": "الألوان وروابط التذييل ماكانتش متسجلة مع النسخة دي، فاتغيّر الشكل بس."
     },
     "pages": {
       "label": "الصفحة",

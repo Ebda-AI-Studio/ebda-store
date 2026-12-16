@@ -583,6 +583,34 @@ describe('visual builder page documents on the Worker', () => {
       expect((await publicLayout(m)).status).toBe(200);
     });
 
+    it('rolling back to a version restores the colours and footer links of THAT time, even if it edited neither (found 2026-12-16)', async () => {
+      const m = await fresh('pb-restore-all');
+      await doSetStoreFields(m.storeId, {
+        theme: { showNewBadge: false },
+        settings: {
+          footerLinks: { shop: [{ name: 'Products', href: '/products', enabled: true }] },
+        },
+      });
+      const doc = withRealCopy((await state(m)).definition as PageDefinition);
+      expect((await save(m, 0, doc)).status).toBe(200);
+      expect((await publish(m, 1)).status).toBe(200); // rev 1: no theme or footer edit in this draft
+      const later = {
+        ...doc,
+        theme: { showNewBadge: true },
+        chrome: { footerLinks: { shop: [{ name: 'Renamed', href: '/products' }] } },
+      } as PageDefinition;
+      expect((await save(m, 1, later)).status).toBe(200);
+      expect((await publish(m, 2)).status).toBe(200); // rev 2: both changed
+      const rec = async () => await doStoreRecord(m.storeId, ['theme', 'settings']);
+      expect((await rec()).theme).toMatchObject({ showNewBadge: true });
+      const r = await rollback(m, 1, 2);
+      expect(r.status, r.text).toBe(200);
+      expect(r.json.data.restored).toEqual({ theme: true, chrome: true });
+      const after = await rec();
+      expect(after.theme).toMatchObject({ showNewBadge: false });
+      expect((after.settings as any).footerLinks.shop[0].name).toBe('Products');
+    });
+
     it('an out-of-band layout_settings write still falls back (the guard still guards)', async () => {
       const m = await fresh('pb-oob');
       await doSetStoreFields(m.storeId, { template: 'souq' });

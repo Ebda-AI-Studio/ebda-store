@@ -222,6 +222,66 @@ export function applyChromePatch(
   return out;
 }
 
+/** A stored link list as the strict draft shape (what rolling back to a snapshot re-applies); unusable rows are dropped. */
+function snapshotLinks<K extends 'name' | 'label'>(
+  raw: unknown,
+  key: K,
+  withEnabled = true
+): Array<Record<string, string | boolean>> {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap(item => {
+    const o = asObject(item);
+    const label = typeof o[key] === 'string' ? (o[key] as string).trim() : '';
+    const href = typeof o.href === 'string' ? o.href.trim() : '';
+    if (!label || label.length > 80 || !href || href.length > 500 || !isSafeUrl(href)) return [];
+    const labelAr = typeof o[`${key}Ar`] === 'string' ? (o[`${key}Ar`] as string).trim() : '';
+    return [
+      {
+        [key]: label,
+        ...(labelAr && labelAr.length <= 80 ? { [`${key}Ar`]: labelAr } : {}),
+        href,
+        // the header menu has no per-link switch (its draft schema is strict)
+        ...(withEnabled ? { enabled: typeof o.enabled === 'boolean' ? o.enabled : true } : {}),
+      },
+    ];
+  });
+}
+
+/**
+ * Full snapshot of the editor-managed header / footer content after applying `patch` over the live settings: what a
+ * published revision records so a later rollback restores exactly this content (a bare patch only restores the keys that
+ * revision changed, and a revision with no chrome edit restored nothing: found 2026-12-16). A footer column that is not set
+ * is recorded as `[]` (the storefront and the editor both treat an empty column as unset), so rolling back clears a column
+ * added later. The legacy bottom bar and the logo columns are not part of it. Always passes `draftChromeSchema`.
+ */
+export function snapshotChrome(live: unknown, patch: DraftChrome | undefined): DraftChrome {
+  const merged = applyChromePatch(live, patch);
+  const footer = asObject(merged.footerLinks);
+  const utility = asObject(merged.utilityBar);
+  const nav = snapshotLinks(merged.navMenu, 'label', false).slice(0, MAX_NAV_ITEMS);
+  const out: DraftChrome = {
+    ...(nav.length > 0 ? { navMenu: nav as unknown as DraftNavItem[] } : {}),
+    footerLinks: {
+      shop: snapshotLinks(footer.shop, 'name').slice(0, MAX_FOOTER_LINKS_PER_COLUMN),
+      support: snapshotLinks(footer.support, 'name').slice(0, MAX_FOOTER_LINKS_PER_COLUMN),
+      company: snapshotLinks(footer.company, 'name').slice(0, MAX_FOOTER_LINKS_PER_COLUMN),
+      ...(typeof footer.newsletterEnabled === 'boolean'
+        ? { newsletterEnabled: footer.newsletterEnabled }
+        : {}),
+    } as NonNullable<DraftChrome['footerLinks']>,
+  };
+  if (Object.keys(utility).length > 0) {
+    out.utilityBar = {
+      ...(typeof utility.enabled === 'boolean' ? { enabled: utility.enabled } : {}),
+      links: snapshotLinks(utility.links, 'label').slice(
+        0,
+        MAX_UTILITY_LINKS
+      ) as DraftUtilityLink[],
+    };
+  }
+  return out;
+}
+
 /**
  * The `stores.logo` / `stores.logoAr` COLUMNS a publish writes for `patch`. The logo is not part
  * of `settings`, so it rides the same `stores` update as a column patch. A blank or absent key

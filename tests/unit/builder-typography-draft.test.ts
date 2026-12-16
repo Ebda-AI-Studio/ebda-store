@@ -359,7 +359,8 @@ describe('typography rides the draft, not the live store', () => {
       .post('/admin/stores/store-1/builder/pages/home/publish')
       .send({ baseRev: 3 });
     expect(m.store.update.mock.calls[0][0].data).not.toHaveProperty('typography');
-    expect(publishedUpdate().data).not.toHaveProperty('document');
+    // the live typography is not written, but the revision records what it went live with (restore brings it back)
+    expect(publishedUpdate().data.document).toHaveProperty('typography');
     expect(m.deleteR2).not.toHaveBeenCalled();
   });
 

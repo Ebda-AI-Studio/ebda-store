@@ -62,6 +62,7 @@ import {
   applyTypographyPatch,
   hasTypographyPatch,
   snapshotTypography,
+  snapshotChrome,
   applyChromePatch,
   chromeLogoColumns,
   isEbdaMediaUrl,
@@ -174,6 +175,7 @@ async function loadStore(storeId: string) {
         domain: true,
         theme: true,
         typography: true,
+        settings: true,
       },
     })
   );
@@ -555,18 +557,20 @@ export async function saveDraft(args: {
 function publishedThemeData(
   document: unknown,
   liveTheme: unknown,
-  liveTypography: unknown
+  liveTypography: unknown,
+  liveSettings: unknown
 ): Record<string, unknown> {
   const doc = document as PageDefinition;
   const typography = hasTypographyPatch(doc.typography) ? doc.typography : undefined;
-  if (!doc.theme && !typography) return {};
+  // EVERY publish records the editor-managed theme, typography and header/footer content as they are once it is live, even
+  // when this draft edited none of them: otherwise rolling back to it leaves the colours and footer links of a later
+  // version in place (found 2026-12-16). A revision published before this change has no snapshot and restores layout only.
   const snapshotted = {
     ...doc,
-    ...(doc.theme
-      ? { theme: snapshotEditableTheme(liveTheme as Record<string, unknown> | null, doc.theme) }
-      : {}),
+    theme: snapshotEditableTheme(liveTheme as Record<string, unknown> | null, doc.theme ?? {}),
     // Rollback restores the whole library + zones as they were once this revision went live.
-    ...(typography ? { typography: snapshotTypography(liveTypography, typography) } : {}),
+    typography: snapshotTypography(liveTypography, typography ?? {}),
+    chrome: snapshotChrome(liveSettings, doc.chrome),
   };
   return { document: snapshotted as unknown as object, docBytes: docBytes(snapshotted) };
 }
@@ -847,7 +851,7 @@ export async function publishDraft(args: {
         status: 'published',
         publishedAt: new Date(),
         ...stamp,
-        ...publishedThemeData(draft.document, store.theme, store.typography),
+        ...publishedThemeData(draft.document, store.theme, store.typography, store.settings),
       },
     });
     if (count !== 1) throw new RevConflict();
@@ -1144,7 +1148,13 @@ export async function rollbackToRevision(args: {
   baseRev: number;
   userId: string | null;
 }): Promise<
-  ServiceResult<{ rev: number; discardedDraftRev: number | null; layout: StoreLayoutSettings }>
+  ServiceResult<{
+    rev: number;
+    discardedDraftRev: number | null;
+    layout: StoreLayoutSettings;
+    /** Whether the target recorded its colours / header+footer content (a revision from before that restores layout only). */
+    restored: { theme: boolean; chrome: boolean };
+  }>
 > {
   const { storeId, pageKey, targetRev, baseRev } = args;
   const store = await loadStore(storeId);
@@ -1206,7 +1216,15 @@ export async function rollbackToRevision(args: {
   if (outcome === 'conflict')
     return conflict(storeId, pageKey, 'Another editor changed this page at the same time.');
   const layout = await applyPublishedLayout(storeId, store, v.definition);
-  return { ok: true, value: { rev: baseRev + 1, discardedDraftRev: draft?.rev ?? null, layout } };
+  return {
+    ok: true,
+    value: {
+      rev: baseRev + 1,
+      discardedDraftRev: draft?.rev ?? null,
+      layout,
+      restored: { theme: !!v.definition.theme, chrome: hasChromePatch(v.definition.chrome) },
+    },
+  };
 }
 
 /**

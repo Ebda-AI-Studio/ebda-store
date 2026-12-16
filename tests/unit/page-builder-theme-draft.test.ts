@@ -164,7 +164,10 @@ describe('theme edits ride the draft, not the live store', () => {
       .post('/admin/stores/store-1/builder/pages/home/publish')
       .send({ baseRev: 3 });
     expect(m.store.update.mock.calls[0][0].data).not.toHaveProperty('theme');
-    expect(publishedUpdate().data).not.toHaveProperty('document');
+    // the live theme is not written, but the revision still records the colours/fonts/footer it went live with, so a restore of it
+    // brings them back (found 2026-12-16)
+    expect(publishedUpdate().data.document).toHaveProperty('theme');
+    expect(publishedUpdate().data.document).toHaveProperty('chrome');
   });
 
   it('rollback re-applies the target revision theme snapshot (and publishes it as a new revision)', async () => {

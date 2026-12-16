@@ -12201,7 +12201,8 @@
         "named": "by {name}",
         "removed": "Removed user"
       },
-      "restoredFrom": "Restored from version {rev}"
+      "restoredFrom": "Restored from version {rev}",
+      "restoredLayoutOnly": "Colours and footer links were not saved with this version, so only the layout changed."
     },
     "pages": {
       "label": "Page",
