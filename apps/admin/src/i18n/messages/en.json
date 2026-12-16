@@ -13671,8 +13671,12 @@
     "col": {
       "step": "Step",
       "store": "Store",
-      "stopped": "Where the order stopped"
+      "stopped": "Where the order stopped",
+      "confirm": "Owner confirms (middle value)",
+      "deliveredPaid": "Delivered and paid"
     },
+    "minutes": "{n} min",
+    "ordersCount": "{n} orders",
     "funnel": {
       "title": "Funnel by signup date",
       "body": "Stores that signed up in the range: how many reached each step and the median time from signup. Updated once a day.",
