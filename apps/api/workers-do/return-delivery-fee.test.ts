@@ -338,6 +338,19 @@ describe('delivery fee on a refund of every line (row 3238, D8)', () => {
     expect(await kept.walletBalance()).toBe(10000);
   });
 
+  it("with a COD fee the order total (18000) is above goods + delivery (16000): 'returned' with a wallet spend of 18000 still gives back 16000, the COD fee stays", async () => {
+    const s = await shop({ codFee: 2000, wallet: 18000 });
+    const returnId = await s.makeReturn(2);
+    const asked = await s.val('analyticsReturnFigures', {
+      returnId,
+      deliveryFee: 'returned',
+      walletFeature: true,
+    });
+    expect(asked.storeCredit.outside + asked.storeCredit.wallet).toBe(16000);
+    await s.complete(returnId, 'store_credit', 'returned', true);
+    expect(await s.walletBalance()).toBe(16000); // not the 18000 spend: the COD fee is not given back
+  });
+
   // BLOCK 2: the sale total also holds the COD fee, which a refund never returns
   it('an order with a COD fee (goods 10000 + delivery 6000 + COD fee 2000): the credit note line is right for kept and for returned', async () => {
     const kept = await shop({ codFee: 2000 });
