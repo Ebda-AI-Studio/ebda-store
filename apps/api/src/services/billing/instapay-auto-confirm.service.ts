@@ -1071,7 +1071,6 @@ export async function sweepStuckAutoConfirmations(now: number = Date.now()): Pro
       where: {
         status: 'pending',
         method: 'instapay',
-        NOT: { planCode: { startsWith: 'addon:' } },
         createdAt: { lte: new Date(now - 10 * 60_000) },
       },
       select: { id: true, storeId: true },

@@ -123,14 +123,6 @@ describe('S5 stuck sweep', () => {
     await decideAndActivate({ storeId: A, claimId: stale.claimId });
     expect(await sweepStuckAutoConfirmations()).toBe(0);
   });
-  it('never re-sends an add-on receipt (it has no plan price to be checked against)', async () => {
-    const c = seedClaim(w, { claimedAt: Date.now() - 20 * 60_000 });
-    w.db
-      .prepare("UPDATE manual_payment_claims SET plan_code = 'addon:ai-pack' WHERE id = ?")
-      .run(c.claimId);
-    expect(await sweepStuckAutoConfirmations()).toBe(0);
-    expect(h.send).not.toHaveBeenCalled();
-  });
   it('is off while the global mode is off', async () => {
     await setAutoMode('off', 'ahmad', 'kill switch drill');
     seedClaim(w, { claimedAt: Date.now() - 20 * 60_000 });

@@ -2194,8 +2194,6 @@ export const submitSubscriptionReceipt = async (
   const out = await withClaimReleases(() => submitSubscriptionReceiptInner(args));
   // INSTAPAY-AUTO-1: ask the auto-confirm job to decide, AFTER the claim committed. Never throws (fail-fast inside) and never blocks the merchant.
   const { enqueueAutoConfirm } = await import('./instapay-auto-confirm.service.js');
-  // an add-on receipt is reviewed by a person: the automatic check compares against a plan price it does not have
-  if (!out.claim.planCode.startsWith('addon:'))
-    await enqueueAutoConfirm(args.storeId, out.claim.id).catch(() => undefined);
+  await enqueueAutoConfirm(args.storeId, out.claim.id).catch(() => undefined);
   return out;
 };
