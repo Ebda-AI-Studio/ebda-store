@@ -1,4 +1,5 @@
 import { whatsappUrl } from '@ebda/shared/brand';
+import { TRIAL_LENGTH_DAYS, UNPAID_PAUSE_DAYS } from '@ebda/shared';
 import type { CompareSlug, ForSlug, Locale } from './site';
 
 /**
@@ -73,10 +74,11 @@ export const SETUP_HELP: Record<Locale, { text: string; link: string }> = {
 /**
  * What happens on day 15, for someone who has not signed up yet. The rule is the billing code's (apps/api/src/services/billing/period.ts);
  * tests/unit/marketing-book-audit.test.tsx compares the two numbers with it. There is no free plan to fall back on.
- * REPLACE when store #1369 is on main: TRIAL_DAYS and PAUSE_DAYS come from packages/shared/src/trial-end.ts (TRIAL_LENGTH_DAYS, UNPAID_PAUSE_DAYS).
+ * TRIAL_DAYS and PAUSE_DAYS are packages/shared/src/trial-end.ts (TRIAL_LENGTH_DAYS, UNPAID_PAUSE_DAYS): the same numbers the trial email and
+ * the billing page print, so a change of the rule changes every place at once (row 3273).
  */
-const TRIAL_DAYS = 14;
-const PAUSE_DAYS = 3;
+const TRIAL_DAYS = TRIAL_LENGTH_DAYS;
+const PAUSE_DAYS = UNPAID_PAUSE_DAYS;
 export const DAY_15: Record<Locale, { q: string; lines: readonly string[]; short: string }> = {
   ar: {
     q: `إيه اللي بيحصل بعد الـ${TRIAL_DAYS} يوم؟`,
