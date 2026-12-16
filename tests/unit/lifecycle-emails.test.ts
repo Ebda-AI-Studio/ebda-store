@@ -582,6 +582,8 @@ describe('processLifecycleEmail', () => {
 
   it('the platform switch is off: nothing goes out, and what was due is not sent after it is on again', async () => {
     switchMock.mockResolvedValue({ enabled: false });
+    // a delivered order, so the first-delivered mail is also due
+    db.order = { ...(db.order as object), status: 'delivered' };
     for (const kind of LIFECYCLE_EMAIL_KINDS)
       expect(await processLifecycleEmail(STORE, kind, { orderId: 'o1' }), kind).toEqual({
         status: 'skipped',
