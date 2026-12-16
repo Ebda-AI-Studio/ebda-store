@@ -12,8 +12,8 @@ import { hexToHsl, hslToHex, type StoreTheme } from '@ebda/shared';
 
 export const QUICK_COLOR_IDS = ['primaryColor', 'backgroundColor', 'foregroundColor'] as const;
 
-export type Tier2Id = 'header' | 'cards' | 'images' | 'colors';
-export const TIER2_ORDER: readonly Tier2Id[] = ['header', 'cards', 'images', 'colors'];
+export type Tier2Id = 'header' | 'cards' | 'images' | 'effects' | 'colors';
+export const TIER2_ORDER: readonly Tier2Id[] = ['header', 'cards', 'images', 'effects', 'colors'];
 
 /** Setting id -> tier 2 group. Not listed (and not in tier 1) = Advanced. */
 export const TIER2_OF: Record<string, Tier2Id> = {
@@ -31,6 +31,10 @@ export const TIER2_OF: Record<string, Tier2Id> = {
   // Price colour (accent or text colour): a card setting, so it sits with the cards, not in Advanced.
   priceColour: 'cards',
   heroRatio: 'images',
+  // Seasonal effects (SNOW-EFFECT-1216): the switch must be easy to find, not buried in Advanced.
+  snowEnabled: 'effects',
+  snowDensity: 'effects',
+  snowOnPhones: 'effects',
   secondaryColor: 'colors',
   accentColor: 'colors',
   mutedColor: 'colors',
