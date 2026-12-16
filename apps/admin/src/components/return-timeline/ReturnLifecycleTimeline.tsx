@@ -32,6 +32,7 @@ const ACTION_LABELS: Record<string, { en: string; ar: string }> = {
   'return.created': { en: 'Return requested', ar: 'تم إنشاء طلب الإرجاع' },
   'return.approved': { en: 'Return approved', ar: 'تمت الموافقة على الإرجاع' },
   'return.rejected': { en: 'Return rejected', ar: 'تم رفض الإرجاع' },
+  'return.cancelled': { en: 'Return cancelled', ar: 'تم إلغاء الإرجاع' },
   'return.received': { en: 'Items received', ar: 'تم استلام البضاعة' },
   'return.completed': {
     en: 'Return completed / refund issued',
@@ -68,7 +69,7 @@ type IconVariant = 'success' | 'reject' | 'received' | 'tracking' | 'created';
 
 function getIconVariant(action: string): IconVariant {
   if (action === 'return.completed') return 'success';
-  if (action === 'return.rejected') return 'reject';
+  if (action === 'return.rejected' || action === 'return.cancelled') return 'reject';
   if (action === 'return.received') return 'received';
   if (action === 'return.tracking_updated') return 'tracking';
   return 'created';

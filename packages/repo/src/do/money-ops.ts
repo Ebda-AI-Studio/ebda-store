@@ -86,6 +86,7 @@ import {
   returnMoney,
   releaseReturn,
   setReturnStatus,
+  cancelReturn,
   setReturnTracking,
 } from './returns';
 import {
@@ -299,6 +300,7 @@ export type MoneyOpName =
   | 'recoveryCoupon'
   | 'returnCreate'
   | 'returnStatus'
+  | 'returnCancel'
   | 'returnTracking'
   | 'returnClaim'
   | 'returnFinish'
@@ -459,6 +461,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'recoveryCoupon',
   'returnCreate',
   'returnStatus',
+  'returnCancel',
   'returnTracking',
   'returnClaim',
   'returnFinish',
@@ -1390,6 +1393,14 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       status: typeof a.status === 'string' ? a.status : '',
       userId: typeof a.userId === 'string' ? a.userId : '',
       notes: typeof a.notes === 'string' ? a.notes : undefined,
+    }),
+  /** RETURN-CANCEL-1216: cancel an approved return until its refund starts; no money, no stock. */
+  returnCancel: (db, storeId, a) =>
+    cancelReturn(db, {
+      storeId,
+      returnId: id(a.returnId, 'returnId'),
+      userId: typeof a.userId === 'string' ? a.userId : '',
+      reason: typeof a.reason === 'string' ? a.reason : '',
     }),
   returnTracking: (db, storeId, a) =>
     setReturnTracking(db, {

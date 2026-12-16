@@ -329,7 +329,8 @@ export class ReturnService {
     userId: string,
     notes?: string
   ): Promise<UpdatedReturn> {
-    await money.returnStatus({ returnId, status, userId, notes });
+    if (status === 'cancelled') await money.returnCancel({ returnId, userId, reason: notes ?? '' });
+    else await money.returnStatus({ returnId, status, userId, notes });
     const found = await (
       await storeDb(storeId)
     ).return.findFirst({
@@ -1267,6 +1268,13 @@ export class ReturnService {
    */
   static async reject(storeId: string, returnId: string, userId: string, reason: string) {
     return this.updateStatus(storeId, returnId, 'rejected', userId, reason);
+  }
+
+  /**
+   * RETURN-CANCEL-1216: cancel an approved return until its refund starts (no money, no stock; the customer is told).
+   */
+  static async cancel(storeId: string, returnId: string, userId: string, reason: string) {
+    return this.updateStatus(storeId, returnId, 'cancelled', userId, reason);
   }
 
   /**
