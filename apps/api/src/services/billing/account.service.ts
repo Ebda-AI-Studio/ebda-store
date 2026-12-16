@@ -1038,6 +1038,7 @@ const addonClaimDb = (): ClaimD1 | undefined =>
   (cfBindings() as { PLATFORM_DB?: ClaimD1 } | undefined)?.PLATFORM_DB;
 
 /** INSTAPAY-HOLD-REASON-1216: the two amounts a merchant is shown when the automatic check holds a receipt for its amount; null for any other hold. */
+// pq-allow(unused-export): pure rule, unit-tested directly (tests/unit/instapay-held-amount.test.ts)
 export function heldAmountOf(a: {
   state: string;
   reasons: string[];

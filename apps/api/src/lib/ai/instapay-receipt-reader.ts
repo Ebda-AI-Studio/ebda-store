@@ -352,6 +352,7 @@ export function unwrapWorkersAiAnswer(out: unknown): unknown {
  * What an AI answer LOOKED like, never its content: top-level keys, the type of `response`, and the token counts. It goes into the log when a
  * read produced nothing, so the cause (a null response, output cut at max_tokens, a refusal) is visible without a receipt value ever being logged.
  */
+// pq-allow(unused-export): test seam, tests/unit/instapay-receipt-reader-empty.test.ts pins what the log may contain
 export function describeAnswerShape(out: unknown): Record<string, unknown> {
   const o = out as Record<string, unknown> | null;
   if (!o || typeof o !== 'object') return { type: o === null ? 'null' : typeof o };
