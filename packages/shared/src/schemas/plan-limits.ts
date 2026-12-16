@@ -174,6 +174,18 @@ export interface PlanSeed {
   limits: PlanLimits;
 }
 
+/**
+ * PLAN-CAPS-1216 (Ahmad, money/cost): product and storage ceilings on every PAID plan, for all stores, existing and new. A store already
+ * over a cap keeps all its data and cannot add more (`assertWithinLimit` refuses `used + delta > limit`); nothing is deleted or hidden.
+ * ONE list: the seeds below, the Postgres and D1 data migrations, the pricing copy and the over-cap report all read these numbers
+ * (tests/unit/plan-caps.test.ts pins every copy). Hidden compatibility rows (free / pro / comped / founding_free) keep their own limits.
+ */
+export const PLAN_CAPS = {
+  basic: { maxProducts: 500, maxStorageMb: 2048 },
+  growth: { maxProducts: 5000, maxStorageMb: 20480 },
+  business: { maxProducts: 50000, maxStorageMb: 102400 },
+} as const;
+
 export const DEFAULT_PLAN_SEEDS: readonly PlanSeed[] = [
   {
     code: 'free',
@@ -214,10 +226,10 @@ export const DEFAULT_PLAN_SEEDS: readonly PlanSeed[] = [
     priceMonthlyMinor: 149000,
     priceYearlyMinor: 1341000,
     limits: {
-      maxProducts: null,
+      maxProducts: PLAN_CAPS.basic.maxProducts,
       maxStaff: 2,
       maxOrdersPerMonth: 300,
-      maxStorageMb: null,
+      maxStorageMb: PLAN_CAPS.basic.maxStorageMb,
       maxStores: 1,
       customDomain: true,
       platformFeeBps: 0,
@@ -242,10 +254,10 @@ export const DEFAULT_PLAN_SEEDS: readonly PlanSeed[] = [
     priceMonthlyMinor: 349000,
     priceYearlyMinor: 3141000,
     limits: {
-      maxProducts: null,
+      maxProducts: PLAN_CAPS.growth.maxProducts,
       maxStaff: 5,
       maxOrdersPerMonth: 3000,
-      maxStorageMb: null,
+      maxStorageMb: PLAN_CAPS.growth.maxStorageMb,
       maxStores: 1,
       customDomain: true,
       platformFeeBps: 0,
@@ -270,10 +282,10 @@ export const DEFAULT_PLAN_SEEDS: readonly PlanSeed[] = [
     priceMonthlyMinor: 999000,
     priceYearlyMinor: 8991000,
     limits: {
-      maxProducts: null,
+      maxProducts: PLAN_CAPS.business.maxProducts,
       maxStaff: 15,
       maxOrdersPerMonth: null,
-      maxStorageMb: null,
+      maxStorageMb: PLAN_CAPS.business.maxStorageMb,
       maxStores: 3,
       customDomain: true,
       platformFeeBps: 0,

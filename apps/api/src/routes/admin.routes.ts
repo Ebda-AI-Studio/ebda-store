@@ -2718,6 +2718,45 @@ router.get(
 );
 
 // =====================================================================
+// PLAN-CAPS-1216: read-only report of every store over a new plan cap (products in the store's Durable Object, storage from R2).
+// GET /admin/super-admin/plan-caps-report -> { caps, scanned, uncapped, over: [{ storeId, slug, name, plan, products, productsCap,
+// storageMb, storageCapMb, overProducts, overStorage }], unreadable: [storeId] }. Writes nothing. The services are imported on first use so
+// the API Worker's startup does not pay for them. Truncated to SUPER_ADMIN_FANOUT_CAP stores like every fan-out (`truncated` says so).
+router.get(
+  '/super-admin/plan-caps-report',
+  requireRole('super_admin'),
+  async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { planCapsReport } = await import('../services/plan-caps-report.js');
+      const ids = await boundedFanoutStoreIds();
+      const report = await planCapsReport(ids);
+      const meta = report.over.length
+        ? (await hubOnD1())
+          ? await hubStoresById(report.over.map(r => r.storeId))
+          : await prisma.store.findMany({
+              where: { id: { in: report.over.map(r => r.storeId) } },
+              select: { id: true, slug: true, name: true },
+            })
+        : [];
+      const byId = new Map(meta.map(s => [s.id, s]));
+      res.json({
+        success: true,
+        data: {
+          ...report,
+          truncated: ids.length >= SUPER_ADMIN_FANOUT_CAP,
+          over: report.over.map(r => ({
+            ...r,
+            slug: byId.get(r.storeId)?.slug ?? null,
+            name: byId.get(r.storeId)?.name ?? null,
+          })),
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 // Super-admin platform-wide AI usage summary.
 // Uses withRlsBypass so the query can aggregate across all stores
 // without being filtered by the tenant RLS policy.
