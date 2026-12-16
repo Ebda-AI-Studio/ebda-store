@@ -22,7 +22,9 @@ import { VariantSelector } from '../../../../components/VariantSelector';
 import { Breadcrumbs } from '../../../../components/Breadcrumbs';
 import { canBuyNow } from '../../../../lib/can-buy-now';
 import { toTemplateProduct } from '../../../../templates/adapters';
-import { getProductPricing } from '../../../../lib/product-pricing';
+import { getProductPricing, withBuyerPrice } from '../../../../lib/product-pricing';
+import { useBuyerCardPrice } from '../../../../lib/buyer-card-prices';
+import { BuyerPriceLabel } from '../../../../components/pricing/BuyerPriceLabel';
 import { soldOutLabel } from '../../../../templates/shared/ProductCardCta';
 import { resolveProductCardCtaOosDefaults } from '../../../../templates/shared/product-card-defaults';
 import type { LookPanel } from '../../../../lib/shop-the-look';
@@ -124,7 +126,9 @@ function LookPiece({
   const tp = toTemplateProduct(product);
   const name = (ar && product.nameAr ? product.nameAr : product.name) || '';
   const hasVariants = (product.variants?.length ?? 0) > 0 && (product.options?.length ?? 0) > 0;
-  const pricing = getProductPricing(tp, variant ?? undefined, 'detail');
+  // A signed-in wholesale buyer's own price for a piece with no sizes, painted after mount (the cached page stays retail).
+  const buyerPrice = useBuyerCardPrice(product.id, (product.variants?.length ?? 0) === 0);
+  const pricing = withBuyerPrice(getProductPricing(tp, variant ?? undefined, 'detail'), buyerPrice);
   // The ONE stock rule (X-02): stock or backorder, the variant deciding once one is picked.
   const orderable = canBuyNow(product, variant);
   const needsNote = product.personalisation?.enabled === true && product.personalisation.required;
@@ -180,6 +184,9 @@ function LookPiece({
           <span className="tabular-nums text-muted-foreground line-through">
             {formatPrice(pricing.displayCompare)}
           </span>
+        )}
+        {buyerPrice !== undefined && pricing.displayPrice === buyerPrice && (
+          <BuyerPriceLabel className="basis-full text-xs font-medium text-primary" />
         )}
       </p>
       {!orderable && oos.resolvedOosLabel !== false && (
