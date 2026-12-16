@@ -209,6 +209,32 @@ const COUPON_JUDGED_KEYS: readonly string[] = [
   'isActive',
 ];
 
+/** The terms of a coupon that decide how much it takes off and for whom: what the merchant must SEE before one goes live. */
+const COUPON_TERM_KEYS = [
+  'type',
+  'value',
+  'maxDiscount',
+  'minOrderAmount',
+  'usageLimit',
+  'expiresAt',
+  'scopeProductIds',
+  'scopeCategoryIds',
+] as const;
+
+/**
+ * Puts the coupon's LIVE terms on the card (before = after = the live value) for the keys the change does not already show. They are
+ * fields, so they are both displayed and covered by the view hash: a term changed after the merchant opened the card makes approve answer
+ * CHANGED_SINCE_REQUEST. A fixed coupon's `value` is money, and the card formats it as money only when `type` is on it.
+ */
+function addCouponTerms(
+  fields: Record<string, FieldChange>,
+  cur: Row,
+  keys: readonly string[] = COUPON_TERM_KEYS
+): void {
+  for (const k of keys)
+    if (!(k in fields)) fields[k] = { before: cur[k] ?? null, after: cur[k] ?? null };
+}
+
 const asCouponFacts = (c: Row): CouponFacts => ({
   type: String(c.type),
   value: Number(c.value),
@@ -419,6 +445,9 @@ const ADAPTERS: Record<string, Adapter> = {
     const cur = await couponOf(ctx, need(a.couponId, 'couponId'));
     const fields: Record<string, FieldChange> = {};
     for (const k of keys) fields[k] = { before: cur[k] ?? null, after: changes[k] };
+    // Switching a coupon ON shows everything it will give away; a value change shows the type that says whether it is money or a percent.
+    if (changes.isActive === true) addCouponTerms(fields, cur);
+    else if (keys.includes('value')) addCouponTerms(fields, cur, ['type']);
     const merged = asCouponFacts({ ...cur, ...Object.fromEntries(keys.map(k => [k, changes[k]])) });
     // Switching a coupon OFF cannot widen anything; every other non-wording key is risky whether the coupon is on or off now (a widening
     // made while it is off would be waiting for a harmless-looking reactivation).
@@ -456,9 +485,13 @@ const ADAPTERS: Record<string, Adapter> = {
   admin_toggle_coupon: async (ctx, a, env) => {
     const cur = await couponOf(ctx, need(a.couponId, 'couponId'));
     const next = cur.isActive === false;
+    const fields: Record<string, FieldChange> = {
+      isActive: { before: cur.isActive !== false, after: next },
+    };
+    if (next) addCouponTerms(fields, cur);
     return {
       label: String(cur.code ?? a.couponId),
-      fields: { isActive: { before: cur.isActive !== false, after: next } },
+      fields,
       // reactivating is always the merchant's call (it puts every earlier setting back in force); switching off is harmless
       reasons: next
         ? [

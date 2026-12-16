@@ -48,6 +48,7 @@ vi.mock('@api/services/return.service', async importOriginal => {
 
 import { planFor, applyInverse, readLive, COUPON_SAFE_KEYS } from '@api/mcp/agent-change/adapters';
 import { sha, viewHashOf } from '@api/mcp/agent-change/journal';
+import { isMoneyField } from '../../apps/admin/src/app/stores/[id]/agent-activity/format';
 
 const ctx = {
   store: { id: 's1', currency: 'EGP' },
@@ -242,5 +243,79 @@ describe('journal hash sees dates', () => {
         }
       );
     expect(await h('2026-12-01T00:00:00Z')).not.toBe(await h('2026-12-09T00:00:00Z'));
+  });
+});
+
+describe('a coupon switched ON shows what it gives away, and a value change shows money as money (store#1434 review)', () => {
+  const inactive90 = {
+    id: 'c1',
+    code: 'HUGE',
+    type: 'percentage',
+    value: 90,
+    isActive: false,
+    expiresAt: null,
+    usageLimit: null,
+  };
+  beforeEach(() => {
+    svc.coupon = { ...inactive90 };
+  });
+
+  it('create inactive 90% with no end and no limit, then toggle ON: the card carries the live terms', async () => {
+    const { plan } = await planFor('admin_toggle_coupon', ctx, { couponId: 'c1' }, env);
+    expect(plan.fields.isActive).toEqual({ before: false, after: true });
+    expect(plan.fields.type).toEqual({ before: 'percentage', after: 'percentage' });
+    expect(plan.fields.value).toEqual({ before: 90, after: 90 });
+    expect(plan.fields.expiresAt).toEqual({ before: null, after: null });
+    expect(plan.fields.usageLimit).toEqual({ before: null, after: null });
+    expect(plan.reasons).toEqual(expect.arrayContaining(['coupon_large', 'coupon_open_ended']));
+  });
+
+  it('isActive:true alone through update shows the same terms', async () => {
+    const { plan } = await planFor(
+      'admin_update_coupon',
+      ctx,
+      { couponId: 'c1', changes: { isActive: true } },
+      env
+    );
+    expect(plan.fields.value).toEqual({ before: 90, after: 90 });
+    expect(plan.fields.type?.after).toBe('percentage');
+  });
+
+  it('the view hash changes when the value changes after the card was opened (approve then answers CHANGED_SINCE_REQUEST)', async () => {
+    const view = await planFor('admin_toggle_coupon', ctx, { couponId: 'c1' }, env);
+    const before = await viewHashOf('admin_toggle_coupon', { couponId: 'c1' }, view.plan.fields);
+    svc.coupon = { ...inactive90, value: 30 };
+    const again = await planFor('admin_toggle_coupon', ctx, { couponId: 'c1' }, env);
+    expect(await viewHashOf('admin_toggle_coupon', { couponId: 'c1' }, again.plan.fields)).not.toBe(
+      before
+    );
+  });
+
+  it('switching OFF adds nothing', async () => {
+    svc.coupon = { ...inactive90, isActive: true };
+    const { plan } = await planFor('admin_toggle_coupon', ctx, { couponId: 'c1' }, env);
+    expect(Object.keys(plan.fields)).toEqual(['isActive']);
+  });
+
+  it('a fixed coupon value changed alone carries its type, so the card formats it as money', async () => {
+    svc.coupon = { ...inactive90, type: 'fixed', value: 5000, isActive: true };
+    const { plan } = await planFor(
+      'admin_update_coupon',
+      ctx,
+      { couponId: 'c1', changes: { value: 60000 } },
+      env
+    );
+    expect(plan.fields.value).toEqual({ before: 5000, after: 60000 });
+    expect(plan.fields.type?.after).toBe('fixed');
+    expect(isMoneyField('value', plan.fields)).toBe(true);
+    // a percentage coupon's value stays a percent
+    svc.coupon = { ...inactive90, isActive: true, value: 10 };
+    const pct = await planFor(
+      'admin_update_coupon',
+      ctx,
+      { couponId: 'c1', changes: { value: 20 } },
+      env
+    );
+    expect(isMoneyField('value', pct.plan.fields)).toBe(false);
   });
 });
