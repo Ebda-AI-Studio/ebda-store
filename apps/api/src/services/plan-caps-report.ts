@@ -13,7 +13,7 @@ import { countUsage } from './plan-limit.service';
 type CappedPlan = keyof typeof PLAN_CAPS;
 const isCappedPlan = (code: string): code is CappedPlan & string => Object.hasOwn(PLAN_CAPS, code);
 
-export interface OverCapRow {
+interface OverCapRow {
   storeId: string;
   plan: CappedPlan;
   products: number;
@@ -24,7 +24,7 @@ export interface OverCapRow {
   overStorage: boolean;
 }
 
-export interface PlanCapsReport {
+interface PlanCapsReport {
   caps: typeof PLAN_CAPS;
   scanned: number;
   /** stores on a plan with no new cap (hidden or comped rows): not measured */
@@ -34,7 +34,7 @@ export interface PlanCapsReport {
   unreadable: string[];
 }
 
-export interface PlanCapsDeps {
+interface PlanCapsDeps {
   plan: (storeId: string) => Promise<string | null>;
   usage: (storeId: string, key: 'maxProducts' | 'maxStorageMb') => Promise<number | null>;
 }
