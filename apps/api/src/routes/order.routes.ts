@@ -699,10 +699,15 @@ router.get(
       // Only the merchant's side gets the shopper's status link: it goes into the WhatsApp message the owner sends by hand.
       let statusUrl: string | undefined;
       if (isStoreViewer) {
-        const store = await (
-          await storeDb(storeId)
-        ).store.findUnique({ where: { id: storeId }, select: { slug: true, domain: true } });
-        if (store) statusUrl = orderStatusUrl(store, storeId, order);
+        // Fail-safe: the link is a bonus on the read, so a failed store lookup leaves it out and never fails the order read.
+        try {
+          const store = await (
+            await storeDb(storeId)
+          ).store.findUnique({ where: { id: storeId }, select: { slug: true, domain: true } });
+          if (store) statusUrl = orderStatusUrl(store, storeId, order);
+        } catch (err) {
+          logger.warn({ err, storeId }, '[order.get] status link unavailable');
+        }
       }
 
       res.json({

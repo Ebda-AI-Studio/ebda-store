@@ -61,12 +61,10 @@ describe('store_lifecycle_emails on the platform D1', () => {
     expect(await kinds('lc-b')).toEqual(['add_products']);
   });
 
-  it('the database itself refuses an unknown kind and an unknown status', async () => {
-    await expect(log('lc-a', 'not_a_kind')).rejects.toThrow();
+  it('the database refuses an unknown status (the kind is validated in code since 0024, see lifecycle-emails.test.ts)', async () => {
     await expect(log('lc-a', 'share_link', 'maybe')).rejects.toThrow();
     for (const s of ['sent', 'skipped', 'failed'])
       await log('lc-b', `payment_shipping`, s).catch(() => {});
-    expect((await kinds('lc-a')).includes('not_a_kind')).toBe(false);
   });
 
   it("the log is store-keyed: store A's read never returns store B's rows", async () => {
