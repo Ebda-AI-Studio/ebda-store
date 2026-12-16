@@ -1,10 +1,10 @@
 /**
  * PLAN-CAPS-1216 (Ahmad, money/cost): product and storage ceilings on every PAID plan, for all stores, existing and new.
  *   basic 500 products / 2048 MB, growth 5000 / 20480, business 50000 / 102400.
- * One list (PLAN_CAPS) feeds the seeds, both data migrations (Postgres and the platform D1), the pricing copy and the over-cap report; this file pins every copy.
+ * One list (PLAN_CAPS) feeds the seeds, the platform D1 data migration, the pricing copy and the over-cap report; this file pins every copy.
  * A store already over a cap keeps its data and cannot add more: that is `assertWithinLimit` (`used + delta > limit`), pinned in plan-limit-boundary.test.ts.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PLAN_SEEDS, PLAN_CAPS, planLimitsSchema } from '@ebda/shared';
@@ -39,24 +39,21 @@ describe('the numbers', () => {
   });
 });
 
-describe('both data migrations set exactly these numbers on exactly these three rows', () => {
-  const pg = read('packages/database/prisma/migrations/20261216100000_plan_caps/migration.sql');
-  const d1 = read('packages/cf-schema/migrations/platform/0025_plan_caps.sql');
+describe('the platform D1 data migration sets exactly these numbers on exactly these three rows', () => {
+  const d1 = read('packages/cf-schema/migrations/platform/0026_plan_caps.sql');
   const block = (sql: string, code: string) =>
     sql.split('-- PLAN-CAP:').find(b => b.startsWith(`${code}\n`)) ?? '';
 
-  it('Postgres: a jsonb merge per plan (every other key kept), nothing deleted', () => {
-    for (const c of CODES) {
-      const b = block(pg, c);
-      expect(b, c).toContain(`WHERE code = '${c}'`);
-      expect(b, c).toContain(`'${JSON.stringify(PLAN_CAPS[c])}'::jsonb`);
-      expect(b, c).toMatch(/limits = limits \|\|/);
-    }
-    expect(pg).not.toMatch(/\b(DELETE|DROP|ALTER|TRUNCATE)\b/i);
-    expect(pg).not.toMatch(/'(free|pro|comped|founding_free)'/);
-    expect(pg).not.toMatch(/store_subscriptions/i);
+  it('is the next free platform number and has no Postgres twin (Postgres is removed: Neon-zero)', () => {
+    const nums = readdirSync(join(ROOT, 'packages/cf-schema/migrations/platform'))
+      .filter(f => f.endsWith('.sql'))
+      .map(f => f.slice(0, 4));
+    expect(nums.filter(n => n === '0026')).toHaveLength(1);
+    expect(
+      existsSync(join(ROOT, 'packages/database/prisma/migrations/20261216100000_plan_caps'))
+    ).toBe(false);
   });
-  it('platform D1: json_set of the two keys per plan, every other key kept, nothing deleted', () => {
+  it('json_set of the two keys per plan, every other key kept, nothing deleted', () => {
     for (const c of CODES) {
       const b = block(d1, c);
       expect(b, c).toContain(`WHERE "code" = '${c}'`);
@@ -69,10 +66,8 @@ describe('both data migrations set exactly these numbers on exactly these three 
     expect(d1).not.toMatch(/'(free|pro|comped|founding_free)'/);
     expect(d1).not.toMatch(/store_subscriptions/i);
   });
-  it('has a rollback that puts both back to unlimited', () => {
-    const f = 'docs/rollback/20261216100000_plan_caps.rollback.sql';
-    expect(existsSync(join(ROOT, f))).toBe(true);
-    expect(read(f)).toContain('"maxProducts":null,"maxStorageMb":null');
+  it('carries its rollback (both ceilings back to unlimited)', () => {
+    expect(d1).toContain(`json_set("limits", '$.maxProducts', NULL, '$.maxStorageMb', NULL)`);
   });
 });
 
