@@ -72,8 +72,11 @@ export function ActionFooter({
   // not final here; before #1947 it was, and this page offered no way to
   // record that refund. The page confirms a `refunded` pick before sending it.
   const transitions = statusOptionsForRole(order, canRefund);
-  const nextStatus = transitions.find(s => s !== 'cancelled') ?? null;
-  const canCancel = transitions.includes('cancelled');
+  // ORDER-MONEY-SUPERADMIN: the order workflow belongs to the store's own team (store_admin + staff); the API refuses
+  // a super admin, so the workflow buttons are not offered to one.
+  const canRunWorkflow = userRole !== 'super_admin';
+  const nextStatus = canRunWorkflow ? (transitions.find(s => s !== 'cancelled') ?? null) : null;
+  const canCancel = canRunWorkflow && transitions.includes('cancelled');
   // Final = the shared transition map offers nothing more (#2144). A hand-kept
   // list here treated `delivered` as final, hiding the `refunded` the map
   // offers for a delivered order — the same contradiction #1947 fixed for

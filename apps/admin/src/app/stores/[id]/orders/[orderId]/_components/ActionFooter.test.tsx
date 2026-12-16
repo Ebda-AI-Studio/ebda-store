@@ -461,4 +461,15 @@ describe('ActionFooter - cancel placement (UX:O-3)', () => {
     expect(items[items.length - 1].textContent).toBe('cancel');
     expect(screen.getByRole('separator')).toBeTruthy();
   });
+
+  it('hides the workflow buttons (next status, cancel) from a super admin: the API refuses them', () => {
+    const order = baseOrder({ status: 'confirmed', paymentStatus: 'unpaid' });
+    const onStatus = vi.fn();
+    renderFooter(order, onStatus, true, 'super_admin');
+    expect(screen.queryByText('cancel')).toBeNull();
+    expect(screen.queryByText('processing')).toBeNull();
+    cleanup();
+    renderFooter(order, onStatus, true, 'store_admin');
+    expect(screen.getByText('cancel')).toBeTruthy();
+  });
 });
