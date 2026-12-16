@@ -159,6 +159,55 @@ async function verifySsrV2(
   return crypto.subtle.verify('HMAC', key, mac, new TextEncoder().encode(msg));
 }
 
+/**
+ * Row 765: the storefront relay (`/api/v1`, apps/web) names the host it answers the browser from (`x-ebda-relay-host`) and signs it
+ * (`x-ebda-relay-sig` = "<ts>.<hex HMAC>" over method + path + query + relay host + shopper address + time, under its OWN HKDF key
+ * so a v2 signature can never be passed off as one). A request that verifies carries {@link RELAY_VERIFIED_HEADER} to Express
+ * (set here only; every inbound copy of the three headers is removed first). Only POST /auth/refresh reads it, to let a legacy
+ * body token install cookies on the host that served the page. The check is WebCrypto `verify`, constant time.
+ */
+export const RELAY_HOST_HEADER = 'x-ebda-relay-host';
+export const RELAY_SIG_HEADER = 'x-ebda-relay-sig';
+export const RELAY_VERIFIED_HEADER = 'x-ebda-relay-verified';
+export const RELAY_INFO = 'ebda-relay-hop.v1';
+/** Express requests whose relay signature verified, mapped to the relay host it bound (set by app.ts from the header, Workers only). */
+export const relayVerifiedHosts = new WeakMap<object, string>();
+
+export async function verifyRelaySig(
+  secret: string,
+  header: string,
+  parts: { method: string; pathAndQuery: string; host: string; ip: string },
+  now = Date.now()
+): Promise<boolean> {
+  const m = /^(\d{10,16})\.([0-9a-f]{64})$/i.exec(header);
+  if (!m || !parts.host) return false;
+  const ts = Number(m[1]);
+  if (!Number.isSafeInteger(ts) || Math.abs(now - ts) > SSR_V2_MAX_SKEW_MS) return false;
+  const mac = hexToBytes(m[2]);
+  if (!mac) return false;
+  const base = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    'HKDF',
+    false,
+    ['deriveKey']
+  );
+  const key = await crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: new Uint8Array(0),
+      info: new TextEncoder().encode(RELAY_INFO),
+    },
+    base,
+    { name: 'HMAC', hash: 'SHA-256', length: 256 },
+    false,
+    ['verify']
+  );
+  const msg = `${RELAY_INFO}\n${parts.method.toUpperCase()}\n${parts.pathAndQuery}\n${parts.host.toLowerCase()}\n${parts.ip}\n${ts}`;
+  return crypto.subtle.verify('HMAC', key, mac, new TextEncoder().encode(msg));
+}
+
 let warnedNoSecret = false;
 
 /**
@@ -195,6 +244,9 @@ export async function resolveClientAddress(
   headers.delete(SSR_V2_HEADER);
   headers.delete(SSR_BACKGROUND_HEADER);
   headers.delete(PROXY_HOP_HEADER);
+  headers.delete(RELAY_HOST_HEADER);
+  headers.delete(RELAY_SIG_HEADER);
+  headers.delete(RELAY_VERIFIED_HEADER);
   const v2 = incoming.headers.get(SSR_V2_HEADER)?.trim() ?? '';
   const url = new URL(incoming.url);
   // A browser request relayed by the storefront's same-origin proxy: its signed address is honoured on ANY route (sign-in,
@@ -233,6 +285,23 @@ export async function resolveClientAddress(
         ip = claimed;
         forwarded = true;
       }
+      // Row 765: the relay's own host-bound signature (separate key, separate header). Only a relayed browser request can carry it.
+      const relayHost = incoming.headers.get(RELAY_HOST_HEADER)?.trim().toLowerCase() ?? '';
+      const relaySig = incoming.headers.get(RELAY_SIG_HEADER)?.trim() ?? '';
+      if (
+        ok &&
+        proxied &&
+        relayHost &&
+        relaySig &&
+        (await verifyRelaySig(secret, relaySig, {
+          method: incoming.method,
+          pathAndQuery: url.pathname + url.search,
+          host: relayHost,
+          ip: claimed,
+        }))
+      ) {
+        headers.set(RELAY_VERIFIED_HEADER, relayHost);
+      }
     } catch {
       // a WebCrypto failure is a "no": the address Cloudflare saw stands
     }
@@ -269,7 +338,10 @@ export async function resolveClientAddress(
     incoming.headers.has(NO_CLIENT_ADDRESS_HEADER) ||
     incoming.headers.has(TRUSTED_SSR_HEADER) ||
     incoming.headers.has(SSR_V2_HEADER) ||
-    incoming.headers.has(PROXY_HOP_HEADER);
+    incoming.headers.has(PROXY_HOP_HEADER) ||
+    incoming.headers.has(RELAY_HOST_HEADER) ||
+    incoming.headers.has(RELAY_SIG_HEADER) ||
+    incoming.headers.has(RELAY_VERIFIED_HEADER);
   if (ip && !hadInternal && !forwarded && incoming.headers.get('x-forwarded-for') === ip) {
     return { request: incoming, ip, forwarded };
   }
