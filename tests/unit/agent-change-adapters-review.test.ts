@@ -62,7 +62,7 @@ const env = {
     windowHours: 24,
     productsPerHour: 20,
   },
-  baseline: () => undefined,
+  priceHistory: () => undefined,
   windowComplete: true,
 };
 

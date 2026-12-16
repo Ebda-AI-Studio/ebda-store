@@ -11,6 +11,7 @@ import {
   priceReasons,
   type CouponFacts,
   type Reason,
+  type PriceHistory,
   PRODUCT_DERIVED_PRICE_KEYS,
   PRODUCT_PRICE_KEYS,
 } from './risk';
@@ -61,9 +62,9 @@ export interface FieldChange {
 
 interface PlanEnv {
   settings: AgentApprovalSettings;
-  /** The value `key` of product `productId` had at the START of the rolling window (the oldest journaled `before`), if the assistant changed it in the window. */
-  baseline: (productId: string, key: string) => number | undefined;
-  /** false when the window's journal read was cut at its row cap (the baseline may be too recent). */
+  /** What the assistant's journaled changes did to price `key` of product `productId` in the rolling window: the sum of its own cuts and the highest value seen. */
+  priceHistory: (productId: string, key: string) => PriceHistory | undefined;
+  /** false when the window's journal read was cut at its row cap (the history may be missing its oldest changes). */
   windowComplete: boolean;
 }
 
@@ -305,8 +306,8 @@ const ADAPTERS: Record<string, Adapter> = {
     const reasons = priceReasons({
       changes,
       current: pickKeys(p, [...PRODUCT_PRICE_KEYS]) as Record<string, number | null>,
-      baseline: Object.fromEntries(
-        PRODUCT_PRICE_KEYS.map(k => [k, env.baseline(String(a.productId), k)])
+      history: Object.fromEntries(
+        PRODUCT_PRICE_KEYS.map(k => [k, env.priceHistory(String(a.productId), k)])
       ),
       s: env.settings,
       windowComplete: env.windowComplete,
@@ -351,7 +352,7 @@ const ADAPTERS: Record<string, Adapter> = {
     return {
       label: String(prod.name ?? prod.nameAr ?? 'New product'),
       fields,
-      reasons: priceReasons({ changes: prod, current: {}, baseline: {}, s: env.settings }),
+      reasons: priceReasons({ changes: prod, current: {}, history: {}, s: env.settings }),
       productChange: true,
       inverse: async result =>
         typeof result.productId === 'string'

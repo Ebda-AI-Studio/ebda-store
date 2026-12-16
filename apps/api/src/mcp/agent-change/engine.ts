@@ -14,6 +14,7 @@ import { assertMerchantMay, MerchantForbidden, writeMerchantAudit } from '../run
 import type { McpStore } from '../resolve-store';
 import type { ZodRawShape } from 'zod/v3';
 import { applyInverse, planFor, readLive, type ChangeClass, type Plan } from './adapters';
+import { priceHistoryOf, type PriceHistory } from './risk';
 import {
   MCP_TOOL_PREFIX,
   PENDING_TTL_MS,
@@ -69,14 +70,11 @@ async function envFor(storeId: string, now: number) {
     settings,
     // Newest first and capped: a full page means the window's oldest changes (the baseline) may be cut off.
     windowComplete: rows.length < APPLIED_WINDOW_CAP,
-    baseline: (productId: string, key: string): number | undefined => {
-      for (const r of applied) {
-        if (r.agent.productId !== productId) continue;
-        const before = r.agent.fields[key]?.before;
-        if (typeof before === 'number') return before;
-      }
-      return undefined;
-    },
+    priceHistory: (productId: string, key: string): PriceHistory | undefined =>
+      priceHistoryOf(
+        applied.filter(r => r.agent.productId === productId).map(r => r.agent.fields),
+        key
+      ),
   };
 }
 
