@@ -4,6 +4,7 @@ import {
   FOUNDER_TEXT,
   ORGANIZATION_ID,
   brandMarkSvg,
+  legalNameLine,
   officeInfo,
   SOCIAL_SAME_AS,
   officePostalAddress,
@@ -128,7 +129,7 @@ function orgNode(l: Locale) {
     '@id': ORG,
     name: BRAND.company.shortNameEn,
     alternateName: BRAND.company.shortNameAr,
-    legalName: l === 'ar' ? BRAND.company.legalNameAr : BRAND.company.legalNameEn,
+    legalName: legalNameLine(l),
     url: SITE_URL,
     logo: `${SITE_URL}/icon-512.png`,
     address: officePostalAddress(),
@@ -424,7 +425,7 @@ ${LINE_IDS.map(id => `<li><span class="row-t">${esc(lineName(l, id))}</span><spa
 <section class="sec"><div class="wrap"><h2>${a.storyH}</h2>${a.story.map(t => `<p class="sub">${esc(t)}</p>`).join('')}<p class="sub"><span lang="ar">${esc(a.storyClose)}</span>${a.storyGloss ? ` ${esc(a.storyGloss)}` : ''}</p></div></section>
 <section class="sec"><div class="wrap"><h2>${a.howH}</h2><ul class="rows rows-static">${a.how.map(i => `<li><span class="row-t">${esc(i.t)}</span><span class="row-d">${esc(i.d)}</span></li>`).join('')}</ul></div></section>
 <section class="sec sec-tint"><div class="wrap"><h2>${a.factsH}</h2><dl class="kv">
-<div><dt>${a.legal}</dt><dd>${esc(l === 'ar' ? BRAND.company.legalNameAr : BRAND.company.legalNameEn)}</dd></div>
+<div><dt>${a.legal}</dt><dd>${esc(legalNameLine(l))}</dd></div>
 <div><dt>${a.founded}</dt><dd dir="ltr">${BRAND.company.foundedOn}</dd></div>
 <div><dt>${a.office}</dt><dd>${esc(o.address)}<br><span class="muted">${esc(o.meeting)}</span></dd></div></dl>
 <p class="actions"><a class="btn btn-gold" href="${pagePath(l, 'contact')}">${a.contactCta}</a></p></div></section>`;
