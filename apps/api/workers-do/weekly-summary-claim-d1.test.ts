@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
   send: vi.fn(),
   optedOut: false,
   delivered: true,
-  numbers: { orders: 3, delivered: 2, cashWithCourier: 125000 as number | null, waiting: 1 },
+  numbers: { orders: 3, delivered: 2, waiting: 1 },
   owner: { status: 'active', email: 'owner@example.test', emailVerified: true } as Record<
     string,
     unknown
@@ -34,12 +34,8 @@ vi.mock('../src/lib/jobs/store-db', () => ({
 vi.mock('../src/services/merchant-summary-numbers', () => ({
   hasDeliveredOrder: vi.fn(async () => h.delivered),
   merchantNumbers: vi.fn(async () => h.numbers),
-  nothingToReport: (n: {
-    orders: number;
-    delivered: number;
-    waiting: number;
-    cashWithCourier: number | null;
-  }) => n.orders === 0 && n.delivered === 0 && n.waiting === 0 && !n.cashWithCourier,
+  nothingToReport: (n: { orders: number; delivered: number; waiting: number }) =>
+    n.orders === 0 && n.delivered === 0 && n.waiting === 0,
 }));
 
 const {
@@ -97,7 +93,7 @@ beforeEach(() => {
   h.send.mockReset().mockResolvedValue(undefined);
   h.optedOut = false;
   h.delivered = true;
-  h.numbers = { orders: 3, delivered: 2, cashWithCourier: 125000, waiting: 1 };
+  h.numbers = { orders: 3, delivered: 2, waiting: 1 };
   h.owner = { status: 'active', email: 'owner@example.test', emailVerified: true };
 });
 
@@ -199,10 +195,10 @@ describe('who gets nothing (and no claim is left behind)', () => {
   });
 
   it('a week with nothing to report: no email, and the week stays free for a later run', async () => {
-    h.numbers = { orders: 0, delivered: 0, cashWithCourier: 0, waiting: 0 };
+    h.numbers = { orders: 0, delivered: 0, waiting: 0 };
     const id = await store();
     expect(await none(id)).toEqual({ status: 'skipped', reason: 'nothing_to_report' });
-    h.numbers = { orders: 1, delivered: 0, cashWithCourier: null, waiting: 0 };
+    h.numbers = { orders: 1, delivered: 0, waiting: 0 };
     expect((await processWeeklySummary(id, { now: MON })).status).toBe('sent');
   });
 
@@ -243,7 +239,6 @@ describe('what is sent', () => {
       orders: 3,
       delivered: 2,
       waiting: 1,
-      cashWithCourier: 125000,
       currency: 'EGP',
       unsubscribeUrl: `https://x.test/unsub/${id}`,
     });

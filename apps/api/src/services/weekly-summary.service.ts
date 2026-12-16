@@ -1,6 +1,6 @@
 /**
- * The weekly summary email to the shop owner (register row 3263): after the shop's FIRST DELIVERED ORDER, once a week, four numbers
- * (orders, delivered, cash still with the courier, orders waiting). Nothing to report = no email.
+ * The weekly summary email to the shop owner (register row 3263): after the shop's FIRST DELIVERED ORDER, once a week, three numbers
+ * (orders, delivered, orders waiting; no courier-cash line: no trustworthy figure exists). Nothing to report = no email.
  *
  * Reuse, not a parallel system:
  *  - recipient, consent and platform switch are the lifecycle mails' own: the owner's verified address from the identity service,
@@ -176,7 +176,6 @@ export async function processWeeklySummary(
         orders: numbers.orders,
         delivered: numbers.delivered,
         waiting: numbers.waiting,
-        cashWithCourier: numbers.cashWithCourier,
         currency: store.currency ?? 'EGP',
         dashboardUrl: `${(config.adminUrl ?? '').replace(/\/$/, '')}/stores/${storeId}`,
         unsubscribeUrl: lifecycleUnsubscribeUrl(storeId),

@@ -1,4 +1,4 @@
-import { emailMoney, escapeHtml } from './_util';
+import { escapeHtml } from './_util';
 
 export interface WeeklySummaryData {
   storeName: string;
@@ -6,8 +6,6 @@ export interface WeeklySummaryData {
   orders: number;
   delivered: number;
   waiting: number;
-  /** Piastres the courier still holds for delivered cash orders; `null` = not known (the line is left out, never "0"). */
-  cashWithCourier: number | null;
   currency: string;
   /** The store's home in the admin, where the same numbers are on the dashboard. */
   dashboardUrl: string;
@@ -16,7 +14,7 @@ export interface WeeklySummaryData {
 }
 
 /**
- * The weekly summary to the shop OWNER: how the shop did in the last 7 days, in four numbers that are the dashboard's own. Egyptian
+ * The weekly summary to the shop OWNER: how the shop did in the last 7 days, in three numbers that are the dashboard's own. Egyptian
  * Arabic (no gender: the owner's is not known) or English per the store language. One button, to the dashboard.
  */
 export const weeklySummaryTemplate = {
@@ -29,14 +27,6 @@ export const weeklySummaryTemplate = {
     const rows: Array<[string, string]> = [
       [ar ? 'طلبات الأسبوع ده' : 'Orders this week', String(d.orders)],
       [ar ? 'اتوصّلت' : 'Delivered', String(d.delivered)],
-      ...(d.cashWithCourier !== null
-        ? ([
-            [
-              ar ? 'كاش لسه مع شركة الشحن' : 'Cash still with the courier',
-              emailMoney(d.cashWithCourier, d.currency, lang),
-            ],
-          ] as Array<[string, string]>)
-        : []),
       [ar ? 'طلبات مستنياك' : 'Orders waiting for you', String(d.waiting)],
     ];
     const table = rows

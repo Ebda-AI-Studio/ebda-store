@@ -13,25 +13,25 @@ import {
   lifecycleTemplate,
   type LifecycleEmailData,
 } from '@api/services/email-templates/lifecycle';
-import { nothingToReport } from '@api/services/merchant-summary-numbers';
+import { nothingToReport, ordersAndDelivered } from '@api/services/merchant-summary-numbers';
 
 const data: WeeklySummaryData = {
   storeName: 'Amelia',
   orders: 12,
   delivered: 7,
   waiting: 3,
-  cashWithCourier: 250000,
   currency: 'EGP',
   dashboardUrl: 'https://admin.example/stores/s1',
   unsubscribeUrl: 'https://api.example/unsub/s1.sig',
 };
 
 describe('weekly summary template', () => {
-  it('Arabic: the four numbers, the dashboard button and the unsubscribe link', () => {
+  it('Arabic: the three numbers, the dashboard button and the unsubscribe link', () => {
     const html = weeklySummaryTemplate.content(data, 'ar');
     expect(weeklySummaryTemplate.subject(data, 'ar')).toContain('12');
-    for (const label of ['طلبات الأسبوع ده', 'اتوصّلت', 'كاش لسه مع شركة الشحن', 'طلبات مستنياك'])
+    for (const label of ['طلبات الأسبوع ده', 'اتوصّلت', 'طلبات مستنياك'])
       expect(html).toContain(label);
+    expect(html).not.toContain('كاش لسه مع شركة الشحن'); // no courier-cash line: no trustworthy figure exists
     expect(html).toContain('>12<');
     expect(html).toContain('>7<');
     expect(html).toContain('>3<');
@@ -39,22 +39,13 @@ describe('weekly summary template', () => {
     expect(html).toContain('href="https://api.example/unsub/s1.sig"');
   });
 
-  it('English: the same four numbers and links', () => {
+  it('English: the same three numbers and links, and no courier-cash line', () => {
     const html = weeklySummaryTemplate.content(data, 'en');
     expect(weeklySummaryTemplate.subject(data, 'en')).toBe('Your week in Amelia: 12 orders');
-    for (const label of [
-      'Orders this week',
-      'Delivered',
-      'Cash still with the courier',
-      'Orders waiting for you',
-    ])
+    for (const label of ['Orders this week', 'Delivered', 'Orders waiting for you'])
       expect(html).toContain(label);
+    expect(html).not.toContain('courier');
     expect(html).toContain('Unsubscribe from the weekly summary');
-  });
-
-  it('cash that is not known is left out, never shown as 0', () => {
-    const html = weeklySummaryTemplate.content({ ...data, cashWithCourier: null }, 'en');
-    expect(html).not.toContain('Cash still with the courier');
   });
 
   it('escapes the store name', () => {
@@ -64,14 +55,12 @@ describe('weekly summary template', () => {
 });
 
 describe('nothing to report', () => {
-  const base = { orders: 0, delivered: 0, cashWithCourier: 0, waiting: 0 };
-  it('is only a week with no orders, none delivered, none waiting and no cash at the courier', () => {
+  const base = { orders: 0, delivered: 0, waiting: 0 };
+  it('is only a week with no orders, none delivered and none waiting', () => {
     expect(nothingToReport(base)).toBe(true);
-    expect(nothingToReport({ ...base, cashWithCourier: null })).toBe(true);
     expect(nothingToReport({ ...base, orders: 1 })).toBe(false);
     expect(nothingToReport({ ...base, delivered: 1 })).toBe(false);
     expect(nothingToReport({ ...base, waiting: 1 })).toBe(false);
-    expect(nothingToReport({ ...base, cashWithCourier: 100 })).toBe(false);
   });
 });
 
@@ -80,12 +69,34 @@ describe("the numbers are the dashboard's own", () => {
     new URL('../../apps/api/src/services/merchant-summary-numbers.ts', import.meta.url),
     'utf8'
   );
-  it('reads each figure from the function behind its screen, with no query of its own for orders, delivered or cash', () => {
-    expect(src).toMatch(/AnalyticsService\.getDashboardStats/);
+  it('reads orders and delivered from ONE orders-by-status read, waiting from the orders list filter, and states no courier cash', () => {
     expect(src).toMatch(/AnalyticsService\.getOrdersByStatus/);
-    expect(src).toMatch(/codReconciliationService\.getReport/);
+    expect(src).not.toMatch(/AnalyticsService\.getDashboardStats/); // a second population for `orders`
+    expect(src).not.toMatch(/codReconciliationService/); // the COD total is over every shipment ever, not this week's courier cash
     expect(src).toMatch(/OrderService\.listWhere/);
     expect(src).not.toMatch(/groupBy|\$queryRaw|\.aggregate\(/);
+  });
+  it('orders and delivered come from the same fixed set of orders, so delivered is part of orders', () => {
+    // one window: 7 delivered, 3 shipped, 2 pending, 4 cancelled, 1 refunded, 1 awaiting payment confirmation
+    const byStatus = [
+      { status: 'delivered', count: 7 },
+      { status: 'shipped', count: 3 },
+      { status: 'pending', count: 2 },
+      { status: 'cancelled', count: 4 },
+      { status: 'refunded', count: 1 },
+      { status: 'awaiting_payment_confirmation', count: 1 },
+    ];
+    expect(ordersAndDelivered(byStatus)).toEqual({ orders: 12, delivered: 7 });
+    // cancelled orders never make `delivered` larger than `orders`
+    expect(ordersAndDelivered([{ status: 'cancelled', count: 5 }])).toEqual({
+      orders: 0,
+      delivered: 0,
+    });
+    expect(ordersAndDelivered([])).toEqual({ orders: 0, delivered: 0 });
+    for (const rows of [byStatus, [{ status: 'delivered', count: 2 }]]) {
+      const n = ordersAndDelivered(rows);
+      expect(n.delivered).toBeLessThanOrEqual(n.orders);
+    }
   });
 });
 
