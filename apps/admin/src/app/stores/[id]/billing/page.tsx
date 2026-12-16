@@ -981,7 +981,10 @@ export default function StoreBillingPage() {
                       {planLabel(chosenPlan, info.pendingPlanCode, locale)} ·{' '}
                       {t(chosenInterval(info) === 'yearly' ? 'intervalYearly' : 'intervalMonthly')}
                       {choiceRejected && (
-                        <span className="block text-destructive" data-testid="chosen-plan-rejected">
+                        <span
+                          className="block text-destructive-ink"
+                          data-testid="chosen-plan-rejected"
+                        >
                           {t('trial.chosenPlanRejected')}
                         </span>
                       )}
