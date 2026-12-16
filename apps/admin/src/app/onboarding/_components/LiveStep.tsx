@@ -13,6 +13,7 @@ import {
 } from '@ebda/shared';
 import { apiPost } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
+import { EnableOrderAlertsButton } from '@/components/EnableOrderAlertsButton';
 import { StepFrame } from './StepFrame';
 import type { DeliveryChoice, OnboardingStore, StepKey } from './types';
 import { useLocale } from 'next-intl';
@@ -82,6 +83,11 @@ export function LiveStep({
   const [live, setLive] = useState<LiveResult | null>(null);
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Read after mount (never during render) so the server and the first client paint agree.
+  const [onIphone, setOnIphone] = useState(false);
+  useEffect(() => {
+    setOnIphone(/iPhone|iPad/.test(window.navigator.userAgent));
+  }, []);
   useEffect(
     () => () => {
       if (copiedTimer.current) clearTimeout(copiedTimer.current);
@@ -185,6 +191,19 @@ export function LiveStep({
           >
             {t('whatsapp')}
           </a>
+        </div>
+        {/* Register row 3245: the first order should not be missed, so the alert is offered right here, once the shop is open */}
+        <div className="space-y-3" data-testid="live-order-alerts">
+          <EnableOrderAlertsButton />
+          {onIphone && (
+            <div
+              data-testid="live-iphone-step"
+              className="rounded-lg border border-border bg-card p-4 text-sm leading-relaxed text-muted-foreground"
+            >
+              <p className="font-semibold text-foreground">{t('iphoneStepTitle')}</p>
+              <p className="mt-1">{t('iphoneStep')}</p>
+            </div>
+          )}
         </div>
       </div>
     );

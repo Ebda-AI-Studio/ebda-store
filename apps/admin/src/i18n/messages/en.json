@@ -5463,6 +5463,10 @@
     "page": {
       "title": "Notifications",
       "subtitle": "Choose what the customer is told and on which channel",
+      "yoursTitle": "Alerts for you",
+      "yoursHint": "These reach you, the shop owner: a sound on your phone and an email when an order comes in.",
+      "customersTitle": "Messages to your customers",
+      "customersHint": "The SMS and push choices below are sent to the shopper about their order. They never reach you.",
       "newOrderEmailHint": "The email you get for every new order is turned on or off in Shipping and delivery, under Delivery times.",
       "newOrderEmailLink": "Open the order email setting",
       "channelsTitle": "Channel setup",
@@ -9647,7 +9651,8 @@
       "test_order": "Order from your store like a customer (day 5, if no order yet)",
       "share_link": "Put the link in your bio (day 7)",
       "trial_recap": "Trial recap (4 days before the trial ends)",
-      "first_order": "First order: ask for a referral"
+      "first_order": "First order: open it and confirm it",
+      "first_delivered": "First delivered order: ask for a referral"
     },
     "reason": {
       "products_added": "You already added products",
@@ -10961,6 +10966,8 @@
         "publishing": "Publishing your store…",
         "publishFailed": "We could not publish the store. Please try again.",
         "doneTitle": "Your store is live",
+        "iphoneStepTitle": "On iPhone, one step first",
+        "iphoneStep": "Open orders.ebda.app in Safari, tap the Share button, then Add to Home Screen. Open Ebda from its icon on your Home Screen and turn on the alerts there. iPhone only allows alerts for apps added this way.",
         "visit": "Open the store",
         "copy": "Copy link",
         "copied": "Copied",
