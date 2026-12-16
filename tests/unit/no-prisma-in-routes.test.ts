@@ -145,6 +145,10 @@ describe('no prisma.<model> in Worker route handlers (NEON-ZERO)', () => {
     expect(passedClientSites('// function f(db) { return db.order.findMany(); }')).toBe(0);
     // an unrelated object that is not a model delegate
     expect(passedClientSites('function f(db: X) { return db.notAModel.run(); }')).toBe(0);
+    // a field that shares a model's name, called with a method no delegate has (`Plan` is a model)
+    expect(passedClientSites('function f(a: A) { return a.plan.inverse(r); }')).toBe(0);
+    // ...while the same name used as a delegate still counts
+    expect(passedClientSites('function f(db: Db) { return db.plan.findMany(); }')).toBe(1);
   });
 });
 

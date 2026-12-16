@@ -37,8 +37,12 @@ export const SSR_V2_INFO = 'ebda-ssr-forward.v2';
 const SSR_V2_PREFIX = 'ebda-ssr-forward.v2\n';
 
 const derived = new Map<string, Promise<CryptoKey>>();
-function deriveSsrKey(secret: string, usage: 'sign' | 'verify'): Promise<CryptoKey> {
-  const k = `${usage}:${secret}`;
+function deriveSsrKey(
+  secret: string,
+  usage: 'sign' | 'verify',
+  info: string = SSR_V2_INFO
+): Promise<CryptoKey> {
+  const k = `${usage}:${info}:${secret}`;
   let p = derived.get(k);
   if (!p) {
     p = crypto.subtle
@@ -49,7 +53,7 @@ function deriveSsrKey(secret: string, usage: 'sign' | 'verify'): Promise<CryptoK
             name: 'HKDF',
             hash: 'SHA-256',
             salt: new Uint8Array(0),
-            info: new TextEncoder().encode(SSR_V2_INFO),
+            info: new TextEncoder().encode(info),
           },
           base,
           { name: 'HMAC', hash: 'SHA-256', length: 256 },
@@ -86,6 +90,27 @@ async function signSsrV2(
       new TextEncoder().encode(ssrV2Message({ ...parts, ts: now }))
     )
   );
+  return `${now}.${Array.from(mac, b => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/**
+ * Row 765: the relay (`/api/v1`) names the host it answers the browser from and the wrapper signs it, under its own HKDF key (info
+ * below), over method + path + query + relay host + shopper address + time. The API reads it only on POST /auth/refresh.
+ * Sent only when the relay set `x-ebda-relay-host` on the request (the browser cannot: auth-proxy.ts strips it) and a shopper address exists.
+ */
+export const RELAY_HOST_HEADER = 'x-ebda-relay-host';
+export const RELAY_SIG_HEADER = 'x-ebda-relay-sig';
+export const RELAY_INFO = 'ebda-relay-hop.v1';
+
+// pq-allow(unused-export): test seam, imported by tests/unit/relay-migration.test.ts (signs with a chosen clock)
+export async function signRelay(
+  secret: string,
+  parts: { method: string; pathAndQuery: string; host: string; ip: string },
+  now = Date.now()
+): Promise<string> {
+  const key = await deriveSsrKey(secret, 'sign', RELAY_INFO);
+  const msg = `${RELAY_INFO}\n${parts.method.toUpperCase()}\n${parts.pathAndQuery}\n${parts.host.toLowerCase()}\n${parts.ip}\n${now}`;
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(msg)));
   return `${now}.${Array.from(mac, b => b.toString(16).padStart(2, '0')).join('')}`;
 }
 
@@ -147,6 +172,18 @@ export function installApiFetchForwarding(apiOrigin: string): boolean {
           ip: fwd.ip ?? NO_SHOPPER_ADDRESS,
         })
       );
+      const relayHost = headers.get(RELAY_HOST_HEADER);
+      if (relayHost && fwd.ip !== null) {
+        headers.set(
+          RELAY_SIG_HEADER,
+          await signRelay(fwd.secret, {
+            method: init?.method ?? (input instanceof Request ? input.method : 'GET'),
+            pathAndQuery: url.pathname + url.search,
+            host: relayHost,
+            ip: fwd.ip,
+          })
+        );
+      }
     } catch {
       // no v2 = the API forwards the address only and runs every limiter
     }
