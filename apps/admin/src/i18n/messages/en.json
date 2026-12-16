@@ -11493,7 +11493,8 @@
         "ABOVE_DUAL_CONTROL_THRESHOLD": "The amount needs two approvers",
         "LOOKS_EDITED": "The image looks edited",
         "SUSPICIOUS_TEXT": "The image contains text that looks like an instruction",
-        "LOW_CONFIDENCE": "The reader was not confident enough"
+        "LOW_CONFIDENCE": "The reader was not confident enough",
+        "AUTO_RUN_INTERRUPTED": "The automatic check was interrupted before it decided"
       }
     },
     "held": {

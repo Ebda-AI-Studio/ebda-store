@@ -61,13 +61,11 @@ import { runBillingEffects } from './billing-notify';
 
 const AUTO_ACTOR = 'system:auto-confirm';
 /** The reason a run that crashed before it decided carries when the stuck sweep hands it to a person (not a switch outcome: it is reminded). */
-const INTERRUPTED = 'AUTO_RUN_INTERRUPTED' as ReasonCode;
+const INTERRUPTED: StoredReason = 'AUTO_RUN_INTERRUPTED';
+/** A reason code a decision row can carry: the foundation's decision reasons plus the one the stuck sweep adds (labelled in the admin queue). */
+type StoredReason = ReasonCode | 'AUTO_RUN_INTERRUPTED';
 /** A pure switch outcome (off / shadow / store off) is the normal manual flow, not "waiting on you". */
-const QUIET_REASONS: ReadonlySet<ReasonCode> = new Set([
-  'SHADOW_MODE',
-  'KILL_GLOBAL',
-  'KILL_STORE',
-]);
+const QUIET_REASONS: ReadonlySet<string> = new Set(['SHADOW_MODE', 'KILL_GLOBAL', 'KILL_STORE']);
 
 type AutoOutcome = {
   state: AutoState | 'skipped';
@@ -297,7 +295,7 @@ async function ownerLabel(storeId: string): Promise<string> {
 async function notifyWaiting(
   row: RowShape,
   amountMinor: number,
-  reasons: ReasonCode[]
+  reasons: StoredReason[]
 ): Promise<void> {
   try {
     await notifyBrain('waiting', [
@@ -1260,7 +1258,7 @@ export async function runAutoDigest(
       const claim = await withStore(r.storeId, tx =>
         tx.manualPaymentClaim.findFirst({ where: { id: r.claimId, storeId: r.storeId } })
       );
-      const reasons = r.reasons as ReasonCode[];
+      const reasons = r.reasons as StoredReason[];
       const quiet = reasons.length > 0 && reasons.every(x => QUIET_REASONS.has(x));
       if (claim?.status === 'pending' && !quiet) {
         if (live.length < REMINDER_MAX) live.push(r);

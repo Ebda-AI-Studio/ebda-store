@@ -67,7 +67,8 @@
         "ABOVE_DUAL_CONTROL_THRESHOLD": "المبلغ محتاج موافقة اتنين",
         "LOOKS_EDITED": "الصورة شكلها متعدّلة",
         "SUSPICIOUS_TEXT": "في الصورة كلام شكله تعليمات",
-        "LOW_CONFIDENCE": "القراءة مش واثقة كفاية"
+        "LOW_CONFIDENCE": "القراءة مش واثقة كفاية",
+        "AUTO_RUN_INTERRUPTED": "الفحص التلقائي اتقطع قبل ما يقرر"
       }
     }
   }
