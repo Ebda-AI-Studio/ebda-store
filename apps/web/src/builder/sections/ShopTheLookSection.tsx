@@ -29,7 +29,9 @@ import { useLanguage } from '../../contexts/LanguageContext';
 import { ScrollArrows } from '../../templates/shared/ScrollArrows';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
 import { toTemplateProduct } from '../../templates/adapters';
-import { getProductPricing } from '../../lib/product-pricing';
+import { getProductPricing, withBuyerPrice } from '../../lib/product-pricing';
+import { useBuyerCardPrices } from '../../lib/buyer-card-prices';
+import { BuyerPriceLabel } from '../../components/pricing/BuyerPriceLabel';
 import { canBuyNow } from '../../lib/can-buy-now';
 import { soldOutLabel } from '../../templates/shared/ProductCardCta';
 import { resolveProductCardCtaOosDefaults } from '../../templates/shared/product-card-defaults';
@@ -82,6 +84,14 @@ export function ShopTheLookSection({
   const oos = resolveProductCardCtaOosDefaults(cardLayout);
   const byId = new Map(products.map(p => [p.id, p]));
   const from = t('From', 'من');
+  // A signed-in wholesale buyer's own prices (rows AND the look total), painted after mount; the cached page stays retail.
+  const buyerPrices = useBuyerCardPrices(
+    blocks
+      .filter(b => b.type === 'look' && b.hidden !== true)
+      .flatMap(b => (Array.isArray(b.settings.productIds) ? b.settings.productIds : []))
+      .map(id => (typeof id === 'string' ? byId.get(id) : undefined))
+      .filter((p): p is Product => !!p)
+  );
 
   const looks = blocks
     .filter(b => b.type === 'look' && b.hidden !== true)
@@ -92,10 +102,11 @@ export function ShopTheLookSection({
         .filter((p): p is Product => !!p)
         .map(p => {
           const tp = toTemplateProduct(p);
-          const pricing = getProductPricing(tp, undefined, 'card');
+          const buyerPrice = buyerPrices.get(p.id);
+          const pricing = withBuyerPrice(getProductPricing(tp, undefined, 'card'), buyerPrice);
           // Same orderable signal as the shared card (X-02: the one stock rule).
           const orderable = canBuyNow(p);
-          return { tp, pricing, orderable };
+          return { tp, pricing, orderable, buyerPrice };
         });
       return {
         id: b.id,
@@ -180,7 +191,7 @@ export function ShopTheLookSection({
                       aria-label={t('Items in this look', 'قطع اللوك')}
                       className="mt-3 divide-y divide-border border-y border-border"
                     >
-                      {l.pieces.map(({ tp, pricing, orderable }) => {
+                      {l.pieces.map(({ tp, pricing, orderable, buyerPrice }) => {
                         const name = (ar && tp.nameAr ? tp.nameAr : tp.name) || '';
                         const thumb = tp.images?.[0]?.url;
                         return (
@@ -224,6 +235,10 @@ export function ShopTheLookSection({
                                       {formatPrice(pricing.displayCompare)}
                                     </span>
                                   )}
+                                  {buyerPrice !== undefined &&
+                                    pricing.displayPrice === buyerPrice && (
+                                      <BuyerPriceLabel className="whitespace-nowrap text-xs font-medium text-primary" />
+                                    )}
                                 </span>
                               )}
                             </Link>

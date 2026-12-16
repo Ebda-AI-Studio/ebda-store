@@ -117,3 +117,40 @@ export function useBuyerCardPrice(productId: string, eligible = true): number | 
 
 // Every identity change in the AuthProvider empties the cache (registered here, so AuthContext never imports this file).
 onIdentityChange(clearBuyerCardPrices);
+
+/**
+ * The same as `useBuyerCardPrice` for a whole list at once (a carousel, a look, a routine): one hook call, so a section can price
+ * its rows AND its total from the buyer's prices. Only products with no sizes are asked for.
+ */
+export function useBuyerCardPrices(
+  products: ReadonlyArray<{ id: string; variants?: ReadonlyArray<unknown> | null }>
+): ReadonlyMap<string, number> {
+  const auth = useOptionalAuth();
+  const { store } = useStore();
+  // Same scope as the single-card hook: the cache is read and written under buyer + store, never under the product id alone.
+  const scope = auth?.isAuthenticated && auth.user?.id ? `${auth.user.id}${SEP}${store.id}` : null;
+  const [, rerender] = useState(0);
+  useEffect(() => {
+    const l = () => rerender(n => n + 1);
+    listeners.add(l);
+    return () => {
+      listeners.delete(l);
+    };
+  }, []);
+  const key = products
+    .filter(p => (p.variants?.length ?? 0) === 0)
+    .map(p => p.id)
+    .join(',');
+  // The cache generation is a dep (see useBuyerCardPrice): a clear wakes every mounted list so it asks again.
+  const epoch = generation;
+  useEffect(() => {
+    if (scope) for (const id of key ? key.split(',') : []) want(keyOf(scope, id));
+  }, [scope, key, epoch]);
+  const out = new Map<string, number>();
+  if (!scope) return out;
+  for (const id of key ? key.split(',') : []) {
+    const v = known.get(keyOf(scope, id));
+    if (v !== undefined && v !== null) out.set(id, v);
+  }
+  return out;
+}

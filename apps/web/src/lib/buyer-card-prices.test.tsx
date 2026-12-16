@@ -217,3 +217,45 @@ describe('withBuyerPrice', () => {
     expect(withBuyerPrice(single, undefined)).toBe(single);
   });
 });
+
+import { useBuyerCardPrices } from './buyer-card-prices';
+
+function Row({ products }: { products: Array<{ id: string; variants?: unknown[] }> }) {
+  const m = useBuyerCardPrices(products);
+  return <span data-testid="map">{JSON.stringify([...m.entries()])}</span>;
+}
+
+describe('useBuyerCardPrices (carousels, looks, routines: the list at once)', () => {
+  it('asks once for the products without sizes and returns the buyer prices', async () => {
+    resolvePrices.mockResolvedValue({
+      success: true,
+      data: {
+        prices: [
+          {
+            productId: 'a',
+            variantId: null,
+            qty: 1,
+            unitPrice: 90,
+            listPrice: 100,
+            priceSource: 'group',
+          },
+        ],
+      },
+    });
+    render(<Row products={[{ id: 'a' }, { id: 'b' }, { id: 'v', variants: [{}] }]} />);
+    await flush();
+    expect(resolvePrices).toHaveBeenCalledTimes(1);
+    expect(resolvePrices.mock.calls[0][0].map((i: { productId: string }) => i.productId)).toEqual([
+      'a',
+      'b',
+    ]);
+    expect(screen.getByTestId('map').textContent).toBe('[["a",90]]');
+  });
+  it('a signed-out visitor gets an empty map and no request', async () => {
+    auth.isAuthenticated = false;
+    render(<Row products={[{ id: 'a' }]} />);
+    await flush();
+    expect(resolvePrices).not.toHaveBeenCalled();
+    expect(screen.getByTestId('map').textContent).toBe('[]');
+  });
+});
