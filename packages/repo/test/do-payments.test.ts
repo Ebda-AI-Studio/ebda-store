@@ -1593,4 +1593,99 @@ describe('cash after a declined online payment (COD-SWITCH-1216)', () => {
     const p = await f.paid();
     expect(f.one('SELECT payment_status ps FROM orders WHERE id = ?', p.orderId).ps).toBe('paid');
   });
+
+  // review of #1513: a link closed by the cash switch is TERMINAL for everything but a capture, and a capture is always held
+  const closedByCash = async () => {
+    const f = fx();
+    const o = f.order();
+    createPayment(f.db, {
+      storeId: 's1',
+      orderId: o.orderId,
+      provider: 'paymob',
+      amount: o.total,
+      transactionId: 'T-OLD',
+      now: NOW,
+    });
+    await applyPaymentEvent(
+      f.db,
+      wh({ providerRef: 'T-OLD', eventId: 'declined-1', kind: 'payment', status: 'failed' })
+    );
+    const cash = createPayment(f.db, {
+      storeId: 's1',
+      orderId: o.orderId,
+      provider: 'cod',
+      method: 'cod',
+      amount: o.total,
+      now: NOW,
+    });
+    const link = () => f.one("SELECT status s, metadata m FROM payments WHERE provider = 'paymob'");
+    return { f, o, cash, link };
+  };
+  const capture = (o: { total: number }, eventId = 'capture-1') =>
+    wh({
+      providerRef: 'T-OLD',
+      eventId,
+      kind: 'payment',
+      status: 'completed',
+      amount: o.total,
+      currency: 'EGP',
+    });
+
+  it('decline -> cash -> a NEW decline notice -> capture: the notice changes nothing, the capture is held and alerted, the order is not paid', async () => {
+    const { f, o, cash, link } = await closedByCash();
+    const again = await applyPaymentEvent(
+      f.db,
+      wh({ providerRef: 'T-OLD', eventId: 'declined-2', kind: 'payment', status: 'failed' })
+    );
+    expect(again.outcome).toBe('ignored');
+    expect(link().s).toBe('cancelled');
+    const r = await applyPaymentEvent(f.db, capture(o));
+    expect(r.outcome).toBe('held');
+    expect(r.alerts?.map((a: { kind: string }) => a.kind)).toContain('late_capture_after_cash');
+    expect(f.one('SELECT payment_status ps FROM orders').ps).not.toBe('paid');
+    expect(f.one('SELECT status s FROM payments WHERE id = ?', cash.paymentId).s).toBe(
+      'cod_pending'
+    );
+  });
+
+  it('a pending notice after the cash switch leaves the row cancelled and records the event only', async () => {
+    const { f, link } = await closedByCash();
+    const r = await applyPaymentEvent(
+      f.db,
+      wh({ providerRef: 'T-OLD', eventId: 'pending-1', kind: 'payment', status: 'pending' })
+    );
+    expect(r.outcome).toBe('ignored');
+    expect(link().s).toBe('cancelled');
+    expect(JSON.parse(link().m as string).cancelReason).toBe('switched_to_cash');
+    expect(
+      f
+        .rows("SELECT details d FROM payment_events WHERE event_type = 'webhook'")
+        .map(x => JSON.parse(x.d as string).ignored)
+    ).toContain('closed_by_cash_switch');
+  });
+
+  it('a held capture keeps its paidAmount through a later failed or pending notice and a repeated capture (nothing but a merchant action changes it)', async () => {
+    const { f, o, link } = await closedByCash();
+    await applyPaymentEvent(f.db, capture(o));
+    expect(JSON.parse(link().m as string).paidAmount).toBe(o.total);
+    for (const [eventId, status] of [
+      ['late-failed', 'failed'],
+      ['late-pending', 'pending'],
+    ] as const)
+      expect(
+        (
+          await applyPaymentEvent(
+            f.db,
+            wh({ providerRef: 'T-OLD', eventId, kind: 'payment', status })
+          )
+        ).outcome
+      ).toBe('ignored');
+    const again = await applyPaymentEvent(f.db, capture(o, 'capture-2'));
+    expect(again.outcome).toBe('ignored'); // already held: recorded, no second alert
+    expect(again.alerts ?? []).toEqual([]);
+    const meta = JSON.parse(link().m as string);
+    expect(meta).toMatchObject({ paidAmount: o.total, mismatchReason: 'late_capture_after_cash' });
+    expect(link().s).toBe('cancelled');
+    expect(f.one('SELECT payment_status ps FROM orders').ps).not.toBe('paid');
+  });
 });

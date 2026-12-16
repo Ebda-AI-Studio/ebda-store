@@ -1126,18 +1126,34 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
   // that was declined before the merchant switched to cash. The money is a fact: recorded in full on the payment, never rejected
   // (MONEY-FACT-1 / M13), but the order is NOT confirmed or paid a second time and the cash row is untouched; held like an amount
   // mismatch (so no cash can be set up or booked over it) and an alert tells the merchant to give the customer the money back.
+  // A link CLOSED by the switch to cash (status cancelled + cancelReason switched_to_cash) is TERMINAL: any notice that is not a
+  // capture (a new decline, a pending transaction, a failed poll, a refund notice) is recorded in payment_events only and never
+  // rewrites the row (status, paidAmount); a capture ALWAYS goes through the hold below; once held, only an explicit merchant /
+  // admin action changes it. (A link opened on purpose for a cash order is a live row and settles the order as before.)
   if (
-    status === 'completed' &&
     p.provider !== 'cod' &&
-    // only a link that was CLOSED by the switch to cash: a link the customer opens on purpose for a cash order (pay online
-    // instead of at the door) is a live row and settles the order as before
     p.status === 'cancelled' &&
-    meta.cancelReason === 'switched_to_cash' &&
-    db.all(
-      "SELECT 1 AS x FROM payments WHERE order_id = ? AND provider = 'cod' AND status IN ('cod_pending', 'pending', 'processing') LIMIT 1",
-      [p.order_id]
-    ).length > 0
+    meta.cancelReason === 'switched_to_cash'
   ) {
+    const alreadyHeld = meta.mismatchReason === 'late_capture_after_cash';
+    if (status !== 'completed' || alreadyHeld) {
+      addPaymentEvent(db, {
+        storeId: input.storeId,
+        paymentId: p.id,
+        orderId: p.order_id,
+        eventType: 'webhook',
+        from: p.status,
+        provider: input.provider,
+        payload: input.rawPayload,
+        details: {
+          ignored: alreadyHeld ? 'late_capture_already_held' : 'closed_by_cash_switch',
+          webhookStatus: status,
+          webhookEvent: input.event ?? null,
+        },
+        now,
+      });
+      return finish('ignored', 'closed by cash switch');
+    }
     const paid = typeof input.amount === 'number' ? input.amount : null;
     addPaymentEvent(db, {
       storeId: input.storeId,
