@@ -18,6 +18,7 @@ const T = (t: MockTokens): MockTokens => t;
 export const MOCK_TOKENS: Readonly<Partial<Record<LookId, MockTokens>>> = {
   'qamar.atelier': T({ heroAspect: '3 / 4' }),
   'qamar.vitrine': T({ heroAspect: '4 / 4.6' }),
+  'qamar.drop': T({ heroAspect: '4 / 5' }),
   'souq.night': T({ heroAspect: '1 / 1.05' }),
   'jasmine.bloom': T({ heroAspect: '4 / 4.4' }),
   'lamma.table': T({ heroAspect: '1 / 1' }),

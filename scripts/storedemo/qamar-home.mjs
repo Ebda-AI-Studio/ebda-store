@@ -119,6 +119,26 @@ export function buildQamarHome(base, ctx) {
     ],
     'qamar.vitrine'
   );
+  // Drop only (lookTag, STREETWEAR-DIRECTION-1216): the new drop leads. The demo has no streetwear photography, so it reuses the
+  // dark abaya rooftop still from the Lookbook set (it sits on the dark ground; the mustard one clashes); a streetwear merchant puts their own drop photo here.
+  const heroDrop = node(
+    'hero',
+    'hero-drop',
+    { mode: 'single' },
+    [
+      slide('drop-1', {
+        image: img(QAMAR_PAGE_IMAGES.lookbook[2]),
+        focus: 'top',
+        alt: 'An outfit photographed on a Cairo rooftop at golden hour',
+        headline: 'The new drop',
+        headlineAr: 'الدروب الجديد',
+        ctaText: 'Shop the drop',
+        ctaTextAr: 'تسوّق الدروب',
+        ctaHref: '/products',
+      }),
+    ],
+    'qamar.drop'
+  );
   // Lookbook only (lookTag): three looks from the catalogue's story, pieces by product id.
   const shopTheLook = node(
     'shop-the-look',
@@ -233,6 +253,7 @@ export function buildQamarHome(base, ctx) {
       heroAtelier,
       heroLookbook,
       heroVitrine,
+      heroDrop,
       shopTheLook,
       categories,
       newIn,

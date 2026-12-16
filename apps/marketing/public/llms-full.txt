@@ -8,7 +8,7 @@ Pricing (EGP per month): Basic 1,490, Growth 3,490, Business 9,990; yearly billi
 Pick how your store looks, tune it yourself, and sell from a free link or your own domain.
 
 ### Templates, ready-made looks and a page builder
-Pick from five templates with three ready-made looks each, then change colours, photos and the order of sections in a page builder where you see every change as you make it. No developer needed.
+Pick from five templates and 16 ready-made looks, then change colours, photos and the order of sections in a page builder where you see every change as you make it. No developer needed.
 Arabic: قوالب وأشكال جاهزة ومحرر صفحات
 
 ### A free address and your own domain
@@ -94,7 +94,7 @@ Arabic: صفر عمولة على طلباتك
 
 ## FAQ
 Q: Does Ebda Store have templates and ready-made designs?
-A: Yes. There are five templates with three ready-made looks each, and you can change colours, photos and sections in the page builder.
+A: Yes. There are five templates and 16 ready-made looks, and you can change colours, photos and sections in the page builder.
 
 Q: Can I connect my own domain?
 A: Yes, on every plan. If you would rather wait, your store runs on a free yourname.myebda.com address.
@@ -141,7 +141,7 @@ Both Ebda Store and Zid let you open an online store in Arabic. The difference i
 - Egyptian Arabic search: Ebda Store — Search understands Egyptian Arabic, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. Zid — Check Zid's site for its current search features.
 - AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. Zid — Check Zid's site for its AI features and which plan includes them.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. Zid — Check which Egyptian gateways and carriers Zid supports for your account.
-- Templates and design: Ebda Store — Five templates with three looks each, and a page builder. Zid — Check Zid's site for its themes and editor.
+- Templates and design: Ebda Store — Five templates and 16 looks, and a page builder. Zid — Check Zid's site for its themes and editor.
 - Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan, and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. Zid — Check Zid's site for cart recovery and loyalty options.
 - Connecting other tools (webhooks): Ebda Store — The store notifies the tool you choose when something happens, such as a new order, on Growth and Business. Zid — Check Zid's site for webhooks and integrations.
 - Wholesale pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. Zid — Check Zid's site for wholesale pricing.
@@ -161,7 +161,7 @@ Shopify is a large global platform serving merchants in many countries, while Eb
 - Egyptian Arabic search: Ebda Store — Search understands Egyptian Arabic, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. Shopify — Compare the current search features and apps.
 - AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. Shopify — Has AI features. Compare the current scope and which plan includes them.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. Shopify — Egyptian gateways and carriers depend on apps and integrations. Check what is available.
-- Templates and design: Ebda Store — Five templates with three looks each, and a page builder. Shopify — A very large theme store and a theme editor.
+- Templates and design: Ebda Store — Five templates and 16 looks, and a page builder. Shopify — A very large theme store and a theme editor.
 - Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan, and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. Shopify — Available, built in or through apps.
 - Connecting other tools (webhooks): Ebda Store — The store notifies the tool you choose when something happens, such as a new order, on Growth and Business. Shopify — Webhooks and a developer API are available, alongside the app store.
 - Wholesale pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. Shopify — Check Shopify's site for B2B features and which plans include them.
@@ -181,7 +181,7 @@ Wuilt is an Egypt-focused platform with a free store, which is a real advantage 
 - Egyptian Arabic search: Ebda Store — Search understands Egyptian Arabic, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. Wuilt — Check Wuilt's site for its current search features.
 - AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. Wuilt — AI features are not stated on its homepage. Unverified.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. Wuilt — Says you can connect different electronic payment methods and ship with the largest carriers in Egypt. It names no gateway or carrier, and cash on delivery and InstaPay are not stated. Unverified.
-- Templates and design: Ebda Store — Five templates with three looks each, and a page builder. Wuilt — A store builder managed from one dashboard and from your phone. Paid plans cap pages and languages: Basic has 10 pages and 2 languages, Premium 20 pages and 4.
+- Templates and design: Ebda Store — Five templates and 16 looks, and a page builder. Wuilt — A store builder managed from one dashboard and from your phone. Paid plans cap pages and languages: Basic has 10 pages and 2 languages, Premium 20 pages and 4.
 - Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan, and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. Wuilt — Check Wuilt's site for cart recovery and loyalty options.
 - Connecting other tools (webhooks): Ebda Store — The store notifies the tool you choose when something happens, such as a new order, on Growth and Business. Wuilt — Check Wuilt's site for webhooks and integrations.
 - Wholesale pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. Wuilt — Check Wuilt's site for wholesale pricing.
@@ -201,7 +201,7 @@ YouCan serves merchants in many countries and bills its plans in dollars; its pa
 - Egyptian Arabic search: Ebda Store — Search understands Egyptian Arabic, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. YouCan — Check YouCan's site for its current search features.
 - AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. YouCan — Check YouCan's site for its AI features and which plan includes them.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. YouCan — YouCan Ship offers a list of local shipping companies, none named on its homepage. Cash on delivery and Egyptian gateways are not stated. Unverified.
-- Templates and design: Ebda Store — Five templates with three looks each, and a page builder. YouCan — Check YouCan's site for its themes and editor.
+- Templates and design: Ebda Store — Five templates and 16 looks, and a page builder. YouCan — Check YouCan's site for its themes and editor.
 - Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan, and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. YouCan — Check YouCan's site for cart recovery and loyalty options.
 - Connecting other tools (webhooks): Ebda Store — The store notifies the tool you choose when something happens, such as a new order, on Growth and Business. YouCan — Check YouCan's site for webhooks and integrations.
 - Wholesale pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. YouCan — Check YouCan's site for wholesale pricing.
@@ -221,7 +221,7 @@ EasyOrders offers a free plan and a fixed plan. We could not reach its pricing p
 - Egyptian Arabic search: Ebda Store — Search understands Egyptian Arabic, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. EasyOrders — Check EasyOrders's site for its current search features.
 - AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. EasyOrders — Check EasyOrders's site for its AI features and which plan includes them.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. EasyOrders — Check which Egyptian gateways and carriers EasyOrders supports for your account.
-- Templates and design: Ebda Store — Five templates with three looks each, and a page builder. EasyOrders — Both plans list unlimited products, orders and visits, and a lifetime-active store. Theme and funnel documentation is published for developers.
+- Templates and design: Ebda Store — Five templates and 16 looks, and a page builder. EasyOrders — Both plans list unlimited products, orders and visits, and a lifetime-active store. Theme and funnel documentation is published for developers.
 - Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan, and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. EasyOrders — Check EasyOrders's site for cart recovery and loyalty options.
 - Connecting other tools (webhooks): Ebda Store — The store notifies the tool you choose when something happens, such as a new order, on Growth and Business. EasyOrders — A public API is listed for developers.
 - Wholesale pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. EasyOrders — Check EasyOrders's site for wholesale pricing.
@@ -241,7 +241,7 @@ ExpandCart says it takes no commission on sales, and it offers multiple currenci
 - Egyptian Arabic search: Ebda Store — Search understands Egyptian Arabic, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. ExpandCart — Check ExpandCart's site for its current search features.
 - AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. ExpandCart — Check ExpandCart's site for its AI features and which plan includes them.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. ExpandCart — Lists 100+ payment and shipping integrations. Which of them are Egyptian is not stated. Unverified.
-- Templates and design: Ebda Store — Five templates with three looks each, and a page builder. ExpandCart — Standard includes 1 template and an advanced template editor with up to 100 products; Professional has 4 templates and up to 1,000 products.
+- Templates and design: Ebda Store — Five templates and 16 looks, and a page builder. ExpandCart — Standard includes 1 template and an advanced template editor with up to 100 products; Professional has 4 templates and up to 1,000 products.
 - Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan, and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. ExpandCart — Check ExpandCart's site for cart recovery and loyalty options.
 - Connecting other tools (webhooks): Ebda Store — The store notifies the tool you choose when something happens, such as a new order, on Growth and Business. ExpandCart — Facebook Pixel on Standard and Google Analytics on Professional are listed.
 - Wholesale pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. ExpandCart — Check ExpandCart's site for wholesale pricing.

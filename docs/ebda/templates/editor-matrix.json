@@ -21,6 +21,7 @@
       "lamma.notebook",
       "lamma.table",
       "qamar.atelier",
+      "qamar.drop",
       "qamar.lookbook",
       "qamar.vitrine",
       "souq.catalogue",
@@ -13667,7 +13668,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "bgColor",
@@ -13680,7 +13682,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "cardAspect",
@@ -13693,7 +13696,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "cardFrameColor",
@@ -13706,7 +13710,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "cardFrameSize",
@@ -13719,7 +13724,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "cardFrameStyle",
@@ -13732,7 +13738,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "cardFrameWidth",
@@ -13745,7 +13752,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "cardGap",
@@ -13758,7 +13766,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "cardShape",
@@ -13771,7 +13780,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "cardSize",
@@ -13784,7 +13794,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "dividers",
@@ -13797,7 +13808,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "kicker",
@@ -13810,7 +13822,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "limit",
@@ -13823,7 +13836,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "paddingBottom",
@@ -13836,7 +13850,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "paddingTop",
@@ -13849,7 +13864,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "showCardFrame",
@@ -13862,7 +13878,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "showHover",
@@ -13875,7 +13892,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "showKickerLines",
@@ -13888,7 +13906,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "showLabel",
@@ -13901,7 +13920,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "showSubtitleLines",
@@ -13914,7 +13934,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "subtitle",
@@ -13927,7 +13948,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "title",
@@ -13940,7 +13962,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:best-sellers",
       "control": "typography",
@@ -13953,7 +13976,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:blog-carousel",
       "control": "bgColor",
@@ -13966,7 +13990,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:blog-carousel",
       "control": "dividers",
@@ -13979,7 +14004,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:blog-carousel",
       "control": "limit",
@@ -13992,7 +14018,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:blog-carousel",
       "control": "maxWidth",
@@ -14005,7 +14032,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:blog-carousel",
       "control": "paddingBottom",
@@ -14018,7 +14046,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:blog-carousel",
       "control": "paddingTop",
@@ -14031,7 +14060,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:blog-carousel",
       "control": "typography",
@@ -14044,7 +14074,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:brand-story",
       "control": "bgColor",
@@ -14057,7 +14088,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:brand-story",
       "control": "dividers",
@@ -14070,7 +14102,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:brand-story",
       "control": "maxWidth",
@@ -14083,7 +14116,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:brand-story",
       "control": "paddingBottom",
@@ -14096,7 +14130,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:brand-story",
       "control": "paddingTop",
@@ -14109,7 +14144,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:brand-story",
       "control": "typography",
@@ -14122,7 +14158,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "bgColor",
@@ -14135,7 +14172,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "captionPosition",
@@ -14148,7 +14186,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "cardAspect",
@@ -14161,7 +14200,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "cardFrameColor",
@@ -14174,7 +14214,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "cardFrameSize",
@@ -14187,7 +14228,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "cardFrameStyle",
@@ -14200,7 +14242,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "cardFrameWidth",
@@ -14213,7 +14256,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "cardGap",
@@ -14226,7 +14270,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "cardShape",
@@ -14239,7 +14284,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "cardSize",
@@ -14252,7 +14298,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "desktopColumns",
@@ -14265,7 +14312,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "dividers",
@@ -14278,7 +14326,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "kicker",
@@ -14291,7 +14340,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "layout",
@@ -14304,7 +14354,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "maxWidth",
@@ -14317,7 +14368,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "mobileColumns",
@@ -14330,7 +14382,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "paddingBottom",
@@ -14343,7 +14396,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "paddingTop",
@@ -14356,7 +14410,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "showCardFrame",
@@ -14369,7 +14424,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "showHover",
@@ -14382,7 +14438,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "showKickerLines",
@@ -14395,7 +14452,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "showLabel",
@@ -14408,7 +14466,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "showSubtitleLines",
@@ -14421,7 +14480,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "source",
@@ -14434,7 +14494,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "subtitle",
@@ -14447,7 +14508,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "title",
@@ -14460,7 +14522,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:category-grid",
       "control": "typography",
@@ -14473,7 +14536,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:collection-list/collection",
       "control": "categorySlug",
@@ -14486,7 +14550,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:collection-list/collection",
       "control": "image",
@@ -14499,7 +14564,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:collection-list/collection",
       "control": "label",
@@ -14512,7 +14578,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:collection-list/collection",
       "control": "tone",
@@ -14525,7 +14592,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:collection-list",
       "control": "bgColor",
@@ -14538,7 +14606,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:collection-list",
       "control": "columns",
@@ -14551,7 +14620,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:collection-list",
       "control": "heading",
@@ -14564,7 +14634,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:collection-list",
       "control": "maxWidth",
@@ -14577,7 +14648,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:collection-list",
       "control": "paddingBottom",
@@ -14590,7 +14662,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:collection-list",
       "control": "paddingTop",
@@ -14603,7 +14676,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:collection-list",
       "control": "tileShape",
@@ -14616,7 +14690,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:editorial-collage/photo",
       "control": "alt",
@@ -14629,7 +14704,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:editorial-collage/photo",
       "control": "image",
@@ -14642,7 +14718,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:editorial-collage",
       "control": "bgColor",
@@ -14655,7 +14732,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:editorial-collage",
       "control": "ctaHref",
@@ -14668,7 +14746,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:editorial-collage",
       "control": "ctaText",
@@ -14681,7 +14760,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:editorial-collage",
       "control": "kicker",
@@ -14694,7 +14774,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:editorial-collage",
       "control": "maxWidth",
@@ -14707,7 +14788,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:editorial-collage",
       "control": "paddingBottom",
@@ -14720,7 +14802,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:editorial-collage",
       "control": "paddingTop",
@@ -14733,7 +14816,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:editorial-collage",
       "control": "subtitle",
@@ -14746,7 +14830,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:editorial-collage",
       "control": "title",
@@ -14759,7 +14844,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:featured-collection",
       "control": "bgColor",
@@ -14772,7 +14858,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:featured-collection",
       "control": "buttonLink",
@@ -14785,7 +14872,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:featured-collection",
       "control": "buttonText",
@@ -14798,7 +14886,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:featured-collection",
       "control": "categorySlug",
@@ -14811,7 +14900,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:featured-collection",
       "control": "columns",
@@ -14824,7 +14914,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:featured-collection",
       "control": "heading",
@@ -14837,7 +14928,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:featured-collection",
       "control": "layout",
@@ -14850,7 +14942,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:featured-collection",
       "control": "limit",
@@ -14863,7 +14956,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:featured-collection",
       "control": "manualProductIds",
@@ -14876,7 +14970,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:featured-collection",
       "control": "maxWidth",
@@ -14889,7 +14984,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:featured-collection",
       "control": "mobileColumns",
@@ -14902,7 +14998,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:featured-collection",
       "control": "paddingBottom",
@@ -14915,7 +15012,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:featured-collection",
       "control": "paddingTop",
@@ -14928,7 +15026,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:featured-collection",
       "control": "productSource",
@@ -14941,7 +15040,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:featured-collection",
       "control": "subheading",
@@ -14954,7 +15054,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:featured-collection",
       "control": "tabs",
@@ -14967,7 +15068,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:gift-finder/budget",
       "control": "label",
@@ -14980,7 +15082,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:gift-finder/budget",
       "control": "maxPrice",
@@ -14993,7 +15096,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:gift-finder/occasion",
       "control": "categorySlug",
@@ -15006,7 +15110,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:gift-finder/occasion",
       "control": "label",
@@ -15019,7 +15124,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:gift-finder",
       "control": "bgColor",
@@ -15032,7 +15138,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:gift-finder",
       "control": "budgetsLabel",
@@ -15045,7 +15152,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:gift-finder",
       "control": "buttonText",
@@ -15058,7 +15166,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:gift-finder",
       "control": "heading",
@@ -15071,7 +15180,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:gift-finder",
       "control": "maxWidth",
@@ -15084,7 +15194,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:gift-finder",
       "control": "occasionsLabel",
@@ -15097,7 +15208,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:gift-finder",
       "control": "paddingBottom",
@@ -15110,7 +15222,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:gift-finder",
       "control": "paddingTop",
@@ -15123,7 +15236,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero/slide",
       "control": "alt",
@@ -15136,7 +15250,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero/slide",
       "control": "ctaHref",
@@ -15149,7 +15264,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero/slide",
       "control": "ctaText",
@@ -15162,7 +15278,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero/slide",
       "control": "focus",
@@ -15175,7 +15292,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero/slide",
       "control": "headline",
@@ -15188,7 +15306,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero/slide",
       "control": "image",
@@ -15201,7 +15320,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero/slide",
       "control": "imageMobile",
@@ -15214,7 +15334,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero/slide",
       "control": "link",
@@ -15227,7 +15348,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero/slide",
       "control": "video",
@@ -15240,7 +15362,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero/slide",
       "control": "videoMobile",
@@ -15253,7 +15376,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero",
       "control": "autoplayMs",
@@ -15266,7 +15390,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero",
       "control": "bgColor",
@@ -15279,7 +15404,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero",
       "control": "dividers",
@@ -15292,7 +15418,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero",
       "control": "frame",
@@ -15305,7 +15432,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero",
       "control": "mode",
@@ -15318,7 +15446,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero",
       "control": "paddingBottom",
@@ -15331,7 +15460,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero",
       "control": "paddingTop",
@@ -15344,7 +15474,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero",
       "control": "presentation",
@@ -15357,7 +15488,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero",
       "control": "textAnchor",
@@ -15370,7 +15502,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:hero",
       "control": "typography",
@@ -15383,7 +15516,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:image-text",
       "control": "alt",
@@ -15396,7 +15530,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:image-text",
       "control": "bgColor",
@@ -15409,7 +15544,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:image-text",
       "control": "body",
@@ -15422,7 +15558,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:image-text",
       "control": "buttonLink",
@@ -15435,7 +15572,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:image-text",
       "control": "buttonText",
@@ -15448,7 +15586,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:image-text",
       "control": "heading",
@@ -15461,7 +15600,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:image-text",
       "control": "image",
@@ -15474,7 +15614,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:image-text",
       "control": "imageAspect",
@@ -15487,7 +15628,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:image-text",
       "control": "imagePosition",
@@ -15500,7 +15642,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:image-text",
       "control": "layout",
@@ -15513,7 +15656,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:image-text",
       "control": "maxWidth",
@@ -15526,7 +15670,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:image-text",
       "control": "paddingBottom",
@@ -15539,7 +15684,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:image-text",
       "control": "paddingTop",
@@ -15552,7 +15698,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:key-ingredients/ingredient",
       "control": "benefit",
@@ -15565,7 +15712,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:key-ingredients/ingredient",
       "control": "name",
@@ -15578,7 +15726,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:key-ingredients",
       "control": "alt",
@@ -15591,7 +15740,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:key-ingredients",
       "control": "bgColor",
@@ -15604,7 +15754,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:key-ingredients",
       "control": "ctaHref",
@@ -15617,7 +15768,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:key-ingredients",
       "control": "ctaText",
@@ -15630,7 +15782,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:key-ingredients",
       "control": "image",
@@ -15643,7 +15796,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:key-ingredients",
       "control": "kicker",
@@ -15656,7 +15810,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:key-ingredients",
       "control": "maxWidth",
@@ -15669,7 +15824,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:key-ingredients",
       "control": "paddingBottom",
@@ -15682,7 +15838,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:key-ingredients",
       "control": "paddingTop",
@@ -15695,7 +15852,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:key-ingredients",
       "control": "subtitle",
@@ -15708,7 +15866,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:key-ingredients",
       "control": "title",
@@ -15721,7 +15880,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:kitchen-days/day",
       "control": "day",
@@ -15734,7 +15894,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:kitchen-days/day",
       "control": "dish",
@@ -15747,7 +15908,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:kitchen-days/day",
       "control": "image",
@@ -15760,7 +15922,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:kitchen-days/day",
       "control": "note",
@@ -15773,7 +15936,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:kitchen-days",
       "control": "bgColor",
@@ -15786,7 +15950,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:kitchen-days",
       "control": "ctaHref",
@@ -15799,7 +15964,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:kitchen-days",
       "control": "ctaText",
@@ -15812,7 +15978,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:kitchen-days",
       "control": "kicker",
@@ -15825,7 +15992,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:kitchen-days",
       "control": "maxWidth",
@@ -15838,7 +16006,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:kitchen-days",
       "control": "paddingBottom",
@@ -15851,7 +16020,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:kitchen-days",
       "control": "paddingTop",
@@ -15864,7 +16034,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:kitchen-days",
       "control": "subtitle",
@@ -15877,7 +16048,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:kitchen-days",
       "control": "title",
@@ -15890,7 +16062,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:maker-profile",
       "control": "alt",
@@ -15903,7 +16076,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:maker-profile",
       "control": "bgColor",
@@ -15916,7 +16090,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:maker-profile",
       "control": "hygiene",
@@ -15929,7 +16104,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:maker-profile",
       "control": "image",
@@ -15942,7 +16118,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:maker-profile",
       "control": "maxWidth",
@@ -15955,7 +16132,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:maker-profile",
       "control": "name",
@@ -15968,7 +16146,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:maker-profile",
       "control": "paddingBottom",
@@ -15981,7 +16160,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:maker-profile",
       "control": "paddingTop",
@@ -15994,7 +16174,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:maker-profile",
       "control": "role",
@@ -16007,7 +16188,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:maker-profile",
       "control": "story",
@@ -16020,7 +16202,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:maker-profile",
       "control": "storyLink",
@@ -16033,7 +16216,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:maker-profile",
       "control": "variant",
@@ -16046,7 +16230,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:maker-profile",
       "control": "years",
@@ -16059,7 +16244,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "bgColor",
@@ -16072,7 +16258,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "cardAspect",
@@ -16085,7 +16272,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "cardFrameColor",
@@ -16098,7 +16286,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "cardFrameSize",
@@ -16111,7 +16300,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "cardFrameStyle",
@@ -16124,7 +16314,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "cardFrameWidth",
@@ -16137,7 +16328,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "cardGap",
@@ -16150,7 +16342,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "cardShape",
@@ -16163,7 +16356,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "cardSize",
@@ -16176,7 +16370,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "dividers",
@@ -16189,7 +16384,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "kicker",
@@ -16202,7 +16398,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "limit",
@@ -16215,7 +16412,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "paddingBottom",
@@ -16228,7 +16426,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "paddingTop",
@@ -16241,7 +16440,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "showCardFrame",
@@ -16254,7 +16454,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "showHover",
@@ -16267,7 +16468,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "showKickerLines",
@@ -16280,7 +16482,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "showLabel",
@@ -16293,7 +16496,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "showSubtitleLines",
@@ -16306,7 +16510,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "subtitle",
@@ -16319,7 +16524,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "title",
@@ -16332,7 +16538,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:new-arrivals",
       "control": "typography",
@@ -16345,7 +16552,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:newsletter",
       "control": "bgColor",
@@ -16358,7 +16566,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:newsletter",
       "control": "body",
@@ -16371,7 +16580,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:newsletter",
       "control": "buttonText",
@@ -16384,7 +16594,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:newsletter",
       "control": "heading",
@@ -16397,7 +16608,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:newsletter",
       "control": "maxWidth",
@@ -16410,7 +16622,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:newsletter",
       "control": "paddingBottom",
@@ -16423,7 +16636,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:newsletter",
       "control": "paddingTop",
@@ -16436,7 +16650,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:piece-window",
       "control": "alt",
@@ -16449,7 +16664,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:piece-window",
       "control": "bgColor",
@@ -16462,7 +16678,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:piece-window",
       "control": "ctaHref",
@@ -16475,7 +16692,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:piece-window",
       "control": "ctaText",
@@ -16488,7 +16706,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:piece-window",
       "control": "image",
@@ -16501,7 +16720,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:piece-window",
       "control": "kicker",
@@ -16514,7 +16734,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:piece-window",
       "control": "maxWidth",
@@ -16527,7 +16748,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:piece-window",
       "control": "paddingBottom",
@@ -16540,7 +16762,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:piece-window",
       "control": "paddingTop",
@@ -16553,7 +16776,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:piece-window",
       "control": "subtitle",
@@ -16566,7 +16790,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:piece-window",
       "control": "title",
@@ -16579,7 +16804,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "bgColor",
@@ -16592,7 +16818,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "cardAspect",
@@ -16605,7 +16832,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "cardFrameColor",
@@ -16618,7 +16846,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "cardFrameSize",
@@ -16631,7 +16860,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "cardFrameStyle",
@@ -16644,7 +16874,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "cardFrameWidth",
@@ -16657,7 +16888,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "cardGap",
@@ -16670,7 +16902,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "cardShape",
@@ -16683,7 +16916,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "cardSize",
@@ -16696,7 +16930,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "categoryFetchLimit",
@@ -16709,7 +16944,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "categorySlug",
@@ -16722,7 +16958,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "dividers",
@@ -16735,7 +16972,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "kicker",
@@ -16748,7 +16986,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "limit",
@@ -16761,7 +17000,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "manualProductIds",
@@ -16774,7 +17014,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "paddingBottom",
@@ -16787,7 +17028,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "paddingTop",
@@ -16800,7 +17042,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "productSource",
@@ -16813,7 +17056,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "showCardFrame",
@@ -16826,7 +17070,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "showHover",
@@ -16839,7 +17084,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "showKickerLines",
@@ -16852,7 +17098,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "showLabel",
@@ -16865,7 +17112,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "showSubtitleLines",
@@ -16878,7 +17126,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "subtitle",
@@ -16891,7 +17140,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "title",
@@ -16904,7 +17154,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-carousel",
       "control": "typography",
@@ -16917,7 +17168,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-spotlight",
       "control": "alt",
@@ -16930,7 +17182,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-spotlight",
       "control": "bgColor",
@@ -16943,7 +17196,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-spotlight",
       "control": "body",
@@ -16956,7 +17210,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-spotlight",
       "control": "buttonLink",
@@ -16969,7 +17224,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-spotlight",
       "control": "buttonText",
@@ -16982,7 +17238,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-spotlight",
       "control": "categorySlug",
@@ -16995,7 +17252,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-spotlight",
       "control": "heading",
@@ -17008,7 +17266,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-spotlight",
       "control": "image",
@@ -17021,7 +17280,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-spotlight",
       "control": "imagePosition",
@@ -17034,7 +17294,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-spotlight",
       "control": "layout",
@@ -17047,7 +17308,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-spotlight",
       "control": "limit",
@@ -17060,7 +17322,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-spotlight",
       "control": "manualProductIds",
@@ -17073,7 +17336,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-spotlight",
       "control": "maxWidth",
@@ -17086,7 +17350,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-spotlight",
       "control": "paddingBottom",
@@ -17099,7 +17364,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-spotlight",
       "control": "paddingTop",
@@ -17112,7 +17378,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:product-spotlight",
       "control": "productSource",
@@ -17125,7 +17392,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:shop-the-look/look",
       "control": "alt",
@@ -17138,7 +17406,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:shop-the-look/look",
       "control": "image",
@@ -17151,7 +17420,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:shop-the-look/look",
       "control": "productIds",
@@ -17164,7 +17434,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:shop-the-look/look",
       "control": "title",
@@ -17177,7 +17448,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:shop-the-look",
       "control": "bgColor",
@@ -17190,7 +17462,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:shop-the-look",
       "control": "heading",
@@ -17203,7 +17476,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:shop-the-look",
       "control": "maxWidth",
@@ -17216,7 +17490,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:shop-the-look",
       "control": "paddingBottom",
@@ -17229,7 +17504,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:shop-the-look",
       "control": "paddingTop",
@@ -17242,7 +17518,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:spec-sheet/spec",
       "control": "label",
@@ -17255,7 +17532,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:spec-sheet/spec",
       "control": "value",
@@ -17268,7 +17546,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:spec-sheet",
       "control": "alt",
@@ -17281,7 +17560,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:spec-sheet",
       "control": "bgColor",
@@ -17294,7 +17574,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:spec-sheet",
       "control": "ctaHref",
@@ -17307,7 +17588,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:spec-sheet",
       "control": "ctaText",
@@ -17320,7 +17602,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:spec-sheet",
       "control": "image",
@@ -17333,7 +17616,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:spec-sheet",
       "control": "kicker",
@@ -17346,7 +17630,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:spec-sheet",
       "control": "maxWidth",
@@ -17359,7 +17644,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:spec-sheet",
       "control": "paddingBottom",
@@ -17372,7 +17658,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:spec-sheet",
       "control": "paddingTop",
@@ -17385,7 +17672,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:spec-sheet",
       "control": "subtitle",
@@ -17398,7 +17686,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:spec-sheet",
       "control": "title",
@@ -17411,7 +17700,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:steps/step",
       "control": "body",
@@ -17424,7 +17714,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:steps/step",
       "control": "link",
@@ -17437,7 +17728,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:steps/step",
       "control": "productIds",
@@ -17450,7 +17742,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:steps/step",
       "control": "title",
@@ -17463,7 +17756,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:steps",
       "control": "bgColor",
@@ -17476,7 +17770,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:steps",
       "control": "buttonText",
@@ -17489,7 +17784,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:steps",
       "control": "heading",
@@ -17502,7 +17798,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:steps",
       "control": "maxWidth",
@@ -17515,7 +17812,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:steps",
       "control": "paddingBottom",
@@ -17528,7 +17826,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:steps",
       "control": "paddingTop",
@@ -17541,7 +17840,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:steps",
       "control": "subheading",
@@ -17554,7 +17854,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:testimonials",
       "control": "bgColor",
@@ -17567,7 +17868,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:testimonials",
       "control": "dividers",
@@ -17580,7 +17882,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:testimonials",
       "control": "layout",
@@ -17593,7 +17896,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:testimonials",
       "control": "minRating",
@@ -17606,7 +17910,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:testimonials",
       "control": "paddingBottom",
@@ -17619,7 +17924,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:testimonials",
       "control": "paddingTop",
@@ -17632,7 +17938,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:testimonials",
       "control": "title",
@@ -17645,7 +17952,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:testimonials",
       "control": "typography",
@@ -17658,7 +17966,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:testimonials",
       "control": "verifiedOnly",
@@ -17671,7 +17980,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-badges/badge",
       "control": "icon",
@@ -17684,7 +17994,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-badges/badge",
       "control": "text",
@@ -17697,7 +18008,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-badges/badge",
       "control": "title",
@@ -17710,7 +18022,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-badges",
       "control": "bgColor",
@@ -17723,7 +18036,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-badges",
       "control": "heading",
@@ -17736,7 +18050,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-badges",
       "control": "layout",
@@ -17749,7 +18064,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-badges",
       "control": "maxWidth",
@@ -17762,7 +18078,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-badges",
       "control": "paddingBottom",
@@ -17775,7 +18092,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-badges",
       "control": "paddingTop",
@@ -17788,7 +18106,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-strip/item",
       "control": "icon",
@@ -17801,7 +18120,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-strip/item",
       "control": "text",
@@ -17814,7 +18134,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-strip/item",
       "control": "title",
@@ -17827,7 +18148,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-strip",
       "control": "bgColor",
@@ -17840,7 +18162,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-strip",
       "control": "dividers",
@@ -17853,7 +18176,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-strip",
       "control": "iconBgColor",
@@ -17866,7 +18190,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-strip",
       "control": "iconColor",
@@ -17879,7 +18204,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-strip",
       "control": "layout",
@@ -17892,7 +18218,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-strip",
       "control": "maxWidth",
@@ -17905,7 +18232,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-strip",
       "control": "paddingBottom",
@@ -17918,7 +18246,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-strip",
       "control": "paddingTop",
@@ -17931,7 +18260,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-strip",
       "control": "size",
@@ -17944,7 +18274,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-strip",
       "control": "textColor",
@@ -17957,7 +18288,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "section:trust-strip",
       "control": "typography",
@@ -17970,7 +18302,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "accentColor",
@@ -17983,7 +18316,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "backgroundColor",
@@ -17996,7 +18330,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "backgroundPreset",
@@ -18009,7 +18344,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "bgPage",
@@ -18022,7 +18358,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "bgSectionAlt",
@@ -18035,7 +18372,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "bodyFont",
@@ -18048,7 +18386,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "borderColor",
@@ -18061,7 +18400,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "borderRadius",
@@ -18074,7 +18414,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "cardColor",
@@ -18087,7 +18428,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "cardHeart",
@@ -18100,7 +18442,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "cardSwatches",
@@ -18113,7 +18456,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "cardTags",
@@ -18126,7 +18470,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "density",
@@ -18139,7 +18484,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "fontFamily",
@@ -18152,7 +18498,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "foregroundColor",
@@ -18165,7 +18512,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "gridGutter",
@@ -18178,7 +18526,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "headerLogoPlacement",
@@ -18191,7 +18540,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "headerWordmark",
@@ -18204,7 +18554,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "headingFont",
@@ -18217,7 +18568,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "headingWeight",
@@ -18230,7 +18582,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "heroRatio",
@@ -18243,7 +18596,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "logoSize",
@@ -18256,7 +18610,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "mutedColor",
@@ -18269,7 +18624,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "normalizeProductImages",
@@ -18282,7 +18638,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "priceColour",
@@ -18295,7 +18652,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "primaryColor",
@@ -18308,7 +18666,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "saleBadgeLegacyCorner",
@@ -18321,7 +18680,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "secondaryColor",
@@ -18334,7 +18694,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "showBrandBadge",
@@ -18347,7 +18708,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "showNewBadge",
@@ -18360,7 +18722,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "showQuickAdd",
@@ -18373,7 +18736,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "snowDensity",
@@ -18386,7 +18750,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "snowEnabled",
@@ -18399,7 +18764,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "snowOnPhones",
@@ -18412,7 +18778,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "tabBar",
@@ -18425,7 +18792,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "uppercaseStyle",

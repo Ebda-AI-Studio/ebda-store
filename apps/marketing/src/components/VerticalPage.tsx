@@ -19,7 +19,7 @@ const RADIUS = { none: '0', sm: '4px', md: '8px', lg: '12px', xl: '18px' } as co
 
 const K = {
   ar: {
-    looks: 'تلات أشكال جاهزة',
+    looks: 'أشكال جاهزة',
     start: 'افتح متجرك',
     demo: 'شوف متجر تجريبي',
     open: 'افتح الشكل',
@@ -40,7 +40,7 @@ const K = {
     ],
   },
   en: {
-    looks: 'Three ready looks',
+    looks: 'Ready looks',
     start: 'Open your store',
     demo: 'See a demo store',
     open: 'Open this look',
