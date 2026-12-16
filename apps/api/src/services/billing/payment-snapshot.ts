@@ -5,6 +5,7 @@
  * field is re-written by hand there, so a field the payment starts writing can never be forgotten by the void. The guard test
  * (tests/unit/payment-snapshot-guard.test.ts) fails when `recordManualPayment` writes a field that is not in this list.
  */
+// pq-allow(unused-export): tests/unit/payment-snapshot-guard.test.ts diffs it against the fields recordManualPayment writes
 export const PAYMENT_SNAPSHOT_FIELDS = [
   'planCode',
   'status',
@@ -21,7 +22,7 @@ export const PAYMENT_SNAPSHOT_FIELDS = [
   'billingMethod',
 ] as const;
 
-export type PaymentSnapshotField = (typeof PAYMENT_SNAPSHOT_FIELDS)[number];
+type PaymentSnapshotField = (typeof PAYMENT_SNAPSHOT_FIELDS)[number];
 const DATE_FIELDS = new Set<string>([
   'currentPeriodStart',
   'currentPeriodEnd',
