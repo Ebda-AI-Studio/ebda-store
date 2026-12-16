@@ -127,11 +127,21 @@ describe('security review fixes (ABA epoch, bump race, status never memoised)', 
     expect(now).toBe(EDGE_STAMP_EPOCH + '0,0,0');
     expect(now).not.toBe(oldStamp);
   });
-  it('the status generation is read fresh on every hit; the others are memoised', async () => {
+  it('the status generation is memoised 1 s (COST-LIMITS-1216) and a write in this isolate drops it at once; the others are memoised 2 s', async () => {
     for (let i = 0; i < 20; i++) await readEdgeGensForHit(NAMES);
     const statusReads = h.reads.filter(r => r.includes('public:store:resolve:amelia.ebda.app'));
     const otherReads = h.reads.filter(r => r.includes('public:'));
-    expect(statusReads).toHaveLength(20);
+    expect(statusReads).toHaveLength(1);
+    // a bump in this isolate (a suspension, a domain change) drops the memo: the very next hit reads the status generation again
+    dropEdgeGensMemo();
+    await readEdgeGensForHit(NAMES);
+    expect(h.reads.filter(r => r.includes('public:store:resolve:amelia.ebda.app'))).toHaveLength(2);
+    h.reads.length = 0;
+    dropEdgeGensMemo();
+    await readEdgeGensForHit(NAMES);
+    h.reads.length = 0;
+    await readEdgeGensForHit(NAMES);
+    expect(h.reads).toHaveLength(0);
     expect(
       otherReads.filter(r => !r.some(n => n.startsWith('public:store:resolve:')))
     ).toHaveLength(1);

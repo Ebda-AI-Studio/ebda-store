@@ -24,6 +24,8 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 import { fetchWithTimeout } from '../lib/fetch-timeout';
+import type { KVNamespaceLike } from './bindings';
+import { markPresent } from './realtime-presence';
 
 const PING_INTERVAL_MS = 25_000;
 const PING_TIMEOUT_MS = 60_000;
@@ -53,6 +55,8 @@ interface Attachment {
 
 interface RealtimeEnv {
   API_URL?: string;
+  /** The presence markers (cf/realtime-presence.ts); absent = no gating, every emit calls the room. */
+  KV_CACHE?: KVNamespaceLike;
   STORE_REALTIME: {
     idFromName(n: string): unknown;
     get(id: unknown): StoreRealtime;
@@ -188,6 +192,7 @@ export class StoreRealtime extends DurableObject<RealtimeEnv> {
       return;
     }
     this.setAtt(ws, { ...probe, userId: who.userId, email: who.email, role: who.role });
+    await markPresent(this.env.KV_CACHE, `user:${who.userId}`);
     ws.send('40' + JSON.stringify({ sid: att.sid }));
   }
 
@@ -211,6 +216,7 @@ export class StoreRealtime extends DurableObject<RealtimeEnv> {
         checked: { ...att.checked, [storeId]: Date.now() },
       };
       this.setAtt(ws, next);
+      await markPresent(this.env.KV_CACHE, `store:${storeId}`);
       await this.env.STORE_REALTIME.get(
         this.env.STORE_REALTIME.idFromName(`store:${storeId}`)
       ).addSubscriber(att.userId as string);

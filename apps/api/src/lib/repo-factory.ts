@@ -1799,6 +1799,39 @@ interface QueryStub {
     | { ok: true; json: string }
     | { ok: false; code: string; status: number; message: string; meta?: Record<string, unknown> }
   >;
+  /** Batch twins of `stockOp` / `mutate` (COST-LIMITS-1216); absent on a test double, then calls go singly. */
+  stockOps?(
+    storeId: string,
+    items: Array<{ op: string; argsJson: string; key?: string }>
+  ): Promise<
+    Array<
+      | {
+          answer:
+            | { ok: true; json: string }
+            | {
+                ok: false;
+                code: string;
+                status: number;
+                message: string;
+                meta?: Record<string, unknown>;
+              };
+        }
+      | { threw: string }
+    >
+  >;
+  mutateMany?(
+    storeId: string,
+    ms: Array<Parameters<QueryStub['mutate']>[1]>
+  ): Promise<
+    Array<
+      | {
+          answer:
+            | { ok: true; json: string }
+            | { ok: false; code: string; message: string; json?: string };
+        }
+      | { threw: string }
+    >
+  >;
   moneyOp(
     storeId: string,
     op: string,
@@ -2215,6 +2248,50 @@ export function coalesceReads(
     });
 }
 
+/**
+ * COST-LIMITS-1216: independent WRITE / STOCK RPCs started in the same microtask (a `Promise.all` over independent calls) go to
+ * the StoreDO as ONE batch RPC. Each item keeps its own section, key and answer on the DO side (`stockOps` / `mutateMany` run
+ * them one by one in call order, exactly like separate calls arriving back to back), so atomicity and idempotency are unchanged;
+ * only the round trips are. A single call in a microtask is sent as it always was.
+ *
+ * Never used for money operations (`moneyOp`: a money section is its own transaction boundary and keeps its own call) and never
+ * across an `await`: only calls issued before the microtask checkpoint are folded, so a call that depends on another's result
+ * (it awaited it first) is always a later batch. When the batch RPC itself fails the failure goes to every caller: it is NOT
+ * retried item by item (an op that already ran must not run twice).
+ */
+// pq-allow(unused-export): imported by tests/unit/store-do-write-coalesce.test.ts
+export function coalesceCalls<A, R>(
+  sendOne: (a: A) => Promise<R>,
+  sendMany: (as: A[]) => Promise<Array<{ answer: R } | { threw: string }>>
+): (a: A) => Promise<R> {
+  type Item = { a: A; resolve: (r: R) => void; reject: (e: unknown) => void };
+  let queue: Item[] | null = null;
+  const flush = async (items: Item[]) => {
+    if (items.length === 1) return sendOne(items[0].a).then(items[0].resolve, items[0].reject);
+    try {
+      const out = await sendMany(items.map(i => i.a));
+      items.forEach((it, i) => {
+        const r = out[i];
+        if (r && 'answer' in r) it.resolve(r.answer);
+        else it.reject(new Error(r && 'threw' in r ? r.threw : 'batched call returned no answer'));
+      });
+    } catch (e) {
+      items.forEach(it => it.reject(e));
+    }
+  };
+  return a =>
+    new Promise<R>((resolve, reject) => {
+      if (!queue) {
+        const items: Item[] = (queue = []);
+        queueMicrotask(() => {
+          queue = null;
+          void flush(items);
+        });
+      }
+      queue.push({ a, resolve, reject });
+    });
+}
+
 async function doClients(storeId: string): Promise<{
   db: StoreReads;
   writer: StoreWrites;
@@ -2226,8 +2303,18 @@ async function doClients(storeId: string): Promise<{
   // Dynamic: the Node build cannot resolve the @ebda-src alias (apps/api/src/cf/repo-modules.d.ts); only a Worker with a
   // bound StoreDO ever reaches this line.
   const { createDoClient, encodeRpc, decodeRpc } = await import('@ebda-src/repo');
+  // COST-LIMITS-1216: independent stock calls of one microtask share ONE RPC (a stub without the batch RPC sends them singly)
+  type StockItem = { op: string; argsJson: string; key?: string };
+  const stockOne = (a: StockItem) => stub.stockOp(storeId, a.op, a.argsJson, a.key);
+  const stockSend = stub.stockOps
+    ? coalesceCalls(stockOne, as => stub.stockOps!(storeId, as))
+    : stockOne;
+  const mutateOne = (m: Parameters<QueryStub['mutate']>[1]) => stub.mutate(storeId, m);
+  const mutateSend = stub.mutateMany
+    ? coalesceCalls(mutateOne, ms => stub.mutateMany!(storeId, ms))
+    : mutateOne;
   const call = async (op: string, args: unknown, key?: string) => {
-    const r = await stub.stockOp(storeId, op, encodeRpc(args), key);
+    const r = await stockSend({ op, argsJson: encodeRpc(args), key });
     if (!r.ok) throw new AppError(r.status, r.code, r.message, r.meta);
     // a courier statement import can mark COD orders paid (S3-O7): the revenue caches must not keep the old figures (STORE-QA-74)
     if (op === 'importCodRemittances' || op === 'undoCodImport')
@@ -2265,7 +2352,7 @@ async function doClients(storeId: string): Promise<{
     ),
     writer: createDoClient(send as never, m =>
       // the caller's role, from the verified token of THIS request (the DO's tax-profile review guard reads it)
-      stub.mutate(storeId, { ...m, actorRole: currentActorRole() })
+      mutateSend({ ...m, actorRole: currentActorRole() })
     ) as unknown as StoreWrites,
     stock: makeStockClient(call),
     money: makeMoneyClient(callMoney),

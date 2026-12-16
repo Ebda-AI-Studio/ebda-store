@@ -347,6 +347,28 @@ class RedisService {
     return (await c.exists(`jti:deny:${jti}`)) === 1;
   }
 
+  /**
+   * Both revocation reads of one request: is this jti denied, and what is the cached token version. The two keys share an
+   * AuthState shard for a current token (`<userId>.<uuid>` jti), so this is ONE batched call; for an older token they are two
+   * shards and still one wave. Exact, never memoised: a denial or a bump is seen by the very next request. `tv` is null on a
+   * miss or when no cache is available (the caller then reads the database, as before).
+   */
+  async jtiDeniedAndTokenVersion(
+    jti: string | undefined,
+    userId: string
+  ): Promise<{ denied: boolean; tv: number | null }> {
+    const c = this.getClient();
+    if (!c) return { denied: false, tv: null };
+    if (!jti) return { denied: false, tv: await this.getUserTokenVersion(userId) };
+    const out = await c.pipeline().exists(`jti:deny:${jti}`).get(`user:tv:${userId}`).exec();
+    const [deniedRes, tvRes] = out ?? [];
+    // a failed step must fail the request, exactly as the separate reads threw
+    if (deniedRes?.[0]) throw deniedRes[0];
+    if (tvRes?.[0]) throw tvRes[0];
+    const v = tvRes?.[1];
+    return { denied: deniedRes?.[1] === 1, tv: v === null || v === undefined ? null : Number(v) };
+  }
+
   async setUserTokenVersion(userId: string, version: number): Promise<void> {
     const c = this.getClient();
     if (!c) return;

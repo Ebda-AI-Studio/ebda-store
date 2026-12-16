@@ -372,6 +372,42 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
   }
 
   /**
+   * COST-LIMITS-1216: several INDEPENDENT stock operations the API issued in the same microtask, in ONE RPC. Each runs through
+   * `stockOp` exactly as a single call would (its own `transactionSync` section, its own key, its own answer, a refusal is an
+   * answer), in the order given, so nothing about atomicity or idempotency changes: only the number of round trips. A throw in
+   * one item is that item's answer (`threw`), never the others'. Money operations are NOT batched (a money section is its own
+   * boundary and keeps its own call).
+   */
+  stockOps(
+    storeId: string,
+    items: Array<{ op: string; argsJson: string; key?: string }>
+  ): Array<{ answer: StockAnswer } | { threw: string }> {
+    return items.map(it => {
+      try {
+        return { answer: this.stockOp(storeId, it.op, it.argsJson, it.key) };
+      } catch (e) {
+        return { threw: e instanceof Error ? e.message : String(e) };
+      }
+    });
+  }
+
+  /** The `mutate` twin of {@link stockOps}: independent catalogue/content writes of one microtask in one RPC, each its own section. */
+  async mutateMany(
+    storeId: string,
+    ms: DoMutation[]
+  ): Promise<Array<{ answer: DoQueryResult } | { threw: string }>> {
+    const out: Array<{ answer: DoQueryResult } | { threw: string }> = [];
+    for (const m of ms) {
+      try {
+        out.push({ answer: await this.mutate(storeId, m) });
+      } catch (e) {
+        out.push({ threw: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    return out;
+  }
+
+  /**
    * Money operations (Ruling CF-MONEY-1): the same contract as `stockOp` (one named operation = one `transactionSync`
    * section, optional idempotency key, a refusal is an ANSWER) for the money paths moved in PR D2b.
    */

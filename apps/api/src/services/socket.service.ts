@@ -13,6 +13,7 @@ import { AppError } from '../middleware/error-handler';
 import { JWT_AUDIENCES_ACCEPTED, JWT_ISSUERS_ACCEPTED, formatMoney, fromMinor } from '@ebda/shared';
 import { isWorkers } from '../lib/runtime';
 import { cfBindings, cfWaitUntil } from '../cf/bindings';
+import { hasPresence } from '../cf/realtime-presence';
 // UiRefreshEvent is defined in lib/socket-broadcast and re-exported; we inline
 // the interface here to avoid a circular dependency
 // (socket-broadcast → socket.service → socket-broadcast).
@@ -60,6 +61,9 @@ function realtimeEmit(
   const ns = cfBindings()?.STORE_REALTIME;
   if (!ns) return;
   const call = (async () => {
+    // COST-LIMITS-1216 (d): a room nobody ever joined is not called (a KV read, off the response path); any doubt still calls it
+    const name = 'user' in room ? `user:${room.user}` : `store:${room.store}`;
+    if (!(await hasPresence(cfBindings()?.KV_CACHE, name))) return;
     if ('user' in room) {
       const stub = ns.get(ns.idFromName(`user:${room.user}`)) as unknown as {
         deliver(a: { event: string; payload: unknown }): Promise<number>;
