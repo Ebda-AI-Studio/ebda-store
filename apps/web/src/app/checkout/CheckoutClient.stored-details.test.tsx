@@ -154,7 +154,11 @@ describe('the checkout page and the details of another person', () => {
     const first = await open(mona);
     expect(first.shown()).toMatch(/mona@example/);
     expect(first.shown()).toMatch(/Street 9/);
-    fireEvent.click(first.container.querySelector('input[type="checkbox"].h-6')!); // "Save my info"
+    fireEvent.click(
+      Array.from(first.container.querySelectorAll('label'))
+        .find(l => /Save my info/.test(l.textContent ?? ''))!
+        .querySelector('input[type="checkbox"]')!
+    ); // "Save my info"
     await first.submit(); // to the payment step
     expect(first.shown()).toContain('payment step');
     await first.submit(); // places the order: the copy is saved now

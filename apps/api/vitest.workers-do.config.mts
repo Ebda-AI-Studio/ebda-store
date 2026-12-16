@@ -41,7 +41,7 @@ export default defineConfig(async () => {
             AUTH_STATE: { className: 'AuthState', useSQLite: true },
           },
           r2Buckets: ['STORE_BACKUPS', 'MEDIA_BUCKET', 'CI_BUCKET'],
-          d1Databases: ['PLATFORM_DB', 'IDENTITY_DB', 'RESTORE_DB'],
+          d1Databases: ['PLATFORM_DB', 'IDENTITY_DB', 'RESTORE_DB', 'INSTAPAY_DEDUPE_DB'],
           kvNamespaces: ['KV_CACHE'],
         },
       }),

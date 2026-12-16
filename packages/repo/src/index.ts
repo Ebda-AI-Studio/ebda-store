@@ -83,6 +83,12 @@ export {
   ABANDON_ATTEMPTS,
 } from './platform/entity-index';
 export type { DeadLetterReport, DeadLetterRow } from './platform/entity-index';
+export {
+  updatePendingClaim,
+  takeSettingsLease,
+  releaseSettingsLease,
+  revertAutoConfirmation,
+} from './platform/billing-cas';
 export { scrubReceiptsForOrders } from './do/instapay-receipts';
 export { purgeErasureLedger } from './do/erase-shopper';
 export {

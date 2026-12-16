@@ -12,6 +12,7 @@ import { formatTaxRowLabel } from '../../lib/tax-display';
 import { BundleLine } from '../../components/BundleLine';
 import { CartLineNote } from '../../components/commerce/CartLineNote';
 import { GoldRateLine } from '../../components/commerce/GoldRateLine';
+import { TapCheckbox } from '../../components/TapCheckbox';
 import type { CheckoutCartItem, CheckoutCartBundle, Coupon } from './types';
 
 /** Loyalty redemption control state, threaded from CheckoutClient. Present
@@ -331,8 +332,8 @@ export function OrderSummary({
         {loyalty && (
           <div className="mt-6 border-t pt-6">
             <label className="flex min-h-11 items-start gap-3 cursor-pointer">
-              <input
-                type="checkbox"
+              <TapCheckbox
+                className="-ms-2.5 -mt-2.5"
                 checked={loyalty.enabled}
                 onChange={e => {
                   loyalty.onToggle(e.target.checked);
@@ -341,7 +342,6 @@ export function OrderSummary({
                     loyalty.onPointsChange(loyalty.points);
                   }
                 }}
-                className="mt-1 h-6 w-6 shrink-0 rounded border-input accent-primary focus-visible:ring-2 focus-visible:ring-ring"
               />
               <span className="flex-1">
                 <span className="text-sm font-medium text-foreground">
@@ -409,11 +409,10 @@ export function OrderSummary({
         {wallet && (
           <div className="mt-6 border-t pt-6">
             <label className="flex min-h-11 items-start gap-3 cursor-pointer">
-              <input
-                type="checkbox"
+              <TapCheckbox
+                className="-ms-2.5 -mt-2.5"
                 checked={wallet.enabled}
                 onChange={e => wallet.onToggle(e.target.checked)}
-                className="mt-1 h-6 w-6 shrink-0 rounded border-input accent-primary focus-visible:ring-2 focus-visible:ring-ring"
               />
               <span className="flex-1">
                 <span className="text-sm font-medium text-foreground">

@@ -235,7 +235,11 @@ export default function StoreStaffPage() {
                 : 'secondary'
           }
         >
-          {member.status}
+          {member.status === 'active'
+            ? t('table.statusActive')
+            : member.status === 'suspended'
+              ? t('table.statusSuspended')
+              : t('table.statusInactive')}
         </Badge>
       ),
     },
