@@ -36,7 +36,7 @@ async function relay(request: Request, { params }: { params: Promise<{ path: str
   try {
     upstream = await fetch(target, {
       method: request.method,
-      headers: buildUpstreamHeaders(request.headers, storefrontOrigin),
+      headers: buildUpstreamHeaders(request.headers, storefrontOrigin, host),
       body: hasBody ? request.body : undefined,
       // @ts-expect-error duplex is required by undici/workerd for a streamed body and missing from lib.dom
       duplex: hasBody ? 'half' : undefined,
