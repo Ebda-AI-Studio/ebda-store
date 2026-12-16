@@ -102,10 +102,15 @@ jobs:
             if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_ALERT_CHAT_ID:-}" ]; then
               echo "::warning::Telegram secrets not configured: only the GitHub issue is opened"
             else
-              curl -sS -f -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              # Best effort: a refused page (revoked token, wrong chat, 429, network) must NOT end the step under `set -e`,
+              # or the GitHub issue below is lost too.
+              if curl -sS -f -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
                 -d chat_id="${TELEGRAM_ALERT_CHAT_ID}" -d disable_web_page_preview=true \
-                --data-urlencode text="$msg" > /dev/null
-              echo "alert sent"
+                --data-urlencode text="$msg" > /dev/null; then
+                echo "alert sent"
+              else
+                echo "::warning::Telegram page failed: only the GitHub issue records this alert"
+              fi
             fi
           fi
           case "$action" in

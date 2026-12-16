@@ -7,7 +7,9 @@
  * glob, so a new scheduled workflow without the job fails here instead of going silent.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const WF_DIR = join(__dirname, '../../.github/workflows');
@@ -94,6 +96,47 @@ describe('scheduled workflows alert on failure', () => {
     expect(page).toBeGreaterThan(-1);
     expect(src.indexOf('gh issue comment "$n"')).toBeGreaterThan(page);
     expect(src.indexOf('gh issue create --label scheduled-red')).toBeGreaterThan(page);
+  });
+
+  it('row 722: a REFUSED Telegram page still writes the GitHub issue (the step runs under set -e)', () => {
+    const raw = readFileSync(join(WF_DIR, REUSABLE), 'utf8');
+    const after = raw.slice(raw.indexOf('- name: Page once per day'));
+    const body = after.slice(after.indexOf('run: |\n') + 'run: |\n'.length);
+    const script = body
+      .split('\n')
+      .map(l => l.replace(/^ {10}/, ''))
+      .join('\n');
+    const dir = mkdtempSync(join(tmpdir(), 'notify-sh-'));
+    try {
+      const log = join(dir, 'gh.log');
+      writeFileSync(join(dir, 'curl'), '#!/bin/sh\nexit 22\n', { mode: 0o755 });
+      writeFileSync(
+        join(dir, 'gh'),
+        `#!/bin/sh\necho "gh $*" >> "${log}"\n[ "$2" = "list" ] && echo '[]'\nexit 0\n`,
+        { mode: 0o755 }
+      );
+      writeFileSync(join(dir, 'run.sh'), script);
+      const r = spawnSync('bash', [join(dir, 'run.sh')], {
+        env: {
+          PATH: `${dir}:${process.env.PATH}`,
+          RESULT: 'failure',
+          DRY: 'false',
+          WF_NAME: 'x',
+          SHA: 'abcdefabcdefabcdef',
+          EVENT: 'schedule',
+          RUN_URL: 'https://example.invalid/run',
+          TELEGRAM_BOT_TOKEN: 't',
+          TELEGRAM_ALERT_CHAT_ID: 'c',
+          GITHUB_STEP_SUMMARY: join(dir, 'summary'),
+        },
+        encoding: 'utf8',
+      });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toMatch(/::warning::Telegram page failed/);
+      expect(readFileSync(log, 'utf8')).toMatch(/gh issue create --label scheduled-red/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('the notifier is safe: no pull_request_target, owner-guarded, never echoes a secret', () => {
