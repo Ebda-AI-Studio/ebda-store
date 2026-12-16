@@ -486,11 +486,11 @@ export function planCodReceiptApplication(
     [orderId]
   )[0];
   if (PROVIDER_TO_CASH_CODE[(pay?.provider as string | undefined) ?? 'cod'] !== '1020') return null;
+  // the sale that stands: the sale itself, or its correction when a part refund reversed it whole
+  const standing = standingSale(db, storeId, orderId);
   if (
-    !db.all(
-      "SELECT 1 FROM journal_entries WHERE store_id = ? AND source = 'order' AND source_id = ? AND status = 'posted'",
-      [storeId, orderId]
-    )[0]
+    !standing ||
+    !db.all("SELECT 1 FROM journal_entries WHERE id = ? AND status = 'posted'", [standing.id])[0]
   )
     return null;
   // the same two sums `openCodReceivable` (payouts-journals.ts) takes: the order's own 1020 lines + its remittance 1020 lines
@@ -752,7 +752,7 @@ export function refundJournalHeadroom(
 }
 
 /** The sale entry that stands for refunds: the sale itself, or its correction when the sale was reversed whole. */
-function standingSale(
+export function standingSale(
   db: SyncSql,
   storeId: string,
   orderId: string
@@ -1467,7 +1467,7 @@ export function countRefundJournalMissing(
         AND r.updated_at <= ?2
         AND o.deleted_at IS NULL AND o.status NOT IN ('cancelled', 'refunded')
         AND EXISTS (SELECT 1 FROM journal_entries s WHERE s.store_id = r.store_id AND s.source = 'order'
-                     AND s.source_id = r.order_id AND s.status = 'posted')
+                     AND s.source_id IN (r.order_id, r.order_id || ':correction') AND s.status = 'posted')
         AND NOT EXISTS (SELECT 1 FROM journal_entries e WHERE e.store_id = r.store_id AND e.source = 'order'
                          AND e.source_id IN (r.order_id || ':partial:' || r.id, r.order_id || ':partial:' || r.id || ':cogs'))
       ORDER BY r.updated_at LIMIT 5000`,
