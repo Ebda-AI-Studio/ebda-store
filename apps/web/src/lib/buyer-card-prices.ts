@@ -52,6 +52,7 @@ function want(id: string): void {
 }
 
 /** Forget every buyer price (sign-out: the next session must never see this one's prices). */
+// pq-allow(unused-export): a test seam (buyer-card-prices.test.tsx resets the module cache between cases)
 export function clearBuyerCardPrices(): void {
   if (known.size === 0 && pending.size === 0) return; // signed-out pages: nothing to forget, no re-render storm
   known.clear();
