@@ -219,8 +219,7 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
         toast.success(tMessages('cancelSuccessTitle'), tMessages('cancelSuccessBody'));
         refreshAll();
         return true;
-      } catch (error) {
-        console.error('Failed to cancel return:', error);
+      } catch {
         toast.error(tMessages('cancelErrorTitle'), tMessages('cancelErrorBody'));
         return false;
       }
