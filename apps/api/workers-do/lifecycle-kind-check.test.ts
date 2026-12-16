@@ -22,9 +22,10 @@ describe('store_lifecycle_emails accepts every lifecycle kind (workerd + D1)', (
       `SELECT COUNT(*) AS n FROM store_lifecycle_emails WHERE store_id = 'lk-1'`
     ).first<{ n: number }>();
     expect(n!.n).toBe(LIFECYCLE_EMAIL_KINDS.length + 1);
+    // the status CHECK stays (the kind is validated in code, see lifecycle-emails.test.ts)
     await expect(
       e.PLATFORM_DB.prepare(
-        `INSERT INTO store_lifecycle_emails (id, store_id, kind, status) VALUES ('bad', 'lk-1', 'not_a_kind', 'sent')`
+        `INSERT INTO store_lifecycle_emails (id, store_id, kind, status) VALUES ('bad', 'lk-1', 'x', 'weird')`
       ).run()
     ).rejects.toThrow();
   });

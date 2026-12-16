@@ -1,8 +1,10 @@
 /**
- * Migration 0024_lifecycle_email_first_delivered rebuilds `store_lifecycle_emails` once so its kind CHECK allows `first_delivered`
- * (register row 3244). SQLite cannot ALTER a CHECK, so it creates a new table, copies, drops and renames. That is destructive by
- * the expand-only rule; this test is the safeguard: the copy loses nothing, and the new kind is accepted while an unknown kind and
- * a bad status are still refused.
+ * Migration 0024_lifecycle_email_first_delivered rebuilds `store_lifecycle_emails` once, WITHOUT a CHECK on `kind` (the kinds are
+ * validated in code), so the new kind `first_delivered` can be recorded (register row 3244). SQLite cannot ALTER a CHECK, so it
+ * creates a new table, copies, drops and renames. That is destructive by the expand-only rule (Ahmad approved:
+ * MIGRATION-0024-REBUILD-1216); this test is the safeguard: the copy loses nothing, the new kind is accepted, the status CHECK
+ * and the one-row-per-kind rule stay, the file can run twice, and a shop that already got the first-order referral ask is
+ * marked so it does not get the first-delivered one.
  */
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -22,14 +24,15 @@ function before() {
   db.exec('PRAGMA foreign_keys = ON');
   for (const f of files.filter(f => f < M24)) db.exec(read(f));
   db.exec(`INSERT INTO stores (id, name, slug, owner_id) VALUES ('s1', 'S', 's', 'o')`);
+  db.exec(`INSERT INTO stores (id, name, slug, owner_id) VALUES ('s2', 'T', 't', 'o')`);
   return db;
 }
-const insert = (db: DatabaseSync, id: string, kind: string, status = 'sent') =>
+const insert = (db: DatabaseSync, id: string, kind: string, status = 'sent', store = 's1') =>
   db
     .prepare(
-      `INSERT INTO store_lifecycle_emails (id, store_id, kind, status, reason, created_at) VALUES (?, 's1', ?, ?, 'r', 1700000000000)`
+      `INSERT INTO store_lifecycle_emails (id, store_id, kind, status, reason, created_at) VALUES (?, ?, ?, ?, 'r', 1700000000000)`
     )
-    .run(id, kind, status);
+    .run(id, store, kind, status);
 
 describe('migration 0024: lifecycle email kind first_delivered', () => {
   it('the table before it refuses the new kind (this is why the mail could never be sent)', () => {
@@ -37,17 +40,17 @@ describe('migration 0024: lifecycle email kind first_delivered', () => {
     expect(() => insert(db, 'x', 'first_delivered')).toThrow(/CHECK/i);
   });
 
-  it('after it the new kind is accepted, an unknown kind and a bad status are still refused, and every old row survives', () => {
+  it('after it the new kind is accepted, every old row survives column for column, the status CHECK and one row per kind stay', () => {
     const db = before();
-    const old = ['add_products', 'first_order', 'optout'];
-    old.forEach((k, i) => insert(db, `old${i}`, k, i === 1 ? 'skipped' : 'sent'));
+    ['add_products', 'first_order', 'optout'].forEach((k, i) =>
+      insert(db, `old${i}`, k, i === 1 ? 'skipped' : 'sent')
+    );
     const snapshot = db.prepare(`SELECT * FROM store_lifecycle_emails ORDER BY id`).all();
     db.exec(read(M24));
-    expect(db.prepare(`SELECT * FROM store_lifecycle_emails ORDER BY id`).all()).toEqual(snapshot);
+    const after = db.prepare(`SELECT * FROM store_lifecycle_emails ORDER BY id`).all();
+    expect(after).toEqual(snapshot); // the s1 first_order row was 'skipped': no backfill row for it
     insert(db, 'new1', 'first_delivered');
-    expect(() => insert(db, 'bad1', 'not_a_kind')).toThrow(/CHECK/i);
     expect(() => insert(db, 'bad2', 'first_order', 'weird')).toThrow(/CHECK/i);
-    // one row per store and kind, and the store index is back
     expect(() => insert(db, 'dup', 'first_delivered')).toThrow(/UNIQUE/i);
     const idx = db
       .prepare(
@@ -62,6 +65,34 @@ describe('migration 0024: lifecycle email kind first_delivered', () => {
       ])
     );
     expect(db.prepare(`PRAGMA foreign_key_check`).all()).toEqual([]);
+  });
+
+  it('a shop that already got the first-order referral ask gets a skipped first_delivered row; one that did not, none', () => {
+    const db = before();
+    insert(db, 'a', 'first_order', 'sent', 's1');
+    insert(db, 'b', 'first_order', 'skipped', 's2');
+    db.exec(read(M24));
+    const rows = db
+      .prepare(
+        `SELECT store_id, status, reason FROM store_lifecycle_emails WHERE kind = 'first_delivered'`
+      )
+      .all();
+    expect(rows).toEqual([
+      { store_id: 's1', status: 'skipped', reason: 'before_first_delivered_mail' },
+    ]);
+  });
+
+  it('can run twice: the second run changes nothing', () => {
+    const db = before();
+    insert(db, 'a', 'first_order', 'sent', 's1');
+    db.exec(read(M24));
+    const once = db
+      .prepare(`SELECT store_id, kind, status FROM store_lifecycle_emails ORDER BY id`)
+      .all();
+    db.exec(read(M24));
+    expect(
+      db.prepare(`SELECT store_id, kind, status FROM store_lifecycle_emails ORDER BY id`).all()
+    ).toEqual(once);
   });
 
   it('every kind the code can record is allowed by the table', () => {

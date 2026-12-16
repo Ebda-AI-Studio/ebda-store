@@ -456,6 +456,50 @@ describe('processLifecycleEmail', () => {
     });
   });
 
+  it('first_delivered: a shop that delivered before (no row for this mail yet) does not get the ask; a brand-new shop does, once (store#1489 review)', async () => {
+    db.order = {
+      status: 'delivered',
+      shippingAddress: null,
+      customer: { email: 'buyer@example.com' },
+    };
+    // two earlier deliveries to real buyers: this is not the first
+    db.earlier = [
+      { shippingAddress: { email: 'a@example.com' }, customerId: null },
+      { shippingAddress: { email: 'b@example.com' }, customerId: null },
+    ] as typeof db.earlier;
+    expect(await processLifecycleEmail(STORE, 'first_delivered', { orderId: 'o9' })).toEqual({
+      status: 'ignored',
+      reason: 'not_first_delivered',
+    });
+    expect(db.rows).toEqual([]);
+    expect(sendMock).not.toHaveBeenCalled();
+    // an earlier delivery that was the owner's own test order does not count
+    db.earlier = [
+      { shippingAddress: { email: 'OWNER@example.com' }, customerId: null },
+    ] as typeof db.earlier;
+    expect(await processLifecycleEmail(STORE, 'first_delivered', { orderId: 'o9' })).toEqual({
+      status: 'sent',
+    });
+    // a brand-new shop
+    db.rows = [];
+    db.earlier = [];
+    sendMock.mockClear();
+    expect(await processLifecycleEmail(STORE, 'first_delivered', { orderId: 'o9' })).toEqual({
+      status: 'sent',
+    });
+    expect(sendMock).toHaveBeenCalledTimes(1);
+    expect(await processLifecycleEmail(STORE, 'first_delivered', { orderId: 'o10' })).toEqual({
+      status: 'duplicate',
+    });
+  });
+
+  it('the table has no CHECK on the kind any more: an unknown kind is refused by the code, nothing is recorded', async () => {
+    await expect(processLifecycleEmail(STORE, 'not_a_kind' as never)).rejects.toThrow(
+      /unknown lifecycle email kind/
+    );
+    expect(db.rows).toEqual([]);
+  });
+
   it('first_order: opens the order and carries no referral link (row 3244)', async () => {
     expect(await processLifecycleEmail(STORE, 'first_order', { orderId: 'o9' })).toEqual({
       status: 'sent',

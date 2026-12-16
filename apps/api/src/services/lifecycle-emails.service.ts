@@ -24,6 +24,7 @@ import { customersById, runInStoreCtx } from '../lib/jobs/store-db';
 import {
   LIFECYCLE_EMAIL_KINDS,
   LIFECYCLE_OPTOUT_KIND,
+  isLifecycleKind,
   REFERRAL_UTM,
   cairoDaysUntil,
   referralUrl,
@@ -123,6 +124,9 @@ async function record(
   status: LifecycleStatus,
   reason: string | null
 ): Promise<boolean> {
+  // The kinds are validated HERE, not by a CHECK on the table (migration 0024 removed it, so a new kind never needs a rebuild).
+  if (kind !== LIFECYCLE_OPTOUT_KIND && !isLifecycleKind(kind))
+    throw new Error(`unknown lifecycle email kind: ${kind}`);
   const { count } = await withStore(storeId, tx =>
     tx.storeLifecycleEmail.createMany({
       data: [{ storeId, kind, status, reason }],
@@ -299,13 +303,30 @@ export async function processLifecycleEmail(
     });
     if (!order || order.status !== 'delivered')
       return { status: 'ignored', reason: 'order_not_delivered' };
-    const buyer = (await customersById(storeId, [order.customerId])).get(order.customerId ?? '');
-    const shipEmail = (order.shippingAddress as { email?: unknown } | null)?.email;
-    const buyerEmail = buyer?.email || (typeof shipEmail === 'string' ? shipEmail : '');
-    if (buyerEmail.toLowerCase() === owner.email.toLowerCase())
-      return { status: 'ignored', reason: 'owner_test_order' };
-    // "First" is kept by the one row per shop and kind (`record` below): a later delivered order finds it and sends nothing,
-    // and an owner's test order, ignored above, leaves no row, so the first real delivery still gets its mail.
+    // "First" must be true: this order is the shop's ONLY delivered order of a real buyer. A shop that delivered before this
+    // mail existed has no row for it, so the row alone would send the referral ask on its next delivery (store#1489 review);
+    // the owner's own test orders do not count, and neither does a shop with a long delivery history.
+    const others = await db.order.findMany({
+      where: { storeId, status: 'delivered', id: { not: opts.orderId } },
+      select: { shippingAddress: true, customerId: true },
+      take: EARLIER_ORDERS + 1,
+    });
+    const customers = await customersById(
+      storeId,
+      [order, ...others].map(o => o.customerId)
+    );
+    const ownerEmail = owner.email.toLowerCase();
+    const byOwner = (o: { shippingAddress: unknown; customerId: string | null }) => {
+      const shipEmail = (o.shippingAddress as { email?: unknown } | null)?.email;
+      const buyer =
+        customers.get(o.customerId ?? '')?.email ||
+        (typeof shipEmail === 'string' ? shipEmail : '');
+      return buyer.toLowerCase() === ownerEmail;
+    };
+    if (byOwner(order)) return { status: 'ignored', reason: 'owner_test_order' };
+    if (others.length > EARLIER_ORDERS || others.some(o => !byOwner(o)))
+      return { status: 'ignored', reason: 'not_first_delivered' };
+    // The one row per shop and kind (`record` below) keeps it once; an owner's test order, ignored above, leaves no row.
     facts.hasOrder = true;
   }
 
