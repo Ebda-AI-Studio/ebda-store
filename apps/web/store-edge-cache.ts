@@ -5,6 +5,7 @@ import { renewNonce } from './csp-nonce-renew';
 import { buildScopedKey } from './edge-build-id';
 import {
   acceptsHtmlDocument,
+  isExplicitlyUncacheable,
   isStorableHtml,
   reissueLangCookie,
   urlLocaleOf,
@@ -89,9 +90,14 @@ const LOOKUP_FRESH_S = 60;
 export const STORE_EDGE_STALE_S = 21_600;
 const META = 'x-store-edge-meta';
 
-/** Personalised or non-page roots (checked after any `/ar|/en` prefix is removed). */
+/**
+ * Personalised, bearer-link or non-page roots (checked after any `/ar|/en` prefix is removed). `o` is the guest order page
+ * `/o/<token>` (order status and the InstaPay transfer section: moves on every status change, which does not purge). The
+ * account, order, return, track, invoice, payment and credential pages are listed too, whether or not a route exists today:
+ * a page that appears later under one of these names must start out uncached, not cached by default.
+ */
 const BYPASS_PATH =
-  /^\/(api|_next|checkout|cart|account|admin|auth|login|orders|wishlist|search|compare|review|unsubscribe|sms-unsubscribe|affiliate|q|landing-preview|og|feeds|llms\.txt)(\/|$)/;
+  /^\/(api|_next|checkout|cart|account|admin|auth|login|register|orders|order|o|track|invoice|invoices|pay|payment|payments|return|verify-email|reset-password|forgot-password|wishlist|search|compare|review|unsubscribe|sms-unsubscribe|affiliate|q|landing-preview|og|feeds|llms\.txt)(\/|$)/;
 /** Click-tracking parameters that never change the page (dropped on a `/ar|/en` path, see QUERY above). */
 const TRACKING_PARAM =
   /^(utm_[a-z_]{1,20}|fbclid|gclid|gbraid|wbraid|dclid|msclkid|ttclid|twclid|igshid|srsltid|yclid|mc_cid|mc_eid|_gl|li_fat_id)$/;
@@ -527,7 +533,9 @@ async function fill(
     const verdict = deps.verdict(host).catch((): StoreVerdict => ({ ok: false }));
     const res = await origin(renderRequest(request));
     const v = await verdict;
-    if (!isStorableHtml(res, urlLocale) || !v.ok || !v.id) {
+    // A page the app itself marks `private` / `no-store` (the guest order link, a canvas preview, a demo look) is never stored,
+    // whatever its path: the Cache-Control is the page's own statement that it is not shareable.
+    if (!isStorableHtml(res, urlLocale) || isExplicitlyUncacheable(res) || !v.ok || !v.id) {
       settle(null);
       // A redirect (e.g. an unprefixed URL to its `/ar|/en` page) was computed from the request WITHOUT the click-tracking
       // parameters; the visitor must keep them, so that one request is asked again as it was sent.

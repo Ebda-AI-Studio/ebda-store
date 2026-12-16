@@ -227,6 +227,113 @@ describe('what the page is rendered from, and what is stored', () => {
     expect(await res.text()).toBe('v2');
   });
 
+  describe('bearer links and pages that say they are private are never stored (review of #1510)', () => {
+    const NEXT_DEFAULT = 'private, no-cache, no-store, max-age=0, must-revalidate';
+    /** An origin whose page and Cache-Control follow `state` (the order status moves; nothing purges). */
+    const statusOrigin = (cc: string, status: { v: string }) => async (r: Request) => {
+      seenUrls.push(r.url);
+      return new Response(`order is ${status.v}`, {
+        status: 200,
+        headers: { 'content-type': 'text/html', 'cache-control': cc },
+      });
+    };
+    const getVia = async (
+      o: (r: Request) => Promise<Response>,
+      url: string,
+      headers: Record<string, string> = {}
+    ) => {
+      const res = await serveStoreEdge(req(url, headers), ctx, o, deps());
+      await Promise.all(waits.splice(0));
+      return { res, body: await res.text() };
+    };
+
+    it('/o/<token> is a bypass with a consent cookie, with no cookie, with a language prefix, and every status change shows at once', async () => {
+      const status = { v: 'pending' };
+      const o = statusOrigin('private, no-store', status);
+      for (const [url, headers] of [
+        [`https://${HOST}/o/abc123`, { cookie: consent(true) }],
+        [`https://${HOST}/o/abc123`, {}],
+        [`https://${HOST}/ar/o/abc123`, {}],
+        [`https://${HOST}/en/o/abc123`, { cookie: consent(false) }],
+        [`https://${CUSTOM}/o/abc123`, { cookie: consent(true) }],
+      ] as Array<[string, Record<string, string>]>) {
+        expect(storeEdgeKey(req(url, headers), ALL), url).toBeNull();
+        status.v = 'pending';
+        expect((await getVia(o, url, headers)).body).toBe('order is pending');
+        status.v = 'shipped'; // updateStatus moves no epoch
+        const second = await getVia(o, url, headers);
+        expect(second.body, url).toBe('order is shipped');
+        expect(second.res.headers.get('x-store-edge'), url).toBeNull(); // never served from the layer
+      }
+      expect(cache.size).toBe(0);
+      expect(storeEdgeDecision(req(`https://${HOST}/o/abc123`), ALL).reason).toBe('path');
+    });
+
+    it('every other bearer, order, return, invoice, payment and credential root bypasses too', () => {
+      for (const root of [
+        'order',
+        'orders',
+        'track',
+        'invoice',
+        'invoices',
+        'pay',
+        'payment',
+        'payments',
+        'return',
+        'account',
+        'auth',
+        'login',
+        'register',
+        'verify-email',
+        'reset-password',
+        'forgot-password',
+        'checkout',
+        'cart',
+        'review',
+        'q',
+        'unsubscribe',
+        'sms-unsubscribe',
+      ])
+        for (const prefix of ['', '/ar', '/en']) {
+          const url = `https://${HOST}${prefix}/${root}/some-token`;
+          expect(storeEdgeKey(req(url), ALL), url).toBeNull();
+          expect(storeEdgeKey(req(url, { cookie: consent(true) }), ALL), url).toBeNull();
+        }
+      // the public pages still cache
+      for (const ok of ['/', '/products', '/returns', '/about', '/privacy', '/ar/blog/winter'])
+        expect(storeEdgeKey(req(`https://${HOST}${ok}`), ALL), ok).not.toBeNull();
+    });
+
+    it('a response with `private, no-store` (or just no-store, or private) is never stored, on any path', async () => {
+      for (const cc of ['private, no-store', 'no-store', 'private', 'PRIVATE, No-Store']) {
+        cache.clear();
+        const o = statusOrigin(cc, { v: 'x' });
+        const first = await getVia(o, `https://${HOST}/products/abaya`);
+        expect(first.res.headers.get('x-store-edge'), cc).toBeNull();
+        expect(cache.size, cc).toBe(0);
+        const second = await getVia(o, `https://${HOST}/products/abaya`);
+        expect(second.res.headers.get('x-store-edge'), cc).toBeNull();
+        expect(seenUrls.length).toBeGreaterThan(1);
+      }
+    });
+
+    it("Next's own dynamic Cache-Control (every storefront page) and a public one are still stored", async () => {
+      for (const cc of [NEXT_DEFAULT, 'public, max-age=60', '']) {
+        cache.clear();
+        const o = statusOrigin(cc, { v: 'x' });
+        expect(
+          (await getVia(o, `https://${HOST}/products/abaya`)).res.headers.get('x-store-edge'),
+          cc
+        ).toBe('MISS');
+        expect(cache.size, cc).toBe(1);
+        expect(
+          (await getVia(o, `https://${HOST}/products/abaya`)).res.headers.get('x-store-edge'),
+          cc
+        ).toBe('HIT');
+      }
+    });
+  });
+
   it('counts every outcome with its bypass reason', async () => {
     const seen: Array<[string, string]> = [];
     const d = deps({ count: (s, r) => void seen.push([s, r]) });
