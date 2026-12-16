@@ -8,6 +8,7 @@ import {
   REFUND_REPAIR_MAX_BUDGET,
 } from '../lib/accounting/refund-journal-repair';
 import { backfillImageVariants } from '../services/image-variants.service';
+import { runRefundExcessRepair } from '../lib/accounting/refund-excess-repair';
 import { AppError } from '../middleware/error-handler';
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod/v3';
@@ -311,8 +312,6 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = parseInput(refundExcessRepairBody, req.body);
-      // loaded at first use: a super-admin repair run a few times in a store's life stays out of the startup bundle (bundle budget)
-      const { runRefundExcessRepair } = await import('../lib/accounting/refund-excess-repair.js');
       const r = await runRefundExcessRepair(body);
       await auditLog({
         action: 'accounting.refund_excess_repair',
