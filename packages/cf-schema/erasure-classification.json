@@ -1478,6 +1478,39 @@
       "updated_at"
     ]
   },
+  "d1:instapay_auto_confirmations": {
+    "db": "d1",
+    "class": "merchant-pii",
+    "action": "scrub",
+    "piiColumns": ["reverted_by", "revert_reason"],
+    "subjectKeys": ["userId"],
+    "note": "auto-confirm decision rows; extracted_masked holds amount, reference, date and handle only (no payer PII), kept with the financial record. revert_reason is free text an admin typed (like a claim's review_note it may name the payer), so it goes with reverted_by when the store is tombstoned.",
+    "userIdColumns": ["reverted_by"],
+    "actorScrub": {
+      "reverted_by": null
+    },
+    "reviewedNotPii": [
+      "id",
+      "store_id",
+      "claim_id",
+      "receipt_id",
+      "state",
+      "verdict",
+      "reasons",
+      "amount_minor",
+      "expected_amount_minor",
+      "is_first_payment",
+      "extracted_masked",
+      "idempotency_key",
+      "billing_event_id",
+      "confirmed_at",
+      "digest_sent_at",
+      "reverted_at",
+      "grace_until",
+      "created_at",
+      "updated_at"
+    ]
+  },
   "d1:billing_reminders": {
     "db": "d1",
     "class": "no-pii",
