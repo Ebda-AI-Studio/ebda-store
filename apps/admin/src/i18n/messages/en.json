@@ -4977,6 +4977,7 @@
       "actions": {
         "approveReturn": "Approve Return",
         "reject": "Reject",
+        "cancelReturn": "Cancel return",
         "markReceived": "Mark as Received",
         "completeRefund": "Complete & Process Refund",
         "close": "Close"
@@ -4995,6 +4996,10 @@
       "rejectSuccessBody": "The return has been rejected.",
       "rejectErrorTitle": "Error",
       "rejectErrorBody": "Failed to reject return. Please try again.",
+      "cancelSuccessTitle": "Return cancelled",
+      "cancelSuccessBody": "The return was cancelled. No money or stock moved.",
+      "cancelErrorTitle": "Could not cancel",
+      "cancelErrorBody": "This return cannot be cancelled: its refund may already have started. Refresh and check its status.",
       "receivedSuccessTitle": "Return Received",
       "receivedSuccessBody": "The return has been marked as received.",
       "receivedErrorTitle": "Error",
@@ -5037,6 +5042,11 @@
       "rejectLabel": "Rejection reason",
       "rejectPlaceholder": "Explain why this return is being rejected...",
       "rejectConfirm": "Reject",
+      "cancelTitle": "Cancel this return",
+      "cancelHint": "Nothing is refunded and no stock moves. The customer is told the return was cancelled. Use it when a return was approved by mistake.",
+      "cancelLabel": "Reason for cancelling",
+      "cancelPlaceholder": "For example: approved by mistake",
+      "cancelConfirm": "Cancel return",
       "refundMethodTitle": "Complete Return",
       "refundMethodLabel": "Choose how the customer will be refunded",
       "refundMethodConfirm": "Process Refund",
@@ -5045,7 +5055,8 @@
         "hint": "Every item is coming back. Choose whether the delivery fee goes back to the customer or stays with your shop.",
         "returned": "Give the delivery fee back",
         "kept": "Keep the delivery fee",
-        "chooseFirst": "Choose one to continue."
+        "chooseFirst": "Choose one to continue.",
+        "cardReturned": "Delivery fee {amount} goes back to the card with the refund."
       },
       "refundMethodOptions": {
         "original": {
@@ -6699,6 +6710,7 @@
       "coupon_deleted": "Deleted a coupon",
       "return_approved": "Approved a return",
       "return_rejected": "Rejected a return",
+      "return_cancelled": "Cancelled a return",
       "return_completed": "Completed a return",
       "inventory_adjusted": "Adjusted inventory",
       "admin_export_orders": "Exported orders",

@@ -71,6 +71,8 @@ interface ReturnDetailsDrawerProps {
   onClose: () => void;
   onApprove: (id: string) => void;
   onReject: (id: string) => void;
+  /** RETURN-CANCEL-1216: cancel an approved return before its refund starts */
+  onCancel: (id: string) => void;
   onMarkReceived: (id: string) => void;
   onComplete: (id: string) => void;
 }
@@ -87,6 +89,7 @@ export function ReturnDetailsDrawer({
   onClose,
   onApprove,
   onReject,
+  onCancel,
   onMarkReceived,
   onComplete,
 }: ReturnDetailsDrawerProps) {
@@ -229,6 +232,11 @@ export function ReturnDetailsDrawer({
             {(record.status === 'received' || record.status === 'inspecting') && (
               <Button className="flex-1" onClick={() => onComplete(record.id)}>
                 {t('actions.completeRefund')}
+              </Button>
+            )}
+            {['approved', 'shipped', 'received', 'inspecting'].includes(record.status) && (
+              <Button variant="outline" onClick={() => onCancel(record.id)}>
+                {t('actions.cancelReturn')}
               </Button>
             )}
             <Button variant="outline" onClick={onClose}>

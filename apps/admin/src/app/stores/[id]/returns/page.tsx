@@ -43,6 +43,7 @@ export default function ReturnsPage() {
   const [selectedReturn, setSelectedReturn] = useState<ReturnRecord | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
+  const [reasonKind, setReasonKind] = useState<'reject' | 'cancel'>('reject');
   const [refundOpen, setRefundOpen] = useState(false);
   const [newReturnOpen, setNewReturnOpen] = useState(false);
   const [refundReturnId, setRefundReturnId] = useState<string | null>(null);
@@ -53,7 +54,8 @@ export default function ReturnsPage() {
   const rejectResolverRef = useRef<StringResolver | null>(null);
   const refundResolverRef = useRef<((choice: RefundChoice | null) => void) | null>(null);
 
-  const requestRejectReason = useCallback(() => {
+  const requestRejectReason = useCallback((kind: 'reject' | 'cancel' = 'reject') => {
+    setReasonKind(kind);
     setRejectOpen(true);
     return new Promise<string | null>(resolve => {
       rejectResolverRef.current = resolve;
@@ -112,6 +114,7 @@ export default function ReturnsPage() {
     meta,
     approve,
     reject,
+    cancel,
     markReceived,
     complete,
     changeFilter,
@@ -132,6 +135,11 @@ export default function ReturnsPage() {
 
   const handleReject = async (id: string) => {
     const ok = await reject(id);
+    if (ok) closeDetails();
+  };
+
+  const handleCancel = async (id: string) => {
+    const ok = await cancel(id);
     if (ok) closeDetails();
   };
 
@@ -181,6 +189,7 @@ export default function ReturnsPage() {
         onClose={closeDetails}
         onApprove={handleApprove}
         onReject={handleReject}
+        onCancel={handleCancel}
         onMarkReceived={handleMarkReceived}
         onComplete={handleComplete}
       />
@@ -194,6 +203,7 @@ export default function ReturnsPage() {
 
       <RejectReasonModal
         open={rejectOpen}
+        kind={reasonKind}
         onConfirm={handleRejectConfirm}
         onClose={handleRejectCancel}
       />
@@ -206,6 +216,7 @@ export default function ReturnsPage() {
         onClose={handleRefundCancel}
         walletEnabled={walletEnabled}
         guestReturn={returns.find(r => r.id === refundReturnId)?.customer?.isGuest === true}
+        returnReason={returns.find(r => r.id === refundReturnId)?.reason}
       />
     </AdminLayout>
   );

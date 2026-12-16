@@ -4977,6 +4977,7 @@
       "actions": {
         "approveReturn": "اعتماد الإرجاع",
         "reject": "رفض",
+        "cancelReturn": "إلغاء الإرجاع",
         "markReceived": "تعليم كمستلم",
         "completeRefund": "الإكمال ومعالجة الاسترداد",
         "close": "إغلاق"
@@ -4995,6 +4996,10 @@
       "rejectSuccessBody": "تم رفض الإرجاع.",
       "rejectErrorTitle": "خطأ",
       "rejectErrorBody": "معرفناش نرفض الإرجاع. من فضلك جرّب تاني.",
+      "cancelSuccessTitle": "اتلغى الإرجاع",
+      "cancelSuccessBody": "الإرجاع اتلغى. مفيش فلوس ولا مخزون اتحرك.",
+      "cancelErrorTitle": "معرفناش نلغي",
+      "cancelErrorBody": "الإرجاع ده مينفعش يتلغي: ممكن الاسترداد بتاعه بدأ. حدّث الصفحة وراجع حالته.",
       "receivedSuccessTitle": "تم استلام الإرجاع",
       "receivedSuccessBody": "تم تعليم الإرجاع كمستلم.",
       "receivedErrorTitle": "خطأ",
@@ -5037,6 +5042,11 @@
       "rejectLabel": "سبب الرفض",
       "rejectPlaceholder": "اشرح سبب رفض هذا الإرجاع...",
       "rejectConfirm": "رفض",
+      "cancelTitle": "إلغاء الإرجاع ده",
+      "cancelHint": "مفيش فلوس بتترد ولا مخزون بيتحرك. العميل هيتبلّغ إن الإرجاع اتلغى. استخدمه لو وافقت على إرجاع بالغلط.",
+      "cancelLabel": "سبب الإلغاء",
+      "cancelPlaceholder": "مثلا: وافقت عليه بالغلط",
+      "cancelConfirm": "إلغاء الإرجاع",
       "refundMethodTitle": "إكمال الإرجاع",
       "refundMethodLabel": "اختر طريقة استرداد المبلغ للعميل",
       "refundMethodConfirm": "معالجة الاسترداد",
@@ -5045,7 +5055,8 @@
         "hint": "كل المنتجات راجعة. اختار هل مصاريف التوصيل ترجع للعميل ولا تفضل عندك.",
         "returned": "رجّع مصاريف التوصيل للعميل",
         "kept": "خلّي مصاريف التوصيل عندي",
-        "chooseFirst": "اختار واحد عشان تكمّل."
+        "chooseFirst": "اختار واحد عشان تكمّل.",
+        "cardReturned": "مصاريف التوصيل {amount} هترجع على الكارت مع الاسترداد."
       },
       "refundMethodOptions": {
         "original": {
@@ -6699,6 +6710,7 @@
       "coupon_deleted": "حذف كوبون",
       "return_approved": "وافق على مرتجع",
       "return_rejected": "رفض مرتجع",
+      "return_cancelled": "ألغى مرتجع",
       "return_completed": "أنهى مرتجع",
       "inventory_adjusted": "عدّل المخزون",
       "admin_export_orders": "صدّر الطلبات",
