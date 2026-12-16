@@ -8,6 +8,7 @@ import { nodeSyncSql } from './node-sync-sql';
 import { ensureStockOpsSchema, runStockOp } from '../src/do/stock-ops';
 import {
   applyUnappliedCodReceipts,
+  postEntry,
   postOrderSaleJournal,
   reverseEntry,
   HEALABLE_ACCOUNT_CODES,
@@ -975,6 +976,81 @@ describe('inner guards behind the undo / sweep (rule 17, rule 19)', () => {
     expect(r.bal('s1', '2170')).toBe(-5000);
     r.raw.exec(`UPDATE store_config SET accounting_enabled = 1 WHERE store_id = 's1'`);
     expect(applyUnappliedCodReceipts(r.db, { storeId: 's1', orderId: 'o1' }).applied).toBe(5000);
+    expect(r.bal('s1', '2170')).toBe(0);
+  });
+
+  // A part refund reversed the whole sale and `correctRefundExcess` restored it as `<orderId>:correction`: the sale that STANDS is
+  // the correction, so the COD readers (receipt apply, statement import, the unposted-lines check) must accept it (store#1492).
+  const reverseThenRestore = (r: ReturnType<typeof rig>, orderId: string) => {
+    const sale = r.q(
+      `SELECT id FROM journal_entries WHERE store_id = 's1' AND source = 'order' AND source_id = ?`,
+      orderId
+    )[0].id as string;
+    const lines = r.q(
+      `SELECT account_id, debit, credit FROM journal_lines WHERE entry_id = ? ORDER BY rowid`,
+      sale
+    );
+    reverseEntry(r.db, { storeId: 's1', entryId: sale, reason: 'refund applied' });
+    postEntry(r.db, {
+      storeId: 's1',
+      source: 'order',
+      sourceId: `${orderId}:correction`,
+      lines: lines.map(l => ({
+        accountId: l.account_id as string,
+        debit: l.debit as number,
+        credit: l.credit as number,
+        refTable: 'orders',
+        refId: orderId,
+      })),
+    });
+  };
+
+  it('a courier receipt parked on 2170 applies to 1020 for an order whose sale was reversed and restored', () => {
+    const r = rig();
+    r.op('s1', {
+      carrier: 'bosta',
+      rows: [
+        {
+          trackingNumber: 'T99',
+          lineRef: 'LP',
+          grossAmount: 5000,
+          feeAmount: 0,
+          netAmount: 5000,
+          remittedAt: new Date('2026-10-01T00:00:00Z'),
+        },
+      ],
+    });
+    r.raw.exec(`UPDATE cod_remittances SET shipment_id = 'sh1' WHERE line_ref = 'LP'`);
+    r.raw.exec(`UPDATE orders SET payment_status = 'paid' WHERE id = 'o1'`);
+    r.raw.exec(`UPDATE payments SET status = 'completed', paid_at = 1 WHERE id = 'p1'`);
+    postOrderSaleJournal(r.db, { storeId: 's1', orderId: 'o1', deferCodApply: true });
+    reverseThenRestore(r, 'o1');
+    expect(r.bal('s1', '2170')).toBe(-5000);
+    expect(applyUnappliedCodReceipts(r.db, { storeId: 's1', orderId: 'o1' }).applied).toBe(5000);
+    expect(r.bal('s1', '2170')).toBe(0);
+    expect(r.bal('s1', '1020')).toBe(0);
+  });
+
+  it('a statement line for an order whose sale was reversed and restored credits 1020, not 2170', () => {
+    const r = rig();
+    r.sale('s1', 'o3');
+    reverseThenRestore(r, 'o3');
+    expect(r.bal('s1', '1020')).toBe(4000);
+    const out = r.op('s1', {
+      carrier: 'bosta',
+      rows: [
+        {
+          trackingNumber: 'T3',
+          lineRef: 'L3',
+          grossAmount: 4000,
+          feeAmount: 0,
+          netAmount: 4000,
+          remittedAt: new Date('2026-10-01T00:00:00Z'),
+        },
+      ],
+    });
+    expect(out.journal).toMatchObject({ applied: 4000, unapplied: 0 });
+    expect(r.bal('s1', '1020')).toBe(0);
     expect(r.bal('s1', '2170')).toBe(0);
   });
 });

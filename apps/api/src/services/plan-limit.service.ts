@@ -69,7 +69,7 @@ import { sendAlert } from './alerts.service';
 type Tx = Prisma.TransactionClient;
 
 /** S3-X8: R2 bytes under the store's prefix, rounded UP to whole MB; null when the listing failed (UNKNOWN, never 0). */
-async function readStorageUsageMb(storeId: string): Promise<number | null> {
+export async function readStorageUsageMb(storeId: string): Promise<number | null> {
   try {
     const bytes = await cachedStoreBytes(storeId, c => StorageService.listStoreSizes(storeId, c));
     return Math.ceil(bytes / BYTES_PER_MB);
