@@ -744,8 +744,14 @@ export function issueRefundDocument(
   const goodsOnly = Math.max(0, sale.total_amount - fee);
   const inFee = (credited: number) => Math.min(fee, Math.max(0, credited - goodsOnly));
   const refundedNow = inFee(creditedTotal + total) - inFee(creditedTotal);
+  // Only a document of a RETURN (its own id) or of the whole-order event states it: an amount-only refund (a provider dashboard
+  // refund, a manual amount) is not a decision about the delivery fee, so it is never printed as one.
+  const ofReturn =
+    refundRef.startsWith('order:') ||
+    db.all('SELECT 1 AS x FROM returns WHERE id = ? AND store_id = ?', [refundRef, storeId])
+      .length > 0;
   const deliveryFee =
-    fee > 0 && (refundedNow > 0 || creditedTotal + total >= goodsOnly)
+    fee > 0 && ofReturn && (refundedNow > 0 || creditedTotal + total >= goodsOnly)
       ? { total: fee, refunded: refundedNow, kept: fee - inFee(creditedTotal + total) }
       : null;
   const serial = allocateSerial(db, storeId, docType, now);

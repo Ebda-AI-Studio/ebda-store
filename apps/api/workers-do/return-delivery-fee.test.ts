@@ -219,6 +219,34 @@ describe('delivery fee on a refund of every line (row 3238, D8)', () => {
     expect(k.refundAmount).toBe(11400); // 10000 + the 1400 VAT of the goods only
   });
 
+  // AI review of #1479: the taxable amount also holds the COD fee, whose VAT the shop keeps
+  it("VAT on a COD fee stays with the shop when the delivery fee is 'returned'", async () => {
+    // goods 10000 + shipping 6000 + COD fee 2000 = taxable 18000, VAT 14% on top = 2520: goods 1400, shipping 840, COD fee 280
+    const s = await shop({ tax: 2520 });
+    await s.q(`UPDATE orders SET taxable_amount = 18000 WHERE id = 'o1'`);
+    const back = await s.complete(await s.makeReturn(2), 'cash', 'returned');
+    expect(back.refundAmount).toBe(10000 + 1400 + 6000 + 840); // not the 280 of the COD fee's VAT
+    const wallet = await shop({ tax: 2520 });
+    await wallet.q(`UPDATE orders SET taxable_amount = 18000 WHERE id = 'o1'`);
+    const credit = await wallet.complete(
+      await wallet.makeReturn(2),
+      'store_credit',
+      'returned',
+      true
+    );
+    expect(credit.walletCredited).toBe(18240);
+  });
+
+  it('an amount-only refund is never printed on the credit note as a decision about the delivery fee', async () => {
+    const s = await shop();
+    // a provider-dashboard style refund of 12000 (more than the goods): not a return, not the whole-order event
+    await s.val('fiscalRefund', { orderId: 'o1', refundRef: 'refund:dash-1', amount: 12000 });
+    const doc = (
+      await s.q(`SELECT payload FROM fiscal_documents WHERE refund_ref = 'refund:dash-1'`)
+    )[0];
+    expect(JSON.parse(doc.payload).deliveryFee).toBeUndefined();
+  });
+
   it('the refund screen and the completion are one figure, whichever way the fee goes', async () => {
     const s = await shop();
     const returnId = await s.makeReturn(2);

@@ -88,6 +88,43 @@ describe('delivery fee choice in the refund dialog', () => {
     expect(onConfirm).toHaveBeenCalledWith('cash', undefined, 'returned');
   });
 
+  // AI review of #1479: a money figure on a confirm screen must be the one for the CURRENT choice
+  it('Continue stays disabled while the figure for the new choice is being read, and a failed read blocks it', async () => {
+    apiGet.mockResolvedValue(preview(10000));
+    open();
+    await waitFor(() => expect(radio('refundMethod', 'cash')?.disabled).toBe(false));
+    fireEvent.click(radio('refundMethod', 'cash')!);
+    let land: (v: unknown) => void = () => undefined;
+    apiGet.mockReturnValue(new Promise(r => (land = r)));
+    fireEvent.click(radio('deliveryFee', 'returned')!);
+    await waitFor(() => expect(next().disabled).toBe(true)); // the read is in flight: still the old figure on screen
+    land({ data: null, error: { code: 'X', message: 'x', status: 500 } });
+    await waitFor(() => expect(document.body.textContent).toContain('previewError'));
+    expect(next().disabled).toBe(true); // never confirm on a figure the server did not give for this choice
+  });
+
+  it('a slow first load never overwrites the figures read for a later choice', async () => {
+    let landFirst: (v: unknown) => void = () => undefined;
+    apiGet.mockReturnValueOnce(new Promise(r => (landFirst = r)));
+    open();
+    // the first read is still out; the merchant cannot pick a method until it lands, so land it, then race a re-read
+    landFirst(preview(10000));
+    await waitFor(() => expect(radio('refundMethod', 'cash')?.disabled).toBe(false));
+    fireEvent.click(radio('refundMethod', 'cash')!);
+    let landSecond: (v: unknown) => void = () => undefined;
+    let landThird: (v: unknown) => void = () => undefined;
+    apiGet.mockReturnValueOnce(new Promise(r => (landSecond = r)));
+    fireEvent.click(radio('deliveryFee', 'kept')!);
+    apiGet.mockReturnValueOnce(new Promise(r => (landThird = r)));
+    fireEvent.click(radio('deliveryFee', 'returned')!);
+    landThird(preview(16000)); // the newest read lands first
+    await waitFor(() => expect(next().disabled).toBe(false));
+    landSecond(preview(10000)); // the older one lands late and is dropped
+    await new Promise(r => setTimeout(r, 20));
+    expect(document.body.textContent).toContain('160');
+    expect(document.body.textContent).not.toMatch(/(^|[^\d])100\.00/);
+  });
+
   it('a card refund (original payment method) stays full: the choice is not offered for it', async () => {
     const withCard = preview(16000);
     withCard.data.preview.gateway = {

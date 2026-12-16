@@ -36,7 +36,7 @@ import {
   systemAccountId,
   type JournalLine,
 } from './ledger';
-import { deliveryFeeOfOrder, goodsTaxOf } from './delivery-fee';
+import { deliveryFeeOfOrder, goodsTaxOf, shippingVatOf } from './delivery-fee';
 import { recordClampedRefundJournal } from './refundable';
 
 /**
@@ -235,6 +235,8 @@ function orderMoney(db: SyncSql, storeId: string, orderId: string) {
         discount: num(o.discount),
         tax: num(o.tax),
         goodsTax: goodsTaxOf(o),
+        shippingVat: shippingVatOf(o),
+        deliveryFee: deliveryFeeOfOrder(o),
         taxIncludedInPrice: o.tax_included_in_price === 1,
         shipping: num(o.shipping),
         walletAmount: num(o.wallet_amount),
@@ -1041,7 +1043,8 @@ function computeStoreCreditAmount(
     subtotal: order?.subtotal ?? 0,
     discount: order?.discount ?? 0,
     // every line back with the shipping gives the shipping back too, so its VAT goes with it; a kept shipping keeps its VAT
-    tax: (isFullReturn && includeShipping ? order?.tax : order?.goodsTax) ?? 0,
+    // the goods' VAT, plus the VAT of the shipping when it goes back with them (the COD fee's VAT stays with the shop)
+    tax: (order?.goodsTax ?? 0) + (isFullReturn && includeShipping ? (order?.shippingVat ?? 0) : 0),
     taxIncludedInPrice: order?.taxIncludedInPrice ?? false,
     lines,
     prevQty,
@@ -1054,18 +1057,6 @@ function computeStoreCreditAmount(
     0,
     alloc.cashCredit + (includeShipping ? (order?.shipping ?? 0) : 0) - (order?.walletAmount ?? 0)
   );
-}
-
-/**
- * What giving the delivery fee back adds to a refund of every line: the shipping and, when the VAT is added on top of the prices,
- * the VAT that was charged on it. The same calculation the credit note uses to state it (delivery-fee.ts).
- */
-function deliveryFeeBack(db: SyncSql, storeId: string, orderId: string): number {
-  const o = db.all(
-    `SELECT subtotal, discount, tax, tax_included_in_price, taxable_amount, shipping FROM orders WHERE id = ?1 AND store_id = ?2`,
-    [orderId, storeId]
-  )[0];
-  return o ? deliveryFeeOfOrder(o) : 0;
 }
 
 /** What the merchant chose for the delivery fee on a refund of the whole order (AHMAD-LIST-D1-D10 D8). */
@@ -1204,7 +1195,8 @@ function planReturn(
     !isGatewayRefund &&
     walletCreditAmount === null
       ? allocateThisReturn(db, storeId, returnId, orderId, allocLines, items, 0).cashCredit +
-        (feeReturned ? deliveryFeeBack(db, storeId, orderId) : 0)
+        // the shipping and its own VAT: the same calculation the credit note uses to state it (delivery-fee.ts)
+        (feeReturned ? (orderMoney(db, storeId, orderId)?.deliveryFee ?? 0) : 0)
       : null;
   const walletBack =
     goodsShare !== null && orderId

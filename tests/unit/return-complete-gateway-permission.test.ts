@@ -180,6 +180,26 @@ describe('returns complete — gateway refunds need orders:refund (issue 2024)',
     expect(mockComplete).not.toHaveBeenCalled();
   });
 
+  // AI review of #1479 (critical): the dialog asks for the choice and always sends it, so a caller who may not send it must not be asked
+  it('the preview does not offer the delivery fee choice to staff (they complete with the default), and offers it to a store admin', async () => {
+    // a fresh object per call, as the real service returns (the route edits what it is given)
+    mockPreview.mockImplementation(async () => ({
+      gateway: {
+        available: false,
+        amount: null,
+        refundableRemaining: null,
+        unavailableReason: null,
+      },
+      deliveryFee: { applicable: true, amountMinor: 6000 },
+    }));
+    state.role = 'staff';
+    const staff = await request(app()).get(PREVIEW);
+    expect(staff.body.data.preview.deliveryFee).toEqual({ applicable: false, amountMinor: 6000 });
+    state.role = 'store_admin';
+    const admin = await request(app()).get(PREVIEW);
+    expect(admin.body.data.preview.deliveryFee).toEqual({ applicable: true, amountMinor: 6000 });
+  });
+
   it('the preview passes the choice on, so the figures shown are the ones complete() will use', async () => {
     state.role = 'store_admin';
     await request(app()).get(`${PREVIEW}?deliveryFee=kept`);

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Modal, SignedNumber } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
@@ -143,6 +143,8 @@ export function RefundMethodModal({
   const [drafts, setDrafts] = useState<Record<string, OverrideDraft>>({});
   // D8: nothing is preselected; with a delivery fee to give back or keep, the merchant decides before continuing.
   const [deliveryFee, setDeliveryFee] = useState<DeliveryFeeChoice | null>(null);
+  // the newest preview read: an older one that lands late is dropped
+  const latestRead = useRef(0);
 
   // Start every opening from nothing selected, and load what each method
   // would actually move for THIS return.
@@ -158,12 +160,14 @@ export function RefundMethodModal({
       return;
     }
     setPreviewState('loading');
+    // only the NEWEST read may land: a slow first load must never overwrite the figures of a later choice
+    const ticket = ++latestRead.current;
     let cancelled = false;
     apiGet<{ preview: RefundPreview }>(
       `/api/v1/stores/${storeId}/returns/admin/${returnId}/refund-preview`
     )
       .then(({ data, error }) => {
-        if (cancelled) return;
+        if (cancelled || ticket !== latestRead.current) return;
         if (error || !data?.preview) {
           setPreviewState('error');
           return;
@@ -172,7 +176,7 @@ export function RefundMethodModal({
         setPreviewState('ready');
       })
       .catch(() => {
-        if (!cancelled) setPreviewState('error');
+        if (!cancelled && ticket === latestRead.current) setPreviewState('error');
       });
     return () => {
       cancelled = true;
@@ -198,6 +202,9 @@ export function RefundMethodModal({
   useEffect(() => {
     if (!open || !returnId || (overridesKey === '{}' && !deliveryFee)) return;
     let cancelled = false;
+    const ticket = ++latestRead.current;
+    // the figure on screen is stale until this read lands: Continue stays disabled meanwhile (money figure on a confirm screen)
+    setPreviewState('loading');
     const qs = [
       overridesKey === '{}' ? '' : `overrides=${encodeURIComponent(overridesKey)}`,
       deliveryFee ? `deliveryFee=${deliveryFee}` : '',
@@ -206,9 +213,19 @@ export function RefundMethodModal({
       .join('&');
     apiGet<{ preview: RefundPreview }>(
       `/api/v1/stores/${storeId}/returns/admin/${returnId}/refund-preview?${qs}`
-    ).then(({ data }) => {
-      if (!cancelled && data?.preview) setPreview(data.preview);
-    });
+    )
+      .then(({ data, error }) => {
+        if (cancelled || ticket !== latestRead.current) return;
+        if (error || !data?.preview) {
+          setPreviewState('error'); // never confirm on a figure the server did not give for this choice
+          return;
+        }
+        setPreview(data.preview);
+        setPreviewState('ready');
+      })
+      .catch(() => {
+        if (!cancelled && ticket === latestRead.current) setPreviewState('error');
+      });
     return () => {
       cancelled = true;
     };
@@ -354,9 +371,7 @@ export function RefundMethodModal({
             <Button
               variant="default"
               onClick={() => setStep('confirm')}
-              disabled={
-                isLoading || previewState === 'loading' || chosenAmount == null || feeMissing
-              }
+              disabled={isLoading || previewState !== 'ready' || chosenAmount == null || feeMissing}
             >
               {t('continue')}
             </Button>
@@ -549,7 +564,9 @@ export function RefundMethodModal({
                 else if (!fee) onConfirm(method, overrides);
                 else onConfirm(method, overridesKey === '{}' ? undefined : overrides, fee);
               }}
-              disabled={isLoading || chosenAmount == null || hasDraftErrors}
+              disabled={
+                isLoading || previewState !== 'ready' || chosenAmount == null || hasDraftErrors
+              }
               isLoading={isLoading}
             >
               {method === 'original' ? t('confirmSendRefund') : t('refundMethodConfirm')}

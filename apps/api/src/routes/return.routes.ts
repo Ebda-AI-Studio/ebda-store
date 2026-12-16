@@ -489,6 +489,14 @@ router.get(
           unavailableReason: 'REFUND_PERMISSION_REQUIRED',
         };
       }
+      // D8: choosing the delivery fee needs `orders:refund` (the complete route refuses it otherwise), so a caller without it is
+      // not asked: the dialog completes with each method's own default, as it did before the choice existed.
+      if (
+        !hasPermission(req.user!.role as Role, 'orders:refund') &&
+        preview.deliveryFee?.applicable
+      ) {
+        preview.deliveryFee = { ...preview.deliveryFee, applicable: false };
+      }
       res.json({ success: true, data: { preview } });
     } catch (error) {
       next(error);
