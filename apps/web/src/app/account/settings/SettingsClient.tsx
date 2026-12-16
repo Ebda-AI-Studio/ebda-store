@@ -15,6 +15,7 @@ import { useLocalePrice } from '../../../hooks/useLocalePrice';
 import { newPasswordProblem, saveErrorText } from '../save-error';
 import { isPasswordPolicyMet, isUnchangedLegacyPhone } from '@ebda/shared';
 import { optionalPhoneError } from '../../checkout/_lib/phoneField';
+import { TapCheckbox } from '../../../components/TapCheckbox';
 
 interface User {
   id: string;
@@ -557,12 +558,11 @@ export default function SettingsClient() {
               </div>
             ) : smsConsent.phone ? (
               <label className="flex cursor-pointer items-start gap-3">
-                <input
-                  type="checkbox"
+                <TapCheckbox
                   checked={false}
                   disabled={isSavingSms}
                   onChange={e => e.target.checked && handleSmsConsentChange(true)}
-                  className="mt-0.5 h-6 w-6 shrink-0 rounded border-input text-primary accent-primary focus:ring-2 focus:ring-primary"
+                  className="-ms-2.5 -mt-2"
                 />
                 <span className="flex flex-col gap-0.5">
                   <span className="text-sm font-medium text-foreground">
@@ -680,12 +680,11 @@ export default function SettingsClient() {
             )}
             {walletBalance > 0 && (
               <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-destructive/40 p-3">
-                <input
-                  type="checkbox"
+                <TapCheckbox
                   checked={forfeitAck}
                   onChange={e => setForfeitAck(e.target.checked)}
                   disabled={isDeleting}
-                  className="mt-0.5 h-6 w-6 shrink-0 rounded border-input accent-primary focus:ring-2 focus:ring-primary"
+                  className="-my-2 -ms-2.5"
                 />
                 <span className="text-sm text-foreground">
                   {t(
