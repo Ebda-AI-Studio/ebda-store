@@ -218,6 +218,74 @@ export const LOOKS: readonly LookDefinition[] = [
     },
   }),
   L({
+    id: 'qamar.drop',
+    template: 'qamar',
+    letter: 'D',
+    skin: 'qamar',
+    status: 'built',
+    chrome: { header: { logoPlacement: 'start' } },
+    // Streetwear (STREETWEAR-DIRECTION-1216): the new drop leads. A full-bleed hero with the copy at the bottom-start corner, the
+    // newest pieces in a tight grid (4 columns, 2 on a phone), the categories as chips, a restock carousel. Section registry only, no
+    // new section type; the hero mode (slider / single) stays the merchant's content.
+    sections: [
+      { type: 'hero', design: { presentation: 'full-bleed', textAnchor: 'bottom-start' } },
+      {
+        type: 'featured-collection',
+        design: { columns: 4, mobileColumns: 2 },
+        preset: {
+          productSource: 'newest',
+          limit: 8,
+          heading: 'New drop',
+          headingAr: 'الدروب الجديد',
+        },
+      },
+      {
+        type: 'category-grid',
+        design: {
+          layout: 'chips',
+          layoutMobile: 'chips',
+          paddingTop: 'tight',
+          paddingBottom: 'none',
+        },
+      },
+      {
+        type: 'product-carousel',
+        preset: { productSource: 'newest', limit: 12, heading: 'Restock', headingAr: 'رجع تاني' },
+      },
+      { type: 'editorial-collage' },
+      { type: 'brand-story' },
+    ],
+    name: { ar: 'دروب', en: 'Drop' },
+    forWhom: {
+      ar: 'لمحل ستريت وير: سنيكرز وهوديز ودروب.',
+      en: 'For a streetwear shop: sneakers, hoodies, drops.',
+    },
+    idea: { ar: 'الدروب الجديد في الأول.', en: 'The new drop comes first.' },
+    tokens: {
+      // Near-black ground, bone ink, ONE accent (acid lime, never orange). Ink on lime 15:1, lime on page 15:1, muted on page 6.6:1.
+      page: '#0F0F10',
+      surface: '#18181A',
+      ink: '#F2EFE8',
+      muted: '#9A978F',
+      primary: '#C6F432',
+      onPrimary: '#0F0F10',
+      accent: '#C6F432',
+      onAccent: '#0F0F10',
+      line: '#2C2C2F',
+      // Anton (a heavy condensed Latin face) over Lalezar (the Arabic poster face the Lookbook already ships) and the Plex body.
+      fonts: { display: 'Lalezar', body: 'IBM Plex Sans Arabic', latin: 'Anton' },
+      radius: 'none',
+      density: 'compact',
+      imageRatio: '4/5',
+      motion: 'expressive',
+      wordmarkSize: 'xl',
+      cardCta: 'quiet',
+      cardHover: 'lift',
+      overPhotoChrome: 'bare',
+      cardBadge: 'accent',
+    },
+  }),
+  L({
     id: 'souq.catalogue',
     template: 'souq',
     letter: 'A',

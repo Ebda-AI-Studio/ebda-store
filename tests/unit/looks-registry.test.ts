@@ -2,10 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { LOOKS, LOOK_TEMPLATES, getLook, looksForTemplate, TEMPLATE_FAMILIES } from '@ebda/shared';
 
 describe('looks registry', () => {
-  it('has exactly 3 looks per template, 15 total, unique ids', () => {
-    expect(LOOKS).toHaveLength(15);
-    expect(new Set(LOOKS.map(l => l.id)).size).toBe(15);
-    for (const t of LOOK_TEMPLATES) expect(looksForTemplate(t)).toHaveLength(3);
+  it('has 3 looks per template, Qamar 4 (Drop, STREETWEAR-DIRECTION-1216), 16 total, unique ids', () => {
+    expect(LOOKS).toHaveLength(16);
+    expect(new Set(LOOKS.map(l => l.id)).size).toBe(16);
+    for (const t of LOOK_TEMPLATES) expect(looksForTemplate(t)).toHaveLength(t === 'qamar' ? 4 : 3);
   });
   it('every look id is <template>.<slug> and matches its template', () => {
     for (const l of LOOKS) expect(l.id.startsWith(`${l.template}.`)).toBe(true);
@@ -29,13 +29,13 @@ describe('looks registry', () => {
       }
     }
   });
-  it('each template has looks lettered exactly A, B, C', () => {
+  it('each template has looks lettered A, B, C (Qamar also D)', () => {
     for (const t of LOOK_TEMPLATES)
       expect(
         looksForTemplate(t)
           .map(l => l.letter)
           .sort()
-      ).toEqual(['A', 'B', 'C']);
+      ).toEqual(t === 'qamar' ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C']);
   });
   it('getLook resolves ids and rejects unknown/empty', () => {
     expect(getLook('qamar.atelier')?.name.en).toBe('Atelier');

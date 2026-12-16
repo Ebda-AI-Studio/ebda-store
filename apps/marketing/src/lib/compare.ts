@@ -104,7 +104,7 @@ const ROWS: readonly RowDef[] = [
     label: { ar: 'القوالب والتصميم', en: 'Templates and design' },
     ebda: {
       ar: '5 قوالب، وكل قالب بـ3 أشكال، ومحرر صفحات.',
-      en: 'Five templates with three looks each, and a page builder.',
+      en: 'Five templates and 16 looks, and a page builder.',
     },
   },
   {
