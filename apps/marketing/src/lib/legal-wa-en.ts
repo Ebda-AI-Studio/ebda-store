@@ -5,14 +5,14 @@ export const LEGAL_WA_EN: Record<'waTerms' | 'waPrivacy' | 'waDpa', LegalDoc> = 
   waTerms: {
     title: 'Ebda Chat Terms of Service',
     meta: {
-      version: '1.2',
-      publishedAt: '2026-11-10',
+      version: '1.3',
+      publishedAt: '2026-12-07',
     },
     sections: [
       {
         h: 'Overview',
         p: [
-          'These terms are between you (the "Merchant") and Ebda AI Studio ("we", "us"). They govern your use of Ebda Chat, a service for managing WhatsApp Business conversations, sending campaigns and running an optional AI agent (the "Service"). By creating an account, connecting a number or using the Service you accept these terms. If you accept them for a company, you confirm you may bind it.',
+          'These terms are between you (the "Merchant") and ابدأ ستوديو لتكنولوجيا المعلومات, One-Person Limited Liability Company, trading as Ebda AI Studio, based in Cairo, Egypt ("we", "us"). They govern your use of Ebda Chat, a service for managing WhatsApp Business conversations, sending campaigns and running an optional AI agent (the "Service"). By creating an account, connecting a number or using the Service you accept these terms. If you accept them for a company, you confirm you may bind it.',
         ],
       },
       {
@@ -149,14 +149,14 @@ export const LEGAL_WA_EN: Record<'waTerms' | 'waPrivacy' | 'waDpa', LegalDoc> = 
   waPrivacy: {
     title: 'Ebda Chat Privacy Policy',
     meta: {
-      version: '1.2',
-      publishedAt: '2026-11-10',
+      version: '1.3',
+      publishedAt: '2026-12-07',
     },
     sections: [
       {
         h: 'Overview',
         p: [
-          'This policy explains how Ebda AI Studio ("we", "us") handles personal data in Ebda Chat (the "Service"). It applies to merchants who use the Service and, through them, to the merchants\' customers who message them on WhatsApp.',
+          'This policy explains how ابدأ ستوديو لتكنولوجيا المعلومات, One-Person Limited Liability Company, trading as Ebda AI Studio, based in Cairo, Egypt ("we", "us"), handles personal data in Ebda Chat (the "Service"). It applies to merchants who use the Service and, through them, to the merchants\' customers who message them on WhatsApp.',
         ],
       },
       {
@@ -253,14 +253,14 @@ export const LEGAL_WA_EN: Record<'waTerms' | 'waPrivacy' | 'waDpa', LegalDoc> = 
   waDpa: {
     title: 'Ebda Chat Data Processing Agreement',
     meta: {
-      version: '1.2',
-      publishedAt: '2026-11-10',
+      version: '1.3',
+      publishedAt: '2026-12-07',
     },
     sections: [
       {
         h: 'Overview',
         p: [
-          'This agreement is between the merchant that uses Ebda Chat (the "Controller") and Ebda AI Studio (the "Processor"). It forms part of the Ebda Chat Terms of Service and applies to personal data that the Processor handles for the Controller in the Service, under Egypt\'s Personal Data Protection Law No. 151 of 2020 ("PDPL").',
+          'This agreement is between the merchant that uses Ebda Chat (the "Controller") and ابدأ ستوديو لتكنولوجيا المعلومات, One-Person Limited Liability Company, trading as Ebda AI Studio, based in Cairo, Egypt (the "Processor"). It forms part of the Ebda Chat Terms of Service and applies to personal data that the Processor handles for the Controller in the Service, under Egypt\'s Personal Data Protection Law No. 151 of 2020 ("PDPL").',
         ],
       },
       {

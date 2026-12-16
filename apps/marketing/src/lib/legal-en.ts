@@ -28,10 +28,10 @@ export const LEGAL_EN: LegalPages = {
         h: 'Who we are',
         p: [
           '"Ebda Store" («ابدأ ستور»), available at ebda.app, is an online store builder for merchants in Egypt (the "Service"). The Service is a technology platform owned and operated by ' +
-            OP +
-            ' ("we", "us"). The operating legal entity is ' +
             BRAND.company.legalNameEn +
-            '. Ebda AI Studio is our company brand.',
+            ', trading as ' +
+            OP +
+            ' ("we", "us").',
         ],
       },
       {
@@ -73,10 +73,10 @@ export const LEGAL_EN: LegalPages = {
         h: '1. Acceptance',
         p: [
           'These terms are an agreement between you and ' +
-            OP +
-            ' (the legal entity ' +
             BRAND.company.legalNameEn +
-            '), which owns and operates Ebda Store (the "Service"). By creating an account, opening a store or using the website or the Service, you accept these terms, the Merchant Agreement, the Acceptable Use Policy and the Privacy Policy. If you do not accept them, do not use the Service. If you accept on behalf of a business, you confirm that you have authority to do so.',
+            ', trading as ' +
+            OP +
+            ', which owns and operates Ebda Store (the "Service"). By creating an account, opening a store or using the website or the Service, you accept these terms, the Merchant Agreement, the Acceptable Use Policy and the Privacy Policy. If you do not accept them, do not use the Service. If you accept on behalf of a business, you confirm that you have authority to do so.',
         ],
       },
       {
@@ -346,9 +346,9 @@ export const LEGAL_EN: LegalPages = {
         h: '1. Who this covers',
         p: [
           'This policy explains how Ebda Store (a product of ' +
-            OP +
-            ', the legal entity ' +
             BRAND.company.legalNameEn +
+            ', trading as ' +
+            OP +
             ") handles personal data under Egypt's Personal Data Protection Law No. 151 of 2020. It covers: merchants and their staff who use Ebda Store; visitors to ebda.app; and shoppers who buy from a merchant's store. Questions and requests: privacy@ebda.app.",
         ],
       },
