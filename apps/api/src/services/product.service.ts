@@ -1439,6 +1439,7 @@ export class ProductService {
     await sendEventAfterCommit(
       'product.update',
       {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same event name `update` sends
         name: 'product.upserted' as any,
         data: { storeId, productId, op: 'update', changedFields },
       },
