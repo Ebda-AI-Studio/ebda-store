@@ -7,13 +7,13 @@
  * into 64 buckets (never the id), and nothing user-supplied (query, header, body, user id, IP) is ever written. No PII by construction.
  * Sampling: 1 in 20, ALWAYS for a non-2xx/3xx response and for a slow one (>= SLOW_MS). Unbound = a no-op, never an error.
  *
- * Not counted here: per-request D1 / DO / KV call counts. The store D1 client has no `onStatement` wiring in the API yet, so those
- * doubles are a follow-up; latency + route + status are what the alert needs.
+ * Per-request call counts (store-do, auth-state, d1, kv; from lib/io-tally.ts) ride as doubles 4..7 (COST-LIMITS-1216 step 0).
  * Cost if wrong: a dropped data point (fire-and-forget, wrapped in try/catch); the response is never affected.
  */
 import { createHash } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { cfBindings, type AnalyticsEngineLike } from '../cf/bindings';
+import type { IoTally } from './io-tally';
 
 const SAMPLE_RATE = 20;
 const SLOW_MS = 1500;
@@ -58,6 +58,14 @@ function requestStoreId(req: Pick<Request, 'baseUrl' | 'params'>): string | unde
   return STORE_SEGMENT.exec(req.baseUrl || '')?.[2];
 }
 
+/**
+ * Calls this request made to each remote binding (COST-LIMITS-1216 step 0): doubles 4..7 = store-do, auth-state, d1, kv. Zeros
+ * when the request opened no tally. Counts only (no op labels, ids or args), so the point stays free of anything user-supplied.
+ */
+function ioCounts(t: IoTally | undefined): [number, number, number, number] {
+  return [t?.n['store-do'] ?? 0, t?.n['auth-state'] ?? 0, t?.n.d1 ?? 0, t?.n.kv ?? 0];
+}
+
 /** 0 = drop; otherwise the weight of the point (requests it represents). Errors and slow requests are always kept at weight 1. */
 function sampleWeight(status: number, ms: number, rand: () => number = Math.random): number {
   if (status >= 400 || ms >= SLOW_MS) return 1;
@@ -91,7 +99,7 @@ export function requestBudget(
         ae.writeDataPoint({
           indexes: [template.slice(0, 96)],
           blobs: [storeShard(storeId), req.method, statusClass(status)],
-          doubles: [weight, ms, status],
+          doubles: [weight, ms, status, ...ioCounts(res.locals?.ioTally as IoTally | undefined)],
         });
       } catch {
         /* telemetry never affects the response */
