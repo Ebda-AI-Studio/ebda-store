@@ -349,7 +349,10 @@ export function searchWordAlternatives(raw: string): WordAlternatives {
       );
       if (fr.length > 0 && isStrongFrancoToken(t)) strong = true;
     }
-    const alts = [...new Set([...syn, ...fr])].filter(a => a !== t);
+    // The Egyptian synonyms of the Arabic spellings a Franco word can mean: "dabla" / "dobla" is «دبلة» (a ring), "ghwesha" is «غويشة» (a
+    // bangle), so they find the products the Arabic word finds (row 971; the lexicon had only the Arabic keys).
+    const viaFranco = fr.flatMap(c => egyptianSynonyms(c));
+    const alts = [...new Set([...syn, ...fr, ...viaFranco])].filter(a => a !== t);
     if (alts.length > 0) expanded = true;
     return [t, ...alts];
   });

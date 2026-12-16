@@ -116,6 +116,7 @@ export function parseFinanceDate(
 router.get(
   '/:storeId/finance/accounts',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
@@ -149,6 +150,7 @@ const listQuerySchema = z.object({
 router.get(
   '/:storeId/finance/journal',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
@@ -208,6 +210,7 @@ router.get(
 router.get(
   '/:storeId/finance/journal/:entryId',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
@@ -654,6 +657,7 @@ router.patch(
 router.get(
   '/:storeId/finance/reports/trial-balance',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
@@ -683,6 +687,7 @@ router.get(
 router.get(
   '/:storeId/finance/reports/pnl',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
@@ -742,6 +747,7 @@ router.get(
 router.get(
   '/:storeId/finance/reports/balance-sheet',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
@@ -805,6 +811,7 @@ router.get(
 router.get(
   '/:storeId/finance/dashboard',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
@@ -873,6 +880,7 @@ router.get(
 router.get(
   '/:storeId/finance/reports/trial-balance.xlsx',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
@@ -933,6 +941,7 @@ router.get(
 router.get(
   '/:storeId/finance/reports/pnl.xlsx',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
@@ -1007,6 +1016,7 @@ router.get(
 router.get(
   '/:storeId/finance/reports/balance-sheet.xlsx',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
@@ -1093,6 +1103,7 @@ const taxReportQuerySchema = z.object({
 router.get(
   '/:storeId/finance/reports/tax-report',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
@@ -1143,6 +1154,7 @@ router.get(
 router.get(
   '/:storeId/finance/reports/tax-report.xlsx',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
@@ -1330,6 +1342,7 @@ const fxRateCreateSchema = z.object({
 router.get(
   '/:storeId/finance/fx-rates',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,

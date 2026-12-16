@@ -10858,6 +10858,17 @@
     "receiptProcessing": "Your payment went through. Your receipt will print here in a moment.",
     "cancelObject": "Cancelling your plan subscription",
     "cancelAction": "Cancel subscription",
+    "autoConfirm": {
+      "checking": "Checking",
+      "confirmed": "Confirmed automatically",
+      "waiting": "Waiting for review",
+      "revertedTitle": "The payment did not arrive",
+      "revertedBody": "The payment did not arrive. Upload a correct receipt or pay by card before {date} so paid features do not pause.",
+      "countdown": "{hours}h {minutes}m left",
+      "graceOver": "The grace period is over.",
+      "uploadReceipt": "Upload a receipt",
+      "payByCard": "Pay by card"
+    },
     "addonsLink": "Need more? Add features or AI requests",
     "storageUnknown": "Not known right now",
     "adminPlanHidden": "hidden",
@@ -11209,7 +11220,7 @@
       "items": {
         "add_product": {
           "title": "Add your first product",
-          "desc": "With a photo and a price.",
+          "desc": "With a photo and a price. Moving from Shopify? Import its products CSV on the Products page; photos stay linked to your old shop, so keep it online until you add them here.",
           "action": "Add product"
         },
         "brand": {
@@ -11378,7 +11389,8 @@
       "subscriptions": "Subscriptions",
       "claims": "Payment claims",
       "grants": "Free months",
-      "held": "Held payments"
+      "held": "Held payments",
+      "auto": "Auto-confirm"
     },
     "manual": {
       "amountMismatch": "The amount is not the price of this plan and interval (expected {expected}). Give a reason to record it anyway.",
@@ -11585,6 +11597,74 @@
     },
     "refundObject": "Refund {amount}",
     "refundAction": "Refund the payment",
+    "autoConfirm": {
+      "title": "InstaPay auto-confirm",
+      "loading": "Loading…",
+      "failedToLoad": "Failed to load the auto-confirm list.",
+      "empty": "Nothing here yet.",
+      "mode": {
+        "title": "Global switch",
+        "current": "Current mode: {mode}",
+        "off": "Off",
+        "shadow": "Shadow",
+        "live": "Live",
+        "reason": "Why (5+ characters)",
+        "apply": "Apply",
+        "reasonRequired": "Write why (5+ characters)",
+        "failed": "The switch was not changed.",
+        "changed": "Switch updated."
+      },
+      "stores": {
+        "title": "Switched off for a store",
+        "none": "No store is switched off.",
+        "storeId": "Store id",
+        "disable": "Switch off",
+        "enable": "Switch on",
+        "reason": "Why (5+ characters)",
+        "failed": "The store switch was not changed.",
+        "changed": "Store switch updated."
+      },
+      "columns": {
+        "date": "Date",
+        "store": "Store",
+        "amount": "Amount",
+        "state": "State",
+        "reasons": "Reasons",
+        "action": "Action"
+      },
+      "states": {
+        "pending_decision": "Deciding",
+        "auto_confirmed": "Confirmed automatically",
+        "needs_human": "Waiting for review",
+        "reverted": "Marked not received",
+        "failed": "Failed"
+      },
+      "notReceived": "Not received",
+      "revertTitle": "Mark as not received",
+      "revertReason": "Why (3+ characters)",
+      "revertSubmit": "Mark not received",
+      "revertFailed": "Could not mark it not received.",
+      "reverted": "Marked not received. The store has 48 hours to upload a correct receipt or pay by card.",
+      "noReasons": "All checks passed",
+      "reasons": {
+        "KILL_GLOBAL": "Auto-confirm is switched off",
+        "KILL_STORE": "Auto-confirm is switched off for this store",
+        "SHADOW_MODE": "Shadow mode: decided but not activated",
+        "EXTRACT_INCOMPLETE": "The receipt could not be read fully",
+        "AMOUNT_MISMATCH": "The amount is not the exact quoted amount",
+        "WRONG_HANDLE": "The receiver is not our InstaPay address",
+        "DATE_STALE": "The transfer is more than 48 hours old",
+        "DATE_FUTURE": "The transfer is dated in the future",
+        "DUPLICATE_REFERENCE": "This transfer reference was already used",
+        "DUPLICATE_IMAGE": "This receipt image was already used",
+        "FIRST_PAYMENT_OVER_CAP": "First payment is above one month of the plan",
+        "ABOVE_DUAL_CONTROL_THRESHOLD": "The amount needs two approvers",
+        "LOOKS_EDITED": "The image looks edited",
+        "SUSPICIOUS_TEXT": "The image contains text that looks like an instruction",
+        "LOW_CONFIDENCE": "The reader was not confident enough",
+        "AUTO_RUN_INTERRUPTED": "The automatic check was interrupted before it decided"
+      }
+    },
     "held": {
       "title": "Held payments",
       "intro": "Subscription payments the provider reported as successful but that don't match what we billed. The merchant may have paid without being upgraded, so settle each one here.",
@@ -11811,7 +11891,11 @@
       "net": "Net",
       "vat": "VAT",
       "total": "Total",
-      "actions": "Actions"
+      "actions": "Actions",
+      "customer": "Customer",
+      "payment": "Payment",
+      "eta": "ETA e-receipt",
+      "currency": "Currency"
     },
     "types": {
       "tax_invoice": "Tax invoice",
@@ -11841,7 +11925,33 @@
       "loadFailed": "Could not load the document.",
       "printFailed": "Could not open the print dialog."
     },
-    "searchPlaceholder": "Search by document number"
+    "searchPlaceholder": "Search by document number",
+    "etaNone": "Not submitted",
+    "etaUnknown": "Not recorded",
+    "etaStatuses": {
+      "queued": "Queued",
+      "retrying": "Retrying",
+      "submitted": "Submitted",
+      "accepted": "Accepted",
+      "rejected": "Rejected",
+      "failed": "Failed",
+      "late": "Late",
+      "manual": "Needs action"
+    },
+    "paymentStatuses": {
+      "unpaid": "Unpaid",
+      "paid": "Paid",
+      "failed": "Failed",
+      "refunded": "Refunded",
+      "disputed": "Disputed"
+    },
+    "paymentMethods": {
+      "cod": "Cash on delivery",
+      "instapay": "InstaPay",
+      "paymob": "Card (Paymob)",
+      "kashier": "Card (Kashier)",
+      "fawry": "Fawry"
+    }
   },
   "taxArchive": {
     "title": "Tax archive",
@@ -11852,7 +11962,9 @@
       "store": "Store",
       "documents": "Documents",
       "lastIssued": "Last issued",
-      "actions": "Actions"
+      "actions": "Actions",
+      "periodTotals": "Totals this period",
+      "taxStatus": "Tax registration"
     },
     "deletedStore": "Deleted store",
     "viewDocuments": "View documents",
@@ -11861,7 +11973,34 @@
     "loadFailed": "Could not load the archive. Please try again.",
     "empty": "No archived documents yet.",
     "emptyStore": "This store has no archived documents.",
-    "backToStores": "All stores"
+    "backToStores": "All stores",
+    "periodLabel": "Totals for",
+    "periods": {
+      "thisMonth": "This month",
+      "lastMonth": "Last month",
+      "thisYear": "This year"
+    },
+    "totalsNote": "Totals count issued sales documents (tax invoices and receipts) in the period; credit notes and archive records are not netted.",
+    "totals": {
+      "net": "Net",
+      "vat": "VAT",
+      "gross": "Gross",
+      "count": "{count, plural, one {{count, number, latn} document} other {{count, number, latn} documents}}"
+    },
+    "trn": {
+      "present": "Tax registration number on file",
+      "missing": "No tax registration number"
+    },
+    "eta": {
+      "connected": "ETA e-receipt connected",
+      "connectedOff": "ETA connected, switched off",
+      "notConnected": "ETA not connected"
+    },
+    "noLiveData": "Not available for a deleted store",
+    "summaryTitle": "Store summary",
+    "searchPlaceholder": "Search by document or order number",
+    "dateFrom": "From",
+    "dateTo": "To"
   },
   "taxReview": {
     "title": "VAT verification",
