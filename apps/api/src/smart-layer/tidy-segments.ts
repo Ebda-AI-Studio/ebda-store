@@ -6,7 +6,7 @@
  */
 type Seg = { kind: string; text?: string } & Record<string, unknown>;
 
-const TRAILING_LEAD_IN = /(?:^|(?<=[.!?؟۔\n]))[^.!?؟۔\n]*[:：]\s*[.,،!?؟۔]*\s*$/u;
+const TRAILING_LEAD_IN = /(?:^|(?<=[.!?؟۔\n]))[^.!?؟۔\n]*[:：]\s*[.,،!?؟۔—–]*\s*$/u;
 
 export function tidyDanglingLeadIn<T extends Seg>(segments: T[]): T[] {
   const out: T[] = [];

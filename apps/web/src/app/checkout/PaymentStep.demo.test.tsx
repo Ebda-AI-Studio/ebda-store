@@ -65,3 +65,26 @@ describe('PaymentStep on a demo store', () => {
     expect(container.querySelector('button[type="submit"]')?.hasAttribute('disabled')).toBe(true);
   });
 });
+
+describe('PaymentStep: gold cart on a prepaid-only store says why cash on delivery is missing', () => {
+  const online = [{ id: 'instapay', name: 'InstaPay', nameAr: 'إنستا باي' }] as never;
+  it('shows the sentence next to the remaining methods', () => {
+    const { getByTestId } = render(
+      <PaymentStep
+        {...props}
+        paymentProviders={online}
+        selectedProvider="instapay"
+        goldHidesDeferred
+      />
+    );
+    expect(getByTestId('gold-prepaid-note').textContent).toContain(
+      'طلبات الدهب بتتدفع كاملة أونلاين'
+    );
+  });
+  it('a normal cart shows no such sentence', () => {
+    const { container } = render(
+      <PaymentStep {...props} paymentProviders={online} selectedProvider="instapay" />
+    );
+    expect(container.querySelector('[data-testid="gold-prepaid-note"]')).toBeNull();
+  });
+});

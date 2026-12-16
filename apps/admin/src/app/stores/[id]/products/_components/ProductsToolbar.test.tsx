@@ -19,10 +19,12 @@ vi.mock('next/link', () => ({
   ),
 }));
 vi.mock('@/components/RowActions', () => ({
-  RowActions: ({ items }: { items: Array<{ label: string }> }) => (
+  RowActions: ({ items }: { items: Array<{ label: string; href?: string }> }) => (
     <ul>
       {items.map(i => (
-        <li key={i.label}>{i.label}</li>
+        <li key={i.label}>
+          <a href={i.href}>{i.label}</a>
+        </li>
       ))}
     </ul>
   ),
@@ -31,6 +33,15 @@ vi.mock('@/components/RowActions', () => ({
 import { ProductsToolbar } from './ProductsToolbar';
 
 afterEach(cleanup);
+
+describe('ProductsToolbar: the way into gold pricing (review of #1472)', () => {
+  it('a «Sell gold?» entry always links to the gold settings, so a shop with the gold tab hidden can turn it on', () => {
+    render(<ProductsToolbar storeId="s1" listUrl="/stores/s1/products" />);
+    expect(screen.getByText('sellGold').closest('a')?.getAttribute('href')).toBe(
+      '/stores/s1/gold-rates'
+    );
+  });
+});
 
 describe('ProductsToolbar (IM1)', () => {
   it('shows a visible "import & export" link to /bulk beside "add product", not buried in the menu', () => {

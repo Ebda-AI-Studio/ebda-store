@@ -103,6 +103,20 @@ function classifySeverity(delta: number, direction: 'up' | 'down'): AnomalySever
 // Main service
 // ---------------------------------------------------------------------------
 
+/**
+ * margin_drop is only a measurement when BOTH windows booked COGS and BOTH booked revenue. A window with no revenue
+ * has no margin (the code falls back to 0 there, which would read as a 100% fall and page P0).
+ */
+// pq-allow(unused-export): test seam, imported by tests/unit/profit-anomaly-margin-measurable.test.ts
+export function isMarginMeasurable(w: {
+  cogs7d: number;
+  cogsPrior: number;
+  revenue7d: number;
+  revenuePrior: number;
+}): boolean {
+  return w.cogs7d > 0 && w.cogsPrior > 0 && w.revenue7d > 0 && w.revenuePrior > 0;
+}
+
 export async function runProfitAnomalyScan(storeId: string): Promise<ProfitAnomalyScanResult> {
   // the store's backend (Ruling CF-JOBS-4): Postgres (`prisma`) or its Durable Object
   const db = await storeDb(storeId);
@@ -217,7 +231,13 @@ export async function runProfitAnomalyScan(storeId: string): Promise<ProfitAnoma
   // as of 2026-09-30) the "margin" is 100% by construction, and the first week
   // cost prices appear it would "drop" from that fake 100% and page. Unknown
   // margin is not a margin.
-  const includeMargin = cogs7d > 0 && cogsPrior > 0;
+  // (see isMarginMeasurable: a window with no revenue has no margin either)
+  const includeMargin = isMarginMeasurable({
+    cogs7d,
+    cogsPrior,
+    revenue7d: pnl7d.totalRevenue,
+    revenuePrior: pnlPrior.totalRevenue,
+  });
   // revenue_drop was silently dead until the 2026-09-30 P&L fix (every
   // profitAndLoss returned 0, so 0 vs 0 never alarmed). Live, it has the
   // same thin-data trap as its siblings (issues 2245/2268): a store doing a

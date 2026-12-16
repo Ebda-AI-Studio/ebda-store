@@ -10,6 +10,7 @@ import { useAuth } from '../lib/auth';
 import { useStore } from '../contexts/StoreContext';
 import { useCurrentStore } from '../hooks/useCurrentStore';
 import { useFeatures } from '../hooks/useFeatures';
+import { useStoreHasGold } from '../hooks/useStoreHasGold';
 import { useLocale } from 'next-intl';
 import { Search } from 'lucide-react';
 import { useT } from '@/i18n/useT';
@@ -93,6 +94,7 @@ export function AdminLayout({
       role: user?.role,
       featuresLoading,
       isEnabled: isFeatureEnabled,
+      hasGold: hasGoldKnown,
     });
   const { isFocused, focusStoreId, enterFocusMode } = useFocusMode();
 
@@ -320,6 +322,11 @@ export function AdminLayout({
   // Fall back to the resolved currentStoreId so a store_admin lands on
   // sensible nav links even on pages that don't pass `storeId` explicitly.
   const navStoreId = storeId ?? currentStoreId ?? '';
+  // «Gold rates» is a Catalog tab for gold shops only: read whether this store sells gold once the Catalog strip is
+  // on screen. On the gold-rates page itself the tab stays (you are on it).
+  const onCatalogHub = detectHub(pathname ?? '', navStoreId)?.key === 'catalog';
+  const storeHasGold = useStoreHasGold(navStoreId || undefined, onCatalogHub);
+  const hasGoldKnown = storeHasGold === true || (pathname ?? '').includes('/gold-rates') || null;
   // One shared "needs attention" feed: the sidebar dot here, the section badges and the Settings list elsewhere.
   const attention = useAttention(mode === 'store_admin' ? navStoreId : null);
   const allNavItems =
@@ -397,7 +404,7 @@ export function AdminLayout({
     // `featuresLoading` + `isFeatureEnabled` re-run it once the feature map lands,
     // so a feature-keyed tab appears then (see isHubTabVisible).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, navStoreId, pathname, featuresLoading, isFeatureEnabled]);
+  }, [mode, navStoreId, pathname, featuresLoading, isFeatureEnabled, hasGoldKnown]);
 
   // Auto-derive store branding for the sidebar header when the page didn't
   // pass it explicitly. The shared useCurrentStore hook already fetched the
