@@ -69,6 +69,18 @@ describe('rejectedChoice on the server claims payload', () => {
       false
     );
   });
+  it('an active store compares with the interval it CHOSE (pendingBillingInterval), not the one it runs', async () => {
+    h.claims = [row('r', 'growth', 'yearly', 'rejected', 5)];
+    const claims = await wire();
+    const active = { pendingPlanCode: 'growth', billingInterval: 'monthly' as const };
+    expect(rejectedChoice(claims, { ...active, pendingBillingInterval: 'yearly' })).toBe(true);
+    expect(rejectedChoice(claims, { ...active, pendingBillingInterval: 'monthly' })).toBe(false);
+    // no pending interval (a trialing store): the plain interval decides
+    expect(rejectedChoice(claims, { ...active, pendingBillingInterval: null })).toBe(false);
+    expect(rejectedChoice(claims, { pendingPlanCode: 'growth', billingInterval: 'yearly' })).toBe(
+      true
+    );
+  });
   it('a newer pending claim, or a newer add-on claim, decides: only the newest PLAN claim counts', async () => {
     h.claims = [
       row('r', 'growth', 'yearly', 'rejected', 1),

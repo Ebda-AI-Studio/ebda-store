@@ -53,7 +53,7 @@ import {
 } from '../../../../components/billing/format';
 import { EbdaBillingReceipt } from '../../../../components/billing/EbdaBillingReceipt';
 import { pickReceiptCharge } from '../../../../components/billing/receipt-charge';
-import { rejectedChoice } from '../../../../components/billing/rejected-choice';
+import { chosenInterval, rejectedChoice } from '../../../../components/billing/rejected-choice';
 import {
   billingNotice,
   isReceiptNotice,
@@ -979,7 +979,7 @@ export default function StoreBillingPage() {
                     <dt className="text-muted-foreground">{t('trial.chosenPlan')}</dt>
                     <dd>
                       {planLabel(chosenPlan, info.pendingPlanCode, locale)} ·{' '}
-                      {t(info.billingInterval === 'yearly' ? 'intervalYearly' : 'intervalMonthly')}
+                      {t(chosenInterval(info) === 'yearly' ? 'intervalYearly' : 'intervalMonthly')}
                       {choiceRejected && (
                         <span className="block text-destructive" data-testid="chosen-plan-rejected">
                           {t('trial.chosenPlanRejected')}
