@@ -10,6 +10,27 @@
  * for +-60 s and one request, and the refresh token itself is single-use (rotation revokes it; reuse revokes the family).
  * Only POST /auth/refresh calls this. Login, register and mfa never do.
  */
+type LegacyRefreshOutcome = 'migrated' | 'already_cookie' | 'body_only';
+
+/**
+ * The outcome of a refresh that presented its token in the BODY (the legacy iOS cohort). `viaRelay` = the relay lane applies: cookies are set and the
+ * answer carries `migrated: true` and no token pair, so the client drops its localStorage copy. A token EQUAL to the browser's own refresh cookie is
+ * the same cohort (the cookie already holds it) and answers `already_cookie` through the relay; without a verified relay it stays `body_only`.
+ */
+export function legacyRefreshOutcome(input: {
+  presentedInBody: string | undefined;
+  cookieRefreshToken: string | undefined;
+  relayOk: boolean;
+}): { viaRelay: boolean; outcome: LegacyRefreshOutcome | null } {
+  const { presentedInBody, cookieRefreshToken, relayOk } = input;
+  if (!presentedInBody) return { viaRelay: false, outcome: null };
+  if (!relayOk) return { viaRelay: false, outcome: 'body_only' };
+  return {
+    viaRelay: true,
+    outcome: presentedInBody === cookieRefreshToken ? 'already_cookie' : 'migrated',
+  };
+}
+
 export function relayMayInstallCookies(input: {
   verifiedHost: string | undefined;
   origin: string | undefined;

@@ -157,6 +157,23 @@ describe('migration of a session that still holds a legacy token', () => {
     expect(store.getItem('csrfToken')).toBe('c2');
   });
 
+  it('equal-token cohort (the cookie already holds the same token): the API answers migrated with no pair, the keys go and are not rewritten', async () => {
+    vi.stubGlobal('navigator', { userAgent: IPHONE_UA });
+    legacy();
+    refreshAnswers(() => res(200, { success: true, data: { refreshed: true, migrated: true } }));
+    const { api } = await import('@web/lib/api');
+    await api.getCart();
+    await api.getCart();
+    expect(store.getItem('refreshToken')).toBeNull();
+    expect(store.getItem('accessToken')).toBeNull();
+    // a second page load presents nothing legacy any more: the cookie lane
+    expect(
+      refreshBodies()
+        .slice(1)
+        .every(b => !('refreshToken' in b))
+    ).toBe(true);
+  });
+
   it('keeps the ROTATED token when the API could not install cookies (the old one is revoked server-side)', async () => {
     vi.stubGlobal('navigator', { userAgent: IPHONE_UA });
     legacy();

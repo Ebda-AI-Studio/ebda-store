@@ -18,7 +18,7 @@ import {
   resolveClientAddress,
   verifyRelaySig,
 } from '@api/cf/ssr-client-ip';
-import { relayMayInstallCookies } from '@api/lib/relay-migration';
+import { legacyRefreshOutcome, relayMayInstallCookies } from '@api/lib/relay-migration';
 import {
   __resetForTests as resetStorefront,
   installApiFetchForwarding,
@@ -63,6 +63,60 @@ describe('relayMayInstallCookies: Origin must equal the verified relay host', ()
         production: true,
       })
     ).toBe(false);
+  });
+});
+
+describe('legacyRefreshOutcome: every body-token refresh is counted, and the equal-token cohort migrates too', () => {
+  it('a body token that EQUALS the refresh cookie (the iOS cohort that already has both) answers already_cookie through the relay, so the client drops its copy', () => {
+    expect(
+      legacyRefreshOutcome({ presentedInBody: 'rt-1', cookieRefreshToken: 'rt-1', relayOk: true })
+    ).toEqual({
+      viaRelay: true,
+      outcome: 'already_cookie',
+    });
+  });
+  it('a different body token through the relay is migrated', () => {
+    expect(
+      legacyRefreshOutcome({ presentedInBody: 'rt-1', cookieRefreshToken: 'rt-0', relayOk: true })
+    ).toEqual({
+      viaRelay: true,
+      outcome: 'migrated',
+    });
+    expect(
+      legacyRefreshOutcome({
+        presentedInBody: 'rt-1',
+        cookieRefreshToken: undefined,
+        relayOk: true,
+      }).outcome
+    ).toBe('migrated');
+  });
+  it('without a verified relay (equal or not) the token stays a body token and is counted as body_only: the client keeps its copy', () => {
+    for (const cookieRefreshToken of ['rt-1', 'rt-0', undefined])
+      expect(
+        legacyRefreshOutcome({ presentedInBody: 'rt-1', cookieRefreshToken, relayOk: false })
+      ).toEqual({
+        viaRelay: false,
+        outcome: 'body_only',
+      });
+  });
+  it('a cookie-only refresh is not a legacy refresh: nothing is counted', () => {
+    expect(
+      legacyRefreshOutcome({
+        presentedInBody: undefined,
+        cookieRefreshToken: 'rt-1',
+        relayOk: true,
+      })
+    ).toEqual({
+      viaRelay: false,
+      outcome: null,
+    });
+  });
+  it('the route uses it for the cookies, the answer and the log', () => {
+    const routes = readFileSync(join(ROOT, 'apps/api/src/routes/auth.routes.ts'), 'utf8');
+    expect(routes).toContain('legacyRefreshOutcome({');
+    expect(routes).toMatch(
+      /data: viaRelay\s*\?\s*\{ csrfToken, refreshed: true, migrated: true \}/
+    );
   });
 });
 
@@ -234,7 +288,7 @@ describe('only the refresh route reads the verified host', () => {
       routes.indexOf("event: 'legacy_body_token_refresh'"),
       routes.indexOf("event: 'legacy_body_token_refresh'") + 160
     );
-    expect(log).toContain("outcome: viaRelay ? 'migrated' : 'body_only'");
+    expect(log).toContain('outcome: legacyOutcome');
     expect(log).not.toMatch(/token:|presented|refreshToken/);
   });
 });
