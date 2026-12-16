@@ -88,13 +88,29 @@ export function needles(code) {
 export const WHOLE_REPO =
   /git[ '",]+(ls-files|grep)\b|['"`]ls-files['"`]|['"`]grep['"`]|scripts\/foundation\/[\w-]+\.mjs/;
 /** The repo-wide guards that could notice this diff (all of them unless it is only docs, workflows, texts or tests). */
-export const repoWideTests = files =>
-  narrowScanners(
-    scannerTests().filter(f =>
-      WHOLE_REPO.test(readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8'))
+export const repoWideTests = files => [
+  ...new Set([
+    ...narrowScanners(
+      scannerTests().filter(f =>
+        WHOLE_REPO.test(readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8'))
+      ),
+      files.map(f => f.trim())
     ),
-    files.map(f => f.trim())
-  );
+    ...listedRepoWideGuards(),
+  ]),
+];
+
+/**
+ * FLOW-OPT-1: the hand-kept list of tree-walking guards that every PR runs, whatever it changed (tests/repo-wide-guards.txt). A guard that walks a
+ * directory is not found by WHOLE_REPO's content rule (#1488 was ejected from the merge queue by two of them). preflight.sh runs the same list.
+ */
+export const REPO_WIDE_GUARDS_FILE = 'tests/repo-wide-guards.txt';
+export function listedRepoWideGuards(read = () => readFileSync(new URL(`../../${REPO_WIDE_GUARDS_FILE}`, import.meta.url), 'utf8')) {
+  return read()
+    .split('\n')
+    .map(l => l.replace(/#.*/, '').trim())
+    .filter(Boolean);
+}
 
 export function select(files, grepTests, scope = loadScope(), repoWide = () => []) {
   const pre = precheck(files);

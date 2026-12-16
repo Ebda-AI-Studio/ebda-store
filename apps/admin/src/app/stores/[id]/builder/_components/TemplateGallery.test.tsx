@@ -152,7 +152,8 @@ describe('TemplateGallery cards', () => {
     mount({ currentLook: qamar[0]!.id });
     const c = card(qamar[0]!.id).closest('label')!;
     const img = c.querySelector('img')!;
-    expect(img.getAttribute('src')).toBe(`/looks/${qamar[0]!.id}.webp`);
+    // the gallery renders in English here: the English capture of the look (row 3417)
+    expect(img.getAttribute('src')).toBe(`/looks/${qamar[0]!.id}.en.webp`);
     expect(img.getAttribute('width')).toBe('360');
     expect(img.getAttribute('loading')).toBe('lazy');
     expect(within(c).getByText(qamar[0]!.name.en)).toBeTruthy();

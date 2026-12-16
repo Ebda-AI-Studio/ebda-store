@@ -9396,6 +9396,7 @@
     "security": {
       "title": "Security",
       "subtitle": "Manage two-factor authentication for your account",
+      "mfaSentHere": "You were sent here because two-factor sign-in is required before you can use the admin. Turn it on below, then go back to what you were doing.",
       "mfaBanner": "Two-factor authentication is required for super-admin accounts. Set it up now to continue using the platform.",
       "mfaBannerCta": "Set up 2FA",
       "statusEnabled": "Two-factor authentication is enabled",
@@ -9742,6 +9743,9 @@
       "ariaLabel": "Staff members",
       "colMember": "Member",
       "colStatus": "Status",
+      "statusActive": "Active",
+      "statusInactive": "Inactive",
+      "statusSuspended": "Suspended",
       "colAdded": "Added",
       "colLastLogin": "Last login",
       "colActions": "Actions"
@@ -12413,6 +12417,8 @@
       "cropProduct": "The product page of this look",
       "cropMobile": "The mobile home of this look",
       "currentBadge": "Current",
+      "previewOpen": "Preview {look} larger",
+      "choose": "Choose this look",
       "families": "Template families",
       "detailLabel": "Template details",
       "confirmTitle": "Apply this template?",
