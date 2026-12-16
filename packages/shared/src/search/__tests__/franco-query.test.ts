@@ -46,6 +46,18 @@ describe('francoCandidates', () => {
   });
 });
 
+describe('a Franco spelling finds what its Arabic word finds (row 971: dabla / dobla / ghwesha)', () => {
+  it('"dabla" and "dobla" (دبلة) search a ring, "ghwesha" (غويشة) a bangle', () => {
+    for (const w of ['dabla', 'dobla']) expect(searchQueryForms(w).forms).toContain('خاتم');
+    expect(searchQueryForms('ghwesha').forms).toContain('سوار');
+    expect(searchQueryForms('ghwesha').forms).toContain(normalizeArabicSearch('أسورة'));
+  });
+  it('a Franco word with no synonym gains nothing extra (khatem stays only its spellings)', () => {
+    expect(searchQueryForms('khatem').forms).toContain('خاتم');
+    expect(searchQueryForms('khatem').forms.every(f => !/bangle|bracelet/.test(f))).toBe(true);
+  });
+});
+
 describe('what is Franco and what is left alone', () => {
   it('a digit letter inside a word is surely Franco', () => {
     for (const t of [
