@@ -30,6 +30,17 @@ function currentMonthStartUtc(): Date {
   return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), 1));
 }
 
+/** Open requests from the merchant's assistant (best effort: an unavailable journal is no signal, never an error on the dashboard). */
+async function countPendingAgentRequests(storeId: string): Promise<number> {
+  try {
+    // Loaded on first use, not at Worker startup (store#1434 startup budget).
+    const { PENDING_TTL_MS, listRequests } = await import('../mcp/agent-change/journal.js');
+    return (await listRequests(storeId, Date.now() - PENDING_TTL_MS, 'open', 100)).length;
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * Money given back and paid, but not in the books yet (BOOKS 759), asked of the store's own Durable Object. Only when the store
  * keeps books (accounting on). A failed read must not take the whole list down: it is logged and counts as 0; the daily
@@ -153,6 +164,7 @@ export class AttentionService {
       pendingStaffInvites: invites,
       awaitingInstapayOrders,
       failedPaymentOrders,
+      pendingAgentRequests: await countPendingAgentRequests(storeId),
       // Asked only when the store keeps books AND its plan has them: on a plan without `accounting.basic` the refund job and the
       // repair both refuse (feature_disabled / plan_gate), so the flag could never resolve.
       refundsNotBooked:
