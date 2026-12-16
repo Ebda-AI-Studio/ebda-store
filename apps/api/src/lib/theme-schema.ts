@@ -24,6 +24,7 @@ import {
   PRICE_COLOURS,
   CARD_CHROME,
   GRID_GUTTERS,
+  SNOW_DENSITIES,
 } from '@ebda/shared';
 
 /**
@@ -37,6 +38,9 @@ export const THEME_BOOLEAN_KEYS = [
   'showQuickAdd',
   'normalizeProductImages',
   'saleBadgeLegacyCorner',
+  // the snow effect (SNOW-EFFECT-1216): the switch and the phones choice (the density is a fixed list below)
+  'snowEnabled',
+  'snowOnPhones',
   // the footer contact switches: what the footer shows of email, phone, WhatsApp and each social icon
   ...FOOTER_CONTACT_THEME_KEYS,
 ] as const;
@@ -95,6 +99,7 @@ export const themeSchema = z
       cardSwatches: CARD_CHROME,
       cardTags: CARD_CHROME,
       gridGutter: GRID_GUTTERS,
+      snowDensity: SNOW_DENSITIES,
     };
     for (const [key, values] of Object.entries(allowed)) {
       if (!(key in data) || data[key] === null) continue;
