@@ -1,6 +1,6 @@
 {
-  "tag": "v0.4.16",
-  "commit": "897cac3bbf1e08676a04e30f003e386dfde28952",
+  "tag": "v0.4.17",
+  "commit": "4c9026ef45ed7c1bef692b5fff1abe7b2f87ee01",
   "dir": "packages/shared/src/foundation",
   "parity": "tests/unit/foundation-parity.test.ts",
   "opsDir": "scripts/foundation",
@@ -41,7 +41,7 @@
     "packages/shared/src/foundation/observe/scrub-event.ts": "b4b21e885112ce13429ff9ba2c3a33ad9f8ce7f487d62f026e56042c21543c98",
     "packages/shared/src/foundation/observe/telegram.ts": "3a5ad6fbcc20f9a937d2159a8ee4580a8b9ae7c2bd26ae53bc5fa02cfc97c184",
     "packages/shared/src/foundation/observe/url-scrub.ts": "0048ccbc78d093b38ac26832d1541640d338060a50067cb62ac42ee7b73aea33",
-    "packages/shared/src/foundation/package.json": "c717f1e8bc29aea29aecd11a0cbb7cc223feff547eabc954d1ccb7523d69df7f",
+    "packages/shared/src/foundation/package.json": "01bebd593724c3a48659bc322376ba838968be7afea8cb2a27c76539d0d785c2",
     "packages/shared/src/foundation/phone.ts": "30d8982b7094b392d00795685fd7cb5d4f0b482d6ff564c7aec40d6eb67f5f97",
     "packages/shared/src/foundation/product-panel.ts": "aacf28d35705025698ad45ac04eb696ec550e1130578120c5926cab6726fef8a",
     "packages/shared/src/foundation/ratchet.ts": "3c5d4bf29c9ccefdc5b876dc2722031eedf1af74c90bada61674f9d449f13ecb",
