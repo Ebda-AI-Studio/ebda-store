@@ -17,7 +17,7 @@ import { restoreRevokedGrants, revokeGrantsForEvent } from './grants.service';
 import crypto from 'crypto';
 import { prisma, withStore, withUser, acrossStores, type Prisma } from '@ebda/database';
 import { CLEAR_PENDING_PLAN_CHANGE } from './pending-change';
-import { restoreDataFrom, snapshotSubscription } from './payment-snapshot';
+import { restoreDataFrom, snapshotSubscription, unchangedSincePayment } from './payment-snapshot';
 import { AppError } from '../../middleware/error-handler';
 import { auditLog } from '../../middleware/security';
 import logger from '../../lib/logger';
@@ -1699,6 +1699,8 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       nextRetryAt: null,
       billingMethod,
     };
+    // what this payment SETS (the "after" of the snapshot): a void restores only while the subscription still equals it (payment-snapshot.ts)
+    const ledgerRawFull = { ...ledgerRaw, afterSub: snapshotSubscription(data) };
     if (d1) {
       // FAIL CLOSED: the D1 write comes FIRST, before any Postgres change. A reference another store already holds, a
       // lost compare-and-set or any D1 error is refused here, with stores.plan, the claim and the receipt untouched.
@@ -1723,7 +1725,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
         providerRef: reference,
         vatMinor: paidVat.vatMinor,
         vat: paidVat.vat ?? null,
-        raw: ledgerRaw,
+        raw: ledgerRawFull,
         anchorDay: data.billingAnchorDay,
         billingMethod,
         cancelAtPeriodEnd: data.cancelAtPeriodEnd,
@@ -1769,7 +1771,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
             status: 'succeeded',
             vatMinor: paidVat.vatMinor,
             vat: paidVat.vat ? (paidVat.vat as unknown as Prisma.InputJsonValue) : undefined,
-            raw: ledgerRaw,
+            raw: ledgerRawFull,
           },
         ],
         skipDuplicates: true,
@@ -2013,14 +2015,17 @@ async function recordManualRefundInner(input: ManualRefundInput) {
       // recorded (payment-snapshot.ts): plan, interval, the plan the merchant had CHOSEN, period, status, everything the payment overwrote, in
       // this one place. Only while the store is STILL on what THIS payment set (a later plan change or payment is never undone from here; an
       // alert says the plan was left alone). A ledger row written before the snapshot existed carries none and is left as it was.
-      const stillOnIt =
-        sub.planCode === charge.planCode && sub.billingInterval === charge.billingInterval;
-      const snapshot = fullReversal && !overdue ? restoreDataFrom(raw.previousSub) : null;
+      // ...and only while EVERY snapshotted field still equals what this payment set (not just plan and interval): a cancellation, a plan change
+      // or a dunning step made since is never undone from here. An operator's explicit "Paid until" (newPeriodEnd) wins over the automatic
+      // result: nothing is restored, the store stays as it is until that date.
+      const stillOnIt = unchangedSincePayment(sub, raw.afterSub);
+      const snapshot =
+        fullReversal && !overdue && !input.newPeriodEnd ? restoreDataFrom(raw.previousSub) : null;
       if (snapshot && !stillOnIt)
         void sendAlert({
           level: 'p1',
           title: 'Billing: a void left the plan alone, the store has moved on',
-          body: `store ${storeId}, payment ${charge.id}: it bought ${charge.planCode}, the store is on ${sub.planCode}; check the plan by hand.`,
+          body: `store ${storeId}, payment ${charge.id}: the subscription changed after it (it bought ${charge.planCode}, the store is on ${sub.planCode}); nothing was restored, check the plan by hand.`,
         }).catch(() => undefined);
       const restore = snapshot && ownsCurrentPeriod && stillOnIt ? snapshot : null;
       const restoredPlan = restore

@@ -812,6 +812,77 @@ describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform
     });
   });
 
+  describe('a full void restores the snapshot ONLY while the subscription still equals what the payment set', () => {
+    const upgrade = async (s: string) => {
+      const oldEnd = Date.now() + 15 * 86_400_000;
+      await run(
+        "UPDATE store_subscriptions SET plan_code = 'basic', status = 'active', billing_interval = 'monthly', current_period_start = ?2, current_period_end = ?3 WHERE store_id = ?1",
+        s,
+        Date.now() - 15 * 86_400_000,
+        oldEnd
+      );
+      return recordManualPayment({
+        storeId: s,
+        planCode: 'growth',
+        interval: 'monthly',
+        amountMinor: 99_999_999,
+        overrideAmountReason: 'void test',
+        method: 'instapay',
+        reference: String(900_000_000_000 + next() * 7919),
+        paidAt: new Date(),
+        actorId: 'admin-2',
+        now: new Date(),
+      });
+    };
+    const subRow = (s: string) =>
+      one<{
+        plan_code: string;
+        status: string;
+        cancel_at_period_end: number;
+        current_period_end: number;
+      }>(
+        'SELECT plan_code, status, cancel_at_period_end, current_period_end FROM store_subscriptions WHERE store_id = ?1',
+        s
+      );
+
+    it('a cancellation the merchant made AFTER the payment is never undone (nothing restored, an alert)', async () => {
+      const s = await store();
+      const paid = await upgrade(s);
+      await run('UPDATE store_subscriptions SET cancel_at_period_end = 1 WHERE store_id = ?1', s);
+      await recordManualRefund({
+        eventId: paid.billingEventId as string,
+        kind: 'void',
+        refundedAt: new Date(),
+        note: 'recorded in error',
+        actorId: 'admin-2',
+        keepReference: true,
+      });
+      const after = await subRow(s);
+      expect(after.plan_code).toBe('growth'); // not dragged back to 'basic'
+      expect(Number(after.cancel_at_period_end)).toBe(1); // the cancellation stands
+      expect(alerts.sent.map(a => a.title).join()).toMatch(/left the plan alone/);
+    });
+
+    it('an operator\'s explicit "Paid until" (newPeriodEnd) wins: nothing is restored, the store stays active until that date', async () => {
+      const s = await store();
+      const paid = await upgrade(s);
+      const until = Date.now() + 40 * 86_400_000;
+      await recordManualRefund({
+        eventId: paid.billingEventId as string,
+        kind: 'void',
+        refundedAt: new Date(),
+        note: 'paid until the operator date',
+        actorId: 'admin-2',
+        keepReference: true,
+        newPeriodEnd: new Date(until),
+      });
+      const after = await subRow(s);
+      expect(after.status).toBe('active');
+      expect(after.plan_code).toBe('growth'); // the snapshot's plan is NOT put back over the operator's date
+      expect(Math.abs(Number(after.current_period_end) - until)).toBeLessThan(1000);
+    });
+  });
+
   it('a hand-recorded payment (reference R, no claim) does not block rejecting an UNRELATED claim with the same reference', async () => {
     const s = await store();
     const reference = String(700_000_000_000 + next() * 7919);
