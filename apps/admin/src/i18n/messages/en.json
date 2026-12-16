@@ -12212,6 +12212,7 @@
       "chromeLogoAr": "Arabic logo",
       "footerContentNote": "Footer links are saved to your draft and go live when you publish.",
       "chromeFooterFromMenu": "Your footer shows your main menu until you edit this list.",
+      "chromeFooterOverflow": "{n} more menu links show in your footer now, but a footer column here holds {max}. Once you edit this list they are left out. Shorten your menu first, or leave the footer as it is.",
       "chromeMenuTitle": "Menu links",
       "chromeUtilityTitle": "Top bar links",
       "chromeUtilityEnabled": "Show the top bar",

@@ -49,7 +49,13 @@ const logoUrlSchema = z
   });
 
 export const MAX_NAV_ITEMS = 12;
-export const MAX_FOOTER_LINKS_PER_COLUMN = 12;
+/** Links the storefront adds to the menu by itself (Locations, Bundles): the footer of a store with no saved columns shows them too. */
+const AUTO_NAV_ENTRIES = 2;
+/**
+ * A footer column holds a full menu plus the entries the storefront adds (12 + Locations + Bundles): the editor seeds a store's
+ * unsaved footer from exactly that, so the first edit must commit a document the schema accepts.
+ */
+export const MAX_FOOTER_LINKS_PER_COLUMN = MAX_NAV_ITEMS + AUTO_NAV_ENTRIES;
 export const MAX_UTILITY_LINKS = 8;
 
 const navItemSchema = z
@@ -262,35 +268,67 @@ export function snapshotChrome(live: unknown, patch: DraftChrome | undefined): D
   const merged = applyChromePatch(live, patch);
   const footer = asObject(merged.footerLinks);
   const utility = asObject(merged.utilityBar);
-  const nav = snapshotLinks(merged.navMenu, 'label', false).slice(0, MAX_NAV_ITEMS);
+  const nav = fittingLinks(merged.navMenu, 'label', MAX_NAV_ITEMS, false);
+  const columns: Record<string, Array<Record<string, string | boolean>> | undefined> = {
+    shop: fittingLinks(footer.shop, 'name', MAX_FOOTER_LINKS_PER_COLUMN),
+    support: fittingLinks(footer.support, 'name', MAX_FOOTER_LINKS_PER_COLUMN),
+    company: fittingLinks(footer.company, 'name', MAX_FOOTER_LINKS_PER_COLUMN),
+  };
+  const utilityLinks = fittingLinks(utility.links, 'label', MAX_UTILITY_LINKS);
   const out: DraftChrome = {
-    // not set -> null, so a restore removes a menu / utility bar a later version added
-    navMenu: nav.length > 0 ? (nav as unknown as DraftNavItem[]) : null,
     footerLinks: {
-      shop: snapshotLinks(footer.shop, 'name').slice(0, MAX_FOOTER_LINKS_PER_COLUMN),
-      support: snapshotLinks(footer.support, 'name').slice(0, MAX_FOOTER_LINKS_PER_COLUMN),
-      company: snapshotLinks(footer.company, 'name').slice(0, MAX_FOOTER_LINKS_PER_COLUMN),
+      // A column that does not fit the draft shape LOSSLESSLY is left out (never cut): a restore then leaves the live column
+      // alone and `isFullChromeSnapshot` says the content was not fully restored.
+      ...(columns.shop ? { shop: columns.shop } : {}),
+      ...(columns.support ? { support: columns.support } : {}),
+      ...(columns.company ? { company: columns.company } : {}),
       // unset means "on" (the storefront shows the form unless it is exactly false)
       newsletterEnabled: footer.newsletterEnabled !== false,
     } as NonNullable<DraftChrome['footerLinks']>,
-    utilityBar:
-      Object.keys(utility).length > 0
-        ? {
-            ...(typeof utility.enabled === 'boolean' ? { enabled: utility.enabled } : {}),
-            links: snapshotLinks(utility.links, 'label').slice(
-              0,
-              MAX_UTILITY_LINKS
-            ) as DraftUtilityLink[],
-          }
-        : null,
   };
+  // not set -> null, so a restore removes a menu / utility bar a later version added
+  if (nav) out.navMenu = nav.length > 0 ? (nav as unknown as DraftNavItem[]) : null;
+  if (Object.keys(utility).length === 0) out.utilityBar = null;
+  else if (utilityLinks)
+    out.utilityBar = {
+      ...(typeof utility.enabled === 'boolean' ? { enabled: utility.enabled } : {}),
+      links: utilityLinks as DraftUtilityLink[],
+    };
   return out;
 }
 
-/** True for a snapshot taken by `snapshotChrome` (it always carries all three footer columns); a bare patch from before is not one. */
+/**
+ * A stored link list as the draft shape, but ONLY when that loses nothing: every row valid and the list within `max`.
+ * `undefined` = it does not fit (more rows than the draft allows, a label or link the draft refuses), so the caller leaves the
+ * part out of the snapshot instead of recording a shortened copy that a restore would write back as if it were whole.
+ */
+function fittingLinks<K extends 'name' | 'label'>(
+  raw: unknown,
+  key: K,
+  max: number,
+  withEnabled = true
+): Array<Record<string, string | boolean>> | undefined {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) return undefined;
+  const kept = snapshotLinks(raw, key, withEnabled);
+  return kept.length === raw.length && kept.length <= max ? kept : undefined;
+}
+
+/**
+ * True for a snapshot taken by `snapshotChrome` that holds ALL of the header menu, the utility bar and the three footer columns:
+ * restoring it puts back everything. A part that did not fit the draft shape is missing from it, and so is any bare patch from
+ * before snapshots existed.
+ */
 export function isFullChromeSnapshot(chrome: DraftChrome | undefined): boolean {
   const f = chrome?.footerLinks;
-  return !!f && Array.isArray(f.shop) && Array.isArray(f.support) && Array.isArray(f.company);
+  return (
+    !!f &&
+    Array.isArray(f.shop) &&
+    Array.isArray(f.support) &&
+    Array.isArray(f.company) &&
+    chrome?.navMenu !== undefined &&
+    chrome?.utilityBar !== undefined
+  );
 }
 
 /**

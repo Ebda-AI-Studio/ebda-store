@@ -4,6 +4,7 @@
  * never start from links the shopper does not see (FLOW-OPT-1 part 9: a second round of patching the same flaw became one shared
  * function). Pure: no React, no URL prefix of its own (the storefront passes its `storeUrl`).
  */
+import { MAX_FOOTER_LINKS_PER_COLUMN } from './builder/chrome-draft';
 import { normalizeLegacyTemplate } from './templates/legacy-skin-map';
 import { sanitizeUrl } from './utils/safe-url';
 
@@ -169,13 +170,20 @@ export interface FooterColumnLink {
  * store has saved columns (the editor then shows those as stored). Same menu source, same auto-added links and same per-template
  * cap as the footers, because the footers read `footerFallbackLinks` too.
  */
-export function unsavedFooterColumns(
-  input: StorefrontNavInput & { template?: string | null }
-): { shop: FooterColumnLink[]; support: FooterColumnLink[]; company: FooterColumnLink[] } | null {
+export function unsavedFooterColumns(input: StorefrontNavInput & { template?: string | null }): {
+  shop: FooterColumnLink[];
+  support: FooterColumnLink[];
+  company: FooterColumnLink[];
+  /** Menu links the footer shows that do not fit one editable column (`MAX_FOOTER_LINKS_PER_COLUMN`); 0 for almost every store. */
+  overflow: number;
+} | null {
   if (hasRenderedFooterColumns(input.footerLinks)) return null;
-  const shop = footerFallbackLinks(
+  const all = footerFallbackLinks(
     footerFamilyOf(input.template),
     resolveStorefrontNavigation(input)
   ).map(n => ({ name: n.label, ...(n.labelAr ? { nameAr: n.labelAr } : {}), href: n.href }));
-  return { shop, support: [], company: [] };
+  // One limit for what the editor holds and what the draft accepts: a menu longer than a column (a store whose classic menu
+  // editor saved more than MAX_NAV_ITEMS) is cut here, and the editor says how many links are left out.
+  const shop = all.slice(0, MAX_FOOTER_LINKS_PER_COLUMN);
+  return { shop, support: [], company: [], overflow: all.length - shop.length };
 }

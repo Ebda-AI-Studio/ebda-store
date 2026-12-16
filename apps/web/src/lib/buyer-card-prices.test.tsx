@@ -6,10 +6,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 
-const auth = vi.hoisted(() => ({ isAuthenticated: true }));
+const auth = vi.hoisted(() => ({
+  isAuthenticated: true,
+  user: { id: 'buyer-A' } as { id: string } | null,
+}));
 const resolvePrices = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: { resolvePrices } }));
 vi.mock('../contexts/AuthContext', () => ({ useOptionalAuth: () => ({ ...auth }) }));
+vi.mock('../contexts/StoreContext', () => ({ useStore: () => ({ store: { id: 'store-1' } }) }));
 
 import { clearBuyerCardPrices, useBuyerCardPrice } from './buyer-card-prices';
 import { withBuyerPrice } from './product-pricing';
@@ -23,6 +27,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   resolvePrices.mockReset();
   auth.isAuthenticated = true;
+  auth.user = { id: 'buyer-A' };
   clearBuyerCardPrices();
 });
 afterEach(() => {
@@ -150,6 +155,37 @@ describe('useBuyerCardPrice', () => {
     });
     await flush();
     expect(screen.getByTestId('p-s').textContent).toBe('retail');
+  });
+
+  it("buyer B never sees buyer A's price for the same product in the same tab, even when nothing cleared the cache (round 6)", async () => {
+    const answer = (unitPrice: number) => ({
+      success: true,
+      data: {
+        prices: [
+          {
+            productId: 'p',
+            variantId: null,
+            qty: 1,
+            unitPrice,
+            listPrice: 100,
+            priceSource: 'group',
+          },
+        ],
+      },
+    });
+    resolvePrices.mockResolvedValue(answer(60)); // A's private price
+    const a = render(<Card id="p" />);
+    await flush();
+    expect(screen.getByTestId('p-p').textContent).toBe('60');
+    a.unmount(); // A browses on, no card on screen when A signs out; nothing calls clearBuyerCardPrices
+    auth.user = { id: 'buyer-B' };
+    resolvePrices.mockResolvedValue({ success: true, data: { prices: [] } }); // B has no private price
+    render(<Card id="p" />);
+    // before B's own answer arrives, A's price must not be shown
+    expect(screen.getByTestId('p-p').textContent).toBe('retail');
+    await flush();
+    expect(screen.getByTestId('p-p').textContent).toBe('retail');
+    expect(resolvePrices).toHaveBeenCalledTimes(2); // B asked for itself, never reused A's answer
   });
 
   it('more than 50 ids go in chunks of 50', async () => {

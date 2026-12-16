@@ -37,14 +37,65 @@ describe('snapshotChrome (what every publish records so a restore brings the foo
     expect(restored.footerLinks.support).toEqual([]);
   });
 
-  it('records live + patch, drops unsafe or oversized rows, never throws on junk', () => {
+  it('records live + patch, never throws on junk; a column with a row the draft refuses is NOT recorded shortened', () => {
     const s = snapshotChrome(
       { footerLinks: { shop: [{ name: 'x', href: 'javascript:alert(1)' }, 7, null] } },
       { footerLinks: { company: [{ name: 'About', href: '/about' }] } }
     );
-    expect(s.footerLinks?.shop).toEqual([]);
+    expect(s.footerLinks?.shop).toBeUndefined(); // left out, so a restore keeps the live column
     expect(s.footerLinks?.company).toHaveLength(1);
+    expect(isFullChromeSnapshot(s)).toBe(false);
+    expect(draftChromeSchema.safeParse(s).success).toBe(true);
     expect(draftChromeSchema.safeParse(snapshotChrome('junk', undefined)).success).toBe(true);
+  });
+});
+
+describe('snapshotChrome never records a shortened copy (found 2026-12-16 round 6)', () => {
+  const links = (n: number, key: 'label' | 'name' = 'label') =>
+    Array.from({ length: n }, (_, i) => ({ [key]: `L${i}`, href: `/p${i}` }));
+
+  it('a menu of 15 (the classic editor has no cap) is left out, never cut to 12, and the snapshot is not "full"', () => {
+    const live = { navMenu: links(15) };
+    const s = snapshotChrome(live, undefined);
+    expect(s.navMenu).toBeUndefined();
+    expect(isFullChromeSnapshot(s)).toBe(false);
+    expect(draftChromeSchema.safeParse(s).success).toBe(true);
+    // a restore of that snapshot leaves the 15 links where they are
+    const restored = applyChromePatch(live, s) as { navMenu: unknown[] };
+    expect(restored.navMenu).toHaveLength(15);
+  });
+  it('12 menu links, 14 shop links and 8 utility links fit losslessly: full snapshot, all kept', () => {
+    const live = {
+      navMenu: links(12),
+      footerLinks: { shop: links(14, 'name') },
+      utilityBar: { enabled: true, links: links(8) },
+    };
+    const s = snapshotChrome(live, undefined);
+    expect(s.navMenu).toHaveLength(12);
+    expect(s.footerLinks?.shop).toHaveLength(14);
+    expect(s.utilityBar?.links).toHaveLength(8);
+    expect(isFullChromeSnapshot(s)).toBe(true);
+    expect(draftChromeSchema.safeParse(s).success).toBe(true);
+  });
+  it('15 footer links in a column and 9 utility links are left out the same way', () => {
+    const s = snapshotChrome(
+      { footerLinks: { shop: links(15, 'name') }, utilityBar: { links: links(9) } },
+      undefined
+    );
+    expect(s.footerLinks?.shop).toBeUndefined();
+    expect(s.utilityBar).toBeUndefined();
+    expect(isFullChromeSnapshot(s)).toBe(false);
+  });
+  it('one part too long does not stop the others being recorded', () => {
+    const s = snapshotChrome(
+      { navMenu: links(15), footerLinks: { support: links(2, 'name') } },
+      undefined
+    );
+    expect(s.navMenu).toBeUndefined();
+    expect(s.footerLinks?.support).toHaveLength(2);
+  });
+  it('a store with nothing saved is still a full snapshot (null / empty), as before', () => {
+    expect(isFullChromeSnapshot(snapshotChrome({}, undefined))).toBe(true);
   });
 });
 

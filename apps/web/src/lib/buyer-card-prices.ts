@@ -9,13 +9,22 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useOptionalAuth } from '../contexts/AuthContext';
+import { onIdentityChange } from './identity-change';
+import { useStore } from '../contexts/StoreContext';
 import { buyerPricesByQty } from './b2b-tiers';
 
 const CHUNK = 50; // the endpoint's own cap
 const FLUSH_MS = 25;
 
-/** productId -> the buyer's unit price when it is BELOW retail, null = nothing buyer-specific. */
+/**
+ * `<buyer id>|<store id>|<product id>` -> the buyer's unit price when it is BELOW retail, null = nothing buyer-specific.
+ * The key carries WHO and WHERE: this map lives as long as the tab, so a price must never be found by product id alone (a
+ * second buyer signing in on the same tab would read the first one's private prices).
+ */
 const known = new Map<string, number | null>();
+const SEP = '|';
+const keyOf = (scope: string, productId: string) => `${scope}${SEP}${productId}`;
+const productOf = (key: string) => key.slice(key.lastIndexOf(SEP) + 1);
 const pending = new Set<string>();
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -30,40 +39,44 @@ const failedAt = new Map<string, number>();
 
 async function flush(): Promise<void> {
   timer = null;
-  const ids = [...pending];
+  const keys = [...pending];
   pending.clear();
   const gen = generation;
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const chunk = ids.slice(i, i + CHUNK);
+  for (let i = 0; i < keys.length; i += CHUNK) {
+    const chunk = keys.slice(i, i + CHUNK);
     try {
-      const res = await api.resolvePrices(chunk.map(productId => ({ productId, qty: 1 })));
-      if (gen !== generation) return; // signed out meanwhile
+      const res = await api.resolvePrices(chunk.map(k => ({ productId: productOf(k), qty: 1 })));
+      if (gen !== generation) return; // identity changed meanwhile
       if (!res.success || !res.data) throw new Error('resolve failed');
       const prices = res.data.prices;
-      for (const id of chunk) {
+      for (const k of chunk) {
+        const id = productOf(k);
         const mine = buyerPricesByQty(
           prices.filter(p => p.productId === id && p.variantId === null)
         );
-        known.set(id, mine.get(1) ?? null);
+        known.set(k, mine.get(1) ?? null);
       }
     } catch {
       if (gen !== generation) return;
       // fail-silent: the card keeps its retail price, and asks again later
-      for (const id of chunk) failedAt.set(id, Date.now());
+      for (const k of chunk) failedAt.set(k, Date.now());
     }
   }
   notify();
 }
 
-function want(id: string): void {
-  const failed = failedAt.get(id);
+function want(key: string): void {
+  const failed = failedAt.get(key);
   if (failed !== undefined && Date.now() - failed < RETRY_AFTER_MS) return;
-  if (known.has(id) || pending.has(id)) return;
-  pending.add(id);
+  if (known.has(key) || pending.has(key)) return;
+  pending.add(key);
   timer ??= setTimeout(() => void flush(), FLUSH_MS);
 }
 
-/** Forget every buyer price (sign-out: the next session must never see this one's prices). */
+/**
+ * Forget every buyer price: called on EVERY identity change (AuthProvider: sign-in, sign-out, another buyer, another store),
+ * not only by a mounted card, so a sign-out with no card on screen still empties it.
+ */
 // pq-allow(unused-export): a test seam (buyer-card-prices.test.tsx resets the module cache between cases)
 export function clearBuyerCardPrices(): void {
   generation += 1; // also drops an answer still in flight
@@ -78,7 +91,11 @@ export function clearBuyerCardPrices(): void {
 
 /** The buyer's own unit price (minor units) for a product with no sizes, or undefined while unknown / not a member price. */
 export function useBuyerCardPrice(productId: string, eligible = true): number | undefined {
-  const authed = useOptionalAuth()?.isAuthenticated ?? false;
+  const auth = useOptionalAuth();
+  const authed = auth?.isAuthenticated ?? false;
+  const { store } = useStore();
+  // Who is asking and where: the whole cache is read and written under this, never under the product id alone.
+  const scope = authed && auth?.user?.id ? `${auth.user.id}${SEP}${store.id}` : null;
   const [, rerender] = useState(0);
   useEffect(() => {
     const l = () => rerender(n => n + 1);
@@ -88,9 +105,12 @@ export function useBuyerCardPrice(productId: string, eligible = true): number | 
     };
   }, []);
   useEffect(() => {
-    if (!authed) clearBuyerCardPrices();
-    else if (eligible) want(productId);
-  }, [authed, eligible, productId]);
-  if (!authed || !eligible) return undefined;
-  return known.get(productId) ?? undefined;
+    if (!scope) clearBuyerCardPrices();
+    else if (eligible) want(keyOf(scope, productId));
+  }, [scope, eligible, productId]);
+  if (!scope || !eligible) return undefined;
+  return known.get(keyOf(scope, productId)) ?? undefined;
 }
+
+// Every identity change in the AuthProvider empties the cache (registered here, so AuthContext never imports this file).
+onIdentityChange(clearBuyerCardPrices);

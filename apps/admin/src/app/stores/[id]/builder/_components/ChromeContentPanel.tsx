@@ -543,6 +543,15 @@ export function ChromeContentPanel({
               {t('chromeFooterFromMenu')}
             </p>
           )}
+          {unsaved !== null && !current?.footerLinks?.shop && unsaved.overflow > 0 && (
+            <p
+              role="note"
+              className="text-sm text-destructive-ink"
+              data-testid="chrome-footer-overflow"
+            >
+              {t('chromeFooterOverflow', { n: unsaved.overflow, max: MAX_FOOTER_LINKS_PER_COLUMN })}
+            </p>
+          )}
           {FOOTER_COLUMNS.map(col => (
             <LinkList
               key={`${col}-${liveVersion}`}

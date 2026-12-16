@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { PageDefinition } from '@ebda/shared';
+import { draftChromeSchema, type PageDefinition } from '@ebda/shared';
 
 vi.mock('next-intl', () => {
   const t = Object.assign((key: string) => key, { has: () => true });
@@ -199,6 +199,34 @@ describe('footer content seed', () => {
     await screen.findByTestId('chrome-footer-shop-label-0');
     expect(screen.queryByTestId('chrome-footer-shop-label-6')).toBeNull();
     expect(screen.getByTestId('chrome-footer-shop-label-5')).toBeTruthy();
+  });
+
+  it('12 links + Locations: the first edit commits a document the draft schema accepts (not refused)', async () => {
+    store.settings = {
+      navMenu: Array.from({ length: 12 }, (_, i) => ({ label: `L${i}`, href: `/p${i}` })),
+    };
+    store.locationsEnabled = true;
+    const onChange = renderFooter();
+    fireEvent.change(await screen.findByTestId('chrome-footer-shop-label-0'), {
+      target: { value: 'X' },
+    });
+    const patch = onChange.mock.lastCall?.[0] as { footerLinks: { shop: unknown[] } };
+    expect(patch.footerLinks.shop).toHaveLength(13);
+    expect(draftChromeSchema.safeParse(patch).success).toBe(true);
+    expect(screen.queryByTestId('chrome-footer-overflow')).toBeNull();
+  });
+
+  it('a menu longer than a column: the overflow is said out loud and the edit still validates', async () => {
+    store.settings = {
+      navMenu: Array.from({ length: 16 }, (_, i) => ({ label: `L${i}`, href: `/p${i}` })),
+    };
+    const onChange = renderFooter();
+    const note = await screen.findByTestId('chrome-footer-overflow');
+    expect(note.textContent).toContain('chromeFooterOverflow');
+    fireEvent.change(screen.getByTestId('chrome-footer-shop-label-0'), { target: { value: 'X' } });
+    const patch = onChange.mock.lastCall?.[0] as { footerLinks: { shop: unknown[] } };
+    expect(patch.footerLinks.shop).toHaveLength(14);
+    expect(draftChromeSchema.safeParse(patch).success).toBe(true);
   });
 
   it('Locations is auto-added from the authenticated locationsEnabled, without it stored in the menu', async () => {

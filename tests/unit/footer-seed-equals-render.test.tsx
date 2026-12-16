@@ -9,6 +9,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import {
+  draftChromeSchema,
+  MAX_FOOTER_LINKS_PER_COLUMN,
+  MAX_NAV_ITEMS,
   resolveStorefrontNavigation,
   unsavedFooterColumns,
   type StorefrontNavInput,
@@ -123,6 +126,42 @@ describe('the footer seed equals what the storefront footers render', () => {
     };
     expect(unsavedFooterColumns(input)).not.toBeNull();
     expect(footerLinks('qamar', input)).toEqual(unsavedFooterColumns(input)!.shop.map(l => l.href));
+  });
+
+  it('a full menu (12) + Bundles + Locations seeds a column the draft schema ACCEPTS, so the first edit is not refused (round 6)', () => {
+    const menu = Array.from({ length: MAX_NAV_ITEMS }, (_, i) => ({
+      label: `L${i}`,
+      href: `/p${i}`,
+    }));
+    for (const template of TEMPLATES) {
+      const seed = unsavedFooterColumns({
+        navMenu: menu,
+        template,
+        locationsEnabled: true,
+        enabledFeatures: ['bundles'],
+      })!;
+      // base footers render all 14, Dahab its first 6: either way one column holds what the footer shows
+      expect(seed.shop.length).toBe(template === 'dahab' ? 6 : MAX_NAV_ITEMS + 2);
+      expect(seed.overflow).toBe(0);
+      const doc = {
+        footerLinks: { shop: seed.shop.map(l => ({ ...l, enabled: true })) },
+      };
+      expect(draftChromeSchema.safeParse(doc).success, template).toBe(true);
+    }
+    expect(MAX_FOOTER_LINKS_PER_COLUMN).toBe(MAX_NAV_ITEMS + 2);
+  });
+  it('a menu longer than a column (15 saved by the classic editor) is cut to one column and the overflow is counted, never an invalid doc', () => {
+    const menu = Array.from({ length: 15 }, (_, i) => ({ label: `L${i}`, href: `/p${i}` }));
+    const seed = unsavedFooterColumns({
+      navMenu: menu,
+      template: 'qamar',
+      locationsEnabled: true,
+      enabledFeatures: ['bundles'],
+    })!;
+    expect(seed.shop).toHaveLength(MAX_FOOTER_LINKS_PER_COLUMN);
+    expect(seed.overflow).toBe(15 + 2 - MAX_FOOTER_LINKS_PER_COLUMN);
+    const doc = { footerLinks: { shop: seed.shop.map(l => ({ ...l, enabled: true })) } };
+    expect(draftChromeSchema.safeParse(doc).success).toBe(true);
   });
 
   it('with no menu saved both use the default four', () => {
