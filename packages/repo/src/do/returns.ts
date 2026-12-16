@@ -1722,7 +1722,20 @@ export function finishReturn(
     // the refund document of a full return commits with the refund: after the money legs (it states them), never only in the
     // queued `order/refunded` job, whose enqueue can fail for good
     if (plan.isInventoryRestoring && plan.orderId && plan.isFullReturn && !a.gatewayRanFullEffects)
-      settleFiscalOnReversal(db, { storeId: a.storeId, orderId: plan.orderId, now });
+      settleFiscalOnReversal(db, {
+        storeId: a.storeId,
+        orderId: plan.orderId,
+        now,
+        // the merchant's explicit choice (a refund to the card has none): the credit note states it as its own line
+        ...(a.deliveryFee && !plan.isGatewayRefund
+          ? {
+              deliveryFeeOf: {
+                returnId: a.returnId,
+                choice: deliveryFeeOf(a.deliveryFee) as DeliveryFeeChoice,
+              },
+            }
+          : {}),
+      });
     return {
       returnId: a.returnId,
       replayed: false,

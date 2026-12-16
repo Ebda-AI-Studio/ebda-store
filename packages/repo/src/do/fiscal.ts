@@ -9,7 +9,7 @@
 // section that throws (an unbalanced invoice, a refused order) rolls the bump back with the document: no gaps, no duplicates.
 import { MoneyError, type SyncSql } from './sync-sql';
 import { mulDivRound } from './tax';
-import { deliveryFeeOfOrder, goodsTaxOf } from './delivery-fee';
+import { deliveryFeeOfOrder } from './delivery-fee';
 
 export type SaleDocType = 'tax_invoice' | 'receipt';
 export type RefundDocType = 'credit_note' | 'refund_receipt';
@@ -671,6 +671,11 @@ export function issueRefundDocument(
     amount: number | 'remaining' | 'refunded';
     reason?: string | null;
     now: number;
+    /**
+     * The delivery fee choice the refund plan of one RETURN recorded (`returnId` is that return's refund ref): only then does that
+     * return's document state the delivery fee as its own line. Absent = no delivery line.
+     */
+    deliveryFeeOf?: { returnId: string; choice: 'returned' | 'kept' };
     /** called when a COD order's pending sale document could not be issued at refund time */
     onRefundWithoutDocument?: (x: { orderId: string; error: string }) => void;
   }
@@ -741,41 +746,14 @@ export function issueRefundDocument(
     [orderId, storeId]
   )[0];
   const fee = orderRow ? deliveryFeeOfOrder(orderRow) : 0;
-  // What the goods alone come to (after the discount, with their own VAT when it is added on top), from the order itself: the sale
-  // total also holds the COD fee and its VAT, which a refund of the goods never gives back, so `total - fee` is not the goods.
-  const goodsOnly = orderRow
-    ? Math.max(
-        0,
-        Number(orderRow.subtotal ?? 0) -
-          Number(orderRow.discount ?? 0) +
-          (orderRow.tax_included_in_price === 1 ? 0 : goodsTaxOf(orderRow))
-      )
-    : 0;
-  // Only a document of a RETURN (its own id) or of the whole-order event states it: an amount-only refund (a provider dashboard
-  // refund, a manual amount, goodwill) is not a decision about the delivery fee, so it is never printed as one, and it never moves
-  // the split of a later return: the split comes from THIS document's own refund and the earlier RETURN documents only.
-  const ofReturn =
-    refundRef.startsWith('order:') ||
-    db.all('SELECT 1 AS x FROM returns WHERE id = ? AND store_id = ?', [refundRef, storeId])
-      .length > 0;
-  const priorReturnCredit = num(
-    db.all(
-      `SELECT COALESCE(SUM(d.total_amount), 0) AS s FROM fiscal_documents d
-        WHERE d.store_id = ?1 AND d.order_id = ?2 AND d.doc_type IN ${REFUND_TYPES}
-          AND (substr(d.refund_ref, 1, 6) = 'order:'
-               OR d.refund_ref IN (SELECT id FROM returns WHERE store_id = ?1 AND order_id = ?2))`,
-      [storeId, orderId]
-    )[0]?.s
-  );
-  // what this refund itself gives back: the amount its return recorded (not the part the sale document can still take), else the
-  // credit of the whole-order event
-  const ownRefund = typeof a.amount === 'number' ? Math.max(0, a.amount) : total;
-  const goodsLeft = Math.max(0, goodsOnly - priorReturnCredit);
-  const feeBackBefore = Math.min(fee, Math.max(0, priorReturnCredit - goodsOnly));
-  const refundedNow = Math.min(fee - feeBackBefore, Math.max(0, ownRefund - goodsLeft));
+  // Said ONLY when the refund plan of THIS document recorded an explicit choice (the merchant's 'returned' or 'kept', sent with the
+  // completion of this return). A whole-order event, an amount-only refund (goodwill, provider dashboard, InstaPay) or any document
+  // without a recorded choice prints no delivery line at all: it is never worked out from amounts, which an earlier credit can skew.
+  const choice =
+    a.deliveryFeeOf && a.deliveryFeeOf.returnId === refundRef ? a.deliveryFeeOf.choice : undefined;
   const deliveryFee =
-    fee > 0 && ofReturn && (refundedNow > 0 || ownRefund >= goodsLeft)
-      ? { total: fee, refunded: refundedNow, kept: fee - feeBackBefore - refundedNow }
+    fee > 0 && choice
+      ? { total: fee, refunded: choice === 'returned' ? fee : 0, kept: choice === 'kept' ? fee : 0 }
       : null;
   const serial = allocateSerial(db, storeId, docType, now);
   const payload = {
@@ -871,7 +849,13 @@ function issueReturnDocuments(
  */
 export function settleFiscalOnReversal(
   db: SyncSql,
-  a: { storeId: string; orderId: string; now: number }
+  a: {
+    storeId: string;
+    orderId: string;
+    now: number;
+    /** the delivery fee choice of the return being completed (see `issueRefundDocument`) */
+    deliveryFeeOf?: { returnId: string; choice: 'returned' | 'kept' };
+  }
 ): void {
   const o = db.all('SELECT payment_status FROM orders WHERE id = ? AND store_id = ?', [
     a.orderId,

@@ -131,7 +131,9 @@ async function shop(
   const creditNote = async () => {
     await val('fiscalRefund', { orderId: 'o1', refundRef: 'order:o1:full', amount: 'refunded' });
     const d = (
-      await q(`SELECT * FROM fiscal_documents WHERE doc_type IN ('credit_note', 'refund_receipt')`)
+      await q(
+        `SELECT * FROM fiscal_documents WHERE doc_type IN ('credit_note', 'refund_receipt') ORDER BY serial DESC`
+      )
     )[0];
     const html = renderFiscalDocumentHtml(
       {
@@ -337,6 +339,25 @@ describe('delivery fee on a refund of every line (row 3238, D8)', () => {
       await back.q(`SELECT payload FROM fiscal_documents WHERE refund_ref = ?`, backId)
     )[0];
     expect(JSON.parse(bdoc.payload).deliveryFee).toEqual({ total: 6000, refunded: 6000, kept: 0 });
+  });
+
+  // review of e05bc7fa3a: a whole-order cancel after an amount-only refund is not a decision about the delivery fee
+  it('an earlier amount-only refund, then a full cancel: the credit note prints no delivery line at all (never a false "kept")', async () => {
+    const s = await shop();
+    await s.val('fiscalRefund', { orderId: 'o1', refundRef: 'refund:goodwill', amount: 2000 });
+    await s.q(`UPDATE orders SET status = 'cancelled' WHERE id = 'o1'`);
+    const { doc, payload, html } = await s.creditNote();
+    expect(doc.total_amount).toBe(14000); // what the sale document had left
+    expect(payload.deliveryFee).toBeUndefined();
+    expect(html).not.toContain('data-delivery-fee');
+  });
+
+  it('a return completed with no explicit choice prints no delivery line either', async () => {
+    const s = await shop();
+    await s.complete(await s.makeReturn(2), 'cash'); // the method's default, nothing chosen
+    const { payload, html } = await s.creditNote();
+    expect(payload.deliveryFee).toBeUndefined();
+    expect(html).not.toContain('data-delivery-fee');
   });
 
   it('an amount-only refund is never printed on the credit note as a decision about the delivery fee', async () => {
