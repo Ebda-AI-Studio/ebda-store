@@ -140,6 +140,20 @@ export async function planOrderStatusChanged(
     }
   }
 
+  if (e.status === 'delivered') {
+    // The order's own status says delivered (a merchant who marks it by hand, a pickup or digital order): the only delivered signal such an
+    // order has, because `shipment.delivered` comes from carrier tracking only. Counted once (seed per order); the activation fold treats both
+    // events as the same delivery.
+    const t = when('delivered');
+    out.push({
+      type: 'order.delivered',
+      seed: `order:${o.id}:delivered`,
+      occurredAt: t?.at ?? new Date(),
+      ...base(o, buyerKey),
+      data: { byActor: t?.actorId ? 'merchant' : 'unknown', totalMinor: o.totalMinor },
+    });
+  }
+
   if (e.status === 'cancelled' || e.status === 'refunded') {
     const wa = isCod(o) ? await ctx.source.hasWhatsAppCodOutcome(o.storeId, o.id) : false;
     const returned = o.shipment?.returnedAt != null;

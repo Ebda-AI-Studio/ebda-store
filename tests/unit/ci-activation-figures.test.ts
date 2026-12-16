@@ -109,6 +109,34 @@ describe('row 3267: share of orders delivered and paid, among orders old enough'
     expect(v.deliveredPaidPercent).toBe(25);
   });
 
+  it('an order the merchant marked delivered by hand (order.delivered, no shipment event) counts as delivered', () => {
+    const handDelivered = (s: string, at: number, o: string) =>
+      ev(s, 'order.delivered', at, o, { byActor: 'merchant', totalMinor: 1 });
+    const events = [
+      placed(A, T0, 'o1'),
+      paid(A, T0 + 1000, 'o1'),
+      handDelivered(A, T0 + 2000, 'o1'),
+      placed(A, T0, 'o2'),
+      paid(A, T0 + 1000, 'o2'),
+    ];
+    const v = viewOf(foldActivation(null, A, events), A, NOW);
+    expect(v.matureOrders).toBe(2);
+    expect(v.deliveredPaidPercent).toBe(50);
+  });
+
+  it('an order with BOTH delivered events counts once, at the earliest instant', () => {
+    const both = [
+      placed(A, T0, 'o1'),
+      paid(A, T0 + 1, 'o1'),
+      delivered(A, T0 + 500, 'o1'),
+      ev(A, 'order.delivered', T0 + 100, 'o1', { byActor: 'merchant', totalMinor: 1 }),
+    ];
+    const f = foldActivation(null, A, both);
+    expect(f.orders?.['o1']?.delivered).toBe(T0 + 100);
+    expect(viewOf(f, A, NOW).deliveredPaidPercent).toBe(100);
+    expect(viewOf(f, A, NOW).matureOrders).toBe(1);
+  });
+
   it('is null (not 0 %) while no order is old enough', () => {
     const v = viewOf(foldActivation(null, A, [placed(A, NOW - DAY, 'o1')]), A, NOW);
     expect(v.deliveredPaidPercent).toBeNull();

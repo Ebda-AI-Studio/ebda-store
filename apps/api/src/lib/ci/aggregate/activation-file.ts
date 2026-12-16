@@ -33,6 +33,7 @@ const FACT_OF: Partial<Record<CiEnvelope['type'], OrderFact>> = {
   'payment.captured': 'paid',
   'order.cod_confirmed': 'cod_confirmed',
   'order.cod_unconfirmed': 'cod_unconfirmed',
+  'order.delivered': 'delivered',
   'order.cancelled': 'cancelled',
   'order.refunded': 'refunded',
   'shipment.created': 'booked',
@@ -116,7 +117,7 @@ export function foldActivation(
             ? 'placed'
             : e.type === 'payment.captured'
               ? 'paid'
-              : e.type === 'shipment.delivered'
+              : e.type === 'shipment.delivered' || e.type === 'order.delivered'
                 ? 'delivered'
                 : null;
         if (stamp) {
