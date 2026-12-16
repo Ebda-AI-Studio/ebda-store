@@ -17,6 +17,7 @@ import { restoreRevokedGrants, revokeGrantsForEvent } from './grants.service';
 import crypto from 'crypto';
 import { prisma, withStore, withUser, acrossStores, type Prisma } from '@ebda/database';
 import { CLEAR_PENDING_PLAN_CHANGE } from './pending-change';
+import { restoreDataFrom, snapshotSubscription } from './payment-snapshot';
 import { AppError } from '../../middleware/error-handler';
 import { auditLog } from '../../middleware/security';
 import logger from '../../lib/logger';
@@ -1665,9 +1666,8 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
           : 'max(now, current_end)',
       previousPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,
       previousStatus: sub?.status ?? null,
-      // a full reversal of an UPGRADE gives the plan back (recordManualRefund), not only the time
-      previousPlanCode: sub?.planCode ?? null,
-      previousInterval: sub?.billingInterval ?? null,
+      // what this payment is about to overwrite: a full void puts the subscription back to exactly this (recordManualRefund, payment-snapshot.ts)
+      previousSub: snapshotSubscription(sub),
       recordedBy: input.actorId,
       ...(explicit ? { periodIntervals } : {}),
       ...(input.amountMinor !== expectedAmountMinor
@@ -2009,47 +2009,29 @@ async function recordManualRefundInner(input: ManualRefundInput) {
     ) {
       periodEnd = target;
       const overdue = target.getTime() <= now.getTime();
-      // A full reversal of the payment that owns the period also gives back the PLAN it replaced (an unpaid upgrade must not stay active).
-      // ...but only while the store is STILL on the plan THIS payment bought and still in the period it set: a later plan change or payment
-      // is never undone from here (an alert says the plan was left alone).
+      // A full reversal of the payment that owns a still-running period puts the subscription back to the snapshot taken when the payment was
+      // recorded (payment-snapshot.ts): plan, interval, the plan the merchant had CHOSEN, period, status, everything the payment overwrote, in
+      // this one place. Only while the store is STILL on what THIS payment set (a later plan change or payment is never undone from here; an
+      // alert says the plan was left alone). A ledger row written before the snapshot existed carries none and is left as it was.
       const stillOnIt =
         sub.planCode === charge.planCode && sub.billingInterval === charge.billingInterval;
-      const prevPlan =
-        fullReversal &&
-        !overdue &&
-        ownsCurrentPeriod &&
-        stillOnIt &&
-        typeof raw.previousPlanCode === 'string'
-          ? raw.previousPlanCode
-          : null;
-      if (fullReversal && !overdue && typeof raw.previousPlanCode === 'string' && !stillOnIt)
+      const snapshot = fullReversal && !overdue ? restoreDataFrom(raw.previousSub) : null;
+      if (snapshot && !stillOnIt)
         void sendAlert({
           level: 'p1',
           title: 'Billing: a void left the plan alone, the store has moved on',
           body: `store ${storeId}, payment ${charge.id}: it bought ${charge.planCode}, the store is on ${sub.planCode}; check the plan by hand.`,
         }).catch(() => undefined);
-      // the plan OR the interval this payment changed (Pro monthly -> Pro yearly keeps the plan): both are given back together
-      const prevInterval = typeof raw.previousInterval === 'string' ? raw.previousInterval : null;
-      const restore =
-        prevPlan &&
-        (prevPlan !== sub.planCode ||
-          (prevInterval !== null && prevInterval !== sub.billingInterval))
-          ? await tx.plan.findUnique({ where: { code: prevPlan } })
-          : null;
-      if (restore)
-        await storeUpdate(tx, { where: { id: storeId }, data: { plan: restore.featureTier } });
+      const restore = snapshot && ownsCurrentPeriod && stillOnIt ? snapshot : null;
+      const restoredPlan = restore
+        ? await tx.plan.findUnique({ where: { code: restore.planCode as string } })
+        : null;
+      if (restoredPlan)
+        await storeUpdate(tx, { where: { id: storeId }, data: { plan: restoredPlan.featureTier } });
       await tx.storeSubscription.update({
         where: { storeId },
         data: {
-          ...(restore
-            ? {
-                planCode: restore.code,
-                billingInterval:
-                  typeof raw.previousInterval === 'string'
-                    ? (raw.previousInterval as BillingInterval)
-                    : sub.billingInterval,
-              }
-            : {}),
+          ...(restoredPlan ? restore : {}),
           ...(overdue
             ? {
                 currentPeriodEnd: target,

@@ -762,6 +762,56 @@ describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform
     ).toBe('suspended');
   });
 
+  it('a full void gives back the plan the merchant had CHOSEN too (pendingPlanCode / pendingBillingInterval), so the store is billed for the right plan', async () => {
+    const s = await store();
+    await run(
+      "UPDATE store_subscriptions SET plan_code = 'basic', status = 'active', billing_interval = 'monthly', pending_plan_code = 'growth', pending_billing_interval = 'yearly', current_period_start = ?2, current_period_end = ?3 WHERE store_id = ?1",
+      s,
+      Date.now() - 15 * 86_400_000,
+      Date.now() + 15 * 86_400_000
+    );
+    const paid = await recordManualPayment({
+      storeId: s,
+      planCode: 'growth',
+      interval: 'yearly',
+      amountMinor: 99_999_999,
+      overrideAmountReason: 'pending test',
+      method: 'instapay',
+      reference: String(800_000_000_000 + next() * 7919),
+      paidAt: new Date(),
+      actorId: 'admin-2',
+      now: new Date(),
+    });
+    const mid = await one<{ pending_plan_code: string | null }>(
+      'SELECT pending_plan_code FROM store_subscriptions WHERE store_id = ?1',
+      s
+    );
+    expect(mid.pending_plan_code).toBeNull(); // the payment cleared what the merchant had chosen
+    await recordManualRefund({
+      eventId: paid.billingEventId as string,
+      kind: 'void',
+      refundedAt: new Date(),
+      note: 'recorded in error',
+      actorId: 'admin-2',
+      keepReference: true,
+    });
+    const after = await one<{
+      plan_code: string;
+      billing_interval: string;
+      pending_plan_code: string | null;
+      pending_billing_interval: string | null;
+    }>(
+      'SELECT plan_code, billing_interval, pending_plan_code, pending_billing_interval FROM store_subscriptions WHERE store_id = ?1',
+      s
+    );
+    expect(after).toEqual({
+      plan_code: 'basic',
+      billing_interval: 'monthly',
+      pending_plan_code: 'growth',
+      pending_billing_interval: 'yearly',
+    });
+  });
+
   it('a hand-recorded payment (reference R, no claim) does not block rejecting an UNRELATED claim with the same reference', async () => {
     const s = await store();
     const reference = String(700_000_000_000 + next() * 7919);
