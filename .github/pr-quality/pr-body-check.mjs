@@ -50,6 +50,17 @@ export function checkPrBody({ body = '', title = '', branch = '', files = [], li
   return problems;
 }
 
+/**
+ * FLOW-OPT-1 enforcer, WARN-ONLY for now: the body should carry a "## Preflight" section with the commands run and their pass counts
+ * (scripts/ci/preflight.sh prints them). Returned separately from `checkPrBody` so it can never fail a PR; the CLI prints it as a warning.
+ */
+export function preflightWarnings({ body = '' } = {}) {
+  const s = section(body, 'Preflight');
+  if (s === null) return ['missing section "## Preflight" (commands run and pass counts: run scripts/ci/preflight.sh and paste its lines; warn-only for now)'];
+  if (!real(s)) return ['section "## Preflight" is empty or a placeholder (paste the preflight.sh lines)'];
+  return [];
+}
+
 /** issue numbers the body closes (Fixes/Closes/Resolves #N) */
 export const closedIssues = (body) => [...new Set([...body.matchAll(/\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\s*:?\s+#(\d+)/gi)].map((m) => Number(m[1])))];
 
@@ -114,6 +125,7 @@ async function main() {
     for (const p of problems) console.error(grace ? `::warning::pr-body (warn-only until ${new Date(from).toISOString().slice(0, 10)}): ${p}` : `pr-body: ${p}`);
     process.exit(grace ? 0 : 1);
   }
+  for (const w of preflightWarnings({ body: PR_BODY })) console.log(`::warning::pr-body (Preflight, warn-only): ${w}`);
   console.log('pr-body: ok');
 }
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main();
