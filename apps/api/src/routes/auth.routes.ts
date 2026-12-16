@@ -48,6 +48,12 @@ import {
   exportLimiter,
 } from '../middleware/security';
 import { isPlatformOrigin } from '../lib/cors-cache';
+import { relayVerifiedHosts } from '../cf/ssr-client-ip';
+import {
+  legacyRefreshOutcome,
+  refreshAnswerData,
+  relayMayInstallCookies,
+} from '../lib/relay-migration';
 import { redis } from '../services/redis.service';
 import { resolvePublicStoreId } from '../utils/store-helpers';
 import { customerAuthRoute } from '../lib/customer-auth';
@@ -595,9 +601,23 @@ router.post('/refresh', refreshGuards, async (req: Request, res: Response, next:
     // the victim into the attacker's account. A body-lane caller that is not
     // replacing its own cookie gets the pair in the body, which is all a
     // Bearer/localStorage client needs.
+    // Row 765: the one extra lane is the storefront relay's legacy-token migration (lib/relay-migration.ts): signed relay host
+    // equals the browser's Origin. It installs cookies and the pair is NOT echoed in the body, so the client can drop its copy.
+    // A legacy token that EQUALS the browser's own refresh cookie is the same cohort (cookie already holds it): through the relay it answers
+    // `migrated` too, so the client drops its copy instead of rewriting it on every refresh.
+    const { viaRelay, outcome: legacyOutcome } = legacyRefreshOutcome({
+      presentedInBody,
+      cookieRefreshToken,
+      relayOk: relayMayInstallCookies({
+        verifiedHost: relayVerifiedHosts.get(req),
+        origin: req.headers.origin as string | undefined,
+        production: config.nodeEnv === 'production',
+      }),
+    });
     if (
       !presentedInBody ||
       presentedInBody === cookieRefreshToken ||
+      viaRelay ||
       isPlatformOrigin(req.headers.origin as string | undefined, {
         webUrl: config.webUrl,
         adminUrl: config.adminUrl,
@@ -605,6 +625,15 @@ router.post('/refresh', refreshGuards, async (req: Request, res: Response, next:
       })
     ) {
       setSessionCookies(res, tokens.accessToken, tokens.refreshToken);
+    }
+    // Telemetry for removing the migration lane (no token, no user id): one line per legacy body-token refresh.
+    // `migrated` = cookies installed through the relay; `already_cookie` = the same, the cookie already held this token;
+    // `body_only` = the token stayed a body token (the client keeps its copy). Remove the lane when none of the three appears.
+    if (legacyOutcome) {
+      logger.info(
+        { event: 'legacy_body_token_refresh', outcome: legacyOutcome },
+        'legacy body-token refresh'
+      );
     }
 
     // Re-issue the CSRF token alongside the rotated pair.
@@ -664,13 +693,13 @@ router.post('/refresh', refreshGuards, async (req: Request, res: Response, next:
     // caller authenticated by the ambient cookie.)
     res.json({
       success: true,
-      data: presentedInBody
-        ? { ...tokens, csrfToken, refreshed: true }
-        : {
-            csrfToken,
-            refreshed: true,
-            ...(opts.staleBodyToken ? { staleRefreshToken: true } : {}),
-          },
+      data: refreshAnswerData({
+        viaRelay,
+        presentedInBody: !!presentedInBody,
+        tokens,
+        csrfToken,
+        staleBodyToken: !!opts.staleBodyToken,
+      }),
     });
   };
 

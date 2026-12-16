@@ -147,11 +147,11 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     kind: 'local',
     consent: 'none',
     en: {
-      what: 'Used only if you sign in: a request-protection token and a sign-in marker. On iPhone and iPad the browser blocks the sign-in cookies, so the sign-in tokens are also kept here, and unlike the cookies, scripts on the page can read them.',
+      what: 'Used only if you sign in: a request-protection token and a sign-in marker. Signing in itself uses cookies that scripts on the page cannot read. An older sign-in on iPhone or iPad may still keep two sign-in tokens here until your next visit moves them into those cookies, and then they are removed.',
       life: CLEARED.en,
     },
     ar: {
-      what: 'لا تُستخدم إلا إذا سجّلت الدخول: رمز حماية الطلبات وعلامة تسجيل الدخول. وعلى الآيفون والآيباد يمنع المتصفح ملفات الدخول، فتُحفظ رموز الدخول هنا أيضًا، وهذه بخلاف الملفات تستطيع نصوص الصفحة قراءتها.',
+      what: 'لا تُستخدم إلا إذا سجّلت الدخول: رمز حماية الطلبات وعلامة تسجيل الدخول. تسجيل الدخول نفسه بيشتغل بملفات ارتباط نصوص الصفحة مبتقدرش تقراها. ولو دخولك قديم على الآيفون أو الآيباد ممكن يفضل هنا رمزين للدخول لحد زيارتك الجاية، وبعدها بتتنقل للملفات دي وبتتمسح من هنا.',
       life: CLEARED.ar,
     },
   },
