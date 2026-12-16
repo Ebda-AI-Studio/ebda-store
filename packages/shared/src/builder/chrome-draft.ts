@@ -131,14 +131,14 @@ const draftBottomBarSchema = z.object({
   returnsEnabled: z.boolean().nullable().optional(),
 });
 /** Every bottom-bar key a full snapshot records explicitly. */
-export const BOTTOM_BAR_BOOLEAN_KEYS = [
+const BOTTOM_BAR_BOOLEAN_KEYS = [
   'enabled',
   'privacyEnabled',
   'termsEnabled',
   'shippingEnabled',
   'returnsEnabled',
 ] as const;
-export const BOTTOM_BAR_TEXT_KEYS = ['copyrightOverride', 'copyrightOverrideAr'] as const;
+const BOTTOM_BAR_TEXT_KEYS = ['copyrightOverride', 'copyrightOverrideAr'] as const;
 
 export const draftChromeSchema = z
   .object({
