@@ -24,6 +24,26 @@ const SCHEMA = readFileSync(
 const DELEGATES = new Set(
   [...SCHEMA.matchAll(/^model\s+(\w+)\s*\{/gm)].map(m => m[1][0].toLowerCase() + m[1].slice(1))
 );
+/** The operations of a Prisma model delegate: `a.plan.inverse()` names the `Plan` model but is not a client call. */
+const DELEGATE_OPS = new Set([
+  'findUnique',
+  'findUniqueOrThrow',
+  'findFirst',
+  'findFirstOrThrow',
+  'findMany',
+  'create',
+  'createMany',
+  'createManyAndReturn',
+  'update',
+  'updateMany',
+  'updateManyAndReturn',
+  'upsert',
+  'delete',
+  'deleteMany',
+  'count',
+  'aggregate',
+  'groupBy',
+]);
 const MAYBE_DELEGATE_CALL = new RegExp(`\\.\\s*(?:${[...DELEGATES].join('|')})\\s*\\.`);
 
 /** `prisma.` call sites, comments stripped. */
@@ -57,6 +77,7 @@ export function passedClientSites(src: string, fileName = 'x.ts'): number {
         ts.isPropertyAccessExpression(model) &&
         ts.isIdentifier(model.expression) &&
         DELEGATES.has(model.name.text) &&
+        DELEGATE_OPS.has(node.expression.name.text) &&
         model.expression.text !== 'prisma' &&
         paramNames(node).has(model.expression.text)
       )
