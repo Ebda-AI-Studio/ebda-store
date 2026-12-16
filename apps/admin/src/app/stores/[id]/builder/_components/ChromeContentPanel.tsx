@@ -402,16 +402,23 @@ export function ChromeContentPanel({
         phone?: string | null;
         whatsapp?: string | null;
         socialLinks?: Record<string, string | undefined> | null;
+        template?: string | null;
+        locationsEnabled?: boolean | null;
       };
     }>(`/api/v1/stores/${storeId}`).then(async r => {
       if (cancelled) return;
       if (r.error || !r.data) return setFailed(true);
-      // The footer seed reads what the storefront reads: the PUBLIC store payload (settings, template, locations / bundles flags,
-      // hidden pages), through the same function the footers use.
-      const pub = await apiGet<PublicStorePayload>(`/api/v1/public/stores/${storeId}`);
-      if (cancelled) return;
-      if (pub.error || !pub.data) return setFailed(true);
-      const s = obj(pub.data.store?.settings);
+      // The footer seed reads the AUTHENTICATED store (settings, template, locationsEnabled): it works for every store, including
+      // a new self-serve one that is still 'inactive' (the public read 404s for those). The public payload only adds the
+      // Bundles flag and the hidden pages, as a best-effort extra for the footer: a failed public read never fails the panel
+      // and the header never calls it.
+      let pub: PublicStorePayload = {};
+      if (kind === 'footer') {
+        const res = await apiGet<PublicStorePayload>(`/api/v1/public/stores/${storeId}`);
+        if (cancelled) return;
+        if (!res.error && res.data) pub = res.data;
+      }
+      const s = obj(r.data.store?.settings);
       setLiveLogos({ logo: r.data.store?.logo ?? '', logoAr: r.data.store?.logoAr ?? '' });
       setContacts({
         email: r.data.store?.email ?? '',
@@ -424,18 +431,18 @@ export function ChromeContentPanel({
           navMenu: s.navMenu,
           footerLinks: s.footerLinks,
           utilityBar: s.utilityBar,
-          template: pub.data.store?.template,
-          locationsEnabled: pub.data.store?.locationsEnabled,
-          enabledFeatures: pub.data.enabledFeatures,
-          disabledCmsSlugs: pub.data.disabledCmsSlugs,
+          template: r.data.store?.template ?? pub.store?.template,
+          locationsEnabled: r.data.store?.locationsEnabled ?? pub.store?.locationsEnabled,
+          enabledFeatures: pub.enabledFeatures,
+          disabledCmsSlugs: pub.disabledCmsSlugs,
         })
       );
-      setLive(obj(r.data.store?.settings));
+      setLive(s);
     });
     return () => {
       cancelled = true;
     };
-  }, [storeId, liveVersion]);
+  }, [storeId, liveVersion, kind]);
 
   // Each edit sends ONLY the key it changed; the editor merges it into the
   // latest document, so two edits in one tick never drop each other.

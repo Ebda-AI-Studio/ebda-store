@@ -4,7 +4,7 @@
  * footer columns from hard-coded defaults (New Arrivals, Best Sellers, On Sale, Help, Company). The first edit saved that whole
  * seeded column over what the shopper saw. An unset column is now seeded from what the storefront renders.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { PageDefinition } from '@ebda/shared';
 
@@ -13,9 +13,32 @@ vi.mock('next-intl', () => {
   return { useTranslations: () => t, useLocale: () => 'en' };
 });
 
-const store = vi.hoisted(() => ({ settings: {} as Record<string, unknown> }));
+const store = vi.hoisted(() => ({
+  settings: {} as Record<string, unknown>,
+  template: 'qamar' as string,
+  locationsEnabled: false,
+  /** Public read: 'ok' = the payload below, 'notfound' = 404 (an inactive store). */
+  publicRead: 'ok' as 'ok' | 'notfound',
+  publicCalls: 0,
+}));
 vi.mock('../../../../../lib/api', () => ({
-  apiGet: vi.fn(async () => ({ data: { store: { settings: store.settings } } })),
+  apiGet: vi.fn(async (url: string) => {
+    if (url.includes('/public/')) {
+      store.publicCalls += 1;
+      return store.publicRead === 'notfound'
+        ? { error: 'Store not found' }
+        : { data: { enabledFeatures: [], disabledCmsSlugs: [] } };
+    }
+    return {
+      data: {
+        store: {
+          settings: store.settings,
+          template: store.template,
+          locationsEnabled: store.locationsEnabled,
+        },
+      },
+    };
+  }),
   apiPut: vi.fn(),
   apiPost: vi.fn(),
 }));
@@ -39,6 +62,13 @@ const doc: PageDefinition = {
 };
 
 afterEach(cleanup);
+
+beforeEach(() => {
+  store.template = 'qamar';
+  store.locationsEnabled = false;
+  store.publicRead = 'ok';
+  store.publicCalls = 0;
+});
 
 function renderFooter() {
   const onChange = vi.fn();
@@ -117,6 +147,67 @@ describe('footer content seed', () => {
     fireEvent.click(screen.getByTestId('chrome-footer-company-add'));
     const patch = onChange.mock.lastCall?.[0] as { footerLinks: Record<string, unknown> };
     expect(Object.keys(patch.footerLinks)).toEqual(['company']); // nothing written into the shop column
+  });
+
+  it('the public read 404s (an inactive self-serve store): the footer panel still works and seeds from the authenticated store', async () => {
+    store.publicRead = 'notfound';
+    store.settings = { navMenu: NAV };
+    renderFooter();
+    expect(
+      ((await screen.findByTestId('chrome-footer-shop-label-0')) as HTMLInputElement).value
+    ).toBe('Products');
+    expect(screen.queryByText('chromeLoadFailed')).toBeNull();
+  });
+
+  it('the header never calls the public store route', async () => {
+    store.publicRead = 'notfound';
+    store.settings = { navMenu: NAV };
+    render(
+      <SettingsPanel
+        storeId="store-1"
+        doc={{
+          ...doc,
+          sectionGroups: { header: [{ id: 'header', type: 'header', settings: {} }], footer: [] },
+        }}
+        selection={{ sectionId: 'header' }}
+        viewport="desktop"
+        theme={undefined}
+        errors={[]}
+        dispatch={() => null}
+        chromeEdit={{ chrome: undefined, liveVersion: 1, onChange: vi.fn() }}
+      />
+    );
+    await screen.findByTestId('chrome-nav-label-0');
+    expect(store.publicCalls).toBe(0);
+  });
+
+  it('a base-footer template keeps every menu link beyond 6 after an edit; Dahab seeds 6', async () => {
+    const LONG = Array.from({ length: 9 }, (_, i) => ({ label: `L${i}`, href: `/p${i}` }));
+    store.settings = { navMenu: LONG };
+    store.template = 'qamar';
+    const onChange = renderFooter();
+    fireEvent.change(await screen.findByTestId('chrome-footer-shop-label-0'), {
+      target: { value: 'X' },
+    });
+    const patch = onChange.mock.lastCall?.[0] as {
+      footerLinks: { shop: Array<{ name: string }> };
+    };
+    expect(patch.footerLinks.shop).toHaveLength(9);
+    cleanup();
+    store.template = 'dahab';
+    renderFooter();
+    await screen.findByTestId('chrome-footer-shop-label-0');
+    expect(screen.queryByTestId('chrome-footer-shop-label-6')).toBeNull();
+    expect(screen.getByTestId('chrome-footer-shop-label-5')).toBeTruthy();
+  });
+
+  it('Locations is auto-added from the authenticated locationsEnabled, without it stored in the menu', async () => {
+    store.settings = { navMenu: NAV.slice(0, 2) };
+    store.locationsEnabled = true;
+    renderFooter();
+    expect(
+      ((await screen.findByTestId('chrome-footer-shop-label-2')) as HTMLInputElement).value
+    ).toBe('Locations');
   });
 
   it('a stored column is shown as stored, never replaced by the menu', async () => {
