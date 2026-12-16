@@ -989,14 +989,9 @@ export default function OrderDetailClient() {
               // surface the html in a new tab via blob URL — gives the
               // customer the same printable invoice without the 401.
               try {
-                const headers: Record<string, string> = {};
-                if (typeof window !== 'undefined') {
-                  const token = localStorage.getItem('accessToken');
-                  if (token) headers.Authorization = `Bearer ${token}`;
-                }
+                // The session cookie rides along (same-origin relay); no token is read from localStorage (row 765).
                 const res = await fetch(`${API_URL}/public/orders/${order.id}/invoice`, {
                   credentials: 'include',
-                  headers,
                 });
                 if (!res.ok) {
                   alert(

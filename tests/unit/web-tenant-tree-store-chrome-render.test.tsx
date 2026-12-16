@@ -94,6 +94,7 @@ vi.mock('../../apps/web/src/components/PushNotificationPrompt', () => ({
   PushNotificationPrompt: nothing,
 }));
 vi.mock('../../apps/web/src/components/TypographyProbe', () => ({ TypographyProbe: nothing }));
+vi.mock('../../apps/web/src/components/SnowMount', () => ({ SnowMount: nothing }));
 vi.mock('../../apps/web/src/components/AffiliateTracker', () => ({ AffiliateTracker: nothing }));
 vi.mock('../../apps/web/src/components/StoreMaintenance', () => ({ StoreMaintenance: nothing }));
 vi.mock('../../apps/web/src/components/CookieConsentBanner', () => ({

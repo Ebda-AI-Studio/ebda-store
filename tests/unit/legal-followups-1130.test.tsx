@@ -200,7 +200,9 @@ const WEB_WRITES: Record<string, { n: number; ids: string[] }> = {
   [`${WEB}/lib/push-subscribe.ts`]: { n: 1, ids: ['push'] },
   [`${WEB}/lib/purchase-pixel-guard.ts`]: { n: 1, ids: ['purchase-guard'] },
   [`${WEB}/lib/last-listing.ts`]: { n: 3, ids: ['tab-state'] },
-  [`${WEB}/lib/api.ts`]: { n: 7, ids: ['session-id', 'signin-markers'] },
+  [`${WEB}/lib/api.ts`]: { n: 4, ids: ['session-id', 'signin-markers'] },
+  // Row 765: the only place a sign-in token can still sit in local storage (a legacy iOS session, until it moves to cookies)
+  [`${WEB}/lib/legacy-session-tokens.ts`]: { n: 2, ids: ['signin-markers'] },
   [`${WEB}/lib/order-view-token.ts`]: { n: 1, ids: ['tab-state'] },
 };
 /** Cookies the API sets for a signed-in shopper (res.cookie): the page names them and says who sets them. */

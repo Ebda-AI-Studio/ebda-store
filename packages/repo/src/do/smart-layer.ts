@@ -8,6 +8,7 @@ import type {
 } from '../../../shared/src/foundation/smart-layer/types';
 import { MoneyError, type SyncSql } from './sync-sql';
 import { likeTerm } from '../../../shared/src/search/like-term';
+import { priceCutBlocked, referencePriceOf } from '../../../shared/src/agent-price-guard';
 
 /**
  * The assistant's journal on the StoreDO (Smart Layer plan 4, Ruling SL-STORE-1). Turns, audit rows, previews, applied records,
@@ -80,6 +81,41 @@ export function ensureSmartLayerSchema(db: SyncSql): void {
 }
 
 type Row = Record<string, unknown>;
+
+/** `applyAssistantPrice` input: the price keys to change, the merchant's limit and window, and the journal row it will write. */
+export interface AssistantPriceCall {
+  storeId: string;
+  productId: string;
+  changes: { price?: number; compareAtPrice?: number | null };
+  priceDropPercent: number;
+  windowMs: number;
+  /** The journal row without its fields, inverse, guard and time: the DO fills those from what it read. `tool` is the inverse's tool too. */
+  row: {
+    id: string;
+    storeId: string;
+    previewId: string;
+    userId: string;
+    tool: string;
+    agent: Record<string, unknown>;
+  };
+}
+export type AssistantPriceAnswer =
+  | { status: 'not_found' }
+  | { status: 'invalid'; code: string }
+  | {
+      status: 'needs_approval';
+      reasons: string[];
+      fields: Record<string, { before: number | null; after: number | null }>;
+    }
+  | {
+      status: 'applied';
+      id: string;
+      appliedAt: number;
+      fields: Record<string, { before: number | null; after: number | null }>;
+      name: string;
+      productStatus: string;
+    };
+
 /** The term as a whole token: not preceded or followed by a letter or digit (Arabic included), case-insensitive. */
 const wholeToken = (term: string): RegExp =>
   new RegExp(
@@ -188,6 +224,113 @@ const OPS = {
       [r.id, r.storeId, r.userId, r.appliedAt, undoneAt ?? null, JSON.stringify(rest)]
     );
   },
+  /**
+   * An assistant PRICE change as ONE atomic step (store#1434): read the product's live price and the merchant reference from the journal,
+   * judge the cut, and either refuse ("needs approval", nothing written) or write the product price AND the journal row together, stamped with
+   * this Durable Object's own clock. The DO runs one operation at a time and this is one `transactionSync`, so overlapping calls serialize by
+   * construction: the second reads the journal and the price the first left behind. Only `price` / `compareAtPrice` travel here; a product the
+   * step cannot judge on its own (gold-rate priced, variants) is sent to the merchant.
+   */
+  applyAssistantPrice(db: SyncSql, [a]: [AssistantPriceCall]): AssistantPriceAnswer {
+    // This DO's own clock, and strictly after every journal row it already holds: two changes in one millisecond keep their order, which the
+    // reference chain depends on (a swapped pair would read as a merchant edit).
+    const last = one(db, 'SELECT MAX(applied_at) AS m FROM sl_applied WHERE store_id = ?', [
+      a.storeId,
+    ]);
+    const now = Math.max(Date.now(), ((last?.m as number | null | undefined) ?? 0) + 1);
+    const p = one(
+      db,
+      `SELECT name, status, price, compare_at_price, pricing_mode, has_variants, discount_type, discount_value FROM products
+        WHERE id = ? AND store_id = ? AND deleted_at IS NULL`,
+      [a.productId, a.storeId]
+    );
+    if (!p) return { status: 'not_found' };
+    const keys = (['price', 'compareAtPrice'] as const).filter(k => a.changes[k] !== undefined);
+    if (keys.length === 0) return { status: 'invalid', code: 'NO_PRICE_CHANGE' };
+    if (p.pricing_mode === 'gold_rate' || p.has_variants)
+      return { status: 'needs_approval', reasons: ['price_special'], fields: {} };
+
+    const col = { price: 'price', compareAtPrice: 'compare_at_price' } as const;
+    const fields: Record<string, { before: number | null; after: number | null }> = {};
+    for (const k of keys) {
+      const next = a.changes[k] as number | null;
+      if (next !== null && !Number.isInteger(next)) throw new MoneyError('BAD_ARGUMENT', k, 400);
+      fields[k] = { before: (p[col[k]] as number | null) ?? null, after: next };
+    }
+
+    // the assistant's own live changes to this product inside the window, oldest first
+    const since = now - Math.max(0, a.windowMs);
+    const JOURNAL_CAP = 500;
+    const rows = db
+      .all(
+        `SELECT json FROM (SELECT applied_at, id, json FROM sl_applied
+           WHERE store_id = ? AND applied_at >= ? AND undone_at IS NULL AND json_extract(json, '$.tool') LIKE 'mcp:%'
+             AND json_extract(json, '$.agent.productId') = ? AND COALESCE(json_extract(json, '$.agent.state'), '') <> 'failed'
+           ORDER BY applied_at DESC, id DESC LIMIT ?) ORDER BY applied_at, id`,
+        [a.storeId, since, a.productId, JOURNAL_CAP]
+      )
+      .map(r => (JSON.parse(r.json as string) as { agent: { fields: never } }).agent.fields);
+    const reasons: string[] = [];
+    for (const k of keys) {
+      const next = fields[k].after;
+      if (typeof next !== 'number') continue; // a cleared compare-at only removes a discount badge
+      if (next === 0) reasons.push('price_zero');
+      const cur = fields[k].before;
+      if (
+        typeof cur === 'number' &&
+        priceCutBlocked({
+          next,
+          cur,
+          reference: referencePriceOf(rows, k, cur),
+          pct: a.priceDropPercent,
+          windowComplete: rows.length < JOURNAL_CAP,
+        })
+      )
+        reasons.push('price_drop');
+    }
+    if (reasons.length) return { status: 'needs_approval', reasons: [...new Set(reasons)], fields };
+
+    // a fixed discount may never exceed the price it comes off (the service's own money guard)
+    const newPrice = keys.includes('price') ? (fields.price.after as number) : (p.price as number);
+    if (
+      p.discount_type === 'fixed' &&
+      typeof p.discount_value === 'number' &&
+      typeof newPrice === 'number' &&
+      p.discount_value > newPrice
+    )
+      return { status: 'invalid', code: 'INVALID_DISCOUNT' };
+
+    db.run(
+      `UPDATE products SET ${keys.map(k => `${col[k]} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND store_id = ?`,
+      [...keys.map(k => fields[k].after), now, a.productId, a.storeId]
+    );
+    const restore = Object.fromEntries(keys.map(k => [k, fields[k].before]));
+    const guard = Object.fromEntries(keys.map(k => [k, fields[k].after]));
+    const row = {
+      ...a.row,
+      appliedAt: now,
+      inverse: {
+        tool: a.row.tool,
+        args: { kind: 'product_fields', productId: a.productId, restore },
+      },
+      undo: 'reversible',
+      etagAfter: '',
+      agent: { ...a.row.agent, productId: a.productId, fields, state: 'done', guard },
+    };
+    const { undoneAt: _u, ...rest } = row as unknown as AppliedRecord;
+    db.run(
+      'INSERT INTO sl_applied (id, store_id, user_id, applied_at, undone_at, json) VALUES (?, ?, ?, ?, NULL, ?)',
+      [row.id, row.storeId, row.userId, now, JSON.stringify(rest)]
+    );
+    return {
+      status: 'applied',
+      id: row.id,
+      appliedAt: now,
+      fields,
+      name: p.name as string,
+      productStatus: p.status as string,
+    };
+  },
   getApplied(db: SyncSql, [storeId, id]: [string, string]): AppliedRecord | null {
     const r = one(db, 'SELECT undone_at, json FROM sl_applied WHERE store_id = ? AND id = ?', [
       storeId,
@@ -257,6 +400,40 @@ const OPS = {
       'UPDATE sl_applied SET undone_at = NULL WHERE store_id = ? AND id = ? AND undone_at IS NOT NULL',
       [storeId, id]
     );
+  },
+  /** MCP agent changes (tool names `mcp:*`) applied since `since`, newest first. Journal rows of the in-product assistant are not returned. */
+  listAgentApplied(
+    db: SyncSql,
+    [storeId, since, limit]: [string, number, number]
+  ): AppliedRecord[] {
+    return db
+      .all(
+        `SELECT undone_at, json FROM sl_applied WHERE store_id = ? AND applied_at >= ? AND json_extract(json, '$.tool') LIKE 'mcp:%'
+         ORDER BY applied_at DESC LIMIT ?`,
+        [storeId, since, Math.min(Math.max(1, limit), 500)]
+      )
+      .map(
+        r =>
+          ({
+            ...(JSON.parse(r.json as string) as object),
+            ...(r.undone_at !== null ? { undoneAt: r.undone_at } : {}),
+          }) as AppliedRecord
+      );
+  },
+  /** MCP agent change requests (tool names `mcp:*`) created since `since`, optionally one status, newest first. */
+  listAgentPreviews(
+    db: SyncSql,
+    [storeId, since, status, limit]: [string, number, string | null, number]
+  ): PreviewRecord[] {
+    return db
+      .all(
+        `SELECT status, json FROM sl_previews WHERE store_id = ? AND created_at >= ? AND json_extract(json, '$.tool') LIKE 'mcp:%'
+         AND (? IS NULL OR status = ?) ORDER BY created_at DESC LIMIT ?`,
+        [storeId, since, status, status, Math.min(Math.max(1, limit), 500)]
+      )
+      .map(
+        r => ({ ...(JSON.parse(r.json as string) as object), status: r.status }) as PreviewRecord
+      );
   },
   putApproval(db: SyncSql, [r]: [ApprovalRecord]) {
     db.run(
