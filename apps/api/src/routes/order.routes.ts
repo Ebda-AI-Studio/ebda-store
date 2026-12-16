@@ -61,6 +61,7 @@ import { prisma } from '@ebda/database';
 import { inngest } from '../lib/inngest/client';
 import { invoiceRecipient, queueInvoiceEmail } from '../services/order-invoice-email.service';
 import { orderContact } from '../lib/order-contact';
+import { orderStatusUrl } from '../lib/order-status-url';
 import logger from '../lib/logger';
 import { PaymentService } from '../services/payment-providers/payment.factory';
 import { settleRefundEvent, matchRefundToClaim } from '../services/payment-providers/refund-settle';
@@ -695,10 +696,23 @@ router.get(
         throw new AppError(404, 'NOT_FOUND', 'Order not found');
       }
 
+      // Only the merchant's side gets the shopper's status link: it goes into the WhatsApp message the owner sends by hand.
+      let statusUrl: string | undefined;
+      if (isStoreViewer) {
+        const store = await (
+          await storeDb(storeId)
+        ).store.findUnique({ where: { id: storeId }, select: { slug: true, domain: true } });
+        if (store) statusUrl = orderStatusUrl(store, storeId, order);
+      }
+
       res.json({
         success: true,
         // A customer sees the order without the merchant's cost and the gold margin (Ruling B5-13).
-        data: { order: isStoreViewer ? order : redactOrderForCustomer(order) },
+        data: {
+          order: isStoreViewer
+            ? { ...order, ...(statusUrl ? { statusUrl } : {}) }
+            : redactOrderForCustomer(order),
+        },
       });
     } catch (error) {
       next(error);
