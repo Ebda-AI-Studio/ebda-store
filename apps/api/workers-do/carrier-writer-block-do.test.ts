@@ -13,8 +13,9 @@ import { setCfBindings, type CfBindings } from '../src/cf/bindings';
  */
 const h = vi.hoisted(() => ({
   ledger: vi.fn(),
-  /** runs before the Nth awaited operation on the carrier model (1-based) of the current test */
-  beforeOp: null as null | { at: number; fn: () => Promise<void>; ran: boolean },
+  /** runs before the Nth awaited operation on the carrier model (1-based) of the current test, or before its first WRITE (`'write'`:
+   *  the moment of the save's conditional write, whatever number of reads came before it) */
+  beforeOp: null as null | { at: number | 'write'; fn: () => Promise<void>; ran: boolean },
   ops: 0,
 }));
 
@@ -36,7 +37,12 @@ vi.mock('../src/lib/repo-factory', async orig => {
             return async (...args: unknown[]) => {
               h.ops++;
               const hook = h.beforeOp;
-              if (hook && !hook.ran && hook.at === h.ops) {
+              const writeOps = ['create', 'update', 'updateMany', 'upsert', 'delete', 'deleteMany'];
+              if (
+                hook &&
+                !hook.ran &&
+                (hook.at === 'write' ? writeOps.includes(String(op)) : hook.at === h.ops)
+              ) {
                 hook.ran = true;
                 await hook.fn();
               }
@@ -225,8 +231,9 @@ describe('carrier writer on a Durable Object store: a save of a carrier that was
 
   it('a carrier turned off during a save stays off: the save is refused (409)', async () => {
     await setRow(true);
-    // the off is written right before the save's conditional write
-    h.beforeOp = { at: 3, fn: adminTurnsOff, ran: false };
+    // the off is written right before the save's conditional write (by kind, not by number: the save also reads the sibling couriers
+    // for the auto-book default, AUTO-BOOK-EXISTING-1215, so the write is no longer the third operation)
+    h.beforeOp = { at: 'write', fn: adminTurnsOff, ran: false };
     await expect(save({ enabled: true, settings: { note: 'z' } })).rejects.toMatchObject({
       statusCode: 409,
       code: 'CARRIER_CONFIG_CHANGED',

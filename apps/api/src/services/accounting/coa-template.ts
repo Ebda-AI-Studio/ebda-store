@@ -69,6 +69,14 @@ export const COA_TEMPLATE: CoaTemplateRow[] = [
   { code: '3100', nameEn: "Owner's Draws", nameAr: 'سحوبات المالك', type: 'equity' },
   { code: '4000', nameEn: 'Sales Revenue', nameAr: 'إيرادات المبيعات', type: 'revenue' },
   { code: '4010', nameEn: 'Shipping Income', nameAr: 'إيرادات الشحن', type: 'revenue' },
+  // What a shopper pays on top for cash on delivery (Ruling COD-FEE-INCOME-ACCOUNT-1216): the sale credits it here, so an
+  // order with a COD fee balances. A store whose chart predates it gets the row on the first post that needs it (self-heal).
+  {
+    code: '4020',
+    nameEn: 'COD Fee Income',
+    nameAr: 'إيرادات رسوم الدفع عند الاستلام',
+    type: 'revenue',
+  },
   { code: '4090', nameEn: 'Sales Returns', nameAr: 'مرتجعات المبيعات', type: 'revenue' },
   // Store credit that expired or was forfeited (Ruling WALLET-GL-1): other income, not sales.
   {

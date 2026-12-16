@@ -633,6 +633,7 @@
         "backToStore": "Back to Store",
         "orderNewArrivals": "Order New Arrivals",
         "orderBestSellers": "Order Best Sellers",
+        "sellGold": "Sell gold? Gold pricing",
         "more": "More"
       },
       "filters": {
@@ -1042,7 +1043,8 @@
       "faqAnswerArSample": "مثال: متوفر بمقاسات S وM وL وXL.",
       "viewInStore": "View in store",
       "moreMenu": "More product options",
-      "createdBanner": "Product added. Next step: add sizes or colours if it has any.",
+      "createdBanner": "Product added. Next step: add another product, or add sizes or colours if it has any.",
+      "addAnother": "Add another product",
       "addVariants": "Add variants",
       "toast": {
         "saved": "Product saved",
@@ -1849,6 +1851,8 @@
       },
       "shipment": {
         "title": "Shipment",
+        "loadFailed": "We could not load this order's shipping details. Refresh the page to try again.",
+        "teamOnly": "Only this store's own team can ship this order.",
         "errorTitle": "Error",
         "failed": "Something went wrong. Please try again.",
         "created": "Shipment created",
@@ -3454,6 +3458,8 @@
           "productTypeHelp": "Ask Aramex which domestic product your account uses.",
           "codEgpConfirmed": "Aramex confirmed in writing that it collects cash on delivery in EGP",
           "codNotice": "Until Aramex confirms this in writing and you tick the box, cash-on-delivery orders cannot be shipped with Aramex (prepaid orders are not affected).",
+          "autoBook": "Book the courier automatically when an order is confirmed",
+          "autoBookHelp": "On: as soon as you confirm an order, the shipment is booked with this courier and you only print the label. Off: you book each shipment yourself from the order page.",
           "save": "Save settings"
         },
         "requestCarrier": "Need another shipping carrier? Tell us"
@@ -6654,6 +6660,7 @@
       "gold_rate_pending": "A new gold rate is waiting for your confirmation",
       "gold_rate_confirmed": "Confirmed a gold rate",
       "gold_rate_rejected": "Rejected a gold rate",
+      "page_deleted": "Deleted a page",
       "store_access": "Changed something in a store",
       "store_access_denied": "Was blocked from a store",
       "create": "Created",
@@ -8016,7 +8023,7 @@
       "deadStockCount": "Dead stock SKUs",
       "viewAll": "View all",
       "couldntLoad": "Couldn't load",
-      "lowStockScanNow": "Send low-stock alert now",
+      "lowStockScanNow": "Email me the low-stock alert now",
       "lowStockScanQueued": "The low-stock check is running. The store owner gets an email if a product newly dropped low.",
       "lowStockScanFailed": "Couldn't start the low-stock scan",
       "checkOff": "This check is not on for your store.",
@@ -8411,7 +8418,7 @@
         "supplierLabel": "Suggested supplier",
         "urgency": "Urgency",
         "urgencyDays": "{days, plural, one {{days, number, latn} day} other {{days, number, latn} days}}",
-        "draftPo": "Draft PO",
+        "draftPo": "Create purchase order",
         "dismiss": "Dismiss",
         "variantLabel": "Variant"
       },
@@ -11011,6 +11018,9 @@
         "limit": "You have reached the store limit for this account. Ask for a higher limit below.",
         "claimAddress": "Claim this address",
         "takenTry": "This link is taken. Try one of these:",
+        "contactPhone": "Shop contact number",
+        "contactPhoneHelp": "Shown to shoppers on your store's contact page. It starts as the mobile number you signed up with: change it, or clear it to add one later. Your sign-up number stays private.",
+        "contactPhoneInvalid": "Enter a valid phone number, or leave it empty",
         "creating": "Setting up your store. This can take a few seconds, please wait."
       },
       "template": {
@@ -13813,8 +13823,12 @@
     "col": {
       "step": "Step",
       "store": "Store",
-      "stopped": "Where the order stopped"
+      "stopped": "Where the order stopped",
+      "confirm": "Owner confirms (middle value)",
+      "deliveredPaid": "Delivered and paid"
     },
+    "minutes": "{n} min",
+    "ordersCount": "{n} orders",
     "funnel": {
       "title": "Funnel by signup date",
       "body": "Stores that signed up in the range: how many reached each step and the median time from signup. Updated once a day.",

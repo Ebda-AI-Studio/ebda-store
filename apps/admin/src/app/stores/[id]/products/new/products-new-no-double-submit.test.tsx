@@ -101,6 +101,26 @@ describe('new product form', () => {
     expect(api.apiPost.mock.calls[0][1].nameAr).toBe('قميص');
   });
 
+  it('a duplicate-barcode refusal is said under the barcode field (row 3494), the details open, no banner', async () => {
+    api.apiPost.mockResolvedValue({
+      data: null,
+      error: { code: 'BARCODE_IN_USE', message: 'This barcode is already used.', status: 409 },
+    });
+    renderPage();
+    await screen.findByLabelText('fields.nameAr');
+    fill('fields.nameAr', '120');
+    fireEvent.submit(document.querySelector('form') as HTMLFormElement);
+    const field = (await screen.findByLabelText('fields.barcode')) as HTMLInputElement;
+    await waitFor(() => expect(field.getAttribute('aria-invalid')).toBe('true'));
+    expect(field.getAttribute('aria-describedby')).toBeTruthy();
+    expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'This barcode is already used.'
+    );
+    // not in a banner at the top
+    expect(document.querySelector('form > [role="alert"]')).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it('refuses a price under 0.01 at the field without a request', async () => {
     renderPage();
     await screen.findByLabelText('fields.nameAr');

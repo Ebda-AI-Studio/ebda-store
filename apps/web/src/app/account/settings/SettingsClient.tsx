@@ -13,7 +13,8 @@ import { authRefusalText } from '../../../lib/auth-refusal';
 import ConfirmPassword from '../../../components/ConfirmPassword';
 import { useLocalePrice } from '../../../hooks/useLocalePrice';
 import { newPasswordProblem, saveErrorText } from '../save-error';
-import { isPasswordPolicyMet } from '@ebda/shared';
+import { isPasswordPolicyMet, isUnchangedLegacyPhone } from '@ebda/shared';
+import { optionalPhoneError } from '../../checkout/_lib/phoneField';
 
 interface User {
   id: string;
@@ -57,6 +58,7 @@ export default function SettingsClient() {
     email: '',
     phone: '',
   });
+  const [phoneError, setPhoneError] = useState<string | undefined>(undefined);
 
   const [passwordData, setPasswordData] = useState({
     currentPassword: '',
@@ -126,6 +128,17 @@ export default function SettingsClient() {
   async function handleProfileSubmit(e?: React.FormEvent) {
     e?.preventDefault();
     setConfirming(false);
+    // The same shopper sentence as checkout and the address form, under the field, before anything is sent (register 732).
+    // An old stored number that fails today's rule, sent back unchanged, is not a change (the API accepts it too).
+    const phoneProblem = isUnchangedLegacyPhone(profileData.phone, user?.phone)
+      ? undefined
+      : optionalPhoneError(profileData.phone, t);
+    setPhoneError(phoneProblem);
+    if (phoneProblem) {
+      setMessage({ type: 'error', text: phoneProblem });
+      toastError(t('Update failed', 'معرفناش نحدّث'), phoneProblem);
+      return;
+    }
     setIsSaving(true);
     setMessage(null);
     // An older "saved" message must not read as the answer to this save.
@@ -420,7 +433,11 @@ export default function SettingsClient() {
             inputMode="tel"
             autoComplete="tel"
             value={profileData.phone}
-            onChange={e => setProfileData({ ...profileData, phone: e.target.value })}
+            error={phoneError}
+            onChange={e => {
+              setPhoneError(undefined);
+              setProfileData({ ...profileData, phone: e.target.value });
+            }}
           />
 
           <div className="pt-4">

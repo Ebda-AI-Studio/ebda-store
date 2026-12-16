@@ -48,32 +48,38 @@ export function ProductFilters({
           onSearch={onSearchChange}
           placeholder={t('searchPlaceholder')}
         />
-        {categoryOptions.length > 0 && (
+        {/* The two selects share ONE row on a phone (390 px: search, selects, status tabs), side by side from sm up. */}
+        <div
+          data-testid="filter-selects"
+          className={`grid w-full gap-2 sm:flex sm:w-auto [&>select]:min-w-0 ${categoryOptions.length > 0 ? 'grid-cols-2' : 'grid-cols-1'}`}
+        >
+          {categoryOptions.length > 0 && (
+            <select
+              value={categoryFilter}
+              onChange={e => onCategoryFilterChange(e.target.value)}
+              aria-label={t('categoryAriaLabel')}
+              className={FIELD_CLASSES}
+            >
+              <option value="">{t('allCategories')}</option>
+              {categoryOptions.map(c => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          )}
           <select
-            value={categoryFilter}
-            onChange={e => onCategoryFilterChange(e.target.value)}
-            aria-label={t('categoryAriaLabel')}
+            value={model3dFilter}
+            onChange={e => onModel3dFilterChange(e.target.value as '' | 'yes' | 'no')}
+            aria-label={t('model3dAriaLabel')}
+            data-testid="filter-has-3d"
             className={FIELD_CLASSES}
           >
-            <option value="">{t('allCategories')}</option>
-            {categoryOptions.map(c => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
+            <option value="">{t('model3dAny')}</option>
+            <option value="yes">{t('model3dWith')}</option>
+            <option value="no">{t('model3dWithout')}</option>
           </select>
-        )}
-        <select
-          value={model3dFilter}
-          onChange={e => onModel3dFilterChange(e.target.value as '' | 'yes' | 'no')}
-          aria-label={t('model3dAriaLabel')}
-          data-testid="filter-has-3d"
-          className={FIELD_CLASSES}
-        >
-          <option value="">{t('model3dAny')}</option>
-          <option value="yes">{t('model3dWith')}</option>
-          <option value="no">{t('model3dWithout')}</option>
-        </select>
+        </div>
       </div>
 
       <StatusFilterPills

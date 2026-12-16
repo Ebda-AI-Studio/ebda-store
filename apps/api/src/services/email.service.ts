@@ -71,6 +71,7 @@ import {
 } from './email-templates/plan-limit-reached';
 import { oneClickUnsubscribeHeaders } from '../lib/lifecycle-unsubscribe-token';
 import { lifecycleTemplate, type LifecycleEmailData } from './email-templates/lifecycle';
+import { weeklySummaryTemplate, type WeeklySummaryData } from './email-templates/weekly-summary';
 import { ownerNewOrderTemplate, type OwnerNewOrderData } from './email-templates/owner-new-order';
 import {
   subscriptionBillingTemplate,
@@ -1382,6 +1383,28 @@ export class EmailService {
         to: data.to,
         subject: lifecycleTemplate.subject(data, language),
         content: lifecycleTemplate.content(data, language),
+        language,
+        replyTo: BRAND.supportEmail,
+        headers: oneClickUnsubscribeHeaders(data.unsubscribeUrl),
+      },
+      { queue: true }
+    );
+  }
+
+  /**
+   * The weekly summary to the store owner (platform sender, durable queue). Like the lifecycle mails it refuses to send without the
+   * one-click unsubscribe link, and carries the RFC 8058 headers.
+   */
+  static async sendWeeklySummary(
+    data: WeeklySummaryData & { to: string },
+    language: 'en' | 'ar' = 'ar'
+  ): Promise<void> {
+    if (!data.unsubscribeUrl) throw new Error('WEEKLY_SUMMARY_NEEDS_UNSUBSCRIBE_URL');
+    await this.sendPlatform(
+      {
+        to: data.to,
+        subject: weeklySummaryTemplate.subject(data, language),
+        content: weeklySummaryTemplate.content(data, language),
         language,
         replyTo: BRAND.supportEmail,
         headers: oneClickUnsubscribeHeaders(data.unsubscribeUrl),
