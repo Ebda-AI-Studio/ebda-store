@@ -12405,6 +12405,8 @@
       "cropProduct": "The product page of this look",
       "cropMobile": "The mobile home of this look",
       "currentBadge": "Current",
+      "previewOpen": "Preview {look} larger",
+      "choose": "Choose this look",
       "families": "Template families",
       "detailLabel": "Template details",
       "confirmTitle": "Apply this template?",
