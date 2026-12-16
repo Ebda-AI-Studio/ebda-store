@@ -1,0 +1,39 @@
+{
+  "id": "platform.plan-caps-report",
+  "status": "live",
+  "area": "platform",
+  "version": 1,
+  "versionDate": "2026-12-16",
+  "titleAr": "تقرير المتاجر اللي عدّت حدود باقتها",
+  "titleEn": "Plan caps report (stores over a cap)",
+  "screens": ["(none)"],
+  "api": ["GET /admin/super-admin/plan-caps-report"],
+  "mcpTool": null,
+  "planGate": null,
+  "roles": ["super_admin"],
+  "policy": "forbidden",
+  "undo": {
+    "class": "none",
+    "note": "n/a"
+  },
+  "operatorReason": {
+    "code": "platform-config",
+    "text": "read-only report of stores over a new plan cap (PLAN-CAPS-1216)",
+    "validUnderRule": false
+  },
+  "helpArticle": null,
+  "questions": {
+    "ar": [
+      "مين من المتاجر عدّى حدود باقته؟",
+      "عايز تقرير المتاجر اللي زيادة عن الحد",
+      "ازاي اعرف المتاجر اللي فوق حد المنتجات او التخزين؟"
+    ],
+    "en": ["Which stores are over their plan caps?"]
+  },
+  "steps": ["Super-admin console only."],
+  "edgeCases": [
+    "Assistant must refuse and offer a handoff request with context",
+    "Read-only: the report changes nothing"
+  ],
+  "gaps": []
+}
