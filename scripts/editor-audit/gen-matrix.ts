@@ -182,6 +182,19 @@ export const BEHAVIOUR_READERS: Readonly<Record<string, { file: string; pattern:
     file: 'packages/shared/src/looks/mock-tokens.ts',
     pattern: /theme\?\.heroRatio/,
   },
+  // The snow effect (SNOW-EFFECT-1216): the storefront mount (`SnowMount`) asks `storeSnowGate`, which reads all three.
+  'theme/snowEnabled': {
+    file: 'packages/shared/src/snow.ts',
+    pattern: /t\.snowEnabled/,
+  },
+  'theme/snowDensity': {
+    file: 'packages/shared/src/snow.ts',
+    pattern: /t\.snowDensity/,
+  },
+  'theme/snowOnPhones': {
+    file: 'packages/shared/src/snow.ts',
+    pattern: /t\.snowOnPhones/,
+  },
   'testimonials/verifiedOnly': {
     file: 'apps/web/src/app/HomePageBody.tsx',
     pattern: /layout\.testimonials\.verifiedOnly/,

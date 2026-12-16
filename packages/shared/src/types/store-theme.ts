@@ -363,6 +363,14 @@ export interface StoreTheme {
    * `footerShowPhone`, `footerShowWhatsapp` = the labelled line) and one per social icon the shop
    * has (`footerIconInstagram`, ... `footerIconWhatsapp`, `footerIconTelegram`).
    */
+  /**
+   * Falling snow on the storefront (SNOW-EFFECT-1216), the merchant's choice: off unless `snowEnabled === true`;
+   * `snowDensity` low (default) or medium; `snowOnPhones` shows it on phones unless `false`. Never on money or personal pages
+   * (`storeSnowGate`).
+   */
+  snowEnabled?: boolean;
+  snowDensity?: 'low' | 'medium';
+  snowOnPhones?: boolean;
   footerShowEmail?: boolean;
   footerShowPhone?: boolean;
   footerShowWhatsapp?: boolean;
