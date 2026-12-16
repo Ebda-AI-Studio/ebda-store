@@ -16,7 +16,9 @@ import { SwatchDots } from '../../components/commerce/SwatchDots';
 import { FactChips } from '../../components/commerce/FactChips';
 import { Model3dChip } from '../../components/commerce/Model3dChip';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
-import { getProductPricing, getDiscountBadgeText } from '@/lib/product-pricing';
+import { getProductPricing, getDiscountBadgeText, withBuyerPrice } from '@/lib/product-pricing';
+import { useBuyerCardPrice } from '@/lib/buyer-card-prices';
+import { BUYER_PRICE_LABEL } from '@/lib/b2b-tiers';
 import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { getLook, resolveColor } from '@ebda/shared';
 import { cn, CartIcon } from '@ebda/ui';
@@ -71,7 +73,8 @@ export function ProductListItem({
   // Variant-aware pricing. Listing cards use the `card` surface so
   // multi-variant products render "From <min>" instead of the parent's
   // (often stale) standalone price.
-  const pricing = getProductPricing(product, undefined, 'card');
+  const buyerPrice = useBuyerCardPrice(product.id, (product.variants?.length ?? 0) === 0);
+  const pricing = withBuyerPrice(getProductPricing(product, undefined, 'card'), buyerPrice);
   // BUG 1 fix: use helper for correct EGP/pct badge text.
   const discountBadgeText = getDiscountBadgeText(product, isRtl, undefined, undefined, numerals);
   // Task 13: orderable = truly in-stock OR backorder allowed. OOS + backorder =
@@ -256,6 +259,11 @@ export function ProductListItem({
               </div>
             ) : (
               <span />
+            )}
+            {priceVisible && buyerPrice !== undefined && pricing.displayPrice === buyerPrice && (
+              <span className="text-xs font-medium text-primary" data-testid="buyer-price-label">
+                {t(BUYER_PRICE_LABEL.en, BUYER_PRICE_LABEL.ar)}
+              </span>
             )}
             <SwatchDots product={product} max={5} />
             <FactChips product={product} className="mt-1" />

@@ -102,7 +102,8 @@ describe('ShopChrome issues no bundles request', () => {
   // boolean expression, which would redden on a harmless rename/reformat
   // and would not have caught a logic bug that keeps the substring intact.
   it('reads the nav decision off the store payload via bundlesNavVisible, like locationsEnabled does', () => {
-    expect(shopChrome).toContain('bundlesNavVisible(store.enabledFeatures)');
+    // the menu pipeline is the shared `resolveStorefrontNavigation`, which applies `bundlesNavVisible` to this payload field
+    expect(shopChrome).toContain('enabledFeatures: store.enabledFeatures');
   });
 
   it('the nav entry still appears when the store payload says bundles are enabled', () => {

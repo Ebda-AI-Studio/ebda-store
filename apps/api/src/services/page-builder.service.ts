@@ -62,6 +62,9 @@ import {
   applyTypographyPatch,
   hasTypographyPatch,
   snapshotTypography,
+  snapshotChrome,
+  isFullChromeSnapshot,
+  isFullThemeSnapshot,
   applyChromePatch,
   chromeLogoColumns,
   isEbdaMediaUrl,
@@ -174,6 +177,10 @@ async function loadStore(storeId: string) {
         domain: true,
         theme: true,
         typography: true,
+        settings: true,
+        // the logo columns: a publish snapshots them with the rest of the header (round 7)
+        logo: true,
+        logoAr: true,
       },
     })
   );
@@ -547,6 +554,32 @@ export async function saveDraft(args: {
   return { ok: true, value: { rev }, warnings: v.warnings };
 }
 
+/** The same rule the draft validation applies to a chrome logo (SEC-6): a media-library URL, or the one that is live already. */
+const canRestoreLogo = (url: string): boolean => isEbdaMediaUrl(url, appConfig.storagePublicUrl);
+
+/**
+ * A stored revision's chrome without the logos a restore would refuse (round 7): an older or externally-logoed revision restores
+ * its OTHER parts instead of failing validation as a whole. `dropped` says a part was not restored.
+ */
+function withoutRefusedLogos(
+  document: unknown,
+  liveLogos: { logo?: string | null; logoAr?: string | null }
+): { document: unknown; dropped: boolean } {
+  const doc = document as { chrome?: Record<string, unknown> } | null;
+  const chrome = doc?.chrome;
+  if (!chrome || typeof chrome !== 'object') return { document, dropped: false };
+  const kept: Record<string, unknown> = { ...chrome };
+  let dropped = false;
+  for (const key of ['logo', 'logoAr'] as const) {
+    const url = typeof kept[key] === 'string' ? (kept[key] as string).trim() : '';
+    if (url !== '' && url !== liveLogos[key] && !canRestoreLogo(url)) {
+      delete kept[key];
+      dropped = true;
+    }
+  }
+  return dropped ? { document: { ...doc, chrome: kept }, dropped } : { document, dropped };
+}
+
 /**
  * Extra columns for the row publish promotes: when the draft carries a theme
  * patch, the published document records a full snapshot of the editor-managed
@@ -555,18 +588,25 @@ export async function saveDraft(args: {
 function publishedThemeData(
   document: unknown,
   liveTheme: unknown,
-  liveTypography: unknown
+  liveTypography: unknown,
+  liveSettings: unknown,
+  liveLogos: { logo?: string | null; logoAr?: string | null }
 ): Record<string, unknown> {
   const doc = document as PageDefinition;
+  // A product / collection / cart publish applies none of these (`applyPublishedLayout` returns early for them), so it records
+  // none either: a snapshot there would promise a restore that never happens.
+  if (isSectionPageKind(doc.pageKey)) return {};
   const typography = hasTypographyPatch(doc.typography) ? doc.typography : undefined;
-  if (!doc.theme && !typography) return {};
+  // EVERY publish records the editor-managed theme, typography and header/footer content as they are once it is live, even
+  // when this draft edited none of them: otherwise rolling back to it leaves the colours and footer links of a later
+  // version in place (found 2026-12-16). A revision published before this change has no snapshot and restores layout only.
   const snapshotted = {
     ...doc,
-    ...(doc.theme
-      ? { theme: snapshotEditableTheme(liveTheme as Record<string, unknown> | null, doc.theme) }
-      : {}),
+    theme: snapshotEditableTheme(liveTheme as Record<string, unknown> | null, doc.theme ?? {}),
     // Rollback restores the whole library + zones as they were once this revision went live.
-    ...(typography ? { typography: snapshotTypography(liveTypography, typography) } : {}),
+    typography: snapshotTypography(liveTypography, typography ?? {}),
+    // A logo a restore would refuse (a legacy / external URL: the API takes media-library URLs only) is left out of the snapshot.
+    chrome: snapshotChrome(liveSettings, doc.chrome, liveLogos, canRestoreLogo),
   };
   return { document: snapshotted as unknown as object, docBytes: docBytes(snapshotted) };
 }
@@ -847,7 +887,7 @@ export async function publishDraft(args: {
         status: 'published',
         publishedAt: new Date(),
         ...stamp,
-        ...publishedThemeData(draft.document, store.theme, store.typography),
+        ...publishedThemeData(draft.document, store.theme, store.typography, store.settings, store),
       },
     });
     if (count !== 1) throw new RevConflict();
@@ -1144,7 +1184,13 @@ export async function rollbackToRevision(args: {
   baseRev: number;
   userId: string | null;
 }): Promise<
-  ServiceResult<{ rev: number; discardedDraftRev: number | null; layout: StoreLayoutSettings }>
+  ServiceResult<{
+    rev: number;
+    discardedDraftRev: number | null;
+    layout: StoreLayoutSettings;
+    /** Whether the target recorded its colours / header+footer content (a revision from before that restores layout only). */
+    restored?: { theme: boolean; chrome: boolean };
+  }>
 > {
   const { storeId, pageKey, targetRev, baseRev } = args;
   const store = await loadStore(storeId);
@@ -1169,8 +1215,10 @@ export async function rollbackToRevision(args: {
       code: 'REVISION_NOT_FOUND',
       message: `No published revision ${targetRev}`,
     };
+  // A logo this revision holds that the API would refuse today is dropped (only that part), so the rest still restores.
+  const refusedLogo = withoutRefusedLogos(target.document, store);
   // Re-validate: an archived document may predate a registry change.
-  const v = await validateForWrite(storeId, target.document);
+  const v = await validateForWrite(storeId, refusedLogo.document);
   if (!v.ok || !v.definition)
     return {
       ok: false,
@@ -1206,7 +1254,23 @@ export async function rollbackToRevision(args: {
   if (outcome === 'conflict')
     return conflict(storeId, pageKey, 'Another editor changed this page at the same time.');
   const layout = await applyPublishedLayout(storeId, store, v.definition);
-  return { ok: true, value: { rev: baseRev + 1, discardedDraftRev: draft?.rev ?? null, layout } };
+  return {
+    ok: true,
+    value: {
+      rev: baseRev + 1,
+      discardedDraftRev: draft?.rev ?? null,
+      layout,
+      // only the home page restores colours / header+footer (a section page applies none of them)
+      ...(isSectionPageKind(v.definition.pageKey)
+        ? {}
+        : {
+            restored: {
+              theme: isFullThemeSnapshot(v.definition.theme),
+              chrome: isFullChromeSnapshot(v.definition.chrome, store) && !refusedLogo.dropped,
+            },
+          }),
+    },
+  };
 }
 
 /**

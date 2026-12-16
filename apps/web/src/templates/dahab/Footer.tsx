@@ -25,6 +25,7 @@ import {
 import { SocialGlyph } from '../shared/icons';
 import { resolveFooterContactView } from '../shared/footer-contacts';
 import { DAHAB_CONTAINER, cx } from './ui';
+import { footerFallbackLinks } from '@ebda/shared';
 import { ResponsiveImg } from '../../components/ResponsiveImg';
 
 const LINK =
@@ -139,7 +140,7 @@ export default function DahabFooter({
             <div>
               <h2 className={HEAD}>{t('Shop', 'تسوق')}</h2>
               <ul>
-                {navigation.slice(0, 6).map(item => (
+                {footerFallbackLinks('dahab', navigation).map(item => (
                   <li key={item.href}>
                     <Link href={item.href} className={LINK}>
                       {isRtl && item.labelAr ? item.labelAr : item.label}

@@ -29,7 +29,14 @@ import {
   ctaShapeClass,
   ctaSizeClass,
 } from './card-size';
-import { getProductPricing, getDiscountBadgeText, isOnSale } from '../../lib/product-pricing';
+import {
+  getProductPricing,
+  getDiscountBadgeText,
+  isOnSale,
+  withBuyerPrice,
+} from '../../lib/product-pricing';
+import { useBuyerCardPrice } from '../../lib/buyer-card-prices';
+import { BUYER_PRICE_LABEL } from '../../lib/b2b-tiers';
 import { productCardPropsEqual } from './product-card-memo';
 import DahabProductCard from '../dahab/ProductCard';
 import { responsiveFontSize, guardedCtaColor } from './section-typography';
@@ -170,7 +177,10 @@ function StorefrontProductCardImpl({
 
   // Variant-aware pricing: use getProductPricing so hasVariants shows "From X"
   // and we don't show the parent's stale standalone price when variants exist.
-  const pricing = getProductPricing(product, undefined, 'card');
+  const retailPricing = getProductPricing(product, undefined, 'card');
+  // A signed-in wholesale buyer's own price, painted after mount (the cached list stays retail; same rule as the product page).
+  const buyerPrice = useBuyerCardPrice(product.id, (product.variants?.length ?? 0) === 0);
+  const pricing = withBuyerPrice(retailPricing, buyerPrice);
 
   const inStock = product.inStock !== false;
   const row = orientation === 'row';
@@ -583,7 +593,7 @@ function StorefrontProductCardImpl({
                   className="contents"
                 >
                   <meta itemProp="priceCurrency" content={currency} />
-                  <meta itemProp="price" content={String(fromMinor(pricing.displayPrice))} />
+                  <meta itemProp="price" content={String(fromMinor(retailPricing.displayPrice))} />
                   <span
                     data-zone="productPrice"
                     className={`whitespace-nowrap font-bold tabular-nums ${textSizes.price} ${styles.productCardPrice}`}
@@ -608,6 +618,14 @@ function StorefrontProductCardImpl({
                   </span>
                 )}
               </div>
+            )}
+            {priceVisible && buyerPrice !== undefined && pricing.displayPrice === buyerPrice && (
+              <span
+                className="block text-xs font-medium text-primary"
+                data-testid="buyer-price-label"
+              >
+                {t(BUYER_PRICE_LABEL.en, BUYER_PRICE_LABEL.ar)}
+              </span>
             )}
             {priceVisible && <TaxInclusiveLabel className="block text-xs text-muted-foreground" />}
             <SwatchDots product={product} max={5} className="mt-1" />

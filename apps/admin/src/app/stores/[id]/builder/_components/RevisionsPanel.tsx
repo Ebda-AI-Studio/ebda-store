@@ -40,6 +40,7 @@ export function RevisionsPanel({
   const [cursor, setCursor] = useState<number | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState(false);
+  const [layoutOnly, setLayoutOnly] = useState(false);
   // The version waiting for the in-app confirmation (never `window.confirm`).
   const [asking, setAsking] = useState<number | null>(null);
 
@@ -62,9 +63,15 @@ export function RevisionsPanel({
   const restore = async (rev: number) => {
     setAsking(null);
     setBusy(rev);
-    const res = await apiPost(`${base}/rollback`, { targetRev: rev, baseRev: headRev });
+    const res = await apiPost<{ restored?: { theme: boolean; chrome: boolean } }>(
+      `${base}/rollback`,
+      { targetRev: rev, baseRev: headRev }
+    );
     setBusy(null);
     if (res.error) return setError(true);
+    // A version published before colours / footer links were recorded restores the layout only: say so.
+    const r = res.data?.restored;
+    setLayoutOnly(!!r && (!r.theme || !r.chrome));
     onRestored();
   };
 
@@ -77,6 +84,15 @@ export function RevisionsPanel({
       {error && (
         <p role="alert" className="mb-2 text-sm text-destructive-ink">
           {t('error')}
+        </p>
+      )}
+      {layoutOnly && (
+        <p
+          role="status"
+          className="mb-2 text-sm text-muted-foreground"
+          data-testid="restore-layout-only"
+        >
+          {t('restoredLayoutOnly')}
         </p>
       )}
       {rows.length === 0 && !error && <p className="text-sm text-muted-foreground">{t('empty')}</p>}
