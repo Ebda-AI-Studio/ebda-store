@@ -9,6 +9,7 @@ export * from './buyer-key';
 export * from './guest-return';
 export * from './whatsapp-optin-wording';
 export * from './server-owned-settings';
+export * from './agent-price-guard';
 export * from './auth/jwt-claims';
 export * from './auth/session-hint-cookie';
 export * from './search';

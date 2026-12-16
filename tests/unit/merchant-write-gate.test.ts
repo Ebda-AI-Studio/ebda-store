@@ -1,11 +1,11 @@
 /**
- * Gate chain every merchant-MCP WRITE tool goes through (merchant-write.ts),
- * proven WITHOUT a database: a throwaway tool is registered through the real
- * `registerMerchantWriteTool` and its handler is called directly. Covers:
- *   permitted write · wrong-store key (403) · foreign target (403, no oracle) ·
- *   unconfirmed destructive refused · token replay refused · token for different
- *   args refused · disabled plan refused · store toggle off refused · RBAC refused ·
- *   audit row actor=mcp · audit failure FAILS CLOSED (mutation never runs).
+ * Gate chain every merchant-MCP WRITE tool goes through (merchant-write.ts), proven WITHOUT a database: a throwaway tool is registered
+ * through the real `registerMerchantWriteTool` + the real decision engine (agent-change/engine.ts), with the journal, the limits and the
+ * store reads replaced by in-memory stand-ins, and its handler is called directly. Covers:
+ *   permitted write · wrong-store key (403) · foreign target (403, no oracle) · disabled plan refused · store toggle off refused ·
+ *   RBAC refused · audit row actor=mcp · audit failure FAILS CLOSED · journal failure FAILS CLOSED ·
+ *   a destructive call never runs, whatever it carries (a token is not an approval).
+ * The real store (a Durable Object journal, undo, approval, the key dying) is proven on workerd in workers-test/merchant-mcp-do.test.ts.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { z } from 'zod/v3';
@@ -15,7 +15,9 @@ const m = vi.hoisted(() => ({
   settings: vi.fn(),
   insertAuditLog: vi.fn(),
   auditLog: vi.fn(),
-  redisSet: vi.fn(),
+  putApplied: vi.fn(),
+  putRequest: vi.fn(),
+  bump: vi.fn(),
 }));
 
 vi.mock('@api/config', () => ({
@@ -32,6 +34,7 @@ vi.mock('@ebda/database', () => ({
 vi.mock('@api/lib/definer', () => ({
   insertAuditLog: m.insertAuditLog,
   getUserState: vi.fn(),
+  lookupStore: vi.fn(),
 }));
 vi.mock('@api/middleware/error-handler', () => ({
   AppError: class AppError extends Error {
@@ -48,10 +51,51 @@ vi.mock('@api/middleware/security', () => ({ auditLog: m.auditLog }));
 vi.mock('@api/services/feature.service', () => ({
   featureService: { isFeatureEnabled: m.featureEnabled },
 }));
-vi.mock('@api/services/redis.service', () => ({
-  redis: {
-    isAvailable: () => true,
-    getClient: () => ({ set: m.redisSet }),
+// In-memory stand-ins for the journal, the limits and the store reads (the real ones run on workerd).
+vi.mock('@api/mcp/agent-change/journal', () => ({
+  MCP_TOOL_PREFIX: 'mcp:',
+  PENDING_TTL_MS: 86_400_000,
+  UNDO_WINDOW_MS: 86_400_000,
+  putApplied: (...a: unknown[]) => m.putApplied(...a),
+  markUndone: vi.fn().mockResolvedValue(true),
+  unmarkUndone: vi.fn().mockResolvedValue(true),
+  getApplied: vi.fn(),
+  listApplied: vi.fn().mockResolvedValue([]),
+  putRequest: (...a: unknown[]) => m.putRequest(...a),
+  getRequest: vi.fn(),
+  listRequests: vi.fn().mockResolvedValue([]),
+  moveRequest: vi.fn().mockResolvedValue(true),
+  bumpCounter: (...a: unknown[]) => m.bump(...a),
+  sha: async (v: unknown) => JSON.stringify(v ?? null),
+  viewHashOf: async () => 'view-hash',
+}));
+vi.mock('@api/mcp/agent-change/settings', () => ({
+  loadAgentApprovalSettings: async () => ({
+    priceDropPercent: 20,
+    couponPercent: 30,
+    couponFixedMinor: 50_000,
+    windowHours: 24,
+    productsPerHour: 20,
+  }),
+}));
+vi.mock('@api/mcp/agent-change/adapters', () => ({
+  readLive: vi.fn().mockResolvedValue({}),
+  applyInverse: vi.fn(),
+  planFor: async (tool: string, ctx: { store: { id: string } }, args: { id: string }) => {
+    if (args.id === 'missing') {
+      const { AppError } = await import('@api/middleware/error-handler');
+      throw new AppError(404, 'NOT_FOUND', 'Order not found');
+    }
+    return {
+      cls: tool === 'test_delete' ? 'pending' : 'instant_undo',
+      plan: {
+        label: args.id,
+        fields: { name: { before: 'a', after: 'b' } },
+        reasons: tool === 'test_delete' ? ['delete'] : [],
+        productChange: false,
+        inverse: async () => null,
+      },
+    };
   },
 }));
 
@@ -107,7 +151,6 @@ const destructive: WriteToolSpec<any> = {
   destructive: true,
   permission: 'products:delete',
   audit: { action: 'thing.deleted', resourceType: 'thing', resourceId: a => a.id },
-  summarize: async a => `delete ${a.id}`,
   run: async a => {
     mutate(a);
     return { id: a.id, deleted: true };
@@ -121,14 +164,19 @@ beforeEach(() => {
   m.settings.mockResolvedValue({ settings: {} });
   m.insertAuditLog.mockResolvedValue(undefined);
   m.auditLog.mockResolvedValue(undefined);
-  m.redisSet.mockResolvedValue('OK');
+  m.putApplied.mockResolvedValue(undefined);
+  m.putRequest.mockResolvedValue(undefined);
+  m.bump.mockResolvedValue(1);
 });
 
 describe('permitted write', () => {
   it('runs the mutation and writes intent + completed audit rows with actor=mcp', async () => {
     const h = register(plain);
     const res = await h({ id: 't1' }, { authInfo: auth() });
-    expect(JSON.parse(res.content[0].text)).toEqual({ id: 't1' });
+    expect(JSON.parse(res.content[0].text)).toMatchObject({
+      id: 't1',
+      change: { undoable: false },
+    });
     expect(mutate).toHaveBeenCalledTimes(1);
 
     const intent = m.insertAuditLog.mock.calls[0][0];
@@ -140,6 +188,20 @@ describe('permitted write', () => {
     });
     expect(intent.details).toMatchObject({ actor: 'mcp', keyId: 'key-1', phase: 'intent' });
     expect(m.auditLog.mock.calls[0][0].details).toMatchObject({ actor: 'mcp', phase: 'completed' });
+  });
+
+  it('journals the change BEFORE it runs', async () => {
+    const order: string[] = [];
+    m.putApplied.mockImplementation(async () => void order.push('journal'));
+    const h = register({
+      ...plain,
+      run: async a => {
+        order.push('run');
+        return { id: a.id };
+      },
+    });
+    await h({ id: 't1' }, { authInfo: auth() });
+    expect(order.slice(0, 2)).toEqual(['journal', 'run']);
   });
 });
 
@@ -154,28 +216,23 @@ describe('store scope', () => {
   });
 
   it('turns a service 404 (foreign or missing id) into the same FORBIDDEN, no oracle', async () => {
+    const h = register(plain);
+    await expect(h({ id: 'missing' }, { authInfo: auth() })).rejects.toThrow(
+      /FORBIDDEN.*not found in this store/
+    );
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it('a failed run is audited, and its journal row is made inert', async () => {
     const h = register({
       ...plain,
       run: async () => {
-        throw new AppError(404, 'NOT_FOUND', 'Order not found');
+        throw new AppError(404, 'NOT_FOUND', 'gone');
       },
     });
-    await expect(h({ id: 'other-store-id' }, { authInfo: auth() })).rejects.toThrow(
-      /FORBIDDEN.*not found in this store/
-    );
-    // the failed attempt is still audited
+    await expect(h({ id: 't1' }, { authInfo: auth() })).rejects.toThrow(/FORBIDDEN.*not found/);
     expect(m.auditLog.mock.calls[0][0].details).toMatchObject({ phase: 'failed', actor: 'mcp' });
-  });
-
-  it('a foreign target is refused before a destructive token is minted', async () => {
-    const h = register({
-      ...destructive,
-      summarize: async () => {
-        throw new AppError(404, 'NOT_FOUND', 'nope');
-      },
-    });
-    await expect(h({ id: 'x' }, { authInfo: auth() })).rejects.toThrow(/FORBIDDEN/);
-    expect(mutate).not.toHaveBeenCalled();
+    expect(m.putApplied.mock.calls.at(-1)![1].agent.state).toBe('failed');
   });
 });
 
@@ -229,78 +286,40 @@ describe('scope, RBAC, entitlement, switch', () => {
   });
 });
 
-describe('destructive confirm round-trip', () => {
-  it('first call changes nothing and returns a token + summary', async () => {
+describe('a destructive call never runs; it waits for the merchant', () => {
+  it('returns pending_approval, changes nothing, and tells the assistant no numbers', async () => {
     const h = register(destructive);
-    const first = JSON.parse((await h({ id: 't1' }, { authInfo: auth() })).content[0].text);
-    expect(first).toMatchObject({ confirmationRequired: true, summary: 'delete t1' });
-    expect(typeof first.confirmToken).toBe('string');
+    const res = JSON.parse((await h({ id: 't1' }, { authInfo: auth() })).content[0].text);
+    expect(res).toMatchObject({ status: 'pending_approval', reasons: ['a delete'] });
+    expect(typeof res.requestId).toBe('string');
     expect(mutate).not.toHaveBeenCalled();
-    expect(m.insertAuditLog).not.toHaveBeenCalled();
+    expect(m.putRequest).toHaveBeenCalledTimes(1);
+    expect(m.putApplied).not.toHaveBeenCalled();
   });
 
-  it('second call with the token executes once; replaying the same token is refused', async () => {
+  it('a confirm token, a previously issued token or any extra argument is not an approval', async () => {
     const h = register(destructive);
-    const { confirmToken } = JSON.parse(
-      (await h({ id: 't1' }, { authInfo: auth() })).content[0].text
-    );
-
-    m.redisSet.mockResolvedValueOnce('OK').mockResolvedValueOnce(null); // NX: first wins
-    const done = JSON.parse(
-      (await h({ id: 't1', confirmToken }, { authInfo: auth() })).content[0].text
-    );
-    expect(done).toEqual({ id: 't1', deleted: true });
-    expect(mutate).toHaveBeenCalledTimes(1);
-
-    await expect(h({ id: 't1', confirmToken }, { authInfo: auth() })).rejects.toThrow(
-      /already used/
-    );
-    expect(mutate).toHaveBeenCalledTimes(1);
-  });
-
-  it('a token minted for different arguments does not confirm (a new token is issued instead)', async () => {
-    const h = register(destructive);
-    const { confirmToken } = JSON.parse(
-      (await h({ id: 't1' }, { authInfo: auth() })).content[0].text
-    );
-    const res = JSON.parse(
-      (await h({ id: 't2', confirmToken }, { authInfo: auth() })).content[0].text
-    );
-    expect(res.confirmationRequired).toBe(true);
+    for (const extra of [{ confirmToken: 'abc' }, { confirmToken: '' }, { approved: true }]) {
+      const res = JSON.parse(
+        (await h({ id: 't1', ...extra }, { authInfo: auth() })).content[0].text
+      );
+      expect(res.status).toBe('pending_approval');
+    }
     expect(mutate).not.toHaveBeenCalled();
   });
 
-  it('a token minted for another key/actor does not confirm', async () => {
+  it('the request is audited as pending, and an audit failure refuses it', async () => {
     const h = register(destructive);
-    const { confirmToken } = JSON.parse(
-      (await h({ id: 't1' }, { authInfo: auth() })).content[0].text
-    );
-    const res = JSON.parse(
-      (
-        await h(
-          { id: 't1', confirmToken },
-          { authInfo: auth({ keyId: 'key-2', clientId: 'key-2' }) }
-        )
-      ).content[0].text
-    );
-    expect(res.confirmationRequired).toBe(true);
-    expect(mutate).not.toHaveBeenCalled();
-  });
-
-  it('refuses to execute when the single-use store is down (fail closed)', async () => {
-    const h = register(destructive);
-    const { confirmToken } = JSON.parse(
-      (await h({ id: 't1' }, { authInfo: auth() })).content[0].text
-    );
-    m.redisSet.mockRejectedValue(new Error('redis down'));
-    await expect(h({ id: 't1', confirmToken }, { authInfo: auth() })).rejects.toThrow(
-      /NOT performed/
-    );
-    expect(mutate).not.toHaveBeenCalled();
+    await h({ id: 't1' }, { authInfo: auth() });
+    expect(m.insertAuditLog.mock.calls[0][0].details).toMatchObject({
+      outcome: 'pending_approval',
+    });
+    m.insertAuditLog.mockRejectedValue(new Error('db down'));
+    await expect(h({ id: 't2' }, { authInfo: auth() })).rejects.toThrow(/audit log/);
   });
 });
 
-describe('audit fails closed', () => {
+describe('audit and journal fail closed', () => {
   it('does NOT run the mutation when the intent audit row cannot be written', async () => {
     m.insertAuditLog.mockRejectedValue(new Error('db down'));
     const h = register(plain);
@@ -310,14 +329,10 @@ describe('audit fails closed', () => {
     expect(mutate).not.toHaveBeenCalled();
   });
 
-  it('a destructive confirm does not burn the token when the audit write fails', async () => {
-    const h = register(destructive);
-    const { confirmToken } = JSON.parse(
-      (await h({ id: 't1' }, { authInfo: auth() })).content[0].text
-    );
-    m.insertAuditLog.mockRejectedValue(new Error('db down'));
-    await expect(h({ id: 't1', confirmToken }, { authInfo: auth() })).rejects.toThrow(/audit log/);
-    expect(m.redisSet).not.toHaveBeenCalled();
+  it('does NOT run the mutation when the journal row cannot be written', async () => {
+    m.putApplied.mockRejectedValue(new Error('journal down'));
+    const h = register(plain);
+    await expect(h({ id: 't1' }, { authInfo: auth() })).rejects.toThrow(/change journal/);
     expect(mutate).not.toHaveBeenCalled();
   });
 });
