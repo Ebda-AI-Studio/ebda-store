@@ -15,9 +15,11 @@ import {
   type LookId,
 } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { Button } from '@/components/ui/Button';
 import { familyTab, type PickerTab } from './LookTabs';
+import { LookPreviewDialog, lookThumbSrc } from './LookPreviewDialog';
 
-function LookThumb({ id }: { id: string }) {
+function LookThumb({ id, locale }: { id: string; locale: 'ar' | 'en' }) {
   const [loaded, setLoaded] = useState(false);
   const img = useRef<HTMLImageElement>(null);
   useEffect(() => {
@@ -32,7 +34,7 @@ function LookThumb({ id }: { id: string }) {
       {/* A fixed first-screen crop (360px wide webp); next/image adds nothing for a static asset. */}
       <img
         ref={img}
-        src={`/looks/${id}.webp`}
+        src={lookThumbSrc(id, locale)}
         alt=""
         width={360}
         height={450}
@@ -70,10 +72,12 @@ export function LookCard({
   const family = TEMPLATE_FAMILIES.find(f => f.id === look.template);
   const familyName = family ? (locale === 'ar' ? family.labelAr : family.labelEn) : look.template;
   const descId = `${useId()}-desc`;
+  const [previewing, setPreviewing] = useState(false);
+  const previewBtn = useRef<HTMLButtonElement>(null);
   // A real radio inside its label (name = the look name), visually hidden: the whole card is the tap
   // target (far over 44 px) and wears the focus ring when the radio has keyboard focus. A click on the
   // label clicks the radio, so picking the already-picked card still re-opens the pane.
-  return (
+  const card = (
     <label
       data-look-card={look.id}
       className={`relative flex min-h-11 min-w-0 cursor-pointer flex-col gap-2 rounded-lg border bg-card p-2 text-start transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none ${
@@ -96,7 +100,7 @@ export function LookCard({
         className="peer sr-only"
       />
       <span className="relative block">
-        <LookThumb id={look.id} />
+        <LookThumb id={look.id} locale={locale} />
         {current && (
           <span className="absolute start-2 top-2 inline-flex h-6 items-center rounded-full bg-card px-2 text-xs font-semibold text-primary-ink shadow-sm">
             {t('currentBadge')}
@@ -111,6 +115,35 @@ export function LookCard({
         {look.forWhom[locale]}
       </span>
     </label>
+  );
+  return (
+    <div className="relative min-w-0">
+      {card}
+      {/* A sibling of the label (a button inside it would also pick the look): a 44 px target on the thumbnail's end corner. */}
+      <Button
+        ref={previewBtn}
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => setPreviewing(true)}
+        aria-label={t('previewOpen', { look: look.name[locale] })}
+        data-look-preview={look.id}
+        className="absolute end-4 top-4"
+      >
+        {t('preview')}
+      </Button>
+      {previewing && (
+        <LookPreviewDialog
+          look={look}
+          locale={locale}
+          onPick={onPick}
+          onClose={() => {
+            setPreviewing(false);
+            previewBtn.current?.focus();
+          }}
+        />
+      )}
+    </div>
   );
 }
 
