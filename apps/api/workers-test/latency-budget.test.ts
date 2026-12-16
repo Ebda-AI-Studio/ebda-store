@@ -112,19 +112,23 @@ const ops: Record<string, string[]> = {};
  * 37 ceiling was stale: 19 measured before this change).
  * Merge of PERF-ORDER-PURGE-1 onto PERF-BATCH-1: order create is 31 calls / 18 waves (measured on workerd, 2026-11-19): the purge touch
  * is one serial wave after the batched limiter prefetch brought the order path to 17. Cost if wrong: one serial DO hop (~1 wave) on order create.
+ * COST-LIMITS-1216 (PR-2 DO batching), measured on workerd 2026-12-16, remote calls / waves before -> after: product list 3/4 -> 3/2 and pdp
+ * 3/4 -> 3/3 (the status generation is memoised 1 s; 2 calls on a warm run, 3 when the cache fill lands late), order create 31/18 -> 28/16 (independent stock/write RPCs of a microtask are one call),
+ * customer /auth/me 4/3 -> 3/3 and merchant order list 6/4 -> 4/4 (the jti denylist and the token version share a shard: ONE call).
+ * The merchant token below carries a current-format jti (`<userId>.<uuid>`); revocation is exact and is asserted at the end.
  * The NEON-SCALE-1 targets (public reads 0 D1 / 0 DO; a cart or order write ONE batched DO call) are NOT met yet: the order and
  * cart paths still make 10 StoreDO calls each (see the PR's follow-ups). Lower a ceiling whenever a change lowers the count.
  */
 const BUDGET: Record<string, { remote: number; waves: number }> = {
   'store resolve': { remote: 1, waves: 2 },
-  'product list': { remote: 3, waves: 4 },
-  pdp: { remote: 3, waves: 4 },
+  'product list': { remote: 3, waves: 2 },
+  pdp: { remote: 3, waves: 3 },
   'cart get': { remote: 2, waves: 2 },
   'cart add (guest)': { remote: 15, waves: 13 },
-  'order create (guest, cod)': { remote: 31, waves: 18 },
+  'order create (guest, cod)': { remote: 28, waves: 16 },
   'customer sign-in': { remote: 13, waves: 7 },
-  'customer /auth/me': { remote: 4, waves: 3 },
-  'merchant order list': { remote: 6, waves: 4 },
+  'customer /auth/me': { remote: 3, waves: 3 },
+  'merchant order list': { remote: 4, waves: 4 },
 };
 async function measure(name: string, res: Response): Promise<{ tally: Tally; body: string }> {
   const body = await res.text();
@@ -176,7 +180,12 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
     expect(created.status).toBe(200);
     storeId = ((await created.json()) as { id: string }).id;
     await authState(`user:tv:${owner}`, [['set', `user:tv:${owner}`, '0', {}]]);
-    ownerTok = await accessToken({ userId: owner, jti: 'j-budget-owner', role: 'store_admin' });
+    // a current access token's jti is `<userId>.<uuid>` (COST-LIMITS-1216): its denylist entry shares the token-version shard
+    ownerTok = await accessToken({
+      userId: owner,
+      jti: `${owner}.${crypto.randomUUID()}`,
+      role: 'store_admin',
+    });
 
     productId = crypto.randomUUID();
     const now = Date.now();
@@ -324,4 +333,33 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
     });
     expect(over, `${over.join('\n')}\nops:\n${JSON.stringify(ops, null, 1)}`).toEqual([]);
   }, 120_000);
+
+  // COST-LIMITS-1216: the jti denylist and the token version are ONE batched read now, and the check is still exact (no memo)
+  it('a denied jti and a bumped token version answer 401 on the very next request (current and old jti format)', async () => {
+    const owner = 'owner-budget';
+    const list = (t: string) =>
+      api(`/stores/${storeId}/orders?limit=1`, { headers: { authorization: `Bearer ${t}` } });
+    const jti = `${owner}.${crypto.randomUUID()}`;
+    const tok = await accessToken({ userId: owner, jti, role: 'store_admin' });
+    expect((await list(tok)).status).toBe(200);
+    await authState(`jti:deny:${jti}`, [['set', `jti:deny:${jti}`, '1', { ttlMs: 60_000 }]]);
+    expect((await list(tok)).status).toBe(401);
+
+    const tok2 = await accessToken({
+      userId: owner,
+      jti: `${owner}.${crypto.randomUUID()}`,
+      role: 'store_admin',
+    });
+    expect((await list(tok2)).status).toBe(200);
+    await authState(`user:tv:${owner}`, [['set', `user:tv:${owner}`, '1', {}]]);
+    expect((await list(tok2)).status).toBe(401);
+    await authState(`user:tv:${owner}`, [['set', `user:tv:${owner}`, '0', {}]]);
+
+    // a token minted before the change (a plain-uuid jti) is denied just the same
+    const oldJti = crypto.randomUUID();
+    const old = await accessToken({ userId: owner, jti: oldJti, role: 'store_admin' });
+    expect((await list(old)).status).toBe(200);
+    await authState(`jti:deny:${oldJti}`, [['set', `jti:deny:${oldJti}`, '1', { ttlMs: 60_000 }]]);
+    expect((await list(old)).status).toBe(401);
+  }, 60_000);
 });

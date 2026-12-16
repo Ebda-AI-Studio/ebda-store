@@ -3538,8 +3538,9 @@ router.post(
           audience: JWT_AUDIENCE,
           subject: target.id,
           // Unique jti so this token can be individually revoked via the
-          // JTI denylist (e.g. if the impersonation session must be ended early).
-          jwtid: crypto.randomUUID(),
+          // JTI denylist (e.g. if the impersonation session must be ended early). `<userId>.<uuid>`: the denylist entry shares
+          // the target's token-version shard (COST-LIMITS-1216, cf/auth-state-client.ts shardKey).
+          jwtid: `${target.id}.${crypto.randomUUID()}`,
         }
       );
 

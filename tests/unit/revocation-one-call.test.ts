@@ -118,3 +118,17 @@ describe('jtiDeniedAndTokenVersion', () => {
     await expect(service.jtiDeniedAndTokenVersion(NEW_JTI, UID)).rejects.toThrow('do down');
   });
 });
+
+// OLD-JTI-COMPAT-1216: a token minted before the `<userId>.<uuid>` jti (a plain-uuid jti) is still honoured: it hashes on its own
+// key and its denial is found there. The longest lifetime of such a token is the impersonation token's 1 h or JWT_EXPIRES_IN
+// (default 30 min); an operator override would have to exceed 30 days to outlive this date. After it, no valid access token has a
+// plain jti, so the "OLD token" cases above and the plain-jti paragraph of docs/plans/2026-12-16-do-calls.md are deleted (the
+// shard rule itself stays: it is how the current format co-locates).
+describe('old-jti compatibility has an end date', () => {
+  it('fails after 2027-01-16 so the plain-jti cases are removed, not kept for ever', () => {
+    expect(
+      Date.now() < Date.UTC(2027, 0, 16),
+      'OLD-JTI-COMPAT-1216 has expired: delete the plain-uuid jti cases in this file, in latency-budget.test.ts and the compat note in docs/plans/2026-12-16-do-calls.md'
+    ).toBe(true);
+  });
+});
