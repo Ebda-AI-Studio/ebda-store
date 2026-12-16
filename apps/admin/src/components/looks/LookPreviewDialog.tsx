@@ -8,6 +8,7 @@
  */
 import type { LookDefinition, LookId } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { Button } from '@/components/ui/Button';
 
 export const lookThumbSrc = (id: string, locale: 'ar' | 'en') =>
   locale === 'en' ? `/looks/${id}.en.webp` : `/looks/${id}.webp`;
@@ -60,25 +61,19 @@ export function LookPreviewDialog({
         />
         <p className="text-sm text-muted-foreground">{look.forWhom[locale]}</p>
         <div className="flex flex-wrap justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            autoFocus
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-4 text-sm font-medium text-foreground hover:bg-accent"
-          >
+          <Button type="button" variant="ghost" onClick={onClose} autoFocus>
             {t('closeLabel')}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             onClick={() => {
               onPick(look.id);
               onClose();
             }}
-            className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90"
             data-testid="look-preview-pick"
           >
             {t('choose')}
-          </button>
+          </Button>
         </div>
       </div>
     </dialog>

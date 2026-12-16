@@ -15,6 +15,7 @@ import {
   type LookId,
 } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { Button } from '@/components/ui/Button';
 import { familyTab, type PickerTab } from './LookTabs';
 import { LookPreviewDialog, lookThumbSrc } from './LookPreviewDialog';
 
@@ -119,16 +120,18 @@ export function LookCard({
     <div className="relative min-w-0">
       {card}
       {/* A sibling of the label (a button inside it would also pick the look): a 44 px target on the thumbnail's end corner. */}
-      <button
+      <Button
         ref={previewBtn}
         type="button"
+        variant="outline"
+        size="sm"
         onClick={() => setPreviewing(true)}
         aria-label={t('previewOpen', { look: look.name[locale] })}
         data-look-preview={look.id}
-        className="absolute end-4 top-4 inline-flex min-h-11 min-w-11 items-center justify-center rounded-full bg-card px-3 text-xs font-semibold text-foreground shadow-sm ring-1 ring-border hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        className="absolute end-4 top-4"
       >
         {t('preview')}
-      </button>
+      </Button>
       {previewing && (
         <LookPreviewDialog
           look={look}

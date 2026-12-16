@@ -227,7 +227,7 @@ describe('look previews in the setup language (row 3417)', () => {
     const open = document.querySelector<HTMLButtonElement>(`[data-look-preview="${first.id}"]`)!;
     expect(open).toBeTruthy();
     expect(open.closest('label')).toBeNull();
-    expect(open.className).toContain('min-h-11');
+    expect(open.className).toContain('h-11'); // the shared Button's 44 px size
     fireEvent.click(open);
     // opening a preview never picks the look
     expect(onChange).not.toHaveBeenCalled();
