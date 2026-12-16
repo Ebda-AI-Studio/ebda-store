@@ -198,7 +198,7 @@ export default function WholesaleClient() {
               }}
             />
             {phoneError ? (
-              <span role="alert" className="mt-1 block text-sm text-destructive">
+              <span role="alert" className="mt-1 block text-sm text-destructive-ink">
                 {phoneError}
               </span>
             ) : null}

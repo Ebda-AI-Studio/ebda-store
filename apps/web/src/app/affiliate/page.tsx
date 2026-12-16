@@ -270,7 +270,7 @@ function AffiliatePageContent() {
                     className="w-full px-4 py-2.5 border border-input rounded-lg bg-background text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary"
                   />
                   {phoneError ? (
-                    <p role="alert" className="mt-1 text-sm text-destructive">
+                    <p role="alert" className="mt-1 text-sm text-destructive-ink">
                       {phoneError}
                     </p>
                   ) : null}
