@@ -18736,7 +18736,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "snowDensity",
@@ -18749,7 +18750,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "snowEnabled",
@@ -18762,7 +18764,8 @@
       "looks": [
         "qamar.atelier",
         "qamar.lookbook",
-        "qamar.vitrine"
+        "qamar.vitrine",
+        "qamar.drop"
       ],
       "surface": "theme",
       "control": "snowOnPhones",
