@@ -29,6 +29,14 @@ describe('price rules', () => {
     expect(price(8100, 10000, 9000)).toEqual([]);
     expect(price(7300, 10000, 8100)).toEqual(['price_drop']);
   });
+  it('is measured from the HIGHER of the window start and the live price', () => {
+    // the window started at 1000, the merchant later raised it to 10000; a cut to 7000 is 30 percent of what it is now
+    expect(price(7000, 1000, 10000)).toEqual(['price_drop']);
+    // a stepped series from the live price: each step looks small against the last, but the live price is the high mark
+    expect(price(9500, 10000, 10000)).toEqual([]);
+    expect(price(9000, 9500, 10000)).toEqual([]); // 10 percent from 10000
+    expect(price(7900, 9000, 10000)).toEqual(['price_drop']); // 21 percent from 10000, only 12 from 9000
+  });
   it('with no change in the window the baseline is the current value', () => {
     expect(
       priceReasons({ changes: { price: 700 }, current: { price: 1000 }, baseline: {}, s: S })

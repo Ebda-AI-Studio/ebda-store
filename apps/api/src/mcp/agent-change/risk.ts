@@ -56,7 +56,12 @@ export function priceReasons(o: {
     const next = o.changes[k];
     if (typeof next !== 'number') continue; // omitted, or cleared with null (a cleared compare-at only removes a discount badge)
     if (next === 0) out.add('price_zero');
-    const base = o.baseline[k] ?? o.current[k];
+    // The HIGHER of the window start and the live price: a cut is measured from the highest price the window saw, so a price the
+    // merchant raised after the window started cannot hide a drop, and stepped cuts (100 -> 95 -> 90 ...) add up.
+    const cur = o.current[k];
+    const start = o.baseline[k];
+    const base =
+      typeof start === 'number' && typeof cur === 'number' ? Math.max(start, cur) : (start ?? cur);
     if (typeof base === 'number' && base > 0 && next < base) {
       // integer maths: (base - next) / base > pct / 100
       if (o.windowComplete === false || (base - next) * 100 > base * o.s.priceDropPercent)

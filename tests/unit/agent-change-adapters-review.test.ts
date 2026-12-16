@@ -16,6 +16,7 @@ const svc = vi.hoisted(() => ({
   product: { id: 'p1', name: 'Mug', featured: true, price: 5000 } as Record<string, unknown>,
   ret: { id: 'r1', returnNumber: 'RET-1', status: 'received' } as Record<string, unknown>,
   preview: {} as Record<string, unknown>,
+  coupon: {} as Record<string, unknown>,
   updates: [] as unknown[],
 }));
 vi.mock('@api/services/product.service', async importOriginal => {
@@ -30,6 +31,10 @@ vi.mock('@api/services/product.service', async importOriginal => {
     },
   };
 });
+vi.mock('@api/services/coupon.service', async importOriginal => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return { ...actual, CouponService: { getById: vi.fn(async () => svc.coupon) } };
+});
 vi.mock('@api/services/return.service', async importOriginal => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
@@ -41,7 +46,7 @@ vi.mock('@api/services/return.service', async importOriginal => {
   };
 });
 
-import { planFor, applyInverse, readLive } from '@api/mcp/agent-change/adapters';
+import { planFor, applyInverse, readLive, COUPON_SAFE_KEYS } from '@api/mcp/agent-change/adapters';
 import { sha, viewHashOf } from '@api/mcp/agent-change/journal';
 
 const ctx = {
@@ -124,6 +129,55 @@ describe('featured change undoes to the stored value', () => {
       ctx
     );
     expect(live).toEqual({ isFeatured: true });
+  });
+});
+
+describe('a coupon update waits unless it only touches wording', () => {
+  const live = {
+    id: 'c1',
+    code: 'SAVE',
+    type: 'percentage',
+    value: 10,
+    isActive: true,
+    expiresAt: new Date('2027-01-01'),
+    usageLimit: 100,
+    maxDiscount: 5000,
+    minOrderAmount: 20000,
+    usageLimitPerUser: 1,
+  };
+  const plan = (changes: Record<string, unknown>) =>
+    planFor('admin_update_coupon', ctx, { couponId: 'c1', changes }, env).then(r => r.plan);
+
+  // each of these can widen a discount without touching type, value, end date, use limit or active
+  for (const [key, val] of Object.entries({
+    maxDiscount: null,
+    minOrderAmount: 0,
+    usageLimitPerUser: 1000,
+    startsAt: new Date('2020-01-01'),
+    customerGroupId: null,
+    firstOrderOnly: false,
+    minQuantity: 0,
+    scopeProductIds: [],
+    scopeCategoryIds: [],
+    code: 'FREE',
+  }))
+    it(`${key} waits for the merchant`, async () => {
+      expect((await plan({ [key]: val })).reasons.length, key).toBeGreaterThan(0);
+    });
+
+  it('a key nobody listed waits too (allow-list, not deny-list)', async () => {
+    expect((await plan({ somethingNew: 1 })).reasons.length).toBeGreaterThan(0);
+  });
+  it('wording alone runs at once', async () => {
+    for (const k of COUPON_SAFE_KEYS) expect((await plan({ [k]: 'x' })).reasons, k).toEqual([]);
+  });
+  it('an inactive coupon costs nothing: a cap change on it does not wait', async () => {
+    svc.coupon = { ...live, isActive: false };
+    expect((await plan({ maxDiscount: null })).reasons).toEqual([]);
+  });
+
+  beforeEach(() => {
+    svc.coupon = { ...live };
   });
 });
 

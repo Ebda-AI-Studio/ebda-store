@@ -188,7 +188,26 @@ const COUPON_RESTORABLE = [
   'scopeProductIds',
   'scopeCategoryIds',
 ];
-const COUPON_RISK_KEYS = ['type', 'value', 'expiresAt', 'usageLimit', 'isActive'];
+/**
+ * Coupon keys that cannot widen a discount: wording only. EVERY other key is risky (an allow-list, so a new coupon field is judged by
+ * default): maxDiscount, minOrderAmount, usageLimitPerUser, startsAt, scope, group, first-order and quantity rules all change who gets
+ * how much, and none of them is visible to `couponReasons`, which judges type, value, end date, use limit and active only.
+ */
+// pq-allow(unused-export): a test seam, tests/unit/agent-change-adapters-review.test.ts walks every coupon key
+export const COUPON_SAFE_KEYS: readonly string[] = [
+  'name',
+  'nameAr',
+  'description',
+  'descriptionAr',
+];
+/** The keys `couponReasons` itself judges from the merged state. */
+const COUPON_JUDGED_KEYS: readonly string[] = [
+  'type',
+  'value',
+  'expiresAt',
+  'usageLimit',
+  'isActive',
+];
 
 const asCouponFacts = (c: Row): CouponFacts => ({
   type: String(c.type),
@@ -395,12 +414,18 @@ const ADAPTERS: Record<string, Adapter> = {
     const fields: Record<string, FieldChange> = {};
     for (const k of keys) fields[k] = { before: cur[k] ?? null, after: changes[k] };
     const merged = asCouponFacts({ ...cur, ...Object.fromEntries(keys.map(k => [k, changes[k]])) });
-    const touchesRisk = keys.some(k => COUPON_RISK_KEYS.includes(k));
+    const risky = keys.filter(k => !COUPON_SAFE_KEYS.includes(k));
     const restorable = keys.length > 0 && keys.every(k => COUPON_RESTORABLE.includes(k));
+    const reasons = new Set<Reason>();
+    if (risky.length) for (const r of couponReasons(merged, env.settings)) reasons.add(r);
+    // A key `couponReasons` cannot see (a cap, a minimum, a per-customer limit, a scope...) may widen the discount: while the coupon is
+    // live it waits for the merchant.
+    if (merged.isActive && risky.some(k => !COUPON_JUDGED_KEYS.includes(k)))
+      reasons.add('coupon_large');
     return {
       label: String(cur.code ?? a.couponId),
       fields,
-      reasons: touchesRisk ? couponReasons(merged, env.settings) : [],
+      reasons: [...reasons],
       productChange: false,
       ...(restorable
         ? {
