@@ -189,6 +189,7 @@ describe('the read-only over-cap report', () => {
     expect(at).toBeGreaterThan(0);
     const body = route.slice(at, at + 1500);
     expect(body).toContain("requireRole('super_admin')");
+    expect(body).toContain('adminReadLimiter');
     expect(body).toContain("await import('../services/plan-caps-report.js')");
     expect(route).not.toMatch(/^import .* from '..\/services\/plan-caps-report/m);
   });

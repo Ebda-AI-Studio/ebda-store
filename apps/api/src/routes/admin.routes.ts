@@ -2725,6 +2725,7 @@ router.get(
 router.get(
   '/super-admin/plan-caps-report',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const { planCapsReport } = await import('../services/plan-caps-report.js');
