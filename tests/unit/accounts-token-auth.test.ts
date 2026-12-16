@@ -279,6 +279,17 @@ describe('authenticate: identity-service tokens', () => {
     }
   });
 
+  it('row 3382: a failed public-key fetch is a 503 outage, never a 401 that signs a working merchant out', async () => {
+    configureAccountsVerifier(async () => {
+      throw new Error('binding timeout');
+    });
+    const { err } = await run(authenticate, await mint());
+    expect(err).toMatchObject({ statusCode: 503, code: 'IDENTITY_UNAVAILABLE' });
+    // and a genuinely bad token is still a 401 once the keys are back
+    configureAccountsVerifier(async () => ({ keys: [pub] }));
+    expect((await run(authenticate, await mint({ aud: 'wrong' }))).err?.statusCode).toBe(401);
+  });
+
   it('refuses a JWKS that carries a private member', async () => {
     configureAccountsVerifier(async () => ({ keys: [{ ...pub, d: 'secret' } as JWK] }));
     expect((await run(authenticate, await mint())).err?.statusCode).toBe(401);
