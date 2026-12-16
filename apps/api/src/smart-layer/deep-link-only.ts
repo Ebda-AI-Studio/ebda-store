@@ -60,6 +60,10 @@ export const DEEP_LINK_ONLY: Record<string, { secret: string }> = {
   'integrations.webhooks': {
     secret: 'the signing secret is shown once on the screen and must never be echoed in chat',
   },
+  'integrations.agent-activity': {
+    secret:
+      "the owner's own signed-in click on an AI agent's request (approve, reject, undo): an assistant never approves what an AI asked for, so the screen is the human check; owner-only (super-admin override)",
+  },
   'onboarding.create-store': {
     secret: 'runs before a store exists, so there is no store for the assistant to act in',
   },
