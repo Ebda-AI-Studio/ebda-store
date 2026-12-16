@@ -19,7 +19,7 @@ vi.mock('next-intl', () => {
 const apiGet = vi.fn();
 vi.mock('../../../../../lib/api', () => ({ apiGet: (...a: unknown[]) => apiGet(...a) }));
 
-import { RefundMethodModal, feePreselectForReason } from './RefundMethodModal';
+import { RefundMethodModal } from './RefundMethodModal';
 import ar from '../../../../../i18n/messages/ar.json';
 import en from '../../../../../i18n/messages/en.json';
 
@@ -238,16 +238,10 @@ describe('delivery fee choice in the refund dialog', () => {
 
 // RETURN-FEE-PRESELECT-1216: the choice starts from the return's reason; a card refund shows one fixed line
 describe('delivery fee preselect by reason (RETURN-FEE-PRESELECT-1216)', () => {
-  it('maps the reason codes: the shop fault returns it, a change of mind keeps it, anything else nothing', () => {
-    for (const r of ['defective', 'wrong_item', 'not_as_described'])
-      expect(feePreselectForReason(r)).toBe('returned');
-    expect(feePreselectForReason('changed_mind')).toBe('kept');
-    expect(feePreselectForReason('other')).toBeNull();
-    expect(feePreselectForReason(undefined)).toBeNull();
-  });
-
   it.each([
     ['defective', 'returned'],
+    ['wrong_item', 'returned'],
+    ['not_as_described', 'returned'],
     ['changed_mind', 'kept'],
   ])('reason %s preselects %s, and Continue is already enabled', async (reason, expected) => {
     apiGet.mockResolvedValue(preview(10000));

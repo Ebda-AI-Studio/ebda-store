@@ -48,7 +48,7 @@ export type DeliveryFeeChoice = 'returned' | 'kept';
  * RETURN-FEE-PRESELECT-1216: the delivery fee choice a return's reason code starts from (the merchant can change it). The shop's
  * fault (defective, wrong item, not as described) gives the fee back, a change of mind keeps it, anything else preselects nothing.
  */
-export function feePreselectForReason(reason: string | undefined): DeliveryFeeChoice | null {
+function feePreselectForReason(reason: string | undefined): DeliveryFeeChoice | null {
   if (reason === 'defective' || reason === 'wrong_item' || reason === 'not_as_described')
     return 'returned';
   if (reason === 'changed_mind') return 'kept';
