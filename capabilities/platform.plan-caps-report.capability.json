@@ -18,8 +18,8 @@
   },
   "operatorReason": {
     "code": "platform-config",
-    "text": "read-only report of stores over a new plan cap (PLAN-CAPS-1216)",
-    "validUnderRule": false
+    "text": "platform-wide read-only report of which stores are over a plan cap (counts and sizes only, no merchant or shopper data a merchant could act on)",
+    "validUnderRule": true
   },
   "helpArticle": null,
   "questions": {
