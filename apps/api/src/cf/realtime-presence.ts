@@ -19,7 +19,7 @@ import type { KVNamespaceLike } from './bindings';
 
 const TTL_S = 7 * 24 * 3600;
 /** A marker younger than this is not rewritten. */
-export const PRESENCE_REFRESH_MS = 24 * 3600 * 1000;
+const PRESENCE_REFRESH_MS = 24 * 3600 * 1000;
 const key = (room: string): string => `rt:presence:${room}`;
 
 /** Record that `room` (`user:<id>` / `store:<id>`) has a socket; one write per room per day at most. Never throws. */
