@@ -19,7 +19,6 @@ import { receiptHolds, receiptReview } from './billing/receipt-hold';
 import { featureService } from './feature.service';
 import { countPendingInvites } from './staff-invite.service';
 import { computeAttention, type GatewayFact } from './attention.rules';
-import { PENDING_TTL_MS, listRequests } from '../mcp/agent-change/journal';
 
 function testOk(connectionTest: unknown): boolean | null {
   const ok = (connectionTest as { ok?: unknown } | null)?.ok;
@@ -34,6 +33,8 @@ function currentMonthStartUtc(): Date {
 /** Open requests from the merchant's assistant (best effort: an unavailable journal is no signal, never an error on the dashboard). */
 async function countPendingAgentRequests(storeId: string): Promise<number> {
   try {
+    // Loaded on first use, not at Worker startup (store#1434 startup budget).
+    const { PENDING_TTL_MS, listRequests } = await import('../mcp/agent-change/journal.js');
     return (await listRequests(storeId, Date.now() - PENDING_TTL_MS, 'open', 100)).length;
   } catch {
     return 0;
