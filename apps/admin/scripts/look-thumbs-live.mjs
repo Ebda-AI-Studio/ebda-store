@@ -9,11 +9,11 @@
  * Same capture as apps/marketing/scripts/looks/live-shots.mjs (390x844 @2x, reduced motion, demo bar and cookie banner
  * hidden by a display rule, nothing clicked), cropped to the card's 4/5 first screen (390x488 CSS px).
  *
- *   node apps/admin/scripts/look-thumbs-live.mjs [template,...]     (default all five; DEMO_APEX overrides ebda.app)
+ *   node apps/admin/scripts/look-thumbs-live.mjs [template,...]     (default all five; DEMO_APEX=<store zone host> is required)
  *
  * Needs Google Chrome and the repo's Playwright + sharp (root devDependencies) and the network.
  */
-// (DEMO_APEX overrides the demo stores' apex; the default is myebda.com.)
+// (DEMO_APEX is required: the demo stores' apex, the store zone host.)
 import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,8 +32,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(here, '../public/looks');
 mkdirSync(join(out, 'large'), { recursive: true });
 const only = process.argv[2] ? process.argv[2].split(',') : Object.keys(STORES);
-// myebda.com is where the demo stores live: the language cookie is set for the host the page ends on.
-const apex = process.env.DEMO_APEX ?? 'myebda.com';
+// DEMO_APEX is the store zone host (BRAND.hosts.storeZone, the ONE setting, so it is not spelled here); the language
+// cookie is set for the host the page ends on.
+const apex = process.env.DEMO_APEX;
+if (!apex) throw new Error('Set DEMO_APEX to the store zone host (BRAND.hosts.storeZone).');
 const HIDE =
   '[data-demo-look-bar], [aria-labelledby="cookie-banner-title"] { display: none !important; }';
 const W = 780; // 390 CSS px at 2x
