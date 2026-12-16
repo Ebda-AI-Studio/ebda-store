@@ -171,9 +171,34 @@ describe('a coupon update waits unless it only touches wording', () => {
   it('wording alone runs at once', async () => {
     for (const k of COUPON_SAFE_KEYS) expect((await plan({ [k]: 'x' })).reasons, k).toEqual([]);
   });
-  it('an inactive coupon costs nothing: a cap change on it does not wait', async () => {
+  it('a widening made while the coupon is OFF waits too, so reactivating cannot be the harmless second step', async () => {
+    // call 1: switch it off AND widen it in the same call (it is "inactive" in the merged state)
+    expect((await plan({ isActive: false, maxDiscount: null })).reasons.length).toBeGreaterThan(0);
+    expect((await plan({ isActive: false, minOrderAmount: 0 })).reasons.length).toBeGreaterThan(0);
+    // the same widening on a coupon that is already off
     svc.coupon = { ...live, isActive: false };
-    expect((await plan({ maxDiscount: null })).reasons).toEqual([]);
+    expect((await plan({ maxDiscount: null })).reasons.length).toBeGreaterThan(0);
+    // call 2: reactivating is always the merchant's call
+    expect((await plan({ isActive: true })).reasons).toContain('coupon_large');
+  });
+  it('the two-call sequence cannot widen a live coupon without the merchant', async () => {
+    // an instant (empty-reasons) first call is the only way to stage a widening; every staging variant is refused
+    const staged = [
+      { isActive: false, maxDiscount: null },
+      { isActive: false, usageLimitPerUser: 1000 },
+      { isActive: false, startsAt: new Date('2020-01-01') },
+    ];
+    for (const c of staged)
+      expect((await plan(c)).reasons.length, JSON.stringify(c)).toBeGreaterThan(0);
+  });
+  it('switching a coupon OFF alone is harmless and runs at once; toggling it back ON waits', async () => {
+    expect((await plan({ isActive: false })).reasons).toEqual([]);
+    svc.coupon = { ...live, isActive: false };
+    const toggled = await planFor('admin_toggle_coupon', ctx, { couponId: 'c1' }, env);
+    expect(toggled.plan.reasons).toContain('coupon_large');
+    svc.coupon = { ...live };
+    const off = await planFor('admin_toggle_coupon', ctx, { couponId: 'c1' }, env);
+    expect(off.plan.reasons).toEqual([]);
   });
 
   beforeEach(() => {

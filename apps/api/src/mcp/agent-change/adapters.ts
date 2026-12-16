@@ -420,14 +420,22 @@ const ADAPTERS: Record<string, Adapter> = {
     const fields: Record<string, FieldChange> = {};
     for (const k of keys) fields[k] = { before: cur[k] ?? null, after: changes[k] };
     const merged = asCouponFacts({ ...cur, ...Object.fromEntries(keys.map(k => [k, changes[k]])) });
-    const risky = keys.filter(k => !COUPON_SAFE_KEYS.includes(k));
+    // Switching a coupon OFF cannot widen anything; every other non-wording key is risky whether the coupon is on or off now (a widening
+    // made while it is off would be waiting for a harmless-looking reactivation).
+    const deactivating = changes.isActive === false;
+    const risky = keys.filter(
+      k => !COUPON_SAFE_KEYS.includes(k) && !(k === 'isActive' && deactivating)
+    );
+    const reactivating = changes.isActive === true && cur.isActive === false;
     const restorable = keys.length > 0 && keys.every(k => COUPON_RESTORABLE.includes(k));
     const reasons = new Set<Reason>();
-    if (risky.length) for (const r of couponReasons(merged, env.settings)) reasons.add(r);
-    // A key `couponReasons` cannot see (a cap, a minimum, a per-customer limit, a scope...) may widen the discount: while the coupon is
-    // live it waits for the merchant.
-    if (merged.isActive && risky.some(k => !COUPON_JUDGED_KEYS.includes(k)))
-      reasons.add('coupon_large');
+    // judged as if live: the state it WILL have once anyone switches it on
+    if (risky.length)
+      for (const r of couponReasons({ ...merged, isActive: true }, env.settings)) reasons.add(r);
+    // A key `couponReasons` cannot see (a cap, a minimum, a per-customer limit, a scope...) may widen the discount: it waits.
+    if (risky.some(k => !COUPON_JUDGED_KEYS.includes(k))) reasons.add('coupon_large');
+    // Reactivating a coupon is always the merchant's call: it puts every earlier setting back in force.
+    if (reactivating) reasons.add('coupon_large');
     return {
       label: String(cur.code ?? a.couponId),
       fields,
@@ -451,7 +459,15 @@ const ADAPTERS: Record<string, Adapter> = {
     return {
       label: String(cur.code ?? a.couponId),
       fields: { isActive: { before: cur.isActive !== false, after: next } },
-      reasons: next ? couponReasons(asCouponFacts({ ...cur, isActive: true }), env.settings) : [],
+      // reactivating is always the merchant's call (it puts every earlier setting back in force); switching off is harmless
+      reasons: next
+        ? [
+            ...new Set<Reason>([
+              'coupon_large',
+              ...couponReasons(asCouponFacts({ ...cur, isActive: true }), env.settings),
+            ]),
+          ]
+        : [],
       productChange: false,
       inverse: async () => ({
         kind: 'coupon_fields' as const,

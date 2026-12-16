@@ -188,6 +188,31 @@ const OPS = {
       [r.id, r.storeId, r.userId, r.appliedAt, undoneAt ?? null, JSON.stringify(rest)]
     );
   },
+  /**
+   * Compare-and-set journal insert for ONE product's assistant changes: the row is written only while the newest live (not undone, not failed)
+   * journaled change to that product since `since` is `expectedHead` (null = none). One Durable Object call, so two overlapping price changes
+   * cannot both be judged against the same journal: the second finds a moved head, writes nothing, and the caller judges it again.
+   */
+  putAppliedIfHead(
+    db: SyncSql,
+    [r, productId, expectedHead, since]: [AppliedRecord, string, string | null, number]
+  ): { ok: boolean; head: string | null } {
+    const head = one(
+      db,
+      `SELECT id FROM sl_applied WHERE store_id = ? AND applied_at >= ? AND undone_at IS NULL AND json_extract(json, '$.tool') LIKE 'mcp:%'
+         AND json_extract(json, '$.agent.productId') = ? AND COALESCE(json_extract(json, '$.agent.state'), '') <> 'failed'
+       ORDER BY applied_at DESC, id DESC LIMIT 1`,
+      [r.storeId, since, productId]
+    );
+    const current = (head?.id as string | undefined) ?? null;
+    if (current !== expectedHead) return { ok: false, head: current };
+    const { undoneAt, ...rest } = r;
+    db.run(
+      'INSERT OR REPLACE INTO sl_applied (id, store_id, user_id, applied_at, undone_at, json) VALUES (?, ?, ?, ?, ?, ?)',
+      [r.id, r.storeId, r.userId, r.appliedAt, undoneAt ?? null, JSON.stringify(rest)]
+    );
+    return { ok: true, head: r.id };
+  },
   getApplied(db: SyncSql, [storeId, id]: [string, string]): AppliedRecord | null {
     const r = one(db, 'SELECT undone_at, json FROM sl_applied WHERE store_id = ? AND id = ?', [
       storeId,

@@ -101,6 +101,21 @@ export async function putApplied(storeId: string, r: AgentApplied): Promise<void
     await call(storeId)
   )('putApplied', [r]);
 }
+/** Writes the row only while the product's newest live journaled change is `expectedHead` (atomic in the Durable Object). */
+export async function putAppliedIfHead(
+  storeId: string,
+  r: AgentApplied,
+  productId: string,
+  expectedHead: string | null,
+  since: number
+): Promise<{ ok: boolean; head: string | null }> {
+  return (await (
+    await call(storeId)
+  )('putAppliedIfHead', [r, productId, expectedHead, since])) as {
+    ok: boolean;
+    head: string | null;
+  };
+}
 export async function getApplied(storeId: string, id: string): Promise<AgentApplied | null> {
   const r = (await (await call(storeId))('getApplied', [storeId, id])) as AgentApplied | null;
   return r && r.tool.startsWith(MCP_TOOL_PREFIX) ? r : null;

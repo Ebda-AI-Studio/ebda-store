@@ -27,6 +27,7 @@ import {
   markUndone,
   moveRequest,
   putApplied,
+  putAppliedIfHead,
   putRequest,
   sha,
   unmarkUndone,
@@ -64,20 +65,36 @@ async function envFor(storeId: string, now: number) {
   const since = now - settings.windowHours * HOUR;
   const rows = await listApplied(storeId, since, APPLIED_WINDOW_CAP);
   const applied = rows.filter(r => r.undoneAt === undefined && r.agent.state !== 'failed');
-  // Oldest first: the value a field had at the START of the window is the `before` of its oldest journaled change.
-  applied.sort((a, b) => a.appliedAt - b.appliedAt);
+  // Oldest first (ties by id, the same order the Durable Object uses for the head): the value a field had at the START of the window is
+  // the `before` of its oldest journaled change.
+  applied.sort((a, b) => a.appliedAt - b.appliedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const of = (productId: string) => applied.filter(r => r.agent.productId === productId);
   return {
     settings,
+    since,
     // Newest first and capped: a full page means the window's oldest changes (the baseline) may be cut off.
     windowComplete: rows.length < APPLIED_WINDOW_CAP,
-    priceReference: (productId: string, key: string, live: number): number =>
-      referencePriceOf(
-        applied.filter(r => r.agent.productId === productId).map(r => r.agent.fields),
+    priceReference: (productId: string, key: string, live: number): number => {
+      const mine = of(productId);
+      // A journaled change that has not run yet ('applying', written before the run) is judged as if it had: the live price is not its
+      // `after` yet, and without this a second call would read that gap as a merchant edit and lose the first cut.
+      const last = mine[mine.length - 1];
+      const lastAfter =
+        last?.agent.state === 'applying' ? last.agent.fields[key]?.after : undefined;
+      return referencePriceOf(
+        mine.map(r => r.agent.fields),
         key,
-        live
-      ),
+        typeof lastAfter === 'number' ? lastAfter : live
+      );
+    },
+    /** The newest live journaled change to this product in the window (null = none): what a price decision was judged against. */
+    headOf: (productId: string): string | null => of(productId).at(-1)?.id ?? null,
   };
 }
+
+/** The product's journal moved between the decision and the write: judge the call again. */
+class JournalMoved extends Error {}
+const MAX_JUDGEMENTS = 3;
 
 interface Assessment {
   cls: ChangeClass;
@@ -85,6 +102,8 @@ interface Assessment {
   pending: boolean;
   reasons: Reason[];
   viewHash: string;
+  /** What the decision was judged against, for a change to one product: written back with the journal row only while it still holds. */
+  headGuard?: { productId: string; head: string | null; since: number };
 }
 
 /** `count` = this is a real attempt (counts toward the many-products rule); a view for the admin never counts. */
@@ -110,6 +129,15 @@ async function assess(
     reasons,
     pending: cls === 'pending' || reasons.length > 0,
     viewHash: await viewHashOf(spec.name, args, plan.fields),
+    ...(plan.productId
+      ? {
+          headGuard: {
+            productId: plan.productId,
+            head: env.headOf(plan.productId),
+            since: env.since,
+          },
+        }
+      : {}),
   };
 }
 
@@ -156,7 +184,7 @@ async function runAndJournal(
   spec: Spec,
   args: unknown,
   ctx: WriteToolContext,
-  a: Pick<Assessment, 'cls' | 'plan' | 'reasons'>,
+  a: Pick<Assessment, 'cls' | 'plan' | 'reasons' | 'headGuard'>,
   now: number,
   link: { requestId?: string; approvedBy?: string; keyName?: string } = {}
 ): Promise<Record<string, unknown>> {
@@ -199,8 +227,21 @@ async function runAndJournal(
   };
   // Fail closed like the audit: no journal row, no change (an unjournaled price move would escape the rolling window).
   try {
-    await putApplied(storeId, base);
+    // An instant change to a product is written only while its journal head is the one the price decision read (compare-and-set in the
+    // Durable Object, so two overlapping cuts cannot both be judged against the same journal). A merchant-approved request skips it: the
+    // merchant has seen the values and the hash already matched them.
+    if (a.headGuard && !link.requestId) {
+      const w = await putAppliedIfHead(
+        storeId,
+        base,
+        a.headGuard.productId,
+        a.headGuard.head,
+        a.headGuard.since
+      );
+      if (!w.ok) throw new JournalMoved();
+    } else await putApplied(storeId, base);
   } catch (err) {
+    if (err instanceof JournalMoved) throw err;
     logger.error({ err, tool: spec.name }, '[mcp write] journal write failed; write refused');
     throw unavailable(spec.name, 'the change journal');
   }
@@ -295,13 +336,32 @@ export async function submitAgentWrite(
   ctx: WriteToolContext
 ): Promise<Record<string, unknown>> {
   const now = Date.now();
-  let a: Assessment;
-  try {
-    a = await assess(spec, args, ctx, now, true);
-  } catch (err) {
-    mapStoreScopeError(err, spec.name);
+  let a!: Assessment;
+  for (let attempt = 0; attempt < MAX_JUDGEMENTS; attempt++) {
+    try {
+      // only the first judgement counts toward the many-products rule: a re-judgement is the same call
+      a = await assess(spec, args, ctx, now, attempt === 0);
+    } catch (err) {
+      mapStoreScopeError(err, spec.name);
+    }
+    if (a.pending) break;
+    try {
+      return await runAndJournal(spec, args, ctx, a, now);
+    } catch (err) {
+      // Another change to this product was journaled between the decision and the write: judge again against the new journal.
+      if (!(err instanceof JournalMoved)) throw err;
+      a = undefined as never;
+    }
   }
-  if (!a.pending) return runAndJournal(spec, args, ctx, a, now);
+  // The product kept moving under the call: fail closed, the merchant decides.
+  if (!a) {
+    const e = await envFor(ctx.store.id, now);
+    a = {
+      ...(await assess(spec, args, ctx, now, false, e)),
+      pending: true,
+      reasons: ['many_products'],
+    };
+  }
 
   // The same call repeated while it waits returns the open request, not a second one.
   const payloadHash = await sha({ tool: spec.name, args, key: ctx.auth.keyId });
