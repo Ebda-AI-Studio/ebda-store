@@ -101,9 +101,9 @@ describe('access-token revocation', () => {
     const token = (await r.json()).data.accessToken as string;
     const decoded = jwt.decode(token) as Record<string, unknown> | null;
     expect(decoded).not.toBeNull();
-    // jti must be a UUID
+    // jti is `<userId>.<uuid>` (COST-LIMITS-1216: its denylist entry shares the user's token-version AuthState shard); unique per token
     expect(typeof decoded?.jti).toBe('string');
-    expect(decoded?.jti).toMatch(/^[0-9a-f-]{36}$/);
+    expect(decoded?.jti).toMatch(new RegExp(`^${customer.id}\\.[0-9a-f-]{36}$`));
     // tv must be a number (0 for a fresh user)
     expect(typeof decoded?.tv).toBe('number');
     expect(decoded?.tv).toBe(0);

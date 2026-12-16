@@ -125,12 +125,9 @@ function extractToken(req: Request): string | undefined {
  */
 async function resolveTokenVersionAndStatus(
   userId: string,
-  customerStoreId?: string | null,
-  /** the cached version already read together with the jti check (`undefined` = not read yet) */
-  prefetchedTv?: number | null
+  customerStoreId?: string | null
 ): Promise<{ tokenVersion: number; blocked: boolean }> {
-  const cachedTv =
-    prefetchedTv !== undefined ? prefetchedTv : await redis.getUserTokenVersion(userId);
+  const cachedTv = await redis.getUserTokenVersion(userId);
   if (cachedTv !== null) return { tokenVersion: cachedTv, blocked: false };
 
   // N-9: a customer of a store served by its StoreDO is known to THAT DO only (the HS256 token names the store). Unknown there =
@@ -458,15 +455,13 @@ export async function authenticate(
     // Read tv from Redis cache; fall back to DB + repopulate cache on miss.
     // PERF-LATENCY: the two checks are independent reads on different AuthState shards, so they run in PARALLEL (one round
     // trip, not two). Both still decide: a denied jti, an old tv or a blocked user refuses; either read failing refuses (catch).
-    // COST-LIMITS-1216: the jti denylist and the cached token version are read in ONE batched AuthState call (the two keys share a
-    // shard for a current token); exact, nothing memoised. A cache miss then reads the database as before.
-    const rev = await redis.jtiDeniedAndTokenVersion(decoded?.jti, payload.userId);
-    const jtiDenied = rev.denied;
-    const { tokenVersion: currentTv, blocked } = await resolveTokenVersionAndStatus(
-      payload.userId,
-      payload.role === 'customer' ? payload.storeId : null,
-      rev.tv
-    );
+    const [jtiDenied, { tokenVersion: currentTv, blocked }] = await Promise.all([
+      decoded?.jti ? redis.isJtiDenied(decoded.jti) : Promise.resolve(false),
+      resolveTokenVersionAndStatus(
+        payload.userId,
+        payload.role === 'customer' ? payload.storeId : null
+      ),
+    ]);
     if (jtiDenied) {
       return next(new AppError(401, 'TOKEN_REVOKED', 'Session has been revoked'));
     }
@@ -594,15 +589,13 @@ export async function optionalAuthenticate(
   try {
     const decoded = jwt.decode(token) as { jti?: string } | null;
     // In parallel, as in `authenticate` (PERF-LATENCY): independent reads, each still decides.
-    // COST-LIMITS-1216: the jti denylist and the cached token version are read in ONE batched AuthState call (the two keys share a
-    // shard for a current token); exact, nothing memoised. A cache miss then reads the database as before.
-    const rev = await redis.jtiDeniedAndTokenVersion(decoded?.jti, payload.userId);
-    const jtiDenied = rev.denied;
-    const { tokenVersion: currentTv, blocked } = await resolveTokenVersionAndStatus(
-      payload.userId,
-      payload.role === 'customer' ? payload.storeId : null,
-      rev.tv
-    );
+    const [jtiDenied, { tokenVersion: currentTv, blocked }] = await Promise.all([
+      decoded?.jti ? redis.isJtiDenied(decoded.jti) : Promise.resolve(false),
+      resolveTokenVersionAndStatus(
+        payload.userId,
+        payload.role === 'customer' ? payload.storeId : null
+      ),
+    ]);
     if (jtiDenied) return next();
     if ((payload.tv ?? 0) < currentTv) return next();
     // S3-1: same defense-in-depth status check as `authenticate` — a

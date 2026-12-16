@@ -47,13 +47,10 @@ let service: {
   ): Promise<{ denied: boolean; tv: number | null }>;
 };
 
-beforeEach(async () => {
+beforeEach(() => {
   ns = new FakeAuthStateNamespace();
   setCfBindings({ AUTH_STATE: ns, KV_CACHE: {} } as unknown as CfBindings);
   redis = new CfRedis();
-  const { redis: svc } = await import('@api/services/redis.service');
-  (svc as unknown as { client: CfRedis }).client = redis;
-  service = svc as never;
 });
 afterEach(() => clearCfBindings());
 
@@ -72,50 +69,57 @@ describe('shard co-location of a current token', () => {
   });
 });
 
-describe('jtiDeniedAndTokenVersion', () => {
+/** the two revocation reads exactly as `authenticate` starts them: together, in one Promise.all */
+const revocationReads = (jti: string) =>
+  Promise.all([redis.exists(`jti:deny:${jti}`), redis.get(`user:tv:${UID}`)]);
+
+describe('the two revocation reads of one request', () => {
   it('a current token: ONE AuthState call answers both, nothing denied, version read', async () => {
     await redis.set(`user:tv:${UID}`, '3');
     ns.calls.length = 0;
-    const r = await service.jtiDeniedAndTokenVersion(NEW_JTI, UID);
-    expect(r).toEqual({ denied: false, tv: 3 });
+    const [denied, tv] = await revocationReads(NEW_JTI);
+    expect([denied, tv]).toEqual([0, '3']);
     expect(ns.calls).toHaveLength(1);
   });
 
   it('a denial is seen by the very next read (exact, no memo), and a version bump too', async () => {
     await redis.set(`user:tv:${UID}`, '3');
-    expect((await service.jtiDeniedAndTokenVersion(NEW_JTI, UID)).denied).toBe(false);
+    expect((await revocationReads(NEW_JTI))[0]).toBe(0);
     await redis.setex(`jti:deny:${NEW_JTI}`, 60, '1'); // logout
-    expect((await service.jtiDeniedAndTokenVersion(NEW_JTI, UID)).denied).toBe(true);
+    expect((await revocationReads(NEW_JTI))[0]).toBe(1);
     await redis.set(`user:tv:${UID}`, '4'); // revoke all sessions
-    expect((await service.jtiDeniedAndTokenVersion(NEW_JTI, UID)).tv).toBe(4);
+    expect((await revocationReads(NEW_JTI))[1]).toBe('4');
   });
 
-  it('an OLD token (plain uuid jti): both reads still answer correctly (two shards, one wave)', async () => {
+  it('an OLD token (plain uuid jti): both reads still answer correctly (two shards, two calls, one wave)', async () => {
     await redis.set(`user:tv:${UID}`, '2');
     await redis.setex(`jti:deny:${OLD_JTI}`, 60, '1');
-    expect(await service.jtiDeniedAndTokenVersion(OLD_JTI, UID)).toEqual({ denied: true, tv: 2 });
+    ns.calls.length = 0;
+    expect(await revocationReads(OLD_JTI)).toEqual([1, '2']);
+    expect(ns.calls).toHaveLength(2);
   });
 
-  it('a cache miss is tv null (the caller then reads the database); no jti reads only the version', async () => {
-    expect(await service.jtiDeniedAndTokenVersion(NEW_JTI, UID)).toEqual({
-      denied: false,
-      tv: null,
-    });
-    await redis.set(`user:tv:${UID}`, '5');
-    expect(await service.jtiDeniedAndTokenVersion(undefined, UID)).toEqual({
-      denied: false,
-      tv: 5,
-    });
+  it('a cache miss is a null version (the caller then reads the database)', async () => {
+    expect(await revocationReads(NEW_JTI)).toEqual([0, null]);
   });
 
-  it('a failed AuthState read fails the check (never "not denied")', async () => {
+  it('reads of one microtask and one shard fold, WRITES never do', async () => {
+    ns.calls.length = 0;
+    await Promise.all([
+      redis.set(`user:tv:${UID}`, '1'),
+      redis.setex(`jti:deny:${NEW_JTI}`, 60, '1'),
+    ]);
+    expect(ns.calls).toHaveLength(2);
+  });
+
+  it('a failed AuthState read fails every read of the batch (never "not denied")', async () => {
     ns.get = () =>
       ({
         apply: async () => {
           throw new Error('do down');
         },
       }) as never;
-    await expect(service.jtiDeniedAndTokenVersion(NEW_JTI, UID)).rejects.toThrow('do down');
+    await expect(revocationReads(NEW_JTI)).rejects.toThrow('do down');
   });
 });
 
