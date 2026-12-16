@@ -36,7 +36,7 @@ import {
   systemAccountId,
   type JournalLine,
 } from './ledger';
-import { mulDivRound } from './tax';
+import { deliveryFeeOfOrder, goodsTaxOf, shippingVatOf } from './delivery-fee';
 import { recordClampedRefundJournal } from './refundable';
 
 /**
@@ -218,19 +218,6 @@ function priorReversed(db: SyncSql, storeId: string, orderId: string, excludeKey
   return { prevQty, reasons, prevAdjustment };
 }
 
-/**
- * The part of the order tax that belongs to the goods. VAT added on top also covers the shipping and the COD fee, and that part is
- * not owed back while they are kept. VAT inside the prices never changes what is owed, and an order without a recorded taxable
- * amount keeps its whole tax on the goods.
- */
-function goodsTaxOf(o: Row): number {
-  const goods = Math.max(0, num(o.subtotal) - num(o.discount));
-  const base = num(o.taxable_amount);
-  return o.tax_included_in_price === 1 || base <= goods
-    ? num(o.tax)
-    : mulDivRound(num(o.tax), goods, base);
-}
-
 function orderMoney(db: SyncSql, storeId: string, orderId: string) {
   const o = db.all(
     `SELECT id, customer_id, order_number, status, subtotal, discount, tax, tax_included_in_price, taxable_amount, shipping, wallet_amount, total,
@@ -248,6 +235,8 @@ function orderMoney(db: SyncSql, storeId: string, orderId: string) {
         discount: num(o.discount),
         tax: num(o.tax),
         goodsTax: goodsTaxOf(o),
+        shippingVat: shippingVatOf(o),
+        deliveryFee: deliveryFeeOfOrder(o),
         taxIncludedInPrice: o.tax_included_in_price === 1,
         shipping: num(o.shipping),
         walletAmount: num(o.wallet_amount),
@@ -1044,15 +1033,27 @@ function computeStoreCreditAmount(
   lines: AllocationLine[],
   items: Array<{ orderItemId: string; quantity: number }>,
   isFullReturn: boolean,
-  thisAdjustment: number
-): number {
+  thisAdjustment: number,
+  /** a full return only (D8): the delivery fee goes back with the goods, or the shop keeps it */
+  includeShipping: boolean,
+  /**
+   * No explicit choice was made: the credit is what it was before the choice existed, the whole order tax with the shipping (an
+   * order with a COD fee also gets that fee's VAT back, as it always did; changing that default is a money decision of its own).
+   */
+  legacyDefault = false
+): { amount: number; share: number } {
   const { prevQty, prevAdjustment } = priorReversed(db, storeId, orderId, returnId);
   const order = orderMoney(db, storeId, orderId);
   const alloc = allocatePartialReturn({
     subtotal: order?.subtotal ?? 0,
     discount: order?.discount ?? 0,
-    // every line back as wallet credit gives the shipping back too, so its VAT goes with it
-    tax: (isFullReturn ? order?.tax : order?.goodsTax) ?? 0,
+    // every line back with the shipping gives the shipping back too, so its VAT goes with it; a kept shipping keeps its VAT.
+    // An explicit choice: the goods' VAT plus the VAT of the shipping alone when it goes back (the COD fee's VAT stays with the shop).
+    tax:
+      isFullReturn && includeShipping && legacyDefault
+        ? (order?.tax ?? 0)
+        : (order?.goodsTax ?? 0) +
+          (isFullReturn && includeShipping ? (order?.shippingVat ?? 0) : 0),
     taxIncludedInPrice: order?.taxIncludedInPrice ?? false,
     lines,
     prevQty,
@@ -1060,8 +1061,20 @@ function computeStoreCreditAmount(
     prevAdjustment,
     thisAdjustment,
   });
-  if (!isFullReturn) return alloc.cashCredit;
-  return Math.max(0, alloc.cashCredit + (order?.shipping ?? 0) - (order?.walletAmount ?? 0));
+  if (!isFullReturn) return { amount: alloc.cashCredit, share: alloc.cashCredit };
+  // `share` = what this return gives back in all (goods, and the delivery when it goes back); the wallet spend is part of it
+  const share = alloc.cashCredit + (includeShipping ? (order?.shipping ?? 0) : 0);
+  return { amount: Math.max(0, share - (order?.walletAmount ?? 0)), share };
+}
+
+/** What the merchant chose for the delivery fee on a refund of the whole order (AHMAD-LIST-D1-D10 D8). */
+export type DeliveryFeeChoice = 'returned' | 'kept';
+
+/** `undefined` = no choice made (the method's own default applies); anything else than the two words is refused. */
+function deliveryFeeOf(v: unknown): DeliveryFeeChoice | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (v === 'returned' || v === 'kept') return v;
+  throw new MoneyError('BAD_ARGS', "deliveryFee must be 'returned' or 'kept'", 400);
 }
 
 /** The decisions `ReturnService.complete` makes before and after the provider call, from the DO's own rows. */
@@ -1073,7 +1086,9 @@ function planReturn(
   overrides: Overrides,
   walletFeature: boolean,
   /** a quote: the lines of a return that does not exist yet, in the shape of its rows */
-  asked?: Row[]
+  asked?: Row[],
+  /** D8: the merchant's choice for the delivery fee of a refund of every line (not the provider, not a partial return) */
+  deliveryFee?: DeliveryFeeChoice
 ): ReturnPlan {
   const returnId = ret.id as string;
   const orderId = (ret.order_id as string | null) ?? null;
@@ -1150,9 +1165,18 @@ function planReturn(
   const walletShare = isGatewayRefund && partial ? partial.walletShare : 0;
   const skipProvider = isGatewayRefund && partial !== null && partial.gatewayShare === 0;
 
+  // D8: does the delivery fee go back with the goods? Only a refund of every line, paid outside the provider, has the choice (a
+  // provider refund sends what was paid; a partial return never refunds shipping). No choice made = what each method did before:
+  // credit in the customer wallet gives it back, cash / bank / record only / credit the merchant keeps leave it with the shop.
+  const feeReturned =
+    deliveryFee !== undefined
+      ? deliveryFee === 'returned'
+      : refundMethod === 'store_credit' && walletFeature;
   let walletCreditAmount: number | null = null;
+  // the explicit delivery fee choice caps what of the checkout wallet spend goes back with the credit (see below)
+  let keptCap: number | null = null;
   if (refundMethod === 'store_credit' && isInventoryRestoring && orderId && walletFeature) {
-    walletCreditAmount = computeStoreCreditAmount(
+    const credit = computeStoreCreditAmount(
       db,
       storeId,
       returnId,
@@ -1160,8 +1184,14 @@ function planReturn(
       allocLines,
       items,
       isFullReturn,
-      tier.total
+      tier.total,
+      feeReturned,
+      deliveryFee === undefined // no explicit choice: the credit stays what it was
     );
+    walletCreditAmount = credit.amount;
+    // an explicit choice ALWAYS caps the wallet give-back at what this return is worth: kept = the goods' share, returned = the
+    // goods' share plus the delivery (never an open cap, whatever the checkout wallet spend was). No choice keeps the old default.
+    if (isFullReturn && deliveryFee !== undefined) keptCap = credit.share;
     if (!isFullReturn && walletCreditAmount <= 0)
       throw new MoneyError(
         'PARTIAL_REFUND_NOTHING_TO_REFUND',
@@ -1179,12 +1209,16 @@ function planReturn(
     isFullReturn &&
     !isGatewayRefund &&
     walletCreditAmount === null
-      ? allocateThisReturn(db, storeId, returnId, orderId, allocLines, items, 0).cashCredit
+      ? allocateThisReturn(db, storeId, returnId, orderId, allocLines, items, 0).cashCredit +
+        // the shipping and its own VAT: the same calculation the credit note uses to state it (delivery-fee.ts)
+        (feeReturned ? (orderMoney(db, storeId, orderId)?.deliveryFee ?? 0) : 0)
       : null;
   const walletBack =
     goodsShare !== null && orderId
       ? Math.min(goodsShare, walletSpendLeft(db, storeId, orderId))
-      : null;
+      : keptCap !== null && orderId
+        ? Math.min(keptCap, walletSpendLeft(db, storeId, orderId))
+        : null;
   return {
     returnId,
     orderId,
@@ -1223,7 +1257,12 @@ export interface RefundFigures {
   storeCredit: RefundFigure | null;
 }
 
-type FigureOptions = { overrides: Overrides; walletFeature: boolean; asked?: Row[] };
+type FigureOptions = {
+  overrides: Overrides;
+  walletFeature: boolean;
+  asked?: Row[];
+  deliveryFee?: DeliveryFeeChoice;
+};
 
 /** What completing a return with `method` pays back: read from the plan the completion itself runs, so it cannot differ. */
 function refundFigure(
@@ -1235,7 +1274,16 @@ function refundFigure(
 ): RefundFigure | null {
   let plan: ReturnPlan;
   try {
-    plan = planReturn(db, storeId, ret, method, o.overrides, o.walletFeature, o.asked);
+    plan = planReturn(
+      db,
+      storeId,
+      ret,
+      method,
+      o.overrides,
+      o.walletFeature,
+      o.asked,
+      o.deliveryFee
+    );
   } catch (e) {
     if (e instanceof MoneyError) return null;
     throw e;
@@ -1272,7 +1320,18 @@ function refundFigure(
   if (plan.walletCreditAmount !== null)
     return {
       outside: 0,
-      wallet: plan.walletCreditAmount + giveBack(plan.walletCreditAmount),
+      // a kept delivery fee: the completion gives back at most the goods' share of the wallet spend (`walletUpTo`), the same here
+      wallet:
+        plan.walletCreditAmount +
+        (plan.walletBack !== null && plan.orderId
+          ? Math.max(
+              0,
+              Math.min(
+                plan.walletBack,
+                refundableBalance(db, storeId, plan.orderId).refundable - plan.walletCreditAmount
+              )
+            )
+          : giveBack(plan.walletCreditAmount)),
     };
   return {
     outside: plan.allocatedAmount ?? num(ret.refund_amount),
@@ -1392,11 +1451,18 @@ function moneyOfReturn(db: SyncSql, storeId: string, ret: Row): ReturnMoney {
 /** Read-only: the figures of an existing return (the Returns screen's refund step). */
 export function returnFigures(
   db: SyncSql,
-  a: { storeId: string; returnId: string; refundOverrides?: unknown; walletFeature?: boolean }
+  a: {
+    storeId: string;
+    returnId: string;
+    refundOverrides?: unknown;
+    walletFeature?: boolean;
+    deliveryFee?: unknown;
+  }
 ): RefundFigures {
   return refundFigures(db, a.storeId, loadReturn(db, a.storeId, sid(a.returnId, 'returnId')), {
     overrides: overridesOf(a.refundOverrides),
     walletFeature: a.walletFeature === true,
+    deliveryFee: deliveryFeeOf(a.deliveryFee),
   });
 }
 
@@ -1421,6 +1487,8 @@ export interface ReturnClaimArgs {
   refundOverrides?: Overrides;
   /** the platform `customer_wallet` feature, resolved by the caller */
   walletFeature?: boolean;
+  /** D8: 'returned' | 'kept' for a refund of every line paid outside the provider; absent = the method's own default */
+  deliveryFee?: DeliveryFeeChoice;
   now?: number;
 }
 
@@ -1447,7 +1515,9 @@ export function claimReturn(db: SyncSql, a: ReturnClaimArgs): ReturnPlan {
       ret,
       method,
       overridesOf(a.refundOverrides),
-      a.walletFeature === true
+      a.walletFeature === true,
+      undefined,
+      deliveryFeeOf(a.deliveryFee)
     );
     // #624: what THIS return pays out outside the provider must fit the order's one refundable balance (the provider leg is
     // capped by beginRefund). Early refusal for the merchant; finishReturn re-checks in its own section.
@@ -1543,7 +1613,9 @@ export function finishReturn(
       ret,
       method,
       overridesOf(a.refundOverrides),
-      a.walletFeature === true
+      a.walletFeature === true,
+      undefined,
+      deliveryFeeOf(a.deliveryFee)
     );
     const before = plan.orderId ? refundableBalance(db, a.storeId, plan.orderId) : null;
     // what the customer is owed: the partial allocation, else (full gateway) what the gateway was sent, else the estimate stays
@@ -1662,7 +1734,20 @@ export function finishReturn(
     // the refund document of a full return commits with the refund: after the money legs (it states them), never only in the
     // queued `order/refunded` job, whose enqueue can fail for good
     if (plan.isInventoryRestoring && plan.orderId && plan.isFullReturn && !a.gatewayRanFullEffects)
-      settleFiscalOnReversal(db, { storeId: a.storeId, orderId: plan.orderId, now });
+      settleFiscalOnReversal(db, {
+        storeId: a.storeId,
+        orderId: plan.orderId,
+        now,
+        // the merchant's explicit choice (a refund to the card has none): the credit note states it as its own line
+        ...(a.deliveryFee && !plan.isGatewayRefund
+          ? {
+              deliveryFeeOf: {
+                returnId: a.returnId,
+                choice: deliveryFeeOf(a.deliveryFee) as DeliveryFeeChoice,
+              },
+            }
+          : {}),
+      });
     return {
       returnId: a.returnId,
       replayed: false,

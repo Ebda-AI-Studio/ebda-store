@@ -17,4 +17,18 @@ describe('partial refund dialog layout', () => {
     expect(classes).toContain('!-mb-4');
     expect(classes).not.toContain('bottom-0');
   });
+
+  // Register row 3310: the amount was only in the body, below the fold; it now also sits in the pinned row, next to "Refund now"
+  it('shows the amount inside the pinned row, from the same figure as the estimate, only when there is one', () => {
+    const src = readFileSync(new URL('./PartialRefundButton.tsx', import.meta.url), 'utf8');
+    const row = src.slice(src.indexOf('data-testid="partial-refund-actions"'));
+    const amount = row.indexOf('data-testid="refund-footer-amount"');
+    expect(amount).toBeGreaterThan(0);
+    // inside the pinned row, before the confirm button
+    expect(amount).toBeLessThan(row.indexOf("t('confirm')"));
+    const span = row.slice(amount - 140, row.indexOf('</span>', amount));
+    expect(span).toContain('items.length > 0 && !loading && figure');
+    expect(span).toContain('figure.outside + figure.wallet');
+    expect(span).toContain('minorToDecimalString');
+  });
 });
