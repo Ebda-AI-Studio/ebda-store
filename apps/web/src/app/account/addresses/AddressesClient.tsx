@@ -10,6 +10,7 @@ import { useLanguage } from '../../../contexts/LanguageContext';
 import { useStoreUrl } from '../../../contexts/StoreContext';
 import { saveErrorText } from '../save-error';
 import { optionalPhoneError } from '../../checkout/_lib/phoneField';
+import { TapCheckbox } from '../../../components/TapCheckbox';
 
 import {
   REGION,
@@ -402,11 +403,10 @@ export default function AddressesClient() {
             />
 
             <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
+              <TapCheckbox
                 checked={formData.isDefault}
                 onChange={e => setFormData({ ...formData, isDefault: e.target.checked })}
-                className="h-6 w-6 rounded border-input text-primary focus:ring-primary"
+                className="-ms-2.5"
               />
               <span className="text-sm text-foreground">
                 {t('Set as default address', 'تعيين كعنوان افتراضي')}

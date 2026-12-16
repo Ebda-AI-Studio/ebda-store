@@ -38,7 +38,7 @@
   "services/billing/account.service.ts": 9,
   "services/billing/addon-claim-close.ts": 3,
   "services/billing/addon-grant.ts": 13,
-  "services/billing/claim-cas.ts": 1,
+  "services/billing/claim-cas.ts": 2,
   "services/billing/grants.service.ts": 21,
   "services/billing/reminders.service.ts": 1,
   "services/billing/subscription-billing.service.ts": 61,

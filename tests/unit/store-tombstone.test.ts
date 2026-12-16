@@ -42,6 +42,7 @@ function insert(db: DatabaseSync, table: string, set: Record<string, unknown>) {
     'instapay_receipts.kind': 'subscription',
     'billing_events.type': 'checkout',
     'billing_reminders.kind': 'd7',
+    'instapay_auto_confirmations.reasons': '[]', // CHECK: a JSON array
   };
   // the first allowed value of every `CHECK ("col" IN ('a', 'b'))` of the table: a neutral placeholder would be rejected
   const ddl = String(

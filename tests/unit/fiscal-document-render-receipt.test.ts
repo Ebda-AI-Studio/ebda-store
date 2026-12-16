@@ -59,7 +59,8 @@ describe('renderFiscalDocumentHtml', () => {
   });
   it('Arabic: ج.م, shipping as a totals line, sign isolated with its number (QA-70)', () => {
     const html = renderFiscalDocumentHtml(doc(), 'ar');
-    expect(html).not.toContain('EGP');
+    // prices print «ج.م»; the ISO code may only appear in the labelled currency field of the header (tax archive)
+    expect(html.replace('العملة <span dir="ltr">EGP</span>', '')).not.toContain('EGP');
     expect(html).toContain('ج.م');
     expect(html).toContain('<bdi dir="ltr">−20</bdi>');
     // shipping is a colspan totals row, never an item row with qty and unit price
