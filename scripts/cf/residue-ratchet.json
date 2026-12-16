@@ -1,4 +1,5 @@
 {
   "_": "NEON-ZERO residue ratchet: `node scripts/cf/decommission-neon.mjs residue` must report <= max. Lower it in the same PR that removes files; never raise it.",
-  "max": 369
+  "raised": "369 -> 370 by Ahmad's decision PG-RESIDUE-RATCHET-370 (2026-12-15, DECISIONS.md): the #815 tax-archive tests mock the existing fiscal-document serial allocator's $queryRaw. Lower it again when that allocator moves off $queryRaw.",
+  "max": 370
 }

@@ -29,6 +29,7 @@ import {
   priceChangedCopy,
   type HeldQuote,
 } from '../../lib/checkout-quote';
+import { TapCheckbox } from '../../components/TapCheckbox';
 import { CheckoutErrorAlert } from './CheckoutErrorAlert';
 import {
   orderLocale,
@@ -2509,14 +2510,13 @@ export default function CheckoutClient() {
                             data-whatsapp-marketing-optin
                             className="mt-2 flex min-h-11 cursor-pointer items-start gap-2"
                           >
-                            <input
-                              type="checkbox"
+                            <TapCheckbox
                               checked={whatsAppOptIn}
                               onChange={e => {
                                 setWhatsAppUnproven(false);
                                 setWhatsAppOptIn(e.target.checked);
                               }}
-                              className="mt-0.5 h-6 w-6 shrink-0 rounded border-input text-primary accent-primary focus:ring-2 focus:ring-primary"
+                              className="-ms-2.5 -mt-2"
                             />
                             <span className="flex flex-col gap-0.5">
                               <span className="text-sm text-foreground">
@@ -2541,11 +2541,10 @@ export default function CheckoutClient() {
                             data-sms-marketing-optin
                             className="mt-2 flex min-h-11 cursor-pointer items-start gap-2"
                           >
-                            <input
-                              type="checkbox"
+                            <TapCheckbox
                               checked={smsOptIn}
                               onChange={e => setSmsOptIn(e.target.checked)}
-                              className="mt-0.5 h-6 w-6 shrink-0 rounded border-input text-primary accent-primary focus:ring-2 focus:ring-primary"
+                              className="-ms-2.5 -mt-2"
                             />
                             <span className="flex flex-col gap-0.5">
                               <span className="text-sm text-foreground">
@@ -2583,11 +2582,10 @@ export default function CheckoutClient() {
                             data-cart-email-optin
                             className="mt-2 flex min-h-11 cursor-pointer items-start gap-2"
                           >
-                            <input
-                              type="checkbox"
+                            <TapCheckbox
                               checked={cartEmailOptIn}
                               onChange={e => setCartEmailOptIn(e.target.checked)}
-                              className="mt-0.5 h-6 w-6 shrink-0 rounded border-input text-primary accent-primary focus:ring-2 focus:ring-primary"
+                              className="-ms-2.5 -mt-2"
                             />
                             <span className="flex flex-col gap-0.5">
                               <span className="text-sm text-foreground">
@@ -2781,11 +2779,10 @@ export default function CheckoutClient() {
                         NO payment data stored. Store-scoped key. */}
                     <div className="pt-3 border-t border-border">
                       <label className="flex min-h-11 items-start gap-3 cursor-pointer group">
-                        <input
-                          type="checkbox"
+                        <TapCheckbox
                           checked={saveInfo}
                           onChange={e => setSaveInfo(e.target.checked)}
-                          className="mt-0.5 h-6 w-6 shrink-0 rounded border-input text-primary accent-primary focus:ring-2 focus:ring-primary"
+                          className="-ms-2.5 -mt-2"
                         />
                         <span className="flex flex-col gap-0.5">
                           <span className="text-sm font-medium text-foreground group-hover:text-primary transition-colors">
