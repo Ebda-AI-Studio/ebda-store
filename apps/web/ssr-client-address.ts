@@ -102,6 +102,7 @@ export const RELAY_HOST_HEADER = 'x-ebda-relay-host';
 export const RELAY_SIG_HEADER = 'x-ebda-relay-sig';
 export const RELAY_INFO = 'ebda-relay-hop.v1';
 
+// pq-allow(unused-export): test seam, imported by tests/unit/relay-migration.test.ts (signs with a chosen clock)
 export async function signRelay(
   secret: string,
   parts: { method: string; pathAndQuery: string; host: string; ip: string },

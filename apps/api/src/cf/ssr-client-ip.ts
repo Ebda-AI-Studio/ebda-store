@@ -173,6 +173,7 @@ export const RELAY_INFO = 'ebda-relay-hop.v1';
 /** Express requests whose relay signature verified, mapped to the relay host it bound (set by app.ts from the header, Workers only). */
 export const relayVerifiedHosts = new WeakMap<object, string>();
 
+// pq-allow(unused-export): test seam, imported by tests/unit/relay-migration.test.ts (the 60 s expiry is asserted on it)
 export async function verifyRelaySig(
   secret: string,
   header: string,
