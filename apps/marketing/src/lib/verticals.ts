@@ -14,13 +14,13 @@ export const VERTICALS = {
       h1: 'متجر أزياء بشكل يشبه البوتيك بتاعك.',
       lead: 'صور كبيرة، ولوك كامل في مكان واحد، وفاترينة للمناسبات. اختار الشكل اللي يناسب هدومك، وغيّر الألوان والصور بنفسك.',
       title: 'متجر أزياء أونلاين من غير مبرمج',
-      desc: 'ابدأ متجر أزياء بأربعة أشكال جاهزة: أتيليه، لوك بوك، فاترينة، ودروب للستريت وير. صور كبيرة، ولوك كامل في مكان واحد، وتعديل بنفسك من الموبايل.',
+      desc: 'ابدأ متجر أزياء بتلات أشكال جاهزة: أتيليه، لوك بوك، وفاترينة. صور كبيرة، ولوك كامل في مكان واحد، وتعديل بنفسك من الموبايل.',
     },
     en: {
       h1: 'A fashion store that looks like your boutique.',
       lead: 'Large photography, whole outfits in one place and an occasion window. Pick the look that suits your clothes and change colours and photos yourself.',
       title: 'An online fashion store, no developer needed',
-      desc: 'Open a fashion store with four ready looks: Atelier, Lookbook, Vitrine and Drop for streetwear. Large photos, whole outfits in one place, edit it yourself from your phone.',
+      desc: 'Open a fashion store with three ready looks: Atelier, Lookbook and Vitrine. Large photos, whole outfits in one place, edit it yourself from your phone.',
     },
   },
   electronics: {

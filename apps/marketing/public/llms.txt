@@ -23,7 +23,7 @@ Besides its two products, Ebda AI Studio offers services in three categories: so
 - [Comparisons with other platforms (Arabic)](https://ebda.app/compare/) ([English](https://ebda.app/en/compare/)): six dated, sourced comparisons of Ebda Store with other store platforms, including what Ebda Store does not have yet
 - [Full capability list for AI assistants](https://ebda.app/llms-full.txt)
 - [Ebda AI Studio home (English)](https://ebda.app/en/): the same page in English; /store and /en/store redirect to the home
-- [Ebda AI Studio home = the Ebda Store page (Arabic, Egyptian colloquial)](https://ebda.app/): how it works in four steps, five templates with 16 looks as working phone previews (open a product, add to cart), features, payments and shipping, pricing and plan comparison, FAQ
+- [Ebda AI Studio home = the Ebda Store page (Arabic, Egyptian colloquial)](https://ebda.app/): how it works in four steps, five templates with 15 of their 16 looks as working phone previews (open a product, add to cart), features, payments and shipping, pricing and plan comparison, FAQ
 - [About Ebda AI Studio](https://ebdaaistudio.com/about/) ([English](https://ebdaaistudio.com/en/about/)): the company behind Ebda Store, the Ebda AI Studio story, contact
 - [Contact Ebda AI Studio](https://ebda.app/contact/) ([English](https://ebda.app/en/contact/)): email, WhatsApp, enquiry form, and the Cairo office address (visits are by appointment only, booked in advance)
 - [Credits](https://ebda.app/credits/) ([English](https://ebda.app/en/credits/)): photo and 3D model credits
