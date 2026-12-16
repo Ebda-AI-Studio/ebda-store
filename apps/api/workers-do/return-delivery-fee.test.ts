@@ -73,7 +73,7 @@ async function shop(
   await q(
     `INSERT INTO payments (id, order_id, provider, status, amount, transaction_id, paid_at, created_at, updated_at) VALUES ('pay1', 'o1', ?, 'completed', ?, 'tx1', ?, ?, ?)`,
     o.provider ?? 'cod',
-    (o.taxIncluded ? 16000 : 16000 + tax) + (o.codFee ?? 0) - (o.wallet ?? 0),
+    Math.max(0, (o.taxIncluded ? 16000 : 16000 + tax) + (o.codFee ?? 0) - (o.wallet ?? 0)),
     now - 3_600_000,
     now,
     now
@@ -119,7 +119,9 @@ async function shop(
     });
   }
   // (the sale journal does not book a COD fee line, so an order with one is left unjournaled here: the credit note does not read it)
-  if (!o.codFee) expect((await val('journalSale', { orderId: 'o1' })).posted).toBe(true);
+  // (a wallet spend above the order total cannot balance a sale entry either: left unjournaled, the refund plan does not read it)
+  if (!o.codFee && (o.wallet ?? 0) <= 16000)
+    expect((await val('journalSale', { orderId: 'o1' })).posted).toBe(true);
   const walletBalance = async () =>
     n(`SELECT COALESCE(SUM(amount), 0) AS n FROM wallet_transactions WHERE store_id = ?`, store);
   // the sale document the credit note adjusts
@@ -309,6 +311,31 @@ describe('delivery fee on a refund of every line (row 3238, D8)', () => {
     expect(askedBack.storeCredit.outside + askedBack.storeCredit.wallet).toBe(16000);
     await back.complete(backReturn, 'store_credit', 'returned', true);
     expect(await back.walletBalance()).toBe(16000);
+  });
+
+  // review of 0c1e88ffd0: an explicit choice ALWAYS caps the wallet give-back, also 'returned' when the wallet spend is above the order
+  it("wallet spend 20000 on a 10000 + 6000 order: 'returned' gives back 16000 and 'kept' 10000, never the whole spend", async () => {
+    const back = await shop({ wallet: 20000 });
+    const backReturn = await back.makeReturn(2);
+    const asked = await back.val('analyticsReturnFigures', {
+      returnId: backReturn,
+      deliveryFee: 'returned',
+      walletFeature: true,
+    });
+    expect(asked.storeCredit.outside + asked.storeCredit.wallet).toBe(16000); // the screen
+    await back.complete(backReturn, 'store_credit', 'returned', true);
+    expect(await back.walletBalance()).toBe(16000); // 20000 in, 20000 out at checkout, 16000 back
+
+    const kept = await shop({ wallet: 20000 });
+    const keptReturn = await kept.makeReturn(2);
+    const askedKept = await kept.val('analyticsReturnFigures', {
+      returnId: keptReturn,
+      deliveryFee: 'kept',
+      walletFeature: true,
+    });
+    expect(askedKept.storeCredit.outside + askedKept.storeCredit.wallet).toBe(10000);
+    await kept.complete(keptReturn, 'store_credit', 'kept', true);
+    expect(await kept.walletBalance()).toBe(10000);
   });
 
   // BLOCK 2: the sale total also holds the COD fee, which a refund never returns

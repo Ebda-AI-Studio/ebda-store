@@ -1173,7 +1173,7 @@ function planReturn(
       ? deliveryFee === 'returned'
       : refundMethod === 'store_credit' && walletFeature;
   let walletCreditAmount: number | null = null;
-  // a KEPT delivery fee caps what of the checkout wallet spend goes back with the credit: the goods' share, never more
+  // the explicit delivery fee choice caps what of the checkout wallet spend goes back with the credit (see below)
   let keptCap: number | null = null;
   if (refundMethod === 'store_credit' && isInventoryRestoring && orderId && walletFeature) {
     const credit = computeStoreCreditAmount(
@@ -1189,7 +1189,9 @@ function planReturn(
       deliveryFee === undefined // no explicit choice: the credit stays what it was
     );
     walletCreditAmount = credit.amount;
-    if (isFullReturn && !feeReturned) keptCap = credit.share;
+    // an explicit choice ALWAYS caps the wallet give-back at what this return is worth: kept = the goods' share, returned = the
+    // goods' share plus the delivery (never an open cap, whatever the checkout wallet spend was). No choice keeps the old default.
+    if (isFullReturn && deliveryFee !== undefined) keptCap = credit.share;
     if (!isFullReturn && walletCreditAmount <= 0)
       throw new MoneyError(
         'PARTIAL_REFUND_NOTHING_TO_REFUND',
