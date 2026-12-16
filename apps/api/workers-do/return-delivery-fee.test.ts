@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { env, runInDurableObject } from 'cloudflare:test';
-import { decodeRpc, encodeRpc } from '@ebda-src/repo';
+import { decodeRpc, doSyncSql, encodeRpc } from '@ebda-src/repo';
+import { issueSaleDocument } from '../../../packages/repo/src/do/fiscal';
+import { renderFiscalDocumentHtml } from '../src/services/fiscal-document-render';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 
 // Register row 3238 (AHMAD-LIST-D1-D10 D8, "Yes to D1 to D10"): on a refund of the whole order the merchant chooses whether the delivery
@@ -15,7 +17,7 @@ type Answer = { ok: true; json: string } | { ok: false; code: string; status: nu
 type Row = Record<string, any>;
 const now = Date.now();
 
-async function shop(o: { tax?: number; taxIncluded?: boolean } = {}) {
+async function shop(o: { tax?: number; taxIncluded?: boolean; provider?: 'cod' | 'paymob' } = {}) {
   const store = `rd-${crypto.randomUUID()}`;
   const stub = e.STORE_DO.get(e.STORE_DO.idFromName(store));
   const call = async (name: string, args: object): Promise<Answer> =>
@@ -57,12 +59,19 @@ async function shop(o: { tax?: number; taxIncluded?: boolean } = {}) {
     `INSERT INTO order_items (id, order_id, product_id, product_name, quantity, price, total, cost_price) VALUES ('i1', 'o1', 'p1', 'Tee', 2, 5000, 10000, 2000)`
   );
   await q(
-    `INSERT INTO payments (id, order_id, provider, status, amount, created_at, updated_at) VALUES ('pay1', 'o1', 'cod', 'completed', ?, ?, ?)`,
+    `INSERT INTO payments (id, order_id, provider, status, amount, transaction_id, paid_at, created_at, updated_at) VALUES ('pay1', 'o1', ?, 'completed', ?, 'tx1', ?, ?, ?)`,
+    o.provider ?? 'cod',
     o.taxIncluded ? 16000 : 16000 + tax,
+    now - 3_600_000,
     now,
     now
   );
+  await q(
+    `INSERT OR REPLACE INTO store_profile (store_id, name, slug, owner_id) VALUES (?, 'Shop', 'shop', 'o1')`,
+    store
+  );
   for (const [c, t] of [
+    ['1000', 'asset'],
     ['1020', 'asset'],
     ['1200', 'asset'],
     ['2100', 'liability'],
@@ -82,6 +91,35 @@ async function shop(o: { tax?: number; taxIncluded?: boolean } = {}) {
       t
     );
   expect((await val('journalSale', { orderId: 'o1' })).posted).toBe(true);
+  // the sale document the credit note adjusts
+  await runInDurableObject(stub, (_i, st) => {
+    const sync = doSyncSql(st.storage);
+    sync.transactionSync(() => issueSaleDocument(sync, { storeId: store, orderId: 'o1', now }));
+  });
+  /** the credit note / refund receipt of the whole-order refund: payload and the printed page */
+  const creditNote = async () => {
+    await val('fiscalRefund', { orderId: 'o1', refundRef: 'order:o1:full', amount: 'refunded' });
+    const d = (
+      await q(`SELECT * FROM fiscal_documents WHERE doc_type IN ('credit_note', 'refund_receipt')`)
+    )[0];
+    const html = renderFiscalDocumentHtml(
+      {
+        docType: d.doc_type,
+        number: d.number,
+        status: 'issued',
+        issuedAt: new Date(d.issued_at),
+        currency: d.currency,
+        netAmount: d.net_amount,
+        vatAmount: d.vat_amount,
+        totalAmount: d.total_amount,
+        vatRateBps: d.vat_rate_bps,
+        sellerTrn: d.seller_trn,
+        payload: JSON.parse(d.payload),
+      },
+      'ar'
+    );
+    return { doc: d, payload: JSON.parse(d.payload) as Row, html };
+  };
 
   /** a return of `qty` units, received, ready to complete */
   const makeReturn = async (qty: number): Promise<string> => {
@@ -119,7 +157,7 @@ async function shop(o: { tax?: number; taxIncluded?: boolean } = {}) {
     );
   const balanced = async () =>
     expect(await n(`SELECT SUM(debit) - SUM(credit) AS n FROM journal_lines`)).toBe(0);
-  return { call, val, q, n, makeReturn, complete, net, balanced };
+  return { call, val, q, n, makeReturn, complete, net, balanced, creditNote };
 }
 
 describe('delivery fee on a refund of every line (row 3238, D8)', () => {
@@ -196,6 +234,54 @@ describe('delivery fee on a refund of every line (row 3238, D8)', () => {
     const s = await shop();
     const done = await s.complete(await s.makeReturn(1), 'cash', 'returned');
     expect(done.refundAmount).toBe(5000);
+  });
+
+  // REFUND-DELIVERY-FEE-1216 (1): a card refund stays FULL, delivery included; the choice is not for it
+  it('a refund to the original card stays full, whatever choice is sent', async () => {
+    const s = await shop({ provider: 'paymob' });
+    const returnId = await s.makeReturn(2);
+    const asked = async (deliveryFee?: string) =>
+      (await s.val('analyticsReturnFigures', { returnId, ...(deliveryFee ? { deliveryFee } : {}) }))
+        .original;
+    const none = await asked();
+    expect(none.outside + none.wallet).toBe(16000);
+    for (const choice of ['returned', 'kept']) {
+      const f = await asked(choice);
+      expect(f.outside + f.wallet, choice).toBe(16000);
+    }
+  });
+
+  // REFUND-DELIVERY-FEE-1216 (3): the credit note states the delivery fee as its own line
+  it("the credit note of a 'returned' fee shows the delivery fee refunded, as its own line", async () => {
+    const s = await shop();
+    await s.complete(await s.makeReturn(2), 'cash', 'returned');
+    const { doc, payload, html } = await s.creditNote();
+    expect(doc.total_amount).toBe(16000);
+    expect(payload.deliveryFee).toEqual({ total: 6000, refunded: 6000, kept: 0 });
+    expect(html).toContain('data-delivery-fee="refunded"');
+    expect(html).not.toContain('data-delivery-fee="kept"');
+    expect(html).toContain('منها مصاريف التوصيل المردودة');
+  });
+
+  it("the credit note of a 'kept' fee says the shop kept it and that it is not in the note", async () => {
+    const s = await shop();
+    await s.complete(await s.makeReturn(2), 'cash', 'kept');
+    const { doc, payload, html } = await s.creditNote();
+    expect(doc.total_amount).toBe(10000);
+    expect(payload.deliveryFee).toEqual({ total: 6000, refunded: 0, kept: 6000 });
+    expect(html).toContain('data-delivery-fee="kept"');
+    expect(html).not.toContain('data-delivery-fee="refunded"');
+    expect(html).toContain('مصاريف التوصيل المحتفظ بها لدى المتجر');
+  });
+
+  it('a credit note for part of the goods says nothing about the delivery fee', async () => {
+    const s = await shop();
+    await s.complete(await s.makeReturn(1), 'cash');
+    await s.val('fiscalRefund', { orderId: 'o1', refundRef: 'partial-1', amount: 5000 });
+    const doc = (
+      await s.q(`SELECT payload FROM fiscal_documents WHERE refund_ref = 'partial-1'`)
+    )[0];
+    expect(JSON.parse(doc.payload).deliveryFee).toBeUndefined();
   });
 
   it('a word other than returned or kept is refused, and nothing moves', async () => {

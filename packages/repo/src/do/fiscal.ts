@@ -9,6 +9,7 @@
 // section that throws (an unbalanced invoice, a refused order) rolls the bump back with the document: no gaps, no duplicates.
 import { MoneyError, type SyncSql } from './sync-sql';
 import { mulDivRound } from './tax';
+import { deliveryFeeOfOrder } from './delivery-fee';
 
 export type SaleDocType = 'tax_invoice' | 'receipt';
 export type RefundDocType = 'credit_note' | 'refund_receipt';
@@ -732,6 +733,21 @@ export function issueRefundDocument(
     buyer?: { name?: string };
   };
   const docType: RefundDocType = sale.doc_type === 'tax_invoice' ? 'credit_note' : 'refund_receipt';
+  // The delivery fee as its own line (REFUND-DELIVERY-FEE-1216): how much of THIS credit is the delivery fee (shipping and the VAT on
+  // it, the same calculation the refund plan uses), and, once every good is credited, how much of it the shop kept. Said only when
+  // there is something to say: a partial return of goods, or an order with no delivery fee, adds no line.
+  const orderRow = db.all(
+    `SELECT subtotal, discount, tax, tax_included_in_price, taxable_amount, shipping FROM orders WHERE id = ? AND store_id = ?`,
+    [orderId, storeId]
+  )[0];
+  const fee = orderRow ? deliveryFeeOfOrder(orderRow) : 0;
+  const goodsOnly = Math.max(0, sale.total_amount - fee);
+  const inFee = (credited: number) => Math.min(fee, Math.max(0, credited - goodsOnly));
+  const refundedNow = inFee(creditedTotal + total) - inFee(creditedTotal);
+  const deliveryFee =
+    fee > 0 && (refundedNow > 0 || creditedTotal + total >= goodsOnly)
+      ? { total: fee, refunded: refundedNow, kept: fee - inFee(creditedTotal + total) }
+      : null;
   const serial = allocateSerial(db, storeId, docType, now);
   const payload = {
     version: 1,
@@ -749,6 +765,7 @@ export function issueRefundDocument(
     reason: a.reason ?? null,
     scope: total === sale.total_amount ? 'full' : 'partial',
     totals: { net: total - vat, vat, total, vatRateBps: sale.vat_rate_bps },
+    ...(deliveryFee ? { deliveryFee } : {}),
   };
   const number = fiscalNumber(docType, serial);
   db.run(

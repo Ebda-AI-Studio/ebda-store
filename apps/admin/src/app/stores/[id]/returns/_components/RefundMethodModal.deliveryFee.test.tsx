@@ -88,6 +88,25 @@ describe('delivery fee choice in the refund dialog', () => {
     expect(onConfirm).toHaveBeenCalledWith('cash', undefined, 'returned');
   });
 
+  it('a card refund (original payment method) stays full: the choice is not offered for it', async () => {
+    const withCard = preview(16000);
+    withCard.data.preview.gateway = {
+      available: true,
+      amount: 16000,
+      refundableRemaining: 16000,
+      unavailableReason: null,
+    } as never;
+    apiGet.mockResolvedValue(withCard);
+    open();
+    await waitFor(() => expect(radio('refundMethod', 'original')?.disabled).toBe(false));
+    fireEvent.click(radio('refundMethod', 'original')!);
+    expect(document.querySelector('[data-testid="delivery-fee-choice"]')).toBeNull();
+    await waitFor(() => expect(next().disabled).toBe(false));
+    // and it is offered again for a method that is not the provider
+    fireEvent.click(radio('refundMethod', 'bank_transfer')!);
+    expect(document.querySelector('[data-testid="delivery-fee-choice"]')).not.toBeNull();
+  });
+
   it('asks nothing when there is no delivery fee to choose about', async () => {
     apiGet.mockResolvedValue(preview(10000, false));
     const onConfirm = open();

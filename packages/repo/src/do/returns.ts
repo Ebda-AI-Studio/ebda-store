@@ -36,7 +36,7 @@ import {
   systemAccountId,
   type JournalLine,
 } from './ledger';
-import { mulDivRound } from './tax';
+import { deliveryFeeOfOrder, goodsTaxOf } from './delivery-fee';
 import { recordClampedRefundJournal } from './refundable';
 
 /**
@@ -216,19 +216,6 @@ function priorReversed(db: SyncSql, storeId: string, orderId: string, excludeKey
     }
   }
   return { prevQty, reasons, prevAdjustment };
-}
-
-/**
- * The part of the order tax that belongs to the goods. VAT added on top also covers the shipping and the COD fee, and that part is
- * not owed back while they are kept. VAT inside the prices never changes what is owed, and an order without a recorded taxable
- * amount keeps its whole tax on the goods.
- */
-function goodsTaxOf(o: Row): number {
-  const goods = Math.max(0, num(o.subtotal) - num(o.discount));
-  const base = num(o.taxable_amount);
-  return o.tax_included_in_price === 1 || base <= goods
-    ? num(o.tax)
-    : mulDivRound(num(o.tax), goods, base);
 }
 
 function orderMoney(db: SyncSql, storeId: string, orderId: string) {
@@ -1071,14 +1058,14 @@ function computeStoreCreditAmount(
 
 /**
  * What giving the delivery fee back adds to a refund of every line: the shipping and, when the VAT is added on top of the prices,
- * the VAT that was charged on it (`goodsTax` is what the goods alone carry). Integer piastres, from the order's own columns.
+ * the VAT that was charged on it. The same calculation the credit note uses to state it (delivery-fee.ts).
  */
-function deliveryFeeBack(
-  order: { shipping: number; tax: number; goodsTax: number; taxIncludedInPrice: boolean } | null
-): number {
-  if (!order) return 0;
-  const shipping = Math.max(0, order.shipping);
-  return shipping + (order.taxIncludedInPrice ? 0 : Math.max(0, order.tax - order.goodsTax));
+function deliveryFeeBack(db: SyncSql, storeId: string, orderId: string): number {
+  const o = db.all(
+    `SELECT subtotal, discount, tax, tax_included_in_price, taxable_amount, shipping FROM orders WHERE id = ?1 AND store_id = ?2`,
+    [orderId, storeId]
+  )[0];
+  return o ? deliveryFeeOfOrder(o) : 0;
 }
 
 /** What the merchant chose for the delivery fee on a refund of the whole order (AHMAD-LIST-D1-D10 D8). */
@@ -1217,7 +1204,7 @@ function planReturn(
     !isGatewayRefund &&
     walletCreditAmount === null
       ? allocateThisReturn(db, storeId, returnId, orderId, allocLines, items, 0).cashCredit +
-        (feeReturned ? deliveryFeeBack(orderMoney(db, storeId, orderId)) : 0)
+        (feeReturned ? deliveryFeeBack(db, storeId, orderId) : 0)
       : null;
   const walletBack =
     goodsShare !== null && orderId
