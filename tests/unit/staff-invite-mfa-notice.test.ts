@@ -17,3 +17,22 @@ describe('staff invite email states the two-factor requirement', () => {
     expect(staffInviteTemplate.ar(data, '')).toContain('تحقق بخطوتين');
   });
 });
+
+describe('staff invite email says hours, never minutes (row 3355)', () => {
+  const withLink = {
+    name: 'Sara',
+    storeName: 'Shop',
+    email: 's@example.com',
+    loginUrl: 'https://store.ebda.app/login',
+    setPasswordUrl: 'https://store.ebda.app/reset-password?t=1',
+    expiresInMinutes: 72 * 60,
+  } as never;
+  it('en and ar state the lifetime in hours', () => {
+    const en = staffInviteTemplate.en(withLink, '');
+    const ar = staffInviteTemplate.ar(withLink, '');
+    expect(en).toContain('expires in 72 hours');
+    expect(en).not.toMatch(/\d+ minutes/);
+    expect(ar).toContain('72 ساعة');
+    expect(ar).not.toContain('دقيقة');
+  });
+});

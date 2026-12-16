@@ -176,6 +176,7 @@ export function readStoredRefreshToken(ios: boolean): string | null {
  * Evidence: the marker written on every authenticated answer, a stored token
  * (iOS mirrors them), or the admin's `ebda-session=1` hint cookie.
  */
+import { MFA_REDIRECT_NOTE_KEY } from './mfa-redirect-note';
 const SESSION_MARKER_KEY = 'hadSession';
 
 export function markSessionEvidence(): void {
@@ -804,6 +805,12 @@ async function apiRequestInner<T = unknown>(
         (errCode === 'MFA_SETUP_REQUIRED' || errCode === 'MFA_ENROLLMENT_REQUIRED') && // staff: AUTH-PASSKEY-1
         window.location.pathname !== '/account/security'
       ) {
+        // say why the page changed: the security page shows one sentence for this redirect, once
+        try {
+          window.sessionStorage.setItem(MFA_REDIRECT_NOTE_KEY, '1');
+        } catch {
+          /* storage blocked: the redirect still happens */
+        }
         window.location.assign('/account/security');
       }
       let message = bilingualOrRaw(

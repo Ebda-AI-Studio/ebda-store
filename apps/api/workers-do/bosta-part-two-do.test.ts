@@ -506,6 +506,25 @@ describe('C: a parcel returned to the shop', () => {
     expect(await orderStatus(A, id)).toBe('cancelled');
   });
 
+  it('delivered by the courier webhook: the order is delivered and `order/delivered` {storeId, orderId} is sent (it starts the first-delivered mail)', async () => {
+    const { id, shipmentId } = await onTheWay(A, 'DLV-1');
+    const sent = inngest.send as unknown as {
+      mock: { calls: Array<[unknown]> };
+      mockClear: () => void;
+    };
+    sent.mockClear();
+    const done = webhook('DLV-1', 45, T0 + 60_000, 'SEND');
+    expect(done?.status).toBe('delivered');
+    expect((await apply(A, shipmentId, done!)).applied).toBe(true);
+    expect(await orderStatus(A, id)).toBe('delivered');
+    const events = sent.mock.calls.map(c => c[0] as { name?: string; data?: unknown });
+    const mine = (e: { data?: unknown }) =>
+      (e.data as { orderId?: string } | undefined)?.orderId === id;
+    expect(events.filter(e => e.name === 'order/delivered' && mine(e))).toEqual([
+      { name: 'order/delivered', data: { orderId: id, storeId: A } },
+    ]);
+  });
+
   it('an unknown state changes nothing (the adapter answers null, the service ignores it)', async () => {
     const { shipmentId, id } = await onTheWay(A, 'RTO-2');
     expect(webhook('RTO-2', 999, T0)).toBeNull();
