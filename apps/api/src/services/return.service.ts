@@ -1309,7 +1309,9 @@ export class ReturnService {
     _userId: string,
     refundMethod: string,
     /** B2B Task 8b: per return item id, the refund the merchant chose instead of the computed one (with a reason). */
-    refundOverrides: RefundOverrides = {}
+    refundOverrides: RefundOverrides = {},
+    /** D8: whether the delivery fee goes back on a refund of every line paid outside the provider; absent = the method's default. */
+    deliveryFee?: 'returned' | 'kept'
   ) {
     const returnRequest = await this.getById(storeId, returnId);
 
@@ -1321,7 +1323,8 @@ export class ReturnService {
         returnId,
         _userId,
         refundMethod,
-        refundOverrides
+        refundOverrides,
+        deliveryFee
       );
 
     if (returnRequest.status !== 'received' && returnRequest.status !== 'inspecting') {
@@ -1778,12 +1781,19 @@ export class ReturnService {
     returnId: string,
     userId: string,
     refundMethod: string,
-    refundOverrides: RefundOverrides
+    refundOverrides: RefundOverrides,
+    deliveryFee?: 'returned' | 'kept'
   ) {
     const walletFeature =
       refundMethod === 'store_credit' &&
       (await featureService.isFeatureEnabled(storeId, 'customer_wallet'));
-    const claimArgs = { returnId, refundMethod, refundOverrides, walletFeature };
+    const claimArgs = {
+      returnId,
+      refundMethod,
+      refundOverrides,
+      walletFeature,
+      ...(deliveryFee ? { deliveryFee } : {}),
+    };
     const plan = await money.returnClaim(claimArgs);
     let providerRefundExecuted = false;
     try {
@@ -1893,7 +1903,9 @@ export class ReturnService {
     storeId: string,
     returnId: string,
     /** Optional: preview a merchant override before confirming it. */
-    refundOverrides: RefundOverrides = {}
+    refundOverrides: RefundOverrides = {},
+    /** D8: preview the figures for this choice of the delivery fee (absent = each method's default). */
+    deliveryFee?: 'returned' | 'kept'
   ) {
     const returnRequest = await this.getById(storeId, returnId);
     const isInventoryRestoring = returnRequest.type === 'return' || returnRequest.type === 'refund';
@@ -1977,8 +1989,30 @@ export class ReturnService {
           returnId,
           refundOverrides,
           walletFeature: storeCreditToWallet !== null,
+          ...(deliveryFee ? { deliveryFee } : {}),
         })
       : null;
+    // D8: is there a delivery fee to give back or keep? Only a refund of every line has one, and its size is read from the same
+    // plan the completion runs (returned minus kept), never added up here.
+    let deliveryFeeChoice: { applicable: boolean; amountMinor: number } = {
+      applicable: false,
+      amountMinor: 0,
+    };
+    if (money && isFullReturn && isInventoryRestoring) {
+      const [back, keep] = await Promise.all(
+        (['returned', 'kept'] as const).map(choice =>
+          money.analyticsReturnFigures({
+            returnId,
+            refundOverrides,
+            walletFeature: storeCreditToWallet !== null,
+            deliveryFee: choice,
+          })
+        )
+      );
+      const total = (f: typeof back) => (f.outside?.outside ?? 0) + (f.outside?.wallet ?? 0);
+      const diff = total(back) - total(keep);
+      if (diff > 0) deliveryFeeChoice = { applicable: true, amountMinor: diff };
+    }
     if (partial && figures?.original)
       partial = {
         ...partial,
@@ -2080,6 +2114,8 @@ export class ReturnService {
       /** Per item: standard refund, the tier adjustment with its reason, the adjusted refund (empty unless a line is tier-priced). */
       lines: tierAdj.lines,
       tierAdjustmentTotal: tierAdj.total,
+      /** D8: `applicable` = a refund of every line with a delivery fee to give back or keep; `amountMinor` is that fee (VAT on it included). */
+      deliveryFee: deliveryFeeChoice,
     };
   }
 

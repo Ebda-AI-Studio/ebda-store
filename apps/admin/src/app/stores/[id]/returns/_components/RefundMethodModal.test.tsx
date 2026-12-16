@@ -364,11 +364,12 @@ describe('RefundMethodModal: tier adjustment (B2B Task 8b)', () => {
     fireEvent.change(amount, { target: { value: '7100' } });
     expect(confirmBtn().disabled, 'a reason is required').toBe(true);
     fireEvent.change(reason, { target: { value: 'goodwill' } });
-    expect(confirmBtn().disabled).toBe(false);
 
     await waitFor(() =>
       expect(apiGet).toHaveBeenCalledWith(expect.stringContaining('refund-preview?overrides='))
     );
+    // the confirm screen shows the figure for THIS override: it is enabled only once that re-read has landed
+    await waitFor(() => expect(confirmBtn().disabled).toBe(false));
     fireEvent.click(confirmBtn());
     expect(onConfirm).toHaveBeenCalledWith('bank_transfer', {
       'ri-1': { amountMinor: 710000, reason: 'goodwill' },
