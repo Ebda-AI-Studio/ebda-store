@@ -730,30 +730,6 @@ export function refundJournalHeadroom(
     [a.storeId, a.orderId]
   )[0];
   if (!sale) return { booked: 0, journaled: 0, headroom: 0 };
-  if (sale.status === 'reversed') {
-    // A sale reversed whole for a part refund and then corrected (`correctRefundExcess`): what the correction re-booked is what a
-    // later refund may still take, less the refunds booked after it. No correction: nothing is left (0, as before).
-    const corr = db.all(
-      `SELECT rowid AS r FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id = ?2 AND status = 'posted'`,
-      [a.storeId, `${a.orderId}:correction`]
-    )[0];
-    if (!corr) return { booked: 0, journaled: 0, headroom: 0 };
-    const standing = correctionTotal(db, a.storeId, a.orderId);
-    const after = Number(
-      db.all(
-        `SELECT COALESCE(SUM(l.debit), 0) AS s FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
-          WHERE e.store_id = ?1 AND e.status = 'posted' AND e.source = 'order' AND e.source_id LIKE ?2
-            AND e.source_id NOT LIKE '%:reversal' AND e.source_id NOT LIKE '%:cogs' AND e.rowid > ?3`,
-        [a.storeId, `${a.orderId}:partial:%`, corr.r]
-      )[0]?.s ?? 0
-    );
-    return { booked: standing, journaled: after, headroom: Math.max(0, standing - after) };
-  }
-  const booked = Number(
-    db.all('SELECT COALESCE(SUM(debit), 0) AS s FROM journal_lines WHERE entry_id = ?1', [
-      sale.id,
-    ])[0]?.s ?? 0
-  );
   const journaled = Number(
     db.all(
       `SELECT COALESCE(SUM(l.debit), 0) AS s FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
@@ -762,7 +738,36 @@ export function refundJournalHeadroom(
       [a.storeId, `${a.orderId}:partial:%`]
     )[0]?.s ?? 0
   );
+  // A sale reversed whole for a part refund is RESTORED by its correction entry (`correctRefundExcess` re-posts the sale's lines):
+  // the correction is then the sale that stands, and refunds count against it exactly as against a sale never reversed.
+  // Reversed with no correction: nothing is left to refund against (0).
+  const standing = standingSale(db, a.storeId, a.orderId);
+  if (!standing) return { booked: 0, journaled, headroom: 0 };
+  const booked = Number(
+    db.all('SELECT COALESCE(SUM(debit), 0) AS s FROM journal_lines WHERE entry_id = ?1', [
+      standing.id,
+    ])[0]?.s ?? 0
+  );
   return { booked, journaled, headroom: Math.max(0, booked - journaled) };
+}
+
+/** The sale entry that stands for refunds: the sale itself, or its correction when the sale was reversed whole. */
+export function standingSale(
+  db: SyncSql,
+  storeId: string,
+  orderId: string
+): { id: string; sourceId: string } | null {
+  const sale = db.all(
+    `SELECT id, status FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id = ?2`,
+    [storeId, orderId]
+  )[0];
+  if (!sale) return null;
+  if (sale.status !== 'reversed') return { id: sale.id as string, sourceId: orderId };
+  const corr = db.all(
+    `SELECT id FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id = ?2 AND status = 'posted'`,
+    [storeId, `${orderId}:correction`]
+  )[0];
+  return corr ? { id: corr.id as string, sourceId: `${orderId}:correction` } : null;
 }
 
 /**
@@ -809,7 +814,7 @@ function saleCredits(
     `SELECT a.code AS code, SUM(l.credit) AS credit FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id
        JOIN accounts a ON a.id = l.account_id AND a.store_id = e.store_id
       WHERE e.store_id = ?1 AND e.source = 'order' AND e.source_id = ?2 AND l.credit > 0 GROUP BY a.code`,
-    [storeId, orderId]
+    [storeId, standingSale(db, storeId, orderId)?.sourceId ?? orderId]
   ))
     booked.set(l.code as string, Number(l.credit));
   const left = new Map(booked);
@@ -937,14 +942,14 @@ export function refundCashAccountId(
  */
 function settleRefundTender(
   db: SyncSql,
-  a: { storeId: string; orderId: string; now: number; dryRun?: boolean }
-): Array<{ code: string; debit: number; credit: number }> {
+  a: { storeId: string; orderId: string; now: number }
+): void {
   const { storeId, orderId, now } = a;
   const sale = db.all(
     `SELECT id, status FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id = ?2`,
     [storeId, orderId]
   )[0];
-  if (!sale || sale.status !== 'reversed') return [];
+  if (!sale || sale.status !== 'reversed') return;
   const held = (code: string): number =>
     Number(
       db.all(
@@ -964,25 +969,7 @@ function settleRefundTender(
       )[0]?.s ?? 0
     ) - held('2150');
   const credit = offWalletStoreCredit(db, storeId, orderId) - held('2160');
-  if (wallet === 0 && credit === 0) return [];
-  if (a.dryRun) {
-    const cashId = saleCashAccount(db, storeId, sale.id as string);
-    const cashCode =
-      (cashId
-        ? (db.all('SELECT code FROM accounts WHERE id = ?1 AND store_id = ?2', [cashId, storeId])[0]
-            ?.code as string | undefined)
-        : undefined) ?? '1000';
-    const out = [
-      wallet !== 0 ? { code: '2150', n: wallet } : null,
-      credit !== 0 ? { code: '2160', n: credit } : null,
-    ]
-      .filter((x): x is { code: string; n: number } => x !== null)
-      .map(x => ({ code: x.code, debit: Math.max(0, -x.n), credit: Math.max(0, x.n) }));
-    const cash = -(wallet + credit);
-    if (cash !== 0)
-      out.push({ code: cashCode, debit: Math.max(0, -cash), credit: Math.max(0, cash) });
-    return out;
-  }
+  if (wallet === 0 && credit === 0) return;
   const prefix = `${orderId}:refund-tender:`;
   const n = Number(
     db.all(
@@ -1017,7 +1004,6 @@ function settleRefundTender(
     lines,
     now,
   });
-  return [];
 }
 
 /**
@@ -1038,7 +1024,9 @@ function postExactRefundJournal(
     `SELECT id, status FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id = ?2`,
     [storeId, orderId]
   )[0];
-  if (!sale || sale.status === 'reversed') return { reversed: 0 };
+  // a sale reversed whole and restored by its correction (`correctRefundExcess`) stands again: its refunds book against it
+  if (!sale || (sale.status === 'reversed' && !standingSale(db, storeId, orderId)))
+    return { reversed: 0 };
   const orderNumber =
     (db.all('SELECT order_number FROM orders WHERE id = ?1 AND store_id = ?2', [
       orderId,
@@ -1290,257 +1278,168 @@ export function postRefundJournal(
   });
 }
 
-/**
- * Detection (daily reconcile): orders whose refund journals moved MORE than the refund records say, i.e. what the books
- * reversed for the order (a reversed sale entry counts its whole total, plus every refund entry) exceeds the order's
- * recorded refunds, and the order itself is neither cancelled nor refunded (a cancel legitimately reverses everything).
- * This is the signature of the whole-sale reversal of a partial refund (live defect, QA store JE-2026-000031).
- */
-export function countRefundJournalExcess(
-  db: SyncSql,
-  storeId: string
-): { orders: number; sample: string[] } {
-  const ids = [
-    ...refundExcessOrders(db, storeId).map(f => f.orderId),
-    ...refundShortfallOrders(db, storeId),
-  ];
-  return { orders: ids.length, sample: ids.slice(0, 20) };
-}
+/** Orders scanned per detector run; more than this and the report says `truncated` (the scan never silently stops). */
+const EXCESS_SCAN_LIMIT = 2000;
 
-/**
- * Orders that were CORRECTED (`<orderId>:correction`) and whose books now reversed LESS than the refunds recorded: a refund made
- * after the correction that no entry took back (a whole-order event skips a reversed sale). Listed with the excess ones, so the
- * repair can never leave a refund unbooked without a flag. Needs the correction, so no other order is ever listed here.
- */
-function refundShortfallOrders(db: SyncSql, storeId: string): string[] {
-  const out: string[] = [];
-  for (const o of db.all(
-    `SELECT o.id FROM orders o
-      WHERE o.store_id = ?1 AND o.deleted_at IS NULL AND o.status NOT IN ('cancelled', 'refunded')
-        AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.store_id = o.store_id AND e.source = 'order'
-                     AND e.source_id = o.id || ':correction' AND e.status = 'posted')
-      LIMIT 2000`,
-    [storeId]
-  )) {
-    const orderId = o.id as string;
-    const sale = db.all(
-      `SELECT id, status FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id = ?2`,
-      [storeId, orderId]
-    )[0];
-    if (!sale) continue;
-    const booked = Number(
-      db.all('SELECT COALESCE(SUM(debit), 0) AS s FROM journal_lines WHERE entry_id = ?1', [
-        sale.id,
-      ])[0]?.s ?? 0
-    );
-    const h = refundJournalHeadroom(db, { storeId, orderId });
-    const reversed =
-      (sale.status === 'reversed' ? booked : 0) +
-      h.journaled -
-      correctionTotal(db, storeId, orderId);
-    try {
-      if (reversed < refundableBalance(db, storeId, orderId).refunded) out.push(orderId);
-    } catch {
-      continue;
-    }
-  }
-  return out;
-}
-
-interface RefundExcessFigures {
+export interface RefundFigures {
   orderId: string;
   saleId: string;
   saleStatus: string;
-  /** What the books reversed for the order, minus what a correcting entry re-booked. */
+  /** What the books reversed for the order, net of the sale restored by a correction entry. */
   reversed: number;
   refunded: number;
   excess: number;
 }
 
 /**
- * The orders (not cancelled or refunded) whose refund journals moved more than the refunds recorded, with the figures. A
- * correcting entry (`<orderId>:correction`, `correctRefundExcess`) counts against what was reversed, so a corrected order
- * leaves the list; nothing else about the detector changed.
+ * What the books reversed for an order against what its records say was refunded. A reversed sale counts its whole total, a
+ * correction entry (`<orderId>:correction`, the sale restored by `correctRefundExcess`) takes that back, and every refund entry
+ * counts: so a repaired order reads `reversed == refunded`. Null when the order has no sale entry; THROWS when the refunded
+ * balance cannot be read (the caller counts that as unreadable, never as clear).
  */
-function refundExcessOrders(
+export function orderRefundFigures(
+  db: SyncSql,
+  storeId: string,
+  orderId: string
+): RefundFigures | null {
+  const sale = db.all(
+    `SELECT id, status FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id = ?2`,
+    [storeId, orderId]
+  )[0];
+  if (!sale) return null;
+  const booked = Number(
+    db.all('SELECT COALESCE(SUM(debit), 0) AS s FROM journal_lines WHERE entry_id = ?1', [
+      sale.id,
+    ])[0]?.s ?? 0
+  );
+  const h = refundJournalHeadroom(db, { storeId, orderId });
+  const reversed =
+    (sale.status === 'reversed' ? booked : 0) + h.journaled - correctionTotal(db, storeId, orderId);
+  const refunded = refundableBalance(db, storeId, orderId).refunded;
+  return {
+    orderId,
+    saleId: sale.id as string,
+    saleStatus: sale.status as string,
+    reversed,
+    refunded,
+    excess: reversed - refunded,
+  };
+}
+
+/** Orders (not cancelled or refunded) that have refund or reversal entries, with their figures; `unreadable` / `truncated` are counted. */
+export function scanRefundFigures(
   db: SyncSql,
   storeId: string,
   onlyOrderId?: string
-): RefundExcessFigures[] {
-  const out: RefundExcessFigures[] = [];
-  for (const o of db.all(
+): { rows: RefundFigures[]; unreadable: string[]; truncated: boolean } {
+  const rows: RefundFigures[] = [];
+  const unreadable: string[] = [];
+  const candidates = db.all(
     `SELECT o.id FROM orders o
       WHERE o.store_id = ?1 AND o.deleted_at IS NULL AND o.status NOT IN ('cancelled', 'refunded')
         AND (?2 IS NULL OR o.id = ?2)
         AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.store_id = o.store_id AND e.source = 'order'
-                     AND (e.source_id = o.id AND e.status = 'reversed' OR e.source_id LIKE o.id || ':partial:%'))
-      LIMIT 2000`,
-    [storeId, onlyOrderId ?? null]
-  )) {
-    const orderId = o.id as string;
-    const sale = db.all(
-      `SELECT id, status FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id = ?2`,
-      [storeId, orderId]
-    )[0];
-    if (!sale) continue;
-    const booked = Number(
-      db.all('SELECT COALESCE(SUM(debit), 0) AS s FROM journal_lines WHERE entry_id = ?1', [
-        sale.id,
-      ])[0]?.s ?? 0
-    );
-    const h = refundJournalHeadroom(db, { storeId, orderId });
-    const reversed =
-      (sale.status === 'reversed' ? booked : 0) +
-      h.journaled -
-      correctionTotal(db, storeId, orderId);
-    let refunded = 0;
+                     AND (e.source_id = o.id AND e.status = 'reversed' OR e.source_id LIKE o.id || ':partial:%'
+                          OR e.source_id = o.id || ':correction'))
+      LIMIT ?3`,
+    [storeId, onlyOrderId ?? null, EXCESS_SCAN_LIMIT + 1]
+  );
+  for (const o of candidates.slice(0, EXCESS_SCAN_LIMIT)) {
     try {
-      refunded = refundableBalance(db, storeId, orderId).refunded;
+      const f = orderRefundFigures(db, storeId, o.id as string);
+      if (f) rows.push(f);
     } catch {
-      continue;
+      unreadable.push(o.id as string);
     }
-    if (reversed > refunded)
-      out.push({
-        orderId,
-        saleId: sale.id as string,
-        saleStatus: sale.status as string,
-        reversed,
-        refunded,
-        excess: reversed - refunded,
-      });
+  }
+  return { rows, unreadable, truncated: candidates.length > EXCESS_SCAN_LIMIT };
+}
+
+/** The orders whose refund entries moved more than the refunds recorded (the repair's own set). */
+export function refundExcessOrders(
+  db: SyncSql,
+  storeId: string,
+  onlyOrderId?: string
+): RefundFigures[] {
+  return scanRefundFigures(db, storeId, onlyOrderId).rows.filter(f => f.excess > 0);
+}
+
+/**
+ * For an order with refund documents: the 2100 the refund entries took back against the VAT its refund documents state
+ * (`fiscal_documents.vat_amount`, matched by `refund_ref` to the entry key). `differs` lists the refunds whose booked VAT is not
+ * the document's. Documents with no entry are not counted (a refund the books never saw is the excess/missing detectors' job).
+ */
+export function refundVatAgainstDocuments(
+  db: SyncSql,
+  storeId: string,
+  orderId: string
+): Array<{ refundRef: string; booked: number; document: number }> {
+  const out: Array<{ refundRef: string; booked: number; document: number }> = [];
+  for (const d of db.all(
+    `SELECT refund_ref, vat_amount FROM fiscal_documents
+      WHERE store_id = ?1 AND order_id = ?2 AND refund_ref IS NOT NULL AND doc_type IN ('credit_note', 'refund_receipt')`,
+    [storeId, orderId]
+  )) {
+    const ref = d.refund_ref as string;
+    const entries = db.all(
+      `SELECT COALESCE(SUM(l.debit), 0) AS s, COUNT(DISTINCT e.id) AS n FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id
+         JOIN accounts a ON a.id = l.account_id AND a.store_id = e.store_id AND a.code = '2100'
+        WHERE e.store_id = ?1 AND e.source = 'order' AND e.status = 'posted'
+          AND e.source_id IN (?2, ?3)`,
+      [storeId, `${orderId}:partial:${ref}`, `${orderId}:partial:${ref}:rebook`]
+    )[0];
+    const exists = db.all(
+      `SELECT 1 AS x FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id IN (?2, ?3) AND status = 'posted' LIMIT 1`,
+      [storeId, `${orderId}:partial:${ref}`, `${orderId}:partial:${ref}:rebook`]
+    )[0];
+    if (!exists) continue;
+    const booked = Number(entries?.s ?? 0);
+    const document = Number(d.vat_amount ?? 0);
+    if (booked !== document) out.push({ refundRef: ref, booked, document });
   }
   return out;
 }
 
-interface RefundExcessCorrection {
-  orderId: string;
-  /** Piastres the books reversed beyond the recorded refunds. */
-  excess: number;
-  /** The correcting entry, account code by account code (Dr tender / Cr revenue); empty when `skipped`. */
-  lines: Array<{ code: string; debit: number; credit: number }>;
-  /** Written (false in a dry run, or when the entry already existed). */
-  posted: boolean;
-  entryNumber?: string;
-  /** Not corrected, and why. */
-  skipped?: 'sale_not_reversed' | 'no_sale_lines' | 'wallet_paid_sale';
-  /** The COGS entry of the order is reversed too: the stock side needs a look, this repair does not touch it. */
-  cogsReversed: boolean;
-}
-
-/** Credit lines are re-booked shipping first, then tax, then sales: what a part refund of the goods leaves standing. */
-const RESTORE_ORDER = ['4010', '2100'];
-
 /**
- * Repair of the whole-sale reversal of a part refund (live defect, Amelia JE-2026-000031: the sale of 160 reversed whole for a
- * refund of 100). Posts ONE correcting entry `<orderId>:correction` for the amount the books reversed beyond the refunds
- * (Dr the sale's tender lines, Cr its revenue / tax lines, shipping first). It never edits or deletes a ledger row, is
- * idempotent (a second run finds the entry, and the detector no longer lists the order), and `dryRun` only reports.
- * Only the shape the live defect had is corrected: a sale entry that is reversed. Anything else is reported, not touched.
+ * Detection (daily reconcile): refunds the books and the records disagree about. Per order, not in total only:
+ *  - `orders` / `sample`: the books reversed MORE than the refunds recorded (the whole-sale reversal of a part refund, live defect
+ *    QA store JE-2026-000031), or LESS (a corrected order whose later refund no entry took back);
+ *  - `vatDiffers`: a CORRECTED order whose refund entries took another VAT than its refund documents state;
+ *  - `unreadable`: orders the check could not read (never counted as clear); `truncated`: more orders than the scan limit.
  */
-export function correctRefundExcess(
+export function countRefundJournalExcess(
   db: SyncSql,
-  a: { storeId: string; orderId?: string; dryRun: boolean; now?: number }
-): RefundExcessCorrection[] {
-  const now = a.now ?? Date.now();
-  const results: RefundExcessCorrection[] = [];
-  for (const f of refundExcessOrders(db, a.storeId, a.orderId)) {
-    const cogsReversed =
-      db.all(
-        `SELECT 1 AS x FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id = ?2 AND status = 'reversed'`,
-        [a.storeId, `${f.orderId}:cogs`]
-      ).length > 0;
-    const base = { orderId: f.orderId, excess: f.excess, lines: [], posted: false, cogsReversed };
-    if (f.saleStatus !== 'reversed') {
-      results.push({ ...base, skipped: 'sale_not_reversed' });
-      continue;
-    }
-    const sale = db
-      .all(
-        `SELECT l.account_id AS account_id, a.code AS code, l.debit AS debit, l.credit AS credit
-         FROM journal_lines l JOIN accounts a ON a.id = l.account_id AND a.store_id = ?2
-        WHERE l.entry_id = ?1 ORDER BY l.rowid`,
-        [f.saleId, a.storeId]
-      )
-      .map(r => ({
-        accountId: r.account_id as string,
-        code: r.code as string,
-        debit: Number(r.debit),
-        credit: Number(r.credit),
-      }));
-    const credits = sale
-      .filter(l => l.credit > 0)
-      .sort((x, y) => {
-        const rank = (c: string) => {
-          const i = RESTORE_ORDER.indexOf(c);
-          return i < 0 ? RESTORE_ORDER.length : i;
-        };
-        return rank(x.code) - rank(y.code);
-      });
-    const debits = sale.filter(l => l.debit > 0);
-    // a sale paid (even in part) from the customer wallet needs a person's look: reported, not touched
-    if (debits.some(l => l.code === '2150')) {
-      results.push({ ...base, skipped: 'wallet_paid_sale' });
-      continue;
-    }
-    const take = (src: typeof sale, side: 'debit' | 'credit', want: number) => {
-      const out: Array<{ accountId: string; code: string; amount: number }> = [];
-      let left = want;
-      for (const l of src) {
-        if (left <= 0) break;
-        const n = Math.min(l[side], left);
-        if (n > 0) out.push({ accountId: l.accountId, code: l.code, amount: n });
-        left -= n;
+  storeId: string
+): {
+  orders: number;
+  sample: string[];
+  vatDiffers: string[];
+  unreadable: string[];
+  truncated: boolean;
+} {
+  const scan = scanRefundFigures(db, storeId);
+  const ids: string[] = [];
+  const vatDiffers: string[] = [];
+  const unreadable = [...scan.unreadable];
+  for (const f of scan.rows) {
+    const corrected = correctionTotal(db, storeId, f.orderId) > 0;
+    if (f.excess > 0 || (corrected && f.excess < 0)) ids.push(f.orderId);
+    if (corrected) {
+      try {
+        if (refundVatAgainstDocuments(db, storeId, f.orderId).length > 0)
+          vatDiffers.push(f.orderId);
+      } catch {
+        unreadable.push(f.orderId);
       }
-      return { out, left };
-    };
-    const cr = take(credits, 'credit', f.excess);
-    const dr = take(debits, 'debit', f.excess);
-    // the sale must cover the excess on both sides, else the figures are not the shape this repair knows
-    if (cr.left > 0 || dr.left > 0 || cr.out.length === 0) {
-      results.push({ ...base, skipped: 'no_sale_lines' });
-      continue;
     }
-    const lines = [
-      ...dr.out.map(l => ({ accountId: l.accountId, code: l.code, debit: l.amount, credit: 0 })),
-      ...cr.out.map(l => ({ accountId: l.accountId, code: l.code, debit: 0, credit: l.amount })),
-    ];
-    const shown = lines.map(l => ({ code: l.code, debit: l.debit, credit: l.credit }));
-    // what was refunded as store credit / wallet credit is still owed to the customer, and that cash never left: the same tender
-    // entry a whole-order reversal posts (settleRefundTender) is part of the repair, whatever the refund method was
-    if (a.dryRun) {
-      const tender = settleRefundTender(db, {
-        storeId: a.storeId,
-        orderId: f.orderId,
-        now,
-        dryRun: true,
-      });
-      results.push({ ...base, lines: [...shown, ...tender] });
-      continue;
-    }
-    const posted = postEntry(db, {
-      storeId: a.storeId,
-      source: 'order',
-      sourceId: `${f.orderId}:correction`,
-      memo: 'Correction: the refund entry reversed more of the sale than was refunded',
-      lines: lines.map(l => ({
-        accountId: l.accountId,
-        debit: l.debit,
-        credit: l.credit,
-        lineMemo: 'refund excess correction',
-        refTable: 'orders',
-        refId: f.orderId,
-      })),
-      now,
-    });
-    settleRefundTender(db, { storeId: a.storeId, orderId: f.orderId, now });
-    results.push({
-      ...base,
-      lines: shown,
-      posted: posted.created,
-      entryNumber: posted.entry.entryNumber,
-    });
   }
-  return results;
+  return {
+    orders: ids.length + vatDiffers.filter(o => !ids.includes(o)).length,
+    sample: [...ids, ...vatDiffers.filter(o => !ids.includes(o))].slice(0, 20),
+    vatDiffers: vatDiffers.slice(0, 20),
+    unreadable: unreadable.slice(0, 20),
+    truncated: scan.truncated,
+  };
 }
 
 /**

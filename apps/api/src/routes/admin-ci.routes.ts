@@ -291,11 +291,17 @@ const refundExcessRepairBody = z
     dryRun: z.boolean().default(true),
     storeId: z.string().uuid().optional(),
     orderId: z.string().uuid().optional(),
+    /** A real run: the `digest` of each order in the dry run's answer, by order id. */
+    digests: z.record(z.string().uuid(), z.string().regex(/^[0-9a-f]{16}$/)).optional(),
   })
   .strict()
   .refine(b => b.dryRun || !!b.storeId, {
     message: 'storeId is required when dryRun is false (a write never spans stores)',
     path: ['storeId'],
+  })
+  .refine(b => b.dryRun || !!b.digests, {
+    message: 'a real run needs the digests its dry run returned',
+    path: ['digests'],
   });
 
 // POST /admin/accounting/refund-excess-repair: re-book what a whole-sale reversal took beyond the refunds, as one `<orderId>:correction`

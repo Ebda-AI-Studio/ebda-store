@@ -39,11 +39,11 @@ import {
 } from './payments';
 import { cancelSaleDocument, issueRefundDocument } from './fiscal';
 import { changeOrderStatus } from './order-status';
+import { correctRefundExcess } from './refund-correction';
 import {
   countStaleMissingSaleJournals,
   postOrderSaleJournal,
   postRefundJournal,
-  correctRefundExcess,
   countRefundJournalExcess,
   countRefundJournalMissing,
   countRefundLoyaltyMissing,
@@ -1040,6 +1040,10 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       storeId,
       orderId: typeof a.orderId === 'string' ? id(a.orderId, 'orderId') : undefined,
       dryRun: a.dryRun !== false,
+      ...(typeof a.graceMs === 'number' && a.graceMs >= 0 ? { graceMs: a.graceMs } : {}),
+      ...(a.expect && typeof a.expect === 'object'
+        ? { expect: a.expect as Record<string, string> }
+        : {}),
     }),
   }),
   /** Lost post-payment fan-out reconcile (Ruling JOURNAL-RECONCILE-1): post the missing sale entries of paid orders. */

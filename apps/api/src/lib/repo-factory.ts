@@ -910,15 +910,37 @@ export interface MoneyClient {
     /** the sale posted but the parked courier receipt could not be applied (stays on 2170) */
     applyFailed?: Array<{ orderId: string; orderNumber: string; error: string }>;
   }>;
-  /** Re-book what a whole-sale reversal took beyond the refunds, as one `<orderId>:correction` entry per order. Dry run by default. */
-  journalCorrectExcess(a: { dryRun?: boolean; orderId?: string }): Promise<{
+  /**
+   * Restore a sale a part refund reversed whole (`<orderId>:correction` re-posts it) and book each recorded refund through its
+   * ordinary path, one transaction per order. Dry run by default; a real run needs the digests its dry run returned.
+   */
+  journalCorrectExcess(a: {
+    dryRun?: boolean;
+    orderId?: string;
+    graceMs?: number;
+    expect?: Record<string, string>;
+  }): Promise<{
     corrections: Array<{
       orderId: string;
       excess: number;
       lines: Array<{ code: string; debit: number; credit: number }>;
+      rebooked: Array<{
+        sourceId: string;
+        lines: Array<{ code: string; debit: number; credit: number }>;
+      }>;
+      digest: string;
       posted: boolean;
       entryNumber?: string;
-      skipped?: 'sale_not_reversed' | 'no_sale_lines';
+      skipped?:
+        | 'sale_not_reversed'
+        | 'no_sale_lines'
+        | 'wallet_paid_sale'
+        | 'return_in_grace_window'
+        | 'refunds_do_not_add_up'
+        | 'vat_differs_from_document'
+        | 'changed_since_dry_run'
+        | 'not_in_dry_run';
+      wholeCreditNote: boolean;
       cogsReversed: boolean;
     }>;
   }>;

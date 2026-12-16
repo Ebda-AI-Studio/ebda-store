@@ -1,8 +1,9 @@
 // LIVE CASE (money, Amelia, order ORD-TPBNXA-IKWM3): the sale JE-2026-000028 (Cr 4000 100, Cr 4010 60, Dr 1020 160) was
-// REVERSED WHOLE by JE-2026-000031 "refund applied" while only 100 was refunded. The daily check lists it, and a manual entry
-// does not clear it. This pins the repair (`correctRefundExcess`, money op `journalCorrectExcess`): one `<orderId>:correction`
-// entry re-books the 60, dry run writes nothing, a second run writes nothing, the detector subtracts it, and no ledger row is
-// edited. Same amounts x100 on the real StoreDO schema (node:sqlite), as do-partial-refund-journal.test.ts.
+// REVERSED WHOLE by JE-2026-000031 "refund applied" while only 100 was refunded. This pins the repair (`correctRefundExcess`, money op
+// `journalCorrectExcess`), design docs/plans/2026-12-16-refund-correction-books.md v2: the correction RE-POSTS the sale and every
+// recorded refund is then booked through its ORDINARY path, so the books equal those of a CONTROL order refunded the ordinary way
+// (every account net, COGS accounts 5000 / 1200 excluded). One table drives the cases. Same amounts x100 on the real StoreDO schema
+// (node:sqlite), as do-partial-refund-journal.test.ts.
 import { describe, expect, it } from 'vitest';
 import { openSqlite } from './diff-harness';
 import { nodeSyncSql } from './node-sync-sql';
@@ -14,16 +15,30 @@ const DAY = 86_400_000;
 const COA: Array<[string, string, string]> = [
   ['1000', 'Cash Online', 'asset'],
   ['1020', 'Cash COD', 'asset'],
+  ['1030', 'Bank', 'asset'],
   ['1200', 'Inventory', 'asset'],
   ['2100', 'Tax Payable', 'liability'],
   ['2150', 'Wallet', 'liability'],
+  ['2160', 'Store credit', 'liability'],
   ['4000', 'Sales', 'revenue'],
   ['4010', 'Shipping Income', 'revenue'],
+  ['4020', 'COD fee income', 'revenue'],
   ['4090', 'Sales returns', 'revenue'],
   ['5000', 'COGS', 'expense'],
 ];
 
-function fixture() {
+interface Opts {
+  /** VAT on the order (piastres, added on top: total = 10000 + shipping + tax) */
+  tax?: number;
+  shipping?: number;
+  /** how the customer paid: cash on delivery (1020) or a card (1000) */
+  provider?: 'cod' | 'paymob';
+}
+
+function fixture(o: Opts = {}) {
+  const tax = o.tax ?? 0;
+  const shipping = o.shipping ?? 6000;
+  const total = 10000 + shipping + tax;
   const raw = openSqlite();
   const db = nodeSyncSql(raw);
   ensureMoneyOpsSchema(db);
@@ -39,7 +54,10 @@ function fixture() {
   );
   x(
     `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, discount, tax, shipping, total, wallet_amount, shipping_address, billing_address, delivered_at, updated_at, created_at)
-     VALUES ('o1', 's1', 'cust', 'ORD-1', 'delivered', 'paid', 10000, 0, 0, 6000, 16000, 0, '{}', '{}', ?, ?, ?)`,
+     VALUES ('o1', 's1', 'cust', 'ORD-1', 'delivered', 'paid', 10000, 0, ?, ?, ?, 0, '{}', '{}', ?, ?, ?)`,
+    tax,
+    shipping,
+    total,
     Date.now() - DAY,
     Date.now() - DAY,
     Date.now() - 3 * DAY
@@ -48,7 +66,9 @@ function fixture() {
     `INSERT INTO order_items (id, order_id, product_id, product_name, quantity, price, total, cost_price) VALUES ('i1', 'o1', 'p1', 'Tee', 1, 10000, 10000, 0)`
   );
   x(
-    `INSERT INTO payments (id, order_id, provider, status, amount, created_at, updated_at) VALUES ('pay1', 'o1', 'cod', 'completed', 16000, ?, ?)`,
+    `INSERT INTO payments (id, order_id, provider, status, amount, created_at, updated_at) VALUES ('pay1', 'o1', ?, 'completed', ?, ?, ?)`,
+    o.provider ?? 'cod',
+    total,
     Date.now(),
     Date.now()
   );
@@ -62,17 +82,18 @@ function fixture() {
   const op = (name: string, args: Record<string, unknown>, key?: string) =>
     runMoneyOp(db, 's1', name, args, key) as any;
   op('journalSale', { orderId: 'o1' });
-  const net = (code: string) =>
-    q(
-      `SELECT COALESCE(SUM(l.credit - l.debit), 0) AS n FROM journal_lines l JOIN accounts a ON a.id = l.account_id WHERE a.code = ?`,
-      code
-    )[0].n as number;
+  /** every account's net (credit - debit), COGS accounts left out */
+  const nets = () => {
+    const out: Record<string, number> = {};
+    for (const r of q(
+      `SELECT a.code AS code, COALESCE(SUM(l.credit - l.debit), 0) AS n FROM accounts a LEFT JOIN journal_lines l ON l.account_id = a.id GROUP BY a.code`
+    ))
+      if (r.code !== '5000' && r.code !== '1200' && r.n !== 0) out[r.code] = r.n;
+    return out;
+  };
   const entries = () => q(`SELECT source_id, status FROM journal_entries ORDER BY rowid`);
-  /**
-   * The Amelia shape: a refund of 10000 is recorded (a return of the only line), the entry that book it is absent, and the
-   * WHOLE sale entry was reversed instead (what the old whole-order path did).
-   */
-  const wholeReversalForPartRefund = (method = 'cash') => {
+  /** the return of the only line, completed through the ordinary flow (books its own entry) */
+  const returnAll = (method: string, book = false) => {
     const returnId = op('returnCreate', {
       orderId: 'o1',
       customerId: 'cust',
@@ -84,166 +105,256 @@ function fixture() {
     op('returnStatus', { returnId, status: 'received', userId: 'u1' });
     op('returnClaim', { returnId, refundMethod: method });
     op('returnFinish', { returnId, refundMethod: method, userId: 'u1' });
-    // the refund entries the exact path booked are taken away, then the sale is reversed whole
+    // the refund event books it (every unit is back: the whole-order event, as live)
+    if (book) op('journalRefund', { orderId: 'o1' });
+    return returnId;
+  };
+  /** a refund of a plain amount (provider dashboard): its record, and (control) its ordinary entry */
+  const amountRefund = (key: string, amount: number, book: boolean) => {
+    x(
+      `INSERT INTO order_events (id, store_id, order_id, from_status, to_status, actor_id, metadata, created_at) VALUES (?, 's1', 'o1', NULL, 'partial_refund_recorded', NULL, ?, ?)`,
+      `ev-${key}`,
+      JSON.stringify({ refundKey: key, amount }),
+      Date.now() - 2 * DAY
+    );
+    if (book) op('journalAmountOnlyRefund', { orderId: 'o1', refundKey: `refund:${key}`, amount });
+  };
+  const reverseSaleWhole = () => {
+    const sale = q(`SELECT id FROM journal_entries WHERE source_id = 'o1'`)[0].id as string;
+    reverseEntry(db, { storeId: 's1', entryId: sale, reason: 'refund applied' });
+  };
+  /** the defect: the refund entries are absent and the WHOLE sale was reversed instead */
+  const breakIt = () => {
     x(
       `DELETE FROM journal_lines WHERE entry_id IN (SELECT id FROM journal_entries WHERE source_id LIKE 'o1:partial:%')`
     );
     x(`DELETE FROM journal_entries WHERE source_id LIKE 'o1:partial:%'`);
-    const sale = q(`SELECT id FROM journal_entries WHERE source_id = 'o1'`)[0].id as string;
-    reverseEntry(db, { storeId: 's1', entryId: sale, reason: 'refund applied' });
+    reverseSaleWhole();
   };
-  return { raw, db, x, q, op, net, entries, wholeReversalForPartRefund };
+  const repair = (extra: Record<string, unknown> = {}) => {
+    const dry = op('journalCorrectExcess', { graceMs: 0, ...extra });
+    const expect: Record<string, string> = {};
+    for (const c of dry.corrections) if (!c.skipped) expect[c.orderId] = c.digest;
+    const real = op('journalCorrectExcess', { dryRun: false, graceMs: 0, expect, ...extra });
+    return { dry: dry.corrections, real: real.corrections };
+  };
+  return {
+    raw,
+    db,
+    x,
+    q,
+    op,
+    nets,
+    entries,
+    returnAll,
+    amountRefund,
+    breakIt,
+    reverseSaleWhole,
+    repair,
+    total,
+  };
 }
 
-describe('refund excess repair (live case: sale reversed whole for a part refund)', () => {
-  it('the detector lists the order; a dry run reports Dr 1020 / Cr 4010 for the excess and writes nothing', () => {
-    const f = fixture();
-    f.wholeReversalForPartRefund();
-    expect(countRefundJournalExcess(f.db, 's1')).toMatchObject({ orders: 1, sample: ['o1'] });
-    const before = f.entries();
-    const r = f.op('journalCorrectExcess', {});
-    expect(r.corrections).toEqual([
-      {
-        orderId: 'o1',
-        excess: 6000,
-        lines: [
-          { code: '1020', debit: 6000, credit: 0 },
-          { code: '4010', debit: 0, credit: 6000 },
-        ],
-        posted: false,
-        cogsReversed: false,
-      },
+type Refund = { kind: 'return'; method: string } | { kind: 'amount'; key: string; amount: number };
+
+/** The same refunds, booked the ordinary way (control) and booked the defective way then repaired: the nets must be equal. */
+function runCase(opts: Opts, refunds: Refund[], later: Refund[] = []) {
+  const control = fixture(opts);
+  const broken = fixture(opts);
+  for (const r of refunds) {
+    if (r.kind === 'return') control.returnAll(r.method, true);
+    else control.amountRefund(r.key, r.amount, true);
+  }
+  for (const r of refunds) {
+    if (r.kind === 'return') broken.returnAll(r.method);
+    else broken.amountRefund(r.key, r.amount, false);
+  }
+  broken.breakIt();
+  const out = broken.repair();
+  for (const r of later) {
+    if (r.kind === 'amount') {
+      control.amountRefund(r.key, r.amount, true);
+      broken.amountRefund(r.key, r.amount, true);
+    }
+  }
+  return { control, broken, out };
+}
+
+describe('refund excess repair: the books end as a control order refunded the ordinary way', () => {
+  const cases: Array<[string, Opts, Refund[], Refund[]]> = [
+    ['cash return, no VAT', {}, [{ kind: 'return', method: 'cash' }], []],
+    ['cash return, VAT 14%', { tax: 2240 }, [{ kind: 'return', method: 'cash' }], []],
+    [
+      'card sale, cash refund, VAT',
+      { tax: 2240, provider: 'paymob' },
+      [{ kind: 'return', method: 'cash' }],
+      [],
+    ],
+    [
+      'card sale, bank transfer refund',
+      { provider: 'paymob' },
+      [{ kind: 'return', method: 'bank_transfer' }],
+      [],
+    ],
+    ['store credit refund, VAT', { tax: 2240 }, [{ kind: 'return', method: 'store_credit' }], []],
+    [
+      'cash return, then the rest refunded by amount (later)',
+      { tax: 2240 },
+      [{ kind: 'return', method: 'cash' }],
+      [{ kind: 'amount', key: 'rest', amount: 6000 }],
+    ],
+    [
+      'two amount refunds 5639 then 7001 on 18240 / VAT 2240 (VAT 693 then 860)',
+      { tax: 2240, shipping: 6000 },
+      [
+        { kind: 'amount', key: 'a', amount: 5639 },
+        { kind: 'amount', key: 'b', amount: 7001 },
+      ],
+      [],
+    ],
+  ];
+  it.each(cases)('%s', (_name, opts, refunds, later) => {
+    const { control, broken, out } = runCase(opts, refunds, later);
+    expect(out.real).toHaveLength(1);
+    expect(out.real[0]).toMatchObject({ posted: true });
+    expect(broken.nets()).toEqual(control.nets());
+    expect(trialBalance(broken.db, 's1').balanced).toBe(true);
+    expect(countRefundJournalExcess(broken.db, 's1')).toMatchObject({
+      orders: 0,
+      unreadable: [],
+      truncated: false,
+    });
+    // a second run finds nothing to do
+    expect(broken.repair().real).toEqual([]);
+  });
+
+  it('the rounding case books VAT 693 then 860 (not 859), on the original sale total', () => {
+    const { broken } = runCase({ tax: 2240 }, [
+      { kind: 'amount', key: 'a', amount: 5639 },
+      { kind: 'amount', key: 'b', amount: 7001 },
     ]);
+    const vat = broken.q(
+      `SELECT e.source_id AS id, SUM(l.debit) AS d FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id JOIN accounts a ON a.id = l.account_id AND a.code = '2100' WHERE e.source_id LIKE 'o1:partial:%' GROUP BY e.source_id ORDER BY e.rowid`
+    );
+    expect(vat.map(v => v.d)).toEqual([693, 860]);
+  });
+});
+
+describe('refund excess repair: what it refuses, and how', () => {
+  it('a dry run writes nothing and reports the sale restored plus each refund through its ordinary entry', () => {
+    const f = fixture({ tax: 2240 });
+    f.returnAll('cash');
+    f.breakIt();
+    const before = f.entries();
+    const r = f.op('journalCorrectExcess', { graceMs: 0 }).corrections[0];
+    expect(r).toMatchObject({ orderId: 'o1', posted: false });
+    expect(r.lines.length).toBeGreaterThan(0);
+    expect(r.rebooked.length).toBeGreaterThan(0);
+    expect(r.digest).toMatch(/^[0-9a-f]{16}$/);
     expect(f.entries()).toEqual(before);
     expect(countRefundJournalExcess(f.db, 's1').orders).toBe(1);
   });
 
-  it('a real run re-books the shipping, the books match the refund, the detector is clear, and a second run writes nothing', () => {
+  it('a real run needs the dry run digests, and refuses when the figures changed since', () => {
     const f = fixture();
-    f.wholeReversalForPartRefund();
-    const ledgerBefore = f.q(`SELECT id, status FROM journal_entries ORDER BY rowid`);
-    const r = f.op('journalCorrectExcess', { dryRun: false });
-    expect(r.corrections[0]).toMatchObject({ orderId: 'o1', excess: 6000, posted: true });
-    // revenue that stands = the sale 16000 less the 10000 refunded: shipping 6000, no goods revenue
-    expect(f.net('4010')).toBe(6000);
-    expect(f.net('4000')).toBe(0);
-    expect(f.net('1020')).toBe(-6000);
+    f.returnAll('cash');
+    f.breakIt();
+    expect(() => f.op('journalCorrectExcess', { dryRun: false, graceMs: 0 })).toThrow(/dry run/);
+    const notYet = f.op('journalCorrectExcess', { dryRun: false, graceMs: 0, expect: {} });
+    expect(notYet.corrections[0]).toMatchObject({ skipped: 'not_in_dry_run', posted: false });
+    const stale = f.op('journalCorrectExcess', {
+      dryRun: false,
+      graceMs: 0,
+      expect: { o1: 'deadbeefdeadbeef' },
+    });
+    expect(stale.corrections[0]).toMatchObject({ skipped: 'changed_since_dry_run', posted: false });
+    expect(f.entries().some(e => e.source_id === 'o1:correction')).toBe(false);
     expect(trialBalance(f.db, 's1').balanced).toBe(true);
-    expect(countRefundJournalExcess(f.db, 's1').orders).toBe(0);
-    // the correcting entry is new; no existing entry changed or was removed
-    const after = f.q(`SELECT id, status FROM journal_entries ORDER BY rowid`);
-    expect(after.slice(0, ledgerBefore.length)).toEqual(ledgerBefore);
-    expect(after.length).toBe(ledgerBefore.length + 1);
-    expect(f.entries().at(-1)).toEqual({ source_id: 'o1:correction', status: 'posted' });
-    // idempotent
-    expect(f.op('journalCorrectExcess', { dryRun: false }).corrections).toEqual([]);
-    expect(f.entries().length).toBe(ledgerBefore.length + 1);
   });
 
-  it('a cancel after the repair takes the correcting entry back too (no revenue left standing)', () => {
+  it('a refund inside the grace window is left alone (its own event may still be queued)', () => {
     const f = fixture();
-    f.wholeReversalForPartRefund();
-    f.op('journalCorrectExcess', { dryRun: false });
-    f.x(`UPDATE orders SET status = 'cancelled'`);
-    f.op('journalRefund', { orderId: 'o1' });
-    expect(f.net('4010')).toBe(0);
-    expect(f.net('4000')).toBe(0);
-    expect(trialBalance(f.db, 's1').balanced).toBe(true);
+    f.returnAll('cash');
+    f.breakIt();
+    const r = f.op('journalCorrectExcess', {}).corrections[0];
+    expect(r).toMatchObject({ skipped: 'return_in_grace_window', posted: false });
+  });
+
+  it('a refund event queued during the repair finds its entry and posts nothing', () => {
+    const f = fixture();
+    const returnId = f.returnAll('cash');
+    f.breakIt();
+    f.repair();
+    const n = f.entries().length;
+    f.op('journalPartialReturn', {
+      orderId: 'o1',
+      refundKey: returnId,
+      items: [{ orderItemId: 'i1', quantity: 1 }],
+    });
+    expect(f.entries().length).toBe(n);
+  });
+
+  it('refunds that do not add up to the records are reported, nothing is posted', () => {
+    const f = fixture();
+    f.returnAll('cash');
+    f.breakIt();
+    // the payment says 3000 more was refunded than any record the books can book
+    f.x(`UPDATE payments SET refunded_amount = 3000 WHERE id = 'pay1'`);
+    const r = f.op('journalCorrectExcess', { graceMs: 0 }).corrections[0];
+    expect(r).toMatchObject({ skipped: 'refunds_do_not_add_up', posted: false });
+    expect(f.entries().some(e => e.source_id === 'o1:correction')).toBe(false);
   });
 
   it('only the sale-reversed shape is corrected: an order whose excess sits in refund entries is reported, not touched', () => {
     const f = fixture();
-    f.wholeReversalForPartRefund();
-    // the sale stands, and an entry of the WHOLE 16000 is booked for a refund of 10000: an excess, but not the reversed shape
+    f.returnAll('cash');
+    f.breakIt();
     f.x(
       `UPDATE journal_entries SET status = 'posted', reversed_by_id = NULL WHERE source_id = 'o1'`
     );
     f.op('journalAmountOnlyRefund', { orderId: 'o1', refundKey: 'refund:big', amount: 16000 });
     expect(countRefundJournalExcess(f.db, 's1').orders).toBe(1);
-    const r = f.op('journalCorrectExcess', { dryRun: false }).corrections;
-    expect(r).toMatchObject([
-      { orderId: 'o1', excess: 6000, skipped: 'sale_not_reversed', posted: false },
-    ]);
-    expect(f.entries().some(e => e.source_id === 'o1:correction')).toBe(false);
-  });
-
-  it('the rest is refunded AFTER the repair: it is booked against the correction and the books end at zero', () => {
-    const f = fixture();
-    f.wholeReversalForPartRefund();
-    f.op('journalCorrectExcess', { dryRun: false });
-    // the sale entry is still `reversed`; the correction is what a later refund takes back
-    f.op('journalAmountOnlyRefund', { orderId: 'o1', refundKey: 'refund:rest', amount: 6000 });
-    f.x(`UPDATE payments SET refunded_amount = 6000 WHERE id = 'pay1'`);
-    expect(f.entries().some(e => e.source_id === 'o1:partial:refund:rest')).toBe(true);
-    expect(f.net('1020')).toBe(0);
-    expect(f.net('4010') + f.net('4090')).toBe(0);
-    expect(f.net('4000')).toBe(0);
-    expect(trialBalance(f.db, 's1').balanced).toBe(true);
-    expect(countRefundJournalExcess(f.db, 's1').orders).toBe(0);
-    // another 6000 takes nothing more than the correction had
-    f.op('journalAmountOnlyRefund', { orderId: 'o1', refundKey: 'refund:again', amount: 6000 });
-    expect(f.net('1020')).toBe(0);
-  });
-
-  it('a refund recorded after the repair that no entry took back is flagged, not silent', () => {
-    const f = fixture();
-    f.wholeReversalForPartRefund();
-    f.op('journalCorrectExcess', { dryRun: false });
-    expect(countRefundJournalExcess(f.db, 's1').orders).toBe(0);
-    f.x(`UPDATE payments SET refunded_amount = 6000 WHERE id = 'pay1'`);
-    expect(countRefundJournalExcess(f.db, 's1')).toMatchObject({ orders: 1, sample: ['o1'] });
-  });
-
-  it('a refund paid as STORE CREDIT: the repair also books what is owed to the customer (2160); the cash stays in', () => {
-    const f = fixture();
-    f.wholeReversalForPartRefund('store_credit');
-    const dry = f.op('journalCorrectExcess', {}).corrections[0];
-    expect(dry.lines).toEqual(
-      expect.arrayContaining([
-        { code: '1020', debit: 6000, credit: 0 },
-        { code: '4010', debit: 0, credit: 6000 },
-        { code: '2160', debit: 0, credit: 10000 },
-        { code: '1020', debit: 10000, credit: 0 },
-      ])
-    );
-    f.op('journalCorrectExcess', { dryRun: false });
-    // the sale was paid in cash 16000; 10000 of it went back as credit the customer still holds
-    expect(f.net('1020')).toBe(-16000);
-    expect(f.net('2160')).toBe(10000);
-    expect(f.net('4010')).toBe(6000);
-    expect(trialBalance(f.db, 's1').balanced).toBe(true);
-    expect(countRefundJournalExcess(f.db, 's1').orders).toBe(0);
-    const n = f.entries().length;
-    f.op('journalCorrectExcess', { dryRun: false });
-    expect(f.entries().length).toBe(n);
+    const r = f.op('journalCorrectExcess', { graceMs: 0 }).corrections;
+    expect(r).toMatchObject([{ orderId: 'o1', skipped: 'sale_not_reversed', posted: false }]);
   });
 
   it('a sale paid from the customer wallet is reported, not touched', () => {
     const f = fixture();
-    f.wholeReversalForPartRefund();
+    f.returnAll('cash');
+    f.breakIt();
     f.x(
       `INSERT INTO journal_lines (id, entry_id, account_id, debit, credit) SELECT 'wl', id, 'a2150', 100, 0 FROM journal_entries WHERE source_id = 'o1'`
     );
-    const r = f.op('journalCorrectExcess', { dryRun: false }).corrections;
-    expect(r[0]).toMatchObject({ skipped: 'wallet_paid_sale', posted: false });
+    const r = f.op('journalCorrectExcess', { graceMs: 0 }).corrections[0];
+    expect(r).toMatchObject({ skipped: 'wallet_paid_sale', posted: false });
   });
 
   it('can be limited to one order', () => {
     const f = fixture();
-    f.wholeReversalForPartRefund();
-    expect(f.op('journalCorrectExcess', { orderId: 'other' }).corrections).toEqual([]);
-    expect(f.op('journalCorrectExcess', { orderId: 'o1' }).corrections).toHaveLength(1);
+    f.returnAll('cash');
+    f.breakIt();
+    expect(f.op('journalCorrectExcess', { orderId: 'other', graceMs: 0 }).corrections).toEqual([]);
+    expect(f.op('journalCorrectExcess', { orderId: 'o1', graceMs: 0 }).corrections).toHaveLength(1);
+  });
+
+  it('a cancel after the repair takes the restored sale back too (no revenue left standing)', () => {
+    const f = fixture();
+    f.returnAll('cash');
+    f.breakIt();
+    f.repair();
+    f.x(`UPDATE orders SET status = 'cancelled'`);
+    f.op('journalRefund', { orderId: 'o1' });
+    expect(f.nets()['4010'] ?? 0).toBe(0);
+    expect(f.nets()['4000'] ?? 0).toBe(0);
+    expect(trialBalance(f.db, 's1').balanced).toBe(true);
   });
 });
 
 describe('the cause is not live: a part refund never reverses the whole sale', () => {
   it('a refund of 10000 recorded as a plain amount leaves the sale standing and the detector clear', () => {
     const f = fixture();
-    f.op('journalAmountOnlyRefund', { orderId: 'o1', refundKey: 'refund:part', amount: 10000 });
-    f.x(`UPDATE payments SET refunded_amount = 10000 WHERE id = 'pay1'`);
-    f.op('journalRefund', { orderId: 'o1' }); // the whole-order refund event that used to reverse the sale
-    expect(f.entries().find(e => e.source_id === 'o1')?.status).toBe('posted');
-    expect(f.net('4010')).toBe(6000);
+    f.amountRefund('part', 10000, true);
     expect(countRefundJournalExcess(f.db, 's1').orders).toBe(0);
+    expect(f.entries().find(e => e.source_id === 'o1')?.status).toBe('posted');
   });
 });

@@ -107,10 +107,18 @@ describe('refund excess repair (workerd + StoreDO)', () => {
       ORDER
     );
     await sql(
-      `INSERT INTO payments (id, order_id, provider, status, amount, refunded_amount, created_at, updated_at) VALUES ('pay1', ?, 'cod', 'completed', 16000, 10000, ?, ?)`,
+      `INSERT INTO payments (id, order_id, provider, status, amount, created_at, updated_at) VALUES ('pay1', ?, 'cod', 'completed', 16000, ?, ?)`,
       ORDER,
       now,
       now
+    );
+    // the refund of 100 as the books' record of it (a refund recorded by amount): no entry took it back
+    await sql(
+      `INSERT INTO order_events (id, store_id, order_id, from_status, to_status, actor_id, metadata, created_at) VALUES ('ev1', ?, ?, NULL, 'partial_refund_recorded', NULL, ?, ?)`,
+      STORE,
+      ORDER,
+      JSON.stringify({ refundKey: 'k1', amount: 10000 }),
+      now - 3000
     );
     expect(val(await op('journalSale', { orderId: ORDER })).posted).toBe(true);
     // the defect: the whole sale entry reversed for a refund of 10000. The whole-order op does exactly that for a cancelled
@@ -132,41 +140,78 @@ describe('refund excess repair (workerd + StoreDO)', () => {
     ).rejects.toMatchObject({ statusCode: 404 });
   });
 
-  it('dry run lists Dr 1020 / Cr 4010 for the 60 and writes nothing', async () => {
+  let digest = '';
+  it('dry run shows the sale restored and the refund booked its ordinary way, and writes nothing', async () => {
     const before = await entries();
     const r = await run(() => runRefundExcessRepair({ dryRun: true, storeId: STORE }));
-    expect(r.totals).toMatchObject({ orders: 1, posted: 0, excessMinor: 6000, errors: 0 });
-    expect(r.stores[0]!.corrections[0]).toMatchObject({
-      orderId: ORDER,
-      excess: 6000,
-      lines: [
-        { code: '1020', debit: 6000, credit: 0 },
+    expect(r.totals).toMatchObject({ orders: 1, posted: 0, errors: 0 });
+    const c = r.stores[0]!.corrections[0]!;
+    expect(c).toMatchObject({ orderId: ORDER, excess: 6000, posted: false });
+    expect(c.lines).toEqual(
+      expect.arrayContaining([
+        { code: '1020', debit: 16000, credit: 0 },
+        { code: '4000', debit: 0, credit: 10000 },
         { code: '4010', debit: 0, credit: 6000 },
-      ],
-    });
+      ])
+    );
+    expect(c.rebooked).toEqual([
+      {
+        sourceId: `${ORDER}:partial:refund:k1`,
+        lines: [
+          { code: '4090', debit: 10000, credit: 0 },
+          { code: '1020', debit: 0, credit: 10000 },
+        ],
+      },
+    ]);
+    digest = c.digest;
     expect(await entries()).toEqual(before);
   });
 
-  it('a real run posts one balanced correcting entry, edits nothing, and the second run finds nothing', async () => {
+  it('a real run without the dry run digests is refused; with a stale digest it posts nothing', async () => {
+    await expect(
+      run(() => runRefundExcessRepair({ dryRun: false, storeId: STORE }))
+    ).rejects.toMatchObject({ statusCode: 400 });
+    const before = await entries();
+    const stale = await run(() =>
+      runRefundExcessRepair({
+        dryRun: false,
+        storeId: STORE,
+        digests: { [ORDER]: '0000000000000000' },
+      })
+    );
+    expect(stale.stores[0]!.corrections[0]).toMatchObject({ skipped: 'changed_since_dry_run' });
+    expect(await entries()).toEqual(before);
+  });
+
+  it('a real run restores the sale, books the refund its ordinary way, edits nothing, and the second run finds nothing', async () => {
     const before = await entries();
     const r = await run(() =>
-      runRefundExcessRepair({ dryRun: false, storeId: STORE, orderId: ORDER })
+      runRefundExcessRepair({
+        dryRun: false,
+        storeId: STORE,
+        orderId: ORDER,
+        digests: { [ORDER]: digest },
+      })
     );
-    expect(r.totals).toMatchObject({ orders: 1, posted: 1, excessMinor: 6000 });
+    expect(r.totals).toMatchObject({ orders: 1, posted: 1 });
     const after = await entries();
     expect(after.slice(0, before.length)).toEqual(before);
     expect(after.slice(before.length)).toEqual([
       { source_id: `${ORDER}:correction`, status: 'posted' },
+      { source_id: `${ORDER}:partial:refund:k1`, status: 'posted' },
     ]);
+    // what a refund of 100 on a sale of 160 leaves: shipping income 60 stands, cash 60 in
     expect(await net('4010')).toBe(6000);
-    expect(await net('4000')).toBe(0);
+    expect(await net('4000')).toBe(10000);
+    expect(await net('4090')).toBe(-10000);
+    expect(await net('1020')).toBe(-6000);
     const tb = (
       await sql<{ d: number; c: number }>(
         `SELECT COALESCE(SUM(debit), 0) AS d, COALESCE(SUM(credit), 0) AS c FROM journal_lines`
       )
     )[0]!;
     expect(tb.d).toBe(tb.c);
-    const again = await run(() => runRefundExcessRepair({ dryRun: false, storeId: STORE }));
+    const again = await run(() => runRefundExcessRepair({ dryRun: true, storeId: STORE }));
     expect(again.totals.orders).toBe(0);
     expect((await entries()).length).toBe(after.length);
     // the daily check no longer lists it

@@ -2,9 +2,11 @@
  * Refund-excess repair: re-book what a whole-sale reversal took beyond the refunds (register: Amelia order ORD-TPBNXA-IKWM3,
  * sale JE-2026-000028 reversed whole by JE-2026-000031 for a refund of EGP 100 on a sale of 160).
  *
- *  - Posts ONE correcting entry per order, `<orderId>:correction`, through the store's money op `journalCorrectExcess`: Dr the
- *    sale's tender, Cr its revenue / tax lines (shipping first) for the excess. No ledger row is edited or deleted.
- *  - The daily excess check subtracts that entry, so a corrected order leaves the list; a manual journal entry would not.
+ *  - Through the store's money op `journalCorrectExcess` (packages/repo refund-correction.ts, design
+ *    docs/plans/2026-12-16-refund-correction-books.md): `<orderId>:correction` RE-POSTS the sale, then each recorded refund is
+ *    booked through its ordinary path (its own VAT split, refund-method account, wallet / store-credit legs). No ledger row is edited.
+ *  - Nothing posts unless the books then match the records (reversed == refunded, VAT == the refund documents); otherwise the
+ *    order is reported with a reason. A real run needs the `digests` its dry run returned and refuses an order whose figures changed.
  *  - DRY-RUN by default: reports the lines it would post and writes nothing. A real run needs ONE storeId (400); an
  *    unresolved storeId is a 404. `orderId` narrows the run to one order.
  *  - Idempotent: a second run finds the entry and the order is no longer in excess.
@@ -37,10 +39,14 @@ export async function runRefundExcessRepair(opts: {
   dryRun: boolean;
   storeId?: string;
   orderId?: string;
+  /** A real run: the `digest` of each order's dry run, by order id. An order not in it, or whose figures changed, is not posted. */
+  digests?: Record<string, string>;
 }): Promise<RefundExcessRepairResult> {
   // A write never spans stores: a real run names ONE store.
   if (!opts.dryRun && !opts.storeId)
     throw new AppError(400, 'VALIDATION_ERROR', 'storeId is required when dryRun is false');
+  if (!opts.dryRun && !opts.digests)
+    throw new AppError(400, 'VALIDATION_ERROR', 'a real run needs the digests of its dry run');
   const stores = await d1All<{ id: string }>(
     `SELECT id FROM stores WHERE deleted_at IS NULL AND storage_backend = 'do' ${opts.storeId ? 'AND id = ?1' : ''} ORDER BY id`,
     ...(opts.storeId ? [opts.storeId] : [])
@@ -59,6 +65,7 @@ export async function runRefundExcessRepair(opts: {
       const { corrections } = await money.journalCorrectExcess({
         dryRun: opts.dryRun,
         ...(opts.orderId ? { orderId: opts.orderId } : {}),
+        ...(opts.digests ? { expect: opts.digests } : {}),
       });
       if (corrections.length > 0) reports.push({ storeId: id, corrections });
     } catch (err) {
