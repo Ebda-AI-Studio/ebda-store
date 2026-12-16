@@ -293,7 +293,12 @@ export default function NotificationsPage() {
 
   return (
     <AdminLayout title={tPage('title')} subtitle={tPage('subtitle')}>
-      <div className="mb-6">
+      {/* Two different audiences, named apart: what reaches the owner, and what the shopper is told (register row 3254) */}
+      <section className="mb-8" aria-labelledby="notif-yours" data-testid="alerts-for-you">
+        <h2 id="notif-yours" className="text-lg font-semibold text-foreground">
+          {tPage('yoursTitle')}
+        </h2>
+        <p className="mt-0.5 mb-4 text-sm text-muted-foreground">{tPage('yoursHint')}</p>
         <EnableOrderAlertsButton />
         <p className="mt-3 text-sm text-muted-foreground">
           {tPage('newOrderEmailHint')}{' '}
@@ -304,6 +309,10 @@ export default function NotificationsPage() {
             {tPage('newOrderEmailLink')}
           </Link>
         </p>
+      </section>
+      <div className="mb-3" data-testid="messages-to-customers">
+        <h2 className="text-lg font-semibold text-foreground">{tPage('customersTitle')}</h2>
+        <p className="mt-0.5 text-sm text-muted-foreground">{tPage('customersHint')}</p>
       </div>
       {loading ? (
         <div className="flex items-center justify-center h-64">
