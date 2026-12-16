@@ -4974,7 +4974,6 @@
         "approveReturn": "اعتماد الإرجاع",
         "reject": "رفض",
         "cancelReturn": "إلغاء الإرجاع",
-        "cancelReturn": "إلغاء الإرجاع",
         "markReceived": "تعليم كمستلم",
         "completeRefund": "الإكمال ومعالجة الاسترداد",
         "close": "إغلاق"
@@ -4993,10 +4992,6 @@
       "rejectSuccessBody": "تم رفض الإرجاع.",
       "rejectErrorTitle": "خطأ",
       "rejectErrorBody": "معرفناش نرفض الإرجاع. من فضلك جرّب تاني.",
-      "cancelSuccessTitle": "اتلغى الإرجاع",
-      "cancelSuccessBody": "الإرجاع اتلغى. مفيش فلوس ولا مخزون اتحرك.",
-      "cancelErrorTitle": "معرفناش نلغي",
-      "cancelErrorBody": "الإرجاع ده مينفعش يتلغي: ممكن الاسترداد بتاعه بدأ. حدّث الصفحة وراجع حالته.",
       "cancelSuccessTitle": "اتلغى الإرجاع",
       "cancelSuccessBody": "الإرجاع اتلغى. مفيش فلوس ولا مخزون اتحرك.",
       "cancelErrorTitle": "معرفناش نلغي",
