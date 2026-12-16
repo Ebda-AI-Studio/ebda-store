@@ -47,7 +47,7 @@ import { autoReadOf } from '../payment-providers/instapay-receipt.service';
 import { instapayHandle } from './manual-config';
 import { chargeFor } from './charge-amount';
 import { isInterval, type BillingInterval } from './period';
-import { recordManualPayment, recordManualRefund } from './account.service';
+import { reconcileStoreAccess, recordManualPayment, recordManualRefund } from './account.service';
 import { manualPaymentKey } from './receipt-hold';
 import {
   getAutoMode,
@@ -670,6 +670,8 @@ async function decideAndActivateLocked(args: {
       // The payment stands in the ledger: finish the claim as CONFIRMED (never hand it back, a person could then reject a paid claim).
       // The retry of the (idempotent) payment finishes the receipt.
       await confirmClaimFromLedger(storeId, claimId, recorded.id, new Date(now));
+      // a paid store is never left suspended: the one idempotent reconcile every succeeded payment ends with
+      await reconcileStoreAccess(storeId).catch(() => undefined);
       void alertBg({
         level: 'p1',
         title: 'InstaPay auto-confirm: payment recorded but the activation did not finish',
@@ -1344,6 +1346,8 @@ async function resolveStuckDecisions(now: number): Promise<number> {
         await confirmClaimFromLedger(r.storeId, r.claimId, paidEventId, new Date(now));
       else await giveClaimBack(r.storeId, r.claimId);
     }
+    // every path that ends with a standing payment runs the one idempotent reconcile (a paid store is never left suspended)
+    if (paidEventId) await reconcileStoreAccess(r.storeId).catch(() => undefined);
     await withStore(r.storeId, tx =>
       tx.instapayAutoConfirmation.updateMany({
         where: { id: r.id, storeId: r.storeId, state: 'pending_decision' },

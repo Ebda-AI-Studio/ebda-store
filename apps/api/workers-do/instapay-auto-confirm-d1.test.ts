@@ -31,7 +31,9 @@ import {
   recordManualPayment,
   recordManualRefund,
   rejectClaim,
+  suspendForBilling,
 } from '../src/services/billing/account.service';
+import { withStore } from '@ebda/database';
 
 // InstaPay auto-confirm on workerd + the REAL platform D1 and the REAL dedupe D1 (Rule M11; the node twin is
 // tests/unit/instapay-auto-confirm.test.ts). The races cannot be timed on a real database, so each interleave is made exact: the D1
@@ -637,6 +639,103 @@ describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform
     expect(again.state).toBe('needs_human');
     expect(await claimRow(c2.claimId)).toMatchObject({ status: 'pending', reviewed_by: null });
     expect((await decisionRow(c2.claimId)).billing_event_id).toBeNull();
+  });
+
+  describe('a store that PAID is never left suspended, on every path that ends with a standing payment', () => {
+    const statusOf = (s: string) =>
+      withStore(s, tx => tx.store.findUnique({ where: { id: s }, select: { status: true } }));
+    const suspended = async (s: string) => {
+      expect(await suspendForBilling(s, 'unpaid')).toBe(true);
+      expect((await statusOf(s))?.status).toBe('suspended');
+    };
+
+    it('the normal path (control)', async () => {
+      const s = await store();
+      const c = await seedClaim(s);
+      await suspended(s);
+      expect((await decide(s, c.claimId)).state).toBe('auto_confirmed');
+      expect((await statusOf(s))?.status).toBe('active');
+    });
+
+    it('a retry that finds the payment recorded (the first activation fails after the ledger commit)', async () => {
+      const s = await store();
+      const c = await seedClaim(s);
+      await suspended(s);
+      useHooked();
+      armed = {
+        re: /^\s*UPDATE\s+"manual_payment_claims"\s+AS\s+\w+\s+SET\s+"status"/i,
+        failWith: 'binding down',
+      };
+      expect((await decide(s, c.claimId)).state).toBe('auto_confirmed');
+      expect(armed).toBeNull();
+      expect((await statusOf(s))?.status).toBe('active');
+    });
+
+    it('the compensation path (the activation and its retry both fail after the ledger commit)', async () => {
+      const s = await store();
+      const c = await seedClaim(s);
+      await suspended(s);
+      useHooked();
+      armed = {
+        re: /^\s*UPDATE\s+"manual_payment_claims"\s+AS\s+\w+\s+SET\s+"status"/i,
+        failWith: 'binding down',
+        times: 2,
+      };
+      expect((await decide(s, c.claimId)).state).toBe('auto_confirmed');
+      expect((await statusOf(s))?.status).toBe('active');
+    });
+
+    it('the stuck sweep that finishes a crashed decision', async () => {
+      const s = await store();
+      const c = await seedClaim(s);
+      expect((await decide(s, c.claimId)).state).toBe('auto_confirmed');
+      await crashState(c.claimId);
+      await suspended(s); // the crash left the store suspended, the payment recorded
+      await sweepStuckAutoConfirmations(Date.now());
+      expect((await decisionRow(c.claimId)).state).toBe('auto_confirmed');
+      expect((await statusOf(s))?.status).toBe('active');
+    });
+  });
+
+  it('a full void of an INTERVAL-only change (Pro monthly -> Pro yearly) gives the interval back', async () => {
+    const s = await store();
+    await run(
+      "UPDATE store_subscriptions SET plan_code = 'growth', status = 'active', billing_interval = 'monthly', current_period_start = ?2, current_period_end = ?3 WHERE store_id = ?1",
+      s,
+      Date.now() - 15 * 86_400_000,
+      Date.now() + 15 * 86_400_000
+    );
+    const reference = String(500_000_000_000 + next() * 7919);
+    const paid = await recordManualPayment({
+      storeId: s,
+      planCode: 'growth',
+      interval: 'yearly',
+      amountMinor: 123_456,
+      overrideAmountReason: 'interval test',
+      method: 'instapay',
+      reference,
+      paidAt: new Date(),
+      actorId: 'admin-2',
+      now: new Date(),
+    });
+    const mid = await one<{ billing_interval: string }>(
+      'SELECT billing_interval FROM store_subscriptions WHERE store_id = ?1',
+      s
+    );
+    expect(mid.billing_interval).toBe('yearly');
+    await recordManualRefund({
+      eventId: paid.billingEventId as string,
+      kind: 'void',
+      refundedAt: new Date(),
+      note: 'recorded in error',
+      actorId: 'admin-2',
+      keepReference: true,
+    });
+    const after = await one<{ plan_code: string; billing_interval: string }>(
+      'SELECT plan_code, billing_interval FROM store_subscriptions WHERE store_id = ?1',
+      s
+    );
+    expect(after).toMatchObject({ plan_code: 'growth', billing_interval: 'monthly' });
   });
 
   it('a "not received" revert of a mid-period UPGRADE gives the cheaper plan and its period end back (the unpaid upgrade is gone)', async () => {

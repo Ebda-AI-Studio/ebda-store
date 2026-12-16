@@ -1835,6 +1835,10 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       },
       { kind: 'subscription_paid', storeId: input.storeId, billingEventId: result.billingEventId },
     ]);
+  } else {
+    // A replay of a recorded payment (a retry after a half-finished run, the stuck sweep) ends with the same guarantee: a store that
+    // paid is not left suspended. Idempotent: it only lifts an `unpaid` suspension once the subscription is in good standing.
+    await reconcileStoreAccess(input.storeId).catch(() => undefined);
   }
   // Caches and store access follow the plan; the merchant already got the message that the payment arrived.
   if (result.reopened) await runBillingEffects([{ kind: 'plan_changed', storeId: input.storeId }]);
@@ -1998,7 +2002,8 @@ async function recordManualRefundInner(input: ManualRefundInput) {
       // A full reversal of the payment that owns the period also gives back the PLAN it replaced (an unpaid upgrade must not stay active).
       // ...but only while the store is STILL on the plan THIS payment bought and still in the period it set: a later plan change or payment
       // is never undone from here (an alert says the plan was left alone).
-      const stillOnIt = sub.planCode === charge.planCode;
+      const stillOnIt =
+        sub.planCode === charge.planCode && sub.billingInterval === charge.billingInterval;
       const prevPlan =
         fullReversal &&
         !overdue &&
@@ -2013,8 +2018,12 @@ async function recordManualRefundInner(input: ManualRefundInput) {
           title: 'Billing: a void left the plan alone, the store has moved on',
           body: `store ${storeId}, payment ${charge.id}: it bought ${charge.planCode}, the store is on ${sub.planCode}; check the plan by hand.`,
         }).catch(() => undefined);
+      // the plan OR the interval this payment changed (Pro monthly -> Pro yearly keeps the plan): both are given back together
+      const prevInterval = typeof raw.previousInterval === 'string' ? raw.previousInterval : null;
       const restore =
-        prevPlan && prevPlan !== sub.planCode
+        prevPlan &&
+        (prevPlan !== sub.planCode ||
+          (prevInterval !== null && prevInterval !== sub.billingInterval))
           ? await tx.plan.findUnique({ where: { code: prevPlan } })
           : null;
       if (restore)
