@@ -17,6 +17,8 @@ export const LIFECYCLE_EMAIL_KINDS = [
   'share_link',
   'trial_recap',
   'first_order',
+  // The referral ask: after the first order was DELIVERED, when the shop has seen the product work (register row 3244).
+  'first_delivered',
 ] as const;
 export type LifecycleEmailKind = (typeof LIFECYCLE_EMAIL_KINDS)[number];
 

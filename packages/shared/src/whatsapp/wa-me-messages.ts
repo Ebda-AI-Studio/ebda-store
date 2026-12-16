@@ -176,13 +176,18 @@ export function buildOrderStatusMessage(i: {
   status: string;
   customerName?: string | null;
   storeName?: string | null;
+  /** The shopper's private status link (`/o/<token>`): lets a guest follow the order from another phone. */
+  statusUrl?: string | null;
 }): string {
   const name = (i.customerName ?? '').trim();
   const store = (i.storeName ?? '').trim();
+  const link = (i.statusUrl ?? '').trim();
   if (i.locale === 'ar') {
     const st = STATUS_AR[i.status] ?? i.status;
-    return `مرحباً${name ? ` ${name}` : ''}، معك ${store || 'المتجر'}. طلبك رقم #${i.orderNumber} ${st}.`;
+    const head = `مرحباً${name ? ` ${name}` : ''}، معك ${store || 'المتجر'}. طلبك رقم #${i.orderNumber} ${st}.`;
+    return link ? `${head}\nتابع طلبك من هنا:\n${link}` : head;
   }
   const st = STATUS_EN[i.status] ?? i.status;
-  return `Hello${name ? ` ${name}` : ''}, this is ${store || 'the store'}. Your order #${i.orderNumber} is ${st}.`;
+  const head = `Hello${name ? ` ${name}` : ''}, this is ${store || 'the store'}. Your order #${i.orderNumber} is ${st}.`;
+  return link ? `${head}\nFollow your order here:\n${link}` : head;
 }
