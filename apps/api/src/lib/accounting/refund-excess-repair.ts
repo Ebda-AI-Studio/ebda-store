@@ -21,13 +21,13 @@ type Correction = Awaited<
   ReturnType<NonNullable<Awaited<ReturnType<typeof storeMoney>>>['journalCorrectExcess']>
 >['corrections'][number];
 
-export interface RefundExcessStoreReport {
+interface RefundExcessStoreReport {
   storeId: string;
   corrections: Correction[];
   error?: string;
 }
 
-export interface RefundExcessRepairResult {
+interface RefundExcessRepairResult {
   dryRun: boolean;
   stores: RefundExcessStoreReport[];
   totals: { orders: number; posted: number; skipped: number; excessMinor: number; errors: number };

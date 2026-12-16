@@ -1331,7 +1331,7 @@ function refundExcessOrders(
   return out;
 }
 
-export interface RefundExcessCorrection {
+interface RefundExcessCorrection {
   orderId: string;
   /** Piastres the books reversed beyond the recorded refunds. */
   excess: number;
