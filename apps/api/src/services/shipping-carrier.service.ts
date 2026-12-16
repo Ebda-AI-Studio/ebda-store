@@ -1223,7 +1223,8 @@ class ShippingCarrierService {
           },
           data: { ...fields, createAttempts: { increment: 1 } },
         });
-        return r.count === 1 ? input.existingId : null;
+        // The win test of a single-row claim is `> 0`, never `=== 1` (D1-CHANGES-1: trigger rows can be counted); the where is the primary key.
+        return r.count > 0 ? input.existingId : null;
       });
     } catch (err) {
       if ((err as { code?: string })?.code === 'P2002') return null; // lost the insert race
