@@ -30,8 +30,16 @@ export function LookPreviewDialog({
       ref={el => {
         if (el && !el.open) el.showModal();
       }}
-      onCancel={onClose}
-      onClose={onClose}
+      // This dialog opens inside the builder's template gallery (itself a <dialog onCancel onClose>): React bubbles cancel and
+      // close through nested dialogs, so Escape here would also close the gallery. Handle them here and stop.
+      onCancel={e => {
+        e.stopPropagation();
+        onClose();
+      }}
+      onClose={e => {
+        e.stopPropagation();
+        onClose();
+      }}
       aria-labelledby={`look-preview-${look.id}`}
       dir={locale === 'ar' ? 'rtl' : 'ltr'}
       data-testid="look-preview-dialog"

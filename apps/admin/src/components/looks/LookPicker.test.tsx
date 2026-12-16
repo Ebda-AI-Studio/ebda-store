@@ -241,6 +241,31 @@ describe('look previews in the setup language (row 3417)', () => {
     expect(screen.queryByTestId('look-preview-dialog')).toBeNull();
   });
 
+  it('Escape (cancel / close) in the preview closes only the preview, not the dialog it sits in (the builder gallery)', () => {
+    const outerCancel = vi.fn();
+    const outerClose = vi.fn();
+    render(
+      <dialog open onCancel={outerCancel} onClose={outerClose} data-testid="outer">
+        <LookPicker value={null} onChange={() => {}} locale="en" />
+      </dialog>
+    );
+    const first = builtLooks().filter(l => l.template === FIRST)[0]!;
+    fireEvent.click(
+      document.querySelector<HTMLButtonElement>(`[data-look-preview="${first.id}"]`)!
+    );
+    const preview = screen.getByTestId('look-preview-dialog');
+    fireEvent(preview, new Event('cancel', { bubbles: true, cancelable: true }));
+    expect(screen.queryByTestId('look-preview-dialog')).toBeNull(); // the preview closed
+    expect(outerCancel).not.toHaveBeenCalled();
+    // and the close event the browser fires after it
+    fireEvent.click(
+      document.querySelector<HTMLButtonElement>(`[data-look-preview="${first.id}"]`)!
+    );
+    fireEvent(screen.getByTestId('look-preview-dialog'), new Event('close', { bubbles: true }));
+    expect(outerClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('outer')).toBeTruthy(); // the outer dialog is still there
+  });
+
   it('the Arabic setup opens the Arabic picture, right to left', () => {
     render(<LookPicker value={null} onChange={() => {}} locale="ar" />);
     const first = builtLooks().filter(l => l.template === FIRST)[0]!;
