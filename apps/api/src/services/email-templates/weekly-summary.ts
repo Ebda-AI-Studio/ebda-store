@@ -2,7 +2,7 @@ import { escapeHtml } from './_util';
 
 export interface WeeklySummaryData {
   storeName: string;
-  /** Orders placed in the last 7 days / delivered in them / waiting for the merchant now. */
+  /** Orders PLACED in the last 7 days; orders DELIVERED in the last 7 days (whenever they were placed); orders waiting for the merchant now. Independent counts. */
   orders: number;
   delivered: number;
   waiting: number;
@@ -25,8 +25,9 @@ export const weeklySummaryTemplate = {
   content: (d: WeeklySummaryData, lang: 'ar' | 'en') => {
     const ar = lang === 'ar';
     const rows: Array<[string, string]> = [
-      [ar ? 'طلبات الأسبوع ده' : 'Orders this week', String(d.orders)],
-      [ar ? 'اتوصّلت' : 'Delivered', String(d.delivered)],
+      // two independent facts: placed in the window, and delivered in the window (an order placed last week can be delivered this week)
+      [ar ? 'طلبات اتعملت الأسبوع ده' : 'Orders placed this week', String(d.orders)],
+      [ar ? 'طلبات اتوصّلت الأسبوع ده' : 'Orders delivered this week', String(d.delivered)],
       [ar ? 'طلبات مستنياك' : 'Orders waiting for you', String(d.waiting)],
     ];
     const table = rows

@@ -29,7 +29,7 @@ describe('weekly summary template', () => {
   it('Arabic: the three numbers, the dashboard button and the unsubscribe link', () => {
     const html = weeklySummaryTemplate.content(data, 'ar');
     expect(weeklySummaryTemplate.subject(data, 'ar')).toContain('12');
-    for (const label of ['طلبات الأسبوع ده', 'اتوصّلت', 'طلبات مستنياك'])
+    for (const label of ['طلبات اتعملت الأسبوع ده', 'طلبات اتوصّلت الأسبوع ده', 'طلبات مستنياك'])
       expect(html).toContain(label);
     expect(html).not.toContain('كاش لسه مع شركة الشحن'); // no courier-cash line: no trustworthy figure exists
     expect(html).toContain('>12<');
@@ -42,7 +42,11 @@ describe('weekly summary template', () => {
   it('English: the same three numbers and links, and no courier-cash line', () => {
     const html = weeklySummaryTemplate.content(data, 'en');
     expect(weeklySummaryTemplate.subject(data, 'en')).toBe('Your week in Amelia: 12 orders');
-    for (const label of ['Orders this week', 'Delivered', 'Orders waiting for you'])
+    for (const label of [
+      'Orders placed this week',
+      'Orders delivered this week',
+      'Orders waiting for you',
+    ])
       expect(html).toContain(label);
     expect(html).not.toContain('courier');
     expect(html).toContain('Unsubscribe from the weekly summary');
@@ -55,11 +59,11 @@ describe('weekly summary template', () => {
 });
 
 describe('nothing to report', () => {
-  const base = { orders: 0, delivered: 0, waiting: 0 };
+  const base = { orders: 0, deliveredInWindow: 0, waiting: 0 };
   it('is only a week with no orders, none delivered and none waiting', () => {
     expect(nothingToReport(base)).toBe(true);
     expect(nothingToReport({ ...base, orders: 1 })).toBe(false);
-    expect(nothingToReport({ ...base, delivered: 1 })).toBe(false);
+    expect(nothingToReport({ ...base, deliveredInWindow: 1 })).toBe(false);
     expect(nothingToReport({ ...base, waiting: 1 })).toBe(false);
   });
 });

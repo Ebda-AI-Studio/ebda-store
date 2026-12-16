@@ -18,7 +18,10 @@ import { NON_REVENUE_ORDER_STATUSES } from '../lib/revenue-sql';
 
 interface MerchantNumbers {
   orders: number;
+  /** Of the orders placed in the window, how many are delivered (the trial mail: same population, so a true subset). */
   delivered: number;
+  /** Orders whose delivered time falls in the window, whenever they were placed (the weekly mail: an independent fact). */
+  deliveredInWindow: number;
   waiting: number;
 }
 
@@ -39,13 +42,30 @@ export async function merchantNumbers(
   storeId: string,
   range: { startDate: Date; endDate: Date }
 ): Promise<MerchantNumbers> {
-  const [byStatus, waiting] = await Promise.all([
+  const [byStatus, waiting, deliveredInWindow] = await Promise.all([
     AnalyticsService.getOrdersByStatus(storeId, range),
     storeDb(storeId).then(async db =>
       db.order.count({ where: await OrderService.listWhere(storeId, { status: 'pending' }) })
     ),
+    deliveredBetween(storeId, range),
   ]);
-  return { ...ordersAndDelivered(byStatus), waiting };
+  return { ...ordersAndDelivered(byStatus), deliveredInWindow, waiting };
+}
+
+/** Orders delivered inside the window by their delivered time (`orders.delivered_at`, stamped once when the status becomes delivered). */
+async function deliveredBetween(
+  storeId: string,
+  range: { startDate: Date; endDate: Date }
+): Promise<number> {
+  const db = await storeDb(storeId);
+  return db.order.count({
+    where: {
+      storeId,
+      deletedAt: null,
+      status: 'delivered',
+      deliveredAt: { gte: range.startDate, lte: range.endDate },
+    },
+  });
 }
 
 /** The store has had at least one delivered order, ever (the weekly summary starts after it). */
@@ -58,7 +78,9 @@ export async function hasDeliveredOrder(storeId: string): Promise<boolean> {
   );
 }
 
-/** Nothing to say this week: no order came in, none was delivered, none is waiting. */
-export function nothingToReport(n: MerchantNumbers): boolean {
-  return n.orders === 0 && n.delivered === 0 && n.waiting === 0;
+/** Nothing to say this week: no order came in, none was delivered in the week, none is waiting. */
+export function nothingToReport(
+  n: Pick<MerchantNumbers, 'orders' | 'deliveredInWindow' | 'waiting'>
+): boolean {
+  return n.orders === 0 && n.deliveredInWindow === 0 && n.waiting === 0;
 }

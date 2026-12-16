@@ -174,7 +174,7 @@ export async function processWeeklySummary(
         to: owner.email,
         storeName: store.name,
         orders: numbers.orders,
-        delivered: numbers.delivered,
+        delivered: numbers.deliveredInWindow, // delivered IN the week, not "placed in the week and now delivered"
         waiting: numbers.waiting,
         currency: store.currency ?? 'EGP',
         dashboardUrl: `${(config.adminUrl ?? '').replace(/\/$/, '')}/stores/${storeId}`,
