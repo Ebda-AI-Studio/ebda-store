@@ -2,19 +2,19 @@
  * Ruling AGENT-MERCHANT-RULE-1: the risk rules that make an assistant's change wait for the merchant. Pure rules, each on and off at its edge.
  */
 import { describe, it, expect } from 'vitest';
-import { couponReasons, priceReasons, priceHistoryOf } from '@api/mcp/agent-change/risk';
+import { couponReasons, priceReasons, referencePriceOf } from '@api/mcp/agent-change/risk';
 import { AGENT_APPROVAL_DEFAULTS as S } from '@api/mcp/agent-change/settings';
 
 const price = (
   next: number,
   current: number,
   key: 'price' | 'compareAtPrice' = 'price',
-  history?: { cuts: number; high: number }
+  reference?: number
 ) =>
   priceReasons({
     changes: { [key]: next },
     current: { [key]: current },
-    history: { [key]: history },
+    reference: { [key]: reference },
     s: S,
   });
 
@@ -35,7 +35,7 @@ function play(start: number, events: Array<['a' | 'm', number]>) {
     const reasons = priceReasons({
       changes: { price: to },
       current: { price: live },
-      history: { price: priceHistoryOf(rows, 'price') },
+      reference: { price: referencePriceOf(rows, 'price', live) },
       s: S,
     });
     if (reasons.length) {
@@ -54,61 +54,87 @@ describe('price rules', () => {
     expect(price(8000, 10000)).toEqual([]); // 20.00 percent
     expect(price(7999, 10000)).toEqual(['price_drop']);
   });
-  it('(c) a small single cut stays instant', () => {
-    expect(play(10000, [['a', 9500]])).toEqual(['ran']);
-    expect(play(10000, [['a', 9000]])).toEqual(['ran']);
+  // the reference is the price the MERCHANT last set by hand in the window (or the window-start price); the assistant never moves it
+  it('(e) a small single cut stays instant', () => {
+    expect(play(100, [['a', 95]])).toEqual(['ran']);
+    expect(play(100, [['a', 80]])).toEqual(['ran']); // exactly the limit
+    expect(play(100, [['a', 79]])).toEqual(['waited']);
   });
-  it('(a) stepped assistant cuts add up: the step that crosses the line waits', () => {
-    // 10000 -> 9000 -> 8100 -> 7300: each step is about 10 percent of the live price, the sum of cuts reaches 27 percent of the high mark
+  it('(a) stepped assistant cuts from the start price cross the line and wait', () => {
     expect(
-      play(10000, [
-        ['a', 9000],
-        ['a', 8100],
-        ['a', 7300],
+      play(100, [
+        ['a', 90],
+        ['a', 85],
+        ['a', 79],
       ])
     ).toEqual(['ran', 'ran', 'waited']);
-    // many tiny steps
-    const steps = Array.from(
-      { length: 12 },
-      (_, i) => ['a', 10000 - (i + 1) * 300] as ['a', number]
+    const out = play(
+      10000,
+      Array.from({ length: 12 }, (_, i) => ['a', 10000 - (i + 1) * 300] as ['a', number])
     );
-    const out = play(10000, steps);
-    expect(out.slice(0, 6).every(o => o === 'ran')).toBe(true); // 1800 cut: 18 percent
-    expect(out.slice(6)).not.toContain('ran'); // 21 percent and beyond waits (the applied cuts stay at 1800)
+    expect(out.slice(0, 6).every(o => o === 'ran')).toBe(true); // down to 8200
+    expect(out.slice(6)).not.toContain('ran'); // 7900 and below is under 80 percent of the start
   });
-  it('(b) a merchant raise mid-window neither resets the sum nor hides the cuts', () => {
-    // assistant cuts 10000 -> 9000 -> 8200 (18 percent so far); the merchant raises to 10000; the assistant's next cut of 500 makes the
-    // cumulative cut 2300 of a high mark of 10000: waits, although 500 alone is 5 percent
+  it('(b) the merchant raises to 200 mid-window, then assistant steps 170, 145 wait once below 200 x (1 - t)', () => {
     expect(
-      play(10000, [
-        ['a', 9000],
-        ['a', 8200],
-        ['m', 10000],
-        ['a', 9500],
+      play(100, [
+        ['m', 200],
+        ['a', 170],
+        ['a', 145],
       ])
-    ).toEqual(['ran', 'ran', 'merchant', 'waited']);
-    // the merchant raises first to a much higher price and the assistant steps down from there: the high mark is the raised price
+    ).toEqual(['merchant', 'ran', 'waited']); // 170 >= 160 runs, 145 < 160 waits
+    // the same after the assistant already acted before the raise
     expect(
-      play(1000, [
-        ['a', 950],
-        ['m', 10000],
-        ['a', 9000],
-        ['a', 8100],
-        ['a', 7300],
+      play(100, [
+        ['a', 95],
+        ['m', 200],
+        ['a', 170],
+        ['a', 145],
       ])
-    ).toEqual(['ran', 'merchant', 'ran', 'ran', 'waited']);
+    ).toEqual(['ran', 'merchant', 'ran', 'waited']);
   });
-  it('an undone or merchant-edited change is not a cut by the assistant; a raise by the assistant is not a cut', () => {
-    expect(priceHistoryOf([{ price: { before: 100, after: 120 } }], 'price')).toEqual({
-      cuts: 0,
-      high: 120,
-    });
-    expect(priceHistoryOf([], 'price')).toBeUndefined();
-    expect(priceHistoryOf([{ other: { before: 1, after: 2 } }], 'price')).toBeUndefined();
-  });
-  it('with no change in the window the live price is the high mark', () => {
+  it('(c) the assistant raises 100 -> 1000, the merchant corrects to 100, the assistant cuts to 50: waits', () => {
     expect(
-      priceReasons({ changes: { price: 700 }, current: { price: 1000 }, history: {}, s: S })
+      play(100, [
+        ['a', 1000],
+        ['m', 100],
+        ['a', 50],
+      ])
+    ).toEqual(['ran', 'merchant', 'waited']);
+    // the merchant's last hand-set price is the reference, not the window start: they set 150, so 100 is a 33 percent cut
+    expect(
+      play(100, [
+        ['a', 1000],
+        ['m', 150],
+        ['a', 100],
+      ])
+    ).toEqual(['ran', 'merchant', 'waited']);
+  });
+  it('(d) the assistant raises 100 -> 1000, then cuts to 900: instant (still above the merchant price of 100)', () => {
+    expect(
+      play(100, [
+        ['a', 1000],
+        ['a', 900],
+      ])
+    ).toEqual(['ran', 'ran']);
+  });
+  it('the reference: window start, last merchant edit between or after the assistant, live price with no change', () => {
+    expect(referencePriceOf([], 'price', 70)).toBe(70);
+    expect(referencePriceOf([{ price: { before: 100, after: 90 } }], 'price', 90)).toBe(100);
+    expect(referencePriceOf([{ price: { before: 100, after: 1000 } }], 'price', 1000)).toBe(100);
+    expect(referencePriceOf([{ price: { before: 100, after: 1000 } }], 'price', 100)).toBe(100); // merchant corrected
+    expect(
+      referencePriceOf(
+        [{ price: { before: 100, after: 95 } }, { price: { before: 200, after: 170 } }],
+        'price',
+        170
+      )
+    ).toBe(200); // merchant set 200 between the two
+    expect(referencePriceOf([{ other: { before: 1, after: 2 } }], 'price', 50)).toBe(50);
+  });
+  it('with no change in the window the live price is the reference', () => {
+    expect(
+      priceReasons({ changes: { price: 700 }, current: { price: 1000 }, reference: {}, s: S })
     ).toEqual(['price_drop']);
   });
   it('a cut waits when the window read was cut at its cap (the real history may be older), a raise does not', () => {
@@ -116,7 +142,7 @@ describe('price rules', () => {
       priceReasons({
         changes: { price: next },
         current: { price: 9900 },
-        history: { price: undefined },
+        reference: { price: undefined },
         s: S,
         windowComplete,
       });
@@ -128,7 +154,7 @@ describe('price rules', () => {
     expect(price(5000, 10000, 'compareAtPrice')).toEqual(['price_drop']);
   });
   it('a price set to zero always waits, with or without a drop', () => {
-    expect(priceReasons({ changes: { price: 0 }, current: {}, history: {}, s: S })).toContain(
+    expect(priceReasons({ changes: { price: 0 }, current: {}, reference: {}, s: S })).toContain(
       'price_zero'
     );
     expect(price(0, 10000)).toEqual(expect.arrayContaining(['price_zero', 'price_drop']));
@@ -139,12 +165,12 @@ describe('price rules', () => {
       priceReasons({
         changes: { compareAtPrice: null },
         current: { compareAtPrice: 9000 },
-        history: {},
+        reference: {},
         s: S,
       })
     ).toEqual([]);
     expect(
-      priceReasons({ changes: { description: 'x' }, current: { price: 1000 }, history: {}, s: S })
+      priceReasons({ changes: { description: 'x' }, current: { price: 1000 }, reference: {}, s: S })
     ).toEqual([]);
   });
   it('a discount that sets the price waits unless it only clears the discount', () => {
@@ -152,7 +178,7 @@ describe('price rules', () => {
       priceReasons({
         changes: { discountType: 'percentage', discountValue: 10 },
         current: {},
-        history: {},
+        reference: {},
         s: S,
       })
     ).toEqual(['derived_price']);
@@ -160,7 +186,7 @@ describe('price rules', () => {
       priceReasons({
         changes: { discountType: null, discountValue: null },
         current: {},
-        history: {},
+        reference: {},
         s: S,
       })
     ).toEqual([]);
@@ -170,7 +196,7 @@ describe('price rules', () => {
       priceReasons({
         changes: { price: 9000 },
         current: { price: 10000 },
-        history: {},
+        reference: {},
         s: { ...S, priceDropPercent: 5 },
       })
     ).toEqual(['price_drop']);

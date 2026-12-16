@@ -11,7 +11,6 @@ import {
   priceReasons,
   type CouponFacts,
   type Reason,
-  type PriceHistory,
   PRODUCT_DERIVED_PRICE_KEYS,
   PRODUCT_PRICE_KEYS,
 } from './risk';
@@ -62,9 +61,9 @@ export interface FieldChange {
 
 interface PlanEnv {
   settings: AgentApprovalSettings;
-  /** What the assistant's journaled changes did to price `key` of product `productId` in the rolling window: the sum of its own cuts and the highest value seen. */
-  priceHistory: (productId: string, key: string) => PriceHistory | undefined;
-  /** false when the window's journal read was cut at its row cap (the history may be missing its oldest changes). */
+  /** The price the merchant last set by hand on product `productId` in the rolling window, or its window-start price (assistant changes never move it); `live` is the current price. */
+  priceReference: (productId: string, key: string, live: number) => number;
+  /** false when the window's journal read was cut at its row cap (the oldest changes may be missing, so the reference may be wrong). */
   windowComplete: boolean;
 }
 
@@ -306,8 +305,14 @@ const ADAPTERS: Record<string, Adapter> = {
     const reasons = priceReasons({
       changes,
       current: pickKeys(p, [...PRODUCT_PRICE_KEYS]) as Record<string, number | null>,
-      history: Object.fromEntries(
-        PRODUCT_PRICE_KEYS.map(k => [k, env.priceHistory(String(a.productId), k)])
+      reference: Object.fromEntries(
+        PRODUCT_PRICE_KEYS.map(k => {
+          const live = p[k];
+          return [
+            k,
+            typeof live === 'number' ? env.priceReference(String(a.productId), k, live) : undefined,
+          ];
+        })
       ),
       s: env.settings,
       windowComplete: env.windowComplete,
@@ -352,7 +357,7 @@ const ADAPTERS: Record<string, Adapter> = {
     return {
       label: String(prod.name ?? prod.nameAr ?? 'New product'),
       fields,
-      reasons: priceReasons({ changes: prod, current: {}, history: {}, s: env.settings }),
+      reasons: priceReasons({ changes: prod, current: {}, reference: {}, s: env.settings }),
       productChange: true,
       inverse: async result =>
         typeof result.productId === 'string'

@@ -62,7 +62,7 @@ const env = {
     windowHours: 24,
     productsPerHour: 20,
   },
-  priceHistory: () => undefined,
+  priceReference: (_id: string, _key: string, live: number) => live,
   windowComplete: true,
 };
 

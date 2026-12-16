@@ -298,7 +298,11 @@ describe('a stock undo moves back exactly what the change moved', () => {
       auth: {} as never,
       inStore: <T>(fn: () => Promise<T>) => fn(),
     };
-    const env = { settings: {} as never, priceHistory: () => undefined, windowComplete: true };
+    const env = {
+      settings: {} as never,
+      priceReference: (_id: string, _key: string, live: number) => live,
+      windowComplete: true,
+    };
     const { plan } = await real.planFor(
       'admin_adjust_inventory',
       ctx,

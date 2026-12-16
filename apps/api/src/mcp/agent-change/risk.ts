@@ -39,48 +39,42 @@ export const PRODUCT_DERIVED_PRICE_KEYS = ['discountType', 'discountValue'] as c
 
 type Num = number | null | undefined;
 
-/** What the assistant already did to one price of one product inside the rolling window (from its journaled changes). */
-export interface PriceHistory {
-  /** The SUM of the assistant's own decreases (before minus after, each one); merchant edits are never part of it. */
-  cuts: number;
-  /** The highest price seen in the window: every journaled before and after. */
-  high: number;
-}
-
 /**
- * The history of price `key` from the assistant's journaled changes to ONE product in the window (each row's `fields`): the sum of its own
- * decreases (before minus after) and the highest before/after seen. A merchant's own edit is not in this journal, so it adds nothing to `cuts`.
+ * The REFERENCE price of `key` for one product: the price the MERCHANT last set by hand inside the window, or the price at the window start
+ * when the merchant made no edit. Assistant changes (raises included) never move it. `rows` are the assistant's journaled changes to that
+ * product, oldest first (each row's `fields`); a merchant edit is not journaled, but it shows as a break in the chain: a row whose `before`
+ * is not the previous row's `after`, or a live price that is not the last row's `after`. With no journaled change the live price is the
+ * reference (nothing the assistant did can have moved it).
  */
-export function priceHistoryOf(
+export function referencePriceOf(
   rows: Array<Record<string, { before: unknown; after: unknown }>>,
-  key: string
-): PriceHistory | undefined {
-  let cuts = 0;
-  let high = 0;
-  let seen = false;
-  for (const fields of rows) {
-    const { before, after } = fields[key] ?? {};
-    if (typeof before !== 'number') continue;
-    seen = true;
-    high = Math.max(high, before);
-    if (typeof after === 'number') {
-      high = Math.max(high, after);
-      if (after < before) cuts += before - after;
-    }
-  }
-  return seen ? { cuts, high } : undefined;
+  key: string,
+  live: number
+): number {
+  const chain = rows
+    .map(r => r[key])
+    .filter(
+      (f): f is { before: number; after: number } =>
+        typeof f?.before === 'number' && typeof f?.after === 'number'
+    );
+  if (chain.length === 0) return live;
+  let ref = chain[0].before; // the window start
+  for (let i = 1; i < chain.length; i++)
+    if (chain[i].before !== chain[i - 1].after) ref = chain[i].before; // the merchant set it between
+  if (live !== chain[chain.length - 1].after) ref = live; // the merchant set it after the assistant's last change
+  return ref;
 }
 
 /**
- * A price (or compare-at price) is risky when it is set to zero, or when the assistant's cumulative cut would pass `priceDropPercent`.
- * The guarded quantity is the SUM of the assistant's own decreases on that price inside the window (this change included) as a share of the
- * HIGHEST price the product had in the window (journaled values plus the live one). Stepped cuts therefore add up, and a price the merchant
- * raises mid-window neither resets the sum nor shrinks the high mark. A raise by the assistant is not a cut.
+ * A price (or compare-at price) is risky when it is set to zero, or when it is a cut to below (1 - `priceDropPercent`) x the REFERENCE price
+ * (`referencePriceOf`): the price the merchant last set by hand in the window, or the window-start price. Stepped cuts therefore add up
+ * (each is judged against the same reference), and nothing the assistant does, a raise included, moves the reference.
  */
 export function priceReasons(o: {
   changes: Record<string, unknown>;
   current: Record<string, Num>;
-  history: Record<string, PriceHistory | undefined>;
+  /** The reference price per key (`referencePriceOf`); a missing one falls back to the live price. */
+  reference: Record<string, number | undefined>;
   s: AgentApprovalSettings;
   /** false when the journal read hit its row cap: the window's oldest changes are missing, so any cut waits (fail closed). */
   windowComplete?: boolean;
@@ -92,11 +86,9 @@ export function priceReasons(o: {
     if (next === 0) out.add('price_zero');
     const cur = o.current[k];
     if (typeof cur !== 'number' || !(next < cur)) continue; // not a cut (a raise, or no live price to cut from)
-    const h = o.history[k];
-    const cuts = (h?.cuts ?? 0) + (cur - next);
-    const high = Math.max(h?.high ?? 0, cur);
-    // integer maths: cuts / high > pct / 100
-    if (high > 0 && (o.windowComplete === false || cuts * 100 > high * o.s.priceDropPercent))
+    const ref = o.reference[k] ?? cur;
+    // integer maths: next < ref * (1 - pct / 100)
+    if (ref > 0 && (o.windowComplete === false || next * 100 < ref * (100 - o.s.priceDropPercent)))
       out.add('price_drop');
   }
   const dt = o.changes.discountType;
