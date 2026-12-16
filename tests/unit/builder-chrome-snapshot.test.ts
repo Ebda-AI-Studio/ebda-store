@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { applyChromePatch, draftChromeSchema, snapshotChrome } from '@ebda/shared';
+import {
+  applyChromePatch,
+  applyThemePatch,
+  draftChromeSchema,
+  isFullChromeSnapshot,
+  isFullThemeSnapshot,
+  snapshotChrome,
+  snapshotEditableTheme,
+} from '@ebda/shared';
 
 describe('snapshotChrome (what every publish records so a restore brings the footer back)', () => {
   const live = {
@@ -37,5 +45,48 @@ describe('snapshotChrome (what every publish records so a restore brings the foo
     expect(s.footerLinks?.shop).toEqual([]);
     expect(s.footerLinks?.company).toHaveLength(1);
     expect(draftChromeSchema.safeParse(snapshotChrome('junk', undefined)).success).toBe(true);
+  });
+});
+
+describe('"not set" is recorded and restored (review of store#1498)', () => {
+  it('a store with no menu / utility bar records null, and restoring removes what a later version added', () => {
+    const snap = snapshotChrome({}, undefined);
+    expect(snap.navMenu).toBeNull();
+    expect(snap.utilityBar).toBeNull();
+    expect(draftChromeSchema.safeParse(snap).success).toBe(true);
+    const later = applyChromePatch(
+      {},
+      { navMenu: [{ label: 'Shop', href: '/p' }], utilityBar: { enabled: true, links: [] } }
+    ) as Record<string, unknown>;
+    expect(later.navMenu).toBeDefined();
+    const restored = applyChromePatch(later, snap);
+    expect(restored.navMenu).toBeUndefined();
+    expect(restored.utilityBar).toBeUndefined();
+  });
+
+  it('the newsletter switch unset is recorded as on', () => {
+    expect(snapshotChrome({}, undefined).footerLinks?.newsletterEnabled).toBe(true);
+    expect(
+      snapshotChrome({ footerLinks: { newsletterEnabled: false } }, undefined).footerLinks
+        ?.newsletterEnabled
+    ).toBe(false);
+  });
+
+  it('a full snapshot is told apart from a bare patch', () => {
+    expect(isFullChromeSnapshot(snapshotChrome({}, undefined))).toBe(true);
+    expect(isFullChromeSnapshot({ footerLinks: { shop: [] } })).toBe(false);
+    expect(isFullChromeSnapshot(undefined)).toBe(false);
+  });
+});
+
+describe('snapshotEditableTheme records unset keys as null', () => {
+  it('a colour a later version set is cleared by restoring a snapshot taken when it was unset', () => {
+    const snap = snapshotEditableTheme({}, {});
+    expect(isFullThemeSnapshot(snap)).toBe(true);
+    expect(Object.values(snap).every(v => v === null)).toBe(true);
+    const later = applyThemePatch({}, { showNewBadge: true });
+    expect((later as Record<string, unknown>).showNewBadge).toBe(true);
+    expect((applyThemePatch(later, snap) as Record<string, unknown>).showNewBadge).toBeUndefined();
+    expect(isFullThemeSnapshot({ showNewBadge: true })).toBe(false);
   });
 });

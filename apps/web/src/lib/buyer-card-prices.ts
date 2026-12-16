@@ -22,15 +22,24 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 
 const notify = () => listeners.forEach(l => l());
 
+/** Bumped on sign-out: an answer that arrives for an earlier session is dropped, never shown to the next one. */
+let generation = 0;
+/** A failed ask is not remembered as "no buyer price" (that would hide a real one for the whole session): it is retried after this. */
+const RETRY_AFTER_MS = 30_000;
+const failedAt = new Map<string, number>();
+
 async function flush(): Promise<void> {
   timer = null;
   const ids = [...pending];
   pending.clear();
+  const gen = generation;
   for (let i = 0; i < ids.length; i += CHUNK) {
     const chunk = ids.slice(i, i + CHUNK);
     try {
       const res = await api.resolvePrices(chunk.map(productId => ({ productId, qty: 1 })));
-      const prices = res.success && res.data ? res.data.prices : [];
+      if (gen !== generation) return; // signed out meanwhile
+      if (!res.success || !res.data) throw new Error('resolve failed');
+      const prices = res.data.prices;
       for (const id of chunk) {
         const mine = buyerPricesByQty(
           prices.filter(p => p.productId === id && p.variantId === null)
@@ -38,14 +47,17 @@ async function flush(): Promise<void> {
         known.set(id, mine.get(1) ?? null);
       }
     } catch {
-      // fail-silent: the card keeps its retail price
-      for (const id of chunk) known.set(id, null);
+      if (gen !== generation) return;
+      // fail-silent: the card keeps its retail price, and asks again later
+      for (const id of chunk) failedAt.set(id, Date.now());
     }
   }
   notify();
 }
 
 function want(id: string): void {
+  const failed = failedAt.get(id);
+  if (failed !== undefined && Date.now() - failed < RETRY_AFTER_MS) return;
   if (known.has(id) || pending.has(id)) return;
   pending.add(id);
   timer ??= setTimeout(() => void flush(), FLUSH_MS);
@@ -54,9 +66,11 @@ function want(id: string): void {
 /** Forget every buyer price (sign-out: the next session must never see this one's prices). */
 // pq-allow(unused-export): a test seam (buyer-card-prices.test.tsx resets the module cache between cases)
 export function clearBuyerCardPrices(): void {
-  if (known.size === 0 && pending.size === 0) return; // signed-out pages: nothing to forget, no re-render storm
+  generation += 1; // also drops an answer still in flight
+  if (known.size === 0 && pending.size === 0 && failedAt.size === 0) return; // nothing to forget, no re-render storm
   known.clear();
   pending.clear();
+  failedAt.clear();
   if (timer) clearTimeout(timer);
   timer = null;
   notify();

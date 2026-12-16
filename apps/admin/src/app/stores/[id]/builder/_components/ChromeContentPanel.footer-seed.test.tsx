@@ -87,6 +87,22 @@ describe('footer content seed', () => {
     expect(screen.queryByTestId('chrome-footer-company-label-0')).toBeNull();
   });
 
+  it('adding a link to ANOTHER column first still commits the shop column as shown (it is not lost)', async () => {
+    store.settings = { navMenu: NAV };
+    const onChange = renderFooter();
+    fireEvent.click(await screen.findByTestId('chrome-footer-support-add'));
+    const patch = onChange.mock.lastCall?.[0] as {
+      footerLinks: Record<string, Array<{ name: string; href: string }>>;
+    };
+    expect(Object.keys(patch.footerLinks).sort()).toEqual(['shop', 'support']);
+    expect(patch.footerLinks.shop.map(l => l.name)).toEqual([
+      'Products',
+      'Categories',
+      'Contact',
+      'Bundles',
+    ]);
+  });
+
   it('a stored column is shown as stored, never replaced by the menu', async () => {
     store.settings = {
       navMenu: NAV,

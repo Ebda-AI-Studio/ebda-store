@@ -98,6 +98,60 @@ describe('useBuyerCardPrice', () => {
     expect(screen.getByTestId('p-z').textContent).toBe('retail');
   });
 
+  it('a failed ask is retried later, not remembered as "no buyer price"', async () => {
+    resolvePrices.mockRejectedValueOnce(new Error('down'));
+    const { unmount } = render(<Card id="r" />);
+    await flush();
+    expect(screen.getByTestId('p-r').textContent).toBe('retail');
+    unmount();
+    resolvePrices.mockResolvedValue({
+      success: true,
+      data: {
+        prices: [
+          {
+            productId: 'r',
+            variantId: null,
+            qty: 1,
+            unitPrice: 90,
+            listPrice: 100,
+            priceSource: 'group',
+          },
+        ],
+      },
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000);
+    });
+    render(<Card id="r" />);
+    await flush();
+    expect(screen.getByTestId('p-r').textContent).toBe('90');
+  });
+
+  it('an answer that lands after sign-out is dropped', async () => {
+    let release: (v: unknown) => void = () => undefined;
+    resolvePrices.mockReturnValue(new Promise(r => (release = r)));
+    render(<Card id="s" />);
+    await flush(); // request in flight
+    clearBuyerCardPrices(); // sign-out
+    release({
+      success: true,
+      data: {
+        prices: [
+          {
+            productId: 's',
+            variantId: null,
+            qty: 1,
+            unitPrice: 90,
+            listPrice: 100,
+            priceSource: 'group',
+          },
+        ],
+      },
+    });
+    await flush();
+    expect(screen.getByTestId('p-s').textContent).toBe('retail');
+  });
+
   it('more than 50 ids go in chunks of 50', async () => {
     resolvePrices.mockResolvedValue({ success: true, data: { prices: [] } });
     render(

@@ -63,6 +63,8 @@ import {
   hasTypographyPatch,
   snapshotTypography,
   snapshotChrome,
+  isFullChromeSnapshot,
+  isFullThemeSnapshot,
   applyChromePatch,
   chromeLogoColumns,
   isEbdaMediaUrl,
@@ -561,6 +563,9 @@ function publishedThemeData(
   liveSettings: unknown
 ): Record<string, unknown> {
   const doc = document as PageDefinition;
+  // A product / collection / cart publish applies none of these (`applyPublishedLayout` returns early for them), so it records
+  // none either: a snapshot there would promise a restore that never happens.
+  if (isSectionPageKind(doc.pageKey)) return {};
   const typography = hasTypographyPatch(doc.typography) ? doc.typography : undefined;
   // EVERY publish records the editor-managed theme, typography and header/footer content as they are once it is live, even
   // when this draft edited none of them: otherwise rolling back to it leaves the colours and footer links of a later
@@ -1153,7 +1158,7 @@ export async function rollbackToRevision(args: {
     discardedDraftRev: number | null;
     layout: StoreLayoutSettings;
     /** Whether the target recorded its colours / header+footer content (a revision from before that restores layout only). */
-    restored: { theme: boolean; chrome: boolean };
+    restored?: { theme: boolean; chrome: boolean };
   }>
 > {
   const { storeId, pageKey, targetRev, baseRev } = args;
@@ -1222,7 +1227,15 @@ export async function rollbackToRevision(args: {
       rev: baseRev + 1,
       discardedDraftRev: draft?.rev ?? null,
       layout,
-      restored: { theme: !!v.definition.theme, chrome: hasChromePatch(v.definition.chrome) },
+      // only the home page restores colours / header+footer (a section page applies none of them)
+      ...(isSectionPageKind(v.definition.pageKey)
+        ? {}
+        : {
+            restored: {
+              theme: isFullThemeSnapshot(v.definition.theme),
+              chrome: isFullChromeSnapshot(v.definition.chrome),
+            },
+          }),
     },
   };
 }

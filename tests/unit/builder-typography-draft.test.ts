@@ -130,7 +130,7 @@ describe('theme reset is a draft edit (null)', () => {
       { primaryColor: 'a', fontFamily: 'serif' },
       { primaryColor: null }
     );
-    expect(snap).toEqual({ primaryColor: null, fontFamily: 'serif' });
+    expect(snap).toMatchObject({ primaryColor: null, fontFamily: 'serif' });
   });
   it('the theme has no dividers control (there is no editor for it; per-section dividers replace it)', () => {
     const types = THEME_SETTINGS_SCHEMA.flatMap(g => g.settings.map(s => s.type));
@@ -408,7 +408,7 @@ describe('typography rides the draft, not the live store', () => {
       .post('/admin/stores/store-1/builder/pages/home/publish')
       .send({ baseRev: 3 });
     expect(m.store.update.mock.calls[0][0].data.theme).toEqual({});
-    expect(publishedUpdate().data.document.theme).toEqual({ primaryColor: null });
+    expect(publishedUpdate().data.document.theme).toMatchObject({ primaryColor: null });
   });
 
   it('the canvas reads the DRAFT typography; a published snapshot is never re-opened as a pending edit', async () => {

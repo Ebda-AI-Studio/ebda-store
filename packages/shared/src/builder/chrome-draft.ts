@@ -115,7 +115,8 @@ export const draftChromeSchema = z
   .object({
     logo: logoUrlSchema.optional(),
     logoAr: logoUrlSchema.optional(),
-    navMenu: z.array(navItemSchema).max(MAX_NAV_ITEMS).optional(),
+    // `null` = "not set": a published snapshot of a store with no saved menu / utility bar removes the key again on restore.
+    navMenu: z.array(navItemSchema).max(MAX_NAV_ITEMS).nullable().optional(),
     footerLinks: z
       .object({
         shop: z.array(footerLinkSchema).max(MAX_FOOTER_LINKS_PER_COLUMN).optional(),
@@ -132,6 +133,7 @@ export const draftChromeSchema = z
         links: z.array(utilityLinkSchema).max(MAX_UTILITY_LINKS).optional(),
       })
       .strict()
+      .nullable()
       .optional(),
   })
   .strict();
@@ -196,7 +198,8 @@ export function applyChromePatch(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...asObject(live) };
   if (!patch) return out;
-  if (patch.navMenu) {
+  if (patch.navMenu === null) delete out.navMenu;
+  else if (patch.navMenu) {
     const nav = cleanNav(patch.navMenu);
     if (nav.length > 0) out.navMenu = nav;
   }
@@ -213,7 +216,8 @@ export function applyChromePatch(
       next.bottomBar = { ...asObject(next.bottomBar), ...patch.footerLinks.bottomBar };
     out.footerLinks = next;
   }
-  if (patch.utilityBar) {
+  if (patch.utilityBar === null) delete out.utilityBar;
+  else if (patch.utilityBar) {
     const next: Record<string, unknown> = { ...asObject(out.utilityBar) };
     if (patch.utilityBar.enabled !== undefined) next.enabled = patch.utilityBar.enabled;
     if (patch.utilityBar.links) next.links = cleanUtility(patch.utilityBar.links);
@@ -260,26 +264,33 @@ export function snapshotChrome(live: unknown, patch: DraftChrome | undefined): D
   const utility = asObject(merged.utilityBar);
   const nav = snapshotLinks(merged.navMenu, 'label', false).slice(0, MAX_NAV_ITEMS);
   const out: DraftChrome = {
-    ...(nav.length > 0 ? { navMenu: nav as unknown as DraftNavItem[] } : {}),
+    // not set -> null, so a restore removes a menu / utility bar a later version added
+    navMenu: nav.length > 0 ? (nav as unknown as DraftNavItem[]) : null,
     footerLinks: {
       shop: snapshotLinks(footer.shop, 'name').slice(0, MAX_FOOTER_LINKS_PER_COLUMN),
       support: snapshotLinks(footer.support, 'name').slice(0, MAX_FOOTER_LINKS_PER_COLUMN),
       company: snapshotLinks(footer.company, 'name').slice(0, MAX_FOOTER_LINKS_PER_COLUMN),
-      ...(typeof footer.newsletterEnabled === 'boolean'
-        ? { newsletterEnabled: footer.newsletterEnabled }
-        : {}),
+      // unset means "on" (the storefront shows the form unless it is exactly false)
+      newsletterEnabled: footer.newsletterEnabled !== false,
     } as NonNullable<DraftChrome['footerLinks']>,
+    utilityBar:
+      Object.keys(utility).length > 0
+        ? {
+            ...(typeof utility.enabled === 'boolean' ? { enabled: utility.enabled } : {}),
+            links: snapshotLinks(utility.links, 'label').slice(
+              0,
+              MAX_UTILITY_LINKS
+            ) as DraftUtilityLink[],
+          }
+        : null,
   };
-  if (Object.keys(utility).length > 0) {
-    out.utilityBar = {
-      ...(typeof utility.enabled === 'boolean' ? { enabled: utility.enabled } : {}),
-      links: snapshotLinks(utility.links, 'label').slice(
-        0,
-        MAX_UTILITY_LINKS
-      ) as DraftUtilityLink[],
-    };
-  }
   return out;
+}
+
+/** True for a snapshot taken by `snapshotChrome` (it always carries all three footer columns); a bare patch from before is not one. */
+export function isFullChromeSnapshot(chrome: DraftChrome | undefined): boolean {
+  const f = chrome?.footerLinks;
+  return !!f && Array.isArray(f.shop) && Array.isArray(f.support) && Array.isArray(f.company);
 }
 
 /**

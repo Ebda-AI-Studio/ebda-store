@@ -611,6 +611,32 @@ describe('visual builder page documents on the Worker', () => {
       expect((after.settings as any).footerLinks.shop[0].name).toBe('Products');
     });
 
+    it('restoring a version published when a colour, the menu and the footer were NOT set clears what a later version set', async () => {
+      const m = await fresh('pb-restore-unset');
+      const doc = withRealCopy((await state(m)).definition as PageDefinition);
+      expect((await save(m, 0, doc)).status).toBe(200);
+      expect((await publish(m, 1)).status).toBe(200); // rev 1: nothing set
+      const later = {
+        ...doc,
+        theme: { showNewBadge: true },
+        chrome: {
+          navMenu: [{ label: 'Shop', href: '/products' }],
+          footerLinks: { shop: [{ name: 'Renamed', href: '/products' }] },
+        },
+      } as PageDefinition;
+      expect((await save(m, 1, later)).status).toBe(200);
+      expect((await publish(m, 2)).status).toBe(200);
+      const rec = async () => await doStoreRecord(m.storeId, ['theme', 'settings']);
+      expect((await rec()).theme).toMatchObject({ showNewBadge: true });
+      const r = await rollback(m, 1, 2);
+      expect(r.status, r.text).toBe(200);
+      expect(r.json.data.restored).toEqual({ theme: true, chrome: true });
+      const after = await rec();
+      expect((after.theme as any)?.showNewBadge).toBeUndefined();
+      expect((after.settings as any)?.navMenu).toBeUndefined();
+      expect((after.settings as any)?.footerLinks?.shop ?? []).toEqual([]);
+    });
+
     it('an out-of-band layout_settings write still falls back (the guard still guards)', async () => {
       const m = await fresh('pb-oob');
       await doSetStoreFields(m.storeId, { template: 'souq' });

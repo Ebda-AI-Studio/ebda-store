@@ -534,7 +534,18 @@ export function ChromeContentPanel({
                   ? rowsFrom(current.footerLinks[col], 'name', [])
                   : rowsFrom(liveFooter[col], 'name', unsetFooterColumn(col, live.navMenu))
               }
-              onCommit={rows => footer({ [col]: toStored(rows, 'name') as never })}
+              onCommit={rows => {
+                // The first edit of a store with no saved columns commits EVERY column as it is shown (the shop column starts from
+                // the main menu), not only the edited one: otherwise the other column's links the shopper sees would be lost.
+                const shown: Partial<NonNullable<DraftChrome['footerLinks']>> = {};
+                for (const other of FOOTER_COLUMNS) {
+                  if (other === col || current?.footerLinks?.[other]) continue;
+                  if (rowsFrom(liveFooter[other], 'name', []).length > 0) continue; // saved: stays as stored
+                  const seed = unsetFooterColumn(other, live.navMenu);
+                  if (seed.length > 0) shown[other] = toStored(seed, 'name') as never;
+                }
+                footer({ ...shown, [col]: toStored(rows, 'name') as never });
+              }}
             />
           ))}
           <label className="flex items-center justify-between text-sm">

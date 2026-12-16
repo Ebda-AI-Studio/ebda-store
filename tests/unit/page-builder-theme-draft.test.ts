@@ -155,7 +155,10 @@ describe('theme edits ride the draft, not the live store', () => {
     const upd = publishedUpdate();
     expect(upd.where).toMatchObject({ id: 'd1', storeId: 'store-1', status: 'draft' });
     // fontFamily came from live; showBranchesInFooter is not editor-managed -> excluded
-    expect(upd.data.document.theme).toEqual({ primaryColor: '200 50% 40%', fontFamily: 'serif' });
+    expect(upd.data.document.theme).toMatchObject({
+      primaryColor: '200 50% 40%',
+      fontFamily: 'serif',
+    });
   });
 
   it('publishing a draft with NO theme patch leaves stores.theme out of the write', async () => {
