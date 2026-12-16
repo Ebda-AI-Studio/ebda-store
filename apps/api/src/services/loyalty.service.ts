@@ -198,6 +198,14 @@ function orderNotFoundAsNull(err: unknown): null {
 
 /** DO rows carry epoch-ms timestamps; the API (and the Postgres path) return Dates. */
 const asDate = (ms: number | null | undefined): Date | null => (ms == null ? null : new Date(ms));
+
+/**
+ * The Postgres side of the one choke point for ledger rows that leave this service for a list or a screen: the earn-base
+ * bookkeeping tag is removed from the description (the Durable Object repo does the same in `ledgerRowOut`).
+ */
+function cleanLedger<T extends { description: string | null }>(rows: T[]): T[] {
+  return rows.map(r => ({ ...r, description: stripEarnBase(r.description) }));
+}
 const mergeDoSettings = (stored: unknown): LoyaltySettings => ({
   ...DEFAULT_LOYALTY_SETTINGS,
   ...(stored as Partial<LoyaltySettings>),
@@ -1424,7 +1432,6 @@ export class LoyaltyService {
       return {
         transactions: r.transactions.map(t => ({
           ...t,
-          description: stripEarnBase(t.description),
           expiresAt: asDate(t.expiresAt),
           createdAt: new Date(t.createdAt),
         })),
@@ -1453,7 +1460,7 @@ export class LoyaltyService {
     ]);
 
     return {
-      transactions: transactions.map(t => ({ ...t, description: stripEarnBase(t.description) })),
+      transactions: cleanLedger(transactions),
       pagination: {
         page,
         limit,
@@ -1596,7 +1603,7 @@ export class LoyaltyService {
       }),
       prisma.loyaltyTransaction.count({ where }),
     ]);
-    return { transactions, total };
+    return { transactions: cleanLedger(transactions), total };
   }
 
   /**

@@ -48,21 +48,10 @@ describe('earn base tag parsing is linear (CodeQL polynomial regex)', () => {
   });
 });
 
-describe('every reader of a ledger description strips the earn base', () => {
+// The readers themselves are pinned behaviourally in loyalty-ledger-reads-no-earn-base.test.ts (every public read method on a
+// tagged row); here only: no file outside the helper hard-codes the tag text.
+describe('the tag text lives in the shared helper only', () => {
   const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
-  it.each([
-    ['apps/api/src/services/loyalty.service.ts', 2], // history list: the Durable Object branch and the Postgres branch
-    ['apps/api/src/services/auth.service.ts', 1], // the shopper's personal-data export
-    ['apps/web/src/app/account/loyalty/loyalty-words.ts', 1], // the shopper's points screen
-  ])('%s calls stripEarnBase %i time(s)', (file, n) => {
-    expect(read(file).split('stripEarnBase(').length - 1).toBeGreaterThanOrEqual(n);
-  });
-
-  it('the admin transactions page reads descriptions from the API history only (no second source to strip)', () => {
-    const src = read('apps/admin/src/app/stores/[id]/loyalty/transactions/page.tsx');
-    expect(src).toMatch(/\/loyalty\//);
-    expect(src).not.toMatch(/earn-base/);
-  });
 
   it('nothing else outside the helper and the earn writer knows the tag text', () => {
     for (const f of [

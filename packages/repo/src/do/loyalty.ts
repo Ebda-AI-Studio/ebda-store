@@ -1,4 +1,4 @@
-import { earnBaseOf, withEarnBase } from '../../../shared/src/loyalty-earn-base';
+import { earnBaseOf, stripEarnBase, withEarnBase } from '../../../shared/src/loyalty-earn-base';
 import { MoneyError, type SyncSql } from './sync-sql';
 
 /**
@@ -999,6 +999,29 @@ const pageArgs = (page: unknown, limit: unknown) => {
   return { page: p, limit: l, skip: (p - 1) * l };
 };
 
+/**
+ * THE one place a ledger row leaves the repo layer for a screen, a list or an export (history, the store-level log): the
+ * earn-base bookkeeping tag is removed from the description here, so no reader below can leak it. Only the clawback
+ * (reverseEarnedPointsPartial) reads the raw description, straight from the table.
+ */
+function ledgerRowOut(r: Record<string, unknown>) {
+  return {
+    id: r.id as string,
+    storeId: r.store_id as string,
+    customerId: r.customer_id as string,
+    orderId: (r.order_id as string | null) ?? null,
+    type: r.type as string,
+    points: r.points as number,
+    description: stripEarnBase((r.description as string | null) ?? null),
+    expiresAt: (r.expires_at as number | null) ?? null,
+    createdAt: r.created_at as number,
+    order:
+      r.order_id && r.order_number
+        ? { id: r.order_id as string, orderNumber: r.order_number as string }
+        : null,
+  };
+}
+
 /** `LoyaltyService.getTransactionHistory`: newest first, with the order's id + number. */
 export function getTransactionHistory(
   db: SyncSql,
@@ -1018,21 +1041,7 @@ export function getTransactionHistory(
     [a.storeId, a.customerId]
   )[0].n as number;
   return {
-    transactions: rows.map(r => ({
-      id: r.id as string,
-      storeId: r.store_id as string,
-      customerId: r.customer_id as string,
-      orderId: (r.order_id as string | null) ?? null,
-      type: r.type as string,
-      points: r.points as number,
-      description: (r.description as string | null) ?? null,
-      expiresAt: (r.expires_at as number | null) ?? null,
-      createdAt: r.created_at as number,
-      order:
-        r.order_id && r.order_number
-          ? { id: r.order_id as string, orderNumber: r.order_number as string }
-          : null,
-    })),
+    transactions: rows.map(ledgerRowOut),
     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
   };
 }
@@ -1317,21 +1326,7 @@ export function listStoreTransactions(
   const total = db.all(`SELECT count(*) AS n FROM loyalty_transactions t WHERE ${where}`, args)[0]
     .n as number;
   return {
-    transactions: rows.map(r => ({
-      id: r.id as string,
-      storeId: r.store_id as string,
-      customerId: r.customer_id as string,
-      orderId: (r.order_id as string | null) ?? null,
-      type: r.type as string,
-      points: r.points as number,
-      description: (r.description as string | null) ?? null,
-      expiresAt: (r.expires_at as number | null) ?? null,
-      createdAt: r.created_at as number,
-      order:
-        r.order_id && r.order_number
-          ? { id: r.order_id as string, orderNumber: r.order_number as string }
-          : null,
-    })),
+    transactions: rows.map(ledgerRowOut),
     total,
   };
 }
