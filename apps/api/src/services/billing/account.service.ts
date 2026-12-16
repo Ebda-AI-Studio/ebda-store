@@ -1037,6 +1037,18 @@ type ClaimD1 = {
 const addonClaimDb = (): ClaimD1 | undefined =>
   (cfBindings() as { PLATFORM_DB?: ClaimD1 } | undefined)?.PLATFORM_DB;
 
+/** INSTAPAY-HOLD-REASON-1216: the two amounts a merchant is shown when the automatic check holds a receipt for its amount; null for any other hold. */
+export function heldAmountOf(a: {
+  state: string;
+  reasons: string[];
+  amountMinor: number | null;
+  expectedAmountMinor: number;
+}): { receiptMinor: number | null; expectedMinor: number } | null {
+  return a.state === 'needs_human' && a.reasons.includes('AMOUNT_MISMATCH')
+    ? { receiptMinor: a.amountMinor, expectedMinor: a.expectedAmountMinor }
+    : null;
+}
+
 export async function listStoreClaims(storeId: string) {
   return withStore(storeId, async tx => {
     const claims = await tx.manualPaymentClaim.findMany({
@@ -1066,7 +1078,14 @@ export async function listStoreClaims(storeId: string) {
     const autos = claims.length
       ? await tx.instapayAutoConfirmation.findMany({
           where: { storeId, claimId: { in: claims.map(c => c.id) } },
-          select: { claimId: true, state: true, graceUntil: true },
+          select: {
+            claimId: true,
+            state: true,
+            graceUntil: true,
+            reasons: true,
+            amountMinor: true,
+            expectedAmountMinor: true,
+          },
         })
       : [];
     return claims.map(c => {
@@ -1075,7 +1094,15 @@ export async function listStoreClaims(storeId: string) {
       return {
         ...c,
         receipt: r ? toReceiptView(r) : null,
-        autoConfirm: a ? { state: a.state, graceUntil: a.graceUntil } : null,
+        autoConfirm: a
+          ? {
+              state: a.state,
+              graceUntil: a.graceUntil,
+              // INSTAPAY-HOLD-REASON-1216: a receipt held for its amount tells the merchant both numbers (the receipt's and the plan's).
+              // Only the amount is shown: other hold reasons stay internal.
+              heldAmount: heldAmountOf(a),
+            }
+          : null,
       };
     });
   });

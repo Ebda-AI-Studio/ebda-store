@@ -901,24 +901,29 @@ export default function StoreBillingPage() {
                     <dd>{fmtDate(data.subscription.currentPeriodEnd)}</dd>
                   </div>
                 )}
-              {data.billing?.pendingPlanCode && !receiptAnswer && (
-                <div className="flex justify-between gap-2 sm:col-span-2">
-                  <dt className="text-muted-foreground">
-                    {t('pendingPlan', {
-                      plan:
-                        data.availablePlans.find(p => p.code === data.billing?.pendingPlanCode) !==
-                        undefined
-                          ? planName(
-                              data.availablePlans.find(
-                                p => p.code === data.billing?.pendingPlanCode
-                              )!
-                            )
-                          : data.billing.pendingPlanCode,
-                      date: fmtDate(data.subscription.currentPeriodEnd) ?? '',
-                    })}
-                  </dt>
-                </div>
-              )}
+              {/* A switch with no date is not a switch to announce, and a rejected receipt cancels the announcement (row 364). */}
+              {data.billing?.pendingPlanCode &&
+                !receiptAnswer &&
+                !review?.rejected &&
+                !!fmtDate(data.subscription.currentPeriodEnd) && (
+                  <div className="flex justify-between gap-2 sm:col-span-2">
+                    <dt className="text-muted-foreground">
+                      {t('pendingPlan', {
+                        plan:
+                          data.availablePlans.find(
+                            p => p.code === data.billing?.pendingPlanCode
+                          ) !== undefined
+                            ? planName(
+                                data.availablePlans.find(
+                                  p => p.code === data.billing?.pendingPlanCode
+                                )!
+                              )
+                            : data.billing.pendingPlanCode,
+                        date: fmtDate(data.subscription.currentPeriodEnd) ?? '',
+                      })}
+                    </dt>
+                  </div>
+                )}
               <div className="flex justify-between gap-2">
                 <dt className="text-muted-foreground">{t('platformFee')}</dt>
                 <dd className="tabular-nums">
@@ -969,9 +974,12 @@ export default function StoreBillingPage() {
                 {info.pendingPlanCode && (
                   <div className="flex justify-between gap-2">
                     <dt className="text-muted-foreground">{t('trial.chosenPlan')}</dt>
-                    <dd>
-                      {planLabel(chosenPlan, info.pendingPlanCode, locale)} ·{' '}
-                      {t(info.billingInterval === 'yearly' ? 'intervalYearly' : 'intervalMonthly')}
+                    <dd data-testid={review?.rejected ? 'chosen-plan-rejected' : undefined}>
+                      {review?.rejected
+                        ? t('trial.chosenPlanRejected')
+                        : `${planLabel(chosenPlan, info.pendingPlanCode, locale)} · ${t(
+                            info.billingInterval === 'yearly' ? 'intervalYearly' : 'intervalMonthly'
+                          )}`}
                     </dd>
                   </div>
                 )}

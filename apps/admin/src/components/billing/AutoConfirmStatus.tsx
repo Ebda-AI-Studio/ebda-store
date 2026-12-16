@@ -91,9 +91,18 @@ export function AutoConfirmStatus({
       : a.state === 'auto_confirmed'
         ? 'confirmed'
         : 'waiting';
+  const egp = (minor: number) => (minor / 100).toLocaleString('en', { maximumFractionDigits: 2 });
   return (
-    <p className="mt-1 text-sm" data-testid={`auto-state-${key}`}>
-      {t(key)}
-    </p>
+    <div className="mt-1 text-sm">
+      <p data-testid={`auto-state-${key}`}>{t(key)}</p>
+      {key === 'waiting' && a.heldAmount && a.heldAmount.receiptMinor !== null && (
+        <p data-testid="auto-held-amount">
+          {t('heldAmount', {
+            receipt: egp(a.heldAmount.receiptMinor),
+            price: egp(a.heldAmount.expectedMinor),
+          })}
+        </p>
+      )}
+    </div>
   );
 }

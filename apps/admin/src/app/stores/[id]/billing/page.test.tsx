@@ -603,6 +603,45 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(link.getAttribute('href')).toBe('#instapay-upload');
   });
 
+  it('after a REJECTED receipt the plan card never says "Switching to Growth on" with a blank date, and the chosen plan says it was rejected (row 364)', async () => {
+    mockApi(
+      billing({
+        subscription: { ...trialing, status: 'active', currentPeriodEnd: null as never },
+        availablePlans: [{ ...plans[0], code: 'growth' }],
+        plan: { code: 'basic', nameEn: 'Basic', nameAr: 'أساسي', subscribedPlanCode: 'basic' },
+        billing: {
+          ...instapayChosen,
+          pendingPlanCode: 'growth',
+          receiptReview: {
+            waiting: false,
+            keepsOpen: false,
+            rejected: { note: null, last: false },
+          },
+        },
+      }),
+      [],
+      [{ ...instapayClaim, status: 'rejected', reviewNote: 'Wrong amount' }]
+    );
+    render(<StoreBillingPage />);
+    expect(await screen.findByTestId('chosen-plan-rejected')).toBeTruthy();
+    expect(screen.getByTestId('chosen-plan-rejected').textContent).toBe('trial.chosenPlanRejected');
+    expect(screen.queryByText(/pendingPlan/)).toBeNull();
+  });
+
+  it('a pending plan switch with NO date is not announced (a blank date is never shown)', async () => {
+    mockApi(
+      billing({
+        subscription: { ...trialing, status: 'active', currentPeriodEnd: null as never },
+        availablePlans: [{ ...plans[0], code: 'growth' }],
+        plan: { code: 'basic', nameEn: 'Basic', nameAr: 'أساسي', subscribedPlanCode: 'basic' },
+        billing: { ...instapayChosen, pendingPlanCode: 'growth' },
+      })
+    );
+    render(<StoreBillingPage />);
+    await screen.findByText('trial.chosenPlan');
+    expect(screen.queryByText(/pendingPlan/)).toBeNull();
+  });
+
   it('card billing off with a saved card: no "Switch to" button (the API would refuse it); on, it is offered', async () => {
     const withCard = (cardBilling: boolean) =>
       billing({
