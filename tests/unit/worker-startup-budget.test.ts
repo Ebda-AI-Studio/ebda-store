@@ -41,7 +41,12 @@ describe('API Worker startup budget verdict', () => {
     ).toHaveLength(1);
   });
   it('relative: a loaded runner that slows both bundles equally passes', () => {
-    expect(relativeProblems(189, 180, budget.relative)).toEqual([]);
+    // STARTUP-HEADROOM-1216: the measure is the minimum of several runs of BOTH bundles in the same job, so a slowed runner moves both together
+    expect(relativeProblems(181, 180, budget.relative)).toEqual([]);
+  });
+  it('relative (STARTUP-HEADROOM-1216): a PR may add about 3 ms over main, not 5', () => {
+    expect(relativeProblems(120.5, 118, budget.relative)).toEqual([]); // +2.5 ms
+    expect(relativeProblems(123.5, 118, budget.relative)).toHaveLength(1); // +5.5 ms
   });
   it('relative: a 100 ms top-level loop on a 90 ms base fails', () => {
     expect(relativeProblems(190, 90, budget.relative)).toHaveLength(1);

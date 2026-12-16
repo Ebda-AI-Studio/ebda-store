@@ -1,7 +1,7 @@
 import type { Request } from 'express';
 import rateLimit from 'express-rate-limit';
 import { withoutLimitPlan } from './limit-plan';
-import { makeRateLimitStore, rateLimitRedisClient } from './security';
+import { NO_CREATION_STACK, makeRateLimitStore, rateLimitRedisClient } from './security';
 
 /**
  * Whole-store export budget (SELF-SERVICE gap A11): one export per store per hour. The bundle reads every table, so it is
@@ -12,6 +12,7 @@ export function createStoreExportLimiter(opts?: { skip?: (req: Request) => boole
   return withoutLimitPlan(
     rateLimit({
       store: makeRateLimitStore(rateLimitRedisClient, 'store-export'),
+      validate: NO_CREATION_STACK,
       windowMs: 60 * 60 * 1000,
       max: 1,
       message: {
