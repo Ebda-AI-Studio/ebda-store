@@ -70,6 +70,7 @@ export default function NewProductPage() {
   ];
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [barcodeError, setBarcodeError] = useState<string | undefined>(undefined);
   const [categories, setCategories] = useState<Category[]>([]);
   const [images, setImages] = useState<string[]>([]);
   /** Store's default language decides which name field comes first (UX:PN-2). Falls back to the admin language. */
@@ -254,7 +255,15 @@ export default function NewProductPage() {
       );
 
       if (apiError) {
-        setError(apiError.message);
+        // A barcode refusal belongs to the barcode field (register 3494): said under it, with the field opened and focused, not in a
+        // banner far above the form.
+        if (['BARCODE_IN_USE', 'BARCODE_TAKEN', 'BARCODE_INVALID'].includes(apiError.code ?? '')) {
+          setBarcodeError(apiError.message);
+          setShowDetails(true);
+          requestAnimationFrame(() => document.getElementById('product-barcode')?.focus());
+        } else {
+          setError(apiError.message);
+        }
         setIsLoading(false);
         return;
       }
@@ -581,9 +590,14 @@ export default function NewProductPage() {
                     />
                     <div>
                       <Input
+                        id="product-barcode"
                         label={t('fields.barcode')}
                         value={formData.barcode}
-                        onChange={e => updateField('barcode', e.target.value)}
+                        error={barcodeError}
+                        onChange={e => {
+                          setBarcodeError(undefined);
+                          updateField('barcode', e.target.value);
+                        }}
                         placeholder={t('fields.barcodePlaceholder')}
                         dir="ltr"
                       />
