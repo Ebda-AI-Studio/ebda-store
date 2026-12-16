@@ -1178,6 +1178,9 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
         paymentMethod: input.paymentMethod ?? null,
         paidCurrency: input.currency ?? null,
         paidAmount: paid,
+        // the capture is recorded HERE only (the row stays `cancelled`, `refunded_amount` 0): see applyRefundWebhook
+        lateCaptureMinor: paid ?? 0,
+        lateCaptureAt: new Date(now).toISOString(),
         amountMismatch: true,
         mismatchReason: 'late_capture_after_cash',
       }),
@@ -1478,6 +1481,78 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
       });
   };
   const meta = parse(p.metadata);
+  // COD-SWITCH-1216: a link CLOSED by the switch to cash that later took a capture ("late capture", held) is refunded from the
+  // provider dashboard once the merchant follows the alert. That money was never part of this order's books: the row KEEPS its
+  // status `cancelled` and `refunded_amount` stays 0, so no order-level reader (refundable balance, revenue, the cash-account
+  // lookups, the overcharge sweep) can ever count it. The capture and its refund are recorded in the row's metadata and in
+  // payment_events only. The order and the cash row are never touched. Recorded in full, never rejected (M13).
+  if (p.provider !== 'cod' && meta.cancelReason === 'switched_to_cash') {
+    const seen = Array.isArray(meta.lateCaptureRefundIds)
+      ? (meta.lateCaptureRefundIds as string[])
+      : [];
+    if (r.status !== 'completed' || seen.includes(r.refundId)) {
+      addPaymentEvent(db, {
+        storeId: input.storeId,
+        paymentId: p.id,
+        orderId: p.order_id,
+        eventType: 'webhook',
+        from: p.status,
+        provider: input.provider,
+        payload: input.rawPayload,
+        details: {
+          flavour: 'refund',
+          ignored:
+            r.status !== 'completed'
+              ? 'late_capture_refund_not_completed'
+              : 'late_capture_refund_seen',
+          refundId: r.refundId,
+          refundStatus: r.status,
+        },
+        now,
+      });
+      return finish('ignored', 'late capture refund');
+    }
+    const captured = typeof meta.lateCaptureMinor === 'number' ? meta.lateCaptureMinor : 0;
+    const refundedNow = typeof r.amount === 'number' && r.amount > 0 ? Math.round(r.amount) : 0;
+    const refundedTotal =
+      (typeof meta.lateCaptureRefundedMinor === 'number' ? meta.lateCaptureRefundedMinor : 0) +
+      refundedNow;
+    db.run('UPDATE payments SET metadata = ?, updated_at = ? WHERE id = ?', [
+      JSON.stringify({
+        ...meta,
+        lateCaptureRefundIds: [...seen, r.refundId],
+        lateCaptureRefundedMinor: refundedTotal,
+        lateCaptureRefundedAt: new Date(now).toISOString(),
+        lateCaptureRefunded: captured > 0 && refundedTotal >= captured,
+      }),
+      now,
+      p.id,
+    ]);
+    addPaymentEvent(db, {
+      storeId: input.storeId,
+      paymentId: p.id,
+      orderId: p.order_id,
+      eventType: 'late_capture_refunded',
+      provider: input.provider,
+      payload: input.rawPayload,
+      details: {
+        refundId: r.refundId,
+        refundedMinor: refundedNow,
+        refundedTotalMinor: refundedTotal,
+        lateCaptureMinor: captured,
+        note: 'late capture refunded on its own payment row (metadata only); the order and the cash row are untouched',
+      },
+      now,
+    });
+    if (refundedNow === 0 || (captured > 0 && refundedTotal > captured))
+      alerts.push({
+        kind: 'late_capture_refund_unclear',
+        paymentId: p.id,
+        orderId: p.order_id,
+        body: `Order ${o.order_number}: ${input.provider} reported refund ${r.refundId} of a late capture as ${refundedNow === 0 ? 'completed without an amount' : `${refundedTotal} piastres against a capture of ${captured}`}. Recorded on the payment only; check the provider dashboard.`,
+      });
+    return finish('applied', 'late capture refunded');
+  }
   const prevStatus = (meta.refundStatus as string | undefined) ?? 'pending';
   if (
     !fawryAmountless &&
@@ -1569,16 +1644,7 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
   // CLAMPED to what was charged, a P1 alert is raised, and the write is never aborted (an abort would lose the debit). One writer owns this clamp.
   const overMinor = raise ? Math.max(0, s.settledTotal - p.amount) : 0;
   const bookedTotal = raise ? Math.min(s.settledTotal, p.amount) : p.refunded_amount;
-  // COD-SWITCH-1216: the money of a LATE CAPTURE (an old link closed by the switch to cash) is refunded from the provider
-  // dashboard once the merchant follows the alert. That refund belongs to THAT payment row only: the order was never paid by this
-  // link, so it is not reversed, and the cash row is not touched. It is recorded in full on the row; a full one is noted so the
-  // late-capture alert is answered.
-  const lateCaptureRow = p.provider !== 'cod' && meta.cancelReason === 'switched_to_cash';
-  const lateRefundedInFull = lateCaptureRow && completed && s.isFullRefund;
-  const nextMeta = {
-    ...(overMinor > 0 ? { ...next, refundExcessMinor: overMinor } : next),
-    ...(lateRefundedInFull ? { lateCaptureRefunded: true } : {}),
-  };
+  const nextMeta = overMinor > 0 ? { ...next, refundExcessMinor: overMinor } : next;
   db.run(
     'UPDATE payments SET metadata = ?, status = ?, refunded_amount = ?, updated_at = ? WHERE id = ?',
     [JSON.stringify(nextMeta), newStatus, bookedTotal, now, p.id]
@@ -1612,22 +1678,7 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
       },
     });
   }
-  const orderAlreadyReversed = o.status === 'refunded' || lateCaptureRow;
-  if (lateCaptureRow && completed)
-    addPaymentEvent(db, {
-      storeId: input.storeId,
-      paymentId: p.id,
-      orderId: p.order_id,
-      eventType: 'late_capture_refunded',
-      provider: input.provider,
-      details: {
-        refundId: r.refundId,
-        amount: r.amount ?? null,
-        full: s.isFullRefund,
-        note: 'late capture refunded on its own payment row; the order and the cash row are untouched',
-      },
-      now,
-    });
+  const orderAlreadyReversed = o.status === 'refunded';
   if (completed && !orderAlreadyReversed && s.isFullRefund) {
     // The gateway SAYS the money went back: that is an external fact, recorded and never rejected (CF-PAY-1). An order
     // state the machine would not leave for `refunded` does not stop the payment bookkeeping; it raises an alert.
@@ -2140,6 +2191,7 @@ export function recordManualRefund(
     const rows = db.all(
       `SELECT p.id FROM payments p JOIN orders o ON o.id = p.order_id
         WHERE o.store_id = ? AND p.order_id = ? AND p.status IN ('completed', 'partially_refunded')
+          AND COALESCE(json_extract(p.metadata, '$.cancelReason'), '') <> 'switched_to_cash'
         ORDER BY p.created_at, p.id`,
       [a.storeId, a.orderId]
     );

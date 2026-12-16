@@ -74,7 +74,8 @@ function orderOvershoot(db: SyncSql, storeId: string, orderId: string) {
   const pays = db.all(
     `SELECT p.id AS id, p.amount AS amount, p.refunded_amount AS refunded,
             COALESCE(json_extract(p.metadata, '$.refundExcessMinor'), 0) AS excess
-       FROM payments p WHERE p.order_id = ?1`,
+       FROM payments p WHERE p.order_id = ?1
+        AND COALESCE(json_extract(p.metadata, '$.cancelReason'), '') <> 'switched_to_cash'`,
     [orderId]
   );
   let payOver = 0;

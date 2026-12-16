@@ -2318,6 +2318,7 @@ export function quoteOrderRefund(
   const provider =
     (db.all(
       `SELECT provider FROM payments WHERE order_id = ?1 AND status IN ('completed', 'partially_refunded', 'refunded')
+          AND COALESCE(json_extract(metadata, '$.cancelReason'), '') <> 'switched_to_cash'
         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
       [orderId]
     )[0]?.provider as string | undefined) ?? null;

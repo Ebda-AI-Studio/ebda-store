@@ -1692,9 +1692,15 @@ describe('cash after a declined online payment (COD-SWITCH-1216)', () => {
       const row = f.one(
         "SELECT status s, refunded_amount a, metadata m FROM payments WHERE provider = 'paymob'"
       );
-      expect(row.a).toBe(o.total);
-      expect(row.s).toBe('refunded');
-      expect(JSON.parse(row.m as string).lateCaptureRefunded).toBe(true);
+      // the row KEEPS status cancelled and refunded_amount 0: the capture and its refund are in its metadata and events only
+      expect(row.a).toBe(0);
+      expect(row.s).toBe('cancelled');
+      expect(JSON.parse(row.m as string)).toMatchObject({
+        lateCaptureMinor: o.total,
+        lateCaptureRefundedMinor: o.total,
+        lateCaptureRefunded: true,
+        cancelReason: 'switched_to_cash',
+      });
       expect(
         f.rows("SELECT id FROM payment_events WHERE event_type = 'late_capture_refunded'")
       ).toHaveLength(1);
@@ -1705,10 +1711,9 @@ describe('cash after a declined online payment (COD-SWITCH-1216)', () => {
       expect(
         f.rows("SELECT id FROM payment_events WHERE event_type = 'late_capture_refunded'")
       ).toHaveLength(1);
-      expect(f.one("SELECT refunded_amount a FROM payments WHERE provider = 'paymob'").a).toBe(
-        o.total
-      );
-      expect(link().s).toBe('refunded');
+      expect(f.one("SELECT refunded_amount a FROM payments WHERE provider = 'paymob'").a).toBe(0);
+      expect(JSON.parse(link().m as string).lateCaptureRefundedMinor).toBe(o.total);
+      expect(link().s).toBe('cancelled');
     }
   );
 

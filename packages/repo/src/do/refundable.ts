@@ -72,8 +72,11 @@ export function refundableBalance(
   const paid = captured ? n(o.total) : Math.max(n(o.wallet_amount), walletSpent);
   const provider = n(
     db.all(
+      // a link closed by the switch to cash (COD-SWITCH-1216) is not part of this order's money: it keeps refunded_amount 0 and its
+      // late capture and refund live in its metadata only; the exclusion is belt and braces so no future writer can count it
       `SELECT COALESCE(SUM(p.refunded_amount), 0) AS s FROM payments p JOIN orders o ON o.id = p.order_id
-        WHERE o.store_id = ?1 AND p.order_id = ?2`,
+        WHERE o.store_id = ?1 AND p.order_id = ?2
+          AND COALESCE(json_extract(p.metadata, '$.cancelReason'), '') <> 'switched_to_cash'`,
       [storeId, orderId]
     )[0]?.s
   );

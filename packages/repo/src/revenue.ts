@@ -70,7 +70,7 @@ export function revenueOrderPredicateSql(
 // pq-allow(duplicate-helper): twin of apps/api/src/lib/revenue-sql.ts; API cannot import packages/repo; equality enforced by tests/unit/revenue-definition.test.ts
 export function refundJoinsSql(alias: string, dialect: RevenueSqlDialect): string {
   return `LEFT JOIN (SELECT order_id, SUM(refund_amount) AS amt FROM ${table('returns', dialect)} WHERE status = 'completed' AND type <> 'exchange' GROUP BY order_id) rt_${alias} ON rt_${alias}.order_id = ${alias}.id
-     LEFT JOIN (SELECT order_id, SUM(refunded_amount) AS amt FROM ${table('payments', dialect)} GROUP BY order_id) pm_${alias} ON pm_${alias}.order_id = ${alias}.id`;
+     LEFT JOIN (SELECT order_id, SUM(refunded_amount) AS amt FROM ${table('payments', dialect)} WHERE COALESCE(${dialect === 'pg' ? "metadata->>'cancelReason'" : "json_extract(metadata, '$.cancelReason')"}, '') <> 'switched_to_cash' GROUP BY order_id) pm_${alias} ON pm_${alias}.order_id = ${alias}.id`;
 }
 
 /** Scalar SQL (needs `refundJoinsSql` in the same FROM): the piastres of order `<alias>` already refunded, capped at its total. */
