@@ -59,6 +59,7 @@ export * from './lifecycle-emails';
 export * from './legal';
 export * from './whatsapp';
 export * from './footer-contacts';
+export * from './snow';
 export * from './builder';
 export * from './providers/catalog';
 export * from './attention';

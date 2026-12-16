@@ -174,6 +174,17 @@ export interface PlanSeed {
   limits: PlanLimits;
 }
 
+/**
+ * PLAN-CAPS-1216 (Ahmad, money/cost): the product and storage ceilings planned for every PAID plan. In this change they are only the
+ * yardstick of the over-cap REPORT: nothing reads them to enforce (the seeds, the stored limits and the copy are unchanged). The enforcing
+ * change (seeds, data migration, pricing copy) ships separately, after the report has been seen.
+ */
+export const PLAN_CAPS = {
+  basic: { maxProducts: 500, maxStorageMb: 2048 },
+  growth: { maxProducts: 5000, maxStorageMb: 20480 },
+  business: { maxProducts: 50000, maxStorageMb: 102400 },
+} as const;
+
 export const DEFAULT_PLAN_SEEDS: readonly PlanSeed[] = [
   {
     code: 'free',

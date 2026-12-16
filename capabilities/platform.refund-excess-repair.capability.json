@@ -1,0 +1,43 @@
+{
+  "id": "platform.refund-excess-repair",
+  "status": "live",
+  "area": "platform",
+  "version": 1,
+  "versionDate": "2026-12-16",
+  "titleAr": "تصحيح قيد استرداد عكس المبيعات كلها",
+  "titleEn": "Correct a refund entry that reversed more of the sale than was refunded (accounting repair)",
+  "screens": ["(none)"],
+  "api": ["POST /admin/accounting/refund-excess-repair"],
+  "mcpTool": null,
+  "planGate": null,
+  "roles": ["super_admin"],
+  "policy": "forbidden",
+  "undo": {
+    "class": "none",
+    "note": "n/a"
+  },
+  "operatorReason": {
+    "code": "critical",
+    "text": "posts one correcting ledger entry for an order whose refund reversed the whole sale; a books-integrity fix only staff can run (dry run first, one store per write, idempotent, never edits a ledger row)",
+    "validUnderRule": true
+  },
+  "helpArticle": null,
+  "questions": {
+    "ar": [
+      "ازاي اصحّح قيد استرداد عكس المبيعات كلها؟",
+      "استرداد جزئي بس القيد عكس الطلب كله",
+      "فين زرار تصحيح قيد الاسترداد الزايد؟"
+    ],
+    "en": [
+      "How do I correct a refund entry that reversed the whole sale?",
+      "A part refund reversed the entire order in the books",
+      "Where do I run the refund excess repair?"
+    ]
+  },
+  "steps": ["Super-admin console only; dry run first, then one real run for one store."],
+  "edgeCases": [
+    "Assistant must refuse and offer a handoff request with context",
+    "Idempotent: a re-run posts nothing twice; no ledger row is ever edited"
+  ],
+  "gaps": []
+}
