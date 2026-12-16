@@ -16,7 +16,9 @@ import type { OrderDetail } from './types';
  * opens WhatsApp for the merchant to press send — no API call.
  */
 export function useMessageCustomerHref(
-  order: Pick<OrderDetail, 'storeId' | 'orderNumber' | 'status'> & { locale?: string | null },
+  order: Pick<OrderDetail, 'storeId' | 'orderNumber' | 'status' | 'statusUrl'> & {
+    locale?: string | null;
+  },
   phone: string,
   customerName?: string
 ): string | null {
@@ -30,6 +32,7 @@ export function useMessageCustomerHref(
       locale,
       orderNumber: order.orderNumber,
       status: order.status,
+      statusUrl: order.statusUrl,
       customerName,
       storeName: locale === 'ar' && store?.nameAr ? store.nameAr : store?.name,
     })

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { cleanup, render, screen, fireEvent, within } from '@testing-library/react';
 import { LOOKS, builtLookTemplates, builtLooks, getLook } from '@ebda/shared';
 import { LookPicker } from './LookPicker';
@@ -197,5 +197,85 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
     fireEvent.keyDown(c[0]!, { key: 'ArrowLeft' });
     expect(document.activeElement).toBe(c[1]);
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('look previews in the setup language (row 3417)', () => {
+  beforeAll(() => {
+    // jsdom has no <dialog>.showModal
+    HTMLDialogElement.prototype.showModal = function () {
+      this.setAttribute('open', '');
+    };
+  });
+
+  it('the English setup shows English thumbnails, the Arabic setup the Arabic ones', () => {
+    const { container, rerender } = render(
+      <LookPicker value={null} onChange={() => {}} locale="en" />
+    );
+    const srcs = () =>
+      Array.from(container.querySelectorAll('img')).map(i => i.getAttribute('src'));
+    expect(srcs().length).toBeGreaterThan(0);
+    for (const s of srcs()) expect(s).toMatch(/^\/looks\/[a-z]+\.[a-z]+\.en\.webp$/);
+    rerender(<LookPicker value={null} onChange={() => {}} locale="ar" />);
+    for (const s of srcs()) expect(s).toMatch(/^\/looks\/[a-z]+\.[a-z]+\.webp$/);
+  });
+
+  it('every look has a Preview button (44 px target, outside the radio label) that opens a larger picture in that language', () => {
+    const onChange = vi.fn();
+    render(<LookPicker value={null} onChange={onChange} locale="en" />);
+    const first = builtLooks().filter(l => l.template === FIRST)[0]!;
+    const open = document.querySelector<HTMLButtonElement>(`[data-look-preview="${first.id}"]`)!;
+    expect(open).toBeTruthy();
+    expect(open.closest('label')).toBeNull();
+    expect(open.className).toContain('h-11'); // the shared Button's 44 px size
+    fireEvent.click(open);
+    // opening a preview never picks the look
+    expect(onChange).not.toHaveBeenCalled();
+    const dialog = screen.getByTestId('look-preview-dialog');
+    expect(within(dialog).getByText(first.name.en)).toBeTruthy();
+    expect(within(dialog).getByTestId('look-preview-image').getAttribute('src')).toBe(
+      `/looks/large/${first.id}.en.webp`
+    );
+    fireEvent.click(within(dialog).getByTestId('look-preview-pick'));
+    expect(onChange).toHaveBeenCalledWith(first.id);
+    expect(screen.queryByTestId('look-preview-dialog')).toBeNull();
+  });
+
+  it('Escape (cancel / close) in the preview closes only the preview, not the dialog it sits in (the builder gallery)', () => {
+    const outerCancel = vi.fn();
+    const outerClose = vi.fn();
+    render(
+      <dialog open onCancel={outerCancel} onClose={outerClose} data-testid="outer">
+        <LookPicker value={null} onChange={() => {}} locale="en" />
+      </dialog>
+    );
+    const first = builtLooks().filter(l => l.template === FIRST)[0]!;
+    fireEvent.click(
+      document.querySelector<HTMLButtonElement>(`[data-look-preview="${first.id}"]`)!
+    );
+    const preview = screen.getByTestId('look-preview-dialog');
+    fireEvent(preview, new Event('cancel', { bubbles: true, cancelable: true }));
+    expect(screen.queryByTestId('look-preview-dialog')).toBeNull(); // the preview closed
+    expect(outerCancel).not.toHaveBeenCalled();
+    // and the close event the browser fires after it
+    fireEvent.click(
+      document.querySelector<HTMLButtonElement>(`[data-look-preview="${first.id}"]`)!
+    );
+    fireEvent(screen.getByTestId('look-preview-dialog'), new Event('close', { bubbles: true }));
+    expect(outerClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('outer')).toBeTruthy(); // the outer dialog is still there
+  });
+
+  it('the Arabic setup opens the Arabic picture, right to left', () => {
+    render(<LookPicker value={null} onChange={() => {}} locale="ar" />);
+    const first = builtLooks().filter(l => l.template === FIRST)[0]!;
+    fireEvent.click(
+      document.querySelector<HTMLButtonElement>(`[data-look-preview="${first.id}"]`)!
+    );
+    const dialog = screen.getByTestId('look-preview-dialog');
+    expect(dialog.getAttribute('dir')).toBe('rtl');
+    expect(within(dialog).getByTestId('look-preview-image').getAttribute('src')).toBe(
+      `/looks/large/${first.id}.ar.webp`
+    );
   });
 });
