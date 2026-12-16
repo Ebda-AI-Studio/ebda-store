@@ -7,6 +7,7 @@ import {
   runRefundJournalRepair,
   REFUND_REPAIR_MAX_BUDGET,
 } from '../lib/accounting/refund-journal-repair';
+import { runRefundExcessRepair } from '../lib/accounting/refund-excess-repair';
 import { backfillImageVariants } from '../services/image-variants.service';
 import { AppError } from '../middleware/error-handler';
 import { Router, Request, Response, NextFunction } from 'express';
@@ -274,6 +275,44 @@ router.post(
           resumed: !!body.cursor,
           done: r.nextCursor === null,
         },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      res.json({ success: true, data: r });
+    } catch (e) {
+      next(e);
+    }
+  }
+);
+
+const refundExcessRepairBody = z
+  .object({
+    /** DEFAULT TRUE: nothing is posted unless the caller says `dryRun: false`. */
+    dryRun: z.boolean().default(true),
+    storeId: z.string().uuid().optional(),
+    orderId: z.string().uuid().optional(),
+  })
+  .strict()
+  .refine(b => b.dryRun || !!b.storeId, {
+    message: 'storeId is required when dryRun is false (a write never spans stores)',
+    path: ['storeId'],
+  });
+
+// POST /admin/accounting/refund-excess-repair: re-book what a whole-sale reversal took beyond the refunds, as one `<orderId>:correction`
+// entry per order (the daily excess check subtracts it). Never edits a ledger row. Dry-run by default, idempotent, audit-logged.
+router.post(
+  '/accounting/refund-excess-repair',
+  ...superAdmin,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const body = parseInput(refundExcessRepairBody, req.body);
+      const r = await runRefundExcessRepair(body);
+      await auditLog({
+        action: 'accounting.refund_excess_repair',
+        userId: req.user!.userId,
+        resourceType: 'platform',
+        resourceId: body.storeId ?? 'all',
+        details: { dryRun: r.dryRun, orderId: body.orderId ?? null, totals: r.totals },
         ip: req.ip,
         userAgent: req.headers['user-agent'],
       });

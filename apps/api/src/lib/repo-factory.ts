@@ -910,6 +910,18 @@ export interface MoneyClient {
     /** the sale posted but the parked courier receipt could not be applied (stays on 2170) */
     applyFailed?: Array<{ orderId: string; orderNumber: string; error: string }>;
   }>;
+  /** Re-book what a whole-sale reversal took beyond the refunds, as one `<orderId>:correction` entry per order. Dry run by default. */
+  journalCorrectExcess(a: { dryRun?: boolean; orderId?: string }): Promise<{
+    corrections: Array<{
+      orderId: string;
+      excess: number;
+      lines: Array<{ code: string; debit: number; credit: number }>;
+      posted: boolean;
+      entryNumber?: string;
+      skipped?: 'sale_not_reversed' | 'no_sale_lines';
+      cogsReversed: boolean;
+    }>;
+  }>;
   /** Paid orders with no sale entry, older than the repair window (JOURNAL-RECONCILE-1); keyed per UTC day. */
   journalStaleCount(
     a: { day: string; maxAgeHours: number },
@@ -1928,6 +1940,7 @@ export function makeMoneyClient(
     goldCreateVariant: (a, key) => call('goldCreateVariant', a, key),
     fanoutDisarm: (a, key) => call('fanoutDisarm', a, key),
     journalRepairSales: a => call('journalRepairSales', a),
+    journalCorrectExcess: a => call('journalCorrectExcess', a),
     journalStaleCount: (a, key) => call('journalStaleCount', a, key),
     paymentEventRecord: a => call('paymentEventRecord', a),
     abandonStamp: a => call('abandonStamp', a),
