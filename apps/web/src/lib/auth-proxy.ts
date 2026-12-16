@@ -42,6 +42,9 @@ const BLOCKED_REQUEST_HEADERS = new Set([
   'x-ebda-client-ip',
   'x-ebda-ssr-auth',
   'x-ebda-proxy-hop',
+  'x-ebda-relay-host',
+  'x-ebda-relay-sig',
+  'x-ebda-relay-verified',
   'x-ebda-no-client-address',
 ]);
 
@@ -77,7 +80,11 @@ export function filterSessionCookies(cookieHeader: string | null): string | null
   return kept.length > 0 ? kept.join('; ') : null;
 }
 
-export function buildUpstreamHeaders(incoming: Headers, storefrontOrigin: string): Headers {
+export function buildUpstreamHeaders(
+  incoming: Headers,
+  storefrontOrigin: string,
+  relayHost?: string
+): Headers {
   const out = new Headers();
   incoming.forEach((value, key) => {
     const k = key.toLowerCase();
@@ -89,6 +96,9 @@ export function buildUpstreamHeaders(incoming: Headers, storefrontOrigin: string
   out.set('origin', incoming.get('origin') || storefrontOrigin);
   // Widens the API's signed-client-address rule to this relayed browser request (apps/api/src/cf/ssr-client-ip.ts).
   out.set('x-ebda-proxy-hop', '1');
+  // Row 765: the host this relay answers the browser from (the page's own host). The fetch wrapper signs it (ssr-client-address.ts);
+  // the API lets a legacy body token install cookies only when the browser's Origin equals it. The browser cannot send it (blocked above).
+  if (relayHost) out.set('x-ebda-relay-host', relayHost.toLowerCase());
   return out;
 }
 
