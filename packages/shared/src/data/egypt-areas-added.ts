@@ -107,6 +107,7 @@ export const ADDED_AREA_ROWS: Readonly<Record<string, readonly string[]>> = {
     'Kafouri|الكافوري',
     'Sawari|صواري',
     'New Abu Qir|أبو قير الجديدة',
+    'Saba Basha|صبا باشا',
   ],
   KB: [
     'Kafr Shukr|كفر شكر',

@@ -14,7 +14,7 @@ import { ORIGINAL_AREAS } from './egypt-areas-original';
 const EXPECTED_MIN_AREAS: Readonly<Record<string, number>> = {
   C: 44,
   GZ: 25,
-  ALX: 44,
+  ALX: 45,
   KB: 13,
   PTS: 11,
   SUZ: 10,
@@ -143,5 +143,11 @@ describe('no area is lost, renamed or ambiguous', () => {
   it('finds the governorate of an area, including the Alexandria one that was missing', () => {
     expect(findGovernorateByArea('Gleem')?.en).toBe('Alexandria');
     expect(findGovernorateByArea('Laurent')?.code).toBe('ALX');
+  });
+
+  it('lists Saba Basha under Alexandria (English and Arabic)', () => {
+    expect(findGovernorateByArea('Saba Basha')?.code).toBe('ALX');
+    const alx = areasForGovernorate('Alexandria');
+    expect(alx.some(a => a.ar === 'صبا باشا')).toBe(true);
   });
 });

@@ -649,7 +649,7 @@ function StandardReturns() {
               <p className="mt-2 text-muted-foreground">
                 {t(
                   'To be eligible for a return, items must be:',
-                  'لتكون مؤهلاً للإرجاع، يجب أن تكون العناصر:'
+                  'لكي تكون العناصر مؤهلة للإرجاع، يجب أن تكون:'
                 )}
               </p>
               <ul className="mt-4 space-y-3">
@@ -750,7 +750,7 @@ function StandardReturns() {
                     title: t('Hand Over the Item', 'تسليم المنتج'),
                     desc: t(
                       'Pack the item securely and hand it over the way you agreed.',
-                      'قم بتغليف المنتج بشكل آمن وتسليمه بالطريقة المتفق عليها.'
+                      'يرجى تغليف المنتج بإحكام وتسليمه بالطريقة المتفق عليها.'
                     ),
                   },
                   {
@@ -758,7 +758,7 @@ function StandardReturns() {
                     title: t('Receive Refund', 'استلام المبلغ المسترد'),
                     desc: t(
                       "Once we receive and inspect the item, we'll process your refund.",
-                      'بمجرد استلام المنتج وفحصه، سنقوم بمعالجة استرداد المبلغ.'
+                      'بمجرد استلام المتجر للمنتج وفحصه، تتم معالجة استرداد المبلغ.'
                     ),
                   },
                 ].map(({ step, title, desc }) => (
@@ -785,7 +785,7 @@ function StandardReturns() {
                 <li>
                   {t(
                     'Refunds will be credited to your original payment method',
-                    'سيتم إرجاع المبلغ إلى طريقة الدفع الأصلية'
+                    'يُرَدّ المبلغ إلى وسيلة الدفع الأصلية'
                   )}
                 </li>
                 <li>

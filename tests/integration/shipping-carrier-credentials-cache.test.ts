@@ -24,11 +24,11 @@ import { decryptCarrierBlob } from '../../apps/api/src/services/carriers/carrier
 import { ARAMEX_STUB } from '../stubs/aramex-stub';
 
 // redis.service prefixes every key with `cache:` on top of the service's own
-// prefix — the actual Redis key is `cache:shipping:carrier-configs:v3:<id>`.
+// prefix — the actual Redis key is `cache:shipping:carrier-configs:v4:<id>`.
 // The `:v3:` segment must track CARRIER_CONFIG_CACHE_PREFIX in the service: if
 // it drifts, every assertion here reads a key nothing writes, finds null, and
 // this suite passes while testing nothing.
-const CACHE_KEY_PREFIX = 'cache:shipping:carrier-configs:v3:';
+const CACHE_KEY_PREFIX = 'cache:shipping:carrier-configs:v4:';
 
 let storeId: string;
 let userId: string;

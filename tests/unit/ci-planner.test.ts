@@ -209,6 +209,23 @@ describe('order status changes', () => {
     expect(out[0]!.data).toMatchObject({ reason: 'cod_refused', byActor: 'customer' });
   });
 
+  it('an order marked delivered by hand (no carrier tracking) emits order.delivered once per order (row 3267)', async () => {
+    const delivered = order({
+      status: 'delivered',
+      transitions: [{ from: 'shipped', to: 'delivered', at: at('12:00:00'), actorId: 'u1' }],
+    });
+    const out = await planOrderStatusChanged(ctx(src(delivered)), {
+      storeId: STORE,
+      orderId: ORDER,
+      status: 'delivered',
+    });
+    const d = out.filter(x => x.type === 'order.delivered');
+    expect(d).toHaveLength(1);
+    expect(d[0]!.seed).toBe(`order:${ORDER}:delivered`);
+    expect(d[0]!.data).toMatchObject({ byActor: 'merchant' });
+    expect(d[0]!.occurredAt).toEqual(at('12:00:00'));
+  });
+
   it('a COD order cancelled before it was ever confirmed or picked up = cod_unconfirmed', async () => {
     const o = order({
       status: 'cancelled',

@@ -40,6 +40,12 @@ interface Row {
   firstOrderChannel: string | null;
   steps: StepView[];
   lastFact: { fact: string; at: number } | null;
+  /** Row 3266: middle value, in minutes, from a cash-on-delivery order to the owner's confirmation. */
+  confirmMedianMinutes?: number | null;
+  confirmedOrders?: number;
+  /** Row 3267: percent of the orders old enough to have arrived that were delivered and paid. */
+  deliveredPaidPercent?: number | null;
+  matureOrders?: number;
 }
 interface FunnelRow {
   step: Step;
@@ -204,6 +210,12 @@ function Inner() {
                       {t(`steps.${s}`)}
                     </th>
                   ))}
+                  <th scope="col" className="py-1 pe-3 text-start font-medium">
+                    {t('col.confirm')}
+                  </th>
+                  <th scope="col" className="py-1 pe-3 text-start font-medium">
+                    {t('col.deliveredPaid')}
+                  </th>
                   <th scope="col" className="py-1 text-start font-medium">
                     {t('col.stopped')}
                   </th>
@@ -231,6 +243,24 @@ function Inner() {
                         )}
                       </td>
                     ))}
+                    <td className="pe-3" data-testid="activation-confirm">
+                      {r.confirmMedianMinutes != null
+                        ? t('minutes', { n: r.confirmMedianMinutes })
+                        : '—'}
+                      {!!r.confirmedOrders && (
+                        <span className="block text-xs text-muted-foreground">
+                          {t('ordersCount', { n: r.confirmedOrders })}
+                        </span>
+                      )}
+                    </td>
+                    <td className="pe-3" data-testid="activation-delivered-paid">
+                      {r.deliveredPaidPercent != null ? `${r.deliveredPaidPercent}%` : '—'}
+                      {!!r.matureOrders && (
+                        <span className="block text-xs text-muted-foreground">
+                          {t('ordersCount', { n: r.matureOrders })}
+                        </span>
+                      )}
+                    </td>
                     <td>{r.lastFact ? t(`fact.${r.lastFact.fact}`) : '—'}</td>
                   </tr>
                 ))}

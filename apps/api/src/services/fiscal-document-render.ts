@@ -123,6 +123,8 @@ const L = {
       kashier: 'Card (Kashier)',
       fawry: 'Fawry',
     } as Record<string, string>,
+    deliveryRefunded: 'Of which the delivery fee refunded',
+    deliveryKept: 'Delivery fee kept by the store (not included in this note)',
   },
   ar: {
     tax_invoice: 'فاتورة ضريبية',
@@ -205,6 +207,8 @@ const L = {
       kashier: 'بطاقة (كاشير)',
       fawry: 'فوري',
     } as Record<string, string>,
+    deliveryRefunded: 'منها مصاريف التوصيل المردودة',
+    deliveryKept: 'مصاريف التوصيل المحتفظ بها لدى المتجر (غير مشمولة في هذا الإشعار)',
   },
 };
 
@@ -357,6 +361,23 @@ ${row(l.etaEnv, esc(eta.environment))}
 ${eta.qr && /^https:\/\//.test(eta.qr) ? `<div class="qr">${eta.qrSvg ?? ''}<a href="${esc(eta.qr)}" target="_blank" rel="noopener noreferrer">${esc(l.etaVerify)}</a></div>` : ''}</div>`
         : `<div class="box muted" data-eta-none="1">${esc(l.etaNone)}</div>`;
 
+  // The delivery fee as its own line on a credit note / refund receipt (REFUND-DELIVERY-FEE-1216): what of this credit is the
+  // delivery fee, and, when the shop kept it, that it is not part of the note. Piastres from the document's own payload.
+  const fee = (p as { deliveryFee?: { total?: number; refunded?: number; kept?: number } })
+    .deliveryFee;
+  const isRefundDoc = doc.docType === 'credit_note' || doc.docType === 'refund_receipt';
+  const deliveryRows =
+    isRefundDoc && fee
+      ? [
+          (fee.refunded ?? 0) > 0
+            ? `<tr class="muted" data-delivery-fee="refunded"><td colspan="5">${esc(l.deliveryRefunded)}</td><td class="n">${money(fee.refunded ?? 0)}</td></tr>`
+            : '',
+          (fee.kept ?? 0) > 0
+            ? `<tr class="muted" data-delivery-fee="kept"><td colspan="5">${esc(l.deliveryKept)}</td><td class="n">${money(fee.kept ?? 0)}</td></tr>`
+            : '',
+        ].join('')
+      : '';
+
   // QA-69: the order barcode the store configured in /codes (Code 128 of the order number), as the invoice page prints it.
   const barcode = p.orderNumber ? orderBarcodeBlock(p.orderNumber, barcodeShape) : '';
 
@@ -413,6 +434,7 @@ ${p.reason ? `<p class="muted">${esc(l.reason)}: ${esc(p.reason)}</p>` : ''}
     <tr><td colspan="5">${esc(l.vat)}${esc(rate)}</td><td class="n">${money(doc.vatAmount)}</td></tr>
     ${t?.taxIncludedInPrice ? `<tr><td colspan="6" class="muted">${esc(l.priceIncludesVat)}</td></tr>` : ''}
     <tr class="tot"><td colspan="5">${esc(l.total)}</td><td class="n">${refundSign ? minus(doc.totalAmount) : money(doc.totalAmount)}</td></tr>
+    ${deliveryRows}
   </tbody>
 </table>
 ${etaBlock}

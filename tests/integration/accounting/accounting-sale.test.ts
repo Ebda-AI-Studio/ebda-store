@@ -209,6 +209,46 @@ describe('order payment posts a balanced journal entry', () => {
     expect(dr).toBe(5750);
   });
 
+  it('credits the COD fee to its own income account, so an order with a fee still balances (COD-FEE-INCOME-ACCOUNT-1216)', async () => {
+    // goods 10000 + delivery 6000 + COD fee 2000 = 18000; the old chart has no 4020 (the post must create it)
+    await prisma.account.deleteMany({ where: { storeId, code: '4020' } });
+    const order = await prisma.order.create({
+      data: {
+        storeId,
+        orderNumber: `CODFEE-${Date.now()}`,
+        status: 'delivered',
+        paymentStatus: 'paid',
+        subtotal: 10000,
+        tax: 0,
+        shipping: 6000,
+        codFee: 2000,
+        discount: 0,
+        total: 18000,
+        currency: 'EGP',
+        shippingAddress: {},
+        billingAddress: {},
+        payments: {
+          create: [{ provider: 'cod', status: 'completed', amount: 18000, paidAt: new Date() }],
+        },
+      },
+    });
+
+    await postOrderPaymentJournal({ orderId: order.id });
+
+    const sale = await prisma.journalEntry.findFirst({
+      where: { storeId, source: 'order', sourceId: order.id },
+      include: { lines: { include: { account: true } } },
+    });
+    expect(sale).not.toBeNull();
+    const credit = (code: string) =>
+      sale!.lines.filter(l => l.account.code === code).reduce((s, l) => s + l.credit, 0);
+    expect(credit('4000')).toBe(10000);
+    expect(credit('4010')).toBe(6000);
+    expect(credit('4020')).toBe(2000);
+    expect(sale!.lines.reduce((s, l) => s + l.debit, 0)).toBe(18000);
+    expect(sale!.lines.reduce((s, l) => s + l.credit, 0)).toBe(18000);
+  });
+
   it('books revenue NET of VAT when the order was charged tax-inclusive', async () => {
     // An inclusive-VAT store (ruling M3-7): the 5.000 listed price already
     // contains 5% VAT, so `tax` (238) is EXTRACTED from `subtotal` and `total`

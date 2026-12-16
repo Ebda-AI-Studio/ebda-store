@@ -155,6 +155,11 @@ export interface RefundDocumentPayload {
   totals: { net: number; vat: number; total: number; vatRateBps: number | null };
   /** v2: copied from the sale document. */
   paymentMethod?: string | null;
+  /**
+   * The delivery fee as its own line (REFUND-DELIVERY-FEE-1216), piastres incl. its VAT: `total` is the fee on the order, `refunded`
+   * the part this credit gives back, `kept` what the shop kept once every good is credited. Absent = nothing to say about it.
+   */
+  deliveryFee?: { total: number; refunded: number; kept: number };
 }
 
 type SaleOrder = Prisma.OrderGetPayload<{

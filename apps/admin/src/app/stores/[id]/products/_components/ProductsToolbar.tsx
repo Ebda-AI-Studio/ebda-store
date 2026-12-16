@@ -25,6 +25,9 @@ export function ProductsToolbar({ storeId, listUrl }: ProductsToolbarProps) {
         items={[
           { href: `/stores/${storeId}/products/new-arrivals/order`, label: t('orderNewArrivals') },
           { href: `/stores/${storeId}/products/best-sellers/order`, label: t('orderBestSellers') },
+          // The «Gold rates» tab is hidden on a shop that does not sell gold yet, and gold pricing starts switched off: this entry
+          // is the visible way in, so a new gold shop can turn it on (review of #1472).
+          { href: `/stores/${storeId}/gold-rates`, label: t('sellGold') },
         ]}
       />
       <Link href={`/stores/${storeId}/bulk`} className={buttonVariants({ variant: 'outline' })}>

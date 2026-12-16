@@ -31,6 +31,7 @@ export default function ProfileClient() {
     email: '',
     phone: '',
   });
+  const [phoneError, setPhoneError] = useState<string | undefined>(undefined);
 
   const [passwords, setPasswords] = useState({
     currentPassword: '',
@@ -69,6 +70,7 @@ export default function ProfileClient() {
     const phoneProblem = isUnchangedLegacyPhone(profile.phone, user?.phone)
       ? undefined
       : optionalPhoneError(profile.phone, t);
+    setPhoneError(phoneProblem);
     if (phoneProblem) {
       toastError(t('Update failed', 'معرفناش نحدّث'), phoneProblem);
       return;
@@ -198,7 +200,11 @@ export default function ProfileClient() {
               inputMode="tel"
               autoComplete="tel"
               value={profile.phone}
-              onChange={e => setProfile({ ...profile, phone: e.target.value })}
+              error={phoneError}
+              onChange={e => {
+                setPhoneError(undefined);
+                setProfile({ ...profile, phone: e.target.value });
+              }}
               placeholder={REGION.phone.placeholderIntl}
             />
 

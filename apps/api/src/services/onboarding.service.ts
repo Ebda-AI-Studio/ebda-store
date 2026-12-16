@@ -204,6 +204,8 @@ export class OnboardingService {
         email: user.email,
         name: user.firstName,
         emailVerified: user.emailVerified,
+        // The sign-up mobile (private). Setup pre-fills the shop contact field with it; the merchant may change or clear it there.
+        phone: user.phone ?? null,
       },
       store: store
         ? {
@@ -235,6 +237,8 @@ export class OnboardingService {
       /** A look from the registry: sets look + skin and shapes the home page (wins over `template`). */
       lookId?: string;
       language?: 'ar' | 'en';
+      /** The shop contact number from setup (SHOP-PHONE-AT-SETUP-1216); saved as the store's public contact phone. */
+      contactPhone?: string;
       /** Plan chosen at signup (billed at trial end); defaults to Growth monthly. */
       plan?: TrialChoice;
       /** Referrer's store slug (FOUNDING-1): recorded only for the owner's first store. */
@@ -368,7 +372,10 @@ export class OnboardingService {
         await sendOnboardingStepToCi(result.store.id, 'store_created');
         // Only a failed look application is reported (the default look is applied like a chosen one).
         const lookApplied = await this.applyChosenLook(result.store.id, look.id, owner.userId);
-        return { store: result.store, lookApplied };
+        const contactSaved = input.contactPhone
+          ? await this.saveContactPhone(result.store.id, input.contactPhone)
+          : undefined;
+        return { store: result.store, lookApplied, contactSaved };
       } catch (err) {
         // the store was never created: give back the trial marker THIS request claimed
         if (claimedMarker && !provisioned) await releaseOwnerTrial(user.email);
@@ -380,6 +387,21 @@ export class OnboardingService {
       }
     };
     return owner.isSuperAdmin ? create() : withStoreCreationLock(owner.userId, create);
+  }
+
+  /**
+   * Save the contact number asked at setup as the store's public contact phone (the one the storefront contact page shows), through
+   * the same writer as the Store details page. Best effort like the look: the store exists and is usable, and the merchant can set the
+   * number in Store details, so a failure is logged and reported as `contactSaved: false`, never a failed creation.
+   */
+  private static async saveContactPhone(storeId: string, phone: string): Promise<boolean> {
+    try {
+      await runInStoreScope(storeId, () => StoreService.updateContactInfo(storeId, { phone }));
+      return true;
+    } catch (err) {
+      logger.error({ err, storeId }, '[ONBOARDING] saving the shop contact phone failed');
+      return false;
+    }
   }
 
   /**

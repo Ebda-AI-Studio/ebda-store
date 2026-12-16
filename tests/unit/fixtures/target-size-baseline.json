@@ -3,7 +3,6 @@
   "apps/admin/src/app/stores/[id]/affiliates/_components/AffiliateCommissionForm.tsx": 2,
   "apps/admin/src/app/stores/[id]/ai-tools/_components/AiRunProgress.tsx": 2,
   "apps/admin/src/app/stores/[id]/branding/_components/LocationsTab.tsx": 1,
-  "apps/admin/src/app/stores/[id]/builder/_components/Canvas.tsx": 1,
   "apps/admin/src/app/stores/[id]/builder/_components/SectionTree.tsx": 2,
   "apps/admin/src/app/stores/[id]/builder/_components/SettingsPanel.tsx": 1,
   "apps/admin/src/app/stores/[id]/bulk/catalog-import/[jobId]/_components/ReviewRow.tsx": 1,

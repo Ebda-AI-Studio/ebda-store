@@ -325,15 +325,15 @@ export default function OrderDetailPage() {
             {/* Reading order (UX:O-3): status + next action (above and in the footer), items + totals, who and
                 where to, then payment, shipment, notes, documents. Two columns on desktop keep that order
                 when stacked on a phone. */}
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div className="space-y-4">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+              <div className="min-w-0 space-y-4">
                 <ItemsCard order={order} previewLimit={5} />
                 <WarehouseCard order={order} />
                 <SummaryCard order={order} />
                 <CustomerCard order={order} />
                 <DeliveryCard order={order} locale={locale} />
               </div>
-              <div className="space-y-4">
+              <div className="min-w-0 space-y-4">
                 <PaymentCard order={order} userRole={user?.role} />
                 <OrderInstapayPanel
                   order={order}

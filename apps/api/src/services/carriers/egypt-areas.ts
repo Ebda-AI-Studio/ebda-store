@@ -168,20 +168,25 @@ export function normalizeName(input: string): string {
   return s;
 }
 
-const GOV_INDEX: Map<string, EgyptGovernorate> = (() => {
-  const m = new Map<string, EgyptGovernorate>();
-  for (const g of EGYPT_GOVERNORATES) {
-    for (const name of [g.en, g.ar, ...g.aliases]) m.set(normalizeName(name), g);
+// built on the first lookup, not at Worker startup (folding ~100 names with regexes cost startup CPU, Cloudflare startup limit)
+let govIndex: Map<string, EgyptGovernorate> | undefined;
+function govIndexOf(): Map<string, EgyptGovernorate> {
+  if (!govIndex) {
+    const m = new Map<string, EgyptGovernorate>();
+    for (const g of EGYPT_GOVERNORATES) {
+      for (const name of [g.en, g.ar, ...g.aliases]) m.set(normalizeName(name), g);
+    }
+    govIndex = m;
   }
-  return m;
-})();
+  return govIndex;
+}
 
 /** The governorate a free-text name refers to, or null. */
 export function canonicalGovernorate(input: string | undefined | null): EgyptGovernorate | null {
   if (!input) return null;
   const n = normalizeName(input);
   if (!n) return null;
-  return GOV_INDEX.get(n) ?? null;
+  return govIndexOf().get(n) ?? null;
 }
 
 /** Each comparable folded name of a carrier label; "القاهرة - Cairo" gives both sides and the whole. */

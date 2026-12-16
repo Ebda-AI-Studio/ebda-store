@@ -58,6 +58,14 @@ export function formatAddressLines(
   if (!addr) return [];
   const isAr = locale === 'ar';
   const a = addr as ExtendedAddressJson;
+  // An erased customer's address is stored as `{ anonymized: true }` (data-retention.ts). The merchant reads a sentence, never the raw key
+  // (register 3316): nothing else is left to show for it.
+  if ((addr as Record<string, unknown>).anonymized === true)
+    return [
+      isAr
+        ? 'بيانات العميل اتمسحت بناءً على طلبه.'
+        : "This customer's data was erased at their request.",
+    ];
   const lines: string[] = [];
 
   const rawCountry = a.country?.trim();

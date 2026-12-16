@@ -116,11 +116,17 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
 
   const base = `/api/v1/stores/${storeId}`;
 
+  // Why the card could not load (AUTO-BOOK-DEFAULT-1): shown as a sentence, never a vanished card.
+  const [loadError, setLoadError] = useState<'forbidden' | 'failed' | null>(null);
+
   const load = useCallback(async () => {
-    const { data: d } = await apiGet<ShipmentCardData>(`${base}/orders/${orderId}/shipment`);
+    const { data: d, error } = await apiGet<ShipmentCardData>(`${base}/orders/${orderId}/shipment`);
     if (d) {
+      setLoadError(null);
       setData(d);
       setCarrier(prev => prev || d.shipment?.carrier || d.carriers[0]?.code || 'manual');
+    } else if (error) {
+      setLoadError(error.status === 403 ? 'forbidden' : 'failed');
     }
   }, [base, orderId]);
 
@@ -162,7 +168,20 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
     if (placesFor) void loadPlaces(placesFor);
   }, [placesFor, loadPlaces]);
 
-  if (!data) return null;
+  if (!data) {
+    if (!loadError) return null;
+    return (
+      <section
+        className="rounded-md border bg-card p-4 shadow-sm"
+        data-testid="shipment-card-unavailable"
+      >
+        <h3 className="font-semibold text-foreground">{t('title')}</h3>
+        <p role="status" className="mt-1 text-sm text-muted-foreground">
+          {loadError === 'forbidden' ? t('teamOnly') : t('loadFailed')}
+        </p>
+      </section>
+    );
+  }
   const { shipment, carriers, canBook, orderStatus } = data;
   const failed = shipment?.status === 'creation_failed';
   const active =

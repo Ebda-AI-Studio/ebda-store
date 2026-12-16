@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Input } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
-import { canonicalStoreSuffix, validateStoreSlug } from '@ebda/shared';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { canonicalStoreSuffix, phoneOrBlankSchema, validateStoreSlug } from '@ebda/shared';
 import { storeCreatedEventId } from '@ebda/shared';
 import { apiGet, apiPost } from '../../../lib/api';
 import { getEbdaTracker } from '../../../lib/ebda-tracker';
@@ -45,14 +46,20 @@ const DEBOUNCE_MS = 300;
 
 export function StoreStep({
   plan,
+  signupPhone = '',
   onCreated,
 }: {
   /** A plan carried from the marketing site / signup page, sent so the trial is billed for it on day 15. */
   plan?: PlanSelection;
+  /** The private sign-up mobile: the shop contact number starts as this and the merchant may change or clear it. */
+  signupPhone?: string;
   onCreated: (store: OnboardingStore, lookApplied: boolean) => void;
 }) {
   const t = useT('onboarding.flow.store');
   const [name, setName] = useState('');
+  // SHOP-PHONE-AT-SETUP-1216: asked once, here. Shown to shoppers as the shop's contact number; blank = none.
+  const [phone, setPhone] = useState(signupPhone);
+  const [phoneError, setPhoneError] = useState('');
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
   // The shop name is what the merchant types and the link follows it, so the name says whether anything would be lost.
@@ -148,6 +155,11 @@ export function StoreStep({
       setNameError(t('nameRequired'));
       return;
     }
+    // the same check the API makes: blank is fine, anything else must be a real number
+    if (phone.trim() && !phoneOrBlankSchema.safeParse(phone.trim()).success) {
+      setPhoneError(t('contactPhoneInvalid'));
+      return;
+    }
     if (settling) {
       setWaiting(true);
       return;
@@ -174,6 +186,7 @@ export function StoreStep({
         name: name.trim(),
         slug,
         language: document.documentElement.dir === 'rtl' ? 'ar' : 'en',
+        ...(phone.trim() ? { contactPhone: phone.trim() } : {}),
         ...(plan ? { plan: { planCode: plan.planCode, interval: plan.interval } } : {}),
       }
     );
@@ -311,6 +324,39 @@ export function StoreStep({
               {t('claimAddress')}
             </Button>
           )}
+        </div>
+        <div>
+          <label
+            htmlFor="store-contact-phone"
+            className="block text-sm font-medium text-foreground"
+          >
+            {t('contactPhone')}
+          </label>
+          <p id="store-contact-phone-help" className="mb-2 text-sm text-muted-foreground">
+            {t('contactPhoneHelp')}
+          </p>
+          <input
+            id="store-contact-phone"
+            type="tel"
+            dir="ltr"
+            inputMode="tel"
+            autoComplete="tel-national"
+            value={phone}
+            onChange={e => {
+              setPhone(e.target.value);
+              setPhoneError('');
+            }}
+            aria-describedby="store-contact-phone-help store-contact-phone-error"
+            aria-invalid={phoneError ? true : undefined}
+            className={FIELD_CLASSES}
+          />
+          <p
+            id="store-contact-phone-error"
+            role="alert"
+            className="mt-1 min-h-5 text-sm text-destructive-ink"
+          >
+            {phoneError}
+          </p>
         </div>
         {ask && (
           <div className="rounded-lg border border-border p-4">

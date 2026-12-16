@@ -399,7 +399,8 @@ describe('marketing honesty', () => {
   it('the legal notice and terms name the operator without a personal name', () => {
     const ln = renderToStaticMarkup(<LegalPage locale="en" page="legal" />);
     expect(ln).toContain(
-      'The Service is a technology platform owned and operated by Ebda AI Studio'
+      // LEGALNAME-ARABIC-1: the Arabic legal name, then "trading as Ebda AI Studio"
+      'The Service is a technology platform owned and operated by ابدأ ستوديو لتكنولوجيا المعلومات, trading as Ebda AI Studio'
     );
     const lar = renderToStaticMarkup(<LegalPage locale="ar" page="terms" />);
     expect(lar).toContain('اتفاق بينك وبين ابدأ ستوديو');
