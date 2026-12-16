@@ -84,7 +84,17 @@ export const viewHashOf = (tool: string, args: unknown, fields: Record<string, F
     tool,
     args,
     before: Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.before])),
+    // Money the card shows as the OUTCOME (a refund amount, its wallet share, an order total) sits in `after`. It is bound to the
+    // approval too: if the amount differs when the merchant approves, the hash differs and approve answers 409 with the new card.
+    shownMoney: Object.fromEntries(
+      Object.entries(fields)
+        .filter(([k]) => SHOWN_MONEY_KEYS.has(k))
+        .map(([k, f]) => [k, f.after])
+    ),
   });
+
+/** The money fields whose `after` is part of what the merchant approves (adapters: admin_complete_return, admin_cancel_order). */
+const SHOWN_MONEY_KEYS: ReadonlySet<string> = new Set(['refundAmount', 'walletShare', 'total']);
 
 export async function putApplied(storeId: string, r: AgentApplied): Promise<void> {
   await (

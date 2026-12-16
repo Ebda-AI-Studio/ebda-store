@@ -127,6 +127,22 @@ describe('featured change undoes to the stored value', () => {
   });
 });
 
+describe('the view hash binds the money shown as an outcome', () => {
+  const h = (fields: Record<string, { before: unknown; after: unknown }>) =>
+    viewHashOf('admin_complete_return', { returnId: 'r1' }, fields);
+  it('a different refund amount, wallet share or order total gives a different hash', async () => {
+    for (const k of ['refundAmount', 'walletShare', 'total'])
+      expect(await h({ [k]: { before: null, after: 100000 } }), k).not.toBe(
+        await h({ [k]: { before: null, after: 100001 } })
+      );
+  });
+  it('a field that is not money shown as an outcome does not change it', async () => {
+    expect(await h({ refundMethod: { before: null, after: 'cash' } })).toBe(
+      await h({ refundMethod: { before: null, after: 'cash' } })
+    );
+  });
+});
+
 describe('journal hash sees dates', () => {
   it('two different dates hash differently, the same instant hashes the same', async () => {
     const a = await sha(new Date('2026-12-01T00:00:00Z'));

@@ -141,6 +141,53 @@ beforeEach(() => {
   });
 });
 
+describe('an approval is bound to the money the merchant saw', () => {
+  const refundPlan = (amount: number) => ({
+    cls: 'pending',
+    plan: {
+      label: 'R-1',
+      fields: {
+        status: { before: 'received', after: 'completed' },
+        refundAmount: { before: null, after: amount },
+      },
+      reasons: ['refund'],
+      productChange: false,
+      undoNote: 'A refund cannot be undone from here.',
+      inverse: async () => null,
+    },
+  });
+
+  it('a refund that grew after the card was shown is refused with the new amount, and nothing runs', async () => {
+    openRequest();
+    const run = vi.fn(async () => ({ ok: true }));
+    const spec = refundSpec(run);
+    adapters.planFor.mockResolvedValue(refundPlan(100000));
+    const shown = await seenHash(spec);
+
+    adapters.planFor.mockResolvedValue(refundPlan(150000)); // another return / refund landed meanwhile
+    const out = await approveRequest(STORE, 'r1', shown, ACTOR, () => spec);
+    expect(out.status).toBe('changed');
+    if (out.status === 'changed') {
+      expect((out.view.fields as Record<string, { after: unknown }>).refundAmount.after).toBe(
+        150000
+      );
+      expect(out.view.viewHash).not.toBe(shown);
+    }
+    expect(run).not.toHaveBeenCalled();
+    expect(store.requests.get('r1')?.status).toBe('open');
+  });
+
+  it('the same amount approves', async () => {
+    openRequest();
+    const run = vi.fn(async () => ({ ok: true }));
+    const spec = refundSpec(run);
+    adapters.planFor.mockResolvedValue(refundPlan(100000));
+    const shown = await seenHash(spec);
+    const out = await approveRequest(STORE, 'r1', shown, ACTOR, () => spec);
+    expect(out.status).not.toBe('changed');
+  });
+});
+
 describe('approving a request applies it at most once', () => {
   it('a run that throws part way closes the request as failed; a second click cannot apply it again', async () => {
     openRequest();
