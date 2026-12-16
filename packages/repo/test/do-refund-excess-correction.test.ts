@@ -72,7 +72,7 @@ function fixture() {
    * The Amelia shape: a refund of 10000 is recorded (a return of the only line), the entry that book it is absent, and the
    * WHOLE sale entry was reversed instead (what the old whole-order path did).
    */
-  const wholeReversalForPartRefund = () => {
+  const wholeReversalForPartRefund = (method = 'cash') => {
     const returnId = op('returnCreate', {
       orderId: 'o1',
       customerId: 'cust',
@@ -82,8 +82,8 @@ function fixture() {
     }).returnId as string;
     op('returnStatus', { returnId, status: 'approved', userId: 'u1' });
     op('returnStatus', { returnId, status: 'received', userId: 'u1' });
-    op('returnClaim', { returnId, refundMethod: 'cash' });
-    op('returnFinish', { returnId, refundMethod: 'cash', userId: 'u1' });
+    op('returnClaim', { returnId, refundMethod: method });
+    op('returnFinish', { returnId, refundMethod: method, userId: 'u1' });
     // the refund entries the exact path booked are taken away, then the sale is reversed whole
     x(
       `DELETE FROM journal_lines WHERE entry_id IN (SELECT id FROM journal_entries WHERE source_id LIKE 'o1:partial:%')`
@@ -151,13 +151,81 @@ describe('refund excess repair (live case: sale reversed whole for a part refund
     expect(trialBalance(f.db, 's1').balanced).toBe(true);
   });
 
-  it('only the sale-reversed shape is corrected: an order with excess in refund entries is reported, not touched', () => {
+  it('only the sale-reversed shape is corrected: an order whose excess sits in refund entries is reported, not touched', () => {
     const f = fixture();
     f.wholeReversalForPartRefund();
-    // make the sale entry look standing while the refund entries (here none) cannot explain the excess: not this shape
-    f.x(`UPDATE journal_entries SET status = 'posted' WHERE source_id = 'o1'`);
-    expect(f.op('journalCorrectExcess', { dryRun: false }).corrections).toEqual([]);
+    // the sale stands, and an entry of the WHOLE 16000 is booked for a refund of 10000: an excess, but not the reversed shape
+    f.x(
+      `UPDATE journal_entries SET status = 'posted', reversed_by_id = NULL WHERE source_id = 'o1'`
+    );
+    f.op('journalAmountOnlyRefund', { orderId: 'o1', refundKey: 'refund:big', amount: 16000 });
+    expect(countRefundJournalExcess(f.db, 's1').orders).toBe(1);
+    const r = f.op('journalCorrectExcess', { dryRun: false }).corrections;
+    expect(r).toMatchObject([
+      { orderId: 'o1', excess: 6000, skipped: 'sale_not_reversed', posted: false },
+    ]);
     expect(f.entries().some(e => e.source_id === 'o1:correction')).toBe(false);
+  });
+
+  it('the rest is refunded AFTER the repair: it is booked against the correction and the books end at zero', () => {
+    const f = fixture();
+    f.wholeReversalForPartRefund();
+    f.op('journalCorrectExcess', { dryRun: false });
+    // the sale entry is still `reversed`; the correction is what a later refund takes back
+    f.op('journalAmountOnlyRefund', { orderId: 'o1', refundKey: 'refund:rest', amount: 6000 });
+    f.x(`UPDATE payments SET refunded_amount = 6000 WHERE id = 'pay1'`);
+    expect(f.entries().some(e => e.source_id === 'o1:partial:refund:rest')).toBe(true);
+    expect(f.net('1020')).toBe(0);
+    expect(f.net('4010') + f.net('4090')).toBe(0);
+    expect(f.net('4000')).toBe(0);
+    expect(trialBalance(f.db, 's1').balanced).toBe(true);
+    expect(countRefundJournalExcess(f.db, 's1').orders).toBe(0);
+    // another 6000 takes nothing more than the correction had
+    f.op('journalAmountOnlyRefund', { orderId: 'o1', refundKey: 'refund:again', amount: 6000 });
+    expect(f.net('1020')).toBe(0);
+  });
+
+  it('a refund recorded after the repair that no entry took back is flagged, not silent', () => {
+    const f = fixture();
+    f.wholeReversalForPartRefund();
+    f.op('journalCorrectExcess', { dryRun: false });
+    expect(countRefundJournalExcess(f.db, 's1').orders).toBe(0);
+    f.x(`UPDATE payments SET refunded_amount = 6000 WHERE id = 'pay1'`);
+    expect(countRefundJournalExcess(f.db, 's1')).toMatchObject({ orders: 1, sample: ['o1'] });
+  });
+
+  it('a refund paid as STORE CREDIT: the repair also books what is owed to the customer (2160); the cash stays in', () => {
+    const f = fixture();
+    f.wholeReversalForPartRefund('store_credit');
+    const dry = f.op('journalCorrectExcess', {}).corrections[0];
+    expect(dry.lines).toEqual(
+      expect.arrayContaining([
+        { code: '1020', debit: 6000, credit: 0 },
+        { code: '4010', debit: 0, credit: 6000 },
+        { code: '2160', debit: 0, credit: 10000 },
+        { code: '1020', debit: 10000, credit: 0 },
+      ])
+    );
+    f.op('journalCorrectExcess', { dryRun: false });
+    // the sale was paid in cash 16000; 10000 of it went back as credit the customer still holds
+    expect(f.net('1020')).toBe(-16000);
+    expect(f.net('2160')).toBe(10000);
+    expect(f.net('4010')).toBe(6000);
+    expect(trialBalance(f.db, 's1').balanced).toBe(true);
+    expect(countRefundJournalExcess(f.db, 's1').orders).toBe(0);
+    const n = f.entries().length;
+    f.op('journalCorrectExcess', { dryRun: false });
+    expect(f.entries().length).toBe(n);
+  });
+
+  it('a sale paid from the customer wallet is reported, not touched', () => {
+    const f = fixture();
+    f.wholeReversalForPartRefund();
+    f.x(
+      `INSERT INTO journal_lines (id, entry_id, account_id, debit, credit) SELECT 'wl', id, 'a2150', 100, 0 FROM journal_entries WHERE source_id = 'o1'`
+    );
+    const r = f.op('journalCorrectExcess', { dryRun: false }).corrections;
+    expect(r[0]).toMatchObject({ skipped: 'wallet_paid_sale', posted: false });
   });
 
   it('can be limited to one order', () => {
