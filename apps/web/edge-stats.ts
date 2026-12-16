@@ -7,7 +7,7 @@ export interface EdgeStatsDataset {
   writeDataPoint(point: { indexes?: string[]; blobs?: string[]; doubles?: number[] }): void;
 }
 
-export const EDGE_STATS_ONE_IN = 10;
+const EDGE_STATS_ONE_IN = 10;
 
 /** A `count(state, reason)` for `serveStoreEdge`, or undefined while the dataset is not bound (the deploy adds it). */
 export function edgeStatsCounter(

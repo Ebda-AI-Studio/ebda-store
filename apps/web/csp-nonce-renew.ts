@@ -16,6 +16,7 @@ export function nonceOfCsp(csp: string | null): string | null {
 }
 
 /** What a renewal touched, for the cost test (COST-LIMITS-1216): bytes searched and bytes copied. */
+// pq-allow(unused-export): the test seam for the bytes-touched ceiling (tests/unit/store-edge-cpu-1216.test.ts)
 export interface NonceRenewStats {
   scanned: number;
   copied: number;

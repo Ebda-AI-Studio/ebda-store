@@ -166,9 +166,10 @@ export function storeEdgeKey(request: Request, allow: Set<string>): string | nul
 }
 
 /** Why a request was not cached; `none` = it was not a storefront page request at all (not counted). */
-export type BypassReason = 'none' | 'cookie' | 'query' | 'path' | 'header' | 'host';
+type BypassReason = 'none' | 'cookie' | 'query' | 'path' | 'header' | 'host';
 
 /** The key, or the reason there is none (counted by {@link serveStoreEdge}, COST-LIMITS-1216). */
+// pq-allow(unused-export): the test seam for the key table and the bypass reasons (tests/unit/store-edge-cpu-1216.test.ts)
 export function storeEdgeDecision(
   request: Request,
   allow: Set<string>

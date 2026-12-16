@@ -54,7 +54,7 @@ const ANALYTICS_COOKIE = /^ph_[A-Za-z0-9_-]{4,64}_posthog$/;
 const EDGE_COOKIE_MAX = 1200;
 
 /** What a cached page is rendered for: `n` = no valid consent cookie (banner), `0` = marketing refused, `1` = marketing accepted. */
-export type EdgeConsent = 'n' | '0' | '1';
+type EdgeConsent = 'n' | '0' | '1';
 
 /** The consent cookie as the server (layout.tsx) reads it: valid only as `{marketing: boolean, v: 1, ...}`. */
 function consentOfValue(raw: string): EdgeConsent | null {
