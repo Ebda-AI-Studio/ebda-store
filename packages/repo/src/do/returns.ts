@@ -1036,7 +1036,7 @@ function computeStoreCreditAmount(
   thisAdjustment: number,
   /** a full return only (D8): the delivery fee goes back with the goods, or the shop keeps it */
   includeShipping: boolean
-): number {
+): { amount: number; share: number } {
   const { prevQty, prevAdjustment } = priorReversed(db, storeId, orderId, returnId);
   const order = orderMoney(db, storeId, orderId);
   const alloc = allocatePartialReturn({
@@ -1052,11 +1052,10 @@ function computeStoreCreditAmount(
     prevAdjustment,
     thisAdjustment,
   });
-  if (!isFullReturn) return alloc.cashCredit;
-  return Math.max(
-    0,
-    alloc.cashCredit + (includeShipping ? (order?.shipping ?? 0) : 0) - (order?.walletAmount ?? 0)
-  );
+  if (!isFullReturn) return { amount: alloc.cashCredit, share: alloc.cashCredit };
+  // `share` = what this return gives back in all (goods, and the delivery when it goes back); the wallet spend is part of it
+  const share = alloc.cashCredit + (includeShipping ? (order?.shipping ?? 0) : 0);
+  return { amount: Math.max(0, share - (order?.walletAmount ?? 0)), share };
 }
 
 /** What the merchant chose for the delivery fee on a refund of the whole order (AHMAD-LIST-D1-D10 D8). */
@@ -1165,8 +1164,10 @@ function planReturn(
       ? deliveryFee === 'returned'
       : refundMethod === 'store_credit' && walletFeature;
   let walletCreditAmount: number | null = null;
+  // a KEPT delivery fee caps what of the checkout wallet spend goes back with the credit: the goods' share, never more
+  let keptCap: number | null = null;
   if (refundMethod === 'store_credit' && isInventoryRestoring && orderId && walletFeature) {
-    walletCreditAmount = computeStoreCreditAmount(
+    const credit = computeStoreCreditAmount(
       db,
       storeId,
       returnId,
@@ -1177,6 +1178,8 @@ function planReturn(
       tier.total,
       feeReturned
     );
+    walletCreditAmount = credit.amount;
+    if (isFullReturn && !feeReturned) keptCap = credit.share;
     if (!isFullReturn && walletCreditAmount <= 0)
       throw new MoneyError(
         'PARTIAL_REFUND_NOTHING_TO_REFUND',
@@ -1201,7 +1204,9 @@ function planReturn(
   const walletBack =
     goodsShare !== null && orderId
       ? Math.min(goodsShare, walletSpendLeft(db, storeId, orderId))
-      : null;
+      : keptCap !== null && orderId
+        ? Math.min(keptCap, walletSpendLeft(db, storeId, orderId))
+        : null;
   return {
     returnId,
     orderId,
@@ -1303,7 +1308,18 @@ function refundFigure(
   if (plan.walletCreditAmount !== null)
     return {
       outside: 0,
-      wallet: plan.walletCreditAmount + giveBack(plan.walletCreditAmount),
+      // a kept delivery fee: the completion gives back at most the goods' share of the wallet spend (`walletUpTo`), the same here
+      wallet:
+        plan.walletCreditAmount +
+        (plan.walletBack !== null && plan.orderId
+          ? Math.max(
+              0,
+              Math.min(
+                plan.walletBack,
+                refundableBalance(db, storeId, plan.orderId).refundable - plan.walletCreditAmount
+              )
+            )
+          : giveBack(plan.walletCreditAmount)),
     };
   return {
     outside: plan.allocatedAmount ?? num(ret.refund_amount),

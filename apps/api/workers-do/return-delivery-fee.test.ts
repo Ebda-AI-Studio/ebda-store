@@ -17,7 +17,17 @@ type Answer = { ok: true; json: string } | { ok: false; code: string; status: nu
 type Row = Record<string, any>;
 const now = Date.now();
 
-async function shop(o: { tax?: number; taxIncluded?: boolean; provider?: 'cod' | 'paymob' } = {}) {
+async function shop(
+  o: {
+    tax?: number;
+    taxIncluded?: boolean;
+    provider?: 'cod' | 'paymob';
+    /** a COD fee on the order (piastres): charged, never refunded with the goods or the delivery */
+    codFee?: number;
+    /** part of the order paid from the customer wallet (piastres), with its ledger rows */
+    wallet?: number;
+  } = {}
+) {
   const store = `rd-${crypto.randomUUID()}`;
   const stub = e.STORE_DO.get(e.STORE_DO.idFromName(store));
   const call = async (name: string, args: object): Promise<Answer> =>
@@ -45,12 +55,14 @@ async function shop(o: { tax?: number; taxIncluded?: boolean; provider?: 'cod' |
     store
   );
   await q(
-    `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, discount, tax, tax_included_in_price, shipping, total, wallet_amount, shipping_address, billing_address, delivered_at, updated_at, created_at)
-     VALUES ('o1', ?, 'cust', 'ORD-1', 'delivered', 'paid', 10000, 0, ?, ?, 6000, ?, 0, '{}', '{}', ?, ?, ?)`,
+    `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, discount, tax, tax_included_in_price, shipping, cod_fee, total, wallet_amount, shipping_address, billing_address, delivered_at, updated_at, created_at)
+     VALUES ('o1', ?, 'cust', 'ORD-1', 'delivered', 'paid', 10000, 0, ?, ?, 6000, ?, ?, ?, '{}', '{}', ?, ?, ?)`,
     store,
     tax,
     o.taxIncluded ? 1 : 0,
-    o.taxIncluded ? 16000 : 16000 + tax,
+    o.codFee ?? 0,
+    (o.taxIncluded ? 16000 : 16000 + tax) + (o.codFee ?? 0),
+    o.wallet ?? 0,
     now - 1000,
     now - 1000,
     now - 5000
@@ -61,7 +73,7 @@ async function shop(o: { tax?: number; taxIncluded?: boolean; provider?: 'cod' |
   await q(
     `INSERT INTO payments (id, order_id, provider, status, amount, transaction_id, paid_at, created_at, updated_at) VALUES ('pay1', 'o1', ?, 'completed', ?, 'tx1', ?, ?, ?)`,
     o.provider ?? 'cod',
-    o.taxIncluded ? 16000 : 16000 + tax,
+    (o.taxIncluded ? 16000 : 16000 + tax) + (o.codFee ?? 0) - (o.wallet ?? 0),
     now - 3_600_000,
     now,
     now
@@ -90,7 +102,26 @@ async function shop(o: { tax?: number; taxIncluded?: boolean; provider?: 'cod' |
       c,
       t
     );
-  expect((await val('journalSale', { orderId: 'o1' })).posted).toBe(true);
+  if ((o.wallet ?? 0) > 0) {
+    // the customer's wallet held the spend: a gift in, the order's payment out (the ledger the refund reads)
+    await val('walletEntry', {
+      customerId: 'cust',
+      amount: o.wallet,
+      type: 'admin_adjust',
+      idempotencyKey: 'gift',
+    });
+    await val('walletEntry', {
+      customerId: 'cust',
+      amount: -(o.wallet as number),
+      type: 'order_payment',
+      idempotencyKey: 'order-payment:o1',
+      orderId: 'o1',
+    });
+  }
+  // (the sale journal does not book a COD fee line, so an order with one is left unjournaled here: the credit note does not read it)
+  if (!o.codFee) expect((await val('journalSale', { orderId: 'o1' })).posted).toBe(true);
+  const walletBalance = async () =>
+    n(`SELECT COALESCE(SUM(amount), 0) AS n FROM wallet_transactions WHERE store_id = ?`, store);
   // the sale document the credit note adjusts
   await runInDurableObject(stub, (_i, st) => {
     const sync = doSyncSql(st.storage);
@@ -157,7 +188,7 @@ async function shop(o: { tax?: number; taxIncluded?: boolean; provider?: 'cod' |
     );
   const balanced = async () =>
     expect(await n(`SELECT SUM(debit) - SUM(credit) AS n FROM journal_lines`)).toBe(0);
-  return { call, val, q, n, makeReturn, complete, net, balanced, creditNote };
+  return { call, val, q, n, makeReturn, complete, net, balanced, creditNote, walletBalance };
 }
 
 describe('delivery fee on a refund of every line (row 3238, D8)', () => {
@@ -235,6 +266,52 @@ describe('delivery fee on a refund of every line (row 3238, D8)', () => {
       true
     );
     expect(credit.walletCredited).toBe(18240);
+  });
+
+  // BLOCK 1 of the review of 56ae740eda: 'kept' was ignored when the checkout wallet spend was more than the goods
+  it("credit in the wallet with 'kept' when the wallet spend (12000) is more than the goods (10000): the customer ends with the goods only, and the screen says the same", async () => {
+    const kept = await shop({ wallet: 12000 });
+    const keptReturn = await kept.makeReturn(2);
+    const asked = await kept.val('analyticsReturnFigures', {
+      returnId: keptReturn,
+      deliveryFee: 'kept',
+      walletFeature: true,
+    });
+    expect(asked.storeCredit.outside + asked.storeCredit.wallet).toBe(10000);
+    const done = await kept.complete(keptReturn, 'store_credit', 'kept', true);
+    expect(done.walletCredited).toBe(0); // the spend (12000) already covers the goods
+    expect(await kept.walletBalance()).toBe(10000); // 12000 in, 12000 out at checkout, 10000 back: not 12000
+
+    const back = await shop({ wallet: 12000 });
+    const backReturn = await back.makeReturn(2);
+    const askedBack = await back.val('analyticsReturnFigures', {
+      returnId: backReturn,
+      deliveryFee: 'returned',
+      walletFeature: true,
+    });
+    expect(askedBack.storeCredit.outside + askedBack.storeCredit.wallet).toBe(16000);
+    await back.complete(backReturn, 'store_credit', 'returned', true);
+    expect(await back.walletBalance()).toBe(16000);
+  });
+
+  // BLOCK 2: the sale total also holds the COD fee, which a refund never returns
+  it('an order with a COD fee (goods 10000 + delivery 6000 + COD fee 2000): the credit note line is right for kept and for returned', async () => {
+    const kept = await shop({ codFee: 2000 });
+    expect((await kept.complete(await kept.makeReturn(2), 'cash', 'kept')).refundAmount).toBe(
+      10000
+    );
+    const k = await kept.creditNote();
+    expect(k.payload.deliveryFee).toEqual({ total: 6000, refunded: 0, kept: 6000 });
+    expect(k.html).toContain('data-delivery-fee="kept"');
+
+    const back = await shop({ codFee: 2000 });
+    expect((await back.complete(await back.makeReturn(2), 'cash', 'returned')).refundAmount).toBe(
+      16000
+    );
+    const r = await back.creditNote();
+    expect(r.payload.deliveryFee).toEqual({ total: 6000, refunded: 6000, kept: 0 });
+    expect(r.html).toContain('data-delivery-fee="refunded"');
+    expect(r.html).not.toContain('data-delivery-fee="kept"');
   });
 
   it('an amount-only refund is never printed on the credit note as a decision about the delivery fee', async () => {

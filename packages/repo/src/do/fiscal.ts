@@ -9,7 +9,7 @@
 // section that throws (an unbalanced invoice, a refused order) rolls the bump back with the document: no gaps, no duplicates.
 import { MoneyError, type SyncSql } from './sync-sql';
 import { mulDivRound } from './tax';
-import { deliveryFeeOfOrder } from './delivery-fee';
+import { deliveryFeeOfOrder, goodsTaxOf } from './delivery-fee';
 
 export type SaleDocType = 'tax_invoice' | 'receipt';
 export type RefundDocType = 'credit_note' | 'refund_receipt';
@@ -741,7 +741,16 @@ export function issueRefundDocument(
     [orderId, storeId]
   )[0];
   const fee = orderRow ? deliveryFeeOfOrder(orderRow) : 0;
-  const goodsOnly = Math.max(0, sale.total_amount - fee);
+  // What the goods alone come to (after the discount, with their own VAT when it is added on top), from the order itself: the sale
+  // total also holds the COD fee and its VAT, which a refund of the goods never gives back, so `total - fee` is not the goods.
+  const goodsOnly = orderRow
+    ? Math.max(
+        0,
+        Number(orderRow.subtotal ?? 0) -
+          Number(orderRow.discount ?? 0) +
+          (orderRow.tax_included_in_price === 1 ? 0 : goodsTaxOf(orderRow))
+      )
+    : 0;
   const inFee = (credited: number) => Math.min(fee, Math.max(0, credited - goodsOnly));
   const refundedNow = inFee(creditedTotal + total) - inFee(creditedTotal);
   // Only a document of a RETURN (its own id) or of the whole-order event states it: an amount-only refund (a provider dashboard
