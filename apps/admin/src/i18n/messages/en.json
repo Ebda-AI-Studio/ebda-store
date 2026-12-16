@@ -11070,7 +11070,7 @@
       "items": {
         "add_product": {
           "title": "Add your first product",
-          "desc": "With a photo and a price.",
+          "desc": "With a photo and a price. Moving from Shopify? Import its products CSV on the Products page; photos stay linked to your old shop, so keep it online until you add them here.",
           "action": "Add product"
         },
         "brand": {

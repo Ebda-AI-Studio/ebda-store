@@ -614,6 +614,7 @@ router.patch(
 router.get(
   '/billing/events',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const q = z
@@ -638,6 +639,7 @@ router.get(
 router.get(
   '/billing/grants',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const q = z
@@ -654,6 +656,7 @@ router.get(
 router.get(
   '/billing/subscriptions',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const q = z
@@ -677,6 +680,7 @@ router.get(
 router.get(
   '/billing/held-webhooks',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const q = z
@@ -735,6 +739,7 @@ router.post(
 router.get(
   '/billing/claims',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { status } = z
@@ -858,6 +863,7 @@ router.put(
 router.get(
   '/billing/claims/:id/receipt',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = z.object({ storeId: z.string().uuid() }).parse(req.query);
@@ -3587,6 +3593,7 @@ router.post(
 router.get(
   '/webhook-events',
   requireRole(['super_admin']),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { page: pageStr, limit: limitStr, status, provider } = req.query;
