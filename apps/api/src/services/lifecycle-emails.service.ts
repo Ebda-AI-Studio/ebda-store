@@ -185,6 +185,7 @@ export async function processLifecycleEmail(
         status: true,
         settings: true,
         ownerId: true,
+        createdAt: true,
       },
     });
     if (!store) return null;
@@ -291,6 +292,7 @@ export async function processLifecycleEmail(
 
   // Every read comes before the row: one that fails after it would leave a mail recorded as sent that never went out.
   let recoveredCarts: number | undefined;
+  let trialFigures: { orders: number; delivered: number } | undefined;
   if (kind === 'trial_recap') {
     // While we check a receipt, this mail may neither ask for the payment nor say that nothing is due (a cancelled plan waits for
     // our answer too, RECEIPT-THEN-CANCEL-1). No row, like the payment reminder.
@@ -299,6 +301,20 @@ export async function processLifecycleEmail(
     recoveredCarts = await (
       await storeDb(storeId)
     ).abandonedCart.count({ where: { storeId, recoveredAt: { not: null } } });
+    // What the shop did in the trial, from the dashboard's own figures (register row 3248). Read before the row; a read that fails
+    // leaves the figures out and the mail says nothing about orders rather than a wrong zero.
+    if (!store.status || store.status === 'active') {
+      try {
+        // loaded here, not at the top: the analytics services are only needed for this one mail
+        const { merchantNumbers } = await import('./merchant-summary-numbers.js');
+        const n = await runInStoreCtx(storeId, () =>
+          merchantNumbers(storeId, { startDate: store.createdAt, endDate: now })
+        );
+        trialFigures = { orders: n.orders, delivered: n.delivered };
+      } catch (err) {
+        logger.warn({ err, storeId }, '[lifecycle-email] trial figures unreadable, left out');
+      }
+    }
   }
 
   // "Try an order" and "share your link" are wrong for a shop whose plan ended: it stays open but refuses every order.
@@ -339,6 +355,7 @@ export async function processLifecycleEmail(
         },
         unsubscribeUrl: lifecycleUnsubscribeUrl(storeId),
         recoveredCarts,
+        trialFigures,
         closed,
         daysLeft: sub?.trialEndsAt ? cairoDaysUntil(sub.trialEndsAt, now) : undefined,
         trialEnd: kind === 'trial_recap' ? trialEndOf(sub) : undefined,
