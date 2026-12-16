@@ -21,6 +21,7 @@ export * from './abuse';
 export * from './types';
 export * from './utils';
 export * from './csv-utils';
+export * from './loyalty-earn-base';
 export * from './features';
 export * from './plan-baselines';
 export * from './addon-sellable';

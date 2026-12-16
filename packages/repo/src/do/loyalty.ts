@@ -1,3 +1,4 @@
+import { earnBaseOf, withEarnBase } from '../../../shared/src/loyalty-earn-base';
 import { MoneyError, type SyncSql } from './sync-sql';
 
 /**
@@ -381,15 +382,8 @@ export function redeemPoints(
 
 // ---------------------------------------------------------------- earn
 
-/**
- * Written into the earn row's description: `[earn-base:<piastres>]` = goods after discounts, the base the points were earned
- * on. An earn WITHOUT it was earned on the order total (before the base moved to goods only) and keeps that denominator.
- */
-const EARN_BASE_TAG = 'earn-base:';
-function earnBaseOf(description: unknown): number | null {
-  const m = /\[earn-base:(\d+)\]/.exec(String(description ?? ''));
-  return m ? Number(m[1]) : null;
-}
+// The earn row stores the base its points were earned on (goods after discounts) via the shared helper; an earn WITHOUT it was
+// earned on the order total (before the base moved to goods only) and keeps that denominator.
 
 export interface EarnResult {
   pointsEarned: number;
@@ -467,7 +461,7 @@ export function earnPointsFromPurchase(
         a.orderId,
         pointsEarned,
         // the base the points were earned on is stored with the earn, so a partial return reads it back (EARN_BASE_TAG)
-        `Points earned from order (${multiplier}x multiplier) [${EARN_BASE_TAG}${earnBase}]`,
+        withEarnBase(`Points earned from order (${multiplier}x multiplier)`, earnBase),
         settings.expirationMonths > 0 ? now + settings.expirationMonths * MONTH_MS : null,
         now,
       ]

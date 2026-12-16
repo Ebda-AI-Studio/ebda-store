@@ -3,7 +3,7 @@ import { AppError } from '../middleware/error-handler';
 import logger from '../lib/logger';
 import { featureService } from './feature.service';
 
-import { fromMinor, minorToDecimalString } from '@ebda/shared';
+import { fromMinor, minorToDecimalString, stripEarnBase } from '@ebda/shared';
 import {
   storeMoney,
   storeUpdate,
@@ -1420,6 +1420,7 @@ export class LoyaltyService {
       return {
         transactions: r.transactions.map(t => ({
           ...t,
+          description: stripEarnBase(t.description),
           expiresAt: asDate(t.expiresAt),
           createdAt: new Date(t.createdAt),
         })),
@@ -1448,7 +1449,7 @@ export class LoyaltyService {
     ]);
 
     return {
-      transactions,
+      transactions: transactions.map(t => ({ ...t, description: stripEarnBase(t.description) })),
       pagination: {
         page,
         limit,
