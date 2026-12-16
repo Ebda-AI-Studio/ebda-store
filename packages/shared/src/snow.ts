@@ -16,10 +16,8 @@ import {
 
 export { SNOW_DENSITIES } from './foundation/snowfall';
 
-/** The merchant's three choices, stored in the store theme (default: absent = off). */
-export const SNOW_THEME_KEYS = ['snowEnabled', 'snowDensity', 'snowOnPhones'] as const;
-
 /** The path as a list of comparable segments: lower case, decoded, no query / hash / params / extension / dot segments. */
+// pq-allow(unused-export): the test seam for the path shapes (tests/unit/snow-gate-1216.test.ts)
 export function snowPathSegments(pathname: string): string[] {
   let p = pathname;
   const cut = p.search(/[?#]/);
@@ -50,10 +48,12 @@ export function snowPathSegments(pathname: string): string[] {
 }
 
 /** Whether any segment of the path is a money or personal page (checkout, cart, account, orders, ...), at any depth. */
+// pq-allow(unused-export): the test seam for the excluded pages (tests/unit/snow-gate-1216.test.ts)
 export function isSnowExcludedPath(pathname: string): boolean {
   return snowPathSegments(pathname).some(s => SNOW_EXCLUDED_SEGMENTS.has(s));
 }
 
+// pq-allow(unused-export): the shape of the exported `storeSnowGate` (declaration emit needs it exported)
 export interface StoreSnowInput {
   /** The store theme (`useStoreTheme()`); anything missing or of the wrong type is "off". */
   theme: Record<string, unknown> | null | undefined;
