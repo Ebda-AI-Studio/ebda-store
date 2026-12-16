@@ -61,10 +61,9 @@ describe('MCP tool policy == the real tool lists', () => {
     }
   });
 
-  it('a destructive tool takes the confirm round-trip and no other tool does', () => {
+  it('no tool takes a confirm token: a destructive tool always waits for the merchant instead', () => {
     for (const [name, t] of Object.entries(all())) {
-      const hasConfirm = !!t.inputSchema?.shape && 'confirmToken' in t.inputSchema.shape;
-      expect(hasConfirm, name).toBe(TOOL_POLICY[name].kind === 'destructive');
+      expect(!!t.inputSchema?.shape && 'confirmToken' in t.inputSchema.shape, name).toBe(false);
     }
   });
 
