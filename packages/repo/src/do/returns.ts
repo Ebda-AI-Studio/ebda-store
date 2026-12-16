@@ -1349,7 +1349,10 @@ function refundFigure(
       o.overrides,
       o.walletFeature,
       o.asked,
-      o.deliveryFee
+      // a card refund always returns the delivery fee: its figure ignores a `kept` choice (the claim refuses it, see planReturn)
+      o.deliveryFee === 'kept' && GATEWAY_REFUND_METHODS.includes(method)
+        ? 'returned'
+        : o.deliveryFee
     );
   } catch (e) {
     if (e instanceof MoneyError) return null;

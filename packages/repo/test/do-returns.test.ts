@@ -577,13 +577,13 @@ describe('delivery fee on a return (RETURN-FEE-PRESELECT-1216)', () => {
     ).not.toThrow();
   });
 
-  it('the figures for a card method are null for kept (the preview never shows a card refund that keeps the fee)', () => {
+  it('the figure for a card method stays full whatever choice is asked (the preview never shows a card refund that keeps the fee)', () => {
     const f = fixture();
     const a = f.create([line('i1', 'p1', 2), line('i2', 'p2', 1)]);
     f.toReceived(a);
     const kept = f.op('analyticsReturnFigures', { returnId: a, deliveryFee: 'kept' });
     const returned = f.op('analyticsReturnFigures', { returnId: a, deliveryFee: 'returned' });
-    expect(kept.original).toBeNull();
-    expect(returned.original).not.toBeNull();
+    expect(kept.original).not.toBeNull();
+    expect(kept.original).toEqual(returned.original);
   });
 });

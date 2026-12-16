@@ -11,7 +11,8 @@
     "GET /stores/:storeId/returns/admin/list",
     "POST /stores/:storeId/returns/admin",
     "GET .../admin/stats",
-    "POST .../admin/:id/approve|reject|received|cancel",
+    "POST .../admin/:id/approve|reject|received",
+    "POST /stores/:storeId/returns/admin/:id/cancel",
     "PUT .../admin/:id/tracking",
     "GET .../admin/:id/timeline"
   ],
