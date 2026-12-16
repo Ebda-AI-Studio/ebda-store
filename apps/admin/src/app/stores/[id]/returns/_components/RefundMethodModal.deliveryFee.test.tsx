@@ -19,7 +19,7 @@ vi.mock('next-intl', () => {
 const apiGet = vi.fn();
 vi.mock('../../../../../lib/api', () => ({ apiGet: (...a: unknown[]) => apiGet(...a) }));
 
-import { RefundMethodModal } from './RefundMethodModal';
+import { RefundMethodModal, feePreselectForReason } from './RefundMethodModal';
 import ar from '../../../../../i18n/messages/ar.json';
 import en from '../../../../../i18n/messages/en.json';
 
@@ -45,9 +45,16 @@ const radio = (name: string, value: string) =>
   document.querySelector(`input[name="${name}"][value="${value}"]`) as HTMLInputElement | null;
 const next = () => screen.getByRole('button', { name: 'continue' }) as HTMLButtonElement;
 
-function open(onConfirm = vi.fn()) {
+function open(onConfirm = vi.fn(), returnReason?: string) {
   render(
-    <RefundMethodModal open storeId="s1" returnId="r1" onConfirm={onConfirm} onClose={vi.fn()} />
+    <RefundMethodModal
+      open
+      storeId="s1"
+      returnId="r1"
+      onConfirm={onConfirm}
+      onClose={vi.fn()}
+      returnReason={returnReason}
+    />
   );
   return onConfirm;
 }
@@ -222,9 +229,75 @@ describe('delivery fee choice in the refund dialog', () => {
     for (const bundle of [en, ar] as const) {
       const d = (bundle as { returns: { modal: { deliveryFee: Record<string, string> } } }).returns
         .modal.deliveryFee;
-      for (const k of ['legend', 'hint', 'returned', 'kept', 'chooseFirst'])
+      for (const k of ['legend', 'hint', 'returned', 'kept', 'chooseFirst', 'cardReturned'])
         expect(typeof d[k], k).toBe('string');
       expect(d.legend).toContain('{amount}');
     }
+  });
+});
+
+// RETURN-FEE-PRESELECT-1216: the choice starts from the return's reason; a card refund shows one fixed line
+describe('delivery fee preselect by reason (RETURN-FEE-PRESELECT-1216)', () => {
+  it('maps the reason codes: the shop fault returns it, a change of mind keeps it, anything else nothing', () => {
+    for (const r of ['defective', 'wrong_item', 'not_as_described'])
+      expect(feePreselectForReason(r)).toBe('returned');
+    expect(feePreselectForReason('changed_mind')).toBe('kept');
+    expect(feePreselectForReason('other')).toBeNull();
+    expect(feePreselectForReason(undefined)).toBeNull();
+  });
+
+  it.each([
+    ['defective', 'returned'],
+    ['changed_mind', 'kept'],
+  ])('reason %s preselects %s, and Continue is already enabled', async (reason, expected) => {
+    apiGet.mockResolvedValue(preview(10000));
+    open(vi.fn(), reason);
+    await waitFor(() => expect(radio('refundMethod', 'cash')?.disabled).toBe(false));
+    fireEvent.click(radio('refundMethod', 'cash')!);
+    await waitFor(() => expect(radio('deliveryFee', expected)!.checked).toBe(true));
+    await waitFor(() => expect(next().disabled).toBe(false));
+  });
+
+  it('the merchant can override the preselect, and the override is what is sent', async () => {
+    apiGet.mockResolvedValue(preview(10000));
+    const onConfirm = open(vi.fn(), 'defective');
+    await waitFor(() => expect(radio('refundMethod', 'cash')?.disabled).toBe(false));
+    fireEvent.click(radio('refundMethod', 'cash')!);
+    await waitFor(() => expect(radio('deliveryFee', 'returned')!.checked).toBe(true));
+    fireEvent.click(radio('deliveryFee', 'kept')!);
+    await waitFor(() => expect(next().disabled).toBe(false));
+    fireEvent.click(next());
+    fireEvent.click(await screen.findByRole('button', { name: 'refundMethodConfirm' }));
+    expect(onConfirm).toHaveBeenCalledWith('cash', undefined, 'kept');
+  });
+
+  it('reason other preselects nothing and Continue waits for a choice', async () => {
+    apiGet.mockResolvedValue(preview(10000));
+    open(vi.fn(), 'other');
+    await waitFor(() => expect(radio('refundMethod', 'cash')?.disabled).toBe(false));
+    fireEvent.click(radio('refundMethod', 'cash')!);
+    expect(radio('deliveryFee', 'returned')!.checked).toBe(false);
+    expect(radio('deliveryFee', 'kept')!.checked).toBe(false);
+    expect(next().disabled).toBe(true);
+  });
+
+  it('a card refund shows the fee as returned with no choice, whatever the reason, and sends no fee choice', async () => {
+    const withCard = preview(16000);
+    withCard.data.preview.gateway = {
+      available: true,
+      amount: 16000,
+      refundableRemaining: 16000,
+      unavailableReason: null,
+    } as never;
+    apiGet.mockResolvedValue(withCard);
+    const onConfirm = open(vi.fn(), 'changed_mind');
+    await waitFor(() => expect(radio('refundMethod', 'original')?.disabled).toBe(false));
+    fireEvent.click(radio('refundMethod', 'original')!);
+    expect(document.querySelector('[data-testid="delivery-fee-card-returned"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="delivery-fee-choice"]')).toBeNull();
+    await waitFor(() => expect(next().disabled).toBe(false));
+    fireEvent.click(next());
+    fireEvent.click(await screen.findByRole('button', { name: 'confirmSendRefund' }));
+    expect(onConfirm).toHaveBeenCalledWith('original');
   });
 });

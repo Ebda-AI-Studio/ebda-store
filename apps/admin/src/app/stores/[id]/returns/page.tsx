@@ -216,6 +216,7 @@ export default function ReturnsPage() {
         onClose={handleRefundCancel}
         walletEnabled={walletEnabled}
         guestReturn={returns.find(r => r.id === refundReturnId)?.customer?.isGuest === true}
+        returnReason={returns.find(r => r.id === refundReturnId)?.reason}
       />
     </AdminLayout>
   );

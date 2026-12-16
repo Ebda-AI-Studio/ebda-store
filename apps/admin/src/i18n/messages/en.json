@@ -5051,7 +5051,8 @@
         "hint": "Every item is coming back. Choose whether the delivery fee goes back to the customer or stays with your shop.",
         "returned": "Give the delivery fee back",
         "kept": "Keep the delivery fee",
-        "chooseFirst": "Choose one to continue."
+        "chooseFirst": "Choose one to continue.",
+        "cardReturned": "Delivery fee {amount} goes back to the card with the refund."
       },
       "refundMethodOptions": {
         "original": {

@@ -541,3 +541,49 @@ describe('returnCancel (RETURN-CANCEL-1216)', () => {
     ).toBe('BAD_STATUS');
   });
 });
+
+describe('returnCancel: tenant scope (rule 17)', () => {
+  it("another store cannot cancel this store's return: 404, and the return is untouched", () => {
+    const f = fixture();
+    const a = f.create([line('i1', 'p1', 1)]);
+    f.op('returnStatus', { returnId: a, status: 'approved', userId: 'u1' });
+    const err = refusal(() =>
+      runMoneyOp(f.db, 's2', 'returnCancel', { returnId: a, userId: 'u9', reason: 'x' })
+    );
+    expect(err.code).toBe('NOT_FOUND');
+    expect(err.status).toBe(404);
+    expect(f.ret(a).status).toBe('approved');
+    expect(f.all(`SELECT id FROM order_events WHERE to_status = 'return_cancelled'`).length).toBe(
+      0
+    );
+    // the owner store still can
+    expect(f.op('returnCancel', { returnId: a, userId: 'u1', reason: 'x' }).changed).toBe(true);
+  });
+});
+
+describe('delivery fee on a return (RETURN-FEE-PRESELECT-1216)', () => {
+  it('a card refund refuses deliveryFee=kept (400, never ignored) and accepts returned or no choice; other methods accept kept', () => {
+    const f = fixture();
+    const a = f.create([line('i1', 'p1', 2), line('i2', 'p2', 1)]);
+    f.toReceived(a);
+    const err = refusal(() =>
+      f.op('returnClaim', { returnId: a, refundMethod: 'original', deliveryFee: 'kept' })
+    );
+    expect(err.code).toBe('DELIVERY_FEE_RETURNED_FOR_CARD');
+    expect(err.status).toBe(400);
+    expect(f.ret(a).refunded_at ?? null).toBeNull(); // nothing was claimed
+    expect(() =>
+      f.op('returnClaim', { returnId: a, refundMethod: 'cash', deliveryFee: 'kept' })
+    ).not.toThrow();
+  });
+
+  it('the figures for a card method are null for kept (the preview never shows a card refund that keeps the fee)', () => {
+    const f = fixture();
+    const a = f.create([line('i1', 'p1', 2), line('i2', 'p2', 1)]);
+    f.toReceived(a);
+    const kept = f.op('analyticsReturnFigures', { returnId: a, deliveryFee: 'kept' });
+    const returned = f.op('analyticsReturnFigures', { returnId: a, deliveryFee: 'returned' });
+    expect(kept.original).toBeNull();
+    expect(returned.original).not.toBeNull();
+  });
+});

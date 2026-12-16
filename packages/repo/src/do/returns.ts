@@ -1162,6 +1162,13 @@ function planReturn(
   }));
   const isInventoryRestoring = type === 'return' || type === 'refund';
   const isGatewayRefund = GATEWAY_REFUND_METHODS.includes(refundMethod);
+  // RETURN-FEE-PRESELECT-1216: a card (provider) refund always sends the delivery fee back with the goods; "kept" is refused, never ignored
+  if (isGatewayRefund && deliveryFee === 'kept')
+    throw new MoneyError(
+      'DELIVERY_FEE_RETURNED_FOR_CARD',
+      'A refund to the original payment method always returns the delivery fee.',
+      400
+    );
   // a guest has no wallet to credit: store credit cannot be the refund method (cash / bank / manual / the gateway can)
   if (isGuestReturnCustomer(ret.customer_id) && refundMethod === 'store_credit')
     throw new MoneyError(
