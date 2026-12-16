@@ -173,11 +173,17 @@ function requireId(v: unknown, name: string): string {
 
 function requireOrder(db: SyncSql, storeId: string, orderId: string) {
   const o = db.all(
-    'SELECT id, customer_id, subtotal, total FROM orders WHERE id = ?1 AND store_id = ?2',
+    'SELECT id, customer_id, subtotal, discount, total FROM orders WHERE id = ?1 AND store_id = ?2',
     [orderId, storeId]
   )[0];
   if (!o) throw new MoneyError('ORDER_NOT_FOUND', 'order not found', 404);
-  return o as { id: string; customer_id: string | null; subtotal: number; total: number };
+  return o as {
+    id: string;
+    customer_id: string | null;
+    subtotal: number;
+    discount: number;
+    total: number;
+  };
 }
 
 /** Store loyalty switches. `null` when the store has no config row. */
@@ -233,6 +239,24 @@ export function quoteRedemption(
   const ctx = getRedeemableContext(db, a);
   if (!ctx) return { pointsToRedeem: 0, discountFils: 0, applied: false };
   return computeRedemption(ctx.settings, a.requestedPoints, a.subtotal, ctx.availablePoints);
+}
+
+/** Why a requested redemption gave no discount, so the checkout can say it instead of showing a discount that never lands. */
+export type RedemptionRefusal = 'program_off' | 'no_points' | 'no_eligible_goods' | 'below_minimum';
+
+export function whyRedemptionRefused(
+  db: SyncSql,
+  a: { storeId: string; customerId: string; subtotal: number; featureEnabled: boolean }
+): RedemptionRefusal {
+  const cfg = loadLoyaltyConfig(db, a.storeId);
+  if (!cfg || !cfg.enabled || a.featureEnabled !== true) return 'program_off';
+  const row = db.all('SELECT points FROM loyalty_points WHERE store_id = ? AND customer_id = ?', [
+    a.storeId,
+    a.customerId,
+  ])[0];
+  if (!row || (row.points as number) <= 0) return 'no_points';
+  if (a.subtotal <= 0) return 'no_eligible_goods';
+  return 'below_minimum';
 }
 
 // ---------------------------------------------------------------- redeem
@@ -414,7 +438,13 @@ export function earnPointsFromPurchase(
     if (already) return { pointsEarned: 0, newBalance: points, replayed: true };
 
     const multiplier = tierMultiplier(totalEarned, settings);
-    const pointsEarned = computeEarnPoints(order.total, settings, totalEarned);
+    // Points are earned on the PRODUCTS only, after every discount (coupon, promotion, the points spent): never on delivery,
+    // the cash-on-delivery fee or VAT added on top (Ahmad, DECISIONS-BATCH2-1216).
+    const pointsEarned = computeEarnPoints(
+      Math.max(0, order.subtotal - order.discount),
+      settings,
+      totalEarned
+    );
     if (!Number.isInteger(pointsEarned) || pointsEarned < 0 || pointsEarned > MAX_POINTS)
       throw new MoneyError('BAD_POINTS', 'earned points out of range', 400);
     const newTier = calculateTier(totalEarned + pointsEarned, settings);
