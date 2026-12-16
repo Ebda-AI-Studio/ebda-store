@@ -554,6 +554,32 @@ export async function saveDraft(args: {
   return { ok: true, value: { rev }, warnings: v.warnings };
 }
 
+/** The same rule the draft validation applies to a chrome logo (SEC-6): a media-library URL, or the one that is live already. */
+const canRestoreLogo = (url: string): boolean => isEbdaMediaUrl(url, appConfig.storagePublicUrl);
+
+/**
+ * A stored revision's chrome without the logos a restore would refuse (round 7): an older or externally-logoed revision restores
+ * its OTHER parts instead of failing validation as a whole. `dropped` says a part was not restored.
+ */
+function withoutRefusedLogos(
+  document: unknown,
+  liveLogos: { logo?: string | null; logoAr?: string | null }
+): { document: unknown; dropped: boolean } {
+  const doc = document as { chrome?: Record<string, unknown> } | null;
+  const chrome = doc?.chrome;
+  if (!chrome || typeof chrome !== 'object') return { document, dropped: false };
+  const kept: Record<string, unknown> = { ...chrome };
+  let dropped = false;
+  for (const key of ['logo', 'logoAr'] as const) {
+    const url = typeof kept[key] === 'string' ? (kept[key] as string).trim() : '';
+    if (url !== '' && url !== liveLogos[key] && !canRestoreLogo(url)) {
+      delete kept[key];
+      dropped = true;
+    }
+  }
+  return dropped ? { document: { ...doc, chrome: kept }, dropped } : { document, dropped };
+}
+
 /**
  * Extra columns for the row publish promotes: when the draft carries a theme
  * patch, the published document records a full snapshot of the editor-managed
@@ -579,7 +605,8 @@ function publishedThemeData(
     theme: snapshotEditableTheme(liveTheme as Record<string, unknown> | null, doc.theme ?? {}),
     // Rollback restores the whole library + zones as they were once this revision went live.
     typography: snapshotTypography(liveTypography, typography ?? {}),
-    chrome: snapshotChrome(liveSettings, doc.chrome, liveLogos),
+    // A logo a restore would refuse (a legacy / external URL: the API takes media-library URLs only) is left out of the snapshot.
+    chrome: snapshotChrome(liveSettings, doc.chrome, liveLogos, canRestoreLogo),
   };
   return { document: snapshotted as unknown as object, docBytes: docBytes(snapshotted) };
 }
@@ -1188,8 +1215,10 @@ export async function rollbackToRevision(args: {
       code: 'REVISION_NOT_FOUND',
       message: `No published revision ${targetRev}`,
     };
+  // A logo this revision holds that the API would refuse today is dropped (only that part), so the rest still restores.
+  const refusedLogo = withoutRefusedLogos(target.document, store);
   // Re-validate: an archived document may predate a registry change.
-  const v = await validateForWrite(storeId, target.document);
+  const v = await validateForWrite(storeId, refusedLogo.document);
   if (!v.ok || !v.definition)
     return {
       ok: false,
@@ -1237,7 +1266,7 @@ export async function rollbackToRevision(args: {
         : {
             restored: {
               theme: isFullThemeSnapshot(v.definition.theme),
-              chrome: isFullChromeSnapshot(v.definition.chrome),
+              chrome: isFullChromeSnapshot(v.definition.chrome) && !refusedLogo.dropped,
             },
           }),
     },

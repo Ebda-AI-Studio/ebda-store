@@ -268,7 +268,13 @@ function snapshotLinks<K extends 'name' | 'label'>(
 export function snapshotChrome(
   live: unknown,
   patch: DraftChrome | undefined,
-  liveLogos: { logo?: string | null; logoAr?: string | null } = {}
+  liveLogos: { logo?: string | null; logoAr?: string | null } = {},
+  /**
+   * Whether a logo URL would still be ACCEPTED when a restore writes it back (the API only takes a media-library URL, or the one
+   * that is live already). A logo it refuses is left out: recording it would make every later restore of this revision fail
+   * validation. Default: any URL the draft schema holds.
+   */
+  canRestoreLogo: (url: string) => boolean = () => true
 ): DraftChrome {
   const merged = applyChromePatch(live, patch);
   const footer = asObject(merged.footerLinks);
@@ -282,7 +288,8 @@ export function snapshotChrome(
   for (const key of ['logo', 'logoAr'] as const) {
     const stored = typeof liveLogos[key] === 'string' ? (liveLogos[key] as string).trim() : '';
     const value = patched[key] ?? stored;
-    if (value === '' || logoUrlSchema.safeParse(value).success) logos[key] = value;
+    if (value === '' || (logoUrlSchema.safeParse(value).success && canRestoreLogo(value)))
+      logos[key] = value;
   }
   const rawBar =
     footer.bottomBar === undefined ? undefined : normalizeStoredBottomBar(footer.bottomBar);

@@ -613,8 +613,11 @@ describe('visual builder page documents on the Worker', () => {
 
     it('restoring a version brings back its logo and its bottom bar, not only its links (round 7)', async () => {
       const m = await fresh('pb-restore-logo');
+      // media-library shaped URLs: the API only takes those (SEC-6)
+      const LOGO_A = 'https://media.ebda.app/stores/pb-restore-logo/logo-a.png';
+      const LOGO_B = 'https://media.ebda.app/stores/pb-restore-logo/logo-b.png';
       await doSetStoreFields(m.storeId, {
-        logo: '/uploads/logo-a.png',
+        logo: LOGO_A,
         settings: { footerLinks: { bottomBar: { privacyEnabled: false } } },
       });
       const doc = withRealCopy((await state(m)).definition as PageDefinition);
@@ -622,7 +625,7 @@ describe('visual builder page documents on the Worker', () => {
       expect((await publish(m, 1)).status).toBe(200); // rev 1: logo A, privacy link off
       // a later version changes both (the logo column is written the way a publish writes it)
       await doSetStoreFields(m.storeId, {
-        logo: '/uploads/logo-b.png',
+        logo: LOGO_B,
         settings: {
           footerLinks: { bottomBar: { privacyEnabled: true, copyrightOverride: 'Later text' } },
         },
@@ -633,10 +636,66 @@ describe('visual builder page documents on the Worker', () => {
       expect(r.status, r.text).toBe(200);
       expect(r.json.data.restored).toEqual({ theme: true, chrome: true });
       const after = await doStoreRecord(m.storeId, ['logo', 'settings']);
-      expect(after.logo).toBe('/uploads/logo-a.png');
+      expect(after.logo).toBe(LOGO_A);
       const bar = (after.settings as any).footerLinks.bottomBar;
       expect(bar.privacyEnabled).toBe(false);
       expect(bar.copyrightOverride ?? '').toBe('');
+    });
+
+    it('a store with a legacy / external logo: every restore still works, the logo is left alone, and it is said not to be fully restored (round 7)', async () => {
+      const m = await fresh('pb-restore-legacy-logo');
+      const LEGACY = 'https://old-host.example.com/logo.png';
+      await doSetStoreFields(m.storeId, {
+        logo: LEGACY,
+        settings: {
+          footerLinks: { shop: [{ name: 'Products', href: '/products', enabled: true }] },
+        },
+      });
+      const doc = withRealCopy((await state(m)).definition as PageDefinition);
+      expect((await save(m, 0, doc)).status).toBe(200);
+      expect((await publish(m, 1)).status).toBe(200); // rev 1: the snapshot cannot hold the legacy logo
+      await doSetStoreFields(m.storeId, {
+        settings: {
+          footerLinks: { shop: [{ name: 'Renamed', href: '/products', enabled: true }] },
+        },
+      });
+      expect((await save(m, 1, doc)).status).toBe(200);
+      expect((await publish(m, 2)).status).toBe(200);
+      const r = await rollback(m, 1, 2);
+      expect(r.status, r.text).toBe(200); // NOT 422
+      expect(r.json.data.restored.chrome).toBe(false);
+      const after = await doStoreRecord(m.storeId, ['logo', 'settings']);
+      expect(after.logo).toBe(LEGACY);
+      expect((after.settings as any).footerLinks.shop[0].name).toBe('Products'); // the links still came back
+    });
+
+    it('an OLD revision that already holds a logo the API refuses restores its other parts (round 7)', async () => {
+      const m = await fresh('pb-restore-old-logo');
+      const good = withRealCopy((await state(m)).definition as PageDefinition);
+      const old = {
+        ...good,
+        chrome: {
+          logo: 'https://old-host.example.com/logo.png',
+          footerLinks: { shop: [{ name: 'From the old revision', href: '/products' }] },
+        },
+      };
+      await doCreate(m.storeId, 'StorePageRevision', {
+        storeId: m.storeId,
+        pageKey: HOME,
+        rev: 1,
+        status: 'archived',
+        schemaVersion: good.schemaVersion,
+        document: old,
+        docBytes: JSON.stringify(old).length,
+        baseRev: 0,
+      });
+      expect((await save(m, 1, good)).status).toBe(200);
+      expect((await publish(m, 2)).status).toBe(200);
+      const r = await rollback(m, 1, 2);
+      expect(r.status, r.text).toBe(200);
+      expect(r.json.data.restored.chrome).toBe(false);
+      const after = await doStoreRecord(m.storeId, ['settings']);
+      expect((after.settings as any).footerLinks.shop[0].name).toBe('From the old revision');
     });
 
     it('restoring a version published when a colour, the menu and the footer were NOT set clears what a later version set', async () => {

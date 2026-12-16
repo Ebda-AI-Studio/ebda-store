@@ -234,6 +234,28 @@ describe('publish -> publish -> restore (the real snapshot path)', () => {
     expect(snap.footerLinks?.bottomBar?.enabled).toBe(true);
   });
 
+  it('a logo a restore would refuse (a legacy / external URL) is left out, the links are still recorded, the snapshot is not full', () => {
+    const media = (u: string) => u.startsWith('https://media.ebda.app/');
+    const legacy = snapshotChrome(
+      { footerLinks: { shop: [{ name: 'Products', href: '/products', enabled: true }] } },
+      undefined,
+      { logo: 'https://old-host.example.com/logo.png', logoAr: '' },
+      media
+    );
+    expect(legacy.logo).toBeUndefined();
+    expect(legacy.logoAr).toBe('');
+    expect(legacy.footerLinks?.shop).toHaveLength(1);
+    expect(isFullChromeSnapshot(legacy)).toBe(false);
+    expect(draftChromeSchema.safeParse(legacy).success).toBe(true);
+    const ok = snapshotChrome({}, undefined, { logo: 'https://media.ebda.app/s/a.png' }, media);
+    expect(ok.logo).toBe('https://media.ebda.app/s/a.png');
+    expect(isFullChromeSnapshot(ok)).toBe(true);
+    // a draft logo that was accepted is recorded the same way
+    expect(snapshotChrome({}, { logo: 'https://media.ebda.app/s/b.png' }, {}, media).logo).toBe(
+      'https://media.ebda.app/s/b.png'
+    );
+  });
+
   it('a logo the draft cannot hold is left out and the snapshot is not "full"', () => {
     const snap = snapshotChrome({}, undefined, { logo: 'javascript:alert(1)', logoAr: '' });
     expect(snap.logo).toBeUndefined();
