@@ -22,6 +22,7 @@ interface MerchantNumbers {
 }
 
 /** orders and delivered from ONE orders-by-status read: the same window, the same population. Pure. */
+// pq-allow(unused-export): a test seam, tests/unit/weekly-summary.test.ts pins it with a fixed set of orders
 export function ordersAndDelivered(byStatus: Array<{ status: string; count: number }>): {
   orders: number;
   delivered: number;
