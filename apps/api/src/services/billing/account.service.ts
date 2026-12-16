@@ -1044,8 +1044,15 @@ export function heldAmountOf(a: {
   reasons: string[];
   amountMinor: number | null;
   expectedAmountMinor: number;
-}): { receiptMinor: number | null; expectedMinor: number } | null {
-  return a.state === 'needs_human' && a.reasons.includes('AMOUNT_MISMATCH')
+  planCode?: string;
+}): { receiptMinor: number; expectedMinor: number } | null {
+  // an add-on receipt has no plan price to compare; a zero/negative expected amount is no quote; a receipt that matches the quote
+  // (the hold came from a price/VAT change after submit) or could not be read has no two numbers to show
+  if (a.planCode?.startsWith('addon:') || a.expectedAmountMinor <= 0) return null;
+  return a.state === 'needs_human' &&
+    a.reasons.includes('AMOUNT_MISMATCH') &&
+    a.amountMinor !== null &&
+    a.amountMinor !== a.expectedAmountMinor
     ? { receiptMinor: a.amountMinor, expectedMinor: a.expectedAmountMinor }
     : null;
 }
@@ -1101,7 +1108,7 @@ export async function listStoreClaims(storeId: string) {
               graceUntil: a.graceUntil,
               // INSTAPAY-HOLD-REASON-1216: a receipt held for its amount tells the merchant both numbers (the receipt's and the plan's).
               // Only the amount is shown: other hold reasons stay internal.
-              heldAmount: heldAmountOf(a),
+              heldAmount: heldAmountOf({ ...a, planCode: c.planCode }),
             }
           : null,
       };
@@ -2187,6 +2194,8 @@ export const submitSubscriptionReceipt = async (
   const out = await withClaimReleases(() => submitSubscriptionReceiptInner(args));
   // INSTAPAY-AUTO-1: ask the auto-confirm job to decide, AFTER the claim committed. Never throws (fail-fast inside) and never blocks the merchant.
   const { enqueueAutoConfirm } = await import('./instapay-auto-confirm.service.js');
-  await enqueueAutoConfirm(args.storeId, out.claim.id).catch(() => undefined);
+  // an add-on receipt is reviewed by a person: the automatic check compares against a plan price it does not have
+  if (!out.claim.planCode.startsWith('addon:'))
+    await enqueueAutoConfirm(args.storeId, out.claim.id).catch(() => undefined);
   return out;
 };

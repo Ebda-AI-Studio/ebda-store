@@ -76,6 +76,21 @@ describe('S10 merchant states', () => {
       'The receipt shows 400 EGP but your plan price is 499 EGP. Our team will review it.'
     );
   });
+  it('no hold line once the claim is no longer pending (a confirmed badge must not sit next to a hold line)', () => {
+    render(
+      <AutoConfirmStatus
+        claim={claim(
+          {
+            state: 'needs_human',
+            graceUntil: null,
+            heldAmount: { receiptMinor: 40_000, expectedMinor: 49_900 },
+          },
+          'confirmed'
+        )}
+      />
+    );
+    expect(screen.queryByTestId('auto-held-amount')).toBeNull();
+  });
   it('no hold line when the hold is not about the amount, or the receipt amount could not be read', () => {
     const none = render(
       <AutoConfirmStatus

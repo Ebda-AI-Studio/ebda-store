@@ -95,14 +95,17 @@ export function AutoConfirmStatus({
   return (
     <div className="mt-1 text-sm">
       <p data-testid={`auto-state-${key}`}>{t(key)}</p>
-      {key === 'waiting' && a.heldAmount && a.heldAmount.receiptMinor !== null && (
-        <p data-testid="auto-held-amount">
-          {t('heldAmount', {
-            receipt: egp(a.heldAmount.receiptMinor),
-            price: egp(a.heldAmount.expectedMinor),
-          })}
-        </p>
-      )}
+      {key === 'waiting' &&
+        claim.status === 'pending' &&
+        a.heldAmount &&
+        a.heldAmount.receiptMinor !== null && (
+          <p data-testid="auto-held-amount">
+            {t('heldAmount', {
+              receipt: egp(a.heldAmount.receiptMinor),
+              price: egp(a.heldAmount.expectedMinor),
+            })}
+          </p>
+        )}
     </div>
   );
 }
