@@ -23,7 +23,7 @@ import { replayRefundJournals } from './returns';
  * It never edits or deletes a ledger row. Not corrected, only reported: a sale paid from the customer wallet, an order with a refund
  * inside the grace window (its own event may still be queued), and anything that does not add up.
  */
-export interface RefundExcessCorrection {
+interface RefundExcessCorrection {
   orderId: string;
   /** Piastres the books reversed beyond the recorded refunds. */
   excess: number;

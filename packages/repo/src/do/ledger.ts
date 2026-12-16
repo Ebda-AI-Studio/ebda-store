@@ -752,7 +752,7 @@ export function refundJournalHeadroom(
 }
 
 /** The sale entry that stands for refunds: the sale itself, or its correction when the sale was reversed whole. */
-export function standingSale(
+function standingSale(
   db: SyncSql,
   storeId: string,
   orderId: string
@@ -1327,7 +1327,7 @@ export function orderRefundFigures(
 }
 
 /** Orders (not cancelled or refunded) that have refund or reversal entries, with their figures; `unreadable` / `truncated` are counted. */
-export function scanRefundFigures(
+function scanRefundFigures(
   db: SyncSql,
   storeId: string,
   onlyOrderId?: string
