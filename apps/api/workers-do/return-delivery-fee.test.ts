@@ -253,6 +253,21 @@ describe('delivery fee on a refund of every line (row 3238, D8)', () => {
   });
 
   // AI review of #1479: the taxable amount also holds the COD fee, whose VAT the shop keeps
+  // review of 9aafd3a4ef: no choice made = what the method did before, also on an order with a COD fee
+  it('credit in the wallet with NO choice on a COD-fee order keeps its old default (the whole order tax with the shipping: 18520)', async () => {
+    const s = await shop({ tax: 2520, codFee: 2000 });
+    await s.q(`UPDATE orders SET taxable_amount = 18000 WHERE id = 'o1'`);
+    const done = await s.complete(await s.makeReturn(2), 'store_credit', undefined, true);
+    expect(done.walletCredited).toBe(10000 + 2520 + 6000); // as before the choice existed
+    // an explicit 'returned' is the new, narrower figure: the COD fee's VAT (280) stays with the shop
+    const explicit = await shop({ tax: 2520, codFee: 2000 });
+    await explicit.q(`UPDATE orders SET taxable_amount = 18000 WHERE id = 'o1'`);
+    expect(
+      (await explicit.complete(await explicit.makeReturn(2), 'store_credit', 'returned', true))
+        .walletCredited
+    ).toBe(18240);
+  });
+
   it("VAT on a COD fee stays with the shop when the delivery fee is 'returned'", async () => {
     // goods 10000 + shipping 6000 + COD fee 2000 = taxable 18000, VAT 14% on top = 2520: goods 1400, shipping 840, COD fee 280
     const s = await shop({ tax: 2520 });

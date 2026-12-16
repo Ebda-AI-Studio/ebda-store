@@ -23,6 +23,16 @@ const trackingBodySchema = z.object({ trackingNumber: z.string().trim().min(1).m
 const completeBodySchema = z.object({ refundMethod: z.string().trim().min(1).max(50) });
 /** D8: the merchant's choice for the delivery fee of a refund of every line; absent = each method's default. */
 const deliveryFeeSchema = z.enum(['returned', 'kept']).optional();
+/** A bad word is a 400 VALIDATION_ERROR, whatever the error handler does with a ZodError. */
+function parseDeliveryFee(raw: unknown, res: Response): 'returned' | 'kept' | undefined | false {
+  const parsed = deliveryFeeSchema.safeParse(raw || undefined);
+  if (parsed.success) return parsed.data;
+  res.status(400).json({
+    success: false,
+    error: { code: 'VALIDATION_ERROR', message: "deliveryFee must be 'returned' or 'kept'" },
+  });
+  return false;
+}
 
 /** Task 8b: per RETURN ITEM id, the refund the merchant chose instead of the computed one. Strict; the service checks the range. */
 const overridesSchema = z.record(
@@ -473,11 +483,13 @@ router.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;
+      const wanted = parseDeliveryFee(req.query.deliveryFee, res);
+      if (wanted === false) return;
       const preview = await ReturnService.refundPreview(
         storeId,
         id,
         parseOverrides(req.query.overrides),
-        deliveryFeeSchema.parse(req.query.deliveryFee || undefined)
+        wanted
       );
       // Issue 2024: a caller who may complete returns but may not send money
       // back through a gateway (staff — no `orders:refund`) is shown the
@@ -586,7 +598,8 @@ router.post(
       }
 
       // D8: choosing whether the delivery fee goes back changes the amount paid out, so it needs the same permission as a refund.
-      const deliveryFee = deliveryFeeSchema.parse(req.body?.deliveryFee ?? undefined);
+      const deliveryFee = parseDeliveryFee(req.body?.deliveryFee, res);
+      if (deliveryFee === false) return;
       if (deliveryFee && !hasPermission(req.user!.role as Role, 'orders:refund')) {
         res.status(403).json({
           success: false,

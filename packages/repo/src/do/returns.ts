@@ -1035,16 +1035,25 @@ function computeStoreCreditAmount(
   isFullReturn: boolean,
   thisAdjustment: number,
   /** a full return only (D8): the delivery fee goes back with the goods, or the shop keeps it */
-  includeShipping: boolean
+  includeShipping: boolean,
+  /**
+   * No explicit choice was made: the credit is what it was before the choice existed, the whole order tax with the shipping (an
+   * order with a COD fee also gets that fee's VAT back, as it always did; changing that default is a money decision of its own).
+   */
+  legacyDefault = false
 ): { amount: number; share: number } {
   const { prevQty, prevAdjustment } = priorReversed(db, storeId, orderId, returnId);
   const order = orderMoney(db, storeId, orderId);
   const alloc = allocatePartialReturn({
     subtotal: order?.subtotal ?? 0,
     discount: order?.discount ?? 0,
-    // every line back with the shipping gives the shipping back too, so its VAT goes with it; a kept shipping keeps its VAT
-    // the goods' VAT, plus the VAT of the shipping when it goes back with them (the COD fee's VAT stays with the shop)
-    tax: (order?.goodsTax ?? 0) + (isFullReturn && includeShipping ? (order?.shippingVat ?? 0) : 0),
+    // every line back with the shipping gives the shipping back too, so its VAT goes with it; a kept shipping keeps its VAT.
+    // An explicit choice: the goods' VAT plus the VAT of the shipping alone when it goes back (the COD fee's VAT stays with the shop).
+    tax:
+      isFullReturn && includeShipping && legacyDefault
+        ? (order?.tax ?? 0)
+        : (order?.goodsTax ?? 0) +
+          (isFullReturn && includeShipping ? (order?.shippingVat ?? 0) : 0),
     taxIncludedInPrice: order?.taxIncludedInPrice ?? false,
     lines,
     prevQty,
@@ -1176,7 +1185,8 @@ function planReturn(
       items,
       isFullReturn,
       tier.total,
-      feeReturned
+      feeReturned,
+      deliveryFee === undefined // no explicit choice: the credit stays what it was
     );
     walletCreditAmount = credit.amount;
     if (isFullReturn && !feeReturned) keptCap = credit.share;

@@ -176,7 +176,10 @@ describe('returns complete — gateway refunds need orders:refund (issue 2024)',
     const bad = await request(app())
       .post(COMPLETE)
       .send({ refundMethod: 'cash', deliveryFee: 'maybe' });
-    expect(bad.status).toBeGreaterThanOrEqual(400);
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.code).toBe('VALIDATION_ERROR');
+    const badPreview = await request(app()).get(`${PREVIEW}?deliveryFee=maybe`);
+    expect(badPreview.status).toBe(400);
     expect(mockComplete).not.toHaveBeenCalled();
   });
 
