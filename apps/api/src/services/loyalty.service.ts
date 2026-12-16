@@ -3,7 +3,7 @@ import { AppError } from '../middleware/error-handler';
 import logger from '../lib/logger';
 import { featureService } from './feature.service';
 
-import { fromMinor, minorToDecimalString, stripEarnBase } from '@ebda/shared';
+import { fromMinor, minorToDecimalString, stripEarnBase, withEarnBase } from '@ebda/shared';
 import {
   storeMoney,
   storeUpdate,
@@ -721,7 +721,11 @@ export class LoyaltyService {
           orderId,
           type: 'earn_purchase',
           points: pointsEarned,
-          description: `Points earned from order (${tierInfo.multiplier}x multiplier)`,
+          // the same stored fact as the Durable Object earn: the base the points were earned on (money contract: both agree)
+          description: withEarnBase(
+            `Points earned from order (${tierInfo.multiplier}x multiplier)`,
+            orderTotalFils
+          ),
           expiresAt:
             settings.expirationMonths > 0
               ? new Date(Date.now() + settings.expirationMonths * 30 * 24 * 60 * 60 * 1000)
