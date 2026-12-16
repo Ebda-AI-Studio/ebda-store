@@ -36,12 +36,7 @@ import { MediaPicker } from './MediaPicker';
 import { Toggle } from '../../../../../components/Toggle';
 import { apiGet } from '../../../../../lib/api';
 import { DEFAULT_MENU } from '../../../../../components/NavMenuEditor';
-import {
-  DEFAULT_COMPANY_LINKS,
-  DEFAULT_SHOP_LINKS,
-  DEFAULT_SUPPORT_LINKS,
-  DEFAULT_UTILITY_LINKS,
-} from '../../../../../components/FooterLinksEditor';
+import { DEFAULT_UTILITY_LINKS } from '../../../../../components/FooterLinksEditor';
 
 /** One editable row; footer/utility `name` and `label` are both `label` here. */
 interface Row {
@@ -82,11 +77,21 @@ const fromDefaults = (
     enabled: true,
   }));
 
-const DEFAULT_COLUMNS: Record<FooterColumn, Row[]> = {
-  shop: fromDefaults(DEFAULT_SHOP_LINKS),
-  support: fromDefaults(DEFAULT_SUPPORT_LINKS),
-  company: fromDefaults(DEFAULT_COMPANY_LINKS),
-};
+/** How many main-menu links the storefront footer shows when no footer columns are saved (templates: `navigation.slice(0, 6)`). */
+const FOOTER_MENU_FALLBACK_LINKS = 6;
+
+/**
+ * What the shopper sees for a footer column that was never saved: the main menu (shop column only; the other two are empty).
+ * The editor must start from THIS, never from invented defaults, or the first edit would save links the store never had over
+ * the ones it shows (data loss, found 2026-12-16).
+ */
+function unsetFooterColumn(col: FooterColumn, liveNavMenu: unknown): Row[] {
+  if (col !== 'shop') return [];
+  return rowsFrom(liveNavMenu, 'label', fromDefaults(DEFAULT_MENU)).slice(
+    0,
+    FOOTER_MENU_FALLBACK_LINKS
+  );
+}
 
 /** Rows -> the stored shape (`name` for footer columns, `label` otherwise). */
 function toStored(rows: Row[], labelKey: 'label' | 'name', withEnabled = true) {
@@ -513,6 +518,11 @@ export function ChromeContentPanel({
 
       {kind === 'footer' && (
         <>
+          {!current?.footerLinks?.shop && rowsFrom(liveFooter.shop, 'name', []).length === 0 && (
+            <p className="text-xs text-muted-foreground" data-testid="chrome-footer-from-menu">
+              {t('chromeFooterFromMenu')}
+            </p>
+          )}
           {FOOTER_COLUMNS.map(col => (
             <LinkList
               key={`${col}-${liveVersion}`}
@@ -522,7 +532,7 @@ export function ChromeContentPanel({
               initial={
                 current?.footerLinks?.[col]
                   ? rowsFrom(current.footerLinks[col], 'name', [])
-                  : rowsFrom(liveFooter[col], 'name', DEFAULT_COLUMNS[col])
+                  : rowsFrom(liveFooter[col], 'name', unsetFooterColumn(col, live.navMenu))
               }
               onCommit={rows => footer({ [col]: toStored(rows, 'name') as never })}
             />

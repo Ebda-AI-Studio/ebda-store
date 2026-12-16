@@ -12061,6 +12061,7 @@
       "chromeLogoEn": "English logo",
       "chromeLogoAr": "Arabic logo",
       "footerContentNote": "Footer links are saved to your draft and go live when you publish.",
+      "chromeFooterFromMenu": "Your footer shows your main menu until you edit this list.",
       "chromeMenuTitle": "Menu links",
       "chromeUtilityTitle": "Top bar links",
       "chromeUtilityEnabled": "Show the top bar",
