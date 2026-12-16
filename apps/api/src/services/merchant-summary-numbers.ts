@@ -1,7 +1,8 @@
 /**
  * The figures a mail to the merchant states about their shop (the weekly summary, the trial recap): orders, delivered, orders waiting.
- * Each one is read from the SAME function that feeds the screen it names, so a mail can never disagree with the dashboard:
- *  - orders and delivered  ONE read, `AnalyticsService.getOrdersByStatus` (the dashboard's orders-by-status) over the window. `orders` is the
+ * The mails do NOT say these equal a dashboard tile (the Orders tile is its own calculation); they are a summary of the window. Each is read
+ * from an existing function, with no query of its own:
+ *  - orders and delivered  ONE read, `AnalyticsService.getOrdersByStatus` (the dashboard's orders-by-status chart) over the window. `orders` is the
  *    sum of its buckets without the statuses the dashboard does not count as orders (`NON_REVENUE_ORDER_STATUSES`: cancelled, refunded, awaiting
  *    payment confirmation), `delivered` is its `delivered` bucket. Both come from the same window and the same set of orders, so `delivered`
  *    is always a part of `orders` ("12 orders, 7 of them delivered" is true).

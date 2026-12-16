@@ -14,7 +14,7 @@ export interface WeeklySummaryData {
 }
 
 /**
- * The weekly summary to the shop OWNER: how the shop did in the last 7 days, in three numbers that are the dashboard's own. Egyptian
+ * The weekly summary to the shop OWNER: how the shop did in the last 7 days, in three numbers (no claim that they equal a dashboard tile). Egyptian
  * Arabic (no gender: the owner's is not known) or English per the store language. One button, to the dashboard.
  */
 export const weeklySummaryTemplate = {
@@ -37,7 +37,7 @@ export const weeklySummaryTemplate = {
       .join('');
     return `
     <h2>${ar ? `أسبوعك في ${escapeHtml(d.storeName)}` : `Your week in ${escapeHtml(d.storeName)}`}</h2>
-    <p>${ar ? 'دي الأرقام نفسها اللي في لوحة التحكم، عن آخر 7 أيام.' : 'These are the same numbers as your dashboard, for the last 7 days.'}</p>
+    <p>${ar ? 'ملخص آخر 7 أيام في متجرك. التفاصيل كاملة في لوحة التحكم.' : 'A summary of the last 7 days in your store. The full detail is in your dashboard.'}</p>
     <table style="width:100%;border-collapse:collapse;">${table}</table>
     <p style="text-align: center; margin: 24px 0;">
       <a href="${escapeHtml(d.dashboardUrl)}" class="button">${ar ? 'افتح لوحة التحكم' : 'Open your dashboard'}</a>

@@ -74,7 +74,7 @@ describe("the numbers are the dashboard's own", () => {
     expect(src).not.toMatch(/AnalyticsService\.getDashboardStats/); // a second population for `orders`
     expect(src).not.toMatch(/codReconciliationService/); // the COD total is over every shipment ever, not this week's courier cash
     expect(src).toMatch(/OrderService\.listWhere/);
-    expect(src).not.toMatch(/groupBy|\$queryRaw|\.aggregate\(/);
+    expect(src).not.toMatch(/groupBy|\.aggregate\(|\.\$query|\.\$execute/); // no raw SQL or aggregate of its own
   });
   it('orders and delivered come from the same fixed set of orders, so delivered is part of orders', () => {
     // one window: 7 delivered, 3 shipped, 2 pending, 4 cancelled, 1 refunded, 1 awaiting payment confirmation
