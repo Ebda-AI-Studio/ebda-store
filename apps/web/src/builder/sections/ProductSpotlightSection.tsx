@@ -362,7 +362,10 @@ function SpotlightList({
                       {showPrice &&
                         (buyerPrice !== undefined && pricing.displayPrice === buyerPrice ? (
                           <span className="flex shrink-0 flex-col items-end text-[15px] tabular-nums text-primary">
-                            <span>{formatPrice(pricing.displayPrice)}</span>
+                            <span>
+                              {pricing.mode === 'fromMin' ? `${t('From', 'من')} ` : ''}
+                              {formatPrice(pricing.displayPrice)}
+                            </span>
                             {pricing.displayCompare !== null && (
                               <s className="text-xs font-normal text-muted-foreground">
                                 {formatPrice(pricing.displayCompare)}

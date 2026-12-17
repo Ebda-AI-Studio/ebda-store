@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from 'react';
 import { apiPost, apiGet, apiFetch } from '../../../../../lib/api';
+import { saveExportResponse } from '@/lib/export-download';
 import type {
   ExportFilters,
   FileKind,
@@ -53,6 +54,8 @@ export function useBulkOperations({
 }: UseBulkOperationsArgs) {
   const [isImporting, setIsImporting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  // the row ceiling when the last export was partial (the server says so); the export panel shows a notice
+  const [exportTruncatedAt, setExportTruncatedAt] = useState<number | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importProgress, setImportProgress] = useState<ImportJob | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -198,6 +201,7 @@ export function useBulkOperations({
   const exportProducts = useCallback(
     async (filters: ExportFilters) => {
       setIsExporting(true);
+      setExportTruncatedAt(null);
 
       try {
         const queryParams = new URLSearchParams();
@@ -208,15 +212,9 @@ export function useBulkOperations({
         const response = await apiFetch(`/api/v1/stores/${storeId}/bulk/export?${queryParams}`);
 
         if (response.ok) {
-          const blob = await response.blob();
-          const url = window.URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `products_${storeId}_${Date.now()}.csv`;
-          document.body.appendChild(a);
-          a.click();
-          window.URL.revokeObjectURL(url);
-          document.body.removeChild(a);
+          // the server's file name (a partial file is named as partial) and a visible notice when it is not complete
+          const saved = await saveExportResponse(response, `products_${storeId}_${Date.now()}.csv`);
+          setExportTruncatedAt(saved.truncatedAt);
         }
       } catch (error) {
         console.error('Failed to export products:', error);
@@ -230,6 +228,7 @@ export function useBulkOperations({
   const exportProductsXlsx = useCallback(
     async (filters: ExportFilters) => {
       setIsExporting(true);
+      setExportTruncatedAt(null);
 
       try {
         const queryParams = new URLSearchParams();
@@ -242,15 +241,11 @@ export function useBulkOperations({
         );
 
         if (response.ok) {
-          const blob = await response.blob();
-          const url = window.URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `products-${storeId}-${new Date().toISOString().slice(0, 10)}.xlsx`;
-          document.body.appendChild(a);
-          a.click();
-          window.URL.revokeObjectURL(url);
-          document.body.removeChild(a);
+          const saved = await saveExportResponse(
+            response,
+            `products-${storeId}-${new Date().toISOString().slice(0, 10)}.xlsx`
+          );
+          setExportTruncatedAt(saved.truncatedAt);
         }
       } catch (error) {
         console.error('Failed to export products as xlsx:', error);
@@ -269,6 +264,7 @@ export function useBulkOperations({
   return {
     isImporting,
     isExporting,
+    exportTruncatedAt,
     importResult,
     importProgress,
     downloadTemplate,

@@ -65,7 +65,7 @@ const user = (id: string) => ({ success: true, data: { user: { id, role: 'custom
 let auth: ReturnType<typeof useAuth>;
 function Card({ id }: { id: string }) {
   auth = useAuth();
-  const p = useBuyerCardPrice(id);
+  const p = useBuyerCardPrice({ id, price: 100 });
   return <span data-testid="price">{p === undefined ? 'retail' : String(p)}</span>;
 }
 const page = () => (

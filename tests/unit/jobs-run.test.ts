@@ -314,15 +314,13 @@ describe('handleJobsBatch', () => {
     registerJob({ id: 'heartbeat', retries: 2, onFailure }, async () => {
       throw new Error('nope');
     });
-    const random = vi.spyOn(Math, 'random').mockReturnValue(1); // top of the jitter range: the plain curve
     const first = msg(job('heartbeat'), 1);
     await handleJobsBatch(batch(first));
-    expect(first.retry).toHaveBeenCalledWith({ delaySeconds: 5 });
+    expect(first.retry).toHaveBeenCalledWith({ delaySeconds: 60 });
     expect(first.ack).not.toHaveBeenCalled();
     const second = msg(job('heartbeat'), 2);
     await handleJobsBatch(batch(second));
-    random.mockRestore();
-    expect(second.retry).toHaveBeenCalledWith({ delaySeconds: 10 });
+    expect(second.retry).toHaveBeenCalledWith({ delaySeconds: 300 });
     const last = msg(job('heartbeat'), 3); // retries: 2 -> 3 attempts in total
     await handleJobsBatch(batch(last));
     expect(last.ack).toHaveBeenCalled();
@@ -457,12 +455,7 @@ describe('handleJobsBatch', () => {
     expect(m.ack).toHaveBeenCalled();
   });
 
-  it('retry delay curve matches the email queue', () => {
-    expect([1, 2, 3, 4, 10].map(n => jobRetryDelaySeconds(n, () => 1))).toEqual([
-      5, 10, 20, 40, 300,
-    ]);
-    expect([1, 2, 3, 4, 10].map(n => jobRetryDelaySeconds(n, () => 0))).toEqual([
-      3, 5, 10, 20, 150,
-    ]);
+  it('retry delay curve: 3 retries spread over about 21 minutes', () => {
+    expect([1, 2, 3, 4, 10].map(jobRetryDelaySeconds)).toEqual([60, 300, 900, 900, 900]);
   });
 });

@@ -50,6 +50,10 @@ vi.mock('@ebda/database', () => ({
   onClosedTenantTxAccess: () => undefined,
 }));
 vi.mock('@api/services/alerts.service', () => ({ sendAlert: vi.fn() }));
+// The daily budget has its own tests (newsletter-daily-cap); here it always has room.
+vi.mock('@api/lib/newsletter-daily-budget', () => ({
+  reserveBroadcastBudget: async () => ({ refund: async () => undefined }),
+}));
 vi.mock('@ebda/shared', async () => await import('../../packages/shared/src/index'));
 vi.mock('@api/middleware/auth', () => ({
   authenticate: (req: any, _res: any, next: any) => {

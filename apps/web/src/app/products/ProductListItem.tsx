@@ -73,7 +73,7 @@ export function ProductListItem({
   // Variant-aware pricing. Listing cards use the `card` surface so
   // multi-variant products render "From <min>" instead of the parent's
   // (often stale) standalone price.
-  const buyerPrice = useBuyerCardPrice(product.id, (product.variants?.length ?? 0) === 0);
+  const buyerPrice = useBuyerCardPrice(product);
   const pricing = withBuyerPrice(getProductPricing(product, undefined, 'card'), buyerPrice);
   // BUG 1 fix: use helper for correct EGP/pct badge text.
   const discountBadgeText = getDiscountBadgeText(product, isRtl, undefined, undefined, numerals);

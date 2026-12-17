@@ -40,6 +40,7 @@ import {
   whenSearching,
   cartLimiter,
   writeLimiter,
+  checkoutWriteLimiter,
   couponAttemptLimiter,
   newsletterLimiter,
   whatsappConsentStoreLimiter,
@@ -1453,7 +1454,7 @@ router.post(
   // Design review I5 / I-4: an impersonation session (support, platform super_admin) must not place a real order as the
   // impersonated customer, least of all at that account's wholesale price.
   rejectImpersonated,
-  writeLimiter,
+  checkoutWriteLimiter,
   couponAttemptLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -1704,8 +1705,9 @@ router.get(
       if (order.customerId === null && !isCustomer && requestHoldsOrderViewToken(req, order.id)) {
         try {
           statusToken = signOrderStatusLinkToken(storeId, order.id);
-        } catch {
-          statusToken = undefined; // ORDER_STATUS_LINK_SECRET unset: no link, the page falls back
+        } catch (err) {
+          // ORDER_STATUS_LINK_SECRET unset: no link, the page falls back; said in the log, or a guest without a link is unexplained
+          logger.error({ err, orderId: order.id }, '[public.orders] no guest order status link');
         }
       }
 

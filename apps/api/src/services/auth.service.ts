@@ -2626,7 +2626,7 @@ export class AuthService {
         // The earlier version trusted email on the grounds that `customers`
         // carries `@@unique([storeId, email])`. That index is a plain,
         // case-SENSITIVE Postgres unique, and nothing lowercases email on
-        // write, so `Ahmad@gmail.com` and `ahmad@gmail.com` are two legal,
+        // write, so `Jane@gmail.com` and `jane@gmail.com` are two legal,
         // distinct rows in one store — and this read uses `mode:
         // 'insensitive'`, so it returns BOTH. Scrubbing both destroys a second
         // data subject exactly as the shared-phone case would.

@@ -566,7 +566,7 @@ Each hosting/data provider's billing dashboard fires an email to the account own
 
 #### Cloudflare usage notifications (G9)
 
-The wrangler OAuth login and the stored `CF_API_TOKEN` cannot create notification policies (the API answers "Authentication error", checked 2026-10-24), so this is a dashboard task, once, on the personal/Whisky 11 account (`as.montaseer@gmail.com`, account `69188202efc4df480140dd76545aa3ab`):
+The wrangler OAuth login and the stored `CF_API_TOKEN` cannot create notification policies (the API answers "Authentication error", checked 2026-10-24), so this is a dashboard task, once, on the personal/Whisky 11 account (login = the account owner's own address, account `69188202efc4df480140dd76545aa3ab`):
 
 1. dash.cloudflare.com, pick the account, then **Notifications** (left menu, under the account home), then **Add**.
 2. Choose **Usage Based Billing** (a Pay-as-you-go account feature; Workers Paid qualifies). Name it `ebda usage <product>`.
@@ -576,7 +576,7 @@ The wrangler OAuth login and the stored `CF_API_TOKEN` cannot create notificatio
    - **D1**: rows read exceed **20 billion**, rows written **40 million** (25 B / 50 M included)
    - **R2**: Class A operations exceed **800,000** (1 M free), Class B **8,000,000** (10 M free), storage **8 GB** (10 GB free)
    - **Email (Email Service)**: outbound messages exceed **2,400** per month (3,000 included)
-4. Notification method: **Email**, `as.montaseer@gmail.com`; add the Telegram webhook (`/api/v1/alerts/webhooks/generic` with the `x-alerts-token` header) as a second method if Webhooks is enabled on the account.
+4. Notification method: **Email**, the account owner's own address (the one already on the account); add the Telegram webhook (`/api/v1/alerts/webhooks/generic` with the `x-alerts-token` header) as a second method if Webhooks is enabled on the account.
 5. Save, then **Notifications > History** is where a fired one shows. Re-check quarterly with the rest of this table.
 
 Included allowances are from developers.cloudflare.com pricing pages as read on 2026-10-24 and must be re-read before trusting the thresholds. If a product is missing from the Usage Based Billing product list, record it in the register and watch it in the billing page instead (Billing > Billable Usage).

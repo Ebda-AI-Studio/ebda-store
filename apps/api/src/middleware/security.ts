@@ -30,6 +30,7 @@ import {
 import { withSavepoint } from '../lib/savepoint';
 import { storeResolveIsNative } from './store-resolve-native';
 import { insertAuditLog } from '../lib/definer';
+import { presentedBodyToken } from '../lib/relay-migration';
 import { currentImpersonator } from '../lib/impersonation-context';
 
 import { JWT_AUDIENCES_ACCEPTED, JWT_ISSUERS_ACCEPTED } from '@ebda/shared';
@@ -1583,8 +1584,13 @@ const MAX_REFRESH_TOKEN_CHARS = 4096;
  * `anon` bucket per IP, which is what a brute-force attempt looks like anyway.
  */
 export function refreshLimiterKey(req: Request): string {
+  // The same reading as POST /auth/refresh (presentedBodyToken): an old bundle's literal "undefined" is NO body token, so that
+  // shopper is keyed by their own cookie exactly as an empty-body refresh is, not by the shared per-IP `anon` bucket. It buys
+  // nothing to send it: the key is the same one an empty body gets, and an unverifiable value still lands in `anon`.
   const presented =
-    (typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : undefined) ??
+    (typeof req.body?.refreshToken === 'string'
+      ? presentedBodyToken(req.body.refreshToken)
+      : undefined) ??
     (typeof req.cookies?.refresh_token === 'string' ? req.cookies.refresh_token : undefined);
 
   let subject = 'anon';
@@ -1704,6 +1710,21 @@ export const writeLimiter = plannedRateLimit('write', {
   // false, which rethrew a Redis blip into a 500 on every limited route —
   // Redis became a single point of failure for the whole write surface while
   // the cache layer deliberately fails open. Unlimited-but-up beats down.
+  passOnStoreError: true,
+  skip: skipForLoadTest,
+});
+
+// COST-LIMITS-1216: the limiter of checkout (`POST /orders`). Same ceiling as `writeLimiter` (30 a minute), its own counter, so that the
+// degraded-mode allowance (cf/rate-limit-store.ts RL_COST_BEARING_PREFIXES) covers checkout only and merchant admin writes keep the plain `write` behaviour.
+export const checkoutWriteLimiter = plannedRateLimit('checkout-write', {
+  windowMs: 60 * 1000,
+  max: 30,
+  message: {
+    success: false,
+    error: { code: 'RATE_LIMITED', message: 'Too many requests, please slow down.' },
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
   passOnStoreError: true,
   skip: skipForLoadTest,
 });

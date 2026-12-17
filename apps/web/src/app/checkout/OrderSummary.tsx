@@ -13,6 +13,8 @@ import { BundleLine } from '../../components/BundleLine';
 import { CartLineNote } from '../../components/commerce/CartLineNote';
 import { GoldRateLine } from '../../components/commerce/GoldRateLine';
 import { TapCheckbox } from '../../components/TapCheckbox';
+import type { OrderQuote } from '../../lib/checkout-quote';
+import type { PointsBlock } from './_lib/loyaltyEstimate';
 import type { CheckoutCartItem, CheckoutCartBundle, Coupon } from './types';
 
 /** Loyalty redemption control state, threaded from CheckoutClient. Present
@@ -25,7 +27,13 @@ export interface LoyaltyRedeemControl {
   pointsValue: number;
   /** Store minimum points required to redeem. */
   minRedeemPoints: number;
-  /** Whether redemption is toggled on for this order. */
+  /** Most points THIS order can take (0 = none, see `block`). */
+  maxPoints: number;
+  /** Why this order takes no points: the box is off and the reason stands under it, before the shopper picks. */
+  block: PointsBlock | null;
+  /** Some items are at a wholesale or quantity price and take no points: said before the shopper picks. */
+  partlyExcluded: boolean;
+  /** Whether redemption is toggled on for this order (always false while `block` is set). */
   enabled: boolean;
   onToggle: (enabled: boolean) => void;
   /** Points the customer chose to redeem. */
@@ -35,6 +43,8 @@ export interface LoyaltyRedeemControl {
   loyaltyDiscount: number;
   /** The server priced the order WITHOUT the points the shopper asked to spend: said under the box, never a silent drop. */
   notApplied?: boolean;
+  /** The server's own reason, when it gave one. */
+  notAppliedReason?: NonNullable<OrderQuote['loyalty']>['reason'];
 }
 
 /** Customer-wallet (store credit, D1) spend control, threaded from
@@ -157,6 +167,37 @@ export function OrderSummary({
   // EGP formatting for the points-value hint (pointsValue is piastres/point).
   const pointsValueLabel = (points: number) =>
     loyalty ? formatPrice(points * loyalty.pointsValue) : '';
+  // What the points rule means for THIS order, said before the shopper picks any (the box is off when `block` is set).
+  const loyaltyNoteId = useId();
+  const minPoints = localize((loyalty?.minRedeemPoints ?? 0).toLocaleString('en-US'));
+  const wholesalePointsRule = t(
+    "Points can't be used on items at a wholesale or quantity price. Your points stay in your balance.",
+    'مينفعش تستخدم النقاط على أصناف بسعر الجملة أو سعر الكمية. نقاطك زي ما هي في رصيدك.'
+  );
+  const orderTooSmallForPoints =
+    (loyalty?.minRedeemPoints ?? 0) > 1
+      ? t(
+          `This order is too small to use points. The minimum is ${minPoints} points.`,
+          `قيمة الطلب ده مش كفاية لاستخدام النقاط. الحد الأدنى ${minPoints} نقطة.`
+        )
+      : t('This order is too small to use points.', 'قيمة الطلب ده مش كفاية لاستخدام النقاط.');
+  const blockNote = loyalty?.block
+    ? {
+        wholesale_prices: wholesalePointsRule,
+        balance_below_minimum: t(
+          `You need at least ${minPoints} points to use them.`,
+          `لازم يكون معاك ${minPoints} نقطة على الأقل عشان تستخدمهم.`
+        ),
+        order_too_small: orderTooSmallForPoints,
+      }[loyalty.block]
+    : null;
+  const partlyNote = loyalty?.partlyExcluded
+    ? t(
+        'Points only count toward regular-price items, not items at a wholesale or quantity price.',
+        'النقاط بتتخصم من الأصناف اللي بالسعر العادي بس، مش اللي بسعر الجملة أو سعر الكمية.'
+      )
+    : null;
+  const loyaltyNote = [blockNote, partlyNote].filter(Boolean).join(' ');
   // Localised product name on the order summary line — checkout +
   // payment review need to mirror the storefront which already shows
   // Arabic names. Falls back to `name` when nameAr isn't set.
@@ -335,11 +376,13 @@ export function OrderSummary({
               <TapCheckbox
                 className="-ms-2.5 -mt-2.5"
                 checked={loyalty.enabled}
+                disabled={!!loyalty.block}
+                aria-describedby={loyaltyNote ? loyaltyNoteId : undefined}
                 onChange={e => {
                   loyalty.onToggle(e.target.checked);
-                  // Default to redeeming the full balance when first enabled.
+                  // Default to the most this order can take when first enabled.
                   if (e.target.checked && loyalty.pointsToRedeem <= 0) {
-                    loyalty.onPointsChange(loyalty.points);
+                    loyalty.onPointsChange(loyalty.maxPoints);
                   }
                 }}
               />
@@ -356,6 +399,15 @@ export function OrderSummary({
               </span>
             </label>
 
+            {loyaltyNote && (
+              <p
+                id={loyaltyNoteId}
+                className="mt-2 text-pretty text-sm leading-relaxed text-muted-foreground"
+              >
+                {loyaltyNote}
+              </p>
+            )}
+
             {loyalty.enabled && (
               <div className="mt-3 ps-7">
                 <div className="flex items-center gap-2">
@@ -363,13 +415,13 @@ export function OrderSummary({
                     type="number"
                     inputMode="numeric"
                     min={0}
-                    max={loyalty.points}
+                    max={loyalty.maxPoints}
                     step={1}
-                    value={loyalty.pointsToRedeem || ''}
+                    value={Math.min(loyalty.pointsToRedeem, loyalty.maxPoints) || ''}
                     onChange={e => {
                       const raw = parseInt(e.target.value, 10);
                       const clamped = Number.isFinite(raw)
-                        ? Math.max(0, Math.min(raw, loyalty.points))
+                        ? Math.max(0, Math.min(raw, loyalty.maxPoints))
                         : 0;
                       loyalty.onPointsChange(clamped);
                     }}
@@ -379,7 +431,7 @@ export function OrderSummary({
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => loyalty.onPointsChange(loyalty.points)}
+                    onClick={() => loyalty.onPointsChange(loyalty.maxPoints)}
                   >
                     {t('Max', 'الكل')}
                   </Button>
@@ -389,7 +441,16 @@ export function OrderSummary({
                     {t(
                       'The points could not be applied to this order, so the total does not include them.',
                       'مقدرناش نخصم النقاط من الطلب ده، فالإجمالي من غيرها.'
-                    )}
+                    )}{' '}
+                    {loyalty.notAppliedReason === 'no_eligible_goods' && wholesalePointsRule}
+                    {loyalty.notAppliedReason === 'program_off' &&
+                      t(
+                        'The store is not taking points right now.',
+                        'المتجر موقّف استخدام النقاط دلوقتي.'
+                      )}
+                    {loyalty.notAppliedReason === 'no_points' &&
+                      t('Your points balance has changed.', 'رصيد نقاطك اتغيّر.')}
+                    {loyalty.notAppliedReason === 'below_minimum' && orderTooSmallForPoints}
                   </p>
                 )}
                 {loyalty.pointsToRedeem > 0 && loyalty.pointsToRedeem < loyalty.minRedeemPoints && (

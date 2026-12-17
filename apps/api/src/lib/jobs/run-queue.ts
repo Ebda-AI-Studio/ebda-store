@@ -58,10 +58,16 @@ export interface JobsBatchLike {
   messages: ReadonlyArray<QueueMessageLike>;
 }
 
-/** 5 s, 10 s, 20 s ... capped at 5 min, jittered into the upper half of each step (same as the email queue). */
-export function jobRetryDelaySeconds(attempts: number, random: () => number = Math.random): number {
-  const step = Math.min(300, 5 * 2 ** Math.max(0, attempts - 1));
-  return Math.min(300, Math.max(1, Math.round(step * (0.5 + 0.5 * random()))));
+/**
+ * COST-LIMITS-1216: the platform allows 3 retries on ebda-jobs (was 10), so the backoff is longer to keep the SAME window against a provider outage:
+ * 1 min, 5 min, 15 min (about 21 min in all; ten short retries used to span about 25 min). A first retry after one minute still rescues a carrier
+ * blip quickly (a merchant watching a shipment), the later ones ride out an outage.
+ */
+// pq-allow(unused-export): asserted by tests/unit/cost-ceilings-config.test.ts
+export const JOB_RETRY_DELAYS_SECONDS = [60, 300, 900] as const;
+export function jobRetryDelaySeconds(attempts: number): number {
+  const i = Math.max(1, attempts) - 1;
+  return JOB_RETRY_DELAYS_SECONDS[Math.min(i, JOB_RETRY_DELAYS_SECONDS.length - 1)]!;
 }
 
 export async function handleJobsBatch(batch: JobsBatchLike): Promise<void> {

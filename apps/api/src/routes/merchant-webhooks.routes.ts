@@ -9,6 +9,7 @@ import {
   WEBHOOK_LOG_KEEP_PER_ENDPOINT,
   WEBHOOK_MAX_ENDPOINTS_PER_STORE,
   planIncludesWebhooks,
+  webhookEndpointCap,
   webhookEndpointCreateSchema,
   webhookEndpointUpdateSchema,
 } from '@ebda/shared';
@@ -156,6 +157,8 @@ router.post(
       const input = webhookEndpointCreateSchema.parse(req.body);
       // The URL is checked BEFORE any write, on either backend.
       await checkUrl(input.url);
+      // COST-LIMITS-1216: the cap follows the plan (PLAN_CAPS). Only a CREATE is refused at it: a store already above it keeps every endpoint it has.
+      const endpointCap = webhookEndpointCap((await getEntitlements(storeId))?.planCode);
       const { secret, hint } = newWebhookSecret();
       const rw = await storeRwClient(storeId);
       let endpoint;
@@ -166,7 +169,7 @@ router.post(
         if (!money) throw new AppError(503, 'STORE_BACKEND_UNAVAILABLE', 'No money client');
         try {
           const made = await money.webhookEndpointCreate({
-            maxEndpoints: WEBHOOK_MAX_ENDPOINTS_PER_STORE,
+            maxEndpoints: endpointCap,
             url: input.url,
             description: input.description || null,
             events: input.events,
@@ -179,7 +182,7 @@ router.post(
         } catch (err) {
           if ((err as { code?: string })?.code === 'WEBHOOK_LIMIT')
             throw new AppError(409, 'WEBHOOK_LIMIT', 'Webhook endpoint limit reached', {
-              limit: WEBHOOK_MAX_ENDPOINTS_PER_STORE,
+              limit: endpointCap,
             });
           throw err;
         }
@@ -187,9 +190,9 @@ router.post(
         // Postgres: serialise concurrent creates of one store with an advisory lock (released at COMMIT).
         await prisma.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`webhook-endpoints:${storeId}`}, 0))`;
         const count = await rw.db.webhookEndpoint.count({ where: { storeId } });
-        if (count >= WEBHOOK_MAX_ENDPOINTS_PER_STORE) {
+        if (count >= endpointCap) {
           throw new AppError(409, 'WEBHOOK_LIMIT', 'Webhook endpoint limit reached', {
-            limit: WEBHOOK_MAX_ENDPOINTS_PER_STORE,
+            limit: endpointCap,
           });
         }
         endpoint = await rw.db.webhookEndpoint.create({

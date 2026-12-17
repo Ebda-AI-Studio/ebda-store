@@ -884,7 +884,8 @@ class ApiClient {
   }
 
   private async request<T>(endpoint: string, options: RequestInit = {}): Promise<ApiResponse<T>> {
-    const headers = this.buildHeaders(options);
+    // Kept apart so the retry after a session refresh sends them too.
+    const orderHeaders: Record<string, string> = {};
     // SEC-15: a guest order's calls (`/public/orders/:id`, `/payments/instapay/:id/...`) carry the
     // signed view token this tab got when the order was created. Without it the API answers with
     // the masked view.
@@ -892,12 +893,13 @@ class ApiClient {
       endpoint
     )?.[1];
     const viewToken = orderId ? readOrderViewToken(orderId) : null;
-    if (viewToken) headers['X-Order-View-Token'] = viewToken;
+    if (viewToken) orderHeaders['X-Order-View-Token'] = viewToken;
     // G54: opened from the signed order-status link (WhatsApp button) with no view token: the link opens this order's
     // InstaPay flow only (the API checks order + store).
     const statusLink = orderId && !viewToken ? readOrderStatusLink(orderId) : null;
     if (statusLink && /\/payments\/instapay\//.test(endpoint))
-      headers['X-Order-Status-Link'] = statusLink;
+      orderHeaders['X-Order-Status-Link'] = statusLink;
+    const headers = { ...this.buildHeaders(options), ...orderHeaders };
 
     // 45s request timeout — long enough for cold-start + complex order
     // creation, short enough to surface a real error before the user
@@ -990,7 +992,7 @@ class ApiClient {
         const refreshed = newToken !== null && newToken !== SESSION_ENDED;
         if (refreshed || (csrfRejected && newToken === SESSION_ENDED)) {
           // Rebuild headers to pick up any new CSRF token set during refresh
-          const retryHeaders = this.buildHeaders(options);
+          const retryHeaders = { ...this.buildHeaders(options), ...orderHeaders };
           const retryResponse = await fetch(`${this.baseUrl}${endpoint}`, {
             ...options,
             credentials: 'include',

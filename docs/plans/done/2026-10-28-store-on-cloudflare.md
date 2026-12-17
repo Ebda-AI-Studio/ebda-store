@@ -371,7 +371,7 @@ Done criterion for this section: task 3.1 writes `scripts/cf/lock-inventory.test
 
 ## 5. Tasks per phase
 
-Conventions for every task: work in a worktree (`~/.claude/scripts/new-task-worktree.sh ebda-store feat/cf-<task>`), TDD (failing test first), `git add` specific paths, run only touched tests per task and the full suite at the PR end (LEAN mode), Sonnet for execution, Opus only for the Phase 3 final review. Existing facts: `apps/api` already runs on workerd (`apps/api/wrangler.jsonc`, Durable Objects `AUTH_STATE` and `STORE_REALTIME` at :46..51, Hyperdrive at :34, `cf:test` = `vitest.workers.config.mts`); Prisma is **6.19.3** (`apps/api/package.json`), not 7; the personal/Whisky 11 Cloudflare account hosts ebda-\* (check `wrangler whoami` = `as.montaseer@gmail.com` before any deploy).
+Conventions for every task: work in a worktree (`~/.claude/scripts/new-task-worktree.sh ebda-store feat/cf-<task>`), TDD (failing test first), `git add` specific paths, run only touched tests per task and the full suite at the PR end (LEAN mode), Sonnet for execution, Opus only for the Phase 3 final review. Existing facts: `apps/api` already runs on workerd (`apps/api/wrangler.jsonc`, Durable Objects `AUTH_STATE` and `STORE_REALTIME` at :46..51, Hyperdrive at :34, `cf:test` = `vitest.workers.config.mts`); Prisma is **6.19.3** (`apps/api/package.json`), not 7; the personal/Whisky 11 Cloudflare account hosts ebda-\* (check `wrangler whoami` shows that account, id `69188202efc4df480140dd76545aa3ab`, before any deploy).
 
 ### Phase 0: Spike (28 Oct to 30 Oct)
 

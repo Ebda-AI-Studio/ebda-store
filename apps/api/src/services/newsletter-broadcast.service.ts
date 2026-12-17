@@ -2,6 +2,7 @@ import { assertStoreOperational } from '../lib/store-operational';
 import { storeDb } from '../lib/repo-factory';
 import { buildBroadcastMessage } from '../lib/newsletter-broadcast';
 import logger from '../lib/logger';
+import { reserveBroadcastBudget } from '../lib/newsletter-daily-budget';
 import { StoreMailer } from './store-mailer.service';
 import { storeHidesPoweredBy } from './email.service';
 
@@ -81,6 +82,8 @@ export async function broadcastNewsletter(
   if (subscribers.length > BROADCAST_MAX_RECIPIENTS) return { kind: 'too_large' };
   if (subscribers.length === 0) return { kind: 'empty' };
 
+  // COST-LIMITS-1216: the plan's daily email allowance (the campaign table) is taken BEFORE the first send; 429 NEWSLETTER_DAILY_CAP when it does not fit.
+  const budget = await reserveBroadcastBudget(storeId, subscribers.length);
   const hidePoweredBy = await storeHidesPoweredBy(storeId);
   const messages = subscribers.map(sub =>
     buildBroadcastMessage({
@@ -116,6 +119,7 @@ export async function broadcastNewsletter(
       errors.push(msg);
     }
   }
+  await budget.refund(messages.length - sent); // emails that never went out do not use the day's allowance
   logger.info({ storeId, sent, errors: errors.length }, '[Newsletter] Broadcast complete');
   return { kind: 'sent', sent, total: messages.length, errors };
 }

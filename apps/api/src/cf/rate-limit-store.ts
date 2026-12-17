@@ -14,6 +14,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Options, Store, ClientRateLimitInfo } from 'express-rate-limit';
 import { AuthStateTimeoutError, applyOn, shardOf } from './auth-state-client';
 import { cfWaitUntil } from './bindings';
+import logger from '../lib/logger';
 import type { Op } from './auth-state-core';
 
 /**
@@ -77,7 +78,10 @@ export function prefetchHits(
     slot(key).reads.push(key);
   }
   for (const { hits: list, reads } of byShard.values()) {
-    const batchFailsClosed = [...list.map(e => e.key), ...reads].some(k => !failsOpen(k));
+    // a key with its OWN degraded-mode allowance (search, cart, checkout) does not make its batch strict: the plain public reads beside it stay fail-open
+    const batchFailsClosed = [...list.map(e => e.key), ...reads].some(
+      k => !failsOpen(k) && !isCostBearing(k)
+    );
     // hits first: the reads follow them in the same call
     const call = applyOn(
       list[0]?.key ?? reads[0],
@@ -161,7 +165,6 @@ export async function releaseUnconsumed(hits: PrefetchedHits): Promise<unknown> 
 export const RL_FAIL_OPEN_PREFIXES: readonly string[] = [
   'rl:public:',
   'rl:public-tenant:',
-  'rl:public-search:',
   'rl:store-resolve:',
   'rl:store-miss:',
   'rl:view-ingest:',
@@ -170,6 +173,43 @@ export const FAIL_CLOSED_HITS = Number.MAX_SAFE_INTEGER;
 export function failsOpen(redisKey: string): boolean {
   return RL_FAIL_OPEN_PREFIXES.some(p => redisKey.startsWith(p));
 }
+
+/**
+ * COST-LIMITS-1216: the COST-BEARING limiters, the ones whose requests spend money (a search query is an embedding call plus a scan, a cart or an
+ * order write is StoreDO + D1 work): storefront search, cart operations and the checkout write limiter (`POST /orders`; the merchant admin writes keep the plain `rl:write:` limiter and its old behaviour). They used to
+ * fail OPEN on a Durable Object error (search on a timeout, all three on any other error), so an overloaded AuthState removed the very limit that
+ * keeps a flood from running up the bill. They now fail CLOSED with a SMALL PER-INSTANCE ALLOWANCE: while the counter cannot be read, each isolate
+ * lets {@link LOCAL_ALLOWANCE} requests per window per key through (a DO blip does not take checkout down) and answers the limiter's normal 429
+ * past it. Plain public reads (`rl:public:` and friends above) stay fail-open.
+ */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
+export const RL_COST_BEARING_PREFIXES: readonly string[] = [
+  'rl:public-search:',
+  'rl:cart:',
+  'rl:checkout-write:',
+];
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
+export const LOCAL_ALLOWANCE = 10;
+const LOCAL_ALLOWANCE_MAX_KEYS = 2_000;
+const localAllowance = new Map<string, { windowStart: number; count: number }>();
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
+export function isCostBearing(redisKey: string): boolean {
+  return RL_COST_BEARING_PREFIXES.some(p => redisKey.startsWith(p));
+}
+/** Count one request against this isolate's allowance for the key; true while it is still inside it. */
+// pq-allow(unused-export): asserted by tests/unit/cost-limiter-fail-closed.test.ts
+export function takeLocalAllowance(redisKey: string, windowMs: number, now = Date.now()): boolean {
+  if (localAllowance.size > LOCAL_ALLOWANCE_MAX_KEYS) localAllowance.clear();
+  const e = localAllowance.get(redisKey);
+  if (!e || now - e.windowStart >= windowMs) {
+    localAllowance.set(redisKey, { windowStart: now, count: 1 });
+    return true;
+  }
+  e.count += 1;
+  return e.count <= LOCAL_ALLOWANCE;
+}
+// pq-allow(unused-export): test reset
+export const resetLocalAllowance = (): void => localAllowance.clear();
 
 export class CfRateLimitStore implements Store {
   readonly localKeys = false;
@@ -196,8 +236,27 @@ export class CfRateLimitStore implements Store {
     err: AuthStateTimeoutError,
     batchFailsClosed = false
   ): ClientRateLimitInfo {
+    if (isCostBearing(redisKey)) return this.onCostBearingError(redisKey, err);
     if (failsOpen(redisKey) && !batchFailsClosed) throw err;
     return { totalHits: FAIL_CLOSED_HITS, resetTime: new Date(Date.now() + this.windowMs) };
+  }
+
+  /** A cost-bearing limiter cannot read its counter (any Durable Object error): the per-instance allowance, then the limiter's own 429. */
+  private onCostBearingError(redisKey: string, err: unknown): ClientRateLimitInfo {
+    const inside = takeLocalAllowance(redisKey, this.windowMs);
+    logger.warn(
+      {
+        event: 'rate_limit_store_error',
+        prefix: this.prefix,
+        allowed: inside,
+        kind: (err as Error)?.name,
+      },
+      'cost-bearing limiter could not read its counter'
+    );
+    return {
+      totalHits: inside ? 1 : FAIL_CLOSED_HITS,
+      resetTime: new Date(Date.now() + this.windowMs),
+    };
   }
 
   async get(key: string): Promise<ClientRateLimitInfo | undefined> {
@@ -228,6 +287,7 @@ export class CfRateLimitStore implements Store {
       return { totalHits: Number(value), resetTime: new Date(Date.now() + Math.max(0, pttl)) };
     } catch (err) {
       if (err instanceof AuthStateTimeoutError) return this.onTimeout(redisKey, err);
+      if (isCostBearing(redisKey)) return this.onCostBearingError(redisKey, err);
       throw err;
     }
   }
@@ -253,6 +313,7 @@ export class CfRateLimitStore implements Store {
       return { totalHits: res[0], resetTime: new Date(res[1]) };
     } catch (err) {
       if (err instanceof AuthStateTimeoutError) return this.onTimeout(redisKey, err);
+      if (isCostBearing(redisKey)) return this.onCostBearingError(redisKey, err);
       throw err;
     }
   }
