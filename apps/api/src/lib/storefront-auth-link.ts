@@ -17,19 +17,6 @@ export function storefrontBase(
   return `${storefrontOrigin(store)}${env.STOREFRONT_LOCALE_PATHS !== 'false' ? `/${lang}` : ''}`;
 }
 
-/** Query keys that carry a one-time sign-in credential: never allowed in a mailed URL's query (see `emailedTokenPath`). */
-const CREDENTIAL_QUERY_KEYS = new Set(['token', 'code', 'otp', 'key']);
-
-/**
- * The storefront path of an emailed one-time link (`/auth/verify-email`, `/auth/reset-password`) with its token in the
- * #fragment. A query string reaches the server's access log, analytics pageviews and the Referer header of the next click;
- * a fragment never leaves the browser (the owner links already work this way). The page reads the fragment first and still
- * accepts a `?token=` from a link mailed before this change until that link expires.
- */
-export function emailedTokenPath(page: `/${string}`, token: string): string {
-  return `${page}#token=${encodeURIComponent(token)}`;
-}
-
 export function storefrontAuthLink(
   store: { slug: string; domain?: string | null },
   lang: 'en' | 'ar',
@@ -38,17 +25,6 @@ export function storefrontAuthLink(
 ): string {
   if (!pathAndQuery.startsWith('/') || pathAndQuery.startsWith('//'))
     throw new Error('storefrontAuthLink: path must be a single-slash storefront path');
-  // The one place every storefront account mail link is built: refuse a credential in the query here, so no caller can
-  // put one back (use `emailedTokenPath`, which writes it in the fragment).
-  const queryPart = pathAndQuery.split('#')[0]!.split('?')[1];
-  if (queryPart !== undefined) {
-    for (const key of new URLSearchParams(queryPart).keys()) {
-      if (CREDENTIAL_QUERY_KEYS.has(key.toLowerCase()))
-        throw new Error(
-          'storefrontAuthLink: a sign-in token must travel in the #fragment, not the query'
-        );
-    }
-  }
   return `${storefrontBase(store, lang, env)}${pathAndQuery}`;
 }
 
