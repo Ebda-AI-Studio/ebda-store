@@ -382,6 +382,9 @@ export function createFawryProvider(options: GatewayAdapterOptions = {}): Paymen
     return {
       status: mapped,
       amountMinor,
+      // `paymentAmount` is the PAID field; the `orderAmount` fallback above is only the order's own figure (a refund still
+      // bounds itself by it), never a stated paid amount
+      capturedStated: !paid || (s.paymentAmount !== undefined && s.paymentAmount !== null),
       capturedMinor: paid ? paidMinor : 0,
       refundedMinor: paid ? Math.min(refundedMinor, paidMinor) : 0,
       refundedKnown,

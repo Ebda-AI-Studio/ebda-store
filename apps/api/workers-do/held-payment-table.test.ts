@@ -24,6 +24,8 @@ const sendAlert = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../src/services/alerts.service', () => ({ sendAlert }));
 
 import '../src/lib/store-scope-resolver';
+import { V2ProviderBridge } from '../src/services/payment-providers/v2-bridge';
+import { createKashierProvider } from '../src/services/payment-providers/kashier.provider';
 import { confirmPaymentFromProviderStatus } from '../src/services/payment-confirm.service';
 import { storeMoney } from '../src/lib/repo-factory';
 
@@ -97,6 +99,38 @@ const message = async (store: string, m: Message, i: number) => {
   });
   if ((r.postCommit as string[] | undefined)?.includes('order_paid')) paidFanouts++;
 };
+// What the gateway answers to "Refresh payment". `orderTotalOnly` is produced by the REAL Kashier adapter and the real v2
+// bridge from an order entry that carries only the order's own amount (no captured field): the answer the confirm service
+// reads is whatever the adapters make of it, so a fallback to the order total shows up here.
+const providerStatusFor = async (a: Answer) => {
+  if (a === 'orderTotalOnly')
+    return new V2ProviderBridge(
+      createKashierProvider({
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              status: 'SUCCESS',
+              data: [
+                { merchantOrderId: 'tx-1', orderId: 'u-1', status: 'CAPTURED', amount: '100.00' },
+              ],
+              pagination: { page: 1, pages: 1 },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          ),
+      }),
+      { mode: 'sandbox', merchantId: 'MID-1', apiKey: 'k', secretKey: 's' }
+    ).getPaymentStatus('tx-1');
+  return {
+    success: true,
+    provider: 'kashier',
+    transactionId: 'tx-1',
+    invoiceId: 'tx-1',
+    status: 'completed',
+    amount: 0,
+    currency: 'EGP',
+    ...answerStates(a),
+  };
+};
 const answer = async (store: string, a: Answer, readOrderPaid: () => Promise<boolean>) => {
   // the route reads the order, then asks the service
   const paid = await readOrderPaid();
@@ -111,16 +145,7 @@ const answer = async (store: string, a: Answer, readOrderPaid: () => Promise<boo
       transactionId: 'tx-1',
     },
     order: { id: 'o1', storeId: store, paymentStatus: paid ? 'paid' : 'unpaid', locale: null },
-    providerStatus: {
-      success: true,
-      provider: 'kashier',
-      transactionId: 'tx-1',
-      invoiceId: 'tx-1',
-      status: 'completed',
-      amount: 0,
-      currency: 'EGP',
-      ...answerStates(a),
-    } as never,
+    providerStatus: (await providerStatusFor(a)) as never,
     source: 'admin_refresh',
     triggeredByUserId: 'u1',
   });
