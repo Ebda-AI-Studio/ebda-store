@@ -224,7 +224,6 @@ function ResetPasswordForm() {
                       value={formData.newPassword}
                       onChange={e => setFormData({ ...formData, newPassword: e.target.value })}
                       required
-                      disabled={token === null}
                       aria-describedby="reset-password-rules"
                     />
                     <PasswordChecklist id="reset-password-rules" value={formData.newPassword} />
@@ -236,7 +235,6 @@ function ResetPasswordForm() {
                       value={formData.confirmPassword}
                       onChange={e => setFormData({ ...formData, confirmPassword: e.target.value })}
                       required
-                      disabled={token === null}
                     />
 
                     <Button
@@ -244,7 +242,7 @@ function ResetPasswordForm() {
                       className="w-full"
                       size="lg"
                       isLoading={isLoading}
-                      disabled={token === null || !isPasswordPolicyMet(formData.newPassword)}
+                      disabled={!isPasswordPolicyMet(formData.newPassword)}
                     >
                       {t('Reset Password', 'إعادة تعيين كلمة المرور')}
                     </Button>
