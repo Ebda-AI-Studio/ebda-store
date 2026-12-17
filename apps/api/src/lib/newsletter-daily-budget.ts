@@ -3,7 +3,7 @@
  *
  * A broadcast (up to 400 recipients a call, `writeLimiter` 30/min) had no daily cap: one merchant could send 12,000 emails a minute through the
  * shared sender. The cap is the campaign table (`campaignDailyCap`: 500 / 1000 / 5000 by plan, Ruling CAMP-PLAN-2) and is ONE budget with
- * campaigns and cart-recovery mail: what those sent in the last 24 hours (`sentInLast24h`) is taken off first, then the broadcasts of today.
+ * campaigns and cart-recovery mail: what those sent in the last 24 hours (`sentInLast24h`) is taken off first (plus the recipients a sending campaign still has queued), then the broadcasts of today.
  *
  * Broadcasts write no recipient rows, so their share is an atomic counter in the same Redis-shaped store the search embed budget uses (the AuthState
  * Durable Object on the Worker). The shim has INCR but no INCRBY, so the counter counts blocks of {@link UNIT} recipients (one pipelined round trip,
@@ -12,7 +12,11 @@
  */
 import { AppError } from '../middleware/error-handler';
 import { redis } from '../services/redis.service';
-import { sentInLast24h, storeCampaignDailyCap } from '../services/campaign.service';
+import {
+  queuedForSendingCampaigns,
+  sentInLast24h,
+  storeCampaignDailyCap,
+} from '../services/campaign.service';
 import logger from './logger';
 import { BROADCAST_COUNT_UNIT, BROADCAST_DAY_TTL_SECONDS, utcDayKey } from './broadcast-counter';
 
@@ -41,7 +45,12 @@ export async function reserveBroadcastBudget(
       'The daily sending allowance could not be checked right now. Try again in a few minutes.'
     );
   }
-  const [cap, others] = await Promise.all([storeCampaignDailyCap(storeId), sentInLast24h(storeId)]);
+  const [cap, sent, queued] = await Promise.all([
+    storeCampaignDailyCap(storeId),
+    sentInLast24h(storeId),
+    queuedForSendingCampaigns(storeId),
+  ]);
+  const others = sent + queued; // sent AND still-queued campaign mail: a campaign that is draining holds its budget
   const key = utcDayKey(storeId, now);
   const pipe = client.pipeline();
   for (let i = 0; i < units; i++) pipe.incr(key);

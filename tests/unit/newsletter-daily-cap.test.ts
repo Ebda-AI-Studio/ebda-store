@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   fail: { value: false },
   cap: { value: 500 },
   others: { value: 0 },
+  queued: { value: 0 },
 }));
 
 vi.mock('@api/services/redis.service', () => {
@@ -47,6 +48,7 @@ vi.mock('@api/services/redis.service', () => {
 vi.mock('@api/services/campaign.service', () => ({
   storeCampaignDailyCap: async () => h.cap.value,
   sentInLast24h: async () => h.others.value,
+  queuedForSendingCampaigns: async () => h.queued.value,
 }));
 vi.mock('@api/lib/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -67,6 +69,7 @@ beforeEach(() => {
   h.fail.value = false;
   h.cap.value = 500;
   h.others.value = 0;
+  h.queued.value = 0;
 });
 
 describe('broadcast daily cap', () => {
@@ -86,6 +89,16 @@ describe('broadcast daily cap', () => {
     h.others.value = 450;
     expect(await code(reserveBroadcastBudget('s1', 100, NOW))).toBe('429:NEWSLETTER_DAILY_CAP');
     expect(await code(reserveBroadcastBudget('s1', 50, NOW))).toBe('ok');
+  });
+
+  it('recipients of a campaign still draining (queued) are reserved too, so a broadcast cannot stack on top of it', async () => {
+    h.cap.value = 1000;
+    h.queued.value = 700; // a 1000-recipient campaign has sent 300 of its list
+    h.others.value = 300;
+    expect(await code(reserveBroadcastBudget('s1', 400, NOW))).toBe('429:NEWSLETTER_DAILY_CAP');
+    h.queued.value = 0;
+    h.others.value = 300;
+    expect(await code(reserveBroadcastBudget('s1', 400, NOW))).toBe('ok');
   });
 
   it('follows the plan table: a bigger plan allows more', async () => {
