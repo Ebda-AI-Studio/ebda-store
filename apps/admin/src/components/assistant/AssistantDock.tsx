@@ -2,7 +2,7 @@
 
 /** The assistant's launcher and panel for one store. Renders nothing until the server says the assistant is on for this store; Ctrl/Cmd + J toggles it. */
 import { CircleHelp } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '@/lib/auth';
 import { useT } from '@/i18n/useT';
@@ -69,9 +69,21 @@ export function AssistantDock({ storeId }: { storeId: string }) {
     };
   }, [storeId]);
 
+  // Whatever had focus when the panel opened (a form field, say): closing returns there, not to the top bar.
+  const opener = useRef<HTMLElement | null>(null);
+  const openPanel = useCallback(() => {
+    const a = document.activeElement;
+    opener.current = a instanceof HTMLElement && a !== document.body ? a : null;
+    setOpen(true);
+  }, []);
   const close = useCallback(() => {
     setOpen(false);
-    document.getElementById('assistant-launcher')?.focus();
+    const back = opener.current;
+    opener.current = null;
+    // The field is gone (or hidden) by now: the launcher is the way back.
+    if (back?.isConnected && back.id !== 'assistant-launcher') back.focus();
+    if (document.activeElement !== back || !back)
+      document.getElementById('assistant-launcher')?.focus();
   }, []);
 
   useEffect(() => {
@@ -81,17 +93,17 @@ export function AssistantDock({ storeId }: { storeId: string }) {
         e.preventDefault();
         // Closing goes the same way as Esc: the focused field leaves the page with the panel, so focus needs a new home.
         if (open) close();
-        else setOpen(true);
+        else openPanel();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [enabled, open, close]);
+  }, [enabled, open, close, openPanel]);
 
   if (!enabled) return null;
   return (
     <>
-      <AssistantLauncher open={open} onToggle={() => setOpen(o => !o)} />
+      <AssistantLauncher open={open} onToggle={() => (open ? close() : openPanel())} />
       {open && (
         <AssistantPanel
           storeId={storeId}

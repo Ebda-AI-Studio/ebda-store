@@ -29,6 +29,7 @@ import { adminReadLimiter, auditLog } from '../middleware/security';
 import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { AppError } from '../middleware/error-handler';
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
+import { shopperShipmentHistory } from '../lib/customer-shipment';
 
 const router = Router();
 
@@ -1045,7 +1046,11 @@ router.get(
         success: true,
         data: {
           orderNumber: order.orderNumber,
-          shipment: shipment ?? null,
+          // a shopper reads the status and the time of each step, never the carrier's / merchant's free text
+          shipment:
+            shipment && user?.role === 'customer'
+              ? { ...shipment, statusHistory: shopperShipmentHistory(shipment.statusHistory) }
+              : (shipment ?? null),
         },
       });
     } catch (error) {

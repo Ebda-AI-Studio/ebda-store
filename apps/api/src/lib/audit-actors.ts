@@ -11,6 +11,7 @@ import { storeDb, storeMoney } from './repo-factory';
 import { getAccountsBrief } from './identity-client';
 import logger from './logger';
 import { d1All } from '../services/platform/billing-d1';
+import { STORE_LESS_ROWS_SQL } from './store-less-audit-sql';
 
 export type AuditActor = { firstName: string; lastName: string; role: string };
 export type AuditRowWithActor = AuditLog & { user: AuditActor | null };
@@ -68,9 +69,8 @@ export async function listAuditWithActors(
  * the store's own audit table: the timeline read only the latter and showed nothing. The resource id is a UUID of a resource the
  * caller was already shown to own (the route checked it against the store), so a store-less row of that resource is this store's.
  * A platform log that cannot be read leaves the store's own rows as they are, and is logged (missing history must not look like
- * no history). Cost: `platform_audit_log` has no index on (target_type, target_id); `since` bounds the scan to the rows newer
- * than the resource through the `created_at` index, and LIMIT bounds the result. A (target_type, target_id, created_at) index
- * would make it a point read; it is a migration, proposed in the PR and not added here.
+ * no history). Cost: the read is a point read through `platform_audit_log_target_created_at_idx` (platform migration 0027,
+ * pinned by tests/unit/platform-audit-log-target-idx.test.ts); `since` and LIMIT bound the range and the result.
  */
 async function withStoreLessRows(
   own: AuditLog[],
@@ -87,8 +87,7 @@ async function withStoreLessRows(
       meta: string | null;
       created_at: number;
     }>(
-      `SELECT id, actor_id, action, meta, created_at FROM platform_audit_log
-       WHERE created_at >= ?4 AND target_type = ?1 AND target_id = ?2 AND store_id IS NULL ORDER BY created_at DESC LIMIT ?3`,
+      STORE_LESS_ROWS_SQL,
       where.resourceType,
       where.resourceId,
       take,
