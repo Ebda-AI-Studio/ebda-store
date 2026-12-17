@@ -2846,6 +2846,8 @@ export class PaymentService {
         store: { id: storeId, name: storeId },
         source: `payment.webhook.${a.kind}`,
         title: `${payment.provider} status poll: ${a.kind}`,
+        // one throttle bucket per ORDER: a second held order in the same store within the 5 minutes is not swallowed
+        throttleBy: a.orderId,
         body: a.body,
         context: { storeId, paymentId: a.paymentId, orderId: a.orderId, ...(a.context ?? {}) },
       }).catch(() => undefined);

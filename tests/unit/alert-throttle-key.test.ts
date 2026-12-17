@@ -44,3 +44,26 @@ describe('alert throttle bucket name', () => {
     expect(src).not.toMatch(/createHash|from 'crypto'|from 'node:crypto'/);
   });
 });
+
+describe('throttleKey: one bucket per record id (an order) when one is given', () => {
+  const base = throttleKey('p1', 'kashier status poll: amount_mismatch', 'storeA');
+  it('two orders in the same store do not share a bucket', () => {
+    expect(throttleKey('p1', 'kashier status poll: amount_mismatch', 'storeA', 'order-1')).not.toBe(
+      throttleKey('p1', 'kashier status poll: amount_mismatch', 'storeA', 'order-2')
+    );
+  });
+  it('the same order shares its bucket (repeats are still throttled)', () => {
+    expect(throttleKey('p1', 'kashier status poll: amount_mismatch', 'storeA', 'order-1')).toBe(
+      throttleKey('p1', 'kashier status poll: amount_mismatch', 'storeA', 'order-1')
+    );
+  });
+  it('an alert without one keeps the key it always had', () => {
+    expect(throttleKey('p1', 'kashier status poll: amount_mismatch', 'storeA', undefined)).toBe(
+      base
+    );
+    expect(throttleKey('p1', 'kashier status poll: amount_mismatch', 'storeA', 'x')).not.toBe(base);
+  });
+  it('the id is length-prefixed: no id can spill into another field', () => {
+    expect(throttleKey('p1', 't', 'a', 'b:1:c')).not.toBe(throttleKey('p1', 't', 'a', 'b'));
+  });
+});

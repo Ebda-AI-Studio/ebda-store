@@ -1196,6 +1196,45 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
     });
     return finish('held', 'late_capture_after_cash');
   }
+  // A payment HELD for its amount (a signed message said money was taken) is not failed by a status POLL that says failed /
+  // expired / cancelled: the recorded paid amount and the hold stay, the payment keeps its state, and it is recorded and
+  // alerted ONCE (the poll's id is fixed for that answer, so the next polls are replays). Never drop the money fact.
+  if (
+    (status === 'failed' || status === 'expired' || status === 'cancelled') &&
+    meta.amountMismatch === true &&
+    input.eventId.startsWith('status-poll:') &&
+    (p.status === 'pending' || p.status === 'processing')
+  ) {
+    addPaymentEvent(db, {
+      storeId: input.storeId,
+      paymentId: p.id,
+      orderId: p.order_id,
+      eventType: 'reconciliation',
+      from: p.status,
+      provider: input.provider,
+      payload: input.rawPayload,
+      details: {
+        reason: 'failed_answer_on_held_payment',
+        gatewayStatus: status,
+        expectedFils: p.amount,
+        recordedPaidFils: meta.paidAmount ?? null,
+      },
+      now,
+    });
+    alerts.push({
+      kind: 'amount_mismatch',
+      paymentId: p.id,
+      orderId: p.order_id,
+      body: `Order ${o.order_number}: the ${input.provider} payment is held for its amount (a message said money was taken) but a status check now says ${status}. The recorded amount and the hold are kept; check the payment at the provider before cancelling or fulfilling.`,
+      context: {
+        expected: p.amount,
+        expectedCurrency: p.currency,
+        recordedPaid: meta.paidAmount ?? null,
+        reason: 'failed_answer_on_held_payment',
+      },
+    });
+    return finish('held', 'failed_answer_on_held_payment');
+  }
   // Paid-amount reconciliation (money-integrity F3, review I-4 of PR 455): a `completed` delivery confirms the order ONLY when
   // it states the amount due (within the tolerance) in the payment's currency. Short, over, a missing amount or another
   // currency is an external money fact: recorded in full on the payment (never rejected, never lost), the order NOT marked
@@ -1346,12 +1385,15 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
     paidCurrency: input.currency ?? null,
     paidAmount: input.amount ?? null,
   };
+  // who verified a status-only capture THIS time: a signed message, or a status answer we fetched that stated the amount due
+  let verifiedBy: 'signed_webhook' | 'status_poll_stated' | null = null;
   if (unverified && meta.amountUnverified !== false) {
     nextMeta.amountUnverified = true;
     nextMeta.amountSource = 'status_poll_expected';
   } else if (status === 'completed' && !input.amountUnverified && meta.amountUnverified === true) {
+    verifiedBy = input.eventId.startsWith('status-poll:') ? 'status_poll_stated' : 'signed_webhook';
     nextMeta.amountUnverified = false;
-    nextMeta.amountSource = 'signed_webhook';
+    nextMeta.amountSource = verifiedBy;
     nextMeta.amountVerifiedAt = new Date(now).toISOString();
   }
   // a message that states a real amount and currency matching what is due (it passed the check above) clears an earlier hold
@@ -1395,9 +1437,11 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
       paidAmount: input.amount ?? null,
       ...(unverified
         ? { reason: 'confirmed_by_status_only', amountUnverified: true }
-        : nextMeta.amountSource === 'signed_webhook'
+        : verifiedBy === 'signed_webhook'
           ? { reason: 'amount_verified_by_webhook' }
-          : {}),
+          : verifiedBy === 'status_poll_stated'
+            ? { reason: 'amount_verified_by_status_poll' }
+            : {}),
     },
     now,
   });
