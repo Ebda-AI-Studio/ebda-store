@@ -57,7 +57,7 @@ describe('trust requests: file, list, decide', () => {
       token: b.token,
       body: { topic: 'billing', message: 'trying to file into a store that is not mine' },
     });
-    expect(into.status).toBeGreaterThanOrEqual(400);
+    expect([403, 404], into.text).toContain(into.status);
     for (const who of [a, b]) {
       const read = await call(`/admin/trust-requests/${id}`, { token: who.token });
       expect([read.status, who.slug]).toEqual([403, who.slug]);

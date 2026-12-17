@@ -4,10 +4,13 @@ import { decodeRpc, encodeRpc } from '@ebda-src/repo';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 
 // PROOF-TESTS-1217 (register rows 3353 and 740). Real StoreDO on workerd, the same money operations the admin refund dialog calls.
-//  - 3353: the server (not only the hidden button) refuses a partial refund on a FULLY refunded order, on every door:
-//    a new return, a money-only refund and a line refund.
-//  - 740: a «do not restock» unit is NOT put back into inventory value, neither on the partial return itself nor when the rest of
-//    the order is then refunded in full afterwards.
+//  - 3353: the server (not only the hidden button) refuses a partial refund on a FULLY refunded order, on the doors the tests call:
+//    a new return and a money-only refund (an amount); and, once the order status is refunded, an amount and a line refund.
+//    NOT covered: a line refund (refundBook with lines only) on an order fully returned but not marked refunded. Main accepts it
+//    (no money moves); a separate money PR fixes and tests that.
+//  - 740: a «do not restock» unit is NOT put back into inventory value when it is returned through a partial return, nor when the
+//    rest of the order is then returned through a second partial return. NOT covered: refunding the WHOLE order afterwards (status
+//    refunded): on main that reverses the whole cost entry and restocks the discarded unit; a separate money PR fixes it and adds that test.
 const e = env as unknown as { STORE_DO: DurableObjectNamespace<StoreDO> };
 const stubFor = (name: string) => e.STORE_DO.get(e.STORE_DO.idFromName(name));
 type Answer = { ok: true; json: string } | { ok: false; code: string; status: number };
@@ -127,20 +130,29 @@ async function partialRefund(stub: ReturnType<typeof stubFor>, store: string, it
       items,
     })
   );
-  await op(stub, store, 'returnStatus', { returnId, status: 'approved', userId: 'u' });
-  await op(stub, store, 'returnStatus', { returnId, status: 'received', userId: 'u' });
+  val(await op(stub, store, 'returnStatus', { returnId, status: 'approved', userId: 'u' }));
+  val(await op(stub, store, 'returnStatus', { returnId, status: 'received', userId: 'u' }));
   val(await op(stub, store, 'returnClaim', { returnId, refundMethod: 'cash' }));
   const done = val<{ refundAmount: number }>(
     await op(stub, store, 'returnFinish', { returnId, refundMethod: 'cash', userId: 'u' })
   );
-  await op(stub, store, 'journalPartialReturn', {
-    orderId: 'o1',
-    refundKey: returnId,
-    items: (items as Array<{ orderItemId: string; quantity: number }>).map(i => ({
-      orderItemId: i.orderItemId,
-      quantity: i.quantity,
-    })),
-  });
+  val(
+    await op(stub, store, 'journalPartialReturn', {
+      orderId: 'o1',
+      refundKey: returnId,
+      items: (items as Array<{ orderItemId: string; quantity: number }>).map(i => ({
+        orderItemId: i.orderItemId,
+        quantity: i.quantity,
+      })),
+    })
+  );
+  // the refund's own entry was posted (so "nothing came back to inventory" below is not just "nothing was booked")
+  expect(
+    await num(
+      stub,
+      `SELECT count(*) AS n FROM journal_entries WHERE source_id = 'o1:partial:${returnId}'`
+    )
+  ).toBe(1);
   return { returnId, refundAmount: done.refundAmount };
 }
 const inventoryGl = (stub: ReturnType<typeof stubFor>) =>
@@ -150,7 +162,7 @@ const inventoryGl = (stub: ReturnType<typeof stubFor>) =>
   );
 
 describe('PROOF-TESTS-1217 row 3353: a fully refunded order takes no further partial refund', () => {
-  it('every door refuses: a new return, a money-only refund and a line refund; nothing moves', async () => {
+  it('a new return and a money-only refund are both refused; nothing moves', async () => {
     const store = 'proof3353';
     const stub = await seed(store);
     const a = await partialRefund(stub, store, [T1(1)]);
@@ -192,7 +204,7 @@ describe('PROOF-TESTS-1217 row 3353: a fully refunded order takes no further par
 });
 
 describe('PROOF-TESTS-1217 row 3353 (status refunded): a whole-order refund closes the order for partial refunds', () => {
-  it('a partial refund (amount or lines) on an order refunded in full is refused ORDER_ALREADY_REVERSED', async () => {
+  it('a partial refund (amount or lines) on an order whose status is refunded is refused ORDER_ALREADY_REVERSED', async () => {
     const store = 'proof3353-whole';
     const stub = await seed(store);
     val(await op(stub, store, 'refundBook', { orderId: 'o1' }));
@@ -212,7 +224,7 @@ describe('PROOF-TESTS-1217 row 3353 (status refunded): a whole-order refund clos
   });
 });
 
-describe('PROOF-TESTS-1217 row 740: a «do not restock» unit never returns to inventory value', () => {
+describe('PROOF-TESTS-1217 row 740: a «do not restock» unit returned through partial returns never returns to inventory value', () => {
   it('the partial return of a not-restocked cap leaves its cost expensed, the stock untouched', async () => {
     const store = 'proof740-partial';
     const stub = await seed(store);
@@ -230,7 +242,7 @@ describe('PROOF-TESTS-1217 row 740: a «do not restock» unit never returns to i
     expect(await num(stub, `SELECT SUM(debit) - SUM(credit) AS n FROM journal_lines`)).toBe(0);
   });
 
-  it('then the rest of the order is refunded in full: only the units that went back on the shelf return to inventory value', async () => {
+  it('then the rest is returned through a second partial return: only the units that went back on the shelf return to inventory value', async () => {
     const store = 'proof740-full';
     const stub = await seed(store);
     await partialRefund(stub, store, [C1(1, false)]); // the cap is returned and thrown away

@@ -85,7 +85,7 @@ describe('PROOF-TESTS-1217 row 3533: the brand guard goes red when a bare brand 
     expect(runGuard().code).toBe(0);
   }, 240_000);
 
-  it('the guard is on the always-run list, and the sandbox is cleaned up by this file', () => {
+  it('the guard is on the always-run list (the sandbox is removed in afterAll)', () => {
     const listed = readFileSync(path.join(ROOT, 'tests/repo-wide-guards.txt'), 'utf8');
     expect(listed).toContain(GUARD);
     expect(existsSync(sandbox)).toBe(true); // removed in afterAll, after this test
