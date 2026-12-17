@@ -76,7 +76,19 @@ function rig() {
       { status, amount: null, currency: null, rawPayload: { source: 'admin_refresh' } },
       'FAILURE'
     );
-  return { o, hook, poll, failedPoll, orderPay, payStatus, meta, heldEvents, eventUsers };
+  return {
+    o,
+    op,
+    one,
+    hook,
+    poll,
+    failedPoll,
+    orderPay,
+    payStatus,
+    meta,
+    heldEvents,
+    eventUsers,
+  };
 }
 
 const HELD = [
@@ -224,5 +236,76 @@ describe('a held payment stays held through any answer that is not a capture', (
       expect(r.orderPay()).toBe('unpaid');
       expect(r.meta()).toMatchObject({ amountMismatch: true, paidAmount: r.o.total - 1000 });
     }
+  });
+});
+
+// The hold is per ORDER, not per payment: payment B of an order whose payment A is held for its amount (a second card attempt,
+// a new link) that a gateway now reports failed records B as failed but leaves the order alone. Before, the order moved to
+// failed and the "payment failed" fan-out ran while A's money was still held.
+describe('a held payment holds its whole order', () => {
+  it('a failed answer on another payment of the order records that payment and leaves the order unpaid', () => {
+    const r = rig();
+    r.hook('kashier:tx-1:SUCCESS', { amount: r.o.total - 1000 });
+    const { paymentId: second } = r.op('paymentCreate', {
+      orderId: r.o.orderId,
+      provider: 'kashier',
+      amount: r.o.total,
+      transactionId: 'tx-2',
+    });
+
+    const out = r.op('paymentWebhook', {
+      input: {
+        provider: 'kashier',
+        eventId: 'kashier:tx-2:FAILURE',
+        providerRef: 'tx-2',
+        kind: 'payment',
+        status: 'failed',
+        amount: null,
+        currency: null,
+      },
+      confirmed: { kind: 'payment', status: 'FAILURE' },
+    });
+
+    expect(r.one('SELECT status s FROM payments WHERE id = ?', second).s).toBe('failed');
+    expect(r.orderPay()).toBe('unpaid');
+    expect(out.postCommit).not.toContain('payment_failed');
+    expect(r.meta()).toMatchObject({ amountMismatch: true, paidAmount: r.o.total - 1000 });
+  });
+
+  it('with no hold on the order the same failed answer still fails it (control)', () => {
+    const r = rig();
+    r.op('paymentCreate', {
+      orderId: r.o.orderId,
+      provider: 'kashier',
+      amount: r.o.total,
+      transactionId: 'tx-2',
+    });
+    const out = r.op('paymentWebhook', {
+      input: {
+        provider: 'kashier',
+        eventId: 'kashier:tx-2:FAILURE',
+        providerRef: 'tx-2',
+        kind: 'payment',
+        status: 'failed',
+        amount: null,
+        currency: null,
+      },
+      confirmed: { kind: 'payment', status: 'FAILURE' },
+    });
+    expect(r.orderPay()).toBe('failed');
+    expect(out.postCommit).toContain('payment_failed');
+  });
+});
+
+// A declined attempt on a held payment raises its OWN kind of alert, so it never shares a throttle bucket (and a title) with a
+// real short capture's `amount_mismatch` and swallows it.
+describe('the alert for a failed answer on a held payment', () => {
+  it('has its own kind', () => {
+    const r = rig();
+    r.hook('kashier:tx-1:SUCCESS', { amount: r.o.total - 1000 });
+    const out = r.hook('kashier:tx-1:FAILURE', { status: 'failed', amount: null }, 'FAILURE');
+    expect(out.alerts).toEqual([
+      expect.objectContaining({ kind: 'failed_answer_on_held_payment', orderId: r.o.orderId }),
+    ]);
   });
 });

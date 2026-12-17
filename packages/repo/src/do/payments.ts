@@ -1225,9 +1225,11 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
       },
       now,
     });
+    // its own kind (and so its own alert title): a declined card attempt on a held payment must never share a throttle bucket
+    // with a real short capture's `amount_mismatch`, which would swallow the second
     if (saysNotPaid)
       alerts.push({
-        kind: 'amount_mismatch',
+        kind: 'failed_answer_on_held_payment',
         paymentId: p.id,
         orderId: p.order_id,
         body: `Order ${o.order_number}: the ${input.provider} payment is held for its amount (a message said money was taken) but ${input.eventId.startsWith('status-poll:') ? 'a status check' : 'a gateway message'} now says ${status}. The recorded amount and the hold are kept; check the payment at the provider before cancelling or fulfilling.`,
@@ -1452,8 +1454,17 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
     },
     now,
   });
-  // a failure only ever moves an UNPAID order (a paid / refunded one keeps its state, P08-2 a)
-  const failureOnSettledOrder = orderPay === 'failed' && o.payment_status !== 'unpaid';
+  // A failure only ever moves an UNPAID order (a paid / refunded one keeps its state, P08-2 a), and never an order with ANY payment
+  // held for its amount: a failed answer on payment B leaves alone the order whose payment A a message said took money. The
+  // hold is per ORDER; this payment's own row is still written above.
+  const otherPaymentHeld =
+    orderPay === 'failed' &&
+    db.all(
+      "SELECT 1 AS x FROM payments WHERE order_id = ? AND id <> ? AND json_extract(metadata, '$.amountMismatch') = 1 LIMIT 1",
+      [p.order_id, p.id]
+    ).length > 0;
+  const failureOnSettledOrder =
+    orderPay === 'failed' && (o.payment_status !== 'unpaid' || otherPaymentHeld);
   if (blockedTransition) {
     addOrderEvent(
       db,

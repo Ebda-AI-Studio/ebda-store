@@ -2558,6 +2558,8 @@ export async function sendMoneyAlerts(
             : a.kind === 'instapay_receipt_pending'
               ? 'Confirmed InstaPay order has no receipt number'
               : `Refund needs review: ${a.kind}`,
+        // one throttle bucket per ORDER: a second order's alert in the same store within the 5 minutes is not swallowed
+        throttleBy: a.orderId,
         body: a.body,
         context: { storeId, orderId: a.orderId, ...(a.context ?? {}) },
       }).catch(() => undefined);

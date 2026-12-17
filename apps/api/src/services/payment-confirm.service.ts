@@ -445,7 +445,7 @@ export async function confirmPaymentFromProviderStatus(
         paymentStatus:
           failedClaim === 'already_failed'
             ? 'failed'
-            : failedClaim === 'not_found'
+            : failedClaim === 'not_found' || failedClaim === 'blocked_held'
               ? 'unpaid'
               : 'paid',
         providerStatus: status,
