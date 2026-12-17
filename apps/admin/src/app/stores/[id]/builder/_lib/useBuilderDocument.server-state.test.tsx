@@ -13,7 +13,9 @@ const server = {
   draft: null as PageDefinition | null,
   live: null as PageDefinition | null,
   publishedRev: null as number | null,
-  failNext: null as null | 'refused' | 'lost',
+  failNext: null as null | 'refused' | 'lost' | 'invalid',
+  failPublish: null as null | 'network' | 'lost' | 'invalid',
+  posts: 0,
   puts: 0,
 };
 const conflictBody = () => ({
@@ -42,6 +44,18 @@ const apiPut = vi.fn(
     const fail = server.failNext;
     server.failNext = null;
     if (fail === 'refused') return { data: null, error: { code: 'NETWORK', message: 'offline' } };
+    // a refusal that carries field errors (the server named the slide and field it did not accept)
+    if (fail === 'invalid')
+      return {
+        data: null,
+        error: {
+          code: 'INVALID_DEFINITION',
+          message: 'invalid',
+          details: {
+            errors: [{ code: 'SCHEMA', path: 'sections.0', messageEn: 'bad', messageAr: 'غلط' }],
+          },
+        },
+      };
     if (body.baseRev !== server.rev) return conflictBody();
     server.draft = body.definition;
     server.rev++;
@@ -51,9 +65,26 @@ const apiPut = vi.fn(
   }
 );
 const apiPost = vi.fn(async (_url: string, body: { baseRev: number }) => {
+  server.posts++;
+  const fail = server.failPublish;
+  server.failPublish = null;
+  if (fail === 'network') return { data: null, error: { code: 'NETWORK', message: 'offline' } };
+  if (fail === 'invalid')
+    return {
+      data: null,
+      error: {
+        code: 'INVALID_DEFINITION',
+        message: 'invalid',
+        details: {
+          errors: [{ code: 'SCHEMA', path: 'sections.0', messageEn: 'bad', messageAr: 'غلط' }],
+        },
+      },
+    };
   if (body.baseRev !== server.rev) return conflictBody();
   server.live = server.draft;
   server.publishedRev = server.rev;
+  // the publish reached the server; its answer never came back
+  if (fail === 'lost') return { data: null, error: { code: 'NETWORK', message: 'lost' } };
   return { data: { rev: server.rev }, error: null };
 });
 vi.mock('../../../../../lib/api', () => ({
@@ -80,6 +111,8 @@ beforeEach(() => {
   server.publishedRev = null;
   server.failNext = null;
   server.puts = 0;
+  server.posts = 0;
+  server.failPublish = null;
   vi.clearAllMocks();
 });
 afterEach(cleanup);
@@ -143,18 +176,71 @@ describe('save and publish after a failed draft write, then Undo', () => {
     await act(async () => {
       out = await h.result.current.publish();
     });
-    // the document on screen is what is written and published, or nothing is published: never the other tab's
-    expect(n(server.live)).not.toBe(7);
-    if (out === 'ok') expect(n(server.live)).toBe(n(h.result.current.doc));
+    // the document on screen is written (with the revision check) and published; never the other tab's
+    expect(out).toBe('ok');
+    expect(n(server.live)).toBe(0);
+    expect(n(server.live)).toBe(n(h.result.current.doc));
   });
 
-  it('a Save after Undo that succeeds also clears the old field errors', async () => {
+  it('a Save after Undo that succeeds also clears the old field errors (they came with a refusal that named a field)', async () => {
     const h = await open();
-    server.failNext = 'refused';
+    server.failNext = 'invalid';
     act(() => h.result.current.patchDocument(d => ({ ...d, sections: doc(1).sections })));
     await act(async () => void (await h.result.current.saveDraftNow()));
+    expect(h.result.current.errors).toHaveLength(1); // the refusal really carried field errors
     act(() => h.result.current.undo());
     await act(async () => void (await h.result.current.saveDraftNow()));
     expect(h.result.current.errors).toEqual([]);
+    expect(h.result.current.saveState).toBe('saved');
+  });
+
+  // A refused publish leaves the SAVED draft saved (nothing counts as unsaved) and the next Publish sends again.
+  const editAndSave = async (h: Awaited<ReturnType<typeof open>>) => {
+    act(() => h.result.current.patchDocument(d => ({ ...d, sections: doc(1).sections })));
+    await act(async () => void (await h.result.current.saveDraftNow()));
+    expect(h.result.current.dirty).toBe(false);
+  };
+  const publishOnce = async (h: Awaited<ReturnType<typeof open>>) => {
+    let out = '';
+    await act(async () => {
+      out = await h.result.current.publish();
+    });
+    return out;
+  };
+
+  it.each(['invalid', 'network', 'lost'] as const)(
+    'a publish refused by %s: the draft stays saved (no unsaved warning) and Publish again SENDS a second request',
+    async how => {
+      const h = await open();
+      await editAndSave(h);
+      server.failPublish = how;
+      expect(await publishOnce(h)).toBe('failed');
+      expect(server.posts).toBe(1);
+      expect(h.result.current.dirty).toBe(false); // leaving now must not warn: the server holds everything
+      expect(await publishOnce(h)).toBe('ok');
+      expect(server.posts).toBe(2); // it SENT it (before: nothing was sent and the answer was "failed" again)
+      expect(n(server.live)).toBe(1);
+      expect(h.result.current.dirty).toBe(false);
+      expect(h.result.current.saveState).toBe('saved');
+    }
+  );
+
+  it('a failed publish with nothing edited: Publish again still sends', async () => {
+    const h = await open();
+    server.failPublish = 'network';
+    expect(await publishOnce(h)).toBe('failed');
+    expect(await publishOnce(h)).toBe('ok');
+    expect(server.posts).toBe(2);
+  });
+
+  it('a real edit after the failed publish IS unsaved, and the next Publish writes it first', async () => {
+    const h = await open();
+    await editAndSave(h);
+    server.failPublish = 'invalid';
+    expect(await publishOnce(h)).toBe('failed');
+    act(() => h.result.current.patchDocument(d => ({ ...d, sections: doc(2).sections })));
+    expect(h.result.current.dirty).toBe(true);
+    expect(await publishOnce(h)).toBe('ok');
+    expect(n(server.live)).toBe(2);
   });
 });
