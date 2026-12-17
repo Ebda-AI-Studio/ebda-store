@@ -113,6 +113,43 @@ describe('a store lookup that never answers', () => {
     expect(res).not.toBe('held');
   });
 
+  it('remembers a MISSED deadline for seconds, not a minute (a cold API is slow, not "not a store")', async () => {
+    const slowThenFine = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<Response>(() => {}))
+      .mockImplementation(async () =>
+        Response.json({ data: { store: { id: 'store-1', status: 'active' } } })
+      );
+    const first = await within(
+      storeVerdict(HOST, 'https://api.test', slowThenFine as never, 0),
+      4_000
+    );
+    expect((first as { ok: boolean }).ok).toBe(false);
+    // inside the short memory: not asked again
+    expect((await storeVerdict(HOST, 'https://api.test', slowThenFine as never, 1_000)).ok).toBe(
+      false
+    );
+    expect(slowThenFine).toHaveBeenCalledTimes(1);
+    // past it (well inside 60 s): asked again, and the answer is used
+    expect((await storeVerdict(HOST, 'https://api.test', slowThenFine as never, 10_000)).ok).toBe(
+      true
+    );
+    expect(slowThenFine).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a real "not ok" answer for the full 60 s', async () => {
+    const busy = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('busy', { status: 503 }))
+      .mockImplementation(async () =>
+        Response.json({ data: { store: { id: 'store-1', status: 'active' } } })
+      );
+    expect((await storeVerdict(HOST, 'https://api.test', busy as never, 0)).ok).toBe(false);
+    expect((await storeVerdict(HOST, 'https://api.test', busy as never, 10_000)).ok).toBe(false);
+    expect(busy).toHaveBeenCalledTimes(1);
+    expect((await storeVerdict(HOST, 'https://api.test', busy as never, 61_000)).ok).toBe(true);
+  });
+
   it('keeps the last verdict when the lookup stalls after one answer (no flip to "not a store")', async () => {
     const answers = vi
       .fn()
@@ -161,6 +198,32 @@ describe('a page that goes unstored is counted, masked', () => {
     expect(cache.m.size).toBe(0);
     expect(counted).toContainEqual(['UNSTORED', 'incomplete-render']);
     expect(JSON.stringify(counted)).not.toContain(HOST);
+    // one request, one outcome: UNSTORED replaces MISS
+    expect(counted.map(c => c[0])).toEqual(['UNSTORED']);
+  });
+
+  it('counts a complete first render once, as MISS', async () => {
+    const { trackRender } = await import('../../apps/web/render-completeness');
+    const counted: Array<[string, string]> = [];
+    const deps = {
+      allow: parseAllowlist(HOST),
+      r2,
+      cache: new MapCache(),
+      build: BUILD,
+      verdict: async () => ({ ok: true as const, id: 'store-1' }),
+      now: Date.now,
+      count: (s: string, r: string) => void counted.push([s, r]),
+    } as unknown as StoreEdgeDeps;
+    const waits: Promise<unknown>[] = [];
+    const res = await serveStoreEdge(
+      new Request(`https://${HOST}/`, { headers: { accept: 'text/html' } }),
+      { waitUntil: p => void waits.push(p) },
+      () => trackRender(async () => page()),
+      deps
+    );
+    await res.text();
+    await Promise.all(waits);
+    expect(counted.map(c => c[0])).toEqual(['MISS']);
   });
 });
 

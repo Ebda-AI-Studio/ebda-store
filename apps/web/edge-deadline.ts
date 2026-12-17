@@ -6,12 +6,19 @@
  */
 const EDGE_LOOKUP_DEADLINE_MS = 3_000;
 
+/** The lookup missed its time: told apart from a real answer, because a slow answer is not a "no" worth remembering for long. */
+export class EdgeDeadlineError extends Error {
+  constructor() {
+    super('edge store lookup exceeded its deadline');
+  }
+}
+
 export function withEdgeDeadline<T>(work: Promise<T>, ms = EDGE_LOOKUP_DEADLINE_MS): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let late = false;
     const timer = setTimeout(() => {
       late = true;
-      reject(new Error('edge store lookup exceeded its deadline'));
+      reject(new EdgeDeadlineError());
     }, ms);
     work.then(
       value => {

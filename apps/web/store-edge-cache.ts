@@ -3,7 +3,7 @@ import { canonicalEdgeCookie, edgeCookieClass } from './src/lib/cookie-names';
 import { noteDefinitiveMiss } from './resolve-miss-memo';
 import { renewNonce } from './csp-nonce-renew';
 import { carryCompleteness, renderWasComplete } from './render-completeness';
-import { withEdgeDeadline } from './edge-deadline';
+import { EdgeDeadlineError, withEdgeDeadline } from './edge-deadline';
 import { buildScopedKey } from './edge-build-id';
 import {
   acceptsHtmlDocument,
@@ -509,13 +509,15 @@ async function storeIfComplete(
   key: string,
   copy: Response,
   rendered: Response,
-  onSkipped?: () => void
+  onSkipped?: () => void,
+  onStoring?: () => void
 ): Promise<void> {
   const body = await copy.arrayBuffer();
   if (!renderWasComplete(rendered)) {
     onSkipped?.(); // a masked counter (no host, no path): how often a page goes unstored
     return;
   }
+  onStoring?.();
   await cache.put(
     key,
     new Response(body, { status: copy.status, statusText: copy.statusText, headers: copy.headers })
@@ -584,8 +586,14 @@ async function fill(
     // Ruling RENDER-COMPLETE-1: the page streams, so whether it fell back anywhere is known only once its body has been read to
     // the end. Store after that, and only a complete render; an incomplete one leaves any stored copy exactly as it was.
     ctx.waitUntil(
-      storeIfComplete(deps.cache, key, stored, res, () =>
-        note(deps, 'UNSTORED', 'incomplete-render')
+      // One request, one counted outcome: MISS once the render proved complete, UNSTORED when it did not (never both).
+      storeIfComplete(
+        deps.cache,
+        key,
+        stored,
+        res,
+        () => note(deps, 'UNSTORED', 'incomplete-render'),
+        () => note(deps, 'MISS')
       ).catch(() => {})
     );
     return carryCompleteness(res, clientCopy(res, 'MISS', request, urlLocale));
@@ -638,7 +646,9 @@ export async function serveStoreEdge(
   }
   const res = await fill(key, request, ctx, origin, deps, urlLocale);
   // MISS / COALESCED = rendered for the cache; no state header = rendered but not storable (non-200, store not active).
-  note(deps, res.headers.get('x-store-edge') ?? 'UNSTORED');
+  // A MISS is counted by `fill` once the streamed body has been read (complete = MISS, incomplete = UNSTORED).
+  const state = res.headers.get('x-store-edge') ?? 'UNSTORED';
+  if (state !== 'MISS') note(deps, state);
   return res;
 }
 
@@ -657,6 +667,7 @@ const verdicts = new Map<string, { v: StoreVerdict; until: number; at: number }>
  * answer is younger than this; after that the verdict fails closed, so an outage cannot extend it forever.
  */
 export const VERDICT_STALE_MAX_MS = 10 * 60_000;
+const MISSED_DEADLINE_MEMORY_MS = 5_000;
 
 /** The API resolver's verdict for a store host: active store + its id. Fails closed; remembered 60 s per isolate. */
 export async function storeVerdict(
@@ -707,12 +718,14 @@ export async function storeVerdict(
           defaultLanguage: resolveDefaultLanguage(store.settings?.defaultLanguage),
         };
     }
-  } catch {
+  } catch (err) {
+    // A missed deadline (a cold API can take 3-8 s) is remembered briefly, so the next page asks again; a real "not ok" keeps 60 s.
+    const memory = err instanceof EdgeDeadlineError ? MISSED_DEADLINE_MEMORY_MS : 60_000;
     if (known && now - known.at < VERDICT_STALE_MAX_MS) {
-      verdicts.set(host, { v: known.v, until: now + 60_000, at: known.at });
+      verdicts.set(host, { v: known.v, until: now + memory, at: known.at });
       return known.v;
     }
-    verdicts.set(host, { v: { ok: false }, until: now + 60_000, at: known?.at ?? 0 });
+    verdicts.set(host, { v: { ok: false }, until: now + memory, at: known?.at ?? 0 });
     return { ok: false };
   }
   verdicts.set(host, { v, until: now + 60_000, at: now });
