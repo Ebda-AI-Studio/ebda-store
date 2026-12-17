@@ -146,7 +146,7 @@ export function recordAiCall(e: AiCallEntry): void {
           // meters a call (workers-test/embedding-provider.test.ts fails on it) and pays for it at Worker startup.
           const [{ prisma }, { withSavepoint }] = await Promise.all([
             import('@ebda/database'),
-            import('../savepoint'),
+            import('../savepoint.js'),
           ]);
           return withSavepoint(() => prisma.aiCallMeter.create({ data }));
         })();
