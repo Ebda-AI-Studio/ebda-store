@@ -58,6 +58,17 @@ export function namespacesFor(pathname: string): string[] {
 }
 
 /** The slice of a catalogue holding only `namespaces` (ones the catalogue lacks are skipped). */
+/**
+ * The URL for a full page load of the target page: a same-origin path plus its query string. A path that starts with
+ * `//` or carries a backslash could name another origin, so it falls back to the root.
+ */
+// pq-allow(unused-export): imported by the admin-intl-provider test
+export function sameOriginTarget(pathname: string, search: string): string {
+  const safe = pathname.startsWith('/') && !pathname.startsWith('//') && !pathname.includes('\\');
+  const query = search === '' ? '' : search.startsWith('?') ? search : `?${search}`;
+  return `${safe ? pathname : '/'}${query}`;
+}
+
 export function pickNamespaces(
   messages: Record<string, unknown>,
   namespaces: readonly string[]

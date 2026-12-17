@@ -1,9 +1,9 @@
 'use client';
 
 import { NextIntlClientProvider } from 'next-intl';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import type { ComponentProps, ReactNode } from 'react';
-import { I18N_VERSION, namespacesFor } from './route-messages';
+import { I18N_VERSION, namespacesFor, sameOriginTarget } from './route-messages';
 import { catalogueFor, ensureNamespaces, missingNamespaces, takeFailure } from './message-store';
 
 type Props = {
@@ -20,10 +20,12 @@ type Props = {
  * The admin's text provider. The server sends the active language and only the namespaces the first route renders;
  * when a soft navigation reaches a screen whose namespaces have not arrived, this provider suspends (the previous
  * screen stays up inside the router's transition) until they are fetched, so a screen never renders without its texts
- * and never shows a raw key. A failed fetch throws into the route's error boundary instead of showing keys.
+ * and never shows a raw key. A failed fetch (or a reply from another build) makes the browser load the target page
+ * from the server, whose own texts are always complete.
  */
 export function AdminIntlProvider({ locale, messages, formats, timeZone, children }: Props) {
   const pathname = usePathname() ?? '/';
+  const search = useSearchParams()?.toString() ?? '';
   // On the server the page renders from exactly what the layout picked (no module state shared between requests).
   // In the browser the store is seeded with it (idempotent), so hydration reads the server's texts.
   const isServer = typeof window === 'undefined';
@@ -34,8 +36,9 @@ export function AdminIntlProvider({ locale, messages, formats, timeZone, childre
       if (takeFailure(locale, missing)) {
         // The fetch failed (offline, a deploy in between). Let the server render this page with its own texts: a full
         // load of the target URL is the retry, and it can never show a raw key. The render stays suspended meanwhile.
-        // (The address bar still shows the old page while the transition is open, so the target is `pathname`.)
-        window.location.assign(pathname);
+        // (The address bar still shows the old page while the transition is open, so the target is the hook values,
+        // query string included: packing-slips?ids=, login?returnTo=, orders?status= must survive.)
+        window.location.assign(sameOriginTarget(pathname, search));
         throw new Promise<void>(() => {});
       }
       throw ensureNamespaces(locale, missing, I18N_VERSION);

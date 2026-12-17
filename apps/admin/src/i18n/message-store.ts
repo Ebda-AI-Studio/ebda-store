@@ -49,6 +49,10 @@ export function ensureNamespaces(
   const p = doFetch(url, { credentials: 'same-origin' })
     .then(async res => {
       if (!res.ok) throw new Error(`texts ${res.status}`);
+      // A server of another build (a deploy rolling out, a rollback, an old tab) may hold older or newer texts than
+      // this page was built with: keep nothing, the provider then loads the page from the server instead.
+      if (res.headers.get('x-i18n-version') !== version)
+        throw new Error('texts from another build');
       const body = (await res.json()) as Catalogue;
       loaded.set(locale, { ...(loaded.get(locale) ?? {}), ...body });
     })

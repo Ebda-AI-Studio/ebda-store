@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { useTranslations } from 'next-intl';
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/stores/s1/orders' }));
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/stores/s1/orders',
+  useSearchParams: () => new URLSearchParams(''),
+}));
 
 import { AdminIntlProvider } from '../AdminIntlProvider';
 

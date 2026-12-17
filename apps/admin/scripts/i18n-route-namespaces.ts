@@ -60,7 +60,30 @@ const IMPORT_SPEC =
   /(?:^|[\s;])(?:import|export)\s+(?!type\b)(?:[^'"`;]*?\s+from\s+)?(['"])([^'"]+)\1|\bimport\(\s*(['"])([^'"]+)\3\s*\)|\brequire\(\s*(['"])([^'"]+)\5\s*\)/gm;
 
 export function stripComments(src: string): string {
-  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/[^\n]*/g, '$1');
+  // One pass that knows strings: "image/*" or 'http://x' is text, not a comment start. Strings are kept whole
+  // (the namespace literals are read from them).
+  let out = '';
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i]!;
+    const next = src[i + 1];
+    if (c === '"' || c === "'" || c === '`') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c) j += src[j] === '\\' ? 2 : 1;
+      out += src.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '/' && next === '*') {
+      const end = src.indexOf('*/', i + 2);
+      i = end < 0 ? src.length : end + 2;
+    } else if (c === '/' && next === '/') {
+      const end = src.indexOf('\n', i);
+      i = end < 0 ? src.length : end;
+    } else {
+      out += c;
+      i += 1;
+    }
+  }
+  return out;
 }
 
 function listFiles(dir: string, out: string[] = []): string[] {

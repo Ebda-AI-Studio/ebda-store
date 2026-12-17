@@ -1,0 +1,38 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  catalogueFor,
+  ensureNamespaces,
+  missingNamespaces,
+  resetMessageStore,
+  takeFailure,
+} from '../message-store';
+
+const answer = (version: string | null, body: unknown) => async () =>
+  new Response(JSON.stringify(body), {
+    status: 200,
+    headers: version ? { 'x-i18n-version': version } : {},
+  });
+
+beforeEach(() => resetMessageStore());
+
+describe('ensureNamespaces and the build version', () => {
+  it('keeps the texts when the server answers for the version the page asked for', async () => {
+    catalogueFor('ar', { common: { a: 'x' } });
+    await ensureNamespaces('ar', ['orders'], 'v1', answer('v1', { orders: { title: 'الطلبات' } }));
+    expect(missingNamespaces('ar', ['orders'])).toEqual([]);
+  });
+
+  it('keeps NOTHING from a server of another build: the texts could be older or newer than the page', async () => {
+    catalogueFor('ar', { common: { a: 'x' } });
+    await ensureNamespaces('ar', ['orders'], 'v1', answer('v2', { orders: { title: 'old' } }));
+    expect(missingNamespaces('ar', ['orders'])).toEqual(['orders']);
+    // recorded as a failure, so the provider does a full page load (the server seeds the right texts)
+    expect(takeFailure('ar', ['orders'])).toBeInstanceOf(Error);
+  });
+
+  it('a reply with no version header is not trusted either', async () => {
+    catalogueFor('ar', { common: { a: 'x' } });
+    await ensureNamespaces('ar', ['orders'], 'v1', answer(null, { orders: { title: 'x' } }));
+    expect(missingNamespaces('ar', ['orders'])).toEqual(['orders']);
+  });
+});

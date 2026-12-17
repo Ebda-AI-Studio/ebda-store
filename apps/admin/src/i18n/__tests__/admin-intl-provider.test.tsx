@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { Suspense } from 'react';
+import { startTransition, Suspense } from 'react';
 import { useTranslations } from 'next-intl';
 
 let pathname = '/login';
-vi.mock('next/navigation', () => ({ usePathname: () => pathname }));
+let search = '';
+vi.mock('next/navigation', () => ({
+  usePathname: () => pathname,
+  useSearchParams: () => new URLSearchParams(search),
+}));
 
 import { AdminIntlProvider } from '../AdminIntlProvider';
+import { I18N_VERSION, sameOriginTarget } from '../route-messages';
 import { resetMessageStore } from '../message-store';
 import { CORE_NAMESPACES } from '../route-namespaces.generated';
 
@@ -39,7 +44,10 @@ function mountAt(path: string, ns: string) {
   );
 }
 
-beforeEach(() => resetMessageStore());
+beforeEach(() => {
+  resetMessageStore();
+  search = '';
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -64,7 +72,8 @@ describe('AdminIntlProvider', () => {
           release = () =>
             res(
               Response.json(
-                Object.fromEntries(asked.map(n => [n, { title: n === 'orders' ? 'الطلبات' : n }]))
+                Object.fromEntries(asked.map(n => [n, { title: n === 'orders' ? 'الطلبات' : n }])),
+                { headers: { 'x-i18n-version': I18N_VERSION } }
               )
             );
         })
@@ -110,8 +119,75 @@ describe('AdminIntlProvider', () => {
       mountAt('/stores/s1/orders', 'orders');
       await waitFor(() => expect(assign).toHaveBeenCalledWith('/stores/s1/orders'));
       expect(screen.queryByText('orders.title')).toBeNull();
+      // a protocol-relative or backslash path can never become another origin
+      expect(sameOriginTarget('//evil.example/x', '')).toBe('/');
+      expect(sameOriginTarget('/\\evil.example', '?a=1')).toBe('/?a=1');
+      expect(sameOriginTarget('/ok', '?a=1&b=2')).toBe('/ok?a=1&b=2');
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: original });
     }
+  });
+
+  it('the full page load after a failed fetch keeps the target query string (same-origin path only)', async () => {
+    const assign = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...original, assign },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('offline')))
+    );
+    try {
+      search = 'ids=a,b&status=waiting_payment';
+      mountAt('/stores/s1/orders/packing-slips', 'orders');
+      await waitFor(() =>
+        expect(assign).toHaveBeenCalledWith(
+          '/stores/s1/orders/packing-slips?ids=a%2Cb&status=waiting_payment'
+        )
+      );
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
+  });
+
+  it('a navigation inside a transition keeps the old screen up, with no fallback and no blank page, until the texts arrive', async () => {
+    let release!: () => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (url: string) =>
+          new Promise<Response>(res => {
+            const asked = new URL(url, 'https://store.test').searchParams.get('n')!.split(',');
+            release = () =>
+              res(
+                Response.json(Object.fromEntries(asked.map(n => [n, { title: 'الطلبات' }])), {
+                  headers: { 'x-i18n-version': I18N_VERSION },
+                })
+              );
+          })
+      )
+    );
+    const tree = (ns: string) => (
+      <Suspense fallback={<p data-testid="wait">wait</p>}>
+        <AdminIntlProvider locale="ar" messages={seed}>
+          <Screen ns={ns} />
+        </AdminIntlProvider>
+      </Suspense>
+    );
+    const view = mountAt('/login', 'nav');
+    pathname = '/stores/s1/orders';
+    act(() => {
+      startTransition(() => view.rerender(tree('orders')));
+    });
+    await waitFor(() => expect(release).toBeTypeOf('function'));
+    // the previous screen is still the one on show: not hidden, no fallback
+    expect(screen.getByTestId('text').textContent).toBe('القائمة');
+    expect(screen.queryByTestId('wait')).toBeNull();
+    await act(async () => {
+      release();
+    });
+    await waitFor(() => expect(screen.getByTestId('text').textContent).toBe('الطلبات'));
   });
 });

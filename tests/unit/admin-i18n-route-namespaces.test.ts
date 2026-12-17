@@ -83,6 +83,18 @@ describe('the walker', () => {
     expect(f.dynamicCalls).toEqual(['ns']);
   });
 
+  it('a "/*" inside a string (image/*) is not a comment start, and real comments are still skipped', () => {
+    const f = readFacts(`
+      const accept = "image/*";
+      const t = useTranslations('orders');
+      // useTranslations('commented')
+      /* useTranslations('blocked') */
+      const re = 'a//b'; const u = \`http://x/\${y}\`;
+      const t2 = useTranslations('products');
+    `);
+    expect([...f.namespaces].sort()).toEqual(['orders', 'products']);
+  });
+
   it('follows runtime and static imports but not type-only ones', () => {
     const f = readFacts(`
       import type { A } from './types';
