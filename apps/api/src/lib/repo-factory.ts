@@ -1862,7 +1862,7 @@ interface QueryStub {
                 meta?: Record<string, unknown>;
               };
         }
-      | { threw: string }
+      | { threw: string; code?: string; status?: number }
     >
   >;
   mutateMany?(
@@ -1875,7 +1875,7 @@ interface QueryStub {
             | { ok: true; json: string }
             | { ok: false; code: string; message: string; json?: string };
         }
-      | { threw: string }
+      | { threw: string; code?: string; status?: number }
     >
   >;
   moneyOp(
@@ -2314,7 +2314,9 @@ export function coalesceReads(
 // pq-allow(unused-export): imported by tests/unit/store-do-write-coalesce.test.ts
 export function coalesceCalls<A, R>(
   sendOne: (a: A) => Promise<R>,
-  sendMany: (as: A[]) => Promise<Array<{ answer: R } | { threw: string }>>
+  sendMany: (
+    as: A[]
+  ) => Promise<Array<{ answer: R } | { threw: string; code?: string; status?: number }>>
 ): (a: A) => Promise<R> {
   type Item = { a: A; resolve: (r: R) => void; reject: (e: unknown) => void };
   let queue: Item[] | null = null;
@@ -2329,7 +2331,14 @@ export function coalesceCalls<A, R>(
       items.forEach((it, i) => {
         const r = out[i];
         if (r && 'answer' in r) it.resolve(r.answer);
-        else it.reject(new Error(r && 'threw' in r ? r.threw : 'batched call returned no answer'));
+        else if (r && 'threw' in r) {
+          // keep the code a single call would have carried (an item that threw with a code and status is an AppError)
+          it.reject(
+            r.code && r.status
+              ? new AppError(r.status, r.code, r.threw)
+              : Object.assign(new Error(r.threw), r.code ? { code: r.code } : {})
+          );
+        } else it.reject(new Error('batched call returned no answer'));
       });
     } catch (e) {
       items.forEach(it => it.reject(e));

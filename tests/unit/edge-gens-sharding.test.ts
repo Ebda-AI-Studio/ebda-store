@@ -35,6 +35,7 @@ import {
   memoisedGens,
   dropEdgeGensMemo,
   EDGE_GENS_MEMO_MS,
+  EDGE_STATUS_GEN_MEMO_MS,
 } from '../../apps/api/src/lib/edge-gens-memo';
 
 const S1 = '11111111-1111-4111-8111-111111111111';
@@ -145,6 +146,27 @@ describe('security review fixes (ABA epoch, bump race, status never memoised)', 
     expect(
       otherReads.filter(r => !r.some(n => n.startsWith('public:store:resolve:')))
     ).toHaveLength(1);
+  });
+  it('the status generation memo is exactly 1 s: still served at 999 ms, read again just past 1000 ms (a longer constant fails)', async () => {
+    const statusReads = () =>
+      h.reads.filter(r => r.includes('public:store:resolve:amelia.ebda.app')).length;
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-17T10:00:00.000Z'));
+      dropEdgeGensMemo();
+      h.reads.length = 0;
+      await readEdgeGensForHit(NAMES);
+      expect(statusReads()).toBe(1);
+      vi.setSystemTime(new Date('2026-12-17T10:00:00.999Z'));
+      await readEdgeGensForHit(NAMES);
+      expect(statusReads()).toBe(1); // still inside the 1 s window
+      vi.setSystemTime(new Date('2026-12-17T10:00:01.001Z'));
+      await readEdgeGensForHit(NAMES);
+      expect(statusReads()).toBe(2); // 1001 ms: the memo has expired
+      expect(EDGE_STATUS_GEN_MEMO_MS).toBe(1000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('the status generation of a host has its own shard, never the base instance', () => {
     expect(shardOf('cachegen:public:store:resolve:amelia.ebda.app')).toBeLessThan(CACHEGEN_SHARD);

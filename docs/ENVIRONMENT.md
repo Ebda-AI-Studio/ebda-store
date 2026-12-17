@@ -359,8 +359,6 @@ Names only. "Set" says where it lives: wrangler var (committed in the Worker's `
 - `DB_BACKUPS` — R2 binding to `ebda-db-backups`, list + get only in code (Ruling BACKUP-WATCH-1): how old is the newest complete backup.
 - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALERT_CHAT_ID` — Worker secrets; without them no incident or backup alarm is delivered, so `cf-status-deploy.yml` refuses to deploy when a name is missing on the Worker.
 
-- `KV_CACHE` — the API Worker's KV namespace binding (wrangler `kv_namespaces`, not a secret; id `EBDA_KV_CACHE_ID` at deploy). Read by the `StoreRealtime` Durable Object (`apps/api/src/cf/store-realtime.ts`, same Worker, so the same binding) to write the realtime presence markers `rt:presence:<room>` (COST-LIMITS-1216): one write per room per day at most, 7-day TTL; the emitter reads them to skip a room nobody joined. Absent binding: no gating, every emit calls the room. Set: wrangler binding.
-
 ### Web Worker `ebda-web` (`apps/web`)
 
 - `STOREFRONT_FRAME_ANCESTORS` — optional; extra builder-preview parent origins (`builder/preview/allowed-parent-origins.ts`). Set: wrangler var.
