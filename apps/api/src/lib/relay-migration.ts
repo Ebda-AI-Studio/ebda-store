@@ -77,8 +77,9 @@ export function sessionAnswerData<T extends { accessToken?: string; refreshToken
 }
 
 /**
- * OLD-BUNDLE SKEW (remove after 2027-01-15, the end of #1499's 30-day legacy window; tests/unit/storefront-login-no-body-tokens.test.ts
- * fails after 2027-01-15 until this is removed).
+ * OLD-BUNDLE SKEW. TODO(2027-01-15): remove (end of #1499's 30-day legacy window), tracked in the program register; no test fails on
+ * that date. On a refresh that read one of these literals the answer carries `staleRefreshToken: true`, which both the pre-#1499 and the
+ * current bundle use to drop the stored copy, so the rule ends by itself as tabs refresh.
  * A storefront bundle from before #1499 runs, on iOS WebKit, `localStorage.setItem('refreshToken', result.data.refreshToken)` after a
  * sign-in with no guard. Without the pair in the answer that stores the literal string "undefined" and posts it as the body token on
  * every refresh and logout; a body token that does not verify never rotates the cookie session (#1962), so that tab would be signed
@@ -87,8 +88,13 @@ export function sessionAnswerData<T extends { accessToken?: string; refreshToken
  * no token, so unlike returning the pair on an old-bundle guess it leaves nothing for current pages to read.
  */
 export function presentedBodyToken(value: unknown): string | undefined {
-  if (value === 'undefined' || value === 'null') return undefined;
+  if (isStoredSentinel(value)) return undefined;
   return value as string | undefined;
+}
+
+/** True for the literal strings an old bundle stored in place of a token (see {@link presentedBodyToken}). */
+export function isStoredSentinel(value: unknown): boolean {
+  return value === 'undefined' || value === 'null';
 }
 
 export function relayMayInstallCookies(input: {

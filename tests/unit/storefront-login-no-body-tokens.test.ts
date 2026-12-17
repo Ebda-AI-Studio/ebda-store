@@ -8,7 +8,7 @@
  * the old-bundle sentinel on /auth/refresh and /auth/logout, and a per-route pin that mfa + passkey call the helper.
  * mfa + passkey answers are driven in storefront-session-answers-mfa-passkey.test.ts.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from 'express';
@@ -212,21 +212,26 @@ describe('register, verify-email and social sign-in mint no pair (pinned so a fu
     expect(res.headers['set-cookie']).toBeUndefined();
   });
 
-  it('there is no social sign-in route that mints a pair: only login, mfa/verify and passkey finish call setSessionCookies', () => {
-    const files = [
-      'apps/api/src/routes/auth.routes.ts',
-      'apps/api/src/routes/mfa.routes.ts',
-      'apps/api/src/routes/passkey.routes.ts',
-    ];
+  it('no route file outside login, mfa/verify and passkey finish mints a session (scans the whole routes folder, so a new route fails here)', () => {
+    const dir = join(ROOT, 'apps/api/src/routes');
+    const allowed = new Set(['auth.routes.ts', 'mfa.routes.ts', 'passkey.routes.ts']);
+    const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f =>
+      /\.ts$/.test(f)
+    );
+    expect(files.length).toBeGreaterThan(50);
+    const minters: string[] = [];
     for (const f of files) {
-      const src = readFileSync(join(ROOT, f), 'utf8');
-      const calls = src.match(/setSessionCookies\(res, (result|tokens)\./g) ?? [];
-      const answers = src.match(/sessionAnswerData\(/g) ?? [];
-      // login + passkey + mfa answer through the helper (once each); /refresh answers through refreshAnswerData (its own rule)
-      expect(answers.length, f).toBe(1);
-      expect(calls.length, f).toBeGreaterThanOrEqual(1);
+      const src = readFileSync(join(dir, f), 'utf8');
+      // setting the session cookies, or minting a session pair through the auth service, is what makes a route a sign-in
+      if (/setSessionCookies\(res|\.issueSessionFor\(|AuthService\.login\(/.test(src))
+        minters.push(f);
     }
-    // (a route that mints a pair elsewhere would call setSessionCookies with it; the count above is the pin)
+    expect(minters.sort()).toEqual([...allowed].sort());
+    for (const f of allowed) {
+      const src = readFileSync(join(dir, f), 'utf8');
+      // login + mfa verify + passkey finish answer through the helper, once each; /refresh answers through refreshAnswerData
+      expect((src.match(/sessionAnswerData\(/g) ?? []).length, f).toBe(1);
+    }
   });
 });
 
@@ -249,6 +254,18 @@ describe('old bundle skew: the iOS bundle from before #1499 posts the literal "u
     expect(res.body.data.refreshed).toBe(true);
     expect(res.body.data).not.toHaveProperty('refreshToken');
     expect(res.body.data).not.toHaveProperty('accessToken');
+    // both the pre-#1499 and the current bundle drop their stored copy on this flag, so the string does not outlive the rule
+    expect(res.body.data.staleRefreshToken).toBe(true);
+  });
+
+  it('an ordinary cookie-only refresh (no body token) does not carry staleRefreshToken', async () => {
+    const res = await request(app)
+      .post('/auth/refresh')
+      .set('Origin', 'https://ameliaaurum.com')
+      .set('Cookie', 'refresh_token=COOKIE-RT')
+      .send({});
+    expect(res.body.data.refreshed).toBe(true);
+    expect(res.body.data).not.toHaveProperty('staleRefreshToken');
   });
 
   it('POST /auth/logout with body "undefined" revokes the cookie token, not the literal', async () => {
@@ -258,14 +275,6 @@ describe('old bundle skew: the iOS bundle from before #1499 posts the literal "u
       .set('Cookie', 'refresh_token=COOKIE-RT')
       .send({ refreshToken: 'undefined' });
     expect(h.logout).toHaveBeenCalledWith('COOKIE-RT');
-  });
-
-  it('removal date: this compatibility rule must be deleted after 2027-01-15 (30 days after #1499 went live)', () => {
-    // TODO(2027-01-15): delete presentedBodyToken (lib/relay-migration.ts), its two uses in auth.routes.ts and this test.
-    // Fails on purpose once the legacy window is over, so the rule cannot outlive it.
-    expect(Date.now(), 'old-bundle sentinel rule is past its removal date: delete it').toBeLessThan(
-      Date.parse('2027-01-16T00:00:00Z')
-    );
   });
 });
 

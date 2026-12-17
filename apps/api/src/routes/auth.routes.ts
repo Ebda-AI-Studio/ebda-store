@@ -51,6 +51,7 @@ import { isPlatformOrigin } from '../lib/cors-cache';
 import { relayVerifiedHosts } from '../cf/ssr-client-ip';
 import {
   legacyRefreshOutcome,
+  isStoredSentinel,
   presentedBodyToken,
   refreshAnswerData,
   relayMayInstallCookies,
@@ -557,6 +558,8 @@ router.post('/refresh', refreshGuards, async (req: Request, res: Response, next:
   // localStorage token isn't shadowed by a stale cookie. Read outside the
   // `try` because the failure path needs to know which one was used.
   const bodyRefreshToken = presentedBodyToken(req.body?.refreshToken);
+  // An old bundle's stored "undefined": answered on the cookie lane with `staleRefreshToken` so the client drops it (relay-migration.ts).
+  const bodySentinel = isStoredSentinel(req.body?.refreshToken);
   const cookieRefreshToken =
     typeof req.cookies?.refresh_token === 'string' ? req.cookies.refresh_token : undefined;
 
@@ -694,7 +697,7 @@ router.post('/refresh', refreshGuards, async (req: Request, res: Response, next:
         presentedInBody: !!presentedInBody,
         tokens,
         csrfToken,
-        staleBodyToken: !!opts.staleBodyToken,
+        staleBodyToken: !!opts.staleBodyToken || bodySentinel,
       }),
     });
   };
