@@ -35,7 +35,7 @@ const SHIPMENT_STEP: Record<string, readonly [ar: string, en: string]> = {
   in_transit: ['الشحنة في الطريق', 'In transit'],
   out_for_delivery: ['الشحنة خرجت للتوصيل', 'Out for delivery'],
   delivered: ['الشحنة اتسلّمت', 'Delivered'],
-  failed: ['محاولة التوصيل ماتمّتش', 'Delivery attempt failed'],
+  failed: ['محاولة التوصيل متمّتش', 'Delivery attempt failed'],
   returned: ['الشحنة رجعت للمتجر', 'Returned to the store'],
   cancelled: ['الشحنة اتلغت', 'Shipment cancelled'],
 };
