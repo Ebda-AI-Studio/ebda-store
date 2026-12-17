@@ -418,21 +418,47 @@ describe('texts are fetched when the merchant shows intent to open a link', () =
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('only one request at a time: an intent for a second area while one runs is dropped (not queued)', async () => {
-    let release!: () => void;
+  it('only one request at a time, but the link the pointer rests on is not lost: it is asked for when the slot is free', async () => {
+    const releases: Array<() => void> = [];
     const fetchMock = vi.fn(
-      (url: string) => new Promise<Response>(res => (release = () => res(answerFor(url))))
+      (url: string) => new Promise<Response>(res => releases.push(() => res(answerFor(url))))
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    mountWithLinks();
+    fireEvent.mouseOver(screen.getByTestId('orders'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    // the pointer sweeps on and rests on Customers while the first request is still open
+    fireEvent.mouseOver(screen.getByTestId('customers'));
+    await new Promise(r => setTimeout(r, 20));
+    expect(fetchMock).toHaveBeenCalledTimes(1); // never two at once
+    await act(async () => {
+      releases[0]!();
+    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2)); // the resting link is not lost
+    expect(decodeURIComponent(String((fetchMock.mock.calls[1] as unknown[])[0]))).toContain(
+      'customers'
+    );
+    await act(async () => {
+      releases[1]!();
+    });
+  });
+
+  it('a link the pointer already left is not asked for when the slot frees', async () => {
+    const releases: Array<() => void> = [];
+    const fetchMock = vi.fn(
+      (url: string) => new Promise<Response>(res => releases.push(() => res(answerFor(url))))
     );
     vi.stubGlobal('fetch', fetchMock);
     mountWithLinks();
     fireEvent.mouseOver(screen.getByTestId('orders'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     fireEvent.mouseOver(screen.getByTestId('customers'));
-    await new Promise(r => setTimeout(r, 20));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.mouseOut(screen.getByTestId('customers')); // swept across it
     await act(async () => {
-      release();
+      releases[0]!();
     });
+    await new Promise(r => setTimeout(r, 30));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('a failed prefetch is silent: no page load, and the real navigation then asks for itself', async () => {

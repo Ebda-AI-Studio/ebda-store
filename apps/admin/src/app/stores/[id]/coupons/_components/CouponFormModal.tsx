@@ -51,6 +51,7 @@ export function CouponFormModal({
   saveFailed,
 }: CouponFormModalProps) {
   const tModal = useT('coupons.modal');
+  const tCommon = useT('common');
   const tForm = useT('coupons.form');
   const tType = useT('coupons.type');
   const tActions = useT('coupons.actions');
@@ -85,7 +86,12 @@ export function CouponFormModal({
           >
             {saveError || tModal('saveFailed')}
             {onDismissError ? (
-              <button type="button" onClick={onDismissError} className="ms-3 underline">
+              <button
+                type="button"
+                onClick={onDismissError}
+                aria-label={tCommon('close')}
+                className="ms-3 underline"
+              >
                 ×
               </button>
             ) : null}

@@ -78,6 +78,7 @@ export default function NewPurchaseOrderPage() {
   const router = useRouter();
   const t = useT('stock.purchaseOrders');
   const tNew = useT('stock.purchaseOrders.new');
+  const tCommon = useT('common');
 
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
   const [products, setProducts] = useState<ProductOption[]>([]);
@@ -251,6 +252,7 @@ export default function NewPurchaseOrderPage() {
         <Button
           type="button"
           onClick={() => removeLine(i)}
+          aria-label={tCommon('delete')}
           disabled={lines.length <= 1}
           variant="link"
           size="sm"
