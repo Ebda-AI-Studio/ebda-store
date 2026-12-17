@@ -15,7 +15,15 @@ vi.mock('../../../contexts/LanguageContext', () => ({
     t: (en: string, ar: string) => (lang.language === 'ar' ? ar : en),
   }),
 }));
-vi.mock('../../../contexts/StoreContext', () => ({ useStoreUrl: () => (p: string) => p }));
+const resend = vi.hoisted(() => ({ post: vi.fn() }));
+vi.mock('../../../lib/api', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  api: { resendVerification: resend.post },
+}));
+vi.mock('../../../contexts/StoreContext', () => ({
+  useStore: () => ({ store: { id: 'store-1' } }),
+  useStoreUrl: () => (p: string) => p,
+}));
 vi.mock('../../../components', () => ({
   MinimalChrome: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
@@ -358,7 +366,8 @@ describe('VerifyEmailClient: overlapping answers (review of #1538)', () => {
     expect(screen.getByText('Email Verified!')).toBeTruthy();
   });
 
-  it('the old link succeeds late, after the new link was refused: the newest answer stays', async () => {
+  // Both links are taken to belong to the same account (a resend gives the same address a new link).
+  it('the old link succeeds late, after the new link was refused: the success is SHOWN (the address is verified)', async () => {
     const a = pending();
     const b = pending();
     globalThis.fetch = vi
@@ -372,6 +381,122 @@ describe('VerifyEmailClient: overlapping answers (review of #1538)', () => {
     );
     expect(screen.getByText('Invalid Link')).toBeTruthy();
     await act(async () => a.resolve(jsonRes(200, { success: true, data: {} })));
-    expect(screen.getByText('Invalid Link')).toBeTruthy();
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+    expect(screen.queryByText('Invalid Link')).toBeNull();
+  });
+
+  it('the old link succeeds late while the new one is still awaited: Email Verified! shows at once', async () => {
+    const a = pending();
+    const b = pending();
+    globalThis.fetch = vi
+      .fn()
+      .mockReturnValueOnce(a.promise)
+      .mockReturnValueOnce(b.promise) as never;
+    await mount();
+    await pasteLink('linkB');
+    await act(async () => a.resolve(jsonRes(200, { success: true, data: {} })));
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+  });
+
+  it('an old link REFUSED late stays dropped (only a success is shown late)', async () => {
+    const a = pending();
+    const b = pending();
+    globalThis.fetch = vi
+      .fn()
+      .mockReturnValueOnce(a.promise)
+      .mockReturnValueOnce(b.promise) as never;
+    await mount();
+    await pasteLink('linkB');
+    await act(async () =>
+      a.resolve(jsonRes(400, { success: false, error: { code: 'TOKEN_INVALID' } }))
+    );
+    expect(screen.queryByText('Invalid Link')).toBeNull();
+  });
+});
+
+describe('a missing, invalid or expired link offers "Send a new link"', () => {
+  async function mountError(code: string | null) {
+    window.history.replaceState(
+      {},
+      '',
+      code ? '/auth/verify-email?token=tok' : '/auth/verify-email'
+    );
+    if (code)
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValue(jsonRes(400, { success: false, error: { code } })) as never;
+    await mount();
+  }
+  const ask = async (email = 'a@b.co') => {
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: email } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send a new link' }));
+    });
+  };
+
+  beforeEach(() => resend.post.mockReset());
+
+  it.each([
+    ['missing', null],
+    ['invalid', 'TOKEN_INVALID'],
+    ['expired', 'TOKEN_EXPIRED'],
+  ])('%s link: an email field and the button, one neutral answer', async (_n, code) => {
+    resend.post.mockResolvedValue({ success: true, data: {} });
+    await mountError(code);
+    await ask();
+    expect(resend.post).toHaveBeenCalledWith('a@b.co', 'store-1');
+    expect((await screen.findByRole('status')).textContent).toMatch(
+      /If this email needs verifying/
+    );
+    // the same sentence for any address: it never says whether the account exists
+    expect(screen.queryByText(/no account|not found/i)).toBeNull();
+  });
+
+  it('the answer is the same when the route fails for an unknown address (no account claim either way)', async () => {
+    resend.post.mockResolvedValue({ success: true, data: { message: 'x' } });
+    await mountError('TOKEN_INVALID');
+    await ask('nobody@nowhere.co');
+    expect((await screen.findByRole('status')).textContent).toMatch(
+      /If this email needs verifying/
+    );
+  });
+
+  it("a 429 from the route's own limiter has a plain sentence", async () => {
+    resend.post.mockResolvedValue({
+      success: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many requests' },
+    });
+    await mountError('TOKEN_INVALID');
+    await ask();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Too many requests. Please wait a few minutes, then try again.'
+    );
+    expect(screen.queryByText('Too many requests')).toBeNull();
+  });
+
+  it('no double send while one request is in flight', async () => {
+    let done!: (v: unknown) => void;
+    resend.post.mockReturnValue(new Promise(r => (done = r)));
+    await mountError('TOKEN_INVALID');
+    const button = screen.getByRole('button', { name: 'Send a new link' });
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'a@b.co' } });
+    await act(async () => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+    expect(resend.post).toHaveBeenCalledTimes(1);
+    await act(async () => done({ success: true, data: {} }));
+  });
+
+  it('in Arabic: the button and the answer', async () => {
+    lang.language = 'ar';
+    resend.post.mockResolvedValue({ success: true, data: {} });
+    await mountError('TOKEN_INVALID');
+    fireEvent.change(screen.getByLabelText('البريد الإلكتروني'), { target: { value: 'a@b.co' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'ابعتلي رابط جديد' }));
+    });
+    expect((await screen.findByRole('status')).textContent).toMatch(/بعتنالك رابط جديد/);
   });
 });

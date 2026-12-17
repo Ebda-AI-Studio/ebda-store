@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import Link from '../../../components/StoreLink';
 import { MinimalChrome } from '../../../components';
+import ResendVerification from '../../../components/ResendVerification';
 import { useStoreUrl } from '../../../contexts/StoreContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { API_URL } from '../../../lib/api';
@@ -80,7 +81,17 @@ export default function VerifyEmailClient() {
       });
 
       const json = await res.json().catch(() => null);
-      if (!latest()) return;
+      if (!latest()) {
+        // An older link's SUCCESS that arrives after a newer link was taken is still shown: the address IS verified now. (This
+        // takes the two links to belong to the same account, which is what a resend produces; a link of another account that
+        // succeeds says "verified" for that address, which is true.) An older link's refusal or throttle stays dropped.
+        if (res.ok && json?.success) {
+          forgetEmailedToken();
+          markVerifiedOnThisPage();
+          setState('success');
+        }
+        return;
+      }
 
       if (res.ok && json?.success) {
         forgetEmailedToken();
@@ -260,6 +271,14 @@ export default function VerifyEmailClient() {
                   {t('Invalid Link', 'رابط غير صالح')}
                 </h1>
                 <p className="mt-2 text-muted-foreground">{errorMessage}</p>
+                {/* A missing, invalid or expired link: ask for a new one. The route answers the same for every address. */}
+                <div className="mt-6 text-start">
+                  <ResendVerification
+                    email=""
+                    signInLink={false}
+                    label={t('Send a new link', 'ابعتلي رابط جديد')}
+                  />
+                </div>
                 <div className="mt-8 flex flex-col gap-3">
                   <Link
                     href={storeUrl('/auth/login')}
