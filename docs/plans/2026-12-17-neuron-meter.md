@@ -70,6 +70,16 @@ Today there are request caps (platform 1800/day and 54,000/month, store 150/day,
 
 Items 1, 3, 4, 5 above, plus: may the plan read the real month of Cloudflare neuron data (read-only dashboard query) as step 0? No production write key is involved.
 
+## Prompt caching (check only, nothing built)
+
+Cloudflare lists a cached input price only for glm-5.3: 23,636 neurons per M against 127,273 (about 81 % off the cached part). Sources: the glm-5.3 model page (price row) and workers-ai/features/prompt-caching, read 2026-12-17.
+
+What the docs say: caching is a prefix match from the first token (one different token ends the match); `x-session-affinity` with a session id raises the chance of a hit but does not guarantee one; inputs must be "sufficiently large". Not documented: the minimum size, the exact usage field for cached tokens, whether `prompt_tokens` already includes them, whether glm-5.3 itself supports caching (its page is silent), and how a Worker binding call passes the header. The meter reads `usage.prompt_tokens_details.cached_tokens` (or `cached_tokens`), stores it as null when absent, and calculates at the normal rate with a mark, so the figure is never too low.
+
+Today: the fixed system prompt comes first (`buildSystemPrompt`: version tag, common rules, register line; per language). Everything that changes per request sits after it, in the last user message (help hits, screens, attached context); the conversation history sits before that, so it is a stable prefix inside one conversation. Two things work against a hit: the language rule is appended to the END of the system message and takes three forms across calls (`withLanguage` in `ai-guard.ts`), and we send no session header. We cannot say today whether any assistant call gets cached input; the new `cached_input_tokens` column answers it from real replies.
+
+What would have to change: send one session id per conversation as the header (needs the binding option confirmed), and put the language rule after the history (or in the user message) so the system message is identical across calls. Expected saving: not knowable before the meter shows real cached tokens; the ceiling is about 81 % of the cached part of the input cost, and the floor is zero (prompt under the minimum size, or no hits). Risk: moving the language rule changes how the model weighs it (a quality and Arabic-register regression); needs the existing language-check tests and an Arabic spot check before it ships.
+
 ## Not verified
 
 No live neuron figures, no Cloudflare per-model rates, and no per-store usage were read to write this plan; every number it leaves open depends on step 0.
