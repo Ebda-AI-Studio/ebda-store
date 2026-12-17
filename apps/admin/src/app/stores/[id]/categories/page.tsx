@@ -537,7 +537,7 @@ export default function StoreCategoriesPage() {
             ? t('reorderSaved')
             : ''}
       </p>
-      <p role="alert" className="mb-2 empty:hidden text-sm text-destructive-ink">
+      <p role="alert" className="mb-2 empty:mb-0 text-sm text-destructive-ink">
         {orderStatus === 'failed'
           ? t('reorderFailed')
           : orderStatus === 'failedStale'
