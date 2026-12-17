@@ -1,4 +1,11 @@
 {
+  "categories": {
+    "page": {
+      "reorderSaving": "بنحفظ الترتيب الجديد…",
+      "reorderSaved": "الترتيب اتحفظ",
+      "reorderFailed": "الترتيب الجديد ما اتحفظش. القايمة رجعت للترتيب المحفوظ، جرّب النقلة تاني."
+    }
+  },
   "components": {
     "stickySaveBar": {
       "saving": "بنحفظ، ممكن ياخد كام ثانية"

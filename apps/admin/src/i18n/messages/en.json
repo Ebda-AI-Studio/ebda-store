@@ -6475,7 +6475,10 @@
       "bestSellersCoverRemoved": "Best Sellers cover removed",
       "countUnitEnSample": "pieces",
       "countUnitArSample": "قطعة",
-      "moreMenu": "More category options"
+      "moreMenu": "More category options",
+      "reorderSaving": "Saving the new order…",
+      "reorderSaved": "Order saved",
+      "reorderFailed": "The new order was not saved. The list shows the saved order again, so try the move once more."
     },
     "form": {
       "editTitle": "Edit Category",

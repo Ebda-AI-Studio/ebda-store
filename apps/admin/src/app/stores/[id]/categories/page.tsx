@@ -213,18 +213,30 @@ export default function StoreCategoriesPage() {
   // failure. Reorder is only offered when no search filter is active (so the
   // visible index == the real canonical index).
   const [reordering, setReordering] = useState(false);
+  // What the merchant sees after a drag: saving, saved (kept on screen until the next change), or failed (kept until the
+  // next drag). The drag announcement for screen readers is not a save line.
+  const [orderStatus, setOrderStatus] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  const categoriesRef = useRef(categories);
+  categoriesRef.current = categories;
   const persistOrder = useCallback(
     async (ordered: Category[]) => {
       if (!storeId) return;
       setReordering(true);
+      setOrderStatus('saving');
       try {
         const { error: apiError } = await apiPut(`/api/v1/stores/${storeId}/categories/reorder`, {
           orderedIds: ordered.map(c => c.id),
         });
         if (apiError) {
+          setOrderStatus('failed');
           showError(t('errorTitle'), apiError.message ?? '');
           fetchCategories(); // revert optimistic order to the server's truth
+        } else {
+          setOrderStatus('saved');
         }
+      } catch {
+        setOrderStatus('failed');
+        fetchCategories();
       } finally {
         setReordering(false);
       }
@@ -235,13 +247,15 @@ export default function StoreCategoriesPage() {
     (event: DragEndEvent) => {
       const { active, over } = event;
       if (!over || active.id === over.id) return;
-      setCategories(prev => {
-        const oldIndex = prev.findIndex(c => c.id === active.id);
-        const newIndex = prev.findIndex(c => c.id === over.id);
-        const next = arrayMove(prev, oldIndex, newIndex);
-        void persistOrder(next);
-        return next;
-      });
+      // Not inside a state updater: React may run an updater twice, and each run would write the order.
+      const prev = categoriesRef.current;
+      const oldIndex = prev.findIndex(c => c.id === active.id);
+      const newIndex = prev.findIndex(c => c.id === over.id);
+      if (oldIndex < 0 || newIndex < 0) return;
+      const next = arrayMove(prev, oldIndex, newIndex);
+      categoriesRef.current = next;
+      setCategories(next);
+      void persistOrder(next);
     },
     [persistOrder]
   );
@@ -506,6 +520,15 @@ export default function StoreCategoriesPage() {
       )}
 
       {/* Categories List: first, so it is on screen when the page opens; the two settings cards follow it. */}
+      {orderStatus === 'failed' ? (
+        <p role="alert" className="mb-2 text-sm text-destructive-ink">
+          {t('reorderFailed')}
+        </p>
+      ) : orderStatus !== 'idle' ? (
+        <p role="status" className="mb-2 text-sm text-muted-foreground">
+          {orderStatus === 'saving' ? t('reorderSaving') : t('reorderSaved')}
+        </p>
+      ) : null}
       <div className="mb-4 rounded-md border bg-card shadow-sm overflow-hidden">
         <CategoryTable
           categories={filteredCategories}

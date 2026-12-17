@@ -1,4 +1,11 @@
 {
+  "categories": {
+    "page": {
+      "reorderSaving": "Saving the new order…",
+      "reorderSaved": "Order saved",
+      "reorderFailed": "The new order was not saved. The list shows the saved order again, so try the move once more."
+    }
+  },
   "components": {
     "stickySaveBar": {
       "saving": "Saving, this can take a few seconds"
