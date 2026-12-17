@@ -366,13 +366,12 @@ export function createFawryProvider(options: GatewayAdapterOptions = {}): Paymen
     const amountMinor = moneyFromGateway(s.orderAmount ?? s.paymentAmount, 'orderAmount');
     const mapped = STATUS_MAP[String(s.orderStatus ?? '').toUpperCase()] ?? 'pending';
     const paid = mapped === 'completed' || mapped === 'refunded' || mapped === 'partially_refunded';
-    const paidMinor =
-      s.paymentAmount !== undefined
-        ? moneyFromGateway(s.paymentAmount, 'paymentAmount')
-        : amountMinor;
+    // a null field is one the gateway did not state (unknown), never a malformed answer
+    const paidStated = s.paymentAmount != null;
+    const paidMinor = paidStated ? moneyFromGateway(s.paymentAmount, 'paymentAmount') : amountMinor;
     let refundedMinor = 0;
     let refundedKnown = true;
-    if (s.refundedAmount !== undefined) {
+    if (s.refundedAmount != null) {
       refundedMinor = moneyFromGateway(s.refundedAmount, 'refundedAmount');
     } else if (mapped === 'refunded') {
       refundedMinor = paidMinor;
@@ -384,7 +383,7 @@ export function createFawryProvider(options: GatewayAdapterOptions = {}): Paymen
       amountMinor,
       // `paymentAmount` is the PAID field; the `orderAmount` fallback above is only the order's own figure (a refund still
       // bounds itself by it), never a stated paid amount
-      capturedStated: !paid || (s.paymentAmount !== undefined && s.paymentAmount !== null),
+      capturedStated: !paid || paidStated,
       capturedMinor: paid ? paidMinor : 0,
       refundedMinor: paid ? Math.min(refundedMinor, paidMinor) : 0,
       refundedKnown,
@@ -723,8 +722,7 @@ export function createFawryProvider(options: GatewayAdapterOptions = {}): Paymen
           options.timeoutMs
         );
         assertOk('fawry.createPayment', res);
-        const referenceNumber =
-          res.referenceNumber !== undefined ? String(res.referenceNumber) : '';
+        const referenceNumber = res.referenceNumber != null ? String(res.referenceNumber) : '';
         if (!referenceNumber) {
           throw new PaymentProviderError(
             'PROVIDER_UNAVAILABLE',
@@ -732,7 +730,7 @@ export function createFawryProvider(options: GatewayAdapterOptions = {}): Paymen
           );
         }
         const recorded =
-          res.orderAmount !== undefined
+          res.orderAmount != null
             ? moneyFromGateway(res.orderAmount, 'orderAmount')
             : req.amountMinor;
         // The documented response has no expiry: it is the paymentExpiry we sent.

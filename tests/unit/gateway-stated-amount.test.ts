@@ -117,6 +117,23 @@ describe('Fawry: paymentAmount is the paid field; orderAmount is not', () => {
     const st = await fawry({ orderAmount: 150.0, paymentAmount: 152.0 });
     expect(st).toMatchObject({ paidAmount: 15_200, paidCurrency: 'EGP' });
   });
+  // a null field is a field the gateway did not state: read as unknown, never a malformed answer (a throw here made the
+  // sweep skip the order every night for ever)
+  it('paymentAmount null: unknown, not a malformed answer', async () => {
+    const st = await fawry({ orderAmount: 150.0, paymentAmount: null });
+    expect(st.status).toBe('completed');
+    expect(st.paidAmount).toBeUndefined();
+  });
+  it('refundedAmount null on a refunded answer: the whole paid amount, not a malformed answer', async () => {
+    const st = await fawry({
+      orderStatus: 'REFUNDED',
+      orderAmount: 150.0,
+      paymentAmount: 150.0,
+      refundedAmount: null,
+    });
+    expect(st.status).toBe('refunded');
+    expect(st.refundedAmount).toBe(15_000);
+  });
 });
 
 describe('Paymob: the transaction amount_cents is the paid field; order.amount_cents is not', () => {
