@@ -193,29 +193,28 @@ export default function SizeChartsPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-3 text-sm">
-                  <button
+                  <Button
+                    variant="link"
+                    size="sm"
                     type="button"
                     onClick={() => setLinking(l => (l === c.id ? null : c.id))}
                     aria-expanded={linking === c.id}
                     data-testid={`link-chart-${c.id}`}
-                    className="min-h-11 text-primary hover:underline"
                   >
                     {t('link')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openEdit(c)}
-                    className="min-h-11 text-primary hover:underline"
-                  >
+                  </Button>
+                  <Button variant="link" size="sm" type="button" onClick={() => openEdit(c)}>
                     {t('edit')}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="link"
+                    size="sm"
                     type="button"
                     onClick={() => void remove(c)}
-                    className="min-h-11 text-destructive-ink hover:underline"
+                    className="text-destructive-ink"
                   >
                     {t('delete')}
-                  </button>
+                  </Button>
                 </div>
                 {linking === c.id && (
                   <div className="basis-full">
