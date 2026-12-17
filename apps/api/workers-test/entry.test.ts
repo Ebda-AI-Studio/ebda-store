@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { satisfies } from '../src/cf/stubs/semver';
 import { api, ENV_DB } from './helpers';
 
 const call = (path: string, init: RequestInit = {}) =>
@@ -16,6 +17,15 @@ describe('worker entry (the built bundle, in workerd)', () => {
     expect(body.status).toBe('ok');
     expect(body.commit).toBe('test-sha');
     expect(typeof body.deploymentId === 'string' || body.deploymentId === null).toBe(true);
+  });
+
+  // The built Worker carries a stand-in for `semver` that answers jsonwebtoken's three Node-version questions from `process.version`
+  // (apps/api/src/cf/stubs/semver.ts, plan 2026-12-17-api-bundle-headroom). With the real package these were "yes" on workerd; the
+  // stand-in must say the same here, in the runtime that decides, or PS algorithms and the EC curve check would silently switch off.
+  it("the semver stand-in answers yes to jsonwebtoken's three Node-version questions on workerd", () => {
+    expect(typeof process.version, 'process.version on workerd').toBe('string');
+    for (const range of ['>=15.7.0', '>=16.9.0', '^6.12.0 || >=8.0.0'])
+      expect(satisfies(process.version, range), `${process.version} ${range}`).toBe(true);
   });
 
   it('unknown routes answer the JSON 404, not an HTML page that fingerprints the framework', async () => {
