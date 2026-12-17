@@ -57,9 +57,12 @@ const scanningHelpers = tracked(':(glob)tests/**/helpers/*.ts', ':(glob)tests/**
   .filter(f => SCANS.test(readFileSync(join(ROOT, f), 'utf8')))
   .map(f => f.replace(/^.*\/helpers\//, '').replace(/\.(ts|mjs)$/, ''))
   .filter(h => !(h in NOT_TREE_SCANNERS));
+// a static `from '…'`, a dynamic `import('…')` or a `require('…')`: each loads the helper
 const importsScanningHelper = (src: string) =>
   scanningHelpers.some(h =>
-    new RegExp(`from\\s+['"][^'"]*helpers/${h}(\\.m?[jt]s)?['"]`).test(src)
+    new RegExp(
+      `(?:from\\s+|import\\s*\\(\\s*|require\\s*\\(\\s*)['"][^'"]*helpers/${h}(\\.m?[jt]s)?['"]`
+    ).test(src)
   );
 
 const scanners = tracked('*.test.ts', '*.test.tsx', '*.test.mjs')
@@ -93,7 +96,15 @@ describe('every repo-scanning unit test is in the fast list or the slow list', (
     expect(scanners).toContain('tests/unit/b2b-raw-product-sql-visibility.test.ts');
   });
 
-  it('every exempt helper still exists and is not a real scanner of the repo', () => {
+  it('a test that loads a scanning helper with a dynamic import or require counts too', () => {
+    expect(importsScanningHelper("const s = await import('./helpers/source-scan');")).toBe(true);
+    expect(importsScanningHelper("const s = require('../helpers/raw-product-sql-scan.ts');")).toBe(
+      true
+    );
+    expect(importsScanningHelper("import { x } from './helpers/rate-limit-walk';")).toBe(false);
+  });
+
+  it('every exempt helper still exists, once (a renamed or duplicated helper cannot keep a stale exemption)', () => {
     for (const h of Object.keys(NOT_TREE_SCANNERS)) {
       const f = tracked(`:(glob)tests/**/helpers/${h}.ts`);
       expect(f, h).toHaveLength(1);

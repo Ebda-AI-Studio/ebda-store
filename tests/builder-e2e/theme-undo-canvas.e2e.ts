@@ -93,25 +93,50 @@ for (const [saveDelayMs, readMs] of CASES)
       .poll(async () => Object.keys(await themeOfCanvas()).length, { timeout: 30_000 })
       .toBeGreaterThan(0);
     const painted = await themeOfCanvas();
+    // a mark in this frame's own window: a reload of any kind (a new `_preview`, or a `_retry` that keeps `_preview=2`) drops it
+    await canvas(page)
+      .locator('body')
+      .evaluate(() => {
+        (window as unknown as { __sameFrame?: boolean }).__sameFrame = true;
+      });
 
-    // Undo and Redo only change the history: they never ask for a reload, so the canvas stays on this frame for both. A reload
-    // would come after the step's draft save is answered, so hold until that answer before checking the frame source.
+    // Undo and Redo only change the history: they never ask for a reload, so the canvas stays on this frame for both. A planned
+    // reload is asked for in the same update that marks the draft save done (useBuilderDocument: `setSaveState('saved')` and
+    // `setDataEpoch`), and BuilderEditor turns the epoch into a new frame src in the effect after that render. So once the save
+    // is answered, the status reads saved and two frames have painted, a planned reload has already changed the frame: no fixed wait.
     const draftSaved = () =>
       page.waitForResponse(r => r.request().method() === 'PUT' && /\/draft(\?|$)/.test(r.url()));
-    const stillOnTheSameFrame = () =>
-      expect(page.getByTestId('builder-canvas')).toHaveAttribute('src', /[?&]_preview=2(&|$)/);
+    const afterTheSave = async (saved: Promise<unknown>) => {
+      await saved;
+      await expect(page.getByTestId('save-status')).toHaveAttribute('data-state', 'saved');
+      await page.evaluate(
+        () =>
+          new Promise<void>(resolve =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          )
+      );
+    };
+    const stillOnTheSameFrame = async () => {
+      await expect(page.getByTestId('builder-canvas')).toHaveAttribute(
+        'src',
+        /[?&]_preview=2(&|$)/
+      );
+      expect(
+        await canvas(page)
+          .locator('body')
+          .evaluate(() => (window as unknown as { __sameFrame?: boolean }).__sameFrame === true)
+      ).toBe(true);
+    };
 
     let saved = draftSaved();
     await page.getByTestId('undo').click();
     await expect.poll(async () => Object.keys(await themeOfCanvas())).toEqual([]);
-    await saved;
-    await page.waitForTimeout(500); // the preset's reload came about 0.3 s after its save was answered: allow the same here
+    await afterTheSave(saved);
     await stillOnTheSameFrame();
 
     saved = draftSaved();
     await page.getByTestId('redo').click();
     await expect.poll(themeOfCanvas).toEqual(painted);
-    await saved;
-    await page.waitForTimeout(500);
+    await afterTheSave(saved);
     await stillOnTheSameFrame();
   });
