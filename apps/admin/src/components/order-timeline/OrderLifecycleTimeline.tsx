@@ -240,21 +240,17 @@ export function OrderLifecycleTimeline({ storeId, orderId }: OrderLifecycleTimel
                       <span className="text-sm font-medium text-foreground">
                         {kindLabel(row.kind)}
                       </span>
-                      {/* the merchant's status words, never the stored codes; a status with no words hides the chip */}
+                      {/* the merchant's status words, never the stored codes; an unknown status reads as a neutral word */}
                       {(() => {
                         const loc = intlLocaleForUi().startsWith('ar') ? 'ar' : 'en';
-                        const from = row.fromStatus
-                          ? orderStatusWord(row.fromStatus, loc)
-                          : undefined;
-                        const to = row.toStatus ? orderStatusWord(row.toStatus, loc) : undefined;
-                        if (!from || !to) return null;
+                        if (!row.fromStatus || !row.toStatus) return null;
                         return (
                           <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                            <StatusChip word={from} />
+                            <StatusChip word={orderStatusWord(row.fromStatus, loc)} />
                             <span aria-hidden className="rtl:rotate-180">
                               →
                             </span>
-                            <StatusChip word={to} />
+                            <StatusChip word={orderStatusWord(row.toStatus, loc)} />
                           </span>
                         );
                       })()}

@@ -138,7 +138,8 @@ it.each([
     expect(screen.queryByText('delivered')).toBeNull(); // the stored code as a chip
     expect(screen.queryByText('refunded')).toBeNull();
     expect(container.textContent).not.toContain('mystery_state');
-    // the arrow turns around in Arabic (rtl) and the unworded status hides its chip
+    // the arrow turns around in Arabic (rtl) and the unworded status reads as a neutral word
+    expect(container.textContent).toContain(lang === 'ar' ? 'حالة أخرى' : 'Other status');
     expect(container.querySelectorAll('[aria-hidden].rtl\\:rotate-180').length).toBeGreaterThan(0);
     expect(container.textContent).not.toContain('mystery');
   }

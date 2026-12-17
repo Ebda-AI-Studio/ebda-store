@@ -116,6 +116,7 @@ it('a status change reads in the merchant words, never the stored codes; both la
   toggle();
   expect(await screen.findByText(MESSAGES.en.status.pending)).toBeTruthy();
   expect(screen.queryByText('pending')).toBeNull();
-  expect(screen.queryByText('mystery_state')).toBeNull(); // an unworded status hides the chip, not the code
+  expect(screen.queryByText('mystery_state')).toBeNull(); // an unworded status reads as a neutral word, not the code
+  expect(screen.getByText(MESSAGES.en.statusOther)).toBeTruthy();
   for (const s of Object.keys(MESSAGES.en.status)) expect(MESSAGES.ar.status[s], s).toBeTruthy();
 });

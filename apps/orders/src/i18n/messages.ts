@@ -101,6 +101,8 @@ export interface Messages {
   };
   filters: Record<string, string>;
   status: Record<string, string>;
+  /** The word for a status this app has no words for (a future status): never blank, never the stored code. */
+  statusOther: string;
   /** Verb label for the button that moves an order to this status (a status name reads as a state). */
   action: Record<string, string>;
   /** InstaPay: the merchant confirms a manual transfer arrived (one-thumb flow). */
@@ -415,6 +417,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       refunded: 'Refunded',
       disputed: 'Disputed',
     },
+    statusOther: 'Other status',
     instapay: {
       confirm: 'Confirm the money arrived',
       sheetTitle: 'Did the transfer arrive?',
@@ -738,6 +741,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       refunded: 'مُسترد',
       disputed: 'فيه نزاع',
     },
+    statusOther: 'حالة أخرى',
     instapay: {
       confirm: 'أكّد إن الفلوس وصلت',
       sheetTitle: 'هل وصل التحويل؟',

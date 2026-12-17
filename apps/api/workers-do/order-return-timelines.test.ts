@@ -367,14 +367,37 @@ describe('timelines of a Durable Object store', () => {
     }
   });
 
-  it('a status change by a tool (order.status_updated, order.cancelled) shows once, and the merchant keeps who did it', async () => {
+  // Fixed times, never the wall clock: the order is filed long before, every event and audit row is stamped by hand.
+  const T0 = Date.UTC(2026, 5, 1, 10, 0, 0);
+  const fixedShop = async () => {
     const s = await shop();
-    await addEvent(s, 'pending', 'shipped');
+    await s.q(`UPDATE orders SET created_at = ? WHERE id = ?`, T0 - 86_400_000, s.orderId);
+    return s;
+  };
+  /** The assistant's completed row (real shape, no status) stamped at T0 + sec. */
+  const assistantAt = async (
+    s: Awaited<ReturnType<typeof shop>>,
+    action: string,
+    sec: number,
+    extra?: Record<string, unknown>
+  ) => {
+    await assistant(s, 'order', s.orderId, action, 'completed', extra);
+    await s.q(
+      `UPDATE audit_logs SET created_at = ? WHERE resource_id = ? AND action = ? AND created_at > ?`,
+      T0 + sec * 1000,
+      s.orderId,
+      action,
+      T0 + 3_600_000
+    );
+  };
+
+  it('a status change by a tool (order.status_updated, order.cancelled) shows once, and the merchant keeps who did it', async () => {
+    const s = await fixedShop();
+    await addEvent(s, 'pending', 'shipped', T0);
     // the REAL assistant row: its details are only `via` and `conversationId` (kit.ts), never the new status
-    await assistant(s, 'order', s.orderId, 'order.status_updated', 'intent');
-    await assistant(s, 'order', s.orderId, 'order.status_updated', 'completed');
-    await addEvent(s, 'shipped', 'cancelled');
-    await assistant(s, 'order', s.orderId, 'order.cancelled', 'completed');
+    await assistantAt(s, 'order.status_updated', 1);
+    await addEvent(s, 'shipped', 'cancelled', T0 + 20_000);
+    await assistantAt(s, 'order.cancelled', 21);
     const rows = rowsOf(await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner));
     expect(rows.filter(x => x.kind === 'order.shipped')).toHaveLength(1);
     expect(rows.filter(x => x.kind === 'order.cancelled')).toHaveLength(1);
@@ -383,13 +406,40 @@ describe('timelines of a Durable Object store', () => {
     expect(rows.find(x => x.kind === 'order.cancelled')?.actorName).toBe('Staff Member');
   });
 
-  it('one assistant action lends its name to ONE event: a carrier update seconds later stays unnamed', async () => {
-    const s = await shop();
-    const t = Date.now();
-    // the assistant ships the order (real row: no status in its details); the carrier marks it delivered 30 s later
-    await addEvent(s, 'confirmed', 'shipped', t + 1_000);
-    await assistant(s, 'order', s.orderId, 'order.status_updated', 'completed');
-    await addEvent(s, 'shipped', 'delivered', t + 30_000);
+  it('shipped then cancelled: a status-less row that sits nearer the cancel still takes shipped; the cancelled row takes the cancel', async () => {
+    const s = await fixedShop();
+    await addEvent(s, 'confirmed', 'shipped', T0);
+    await addEvent(s, 'shipped', 'cancelled', T0 + 30_000);
+    await assistantAt(s, 'order.status_updated', 28);
+    await assistantAt(s, 'order.cancelled', 34);
+    const rows = rowsOf(await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner));
+    expect(rows.filter(x => x.kind === 'order.cancelled')).toHaveLength(1);
+    expect(rows.filter(x => x.kind === 'order.shipped')).toHaveLength(1);
+    expect(rows.map(x => x.kind)).not.toContain('order.status_updated');
+    expect(rows.find(x => x.kind === 'order.shipped')?.actorName).toBe('Staff Member');
+  });
+
+  it('delivered followed at once by a full provider money-back: two events, two rows, no stray audit row', async () => {
+    const s = await fixedShop();
+    await addEvent(s, 'shipped', 'delivered', T0);
+    await addEvent(s, 'delivered', 'refunded', T0 + 2_000);
+    await assistantAt(s, 'order.status_updated', 3);
+    await assistantAt(s, 'order.refund_via_provider', 6);
+    const k = rowsOf(await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner)).map(
+      x => x.kind
+    );
+    expect(k.filter(x => x === 'order.delivered')).toHaveLength(1);
+    expect(k.filter(x => x === 'order.refunded')).toHaveLength(1);
+    expect(k).not.toContain('order.refund_via_provider');
+    expect(k).not.toContain('order.status_updated');
+  });
+
+  it('one assistant action lends its name to ONE event: a carrier update just after its row stays unnamed', async () => {
+    const s = await fixedShop();
+    // the assistant ships the order (real row: no status in its details); the carrier marks it delivered 1 s after the row
+    await addEvent(s, 'confirmed', 'shipped', T0);
+    await assistantAt(s, 'order.status_updated', 9);
+    await addEvent(s, 'shipped', 'delivered', T0 + 10_000);
     const rows = rowsOf(await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner));
     expect(rows.filter(x => x.kind === 'order.shipped')).toHaveLength(1);
     expect(rows.filter(x => x.kind === 'order.delivered')).toHaveLength(1);
@@ -398,14 +448,12 @@ describe('timelines of a Durable Object store', () => {
     expect(rows.find(x => x.kind === 'order.delivered')?.actorName).toBeUndefined();
   });
 
-  it('one assistant row and two events within a minute: the nearer event takes the name', async () => {
-    const s = await shop();
-    const t = Date.now();
-    await addEvent(s, 'pending', 'confirmed', t - 20_000);
-    await assistant(s, 'order', s.orderId, 'order.status_updated', 'completed');
-    await addEvent(s, 'confirmed', 'processing', t + 5_000);
+  it('one assistant row and two events before it within a minute: the nearer earlier event takes the name', async () => {
+    const s = await fixedShop();
+    await addEvent(s, 'pending', 'confirmed', T0);
+    await addEvent(s, 'confirmed', 'processing', T0 + 15_000);
+    await assistantAt(s, 'order.status_updated', 20);
     const rows = rowsOf(await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner));
-    // one audit row, two events within a minute of it: the nearer event (processing, +5 s vs -20 s) takes the name
     expect(rows.find(x => x.kind === 'order.processing')?.actorName).toBe('Staff Member');
     expect(rows.find(x => x.kind === 'order.confirmed')?.actorName).toBeUndefined();
   });

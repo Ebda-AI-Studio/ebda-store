@@ -22,11 +22,11 @@ import { RefreshRefundStatusButton } from './RefreshRefundStatusButton';
 beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
-it('the status badge shows the merchant word, and nothing for a status with no words', () => {
+it('the status badge shows the merchant word, and a neutral word (never blank, never the code) for a status with no words', () => {
   const { container, rerender } = render(<StatusBadge status="cancelled" />);
   expect(container.textContent).toBe(MESSAGES.ar.status.cancelled);
   rerender(<StatusBadge status="mystery_state" />);
-  expect(container.textContent).toBe('');
+  expect(container.textContent).toBe(MESSAGES.ar.statusOther);
 });
 
 it.each([

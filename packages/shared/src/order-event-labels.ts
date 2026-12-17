@@ -29,23 +29,23 @@ export const ORDER_EVENT_LABELS: Record<string, { en: string; ar: string }> = {
   'order.cancelled': { en: 'Order cancelled', ar: 'إلغاء الطلب' },
   'order.cancelled_by_customer': { en: 'Cancelled by the customer', ar: 'العميل ألغى الطلب' },
   'order.cancelled_after_erasure': {
-    en: "Cancelled after the customer's data was erased",
-    ar: 'تم إلغاء الطلب بعد مسح بيانات العميل',
+    en: "Order checked after the customer's data was erased",
+    ar: 'تمت مراجعة الطلب بعد مسح بيانات العميل',
   },
   'order.refunded': { en: 'Order refunded', ar: 'تم استرداد المبلغ' },
   // money
   'order.mark_paid': { en: 'Marked as paid', ar: 'تم التأشير بالدفع' },
   'order.note_added': { en: 'Note added', ar: 'تمت إضافة ملاحظة' },
   'order.payment_link_issued': { en: 'Payment link issued', ar: 'تم إصدار رابط الدفع' },
-  'order.payment_refreshed': { en: 'Payment status refreshed', ar: 'تم تحديث حالة الدفع' },
+  'order.payment_refreshed': { en: 'Payment status checked', ar: 'تم فحص حالة الدفع' },
   'order.partial_refund': { en: 'Partial refund recorded', ar: 'تم تسجيل استرداد جزئي' },
   'order.refund_via_provider': {
     en: 'Refund sent through the payment provider',
-    ar: 'تم الاسترداد عبر مزوّد الدفع',
+    ar: 'تم إرسال الاسترداد عبر مزوّد الدفع',
   },
   'order.refund_status_refreshed': {
-    en: 'Refund status refreshed',
-    ar: 'تم تحديث حالة الاسترداد',
+    en: 'Refund status checked',
+    ar: 'تم فحص حالة الاسترداد',
   },
   'order.cash_on_delivery_set': {
     en: 'Cash on delivery set',
@@ -73,8 +73,8 @@ export const ORDER_EVENT_LABELS: Record<string, { en: string; ar: string }> = {
     ar: 'تم رفض إيصال إنستاباي',
   },
   'order.receipts_retried': {
-    en: 'Receipt emails retried',
-    ar: 'تمت إعادة محاولة إرسال الإيصالات',
+    en: 'Electronic tax receipts retried',
+    ar: 'تمت إعادة محاولة إصدار إيصالات الضرائب الإلكترونية',
   },
   'order.instapay_refund_recorded': {
     en: 'InstaPay refund recorded',
@@ -96,8 +96,8 @@ export const ORDER_EVENT_LABELS: Record<string, { en: string; ar: string }> = {
   'shipment.booked': { en: 'Shipment booked', ar: 'تم حجز الشحنة' },
   'shipment.cancelled': { en: 'Shipment cancelled', ar: 'تم إلغاء الشحنة' },
   'eta.receipt_retried': {
-    en: 'Receipt email retried',
-    ar: 'تمت إعادة محاولة إرسال إيميل الإيصال',
+    en: 'Electronic tax receipt resubmitted',
+    ar: 'تمت إعادة تقديم إيصال الضرائب الإلكتروني',
   },
   'admin.export.orders': { en: 'Orders exported', ar: 'تم تصدير الطلبات' },
   'affiliate.order_link_failed': {
@@ -151,7 +151,7 @@ export function returnEventLabel(kind: string, locale: 'en' | 'ar'): string {
 
 /**
  * The merchant's words for an order STATUS (the chips `pending → confirmed` on both order timelines, the status badge of the
- * orders app). Egyptian Arabic and English. A status with no entry has no words: show nothing rather than the stored code.
+ * orders app). Egyptian Arabic and English. A status with no entry reads as a neutral word, never the stored code and never nothing.
  */
 const ORDER_STATUS_WORDS: Record<string, { en: string; ar: string }> = {
   pending: { en: 'New', ar: 'جديد' },
@@ -165,7 +165,7 @@ const ORDER_STATUS_WORDS: Record<string, { en: string; ar: string }> = {
   disputed: { en: 'Disputed', ar: 'فيه نزاع' },
 };
 
-/** The merchant's word for a status, or undefined when it has none. */
-export function orderStatusWord(status: string, locale: 'en' | 'ar'): string | undefined {
-  return ORDER_STATUS_WORDS[status]?.[locale];
+/** The merchant's word for a status; an unknown (future) status reads as a neutral word, so it is never invisible. */
+export function orderStatusWord(status: string, locale: 'en' | 'ar'): string {
+  return ORDER_STATUS_WORDS[status]?.[locale] ?? (locale === 'ar' ? 'حالة أخرى' : 'Other status');
 }
