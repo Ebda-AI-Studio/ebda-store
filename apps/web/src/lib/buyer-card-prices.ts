@@ -3,8 +3,8 @@
 /**
  * The signed-in buyer's own price on PRODUCT LIST CARDS. Same rule as the product page panel (B2bPdpPanel): the cached / server-
  * rendered list stays retail, and the buyer's price is painted AFTER mount from `POST /public/pricing/resolve` (private, no-store,
- * resolved inside the request's store only). Every card asks for its product id; the asks of one page are coalesced into ONE request
- * (the endpoint takes at most 50 ids, so larger pages go in chunks of 50). Signed-out visitors make no request at all.
+ * resolved inside the request's store only). Every card asks for ONE line (its product, or its cheapest size); the asks of one page are
+ * coalesced into ONE request (the endpoint takes at most 50 lines, so larger pages go in chunks of 50). Signed-out visitors make no request at all.
  */
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
@@ -17,14 +17,21 @@ const CHUNK = 50; // the endpoint's own cap
 const FLUSH_MS = 25;
 
 /**
- * `<buyer id>|<store id>|<product id>` -> the buyer's unit price when it is BELOW retail, null = nothing buyer-specific.
- * The key carries WHO and WHERE: this map lives as long as the tab, so a price must never be found by product id alone (a
- * second buyer signing in on the same tab would read the first one's private prices).
+ * `<buyer id>|<store id>|<product id>~<size id or nothing>` -> the buyer's unit price when it is BELOW retail, null = nothing
+ * buyer-specific. The key carries WHO and WHERE: this map lives as long as the tab, so a price must never be found by product id
+ * alone (a second buyer signing in on the same tab would read the first one's private prices).
  */
 const known = new Map<string, number | null>();
 const SEP = '|';
-const keyOf = (scope: string, productId: string) => `${scope}${SEP}${productId}`;
-const productOf = (key: string) => key.slice(key.lastIndexOf(SEP) + 1);
+const SIZE = '~';
+const keyOf = (scope: string, line: string) => `${scope}${SEP}${line}`;
+const lineInKey = (key: string) => key.slice(key.lastIndexOf(SEP) + 1);
+const lineOf = (productId: string, variantId: string | null) =>
+  `${productId}${SIZE}${variantId ?? ''}`;
+const parseLine = (line: string) => {
+  const [productId, variantId] = line.split(SIZE);
+  return { productId, variantId: variantId || null };
+};
 const pending = new Set<string>();
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -45,14 +52,19 @@ async function flush(): Promise<void> {
   for (let i = 0; i < keys.length; i += CHUNK) {
     const chunk = keys.slice(i, i + CHUNK);
     try {
-      const res = await api.resolvePrices(chunk.map(k => ({ productId: productOf(k), qty: 1 })));
+      const res = await api.resolvePrices(
+        chunk.map(k => {
+          const { productId, variantId } = parseLine(lineInKey(k));
+          return { productId, ...(variantId ? { variantId } : {}), qty: 1 };
+        })
+      );
       if (gen !== generation) return; // identity changed meanwhile
       if (!res.success || !res.data) throw new Error('resolve failed');
       const prices = res.data.prices;
       for (const k of chunk) {
-        const id = productOf(k);
+        const { productId, variantId } = parseLine(lineInKey(k));
         const mine = buyerPricesByQty(
-          prices.filter(p => p.productId === id && p.variantId === null)
+          prices.filter(p => p.productId === productId && p.variantId === variantId)
         );
         known.set(k, mine.get(1) ?? null);
       }
@@ -91,28 +103,38 @@ export function clearBuyerCardPrices(): void {
   notify();
 }
 
-/** The buyer's own unit price (minor units) for a product with no sizes, or undefined while unknown / not a member price. */
-export function useBuyerCardPrice(productId: string, eligible = true): number | undefined {
-  const auth = useOptionalAuth();
-  const authed = auth?.isAuthenticated ?? false;
-  const { store } = useStore();
-  // Who is asking and where: the whole cache is read and written under this, never under the product id alone.
-  const scope = authed && auth?.user?.id ? `${auth.user.id}${SEP}${store.id}` : null;
-  const [, rerender] = useState(0);
-  useEffect(() => {
-    const l = () => rerender(n => n + 1);
-    listeners.add(l);
-    return () => {
-      listeners.delete(l);
-    };
-  }, []);
-  // The cache generation is a dep: a clear (identity change) empties the asks of every mounted card, so each one asks again.
-  const epoch = generation;
-  useEffect(() => {
-    if (scope && eligible) want(keyOf(scope, productId));
-  }, [scope, eligible, productId, epoch]);
-  if (!scope || !eligible) return undefined;
-  return known.get(keyOf(scope, productId)) ?? undefined;
+/** What a card knows about its product. `variants` = the ACTIVE sizes, as every list payload sends them. */
+interface BuyerPricedProduct {
+  id: string;
+  price: number;
+  variants?: ReadonlyArray<{ id?: string; price?: number | null }> | null;
+}
+
+/**
+ * The ONE line whose price stands for the product on a card: its cheapest size (the same one the retail "From" price shows), or the
+ * product itself when it has no sizes or that size sells at the product's price. One line is enough: a single unit never reaches a
+ * price break (minimum 2) and a group percentage keeps the order of the sizes, so the cheapest size stays the buyer's cheapest.
+ * Null = cannot be asked (a size without an id), the card stays retail.
+ */
+function askFor(product: BuyerPricedProduct): string | null {
+  let cheapest: { id?: string; price?: number | null } | undefined;
+  for (const v of product.variants ?? [])
+    if (!cheapest || (v.price ?? product.price) < (cheapest.price ?? product.price)) cheapest = v;
+  if (typeof cheapest?.price !== 'number') return lineOf(product.id, null);
+  return cheapest.id ? lineOf(product.id, cheapest.id) : null;
+}
+
+/**
+ * The buyer's own unit price (minor units) of one card: its "from" price, or the price of `selected` once the shopper picked a size.
+ * Undefined while unknown / not a member price.
+ */
+export function useBuyerCardPrice(
+  product: BuyerPricedProduct,
+  selected?: { id: string; price?: number | null } | null
+): number | undefined {
+  return useBuyerCardPrices([selected ? { ...product, variants: [selected] } : product]).get(
+    product.id
+  );
 }
 
 // Every identity change in the AuthProvider empties the cache (registered here, so AuthContext never imports this file).
@@ -120,14 +142,14 @@ onIdentityChange(clearBuyerCardPrices);
 
 /**
  * The same as `useBuyerCardPrice` for a whole list at once (a carousel, a look, a routine): one hook call, so a section can price
- * its rows AND its total from the buyer's prices. Only products with no sizes are asked for.
+ * its rows AND its total from the buyer's prices.
  */
 export function useBuyerCardPrices(
-  products: ReadonlyArray<{ id: string; variants?: ReadonlyArray<unknown> | null }>
+  products: ReadonlyArray<BuyerPricedProduct>
 ): ReadonlyMap<string, number> {
   const auth = useOptionalAuth();
   const { store } = useStore();
-  // Same scope as the single-card hook: the cache is read and written under buyer + store, never under the product id alone.
+  // Who is asking and where: the whole cache is read and written under this, never under the product id alone.
   const scope = auth?.isAuthenticated && auth.user?.id ? `${auth.user.id}${SEP}${store.id}` : null;
   const [, rerender] = useState(0);
   useEffect(() => {
@@ -138,19 +160,20 @@ export function useBuyerCardPrices(
     };
   }, []);
   const key = products
-    .filter(p => (p.variants?.length ?? 0) === 0)
-    .map(p => p.id)
+    .map(askFor)
+    .filter(line => line !== null)
     .join(',');
-  // The cache generation is a dep (see useBuyerCardPrice): a clear wakes every mounted list so it asks again.
+  const lines = key ? key.split(',') : [];
+  // The cache generation is a dep: a clear (identity change) empties the asks of every mounted card, so each one asks again.
   const epoch = generation;
   useEffect(() => {
-    if (scope) for (const id of key ? key.split(',') : []) want(keyOf(scope, id));
+    if (scope) for (const line of key ? key.split(',') : []) want(keyOf(scope, line));
   }, [scope, key, epoch]);
   const out = new Map<string, number>();
   if (!scope) return out;
-  for (const id of key ? key.split(',') : []) {
-    const v = known.get(keyOf(scope, id));
-    if (v !== undefined && v !== null) out.set(id, v);
+  for (const line of lines) {
+    const v = known.get(keyOf(scope, line));
+    if (v !== undefined && v !== null) out.set(parseLine(line).productId, v);
   }
   return out;
 }

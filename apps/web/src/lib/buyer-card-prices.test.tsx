@@ -18,8 +18,8 @@ vi.mock('../contexts/StoreContext', () => ({ useStore: () => ({ store: { id: 'st
 import { clearBuyerCardPrices, useBuyerCardPrice } from './buyer-card-prices';
 import { withBuyerPrice } from './product-pricing';
 
-function Card({ id, eligible = true }: { id: string; eligible?: boolean }) {
-  const p = useBuyerCardPrice(id, eligible);
+function Card({ id, variants }: { id: string; variants?: Array<{ price?: number }> }) {
+  const p = useBuyerCardPrice({ id, price: 100, variants });
   return <span data-testid={`p-${id}`}>{p === undefined ? 'retail' : String(p)}</span>;
 }
 
@@ -93,8 +93,8 @@ describe('useBuyerCardPrice', () => {
     expect(screen.getByTestId('p-a').textContent).toBe('retail');
   });
 
-  it('a product with sizes is never asked for, and a failed request leaves retail', async () => {
-    render(<Card id="v" eligible={false} />);
+  it('a size without an id cannot be asked for, and a failed request leaves retail', async () => {
+    render(<Card id="v" variants={[{ price: 90 }]} />);
     await flush();
     expect(resolvePrices).not.toHaveBeenCalled();
     resolvePrices.mockRejectedValue(new Error('down'));
@@ -210,9 +210,15 @@ describe('withBuyerPrice', () => {
       displayCompare: 6200,
     });
   });
-  it('leaves a from-price, an equal or higher price, and no answer alone', () => {
+  it('a from-price stays a from-price', () => {
     const from = { mode: 'fromMin', displayPrice: 6200, displayCompare: null };
-    expect(withBuyerPrice(from, 5000)).toBe(from);
+    expect(withBuyerPrice(from, 5580)).toEqual({
+      mode: 'fromMin',
+      displayPrice: 5580,
+      displayCompare: 6200,
+    });
+  });
+  it('leaves an equal or higher price, and no answer alone', () => {
     expect(withBuyerPrice(single, 6200)).toBe(single);
     expect(withBuyerPrice(single, undefined)).toBe(single);
   });
@@ -220,13 +226,13 @@ describe('withBuyerPrice', () => {
 
 import { useBuyerCardPrices } from './buyer-card-prices';
 
-function Row({ products }: { products: Array<{ id: string; variants?: unknown[] }> }) {
-  const m = useBuyerCardPrices(products);
+function Row({ products }: { products: Array<{ id: string; variants?: Array<{ id: string }> }> }) {
+  const m = useBuyerCardPrices(products.map(p => ({ price: 100, ...p })));
   return <span data-testid="map">{JSON.stringify([...m.entries()])}</span>;
 }
 
 describe('useBuyerCardPrices (carousels, looks, routines: the list at once)', () => {
-  it('asks once for the products without sizes and returns the buyer prices', async () => {
+  it('asks once, one line per product, and returns the buyer prices', async () => {
     resolvePrices.mockResolvedValue({
       success: true,
       data: {
@@ -242,12 +248,14 @@ describe('useBuyerCardPrices (carousels, looks, routines: the list at once)', ()
         ],
       },
     });
-    render(<Row products={[{ id: 'a' }, { id: 'b' }, { id: 'v', variants: [{}] }]} />);
+    // `v`: its one size follows the product's price, so the product is the line asked for
+    render(<Row products={[{ id: 'a' }, { id: 'b' }, { id: 'v', variants: [{ id: 's' }] }]} />);
     await flush();
     expect(resolvePrices).toHaveBeenCalledTimes(1);
     expect(resolvePrices.mock.calls[0][0].map((i: { productId: string }) => i.productId)).toEqual([
       'a',
       'b',
+      'v',
     ]);
     expect(screen.getByTestId('map').textContent).toBe('[["a",90]]');
   });

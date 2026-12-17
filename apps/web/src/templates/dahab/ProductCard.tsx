@@ -86,7 +86,7 @@ export default function DahabProductCard({
   const primary = product.images?.[0];
   const secondary = product.images?.[1];
   // A signed-in wholesale buyer's own price, painted after mount (the cached list stays retail; same rule as the product page).
-  const buyerPrice = useBuyerCardPrice(product.id, (product.variants?.length ?? 0) === 0);
+  const buyerPrice = useBuyerCardPrice(product);
   const pricing = withBuyerPrice(getProductPricing(product, undefined, 'card'), buyerPrice);
   const inStock = product.inStock !== false;
   const orderable = canBuyNow(product);

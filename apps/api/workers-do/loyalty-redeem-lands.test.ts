@@ -85,3 +85,108 @@ describe('loyalty redemption lands (live bug ORD-TQ4PC1-Z30B8)', () => {
     expect(quote.loyalty).toMatchObject({ requested: 510, applied: 0, reason: 'program_off' });
   });
 });
+
+// FOUND 2026-12-17: a wholesale shopper picked points and the order did not take them. That is the rule (Ruling B2B-M3: lines at a
+// group or quantity price take no points); the checkout now says it before the shopper picks. These pin the server half.
+describe('points on wholesale-priced lines (Ruling B2B-M3)', () => {
+  async function wholesaleShop() {
+    const s = await shop({ settings: { minRedeemPoints: 100, maxRedeemPercentage: 50 } });
+    await s.q(
+      `INSERT INTO customer_groups (id, store_id, name, is_wholesale, pricing_mode, discount_bps) VALUES ('g', ?, 'Trade', 1, 'percent_off', 1000)`,
+      s.store
+    );
+    await s.q(`UPDATE customers SET group_id = 'g' WHERE id = 'crm'`);
+    const wholesale = (extra: object = {}) =>
+      s.args({
+        buyer: { kind: 'session', userId: 'cust' },
+        wholesaleEntitled: true,
+        ...extra,
+      });
+    const points = async () =>
+      (await s.q(`SELECT points FROM loyalty_points WHERE customer_id = 'cust'`))[0]!
+        .points as number;
+    const spent = async () =>
+      (await s.q(`SELECT points FROM loyalty_transactions WHERE type = 'redeem_discount'`)).map(
+        r => r.points
+      );
+    const orders = () => s.q('SELECT * FROM orders');
+    return { ...s, wholesale, points, spent, orders };
+  }
+
+  it('an all-wholesale cart: the quote says why, the order charges that total and the points stay', async () => {
+    const s = await wholesaleShop();
+    const quote = await s.op('quoteOrder', s.wholesale());
+    expect(quote.subtotal).toBe(332_100); // 369,000 less 10%
+    expect(quote.discount).toBe(0);
+    expect(quote.loyalty).toMatchObject({
+      requested: 510,
+      applied: 0,
+      reason: 'no_eligible_goods',
+    });
+    await s.op('createOrder', s.wholesale({ expectedTotal: quote.total }));
+    const [order] = await s.orders();
+    expect(order).toMatchObject({ total: quote.total, discount: 0, loyalty_points_redeemed: null });
+    expect(await s.points()).toBe(510);
+    expect(await s.spent()).toEqual([]);
+  });
+
+  it('a refused order keeps the points; the accepted one spends them once, and a retry does not spend them again', async () => {
+    const s = await wholesaleShop();
+    await s.q(`UPDATE customer_groups SET discount_bps = 0, pricing_mode = 'none'`); // a member with no price of their own: retail goods
+    const quote = await s.op('quoteOrder', s.wholesale());
+    expect(quote.loyalty).toMatchObject({ requested: 510, applied: 510, discount: 510 });
+
+    await expect(
+      s.op('createOrder', s.wholesale({ expectedTotal: quote.total - 1, idempotencyKey: 'k1' }))
+    ).rejects.toThrow('PRICE_CHANGED');
+    expect(await s.orders()).toEqual([]);
+    expect(await s.points()).toBe(510);
+    expect(await s.spent()).toEqual([]);
+
+    const send = () =>
+      s.op('createOrder', s.wholesale({ expectedTotal: quote.total, idempotencyKey: 'k1' }));
+    const first = await send();
+    const again = await send();
+    expect(again.orderId).toBe(first.orderId);
+    expect(again).toMatchObject({ replayed: true, total: quote.total, loyaltyDiscount: 510 });
+    const all = await s.orders();
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({
+      total: quote.total,
+      discount: 510,
+      loyalty_discount: 510,
+      loyalty_points_redeemed: 510,
+    });
+    expect(await s.points()).toBe(0);
+    expect(await s.spent()).toEqual([-510]);
+  });
+
+  it('a mixed cart takes points off its regular-price line only', async () => {
+    const s = await wholesaleShop();
+    // a public quantity price on p1 (2 or more), and p2 at its regular price of 5.00; no group price
+    await s.q(`UPDATE customer_groups SET discount_bps = 0, pricing_mode = 'none'`);
+    await s.q(
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('p2', ?, 'Cloth', 'cloth', 500, 50, 'active')`,
+      s.store
+    );
+    await s.q(
+      `INSERT INTO product_price_tiers (id, store_id, product_id, min_qty, price_minor) VALUES ('t', ?, 'p1', 2, 300000)`,
+      s.store
+    );
+    const cart = {
+      lines: [
+        { productId: 'p1', quantity: 2 },
+        { productId: 'p2', quantity: 1 },
+      ],
+    };
+    const quote = await s.op('quoteOrder', s.wholesale(cart));
+    expect(quote.subtotal).toBe(600_500);
+    // half of the 500 of regular-price goods, not half of 600,500
+    expect(quote.loyalty).toEqual({ requested: 510, applied: 250, discount: 250 });
+    await s.op('createOrder', s.wholesale({ ...cart, expectedTotal: quote.total }));
+    const [order] = await s.orders();
+    expect(order).toMatchObject({ total: quote.total, loyalty_discount: 250 });
+    expect(await s.points()).toBe(260);
+    expect(await s.spent()).toEqual([-250]);
+  });
+});

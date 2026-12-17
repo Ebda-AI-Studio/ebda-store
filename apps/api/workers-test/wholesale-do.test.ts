@@ -87,7 +87,13 @@ describe.skipIf(e.E2E_DB === '1')('wholesale approve / revoke on a DO store, Pos
     const grp = await e.API.fetch(`${BASE}/stores/${storeId}/customer-groups`, {
       method: 'POST',
       headers: adm(),
-      body: JSON.stringify({ name: 'Wholesale', isWholesale: true, requiresApproval: true }),
+      body: JSON.stringify({
+        name: 'Wholesale',
+        isWholesale: true,
+        requiresApproval: true,
+        pricingMode: 'percent_off',
+        discountBps: 1000,
+      }),
     });
     expect(grp.status).toBe(201);
     const gj = (await grp.json()) as { data: { id?: string; group?: { id: string } } };
@@ -149,6 +155,73 @@ describe.skipIf(e.E2E_DB === '1')('wholesale approve / revoke on a DO store, Pos
     );
     expect(approve.status, await approve.clone().text()).toBe(200);
 
+    // FOUND 2026-12-17: list cards of a product with sizes showed retail. What a card does: read the public list (the sizes with their
+    // ids, retail, the same for everyone), then ask for its cheapest size. Only the approved buyer gets the lower price.
+    const merchant = async (path: string, body: object) => {
+      const r = await e.API.fetch(`${BASE}/stores/${storeId}/products${path}`, {
+        method: 'POST',
+        headers: adm(),
+        body: JSON.stringify(body),
+      });
+      expect(r.status, await r.clone().text()).toBe(201);
+      return ((await r.json()) as { data: Record<string, any> }).data;
+    };
+    const made = await merchant('', { name: 'Sized ring', price: 485_000, status: 'active' });
+    const productId: string = (made.product ?? made).id;
+    const optionData = await merchant(`/${productId}/options`, {
+      name: 'Size',
+      values: [{ value: 'S' }, { value: 'L' }],
+    });
+    const values = (optionData.option ?? optionData).values as Array<{ id: string; value: string }>;
+    const valueId = (v: string) => values.find(x => x.value === v)!.id;
+    for (const [v, price] of [
+      ['L', 520_000],
+      ['S', 485_000],
+    ] as const)
+      await merchant(`/${productId}/variants`, {
+        price,
+        inventory: 5,
+        optionValueIds: [valueId(v)],
+      });
+
+    const shopper = (token?: string) => ({
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      'x-store-id': storeId,
+      'content-type': 'application/json',
+      'cf-connecting-ip': freshIp(),
+    });
+    const list = await e.API.fetch(`${BASE}/public/products?limit=20`, { headers: shopper(buyer) });
+    const listed = await list.text();
+    expect(list.status, listed).toBe(200);
+    expect(listed).not.toContain('436500');
+    const card = (
+      JSON.parse(listed) as {
+        data: { products: Array<{ id: string; variants: Array<{ id: string; price: number }> }> };
+      }
+    ).data.products.find(p => p.id === productId)!;
+    const cheapest = card.variants.find(v => v.price === 485_000)!;
+    expect(cheapest.id).toBeTruthy();
+
+    const ask = async (token?: string) => {
+      const r = await e.API.fetch(`${BASE}/public/pricing/resolve`, {
+        method: 'POST',
+        headers: shopper(token),
+        body: JSON.stringify({ items: [{ productId, variantId: cheapest.id, qty: 1 }] }),
+      });
+      expect(r.status, await r.clone().text()).toBe(200);
+      expect(r.headers.get('cache-control')).toBe('private, no-store');
+      const [p] = ((await r.json()) as { data: { prices: Array<Record<string, unknown>> } }).data
+        .prices;
+      return p;
+    };
+    expect(await ask(buyer)).toMatchObject({
+      variantId: cheapest.id,
+      unitPrice: 436_500,
+      listPrice: 485_000,
+      priceSource: 'group',
+    });
+    expect(await ask()).toMatchObject({ unitPrice: 485_000, priceSource: 'base' });
+
     const revoke = await e.API.fetch(
       `${BASE}/stores/${storeId}/wholesale-applications/${appId}/revoke`,
       {
@@ -158,5 +231,6 @@ describe.skipIf(e.E2E_DB === '1')('wholesale approve / revoke on a DO store, Pos
       }
     );
     expect(revoke.status, await revoke.clone().text()).toBe(200);
+    expect(await ask(buyer)).toMatchObject({ unitPrice: 485_000, priceSource: 'base' });
   }, 120_000);
 });
