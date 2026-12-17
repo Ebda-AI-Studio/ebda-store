@@ -1,5 +1,5 @@
 import { settleFiscalOnReversal } from './fiscal';
-import { postWalletMovementJournal } from './ledger';
+import { everyUnitReturned, postWalletMovementJournal } from './ledger';
 import {
   reverseEarnedPointsFromOrder,
   reverseEarnedPointsPartial,
@@ -751,6 +751,8 @@ export function refundOrder(
      */
     external?: boolean;
     keepPaymentStatus?: boolean;
+    /** whole order only: the merchant sets the status by hand; refused when completed returns already gave everything back. */
+    refuseIfNothingLeft?: boolean;
     /** partial `lines` only: order items whose goods are NOT going back on the shelf (the merchant's per-line choice, STORE-QA-76). */
     skipRestock?: ReadonlySet<string>;
     now?: number;
@@ -772,6 +774,14 @@ export function refundOrder(
           'an order that was never confirmed cannot be refunded; cancel it',
           409
         );
+      // Both halves: an order whose money went back while goods are still out needs this door to restock them.
+      if (
+        a.refuseIfNothingLeft &&
+        o.status !== 'refunded' &&
+        everyUnitReturned(db, a.storeId, o.id) &&
+        refundableBalance(db, a.storeId, o.id).refundable <= 0
+      )
+        throw new MoneyError('ALREADY_REFUNDED', 'the order was already refunded in full', 409);
       const out = emptyResult(o, 'refund', false);
       if (o.status !== 'refunded') {
         // `keepPaymentStatus`: a merchant status change leaves `payment_status` alone, like OrderService.updateStatus; a provider refund

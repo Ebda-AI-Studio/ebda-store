@@ -69,6 +69,11 @@ Expected at every door: stock 4, 5 and 1200 at -4000.
 | F. the rest as a card return                                                                         | only when it uses up the card payment (row 13) | yes in row 13, otherwise no          |
 | G. line refund                                                                                       | no                                             | no                                   |
 
+Setting the status when nothing is left: returns paid in cash leave the order `delivered`, so the option was still offered. When
+completed returns gave back every unit AND all the money, the engine refuses it (409 `ALREADY_REFUNDED`) and the order page does
+not offer it. Both halves are needed: an order whose money is back while goods are still out needs this door to restock them.
+InstaPay sets the status right after recording the last money, so it is exempt.
+
 There is no bulk refund. A courier return to origin leaves a delivered order to the returns flow.
 
 An on-hand count alone can hide it: with another order for one tee placed in between, main ends at 4, the same number a correct

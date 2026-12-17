@@ -122,6 +122,7 @@ import returnRoutes from '../src/routes/return.routes';
 import * as repo from '../src/lib/repo-factory';
 import { sendAlert } from '../src/services/alerts.service';
 import { affiliateService } from '../src/services/affiliate.service';
+import { OrderService } from '../src/services/order.service';
 import { ReturnService } from '../src/services/return.service';
 import { partialRefundBody, type PartialRefundResult } from '../src/lib/partial-refund-response';
 import { PaymentService } from '../src/services/payment-providers/payment.factory';
@@ -726,6 +727,47 @@ describe('a return through the admin routes: one amount everywhere', () => {
     await s.giveBack([1], 'cash', { outside: 7000, wallet: 0 });
     expect(await points()).toBe(0);
   });
+
+  // REFUND-AFTER-DISCARD-1217: the order keeps its status after a return paid in cash, so "Mark as refunded" was still offered.
+  for (const [shape, parts] of [
+    ['one return of everything', [[0, 1]]],
+    ['two returns, one line each', [[0], [1]]],
+  ] as const)
+    it(`everything already came back (${shape}): "Mark as refunded" is refused and changes nothing`, async () => {
+      const s = await shop({});
+      await s.q('UPDATE store_config SET loyalty_enabled = 1');
+      await s.op('loyaltyEarn', { customerId: 'cust', orderId: s.orderId, featureEnabled: true });
+      const offered = async () =>
+        !(await inRequest(() => OrderService.getById(s.store, s.orderId))).nothingLeftToRefund;
+      expect(await offered()).toBe(true);
+      for (const [i, lines] of parts.entries()) {
+        await s.complete(await s.open([...lines]), 'cash');
+        await s.deliver();
+        expect(await offered()).toBe(i < parts.length - 1);
+      }
+      const state = async () => ({
+        order: await s.q('SELECT status, payment_status FROM orders'),
+        payment: await s.q('SELECT status, refunded_amount FROM payments'),
+        stock: (await s.q('SELECT inventory AS n FROM products ORDER BY price')).map(r => r.n),
+        points: (await s.q('SELECT points AS n FROM loyalty_points')).map(r => r.n),
+        entries: (await s.q('SELECT COUNT(*) AS n FROM journal_entries'))[0].n,
+        documents: (await s.q('SELECT COUNT(*) AS n FROM fiscal_documents'))[0].n,
+      });
+      const before = await state();
+      out.messages.length = out.mails.length = out.pushes.length = 0;
+      const answer = await inRequest(() =>
+        OrderService.updateStatus(s.store, s.orderId, 'refunded')
+      ).then(
+        () => 'accepted',
+        (err: Row) => [err.statusCode, err.code]
+      );
+      await s.deliver();
+      expect({
+        answer,
+        ...(await state()),
+        told: [out.messages.length, out.mails.length, out.pushes.length],
+      }).toEqual({ answer: [409, 'ALREADY_REFUNDED'], ...before, told: [0, 0, 0] });
+    });
 
   describe('the affiliate commission of a returned order', () => {
     /** The order (120 EGP of goods) came from a click on an affiliate's link; 10% commission. */

@@ -613,6 +613,56 @@ describe('REFUND-AFTER-DISCARD-1217: each door that gives back the rest', () => 
   });
 });
 
+// Returns paid in cash leave the order `delivered`, so the status could still be set to refunded after everything came back.
+describe('REFUND-AFTER-DISCARD-1217: the status is set to refunded when nothing is left', () => {
+  const byHand = { orderId: ORD, keepPaymentStatus: true, refuseIfNothingLeft: true };
+  const allBack = async (w: World) => {
+    await w.giveBack([w.item('i1', 1, false)], 'cash');
+    await w.giveBack([w.item('i1', 1, true), w.item('i2', 1, true)], 'cash');
+  };
+
+  it('every unit and all the money are back: refused, nothing moves', async () => {
+    const w = await world('nothing-left');
+    await allBack(w);
+    const before = [await w.stock(), await w.gl(), await w.entries()];
+    expect(await w.raw('refundBook', byHand)).toMatchObject({
+      ok: false,
+      code: 'ALREADY_REFUNDED',
+      status: 409,
+    });
+    expect((await w.all(`SELECT status FROM orders`))[0].status).toBe('delivered');
+    expect([await w.stock(), await w.gl(), await w.entries()]).toEqual(before);
+  });
+
+  it('a caller that does not ask for the refusal (InstaPay, the provider) still closes the order and moves nothing twice', async () => {
+    const w = await world('nothing-left-flip');
+    await allBack(w);
+    const before = [await w.stock(), await w.gl()];
+    await w.refundWhole('cash');
+    expect((await w.all(`SELECT status FROM orders`))[0].status).toBe('refunded');
+    expect([await w.stock(), await w.gl()]).toEqual(before);
+  });
+
+  it('all the money is back but goods are still out: allowed, it is the door that restocks them', async () => {
+    const w = await world('money-back-goods-out', 'instapay');
+    await w.op('instapayRefundRecord', {
+      orderId: ORD,
+      referenceKey: 'IPN-2',
+      amountMinor: TOTAL,
+      record: {},
+    });
+    await w.op('refundBook', byHand);
+    expect(await w.stock()).toEqual([5, 5]);
+  });
+
+  it('one unit is still out: allowed', async () => {
+    const w = await world('one-left');
+    await w.giveBack([w.item('i1', 1, false)], 'cash');
+    await w.op('refundBook', byHand);
+    expect(await w.stock()).toEqual([4, 5]);
+  });
+});
+
 /** Read-only, per store: whole-order reversals from before this change that have the defect (the same text is in the PR). */
 const PAST_DISCARDS = `SELECT o.id AS id, SUM(ri.quantity) AS units, SUM(ri.quantity * COALESCE(oi.cost_price, 0)) AS cost
   FROM orders o JOIN returns r ON r.order_id = o.id JOIN return_items ri ON ri.return_id = r.id JOIN order_items oi ON oi.id = ri.order_item_id

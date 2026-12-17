@@ -889,6 +889,7 @@ export interface MoneyClient {
       walletCredit?: number;
       external?: boolean;
       keepPaymentStatus?: boolean;
+      refuseIfNothingLeft?: boolean;
     },
     key?: string
   ): Promise<CancelResult & { walletCredited: number; review?: string }>;

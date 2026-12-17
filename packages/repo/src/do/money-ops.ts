@@ -926,6 +926,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       walletCredit: typeof a.walletCredit === 'number' ? a.walletCredit : undefined,
       external: a.external === true,
       keepPaymentStatus: a.keepPaymentStatus === true,
+      refuseIfNothingLeft: a.refuseIfNothingLeft === true,
     }),
   /** WalletService.applyEntry for a DO store (WALLET-GL-1): the ledger row, the balance and its GL half in one section. */
   walletEntry: (db, storeId, a) => {
