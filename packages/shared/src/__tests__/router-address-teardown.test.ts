@@ -81,3 +81,32 @@ describe('replaceAddressBar after the page is gone', () => {
     expect(hist.replaceState.mock.calls.length).toBe(before);
   });
 });
+
+describe('a second call (the language switch) carries the old query of the first call forward', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    saved = Object.fromEntries(NAMES.map(n => [n, g[n]]));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    for (const n of NAMES) {
+      if (saved[n] === undefined) delete g[n];
+      else g[n] = saved[n];
+    }
+  });
+
+  it('the router writing its old entry after the second call is still cleaned', () => {
+    const { hist } = install('/verify-email?token=abc');
+    // Next's patch: a state that is not its own gets the router's keys copied in
+    const plain = hist.replaceState.getMockImplementation()!;
+    hist.replaceState.mockImplementation((s: any, t: string, url?: string | null) => {
+      const cur = hist.state as any;
+      plain(s?.__NA ? s : { ...s, __NA: true, tree: cur?.tree }, t, url);
+    });
+    replaceAddressBar('/verify-email', '?token=abc'); // the page cleans the bar
+    replaceAddressBar('/verify-email'); // the language switch, a moment later, with no old query
+    hist.state = { __NA: true, tree: '?token=abc' }; // the router writes its entry once more from the tree it held
+    vi.runAllTimers();
+    expect(JSON.stringify(hist.state)).not.toContain('token=abc');
+  });
+});

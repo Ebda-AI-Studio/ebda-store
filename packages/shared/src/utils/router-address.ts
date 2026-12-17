@@ -47,7 +47,13 @@ function adoptAddress(url: string): boolean {
  * entry is kept and the router adopts the address as soon as the patch is there. `oldSearch` is the query the address held:
  * the router keeps it (the token, an email address) in the entry too, so it is swapped for the clean one once adopted.
  */
-export function replaceAddressBar(url: string, oldSearch = ''): void {
+export function replaceAddressBar(url: string, oldSearchGiven = ''): void {
+  // A newer call (the language switch passes no old query) must not drop the clean-up the earlier call still owes: while its
+  // timers are pending, its old query is carried forward for the same path.
+  const path = url.split('?')[0];
+  const oldSearch =
+    oldSearchGiven || (pending.size > 0 && carried?.path === path ? carried.search : '');
+  carried = oldSearch ? { path, search: oldSearch } : null;
   cancelPending();
   const newSearch = url.includes('?') ? url.slice(url.indexOf('?')) : '';
   const later = (fn: () => void, ms: number) => {
@@ -76,6 +82,8 @@ export function replaceAddressBar(url: string, oldSearch = ''): void {
 
 /** Timers of the latest call: a newer call clears them, and each does nothing once the page or the visit is gone. */
 const pending = new Set<unknown>();
+/** The old query the pending timers still have to clean out of the history entry. */
+let carried: { path: string; search: string } | null = null;
 function cancelPending(): void {
   const b = browser();
   for (const id of pending)
