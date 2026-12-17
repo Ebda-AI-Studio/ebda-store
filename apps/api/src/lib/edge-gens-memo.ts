@@ -14,6 +14,14 @@
 import { SharedFlight } from './shared-flight';
 
 export const EDGE_GENS_MEMO_MS = 2000;
+/**
+ * The store STATUS generation (`public:store:resolve:<host>`) was read fresh on every hit (Ruling NZ-D1: a suspended or re-pointed
+ * store must stop being served at once). Ruling COST-STATUS-MEMO-1 (docs/rulings; a controller ruling, COST-LIMITS-1216 plan
+ * proposes the memo) memoises it for 1 s per isolate: BOUNDED, residual <= 1 s (a
+ * write in THIS isolate still drops it at once via `dropEdgeGensMemo`). Cost if wrong: a just-suspended store is still served
+ * from the edge cache by another data-centre isolate for up to 1 s; checkout and every authenticated call read the store live.
+ */
+export const EDGE_STATUS_GEN_MEMO_MS = 1000;
 const MAX_ENTRIES = 5000;
 
 /**
@@ -34,11 +42,12 @@ export function dropEdgeGensMemo(): void {
 export function memoisedGens(
   names: string[],
   read: (names: string[]) => Promise<string[] | null>,
-  now: number = Date.now()
+  now: number = Date.now(),
+  ttlMs: number = EDGE_GENS_MEMO_MS
 ): Promise<string[] | null> {
   const key = names.join('\u0000');
   const hit = memo.get(key);
-  if (hit && now - hit.at < EDGE_GENS_MEMO_MS) return Promise.resolve(hit.value);
+  if (hit && now - hit.at < ttlMs) return Promise.resolve(hit.value);
   if (memo.size >= MAX_ENTRIES) memo.clear();
   const startedIn = epoch;
   return flight.run(key, async () => {
