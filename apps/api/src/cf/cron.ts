@@ -61,9 +61,8 @@ export const CRON_SCHEDULE: Record<string, CronJob[]> = {
         ),
     },
   ],
-  // Abandoned-cart reminder emails (was every 15 min).
+  // Money and payment reconciliation stays every 15 minutes (COST-LIMITS-1216: only the abandoned-cart sweep moved to 30).
   '*/15 * * * *': [
-    { name: 'abandoned-cart', run: () => abandonedCartService.process() },
     // Billing webhooks stored during a cutover freeze (NEON-ZERO N-10): apply them once the freeze is lifted.
     { name: 'billing-deferred-webhooks', run: () => processDeferredBillingWebhooks() },
     // InstaPay receipts / manual-payment claims left half-done by a dead Worker (N-10d): complete or roll back, P1 if undecidable.
@@ -76,6 +75,8 @@ export const CRON_SCHEDULE: Record<string, CronJob[]> = {
   ],
   // Carrier tracking poll (was every 30 min).
   '*/30 * * * *': [
+    // Abandoned-cart reminder emails (was every 15 min; COST-LIMITS-1216: every 30, the sweep touches every store).
+    { name: 'abandoned-cart', run: () => abandonedCartService.process() },
     { name: 'shipping-tracking', run: () => shippingCarrierService.runTrackingCron() },
   ],
   // Refresh-token cleanup: reuse detection keeps revoked rows ~30 days (was every 12 h).

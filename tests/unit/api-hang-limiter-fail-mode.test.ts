@@ -37,7 +37,6 @@ describe('which limiters may fail open', () => {
   it('only the anonymous public READ limiters; anything else (incl. a future limiter) fails closed', () => {
     expect([...RL_FAIL_OPEN_PREFIXES].sort()).toEqual(
       [
-        'rl:public-search:',
         'rl:public-tenant:',
         'rl:public:',
         'rl:store-miss:',

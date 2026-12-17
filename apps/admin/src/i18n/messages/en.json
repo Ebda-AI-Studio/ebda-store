@@ -4258,6 +4258,7 @@
       "exportButton": "Export to CSV",
       "exportXlsx": "Export to XLSX",
       "exportingXlsx": "Exporting…",
+      "truncatedNotice": "The file you downloaded is not complete: it holds only the first {limit} products. Filter the export (status or search) and export again to get the rest.",
       "infoTitle": "Export Information",
       "info": {
         "allFields": "All product fields are included in the export",
@@ -4635,6 +4636,7 @@
       "subtitle": "People who signed up via your storefront footer",
       "exportCsv": "Export CSV",
       "exportXlsx": "Export XLSX",
+      "exportTruncated": "The file you downloaded is not complete: it holds only the first {limit} subscribers.",
       "sendBroadcast": "Send Newsletter",
       "totalCount": "{count} subscribers",
       "truncatedNotice": "Showing the first {shown} of {total} subscribers. Export to download the full list.",
@@ -13280,7 +13282,7 @@
     },
     "intro": {
       "heading": "How it works",
-      "body": "Pick the events you care about and give us an HTTPS address. We send each event as JSON with a signature header, so your server can check it really came from us. If your server is down we retry for about 24 hours.",
+      "body": "Pick the events you care about and give us an HTTPS address. We send each event as JSON with a signature header, so your server can check it really came from us. If your server is down we try up to 4 times over about 7 hours.",
       "pii": "Customer name, email and phone are never included unless you turn that on for an endpoint.",
       "docs": "Developer guide"
     },

@@ -37,6 +37,7 @@ export default function BulkOperationsPage() {
   const {
     isImporting,
     isExporting,
+    exportTruncatedAt,
     importResult,
     importProgress,
     downloadTemplate,
@@ -85,6 +86,7 @@ export default function BulkOperationsPage() {
       {activeTab === 'export' && (
         <BulkExportPanel
           isExporting={isExporting}
+          truncatedAt={exportTruncatedAt}
           onExport={exportProducts}
           onExportXlsx={exportProductsXlsx}
         />

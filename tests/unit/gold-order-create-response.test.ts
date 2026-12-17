@@ -118,6 +118,7 @@ vi.mock('@api/middleware/security', () => {
     whenSearching: () => pass,
     cartLimiter: pass,
     couponAttemptLimiter: pass,
+    checkoutWriteLimiter: pass,
     guestReturnIpLimiter: pass,
     guestReturnOrderLimiter: pass,
     writeLimiter: pass,

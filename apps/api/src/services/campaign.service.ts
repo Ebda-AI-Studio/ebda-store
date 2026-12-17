@@ -20,6 +20,7 @@ import type { z } from 'zod/v3';
 import { AppError } from '../middleware/error-handler';
 import { inngest } from '../lib/inngest/client';
 import logger from '../lib/logger';
+import { broadcastSentToday } from '../lib/broadcast-counter';
 import { sanitizeNewsletterHtml } from '../lib/email-html-sanitizer';
 import { renderBrandedShell } from './email.service';
 import { storeBrandTheme } from '../lib/store-brand-theme';
@@ -119,6 +120,19 @@ export async function sentInLast24h(storeId: string, now: Date = new Date()): Pr
     db.abandonedCart.count({ where: { storeId, emailSentAt: { gte: since } } }),
   ]);
   return campaign + cart;
+}
+
+/**
+ * COST-LIMITS-1216: what the ONE daily marketing-mail budget has already spent: campaign + cart-recovery rows of the rolling 24 hours PLUS today's
+ * newsletter broadcasts (counter, lib/broadcast-counter.ts). Campaigns check this, and a broadcast checks the rows (`sentInLast24h`) plus its own
+ * counter, so the two sides count each other. Residual: the broadcast share is per UTC day, and two sends reserving at the same moment can overshoot once.
+ */
+export async function sentTowardDailyCap(storeId: string, now: Date = new Date()): Promise<number> {
+  const [rows, broadcasts] = await Promise.all([
+    sentInLast24h(storeId, now),
+    broadcastSentToday(storeId, now),
+  ]);
+  return rows + broadcasts;
 }
 
 // ─── Audience (consent) ──────────────────────────────────────────────────────
@@ -453,7 +467,7 @@ export async function campaignReach(storeId: string, campaignId?: string): Promi
   // #1953: count-only, the rows are read only for a campaign that has already started.
   const [audience, sentLast24h, dailyCap, rows] = await Promise.all([
     audienceCount(storeId),
-    sentInLast24h(storeId),
+    sentTowardDailyCap(storeId),
     storeCampaignDailyCap(storeId),
     campaignId
       ? storeDb(storeId).then(db =>
