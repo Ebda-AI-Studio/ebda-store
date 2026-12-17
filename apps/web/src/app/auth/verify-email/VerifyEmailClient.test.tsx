@@ -552,3 +552,33 @@ describe('a missing, invalid or expired link offers "Send a new link"', () => {
     expect((await screen.findByRole('status')).textContent).toMatch(/بعتنالك رابط جديد/);
   });
 });
+
+describe('VerifyEmailClient: a success stays final after a reload (review of #1549)', () => {
+  it('verified, reloaded, then a new link is throttled: "Email Verified!" stays', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(jsonRes(200, { success: true, data: {} })) as never;
+    await mount();
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+    cleanup();
+    // a real reload: fresh module state, the history entry keeps its state
+    resetEmailedTokenState();
+    window.history.replaceState(window.history.state, '', '/auth/verify-email');
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        jsonRes(429, { success: false, error: { code: 'RATE_LIMITED' } })
+      ) as never;
+    await mount();
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+    // a resent link pasted into the same tab is a new history entry with no state of its own
+    window.history.replaceState({}, '', '/auth/verify-email#token=linkB');
+    await act(async () => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+    expect(screen.queryByText('Too many attempts')).toBeNull();
+    expect(screen.queryByText('Try again')).toBeNull();
+  });
+});

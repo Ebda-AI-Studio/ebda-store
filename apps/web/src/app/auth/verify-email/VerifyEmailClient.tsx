@@ -59,6 +59,8 @@ export default function VerifyEmailClient() {
   async function verify() {
     const mine = ++attempt.current;
     const latest = () => mine === attempt.current;
+    // A reload keeps the tab's "verified" flag but not this ref, so the success stays final after a reload too.
+    if (verifiedOnThisPage()) verified.current = true;
     setState('loading');
     // The token rides in the #fragment (a link mailed before that change has `?token=`). Read once, taken out of the
     // address bar at once and kept in memory, so "Try again" below posts the SAME token.
@@ -104,9 +106,8 @@ export default function VerifyEmailClient() {
         setState('success');
       } else if (verified.current) {
         // An earlier link already verified this page: the newest link's refusal or throttle changes nothing the shopper needs.
-        const transient =
-          res.status === 429 || json?.error?.code === 'RATE_LIMITED' || res.status >= 500 || !json;
-        if (!transient) forgetEmailedToken();
+        // The success view offers no "Try again", so the newest token is dropped whatever the answer was.
+        forgetEmailedToken();
         setState('success');
       } else if (res.status === 429 || json?.error?.code === 'RATE_LIMITED') {
         setRetryReason('throttled');
@@ -127,6 +128,7 @@ export default function VerifyEmailClient() {
     } catch {
       if (!latest()) return;
       if (verified.current) {
+        forgetEmailedToken();
         setState('success');
         return;
       }
