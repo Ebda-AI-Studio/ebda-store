@@ -8,6 +8,15 @@ const FIXTURE = `http://localhost:${process.env.ROUTER_PROOF_FIXTURE_PORT || 310
 const ADMIN = `http://localhost:${process.env.ROUTER_PROOF_ADMIN_PORT || 3101}`;
 const TOKEN = 's1~' + 'ab'.repeat(32);
 
+// A slow machine for the timing proof: ROUTER_PROOF_CPU_SLOWDOWN=4 runs the page at a quarter of the CPU speed.
+test.beforeEach(async ({ page }) => {
+  const rate = Number(process.env.ROUTER_PROOF_CPU_SLOWDOWN || 1);
+  if (rate > 1) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+  }
+});
+
 const entry = (page: Page) =>
   page.evaluate(() => {
     const s = window.history.state as {
@@ -93,23 +102,32 @@ test.describe('admin language switch on a live link (the real admin app)', () =>
 test.describe('the history entry keeps nothing of the mailed address (Next stores the rendered query in it)', () => {
   const state = (page: Page) => page.evaluate(() => JSON.stringify(window.history.state));
 
+  /**
+   * The entry must BECOME clean within 1.5 s (`replaceAddressBar` sweeps until about 1 s, as the router writes its entry once
+   * more while it settles), and then STAY clean: it is read again after one more second. A longer wait alone would hide a late
+   * write; an entry that is still dirty after 1.5 s is a real leak, not a slow test.
+   */
+  async function becomesAndStaysClean(page: Page, leaks: string[]) {
+    const dirty = async () => {
+      const s = await state(page);
+      return leaks.filter(l => s.includes(l));
+    };
+    await expect.poll(dirty, { timeout: 1500, intervals: [25, 50, 100] }).toEqual([]);
+    await page.waitForTimeout(1000);
+    expect(await dirty()).toEqual([]);
+  }
+
   test('admin reset page: the address, the email and the code are in no part of history.state', async ({
     page,
   }) => {
     await page.goto(`${ADMIN}/reset-password?email=owner%40shop.test#code=123456`);
     await page.waitForURL(u => !u.href.includes('123456'), { timeout: 60_000 });
     await expect(page.locator('input[type="password"]').first()).toBeVisible();
-    const clean = (s: string) => {
-      expect(s).not.toContain('123456');
-      expect(s).not.toContain('owner');
-      expect(s).not.toContain('shop.test');
-    };
-    await page.waitForTimeout(1500); // the router writes its entry once more as it settles
-    clean(await state(page));
+    const leaks = ['123456', 'owner', 'shop.test'];
+    await becomesAndStaysClean(page, leaks);
     // a router refresh (the language switch does one while a link is live) must not bring the address back either
     await page.getByTestId('language-toggle').click();
-    await page.waitForTimeout(2500);
-    clean(await state(page));
+    await becomesAndStaysClean(page, leaks);
     expect(page.url()).not.toContain('owner');
   });
 
@@ -118,15 +136,14 @@ test.describe('the history entry keeps nothing of the mailed address (Next store
   }) => {
     await page.goto(`${FIXTURE}/auth/reset-password?token=${TOKEN}&utm_source=mail`);
     await expect(page.getByTestId('token')).toHaveText(TOKEN);
-    expect(await state(page)).not.toContain(TOKEN);
+    await becomesAndStaysClean(page, [TOKEN]);
     await page.getByRole('button', { name: 'refresh' }).click();
-    await page.waitForTimeout(800);
-    expect(await state(page)).not.toContain(TOKEN);
+    await becomesAndStaysClean(page, [TOKEN]);
     await page.getByRole('link', { name: 'go elsewhere' }).click();
     await expect(page).toHaveURL(/\/other$/);
     await page.goBack();
     await expect(page).toHaveURL(/\/auth\/reset-password\?utm_source=mail$/);
-    expect(await state(page)).not.toContain(TOKEN);
+    await becomesAndStaysClean(page, [TOKEN]);
     expect(page.url()).not.toContain(TOKEN);
   });
 });
