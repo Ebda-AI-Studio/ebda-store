@@ -25,7 +25,9 @@ export function signAccessToken(payload: SessionPayload): string {
     issuer: JWT_ISSUER,
     audience: JWT_AUDIENCE,
     subject: payload.userId,
-    jwtid: crypto.randomUUID(),
+    // `<userId>.<uuid>`: the denylist entry of this token shares a AuthState shard with the user's token version (one call, not
+    // two, per authenticated request; cf/auth-state-client.ts shardKey). Still unique per token.
+    jwtid: `${payload.userId}.${crypto.randomUUID()}`,
   });
 }
 

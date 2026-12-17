@@ -35,8 +35,8 @@ class FakeAuthStateNamespace {
 
 const UID = '11111111-1111-4111-8111-111111111111';
 const UUID = '22222222-2222-4222-8222-222222222222';
-const NEW_JTI = `${UID}.${UUID}`; // <userId>.<uuid>: minted from release 2 on; release 1 already READS it
-const OLD_JTI = UUID; // a plain-uuid jti: what release 1 still mints
+const NEW_JTI = `${UID}.${UUID}`; // <userId>.<uuid>: minted from release 2 on
+const OLD_JTI = UUID; // a plain-uuid jti: minted by release 1 and main, valid for up to 1 h after release 2 is live
 
 let ns: FakeAuthStateNamespace;
 let redis: CfRedis;
@@ -91,7 +91,7 @@ describe('the two revocation reads of one request', () => {
     expect((await revocationReads(NEW_JTI))[1]).toBe('4');
   });
 
-  it('a plain-uuid jti (what release 1 mints): both reads still answer correctly (two shards, two calls, one wave)', async () => {
+  it('a plain-uuid jti (minted before release 2): both reads still answer correctly (two shards, two calls, one wave)', async () => {
     await redis.set(`user:tv:${UID}`, '2');
     await redis.setex(`jti:deny:${OLD_JTI}`, 60, '1');
     ns.calls.length = 0;
@@ -123,8 +123,8 @@ describe('the two revocation reads of one request', () => {
   });
 });
 
-// TODO(OLD-JTI-COMPAT-1216, review on or after 2027-01-16): release 1 still mints plain-uuid jtis; the `<userId>.<uuid>` format
-// is minted by release 2 (branch feat/do-calls-per-request-2). Once release 2 has been live for 30 days (the longest access token
+// TODO(OLD-JTI-COMPAT-1216, review on or after 2027-01-16): release 1 minted plain-uuid jtis; the `<userId>.<uuid>` format
+// is minted from release 2 (this branch) on. Once release 2 has been live for 30 days (the longest access token
 // is the impersonation token's 1 h or JWT_EXPIRES_IN, default 30 min) no valid access token has a plain jti: delete the plain-uuid
 // ("OLD_JTI") cases in this file and in latency-budget.test.ts, and the compat note in docs/plans/2026-12-16-do-calls.md. The
 // shard rule itself stays (it is how the current format co-locates). This is a comment, not a test: a date-triggered test would
