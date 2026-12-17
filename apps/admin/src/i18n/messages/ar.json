@@ -4258,6 +4258,7 @@
       "exportButton": "تصدير إلى CSV",
       "exportXlsx": "تصدير إلى XLSX",
       "exportingXlsx": "جارٍ التصدير…",
+      "truncatedNotice": "الملف اللي نزّلته مش كامل: فيه أول {limit} منتج بس. فلتر التصدير (بالحالة أو بالبحث) وصدّر تاني عشان تاخد الباقي.",
       "infoTitle": "معلومات التصدير",
       "info": {
         "allFields": "جميع حقول المنتج مضمنة في التصدير",
@@ -4635,6 +4636,7 @@
       "subtitle": "العملاء اللي اشتركوا من أسفل واجهة المتجر",
       "exportCsv": "تصدير CSV",
       "exportXlsx": "تصدير XLSX",
+      "exportTruncated": "الملف اللي نزّلته مش كامل: فيه أول {limit} مشترك بس.",
       "sendBroadcast": "إرسال النشرة",
       "totalCount": "{count} مشترك",
       "truncatedNotice": "بنعرض أول {shown} من {total} مشترك. اعمل تصدير عشان تنزّل القائمة كاملة.",

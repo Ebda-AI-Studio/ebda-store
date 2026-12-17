@@ -9,6 +9,8 @@ import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 interface BulkExportPanelProps {
   isExporting: boolean;
+  /** The row ceiling when the file just downloaded is partial (null: complete). */
+  truncatedAt?: number | null;
   onExport: (filters: ExportFilters) => Promise<void> | void;
   onExportXlsx: (filters: ExportFilters) => Promise<void> | void;
 }
@@ -20,7 +22,12 @@ const INFO_KEYS = ['allFields', 'commaSeparated', 'reImport', 'pricesInFils'] as
  * export button, and the static informational panel that explains the
  * output format.
  */
-export function BulkExportPanel({ isExporting, onExport, onExportXlsx }: BulkExportPanelProps) {
+export function BulkExportPanel({
+  isExporting,
+  truncatedAt = null,
+  onExport,
+  onExportXlsx,
+}: BulkExportPanelProps) {
   const t = useT('bulk.export');
 
   const [filters, setFilters] = useState<ExportFilters>({
@@ -31,6 +38,15 @@ export function BulkExportPanel({ isExporting, onExport, onExportXlsx }: BulkExp
 
   return (
     <div className="space-y-6">
+      {truncatedAt !== null && (
+        <p
+          role="status"
+          data-testid="export-truncated-notice"
+          className="rounded-md border bg-muted p-4 text-sm text-foreground"
+        >
+          {t('truncatedNotice', { limit: truncatedAt.toLocaleString() })}
+        </p>
+      )}
       {/* Export Options */}
       <div className="rounded-md border bg-card p-6 shadow-sm">
         <h3 className="font-semibold text-foreground mb-4">{t('optionsTitle')}</h3>

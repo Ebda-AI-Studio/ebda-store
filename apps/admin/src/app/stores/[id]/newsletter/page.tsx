@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { apiGet, getApiUrl, apiFetch, apiPost } from '../../../../lib/api';
+import { saveExportResponse } from '@/lib/export-download';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 
@@ -62,6 +63,8 @@ export default function NewsletterPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // the row ceiling when the last xlsx export was partial
+  const [exportTruncatedAt, setExportTruncatedAt] = useState<number | null>(null);
 
   // Broadcast form state
   const [showBroadcast, setShowBroadcast] = useState(false);
@@ -109,20 +112,18 @@ export default function NewsletterPage() {
 
   // XLSX export — fetches with credentials then triggers a blob download.
   const handleExportXlsx = async () => {
+    setExportTruncatedAt(null);
     try {
       const response = await apiFetch(
         `/api/v1/stores/${storeId}/newsletter/subscribers/export.xlsx`
       );
       if (!response.ok) return;
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `newsletter-${storeId}-${new Date().toISOString().slice(0, 10)}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      // the server's file name (a partial list is named as partial) and a visible notice when it is not complete
+      const saved = await saveExportResponse(
+        response,
+        `newsletter-${storeId}-${new Date().toISOString().slice(0, 10)}.xlsx`
+      );
+      setExportTruncatedAt(saved.truncatedAt);
     } catch {
       // silently ignore — user can retry
     }
@@ -229,6 +230,15 @@ export default function NewsletterPage() {
       }
     >
       <div className="space-y-4">
+        {exportTruncatedAt !== null && (
+          <p
+            role="status"
+            data-testid="export-truncated-notice"
+            className="rounded-md border bg-muted p-4 text-sm text-foreground"
+          >
+            {tPage('exportTruncated', { limit: exportTruncatedAt.toLocaleString() })}
+          </p>
+        )}
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">{tPage('totalCount', { count: total })}</p>
         </div>

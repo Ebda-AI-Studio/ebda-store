@@ -4258,6 +4258,7 @@
       "exportButton": "Export to CSV",
       "exportXlsx": "Export to XLSX",
       "exportingXlsx": "Exporting…",
+      "truncatedNotice": "The file you downloaded is not complete: it holds only the first {limit} products. Filter the export (status or search) and export again to get the rest.",
       "infoTitle": "Export Information",
       "info": {
         "allFields": "All product fields are included in the export",
@@ -4635,6 +4636,7 @@
       "subtitle": "People who signed up via your storefront footer",
       "exportCsv": "Export CSV",
       "exportXlsx": "Export XLSX",
+      "exportTruncated": "The file you downloaded is not complete: it holds only the first {limit} subscribers.",
       "sendBroadcast": "Send Newsletter",
       "totalCount": "{count} subscribers",
       "truncatedNotice": "Showing the first {shown} of {total} subscribers. Export to download the full list.",
