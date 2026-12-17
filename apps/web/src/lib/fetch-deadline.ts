@@ -21,10 +21,12 @@
  */
 
 /** A read the page cannot render without. */
+// pq-allow(unused-export): the default deadline; tests/unit/web-fetch-deadline.test.ts pins it
 export const READ_DEADLINE_MS = 8_000;
 /** An extra the page can do without (hidden when it fails). */
 export const OPTIONAL_READ_DEADLINE_MS = 3_000;
 
+// pq-allow(unused-export): thrown to callers and asserted in tests/unit/web-fetch-deadline.test.ts
 export class FetchDeadlineError extends Error {
   readonly deadlineMs: number;
   constructor(deadlineMs: number) {
