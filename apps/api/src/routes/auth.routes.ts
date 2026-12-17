@@ -51,8 +51,10 @@ import { isPlatformOrigin } from '../lib/cors-cache';
 import { relayVerifiedHosts } from '../cf/ssr-client-ip';
 import {
   legacyRefreshOutcome,
+  presentedBodyToken,
   refreshAnswerData,
   relayMayInstallCookies,
+  sessionAnswerData,
 } from '../lib/relay-migration';
 import { redis } from '../services/redis.service';
 import { resolvePublicStoreId } from '../utils/store-helpers';
@@ -402,17 +404,11 @@ router.post('/login', authLimiters, async (req: Request, res: Response, next: Ne
     // access token expires, without ever surfacing a re-login.
     setSessionCookies(res, result.accessToken, result.refreshToken);
 
-    // ALSO return the access token in the body so Bearer-token clients
-    // (the iOS admin PWA — Safari/WebKit purges third-party cookies) can
-    // store it in localStorage and send it via the Authorization header
-    // on every request. The cookie path is preserved for browsers that
-    // can rely on it; the API's auth middleware accepts either.
+    // The pair stays in the body only for a request with NO Origin (a non-browser client): a browser page, the storefront relay
+    // included, always has one, and script must not read a token (sessionAnswerData, lib/relay-migration.ts).
     res.json({
       success: true,
-      data: {
-        ...result,
-        csrfToken,
-      },
+      data: sessionAnswerData(result, { origin: req.headers.origin, csrfToken }),
     });
   } catch (error) {
     // Log failed login attempt
@@ -560,7 +556,7 @@ router.post('/refresh', refreshGuards, async (req: Request, res: Response, next:
   // (pure-browser path). Body wins when both are present so an explicit
   // localStorage token isn't shadowed by a stale cookie. Read outside the
   // `try` because the failure path needs to know which one was used.
-  const bodyRefreshToken = req.body?.refreshToken as string | undefined;
+  const bodyRefreshToken = presentedBodyToken(req.body?.refreshToken);
   const cookieRefreshToken =
     typeof req.cookies?.refresh_token === 'string' ? req.cookies.refresh_token : undefined;
 
@@ -892,7 +888,7 @@ router.post('/logout', async (req: Request, res: Response, next: NextFunction) =
     }
 
     const refreshToken =
-      (req.body?.refreshToken as string | undefined) ||
+      presentedBodyToken(req.body?.refreshToken) ||
       (req.cookies?.refresh_token as string | undefined);
 
     if (refreshToken) {
