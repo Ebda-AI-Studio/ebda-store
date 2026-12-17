@@ -180,7 +180,7 @@ function FeeInputs({
           value={feeMajor}
           onChange={e => onFeeChange(e.target.value)}
           aria-label={feeLabel}
-          className={`${narrowField(FIELD_CLASSES, 'w-24')} text-end`}
+          className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
         />
         <span className="whitespace-nowrap text-xs text-muted-foreground">
           {isFreeFee(feeMajor) ? `${currencyLabel} · ${freeLabel}` : currencyLabel}
@@ -198,7 +198,7 @@ function FeeInputs({
           value={thresholdMajor}
           onChange={e => onThresholdChange(e.target.value)}
           aria-label={freeOverLabel}
-          className={`${narrowField(FIELD_CLASSES, 'w-24')} text-end`}
+          className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
         />
         <span className="text-xs text-muted-foreground">{currencyLabel}</span>
       </div>
@@ -1152,7 +1152,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   value={globalBulkFeeMajor}
                   onChange={e => setGlobalBulkFeeMajor(e.target.value)}
                   aria-label={t('applyAllGlobalFee')}
-                  className={`${narrowField(FIELD_CLASSES, 'w-24')} text-end`}
+                  className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
                 />
                 <span className="text-xs text-muted-foreground">{t('currency')}</span>
               </div>
@@ -1173,7 +1173,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   value={globalBulkThresholdMajor}
                   onChange={e => setGlobalBulkThresholdMajor(e.target.value)}
                   aria-label={t('applyAllGlobalThreshold')}
-                  className={`${narrowField(FIELD_CLASSES, 'w-24')} text-end`}
+                  className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
                 />
                 <span className="text-xs text-muted-foreground">{t('currency')}</span>
               </div>
@@ -1316,7 +1316,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                         setBulkFeeMajor(prev => ({ ...prev, [gov.en]: e.target.value }))
                       }
                       aria-label={t('applyAll')}
-                      className={narrowField(FIELD_CLASSES, 'w-24')}
+                      className={narrowField(FIELD_CLASSES, 'w-28')}
                     />
                     <span className="text-xs text-muted-foreground">{t('currency')}</span>
                     <Button
@@ -1341,7 +1341,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                         setBulkThresholdMajor(prev => ({ ...prev, [gov.en]: e.target.value }))
                       }
                       aria-label={t('freeOver')}
-                      className={narrowField(FIELD_CLASSES, 'w-24')}
+                      className={narrowField(FIELD_CLASSES, 'w-28')}
                     />
                     <span className="text-xs text-muted-foreground">{t('currency')}</span>
                     <Button
@@ -1535,7 +1535,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                   [addKey]: { ...addForm, feeMajor: e.target.value },
                                 }))
                               }
-                              className={`${narrowField(FIELD_CLASSES, 'w-24')} text-end`}
+                              className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
                             />
                             <span className="text-xs text-muted-foreground">{t('currency')}</span>
                           </div>
@@ -1757,7 +1757,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                       [govAddKey]: { ...govAddForm, feeMajor: e.target.value },
                                     }))
                                   }
-                                  className={`${narrowField(FIELD_CLASSES, 'w-24')} text-end`}
+                                  className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
                                 />
                                 <span className="text-xs text-muted-foreground">
                                   {t('currency')}
