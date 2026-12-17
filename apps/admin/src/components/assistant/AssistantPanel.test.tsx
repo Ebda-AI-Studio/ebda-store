@@ -460,4 +460,43 @@ describe('AssistantDock', () => {
     fireEvent.keyDown(window, { key: 'j', metaKey: true });
     expect(await screen.findByTestId('assistant-panel')).toBeTruthy();
   });
+
+  it('closing gives focus back to the field that had it when Ctrl+J opened the panel (register 3352), else to the launcher', async () => {
+    api.apiGet.mockImplementation(async (url: string) =>
+      url.endsWith('/status') ? { data: { enabled: true } } : { data: { items: [] } }
+    );
+    render(
+      <>
+        <div id="assistant-launcher-slot" />
+        <input data-testid="page-field" />
+        <AssistantDock storeId="s1" />
+      </>
+    );
+    const launcher = await screen.findByRole('button', { name: 'title' });
+    const field = screen.getByTestId('page-field') as HTMLInputElement;
+    field.focus();
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    expect(await screen.findByTestId('assistant-panel')).toBeTruthy();
+    // Esc closes it, the same as Ctrl+J
+    fireEvent.keyDown(screen.getByTestId('assistant-panel'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('assistant-panel')).toBeNull());
+    expect(document.activeElement).toBe(field);
+
+    // nothing focused when it opened: the launcher is the way back
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    expect(await screen.findByTestId('assistant-panel')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    await waitFor(() => expect(screen.queryByTestId('assistant-panel')).toBeNull());
+    expect(document.activeElement).toBe(launcher);
+
+    // the field cannot take focus by the time it closes (disabled meanwhile): also the launcher
+    field.focus();
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    expect(await screen.findByTestId('assistant-panel')).toBeTruthy();
+    field.disabled = true;
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    await waitFor(() => expect(screen.queryByTestId('assistant-panel')).toBeNull());
+    expect(document.activeElement).toBe(launcher);
+  });
 });

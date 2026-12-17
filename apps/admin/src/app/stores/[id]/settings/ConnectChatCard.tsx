@@ -114,7 +114,7 @@ export function ConnectChatCard({ storeId }: { storeId: string }) {
             href={CHAT_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-2 inline-block text-sm font-medium text-primary hover:underline"
+            className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline"
           >
             {t('openChat')}
           </a>
@@ -127,7 +127,7 @@ export function ConnectChatCard({ storeId }: { storeId: string }) {
               {t('notIncluded')}{' '}
               <Link
                 href={`/stores/${storeId}/billing`}
-                className="font-medium text-primary underline"
+                className="inline-flex min-h-11 items-center font-medium text-primary underline"
               >
                 {t('upgrade')}
               </Link>

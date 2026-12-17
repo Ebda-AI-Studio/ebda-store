@@ -39,7 +39,7 @@ vi.mock('../../../../components/AdminLayout', () => ({
 vi.mock('../../../../components/ImageUpload', () => ({ ImageUpload: () => null }));
 vi.mock('../../../../components/SearchInput', () => ({ SearchInput: () => null }));
 vi.mock('../../../../components/RowActions', () => ({ RowActions: () => null }));
-vi.mock('./CategoryTable', () => ({ CategoryTable: () => null }));
+vi.mock('./CategoryTable', () => ({ CategoryTable: () => <div data-testid="category-list" /> }));
 vi.mock('./CategorySuggestionPanel', () => ({ CategorySuggestionPanel: () => null }));
 vi.mock('./CategoryForm', () => ({
   CategoryForm: (p: {
@@ -70,6 +70,18 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+// Register 3416 (finding 24): the page opened with two settings cards and the list sat below the fold.
+describe('category page order', () => {
+  it('the category list comes before the two settings cards (cover and count word)', async () => {
+    render(<CategoriesPage />);
+    const list = await screen.findByTestId('category-list');
+    const follows = (el: Element) =>
+      !!(list.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(screen.getByText('bestSellersCoverTitle'))).toBe(true);
+    expect(follows(screen.getByText('countUnitTitle'))).toBe(true);
+  });
 });
 
 describe('category form', () => {
