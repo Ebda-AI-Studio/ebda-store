@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest';
 import {
   pageBlockedForThirdParties,
   redactUrlSecrets,
+  scrubHistoryEntryQuery,
   scrubPostHogCapture,
   scrubSentryBreadcrumb,
   scrubSentryEvent,
@@ -74,6 +75,13 @@ describe('pageBlockedForThirdParties (pixels, analytics and session capture stay
     ])
       expect(at(`https://shop.ebda.app${p}`), p).toBe(true);
   });
+  it('gives the same answer on a custom domain and on a <slug>.ebda.app host (the host is never read)', () => {
+    for (const host of ['shop.ebda.app', 'ameliaaurum.com', 'www.shop.example']) {
+      expect(at(`https://${host}/en/auth/reset-password#token=abc`), host).toBe(true);
+      expect(at(`https://${host}/ar/auth/verify-email`), host).toBe(true);
+      expect(at(`https://${host}/en/products/x#reviews`), host).toBe(false);
+    }
+  });
   it('a credential in the fragment of any page blocks it; a harmless fragment does not', () => {
     expect(at('https://shop.ebda.app/en/p/x#token=abc')).toBe(true);
     expect(at('https://shop.ebda.app/en/p/x#code=1234')).toBe(true);
@@ -126,5 +134,45 @@ describe('error events, breadcrumbs and analytics never carry a fragment credent
   it('a harmless fragment survives the whole event', () => {
     const out = scrubSentryEvent({ request: { url: 'https://s.ebda.app/en/p/x#reviews' } });
     expect(out.request.url).toBe('https://s.ebda.app/en/p/x#reviews');
+  });
+});
+
+describe('scrubHistoryEntryQuery (the router keeps the rendered query in history.state)', () => {
+  const entry = (search: string) => ({
+    __NA: true,
+    __PRIVATE_NEXTJS_INTERNALS_TREE: {
+      tree: [
+        '',
+        { children: ['reset-password', { children: ['__PAGE__', {}, null, null, 0, search] }] },
+      ],
+      renderedSearch: search,
+    },
+  });
+  const fake = (state: unknown) => {
+    const h = { state, replaceState: (s: unknown) => void (h.state = s) };
+    return h;
+  };
+
+  it('swaps the old query for the new one everywhere in the entry and keeps the router keys', () => {
+    const old = `?token=${TOKEN}&utm_source=mail`;
+    const h = fake(entry(old));
+    scrubHistoryEntryQuery(old, '?utm_source=mail', h as unknown as History);
+    expect(JSON.stringify(h.state)).not.toContain(TOKEN);
+    expect((h.state as { __NA: boolean }).__NA).toBe(true);
+    expect(JSON.stringify(h.state)).toContain('?utm_source=mail');
+  });
+
+  it('does nothing without a query, without a state, or when nothing matches', () => {
+    for (const [old, s] of [
+      ['', entry('?a=1')],
+      ['?a=1', null],
+      ['?b=2', entry('?a=1')],
+    ] as const) {
+      const h = fake(s);
+      let calls = 0;
+      h.replaceState = () => void calls++;
+      scrubHistoryEntryQuery(old, '', h as unknown as History);
+      expect(calls).toBe(0);
+    }
   });
 });

@@ -14,7 +14,7 @@
  * - COULD-NOT-ASK vs EMPTY (#2127): a 5xx from the API fails the render so
  *   Google keeps its last-good copy, instead of a 200 empty `<urlset/>`.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const hostRef = { host: 'merchant.example' };
 
@@ -251,5 +251,70 @@ describe('sitemap — host routing', () => {
       expect(e.url).not.toContain('s2-p');
     }
     expect(entries.filter(e => e.url.includes('/products/'))).toHaveLength(2);
+  });
+});
+
+// A read that never answers is "could not ask" on EVERY page and every list: a 200 sitemap with products, bundles or custom
+// pages missing would be taken by Google as the truth. The deadline is 8 s per read.
+describe('sitemap — a slow read answers 5xx, never a 200 with entries missing', () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    hostRef.host = 'slow-merchant.example';
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const json = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+  /** The API answers everything at once, except the one path that never answers. */
+  function apiWhere(hangs: (u: URL) => boolean) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL) => {
+        const u = new URL(String(input));
+        if (hangs(u)) return new Promise<Response>(() => {});
+        if (u.pathname.endsWith('/public/store/resolve'))
+          return Promise.resolve(
+            json({ success: true, data: { store: { id: 's1', slug: 'slow' } } })
+          );
+        if (u.pathname.endsWith('/public/products')) {
+          const page = Number(u.searchParams.get('page') ?? '1');
+          return Promise.resolve(
+            json({
+              data: {
+                products: [{ slug: `p${page}`, updatedAt: '2026-09-01T00:00:00.000Z' }],
+                meta: { page, totalPages: 2 },
+              },
+            })
+          );
+        }
+        return Promise.resolve(json({ data: { bundles: [], pages: [] } }));
+      })
+    );
+  }
+  async function outcome() {
+    const done = sitemap().then(
+      entries => ({ entries }),
+      (error: Error) => ({ error })
+    );
+    await vi.advanceTimersByTimeAsync(8_500);
+    return done;
+  }
+
+  it('product page 2 that never answers', async () => {
+    apiWhere(u => u.pathname.endsWith('/public/products') && u.searchParams.get('page') === '2');
+    const out = await outcome();
+    expect('error' in out).toBe(true);
+  });
+  it('the bundle list that never answers', async () => {
+    apiWhere(u => u.pathname.includes('/bundles'));
+    const out = await outcome();
+    expect('error' in out).toBe(true);
+  });
+  it('the custom page list that never answers', async () => {
+    apiWhere(u => /\/public\/s1\/pages$/.test(u.pathname));
+    const out = await outcome();
+    expect('error' in out).toBe(true);
   });
 });

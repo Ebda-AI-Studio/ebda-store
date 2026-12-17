@@ -103,7 +103,7 @@ describe('DO forgot-password: the answer does not wait for the token path', () =
     expect(await resetRows(S)).toBe(1);
     expect(mails.reset.filter(m => m.storeId === S)).toHaveLength(1);
     expect(mails.reset.find(m => m.storeId === S)!.path).toMatch(
-      /^\/auth\/reset-password\?token=fpt-slow~[0-9a-f]{64}$/
+      /^\/auth\/reset-password#token=fpt-slow~[0-9a-f]{64}$/
     );
     expect(audited).toEqual(['u-fpt-slow']);
   });

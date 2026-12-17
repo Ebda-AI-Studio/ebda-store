@@ -64,10 +64,39 @@ beforeEach(() => {
 });
 
 describe('retryDelaySeconds', () => {
-  it('doubles from 5 s per attempt and caps at 5 minutes', () => {
-    expect([1, 2, 3, 4].map(retryDelaySeconds)).toEqual([5, 10, 20, 40]);
-    expect(retryDelaySeconds(30)).toBe(300);
-    expect(retryDelaySeconds(0)).toBe(5);
+  const top = () => 1;
+  const bottom = () => 0;
+
+  it('doubles from 5 s per attempt and caps at 5 minutes (bottom of the jitter range is the plain curve)', () => {
+    expect([1, 2, 3, 4].map(n => retryDelaySeconds(n, bottom))).toEqual([5, 10, 20, 40]);
+    expect(retryDelaySeconds(30, bottom)).toBe(300);
+    expect(retryDelaySeconds(0, bottom)).toBe(5);
+  });
+
+  it('jitters from the step up to half a step above it: never below the step (total time before a dead letter is never shorter), never above the 300 s cap', () => {
+    expect([1, 2, 3, 4].map(n => retryDelaySeconds(n, top))).toEqual([8, 15, 30, 60]);
+    expect(retryDelaySeconds(30, top)).toBe(300);
+    for (let n = 0; n <= 40; n++) {
+      for (const r of [0, 0.25, 0.5, 0.999999, 1]) {
+        const d = retryDelaySeconds(n, () => r);
+        const step = Math.min(300, 5 * 2 ** Math.max(0, n - 1));
+        expect(Number.isInteger(d)).toBe(true);
+        expect(d).toBeGreaterThanOrEqual(step);
+        expect(d).toBeLessThanOrEqual(300);
+      }
+    }
+  });
+
+  it('three retries (email, SMS) take at least as long in total as the plain curve', () => {
+    const total = (random: () => number) =>
+      [1, 2, 3].reduce((sum, n) => sum + retryDelaySeconds(n, random), 0);
+    expect(total(bottom)).toBe(35);
+    for (const r of [0, 0.3, 0.7, 1]) expect(total(() => r)).toBeGreaterThanOrEqual(35);
+  });
+
+  it('a batch that failed together does not retry together (default random source spreads the delays)', () => {
+    const delays = new Set(Array.from({ length: 200 }, () => retryDelaySeconds(6)));
+    expect(delays.size).toBeGreaterThan(20);
   });
 });
 
@@ -92,9 +121,11 @@ describe('main queues', () => {
 
   it('a failed delivery is retried with a growing delay and NOT acked', async () => {
     emailQueue.deliver.mockRejectedValue(new Error('provider down'));
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0); // bottom of the jitter range: the plain curve
     const first = message(email, 1);
     const third = message(email, 3);
     await handleQueueBatch({ queue: 'ebda-email', messages: [first, third] });
+    random.mockRestore();
     expect(first.acked).toBe(false);
     expect(first.retried).toEqual({ delaySeconds: 5 });
     expect(third.retried).toEqual({ delaySeconds: 20 });
@@ -120,7 +151,9 @@ describe('main queues', () => {
   it('SMS runs in the store scope of the message and retries on failure', async () => {
     smsQueue.deliver.mockRejectedValueOnce(new Error('gateway'));
     const m = message(sms, 2);
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
     await handleQueueBatch({ queue: 'ebda-sms', messages: [m] });
+    random.mockRestore();
     expect(runInStoreScope).toHaveBeenCalledWith('store-1', expect.any(Function));
     expect(m.retried).toEqual({ delaySeconds: 10 });
   });

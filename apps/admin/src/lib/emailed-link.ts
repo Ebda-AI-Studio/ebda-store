@@ -10,6 +10,8 @@
  * A capture is bound to its page and to the history entry it was read on (`history.length`): a remount reuses it, a new
  * visit (a navigation pushes an entry) does not. `forgetEmailedLink` drops it after a success or a used/expired code.
  */
+import { replaceAddressBar } from '@ebda/shared';
+
 const CODE_SHAPE = /^\d{6}$/;
 
 type Link = { email: string; code: string };
@@ -22,7 +24,11 @@ export function takeEmailedLink(): Link | null {
   if (CODE_SHAPE.test(code) && email)
     captured.set(page, { email, code, entry: window.history.length });
   else if (captured.get(page)?.entry !== window.history.length) captured.delete(page);
-  if (window.location.search || window.location.hash) window.history.replaceState(null, '', page);
+  if (window.location.search || window.location.hash) {
+    // through the router-aware helper: the router keeps the entry, adopts the clean address (a refresh never writes it back)
+    // and drops the rendered query (`?email=`, a legacy `?token=`) from the history entry too
+    replaceAddressBar(page, window.location.search);
+  }
   const hit = captured.get(page);
   return hit ? { email: hit.email, code: hit.code } : null;
 }

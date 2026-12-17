@@ -316,7 +316,9 @@ describe('queue wiring (lib/wa/store-events-queue.ts, routed by worker.ts)', () 
 
     h.updateStatus.mockRejectedValueOnce(new Error('db'));
     const bad = msg(cod('confirmed'), 2);
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0); // bottom of the jitter range: the plain curve
     await handleStoreEventsBatch({ queue: 'ebda-store-events', messages: [bad] });
+    random.mockRestore();
     expect(bad.retry).toHaveBeenCalledWith({ delaySeconds: 10 });
     expect(bad.ack).not.toHaveBeenCalled();
 

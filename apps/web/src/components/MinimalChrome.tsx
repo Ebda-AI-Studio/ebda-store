@@ -7,6 +7,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { StoreLogo } from '../templates/shared/StoreLogo';
 import { pickLocalizedName } from '../templates/shared/display-helpers';
 import { wordmarkClass } from '../templates/shared/wordmark';
+import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface MinimalChromeProps {
   children: ReactNode;
@@ -18,6 +19,8 @@ interface MinimalChromeProps {
   labelAr?: string;
   /** Show a lock icon next to the label. Default true if label is provided. */
   showLockIcon?: boolean;
+  /** The one-time-link pages (verify email, reset password): the shopper can change language without losing the link. */
+  languageSwitch?: boolean;
 }
 
 /**
@@ -31,6 +34,7 @@ export function MinimalChrome({
   label,
   labelAr,
   showLockIcon = !!label,
+  languageSwitch = false,
 }: MinimalChromeProps) {
   const { store } = useStore();
   const storeUrl = useStoreUrl();
@@ -93,6 +97,7 @@ export function MinimalChrome({
                 <span>{displayLabel}</span>
               </div>
             )}
+            {languageSwitch && <LanguageSwitcher variant="compact" className="ms-auto" />}
           </div>
         </nav>
       </header>

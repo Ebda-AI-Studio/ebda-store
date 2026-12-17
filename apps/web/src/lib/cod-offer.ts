@@ -1,4 +1,5 @@
 import { API_URL } from './api';
+import { fetchWithDeadline, OPTIONAL_READ_DEADLINE_MS } from './fetch-deadline';
 
 /** What the PDP trust line needs to say "cash on delivery": the merchant's own names. */
 export interface CodOffer {
@@ -24,7 +25,9 @@ export async function fetchCodOffer(store: {
 }): Promise<CodOffer | null> {
   if (!store.id || store.id === 'demo') return null;
   try {
-    const res = await fetch(`${API_URL}/payments/config`, {
+    // An extra: no COD badge when it is slow (the price and checkout never depend on it).
+    const res = await fetchWithDeadline(`${API_URL}/payments/config`, {
+      deadlineMs: OPTIONAL_READ_DEADLINE_MS,
       next: { revalidate: 60, tags: [`layout:${store.id}`] },
       headers: {
         'Content-Type': 'application/json',

@@ -47,7 +47,7 @@ const cache = await import('../store-resolve-cache');
 const { fetchCodOffer } = await import('../cod-offer');
 const { fetchInitialProduct, fetchProductDetailLayoutSettings } =
   await import('../../app/products/[slug]/ProductDetailBody');
-const { fetchPublicShippingZones } = await import('../shipping-public');
+const { fetchPublicShippingZonesServer } = await import('../shipping-public-server');
 const { fetchPageDocument } = await import('../page-document');
 const {
   bumpEpochs,
@@ -115,7 +115,7 @@ async function visitProductPage() {
   await Promise.all([
     fetchInitialProduct('one', store),
     fetchProductDetailLayoutSettings(store.id),
-    fetchPublicShippingZones(store.id),
+    fetchPublicShippingZonesServer(store.id),
     fetchCodOffer(store),
     fetchPageDocument(store.id, 'product'),
   ]);

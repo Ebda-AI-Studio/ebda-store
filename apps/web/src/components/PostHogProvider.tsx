@@ -34,7 +34,7 @@ interface Props {
   children: ReactNode;
 }
 
-/** The live page address is a sign-in page or carries a credential (query or #fragment): no third-party analytics. */
+/** The live page is an emailed sign-in page or carries a credential in its #fragment: no third-party analytics. A query is scrubbed, not blocked. */
 function pageBlocked(): boolean {
   return pageCarriesSigninCredential(window.location);
 }

@@ -75,14 +75,14 @@ describe('account emails', () => {
         {
           email: 'a@b.c',
           name: 'Sam',
-          verificationPath: '/auth/verify-email?token=T',
+          verificationPath: '/auth/verify-email#token=T',
           expiresInHours: 24,
         },
         lang
       );
       expect(sent[0].language).toBe(lang);
       expect(hrefs(sent[0].content).join(' ')).toContain(
-        `https://ameliaaurum.com/${lang}/auth/verify-email?token=T`
+        `https://ameliaaurum.com/${lang}/auth/verify-email#token=T`
       );
       expect(sent[0].content).not.toContain('store.ebda.app');
     });
@@ -92,14 +92,14 @@ describe('account emails', () => {
         {
           email: 'a@b.c',
           name: 'Sam',
-          resetPath: '/auth/reset-password?token=T',
+          resetPath: '/auth/reset-password#token=T',
           expiresInMinutes: 30,
         },
         lang
       );
       expect(sent[0].language).toBe(lang);
       expect(sent[0].content).toContain(
-        `https://ameliaaurum.com/${lang}/auth/reset-password?token=T`
+        `https://ameliaaurum.com/${lang}/auth/reset-password#token=T`
       );
     });
     it(`duplicate-registration, welcome and payment-failed links are ${lang}-prefixed`, async () => {
@@ -123,11 +123,11 @@ describe('account emails', () => {
     await EmailService.sendPasswordReset('s1', {
       email: 'a@b.c',
       name: 'Sam',
-      resetPath: '/auth/reset-password?token=T',
+      resetPath: '/auth/reset-password#token=T',
       expiresInMinutes: 30,
     });
     expect(sent[0].language).toBe('ar');
-    expect(sent[0].content).toContain('https://ameliaaurum.com/ar/auth/reset-password?token=T');
+    expect(sent[0].content).toContain('https://ameliaaurum.com/ar/auth/reset-password#token=T');
   });
 });
 

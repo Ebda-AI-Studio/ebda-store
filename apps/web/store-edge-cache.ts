@@ -2,6 +2,8 @@ import { parseStoreHost, resolveDefaultLanguage, storeHost, storeSuffixes } from
 import { canonicalEdgeCookie, edgeCookieClass } from './src/lib/cookie-names';
 import { noteDefinitiveMiss } from './resolve-miss-memo';
 import { renewNonce } from './csp-nonce-renew';
+import { carryCompleteness, renderWasComplete } from './render-completeness';
+import { EdgeDeadlineError, withEdgeDeadline } from './edge-deadline';
 import { buildScopedKey } from './edge-build-id';
 import {
   acceptsHtmlDocument,
@@ -501,6 +503,27 @@ function clientCopy(
   return out;
 }
 
+/** Read `copy` to its end, then put it only if the render `rendered` took no fallback (Ruling RENDER-COMPLETE-1). */
+async function storeIfComplete(
+  cache: Pick<Cache, 'put'>,
+  key: string,
+  copy: Response,
+  rendered: Response,
+  onSkipped?: () => void,
+  onStoring?: () => void
+): Promise<void> {
+  const body = await copy.arrayBuffer();
+  if (!renderWasComplete(rendered)) {
+    onSkipped?.(); // a masked counter (no host, no path): how often a page goes unstored
+    return;
+  }
+  onStoring?.();
+  await cache.put(
+    key,
+    new Response(body, { status: copy.status, statusText: copy.statusText, headers: copy.headers })
+  );
+}
+
 /** Per-isolate single flight: the stored template a running fill will produce (null = not storable). */
 const inFlight = new Map<string, Promise<Response | null>>();
 
@@ -510,12 +533,18 @@ async function fill(
   ctx: Ctx,
   origin: Origin,
   deps: StoreEdgeDeps,
-  urlLocale: UrlLocale
+  urlLocale: UrlLocale,
+  /** The visitor waits on this render (counts MISS); a background refresh behind a STALE answer already counted its request. */
+  countMiss = false
 ): Promise<Response> {
   const running = inFlight.get(key);
   if (running) {
     const template = await running.catch(() => null);
-    if (template) return clientCopy(template.clone(), 'COALESCED', request, urlLocale);
+    if (template)
+      return carryCompleteness(
+        template,
+        clientCopy(template.clone(), 'COALESCED', request, urlLocale)
+      );
     return origin(request);
   }
   let settle: (t: Response | null) => void = () => {};
@@ -554,10 +583,22 @@ async function fill(
     );
     stored.headers.set('Cache-Control', `public, max-age=${STORE_EDGE_STALE_S}`);
     stored.headers.delete('vary');
-    const template = stored.clone();
+    const template = carryCompleteness(res, stored.clone());
     settle(template);
-    ctx.waitUntil(deps.cache.put(key, stored).catch(() => {}));
-    return clientCopy(res, 'MISS', request, urlLocale);
+    // Ruling RENDER-COMPLETE-1: the page streams, so whether it fell back anywhere is known only once its body has been read to
+    // the end. Store after that, and only a complete render; an incomplete one leaves any stored copy exactly as it was.
+    ctx.waitUntil(
+      // One request, one counted outcome: MISS once the render proved complete, UNSTORED when it did not (never both).
+      storeIfComplete(
+        deps.cache,
+        key,
+        stored,
+        res,
+        () => note(deps, 'UNSTORED', 'incomplete-render'),
+        () => countMiss && note(deps, 'MISS')
+      ).catch(() => {})
+    );
+    return carryCompleteness(res, clientCopy(res, 'MISS', request, urlLocale));
   } catch (err) {
     settle(null);
     throw err;
@@ -605,9 +646,11 @@ export async function serveStoreEdge(
   } catch {
     // cache or epoch store unavailable: render normally
   }
-  const res = await fill(key, request, ctx, origin, deps, urlLocale);
+  const res = await fill(key, request, ctx, origin, deps, urlLocale, true);
   // MISS / COALESCED = rendered for the cache; no state header = rendered but not storable (non-200, store not active).
-  note(deps, res.headers.get('x-store-edge') ?? 'UNSTORED');
+  // A MISS is counted by `fill` once the streamed body has been read (complete = MISS, incomplete = UNSTORED).
+  const state = res.headers.get('x-store-edge') ?? 'UNSTORED';
+  if (state !== 'MISS') note(deps, state);
   return res;
 }
 
@@ -626,6 +669,7 @@ const verdicts = new Map<string, { v: StoreVerdict; until: number; at: number }>
  * answer is younger than this; after that the verdict fails closed, so an outage cannot extend it forever.
  */
 export const VERDICT_STALE_MAX_MS = 10 * 60_000;
+const MISSED_DEADLINE_MEMORY_MS = 5_000;
 
 /** The API resolver's verdict for a store host: active store + its id. Fails closed; remembered 60 s per isolate. */
 export async function storeVerdict(
@@ -638,9 +682,14 @@ export async function storeVerdict(
   if (known && known.until > now) return known.v;
   let v: StoreVerdict = { ok: false };
   try {
-    const res = await fetcher(`${apiUrl}/public/store/resolve`, {
-      headers: { 'x-store-domain': host },
-    });
+    // A lookup that never answers is "could not ask" (the catch below), never an unbounded wait for the page or the redirect.
+    const res = await withEdgeDeadline(
+      Promise.resolve(
+        fetcher(`${apiUrl}/public/store/resolve`, {
+          headers: { 'x-store-domain': host },
+        })
+      )
+    );
     // Ruling RESOLVE-BULLETPROOF-1: a 429/5xx is "could not ask", not "not a store": keep the last verdict.
     if (known && !res.ok && res.status !== 404 && now - known.at < VERDICT_STALE_MAX_MS) {
       verdicts.set(host, { v: known.v, until: now + 60_000, at: known.at });
@@ -653,7 +702,7 @@ export async function storeVerdict(
     if (res.status === 404) noteDefinitiveMiss(host, now); // QA-90: the render path reuses this (never for 429/5xx)
     if (res.ok) {
       const store = (
-        (await res.json()) as {
+        (await withEdgeDeadline(res.json())) as {
           data?: {
             store?: {
               id?: unknown;
@@ -671,12 +720,14 @@ export async function storeVerdict(
           defaultLanguage: resolveDefaultLanguage(store.settings?.defaultLanguage),
         };
     }
-  } catch {
+  } catch (err) {
+    // A missed deadline (a cold API can take 3-8 s) is remembered briefly, so the next page asks again; a real "not ok" keeps 60 s.
+    const memory = err instanceof EdgeDeadlineError ? MISSED_DEADLINE_MEMORY_MS : 60_000;
     if (known && now - known.at < VERDICT_STALE_MAX_MS) {
-      verdicts.set(host, { v: known.v, until: now + 60_000, at: known.at });
+      verdicts.set(host, { v: known.v, until: now + memory, at: known.at });
       return known.v;
     }
-    verdicts.set(host, { v: { ok: false }, until: now + 60_000, at: known?.at ?? 0 });
+    verdicts.set(host, { v: { ok: false }, until: now + memory, at: known?.at ?? 0 });
     return { ok: false };
   }
   verdicts.set(host, { v, until: now + 60_000, at: now });

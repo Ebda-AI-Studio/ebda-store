@@ -86,7 +86,7 @@ function ResetPasswordForm() {
   };
 
   return (
-    <MinimalChrome>
+    <MinimalChrome languageSwitch>
       <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-background px-4 py-12 sm:px-6 lg:px-8">
         <div className="w-full max-w-md space-y-8">
           {/* Header — logo lives in MinimalChrome; keep only the page heading. */}
@@ -145,8 +145,8 @@ function ResetPasswordForm() {
                 {token === null && (
                   <div className="mb-4 rounded-lg bg-warning/10 p-3 text-sm text-warning-ink">
                     {t(
-                      'No reset token found. Please use the link from your password reset email.',
-                      'ملقيناش رمز تغيير كلمة المرور. استخدم الرابط اللي في بريد تغيير كلمة المرور.'
+                      'No reset token found. Open the link from your password reset email again.',
+                      'ملقيناش رمز تغيير كلمة المرور. افتح الرابط من إيميل تغيير كلمة المرور تاني.'
                     )}
                   </div>
                 )}

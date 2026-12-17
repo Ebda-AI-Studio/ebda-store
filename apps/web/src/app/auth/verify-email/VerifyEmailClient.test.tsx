@@ -181,3 +181,32 @@ describe('VerifyEmailClient', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 });
+
+describe('a reload loses the link: the copy says to open the email again', () => {
+  const throttled = () =>
+    vi
+      .fn()
+      .mockResolvedValue(
+        jsonRes(429, { success: false, error: { code: 'RATE_LIMITED', message: 'x' } })
+      ) as never;
+
+  it.each([
+    ['en', /open the link from your email again/],
+    ['ar', /افتح الرابط من الإيميل تاني/],
+  ] as const)('wait-and-retry in %s', async (language, text) => {
+    lang.language = language;
+    globalThis.fetch = throttled();
+    await mount();
+    expect(screen.getByRole('status').textContent).toMatch(text);
+  });
+
+  it.each([
+    ['en', /Open the link from your email again/],
+    ['ar', /افتح الرابط من الإيميل تاني/],
+  ] as const)('no token in %s', async (language, text) => {
+    lang.language = language;
+    window.history.replaceState({}, '', '/auth/verify-email');
+    await mount();
+    expect(screen.getByText(text)).toBeTruthy();
+  });
+});

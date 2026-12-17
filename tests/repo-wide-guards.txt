@@ -8,6 +8,9 @@
 # a code PR runs every entry. Add a new scanner anywhere BELOW the marker.
 tests/unit/admin-button-system.test.ts
 tests/unit/brand-name-never-bare.test.ts
+tests/unit/server-fetch-has-deadline.test.ts
+tests/unit/render-completeness.test.ts
+tests/unit/relay-writes-untouched.test.ts
 tests/unit/design-target-size-ratchet.test.ts
 tests/unit/no-render-time-nondeterminism.test.ts
 tests/unit/visual-editor-parity.test.ts

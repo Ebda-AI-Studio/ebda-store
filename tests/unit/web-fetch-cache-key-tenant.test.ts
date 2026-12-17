@@ -59,8 +59,9 @@ describe('every cached storefront fetch of a tenant-agnostic /public/products UR
   };
   walk(WEB_SRC);
 
-  // `fetch(`${API_URL}/public/products...` — the URL carries no store id.
-  const CALL = /fetch\(\s*`\$\{API_URL\}\/public\/products[^`]*`\s*,\s*\{/g;
+  // `fetch(`${API_URL}/public/products...` — the URL carries no store id. The pages read through `fetchWithDeadline` (the same
+  // call with a time limit); a guard that only knew `fetch(` found none of them, so both spellings are covered.
+  const CALL = /(?:fetch|fetchWithDeadline)\(\s*`\$\{API_URL\}\/public\/products[^`]*`\s*,\s*\{/g;
 
   it('finds the call sites (positive control)', () => {
     const count = files.reduce(

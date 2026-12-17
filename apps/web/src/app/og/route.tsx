@@ -107,7 +107,14 @@ async function resolveLogoUrl(store: ResolvedStore): Promise<string | null> {
   }
   if (/\.svg(\?|#|$)/i.test(candidate) && isAllowedAssetUrl(candidate)) {
     try {
-      const res = await fetch(candidate, { next: { revalidate: 3600 }, redirect: 'error' });
+      // The logo only: the card falls back to its text. A plain abort signal here (not fetchWithDeadline): the
+      // address comes from the store's own settings, and the helper is kept to API reads so it is never a
+      // request-forwarding primitive. Nothing else on the page reads this URL, so losing request dedupe costs nothing.
+      const res = await fetch(candidate, {
+        next: { revalidate: 3600 },
+        redirect: 'error',
+        signal: AbortSignal.timeout(3_000),
+      });
       if (res.ok) {
         const svgBuf = Buffer.from(await res.arrayBuffer());
         return await rasterizeSvgToPng(svgBuf);

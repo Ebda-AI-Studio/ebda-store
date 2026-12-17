@@ -53,8 +53,8 @@ export default function VerifyEmailClient() {
       }
       setErrorMessage(
         t(
-          'No verification token was provided. Please check the link in your email.',
-          'مفيش رمز تأكيد. بُص على الرابط اللي في بريدك.'
+          'No verification token was found. Open the link from your email again.',
+          'مفيش رمز تأكيد. افتح الرابط من الإيميل تاني.'
         )
       );
       setState('error');
@@ -111,7 +111,7 @@ export default function VerifyEmailClient() {
   }, []);
 
   return (
-    <MinimalChrome>
+    <MinimalChrome languageSwitch>
       <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-background px-4 py-12 sm:px-6 lg:px-8">
         <div className="w-full max-w-md text-center">
           <div className="rounded-xl border bg-card p-8 shadow-sm">
@@ -195,12 +195,12 @@ export default function VerifyEmailClient() {
                 <p className="mt-2 text-muted-foreground" role="status">
                   {retryReason === 'throttled'
                     ? t(
-                        'Your link is still valid. Please wait a few minutes, then try again.',
-                        'رابطك لسه شغال. استنى كام دقيقة وجرّب تاني.'
+                        'Your link is still valid. Please wait a few minutes, then try again. If you reload this page, open the link from your email again.',
+                        'رابطك لسه شغال. استنى كام دقيقة وجرّب تاني. لو حدّثت الصفحة، افتح الرابط من الإيميل تاني.'
                       )
                     : t(
-                        'Please check your connection and try again. Your link is still valid.',
-                        'اتأكد من اتصالك وجرّب تاني. رابطك لسه شغال.'
+                        'Please check your connection and try again. Your link is still valid. If you reload this page, open the link from your email again.',
+                        'اتأكد من اتصالك وجرّب تاني. رابطك لسه شغال. لو حدّثت الصفحة، افتح الرابط من الإيميل تاني.'
                       )}
                 </p>
                 <div className="mt-8 flex flex-col gap-3">
