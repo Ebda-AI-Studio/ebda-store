@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   sendAlert: vi.fn(),
   recordPaymentEvent: vi.fn(),
   applyCaptured: vi.fn(),
+  warn: vi.fn(),
   onDo: { value: false },
 }));
 
@@ -56,12 +57,12 @@ vi.mock('@api/services/payment-event.service', () => ({
 // a Postgres store by default (no Durable Object money client); a test flips onDo
 vi.mock('@api/lib/repo-factory', () => ({ storeMoney: async () => (h.onDo.value ? {} : null) }));
 vi.mock('@api/lib/logger', () => ({
-  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+  default: { info: vi.fn(), warn: h.warn, error: vi.fn() },
 }));
 
 await import('@api/lib/inngest/functions/order-auto-cancel-unpaid');
 
-const gatewayOrder = (id: string) => ({
+const gatewayOrder = (id: string, metadata: Record<string, unknown> = {}) => ({
   id,
   storeId: 's1',
   orderNumber: id,
@@ -72,7 +73,7 @@ const gatewayOrder = (id: string) => ({
       id: `p-${id}`,
       status: 'pending',
       provider: 'kashier',
-      metadata: {},
+      metadata,
       amount: 1000,
       currency: 'EGP',
       transactionId: `tx-${id}`,
@@ -203,5 +204,51 @@ describe('order-auto-cancel-unpaid: held and unchanged are not rescued', () => {
     const r = await h.handler!({ step });
     expect(r).toMatchObject({ rescued: 1, held: 1, unchanged: 1, cancelled: 0 });
     expect(h.updateStatus).not.toHaveBeenCalled();
+  });
+});
+
+// a HELD payment (a signed message said money was taken) is never cancelled by the sweep, whatever the gateway answers
+describe('order-auto-cancel-unpaid: a held payment is not cancelled and shows every night', () => {
+  const heldOrder = (id: string) => gatewayOrder(id, { amountMismatch: true, paidAmount: 4000 });
+
+  it.each(['pending', 'failed', 'expired', 'cancelled'])(
+    'a %s answer for a held payment: not cancelled, counted held',
+    async status => {
+      h.findMany.mockResolvedValue([heldOrder('o1')]);
+      h.getPaymentStatus.mockResolvedValue({ status });
+      const r = await h.handler!({ step });
+      expect(h.updateStatus).not.toHaveBeenCalled();
+      expect(r).toMatchObject({ held: 1, cancelled: 0, rescued: 0 });
+    }
+  );
+
+  it('the same answer for a payment that is NOT held still cancels (control)', async () => {
+    h.onDo.value = true;
+    h.findMany.mockResolvedValue([gatewayOrder('o1')]);
+    h.getPaymentStatus.mockResolvedValue({ status: 'expired' });
+    const r = await h.handler!({ step });
+    expect(h.updateStatus).toHaveBeenCalledTimes(1);
+    expect(r).toMatchObject({ held: 0, cancelled: 1 });
+  });
+
+  it('Durable Object: a REPLAYED answer for a held payment is still counted held (every night)', async () => {
+    h.onDo.value = true;
+    h.findMany.mockResolvedValue([heldOrder('o1')]);
+    h.applyCaptured.mockResolvedValue({ outcome: 'replayed', orderId: 'o1' });
+    const r = await h.handler!({ step });
+    expect(r).toMatchObject({ held: 1, unchanged: 0, rescued: 0 });
+  });
+
+  it('"RESCUED" is logged only for an order the answer settled', async () => {
+    h.onDo.value = true;
+    h.findMany.mockResolvedValue([heldOrder('o1'), gatewayOrder('o2'), gatewayOrder('o3')]);
+    h.applyCaptured
+      .mockResolvedValueOnce({ outcome: 'held', orderId: 'o1' })
+      .mockResolvedValueOnce({ outcome: 'replayed', orderId: 'o2' })
+      .mockResolvedValueOnce({ outcome: 'applied', orderId: 'o3' });
+    await h.handler!({ step });
+    const rescuedLogs = h.warn.mock.calls.filter(c => String(c[1]).includes('RESCUED'));
+    expect(rescuedLogs).toHaveLength(1);
+    expect(rescuedLogs[0]![0]).toMatchObject({ orderId: 'o3' });
   });
 });

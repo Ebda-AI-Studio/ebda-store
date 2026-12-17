@@ -113,3 +113,26 @@ describe('decideAutoCancelAction', () => {
     });
   });
 });
+
+describe('decideAutoCancelAction: a held payment', () => {
+  it.each(['pending', 'failed', 'expired', 'cancelled'])(
+    'is held (never cancelled) on a %s answer',
+    providerStatus => {
+      expect(
+        decideAutoCancelAction({
+          hasGatewayPayment: true,
+          providerReachable: true,
+          providerStatus,
+          paymentHeld: true,
+        })
+      ).toBe('held');
+    }
+  );
+  it('a completed answer still reconciles, and an unreachable provider still skips', () => {
+    const base = { hasGatewayPayment: true, paymentHeld: true };
+    expect(
+      decideAutoCancelAction({ ...base, providerReachable: true, providerStatus: 'completed' })
+    ).toBe('reconcile_paid');
+    expect(decideAutoCancelAction({ ...base, providerReachable: false })).toBe('skip');
+  });
+});

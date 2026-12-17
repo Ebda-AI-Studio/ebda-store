@@ -106,7 +106,7 @@ type ReconcileOutcome =
   | { action: 'stale_confirmed'; code: string };
 
 /** What the sweep should do with one stale unpaid order. */
-export type AutoCancelDecision = 'reconcile_paid' | 'cancel' | 'skip';
+export type AutoCancelDecision = 'reconcile_paid' | 'cancel' | 'skip' | 'held';
 
 /**
  * The whole rescue-vs-cancel-vs-skip decision, as a pure function.
@@ -119,7 +119,8 @@ export type AutoCancelDecision = 'reconcile_paid' | 'cancel' | 'skip';
  *   1. no gateway payment       → cancel  (COD / no link ever issued; nothing to ask)
  *   2. provider unreachable     → SKIP    (unknown ≠ unpaid — never cancel on a guess)
  *   3. provider says 'completed'→ reconcile as paid, do NOT cancel
- *   4. any other definite answer→ cancel  (failed / expired / cancelled / pending)
+ *   4. a HELD payment (amountMismatch) and any other answer → HELD (never cancelled; a person decides)
+ *   5. any other definite answer→ cancel  (failed / expired / cancelled / pending)
  *
  * Step 2 preceding step 4 is the entire safety property: an unreachable
  * provider must never fall through to the cancel branch.
@@ -131,10 +132,14 @@ export function decideAutoCancelAction(input: {
   providerReachable: boolean;
   /** Normalised provider status, when we got one. */
   providerStatus?: string;
+  /** The payment carries a hold for its amount (`amountMismatch`): a signed message said money was taken. */
+  paymentHeld?: boolean;
 }): AutoCancelDecision {
   if (!input.hasGatewayPayment) return 'cancel';
   if (!input.providerReachable) return 'skip';
   if (input.providerStatus === 'completed') return 'reconcile_paid';
+  // a held payment is not cancelled on a pending / failed / expired answer
+  if (input.paymentHeld) return 'held';
   return 'cancel';
 }
 
@@ -271,10 +276,14 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
           if (RECONCILE_THROTTLE_MS > 0) await sleep(RECONCILE_THROTTLE_MS);
         }
 
+        const heldPayment =
+          (payment?.metadata as { amountMismatch?: unknown } | null | undefined)?.amountMismatch ===
+          true;
         const decision = decideAutoCancelAction({
           hasGatewayPayment,
           providerReachable,
           providerStatus: providerStatus?.status,
+          paymentHeld: heldPayment,
         });
 
         if (decision === 'skip') {
@@ -377,15 +386,19 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
             return { action: 'stale_confirmed', code: staleConfirm.code } as ReconcileOutcome;
           }
 
-          logger.warn(
-            {
-              orderId: order.id,
-              orderNumber: order.orderNumber,
-              storeId: order.storeId,
-              provider: payment.provider,
-            },
-            'order-auto-cancel-unpaid: RESCUED — provider reports paid, order was about to be cancelled'
-          );
+          // a hold the payment already carries stays a hold on a replay too (the engine answers `replayed` for an answer it
+          // already filed), so a held order is in the summary every night, not only the night its statement first arrived
+          if (settled === 'unchanged' && heldPayment) settled = 'held';
+          if (settled === 'rescued')
+            logger.warn(
+              {
+                orderId: order.id,
+                orderNumber: order.orderNumber,
+                storeId: order.storeId,
+                provider: payment.provider,
+              },
+              'order-auto-cancel-unpaid: RESCUED — provider reports paid, order was about to be cancelled'
+            );
           if (settled === 'held') {
             logger.warn(
               { orderId: order.id, storeId: order.storeId, provider: payment.provider },
@@ -395,6 +408,21 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
           }
           if (settled === 'unchanged') return { action: 'unchanged' } as ReconcileOutcome;
           return { action: 'rescued' } as ReconcileOutcome;
+        }
+
+        // A payment HELD for its amount (a signed message said money was taken) is never cancelled on a not-paid answer: the
+        // money fact is recorded on the payment and the order shows in the summary every night until a person looks.
+        if (decision === 'held') {
+          logger.warn(
+            {
+              orderId: order.id,
+              storeId: order.storeId,
+              provider: payment.provider,
+              providerStatus: providerStatus?.status,
+            },
+            'order-auto-cancel-unpaid: payment is HELD for its amount — not cancelled, a person decides'
+          );
+          return { action: 'held' } as ReconcileOutcome;
         }
 
         // Provider gave a definite not-paid answer (failed/expired/cancelled/
