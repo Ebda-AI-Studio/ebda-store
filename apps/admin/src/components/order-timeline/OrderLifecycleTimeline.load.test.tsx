@@ -97,3 +97,49 @@ it('words the new merchant events in Arabic on an Arabic page', async () => {
   expect(await screen.findByText('تم تسجيل نتيجة الدفع عند الاستلام')).toBeTruthy();
   expect(screen.getByText('تحديث على الطلب')).toBeTruthy();
 });
+
+const CHANGE = JSON.stringify({
+  success: true,
+  data: {
+    timeline: [
+      {
+        at: '2026-12-01T10:00:00.000Z',
+        source: 'order',
+        kind: 'order.refunded',
+        fromStatus: 'delivered',
+        toStatus: 'refunded',
+      },
+      {
+        at: '2026-12-01T09:00:00.000Z',
+        source: 'order',
+        kind: 'order.processing',
+        fromStatus: 'mystery_state',
+        toStatus: 'processing',
+      },
+    ],
+  },
+});
+
+it.each([
+  ['en', 'Delivered', 'Refunded'],
+  ['ar', 'تم التوصيل', 'مُسترد'],
+] as const)(
+  'status chips use the merchant words, never the stored codes (%s)',
+  async (lang, from, to) => {
+    document.documentElement.lang = lang;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => reply(200, CHANGE))
+    );
+    const { container } = show();
+    toggle();
+    expect(await screen.findByText(from)).toBeTruthy();
+    expect(screen.getByText(to)).toBeTruthy();
+    expect(screen.queryByText('delivered')).toBeNull(); // the stored code as a chip
+    expect(screen.queryByText('refunded')).toBeNull();
+    expect(container.textContent).not.toContain('mystery_state');
+    // the arrow turns around in Arabic (rtl) and the unworded status hides its chip
+    expect(container.querySelectorAll('[aria-hidden].rtl\\:rotate-180').length).toBeGreaterThan(0);
+    expect(container.textContent).not.toContain('mystery');
+  }
+);

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { apiGet } from '../../lib/api';
 import { useT } from '../../i18n/useT';
 import { intlLocaleForUi } from '@/lib/format';
-import { orderEventLabel } from '@ebda/shared';
+import { orderEventLabel, orderStatusWord } from '@ebda/shared';
 
 interface TimelineRow {
   at: string;
@@ -138,10 +138,10 @@ function TimelineIcon({ type }: { type: IconType }) {
   );
 }
 
-function StatusChip({ status }: { status: string }) {
+function StatusChip({ word }: { word: string }) {
   return (
     <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground">
-      {status}
+      {word}
     </span>
   );
 }
@@ -240,13 +240,24 @@ export function OrderLifecycleTimeline({ storeId, orderId }: OrderLifecycleTimel
                       <span className="text-sm font-medium text-foreground">
                         {kindLabel(row.kind)}
                       </span>
-                      {row.fromStatus && row.toStatus && (
-                        <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                          <StatusChip status={row.fromStatus} />
-                          <span>→</span>
-                          <StatusChip status={row.toStatus} />
-                        </span>
-                      )}
+                      {/* the merchant's status words, never the stored codes; a status with no words hides the chip */}
+                      {(() => {
+                        const loc = intlLocaleForUi().startsWith('ar') ? 'ar' : 'en';
+                        const from = row.fromStatus
+                          ? orderStatusWord(row.fromStatus, loc)
+                          : undefined;
+                        const to = row.toStatus ? orderStatusWord(row.toStatus, loc) : undefined;
+                        if (!from || !to) return null;
+                        return (
+                          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <StatusChip word={from} />
+                            <span aria-hidden className="rtl:rotate-180">
+                              →
+                            </span>
+                            <StatusChip word={to} />
+                          </span>
+                        );
+                      })()}
                     </div>
                     {row.actorName && (
                       <p className="mt-0.5 text-xs text-muted-foreground">

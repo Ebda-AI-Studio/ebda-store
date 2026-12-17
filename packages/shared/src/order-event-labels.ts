@@ -76,6 +76,34 @@ export const ORDER_EVENT_LABELS: Record<string, { en: string; ar: string }> = {
     en: 'Receipt emails retried',
     ar: 'تمت إعادة محاولة إرسال الإيصالات',
   },
+  'order.instapay_refund_recorded': {
+    en: 'InstaPay refund recorded',
+    ar: 'تم تسجيل استرداد إنستاباي',
+  },
+  'order.instapay_refund_replayed': {
+    en: 'InstaPay refund already recorded (repeat ignored)',
+    ar: 'استرداد إنستاباي متسجّل قبل كده (تم تجاهل التكرار)',
+  },
+  'order.instapay_confirm_repeated': {
+    en: 'InstaPay confirmation repeated (already confirmed)',
+    ar: 'تأكيد إنستاباي اتكرر (الطلب مؤكد قبل كده)',
+  },
+  'order.invoice.email-queued': {
+    en: 'Invoice email queued',
+    ar: 'تم وضع إيميل الفاتورة في الإرسال',
+  },
+  // written on the order by the assistant and by background jobs, outside the `order.` prefix
+  'shipment.booked': { en: 'Shipment booked', ar: 'تم حجز الشحنة' },
+  'shipment.cancelled': { en: 'Shipment cancelled', ar: 'تم إلغاء الشحنة' },
+  'eta.receipt_retried': {
+    en: 'Receipt email retried',
+    ar: 'تمت إعادة محاولة إرسال إيميل الإيصال',
+  },
+  'admin.export.orders': { en: 'Orders exported', ar: 'تم تصدير الطلبات' },
+  'affiliate.order_link_failed': {
+    en: 'Affiliate link could not be recorded',
+    ar: 'تعذّر تسجيل رابط الأفلييت',
+  },
   // overrides by the store
   'order.coupon_override': { en: 'Coupon rules overridden', ar: 'تم تجاوز شروط الكوبون' },
   'order.stock_override': { en: 'Placed over a stock shortage', ar: 'الطلب اتسجل رغم نقص المخزون' },
@@ -93,5 +121,51 @@ export const ORDER_EVENT_LABELS: Record<string, { en: string; ar: string }> = {
 export function orderEventLabel(kind: string, locale: 'en' | 'ar'): string {
   const l = ORDER_EVENT_LABELS[kind];
   if (l) return l[locale];
+  if (kind.startsWith('shipment.')) return locale === 'ar' ? 'تحديث على الشحنة' : 'Shipment update';
   return locale === 'ar' ? 'تحديث على الطلب' : 'Order update';
+}
+
+/** The words for every event on a MERCHANT's return timeline (guarded by the same test: every `resourceType: 'return'` action). */
+// pq-allow(unused-export): the table the guard test walks; the page reads it through returnEventLabel
+export const RETURN_EVENT_LABELS: Record<string, { en: string; ar: string }> = {
+  'return.created': { en: 'Return requested', ar: 'تم إنشاء طلب الإرجاع' },
+  'return.approved': { en: 'Return approved', ar: 'تمت الموافقة على الإرجاع' },
+  'return.rejected': { en: 'Return rejected', ar: 'تم رفض الإرجاع' },
+  'return.cancelled': { en: 'Return cancelled', ar: 'تم إلغاء الإرجاع' },
+  'return.received': { en: 'Items received', ar: 'تم استلام البضاعة' },
+  'return.completed': {
+    en: 'Return completed / refund issued',
+    ar: 'اكتمل الإرجاع وصدر الاسترداد',
+  },
+  'return.tracking_updated': { en: 'Tracking number updated', ar: 'تم تحديث رقم التتبع' },
+  // the merchant opened it from the admin (New return / partial refund); rows stored before this table read properly too
+  'return.created_by_merchant': { en: 'Return opened by the store', ar: 'المتجر فتح طلب الإرجاع' },
+};
+
+/** The words for a return event kind (rows already stored included); an unworded kind is a neutral update, never its raw name. */
+export function returnEventLabel(kind: string, locale: 'en' | 'ar'): string {
+  const l = RETURN_EVENT_LABELS[kind];
+  if (l) return l[locale];
+  return locale === 'ar' ? 'تحديث على الإرجاع' : 'Return update';
+}
+
+/**
+ * The merchant's words for an order STATUS (the chips `pending → confirmed` on both order timelines, the status badge of the
+ * orders app). Egyptian Arabic and English. A status with no entry has no words: show nothing rather than the stored code.
+ */
+const ORDER_STATUS_WORDS: Record<string, { en: string; ar: string }> = {
+  pending: { en: 'New', ar: 'جديد' },
+  awaiting_payment_confirmation: { en: 'Awaiting InstaPay', ar: 'بانتظار إنستاباي' },
+  confirmed: { en: 'Confirmed', ar: 'مؤكّد' },
+  processing: { en: 'Processing', ar: 'قيد التجهيز' },
+  shipped: { en: 'Shipped', ar: 'تم الشحن' },
+  delivered: { en: 'Delivered', ar: 'تم التوصيل' },
+  cancelled: { en: 'Cancelled', ar: 'ملغى' },
+  refunded: { en: 'Refunded', ar: 'مُسترد' },
+  disputed: { en: 'Disputed', ar: 'فيه نزاع' },
+};
+
+/** The merchant's word for a status, or undefined when it has none. */
+export function orderStatusWord(status: string, locale: 'en' | 'ar'): string | undefined {
+  return ORDER_STATUS_WORDS[status]?.[locale];
 }
