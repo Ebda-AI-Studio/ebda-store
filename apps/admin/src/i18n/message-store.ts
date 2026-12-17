@@ -112,17 +112,32 @@ export function prefetchNamespaces(
   doFetch?: typeof fetch
 ): void {
   const tried = `${locale}|${area}`; // the language is part of the key: a switch fetches the new language's texts
-  if (prefetching || prefetchTried.has(tried)) return;
+  if (prefetchTried.has(tried)) return;
   const missing = missingNamespaces(locale, namespaces);
   if (missing.length === 0) return;
+  if (prefetching) {
+    // One request at a time, but a pointer that sweeps down a menu and rests on a link must not lose it: the latest intent
+    // waits for the slot (one place, the newest wins). It is dropped if the pointer leaves the link first (cancelPendingPrefetch).
+    pendingIntent = () => prefetchNamespaces(area, locale, namespaces, version, doFetch);
+    return;
+  }
   prefetchTried.add(tried);
   prefetching = true;
   // A failure stays recorded for the navigation that shares this request (it then loads the page from the server); a
   // prefetch nobody follows leaves it unread, and the next request for the same texts clears it.
   void ensureNamespaces(locale, missing, version, doFetch).then(() => {
     prefetching = false;
+    const next = pendingIntent;
+    pendingIntent = null;
+    next?.();
   });
 }
+
+let pendingIntent: (() => void) | null = null;
+/** The pointer left the link (or focus did): a prefetch that was only waiting for the slot is no longer wanted. */
+export const cancelPendingPrefetch = () => {
+  pendingIntent = null;
+};
 
 /** Test helper: forget everything. */
 // pq-allow(unused-export): test seam, imported by the admin-intl-provider tests
@@ -133,5 +148,6 @@ export function resetMessageStore(): void {
   fullLoad = false;
   wanted = null;
   prefetching = false;
+  pendingIntent = null;
   prefetchTried.clear();
 }

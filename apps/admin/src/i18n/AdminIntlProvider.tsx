@@ -11,6 +11,7 @@ import {
   UNMATCHED_ROUTE,
 } from './route-messages';
 import {
+  cancelPendingPrefetch,
   catalogueFor,
   ensureNamespaces,
   fullLoadStarted,
@@ -86,8 +87,13 @@ export function AdminIntlProvider({ locale, messages, formats, timeZone, childre
     const events = ['mouseover', 'focusin', 'touchstart'] as const;
     for (const name of events)
       document.addEventListener(name, onIntent, { capture: true, passive: true });
+    const gone = ['mouseout', 'focusout'] as const;
+    for (const name of gone)
+      document.addEventListener(name, cancelPendingPrefetch, { capture: true, passive: true });
     return () => {
       for (const name of events) document.removeEventListener(name, onIntent, { capture: true });
+      for (const name of gone)
+        document.removeEventListener(name, cancelPendingPrefetch, { capture: true });
     };
   }, [locale]);
 
