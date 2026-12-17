@@ -54,6 +54,16 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
     confirmLabel: t('confirmLabel'),
   };
 
+  // A reload keeps `history.state`, so a page load can start ON a sentinel the previous load parked, while the module
+  // state above is gone. If the form is clean at that moment, the first Back would land on the same-URL entry below it
+  // and do nothing: skip it once, like a stranded sentinel after a save. (A dirty start is guarded normally.)
+  useEffect(() => {
+    if (dirty || hasUnsavedChanges() || !isSentinel(window.history.state)) return;
+    parkedHref = window.location.href;
+    installSkipper();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only: the page load, not every dirty toggle
+  }, []);
+
   useEffect(() => {
     if (!dirty) return;
     const unregister = registerUnsavedGuard(() => copy.current);

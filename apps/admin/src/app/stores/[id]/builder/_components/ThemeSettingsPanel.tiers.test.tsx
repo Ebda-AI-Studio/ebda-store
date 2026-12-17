@@ -75,11 +75,12 @@ describe('first screen', () => {
       expect(quick.querySelector(`[data-feel="${id}"]`), id).not.toBeNull();
   });
 
-  it('a preset puts its three colours in the draft patch and saves only those keys', async () => {
+  // A one-click choice goes straight into the draft document, so it is ONE Undo step (builder history) without
+  // pressing Save; before this, it sat in the panel's pending patch where Undo, Redo and Cmd+Z could not reach it.
+  it('a preset is one draft edit at once (one Undo step) with only its three colour keys', async () => {
     const onSave = mount();
     fireEvent.click(screen.getByTestId('preset-night-gold'));
-    save();
-    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onSave.mock.calls[0][0]).toEqual(presetPatch(THEME_PRESETS[0]));
     expect(Object.keys(onSave.mock.calls[0][0]).sort()).toEqual([
       'backgroundColor',
@@ -88,18 +89,43 @@ describe('first screen', () => {
     ]);
   });
 
-  it('density, corners and font are segmented and write one key each', async () => {
+  it('density, corners and font are segmented: each click is its own draft edit with one key', async () => {
     const onSave = mount();
     fireEvent.click(screen.getByTestId('feel-density-airy'));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByTestId('feel-borderRadius-round'));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByTestId('feel-fontFamily-serif'));
-    save();
-    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(3));
+    expect(onSave.mock.calls.map(c => c[0])).toEqual([
+      { density: 'airy' },
+      { borderRadius: 'xl' },
+      { fontFamily: 'serif' },
+    ]);
+  });
+
+  it('a one-click choice also carries what was typed but not saved yet, and never loses it', async () => {
+    const onSave = mount();
+    const select = document.querySelector(
+      '[data-setting-id="builder.header-logo"] select'
+    ) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'centre' } }); // pending, not saved
+    fireEvent.click(screen.getByTestId('preset-night-gold'));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onSave.mock.calls[0][0]).toEqual({
-      density: 'airy',
-      borderRadius: 'xl',
-      fontFamily: 'serif',
+      headerLogoPlacement: 'centre',
+      ...presetPatch(THEME_PRESETS[0]),
     });
+  });
+
+  it('a failed save keeps the choice for a retry with Save', async () => {
+    const onSave = mount({ onSave: vi.fn(async () => false) });
+    void onSave;
+    fireEvent.click(screen.getByTestId('preset-night-gold'));
+    expect(await screen.findByText('error')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'save' }) as HTMLButtonElement).disabled).toBe(
+      false
+    );
   });
 
   it('a store without a look is not offered density (nothing reads it)', () => {
@@ -148,7 +174,11 @@ describe('search and reset', () => {
   it('"reset all" appears with pending edits, asks first, then drops them', () => {
     const onSave = mount();
     expect(screen.queryByTestId('reset-all')).toBeNull();
-    fireEvent.click(screen.getByTestId('feel-density-airy'));
+    // a select stays a pending edit until Save (only the one-click choices are applied at once)
+    fireEvent.change(
+      document.querySelector('[data-setting-id="builder.header-logo"] select') as HTMLSelectElement,
+      { target: { value: 'centre' } }
+    );
     fireEvent.click(screen.getByTestId('reset-all'));
     fireEvent.click(screen.getByTestId('reset-all-yes'));
     expect(screen.queryByTestId('reset-all')).toBeNull();

@@ -328,5 +328,44 @@ describe('useUnsavedChangesGuard', () => {
       expect(requestConfirm).toHaveBeenCalledTimes(1);
       expect(path()).toBe('/page');
     });
+
+    // A reload keeps history.state, so the page comes back ON a sentinel the previous page load parked.
+    describe('after a reload (the sentinel survives, the module state does not)', () => {
+      beforeEach(async () => {
+        window.history.pushState({ __unsavedGuard: true }, '', '/page');
+        await wait(20);
+      });
+
+      it('first Back from the reloaded, still clean page is not a dead press', async () => {
+        render(<Probe dirty={false} />);
+        window.history.back();
+        await wait(80);
+        expect(requestConfirm).not.toHaveBeenCalled();
+        expect(path()).toBe('/prev');
+      });
+
+      it('after a reload an edit is guarded: Stay keeps the page, Leave goes back once', async () => {
+        requestConfirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+        const { rerender } = render(<Probe dirty={false} />);
+        rerender(<Probe dirty />); // the merchant edits after the reload
+        window.history.back();
+        await wait(40);
+        expect(requestConfirm).toHaveBeenCalledTimes(1);
+        expect(path()).toBe('/page'); // Stay
+        window.history.back();
+        await wait(80);
+        expect(requestConfirm).toHaveBeenCalledTimes(2);
+        expect(path()).toBe('/prev'); // Leave
+      });
+
+      it('a reload that restores the unsaved changes: Back asks on the first press', async () => {
+        requestConfirm.mockResolvedValue(true);
+        render(<Probe dirty />);
+        window.history.back();
+        await wait(80);
+        expect(requestConfirm).toHaveBeenCalledTimes(1);
+        expect(path()).toBe('/prev');
+      });
+    });
   });
 });

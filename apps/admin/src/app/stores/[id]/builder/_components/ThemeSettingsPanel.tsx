@@ -132,6 +132,22 @@ export function ThemeSettingsPanel({
     setPatch({});
     setState('saved');
   };
+  /**
+   * A one-click choice (preset tile, density, corners, font style) goes straight into the draft document, so it is ONE
+   * step in the builder's Undo / Redo history (and Cmd+Z). Anything typed but not saved yet rides along in the same step.
+   * If the draft cannot be saved the choice stays pending, and Save retries it.
+   */
+  const applyNow = async (edit: Partial<StoreTheme>) => {
+    const merged = { ...patch, ...edit };
+    setPatch({});
+    setState('saving');
+    const ok = await onSave(merged);
+    if (!ok) {
+      setPatch(merged);
+      return setState('error');
+    }
+    setState('saved');
+  };
 
   // Only the controls a renderer of this store's template reads (Ruling EP-1); a group left empty is not drawn.
   // `density` scales the look's section rhythm, so only a store with a look is offered it.
@@ -441,7 +457,7 @@ export function ThemeSettingsPanel({
             label: locale === 'ar' ? o.labelAr : o.labelEn,
           })),
           cur,
-          id => set('density', id)
+          id => void applyNow(borderEditPatch(current, 'density', id))
         )
       );
     }
@@ -452,7 +468,10 @@ export function ThemeSettingsPanel({
           radius,
           CORNER_BANDS.map(b => ({ id: b.id, label: t(`corner.${b.id}`) })),
           cornerBandOf(current.borderRadius),
-          id => set('borderRadius', CORNER_BANDS.find(b => b.id === id)!.write)
+          id =>
+            void applyNow(
+              borderEditPatch(current, 'borderRadius', CORNER_BANDS.find(b => b.id === id)!.write)
+            )
         )
       );
     }
@@ -466,7 +485,7 @@ export function ThemeSettingsPanel({
             label: locale === 'ar' ? o.labelAr : o.labelEn,
           })),
           typeof current.fontFamily === 'string' ? current.fontFamily : 'default',
-          id => set('fontFamily', id)
+          id => void applyNow(borderEditPatch(current, 'fontFamily', id))
         )
       );
     }
@@ -595,9 +614,7 @@ export function ThemeSettingsPanel({
                       aria-pressed={on}
                       data-testid={`preset-${p.id}`}
                       onClick={() => {
-                        const edit = presetPatch(p);
-                        setPatch(prev => ({ ...prev, ...edit }));
-                        setState('idle');
+                        void applyNow(presetPatch(p));
                       }}
                       className={`min-h-11 space-y-1.5 rounded-lg border p-1.5 text-xs ${on ? 'border-primary bg-primary/10 font-semibold' : 'border-border hover:bg-muted'}`}
                     >
