@@ -58,11 +58,11 @@ beforeEach(() => resetLocalAllowance());
 afterEach(() => clearCfBindings());
 
 describe('classification', () => {
-  it('search, cart and the write limiter are cost-bearing and no longer fail open', () => {
+  it('search, cart and the checkout limiter are cost-bearing and no longer fail open', () => {
     expect([...RL_COST_BEARING_PREFIXES].sort()).toEqual(
-      ['rl:cart:', 'rl:public-search:', 'rl:write:'].sort()
+      ['rl:cart:', 'rl:checkout-write:', 'rl:public-search:'].sort()
     );
-    for (const k of ['rl:public-search:1.2.3.4', 'rl:cart:s1', 'rl:write:u1']) {
+    for (const k of ['rl:public-search:1.2.3.4', 'rl:cart:s1', 'rl:checkout-write:u1']) {
       expect(isCostBearing(k), k).toBe(true);
       expect(failsOpen(k), k).toBe(false);
     }
@@ -74,7 +74,7 @@ describe('classification', () => {
 });
 
 describe('on a Durable Object error', () => {
-  it.each(['cart', 'public-search', 'write'])(
+  it.each(['cart', 'public-search', 'checkout-write'])(
     "%s: the first %i requests of an isolate are served, the next is the limiter's own 429",
     async name => {
       brokenAuthState();

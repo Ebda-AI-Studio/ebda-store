@@ -78,7 +78,10 @@ export function prefetchHits(
     slot(key).reads.push(key);
   }
   for (const { hits: list, reads } of byShard.values()) {
-    const batchFailsClosed = [...list.map(e => e.key), ...reads].some(k => !failsOpen(k));
+    // a key with its OWN degraded-mode allowance (search, cart, checkout) does not make its batch strict: the plain public reads beside it stay fail-open
+    const batchFailsClosed = [...list.map(e => e.key), ...reads].some(
+      k => !failsOpen(k) && !isCostBearing(k)
+    );
     // hits first: the reads follow them in the same call
     const call = applyOn(
       list[0]?.key ?? reads[0],
@@ -173,7 +176,7 @@ export function failsOpen(redisKey: string): boolean {
 
 /**
  * COST-LIMITS-1216: the COST-BEARING limiters, the ones whose requests spend money (a search query is an embedding call plus a scan, a cart or an
- * order write is StoreDO + D1 work): storefront search, cart operations and the write limiter that guards checkout (`POST /orders`). They used to
+ * order write is StoreDO + D1 work): storefront search, cart operations and the checkout write limiter (`POST /orders`; the merchant admin writes keep the plain `rl:write:` limiter and its old behaviour). They used to
  * fail OPEN on a Durable Object error (search on a timeout, all three on any other error), so an overloaded AuthState removed the very limit that
  * keeps a flood from running up the bill. They now fail CLOSED with a SMALL PER-INSTANCE ALLOWANCE: while the counter cannot be read, each isolate
  * lets {@link LOCAL_ALLOWANCE} requests per window per key through (a DO blip does not take checkout down) and answers the limiter's normal 429
@@ -183,7 +186,7 @@ export function failsOpen(redisKey: string): boolean {
 export const RL_COST_BEARING_PREFIXES: readonly string[] = [
   'rl:public-search:',
   'rl:cart:',
-  'rl:write:',
+  'rl:checkout-write:',
 ];
 // pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const LOCAL_ALLOWANCE = 10;

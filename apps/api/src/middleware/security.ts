@@ -1708,6 +1708,21 @@ export const writeLimiter = plannedRateLimit('write', {
   skip: skipForLoadTest,
 });
 
+// COST-LIMITS-1216: the limiter of checkout (`POST /orders`). Same ceiling as `writeLimiter` (30 a minute), its own counter, so that the
+// degraded-mode allowance (cf/rate-limit-store.ts RL_COST_BEARING_PREFIXES) covers checkout only and merchant admin writes keep the plain `write` behaviour.
+export const checkoutWriteLimiter = plannedRateLimit('checkout-write', {
+  windowMs: 60 * 1000,
+  max: 30,
+  message: {
+    success: false,
+    error: { code: 'RATE_LIMITED', message: 'Too many requests, please slow down.' },
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  passOnStoreError: true,
+  skip: skipForLoadTest,
+});
+
 // Admin ⌘K record lookup (GET /stores/:storeId/search). GETs skip the global limiter, and each
 // request runs three store-scoped lookups, so it needs its own: per USER (a store's staff share one
 // office IP), generous for typing (the palette debounces to ~5/s at most) and a hard stop for a

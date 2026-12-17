@@ -40,6 +40,7 @@ import {
   whenSearching,
   cartLimiter,
   writeLimiter,
+  checkoutWriteLimiter,
   couponAttemptLimiter,
   newsletterLimiter,
   whatsappConsentStoreLimiter,
@@ -1453,7 +1454,7 @@ router.post(
   // Design review I5 / I-4: an impersonation session (support, platform super_admin) must not place a real order as the
   // impersonated customer, least of all at that account's wholesale price.
   rejectImpersonated,
-  writeLimiter,
+  checkoutWriteLimiter,
   couponAttemptLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
