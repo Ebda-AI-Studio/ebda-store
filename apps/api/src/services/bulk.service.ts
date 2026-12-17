@@ -25,6 +25,7 @@ import { stampHumanEdits } from './ai-autofill.service';
 import { assertWithinLimit } from './plan-limit.service';
 import { PRODUCT_SEARCH_MAX_LIMIT, searchProductIds } from './product-search.service';
 import { requestStoreReindex } from '../lib/search/reindex';
+import { EXPORT_PRODUCTS_MAX_ROWS, isTruncated } from '../lib/exports/truncation';
 import {
   bundleFkViolationKind,
   planBundlePinnedVariantSkips,
@@ -435,6 +436,8 @@ interface ExportOptions {
   category?: string;
   search?: string;
   includeDeleted?: boolean;
+  /** Called with the row ceiling when the store has more products than the export holds (the file is partial). */
+  onTruncated?: (cap: number) => void;
 }
 
 export class BulkService {
@@ -467,7 +470,7 @@ export class BulkService {
 
     // Hard ceiling to prevent OOM on very large stores.
     // Most stores have well under 10,000 products.
-    const products = await (
+    const fetched = await (
       await storeDb(storeId)
     ).product.findMany({
       where,
@@ -481,8 +484,12 @@ export class BulkService {
         },
       },
       orderBy: { createdAt: 'desc' },
-      take: 10000,
+      take: EXPORT_PRODUCTS_MAX_ROWS + 1,
     });
+    // COST-LIMITS-1216: one row past the ceiling tells us the file is partial; the caller says so (file name + headers), never silently.
+    const products = fetched.slice(0, EXPORT_PRODUCTS_MAX_ROWS);
+    if (isTruncated(fetched.length, EXPORT_PRODUCTS_MAX_ROWS))
+      options?.onTruncated?.(EXPORT_PRODUCTS_MAX_ROWS);
 
     // CSV headers
     const headers = [

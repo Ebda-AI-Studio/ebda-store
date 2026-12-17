@@ -2,6 +2,9 @@ import { loadExcelJS } from '../lib/lazy-modules';
 import { AppError } from '../middleware/error-handler';
 
 import { parsePriceCell } from './price-cell';
+
+/** COST-LIMITS-1216: most product rows one xlsx import reads (same figure as the product export ceiling). */
+export const XLSX_IMPORT_MAX_ROWS = 10_000;
 /**
  * Convert an XLSX buffer into the platform's CSV import format.
  *
@@ -77,11 +80,20 @@ export async function xlsxBufferToImportCsv(
 
   // Collect data rows.
   const outRows: ProductRowOut[] = [];
+  let dataRows = 0;
   for (let r = headerRowNum + 1; r <= sheet.rowCount; r++) {
     const row = sheet.getRow(r);
     const values: string[] = headerCells.map((_, i) => cellText(row.getCell(i + 1).value));
     // Skip completely empty rows.
     if (values.every(v => !v.trim())) continue;
+    // COST-LIMITS-1216: a file past the row ceiling is REFUSED whole (never half-imported): 10 MB of tiny rows is otherwise 100k+ rows of CPU.
+    if (++dataRows > XLSX_IMPORT_MAX_ROWS)
+      throw new AppError(
+        413,
+        'XLSX_TOO_MANY_ROWS',
+        `The file has more than ${XLSX_IMPORT_MAX_ROWS} product rows. Split it into files of at most ${XLSX_IMPORT_MAX_ROWS} rows and import them one by one.`,
+        { limit: XLSX_IMPORT_MAX_ROWS }
+      );
 
     const rowOut = rowToProduct(
       values,
