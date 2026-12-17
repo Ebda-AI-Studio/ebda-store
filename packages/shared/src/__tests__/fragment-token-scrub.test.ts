@@ -74,6 +74,13 @@ describe('pageBlockedForThirdParties (pixels, analytics and session capture stay
     ])
       expect(at(`https://shop.ebda.app${p}`), p).toBe(true);
   });
+  it('gives the same answer on a custom domain and on a <slug>.ebda.app host (the host is never read)', () => {
+    for (const host of ['shop.ebda.app', 'ameliaaurum.com', 'www.shop.example']) {
+      expect(at(`https://${host}/en/auth/reset-password#token=abc`), host).toBe(true);
+      expect(at(`https://${host}/ar/auth/verify-email`), host).toBe(true);
+      expect(at(`https://${host}/en/products/x#reviews`), host).toBe(false);
+    }
+  });
   it('a credential in the fragment of any page blocks it; a harmless fragment does not', () => {
     expect(at('https://shop.ebda.app/en/p/x#token=abc')).toBe(true);
     expect(at('https://shop.ebda.app/en/p/x#code=1234')).toBe(true);

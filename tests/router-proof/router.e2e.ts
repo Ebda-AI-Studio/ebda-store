@@ -1,0 +1,87 @@
+/**
+ * The emailed one-time links against Next's real app router (see playwright.router-proof.config.ts).
+ * Nothing here talks to an API: the pages only read their link, clean the address bar and show what the router knows.
+ */
+import { expect, test, type Page } from '@playwright/test';
+
+const FIXTURE = `http://localhost:${process.env.ROUTER_PROOF_FIXTURE_PORT || 3103}`;
+const ADMIN = `http://localhost:${process.env.ROUTER_PROOF_ADMIN_PORT || 3101}`;
+const TOKEN = 's1~' + 'ab'.repeat(32);
+
+const entry = (page: Page) =>
+  page.evaluate(() => {
+    const s = window.history.state as {
+      __NA?: boolean;
+      __PRIVATE_NEXTJS_INTERNALS_TREE?: unknown;
+    } | null;
+    return { router: s?.__NA === true, tree: s?.__PRIVATE_NEXTJS_INTERNALS_TREE != null };
+  });
+
+test.describe('storefront reset page (the real emailed-token.ts under the real router)', () => {
+  for (const link of [`#token=${TOKEN}`, `?token=${TOKEN}`]) {
+    test(`link ${link.slice(0, 7)}: Back, Forward and a refresh keep the address clean`, async ({
+      page,
+    }) => {
+      await page.goto(`${FIXTURE}/en/auth/reset-password${link}`.replace('/en/auth', '/auth'));
+      await expect(page.getByTestId('token')).toHaveText(TOKEN);
+      // 1. the bar is clean, and Next's own entry is still in it (Back / Forward need it)
+      expect(page.url()).not.toContain(TOKEN);
+      expect(await entry(page)).toEqual({ router: true, tree: true });
+      // 2. the router adopted the clean address: a refresh does not write the token back
+      await page.getByRole('button', { name: 'refresh' }).click();
+      await page.waitForTimeout(800);
+      expect(page.url()).not.toContain(TOKEN);
+      await expect(page.getByTestId('router-path')).toHaveText('/auth/reset-password');
+      // 3. leave by a link, press Back: the reset page comes back (Next ignores a null-state entry, so it would not)
+      await page.getByRole('link', { name: 'go elsewhere' }).click();
+      await expect(page).toHaveURL(/\/other$/);
+      await page.goBack();
+      await expect(page).toHaveURL(/\/auth\/reset-password$/);
+      await expect(page.getByTestId('router-path')).toHaveText('/auth/reset-password');
+      await page.goForward();
+      await expect(page).toHaveURL(/\/other$/);
+    });
+  }
+});
+
+test.describe('admin emailed pages (the real admin app)', () => {
+  test('a purged language cookie is restored on the reset page, in view, and the code stays out of the address bar', async ({
+    page,
+    context,
+  }) => {
+    await context.addInitScript(() => {
+      // the cookie was purged (Safari ITP) but the saved choice survives: the opposite of the server's default language
+      if (!window.localStorage.getItem('admin-lang'))
+        window.localStorage.setItem('admin-lang', 'en');
+    });
+    await page.goto(`${ADMIN}/reset-password?email=a%40b.co#code=123456`);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en', { timeout: 30_000 });
+    expect(page.url()).not.toContain('123456');
+    expect(page.url()).not.toContain('email=');
+    expect(await entry(page)).toEqual({ router: true, tree: true });
+    // the page still holds its link: the form is on screen (an «invalid link» notice would have no password field)
+    await expect(page.locator('input[type="password"]').first()).toBeVisible();
+  });
+});
+
+test.describe('admin language switch on a live link (the real admin app)', () => {
+  test('pressing the switch re-renders the page in the other language in place: the link still works, nothing reloads', async ({
+    page,
+  }) => {
+    await page.goto(`${ADMIN}/reset-password?email=a%40b.co#code=123456`);
+    const before = await page.locator('html').getAttribute('lang');
+    await expect(page.locator('input[type="password"]').first()).toBeVisible();
+    await page.evaluate(() => {
+      (window as unknown as { __stayed: boolean }).__stayed = true; // a reload would drop it
+    });
+    await page.getByTestId('language-toggle').click();
+    await expect(page.locator('html')).not.toHaveAttribute('lang', before ?? '', {
+      timeout: 30_000,
+    });
+    expect(await page.evaluate(() => (window as unknown as { __stayed?: boolean }).__stayed)).toBe(
+      true
+    );
+    expect(page.url()).not.toContain('123456');
+    await expect(page.locator('input[type="password"]').first()).toBeVisible();
+  });
+});

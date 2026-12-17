@@ -51,7 +51,7 @@ export function takeEmailedToken(): string | null {
     const url = new URL(window.location.href);
     url.searchParams.delete('token');
     url.hash = '';
-    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+    replaceAddressBar(`${url.pathname}${url.search}`);
   } else if (captured && (captured.page !== page || captured.entry !== window.history.length)) {
     captured = null;
   }
@@ -67,6 +67,8 @@ export function takeEmailedToken(): string | null {
 export function hasEmailedToken(): boolean {
   const page = pageKey(window.location.pathname);
   if (captured && captured.page === page) return true;
+  // a refresh of a page that already verified: the module state is gone, the history entry still says "verified"
+  if (EMAILED_PAGES.has(page) && verifiedOnThisPage()) return true;
   if (settled && settled.page === page && settled.entry === window.history.length) return true;
   // only the emailed sign-in pages: a `?token=` on any other page (an unsubscribe or review link) is not ours to protect
   return EMAILED_PAGES.has(page) && tokenInAddressBar() !== null;
@@ -104,12 +106,48 @@ export function markVerifiedOnThisPage(): void {
   window.history.replaceState({ ...state, [VERIFIED_STATE_KEY]: true }, '');
 }
 
+/** The history state without the router's own keys: what this app puts there itself (the verified marker). */
+function ownHistoryState(): Record<string, unknown> {
+  const own = { ...((window.history.state ?? {}) as Record<string, unknown>) };
+  delete own.__NA;
+  delete own._N;
+  delete own.__PRIVATE_NEXTJS_INTERNALS_TREE;
+  return own;
+}
+
 /**
- * Swap the address bar for the language switch WITHOUT navigating, and tell Next's router. Next patches `replaceState` and
- * syncs `usePathname` only when the state it is handed is NOT its own (`__NA` / `_N`): passing the existing `history.state`
- * back would skip that sync and leave `usePathname` on the old language prefix. So a fresh object goes in (Next copies its
- * internals into it), carrying only our own "verified" marker.
+ * Hand the router the address: true once Next's `replaceState` patch took it (the entry now carries `__NA` again), or when
+ * there was no router entry to lose. Next's patch skips a state that is its own (`__NA` / `_N`), so the state given here has
+ * none of those keys: the patch copies its entry into it and updates `usePathname`, `useSearchParams` and the canonical URL
+ * the router writes back on a refresh. Without the patch the browser stores the state as given, so it is put back at once.
  */
+function adoptAddress(url: string): boolean {
+  const before = window.history.state as { __NA?: boolean } | null;
+  window.history.replaceState(ownHistoryState(), '', url);
+  const after = window.history.state as { __NA?: boolean } | null;
+  if (!before?.__NA || after?.__NA) return true;
+  window.history.replaceState(before, '', url); // no patch yet: keep Next's entry, so Back and a traversal still work
+  return false;
+}
+
+/**
+ * Replace the address bar (no navigation) next to Next's app router, in whatever order the effects ran: the page's effect runs
+ * BEFORE the router installs its `replaceState` patch. Without the patch the entry is kept and the router adopts the address
+ * as soon as the patch is there, so no later `router.refresh()` writes the old address (with its token) back into the bar.
+ */
+export function replaceAddressBar(url: string): void {
+  if (adoptAddress(url)) return;
+  let tries = 0;
+  const retry = () => {
+    // the visit moved on (another path): nothing of ours to hand over
+    if (window.location.pathname + window.location.search !== url) return;
+    if (adoptAddress(url) || ++tries >= 40) return;
+    window.setTimeout(retry, 25);
+  };
+  window.setTimeout(retry, 0);
+}
+
+/** The language switch's swap of the address (see `replaceAddressBar`); the verified marker stays. */
 export function replaceAddressInPlace(url: string): void {
-  window.history.replaceState(verifiedOnThisPage() ? { [VERIFIED_STATE_KEY]: true } : {}, '', url);
+  replaceAddressBar(url);
 }
