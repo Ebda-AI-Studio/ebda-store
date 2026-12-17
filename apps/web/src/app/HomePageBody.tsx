@@ -381,7 +381,7 @@ async function fetchBuilderPreview(
   try {
     const res = await fetchWithDeadline(
       `${API_URL}/public/stores/${storeId}/builder-preview?token=${encodeURIComponent(token)}`,
-      { cache: 'no-store', deadlineMs: OPTIONAL_READ_DEADLINE_MS } // the editor canvas only: it renders as a normal visit
+      { cache: 'no-store', deadlineMs: READ_DEADLINE_MS } // the editor canvas only: it shapes the page, so it waits like the other page reads
     );
     if (!res.ok) return undefined;
     const json = await res.json();

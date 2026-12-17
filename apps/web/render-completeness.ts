@@ -14,6 +14,7 @@
  * this module), and the Worker's API fetch wrapper when an API read throws or answers 429/5xx.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { acceptsHtmlDocument } from './edge-html-lang';
 
 interface Scope {
   /** A fallback that can never be undone (a deadline fired: the page already took its fallback). */
@@ -32,7 +33,8 @@ interface Scope {
 export function shouldWatchReads(request: Request): boolean {
   if (request.method !== 'GET' && request.method !== 'HEAD') return false;
   if (/^\/(?:api|_next|q)(?:\/|$)/.test(new URL(request.url).pathname)) return false;
-  return /\btext\/html\b/i.test(request.headers.get('accept') ?? '');
+  // The same test the two edge caches use to decide a request may be stored: they must never store a page this does not watch.
+  return acceptsHtmlDocument(request.headers.get('accept'));
 }
 
 /** True inside a page render (see {@link shouldWatchReads}). */

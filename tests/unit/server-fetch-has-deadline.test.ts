@@ -73,7 +73,9 @@ export function uncoveredAliasCalls(src: string, skip: string[] = []): number[] 
     covered.push([m.index!, closeOf(code, m.index! + m[0].length)]);
   const out: number[] = [];
   for (const n of names) {
-    for (const m of code.matchAll(new RegExp(`(?<![.\\w$])${n.replace(/\$/g, '\\$')}\\(`, 'g'))) {
+    for (const m of code.matchAll(
+      new RegExp(`(?<![.\\w$])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\(`, 'g')
+    )) {
       if (!covered.some(([a, b]) => m.index! > a && m.index! < b))
         out.push(code.slice(0, m.index!).split('\n').length);
     }

@@ -184,3 +184,75 @@ describe('a late lookup answer is cancelled, not left holding its connection', (
     expect(cancel).not.toHaveBeenCalled();
   });
 });
+
+describe('a page asked for with any Accept the edge caches store is watched (fifth review)', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+  it.each([
+    ['*/*', { accept: '*/*' }],
+    ['no Accept header', {} as Record<string, string>],
+    ['an empty Accept', { accept: '' }],
+    ['text/html', { accept: 'text/html' }],
+  ])('a 503 read on a page requested with %s leaves it unstored', async (_n, headers) => {
+    const { shouldWatchReads, trackRender } = await import('../../apps/web/render-completeness');
+    const { installApiFetchForwarding, __resetForTests } =
+      await import('../../apps/web/ssr-client-address');
+    __resetForTests();
+    globalThis.fetch = vi.fn(async () => new Response('', { status: 503 })) as never;
+    installApiFetchForwarding('https://api.test');
+    const cache = new MapCache();
+    const deps = {
+      allow: parseAllowlist(HOST),
+      r2,
+      cache,
+      build: BUILD,
+      verdict: async () => ({ ok: true as const, id: 'store-1' }),
+      now: Date.now,
+    } as unknown as StoreEdgeDeps;
+    const waits: Promise<unknown>[] = [];
+    const request = new Request(`https://${HOST}/ar`, { headers });
+    const res = await serveStoreEdge(
+      request,
+      { waitUntil: p => void waits.push(p) },
+      r =>
+        trackRender(async () => {
+          await globalThis.fetch('https://api.test/v1/public/x').catch(() => {});
+          return page();
+        }, shouldWatchReads(r)),
+      deps
+    );
+    await res.text();
+    await Promise.all(waits);
+    expect(cache.m.size).toBe(0);
+    __resetForTests();
+  });
+});
+
+describe('the watcher and the edge caches always agree on what a page request is', () => {
+  it.each([
+    'text/html,application/xhtml+xml',
+    'text/html',
+    '*/*',
+    '',
+    'application/json',
+    'text/x-component',
+    'image/avif,image/webp,*/*;q=0.8',
+    'application/json, text/plain, */*',
+  ])('Accept %j', async accept => {
+    const { shouldWatchReads } = await import('../../apps/web/render-completeness');
+    const { acceptsHtmlDocument } = await import('../../apps/web/edge-html-lang');
+    const withHeader = new Request('https://shop.example/ar/products', { headers: { accept } });
+    expect(shouldWatchReads(withHeader)).toBe(
+      acceptsHtmlDocument(withHeader.headers.get('accept'))
+    );
+  });
+  it('and with no Accept header at all', async () => {
+    const { shouldWatchReads } = await import('../../apps/web/render-completeness');
+    const { acceptsHtmlDocument } = await import('../../apps/web/edge-html-lang');
+    const bare = new Request('https://shop.example/ar/products');
+    expect(shouldWatchReads(bare)).toBe(acceptsHtmlDocument(bare.headers.get('accept')));
+    expect(shouldWatchReads(bare)).toBe(true);
+  });
+});

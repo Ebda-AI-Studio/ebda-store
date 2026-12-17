@@ -114,7 +114,9 @@ describe('which requests are watched', () => {
     expect(shouldWatchReads(r('/_next/data/x.json', 'text/html'))).toBe(false);
     expect(shouldWatchReads(r('/q/abc', 'text/html'))).toBe(false);
     expect(shouldWatchReads(r('/ar/checkout', 'text/html', 'POST'))).toBe(false);
-    expect(shouldWatchReads(r('/ar/products', '*/*'))).toBe(false);
+    // the edge caches also store a page asked for with `*/*`, an empty value or no header: those are watched too
+    expect(shouldWatchReads(r('/ar/products', '*/*'))).toBe(true);
+    expect(shouldWatchReads(r('/ar/products', 'application/json'))).toBe(false);
   });
 });
 
