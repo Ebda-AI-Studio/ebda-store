@@ -358,6 +358,59 @@ describe('assistant route: turns', () => {
     expect(vi.mocked(recordUsage).mock.calls[0]?.[0]).toBe(A);
   });
 
+  // the ledger gets every token the model billed this turn: what the engine records plus the route's own "uncounted-call" row, never both for the same tokens
+  const billedWrap = () => {
+    const s = scriptedAi([{ text: 'اكتب دومينك في صفحة الدومين. [[cap:store.domain]]' }]);
+    let billed = 0;
+    const ai = {
+      run: async (m: string, i: Record<string, unknown>) => {
+        const r = (await s.ai.run(m, i)) as { usage?: { completion_tokens?: number } };
+        billed += r.usage?.completion_tokens ?? 0;
+        return r;
+      },
+    };
+    return { ai, billed: () => billed };
+  };
+  const ledgerOutput = async () => {
+    const { recordUsage } = await import('@api/services/ai.service');
+    return vi.mocked(recordUsage).mock.calls.reduce((n, c) => n + (c[3] as number), 0);
+  };
+
+  it('an ordinary turn: the ledger holds exactly the billed tokens (no double count of the classifier)', async () => {
+    const { recordUsage } = await import('@api/services/ai.service');
+    vi.mocked(recordUsage).mockClear();
+    const w = billedWrap();
+    configureAssistant({ ai: w.ai, help, controls: mode() } as never);
+    expect((await turn(A)).status).toBe(200);
+    expect(w.billed()).toBeGreaterThan(0);
+    expect(await ledgerOutput()).toBe(w.billed());
+  });
+
+  it('a turn that throws after the model calls still puts every billed token in the ledger', async () => {
+    const { recordUsage } = await import('@api/services/ai.service');
+    vi.mocked(recordUsage).mockClear();
+    const w = billedWrap();
+    configureAssistant({ ai: w.ai, help, controls: mode() } as never);
+    const real = h.journal!.call;
+    // the engine writes the turn's rows at the very end: failing there is a turn that throws after its model calls
+    h.journal = {
+      ...h.journal!,
+      call: async (op: string, args: unknown[]) => {
+        if (op.toLowerCase().includes('append')) throw new Error('journal down');
+        return real(op, args);
+      },
+    } as never;
+    const res = await turn(A);
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    expect(w.billed()).toBeGreaterThan(0);
+    expect(await ledgerOutput()).toBe(w.billed());
+    expect(
+      vi
+        .mocked(recordUsage)
+        .mock.calls.some(c => (c[5] as { model?: string })?.model === 'uncounted-call')
+    ).toBe(true);
+  });
+
   it('refuses a malformed body and an over-long message with 400', async () => {
     expect((await turn(A, { text: '' })).status).toBe(400);
     expect((await turn(A, { text: 'x'.repeat(2001) })).status).toBe(400);

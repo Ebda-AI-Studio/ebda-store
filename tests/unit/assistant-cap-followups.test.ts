@@ -171,22 +171,22 @@ describe('tokens the engine did not record still reach the daily budget', () => 
     meter.add(37);
     expect(unrecordedOutput(meter, { inputTokens: 0, outputTokens: 0, modelCalls: 0 })).toBe(37);
   });
-  it('an answered turn: only the classifier share is added, the engine`s own figure is not counted twice', async () => {
+  it('an answered turn: the engine adds the classifier`s tokens to its own figure, so nothing is counted twice', async () => {
     const { unrecordedOutput } = await import('@api/smart-layer/token-budget');
     const meter = newTurnMeter(0);
     meter.before();
     meter.add(20); // classifier
     meter.before();
     meter.add(100); // answer
-    expect(unrecordedOutput(meter, { inputTokens: 5, outputTokens: 100, modelCalls: 1 })).toBe(20);
+    // the engine's usage already holds both (classifier tokens are added without counting a call)
     expect(unrecordedOutput(meter, { inputTokens: 5, outputTokens: 120, modelCalls: 1 })).toBe(0);
   });
-  it('the route records the difference, also when the turn throws', () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const src: string = require('node:fs').readFileSync(
-      'apps/api/src/routes/assistant.routes.ts',
-      'utf8'
-    );
-    expect(src).toContain('unrecordedOutput(meter');
+  it('a figure the engine missed is added: its usage short of what the meter billed', async () => {
+    const { unrecordedOutput } = await import('@api/smart-layer/token-budget');
+    const meter = newTurnMeter(0);
+    meter.before();
+    meter.add(120);
+    expect(unrecordedOutput(meter, { inputTokens: 5, outputTokens: 100, modelCalls: 1 })).toBe(20);
   });
 });
+// The route wiring (also when the turn throws) is tested in assistant-route.test.ts against the ledger.

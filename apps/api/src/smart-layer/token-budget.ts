@@ -124,8 +124,9 @@ export async function assistantOutputToday(storeId: string): Promise<number> {
 }
 
 /**
- * Output tokens the turn was billed that the engine did not put in the ledger: it records only when it counted a model call, and it does not count
- * the scope classifier, so a turn refused as off-topic (or whose answer call failed) would otherwise cost tokens the daily budget never sees.
+ * Output tokens the turn was billed that the engine did not put in the ledger. The engine adds the scope classifier's tokens to its usage but does not
+ * count the call, and it writes the ledger only when it counted a call: so a turn refused as off-topic (classifier only), or one that throws before the
+ * engine records, would otherwise cost tokens the daily budget never sees. On an ordinary answered turn the engine's figure already holds everything: 0.
  */
 export function unrecordedOutput(
   meter: Pick<TurnMeter, 'billedTokens'>,
