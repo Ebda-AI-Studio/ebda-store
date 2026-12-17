@@ -1122,6 +1122,14 @@ export interface MoneyClient {
       canRetry: boolean;
     }>;
   }>;
+  /**
+   * The payments still held for their amount (a signed message said money was taken, not the amount due), oldest first, for
+   * the auto-cancel sweep's nightly reminder: at most `take` (1-100), `total` counts all. Read only.
+   */
+  heldPaymentList(a: { take?: number }): Promise<{
+    total: number;
+    payments: Array<{ paymentId: string; orderId: string; orderNumber: string; provider: string }>;
+  }>;
   codReceiptRepair(a: { paidAfterMs: number; take?: number }): Promise<{
     repaired: CodReceiptResult[];
     failed: CodReceiptResult[];
@@ -2020,6 +2028,7 @@ export function makeMoneyClient(
     codReceiptRepair: a => call('codReceiptRepair', a),
     codReceiptPending: a => call('codReceiptPending', a),
     codReceiptPendingList: a => call('codReceiptPendingList', a),
+    heldPaymentList: a => call('heldPaymentList', a),
     codReceiptStaleCount: (a, key) => call('codReceiptStaleCount', a, key),
     trialBalance: () => call('trialBalance', {}),
     refundOverchargeSweep: () => call('refundOverchargeSweep', {}),

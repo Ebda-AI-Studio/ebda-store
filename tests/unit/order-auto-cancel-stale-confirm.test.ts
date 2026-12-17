@@ -23,11 +23,19 @@ const h = vi.hoisted(() => ({
   applyCaptured: vi.fn(),
   warn: vi.fn(),
   onDo: { value: false },
+  // the nightly held read: a Durable Object store's own section, and a Postgres store's read client
+  heldList: vi.fn(),
+  heldPg: vi.fn(),
+  stores: vi.fn(),
 }));
 
 vi.mock('@ebda/database', async () =>
   (await import('./helpers/database-mock')).databaseMock({
-    prisma: { order: { findMany: h.findMany } },
+    prisma: {
+      order: { findMany: h.findMany },
+      payment: { findMany: h.heldPg },
+      store: { findMany: h.stores },
+    },
   })
 );
 vi.mock('@api/lib/inngest/client', () => ({
@@ -55,7 +63,14 @@ vi.mock('@api/services/payment-event.service', () => ({
   recordPaymentEventForStore: h.recordPaymentEvent,
 }));
 // a Postgres store by default (no Durable Object money client); a test flips onDo
-vi.mock('@api/lib/repo-factory', () => ({ storeMoney: async () => (h.onDo.value ? {} : null) }));
+vi.mock('@api/lib/repo-factory', () => ({
+  storeMoney: async () => (h.onDo.value ? { heldPaymentList: h.heldList } : null),
+  storeRepo: async (storeId: string) => ({
+    storeId,
+    backend: 'pg',
+    db: { payment: { findMany: h.heldPg } },
+  }),
+}));
 vi.mock('@api/lib/logger', () => ({
   default: { info: vi.fn(), warn: h.warn, error: vi.fn() },
 }));
@@ -92,6 +107,9 @@ beforeEach(() => {
   h.updateStatus.mockResolvedValue(undefined);
   h.sendAlert.mockResolvedValue(undefined);
   h.recordPaymentEvent.mockResolvedValue(undefined);
+  h.heldList.mockResolvedValue({ total: 0, payments: [] });
+  h.heldPg.mockResolvedValue([]);
+  h.stores.mockResolvedValue([]);
 });
 
 describe('order-auto-cancel-unpaid — stale confirm on a paid order (#763)', () => {
@@ -315,39 +333,106 @@ describe('order-auto-cancel-unpaid: a held payment refunded at the gateway', () 
     expect(h.updateStatus).not.toHaveBeenCalled();
     expect(r).toMatchObject({ held: 1, cancelled: 0 });
   });
+
+  // a recorded amount with no stated currency cannot be compared with a refund: still a person's call
+  it('refunded in full but the held amount has no recorded currency: still held, not cancelled', async () => {
+    h.onDo.value = true;
+    h.findMany.mockResolvedValue([gatewayOrder('o1', { amountMismatch: true, paidAmount: 4000 })]);
+    h.getPaymentStatus.mockResolvedValue({ status: 'refunded', refundedAmount: 4000 });
+    const r = await h.handler!({ step });
+    expect(h.updateStatus).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ held: 1, cancelled: 0 });
+  });
 });
 
-// Every night the held orders are named, per store, until each is settled (not only a count in a platform line).
+// Every night the held orders are named, per store, until each is settled (not only a count in a platform line). The holds
+// are read on their own, not from the cancel list: a hold on an order the sweep never looked at (paid by another payment,
+// moved out of pending, a late capture after a switch to cash, or skipped because the provider was unreachable) is named too.
 describe('order-auto-cancel-unpaid: the nightly held list', () => {
-  it('one store-scoped alert per store, naming each held order', async () => {
-    const held = (id: string, storeId: string) => ({
-      ...gatewayOrder(id, { amountMismatch: true, paidAmount: 4000 }),
-      storeId,
-    });
-    h.findMany.mockResolvedValue([held('o1', 's1'), held('o2', 's1'), held('o3', 's2')]);
-    h.getPaymentStatus.mockResolvedValue({ status: 'failed' });
-    await h.handler!({ step });
-    const perStore = h.sendAlert.mock.calls
-      .map(
-        c =>
-          c[0] as {
-            scope?: string;
-            store?: { id: string };
-            source: string;
-            context: { orders: Array<{ orderId: string }> };
-          }
-      )
+  type Alert = {
+    scope?: string;
+    store?: { id: string };
+    source: string;
+    body: string;
+    context: { orders: Array<{ orderId: string; orderNumber: string; paymentId: string }> };
+  };
+  const reminders = () =>
+    h.sendAlert.mock.calls
+      .map(c => c[0] as Alert)
       .filter(a => a.source === 'order.auto_cancel.held_payments');
+  const heldRow = (orderId: string, paymentId = `p-${orderId}`) => ({
+    id: paymentId,
+    orderId,
+    provider: 'kashier',
+    order: { orderNumber: `#${orderId}` },
+  });
+
+  it('Postgres: one store-scoped alert per store, naming each held order once', async () => {
+    h.stores.mockResolvedValue([{ id: 's1' }, { id: 's2' }]);
+    h.findMany.mockResolvedValue([]);
+    h.heldPg.mockImplementation(async (a: { where: { order: { storeId: string } } }) =>
+      a.where.order.storeId === 's1'
+        ? [heldRow('o1'), heldRow('o2'), heldRow('o2', 'p-o2-second')]
+        : [heldRow('o3')]
+    );
+    await h.handler!({ step });
+    const perStore = reminders();
     expect(perStore.map(a => [a.scope, a.store?.id])).toEqual([
       ['store', 's1'],
       ['store', 's2'],
     ]);
-    expect(perStore[0]!.context.orders.map((o: { orderId: string }) => o.orderId)).toEqual([
-      'o1',
-      'o2',
-    ]);
+    expect(perStore[0]!.context.orders.map(o => o.orderId)).toEqual(['o1', 'o2']);
     expect(perStore[1]!.context.orders).toEqual([
-      expect.objectContaining({ orderId: 'o3', orderNumber: 'o3', paymentId: 'p-o3' }),
+      expect.objectContaining({ orderId: 'o3', orderNumber: '#o3', paymentId: 'p-o3' }),
     ]);
+  });
+
+  it('Postgres: the read asks for held payments that were not released by a full refund', async () => {
+    h.findMany.mockResolvedValue([]);
+    await h.handler!({ step });
+    expect(h.heldPg).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          metadata: { path: ['amountMismatch'], equals: true },
+          events: {
+            none: {
+              eventType: 'reconciliation',
+              details: { path: ['reason'], equals: 'held_payment_refunded_released' },
+            },
+          },
+        }),
+      })
+    );
+  });
+
+  it('a night with nothing to cancel still names a hold (a late capture on an order no longer in the list)', async () => {
+    h.findMany.mockResolvedValue([]);
+    h.heldPg.mockResolvedValue([heldRow('late')]);
+    const r = await h.handler!({ step });
+    expect(r).toMatchObject({ scanned: 0 });
+    expect(reminders()).toHaveLength(1);
+    expect(reminders()[0]!.body).toContain('#late');
+  });
+
+  it('Durable Object: the store answers from its own section; an order skipped tonight is still named', async () => {
+    h.onDo.value = true;
+    h.findMany.mockResolvedValue([gatewayOrder('o1')]);
+    h.getPaymentStatus.mockRejectedValue(new Error('provider down')); // skipped, never reconciled
+    h.heldList.mockResolvedValue({
+      total: 1,
+      payments: [{ paymentId: 'p-o1', orderId: 'o1', orderNumber: '1001', provider: 'kashier' }],
+    });
+    const r = await h.handler!({ step });
+    expect(r).toMatchObject({ skipped: 1, held: 0 });
+    expect(h.heldList).toHaveBeenCalledWith({ take: 100 });
+    expect(reminders()[0]!.context.orders).toEqual([
+      expect.objectContaining({ orderId: 'o1', orderNumber: '1001', paymentId: 'p-o1' }),
+    ]);
+  });
+
+  it('no held payment: no reminder', async () => {
+    h.findMany.mockResolvedValue([]);
+    await h.handler!({ step });
+    expect(reminders()).toEqual([]);
   });
 });

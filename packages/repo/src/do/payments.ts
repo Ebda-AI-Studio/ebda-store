@@ -1552,6 +1552,55 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
   return finish('applied', status);
 }
 
+/**
+ * Every payment of the store still HELD for its amount (`amountMismatch`: a signed message said money was taken, not the amount
+ * due), oldest first, read only, for the auto-cancel sweep's nightly reminder. It does not depend on the sweep's cancel list, so a
+ * hold is named whatever its order is doing: paid by another payment, moved out of pending, switched to cash (a late capture),
+ * or skipped tonight because the provider could not be reached. A hold stops waiting for a person when a message stating the
+ * amount due clears it (`amountMismatch` false) or when the sweep released it because the gateway refunded it in full (its
+ * `held_payment_refunded_released` event). `payments` holds at most `take` rows (1-100, default 50); `total` counts all of them.
+ */
+export function heldPaymentListOp(
+  db: SyncSql,
+  storeId: string,
+  a: Record<string, unknown>
+): {
+  total: number;
+  payments: Array<{ paymentId: string; orderId: string; orderNumber: string; provider: string }>;
+} {
+  const take =
+    typeof a.take === 'number' && Number.isFinite(a.take)
+      ? Math.min(Math.max(1, Math.trunc(a.take)), 100)
+      : 50;
+  const rows = db.all(
+    `WITH held AS MATERIALIZED (
+       SELECT p.id AS id, p.order_id AS order_id, p.provider AS provider, p.created_at AS created_at,
+              o.order_number AS order_number
+         FROM payments p JOIN orders o ON o.id = p.order_id
+        WHERE o.store_id = ?1 AND o.deleted_at IS NULL
+          AND json_extract(p.metadata, '$.amountMismatch') = 1
+          AND NOT EXISTS (
+            SELECT 1 FROM payment_events e
+             WHERE e.payment_id = p.id AND e.event_type = 'reconciliation'
+               AND json_extract(e.details, '$.reason') = 'held_payment_refunded_released'))
+     SELECT id, order_id, provider, order_number, (SELECT COUNT(*) FROM held) AS n
+       FROM held
+      ORDER BY created_at ASC, id ASC
+      LIMIT ?2`,
+    [storeId, take]
+  );
+  if (rows.length === 0) return { total: 0, payments: [] };
+  return {
+    total: Number(rows[0]!.n),
+    payments: rows.map(r => ({
+      paymentId: r.id as string,
+      orderId: r.order_id as string,
+      orderNumber: String(r.order_number),
+      provider: r.provider as string,
+    })),
+  };
+}
+
 function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult {
   const { db, input, p, o, now, alerts, postCommit, finish } = c;
   const r = input.refund;

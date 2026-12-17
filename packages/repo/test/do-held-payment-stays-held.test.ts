@@ -309,3 +309,64 @@ describe('the alert for a failed answer on a held payment', () => {
     ]);
   });
 });
+
+// The nightly reminder reads every held payment of the store on its own, whatever its order is doing.
+describe('heldPaymentList', () => {
+  const list = (r: ReturnType<typeof rig>) =>
+    r.op('heldPaymentList', {}) as {
+      total: number;
+      payments: Array<{ paymentId: string; orderId: string; orderNumber: string }>;
+    };
+
+  it('names a held payment, and no longer once a message stating the amount due clears it', () => {
+    const r = rig();
+    expect(list(r)).toEqual({ total: 0, payments: [] });
+    r.hook('kashier:tx-1:SUCCESS', { amount: r.o.total - 1000 });
+    expect(list(r)).toMatchObject({
+      total: 1,
+      payments: [expect.objectContaining({ orderId: r.o.orderId })],
+    });
+    r.hook('kashier:tx-1:SUCCESS:2', {});
+    expect(r.orderPay()).toBe('paid');
+    expect(list(r)).toEqual({ total: 0, payments: [] });
+  });
+
+  it('a hold the sweep released for a full refund at the gateway is no longer named', () => {
+    const r = rig();
+    r.hook('kashier:tx-1:SUCCESS', { amount: r.o.total - 1000 });
+    const p = list(r).payments[0]!;
+    r.op('paymentEventRecord', {
+      paymentId: p.paymentId,
+      orderId: p.orderId,
+      eventType: 'reconciliation',
+      provider: 'kashier',
+      details: { reason: 'held_payment_refunded_released', source: 'auto_cancel_sweep' },
+    });
+    expect(list(r).total).toBe(0);
+  });
+
+  it('a held payment on an order paid by another payment is still named', () => {
+    const r = rig();
+    r.hook('kashier:tx-1:SUCCESS', { amount: r.o.total - 1000 });
+    r.op('paymentCreate', {
+      orderId: r.o.orderId,
+      provider: 'kashier',
+      amount: r.o.total,
+      transactionId: 'tx-2',
+    });
+    r.op('paymentWebhook', {
+      input: {
+        provider: 'kashier',
+        eventId: 'kashier:tx-2:SUCCESS',
+        providerRef: 'tx-2',
+        kind: 'payment',
+        status: 'completed',
+        amount: r.o.total,
+        currency: 'EGP',
+      },
+      confirmed: { kind: 'payment', status: 'SUCCESS' },
+    });
+    expect(r.orderPay()).toBe('paid');
+    expect(list(r).total).toBe(1);
+  });
+});

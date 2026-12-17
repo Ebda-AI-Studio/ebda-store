@@ -9,7 +9,7 @@ import type { PaymentProvider } from '../../../services/payment-providers/types'
 import { sendAlert } from '../../../services/alerts.service';
 import { AppError } from '../../../middleware/error-handler';
 import { recordPaymentEventForStore } from '../../../services/payment-event.service';
-import { sweepStoresDb } from '../../jobs/store-db';
+import { sweepStoresDb, withStoreDb } from '../../jobs/store-db';
 import { storeMoney } from '../../repo-factory';
 import { OPEN_HOLD_PAYMENT_STATUSES } from '../../stock-hold-cap';
 
@@ -84,6 +84,63 @@ const RUN_CAP = 500;
 const RECONCILE_THROTTLE_MS = Number(process.env.AUTO_CANCEL_RECONCILE_THROTTLE_MS) || 250;
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+/** The most held payments one store names in a night's reminder read (the alert itself names at most 20 orders). */
+const HELD_LIST_TAKE = 100;
+
+/** One payment still held for its amount, as the nightly reminder names it. */
+interface HeldPaymentRow {
+  storeId: string;
+  paymentId: string;
+  orderId: string;
+  orderNumber: string;
+  provider: string;
+}
+
+/**
+ * Every payment of a store still HELD for its amount (`amountMismatch`: a signed message said money was taken, not the amount
+ * due), oldest first. Read on its own, never from the cancel list, so the reminder names a hold whatever its order is doing:
+ * paid by another payment, moved out of pending, switched to cash (a late capture), or skipped tonight because the provider
+ * could not be reached. A hold cleared by a message stating the amount due, or released because the gateway refunded it in
+ * full (the `held_payment_refunded_released` event this sweep writes), is no longer listed. A store on its Durable Object
+ * answers from its own section (`heldPaymentList`); a Postgres store reads the same predicate through its store client.
+ */
+async function heldPaymentsOf(storeId: string): Promise<HeldPaymentRow[]> {
+  const money = await storeMoney(storeId);
+  if (money) {
+    const r = await money.heldPaymentList({ take: HELD_LIST_TAKE });
+    return r.payments.map(p => ({ storeId, ...p }));
+  }
+  const rows = await withStoreDb(storeId, db =>
+    db.payment.findMany({
+      where: {
+        order: { storeId, deletedAt: null },
+        metadata: { path: ['amountMismatch'], equals: true },
+        events: {
+          none: {
+            eventType: 'reconciliation',
+            details: { path: ['reason'], equals: 'held_payment_refunded_released' },
+          },
+        },
+      },
+      select: {
+        id: true,
+        orderId: true,
+        provider: true,
+        order: { select: { orderNumber: true } },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: HELD_LIST_TAKE,
+    })
+  );
+  return rows.map(p => ({
+    storeId,
+    paymentId: p.id,
+    orderId: p.orderId,
+    orderNumber: p.order.orderNumber,
+    provider: p.provider,
+  }));
+}
 
 /** Outcome of the pre-cancel reconciliation for a single order. */
 type ReconcileOutcome =
@@ -232,8 +289,47 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
       });
     });
 
+    // The nightly reminder for HELD payments: one store-scoped alert per store naming each held order (at most 20 names), every
+    // night until a person settles it, including a night with nothing to cancel. The holds are read on their own
+    // (`heldPaymentsOf`), not taken from the cancel list, so a hold on an order this run never looked at is named too.
+    // Store-scoped so the tenant is the first thing read; the bucket is per store, so a second store's list is never swallowed
+    // by the first's. (Operator channel: there is no merchant-facing alert channel.)
+    const remindHeldPayments = async () => {
+      const heldPayments = await step.run('find-held-payments', () =>
+        sweepStoresDb(event, {
+          fetch: storeId => heldPaymentsOf(storeId),
+          orderKey: () => 0,
+          take: HELD_LIST_TAKE,
+        })
+      );
+      const heldByStore = new Map<string, Array<(typeof heldPayments)[number]>>();
+      for (const h of heldPayments) {
+        const list = heldByStore.get(h.storeId) ?? [];
+        // one line per ORDER: an order with two held payments is named once
+        if (!list.some(x => x.orderId === h.orderId)) list.push(h);
+        heldByStore.set(h.storeId, list);
+      }
+      for (const [storeId, list] of heldByStore) {
+        const named = list.slice(0, 20);
+        void sendAlert({
+          level: 'p1',
+          scope: 'store',
+          store: { id: storeId, name: storeId },
+          source: 'order.auto_cancel.held_payments',
+          title: 'Payments held for their amount, waiting for a person',
+          body:
+            `${list.length} order(s) have a payment held for its amount: a gateway message said money was taken, but not ` +
+            `the amount due, and nobody has settled it yet. Check each at the provider, then settle or refund it: ` +
+            named.map(o => o.orderNumber).join(', ') +
+            (list.length > named.length ? ` and ${list.length - named.length} more` : ''),
+          context: { held: list.length, orders: named },
+        }).catch(() => undefined);
+      }
+    };
+
     if (stale.length === 0) {
       logger.info('order-auto-cancel-unpaid: nothing to cancel');
+      await remindHeldPayments();
       return {
         scanned: 0,
         cancelled: 0,
@@ -253,24 +349,9 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
     let held = 0;
     let unchanged = 0;
     let staleConfirmed = 0;
-    // every held order of this run, named per store in tonight's reminder (until a person settles it)
-    const heldOrders: Array<{
-      orderId: string;
-      orderNumber: string;
-      storeId: string;
-      paymentId: string | undefined;
-      provider: string | undefined;
-    }> = [];
-    const noteHeld = (order: (typeof stale)[number]) => {
+    // this run's count of orders left alone for a hold (the nightly reminder below reads every hold on its own)
+    const noteHeld = () => {
       held += 1;
-      const p = order.payments[0];
-      heldOrders.push({
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        storeId: order.storeId,
-        paymentId: p?.id,
-        provider: p?.provider,
-      });
     };
     const capturedOnTerminal: Array<{
       orderId: string;
@@ -322,12 +403,15 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
           | null
           | undefined;
         const heldPayment = heldMeta?.amountMismatch === true;
-        // the recorded paid amount counts only in the payment's own currency (a hold for another currency stays a person's call)
+        // the recorded paid amount counts only when it was stated in the payment's own currency: a hold for another currency,
+        // or one whose currency was never stated, stays a person's call (a refund is never compared with an amount of unknown
+        // currency)
         const recordedPaid = heldMeta?.paidAmount;
         const recordedCurrency = heldMeta?.paidCurrency;
         const heldPaidAmount =
           typeof recordedPaid === 'number' &&
-          (recordedCurrency == null || recordedCurrency === payment?.currency)
+          typeof recordedCurrency === 'string' &&
+          recordedCurrency === payment?.currency
             ? recordedPaid
             : null;
         const decision = decideAutoCancelAction({
@@ -505,7 +589,7 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
       if (outcome.action === 'rescued') {
         rescued += 1;
       } else if (outcome.action === 'held') {
-        noteHeld(order);
+        noteHeld();
       } else if (outcome.action === 'unchanged') {
         unchanged += 1;
       } else if (outcome.action === 'stale_confirmed') {
@@ -599,7 +683,7 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
             return false;
           }
         });
-        if (ok === 'held') noteHeld(order);
+        if (ok === 'held') noteHeld();
         else if (ok) cancelled += 1;
         else failed += 1;
       }
@@ -625,28 +709,7 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
       }).catch(() => undefined);
     }
 
-    // The nightly reminder for HELD payments: one store-scoped alert per store naming each held order (capped like the list
-    // above), every night until a person settles it. Store-scoped so the tenant is the first thing read; the bucket is per store,
-    // so a second store's list is never swallowed by the first's. (Operator channel: there is no merchant-facing alert channel.)
-    const heldByStore = new Map<string, typeof heldOrders>();
-    for (const h of heldOrders)
-      heldByStore.set(h.storeId, [...(heldByStore.get(h.storeId) ?? []), h]);
-    for (const [storeId, list] of heldByStore) {
-      const named = list.slice(0, 20);
-      void sendAlert({
-        level: 'p1',
-        scope: 'store',
-        store: { id: storeId, name: storeId },
-        source: 'order.auto_cancel.held_payments',
-        title: 'Payments held for their amount, waiting for a person',
-        body:
-          `${list.length} order(s) have a payment held for its amount: a gateway message said money was taken, but not ` +
-          `the amount due. They are not paid and not cancelled. Check each at the provider, then settle or refund it: ` +
-          named.map(o => o.orderNumber).join(', ') +
-          (list.length > named.length ? ` and ${list.length - named.length} more` : ''),
-        context: { held: list.length, orders: named },
-      }).catch(() => undefined);
-    }
+    await remindHeldPayments();
 
     // A rescue means real money was captured with every push path missed — the
     // merchant needs to know their fulfilment queue just gained an order, and
