@@ -287,7 +287,7 @@ assistantRoutes.post(
           success: true,
           data: {
             status: 'limited',
-            segments: capSegments(ctx.locale, 'tokens'),
+            segments: capSegments(ctx.locale, meter.refusalKind ?? 'tokens'),
             previews: [],
             turnId: crypto.randomUUID(),
             approvals: [],
