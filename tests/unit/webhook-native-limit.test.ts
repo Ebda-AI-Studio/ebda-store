@@ -11,9 +11,14 @@ vi.mock('@api/lib/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 vi.mock('@api/lib/rate-limit-telemetry', () => ({ recordRateLimited: vi.fn() }));
+const sendAlert = vi.hoisted(() => vi.fn(async () => 'sent'));
+vi.mock('@api/services/alerts.service', () => ({ sendAlert }));
 
 import { clearCfBindings, setCfBindings } from '@api/cf/bindings';
-import { webhookNativeLimit } from '@api/middleware/webhook-native-limit';
+import {
+  PAYMENT_THROTTLED_ALERT_TITLE,
+  webhookNativeLimit,
+} from '@api/middleware/webhook-native-limit';
 
 function counter(limit: number) {
   let n = 0;
@@ -53,7 +58,10 @@ const run = (mw: any, req: any) =>
   );
 const req = (ip = '203.0.113.7') => ({ ip, baseUrl: '/api/v1/webhooks' });
 
-beforeEach(() => clearCfBindings());
+beforeEach(() => {
+  clearCfBindings();
+  sendAlert.mockClear();
+});
 afterEach(() => clearCfBindings());
 
 describe('webhookNativeLimit', () => {
@@ -66,6 +74,26 @@ describe('webhookNativeLimit', () => {
     expect(blocked.code).toBe(429);
     expect(blocked.headers['Retry-After']).toBe('30');
     expect(blocked.body.error.code).toBe('RATE_LIMITED');
+  });
+  it('a throttled PAYMENT delivery raises a P1 operator alert (stable title, so sendAlert de-duplicates it); billing and alert mounts do not', async () => {
+    setCfBindings({
+      WEBHOOK_PAYMENT_LIMITER: counter(0),
+      WEBHOOK_BILLING_LIMITER: counter(0),
+    } as any);
+    await run(webhookNativeLimit('WEBHOOK_PAYMENT_LIMITER', 'payment'), req());
+    expect(sendAlert).toHaveBeenCalledTimes(1);
+    expect(sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'p1', title: PAYMENT_THROTTLED_ALERT_TITLE })
+    );
+    // no address, no body in the alert text
+    expect(JSON.stringify(sendAlert.mock.calls[0])).not.toContain('203.0.113.7');
+    await run(webhookNativeLimit('WEBHOOK_BILLING_LIMITER', 'billing'), req());
+    expect(sendAlert).toHaveBeenCalledTimes(1);
+  });
+  it('a delivery inside the budget raises no alert', async () => {
+    setCfBindings({ WEBHOOK_PAYMENT_LIMITER: counter(5) } as any);
+    await run(webhookNativeLimit('WEBHOOK_PAYMENT_LIMITER', 'payment'), req());
+    expect(sendAlert).not.toHaveBeenCalled();
   });
   it('keys by scope and source address', async () => {
     const c = counter(10);
