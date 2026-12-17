@@ -25,7 +25,13 @@ const order = {
   currency: 'EGP',
   createdAt: '2026-12-01T10:00:00.000Z',
   updatedAt: '2026-12-01T10:00:00.000Z',
-  shippingAddress: { firstName: 'Test', lastName: 'Shopper', phone: '01000000000', city: 'Cairo' },
+  shippingAddress: {
+    firstName: 'Test',
+    lastName: 'Shopper',
+    phone: '01000000000',
+    email: 'shopper@example.test',
+    city: 'Cairo',
+  },
   items: [
     { id: 'i1', name: 'Test shirt', quantity: 1, price: 45000, total: 45000, productId: PRODUCT },
   ],
@@ -42,10 +48,15 @@ const product = {
   price: 45000,
   quantity: 5,
   status: 'active',
-  images: [],
+  images: [
+    { id: 'im1', url: '/logo-on-light.svg', alt: 'front', position: 0 },
+    { id: 'im2', url: '/logo-on-light.svg', alt: 'back', position: 1 },
+  ],
   variants: [],
   options: [],
-  tags: [],
+  tags: ['summer', 'cotton'],
+  categories: [{ categoryId: 'c1', category: { id: 'c1', name: 'Shirts' } }],
+  store: { id: STORE, name: 'Mona Dates', slug: 'e2e-store' },
 };
 const customer = {
   id: 'c1',
@@ -53,17 +64,39 @@ const customer = {
   lastName: 'Shopper',
   email: 'shopper@example.test',
   phone: '01000000000',
-  ordersCount: 1,
+  totalOrders: 1,
   totalSpent: 51000,
+  avgOrderValue: 51000,
+  lastOrderDate: '2026-12-01T10:00:00.000Z',
+  isGuest: false,
 };
 const fixtures: Record<string, unknown> = {
   '/my-features': { features: { coupons: true } },
   '/orders': { orders: [order], meta: { page: 1, limit: 20, total: 1, totalPages: 1 } },
   '/orders/o1': { order },
   [`/products/${PRODUCT}`]: { product },
+  '/shipping/area-rates': {
+    rates: [
+      {
+        id: 'r1',
+        country: 'Egypt',
+        countryAr: 'مصر',
+        governorate: 'Cairo',
+        governorateAr: 'القاهرة',
+        area: 'Nasr City',
+        areaAr: 'مدينة نصر',
+        deliveryFee: 5000,
+        freeShippingThreshold: 100000,
+        isActive: true,
+        position: 0,
+      },
+    ],
+  },
+  '/categories': { categories: [{ id: 'c1', name: 'Shirts', nameAr: 'قمصان' }] },
+  '/size-charts': { sizeCharts: [] },
   '/customers': {
-    customers: [customer],
-    meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+    data: [customer],
+    meta: { page: 1, perPage: 20, total: 1, totalPages: 1, truncated: false },
   },
 };
 
@@ -134,26 +167,21 @@ for (const p of PAGES)
     expect(namelessLines(await page.locator('body').ariaSnapshot())).toHaveLength(
       namelessLines(snapshot).length + 1
     );
-    if (p.name === 'order page') expect(snapshot).toContain('ORD-TEST-1');
+    // the page really rendered its data (not an error state), so the count below is a count of the real page
+    const marker: Record<string, string> = {
+      'order page': 'shopper@example.test',
+      customers: 'Shopper',
+      shipping: lang === 'ar' ? 'القاهرة' : 'Cairo',
+    };
+    if (marker[p.name])
+      expect(snapshot + (await page.locator('body').innerText())).toContain(marker[p.name]!);
+    if (p.name === 'product edit')
+      await expect(page.locator('input[value="Test shirt"]').first()).toBeVisible();
+    expect((await page.locator('main').innerText()).length, 'the page has content').toBeGreaterThan(
+      200
+    );
     const bad = namelessLines(snapshot);
     test.info().annotations.push({ type: 'nameless', description: String(bad.length) });
-    if (bad.length) {
-      const where = await page.evaluate(() =>
-        [...document.querySelectorAll('a[href]')]
-          .filter(
-            a =>
-              !a.textContent?.trim() &&
-              !a.getAttribute('aria-label') &&
-              !a.getAttribute('aria-labelledby') &&
-              !a.getAttribute('title')
-          )
-          .map(a => a.outerHTML.slice(0, 300))
-      );
-      console.log(`[${p.name}] empty links in the DOM:\n${where.join('\n')}`);
-      const lines = snapshot.split('\n');
-      const at = lines.flatMap((l, i) => (/^\s*- link:?\s*$/.test(l) ? [i] : []));
-      for (const i of at) console.log(`context:\n${lines.slice(i - 2, i + 4).join('\n')}`);
-    }
     if (bad.length) console.log(`[${p.name} ${lang}] nameless: ${bad.length}\n${bad.join('\n')}`);
     expect(bad, `${p.name} (${lang})`).toEqual([]);
   });

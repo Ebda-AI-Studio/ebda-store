@@ -84,6 +84,14 @@ describe('merchant billing notices (S2-1/2, S2-11)', () => {
       expect(text).not.toMatch(/rejected by owner/i);
       expect(text).toContain('رفضه بعد المراجعة');
     }
+    // the e-mail template maps it too, whoever hands it the raw note, in both languages
+    const raw = {
+      ...(sendNotice.mock.calls[0]![1] as SubscriptionBillingNoticeData),
+      reason: 'rejected by owner',
+    };
+    expect(subscriptionBillingTemplate.ar(raw)).toContain('رفضه بعد المراجعة');
+    expect(subscriptionBillingTemplate.en(raw)).toContain('team rejected it after review');
+    expect(subscriptionBillingTemplate.en(raw)).not.toMatch(/rejected by owner/i);
   });
 
   it('a rejection names the date the store stays open until; the second one also that another receipt does not delay the pause', async () => {
