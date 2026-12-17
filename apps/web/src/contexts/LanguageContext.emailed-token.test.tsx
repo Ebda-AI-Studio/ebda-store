@@ -188,6 +188,11 @@ describe('storefront language switch with an emailed link', () => {
       expect(takeEmailedToken()).toBe(TOKEN);
       forgetEmailedToken();
       markVerifiedOnThisPage();
+      // the page's history entry as Next leaves it (its own state, plus our marker); reading the token cleared the first one
+      window.history.replaceState(
+        { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: ['t'], ...(window.history.state ?? {}) },
+        ''
+      );
       synced.length = 0;
       render(
         <LanguageProvider defaultLanguage="en">
