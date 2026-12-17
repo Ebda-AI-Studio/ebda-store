@@ -14,25 +14,16 @@ const applyPolledStatusOnDo = vi.fn();
 const sendAlert = vi.fn().mockResolvedValue(undefined);
 const claimFailed = vi.fn().mockResolvedValue('claimed');
 const claimPaid = vi.fn().mockResolvedValue('claimed');
-const onDo = { value: false };
+const onDo = { value: true }; // the production runtime: every store is on its Durable Object
 
 vi.mock('@ebda/database', async importOriginal => {
-  const prisma = {
-    $queryRaw: async () => [],
-    payment: { update: vi.fn().mockResolvedValue({}), updateMany: vi.fn().mockResolvedValue({}) },
-    order: {
-      update: vi.fn().mockResolvedValue({}),
-      findUnique: vi.fn().mockResolvedValue({ status: 'pending' }),
-    },
-    store: { findUnique: vi.fn().mockResolvedValue({ name: 'Store' }) },
-  };
   return {
     ...(await importOriginal<Record<string, unknown>>()),
-    prisma,
+    prisma: {},
     hasTenantContext: () => true,
     currentTenantGucs: () => undefined,
     runInTenantContext: (_storeId: string, fn: () => unknown) => fn(),
-    withStore: (_id: string, fn: (tx: unknown) => unknown) => fn(prisma),
+    withStore: (_id: string, fn: (tx: unknown) => unknown) => fn({}),
     Prisma: { PrismaClientKnownRequestError: class PrismaClientKnownRequestError {} },
   };
 });
@@ -158,7 +149,7 @@ describe('POST /:orderId/refresh-payment-status answers from the confirm service
 
   beforeEach(() => {
     vi.clearAllMocks();
-    onDo.value = false;
+    onDo.value = true;
   });
 
   it('Durable Object store, payment HELD for its amount: the answer says unpaid, never paid', async () => {
@@ -219,14 +210,5 @@ describe('POST /:orderId/refresh-payment-status answers from the confirm service
       paymentStatus: 'unpaid',
       statusChanged: false,
     });
-  });
-
-  it('a failed status moves an unpaid order to failed (Postgres store)', async () => {
-    orderFindFirst.mockResolvedValue(order('unpaid'));
-    provider('expired');
-
-    const res = await request(app).post(URL).send({});
-
-    expect(res.body.data).toMatchObject({ paymentStatus: 'failed', statusChanged: true });
   });
 });

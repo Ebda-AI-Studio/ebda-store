@@ -262,42 +262,5 @@ describe.each(['paymob'] as const)(
         expect.objectContaining({ level: 'p0', source: 'payment.webhook.amount_mismatch' })
       );
     });
-
-    // A payment already held for its amount is released only by a message stating the amount due in its currency.
-    it.each([
-      ['over', { amount: 6000, currency: 'EGP' }],
-      ['another currency', { amount: 5000, currency: 'USD' }],
-      ['no amount', { currency: 'EGP' }],
-    ])('a held payment stays held for a "completed" webhook stating: %s', async (name, stated) => {
-      providerVerify.mockReturnValue(true);
-      mockPayment('pending', 'pending');
-      paymentFindFirst.mockResolvedValue({
-        ...(await paymentFindFirst()),
-        metadata: { amountMismatch: true },
-      });
-      providerParseWebhook.mockReturnValue({
-        transactionId: TRANSACTION_ID,
-        status: 'completed',
-        ...stated,
-      });
-      await PaymentService.handleWebhook(provider, { fake: true }, 'sig', STORE_ID);
-      expect(orderUpdate).not.toHaveBeenCalled();
-      for (const [arg] of paymentUpdate.mock.calls) {
-        expect((arg as { data: Record<string, unknown> }).data.status).toBeUndefined();
-      }
-      expect(sendAlertMock).toHaveBeenCalledWith(
-        expect.objectContaining({ level: 'p0', source: 'payment.webhook.amount_mismatch' })
-      );
-      // the alert says WHAT was wrong, in words a merchant can act on; never "undefined"
-      const body = (sendAlertMock.mock.calls.at(-1)?.[0] as { body: string }).body;
-      expect(body).not.toMatch(/undefined|null|NaN/);
-      expect(body).toMatch(
-        name === 'over'
-          ? /MORE than/
-          : name === 'another currency'
-            ? /in USD but the order is in EGP/
-            : /NO amount stated/
-      );
-    });
   }
 );

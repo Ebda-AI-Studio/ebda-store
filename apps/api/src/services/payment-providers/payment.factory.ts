@@ -2312,44 +2312,15 @@ export class PaymentService {
     // do NOT flip payment/order status in that case; we just log +
     // record + alert and acknowledge the webhook so the provider doesn't
     // retry forever.
-    // A payment already HELD for its amount (an earlier short message, or a status answer) is released only by a message that
-    // states the amount due, in the payment's currency: another currency, an over amount or no amount keeps it held.
-    const heldBefore =
-      (payment.metadata as { amountMismatch?: unknown } | null)?.amountMismatch === true;
-    const statesDue =
+    const isAmountUnderpaid =
+      webhookData.status === 'completed' &&
       typeof webhookData.amount === 'number' &&
       Number.isFinite(webhookData.amount) &&
       webhookData.currency === payment.currency &&
-      Math.abs(payment.amount - webhookData.amount) <= AMOUNT_TOLERANCE_FILS;
-    const isAmountUnderpaid =
-      webhookData.status === 'completed' &&
-      ((typeof webhookData.amount === 'number' &&
-        Number.isFinite(webhookData.amount) &&
-        webhookData.currency === payment.currency &&
-        Math.abs(payment.amount - webhookData.amount) > AMOUNT_TOLERANCE_FILS &&
-        webhookData.amount < payment.amount) ||
-        (heldBefore && !statesDue));
+      Math.abs(payment.amount - webhookData.amount) > AMOUNT_TOLERANCE_FILS &&
+      webhookData.amount < payment.amount;
 
     if (isAmountUnderpaid) {
-      // what was wrong, in words the merchant can act on (short, over, another currency, or no amount at all)
-      const statedAmount =
-        typeof webhookData.amount === 'number' && Number.isFinite(webhookData.amount)
-          ? webhookData.amount
-          : null;
-      const heldReason: 'paid_amount_missing' | 'paid_currency_mismatch' | 'paid_amount_mismatch' =
-        statedAmount === null
-          ? 'paid_amount_missing'
-          : webhookData.currency !== payment.currency
-            ? 'paid_currency_mismatch'
-            : 'paid_amount_mismatch';
-      const heldWords =
-        heldReason === 'paid_amount_missing'
-          ? `reports paid with NO amount stated (the order total is ${payment.amount} piastres)`
-          : heldReason === 'paid_currency_mismatch'
-            ? `reports paid ${statedAmount} piastres in ${webhookData.currency || 'an unstated currency'} but the order is in ${payment.currency}`
-            : statedAmount! > payment.amount
-              ? `reports paid ${statedAmount} piastres, MORE than the order total of ${payment.amount} piastres`
-              : `reports paid ${statedAmount} piastres, LESS than the order total of ${payment.amount} piastres`;
       logger.error(
         {
           paymentId: payment.id,
@@ -2371,10 +2342,9 @@ export class PaymentService {
         provider,
         providerPayload: payload as Prisma.InputJsonValue,
         details: {
-          reason: heldReason,
+          reason: 'paid_amount_mismatch',
           expectedFils: payment.amount,
-          paidAmountFils: statedAmount,
-          paidCurrency: webhookData.currency ?? null,
+          paidAmountFils: webhookData.amount,
           webhookEvent: webhookData.event,
         },
       });
@@ -2388,7 +2358,7 @@ export class PaymentService {
         },
         source: 'payment.webhook.amount_mismatch',
         title: 'payment.webhook.amount_mismatch',
-        body: `Order ${payment.orderId}: ${provider} webhook ${heldWords}. Order was NOT marked as paid — investigate before fulfilling.`,
+        body: `Order ${payment.orderId}: ${provider} webhook reports paid ${webhookData.amount} piastres but the order total is ${payment.amount} piastres. Order was NOT marked as paid — investigate before fulfilling.`,
         context: {
           orderId: payment.orderId,
           paymentId: payment.id,
@@ -2509,10 +2479,6 @@ export class PaymentService {
         paidAt: webhookData.paidAt,
         metadata: {
           ...((payment.metadata as object) || {}),
-          // a message that states the amount due (it passed the hold above) clears an earlier hold
-          ...(heldBefore && webhookData.status === 'completed'
-            ? { amountMismatch: false, heldStatusNoted: false }
-            : {}),
           webhookEvent: webhookData.event,
           paymentMethod: webhookData.paymentMethod,
           paidCurrency: webhookData.currency,
