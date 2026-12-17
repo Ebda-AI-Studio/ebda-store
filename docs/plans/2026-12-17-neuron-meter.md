@@ -1,6 +1,8 @@
 # COST PR-4: neuron meter and monthly AI allowance per plan (register row COST 3)
 
-Status: PLAN ONLY, no code. Base: `feat/cost-neuron-meter-1217`, on top of COST-LIMITS PR-1 (#1530, daily token budget with in-flight reservation).
+CORRECTION (Ahmad's coordinator, 2026-12-17): the LEDGER COMES FIRST, the cap later. Step 1 builds only the measuring: one `ai_call_meter` row per Workers AI call (input and output tokens, model, outcome, neurons as calculated, rate version) and a read-only super-admin report (`GET /admin/super-admin/ai-neuron-report`, month to date, per store and per plan, median, highest, unknown-token calls apart). Allowance, warnings, upgrade card and every refusal below stay UNBUILT until a real month of rows has been read and Ahmad has chosen the numbers (COST-LIMITS-1216: about 3x the median store). Where this plan says "counter in the same call as the reservation" or "the meter reads the month before the call", read it as a LATER step, after the ledger. The ledger write adds ONE platform D1 insert per model call (so an assistant turn with 3 model calls writes 3 rows, a receipt read 1, an embedding batch 1), detached from the answer (`waitUntil`) and swallowing its own errors, and NO Durable Object call. The month is the Cairo calendar month unless Ahmad says otherwise. Models that return no token count (the embedding model `bge-m3` reports none) store NULL tokens, and their neurons are counted as unknown, never as 0. The rates come from Cloudflare's published pricing page (URL and date in `lib/ai/neuron-rates.ts`), not from `cost.ts`.
+
+Status: PLAN ONLY for everything except step 1 (above). Base: `feat/cost-neuron-meter-1217`, on top of COST-LIMITS PR-1 (#1530, daily token budget with in-flight reservation).
 
 ## What must work
 

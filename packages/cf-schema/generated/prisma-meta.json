@@ -1299,6 +1299,18 @@
           "to": ["store_id"],
           "toProps": ["storeId"]
         },
+        "aiCallMeter": {
+          "kind": "relation",
+          "type": "AiCallMeter",
+          "list": true,
+          "optional": false,
+          "external": false,
+          "owner": false,
+          "from": ["id"],
+          "fromProps": ["id"],
+          "to": ["store_id"],
+          "toProps": ["storeId"]
+        },
         "bulkAiJobs": {
           "kind": "relation",
           "type": "BulkAiJob",
@@ -14430,6 +14442,100 @@
           "type": "Store",
           "list": false,
           "optional": false,
+          "external": false,
+          "owner": true,
+          "from": ["store_id"],
+          "fromProps": ["storeId"],
+          "to": ["id"],
+          "toProps": ["id"],
+          "onDelete": "Cascade"
+        }
+      }
+    },
+    "AiCallMeter": {
+      "table": "ai_call_meter",
+      "db": "d1",
+      "pk": ["id"],
+      "uniques": [],
+      "fields": {
+        "id": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "id",
+          "list": false,
+          "optional": false,
+          "default": "uuid()",
+          "id": true
+        },
+        "storeId": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "store_id",
+          "list": false,
+          "optional": true
+        },
+        "feature": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "feature",
+          "list": false,
+          "optional": false
+        },
+        "model": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "model",
+          "list": false,
+          "optional": false
+        },
+        "outcome": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "outcome",
+          "list": false,
+          "optional": false
+        },
+        "inputTokens": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "input_tokens",
+          "list": false,
+          "optional": true
+        },
+        "outputTokens": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "output_tokens",
+          "list": false,
+          "optional": true
+        },
+        "neuronsMilli": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "neurons_milli",
+          "list": false,
+          "optional": true
+        },
+        "rateVersion": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "rate_version",
+          "list": false,
+          "optional": true
+        },
+        "createdAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "created_at",
+          "list": false,
+          "optional": false,
+          "default": "now()"
+        },
+        "store": {
+          "kind": "relation",
+          "type": "Store",
+          "list": false,
+          "optional": true,
           "external": false,
           "owner": true,
           "from": ["store_id"],

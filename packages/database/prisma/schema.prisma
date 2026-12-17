@@ -460,6 +460,7 @@ model Store {
   shopifyImportItems         ShopifyImportItem[]
   catalogImportItems         CatalogImportItem[]
   aiUsage                    AiUsage[]
+  aiCallMeter                AiCallMeter[]
   bulkAiJobs                 BulkAiJob[]
   aiReplaceBackups           AiReplaceBackup[]
   faqs                       StoreFaq[]
@@ -4005,6 +4006,34 @@ model AiUsage {
   // 20261001140000.
   @@index([createdAt, cachedHit])
   @@map("ai_usage")
+}
+
+/// COST-MEASURE-1217: one row per Workers AI model call (measuring only, nothing reads it to refuse anything). It lives apart from ai_usage on purpose:
+/// every request cap counts ai_usage rows, so a row per call there would spend the stores' request allowances. NULL token counts mean the model
+/// returned none (or the call failed before it did): never 0, so the report can count those neurons as unknown instead of as free.
+model AiCallMeter {
+  id           String   @id @default(uuid())
+  /// NULL = a platform-owned call (the help-index embeddings), not a store's.
+  storeId      String?  @map("store_id")
+  /// The product feature that made the call: 'assistant' | 'search-embed' | 'instapay-receipt' | 'tax-document'.
+  feature      String
+  /// The Workers AI model id, e.g. '@cf/zai-org/glm-5.3'.
+  model        String
+  /// 'ok' | 'failed' (threw or timed out) | 'refused' (the guard refused it before the model was called).
+  outcome      String
+  inputTokens  Int?     @map("input_tokens")
+  outputTokens Int?     @map("output_tokens")
+  /// Neurons x 1000 as calculated from the tokens and the rate table at write time; NULL when a token count is unknown.
+  neuronsMilli Int?     @map("neurons_milli")
+  /// The rate table version the figure was calculated with, so a wrong rate can be recalculated from the tokens later.
+  rateVersion  String?  @map("rate_version")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  store Store? @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, createdAt(sort: Desc)])
+  @@index([createdAt])
+  @@map("ai_call_meter")
 }
 
 // ==========================================

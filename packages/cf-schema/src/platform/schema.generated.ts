@@ -6,6 +6,25 @@ import { integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite
 import { sql } from 'drizzle-orm';
 
 // pq-allow(unused-export): generated table definition, consumed as schema data
+export const aiCallMeter = sqliteTable('ai_call_meter', {
+  id: text('id')
+    .primaryKey()
+    .notNull()
+    .$defaultFn(() => crypto.randomUUID()),
+  storeId: text('store_id'),
+  feature: text('feature').notNull(),
+  model: text('model').notNull(),
+  outcome: text('outcome').notNull(),
+  inputTokens: integer('input_tokens'),
+  outputTokens: integer('output_tokens'),
+  neuronsMilli: integer('neurons_milli'),
+  rateVersion: text('rate_version'),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
+});
+
+// pq-allow(unused-export): generated table definition, consumed as schema data
 export const aiUsage = sqliteTable('ai_usage', {
   id: text('id')
     .primaryKey()
