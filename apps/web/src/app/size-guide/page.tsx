@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { toPublicSizeChart, type PublicSizeChart } from '@ebda/shared';
 import { getStoreOrNotFound } from '../../lib/store-resolver';
 import { API_URL } from '../../lib/api';
+import { fetchWithDeadline, rethrowDeadline } from '../../lib/fetch-deadline';
 import SizeGuideClient from './SizeGuideClient';
 
 export function generateMetadata(): Promise<Metadata> {
@@ -21,7 +22,7 @@ export function generateMetadata(): Promise<Metadata> {
 async function fetchSizeCharts(store: { id: string; domain?: string | null }) {
   if (!store.id || store.id === 'demo') return [];
   try {
-    const res = await fetch(`${API_URL}/public/size-charts`, {
+    const res = await fetchWithDeadline(`${API_URL}/public/size-charts`, {
       next: { revalidate: 60, tags: [`products:${store.id}`] },
       headers: {
         'Content-Type': 'application/json',
@@ -33,7 +34,8 @@ async function fetchSizeCharts(store: { id: string; domain?: string | null }) {
     const json = await res.json();
     const raw: unknown[] = Array.isArray(json?.data?.sizeCharts) ? json.data.sizeCharts : [];
     return raw.map(toPublicSizeChart).filter((c): c is PublicSizeChart => c !== null);
-  } catch {
+  } catch (error) {
+    rethrowDeadline(error); // a slow read is an error page, not "this store has no size charts"
     return [];
   }
 }

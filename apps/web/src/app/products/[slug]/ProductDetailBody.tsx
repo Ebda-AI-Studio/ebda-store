@@ -3,9 +3,10 @@ import { permanentRedirect, notFound } from 'next/navigation';
 import type { ResolvedStore } from '../../../lib/store-resolver';
 import { API_URL } from '../../../lib/api';
 import { StoreTemporarilyUnavailableError } from '../../../lib/store-unavailable';
+import { fetchWithDeadline, isDeadlineError, READ_DEADLINE_MS } from '../../../lib/fetch-deadline';
 import { publicLayoutUrl } from '../../../lib/preview-draft';
 import { fetchSlugRedirect, localizedRedirectUrl } from '../../../lib/slug-redirect';
-import { fetchPublicShippingZones } from '../../../lib/shipping-public';
+import { fetchPublicShippingZonesServer } from '../../../lib/shipping-public-server';
 import { catalogueCache, withOwnerPreview } from '../../../lib/owner-preview-fetch';
 import {
   resolveLayoutSettings,
@@ -54,9 +55,15 @@ export async function fetchProductDetailLayoutSettings(
 ): Promise<StoreLayoutSettings> {
   if (!storeId || storeId === 'demo') return resolveLayoutSettings({});
   try {
-    const res = await fetch(
+    // Page design only: a slow read falls back to the default design, the product still shows.
+    const res = await fetchWithDeadline(
       publicLayoutUrl(API_URL, storeId, draftToken),
-      draftToken ? { cache: 'no-store' } : { next: { revalidate: 60, tags: [`layout:${storeId}`] } }
+      draftToken
+        ? { cache: 'no-store', deadlineMs: READ_DEADLINE_MS }
+        : {
+            next: { revalidate: 60, tags: [`layout:${storeId}`] },
+            deadlineMs: READ_DEADLINE_MS,
+          }
     );
     if (!res.ok) return resolveLayoutSettings({});
     const json = await res.json();
@@ -168,7 +175,7 @@ export async function fetchInitialProduct(
   // NOTE: network errors intentionally propagate (no try/catch) — a transient
   // fetch failure must 500, not be swallowed into a false 404.
   const request = (fresh: boolean) =>
-    fetch(`${API_URL}/public/products/${encodeURIComponent(slug)}`, {
+    fetchWithDeadline(`${API_URL}/public/products/${encodeURIComponent(slug)}`, {
       // the retry skips the data cache so a shed 503 can never be the cached answer
       ...(fresh
         ? { cache: 'no-store' as const }
@@ -181,6 +188,11 @@ export async function fetchInitialProduct(
         },
         builderToken
       ),
+    }).catch(error => {
+      // An API that does not answer is the same "try again" screen as a shed 503, never a 404 and never a bare 500.
+      if (isDeadlineError(error))
+        throw new StoreTemporarilyUnavailableError('product fetch exceeded its deadline');
+      throw error;
     });
   let response = await request(false);
   // The API sheds load with a 503 (+ Retry-After) when its DB pool is saturated: one short, bounded retry rides
@@ -227,7 +239,7 @@ export async function ProductDetailBody({
       fetchProductDetailLayoutSettings(store.id, draftToken),
       // Feeds `offers.shippingDetails` in the Product JSON-LD below. Resolves to
       // [] on any failure, so it can never turn a product page into an error.
-      fetchPublicShippingZones(store.id),
+      fetchPublicShippingZonesServer(store.id),
       // S-02: the COD half of the trust line, in the server HTML (no post-load shift).
       fetchCodOffer(store),
       // Asks nothing unless the merchant switched the instalment estimate on.
