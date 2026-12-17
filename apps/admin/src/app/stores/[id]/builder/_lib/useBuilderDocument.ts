@@ -208,6 +208,13 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
     if (saveStateRef.current === 'conflict') return false;
     let ok = saveStateRef.current !== 'error';
     let current = historyRef.current?.present;
+    // The document IS the saved one (a failed save, then Undo back to what the server holds): there is nothing to write and
+    // nothing failed any more, so the save, and a Publish with it, succeed instead of staying stuck on the old error.
+    if (current && current === savedRef.current && saveStateRef.current === 'error') {
+      setSaveState('saved');
+      saveStateRef.current = 'saved';
+      return true;
+    }
     while (current && current !== savedRef.current) {
       if (!(await saveNow(current, revRef.current))) return false;
       ok = true;

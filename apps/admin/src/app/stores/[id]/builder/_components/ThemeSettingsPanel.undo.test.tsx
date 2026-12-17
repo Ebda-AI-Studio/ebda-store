@@ -5,14 +5,16 @@
  * Undo takes it back, Redo brings it again, and the panel shows what the document says each time.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { PageDefinition } from '@ebda/shared';
 
 const apiGet = vi.fn();
 const apiPut = vi.fn();
+const apiPost = vi.fn();
 vi.mock('../../../../../lib/api', () => ({
   apiGet: (...a: unknown[]) => apiGet(...a),
-  apiPost: vi.fn(),
+  apiPost: (...a: unknown[]) => apiPost(...a),
   apiPut: (...a: unknown[]) => apiPut(...a),
   apiFetch: vi.fn(),
   localizedApiMessage: (_c: unknown, m: string) => m,
@@ -24,8 +26,9 @@ vi.mock('@/i18n/useT', () => ({
 vi.mock('../../../../../components/SmartPaletteModal', () => ({ SmartPaletteModal: () => null }));
 
 import { ThemeSettingsPanel } from './ThemeSettingsPanel';
-import { THEME_PRESETS, presetPatch } from './theme-panel-model';
+import { THEME_PRESETS, docWithThemePatch, presetPatch } from './theme-panel-model';
 import { useBuilderDocument } from '../_lib/useBuilderDocument';
+import { useCoalescedSave } from '../_lib/useCoalescedSave';
 
 const baseDoc = {
   schemaVersion: 1,
@@ -37,18 +40,24 @@ const baseDoc = {
 
 function Harness() {
   const b = useBuilderDocument('store-1');
+  const [published, setPublished] = useState('');
+  const saveTheme = useCoalescedSave(b.saveDraftNow, 50);
   if (!b.doc) return null;
   const doc = b.doc;
   return (
     <div>
       <button onClick={b.undo} disabled={!b.canUndo} data-testid="undo" />
       <button onClick={b.redo} disabled={!b.canRedo} data-testid="redo" />
+      <button onClick={() => void b.publish().then(setPublished)} data-testid="publish" />
+      <output data-testid="published">{published}</output>
       <output data-testid="doc-theme">{JSON.stringify(doc.theme ?? {})}</output>
       <ThemeSettingsPanel
         theme={(doc.theme ?? undefined) as never}
+        // wired exactly as BuilderEditor wires it: the same helper decides whether the document gets a new step
         onSave={patch => {
-          b.replaceDocument({ ...doc, theme: { ...doc.theme, ...patch } } as PageDefinition);
-          return b.saveDraftNow();
+          const next = docWithThemePatch(b.doc!, patch);
+          if (next) b.replaceDocument(next as PageDefinition);
+          return saveTheme();
         }}
       />
     </div>
@@ -61,6 +70,7 @@ beforeEach(() => {
     error: null,
   });
   apiPut.mockResolvedValue({ data: { rev: 2, warnings: [] }, error: null });
+  apiPost.mockResolvedValue({ data: { rev: 3 }, error: null });
 });
 afterEach(() => {
   cleanup();
@@ -109,12 +119,63 @@ describe('a preset click on the real document history', () => {
     expect(themeInDoc()).toEqual({ fontFamily: 'serif' }); // the preset is NOT re-applied
   });
 
+  it('after a failed save and Undo, Save succeeds: the document equals the saved one, and no second step appears (#1524 finding 2)', async () => {
+    render(<Harness />);
+    await screen.findByTestId('undo');
+    apiPut.mockResolvedValueOnce({ data: null, error: { code: 'NETWORK', message: 'offline' } });
+    fireEvent.click(screen.getByTestId(`preset-${THEME_PRESETS[0]!.id}`));
+    expect(await screen.findByText('error')).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByTestId('undo'))); // back to the saved document
+    expect(themeInDoc()).toEqual({});
+
+    apiPut.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'save' })); // the network is back
+    expect(await screen.findByText('saved')).toBeTruthy();
+    // nothing to write, and none of it an error: the panel does not offer a retry that cannot work
+    expect(screen.queryByText('error')).toBeNull();
+    // the retry added no history step: the document is still at the start, Redo still brings the choice back
+    expect((screen.getByTestId('undo') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId('redo') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('Publish works after a failed save and Undo', async () => {
+    render(<Harness />);
+    await screen.findByTestId('undo');
+    apiPut.mockResolvedValueOnce({ data: null, error: { code: 'NETWORK', message: 'offline' } });
+    fireEvent.click(screen.getByTestId(`preset-${THEME_PRESETS[0]!.id}`));
+    expect(await screen.findByText('error')).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByTestId('undo')));
+    fireEvent.click(screen.getByTestId('publish'));
+    await waitFor(() => expect(screen.getByTestId('published').textContent).toBe('ok'));
+    expect(apiPost).toHaveBeenCalledTimes(1);
+  });
+
+  it('several quick choices are one draft write, and the last one wins (#1524 finding 6)', async () => {
+    render(<Harness />);
+    await screen.findByTestId('undo');
+    fireEvent.click(screen.getByTestId(`preset-${THEME_PRESETS[0]!.id}`));
+    fireEvent.click(screen.getByTestId(`preset-${THEME_PRESETS[1]!.id}`));
+    fireEvent.click(screen.getByTestId('feel-fontFamily-serif'));
+    await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 200));
+    });
+    expect(apiPut).toHaveBeenCalledTimes(1);
+    const sent = (apiPut.mock.calls[0]![1] as { definition: { theme: Record<string, unknown> } })
+      .definition.theme;
+    expect(sent).toMatchObject({ ...presetPatch(THEME_PRESETS[1]!), fontFamily: 'serif' });
+    // each choice is still its own Undo step
+    await act(async () => fireEvent.click(screen.getByTestId('undo')));
+    expect(themeInDoc()).toMatchObject(presetPatch(THEME_PRESETS[1]!));
+    expect(themeInDoc().fontFamily).toBeUndefined();
+  });
+
   it('a click that changes nothing adds no Undo step (#1524 finding 2 note)', async () => {
     render(<Harness />);
     await screen.findByTestId('undo');
     const preset = THEME_PRESETS[0]!;
     fireEvent.click(screen.getByTestId(`preset-${preset.id}`));
-    await waitFor(() => expect(themeInDoc()).toMatchObject(presetPatch(preset)));
+    await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1)); // the draft write after the quiet moment
     const puts = apiPut.mock.calls.length;
     fireEvent.click(screen.getByTestId(`preset-${preset.id}`)); // already the active one
     fireEvent.click(screen.getByTestId('feel-fontFamily-default')); // already the shown one
