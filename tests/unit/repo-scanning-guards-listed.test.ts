@@ -41,9 +41,22 @@ const tracked = (...globs: string[]) =>
  * A test that scans the repo through a shared helper (`helpers/source-scan.ts` lists the tree for it) has no `readdirSync` of its
  * own, so the pattern above misses it. A helper counts as scanning when its own source matches; a test that imports one is a scanner.
  */
-const scanningHelpers = tracked('tests/**/helpers/*.ts', 'tests/**/helpers/*.mjs')
+/**
+ * Helpers whose pattern match is NOT a scan of the repo's own files, by name, with the reason. A helper that appears and is in neither
+ * this list nor a real scanner is a decision to make when it is written: the test below fails on the tests that use it.
+ */
+const NOT_TREE_SCANNERS: Record<string, string> = {
+  'rate-limit-walk': 'walks the express router stack, not files',
+  'route-table': 'walks the express router stack, not files',
+  'instapay-auto-world': 'reads the migration folder to build a test database',
+  'platform-d1-rig': 'reads the migration folder to build a test database',
+  'platform-migrations': 'reads the migration folder to build a test database',
+};
+// `:(glob)` so that `**/` also matches no folder: plain `tests/**/helpers/*` needs one between and skipped tests/helpers/
+const scanningHelpers = tracked(':(glob)tests/**/helpers/*.ts', ':(glob)tests/**/helpers/*.mjs')
   .filter(f => SCANS.test(readFileSync(join(ROOT, f), 'utf8')))
-  .map(f => f.replace(/^.*\/helpers\//, '').replace(/\.(ts|mjs)$/, ''));
+  .map(f => f.replace(/^.*\/helpers\//, '').replace(/\.(ts|mjs)$/, ''))
+  .filter(h => !(h in NOT_TREE_SCANNERS));
 const importsScanningHelper = (src: string) =>
   scanningHelpers.some(h =>
     new RegExp(`from\\s+['"][^'"]*helpers/${h}(\\.m?[jt]s)?['"]`).test(src)
@@ -73,6 +86,18 @@ describe('every repo-scanning unit test is in the fast list or the slow list', (
       'tests/unit/no-bare-void-service-call.test.ts',
     ])
       expect(scanners, f).toContain(f);
+  });
+
+  it('finds a scanner that uses a helper in tests/helpers/ (the folder the first pathspec skipped)', () => {
+    expect(scanningHelpers).toContain('raw-product-sql-scan');
+    expect(scanners).toContain('tests/unit/b2b-raw-product-sql-visibility.test.ts');
+  });
+
+  it('every exempt helper still exists and is not a real scanner of the repo', () => {
+    for (const h of Object.keys(NOT_TREE_SCANNERS)) {
+      const f = tracked(`:(glob)tests/**/helpers/${h}.ts`);
+      expect(f, h).toHaveLength(1);
+    }
   });
 
   it('none is in neither list', () => {

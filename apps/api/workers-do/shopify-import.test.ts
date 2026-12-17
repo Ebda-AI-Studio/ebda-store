@@ -1222,7 +1222,7 @@ describe('review fixes on workerd', () => {
   // The cap counts every NEW source product the job looks at (see importOneProduct), including ones the mapper skips. So the real
   // boundary is reached with cheap rows: `FILLER` products whose price the mapper cannot read (one item row each, no product, no
   // image) and then a few real ones on either side of the 500th. This used to write 500 full products and timed out at 120 s on a
-  // loaded runner (queue run 50009107844); the full 500-product write path is covered by the N3/N4 tests above and below.
+  // loaded runner (queue run 50009107844); the real write path is covered by the N3/N4 tests above and below (N4 writes 300 new products on top of 300 imported ones); no test writes 500 real products in one run.
   const FILLER = (n: number, from: number) =>
     Array.from({ length: n }, (_, i) =>
       flat(from + i, {

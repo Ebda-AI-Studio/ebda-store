@@ -368,3 +368,13 @@ tests/unit/marketing-404.test.tsx
 tests/unit/marketing-jsonld-route-walk.test.tsx
 tests/unit/marketing-meta-lengths.test.ts
 tests/unit/marketing-seo.test.ts
+tests/unit/b2b-raw-product-sql-visibility.test.ts
+tests/unit/capability-baselines-write.test.ts
+tests/unit/capability-help-guard.test.ts
+tests/unit/capability-registry.test.ts
+tests/unit/jobs-schedule.test.ts
+tests/unit/ratchet-stale-policy.test.ts
+tests/unit/review-page-sends-host-store.test.ts
+tests/unit/shopper-writes-own-domain-csrf.test.ts
+tests/unit/smart-layer-bypass-guard.test.ts
+tests/unit/storefront-raw-writes-guard.test.ts

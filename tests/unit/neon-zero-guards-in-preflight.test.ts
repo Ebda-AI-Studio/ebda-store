@@ -4,19 +4,23 @@
  * This test finds every test that guards the NEON-ZERO ratchets (it names NEON-ZERO and a ratchet, or reads the residue ratchet
  * file or script) and fails when one is missing from the list, so the next one cannot be forgotten.
  */
-import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { listedRepoWideGuards } from '../../scripts/ci/pr-unit-select.mjs';
 
 const ROOT = join(__dirname, '../..');
 
-function testFilesIn(dir: string): string[] {
-  const abs = join(ROOT, dir);
-  if (!existsSync(abs)) return [];
-  return readdirSync(abs)
-    .filter(f => /\.test\.(ts|tsx|mjs)$/.test(f))
-    .map(f => `${dir}/${f}`);
+/** Every tracked test file of a unit-scope folder (git's own list: any depth, `tests/`, `packages/*`, `apps/*`; no walk of node_modules). */
+function allTestFiles(): string[] {
+  return execFileSync('git', ['ls-files', '-z', '--', '*.test.ts', '*.test.tsx', '*.test.mjs'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  })
+    .split('\0')
+    .filter(f => f && !/^tests\/(integration|e2e)\/|workers-do|workers-test/.test(f));
 }
 
 /** Tests that guard a NEON-ZERO ratchet: they say so, or they read the residue ratchet file or the decommission script. */
@@ -33,10 +37,7 @@ export function neonZeroRatchetGuards(
   });
 }
 
-const packageTests = readdirSync(join(ROOT, 'packages')).flatMap(p =>
-  testFilesIn(`packages/${p}/test`)
-);
-const found = neonZeroRatchetGuards([...testFilesIn('tests/unit'), ...packageTests]).filter(
+const found = neonZeroRatchetGuards(allTestFiles()).filter(
   f => !f.endsWith('neon-zero-guards-in-preflight.test.ts')
 );
 

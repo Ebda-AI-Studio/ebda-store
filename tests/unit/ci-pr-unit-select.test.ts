@@ -45,12 +45,31 @@ describe('pr-unit-select: fails closed to the full run', () => {
   });
 });
 
-describe('pr-unit-select: shard thresholds', () => {
-  it('a related run (at most MAX_TESTS files) is one shard, a full run three: the 2- and 3-shard thresholds are for growth', () => {
-    expect(prUnitSelect.shardCount(MAX_TESTS)).toBe(1);
-    expect(prUnitSelect.SHARD_TWO_AT).toBeGreaterThan(MAX_TESTS);
-    expect(prUnitSelect.shardsFor({ mode: 'full', selected: 0 })).toBe(3);
-    expect(prUnitSelect.shardsFor({ mode: 'related', selected: MAX_TESTS })).toBe(1);
+describe('pr-unit-select: shard thresholds, with the real repo-wide list added to the referencing tests', () => {
+  // `selected` is the referencing tests PLUS the repo-wide guards (tests/repo-wide-guards.txt): the 2-shard point is reached by a related run
+  // of SHARD_TWO_AT - wide.length referencing tests, and every scanner added to that list moves it down by one.
+  const wide = () => prUnitSelect.listedRepoWideGuards(undefined, false);
+  const shardsOf = (refs: number) => {
+    const grep = () => Array.from({ length: refs }, (_, i) => `tests/unit/ref-${i}.test.ts`);
+    const r = select(['apps/api/src/x.ts'], grep, loadScope(), () => wide());
+    return { r, shards: prUnitSelect.shardsFor(r) };
+  };
+  it('a related run takes 2 shards from (SHARD_TWO_AT - repo-wide list) referencing tests, which is below MAX_TESTS today', () => {
+    const w = wide().length;
+    const edge = prUnitSelect.SHARD_TWO_AT - w; // first referencing count that reaches 600
+    expect(edge).toBeGreaterThan(0);
+    expect(edge).toBeLessThan(MAX_TESTS); // so the 2-shard path is live, not for growth
+    const below = shardsOf(edge - 1);
+    expect(below.r.mode).toBe('related');
+    expect(below.shards).toBe(1);
+    const at = shardsOf(edge);
+    expect(at.r.mode).toBe('related');
+    expect(at.shards).toBe(2);
+    expect(at.r.selected).toBe(prUnitSelect.SHARD_TWO_AT);
+    // more than MAX_TESTS referencing tests is the full run: always 3
+    const full = shardsOf(MAX_TESTS + 1);
+    expect(full.r.mode).toBe('full');
+    expect(full.shards).toBe(3);
   });
 });
 
