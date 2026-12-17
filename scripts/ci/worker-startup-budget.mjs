@@ -17,7 +17,8 @@
  * Two modes. ABSOLUTE (default, nightly/main on a quiet runner): startup CPU must stay under the
  * ceiling in the JSON. RELATIVE (`--baseline-ref`, pull requests): the base ref is built and
  * profiled in the SAME job on the SAME runner, samples alternate PR/base, and the PR fails only
- * when it is slower than the base by more than `relative.ratio` plus `relative.slackMs`. A loaded
+ * when the MEDIAN of its samples is slower than the base's median by more than `relative.ratio` plus `relative.slackMs`
+ * (relativeEstimate; CI takes 15 pairs; docs/design/startup-budget-relative-estimator.md). A loaded
  * shared runner slows both bundles alike, so the absolute ceiling (which flaked at 189 ms vs 140 ms
  * on a starved runner, 2026-10-25) is replaced by the comparison on PRs, but ONLY while a baseline was actually built and
  * profiled (see cpuGate); if it cannot be built the absolute ceiling is enforced and the full error is annotated. Bundle size is deterministic and stays an
@@ -68,6 +69,20 @@ export function activeMs(profile) {
 export function minSample(xs) {
   const real = xs.filter(x => Number.isFinite(x) && x > 0);
   return real.length ? Math.min(...real) : 0;
+}
+
+/**
+ * The estimate the PR-vs-main COMPARISON judges: the MEDIAN of the real samples (same filter as minSample: a profile that recorded
+ * nothing is not a sample; 0 when none is real). The minimum of 5 is a poor estimator here: on 12 recorded CI runs the 5 samples of
+ * ONE bundle span 5-10 percent, and the minimum is the single luckiest of them, so two identical bundles routinely differ by more
+ * than the 1 percent + 2 ms the gate allows (#1526: PR 206.6 vs main 201.9 ms, main alone 201.9 to 215.8; 4 of the last 14 runs
+ * failed on four branches). The median of 15 interleaved pairs has a false-failure rate under 3 percent in the simulation of
+ * docs/design/startup-budget-relative-estimator.md and detects a real +10 ms at 95+ percent. Thresholds are untouched.
+ * The ABSOLUTE ceiling (main, nightly) keeps minSample.
+ */
+export function relativeEstimate(xs) {
+  const real = xs.filter(x => Number.isFinite(x) && x > 0);
+  return real.length ? median(real) : 0;
 }
 
 export function median(xs) {
@@ -129,7 +144,7 @@ export function cpuGate({ baselineRequested = false, baseBuilt = false } = {}) {
  * The whole verdict of a run. Invariant (guard test): the absolute CPU check may be skipped only in `relative` mode with a
  * named reason AND a baseline measurement that the relative check then uses; anything else throws instead of passing green.
  */
-export function verdict({ measured, budget, banned = [], gate, baselineMs }) {
+export function verdict({ measured, budget, banned = [], gate, baselineMs, prMs }) {
   const skip = gate.skipAbsoluteCpu;
   if (skip && (gate.mode !== 'relative' || !gate.reason || !(baselineMs > 0)))
     throw new Error(
@@ -139,7 +154,7 @@ export function verdict({ measured, budget, banned = [], gate, baselineMs }) {
     ...budgetProblems(measured, budget, { skipCpu: skip }),
     ...banned,
     ...(gate.mode === 'relative'
-      ? relativeProblems(measured.startupCpuMs, baselineMs, budget.relative)
+      ? relativeProblems(prMs ?? measured.startupCpuMs, baselineMs, budget.relative)
       : []),
   ];
 }
@@ -468,7 +483,15 @@ async function main() {
             baseline: {
               ref: baselineRef,
               startupCpuMs: minSample(baseSamples),
+              medianMs: relativeEstimate(baseSamples),
               samplesMs: baseSamples.map(s => Math.round(s * 10) / 10),
+            },
+            // what the comparison judged: the median of every interleaved pair on each side (see relativeEstimate)
+            relativeComparison: {
+              estimator: 'median',
+              pairs: samples.length,
+              prMs: relativeEstimate(samples),
+              baseMs: relativeEstimate(baseSamples),
             },
           }
         : {}),
@@ -484,7 +507,7 @@ async function main() {
     if (process.env.GITHUB_STEP_SUMMARY) {
       writeFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `### ${APP_NAME} Worker startup budget\n\n| metric | measured | budget |\n|---|---|---|\n| startup CPU (min of ${runs}) | ${measured.startupCpuMs.toFixed(1)} ms | ${budget.startupCpuMs} ms |\n| bundle | ${bytes} B | ${budget.bundleBytes} B |\n| bundle gzip | ${gzip} B | ${budget.bundleGzipBytes} B |\n`,
+        `### ${APP_NAME} Worker startup budget\n\n| metric | measured | budget |\n|---|---|---|\n| startup CPU (min of ${runs}) | ${measured.startupCpuMs.toFixed(1)} ms | ${budget.startupCpuMs} ms |\n${base ? `| vs main, median of ${samples.length} pairs | ${relativeEstimate(samples).toFixed(1)} ms vs ${relativeEstimate(baseSamples).toFixed(1)} ms | +${(budget.relative.ratio * 100).toFixed(0)}% + ${budget.relative.slackMs} ms |\n` : ''}| bundle | ${bytes} B | ${budget.bundleBytes} B |\n| bundle gzip | ${gzip} B | ${budget.bundleGzipBytes} B |\n`,
         { flag: 'a' }
       );
     }
@@ -493,7 +516,8 @@ async function main() {
       budget,
       banned,
       gate,
-      baselineMs: base ? record.baseline.startupCpuMs : undefined,
+      baselineMs: base ? record.relativeComparison.baseMs : undefined,
+      prMs: base ? record.relativeComparison.prMs : undefined,
     });
     const { blocking, reported } = partitionCpuProblems(
       problems,
