@@ -23,8 +23,10 @@ export async function GET(request: Request) {
   if (!isLocale(locale) || names.length === 0 || names.length > MAX_NAMESPACES) {
     return Response.json({ error: 'bad request' }, { status: 400 });
   }
-  const all = await catalogues[locale]();
-  const unknown = names.filter(n => !(n in all));
+  // Explicit branch, not a lookup keyed by the query value.
+  const all = await (locale === 'ar' ? catalogues.ar() : catalogues.en());
+  // Own keys only: `constructor` / `__proto__` are "in" every object.
+  const unknown = names.filter(n => !Object.prototype.hasOwnProperty.call(all, n));
   if (unknown.length > 0) return Response.json({ error: 'unknown namespace' }, { status: 404 });
   const hasVersion = url.searchParams.has('v');
   return Response.json(pickNamespaces(all, names), {

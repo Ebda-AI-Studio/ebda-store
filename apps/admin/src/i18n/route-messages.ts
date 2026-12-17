@@ -63,6 +63,8 @@ export function pickNamespaces(
   namespaces: readonly string[]
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const n of namespaces) if (n in messages) out[n] = messages[n];
+  for (const n of namespaces) {
+    if (Object.prototype.hasOwnProperty.call(messages, n)) out[n] = messages[n];
+  }
   return out;
 }

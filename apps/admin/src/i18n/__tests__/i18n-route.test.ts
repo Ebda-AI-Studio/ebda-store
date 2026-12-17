@@ -26,5 +26,9 @@ describe('GET /api/i18n', () => {
       (await call(`l=ar&n=${Array.from({ length: 61 }, (_, i) => `n${i}`).join(',')}`)).status
     ).toBe(400);
     expect((await call('l=ar&n=nav,notANamespace')).status).toBe(404);
+    // Names every object has are not namespaces.
+    for (const n of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+      expect((await call(`l=ar&n=nav,${n}`)).status, n).toBe(404);
+    }
   });
 });
