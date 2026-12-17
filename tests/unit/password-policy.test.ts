@@ -5,12 +5,14 @@
  * left behind in any consumer.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod/v3';
 import {
+  PASSWORD_MAX_LENGTH,
   addPasswordPolicyIssues,
   failedPasswordRules,
+  isPasswordAcceptable,
   isPasswordPolicyMet,
   passwordFailureSentence,
   passwordRuleResults,
@@ -18,6 +20,10 @@ import {
 } from '../../packages/shared/src/password-policy';
 import { passwordSchema } from '../../apps/api/src/services/merchant-signup.service';
 import { isStrongPassword } from '../../apps/admin/src/lib/onboarding-validation';
+import {
+  passwordPolicyError,
+  validateRegistration,
+} from '../../apps/web/src/app/auth/register/validate-registration';
 
 const PASSWORD_RULES = passwordRuleResults('').map(r => r.rule);
 const root = join(__dirname, '..', '..');
@@ -76,6 +82,57 @@ describe('shared password policy', () => {
   });
 });
 
+describe('the 128-character ceiling is ONE shared constant, not a sixth rule', () => {
+  const long = (n: number) => `Aa1!${'x'.repeat(n - 4)}`;
+  it('128 passes and 129 does not, in the shared check, the admin check and the web register validator', () => {
+    expect(PASSWORD_MAX_LENGTH).toBe(128);
+    expect(isPasswordAcceptable(long(128))).toBe(true);
+    expect(isPasswordAcceptable(long(129))).toBe(false);
+    expect(isStrongPassword(long(129))).toBe(false);
+    const t = (en: string) => en;
+    expect(passwordPolicyError(long(128), t)).toBeNull();
+    expect(passwordPolicyError(long(129), t)).toMatch(/128/);
+  });
+  it('the ceiling is a message, never a rule row: the checklist stays at five', () => {
+    expect(passwordRuleResults(long(129))).toHaveLength(5);
+    expect(isPasswordPolicyMet(long(129))).toBe(true);
+  });
+  it('web sign-up refuses 129 with a sentence at submit (no silent maxLength truncation of a pasted password)', () => {
+    const t = (en: string) => en;
+    expect(validateRegistration({ password: long(129), confirmPassword: long(129) }, t)).toMatch(
+      /128/
+    );
+    expect(validateRegistration({ password: long(128), confirmPassword: long(128) }, t)).toBeNull();
+    expect(src('apps/web/src/app/auth/register/RegisterClient.tsx')).toMatch(
+      /validateRegistration\(/
+    );
+  });
+});
+
+describe('no second copy of the rule regexes in any client', () => {
+  const walk = (dir: string): string[] =>
+    readdirSync(join(root, dir), { withFileTypes: true }).flatMap(e => {
+      const rel = `${dir}/${e.name}`;
+      if (e.isDirectory())
+        return ['node_modules', '.next', 'dist', '__tests__'].includes(e.name) ? [] : walk(rel);
+      return /\.(ts|tsx)$/.test(e.name) && !/\.(test|spec)\./.test(e.name) ? [rel] : [];
+    });
+  it('apps/admin, apps/web and packages/ui carry no password regex', () => {
+    const offenders = [
+      ...walk('apps/admin/src'),
+      ...walk('apps/web/src'),
+      ...walk('packages/ui/src'),
+    ]
+      .filter(f => /\/\[A-Z\]\/|\/\[a-z\]\/|\/\[0-9\]\/|\/\[\^A-Za-z0-9\]\//.test(src(f)))
+      .sort();
+    expect(offenders).toEqual([]);
+  });
+  it('the admin checklist is the shared @ebda/ui one (same component the storefront renders)', () => {
+    expect(src('apps/admin/src/components/auth/PasswordRules.tsx')).toMatch(/from '@ebda\/ui'/);
+    expect(src('apps/web/src/components/PasswordChecklist.tsx')).toMatch(/from '@ebda\/ui'/);
+  });
+});
+
 describe('every consumer uses the shared policy (no private copy)', () => {
   const consumers = [
     'apps/api/src/routes/auth.routes.ts',
@@ -103,8 +160,21 @@ describe('every consumer uses the shared policy (no private copy)', () => {
       'apps/web/src/app/account/settings/SettingsClient.tsx',
       'apps/admin/src/app/signup/page.tsx',
       'apps/admin/src/app/reset-password/page.tsx',
+      'apps/admin/src/app/users/page.tsx',
+      'apps/admin/src/app/users/[id]/page.tsx',
+      'apps/admin/src/app/stores/new/_components/OwnerStep.tsx',
     ]) {
       expect(src(f), f).toMatch(/PasswordChecklist|PasswordRules/);
+    }
+  });
+  it('the admin forms that set a password check the shared policy, not "8 or more"', () => {
+    for (const f of [
+      'apps/admin/src/app/users/page.tsx',
+      'apps/admin/src/app/users/[id]/page.tsx',
+      'apps/admin/src/app/stores/new/page.tsx',
+    ]) {
+      expect(src(f), f).toMatch(/isStrongPassword\(/);
+      expect(src(f), f).not.toMatch(/\.length\s*<\s*8|minLength=\{8\}/);
     }
   });
   it('every API password field uses the shared policy: no bare min(8) is left, and the register field is bounded like accounts (200)', () => {

@@ -1,36 +1,19 @@
 'use client';
 
 import { forwardRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
-import { Check, Circle, Eye, EyeOff, X } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useLocale } from 'next-intl';
+import { PasswordRules as SharedPasswordRules } from '@ebda/ui';
 import { cn } from '@ebda/ui/cn';
 import { useT } from '@/i18n/useT';
 import { Button } from '@/components/ui/Button';
 import { Field, TextInput } from '@/components/ui/Field';
 
-/** The four rows of the password policy (same rules as `isStrongPassword`, which still decides validity). */
-const PASSWORD_RULES = [
-  { key: 'length', test: (p: string) => p.length >= 8 },
-  { key: 'case', test: (p: string) => /[A-Z]/.test(p) && /[a-z]/.test(p) },
-  { key: 'number', test: (p: string) => /[0-9]/.test(p) },
-  { key: 'symbol', test: (p: string) => /[^A-Za-z0-9]/.test(p) },
-] as const;
-
-type PasswordRuleKey = (typeof PASSWORD_RULES)[number]['key'];
-
-// pq-allow(unused-export): pinned against isStrongPassword in PasswordRules.test.tsx
-export function passwordRuleStates(password: string): Record<PasswordRuleKey, boolean> {
-  return {
-    length: PASSWORD_RULES[0].test(password),
-    case: PASSWORD_RULES[1].test(password),
-    number: PASSWORD_RULES[2].test(password),
-    symbol: PASSWORD_RULES[3].test(password),
-  };
-}
-
 /**
- * Live password rules (UIUX B1.5). Not met yet = muted circle; met = green check; never red while typing.
- * Only after a failed submit do the unmet rows turn red with an X. `aria-live="polite"`, referenced by the input's `aria-describedby`.
+ * Live password rules (UIUX B1.5): the SAME shared checklist the storefront renders (`@ebda/ui` PasswordRules over the
+ * `@ebda/shared` policy), so the admin can never show fewer or different rules than the server enforces. Not met yet = muted
+ * circle; met = green check; never red while typing. Only after a failed submit do the unmet rows turn red with a cross.
+ * The wrapper `id` is what the input's `aria-describedby` points to.
  */
 export function PasswordRules({
   id,
@@ -41,31 +24,15 @@ export function PasswordRules({
   password: string;
   submitted: boolean;
 }) {
-  const t = useT('auth.passwordRules');
-  const states = passwordRuleStates(password);
+  const locale = useLocale() === 'ar' ? 'ar' : 'en';
   return (
-    <ul id={id} aria-live="polite" aria-label={t('label')} className="mt-2 space-y-2 text-sm">
-      {PASSWORD_RULES.map(({ key }) => {
-        const met = states[key];
-        const failed = submitted && !met;
-        const Icon = met ? Check : failed ? X : Circle;
-        return (
-          <li
-            key={key}
-            data-rule={key}
-            data-state={met ? 'met' : failed ? 'failed' : 'pending'}
-            className={cn(
-              'flex items-center gap-2 transition-colors duration-150 motion-reduce:transition-none',
-              met ? 'text-success-ink' : failed ? 'text-destructive-ink' : 'text-muted-foreground'
-            )}
-          >
-            <Icon aria-hidden="true" strokeWidth={1.75} className="h-4 w-4 shrink-0" />
-            <span>{t(key)}</span>
-            <span className="sr-only">{met ? t('met') : t('unmet')}</span>
-          </li>
-        );
-      })}
-    </ul>
+    <SharedPasswordRules
+      id={id}
+      value={password}
+      locale={locale}
+      submitted={submitted}
+      className="mt-2"
+    />
   );
 }
 

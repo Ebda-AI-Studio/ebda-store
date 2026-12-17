@@ -563,7 +563,7 @@
       "emailLabel": "عنوان البريد الإلكتروني",
       "emailPlaceholder": "owner@example.com",
       "tempPasswordLabel": "كلمة مرور مؤقتة",
-      "tempPasswordPlaceholder": "8 أحرف على الأقل",
+      "tempPasswordPlaceholder": "اكتب كلمة مرور مؤقتة",
       "tempPasswordHint": "سيُطلب من المالك تغييرها عند أول تسجيل دخول",
       "step3Heading": "المراجعة والإنشاء",
       "step3Subtitle": "راجع التفاصيل قبل ما تعمل المتجر",
@@ -587,7 +587,7 @@
         "emailInvalid": "اكتب إيميل صحيح",
         "ownerNameRequired": "اسم المالك مطلوب",
         "passwordRequired": "كلمة المرور مطلوبة",
-        "passwordTooShort": "يجب ألا تقل كلمة المرور عن 8 أحرف",
+        "passwordWeak": "كلمة المرور لازم تحقق كل الشروط اللي تحتها",
         "createFailed": "معرفناش نعمل المتجر",
         "generic": "حصلت مشكلة"
       }
@@ -6860,15 +6860,8 @@
       "passwordRejected": "كلمة السر دي مش مقبولة. راجع الشروط اللي تحتها وجرّب تاني."
     },
     "passwordRules": {
-      "length": "8 حروف أو أكتر",
-      "case": "حرف كبير وحرف صغير",
-      "number": "رقم",
-      "symbol": "رمز زي ! أو #",
-      "met": "تمام",
-      "unmet": "لسه",
       "show": "اظهر كلمة السر",
-      "hide": "اخفي كلمة السر",
-      "label": "شروط كلمة السر"
+      "hide": "اخفي كلمة السر"
     }
   },
   "users": {
@@ -6880,6 +6873,7 @@
     "firstName": "الاسم الأول",
     "lastName": "اسم العائلة",
     "password": "كلمة المرور",
+    "passwordWeak": "كلمة المرور لازم تحقق كل الشروط اللي تحتها",
     "searchPlaceholder": "البحث بالاسم أو البريد الإلكتروني…",
     "filterRoleLabel": "تصفية حسب الدور",
     "allRoles": "جميع الأدوار",
@@ -6970,6 +6964,7 @@
         "unknown": "دور غير معروف"
       },
       "passwordMismatch": "كلمتا المرور غير متطابقتين",
+      "passwordWeak": "كلمة المرور لازم تحقق كل الشروط اللي تحتها",
       "deleteFailed": "فشل الحذف",
       "deleteNetworkError": "خطأ في الشبكة",
       "userDeleted": "تم حذف المستخدم",
