@@ -26,6 +26,8 @@ export interface RouteNamespaces {
   core: string[];
   /** Route pattern (`/stores/[id]/orders`) -> the namespaces it needs beyond `core`. */
   routes: Record<string, string[]>;
+  /** Pages that only redirect (route pattern -> the texts their layouts need); they have no row, their area does. */
+  redirectOnly: Record<string, string[]>;
 }
 
 const SRC_EXT = ['.ts', '.tsx'];
@@ -86,6 +88,68 @@ export function stripComments(src: string): string {
   return out;
 }
 
+/** The JSX tags `<name ...>` in `code` (comments already stripped): each tag's own text, braces and strings respected. */
+function jsxTags(code: string, name: string): string[] {
+  const out: string[] = [];
+  const open = new RegExp(`<${name}(?![\\w.])`, 'g');
+  for (const m of code.matchAll(open)) {
+    let i = m.index! + m[0].length;
+    let depth = 0;
+    while (i < code.length) {
+      const c = code[i]!;
+      if (c === '"' || c === "'" || c === '`') {
+        const q = c;
+        i++;
+        while (i < code.length && code[i] !== q) i += code[i] === '\\' ? 2 : 1;
+      } else if (c === '{') depth++;
+      else if (c === '}') depth--;
+      else if (c === '>' && depth === 0) break;
+      i++;
+    }
+    out.push(code.slice(m.index!, i + 1));
+  }
+  return out;
+}
+
+/**
+ * What an importer of a run-time-namespace file asks it to render, read from the importer's own source: a
+ * `namespace="x"` prop, and for the status badge the family of EACH `<OrderStatusBadge>` it renders. A badge with no
+ * `family` is the default (orders) family, even when other badges in the same file name theirs; a spread or a family
+ * chosen at run time could be any family.
+ */
+export function namedByImporter(
+  source: string,
+  target: string,
+  familyNs: Record<string, string>
+): string[] {
+  const code = stripComments(source);
+  const out = new Set<string>();
+  for (const m of code.matchAll(DYNAMIC_SOURCES)) out.add(m[2]!.split('.')[0]!);
+  const all = () => Object.values(familyNs).forEach(n => out.add(n));
+  if (target.endsWith('OrderStatusBadge.tsx')) {
+    const tags = jsxTags(code, 'OrderStatusBadge');
+    if (tags.length === 0) out.add('orders'); // used some way other than JSX: the default family
+    for (const tag of tags) {
+      if (/\{\s*\.\.\./.test(tag)) all();
+      const fixed = tag.match(/\bfamily=(?:(['"])(\w+)\1|\{\s*(['"])(\w+)\3\s*\})/);
+      if (fixed) {
+        const ns = familyNs[fixed[2] ?? fixed[4]!];
+        if (ns) out.add(ns);
+      } else if (/\bfamily=\{/.test(tag))
+        all(); // a family chosen at run time
+      else out.add('orders'); // no family at all: the badge's default family is `order`
+    }
+  } else {
+    // another run-time-namespace file: keep the plain reading of `family="x"` / `family={x}`
+    for (const m of code.matchAll(/\bfamily=(?:(['"])(\w+)\1|\{\s*(['"])(\w+)\3\s*\})/g)) {
+      const ns = familyNs[m[2] ?? m[4]!];
+      if (ns) out.add(ns);
+    }
+    if (/\bfamily=\{\s*[A-Za-z_]/.test(code)) all();
+  }
+  return [...out];
+}
+
 /** A page whose whole job is `redirect(...)`: it calls it and renders no element. */
 export function isRedirectOnlyPage(src: string): boolean {
   const code = stripComments(src);
@@ -120,7 +184,8 @@ export function readFacts(src: string): FileFacts {
   const dynamicCalls: string[] = [];
   for (const m of code.matchAll(ANY_CALL)) {
     const arg = (m[1] ?? '').trim();
-    if (arg === '') continue; // useT(): keys carry their own prefix and are read as literals below
+    // A no-argument useT() has no namespace to read: it is refused like any other non-literal one (the old rule
+    // that skipped it assumed keys "read as literals below", and no such code exists).
     if (/^(['"`])/.test(arg) || /^\{\s*(?:locale:[^,}]+,\s*)?namespace:\s*['"]/.test(arg)) continue;
     dynamicCalls.push(arg);
   }
@@ -154,26 +219,14 @@ export function analyse(adminRoot: string): RouteNamespaces {
     const rel = relative(srcDir, f).split(sep).join('/');
     if (fa.dynamicCalls.length && !DYNAMIC_FILES.has(rel)) {
       throw new Error(
-        `${rel}: useT/useTranslations with a non-literal namespace (${fa.dynamicCalls.join(' | ')}). ` +
+        `${rel}: useT/useTranslations with a non-literal or missing namespace (${fa.dynamicCalls.map(a => a || 'no argument').join(' | ')}). ` +
           `Use a literal, or add the file to DYNAMIC_FILES in scripts/i18n-route-namespaces.ts and make its callers name the namespace.`
       );
     }
   }
   const familyNs = familyNamespaces(readFileSync(join(srcDir, 'lib/status-tones.ts'), 'utf8'));
-  /** What an importer of a run-time-namespace file asks it to render, read from the importer's own source. */
-  const namedByImporter = (importer: string, target: string): string[] => {
-    const code = stripComments(readFileSync(importer, 'utf8'));
-    const out = new Set<string>();
-    for (const m of code.matchAll(DYNAMIC_SOURCES)) out.add(m[2]!.split('.')[0]!);
-    const families = [...code.matchAll(/\bfamily=(?:(['"])(\w+)\1|\{\s*(['"])(\w+)\3\s*\})/g)].map(
-      m => m[2] ?? m[4]!
-    );
-    if (families.length === 0 && target.endsWith('OrderStatusBadge.tsx')) out.add('orders'); // the badge's default family is `order`
-    for (const fam of families) if (familyNs[fam]) out.add(familyNs[fam]!);
-    // a family chosen at run time: every family's namespace
-    if (/\bfamily=\{\s*[A-Za-z_]/.test(code)) Object.values(familyNs).forEach(n => out.add(n));
-    return [...out];
-  };
+  const namedBy = (importer: string, target: string): string[] =>
+    namedByImporter(readFileSync(importer, 'utf8'), target, familyNs);
 
   const resolveSpec = (from: string, spec: string): string | null => {
     let base: string;
@@ -201,7 +254,7 @@ export function analyse(adminRoot: string): RouteNamespaces {
       for (const spec of fa.imports) {
         const target = resolveSpec(f, spec);
         if (!target) continue;
-        if (facts(target).dynamicCalls.length) namedByImporter(f, target).forEach(n => out.add(n));
+        if (facts(target).dynamicCalls.length) namedBy(f, target).forEach(n => out.add(n));
         stack.push(target);
       }
     }
@@ -226,14 +279,19 @@ export function analyse(adminRoot: string): RouteNamespaces {
   };
   walk(appDir);
 
+  /** Redirect-only pages: the texts of the layouts around them, by page route (for the test), and per area (the rows). */
+  const redirectOnly: Record<string, string[]> = {};
+  const areaRows: Record<string, Set<string>> = {};
   for (const dir of pageDirs) {
-    // A page that only redirects on the server never renders on the client, so it needs no texts and no row: its URL
-    // gets the unmatched-route set if it is ever hit through a client navigation.
-    if (isRedirectOnlyPage(readFileSync(join(dir, 'page.tsx'), 'utf8'))) continue;
     const rel = relative(appDir, dir)
       .split(sep)
       .filter(s => s && !/^\(.*\)$/.test(s));
-    const roots = [join(dir, 'page.tsx')];
+    // A page that only redirects renders no element, but it answers 200 and the redirect finishes in the browser, so the
+    // layouts around it mount first (banners, plan gates): they need their texts, or a raw key shows before the redirect.
+    // It gets no row of its own (the row would name the page): its AREA, the directory it sits in, gets a prefix row
+    // (`/stores/[id]/*`) that also serves any address under it that no page matches.
+    const redirects = isRedirectOnlyPage(readFileSync(join(dir, 'page.tsx'), 'utf8'));
+    const roots = redirects ? [] : [join(dir, 'page.tsx')];
     // ancestors, root first: their layouts and special files render around this page
     let cur = appDir;
     const chain = [
@@ -252,7 +310,11 @@ export function analyse(adminRoot: string): RouteNamespaces {
       }
     }
     const need = [...closure(roots)].filter(n => !core.has(n)).sort();
-    routes['/' + rel.join('/')] = need;
+    if (redirects) {
+      redirectOnly['/' + rel.join('/')] = need;
+      const area = '/' + [...rel.slice(0, -1), '*'].join('/');
+      for (const n of need) (areaRows[area] ??= new Set()).add(n);
+    } else routes['/' + rel.join('/')] = need;
   }
 
   // A URL no page matches (the 404 page, the root error boundary) still renders the root special files.
@@ -260,10 +322,15 @@ export function analyse(adminRoot: string): RouteNamespaces {
     f => known.has(f) && f !== rootLayout
   );
   routes['/*'] = [...closure(rootSpecial)].filter(n => !core.has(n)).sort();
+  // an area's prefix row (`/stores/[id]/*`; the root's is the unmatched row above) adds the texts of its redirect-only pages' layouts
+  for (const [area, names] of Object.entries(areaRows)) {
+    routes[area] = [...new Set([...(routes[area] ?? []), ...names])].sort();
+  }
 
   return {
     core: [...core].sort(),
     routes: Object.fromEntries(Object.entries(routes).sort(([a], [b]) => a.localeCompare(b))),
+    redirectOnly,
   };
 }
 

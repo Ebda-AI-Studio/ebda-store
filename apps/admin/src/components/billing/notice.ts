@@ -2,6 +2,7 @@ import { formatMoney } from '@ebda/shared';
 import { planLabel as soldPlanLabel } from '@/lib/plan-labels';
 import { cardLabel, fmtDate, type UiLocale } from './format';
 import type { BillingInfo } from './types';
+import { localizedReason } from './reason-text';
 
 export type BillingNoticeKind =
   | 'suspended'
@@ -67,8 +68,8 @@ function receiptFact(b: BillingInfo, t: Translate, locale: UiLocale): string {
   });
 }
 
-const reasonText = (b: BillingInfo, t: Translate) => {
-  const note = b.receiptReview?.rejected?.note?.replace(/[.\s]+$/, '');
+const reasonText = (b: BillingInfo, t: Translate, locale: UiLocale) => {
+  const note = localizedReason(b.receiptReview?.rejected?.note, locale)?.replace(/[.\s]+$/, '');
   return note ? t('receiptReason', { note }) : '';
 };
 
@@ -114,7 +115,7 @@ export function noticeText(
           date: fmtDate(b.receiptReview?.cancelAt ?? null, locale),
         }),
         body: [
-          reasonText(b, t),
+          reasonText(b, t, locale),
           t(b.receiptReview?.waiting ? 'receiptStayKeep' : 'receiptStayKeepOrSend'),
         ]
           .filter(Boolean)
@@ -129,7 +130,7 @@ export function noticeText(
           : 'receiptNoMoreDelay';
       return {
         title: t('receiptRejectedTitle', { date: fmtDate(b.suspendAt, locale) }),
-        body: [reasonText(b, t), t(next)].filter(Boolean).join(' '),
+        body: [reasonText(b, t, locale), t(next)].filter(Boolean).join(' '),
       };
     }
     case 'overStoreLimit':
