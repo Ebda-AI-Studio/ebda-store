@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { api } from '@/lib/api';
 import { shopperTimelineLabel } from '@/lib/shopper-order-status';
 
-export interface ShopperTimelineRow {
+interface ShopperTimelineRow {
   at: string;
   source: string;
   kind: string;
