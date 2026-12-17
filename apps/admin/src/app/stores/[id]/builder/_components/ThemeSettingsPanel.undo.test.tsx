@@ -6,6 +6,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { PageDefinition } from '@ebda/shared';
 
@@ -28,7 +30,7 @@ vi.mock('../../../../../components/SmartPaletteModal', () => ({ SmartPaletteModa
 import { ThemeSettingsPanel } from './ThemeSettingsPanel';
 import { THEME_PRESETS, docWithThemePatch, presetPatch } from './theme-panel-model';
 import { useBuilderDocument } from '../_lib/useBuilderDocument';
-import { useCoalescedSave } from '../_lib/useCoalescedSave';
+import { flushThenPublish, useCoalescedSave } from '../_lib/useCoalescedSave';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { hasUnsavedChanges } from '@/hooks/unsaved-navigation';
 
@@ -52,11 +54,8 @@ function Harness() {
       <button onClick={b.undo} disabled={!b.canUndo} data-testid="undo" />
       <button onClick={b.redo} disabled={!b.canRedo} data-testid="redo" />
       <button
-        onClick={() =>
-          void theme
-            .flush()
-            .then(() => b.publish())
-            .then(setPublished)
+        onClick={
+          () => void flushThenPublish(theme, b.publish).then(setPublished) // the editor's own publish step
         }
         data-testid="publish"
       />
@@ -181,6 +180,17 @@ describe('a preset click on the real document history', () => {
     expect(order[0]).toContain('"fontFamily":"serif"'); // the LAST choice reached the server...
     expect(order[0]).toContain(Object.values(presetPatch(THEME_PRESETS[0]!))[0] as string);
     expect(order[1]).toBe('publish'); // ...before the publish
+  });
+
+  // The harness cannot prove the EDITOR's Publish flushes (it would pass with the flush removed from the editor), so the
+  // editor's own publish step is read: it must go through the same `flushThenPublish` the test above runs.
+  it("BuilderEditor's publish goes through flushThenPublish and never calls b.publish() itself", () => {
+    const src = readFileSync(join(__dirname, 'BuilderEditor.tsx'), 'utf8');
+    const start = src.indexOf('const publish = async () => {');
+    expect(start).toBeGreaterThan(-1);
+    const body = src.slice(start, src.indexOf('\n  };', start));
+    expect(body).toContain('flushThenPublish(theme, b.publish)');
+    expect(body).not.toMatch(/\bb\.publish\(\)/);
   });
 
   it('while a choice waits for its write the page warns on leaving; after the write it does not', async () => {

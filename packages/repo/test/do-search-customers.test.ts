@@ -14,6 +14,7 @@ import {
 } from '../src/do/search';
 import { searchOrderIds } from '../src/do/order-search';
 import {
+  ORDER_PHONE_SQL,
   matchingCustomers,
   searchOrderNumbers,
   searchOrdersByPhone,
@@ -402,16 +403,24 @@ describe('the phone arm stays inside one store, on a bounded read', () => {
   it('the statement is scoped by store_id (an index SEARCH on store_id, never a table SCAN) and every row it can return is capped', () => {
     const f = fx();
     const plan = f.raw
-      .prepare(
-        `EXPLAIN QUERY PLAN SELECT id FROM orders WHERE store_id = ? AND deleted_at IS NULL
-           AND json_extract(shipping_address, '$.phone') IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT ?`
-      )
+      // the statement `searchOrdersByPhone` itself runs (exported), not a copy of it
+      .prepare(`EXPLAIN QUERY PLAN ${ORDER_PHONE_SQL}`)
       .all('s1', JSON.stringify(['+201099998888']), 1001)
       .map(r => String((r as { detail: string }).detail));
     expect(
       plan.some(d => /SEARCH orders USING (COVERING )?INDEX \w*store_id\w* \(store_id=\?/.test(d))
     ).toBe(true);
     expect(plan.some(d => /^SCAN orders/.test(d))).toBe(false);
+  });
+  it('searchOrdersByPhone runs exactly that statement (the plan above is the plan of the real read)', () => {
+    const f = fx();
+    const seen: string[] = [];
+    const spy = {
+      ...f.db,
+      all: (sql: string, p?: unknown[]) => (seen.push(sql), f.db.all(sql, p)),
+    };
+    searchOrdersByPhone(spy as typeof f.db, 's1', ['+201099998888']);
+    expect(seen).toEqual([ORDER_PHONE_SQL]);
   });
   it('returns at most the limit it is given, and never above ORDER_SEARCH_CAP + 1', () => {
     const f = fx();

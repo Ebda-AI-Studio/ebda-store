@@ -71,6 +71,8 @@ export function SizeChartLinks({
   useEffect(() => {
     onWritingRef.current?.(busy);
   }, [busy]);
+  // A panel that goes away mid-loop never reports "done": clear the page's flag, or it stays locked for good.
+  useEffect(() => () => onWritingRef.current?.(false), []);
   // When this panel's recent writes went out (rolling minute), to pace the next ones.
   const sentAt = useRef<number[]>([]);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);

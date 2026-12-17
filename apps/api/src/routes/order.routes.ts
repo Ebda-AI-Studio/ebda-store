@@ -1532,7 +1532,7 @@ router.post(
       // guest verify-on-return endpoint uses, so manual refresh + webhook +
       // verify-on-return all transition state identically and only fan out
       // once. (single source of truth — `payment-confirm.service.ts`)
-      const { statusChanged } = await confirmPaymentFromProviderStatus({
+      const confirmed = await confirmPaymentFromProviderStatus({
         payment: {
           id: payment.id,
           status: payment.status,
@@ -1552,6 +1552,15 @@ router.post(
         source: 'admin_refresh',
         triggeredByUserId: user.userId,
       });
+      const { statusChanged } = confirmed;
+      // The ORDER's own state after reconciliation (never the provider's word for it): an underpayment the
+      // reconcile held unpaid, or an order already failed, must not read as the provider's "completed" / "expired".
+      const orderPaymentStatus =
+        confirmed.paymentStatus === 'unpaid' && order.paymentStatus === 'failed'
+          ? 'failed'
+          : confirmed.paymentStatus;
+      // The provider says the money arrived, yet the order is not paid: less than is due arrived (held, P0 raised).
+      const paymentHeld = status.status === 'completed' && orderPaymentStatus !== 'paid';
 
       await auditLog({
         action: 'order.payment_refreshed',
@@ -1582,7 +1591,10 @@ router.post(
         success: true,
         data: {
           providerStatus: status.status,
+          // Kept for an older app: the PROVIDER's answer. New apps read `orderPaymentStatus` / `paymentHeld`.
           paymentStatus: status.status === 'completed' ? 'paid' : status.status,
+          orderPaymentStatus,
+          paymentHeld,
           statusChanged,
         },
       });

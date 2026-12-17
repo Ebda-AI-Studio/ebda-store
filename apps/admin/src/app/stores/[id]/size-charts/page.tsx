@@ -215,6 +215,7 @@ export default function SizeChartsPage() {
                     size="sm"
                     type="button"
                     onClick={() => void remove(c)}
+                    disabled={writing !== null}
                     className="text-destructive-ink"
                   >
                     {t('delete')}

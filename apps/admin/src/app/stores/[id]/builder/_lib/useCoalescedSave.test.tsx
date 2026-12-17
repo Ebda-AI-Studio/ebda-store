@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { useCoalescedSave } from './useCoalescedSave';
+import { flushThenPublish, useCoalescedSave } from './useCoalescedSave';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -96,5 +96,43 @@ describe('a waiting write is never lost', () => {
     act(() => void result.current.save());
     unmount();
     expect(save).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('flushThenPublish', () => {
+  it('the waiting write finishes BEFORE the publish starts, and the publish answer is returned', async () => {
+    const order: string[] = [];
+    let finish!: (ok: boolean) => void;
+    const run = vi.fn(
+      () =>
+        new Promise<boolean>(r => {
+          order.push('write:start');
+          finish = r;
+        })
+    );
+    const publish = vi.fn(async () => {
+      order.push('publish');
+      return 'ok' as const;
+    });
+    const { result } = renderHook(() => useCoalescedSave(run, 400));
+    let answer!: Promise<'ok'>;
+    await act(async () => {
+      void result.current.save(); // a choice waiting for its quiet moment
+      answer = flushThenPublish(result.current, publish);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(order).toEqual(['write:start']); // the write went out now, the publish waits for it
+    expect(publish).not.toHaveBeenCalled();
+    await act(async () => {
+      finish(true);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(await answer).toBe('ok');
+    expect(order).toEqual(['write:start', 'publish']);
+    expect(run).toHaveBeenCalledTimes(1); // and it is not written a second time when the quiet moment ends
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });

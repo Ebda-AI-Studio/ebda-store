@@ -223,7 +223,13 @@ export interface Messages {
       refreshFailed: string;
       paymentUpdatedTo: string;
       /** Nothing changed: where the payment stands now, in words. */
-      paymentNoChange: { paid: string; failed: string; pending: string };
+      paymentNoChange: {
+        paid: string;
+        failed: string;
+        pending: string;
+        underpaid: string;
+        ended: string;
+      };
       refundViaProvider: string;
       refundChecking: string;
       refundModalTitle: string;
@@ -545,6 +551,9 @@ export const MESSAGES: Record<Locale, Messages> = {
           paid: 'Nothing changed: the payment is already paid',
           failed: 'Nothing changed: the payment failed at the provider',
           pending: 'Nothing changed: the provider has not confirmed the payment yet',
+          underpaid:
+            'Do not ship: less money arrived than the order total. The order stays unpaid until you check the payment.',
+          ended: 'Nothing changed: the payment expired or was cancelled, so the order stays failed',
         },
         refundViaProvider: 'Refund via provider',
         refundChecking: 'Refunding…',
@@ -877,6 +886,9 @@ export const MESSAGES: Record<Locale, Messages> = {
           paid: 'مفيش تغيير: الدفع اتأكد خلاص',
           failed: 'مفيش تغيير: الدفع فشل عند مزوّد الدفع',
           pending: 'مفيش تغيير: مزوّد الدفع لسه مأكدش الدفع',
+          underpaid:
+            'متشحنش الطلب: اللي اتدفع أقل من إجمالي الطلب. الطلب هيفضل غير مدفوع لحد ما تراجع الدفع.',
+          ended: 'مفيش تغيير: الدفع انتهت مدته أو اتلغى، فالطلب فاضل فاشل',
         },
         refundViaProvider: 'استرداد عبر المزوّد',
         refundChecking: 'جارٍ الاسترداد…',

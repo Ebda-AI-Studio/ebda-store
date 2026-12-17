@@ -90,4 +90,18 @@ describe('category drag: the save is visible', () => {
     expect(screen.getByRole('alert').textContent).toContain('reorderFailed'); // still there
     expect(before).toBeGreaterThan(1); // reverted to the server's order
   });
+
+  it('when the list cannot be read again either, the line does NOT claim the saved order is shown', async () => {
+    apiPut.mockResolvedValue({ data: null, error: { message: 'offline', status: 0 } });
+    render(<CategoriesPage />);
+    await screen.findByTestId('drag');
+    apiGet.mockResolvedValue({ data: null, error: { message: 'offline', status: 0 } }); // the re-read fails
+    fireEvent.click(screen.getByTestId('drag'));
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('alert').some(a => a.textContent?.includes('reorderFailedStale'))
+      ).toBe(true)
+    );
+    expect(screen.queryByText('reorderFailed')).toBeNull(); // "shows the saved order again" would be untrue
+  });
 });

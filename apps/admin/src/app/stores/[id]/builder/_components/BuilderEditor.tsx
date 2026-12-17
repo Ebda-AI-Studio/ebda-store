@@ -80,7 +80,7 @@ import { SettingsPanel } from './SettingsPanel';
 import { AddSectionDialog } from './AddSectionDialog';
 import { ThemeSettingsPanel } from './ThemeSettingsPanel';
 import { docWithThemePatch } from './theme-panel-model';
-import { useCoalescedSave } from '../_lib/useCoalescedSave';
+import { flushThenPublish, useCoalescedSave } from '../_lib/useCoalescedSave';
 import { RevisionsPanel } from './RevisionsPanel';
 import { AiPatchPane, type AiPatchProposal } from './AiPatchPane';
 import { PageSwitcher, type PreviewProduct } from './PageSwitcher';
@@ -521,8 +521,8 @@ export function BuilderEditor({
   );
 
   const publish = async () => {
-    await theme.flush(); // a one-click theme choice still waiting for its write goes out before the publish
-    const r = await b.publish();
+    // a one-click theme choice still waiting for its write goes out before the publish
+    const r = await flushThenPublish(theme, b.publish);
     if (r === 'ok') {
       toastSuccess(t(publishedMessageKey(store?.status)));
       void refreshStore();

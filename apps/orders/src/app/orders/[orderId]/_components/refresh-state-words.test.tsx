@@ -57,7 +57,70 @@ it.each([
 it('the three states read differently, in both languages', () => {
   for (const L of [MESSAGES.ar, MESSAGES.en]) {
     const a = L.detail.actions;
-    expect(new Set(Object.values(a.paymentNoChange)).size).toBe(3);
+    expect(new Set(Object.values(a.paymentNoChange)).size).toBe(5);
     expect(new Set(Object.values(a.refundNoChange)).size).toBe(3);
   }
+});
+
+// The order's OWN state decides the sentence, never the provider's word for it (an underpaid order is not paid).
+it.each([
+  [
+    'underpaid: provider says paid, less arrived',
+    {
+      providerStatus: 'completed',
+      paymentStatus: 'paid',
+      orderPaymentStatus: 'unpaid',
+      paymentHeld: true,
+    },
+    A.paymentNoChange.underpaid,
+  ],
+  [
+    'expired on a failed order',
+    {
+      providerStatus: 'expired',
+      paymentStatus: 'expired',
+      orderPaymentStatus: 'failed',
+      paymentHeld: false,
+    },
+    A.paymentNoChange.ended,
+  ],
+  [
+    'cancelled on a failed order',
+    {
+      providerStatus: 'cancelled',
+      paymentStatus: 'cancelled',
+      orderPaymentStatus: 'failed',
+      paymentHeld: false,
+    },
+    A.paymentNoChange.ended,
+  ],
+  [
+    'declined on a failed order',
+    {
+      providerStatus: 'failed',
+      paymentStatus: 'failed',
+      orderPaymentStatus: 'failed',
+      paymentHeld: false,
+    },
+    A.paymentNoChange.failed,
+  ],
+  [
+    'still waiting',
+    {
+      providerStatus: 'pending',
+      paymentStatus: 'pending',
+      orderPaymentStatus: 'unpaid',
+      paymentHeld: false,
+    },
+    A.paymentNoChange.pending,
+  ],
+])('payment unchanged, %s', async (_name, data, words) => {
+  expect(await toast(RefreshPaymentButton, { ...data, statusChanged: false })).toBe(words);
+});
+
+it('the five payment sentences read differently, in both languages, and the underpaid one says do not ship', () => {
+  for (const L of [MESSAGES.ar, MESSAGES.en]) {
+    expect(new Set(Object.values(L.detail.actions.paymentNoChange)).size).toBe(5);
+  }
+  expect(MESSAGES.en.detail.actions.paymentNoChange.underpaid).toMatch(/do not ship/i);
 });

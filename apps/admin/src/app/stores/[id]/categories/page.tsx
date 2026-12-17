@@ -180,8 +180,9 @@ export default function StoreCategoriesPage() {
     [storeId, showError, toastSuccess, t]
   );
 
-  const fetchCategories = useCallback(async () => {
-    if (!storeId) return;
+  /** Resolves true when the list was loaded from the store. */
+  const fetchCategories = useCallback(async (): Promise<boolean> => {
+    if (!storeId) return false;
     setIsLoading(true);
     setError(null);
     try {
@@ -190,11 +191,13 @@ export default function StoreCategoriesPage() {
       );
       if (apiError) {
         setError(apiError.message || t('fetchFailed'));
-      } else {
-        setCategories(data?.categories || []);
+        return false;
       }
+      setCategories(data?.categories || []);
+      return true;
     } catch {
       setError(t('connectionError'));
+      return false;
     } finally {
       setIsLoading(false);
     }
@@ -215,7 +218,10 @@ export default function StoreCategoriesPage() {
   const [reordering, setReordering] = useState(false);
   // What the merchant sees after a drag: saving, saved (kept on screen until the next change), or failed (kept until the
   // next drag). The drag announcement for screen readers is not a save line.
-  const [orderStatus, setOrderStatus] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  // `failedStale`: not saved AND the saved order could not be loaded again, so the list may show an unsaved order.
+  const [orderStatus, setOrderStatus] = useState<
+    'idle' | 'saving' | 'saved' | 'failed' | 'failedStale'
+  >('idle');
   const categoriesRef = useRef(categories);
   categoriesRef.current = categories;
   const persistOrder = useCallback(
@@ -230,13 +236,14 @@ export default function StoreCategoriesPage() {
         if (apiError) {
           setOrderStatus('failed');
           showError(t('errorTitle'), apiError.message ?? '');
-          fetchCategories(); // revert optimistic order to the server's truth
+          // revert optimistic order to the server's truth; say so only when that really happened
+          if (!(await fetchCategories())) setOrderStatus('failedStale');
         } else {
           setOrderStatus('saved');
         }
       } catch {
         setOrderStatus('failed');
-        fetchCategories();
+        if (!(await fetchCategories())) setOrderStatus('failedStale');
       } finally {
         setReordering(false);
       }
@@ -443,7 +450,9 @@ export default function StoreCategoriesPage() {
           message: t('toastDeletedBody', { name: deleteTarget.name }),
           name: deleteTarget.name,
           restoreEndpoint: `/api/v1/stores/${storeId}/categories/${deleteTarget.id}/restore`,
-          onRestored: fetchCategories,
+          onRestored: async () => {
+            await fetchCategories();
+          },
         });
         await fetchCategories();
       } else {
@@ -520,9 +529,9 @@ export default function StoreCategoriesPage() {
       )}
 
       {/* Categories List: first, so it is on screen when the page opens; the two settings cards follow it. */}
-      {orderStatus === 'failed' ? (
+      {orderStatus === 'failed' || orderStatus === 'failedStale' ? (
         <p role="alert" className="mb-2 text-sm text-destructive-ink">
-          {t('reorderFailed')}
+          {t(orderStatus === 'failed' ? 'reorderFailed' : 'reorderFailedStale')}
         </p>
       ) : orderStatus !== 'idle' ? (
         <p role="status" className="mb-2 text-sm text-muted-foreground">

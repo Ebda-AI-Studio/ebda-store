@@ -681,12 +681,14 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
         };
       }
     }
+    // What the store held WHEN THE MERCHANT CLICKED. Read before the save: a slow read of the store landing while the
+    // save runs would otherwise make untouched empty boxes look like a deliberate clear (and write null).
+    const was = loadedDays.current;
     // Saved: the grid is loaded again from the store. Refused: the card stays, with what was typed.
     const saved = await handleSave({ areaState: next, customRows });
     // The store-wide estimate rides its own settings key only (the server merges settings shallowly). Empty = untouched.
     // Only a difference from what was loaded is written (another tab may have changed it since). Both boxes emptied
     // on purpose, with an estimate stored, removes it, and says so.
-    const was = loadedDays.current;
     const changed = days.value
       ? !was || was.min !== days.value.min || was.max !== days.value.max
       : was !== null;

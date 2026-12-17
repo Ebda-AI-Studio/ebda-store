@@ -38,25 +38,30 @@ export function RefreshPaymentButton({
       const { data, error } = await apiPost<{
         providerStatus: string;
         paymentStatus: string;
+        /** The ORDER's own state after reconciliation (an older API does not send it). */
+        orderPaymentStatus?: string;
+        /** The provider says paid but less than is due arrived: the order is held unpaid. */
+        paymentHeld?: boolean;
         statusChanged: boolean;
       }>(`/api/v1/stores/${storeId}/orders/${orderId}/refresh-payment-status`, {});
       if (error || !data) {
         toastError(t('toastFailedTitle'), error?.message ?? '');
         return;
       }
+      // the order's own state, never the provider's word for it (an older API answers only the provider's)
+      const orderStatus = data.orderPaymentStatus ?? data.paymentStatus;
       if (data.statusChanged) {
-        toastSuccess(t('toastUpdated', { status: data.paymentStatus }));
+        toastSuccess(t('toastUpdated', { status: orderStatus }));
         onRefreshed?.();
+      } else if (data.paymentHeld) {
+        toastError(t('toastUnderpaidTitle'), t('toastNoChangeUnderpaid'));
+      } else if (orderStatus === 'paid') {
+        toastSuccess(t('toastNoChangePaid'));
+      } else if (orderStatus === 'failed') {
+        const ended = data.providerStatus === 'expired' || data.providerStatus === 'cancelled';
+        toastSuccess(t(ended ? 'toastNoChangeEnded' : 'toastNoChangeFailed'));
       } else {
-        toastSuccess(
-          t(
-            data.paymentStatus === 'paid'
-              ? 'toastNoChangePaid'
-              : data.paymentStatus === 'failed'
-                ? 'toastNoChangeFailed'
-                : 'toastNoChangePending'
-          )
-        );
+        toastSuccess(t('toastNoChangePending'));
       }
     } catch (e) {
       toastError(

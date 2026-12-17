@@ -168,7 +168,6 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
     };
     if (!isSentinel(window.history.state)) pushSentinel();
     let sentinelActive = true;
-    const lengthAfterArm = window.history.length;
 
     const park = () => {
       // Still on the same page after a confirmed Back: park a fresh sentinel so Back is guarded again.
@@ -226,9 +225,10 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
           // The sentinel is being dropped (or judged below): a skip armed for it earlier must not outlive it.
           parkedHref = null;
           const skipStranded = () => {
-            // A router.push landed on top of the sentinel: skip it when Back comes down to it.
-            if (window.location.href === armedHref || window.history.length <= lengthAfterArm)
-              return;
+            // The page moved on while the sentinel entry may still sit below it: skip that entry when Back comes down
+            // to it. Found by the sentinel's id, never by counting entries (the count does not shrink on a Back, and a
+            // replaced sentinel has no entry left to find, so arming for it does nothing).
+            if (window.location.href === armedHref) return;
             if (mySentinel === null) return;
             parkedHref = armedHref;
             parkedId = mySentinel;

@@ -322,6 +322,25 @@ describe('SizeChartLinks', () => {
     );
   });
 
+  it('a panel that unmounts mid-loop clears the page flag (it would stay locked for good)', async () => {
+    apiPut.mockImplementation(() => new Promise(() => undefined)); // never answers
+    const onWriting = vi.fn();
+    const { unmount } = render(
+      <SizeChartLinks
+        storeId="s1"
+        chartId="chart-1"
+        chartNames={NAMES}
+        onLinked={() => {}}
+        onWriting={onWriting}
+      />
+    );
+    fireEvent.click(await screen.findByLabelText('Rings'));
+    fireEvent.click(screen.getByRole('button', { name: /linkButton/ }));
+    await waitFor(() => expect(onWriting).toHaveBeenLastCalledWith(true));
+    unmount();
+    expect(onWriting).toHaveBeenLastCalledWith(false);
+  });
+
   it('every row is a 44 px tap target', async () => {
     render(
       <SizeChartLinks storeId="s1" chartId="chart-1" chartNames={NAMES} onLinked={() => {}} />

@@ -191,6 +191,30 @@ describe('shipping rates first run', () => {
       expect((screen.getByLabelText('firstRunDaysMin') as HTMLInputElement).value).toBe('1');
     });
 
+    it('a stored estimate that arrives WHILE the prices save is not taken for a deliberate clear', async () => {
+      let releaseStore!: () => void;
+      const storeGate = new Promise<void>(r => (releaseStore = r));
+      let releasePut!: (v: unknown) => void;
+      apiGet.mockImplementation(async (url: string) => {
+        if (url.endsWith('/area-rates')) return { data: { rates: [] }, error: null };
+        await storeGate;
+        return { data: { store: { settings: { deliveryDays: { min: 3, max: 5 } } } }, error: null };
+      });
+      apiPut.mockImplementation(() => new Promise(r => (releasePut = r)));
+      render(<AreaRateEditor storeId="s1" />);
+      await screen.findByText('firstRunSave');
+      fill('50'); // days boxes still empty: the store has not answered yet
+      fireEvent.click(screen.getByText('firstRunSave'));
+      await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+      releaseStore(); // the slow read lands while the price save is in flight
+      await act(async () => {});
+      releasePut({ data: {}, error: null });
+      await act(async () => {});
+      await act(async () => {});
+      expect(apiPut).toHaveBeenCalledTimes(1); // the prices only: no `deliveryDays: null`
+      expect(toast.success).not.toHaveBeenCalledWith('savedTitle', 'firstRunDaysCleared');
+    });
+
     it('only one of the two days: nothing is saved yet and the card says why', async () => {
       apiGet.mockResolvedValue({ data: { rates: [] }, error: null });
       render(<AreaRateEditor storeId="s1" />);

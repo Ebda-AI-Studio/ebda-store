@@ -55,3 +55,37 @@ it.each([
   const args = await said(RefreshRefundStatusButton, { refundStatus, statusChanged: false });
   expect(args).toEqual([key]);
 });
+
+// The order's OWN state decides the sentence, never the provider's word for it (an underpaid order is not paid).
+it('underpaid: the provider says paid but less arrived -> a "do not ship" error, not "already paid"', async () => {
+  apiPost.mockResolvedValue({
+    data: {
+      providerStatus: 'completed',
+      paymentStatus: 'paid',
+      orderPaymentStatus: 'unpaid',
+      paymentHeld: true,
+      statusChanged: false,
+    },
+    error: null,
+  });
+  render(<RefreshPaymentButton storeId="s1" orderId="o1" />);
+  fireEvent.click(screen.getByRole('button'));
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  expect(toast.error).toHaveBeenCalledWith('toastUnderpaidTitle', 'toastNoChangeUnderpaid');
+  expect(toast.success).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['expired', 'toastNoChangeEnded'],
+  ['cancelled', 'toastNoChangeEnded'],
+  ['failed', 'toastNoChangeFailed'],
+])('a failed order, the provider says %s: %s', async (providerStatus, key) => {
+  const args = await said(RefreshPaymentButton, {
+    providerStatus,
+    paymentStatus: providerStatus,
+    orderPaymentStatus: 'failed',
+    paymentHeld: false,
+    statusChanged: false,
+  });
+  expect(args).toEqual([key]);
+});

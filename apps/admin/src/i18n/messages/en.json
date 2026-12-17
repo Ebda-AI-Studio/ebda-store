@@ -1827,7 +1827,10 @@
         "toastUpdated": "Payment status updated to {status}",
         "toastNoChangePaid": "Nothing changed: the payment is already paid",
         "toastNoChangeFailed": "Nothing changed: the payment failed at the provider",
-        "toastNoChangePending": "Nothing changed: the provider has not confirmed the payment yet"
+        "toastNoChangePending": "Nothing changed: the provider has not confirmed the payment yet",
+        "toastNoChangeEnded": "Nothing changed: the payment expired or was cancelled, so the order stays failed",
+        "toastUnderpaidTitle": "Do not ship this order",
+        "toastNoChangeUnderpaid": "Less money arrived than the order total. The order stays unpaid until you check the payment."
       },
       "refreshRefundStatus": {
         "button": "Refresh refund status",
@@ -6478,7 +6481,8 @@
       "moreMenu": "More category options",
       "reorderSaving": "Saving the new order…",
       "reorderSaved": "Order saved",
-      "reorderFailed": "The new order was not saved. The list shows the saved order again, so try the move once more."
+      "reorderFailed": "The new order was not saved. The list shows the saved order again, so try the move once more.",
+      "reorderFailedStale": "The new order was not saved, and the saved order could not be loaded again. The list may show an order that is not saved: reload the page."
     },
     "form": {
       "editTitle": "Edit Category",

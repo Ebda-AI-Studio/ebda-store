@@ -64,3 +64,15 @@ export function useCoalescedSave(
 
   return useMemo(() => ({ save, flush }), [save, flush]);
 }
+
+/**
+ * Publish, after the choice still waiting for its write has gone out. ONE function for the editor's Publish and for the
+ * test that proves it, so removing the flush from the one fails the other.
+ */
+export async function flushThenPublish<T>(
+  theme: { flush: () => Promise<boolean> },
+  publish: () => Promise<T>
+): Promise<T> {
+  await theme.flush();
+  return publish();
+}

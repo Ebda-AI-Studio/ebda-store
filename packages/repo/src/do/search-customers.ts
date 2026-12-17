@@ -197,10 +197,14 @@ export function searchOrdersByPhone(
 ): string[] {
   if (!storeId || variants.length === 0 || !Number.isInteger(limit) || limit < 1) return [];
   return db
-    .all(
-      `SELECT id FROM orders WHERE store_id = ? AND deleted_at IS NULL
-         AND json_extract(shipping_address, '$.phone') IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT ?`,
-      [storeId, JSON.stringify(variants), Math.min(limit, ORDER_SEARCH_CAP + 1)]
-    )
+    .all(ORDER_PHONE_SQL, [
+      storeId,
+      JSON.stringify(variants),
+      Math.min(limit, ORDER_SEARCH_CAP + 1),
+    ])
     .map(r => r.id as string);
 }
+
+/** The statement `searchOrdersByPhone` runs, exported so the query-plan test explains THIS text and no copy of it. */
+export const ORDER_PHONE_SQL = `SELECT id FROM orders WHERE store_id = ? AND deleted_at IS NULL
+         AND json_extract(shipping_address, '$.phone') IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT ?`;
