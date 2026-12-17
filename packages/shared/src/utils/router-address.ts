@@ -1,5 +1,16 @@
 import { scrubHistoryEntryQuery } from './sentry-url-scrub';
 
+/** The few browser members used here: this package is built without the DOM lib. */
+interface BrowserLike {
+  history: {
+    state: unknown;
+    replaceState(data: unknown, unused: string, url?: string | null): void;
+  };
+  location: { pathname: string; search: string };
+  setTimeout(fn: () => void, ms: number): unknown;
+}
+const browser = (): BrowserLike => globalThis as unknown as BrowserLike;
+
 /**
  * Replacing the address bar next to Next's app router (storefront and admin emailed one-time links): the page's mount effect
  * runs BEFORE the router installs its patch of `history.replaceState`, and the router keeps its own entry in `history.state`
@@ -9,7 +20,7 @@ import { scrubHistoryEntryQuery } from './sentry-url-scrub';
 
 /** The history state without the router's own keys: what an app puts there itself (a marker). */
 function ownHistoryState(): Record<string, unknown> {
-  const own = { ...((window.history.state ?? {}) as Record<string, unknown>) };
+  const own = { ...((browser().history.state ?? {}) as Record<string, unknown>) };
   delete own.__NA;
   delete own._N;
   delete own.__PRIVATE_NEXTJS_INTERNALS_TREE;
@@ -23,11 +34,11 @@ function ownHistoryState(): Record<string, unknown> {
  * the router writes back on a refresh. Without the patch the browser stores the state as given, so it is put back at once.
  */
 function adoptAddress(url: string): boolean {
-  const before = window.history.state as { __NA?: boolean } | null;
-  window.history.replaceState(ownHistoryState(), '', url);
-  const after = window.history.state as { __NA?: boolean } | null;
+  const before = browser().history.state as { __NA?: boolean } | null;
+  browser().history.replaceState(ownHistoryState(), '', url);
+  const after = browser().history.state as { __NA?: boolean } | null;
   if (!before?.__NA || after?.__NA) return true;
-  window.history.replaceState(before, '', url); // no patch yet: keep Next's entry, so Back and a traversal still work
+  browser().history.replaceState(before, '', url); // no patch yet: keep Next's entry, so Back and a traversal still work
   return false;
 }
 
@@ -43,8 +54,8 @@ export function replaceAddressBar(url: string, oldSearch = ''): void {
     scrubHistoryEntryQuery(oldSearch, newSearch);
     // the router re-renders for the new address and writes its entry once more from the tree it still held: sweep again as it settles
     for (const ms of [0, 50, 150, 400, 1000])
-      window.setTimeout(() => {
-        if (window.location.pathname + window.location.search === url)
+      browser().setTimeout(() => {
+        if (browser().location.pathname + browser().location.search === url)
           scrubHistoryEntryQuery(oldSearch, newSearch);
       }, ms);
     return true;
@@ -53,9 +64,9 @@ export function replaceAddressBar(url: string, oldSearch = ''): void {
   let tries = 0;
   const retry = () => {
     // the visit moved on (another path): nothing of ours to hand over
-    if (window.location.pathname + window.location.search !== url) return;
+    if (browser().location.pathname + browser().location.search !== url) return;
     if (adopted() || ++tries >= 40) return;
-    window.setTimeout(retry, 25);
+    browser().setTimeout(retry, 25);
   };
-  window.setTimeout(retry, 0);
+  browser().setTimeout(retry, 0);
 }

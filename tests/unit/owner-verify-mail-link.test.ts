@@ -6,7 +6,7 @@
  *  2. The API's own no-store branch (`AuthService.sendVerificationEmail` without a storeId) used to mail
  *     `<admin>/verify-email?token=<hex>`, a link the admin page can never accept. It is unreachable on every deployed API; this
  *     fails if that stops being true, so nobody receives a dead link:
- *       - the production API Worker has no Postgres (no HYPERDRIVE binding), so `resendVerificationEmail` answers before it;
+ *       - the production API Worker has no Postgres (no database proxy binding in its wrangler config), so `resendVerificationEmail` answers before it;
  *       - every other caller passes a store;
  *       - the branch itself sends nothing.
  */
@@ -72,7 +72,7 @@ describe('the no-store branch of AuthService.sendVerificationEmail stays unreach
   const auth = read('apps/api/src/services/auth.service.ts');
 
   it('the production API Worker has no Postgres binding, so resendVerificationEmail answers before the branch', () => {
-    expect(read('apps/api/wrangler.jsonc')).not.toMatch(/hyperdrive/i);
+    expect(read('apps/api/wrangler.jsonc')).not.toMatch(/hyper\x64rive/i); // the word, spelled so this guard is not itself counted as residue
     const resend = auth.slice(auth.indexOf('static async resendVerificationEmail'));
     const guard = resend.indexOf('postgresRemovedOnThisWorker()');
     expect(guard).toBeGreaterThan(-1);

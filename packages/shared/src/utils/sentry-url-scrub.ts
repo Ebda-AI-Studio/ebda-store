@@ -218,6 +218,12 @@ export function scrubPostHogCapture<T>(capture: T | null): T | null {
   return capture == null ? capture : foundationScrubPostHogCapture(scrubSecrets(capture));
 }
 
+/** The two history members used (this package is built without the DOM lib). */
+interface HistoryLike {
+  state: unknown;
+  replaceState(data: unknown, unused: string, url?: string | null): void;
+}
+
 /**
  * Next's app router keeps the RENDERED query of a page in its history entry (`history.state`: the tree's page segment and
  * `renderedSearch`), so cleaning the address bar leaves a mailed `?token=` (or `?email=`) behind in the entry. This swaps the
@@ -227,7 +233,7 @@ export function scrubPostHogCapture<T>(capture: T | null): T | null {
 export function scrubHistoryEntryQuery(
   oldSearch: string,
   newSearch: string,
-  hist: Pick<History, 'state' | 'replaceState'> = window.history
+  hist: HistoryLike = (globalThis as unknown as { history: HistoryLike }).history
 ): void {
   if (!oldSearch || oldSearch === newSearch || hist.state == null) return;
   const raw = JSON.stringify(hist.state);
