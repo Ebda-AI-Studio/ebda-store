@@ -179,6 +179,7 @@ export interface Messages {
     copied: string;
     timeline: string;
     timelineEmpty: string;
+    timelineLoadFailed: string;
     timelineBy: string;
     openInvoice: string;
     emailInvoice: string;
@@ -487,6 +488,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       copied: 'Copied',
       timeline: 'Order timeline',
       timelineEmpty: 'No timeline events yet.',
+      timelineLoadFailed: 'Could not load the order timeline. Close and open it to try again.',
       timelineBy: 'by {name}',
       openInvoice: 'View invoice',
       emailInvoice: 'Email invoice',
@@ -808,6 +810,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       copied: 'اتنسخ',
       timeline: 'مسار الطلب',
       timelineEmpty: 'لا توجد أحداث حتى الآن.',
+      timelineLoadFailed: 'تعذّر تحميل مسار الطلب. أغلقه وافتحه مرة أخرى للمحاولة.',
       timelineBy: 'بواسطة {name}',
       openInvoice: 'عرض الفاتورة',
       emailInvoice: 'إرسال الفاتورة بالبريد',

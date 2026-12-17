@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { apiGet } from '../../lib/api';
 import { useT } from '../../i18n/useT';
 import { intlLocaleForUi } from '@/lib/format';
+import { orderEventLabel } from '@ebda/shared';
 
 interface TimelineRow {
   at: string;
@@ -21,27 +22,9 @@ interface OrderLifecycleTimelineProps {
   orderId: string;
 }
 
-// Bilingual EN/AR labels for known event kinds
+// Bilingual EN/AR labels for the shipment kinds; the `order.*` kinds are worded once in @ebda/shared (orderEventLabel), shared with
+// the orders app and guarded by tests/unit/order-event-labels.test.ts.
 const KIND_LABELS: Record<string, { en: string; ar: string }> = {
-  'order.created': { en: 'Order placed', ar: 'تم إنشاء الطلب' },
-  'order.status_changed': { en: 'Status updated', ar: 'تحديث الحالة' },
-  'order.status.updated': { en: 'Status updated', ar: 'تحديث الحالة' },
-  'order.pending': { en: 'Order placed', ar: 'تم استلام الطلب' },
-  'order.awaiting_payment_confirmation': {
-    en: 'Waiting for payment confirmation',
-    ar: 'في انتظار تأكيد الدفع',
-  },
-  'order.confirmed': { en: 'Order confirmed', ar: 'تم تأكيد الطلب' },
-  'order.processing': { en: 'Being prepared', ar: 'جاري تجهيز الطلب' },
-  'order.shipped': { en: 'Order shipped', ar: 'تم شحن الطلب' },
-  'order.delivered': { en: 'Order delivered', ar: 'تم تسليم الطلب' },
-  'order.cancelled': { en: 'Order cancelled', ar: 'إلغاء الطلب' },
-  'order.refunded': { en: 'Order refunded', ar: 'تم استرداد المبلغ' },
-  'order.mark_paid': { en: 'Marked as paid', ar: 'تم التأشير بالدفع' },
-  'order.note_added': { en: 'Note added', ar: 'تمت إضافة ملاحظة' },
-  'order.payment_link_issued': { en: 'Payment link issued', ar: 'تم إصدار رابط الدفع' },
-  'order.coupon_override': { en: 'Coupon rules overridden', ar: 'تم تجاوز شروط الكوبون' },
-  'order.stock_override': { en: 'Placed over a stock shortage', ar: 'الطلب اتسجل رغم نقص المخزون' },
   'shipment.created': { en: 'Shipment created', ar: 'إنشاء الشحنة' },
   'shipment.picked_up': { en: 'Package picked up', ar: 'استلام الطرد' },
   'shipment.in_transit': { en: 'In transit', ar: 'في الطريق' },
@@ -52,9 +35,12 @@ const KIND_LABELS: Record<string, { en: string; ar: string }> = {
 };
 
 function kindLabel(kind: string): string {
+  const locale = intlLocaleForUi().startsWith('ar') ? 'ar' : 'en';
   const label = KIND_LABELS[kind];
-  if (label) return intlLocaleForUi().startsWith('ar') ? label.ar : label.en;
-  return kind.replace(/[._]/g, ' ');
+  if (label) return label[locale];
+  // an unknown kind is a neutral update in the page's language, never its raw name
+  if (kind.startsWith('shipment.')) return locale === 'ar' ? 'تحديث على الشحنة' : 'Shipment update';
+  return orderEventLabel(kind, locale);
 }
 
 type IconType = 'success' | 'cancel' | 'ship' | 'location' | 'admin' | 'default';
@@ -176,13 +162,18 @@ export function OrderLifecycleTimeline({ storeId, orderId }: OrderLifecycleTimel
         `/api/v1/stores/${storeId}/orders/${orderId}/timeline`
       );
       const { data, error } = result;
-      if (data?.timeline) setRows(data.timeline);
-      else if (error) setFailed(true);
+      if (error || !data?.timeline) {
+        // said so, and NOT marked fetched: closing and opening the panel asks again
+        setFailed(true);
+      } else {
+        setRows(data.timeline);
+        setFailed(false);
+        setFetched(true);
+      }
     } catch {
       setFailed(true);
     } finally {
       setLoading(false);
-      setFetched(true);
     }
   }, [storeId, orderId, fetched]);
 

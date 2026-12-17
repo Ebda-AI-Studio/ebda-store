@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiGet } from '@/lib/api';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { formatDateTime, fmt } from '@/lib/format';
+import { orderEventLabel } from '@ebda/shared';
 
 interface TimelineRow {
   at: string;
@@ -21,22 +22,9 @@ interface OrderTimelineProps {
   orderId: string;
 }
 
-// Bilingual labels for known event kinds (mirrors the admin timeline map).
+// Bilingual labels for the shipment kinds; the `order.*` kinds are worded once in @ebda/shared (orderEventLabel), shared with the
+// admin timeline and guarded by tests/unit/order-event-labels.test.ts.
 const KIND_LABELS: Record<string, { en: string; ar: string }> = {
-  'order.created': { en: 'Order placed', ar: 'تم إنشاء الطلب' },
-  'order.status_changed': { en: 'Status updated', ar: 'تحديث الحالة' },
-  'order.pending': { en: 'Order placed', ar: 'تم استلام الطلب' },
-  'order.confirmed': { en: 'Order confirmed', ar: 'تم تأكيد الطلب' },
-  'order.processing': { en: 'Being prepared', ar: 'جاري تجهيز الطلب' },
-  'order.shipped': { en: 'Order shipped', ar: 'تم شحن الطلب' },
-  'order.delivered': { en: 'Order delivered', ar: 'تم تسليم الطلب' },
-  'order.cancelled': { en: 'Order cancelled', ar: 'إلغاء الطلب' },
-  'order.refunded': { en: 'Order refunded', ar: 'تم استرداد المبلغ' },
-  'order.mark_paid': { en: 'Marked as paid', ar: 'تم التأشير بالدفع' },
-  'order.note_added': { en: 'Note added', ar: 'تمت إضافة ملاحظة' },
-  'order.payment_link_issued': { en: 'Payment link issued', ar: 'تم إصدار رابط الدفع' },
-  'order.coupon_override': { en: 'Coupon rules overridden', ar: 'تم تجاوز شروط الكوبون' },
-  'order.stock_override': { en: 'Placed over a stock shortage', ar: 'الطلب اتسجل رغم نقص المخزون' },
   'shipment.created': { en: 'Shipment created', ar: 'إنشاء الشحنة' },
   'shipment.picked_up': { en: 'Package picked up', ar: 'استلام الطرد' },
   'shipment.in_transit': { en: 'In transit', ar: 'في الطريق' },
@@ -47,7 +35,11 @@ const KIND_LABELS: Record<string, { en: string; ar: string }> = {
 };
 
 function kindLabel(kind: string, locale: 'en' | 'ar'): string {
-  return KIND_LABELS[kind]?.[locale] ?? kind.replace(/[._]/g, ' ');
+  const shipment = KIND_LABELS[kind]?.[locale];
+  if (shipment) return shipment;
+  // an unknown kind is a neutral update in the page's language, never its raw name
+  if (kind.startsWith('shipment.')) return locale === 'ar' ? 'تحديث على الشحنة' : 'Shipment update';
+  return orderEventLabel(kind, locale);
 }
 
 type IconType = 'success' | 'cancel' | 'ship' | 'location' | 'admin' | 'default';
@@ -101,20 +93,28 @@ export function OrderTimeline({ storeId, orderId }: OrderTimelineProps) {
   const [rows, setRows] = useState<TimelineRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [fetched, setFetched] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const fetchTimeline = useCallback(async () => {
     if (fetched) return;
     setLoading(true);
     try {
-      const { data } = await apiGet<{ timeline: TimelineRow[] }>(
+      // `apiGet` never rejects for a failed request: it resolves `{ data: null, error }` (non-2xx, non-JSON, offline)
+      const { data, error } = await apiGet<{ timeline: TimelineRow[] }>(
         `/api/v1/stores/${storeId}/orders/${orderId}/timeline`
       );
-      if (data?.timeline) setRows(data.timeline);
+      if (error || !data?.timeline) {
+        // said so, and NOT marked fetched: closing and opening the panel asks again
+        setFailed(true);
+      } else {
+        setRows(data.timeline);
+        setFailed(false);
+        setFetched(true);
+      }
     } catch {
-      // non-blocking — timeline is supplementary info
+      setFailed(true);
     } finally {
       setLoading(false);
-      setFetched(true);
     }
   }, [storeId, orderId, fetched]);
 
@@ -152,7 +152,13 @@ export function OrderTimeline({ storeId, orderId }: OrderTimelineProps) {
             </div>
           )}
 
-          {!loading && rows.length === 0 && (
+          {!loading && failed && (
+            <p role="alert" className="py-4 text-center text-sm text-destructive-ink">
+              {t.detail.timelineLoadFailed}
+            </p>
+          )}
+
+          {!loading && !failed && rows.length === 0 && (
             <p className="py-4 text-center text-sm text-muted-foreground">
               {t.detail.timelineEmpty}
             </p>
