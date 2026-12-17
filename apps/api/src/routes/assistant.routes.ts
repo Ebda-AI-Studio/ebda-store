@@ -48,6 +48,8 @@ import { dropStrayPointer, tidyDanglingLeadIn } from '../smart-layer/tidy-segmen
 import { storeAdapter, type StoreAdapterDeps } from '../smart-layer/adapter';
 import { withOffChangeNote } from '../smart-layer/off-change-note';
 import { loadStoreRegistry } from '../smart-layer/registry';
+import { capSegments, openTurnMeter, type TurnMeter } from '../smart-layer/token-budget';
+import { recordUsage } from '../services/ai.service';
 import {
   FLAG,
   assistantState,
@@ -113,7 +115,8 @@ async function engineFor(
   req: Request,
   locale: 'ar' | 'en',
   conversationId: string,
-  onFallback?: () => void
+  onFallback?: () => void,
+  meter?: TurnMeter
 ): Promise<Engine> {
   const storeId = req.params.storeId!;
   const user = getAuthUser(req);
@@ -121,7 +124,7 @@ async function engineFor(
   await storeSmartLayer(storeId);
   // The registry is its own Worker module (not in worker.js): load it before the sync adapter reads it; a failed load is a 500, never an empty tool list.
   await loadStoreRegistry();
-  const deps = { storeId, locale, onFallback, ...override };
+  const deps = { storeId, locale, onFallback, meter, ...override };
   const adapter = storeAdapter(deps);
   const forUndo = storeAdapter({ ...deps, undoing: true });
   if (!contractChecked) {
@@ -246,9 +249,33 @@ assistantRoutes.post(
         return (await call('loadTurns', [req.params.storeId, conversation, 12])) as never;
       });
       // `forUndo` is main's: the undo journal keeps the tools as the merchant saw them, not the joined text's.
-      const { adapter, forUndo, ctx } = await engineFor(req, turn.locale, conversation, () => {
-        failed = true;
-      });
+      // COST-LIMITS-1216: the day's output-token budget, read once; every model call of the turn asks the meter first (ai-guard.ts runInTime).
+      const meter = await openTurnMeter(req.params.storeId!);
+      const { adapter, forUndo, ctx } = await engineFor(
+        req,
+        turn.locale,
+        conversation,
+        () => {
+          failed = true;
+        },
+        meter
+      );
+      if (meter.exhausted) {
+        // Already at the cap: no model call at all, a friendly message with the upgrade chip. The storefront and the other AI features are unaffected.
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.json({
+          success: true,
+          data: {
+            status: 'limited',
+            segments: capSegments(ctx.locale, adapter.registry().caps),
+            previews: [],
+            turnId: crypto.randomUUID(),
+            approvals: [],
+            strict: false,
+          },
+        });
+        return;
+      }
       const approvals: ApprovalToken[] = [];
       // Where the time goes: the milliseconds each engine stage took (stage names and numbers only, never a message), one log line per turn.
       const stages: Array<[string, number]> = [];
@@ -267,10 +294,17 @@ assistantRoutes.post(
             current = name;
           },
         }
-      );
+      ).finally(async () => {
+        // Calls that threw or timed out were charged a flat amount by the meter and are recorded here (the engine records only answers it got),
+        // so a failing turn still counts toward the day's budget.
+        if (meter.failedTokens > 0)
+          await recordUsage(req.params.storeId!, 'assistant', 0, meter.failedTokens, false, {
+            model: 'failed-call',
+          }).catch(() => undefined);
+      });
       stages.push([current, Date.now() - mark]);
       const on = new Set(adapter.tools().map(t => t.name));
-      const r = withOffChangeNote(
+      const noted = withOffChangeNote(
         result,
         body.text,
         ctx.locale,
@@ -278,6 +312,18 @@ assistantRoutes.post(
         n => on.has(n),
         adapter.registry()
       );
+      // A call was refused mid-turn (the budget ran out, or the turn used its call cap): the merchant sees the friendly cap message and the upgrade
+      // chip, not the engine's generic failure. A turn that already holds a change card keeps it and gets the message after it.
+      const cap = meter.capHit ? capSegments(ctx.locale, adapter.registry().caps) : null;
+      const r =
+        cap && noted.previews.length
+          ? {
+              ...noted,
+              segments: [...noted.segments, { kind: 'text' as const, text: '\n\n' }, ...cap],
+            }
+          : cap
+            ? { ...noted, status: 'limited' as const, segments: cap }
+            : noted;
       logger.info(
         {
           event: 'assistant_turn_timing',
