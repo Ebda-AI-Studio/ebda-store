@@ -721,6 +721,20 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
           409
         );
     }
+    // The nightly sweep read the hold with its list a while ago: a payment of this order HELD for its amount (a message said money
+    // was taken, short / over / another currency) since then is never abandoned, a person decides. Decided in THIS section.
+    if (a.unlessHeld === true) {
+      const held = db.all(
+        "SELECT 1 FROM payments WHERE order_id = ? AND json_extract(metadata, '$.amountMismatch') = 1 LIMIT 1",
+        [orderId]
+      );
+      if (held.length > 0)
+        throw new MoneyError(
+          'ORDER_PAYMENT_HELD',
+          'a payment of this order is held for its amount; not cancelled',
+          409
+        );
+    }
     // The shopper's own cancel (Ruling T01-CANCEL-1): only an order whose EVERY payment row is cash on delivery and none captured.
     // Decided in THIS section, not only in the service read before it: a gateway payment created for the order between that
     // read and this write (a pending non-COD row) must block the cancel, or a webhook could later settle money on a cancelled order.

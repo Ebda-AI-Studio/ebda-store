@@ -22,12 +22,13 @@ const h = vi.hoisted(() => ({
   recordPaymentEvent: vi.fn(),
   applyCaptured: vi.fn(),
   warn: vi.fn(),
+  queryRaw: vi.fn(),
   onDo: { value: false },
 }));
 
 vi.mock('@ebda/database', async () =>
   (await import('./helpers/database-mock')).databaseMock({
-    prisma: { order: { findMany: h.findMany } },
+    prisma: { order: { findMany: h.findMany }, $queryRaw: h.queryRaw },
   })
 );
 vi.mock('@api/lib/inngest/client', () => ({
@@ -250,5 +251,126 @@ describe('order-auto-cancel-unpaid: a held payment is not cancelled and shows ev
     const rescuedLogs = h.warn.mock.calls.filter(c => String(c[1]).includes('RESCUED'));
     expect(rescuedLogs).toHaveLength(1);
     expect(rescuedLogs[0]![0]).toMatchObject({ orderId: 'o3' });
+  });
+});
+
+// The sweep read the hold with its list. A short capture that lands between that read and the cancel holds the payment; the
+// cancel itself must refuse it (decided where the cancel is written), and the order is counted held, never failed.
+describe('order-auto-cancel-unpaid: a hold that lands after the list read', () => {
+  it('Durable Object: the cancel asks the store to refuse a held payment; a refusal is counted held', async () => {
+    h.onDo.value = true;
+    h.findMany.mockResolvedValue([gatewayOrder('o1')]);
+    h.getPaymentStatus.mockResolvedValue({ status: 'expired' });
+    h.updateStatus.mockRejectedValueOnce(
+      Object.assign(new Error('held'), { code: 'ORDER_PAYMENT_HELD' })
+    );
+    const r = await h.handler!({ step });
+    expect(h.updateStatus).toHaveBeenCalledWith(
+      's1',
+      'o1',
+      'cancelled',
+      expect.objectContaining({ unpaidOnly: true, unlessCod: true, unlessHeld: true })
+    );
+    expect(r).toMatchObject({ held: 1, cancelled: 0, failed: 0 });
+  });
+
+  it('Postgres: the locked re-read sees the hold and does not cancel', async () => {
+    h.findMany.mockResolvedValue([gatewayOrder('o1')]);
+    h.getPaymentStatus.mockResolvedValue({ status: 'expired' });
+    h.queryRaw.mockResolvedValueOnce([
+      { status: 'pending', payment_status: 'unpaid', has_cod: false, has_held: true },
+    ]);
+    const r = await h.handler!({ step });
+    expect(h.updateStatus).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ held: 1, cancelled: 0, failed: 0 });
+  });
+
+  it('Postgres: no hold on the locked re-read still cancels (control)', async () => {
+    h.findMany.mockResolvedValue([gatewayOrder('o1')]);
+    h.getPaymentStatus.mockResolvedValue({ status: 'expired' });
+    h.queryRaw.mockResolvedValueOnce([
+      { status: 'pending', payment_status: 'unpaid', has_cod: false, has_held: false },
+    ]);
+    const r = await h.handler!({ step });
+    expect(h.updateStatus).toHaveBeenCalledTimes(1);
+    expect(r).toMatchObject({ held: 0, cancelled: 1 });
+  });
+});
+
+// A held payment the gateway says it gave back in full is no longer money we hold: the order is abandoned as any other
+// (main cancelled it). Anything less than the recorded amount, or no refunded figure, stays held for a person.
+describe('order-auto-cancel-unpaid: a held payment refunded at the gateway', () => {
+  const heldOrder = (id: string) =>
+    gatewayOrder(id, { amountMismatch: true, paidAmount: 4000, paidCurrency: 'EGP' });
+
+  it('refunded in full (refunded >= the recorded paid amount): released and cancelled, with a trace on the payment', async () => {
+    h.onDo.value = true;
+    h.findMany.mockResolvedValue([heldOrder('o1')]);
+    h.getPaymentStatus.mockResolvedValue({ status: 'refunded', refundedAmount: 4000 });
+    const r = await h.handler!({ step });
+    expect(r).toMatchObject({ held: 0, cancelled: 1 });
+    // the hold was answered by the refund: the cancel must not be refused for it
+    expect(h.updateStatus).toHaveBeenCalledWith(
+      's1',
+      'o1',
+      'cancelled',
+      expect.not.objectContaining({ unlessHeld: true })
+    );
+    expect(h.recordPaymentEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymentId: 'p-o1',
+        details: expect.objectContaining({ reason: 'held_payment_refunded_released' }),
+      })
+    );
+  });
+
+  it.each([
+    [
+      'partially refunded, less than recorded',
+      { status: 'partially_refunded', refundedAmount: 1000 },
+    ],
+    ['refunded with no refunded figure', { status: 'refunded' }],
+  ])('%s: still held, not cancelled', async (_n, answer) => {
+    h.onDo.value = true;
+    h.findMany.mockResolvedValue([heldOrder('o1')]);
+    h.getPaymentStatus.mockResolvedValue(answer);
+    const r = await h.handler!({ step });
+    expect(h.updateStatus).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ held: 1, cancelled: 0 });
+  });
+});
+
+// Every night the held orders are named, per store, until each is settled (not only a count in a platform line).
+describe('order-auto-cancel-unpaid: the nightly held list', () => {
+  it('one store-scoped alert per store, naming each held order', async () => {
+    const held = (id: string, storeId: string) => ({
+      ...gatewayOrder(id, { amountMismatch: true, paidAmount: 4000 }),
+      storeId,
+    });
+    h.findMany.mockResolvedValue([held('o1', 's1'), held('o2', 's1'), held('o3', 's2')]);
+    h.getPaymentStatus.mockResolvedValue({ status: 'failed' });
+    await h.handler!({ step });
+    const perStore = h.sendAlert.mock.calls
+      .map(
+        c =>
+          c[0] as {
+            scope?: string;
+            store?: { id: string };
+            source: string;
+            context: { orders: Array<{ orderId: string }> };
+          }
+      )
+      .filter(a => a.source === 'order.auto_cancel.held_payments');
+    expect(perStore.map(a => [a.scope, a.store?.id])).toEqual([
+      ['store', 's1'],
+      ['store', 's2'],
+    ]);
+    expect(perStore[0]!.context.orders.map((o: { orderId: string }) => o.orderId)).toEqual([
+      'o1',
+      'o2',
+    ]);
+    expect(perStore[1]!.context.orders).toEqual([
+      expect.objectContaining({ orderId: 'o3', orderNumber: 'o3', paymentId: 'p-o3' }),
+    ]);
   });
 });

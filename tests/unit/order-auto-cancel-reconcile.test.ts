@@ -136,3 +136,41 @@ describe('decideAutoCancelAction: a held payment', () => {
     expect(decideAutoCancelAction({ ...base, providerReachable: false })).toBe('skip');
   });
 });
+
+describe('decideAutoCancelAction: a held payment the gateway refunded', () => {
+  const base = { hasGatewayPayment: true, providerReachable: true, paymentHeld: true };
+  it.each(['refunded', 'partially_refunded'])(
+    'a %s answer that gives back at least the recorded amount releases it',
+    providerStatus => {
+      expect(
+        decideAutoCancelAction({
+          ...base,
+          providerStatus,
+          refundedAmount: 4000,
+          heldPaidAmount: 4000,
+        })
+      ).toBe('release_refunded');
+    }
+  );
+  it('less than the recorded amount, no refunded figure, or no recorded amount: still held', () => {
+    const st = { ...base, providerStatus: 'refunded' };
+    expect(decideAutoCancelAction({ ...st, refundedAmount: 3999, heldPaidAmount: 4000 })).toBe(
+      'held'
+    );
+    expect(decideAutoCancelAction({ ...st, heldPaidAmount: 4000 })).toBe('held');
+    expect(decideAutoCancelAction({ ...st, refundedAmount: 4000, heldPaidAmount: null })).toBe(
+      'held'
+    );
+    expect(decideAutoCancelAction({ ...st, refundedAmount: 0, heldPaidAmount: 0 })).toBe('held');
+  });
+  it('a failed answer with a refunded figure is not a refund: still held', () => {
+    expect(
+      decideAutoCancelAction({
+        ...base,
+        providerStatus: 'failed',
+        refundedAmount: 4000,
+        heldPaidAmount: 4000,
+      })
+    ).toBe('held');
+  });
+});

@@ -159,6 +159,24 @@ describe('StoreDO.moneyOp job operations', () => {
     expect(await num(stub, `SELECT count(*) AS n FROM orders WHERE status = 'cancelled'`)).toBe(0);
   });
 
+  it('a short capture that landed since the sweep read its list holds the order: the auto-cancel refuses it', async () => {
+    const { stub, o } = await seed('job-held');
+    const short = await op(stub, 'job-held', 'paymentWebhook', {
+      input: { ...hook('evt-short').input, amount: 1000 },
+    });
+    expect(val(short).outcome).toBe('held');
+    const before = await num(stub, `SELECT inventory AS n FROM products WHERE id = 'p1'`);
+    const a = await op(stub, 'job-held', 'cancel', {
+      orderId: o.orderId,
+      unpaidOnly: true,
+      unlessCod: true,
+      unlessHeld: true,
+    });
+    expect(a.ok ? 'ok' : a.code).toBe('ORDER_PAYMENT_HELD');
+    expect(await num(stub, `SELECT count(*) AS n FROM orders WHERE status = 'cancelled'`)).toBe(0);
+    expect(await num(stub, `SELECT inventory AS n FROM products WHERE id = 'p1'`)).toBe(before);
+  });
+
   it('the trial balance after a sale balances, and a refused op writes nothing', async () => {
     const { stub, o } = await seed('job-tb');
     await op(stub, 'job-tb', 'paymentWebhook', hook('evt-1'));
