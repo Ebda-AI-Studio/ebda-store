@@ -360,3 +360,11 @@ tests/unit/store-directory-cache.test.ts
 tests/unit/no-signin-token-in-query.test.ts
 packages/cf-migrate/test/decommission-guards.test.ts
 tests/unit/neon-zero-guards-in-preflight.test.ts
+tests/unit/owner-verify-mail-link.test.ts
+tests/unit/no-rls-bypass-in-runtime.test.ts
+tests/unit/no-session-level-gucs.test.ts
+tests/unit/no-bare-void-service-call.test.ts
+tests/unit/marketing-404.test.tsx
+tests/unit/marketing-jsonld-route-walk.test.tsx
+tests/unit/marketing-meta-lengths.test.ts
+tests/unit/marketing-seo.test.ts

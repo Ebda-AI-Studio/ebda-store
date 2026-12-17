@@ -28,20 +28,32 @@ const SCANS = /readdirSync|globSync|\bglob\(|ls-files|git['",\s]+grep|['"`]grep[
 const UNIT_TEST = /\.test\.(ts|tsx|mjs|js)$/;
 const NOT_UNIT = /^tests\/(integration|e2e)\/|workers-do|workers-test|^tests\/router-proof\//;
 
-const scanners = execFileSync(
-  'git',
-  ['ls-files', '-z', '--', '*.test.ts', '*.test.tsx', '*.test.mjs'],
-  {
+const tracked = (...globs: string[]) =>
+  execFileSync('git', ['ls-files', '-z', '--', ...globs], {
     cwd: ROOT,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
-  }
-)
-  .split('\0')
-  .filter(f => f && UNIT_TEST.test(f) && !NOT_UNIT.test(f) && inUnitScope(f, loadScope()))
+  })
+    .split('\0')
+    .filter(Boolean);
+
+/**
+ * A test that scans the repo through a shared helper (`helpers/source-scan.ts` lists the tree for it) has no `readdirSync` of its
+ * own, so the pattern above misses it. A helper counts as scanning when its own source matches; a test that imports one is a scanner.
+ */
+const scanningHelpers = tracked('tests/**/helpers/*.ts', 'tests/**/helpers/*.mjs')
+  .filter(f => SCANS.test(readFileSync(join(ROOT, f), 'utf8')))
+  .map(f => f.replace(/^.*\/helpers\//, '').replace(/\.(ts|mjs)$/, ''));
+const importsScanningHelper = (src: string) =>
+  scanningHelpers.some(h =>
+    new RegExp(`from\\s+['"][^'"]*helpers/${h}(\\.m?[jt]s)?['"]`).test(src)
+  );
+
+const scanners = tracked('*.test.ts', '*.test.tsx', '*.test.mjs')
+  .filter(f => UNIT_TEST.test(f) && !NOT_UNIT.test(f) && inUnitScope(f, loadScope()))
   .filter(f => {
     const src = readFileSync(join(ROOT, f), 'utf8');
-    return SCANS.test(src);
+    return SCANS.test(src) || importsScanningHelper(src);
   });
 
 describe('every repo-scanning unit test is in the fast list or the slow list', () => {
@@ -50,6 +62,15 @@ describe('every repo-scanning unit test is in the fast list or the slow list', (
       'tests/unit/storefront-arabic-register.test.ts',
       'tests/unit/settings-registry.test.ts',
       'tests/unit/ci-lean-structure.test.ts',
+    ])
+      expect(scanners, f).toContain(f);
+  });
+
+  it('finds the scanners that only reach the tree through a helper', () => {
+    for (const f of [
+      'tests/unit/no-rls-bypass-in-runtime.test.ts',
+      'tests/unit/no-session-level-gucs.test.ts',
+      'tests/unit/no-bare-void-service-call.test.ts',
     ])
       expect(scanners, f).toContain(f);
   });

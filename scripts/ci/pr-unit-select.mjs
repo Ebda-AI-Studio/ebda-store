@@ -35,6 +35,8 @@ export const MAX_TESTS = 400;
  * (job limit 45); three shards of the full suite took 12 to 17 minutes. At least 1, never more than 3: zero selected is ONE shard (an empty
  * matrix would skip the job, and a skipped job must never read as a pass).
  */
+// Today a `related` run is capped at MAX_TESTS (400) files, below SHARD_TWO_AT, so it is always ONE shard and a `full` run always three: the two
+// thresholds are for growth (they apply only if MAX_TESTS is raised above them). Measured 2026-12-17; lower them together with MAX_TESTS, not alone.
 export const SHARD_TWO_AT = 600;
 export const SHARD_THREE_AT = 800;
 /** A `full` run is the whole affected suite whatever the count (401 or 939 referencing tests run the same paths): always 3 shards. */

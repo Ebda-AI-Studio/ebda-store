@@ -45,6 +45,15 @@ describe('pr-unit-select: fails closed to the full run', () => {
   });
 });
 
+describe('pr-unit-select: shard thresholds', () => {
+  it('a related run (at most MAX_TESTS files) is one shard, a full run three: the 2- and 3-shard thresholds are for growth', () => {
+    expect(prUnitSelect.shardCount(MAX_TESTS)).toBe(1);
+    expect(prUnitSelect.SHARD_TWO_AT).toBeGreaterThan(MAX_TESTS);
+    expect(prUnitSelect.shardsFor({ mode: 'full', selected: 0 })).toBe(3);
+    expect(prUnitSelect.shardsFor({ mode: 'related', selected: MAX_TESTS })).toBe(1);
+  });
+});
+
 describe('pr-unit-select: related selection', () => {
   it('runs the changed sources plus every test that references them', () => {
     const grep = (n: string[]) =>
