@@ -11,7 +11,7 @@
  * (they have their own budget in services/ai.service.ts).
  */
 import type { Segment } from '@ebda/shared/smart-layer';
-import { prisma } from '@ebda/database';
+import { aiTokensToday } from '../services/ai.service';
 import { config } from '../config';
 import logger from '../lib/logger';
 
@@ -107,14 +107,8 @@ export function newTurnMeter(
 /** The output tokens the assistant used today (UTC day), from the same `ai_usage` ledger as every AI feature. A read error counts as 0 (the per-turn cap still bounds the turn). */
 // pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export async function assistantOutputToday(storeId: string): Promise<number> {
-  const since = new Date();
-  since.setUTCHours(0, 0, 0, 0);
   try {
-    const r = await prisma.aiUsage.aggregate({
-      where: { storeId, feature: 'assistant', createdAt: { gte: since }, cachedHit: false },
-      _sum: { outputTokens: true },
-    });
-    return r._sum.outputTokens ?? 0;
+    return (await aiTokensToday(storeId, 'assistant')).output;
   } catch (err) {
     logger.warn({ err: (err as Error).message }, 'assistant_token_budget_read_failed');
     return 0;

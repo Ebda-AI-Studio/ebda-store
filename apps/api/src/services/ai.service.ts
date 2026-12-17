@@ -152,16 +152,32 @@ function ensureEnabled(): void {
   }
 }
 
-// pq-allow(unused-export): asserted by tests/unit/assistant-token-budget.test.ts
-export async function checkBudget(storeId: string): Promise<void> {
+/**
+ * Today's (UTC) billed tokens of a store from the `ai_usage` ledger, for the assistant alone or for every OTHER feature (the one aggregate both budgets read).
+ * COST-LIMITS-1216: the assistant has its OWN daily output-token budget (smart-layer/token-budget.ts); its usage must not use up the other AI features' budget.
+ */
+export async function aiTokensToday(
+  storeId: string,
+  which: 'assistant' | 'others'
+): Promise<{ input: number; output: number }> {
   const since = new Date();
   since.setUTCHours(0, 0, 0, 0);
   const result = await prisma.aiUsage.aggregate({
-    // COST-LIMITS-1216: the assistant has its OWN daily output-token budget (smart-layer/token-budget.ts); its usage must not use up the other AI features' budget.
-    where: { storeId, feature: { not: 'assistant' }, createdAt: { gte: since }, cachedHit: false },
+    where: {
+      storeId,
+      feature: which === 'assistant' ? 'assistant' : { not: 'assistant' },
+      createdAt: { gte: since },
+      cachedHit: false,
+    },
     _sum: { inputTokens: true, outputTokens: true },
   });
-  const used = (result._sum.inputTokens ?? 0) + (result._sum.outputTokens ?? 0);
+  return { input: result._sum.inputTokens ?? 0, output: result._sum.outputTokens ?? 0 };
+}
+
+// pq-allow(unused-export): asserted by tests/unit/assistant-cap-followups.test.ts
+export async function checkBudget(storeId: string): Promise<void> {
+  const t = await aiTokensToday(storeId, 'others');
+  const used = t.input + t.output;
   // A paid request pack scales the token budget too, or the extra requests would hit this wall first.
   const budget = Math.floor(config.aiDailyTokenBudgetPerStore * (await storeAiCapFactor(storeId)));
   if (used >= budget) {
