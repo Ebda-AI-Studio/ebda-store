@@ -15,6 +15,9 @@ import { authRefusalText } from '../../../lib/auth-refusal';
 import { PasswordChecklist } from '../../../components/PasswordChecklist';
 import { isPasswordPolicyMet } from '@ebda/shared';
 
+/** Separates the English and Arabic sentence of an error kept as a pair. */
+const PAIR_SEP = '\u0001';
+
 function ResetPasswordForm() {
   const { isLoading, error, setError, submit } = useAuthFormSubmit();
   // The mailed link carries the token in the #fragment (a link mailed before that change has `?token=`). It is read ONCE
@@ -26,6 +29,23 @@ function ResetPasswordForm() {
   }, []);
   const storeUrl = useStoreUrl();
   const { t } = useLanguage();
+  // An error is kept as BOTH sentences and picked when it is rendered, so a language switch changes it in place (the hook keeps
+  // a plain string, so the pair rides in it behind a separator no sentence contains; a server message has no separator).
+  const pair = (en: string, ar: string) => `${en}${PAIR_SEP}${ar}`;
+  const shown = (e: string) =>
+    e.includes(PAIR_SEP) ? t(...(e.split(PAIR_SEP) as [string, string])) : e;
+
+  // A new link opened in THIS tab (same page, only the fragment differs: no page load, so the mount effect does not run again):
+  // take its token, drop any error about the old one, and clean the bar.
+  useEffect(() => {
+    const onHashChange = () => {
+      if (!new URLSearchParams(window.location.hash.replace(/^#/, '')).get('token')) return;
+      setToken(takeEmailedToken());
+      setError('');
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [setError]);
 
   const [success, setSuccess] = useState(false);
   const [formData, setFormData] = useState({
@@ -41,7 +61,7 @@ function ResetPasswordForm() {
     const activeToken = token ?? takeEmailedToken();
     if (!activeToken) {
       setError(
-        t(
+        pair(
           'Invalid or missing reset token. Please request a new password reset link.',
           'رمز تغيير كلمة المرور مش صالح أو مش موجود. اطلب رابط جديد.'
         )
@@ -50,12 +70,12 @@ function ResetPasswordForm() {
     }
 
     if (formData.newPassword !== formData.confirmPassword) {
-      setError(t('Passwords do not match.', 'كلمة المرور وتأكيدها مش زي بعض.'));
+      setError(pair('Passwords do not match.', 'كلمة المرور وتأكيدها مش زي بعض.'));
       return;
     }
 
     // The shared policy, not just the length (a weak password got the server's English 400).
-    const weak = passwordPolicyError(formData.newPassword, t);
+    const weak = passwordPolicyError(formData.newPassword, pair);
     if (weak) {
       setError(weak);
       return;
@@ -70,14 +90,14 @@ function ResetPasswordForm() {
           // A throttle is "wait and try again", not a failure of the link —
           // and the server's rate-limit message is English-only (#2162's
           // sibling surface).
-          const refusal = authRefusalText(result.error, t);
+          const refusal = authRefusalText(result.error, pair);
           if (refusal) throw new Error(refusal);
           throw new Error(
-            result.error?.message || t('Failed to reset password', 'تغيير كلمة المرور منفعش')
+            result.error?.message || pair('Failed to reset password', 'تغيير كلمة المرور منفعش')
           );
         }
       },
-      t('Failed to reset password. Please try again.', 'تغيير كلمة المرور منفعش. جرّب تاني.')
+      pair('Failed to reset password. Please try again.', 'تغيير كلمة المرور منفعش. جرّب تاني.')
     );
     if (ok) {
       forgetEmailedToken();
@@ -138,7 +158,7 @@ function ResetPasswordForm() {
               <>
                 {error && (
                   <div className="mb-4 rounded-lg bg-destructive/10 p-3 text-sm text-destructive-ink">
-                    {error}
+                    {shown(error)}
                   </div>
                 )}
 

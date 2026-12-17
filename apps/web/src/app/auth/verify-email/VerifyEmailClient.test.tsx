@@ -210,3 +210,91 @@ describe('a reload loses the link: the copy says to open the email again', () =>
     expect(screen.getByText(text)).toBeTruthy();
   });
 });
+
+describe('VerifyEmailClient: the answer follows the language switch (review point 1 of #1532)', () => {
+  it('an expired link read in English shows Arabic after the switch, in place', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        jsonRes(410, { success: false, error: { code: 'TOKEN_EXPIRED' } })
+      ) as never;
+    let view!: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(<VerifyEmailClient />);
+    });
+    expect(
+      screen.getByText('This verification link has expired. Please request a new one.')
+    ).toBeTruthy();
+    lang.language = 'ar';
+    await act(async () => view.rerender(<VerifyEmailClient />));
+    expect(screen.getByText('رابط التأكيد ده انتهى. اطلب رابط جديد.')).toBeTruthy();
+    expect(screen.queryByText(/This verification link has expired/)).toBeNull();
+  });
+
+  it('an invalid link and a missing token follow the switch too', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        jsonRes(400, { success: false, error: { code: 'TOKEN_INVALID' } })
+      ) as never;
+    let view!: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(<VerifyEmailClient />);
+    });
+    expect(screen.getByText('The verification link is invalid or has expired.')).toBeTruthy();
+    lang.language = 'ar';
+    await act(async () => view.rerender(<VerifyEmailClient />));
+    expect(screen.getByText('رابط التأكيد مش صالح أو انتهى.')).toBeTruthy();
+    cleanup();
+    resetEmailedTokenState();
+    lang.language = 'en';
+    window.history.replaceState({}, '', '/auth/verify-email');
+    await act(async () => {
+      view = render(<VerifyEmailClient />);
+    });
+    expect(screen.getByText(/No verification token was found/)).toBeTruthy();
+    lang.language = 'ar';
+    await act(async () => view.rerender(<VerifyEmailClient />));
+    expect(screen.getByText('مفيش رمز تأكيد. افتح الرابط من الإيميل تاني.')).toBeTruthy();
+  });
+});
+
+describe('VerifyEmailClient: a new link opened in the same tab (review point 2 of #1532)', () => {
+  it('a hashchange to a new #token= is taken, verified, and the bar is cleaned', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(jsonRes(400, { success: false, error: { code: 'TOKEN_INVALID' } }))
+      .mockResolvedValueOnce(jsonRes(200, { success: true, data: {} })) as never;
+    await mount();
+    expect(screen.getByText('Invalid Link')).toBeTruthy();
+    // the shopper pastes a fresh link into the same tab: same page, only the fragment differs (no page load)
+    window.history.replaceState({}, '', '/auth/verify-email#token=fresh456');
+    await act(async () => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+    const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls;
+    expect(JSON.parse(calls[1][1].body)).toEqual({ token: 'fresh456' });
+    expect(window.location.hash).toBe('');
+    expect(window.location.href).not.toContain('fresh456');
+  });
+
+  it('a hashchange with no token in it does nothing, and the listener is removed on unmount', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(jsonRes(200, { success: true, data: {} })) as never;
+    await mount();
+    const before = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.length;
+    window.history.replaceState(window.history.state, '', '/auth/verify-email#section');
+    await act(async () => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.length).toBe(before);
+    cleanup();
+    window.history.replaceState({}, '', '/auth/verify-email#token=after-unmount');
+    await act(async () => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.length).toBe(before);
+  });
+});

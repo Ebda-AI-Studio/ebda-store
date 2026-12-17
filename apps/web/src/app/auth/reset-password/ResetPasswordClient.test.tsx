@@ -129,3 +129,36 @@ describe('a page reloaded without its link', () => {
     }
   );
 });
+
+describe('storefront reset password: review points 1 and 2 of #1532', () => {
+  it('an error shown in English changes to Arabic when the language is switched, in place', async () => {
+    window.history.replaceState(null, '', `/en/auth/reset-password#token=${TOKEN}`);
+    const view = render(<ResetPasswordClient />);
+    const [pw, confirm] = await waitFor(() => {
+      const inputs = screen.getAllByLabelText(/password/i, { selector: 'input' });
+      expect((inputs[0] as HTMLInputElement).disabled).toBe(false);
+      return inputs;
+    });
+    fireEvent.change(pw, { target: { value: STRONG } });
+    fireEvent.change(confirm, { target: { value: `${STRONG}x` } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Password' }));
+    expect(await screen.findByText('Passwords do not match.')).toBeTruthy();
+    h.lang = 'ar';
+    view.rerender(<ResetPasswordClient />);
+    expect(screen.getByText('كلمة المرور وتأكيدها مش زي بعض.')).toBeTruthy();
+    expect(screen.queryByText('Passwords do not match.')).toBeNull();
+  });
+
+  it('a new link opened in the same tab replaces the token (hashchange) and the bar is cleaned', async () => {
+    window.history.replaceState(null, '', `/en/auth/reset-password#token=${TOKEN}`);
+    render(<ResetPasswordClient />);
+    await waitFor(() => expect(window.location.hash).toBe(''));
+    const NEXT = 's1~' + 'ef'.repeat(32);
+    window.history.replaceState(null, '', `/en/auth/reset-password#token=${NEXT}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(window.location.hash).toBe(''));
+    await submitNewPassword();
+    await waitFor(() => expect(h.resetPassword).toHaveBeenCalledWith(NEXT, STRONG));
+    expect(window.location.href).not.toContain(NEXT);
+  });
+});

@@ -24,19 +24,30 @@ type VerifyState = 'loading' | 'success' | 'error' | 'retry';
 
 type RetryReason = 'throttled' | 'network';
 
+/** Why the page shows an error: a CODE, translated when it is rendered, so a language switch changes the sentence in place. */
+type ErrorReason = 'no-token' | 'expired' | 'invalid';
+
 export default function VerifyEmailClient() {
   const storeUrl = useStoreUrl();
   const { t } = useLanguage();
   const [state, setState] = useState<VerifyState>('loading');
   const [retryReason, setRetryReason] = useState<RetryReason>('throttled');
-  const [errorMessage, setErrorMessage] = useState('');
+  const [errorReason, setErrorReason] = useState<ErrorReason>('invalid');
   // Guard against StrictMode double-invoke in development
   const called = useRef(false);
 
-  const invalidLinkCopy = t(
-    'The verification link is invalid or has expired.',
-    'رابط التأكيد مش صالح أو انتهى.'
-  );
+  const errorMessage =
+    errorReason === 'no-token'
+      ? t(
+          'No verification token was found. Open the link from your email again.',
+          'مفيش رمز تأكيد. افتح الرابط من الإيميل تاني.'
+        )
+      : errorReason === 'expired'
+        ? t(
+            'This verification link has expired. Please request a new one.',
+            'رابط التأكيد ده انتهى. اطلب رابط جديد.'
+          )
+        : t('The verification link is invalid or has expired.', 'رابط التأكيد مش صالح أو انتهى.');
 
   async function verify() {
     setState('loading');
@@ -51,12 +62,7 @@ export default function VerifyEmailClient() {
         setState('success');
         return;
       }
-      setErrorMessage(
-        t(
-          'No verification token was found. Open the link from your email again.',
-          'مفيش رمز تأكيد. افتح الرابط من الإيميل تاني.'
-        )
-      );
+      setErrorReason('no-token');
       setState('error');
       return;
     }
@@ -87,14 +93,7 @@ export default function VerifyEmailClient() {
         forgetEmailedToken();
         // The server's message is English-only; the shopper sees localized
         // copy keyed on the error code instead.
-        setErrorMessage(
-          json.error?.code === 'TOKEN_EXPIRED'
-            ? t(
-                'This verification link has expired. Please request a new one.',
-                'رابط التأكيد ده انتهى. اطلب رابط جديد.'
-              )
-            : invalidLinkCopy
-        );
+        setErrorReason(json.error?.code === 'TOKEN_EXPIRED' ? 'expired' : 'invalid');
         setState('error');
       }
     } catch {
@@ -107,6 +106,18 @@ export default function VerifyEmailClient() {
     if (called.current) return;
     called.current = true;
     verify();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // A new link opened in THIS tab (pasted into the bar, or a second click on the mail): same page, only the fragment differs, so
+  // there is no page load and the effect above does not run again. Take the new token the same way. A separate effect, so a
+  // strict-mode remount (which skips the guarded one above) still has its listener.
+  useEffect(() => {
+    const onHashChange = () => {
+      if (new URLSearchParams(window.location.hash.replace(/^#/, '')).get('token')) verify();
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
