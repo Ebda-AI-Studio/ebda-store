@@ -1,6 +1,6 @@
 # Every place that inserts a payment event, the row it gets, and how that row is proven
 
-Rule (Ahmad, 2026-12-17): a specific sentence (who did it, where, that something matches, outside the platform, full, partial) is allowed only
+Rule (controller, after the second review): a specific sentence (who did it, where, that something matches, outside the platform, full, partial) is allowed only
 when a test reaches that stored event through its real entry point (webhook service, status check, the DO operation of a route, return
 completion). Every other row is `careful`: neutral or warning tone, and it repeats only what the event stores.
 

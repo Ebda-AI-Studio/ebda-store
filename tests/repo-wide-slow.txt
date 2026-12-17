@@ -25,3 +25,4 @@ tests/unit/ci-pr-unit-select.test.ts  # 1.2 s: builds temp repos or runs scripts
 tests/unit/repo-wide-guard-fails-1217.test.ts  # 1.1 s: builds temp repos or runs scripts, not a plain file read
 tests/unit/jasmine-demo-assets.test.ts  # 1.1 s: builds temp repos or runs scripts, not a plain file read
 tests/unit/souq-demo-assets.test.ts  # 1.1 s: builds temp repos or runs scripts, not a plain file read
+tests/unit/payment-event-words.test.ts  # 10.9 s: reads many source files to scan the writers, not a plain file read

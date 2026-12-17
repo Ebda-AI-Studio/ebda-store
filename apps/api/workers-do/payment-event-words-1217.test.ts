@@ -628,7 +628,7 @@ const scenarios: Array<{
         { operation: 'pay', status: 'FAILURE' }
       )),
     want: ['created:created', 'webhook_confirmed:confirmed_match', 'webhook:attempt_failed'],
-    says: [[1, "Checked with the payment company's own record, which gives: payment, failed"]],
+    says: [[1, "Checked with the provider's own record, which gives: payment, failed"]],
     never: [[1, /matches|It matches|مطابق|\bpaid\b/i]],
   },
   {

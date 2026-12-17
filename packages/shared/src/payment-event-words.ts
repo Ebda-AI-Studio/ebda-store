@@ -144,16 +144,10 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
     "Status check: the provider's record says this payment attempt did not go through",
     'فحص الحالة: سجل شركة الدفع بيقول إن محاولة الدفع دي ماتمّتش'
   ),
-  confirmed_match: w(
-    "Checked with the payment company's own record",
-    'اتراجع على سجل شركة الدفع نفسه'
-  ),
-  corrected_status: w(
-    "Checked with the payment company's own record",
-    'اتراجع على سجل شركة الدفع نفسه'
-  ),
+  confirmed_match: w("Checked with the provider's own record", 'اتراجع على سجل شركة الدفع نفسه'),
+  corrected_status: w("Checked with the provider's own record", 'اتراجع على سجل شركة الدفع نفسه'),
   corrected_kind: w(
-    "Checked with the payment company's own record, which gives a different kind of event. Check it",
+    "Checked with the provider's own record, which gives a different kind of event. Check it",
     'اتراجع على سجل شركة الدفع نفسه، وفيه نوع حدث مختلف. راجعها'
   ),
   store_confirmed_transfer: w(
@@ -684,15 +678,16 @@ export function explainPaymentEvent(e: PaymentEventInput, locale: Locale): Expla
   const used = new Set<string>();
   let headline = PAYMENT_EVENT_ROWS[row][locale];
 
-  // the payment company's own record: only what it gives is said; the notice's own words are added only when they differ
+  // the provider's own record: only what it gives is said; the notice's own words are added only when they differ
   if (row === 'corrected_kind' || row === 'corrected_status' || row === 'confirmed_match') {
     const c = obj(d.claimed);
     const g = obj(d.confirmed);
     used.add('claimed').add('confirmed').add('source');
-    const gives = `${kindWord(g.kind, locale)}, ${gatewayWord(g.status, locale)}`;
+    const sep = locale === 'ar' ? '، ' : ', ';
+    const gives = `${kindWord(g.kind, locale)}${sep}${gatewayWord(g.status, locale)}`;
     const differs =
       row === 'corrected_kind'
-        ? `${kindWord(c.kind, locale)}, ${gatewayWord(c.status, locale)}`
+        ? `${kindWord(c.kind, locale)}${sep}${gatewayWord(c.status, locale)}`
         : row === 'corrected_status' &&
             gatewayWord(c.status, locale) !== gatewayWord(g.status, locale)
           ? gatewayWord(c.status, locale)
@@ -700,7 +695,7 @@ export function explainPaymentEvent(e: PaymentEventInput, locale: Locale): Expla
     headline =
       locale === 'ar'
         ? `اتراجع على سجل شركة الدفع نفسه، وهو بيقول: ${gives}${differs ? `. والإشعار قال: ${differs}` : ''}${row === 'corrected_kind' ? '. راجعها' : ''}`
-        : `Checked with the payment company's own record, which gives: ${gives}${differs ? `. The notice said: ${differs}` : ''}${row === 'corrected_kind' ? '. Check it' : ''}`;
+        : `Checked with the provider's own record, which gives: ${gives}${differs ? `. The notice said: ${differs}` : ''}${row === 'corrected_kind' ? '. Check it' : ''}`;
   }
 
   // a reason: our own code gets its note (never shown as typed), a person's text is shown as typed on refund requests only
@@ -709,7 +704,8 @@ export function explainPaymentEvent(e: PaymentEventInput, locale: Locale): Expla
     const r = d.reason;
     if (typeof r === 'string' && r.trim()) {
       if (REASON_NOTES[r]) notes.push(REASON_NOTES[r][locale]);
-      else if (PERSON_REASON_ROWS.has(row) && !ROW_REASONS.has(r)) notes.push(r.trim());
+      else if (PERSON_REASON_ROWS.has(row) && !ROW_REASONS.has(r))
+        notes.push(`${locale === 'ar' ? 'السبب' : 'Reason'}: ${r.trim()}`);
       else if (OPEN_CODE_ROWS.has(row) && !ROW_REASONS.has(r))
         notes.push(`${locale === 'ar' ? 'السبب (كود)' : 'Reason code'}: ${r}`);
       else if (!ROW_REASONS.has(r) && !row.startsWith('refund_notice_held'))

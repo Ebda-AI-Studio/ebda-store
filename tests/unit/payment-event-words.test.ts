@@ -723,13 +723,13 @@ describe('what the sentence says is true of what the event stored', () => {
         },
         'en'
       ).notes
-    ).toContain('customer changed their mind');
+    ).toContain('Reason: customer changed their mind');
     expect(
       explainPaymentEvent(
         { eventType: 'refund_initiated', details: { ...typed, claimId: 'c', isFullRefund: false } },
         'ar'
       ).notes
-    ).toContain('customer changed their mind');
+    ).toContain('السبب: customer changed their mind');
     const other = explainPaymentEvent(
       { eventType: 'webhook', fromStatus: 'pending', toStatus: 'completed', details: typed },
       'en'
@@ -841,7 +841,7 @@ describe('what the sentence says is true of what the event stored', () => {
       },
     };
     expect(say(same, 'en')).toBe(
-      "Checked with the payment company's own record, which gives: payment, pending"
+      "Checked with the provider's own record, which gives: payment, pending"
     );
     const diff = {
       eventType: 'webhook_corrected',
@@ -850,6 +850,17 @@ describe('what the sentence says is true of what the event stored', () => {
         confirmed: { kind: 'payment', status: 'FAILURE' },
       },
     };
+    // Arabic lists use «،», and a reason a person typed is labelled, never bare
+    expect(say(same, 'ar')).toContain('دفعة، معلّقة');
+    expect(say(same, 'ar')).not.toContain('دفعة, ');
+    const typed = {
+      eventType: 'refund',
+      fromStatus: 'completed',
+      toStatus: 'refunded',
+      details: { amount: 3000, reason: 'item arrived broken' },
+    };
+    expect(say(typed, 'en')).toContain('Reason: item arrived broken');
+    expect(say(typed, 'ar')).toContain('السبب: item arrived broken');
     expect(say(diff, 'en')).toContain('which gives: payment, failed. The notice said: completed');
     // a status check is never a "message" anywhere
     for (const [row, w] of Object.entries(PAYMENT_EVENT_ROWS))
