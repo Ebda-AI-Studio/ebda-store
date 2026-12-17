@@ -9,3 +9,4 @@ export * from './search-request';
 export * from './customer-patterns';
 export * from './arabic-stem';
 export * from './like-term';
+export * from './order-phone';

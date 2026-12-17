@@ -173,6 +173,10 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
           const errs = (res.error.details as { errors?: BuilderIssue[] } | undefined)?.errors ?? [];
           setErrors(errs);
           setSaveState('error');
+          // A write that failed may still have reached the server (its answer lost): what the server holds is UNKNOWN.
+          // Forget the last acknowledged document, so the next Save or Publish writes the present one with the revision
+          // check (a lost answer then shows as a conflict) instead of assuming the server already holds it.
+          savedRef.current = null;
         }
         return false;
       }
@@ -208,6 +212,8 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
     if (saveStateRef.current === 'conflict') return false;
     let ok = saveStateRef.current !== 'error';
     let current = historyRef.current?.present;
+    // After a failed write `savedRef` is null, so the present document is always written again (an Undo back to the last
+    // acknowledged one included): the error clears with that write, never without it.
     while (current && current !== savedRef.current) {
       if (!(await saveNow(current, revRef.current))) return false;
       ok = true;

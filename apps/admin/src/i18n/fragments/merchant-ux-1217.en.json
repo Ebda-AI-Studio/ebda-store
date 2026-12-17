@@ -1,4 +1,12 @@
 {
+  "categories": {
+    "page": {
+      "reorderSaving": "Saving the new order…",
+      "reorderSaved": "Order saved",
+      "reorderFailed": "The new order was not saved. The list shows the saved order again, so try the move once more.",
+      "reorderFailedStale": "The new order was not saved, and the saved order could not be loaded again. The list may show an order that is not saved: reload the page."
+    }
+  },
   "components": {
     "stickySaveBar": {
       "saving": "Saving, this can take a few seconds"
@@ -12,7 +20,8 @@
       "firstRunDaysTo": "to",
       "firstRunDaysUnit": "days",
       "firstRunDaysInvalid": "Enter both numbers as whole days from 0 to 30, with From no larger than To, or leave both empty.",
-      "firstRunDaysFailed": "The price was saved, but the delivery time was not. Set it in Delivery times."
+      "firstRunDaysFailed": "The price was saved, but the delivery time was not. Set it in Delivery times.",
+      "firstRunDaysCleared": "Prices saved. The delivery time was removed, since you left both boxes empty."
     }
   },
   "sizeCharts": {

@@ -41,6 +41,7 @@ export function SizeChartLinks({
   chartId,
   chartNames,
   onLinked,
+  onWriting,
 }: {
   storeId: string;
   chartId: string;
@@ -48,6 +49,8 @@ export function SizeChartLinks({
   chartNames: Record<string, string>;
   /** Called after any write went through, so the page re-reads the counts. */
   onLinked: () => void;
+  /** True while the paced writes run: the page keeps the panel open and warns on leaving until it is false again. */
+  onWriting?: (writing: boolean) => void;
 }) {
   const t = useT('sizeCharts.links');
   const askConfirm = useConfirm();
@@ -63,6 +66,13 @@ export function SizeChartLinks({
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [known, setKnown] = useState<Record<string, Named>>({});
   const [busy, setBusy] = useState(false);
+  const onWritingRef = useRef(onWriting);
+  onWritingRef.current = onWriting;
+  useEffect(() => {
+    onWritingRef.current?.(busy);
+  }, [busy]);
+  // A panel that goes away mid-loop never reports "done": clear the page's flag, or it stays locked for good.
+  useEffect(() => () => onWritingRef.current?.(false), []);
   // When this panel's recent writes went out (rolling minute), to pace the next ones.
   const sentAt = useRef<number[]>([]);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
