@@ -47,10 +47,13 @@ export default function SizeChartsPage() {
   const [draft, setDraft] = useState<SizeChartDraft>(EMPTY_SIZE_CHART);
   // The chart whose "link to products and categories" panel is open.
   const [linking, setLinking] = useState<string | null>(null);
+  // A chart's link writes are running (paced: over a minute for many rows): its panel stays open, leaving warns, and no
+  // other chart starts a loop of its own.
+  const [writing, setWriting] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   // The inline editor holds typed rows: guard navigation / tab close while it differs from what opened.
-  useInlineFormGuard(editing !== null, draft, editing);
+  useInlineFormGuard(editing !== null, draft, editing, writing !== null);
 
   const fetchCharts = useCallback(async () => {
     const { data, error: apiError } = await apiGet<{ sizeCharts: StoredSizeChart[] }>(
@@ -198,6 +201,7 @@ export default function SizeChartsPage() {
                     size="sm"
                     type="button"
                     onClick={() => setLinking(l => (l === c.id ? null : c.id))}
+                    disabled={writing !== null}
                     aria-expanded={linking === c.id}
                     data-testid={`link-chart-${c.id}`}
                   >
@@ -225,6 +229,7 @@ export default function SizeChartsPage() {
                         charts.map(x => [x.id, sizeChartName(x, lang)])
                       )}
                       onLinked={() => void fetchCharts()}
+                      onWriting={w => setWriting(w ? c.id : null)}
                     />
                   </div>
                 )}
