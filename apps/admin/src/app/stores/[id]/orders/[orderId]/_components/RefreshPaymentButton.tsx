@@ -48,7 +48,15 @@ export function RefreshPaymentButton({
         toastSuccess(t('toastUpdated', { status: data.paymentStatus }));
         onRefreshed?.();
       } else {
-        toastSuccess(t('toastNoChange', { status: data.providerStatus }));
+        toastSuccess(
+          t(
+            data.paymentStatus === 'paid'
+              ? 'toastNoChangePaid'
+              : data.paymentStatus === 'failed'
+                ? 'toastNoChangeFailed'
+                : 'toastNoChangePending'
+          )
+        );
       }
     } catch (e) {
       toastError(

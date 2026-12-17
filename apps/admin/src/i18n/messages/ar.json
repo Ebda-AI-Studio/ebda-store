@@ -1825,7 +1825,9 @@
         "buttonTooltip": "اتأكد من حالة الدفع تاني مع المزوّد (استخدمه لو الويب هوك ماوصلش)",
         "toastFailedTitle": "فشل التحديث",
         "toastUpdated": "تم تحديث حالة الدفع إلى {status}",
-        "toastNoChange": "حالة المزوّد: {status} (لا تغيير)"
+        "toastNoChangePaid": "مفيش تغيير: الدفع اتأكد خلاص",
+        "toastNoChangeFailed": "مفيش تغيير: الدفع فشل عند مزوّد الدفع",
+        "toastNoChangePending": "مفيش تغيير: مزوّد الدفع لسه مأكدش الدفع"
       },
       "refreshRefundStatus": {
         "button": "تحديث حالة الاسترداد",
@@ -1836,7 +1838,9 @@
         "statusCanceled": "أُلغي من قبل المزوّد",
         "statusPending": "لا يزال قيد مراجعة الفريق المالي",
         "toastStatusChanged": "حالة الاسترداد: {label}",
-        "toastNoChange": "الاسترداد لا يزال {status} (لا تغيير)"
+        "toastNoChangeCompleted": "مفيش تغيير: الاسترداد اكتمل",
+        "toastNoChangeFailed": "مفيش تغيير: مزوّد الدفع لغى الاسترداد",
+        "toastNoChangePending": "مفيش تغيير: الاسترداد لسه قيد المراجعة"
       },
       "paidFromWallet": "مدفوع من المحفظة",
       "amountDue": "المبلغ المستحق",

@@ -45,7 +45,14 @@ export function RefreshPaymentButton({
         notify(ta.paymentUpdatedTo, 'success');
         onRefreshed?.();
       } else {
-        notify(ta.providerStatusNoChange, 'info');
+        notify(
+          data.paymentStatus === 'paid'
+            ? ta.paymentNoChange.paid
+            : data.paymentStatus === 'failed'
+              ? ta.paymentNoChange.failed
+              : ta.paymentNoChange.pending,
+          'info'
+        );
       }
     } catch (e) {
       notify(e instanceof Error ? e.message : ta.refreshFailed, 'error');
