@@ -238,6 +238,23 @@
       "namespace_id": "1005",
       "simple": { "limit": 20, "period": 60 },
     },
+    // Inbound webhook floods (middleware/webhook-native-limit.ts, COST-LIMITS-1216), per source IP per location. Sized far above any real
+    // gateway rate; a throttled delivery gets 429 + Retry-After (retryable), never a 2xx and never a silent drop.
+    {
+      "name": "WEBHOOK_PAYMENT_LIMITER",
+      "namespace_id": "1006",
+      "simple": { "limit": 600, "period": 60 },
+    },
+    {
+      "name": "WEBHOOK_BILLING_LIMITER",
+      "namespace_id": "1007",
+      "simple": { "limit": 300, "period": 60 },
+    },
+    {
+      "name": "WEBHOOK_ALERT_LIMITER",
+      "namespace_id": "1008",
+      "simple": { "limit": 120, "period": 60 },
+    },
   ],
 
   // Scheduled work that used to be setInterval loops (index.ts, Node only): see src/cf/cron.ts.
