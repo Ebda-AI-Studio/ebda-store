@@ -555,10 +555,13 @@ describe('a missing, invalid or expired link offers "Send a new link"', () => {
 
 describe('VerifyEmailClient: verification results belong to the submitted link', () => {
   it('keeps the newer retry token after an older request resolves across a remount', async () => {
-    const previous = Promise.withResolvers<Response>();
+    let resolvePrevious!: (response: Response) => void;
+    const previous = new Promise<Response>(resolve => {
+      resolvePrevious = resolve;
+    });
     const fetchMock = vi
       .fn()
-      .mockReturnValueOnce(previous.promise)
+      .mockReturnValueOnce(previous)
       .mockResolvedValueOnce(jsonRes(429, { success: false, error: { code: 'RATE_LIMITED' } }))
       .mockResolvedValueOnce(jsonRes(200, { success: true, data: {} }));
     globalThis.fetch = fetchMock as never;
@@ -569,7 +572,7 @@ describe('VerifyEmailClient: verification results belong to the submitted link',
       render(<VerifyEmailClient />);
     });
     expect(screen.getByText('Try again')).toBeTruthy();
-    await act(async () => previous.resolve(jsonRes(200, { success: true, data: {} })));
+    await act(async () => resolvePrevious(jsonRes(200, { success: true, data: {} })));
     await act(async () => fireEvent.click(screen.getByText('Try again')));
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ token: 'linkB' });
