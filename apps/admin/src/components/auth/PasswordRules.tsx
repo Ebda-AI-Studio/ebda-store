@@ -25,11 +25,14 @@ export function PasswordRules({
   submitted: boolean;
 }) {
   const locale = useLocale() === 'ar' ? 'ar' : 'en';
+  const t = useT('auth.passwordRules');
   return (
     <SharedPasswordRules
       id={id}
       value={password}
       locale={locale}
+      // the heading uses the admin vocabulary (glossary); the rows come from the shared policy
+      title={t('label')}
       submitted={submitted}
       className="mt-2"
     />

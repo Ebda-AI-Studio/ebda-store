@@ -6861,7 +6861,8 @@
     },
     "passwordRules": {
       "show": "Show password",
-      "hide": "Hide password"
+      "hide": "Hide password",
+      "label": "Password requirements"
     }
   },
   "users": {
