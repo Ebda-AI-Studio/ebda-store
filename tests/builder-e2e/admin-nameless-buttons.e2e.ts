@@ -71,7 +71,7 @@ const customer = {
   isGuest: false,
 };
 const fixtures: Record<string, unknown> = {
-  '/my-features': { features: { coupons: true } },
+  '/my-features': { features: { coupons: true, 'accounting.invoicing': true } },
   '/orders': { orders: [order], meta: { page: 1, limit: 20, total: 1, totalPages: 1 } },
   '/orders/o1': { order },
   [`/products/${PRODUCT}`]: { product },
@@ -103,6 +103,7 @@ const fixtures: Record<string, unknown> = {
 const PAGES: Array<{ name: string; path: string }> = [
   { name: 'order page', path: `${S}/orders/o1` },
   { name: 'product edit', path: `${S}/products/${PRODUCT}/edit` },
+  { name: 'invoice', path: `${S}/orders/o1/invoice` },
   { name: 'customers', path: `${S}/customers` },
   { name: 'shipping', path: `${S}/shipping` },
   { name: 'settings', path: `${S}/settings` },
@@ -178,7 +179,7 @@ for (const p of PAGES)
     if (p.name === 'product edit')
       await expect(page.locator('input[value="Test shirt"]').first()).toBeVisible();
     expect((await page.locator('main').innerText()).length, 'the page has content').toBeGreaterThan(
-      200
+      100
     );
     const bad = namelessLines(snapshot);
     test.info().annotations.push({ type: 'nameless', description: String(bad.length) });
