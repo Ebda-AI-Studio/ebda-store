@@ -5,7 +5,7 @@ import * as semverStandIn from '../../apps/api/src/cf/stubs/semver';
 
 // Plan docs/plans/2026-12-17-api-bundle-headroom.md. The API Worker is built with `semver` replaced by a stand-in
 // (apps/api/src/cf/stubs/semver.ts) that only answers jsonwebtoken's three Node-version questions. Those answers switch whole
-// features inside jsonwebtoken (PS* algorithms, the minimum RSA key size, the RSA-PSS key parameters), so the sign-in and token
+// features inside jsonwebtoken (PS* algorithms, the EC curve check, the RSA-PSS key parameters), so the sign-in and token
 // behaviour is pinned here twice, with the real semver and with the stand-in: every case must come out the same.
 // HS256 is what the API signs and verifies everywhere (middleware/auth.ts, security.ts, session-tokens.ts, mfa, passkey, staff
 // invite, socket); RS256 is the Search Console service-account assertion (answer-engine/gsc-client.ts). PS256 and the RSA-PSS key
@@ -149,10 +149,35 @@ describe.each([
     });
   });
 
-  it('refuses to sign RS256 with a 1024-bit key (the key-size check needs asymmetricKeyDetailsSupported)', () => {
+  // The RSA key-size check does NOT depend on a semver answer (sign.js reads `asymmetricKeyDetails.modulusLength` itself); it is
+  // here because it is part of what a signed token needs, and it must be the same in both runs.
+  it('refuses to sign RS256 with a 1024-bit key', () => {
     expect(() =>
       jwt.sign({ sub: 'x' }, pem(key1024.privateKey, 'private'), { algorithm: 'RS256' })
     ).toThrow(/minimum key size/);
+  });
+
+  // The EC curve check IS what asymmetricKeyDetailsSupported (semver `>=15.7.0`) switches on: with the answer wrong, an ES256 token
+  // could be signed or verified with a key on the wrong curve.
+  it('ES256 needs a P-256 key: a P-384 key is refused for signing and for verifying, a P-256 key works', () => {
+    const p256 = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const p384 = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
+    const t = jwt.sign({ sub: 'x' }, pem(p256.privateKey, 'private'), { algorithm: 'ES256' });
+    expect(jwt.verify(t, pem(p256.publicKey, 'public'), { algorithms: ['ES256'] })).toMatchObject({
+      sub: 'x',
+    });
+    expect(() =>
+      jwt.sign({ sub: 'x' }, pem(p384.privateKey, 'private'), { algorithm: 'ES256' })
+    ).toThrow(/requires curve "prime256v1"/);
+    expect(() => jwt.verify(t, pem(p384.publicKey, 'public'), { algorithms: ['ES256'] })).toThrow(
+      /requires curve "prime256v1"/
+    );
+    // and ES384 with its own curve works, with the P-256 key it does not
+    const t384 = jwt.sign({ sub: 'x' }, pem(p384.privateKey, 'private'), { algorithm: 'ES384' });
+    expect(jwt.verify(t384, pem(p384.publicKey, 'public'), { algorithms: ['ES384'] })).toBeTruthy();
+    expect(() =>
+      jwt.sign({ sub: 'x' }, pem(p256.privateKey, 'private'), { algorithm: 'ES384' })
+    ).toThrow(/requires curve "secp384r1"/);
   });
 
   it('refuses an RSA-PSS key for a hash it was not made for (needs rsaPssKeyDetailsSupported), and accepts the matching one', () => {

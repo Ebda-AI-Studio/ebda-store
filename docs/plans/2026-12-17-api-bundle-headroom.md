@@ -1,6 +1,6 @@
-# API Worker bundle headroom (measurement only, no code)
+# API Worker bundle headroom
 
-Date 2026-12-17. Branch `perf/api-bundle-headroom-1217` off `origin/main`. Nothing here is implemented; the ceilings do not move.
+Date 2026-12-17. Branch `perf/api-bundle-headroom-1217` off `origin/main`. PR A (cuts 1 and 2) is implemented on this branch; cut 3 is a separate later PR; cut 4 is not planned now. The ceilings do not move.
 
 ## What was measured
 
@@ -77,6 +77,8 @@ Yes. Cuts 1 and 2 measured -7.3 ms (median 129.7 vs 137.0) and all three -9.2 ms
 - PR B, later and separate, local until PR A is live: the Prisma runtime. First list every symbol used and write the behaviour tests (Decimal arithmetic and rounding above all, because of money) against the REAL runtime, then swap.
 - Not now: the S3 SDK. The limit stays 2,400,000.
 
-## Proposed order
+## Order
 
-One PR, cuts 1 to 3, each with its break test, a `BANNED_BUNDLE_INPUTS` row for ajv and the Prisma runtime, and a ruling line stating the measured room. No ceiling changes.
+1. PR A: cuts 1 and 2, as decided above. Each has its behaviour test first, a stand-in naming the versions it was checked against, a guard test that fails when upstream starts using more of it, a `BANNED_BUNDLE_INPUTS` row, and a metafile check that only the checked caller imports the stand-in (`standInImporterProblems`).
+2. PR B, after PR A is live: cut 3, the Prisma runtime, behaviour tests against the real runtime first.
+3. No ceiling change at any step.

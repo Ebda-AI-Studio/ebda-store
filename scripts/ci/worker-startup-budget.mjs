@@ -264,6 +264,41 @@ export function bannedInputProblems(metafile, bundleName = 'worker.js') {
   });
 }
 
+/**
+ * Stand-ins (the alias block of apps/api/wrangler.jsonc) that were checked against ONE known caller each. The metafile says who
+ * imports them; a new importer would get a stand-in instead of the real package and nobody would know. Plan
+ * docs/plans/2026-12-17-api-bundle-headroom.md; guard tests tests/unit/ops/api-bundle-{ajv,semver}-stub.test.ts.
+ */
+export const STAND_IN_IMPORTERS = [
+  {
+    stub: /(^|\/)src\/cf\/stubs\/semver\.ts$/,
+    allowed:
+      /node_modules\/jsonwebtoken\/lib\/(psSupported|asymmetricKeyDetailsSupported|rsaPssKeyDetailsSupported)\.js$/,
+    why: 'the semver stand-in answers only the three Node-version questions of jsonwebtoken',
+  },
+  {
+    stub: /(^|\/)src\/cf\/stubs\/ajv(-formats)?\.ts$/,
+    allowed: /node_modules\/@modelcontextprotocol\/sdk\/dist\/esm\/validation\/ajv-provider\.js$/,
+    why: 'the ajv stand-ins exist only for the MCP SDK default validator, which is read only by elicitInput',
+  },
+];
+
+/** One problem per stand-in that something other than its checked caller imports (from `inputs[].imports` of the metafile). */
+export function standInImporterProblems(metafile) {
+  const problems = [];
+  for (const { stub, allowed, why } of STAND_IN_IMPORTERS) {
+    const strangers = Object.entries(metafile?.inputs ?? {})
+      .filter(([, v]) => (v.imports ?? []).some(i => stub.test(i.path)))
+      .map(([f]) => f)
+      .filter(f => !allowed.test(f));
+    if (strangers.length)
+      problems.push(
+        `${strangers.length} unexpected importer(s) of a stand-in: ${why}; e.g. ${strangers[0]}`
+      );
+  }
+  return problems;
+}
+
 // Fake values only: just enough for config/index.ts to pass its NODE_ENV=production checks.
 const PROBE_BINDINGS = {
   NODE_ENV: 'production',
@@ -449,10 +484,11 @@ async function main() {
     if (built.status !== 0)
       throw new Error(`wrangler dry-run failed:\n${built.stdout}\n${built.stderr}`);
     const bundle = path.join(outdir, BUNDLE_NAME);
-    const banned = bannedInputProblems(
-      JSON.parse(readFileSync(path.join(outdir, 'meta.json'), 'utf8')),
-      BUNDLE_NAME
-    );
+    const metafile = JSON.parse(readFileSync(path.join(outdir, 'meta.json'), 'utf8'));
+    const banned = [
+      ...bannedInputProblems(metafile, BUNDLE_NAME),
+      ...standInImporterProblems(metafile),
+    ];
     // web, admin and api must be built with scripts/ci/esbuild-utf8.cjs: no silent fall back to the ~300-550 KB bigger escaped bundle.
     {
       const esc = utf8EscapeProblems(readFileSync(bundle, 'utf8'), BUNDLE_NAME);
