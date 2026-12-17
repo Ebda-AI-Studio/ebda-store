@@ -6,7 +6,13 @@
  * of the row's rate version). A call whose token count the model did not return has NULL neurons: it is counted in `unknownCalls`, never as zero, and
  * a store with unknown calls is flagged so its figure is read as "at least".
  */
-import { regionMonthStart, regionYearMonth } from '@ebda/shared';
+import {
+  regionDayStart,
+  regionDayStartOffset,
+  regionMonthStart,
+  regionYearMonth,
+} from '@ebda/shared';
+import { cairoDay } from './ai-call-meter-rollup';
 import { cfBindings } from '../cf/bindings';
 import { getEntitlements } from './plan-entitlements';
 
@@ -126,31 +132,62 @@ export function summarise(
 
 type D1Like = {
   prepare(sql: string): {
-    bind(...v: unknown[]): { all<T>(): Promise<{ results?: T[] }> };
+    bind(...v: unknown[]): {
+      all<T>(): Promise<{ results?: T[] }>;
+      first<T>(): Promise<T | null>;
+    };
   };
 };
 
+/**
+ * The month from the rolled-up days (up to the last rolled day) plus the raw rows from the day after it, so the same month gives the same totals
+ * before and after the roll-up deletes its raw rows.
+ */
 async function readRows(
   since: Date,
   until: Date
 ): Promise<{ rows: StoreMonthRow[]; truncated: boolean }> {
   const db = (cfBindings() as { PLATFORM_DB?: D1Like } | undefined)?.PLATFORM_DB;
   if (!db) throw new Error('platform database is not available');
-  const out = await db
-    .prepare(
-      `SELECT store_id AS storeId, model, COUNT(*) AS calls,
-              COALESCE(SUM(neurons_milli), 0) AS knownMilli,
-              SUM(CASE WHEN neurons_milli IS NULL THEN 1 ELSE 0 END) AS unknownCalls
-         FROM ai_call_meter
-        WHERE created_at >= ?1 AND created_at < ?2
-        GROUP BY store_id, model
-        ORDER BY knownMilli DESC
-        LIMIT ?3`
-    )
-    .bind(since.getTime(), until.getTime(), ROW_LIMIT + 1)
-    .all<StoreMonthRow>();
-  const rows = out.results ?? [];
-  return { rows: rows.slice(0, ROW_LIMIT), truncated: rows.length > ROW_LIMIT };
+  const firstDay = cairoDay(since);
+  const last = await db
+    .prepare(`SELECT MAX(day) AS day FROM ai_call_meter_daily WHERE day >= ?1`)
+    .bind(firstDay)
+    .first<{ day: string | null }>();
+  const rawFrom = last?.day
+    ? regionDayStartOffset(regionDayStart(new Date(`${last.day}T12:00:00Z`)), 1)
+    : since;
+  const rolled = last?.day
+    ? ((
+        await db
+          .prepare(
+            `SELECT store_id AS storeId, model, SUM(calls) AS calls, SUM(neurons_milli) AS knownMilli, SUM(unknown_calls) AS unknownCalls
+               FROM ai_call_meter_daily WHERE day >= ?1 AND day <= ?2
+              GROUP BY store_id, model LIMIT ?3`
+          )
+          .bind(firstDay, last.day, ROW_LIMIT + 1)
+          .all<StoreMonthRow>()
+      ).results ?? [])
+    : [];
+  const raw =
+    (
+      await db
+        .prepare(
+          `SELECT store_id AS storeId, model, COALESCE(SUM(calls), 0) AS calls,
+                  COALESCE(SUM(neurons_milli), 0) AS knownMilli,
+                  COALESCE(SUM(CASE WHEN neurons_milli IS NULL THEN calls ELSE 0 END), 0) AS unknownCalls
+             FROM ai_call_meter
+            WHERE created_at >= ?1 AND created_at < ?2
+            GROUP BY store_id, model
+            LIMIT ?3`
+        )
+        .bind(rawFrom.getTime(), until.getTime(), ROW_LIMIT + 1)
+        .all<StoreMonthRow>()
+    ).results ?? [];
+  return {
+    rows: [...rolled.slice(0, ROW_LIMIT), ...raw.slice(0, ROW_LIMIT)],
+    truncated: rolled.length > ROW_LIMIT || raw.length > ROW_LIMIT,
+  };
 }
 
 interface Deps {

@@ -142,7 +142,7 @@
       }
     },
     "d1": {
-      "tables": 34,
+      "tables": 35,
       "maxColumns": 38,
       "columnCounts": {
         "store_staff": 4,
@@ -156,7 +156,8 @@
         "store_features": 9,
         "onesignal_subscriptions": 6,
         "ai_usage": 11,
-        "ai_call_meter": 10,
+        "ai_call_meter": 13,
+        "ai_call_meter_daily": 14,
         "store_usage_snapshots": 21,
         "ci_insights": 12,
         "answer_engine_provider_configs": 5,

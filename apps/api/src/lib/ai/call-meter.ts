@@ -1,5 +1,5 @@
 import { prisma } from '@ebda/database';
-import { cfWaitUntil } from '../../cf/bindings';
+import { cfBindings, cfWaitUntil } from '../../cf/bindings';
 import logger from '../logger';
 import { withSavepoint } from '../savepoint';
 import { NEURON_RATES, RATE_VERSION, neuronsMilli } from './neuron-rates';
@@ -11,30 +11,44 @@ import { NEURON_RATES, RATE_VERSION, neuronsMilli } from './neuron-rates';
  * insert per model call and no Durable Object call. It is kept apart from `ai_usage` on purpose: every request cap counts `ai_usage` rows.
  *
  * Token counts: a model that returns no count (the embedding model reports none) is stored as NULL, never 0, so its neurons are reported as unknown.
+ * Rows are rolled up per day and deleted after 35 days by `ai-call-meter-rollup.ts`.
  */
 export type AiCallOutcome = 'ok' | 'failed' | 'refused';
 
 export interface AiCallTokens {
   inputTokens: number | null;
   outputTokens: number | null;
+  /** Input tokens the reply says came from the prompt cache; null when it says nothing. */
+  cachedInputTokens: number | null;
 }
+
+const NO_TOKENS: AiCallTokens = { inputTokens: null, outputTokens: null, cachedInputTokens: null };
 
 const count = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : null;
 
-/** The token counts a Workers AI reply carries (OpenAI-shaped `prompt_tokens`/`completion_tokens`, or `input_tokens`/`output_tokens`), else nulls. */
+/**
+ * The token counts a Workers AI reply carries: `prompt_tokens`/`completion_tokens` (or `input_tokens`/`output_tokens`) and, for the cached input, the
+ * OpenAI-shaped `prompt_tokens_details.cached_tokens` or a flat `cached_tokens`. Cloudflare's docs (workers-ai/features/prompt-caching, read 2026-12-17)
+ * say cached counts are reported in `usage` but do not name the field, so these are the shapes we look for; a reply with none gives null, never 0.
+ */
 export function tokensOf(reply: unknown): AiCallTokens {
   const r = reply as {
     usage?: Record<string, unknown>;
     result?: { usage?: Record<string, unknown> };
   };
   const u = r?.usage ?? r?.result?.usage;
-  if (!u || typeof u !== 'object') return { inputTokens: null, outputTokens: null };
+  if (!u || typeof u !== 'object') return NO_TOKENS;
+  const details = u.prompt_tokens_details as Record<string, unknown> | undefined;
   return {
     inputTokens: count(u.prompt_tokens ?? u.input_tokens),
     outputTokens: count(u.completion_tokens ?? u.output_tokens),
+    cachedInputTokens: count(details?.cached_tokens ?? u.cached_tokens ?? u.cached_input_tokens),
   };
 }
+
+/** The mark on a row whose neurons are an upper bound: cached input was reported, but the docs do not say whether it is inside the input count. */
+export const CACHED_AT_NORMAL_RATE = 'cached-at-normal-rate';
 
 export interface AiCallEntry {
   /** NULL for a platform-owned call (the help index), a store id otherwise. */
@@ -46,23 +60,26 @@ export interface AiCallEntry {
   reply?: unknown;
 }
 
-/** The row for one call: pure, so the arithmetic is testable without a database. */
-export function meterRow(e: AiCallEntry): {
+export interface MeterRow extends AiCallTokens {
   storeId: string | null;
   feature: string;
   model: string;
   outcome: AiCallOutcome;
-  inputTokens: number | null;
-  outputTokens: number | null;
   neuronsMilli: number | null;
   rateVersion: string | null;
-} {
+  rateNote: string | null;
+}
+
+/** The row for one call: pure, so the arithmetic is testable without a database. */
+export function meterRow(e: AiCallEntry): MeterRow {
   const t: AiCallTokens =
     e.outcome === 'refused'
-      ? { inputTokens: 0, outputTokens: 0 } // known: no model call was made
+      ? { inputTokens: 0, outputTokens: 0, cachedInputTokens: null } // known: no model call was made
       : e.outcome === 'failed'
-        ? { inputTokens: null, outputTokens: null } // may have been billed: unknown
+        ? NO_TOKENS // may have been billed: unknown
         : tokensOf(e.reply);
+  // Calculated at the NORMAL input rate even when cached input is reported: whether `prompt_tokens` already includes the cached tokens is not
+  // documented, so the discount is not applied (the figure can be too high, never too low) and the row says so.
   const neurons = neuronsMilli(e.model, t.inputTokens, t.outputTokens);
   return {
     storeId: e.storeId,
@@ -72,15 +89,62 @@ export function meterRow(e: AiCallEntry): {
     ...t,
     neuronsMilli: neurons,
     rateVersion: NEURON_RATES[e.model] ? RATE_VERSION : null,
+    rateNote:
+      t.cachedInputTokens !== null && t.cachedInputTokens > 0 ? CACHED_AT_NORMAL_RATE : null,
   };
 }
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * The storefront query embeddings share ONE row per store, hour and outcome (the reply carries no token counts, so adding them up loses nothing): one
+ * shopper search would otherwise add one row, and this is the one feature whose call count follows shopper traffic. The write is still one D1 statement
+ * per uncached search (an upsert that adds 1), but the table grows by at most 24 rows per store per day for it.
+ */
+export const HOURLY_FEATURES: ReadonlySet<string> = new Set(['search-query']);
+
+export function hourlyId(row: MeterRow, at: number): string {
+  return `h|${row.storeId}|${Math.floor(at / HOUR_MS) * HOUR_MS}|${row.feature}|${row.model}|${row.outcome}`;
+}
+
+type D1Like = {
+  prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown> } };
+};
 
 /** Record one call. Returns at once; the write is detached and cannot throw into the caller. */
 export function recordAiCall(e: AiCallEntry): void {
   try {
     const data = meterRow(e);
+    const db = (cfBindings() as { PLATFORM_DB?: D1Like } | undefined)?.PLATFORM_DB;
+    const hourly =
+      db !== undefined &&
+      HOURLY_FEATURES.has(e.feature) &&
+      data.storeId !== null &&
+      data.inputTokens === null &&
+      data.outputTokens === null;
+    const write: Promise<unknown> = hourly
+      ? (() => {
+          const at = Date.now();
+          return db
+            .prepare(
+              `INSERT INTO ai_call_meter (id, store_id, feature, model, outcome, rate_version, calls, created_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)
+               ON CONFLICT(id) DO UPDATE SET calls = calls + 1`
+            )
+            .bind(
+              hourlyId(data, at),
+              data.storeId,
+              data.feature,
+              data.model,
+              data.outcome,
+              data.rateVersion,
+              Math.floor(at / HOUR_MS) * HOUR_MS
+            )
+            .run();
+        })()
+      : withSavepoint(() => prisma.aiCallMeter.create({ data }));
     cfWaitUntil(
-      withSavepoint(() => prisma.aiCallMeter.create({ data })).catch(err => {
+      write.catch(err => {
         logger.warn(
           { err: (err as Error).message, feature: e.feature },
           'ai_call_meter_write_failed'

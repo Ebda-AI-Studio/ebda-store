@@ -80,7 +80,7 @@ export const FAMILY_MODELS: Record<PlatformFamily, readonly string[]> = {
   audit: [],
   // Ruling NZ-AN-1: the AI quota counts usage across stores, so `ai_usage` is one platform table on D1 (append-only)
   // COST-MEASURE-1217: + aiCallMeter, born on D1 (a new table: no Postgres rows to copy; migration 0028).
-  'ai-usage': ['aiUsage', 'aiCallMeter'],
+  'ai-usage': ['aiUsage', 'aiCallMeter', 'aiCallMeterDaily'],
   // Ruling NZ-AN-1: no routed model. The marker + freeze only gate WHEN a Durable Object store's per-store analytics tables
   // (search/product-view/qr/notification/gsc) start being served by its DO (lib/analytics-backend.ts)
   analytics: [],

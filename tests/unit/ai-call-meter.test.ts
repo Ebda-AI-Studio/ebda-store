@@ -57,16 +57,27 @@ describe('the row of one call', () => {
     expect(tokensOf({ usage: { prompt_tokens: 7, completion_tokens: 3 } })).toEqual({
       inputTokens: 7,
       outputTokens: 3,
+      cachedInputTokens: null,
     });
     expect(tokensOf({ result: { usage: { input_tokens: 4, output_tokens: 2 } } })).toEqual({
       inputTokens: 4,
       outputTokens: 2,
+      cachedInputTokens: null,
     });
-    expect(tokensOf({ data: [[0.1]] })).toEqual({ inputTokens: null, outputTokens: null });
-    expect(tokensOf(null)).toEqual({ inputTokens: null, outputTokens: null });
+    expect(tokensOf({ data: [[0.1]] })).toEqual({
+      inputTokens: null,
+      outputTokens: null,
+      cachedInputTokens: null,
+    });
+    expect(tokensOf(null)).toEqual({
+      inputTokens: null,
+      outputTokens: null,
+      cachedInputTokens: null,
+    });
     expect(tokensOf({ usage: { prompt_tokens: 'x', completion_tokens: -1 } })).toEqual({
       inputTokens: null,
       outputTokens: null,
+      cachedInputTokens: null,
     });
   });
 
@@ -82,6 +93,7 @@ describe('the row of one call', () => {
     expect(meterRow({ ...base, outcome: 'failed' })).toMatchObject({
       inputTokens: null,
       outputTokens: null,
+      cachedInputTokens: null,
       neuronsMilli: null,
     });
     expect(meterRow({ ...base, outcome: 'refused' })).toMatchObject({

@@ -147,6 +147,7 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
       catalogImportItems: 'CatalogImportItem',
       aiUsage: 'AiUsage',
       aiCallMeter: 'AiCallMeter',
+      aiCallMeterDaily: 'AiCallMeterDaily',
       bulkAiJobs: 'BulkAiJob',
       aiReplaceBackups: 'AiReplaceBackup',
       faqs: 'StoreFaq',
@@ -1099,6 +1100,14 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
   {
     name: 'AiCallMeter',
     table: 'ai_call_meter',
+    storeId: true,
+    relations: {
+      store: 'Store',
+    },
+  },
+  {
+    name: 'AiCallMeterDaily',
+    table: 'ai_call_meter_daily',
     storeId: true,
     relations: {
       store: 'Store',

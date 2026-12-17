@@ -1843,9 +1843,36 @@
       "outcome",
       "input_tokens",
       "output_tokens",
+      "cached_input_tokens",
       "neurons_milli",
       "rate_version",
+      "rate_note",
+      "calls",
       "created_at"
+    ]
+  },
+  "d1:ai_call_meter_daily": {
+    "db": "d1",
+    "class": "no-pii",
+    "action": "none",
+    "piiColumns": [],
+    "subjectKeys": [],
+    "note": "COST-MEASURE-1217: the daily roll-up of ai_call_meter: counts and sums per store, day, feature, model and rate version; no text and no person",
+    "reviewedNotPii": [
+      "id",
+      "store_id",
+      "day",
+      "feature",
+      "model",
+      "rate_version",
+      "calls",
+      "unknown_calls",
+      "input_tokens",
+      "output_tokens",
+      "cached_input_tokens",
+      "neurons_milli",
+      "upper_bound_calls",
+      "updated_at"
     ]
   },
   "d1:ai_usage": {

@@ -86,6 +86,9 @@ vi.mock('@api/services/search-log.service', () => ({
 vi.mock('@api/services/catalogue-replace-backup.service', () => ({
   purgeReplaceBackupsAcrossStores: async () => ({ purged: 0, failedStores: 0 }),
 }));
+vi.mock('@api/services/ai-call-meter-rollup', () => ({
+  rollUpAiCallMeter: async () => ({ days: 0, rows: 0, deleted: 0, failedStores: 0 }),
+}));
 vi.mock('@api/services/storage.service', () => ({ StorageService: {} }));
 vi.mock('@api/lib/ai/instapay-receipt-reader', () => ({ readInstapayReceipt: vi.fn() }));
 
@@ -180,6 +183,7 @@ describe('search-log-purge-daily and soft-deleted-user-anonymize-monthly', () =>
     expect(await call(searchLogPurge, { name: 'cron' })).toEqual({
       purged: 5,
       replaceBackupsPurged: 0,
+      meterRolledRows: 0,
     });
     expect(h.purged).toHaveLength(1);
   });
