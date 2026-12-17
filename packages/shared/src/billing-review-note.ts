@@ -16,11 +16,20 @@ import { BRAND } from './brand';
 const TEAM_EN = `The ${BRAND.product.nameEn} team rejected it after review`;
 const TEAM_AR = `فريق ${BRAND.product.nameEn} رفضه بعد المراجعة`;
 
-const normalize = (raw: string) =>
-  raw
-    .trim()
-    .replace(/[.\s]+$/, '')
-    .toLowerCase();
+/** The known notes are under 60 characters: a longer note is never one of them and is not looked at any further. */
+const LONGEST_KNOWN_NOTE = 60;
+
+/**
+ * The note without its edge whitespace and trailing dots, lower-cased; null when it is too long to be a known note. A plain loop
+ * from the end (no regular expression with an end anchor: on a long run of spaces it takes polynomial time).
+ */
+function normalize(raw: string): string | null {
+  const text = raw.trim();
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === '.' || text[end - 1]!.trim() === '')) end--;
+  if (end > LONGEST_KNOWN_NOTE) return null;
+  return text.slice(0, end).toLowerCase();
+}
 
 export function localizedReviewNote<T extends string | null | undefined>(
   raw: T,
@@ -28,6 +37,7 @@ export function localizedReviewNote<T extends string | null | undefined>(
 ): T | string {
   if (!raw) return raw;
   const key = normalize(raw);
+  if (key === null) return raw;
   if (key === 'rejected by owner') return locale === 'ar' ? TEAM_AR : TEAM_EN;
   if (locale === 'ar' && key === 'early downgrade payment') return 'دفعة تخفيض الباقة قبل موعدها';
   return raw;
