@@ -5,7 +5,7 @@
  * words the status itself in the shopper's language (apps/web shopperTimelineLabel). A booking that failed or is still being
  * booked is never shown. Merchants and staff keep the full entries.
  */
-export interface ShopperShipmentEntry {
+interface ShopperShipmentEntry {
   status: string;
   timestamp: string;
 }

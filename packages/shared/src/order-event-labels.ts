@@ -4,6 +4,7 @@
  * tests/unit/order-event-labels.test.ts fails when the API writes an order action or status with no entry here, so a new event
  * cannot reach a merchant as its raw name. (A shopper sees a smaller allow-list, worded in apps/web shopper-order-status.ts.)
  */
+// pq-allow(unused-export): the table the guard test (tests/unit/order-event-labels.test.ts) walks; the pages read it through orderEventLabel
 export const ORDER_EVENT_LABELS: Record<string, { en: string; ar: string }> = {
   // placed
   'order.created': { en: 'Order placed', ar: 'تم إنشاء الطلب' },
