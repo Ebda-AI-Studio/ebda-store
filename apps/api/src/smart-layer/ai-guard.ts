@@ -695,7 +695,10 @@ export function guardAssistantAi(
       if (meter) {
         let tokens = 0;
         try {
-          tokens = readChatResult(out).usage.outputTokens;
+          const r = readChatResult(out);
+          tokens = r.usage.outputTokens;
+          // a finished answer (text, no tool call): a refused LATER call must not replace it with the cap message
+          if (r.text && !r.toolCalls?.length) meter.answered();
         } catch {
           // an unreadable reply was still billed: charge the flat amount
           tokens = FAILED_CALL_TOKENS;
@@ -756,7 +759,7 @@ export function guardAssistantAi(
     try {
       raw2 = await runInTime(model, retry);
     } catch (err) {
-      if (err instanceof TurnTimeout) return raw; // the first (empty, billed) reply: the caller answers with the fallback
+      if (err instanceof TurnTimeout || err instanceof AssistantCapReached) return raw; // the first (empty, billed) reply: the caller answers with the fallback
       throw err;
     }
     const verdict2 = isEmptyReply(raw2);
@@ -796,7 +799,7 @@ export function guardAssistantAi(
         try {
           return await callModel(model, withLanguage(withLanguage(inputs, rules), LANG_RULE.style));
         } catch (err) {
-          if (err instanceof TurnTimeout) return null;
+          if (err instanceof TurnTimeout || err instanceof AssistantCapReached) return null;
           throw err;
         }
       };

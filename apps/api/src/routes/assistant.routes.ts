@@ -267,7 +267,7 @@ assistantRoutes.post(
           success: true,
           data: {
             status: 'limited',
-            segments: capSegments(ctx.locale, adapter.registry().caps),
+            segments: capSegments(ctx.locale, 'tokens'),
             previews: [],
             turnId: crypto.randomUUID(),
             approvals: [],
@@ -312,9 +312,12 @@ assistantRoutes.post(
         n => on.has(n),
         adapter.registry()
       );
-      // A call was refused mid-turn (the budget ran out, or the turn used its call cap): the merchant sees the friendly cap message and the upgrade
-      // chip, not the engine's generic failure. A turn that already holds a change card keeps it and gets the message after it.
-      const cap = meter.capHit ? capSegments(ctx.locale, adapter.registry().caps) : null;
+      // A call was refused mid-turn (the budget ran out, or the turn used its call cap): the merchant sees the friendly sentence for THAT limit (the day, or
+      // the turn's steps), not the engine's generic failure. A finished answer is never replaced; a turn that holds a change card keeps it and gets the sentence after it.
+      const cap =
+        meter.capHit && !meter.hasAnswer
+          ? capSegments(ctx.locale, meter.capKind ?? 'tokens')
+          : null;
       const r =
         cap && noted.previews.length
           ? {

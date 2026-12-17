@@ -152,11 +152,13 @@ function ensureEnabled(): void {
   }
 }
 
-async function checkBudget(storeId: string): Promise<void> {
+// pq-allow(unused-export): asserted by tests/unit/assistant-token-budget.test.ts
+export async function checkBudget(storeId: string): Promise<void> {
   const since = new Date();
   since.setUTCHours(0, 0, 0, 0);
   const result = await prisma.aiUsage.aggregate({
-    where: { storeId, createdAt: { gte: since }, cachedHit: false },
+    // COST-LIMITS-1216: the assistant has its OWN daily output-token budget (smart-layer/token-budget.ts); its usage must not use up the other AI features' budget.
+    where: { storeId, feature: { not: 'assistant' }, createdAt: { gte: since }, cachedHit: false },
     _sum: { inputTokens: true, outputTokens: true },
   });
   const used = (result._sum.inputTokens ?? 0) + (result._sum.outputTokens ?? 0);

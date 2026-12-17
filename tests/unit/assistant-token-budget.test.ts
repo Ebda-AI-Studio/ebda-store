@@ -21,6 +21,7 @@ import {
   assistantOutputToday,
   capSegments,
   CAP_TEXT,
+  STEPS_TEXT,
   FAILED_CALL_TOKENS,
   MAX_MODEL_CALLS_PER_TURN,
   newTurnMeter,
@@ -61,7 +62,7 @@ describe('turn meter', () => {
 });
 
 describe('model guard with the meter', () => {
-  it('no model call is made once the day is used up; the reply is empty (the route shows the cap message)', async () => {
+  it('no model call is made once the day is used up; the route shows the cap sentence', async () => {
     const run = vi.fn(async () => reply('You have 12 orders today across the store.', 40));
     const meter = newTurnMeter(200_000);
     const ai = guardAssistantAi({ run } as never, undefined, undefined, 'en', undefined, meter);
@@ -69,7 +70,8 @@ describe('model guard with the meter', () => {
       choices: Array<{ message: { content: string } }>;
     };
     expect(run).not.toHaveBeenCalled();
-    expect(out.choices[0]!.message.content).toBe('');
+    expect(out.choices[0]!.message.content).not.toContain('12 orders'); // the plain could-not-answer sentence; the route swaps it for the cap sentence
+    expect(meter.hasAnswer).toBe(false);
     expect(meter.capHit).toBe(true);
   });
   it('spend of one call stops the next: the second call is refused when the first used the rest', async () => {
@@ -114,27 +116,18 @@ describe('day usage and the cap message', () => {
     expect(await assistantOutputToday('s1')).toBe(0);
     h.throws = false;
   });
-  it('the message is friendly in both languages and carries the upgrade chip', () => {
-    const caps = new Map([
-      [
-        'billing.plans-compare',
-        {
-          id: 'billing.plans-compare',
-          title: { ar: 'الباقات', en: 'Plans' },
-          appPaths: ['/billing/plans'],
-        },
-      ],
-    ]);
-    const en = capSegments('en', caps);
-    const ar = capSegments('ar', caps);
-    expect(en[0]).toEqual({ kind: 'text', text: CAP_TEXT.en });
-    expect(en[1]).toMatchObject({
-      kind: 'cap',
-      capabilityId: 'billing.plans-compare',
-      label: 'Plans',
-    });
-    expect(ar[1]).toMatchObject({ label: 'الباقات' });
-    expect(capSegments('en', new Map())).toHaveLength(1); // no screen: the sentence alone, never a broken chip
+  it('the message is friendly in both languages and promises no upgrade (no plan raises this cap today)', () => {
+    for (const l of ['en', 'ar'] as const) {
+      const seg = capSegments(l, 'tokens');
+      expect(seg).toEqual([{ kind: 'text', text: CAP_TEXT[l] }]);
+      expect(seg.some(s => s.kind === 'cap')).toBe(false);
+    }
+    expect(CAP_TEXT.en).not.toMatch(/plan|upgrade|higher/i);
+    expect(CAP_TEXT.ar).not.toMatch(/الباقات|ترقية/);
+  });
+  it('the per-turn step limit has its own sentence, not the daily one', () => {
+    expect(capSegments('en', 'calls')[0]).toMatchObject({ text: STEPS_TEXT.en });
+    expect(STEPS_TEXT.en).not.toMatch(/tomorrow|daily/i);
   });
 });
 

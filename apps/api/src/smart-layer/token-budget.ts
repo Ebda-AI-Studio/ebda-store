@@ -7,7 +7,7 @@
  * A regenerate or an empty-reply retry is a model call like any other, so it is counted by the same meter and by a per-turn call cap (the loop's
  * own 7 calls + the language classifier = 8). A call that failed or timed out is charged a flat `FAILED_CALL_TOKENS` (it may have been billed) and
  * recorded by the route, so a failing turn cannot loop for free.
- * At the cap the merchant gets a friendly Arabic or English sentence and an upgrade chip; the storefront and every other AI feature keep working
+ * At the cap the merchant gets a friendly Arabic or English sentence (no upgrade link: no plan raises this cap today); the storefront and every other AI feature keep working
  * (they have their own budget in services/ai.service.ts).
  */
 import type { Segment } from '@ebda/shared/smart-layer';
@@ -20,10 +20,6 @@ import logger from '../lib/logger';
 export const MAX_MODEL_CALLS_PER_TURN = 8;
 /** What a call that threw or timed out is charged (the engine asks for 700 tokens per call). */
 export const FAILED_CALL_TOKENS = 700;
-/** The capability whose screen compares the plans (the upgrade chip). */
-// pq-allow(unused-export): asserted by the cost-ceiling unit tests
-export const UPGRADE_CAPABILITY = 'billing.plans-compare';
-
 export class AssistantCapReached extends Error {
   constructor(readonly why: 'tokens' | 'calls') {
     super(`assistant cap reached: ${why}`);
@@ -39,6 +35,11 @@ export type TurnMeter = {
   failed(): void;
   /** True once a call was refused. */
   readonly capHit: boolean;
+  /** Which limit refused the first call: the day's tokens or the turn's calls (the merchant gets a different sentence). */
+  readonly capKind: 'tokens' | 'calls' | null;
+  /** A finished answer came back this turn (a later refused call must not replace it). */
+  answered(): void;
+  readonly hasAnswer: boolean;
   /** Tokens charged for failed calls this turn (the route records them in the ledger). */
   readonly failedTokens: number;
   /** True when the day's budget is already used before the turn starts. */
@@ -58,15 +59,19 @@ export function newTurnMeter(
   let calls = 0;
   let failedTokens = 0;
   let capHit = false;
+  let capKind: 'tokens' | 'calls' | null = null;
+  let hasAnswer = false;
   const over = (): boolean => usedToday + spent >= cap;
   return {
     before() {
       if (over()) {
         capHit = true;
+        capKind ??= 'tokens';
         throw new AssistantCapReached('tokens');
       }
       if (calls >= maxCalls) {
         capHit = true;
+        capKind ??= 'calls';
         throw new AssistantCapReached('calls');
       }
       calls++;
@@ -80,6 +85,15 @@ export function newTurnMeter(
     },
     get capHit() {
       return capHit;
+    },
+    get capKind() {
+      return capKind;
+    },
+    answered() {
+      hasAnswer = true;
+    },
+    get hasAnswer() {
+      return hasAnswer;
     },
     get failedTokens() {
       return failedTokens;
@@ -113,24 +127,18 @@ export async function openTurnMeter(storeId: string): Promise<TurnMeter> {
 
 // pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const CAP_TEXT = {
-  ar: 'وصلت للحد اليومي من استخدام المساعد. هيرجع يشتغل بكرة، وباقي الذكاء الاصطناعي في المتجر شغال عادي. لو محتاج حد أكبر، شوف الباقات: ',
-  en: 'You have reached the assistant daily limit. It works again tomorrow, and the rest of the store AI keeps working. If you need a higher limit, see the plans: ',
+  ar: 'وصلت للحد اليومي من استخدام المساعد. هيرجع يشتغل بكرة، وباقي الذكاء الاصطناعي في المتجر شغال عادي.',
+  en: 'You have reached the assistant daily limit. It works again tomorrow, and the rest of the store AI keeps working.',
 } as const;
 
-/** The sentence plus the upgrade chip (the chip only when the capability is in the registry). */
-export function capSegments(
-  locale: 'ar' | 'en',
-  caps: {
-    get(
-      id: string
-    ): { id: string; title: Record<'ar' | 'en', string>; appPaths: string[] } | undefined;
-  }
-): Segment[] {
-  const cap = caps.get(UPGRADE_CAPABILITY);
-  const text: Segment = { kind: 'text', text: CAP_TEXT[locale] };
-  if (!cap?.appPaths[0]) return [text];
-  return [
-    text,
-    { kind: 'cap', capabilityId: cap.id, label: cap.title[locale], appPath: cap.appPaths[0] },
-  ];
+/** This one question needed more steps than a turn allows (the day is not used up). */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
+export const STEPS_TEXT = {
+  ar: 'السؤال ده محتاج خطوات كتير في مرة واحدة. جرّب تسأل عن حاجة أصغر، أو قسّمه على كذا سؤال.',
+  en: 'That question needs more steps than one turn allows. Try a smaller question, or split it in two.',
+} as const;
+
+/** The sentence for the limit that refused the call. No plan raises the daily limit today, so there is no upgrade link. */
+export function capSegments(locale: 'ar' | 'en', kind: 'tokens' | 'calls' = 'tokens'): Segment[] {
+  return [{ kind: 'text', text: (kind === 'calls' ? STEPS_TEXT : CAP_TEXT)[locale] }];
 }
