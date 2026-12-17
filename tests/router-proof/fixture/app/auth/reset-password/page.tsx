@@ -14,6 +14,15 @@ export default function ResetPage() {
   useEffect(() => {
     setToken(takeEmailedToken());
   }, []);
+  // A new link opened in THIS tab (only the fragment differs: no page load): the same read the real pages do.
+  useEffect(() => {
+    const onHashChange = () => {
+      if (new URLSearchParams(window.location.hash.replace(/^#/, '')).get('token'))
+        setToken(takeEmailedToken());
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
   return (
     <main>
       <p data-testid="token">{token === undefined ? 'reading' : (token ?? 'none')}</p>

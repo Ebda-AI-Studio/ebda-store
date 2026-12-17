@@ -22,45 +22,79 @@ test.beforeEach(() => {
   test.skip(!(n.endsWith('-390') || n.endsWith('-1280')), 'measured at 390 and 1280 only');
 });
 
-test('preset, Undo, Redo: the canvas gets the colours, then no pending theme, then the colours again', async ({
-  page,
-}) => {
-  await page.request.post(`${API}/__test/reset`); // no pending theme: the state after a publish
-  await page
-    .context()
-    .addCookies([{ name: 'admin-lang', value: lang(), url: 'http://localhost:3101' }]);
-  await page.addInitScript(() => localStorage.setItem('accessToken', 'e2e'));
-  await page.route(`${CANVAS_ORIGIN}/**`, r =>
-    r.fulfill({ contentType: 'text/html', body: FAKE_CANVAS })
-  );
-  await page.goto(`/stores/${STORE_ID}/builder`);
-  await expect(page.getByTestId('builder')).toBeVisible({ timeout: 60_000 });
-  await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
-
-  const themeOfCanvas = () =>
-    canvas(page)
-      .locator('body')
-      .evaluate(
-        () =>
-          (window as unknown as { __doc?: { theme?: Record<string, unknown> } }).__doc?.theme ?? {}
-      );
-  expect(Object.keys(await themeOfCanvas())).toEqual([]);
-
-  if (narrow(page))
+// [draft save answered after ms, a read inside the canvas takes ms]: the plain run, and two where the planned reload falls INSIDE a read.
+const CASES: Array<[number, number]> = [
+  [0, 0],
+  [300, 700],
+  [1200, 700],
+];
+for (const [saveDelayMs, readMs] of CASES)
+  test(`preset, Undo, Redo: the canvas gets the colours, then no pending theme, then the colours again (draft save answered after ${saveDelayMs} ms, a read takes ${readMs} ms)`, async ({
+    page,
+  }) => {
+    await page.request.post(`${API}/__test/reset`); // no pending theme: the state after a publish
+    if (saveDelayMs > 0)
+      await page.route(/\/draft(\?.*)?$/, async route => {
+        if (route.request().method() !== 'PUT') return route.fallback();
+        await new Promise(r => setTimeout(r, saveDelayMs));
+        return route.fallback();
+      });
     await page
-      .getByRole('button', { name: lang() === 'ar' ? 'الهيكل' : 'Structure' })
-      .first()
-      .click();
-  await page.getByRole('tablist').first().getByRole('tab').nth(1).click(); // the theme tab
-  await expect(page.getByTestId('theme-settings')).toBeVisible();
+      .context()
+      .addCookies([{ name: 'admin-lang', value: lang(), url: 'http://localhost:3101' }]);
+    await page.addInitScript(() => localStorage.setItem('accessToken', 'e2e'));
+    await page.route(`${CANVAS_ORIGIN}/**`, r =>
+      r.fulfill({ contentType: 'text/html', body: FAKE_CANVAS })
+    );
+    await page.goto(`/stores/${STORE_ID}/builder`);
+    await expect(page.getByTestId('builder')).toBeVisible({ timeout: 60_000 });
+    await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
 
-  await page.getByTestId('preset-night-gold').click();
-  await expect.poll(async () => Object.keys(await themeOfCanvas()).length).toBeGreaterThan(0);
-  const painted = await themeOfCanvas();
+    const themeOfCanvas = () =>
+      canvas(page)
+        .locator('body')
+        .evaluate(
+          // `ms`: how long the read takes inside the canvas (a loaded machine); the document is read at the END of it
+          (_body, ms: number) =>
+            new Promise<Record<string, unknown>>(resolve =>
+              setTimeout(
+                () =>
+                  resolve(
+                    (window as unknown as { __doc?: { theme?: Record<string, unknown> } }).__doc
+                      ?.theme ?? {}
+                  ),
+                ms
+              )
+            ),
+          readMs
+        );
+    expect(Object.keys(await themeOfCanvas())).toEqual([]);
 
-  await page.getByTestId('undo').click();
-  await expect.poll(async () => Object.keys(await themeOfCanvas())).toEqual([]);
+    if (narrow(page))
+      await page
+        .getByRole('button', { name: lang() === 'ar' ? 'الهيكل' : 'Structure' })
+        .first()
+        .click();
+    await page.getByRole('tablist').first().getByRole('tab').nth(1).click(); // the theme tab
+    await expect(page.getByTestId('theme-settings')).toBeVisible();
 
-  await page.getByTestId('redo').click();
-  await expect.poll(themeOfCanvas).toEqual(painted);
-});
+    await page.getByTestId('preset-night-gold').click();
+    // A preset replaces the whole document, so the first draft save is followed by a PLANNED reload of the canvas (useBuilderDocument
+    // bumps dataEpoch; the iframe is rebuilt: `_preview=1` becomes `_preview=2`, a moment after the save is answered). A read that
+    // is under way when the old frame goes fails with "Frame was detached" and expect.poll does not retry a throw: so wait for the
+    // reload first, then for the NEW frame to have received its document. A canvas that never comes back still fails here (the
+    // waits are bounded), and nothing is swallowed.
+    await expect(page.getByTestId('builder-canvas')).toHaveAttribute('src', /[?&]_preview=2(&|$)/);
+    await expect
+      .poll(async () => Object.keys(await themeOfCanvas()).length, { timeout: 30_000 })
+      .toBeGreaterThan(0);
+    const painted = await themeOfCanvas();
+
+    // Undo and Redo only change the history: they never ask for a reload, so the canvas stays on this frame for both.
+    await page.getByTestId('undo').click();
+    await expect.poll(async () => Object.keys(await themeOfCanvas())).toEqual([]);
+
+    await page.getByTestId('redo').click();
+    await expect.poll(themeOfCanvas).toEqual(painted);
+    await expect(page.getByTestId('builder-canvas')).toHaveAttribute('src', /[?&]_preview=2(&|$)/);
+  });
