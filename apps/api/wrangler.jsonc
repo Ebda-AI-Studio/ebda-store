@@ -181,13 +181,14 @@
         "dead_letter_queue": "ebda-store-events-dlq",
       },
       { "queue": "ebda-store-events-dlq", "max_batch_size": 10, "max_retries": 2 },
-      // Background jobs with at most one step. The job's own `retries` (max 6 in the map) decide when
-      // a run fails for good, so the platform limit sits above it and only a crash loop reaches the DLQ.
+      // Background jobs with at most one step. COST-LIMITS-1216: the platform allows 3 retries (4 deliveries), not 10: a poison message
+      // cost ~11 invocations. A message that runs out lands in `ebda-jobs-dlq`, whose consumer runs the job's own failure path
+      // (onFailure + alert), parks audit rows and alerts a P1 for store-update retries; nothing is dropped silently.
       {
         "queue": "ebda-jobs",
         "max_batch_size": 1,
         "max_batch_timeout": 1,
-        "max_retries": 10,
+        "max_retries": 3,
         "max_concurrency": 10,
         "dead_letter_queue": "ebda-jobs-dlq",
       },
