@@ -32,6 +32,7 @@ import {
   paymentProviderLabel,
   paymentMethodLabel,
 } from '@/lib/order-labels';
+import { shopperStatusChange, shopperTimelineLabel } from '@/lib/shopper-order-status';
 import { WaMeOrderQuestionButton } from '../../../../templates/shared/WaMeButtons';
 import { CartLineNote } from '../../../../components/commerce/CartLineNote';
 import { goldSnapshotLine } from '@/lib/gold-display';
@@ -197,6 +198,7 @@ export default function OrderDetailClient() {
       at: string;
       source: string;
       kind: string;
+      label: string;
       fromStatus?: string;
       toStatus?: string;
       details?: string;
@@ -263,7 +265,13 @@ export default function OrderDetailClient() {
     try {
       const result = await api.getOrderTimeline(order.storeId, order.id);
       if (result.success && result.data) {
-        setTimelineRows(result.data.timeline ?? []);
+        // Only rows we have words for: an event the shopper page does not know is left out, never printed as its raw name.
+        setTimelineRows(
+          (result.data.timeline ?? []).flatMap(row => {
+            const label = shopperTimelineLabel(row.kind, row.source, language === 'ar');
+            return label ? [{ ...row, label }] : [];
+          })
+        );
       }
     } catch {
       // non-blocking — timeline is supplementary info
@@ -271,7 +279,7 @@ export default function OrderDetailClient() {
       setTimelineLoading(false);
       setTimelineFetched(true);
     }
-  }, [order, timelineFetched]);
+  }, [order, timelineFetched, language]);
 
   const handleTimelineToggle = useCallback(() => {
     setTimelineExpanded(v => {
@@ -1092,12 +1100,10 @@ export default function OrderDetailClient() {
                       </svg>
                     </span>
                     <div className="flex-1 min-w-0 pt-1">
-                      <p className="text-sm font-medium text-foreground">
-                        {row.kind.replace(/[._]/g, ' ')}
-                      </p>
+                      <p className="text-sm font-medium text-foreground">{row.label}</p>
                       {row.fromStatus && row.toStatus && (
                         <p className="text-xs text-muted-foreground">
-                          {row.fromStatus} → {row.toStatus}
+                          {shopperStatusChange(row.fromStatus, row.toStatus, language === 'ar')}
                         </p>
                       )}
                       {row.details && (
