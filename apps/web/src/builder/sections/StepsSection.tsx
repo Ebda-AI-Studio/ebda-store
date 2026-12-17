@@ -30,7 +30,9 @@ import { useLanguage, translations } from '../../contexts/LanguageContext';
 import { useCart } from '../../contexts/CartContext';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
 import { toTemplateProduct, needsOptions } from '../../templates/adapters';
-import { getProductPricing } from '../../lib/product-pricing';
+import { getProductPricing, withBuyerPrice } from '../../lib/product-pricing';
+import { useBuyerCardPrices } from '../../lib/buyer-card-prices';
+import { BuyerPriceLabel } from '../../components/pricing/BuyerPriceLabel';
 import { canBuyNow } from '../../lib/can-buy-now';
 import { bundlesNavVisible } from '../../lib/bundles-nav';
 import { pickLocalizedName } from '../../templates/shared/display-helpers';
@@ -111,6 +113,9 @@ export function StepsSection({
     [allBuyable, steps.map(s => s.product?.id).join(',')]
   );
 
+  // A signed-in wholesale buyer's own prices (rows and the routine total), painted after mount; the cached page stays retail.
+  const buyerPrices = useBuyerCardPrices(steps.flatMap(s => (s.product ? [s.product] : [])));
+
   // The bundle that holds exactly these products, if any: its saving is live (NEVER-stale price).
   const [bundle, setBundle] = useState<BundleSavingInfo | null>(null);
   const bundlesOn = bundlesNavVisible(store.enabledFeatures);
@@ -144,8 +149,12 @@ export function StepsSection({
 
   const priced = steps.map(s => {
     if (!s.product) return null;
-    const pricing = getProductPricing(toTemplateProduct(s.product), undefined, 'card');
-    return { pricing };
+    const buyerPrice = buyerPrices.get(s.product.id);
+    const pricing = withBuyerPrice(
+      getProductPricing(toTemplateProduct(s.product), undefined, 'card'),
+      buyerPrice
+    );
+    return { pricing, buyerPrice };
   });
   const sum = allBuyable ? priced.reduce((n, p) => n + (p?.pricing.displayPrice ?? 0), 0) : 0;
 
@@ -282,6 +291,10 @@ export function StepsSection({
                               {formatPrice(price.displayCompare)}
                             </s>
                           )}
+                          {priced[i]?.buyerPrice !== undefined &&
+                            price.displayPrice === priced[i]?.buyerPrice && (
+                              <BuyerPriceLabel className="text-xs font-medium text-primary" />
+                            )}
                         </span>
                       )}
                     </Link>
