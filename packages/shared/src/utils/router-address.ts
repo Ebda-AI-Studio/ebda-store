@@ -49,8 +49,8 @@ function adoptAddress(url: string): boolean {
  */
 export function replaceAddressBar(url: string, oldSearchGiven = ''): void {
   // A newer call (the language switch passes no old query) must not drop the clean-up the earlier call still owes: while its
-  // timers are pending, its old query is carried forward for the same path.
-  const path = url.split('?')[0];
+  // timers are pending, its old query is carried forward for the same page (the language prefix is not part of it).
+  const path = pageOf(url);
   const oldSearch =
     oldSearchGiven || (pending.size > 0 && carried?.path === path ? carried.search : '');
   carried = oldSearch ? { path, search: oldSearch } : null;
@@ -94,4 +94,9 @@ function cancelPending(): void {
 function stillHere(url: string): boolean {
   const b = browser();
   return !!b.history && !!b.location && b.location.pathname + b.location.search === url;
+}
+
+/** The page of an address without its query and without the `/ar` or `/en` prefix: a language switch changes only the prefix. */
+function pageOf(url: string): string {
+  return url.split('?')[0].replace(/^\/(?:ar|en)(?=\/|$)/, '') || '/';
 }
