@@ -44,7 +44,7 @@ export function BulkExportPanel({
           data-testid="export-truncated-notice"
           className="rounded-md border bg-muted p-4 text-sm text-foreground"
         >
-          {t('truncatedNotice', { limit: truncatedAt.toLocaleString() })}
+          {t('truncatedNotice', { limit: truncatedAt.toLocaleString('en-US') })}
         </p>
       )}
       {/* Export Options */}

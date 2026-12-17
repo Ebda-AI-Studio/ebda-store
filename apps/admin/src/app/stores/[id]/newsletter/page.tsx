@@ -236,7 +236,7 @@ export default function NewsletterPage() {
             data-testid="export-truncated-notice"
             className="rounded-md border bg-muted p-4 text-sm text-foreground"
           >
-            {tPage('exportTruncated', { limit: exportTruncatedAt.toLocaleString() })}
+            {tPage('exportTruncated', { limit: exportTruncatedAt.toLocaleString('en-US') })}
           </p>
         )}
         <div className="flex items-center justify-between">
