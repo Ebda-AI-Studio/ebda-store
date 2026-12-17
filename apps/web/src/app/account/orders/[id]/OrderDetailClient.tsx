@@ -32,7 +32,7 @@ import {
   paymentProviderLabel,
   paymentMethodLabel,
 } from '@/lib/order-labels';
-import { shopperTimelineLabel } from '@/lib/shopper-order-status';
+import { shopperStatusChange, shopperTimelineLabel } from '@/lib/shopper-order-status';
 import { WaMeOrderQuestionButton } from '../../../../templates/shared/WaMeButtons';
 import { CartLineNote } from '../../../../components/commerce/CartLineNote';
 import { goldSnapshotLine } from '@/lib/gold-display';
@@ -1103,7 +1103,7 @@ export default function OrderDetailClient() {
                       <p className="text-sm font-medium text-foreground">{row.label}</p>
                       {row.fromStatus && row.toStatus && (
                         <p className="text-xs text-muted-foreground">
-                          {row.fromStatus} → {row.toStatus}
+                          {shopperStatusChange(row.fromStatus, row.toStatus, language === 'ar')}
                         </p>
                       )}
                       {row.details && (

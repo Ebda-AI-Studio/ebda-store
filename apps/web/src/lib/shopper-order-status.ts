@@ -23,8 +23,9 @@ export function shopperOrderStatusLabel(status: string, ar: boolean): string {
 const TIMELINE_EVENT: Record<string, readonly [ar: string, en: string]> = {
   'order.created': ['اتعمل الطلب', 'Order placed'],
   'order.status.updated': ['اتحدّثت حالة الطلب', 'Order status updated'],
-  'order.partial_refund': ['اتردّ جزء من المبلغ', 'Part of the amount was refunded'],
-  'order.refund_via_provider': ['اتردّ المبلغ', 'The amount was refunded'],
+  // Neutral on purpose: the row does not say whether the refund was partial, is still queued at the gateway, or is done.
+  'order.partial_refund': ['اتسجّل استرداد جزئي', 'A partial refund was recorded'],
+  'order.refund_via_provider': ['اتسجّل استرداد', 'A refund was recorded'],
 };
 
 /**
@@ -39,4 +40,9 @@ export function shopperTimelineLabel(kind: string, source: string, ar: boolean):
   const m = /^order\.([a-z_]+)$/.exec(kind);
   if (m && m[1] in STATUS) return shopperOrderStatusLabel(m[1], ar);
   return null;
+}
+
+/** "Pending → Cancelled" in the shopper's words (the stored codes are never shown). */
+export function shopperStatusChange(from: string, to: string, ar: boolean): string {
+  return `${shopperOrderStatusLabel(from, ar)} ${ar ? '←' : '→'} ${shopperOrderStatusLabel(to, ar)}`;
 }

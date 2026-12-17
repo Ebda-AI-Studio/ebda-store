@@ -317,6 +317,68 @@ describe('timelines of a Durable Object store', () => {
     expect(kindsOf(r).filter(k => k === 'order.cancelled')).toHaveLength(1);
   });
 
+  const addEvent = (s: { id: string; orderId: string; q: Function }, from: string, to: string) =>
+    s.q(
+      `INSERT INTO order_events (id, store_id, order_id, from_status, to_status, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      crypto.randomUUID(),
+      s.id,
+      s.orderId,
+      from,
+      to,
+      Date.now()
+    );
+  const rowsOf = (r: { json: any }) =>
+    r.json.data.timeline as Array<{ kind: string; actorName?: string }>;
+
+  it('a FULL provider refund (a refunded OrderEvent beside it) shows once; a partial or queued one (no such event) still shows', async () => {
+    const full = await shop();
+    await full.q(`UPDATE orders SET customer_id = 'cust-1' WHERE id = ?`, full.orderId);
+    await addEvent(full, 'delivered', 'refunded');
+    await assistant(full, 'order', full.orderId, 'order.refund_via_provider', 'intent');
+    await assistant(full, 'order', full.orderId, 'order.refund_via_provider', 'completed');
+    for (const [who, role] of [
+      [full.owner, 'store_admin'],
+      ['cust-1', 'customer'],
+    ] as const) {
+      const k = kindsOf(
+        await http(`/stores/${full.id}/orders/${full.orderId}/timeline`, who, role)
+      );
+      expect(k.filter(x => x === 'order.refunded')).toHaveLength(1);
+      expect(k).not.toContain('order.refund_via_provider');
+    }
+    const partial = await shop();
+    await partial.q(`UPDATE orders SET customer_id = 'cust-1' WHERE id = ?`, partial.orderId);
+    await assistant(partial, 'order', partial.orderId, 'order.refund_via_provider', 'completed');
+    for (const [who, role] of [
+      [partial.owner, 'store_admin'],
+      ['cust-1', 'customer'],
+    ] as const) {
+      const k = kindsOf(
+        await http(`/stores/${partial.id}/orders/${partial.orderId}/timeline`, who, role)
+      );
+      expect(k.filter(x => x === 'order.refund_via_provider')).toHaveLength(1);
+    }
+  });
+
+  it('a status change by a tool (order.status_updated, order.cancelled) shows once, and the merchant keeps who did it', async () => {
+    const s = await shop();
+    await addEvent(s, 'pending', 'shipped');
+    await assistant(s, 'order', s.orderId, 'order.status_updated', 'intent', {
+      toStatus: 'shipped',
+    });
+    await assistant(s, 'order', s.orderId, 'order.status_updated', 'completed', {
+      toStatus: 'shipped',
+    });
+    await addEvent(s, 'shipped', 'cancelled');
+    await assistant(s, 'order', s.orderId, 'order.cancelled', 'completed');
+    const rows = rowsOf(await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner));
+    expect(rows.filter(x => x.kind === 'order.shipped')).toHaveLength(1);
+    expect(rows.filter(x => x.kind === 'order.cancelled')).toHaveLength(1);
+    expect(rows.map(x => x.kind)).not.toContain('order.status_updated');
+    expect(rows.find(x => x.kind === 'order.shipped')?.actorName).toBe('Staff Member');
+    expect(rows.find(x => x.kind === 'order.cancelled')?.actorName).toBe('Staff Member');
+  });
+
   it('the return timeline: a failed assistant approval is not an event; a completed one shows once', async () => {
     const s = await shop();
     await assistant(s, 'return', s.returnId, 'return.rejected', 'intent');

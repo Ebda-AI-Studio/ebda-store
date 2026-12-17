@@ -52,7 +52,9 @@ it.each([
 ] as const)(
   'a failed load says so, never "no events yet" (%s)',
   async (locale, messages, words) => {
-    apiGet.mockRejectedValue(new Error('500'));
+    // what the real client resolves for a failed request (it never rejects); the real client itself is run in
+    // ReturnLifecycleTimeline.load.test.tsx
+    apiGet.mockResolvedValue({ data: null, error: { code: 'SERVER_ERROR', status: 500 } });
     render(
       <NextIntlClientProvider locale={locale} messages={messages} timeZone="Africa/Cairo">
         <ReturnLifecycleTimeline storeId="s1" returnId="r1" />

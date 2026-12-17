@@ -189,14 +189,19 @@ export function ReturnLifecycleTimeline({ storeId, returnId }: ReturnLifecycleTi
     if (fetched) return;
     setLoading(true);
     try {
-      const { data } = await apiGet<{ timeline: ReturnTimelineRow[] }>(
+      // `apiGet` does not reject on a failed request: it resolves `{ data: null, error }` (non-2xx, non-JSON, offline).
+      const { data, error } = await apiGet<{ timeline: ReturnTimelineRow[] }>(
         `/api/v1/stores/${storeId}/returns/admin/${returnId}/timeline`
       );
-      if (data?.timeline) setRows(data.timeline);
-      setFailed(false);
-      setFetched(true);
+      if (error || !data?.timeline) {
+        // Said so, never shown as "no events yet"; `fetched` stays false so collapsing and opening again retries.
+        setFailed(true);
+      } else {
+        setRows(data.timeline);
+        setFailed(false);
+        setFetched(true);
+      }
     } catch {
-      // A failed load is said so (and may be retried by collapsing and opening again), never shown as "no events yet".
       setFailed(true);
     } finally {
       setLoading(false);
