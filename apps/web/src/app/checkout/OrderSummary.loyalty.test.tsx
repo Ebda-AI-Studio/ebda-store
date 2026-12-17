@@ -46,6 +46,9 @@ const loyalty = (over: object) => ({
   points: 510,
   pointsValue: 1,
   minRedeemPoints: 500,
+  maxPoints: 510,
+  block: null,
+  partlyExcluded: false,
   enabled: true,
   onToggle: () => {},
   pointsToRedeem: 510,
@@ -60,6 +63,17 @@ describe('loyalty points the server did not apply', () => {
       <OrderSummary {...base} loyalty={loyalty({ notApplied: true })} />
     );
     expect(getByRole('status').textContent).toMatch(/مقدرناش نخصم النقاط/);
+  });
+  it.each([
+    ['no_eligible_goods', /بسعر الجملة أو سعر الكمية/],
+    ['program_off', /موقّف استخدام النقاط/],
+    ['no_points', /رصيد نقاطك اتغيّر/],
+    ['below_minimum', /الحد الأدنى 500 نقطة/],
+  ])('and why, from the reason the server gave (%s)', (notAppliedReason, text) => {
+    const { getByRole } = render(
+      <OrderSummary {...base} loyalty={loyalty({ notApplied: true, notAppliedReason })} />
+    );
+    expect(getByRole('status').textContent).toMatch(text);
   });
   it('says nothing when the points were applied', () => {
     const { queryByRole } = render(

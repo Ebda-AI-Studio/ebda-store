@@ -135,14 +135,13 @@ publicWholesaleRouter.post(
         },
       });
       const byId = new Map(products.map(p => [p.id, p]));
-      const lines = items.flatMap((it, i) => {
+      const lines = items.flatMap(it => {
         const p = byId.get(it.productId);
         if (!p) return [];
         const v = it.variantId ? p.variants.find(x => x.id === it.variantId) : undefined;
         if (it.variantId && !v) return [];
         return [
           {
-            key: String(i),
             item: it,
             product: { id: p.id, price: p.price, moq: p.moq },
             variant: v ? { id: v.id, price: v.price } : null,
@@ -150,23 +149,25 @@ publicWholesaleRouter.post(
         ];
       });
       // Each requested quantity is priced on its own (one resolver per call, no cross-item summing: these are quotes for a tier
-      // table, not a cart).
+      // table or a page of list cards, not a cart); the price breaks of all the products are read once.
       const resolver = await PriceResolver.forBuyer(storeId, buyer);
-      const out = [];
-      for (const l of lines) {
-        const r = await resolver.priceLine(l.product, l.variant, l.item.qty);
-        out.push({
-          productId: l.item.productId,
-          variantId: l.item.variantId ?? null,
-          qty: l.item.qty,
+      const resolved = await resolver.priceEach(
+        lines.map(l => ({ product: l.product, variant: l.variant, qty: l.item.qty }))
+      );
+      const out = resolved.map((r, i) => {
+        const { item } = lines[i]!;
+        return {
+          productId: item.productId,
+          variantId: item.variantId ?? null,
+          qty: item.qty,
           unitPrice: r.unitMinor,
           listPrice: r.listMinor,
           priceSource: r.source,
           priceTierMinQty: r.tierMinQty,
           belowMoq: r.belowMoq,
           moqRequired: r.moqRequired,
-        });
-      }
+        };
+      });
       res.json({ success: true, data: { prices: out } });
     } catch (e) {
       next(e);

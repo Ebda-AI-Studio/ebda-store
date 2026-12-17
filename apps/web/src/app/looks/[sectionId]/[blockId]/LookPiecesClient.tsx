@@ -126,8 +126,8 @@ function LookPiece({
   const tp = toTemplateProduct(product);
   const name = (ar && product.nameAr ? product.nameAr : product.name) || '';
   const hasVariants = (product.variants?.length ?? 0) > 0 && (product.options?.length ?? 0) > 0;
-  // A signed-in wholesale buyer's own price for a piece with no sizes, painted after mount (the cached page stays retail).
-  const buyerPrice = useBuyerCardPrice(product.id, (product.variants?.length ?? 0) === 0);
+  // A signed-in wholesale buyer's own price (of the picked size, else the "from" price), painted after mount: the cached page stays retail.
+  const buyerPrice = useBuyerCardPrice(product, variant);
   const pricing = withBuyerPrice(getProductPricing(tp, variant ?? undefined, 'detail'), buyerPrice);
   // The ONE stock rule (X-02): stock or backorder, the variant deciding once one is picked.
   const orderable = canBuyNow(product, variant);
@@ -178,7 +178,7 @@ function LookPiece({
       </Link>
       <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm">
         <span className="font-medium tabular-nums text-foreground">
-          {`${!variant && pricing.mode === 'fromMin' ? `${from} ` : ''}${formatPrice(pricing.displayPrice)}`}
+          {`${!variant && pricing.mode !== 'single' ? `${from} ` : ''}${formatPrice(pricing.displayPrice)}`}
         </span>
         {pricing.displayCompare && (
           <span className="tabular-nums text-muted-foreground line-through">

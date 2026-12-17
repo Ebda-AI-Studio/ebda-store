@@ -25,12 +25,14 @@ export function cardInStock(p: { inStock?: boolean | null; inventory?: number | 
  */
 export function cardVariants(
   variants:
-    | ReadonlyArray<{ price?: number | null; compareAtPrice?: number | null }>
+    | ReadonlyArray<{ id?: string; price?: number | null; compareAtPrice?: number | null }>
     | null
     | undefined
 ): TemplateProduct['variants'] {
   if (!variants) return undefined;
   return variants.map(v => ({
+    // Without the id a card cannot ask for a wholesale buyer's own price of this size (lib/buyer-card-prices.ts).
+    id: v.id,
     price: typeof v.price === 'number' ? v.price : undefined,
     compareAtPrice: typeof v.compareAtPrice === 'number' ? v.compareAtPrice : undefined,
   }));

@@ -388,6 +388,20 @@ describe('RF4 / Ruling B2B-4: quantities are summed across cart lines', () => {
     expect(arg.where.productId.in.sort()).toEqual(['p1', 'p2']);
   });
 
+  it('separate quotes (a page of list cards): ONE tier query for all products, and no quantity is summed across quotes', async () => {
+    m.tierFindMany.mockResolvedValue([tierRow(10, 8_000)]);
+    const r = await PriceResolver.forBuyer(STORE, ANONYMOUS_BUYER);
+    const out = await r.priceEach([
+      { product: P1, variant: V1, qty: 6 },
+      { product: P1, variant: V2, qty: 6 },
+      { product: P1, variant: null, qty: 10 },
+      { product: { id: 'p2', price: 500 }, variant: null, qty: 1 },
+      { product: { id: 'p3', price: 700 }, variant: null, qty: 1 },
+    ]);
+    expect(out.map(x => x.unitMinor)).toEqual([10_000, 10_000, 8_000, 500, 700]);
+    expect(m.tierFindMany).toHaveBeenCalledTimes(1);
+  });
+
   it('duplicate line keys are refused (a Map would silently drop a line)', async () => {
     const r = await PriceResolver.forBuyer(STORE, ANONYMOUS_BUYER);
     await expect(
