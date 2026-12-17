@@ -96,6 +96,31 @@ describe('the no-store branch of AuthService.sendVerificationEmail stays unreach
     expect(auth).not.toMatch(/verify-email\?token=|emailedTokenPath\('\/verify-email'/);
   });
 
+  it('the no-store check comes before any verification token is deleted or written', () => {
+    const fn = auth.slice(
+      auth.indexOf('static async sendVerificationEmail'),
+      auth.indexOf('static async verifyEmail')
+    );
+    const guard = fn.indexOf('throw new AppError');
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(fn.indexOf('verificationToken.deleteMany'));
+    expect(guard).toBeLessThan(fn.indexOf('verificationToken.create'));
+  });
+
+  it('a resend for an account with no store gets the same generic answer, before any token work', () => {
+    const resend = auth.slice(auth.indexOf('static async resendVerificationEmail'));
+    const check = resend.indexOf('!user.storeId');
+    expect(check).toBeGreaterThan(-1);
+    expect(resend.slice(check, check + 220)).toContain('GENERIC_RESEND_VERIFICATION_RESULT');
+    expect(check).toBeLessThan(resend.indexOf('verificationToken.findFirst'));
+    expect(check).toBeLessThan(resend.indexOf('this.sendVerificationEmail('));
+  });
+
+  it('the comment in the API names the test file that exists', () => {
+    expect(auth).not.toContain('owner-verify-mail-unreachable');
+    expect(auth).toContain('tests/unit/owner-verify-mail-link.test.ts');
+  });
+
   it('no other API code mails a merchant a token link to the admin verify page', () => {
     expect(read('apps/api/src/services/merchant-signup.service.ts')).not.toMatch(
       /sendVerificationEmail/
