@@ -48,25 +48,42 @@ function adoptAddress(url: string): boolean {
  * the router keeps it (the token, an email address) in the entry too, so it is swapped for the clean one once adopted.
  */
 export function replaceAddressBar(url: string, oldSearch = ''): void {
+  cancelPending();
   const newSearch = url.includes('?') ? url.slice(url.indexOf('?')) : '';
+  const later = (fn: () => void, ms: number) => {
+    const id = browser().setTimeout(() => {
+      pending.delete(id);
+      if (stillHere(url)) fn();
+    }, ms);
+    pending.add(id);
+  };
   const adopted = () => {
     if (!adoptAddress(url)) return false;
     scrubHistoryEntryQuery(oldSearch, newSearch);
     // the router re-renders for the new address and writes its entry once more from the tree it still held: sweep again as it settles
     for (const ms of [0, 50, 150, 400, 1000])
-      browser().setTimeout(() => {
-        if (browser().location.pathname + browser().location.search === url)
-          scrubHistoryEntryQuery(oldSearch, newSearch);
-      }, ms);
+      later(() => scrubHistoryEntryQuery(oldSearch, newSearch), ms);
     return true;
   };
   if (adopted()) return;
   let tries = 0;
   const retry = () => {
-    // the visit moved on (another path): nothing of ours to hand over
-    if (browser().location.pathname + browser().location.search !== url) return;
     if (adopted() || ++tries >= 40) return;
-    browser().setTimeout(retry, 25);
+    later(retry, 25);
   };
-  browser().setTimeout(retry, 0);
+  later(retry, 0);
+}
+
+/** Timers of the latest call: a newer call clears them, and each does nothing once the page or the visit is gone. */
+const pending = new Set<unknown>();
+function cancelPending(): void {
+  const b = browser();
+  for (const id of pending)
+    (b as unknown as { clearTimeout?: (id: unknown) => void }).clearTimeout?.(id);
+  pending.clear();
+}
+/** True while there is still a page at this address (a torn-down page has no history or location; the visit may have moved on). */
+function stillHere(url: string): boolean {
+  const b = browser();
+  return !!b.history && !!b.location && b.location.pathname + b.location.search === url;
 }
