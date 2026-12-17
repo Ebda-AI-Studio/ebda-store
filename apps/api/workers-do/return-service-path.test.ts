@@ -759,14 +759,14 @@ describe('a return through the admin routes: one amount everywhere', () => {
         OrderService.updateStatus(s.store, s.orderId, 'refunded')
       ).then(
         () => 'accepted',
-        (err: Row) => [err.statusCode, err.code]
+        (err: Row) => [err.statusCode, err.code, typeof err.details?.messageAr]
       );
       await s.deliver();
       expect({
         answer,
         ...(await state()),
         told: [out.messages.length, out.mails.length, out.pushes.length],
-      }).toEqual({ answer: [409, 'ALREADY_REFUNDED'], ...before, told: [0, 0, 0] });
+      }).toEqual({ answer: [409, 'ALREADY_REFUNDED', 'string'], ...before, told: [0, 0, 0] });
     });
 
   describe('the affiliate commission of a returned order', () => {

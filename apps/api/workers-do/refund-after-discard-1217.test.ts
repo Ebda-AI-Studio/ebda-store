@@ -634,6 +634,30 @@ describe('REFUND-AFTER-DISCARD-1217: the status is set to refunded when nothing 
     expect([await w.stock(), await w.gl(), await w.entries()]).toEqual(before);
   });
 
+  for (const door of ['provider', 'instapay'] as const)
+    it(`the ${door} refund is refused too: cash already paid everything back`, async () => {
+      const w = await world(`nothing-left-${door}`, door === 'provider' ? 'kashier' : 'instapay');
+      await allBack(w);
+      const state = async () => [
+        await w.stock(),
+        await w.gl(),
+        await w.entries(),
+        await w.all(`SELECT status, refunded_amount FROM payments`),
+      ];
+      const before = await state();
+      const answer =
+        door === 'provider'
+          ? await w.raw('refundBegin', { paymentId: 'pay' })
+          : await w.raw('instapayRefundRecord', {
+              orderId: ORD,
+              referenceKey: 'IPN-3',
+              amountMinor: TOTAL,
+              record: {},
+            });
+      expect(answer.ok).toBe(false);
+      expect(await state()).toEqual(before);
+    });
+
   it('a caller that does not ask for the refusal (InstaPay, the provider) still closes the order and moves nothing twice', async () => {
     const w = await world('nothing-left-flip');
     await allBack(w);
