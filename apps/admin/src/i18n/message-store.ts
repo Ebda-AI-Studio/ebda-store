@@ -95,23 +95,34 @@ export const markFullLoad = () => {
   fullLoad = true;
   if (fullLoadTimer !== undefined) clearTimeout(fullLoadTimer);
   fullLoadTimer = setTimeout(clearFullLoad, FULL_LOAD_RESET_MS);
-  // the page shown again from the back/forward cache is the same page with a stale flag
+  // the page shown again from the back/forward cache is the same page with a stale flag and a spent slot: the earlier load is over
   if (!pageshowArmed && typeof window !== 'undefined') {
     pageshowArmed = true;
-    window.addEventListener('pageshow', clearFullLoad);
+    window.addEventListener('pageshow', () => {
+      clearFullLoad();
+      loadStarted.clear();
+      refused.clear();
+    });
   }
 };
 
 const loadStarted = new Set<string>();
+const refused = new Set<string>();
 /**
  * At most ONE automatic full page load per failed address. The 3 s reset above cannot tell "the merchant chose Stay" from "the
- * document is still loading", so a slow load must never be restarted by a second failure of the same address.
+ * document is still loading", so a slow load must never be restarted by a second failure of the same address. Take the slot
+ * FIRST and call {@link markFullLoad} only when a load really starts: a refused attempt must not block the other links.
  */
 export const takeFullLoadSlot = (target: string): boolean => {
-  if (loadStarted.has(target)) return false;
+  if (loadStarted.has(target)) {
+    refused.add(target); // this address stays pending (no more requests for it); every other link works
+    return false;
+  }
   loadStarted.add(target);
   return true;
 };
+/** The one load of this address was already used and it failed again: do not ask again (until the page is shown again). */
+export const addressRefused = (target: string): boolean => refused.has(target);
 
 let wanted: string | null = null;
 /** The page the merchant is going to (or is on) right now; the last render says it. */
@@ -157,4 +168,5 @@ export function resetMessageStore(): void {
   prefetching = false;
   prefetchTried.clear();
   loadStarted.clear();
+  refused.clear();
 }

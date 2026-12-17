@@ -4,6 +4,7 @@
 # admin-button-system and brand-name-never-bare). Keep each one fast (seconds): the slow scanners stay with the merge queue.
 tests/unit/admin-button-system.test.ts
 tests/unit/brand-name-never-bare.test.ts
+tests/unit/settings-registry.test.ts
 tests/unit/no-force-branding.test.ts
 tests/unit/foundation-parity.test.ts
 tests/unit/legal-followups-1130.test.tsx

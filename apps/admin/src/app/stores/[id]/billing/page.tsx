@@ -1227,7 +1227,9 @@ export default function StoreBillingPage() {
                             document.getElementById('instapay-upload')?.scrollIntoView()
                           }
                         />
-                        {c.reviewNote && <p className="mt-1">{c.reviewNote}</p>}
+                        {c.reviewNote && (
+                          <p className="mt-1">{localizedReason(c.reviewNote, locale)}</p>
+                        )}
                         {c.status === 'rejected' && instapayChosen && !checkingReceipt && (
                           <a
                             href="#instapay-upload"
@@ -1549,9 +1551,7 @@ export default function StoreBillingPage() {
                           {t('viewReceipt')}
                         </Button>
                       ) : (
-                        <span className="text-muted-foreground">
-                          {localizedReason(c.failureReason, locale, 'payment') ?? '—'}
-                        </span>
+                        <span className="text-muted-foreground">{c.failureReason ?? '—'}</span>
                       ),
                   },
                 ]}

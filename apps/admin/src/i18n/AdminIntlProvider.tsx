@@ -11,6 +11,7 @@ import {
   UNMATCHED_ROUTE,
 } from './route-messages';
 import {
+  addressRefused,
   catalogueFor,
   ensureNamespaces,
   fullLoadStarted,
@@ -98,7 +99,7 @@ export function AdminIntlProvider({ locale, messages, formats, timeZone, childre
     const missing = missingNamespaces(locale, namespacesFor(pathname));
     if (missing.length > 0) {
       // A full page load has been started: stay suspended until the browser leaves (never fetch again meanwhile).
-      if (fullLoadStarted()) throw new Promise<void>(() => {});
+      if (fullLoadStarted() || addressRefused(target)) throw new Promise<void>(() => {});
       // The failure is handled when the fetch settles, not in render: the browser's location is only touched there.
       throw ensureNamespaces(locale, missing, I18N_VERSION).then(() => {
         if (!takeFailure(locale, missing)) return;
@@ -108,8 +109,12 @@ export function AdminIntlProvider({ locale, messages, formats, timeZone, childre
         // with its own texts: a full load of the target is the retry, and it can never show a raw key. The address bar
         // still shows the old page while the transition is open, so the target comes from the hooks, query string
         // included: packing-slips?ids=, login?returnTo=, orders?status= must survive.
-        markFullLoad();
-        if (takeFullLoadSlot(target)) window.location.assign(target); // never restart a load that is still running
+        // Take the slot first and mark the flag only when a load really starts: a refused second attempt for the same
+        // address (a load already ran and the merchant stayed, or it is still running) must not block the other links.
+        if (takeFullLoadSlot(target)) {
+          markFullLoad();
+          window.location.assign(target);
+        }
       });
     }
   }

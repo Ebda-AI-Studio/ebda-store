@@ -16,23 +16,27 @@ const namespaceOf = (message: string): string => {
 };
 
 /** Drop what could name the page or the merchant's navigation; the namespace in the message is all this event needs. */
-function stripPageData<E extends { request?: unknown; breadcrumbs?: unknown }>(event: E): E {
+function stripPageData<
+  E extends { request?: unknown; breadcrumbs?: unknown; transaction?: unknown },
+>(event: E): E {
   delete event.request;
   delete event.breadcrumbs;
+  delete event.transaction; // the SDK copies the route path (with the store id) here
   return event;
+}
+
+function logToConsole(error: { code?: string; message?: string }): void {
+  // eslint-disable-next-line no-console -- next-intl's own default: the code and the message, never the whole object
+  console.error('[admin i18n]', error?.code, error?.message);
 }
 
 export function reportMissingText(error: { code?: string; message?: string }): void {
   if (error?.code !== 'MISSING_MESSAGE') {
-    // eslint-disable-next-line no-console -- next-intl's own default for errors that are not a missing text
-    console.error(error);
+    logToConsole(error); // next-intl's own default for errors that are not a missing text
     return;
   }
   // a developer without a DSN keeps next-intl's console error; production keeps the console quiet
-  if (process.env.NODE_ENV !== 'production') {
-    // eslint-disable-next-line no-console -- next-intl's own default outside production
-    console.error(error);
-  }
+  if (process.env.NODE_ENV !== 'production') logToConsole(error);
   const ns = namespaceOf(String(error.message ?? ''));
   if (reported.has(ns)) return;
   reported.add(ns);

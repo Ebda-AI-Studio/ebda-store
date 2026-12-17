@@ -298,6 +298,55 @@ describe('a failed fetch for a navigation the merchant left', () => {
     }
   });
 
+  it('Stay, the same address fails again, then Customers opens: a refused second load does not block other links', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const spy = withLocationSpy();
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementation(async (url: string) => answerFor(url));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const view = mountAt('/login', 'nav');
+      pathname = '/stores/s1/orders';
+      view.rerender(tree('orders'));
+      await waitFor(() => expect(spy.assign).toHaveBeenCalledTimes(1)); // "Stay": the page is still here
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(FULL_LOAD_RESET_MS + 100);
+      });
+      view.rerender(tree('orders')); // Orders again: fails again, and no second load is started
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(spy.assign).toHaveBeenCalledTimes(1);
+      // Customers right away (inside the 3 s): its texts load, nothing waits on a load that never started
+      pathname = '/stores/s1/customers';
+      view.rerender(tree('customers'));
+      await waitFor(() => expect(screen.getByTestId('text').textContent).toBe('customers'));
+    } finally {
+      spy.restore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('Back (pageshow): the page is shown again, so a failed address may start its one load again', async () => {
+    const spy = withLocationSpy();
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('version mismatch')));
+    try {
+      const view = mountAt('/login', 'nav');
+      pathname = '/stores/s1/orders';
+      view.rerender(tree('orders'));
+      await waitFor(() => expect(spy.assign).toHaveBeenCalledTimes(1));
+      window.dispatchEvent(new Event('pageshow')); // restored from the back/forward cache
+      view.rerender(tree('orders'));
+      await waitFor(() => expect(spy.assign).toHaveBeenCalledTimes(2));
+    } finally {
+      spy.restore();
+    }
+  });
+
   it('after the merchant chose Stay on the leave prompt, the next navigation fetches again (links are not dead)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const spy = withLocationSpy();
@@ -493,6 +542,7 @@ describe('a missing text is reported', () => {
         headers: { cookie: 'a' },
       },
       breadcrumbs: [{ message: 'click' }],
+      transaction: '/stores/store-123/orders',
     };
     const out = sentry.processors.reduce<Record<string, unknown>>(
       (e, p) => p(e) as Record<string, unknown>,
@@ -500,7 +550,9 @@ describe('a missing text is reported', () => {
     ) as Record<string, unknown>;
     expect(out.request).toBeUndefined();
     expect(out.breadcrumbs).toBeUndefined();
+    expect(out.transaction).toBeUndefined(); // the route path, which carries a store id
     expect(JSON.stringify(out)).not.toContain('token=abc');
+    expect(JSON.stringify(out)).not.toContain('store-123');
     expect(out.message).toContain('namespace x');
   });
 
@@ -509,7 +561,7 @@ describe('a missing text is reported', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const err = { code: 'MISSING_MESSAGE', message: 'Could not resolve `consoleNs.title`' };
     reportMissingText(err);
-    expect(spy).toHaveBeenCalledWith(err);
+    expect(spy).toHaveBeenCalledWith('[admin i18n]', err.code, err.message);
     spy.mockClear();
     vi.stubEnv('NODE_ENV', 'production');
     try {
