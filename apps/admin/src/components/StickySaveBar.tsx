@@ -64,14 +64,15 @@ export function StickySaveBar({
       <div
         className={`mx-auto flex w-full page-full items-center justify-between gap-3 ${persistent ? '' : 'flex-wrap'}`}
       >
-        {error ? (
-          <p className="text-sm font-medium text-destructive-ink" role="alert">
-            {error}
-          </p>
-        ) : saving ? (
-          // A slow save (a long price grid) must say it is working, not keep showing "unsaved changes".
+        {saving ? (
+          // A slow save (a long price grid) must say it is working, not keep showing "unsaved changes". It wins over the
+          // last error too: a page that keeps its old error during a retry would otherwise look idle (#1524 finding 5).
           <p className="text-sm text-foreground" role="status" aria-live="polite">
             {t('saving')}
+          </p>
+        ) : error ? (
+          <p className="text-sm font-medium text-destructive-ink" role="alert">
+            {error}
           </p>
         ) : dirty ? (
           <p className="text-sm text-foreground" role="status">

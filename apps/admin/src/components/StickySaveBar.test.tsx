@@ -25,6 +25,19 @@ describe('StickySaveBar', () => {
     const save = screen.getByRole('button', { name: /save/i });
     expect((save as HTMLButtonElement).disabled).toBe(true);
   });
+  it('a retry says it is saving even while the page still holds the old error (#1524 finding 5)', () => {
+    render(
+      <StickySaveBar
+        dirty
+        saving
+        onSave={() => {}}
+        onReset={() => {}}
+        error={ERROR_AR.SERVER_ERROR}
+      />
+    );
+    expect(screen.getByRole('status').textContent).toBe('saving');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
   it('a failed save shows its Arabic sentence in the bar as an alert', () => {
     render(
       <StickySaveBar dirty onSave={() => {}} onReset={() => {}} error={ERROR_AR.SERVER_ERROR} />
