@@ -89,4 +89,39 @@ describe('a preset click on the real document history', () => {
     await act(async () => fireEvent.click(screen.getByTestId('redo')));
     expect(themeInDoc()).toMatchObject(presetPatch(preset));
   });
+
+  it('a failed save and then Undo: the undone choice never comes back with the next click (#1524 finding 1)', async () => {
+    render(<Harness />);
+    await screen.findByTestId('undo');
+    apiPut.mockResolvedValueOnce({ data: null, error: { code: 'NETWORK', message: 'offline' } });
+
+    const preset = THEME_PRESETS[0]!;
+    fireEvent.click(screen.getByTestId(`preset-${preset.id}`));
+    expect(await screen.findByText('error')).toBeTruthy();
+    expect(themeInDoc()).toMatchObject(presetPatch(preset)); // the choice is in the document
+
+    await act(async () => fireEvent.click(screen.getByTestId('undo')));
+    expect(themeInDoc()).toEqual({});
+    expect(screen.getByTestId(`preset-${preset.id}`).getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(screen.getByTestId('feel-fontFamily-serif'));
+    await waitFor(() => expect(themeInDoc()).toMatchObject({ fontFamily: 'serif' }));
+    expect(themeInDoc()).toEqual({ fontFamily: 'serif' }); // the preset is NOT re-applied
+  });
+
+  it('a click that changes nothing adds no Undo step (#1524 finding 2 note)', async () => {
+    render(<Harness />);
+    await screen.findByTestId('undo');
+    const preset = THEME_PRESETS[0]!;
+    fireEvent.click(screen.getByTestId(`preset-${preset.id}`));
+    await waitFor(() => expect(themeInDoc()).toMatchObject(presetPatch(preset)));
+    const puts = apiPut.mock.calls.length;
+    fireEvent.click(screen.getByTestId(`preset-${preset.id}`)); // already the active one
+    fireEvent.click(screen.getByTestId('feel-fontFamily-default')); // already the shown one
+    await act(async () => {});
+    expect(apiPut.mock.calls.length).toBe(puts);
+    await act(async () => fireEvent.click(screen.getByTestId('undo')));
+    expect(themeInDoc()).toEqual({}); // ONE Undo is back to the start
+    expect((screen.getByTestId('undo') as HTMLButtonElement).disabled).toBe(true);
+  });
 });

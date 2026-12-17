@@ -815,7 +815,12 @@ export function BuilderEditor({
               // Draft only: the edit rides the document (autosave API), the
               // canvas reloads from the draft once it is saved, and the live
               // theme changes only when Publish promotes it.
-              b.replaceDocument({ ...b.doc!, theme: { ...b.doc!.theme, ...patch } as DraftTheme });
+              // An empty patch is only a retry of a failed draft save: no second history step.
+              if (Object.keys(patch).length > 0)
+                b.replaceDocument({
+                  ...b.doc!,
+                  theme: { ...b.doc!.theme, ...patch } as DraftTheme,
+                });
               return b.saveDraftNow();
             }}
             typography={{

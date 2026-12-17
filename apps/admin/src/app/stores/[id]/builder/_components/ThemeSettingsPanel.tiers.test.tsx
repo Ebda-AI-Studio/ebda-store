@@ -90,14 +90,14 @@ describe('first screen', () => {
 
   it('density, corners and font are segmented: each click is its own draft edit with one key', async () => {
     const onSave = mount();
-    fireEvent.click(screen.getByTestId('feel-density-airy'));
+    fireEvent.click(screen.getByTestId('feel-density-compact'));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByTestId('feel-borderRadius-round'));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByTestId('feel-fontFamily-serif'));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(3));
     expect(onSave.mock.calls.map(c => c[0])).toEqual([
-      { density: 'airy' },
+      { density: 'compact' },
       { borderRadius: 'xl' },
       { fontFamily: 'serif' },
     ]);
@@ -130,13 +130,10 @@ describe('first screen', () => {
     fireEvent.change(select, { target: { value: 'centre' } }); // newer, pending
     finish(false);
     expect(await screen.findByText('error')).toBeTruthy();
-    // Save now carries BOTH: the older preset (to retry) and the newer select
+    // The preset is already in the document (one Undo step), so it is not pending again: Save carries only the newer select
     fireEvent.click(screen.getByRole('button', { name: 'save' }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
-    expect(onSave.mock.calls[1]![0]).toEqual({
-      ...presetPatch(THEME_PRESETS[0]),
-      headerLogoPlacement: 'centre',
-    });
+    expect(onSave.mock.calls[1]![0]).toEqual({ headerLogoPlacement: 'centre' });
   });
 
   it('an older failed save does not bring its choice back over a newer one', async () => {
@@ -147,19 +144,21 @@ describe('first screen', () => {
     fireEvent.click(screen.getByTestId(`preset-${THEME_PRESETS[1]!.id}`)); // same keys, newer
     finishers[1]!(true);
     finishers[0]!(false); // the OLDER one fails afterwards
-    await waitFor(() => expect(screen.getByText('error')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('saved')).toBeTruthy()); // the newest one decides
     // nothing is pending: the older preset must not come back
     expect((screen.getByRole('button', { name: 'save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('a failed save keeps the choice for a retry with Save', async () => {
-    const onSave = mount({ onSave: vi.fn(async () => false) });
-    void onSave;
+  it('a failed save leaves nothing pending, and Save retries the draft save with an empty patch', async () => {
+    const onSave = vi.fn(async (_p: Record<string, unknown>) => false);
+    mount({ onSave });
     fireEvent.click(screen.getByTestId('preset-night-gold'));
     expect(await screen.findByText('error')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'save' }) as HTMLButtonElement).disabled).toBe(
-      false
-    );
+    const save = screen.getByRole('button', { name: 'save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    expect(onSave.mock.calls[1]![0]).toEqual({});
   });
 
   it('a store without a look is not offered density (nothing reads it)', () => {

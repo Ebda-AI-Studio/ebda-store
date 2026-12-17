@@ -90,7 +90,6 @@ export function ThemeSettingsPanel({
   const locale = useLocale();
   const [patch, setPatch] = useState<Partial<StoreTheme>>({});
   const applySeq = useRef(0);
-  const lastApply = useRef<Record<string, number>>({});
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const current = { ...(theme ?? DEFAULT_THEME), ...patch } as Record<string, unknown>;
   const [resetting, setResetting] = useState<string | null>(null);
@@ -137,26 +136,22 @@ export function ThemeSettingsPanel({
   /**
    * A one-click choice (preset tile, density, corners, font style) goes straight into the draft document, so it is ONE
    * step in the builder's Undo / Redo history (and Cmd+Z). Anything typed but not saved yet rides along in the same step.
-   * If the draft cannot be saved the choice stays pending, and Save retries it.
+   * The choice is in the document the moment `onSave` is called, so a failed save does NOT keep it as a pending edit
+   * (it would come back after an Undo, and ride along with the next click): the panel shows the document, says the
+   * save failed, and Save retries the draft save without a second history step.
    */
   const applyNow = async (edit: Partial<StoreTheme>) => {
+    // A click on what is already shown changes nothing: no history step, no save.
+    const shown = { fontFamily: 'default', ...lookBase, ...current } as Record<string, unknown>;
+    const unchanged = Object.entries(edit).every(([k, v]) => shown[k] === v);
+    if (unchanged && Object.keys(patch).length === 0) return;
     const merged = { ...patch, ...edit };
-    // Which call last wrote each key: a failure may only bring back keys no later call (or edit) has taken over.
     const call = ++applySeq.current;
-    for (const k of Object.keys(merged)) lastApply.current[k] = call;
     setPatch({});
     setState('saving');
     const ok = await onSave(merged);
-    if (call !== applySeq.current && ok) return; // a newer choice is still on its way: it reports the state
-    if (!ok) {
-      const back = Object.fromEntries(
-        Object.entries(merged).filter(([k]) => lastApply.current[k] === call)
-      ) as Partial<StoreTheme>;
-      // what the merchant changed since wins over the old choice
-      setPatch(p => ({ ...back, ...p }));
-      return setState('error');
-    }
-    setState('saved');
+    if (call !== applySeq.current) return; // a newer choice is on its way (or done): it reports the state
+    setState(ok ? 'saved' : 'error');
   };
 
   // Only the controls a renderer of this store's template reads (Ruling EP-1); a group left empty is not drawn.
@@ -478,10 +473,14 @@ export function ThemeSettingsPanel({
           radius,
           CORNER_BANDS.map(b => ({ id: b.id, label: t(`corner.${b.id}`) })),
           cornerBandOf(current.borderRadius),
-          id =>
+          id => {
+            // the band already shown (any radius inside it) is not a change
+            if (id === cornerBandOf(current.borderRadius) && Object.keys(patch).length === 0)
+              return;
             void applyNow(
               borderEditPatch(current, 'borderRadius', CORNER_BANDS.find(b => b.id === id)!.write)
-            )
+            );
+          }
         )
       );
     }
@@ -682,7 +681,7 @@ export function ThemeSettingsPanel({
         </span>
         <Button
           type="button"
-          disabled={Object.keys(patch).length === 0 || state === 'saving'}
+          disabled={(Object.keys(patch).length === 0 && state !== 'error') || state === 'saving'}
           onClick={() => void save()}
           className="font-semibold"
         >
