@@ -9,6 +9,7 @@
  * without an English and an Arabic entry.
  */
 import { getProviderEntry } from './providers/catalog';
+import { minorToDecimalString } from './region';
 
 type Words = { en: string; ar: string };
 type Locale = 'en' | 'ar';
@@ -61,6 +62,19 @@ export const PAYMENT_EVENT_TYPE_LABELS: Record<string, Words> = {
     en: 'Refund needs a human check',
     ar: 'الاسترداد محتاج مراجعة',
   },
+  // written by the store's Durable Object money layer (packages/repo/src/do); the amounts are kept in the note
+  refund_exceeds_charge: {
+    en: 'Warning: the provider reports refunds above what was charged (recorded in full)',
+    ar: 'تحذير: مزوّد الدفع بلّغ باستردادات أكتر من المبلغ المدفوع (اتسجّلت بالكامل)',
+  },
+  refund_over_reconciled: {
+    en: 'Warning: the refunds recorded for this order are above what was charged',
+    ar: 'تحذير: الاستردادات المسجّلة على الطلب أكتر من المبلغ المدفوع',
+  },
+  late_capture_refunded: {
+    en: 'A late payment, taken after the order switched to cash, was refunded',
+    ar: 'دفعة متأخرة اتسحبت بعد ما الطلب اتحوّل للدفع عند الاستلام، واترجّعت',
+  },
   // rows stored under earlier names
   webhook_received: {
     en: 'Message received from the payment provider',
@@ -96,8 +110,64 @@ export const PAYMENT_REASON_WORDS: Record<string, Words> = {
     ar: 'المتجر راجع الاسترداد مع مزوّد الدفع',
   },
   paid_amount_mismatch: {
-    en: 'The provider reported a paid amount different from the expected one',
-    ar: 'مزوّد الدفع بلّغ بمبلغ مدفوع مختلف عن المتوقع',
+    en: 'Warning: the provider reported a paid amount different from the expected one; check the payment before fulfilling',
+    ar: 'تحذير: مزوّد الدفع بلّغ بمبلغ مدفوع مختلف عن المتوقع، راجع الدفعة قبل التجهيز',
+  },
+  paid_amount_missing: {
+    en: 'Warning: the provider reported a payment without stating the amount; check the payment before fulfilling',
+    ar: 'تحذير: مزوّد الدفع بلّغ بدفعة من غير ما يذكر المبلغ، راجع الدفعة قبل التجهيز',
+  },
+  paid_currency_mismatch: {
+    en: "Warning: the provider reported a payment in a currency other than the order's; check the payment before fulfilling",
+    ar: 'تحذير: مزوّد الدفع بلّغ بدفعة بعملة غير عملة الطلب، راجع الدفعة قبل التجهيز',
+  },
+  late_capture_after_cash: {
+    en: 'Warning: the customer paid through an old payment link after the order was switched to cash on delivery. The order was not marked paid again: refund the customer or cancel the cash collection',
+    ar: 'تحذير: العميل دفع من لينك دفع قديم بعد ما الطلب اتحوّل للدفع عند الاستلام. الطلب متعلّمش مدفوع تاني: رجّع الفلوس للعميل أو الغي تحصيل الكاش',
+  },
+  switched_to_cash: {
+    en: 'The order was switched to cash on delivery; the online payment was closed',
+    ar: 'الطلب اتحوّل للدفع عند الاستلام واتقفلت الدفعة الأونلاين',
+  },
+  confirmed_by_status_only: {
+    en: "Payment confirmed from the provider's status only; the amount was not stated",
+    ar: 'الدفعة اتأكدت من حالة مزوّد الدفع بس، من غير ذكر المبلغ',
+  },
+  amount_verified_by_webhook: {
+    en: "The paid amount was verified from the provider's message",
+    ar: 'المبلغ المدفوع اتأكد من رسالة مزوّد الدفع',
+  },
+  absorbed_under_a_different_refund_id: {
+    en: "The provider's refund notice was matched to an earlier request made under a different refund id",
+    ar: 'إشعار الاسترداد من المزوّد اتطابق مع طلب سابق اتعمل برقم استرداد مختلف',
+  },
+  refund_journal_clamped: {
+    en: 'Warning: part of a refund could not be booked in the accounts; it needs a human check',
+    ar: 'تحذير: جزء من الاسترداد معرفناش نسجّله في الحسابات، ومحتاج مراجعة',
+  },
+  provider_unavailable: {
+    en: 'Warning: the payment provider could not be reached, so the refund was not sent',
+    ar: 'تحذير: معرفناش نوصل لمزوّد الدفع، فالاسترداد متبعتش',
+  },
+  provider_rejected: {
+    en: 'Warning: the payment provider refused the refund',
+    ar: 'تحذير: مزوّد الدفع رفض الاسترداد',
+  },
+  completed_payment_on_cancelled_order: {
+    en: 'Warning: a payment was completed on an order that was cancelled; refund the customer or restore the order',
+    ar: 'تحذير: فيه دفعة اتكمّلت على طلب ملغي، رجّع الفلوس للعميل أو استرجع الطلب',
+  },
+  wallet_giveback_trimmed: {
+    en: "A wallet give-back was cut because this order's refunds already reach what the customer paid",
+    ar: 'رصيد المحفظة المرجّع اتقصّ لأن استردادات الطلب وصلت لحد اللي العميل دفعه',
+  },
+  cod_collected_per_courier_statement: {
+    en: "Cash on delivery marked collected from the courier's statement",
+    ar: 'الدفع عند الاستلام اتعلّم متحصّل من كشف شركة الشحن',
+  },
+  claim_without_amount: {
+    en: 'The refund was not sent: the request carried no amount',
+    ar: 'الاسترداد متبعتش: الطلب كان من غير مبلغ',
   },
   provider_status_confirmed_paid: {
     en: "The provider's own record says the payment was paid",
@@ -200,25 +270,53 @@ export function paymentProviderName(code: string, locale: Locale): string {
   return getProviderEntry(code.toLowerCase())?.name[locale] ?? NEUTRAL_PROVIDER[locale];
 }
 
+/** Event types whose `details.reason` is text a person typed (the refund request), shown as typed. */
+const PERSON_REASON_EVENTS = new Set(['refund', 'refund_initiated']);
+
+// The recorded amounts (integer piasters) on the over-refund, late-payment and refund-booking events, in words.
+const AMOUNT_FIELDS: Array<{ key: string; label: Words }> = [
+  { key: 'chargedMinor', label: { en: 'Charged', ar: 'المدفوع' } },
+  { key: 'settledMinor', label: { en: 'Refunds reported', ar: 'الاستردادات المبلّغ بيها' } },
+  { key: 'refundedMinor', label: { en: 'Refunded', ar: 'المسترد' } },
+  { key: 'overMinor', label: { en: 'Over by', ar: 'الزيادة' } },
+  { key: 'lateCaptureMinor', label: { en: 'Late payment', ar: 'الدفعة المتأخرة' } },
+  { key: 'paidAmountFils', label: { en: 'Paid', ar: 'اللي اتدفع' } },
+  { key: 'wanted', label: { en: 'Wanted', ar: 'المطلوب' } },
+  { key: 'posted', label: { en: 'Booked', ar: 'اللي اتسجّل' } },
+  { key: 'short', label: { en: 'Short by', ar: 'الناقص' } },
+];
+
+function amountsText(d: Record<string, unknown>, locale: Locale): string | null {
+  const parts = AMOUNT_FIELDS.filter(
+    f => typeof d[f.key] === 'number' && Number.isFinite(d[f.key])
+  ).map(f => `${f.label[locale]}: ${minorToDecimalString(d[f.key] as number)}`);
+  return parts.length ? parts.join(locale === 'ar' ? '، ' : ', ') : null;
+}
+
 /**
- * The note under a payment event, in words: the reason, then the provider's status and where a confirmation came from. Stored
- * text of the webhook check (`gateway record ...`, `delivery said ...`) is mapped by its start. Nothing is ever printed raw: an
- * unknown reason is "Details recorded", an unknown provider status is a neutral sentence, a plain string or an object with
- * nothing we know has no note.
+ * The note under a payment event, in words: the reason, the recorded amounts, then the provider's status and where a
+ * confirmation came from. Stored text of the webhook check (`gateway record ...`, `delivery said ...`) adds nothing beyond the
+ * event's own label, so it has no note. A reason a person typed (on `refund` / `refund_initiated`) is shown as typed. Every other
+ * unknown reason is "Details recorded" here; `paymentTechnicalLine` carries the code itself for staff.
  */
-export function paymentDetailsText(details: unknown, locale: Locale): string | null {
+export function paymentDetailsText(
+  details: unknown,
+  locale: Locale,
+  eventType?: string
+): string | null {
   if (!details || typeof details !== 'object') return null;
   const d = details as Record<string, unknown>;
   const parts: string[] = [];
-  if (typeof d.reason === 'string') {
+  if (typeof d.reason === 'string' && d.reason.trim()) {
     const r = d.reason;
     if (PAYMENT_REASON_WORDS[r]) parts.push(PAYMENT_REASON_WORDS[r][locale]);
-    else if (r.startsWith('delivery said'))
-      parts.push(PAYMENT_EVENT_TYPE_LABELS.webhook_corrected[locale]);
-    else if (r.startsWith('gateway record'))
-      parts.push(PAYMENT_EVENT_TYPE_LABELS.webhook_confirmed[locale]);
+    else if (r.startsWith('delivery said') || r.startsWith('gateway record')) {
+      // the event label already says it
+    } else if (eventType && PERSON_REASON_EVENTS.has(eventType)) parts.push(r.trim());
     else parts.push(NEUTRAL_REASON[locale]);
   }
+  const amounts = amountsText(d, locale);
+  if (amounts) parts.push(amounts);
   if (typeof d.providerStatus === 'string') {
     const s = d.providerStatus;
     parts.push(
@@ -230,4 +328,33 @@ export function paymentDetailsText(details: unknown, locale: Locale): string | n
   if (typeof d.source === 'string' && PAYMENT_SOURCE_WORDS[d.source])
     parts.push(PAYMENT_SOURCE_WORDS[d.source][locale]);
   return parts.length ? parts.join(locale === 'ar' ? '، ' : ', ') : null;
+}
+
+/**
+ * A small technical line for staff, only when a code has no words: the raw event type, reason or provider status. The neutral
+ * sentence stays the main text; this keeps the fact, so nothing recorded is ever lost. Null when every code is known.
+ */
+export function paymentTechnicalLine(
+  eventType: string,
+  details: unknown,
+  locale: Locale
+): string | null {
+  const codes: string[] = [];
+  if (!PAYMENT_EVENT_TYPE_LABELS[eventType]) codes.push(`event: ${eventType}`);
+  if (details && typeof details === 'object') {
+    const d = details as Record<string, unknown>;
+    if (
+      typeof d.reason === 'string' &&
+      d.reason.trim() &&
+      !PAYMENT_REASON_WORDS[d.reason] &&
+      !/^(delivery said|gateway record)/.test(d.reason) &&
+      !PERSON_REASON_EVENTS.has(eventType)
+    )
+      codes.push(`reason: ${d.reason}`);
+    if (typeof d.providerStatus === 'string' && !PAYMENT_STATUS_WORDS[d.providerStatus])
+      codes.push(`provider status: ${d.providerStatus}`);
+  }
+  return codes.length
+    ? `${locale === 'ar' ? 'للمتابعة الفنية' : 'Technical'}: ${codes.join(' · ')}`
+    : null;
 }

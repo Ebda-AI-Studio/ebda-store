@@ -497,31 +497,27 @@ router.post(
       const { storeId, orderId } = req.params;
       const { carrier, manual, place, expectedCod } = shipOrderSchema.parse(req.body);
 
-      // A second press finds the booked shipment and returns it (the service is idempotent): that call books nothing, so it
-      // writes no second row. A shipment that failed, was cancelled or is stuck is re-booked by the service: that one does.
-      let alreadyBooked = false;
-      try {
-        const before = await (
-          await storeDb(storeId)
-        ).shipment.findFirst({ where: { orderId, storeId }, select: { status: true } });
-        alreadyBooked =
-          !!before && !['creation_failed', 'cancelled', 'creating'].includes(before.status);
-      } catch (err) {
-        logger.warn({ err, orderId, storeId }, '[ship] could not read the shipment before booking');
-      }
-
+      // The service reports whether THIS call made the booking. A repeat press, a booking another call is still making
+      // (`creating`, re-booked only after the claim goes stale) and two presses at once all get the existing row back and book
+      // nothing, so only the call that booked writes the row below.
+      const outcome = { booked: false };
       const shipment = await shippingCarrierService.createShipmentForOrder(
         storeId,
         orderId,
         carrier,
-        { manual, expectedCod, place: place && carrier ? { carrier, ...place } : undefined }
+        {
+          manual,
+          expectedCod,
+          place: place && carrier ? { carrier, ...place } : undefined,
+          outcome,
+        }
       );
 
       // Who pressed Ship: the booking moves the order to shipped as a system event with no actor, so without this row the
       // timeline cannot name the person (the PUT status route writes one for confirmed / processing). `toStatus` lets the
       // timeline pair it with that event; rows stored before this carry no status and are never given a name.
       // The courier is already booked here: writing this row must never fail the request or undo the booking.
-      if (!alreadyBooked)
+      if (outcome.booked)
         try {
           await auditLog({
             action: 'shipment.booked',

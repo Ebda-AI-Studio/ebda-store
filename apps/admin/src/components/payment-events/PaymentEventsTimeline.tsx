@@ -10,6 +10,7 @@ import {
   minorToDecimalString,
   paymentDetailsText,
   paymentEventLabel,
+  paymentTechnicalLine,
   paymentProviderName,
   paymentStatusWord,
 } from '@ebda/shared';
@@ -62,8 +63,8 @@ function walletTrimOf(
   return { planned: n(d.planned), credited: n(d.credited), short: n(d.short) };
 }
 
-function formatDetails(details: unknown): string | null {
-  return paymentDetailsText(details, wordsLocale());
+function formatDetails(details: unknown, eventType: string): string | null {
+  return paymentDetailsText(details, wordsLocale(), eventType);
 }
 
 // ---------------------------------------------------------------------------
@@ -282,7 +283,10 @@ function EventRow({ event, isLast, isSuperAdmin }: EventRowProps) {
         credited: minorToDecimalString(trim.credited),
         short: minorToDecimalString(trim.short),
       })
-    : formatDetails(event.details);
+    : formatDetails(event.details, event.eventType);
+  const technical = trim
+    ? null
+    : paymentTechnicalLine(event.eventType, event.details, wordsLocale());
 
   return (
     <li className="relative flex gap-3">
@@ -314,7 +318,16 @@ function EventRow({ event, isLast, isSuperAdmin }: EventRowProps) {
         </div>
 
         {/* details note if present */}
-        {detailsText && <p className="mt-1 text-xs text-muted-foreground">{detailsText}</p>}
+        {(detailsText || technical) && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {detailsText}
+            {technical && (
+              <span className="block opacity-70" dir="ltr">
+                {technical}
+              </span>
+            )}
+          </p>
+        )}
 
         {/* Super-admin raw payload button */}
         {isSuperAdmin && (

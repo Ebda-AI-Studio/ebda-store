@@ -756,6 +756,12 @@ class ShippingCarrierService {
       place?: CarrierPlaceChoice;
       /** The cash (piastres) the merchant SAW on the card; the booking refuses (409) when it is no longer that. */
       expectedCod?: number;
+      /**
+       * Filled in by THIS call: `booked` becomes true only when this call itself claimed the row and recorded the booking.
+       * A repeat press, a booking another call is still making (`creating`) and the returned existing row leave it false, so
+       * a caller that logs "who booked" writes one row for the one call that did.
+       */
+      outcome?: { booked: boolean };
     } = {}
   ) {
     logger.info(
@@ -1025,6 +1031,9 @@ class ShippingCarrierService {
         },
       })
     );
+
+    // The courier has the parcel and the row says so: this call made the booking (the caller's "who booked" row).
+    if (opts.outcome) opts.outcome.booked = true;
 
     // CI-1: the booking is an outcome (`shipment.created`). Never blocks or fails the booking.
     await sendEventAfterCommit(

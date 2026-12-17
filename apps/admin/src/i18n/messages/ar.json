@@ -7356,26 +7356,6 @@
       "rawPayloadModalTitle": "بيانات المزوّد الأولية",
       "payloadLoadFailed": "معرفناش نحمّل البيانات",
       "unknownError": "خطأ غير معروف",
-      "eventTypes": {
-        "created": "تم إنشاء الدفعة",
-        "status_change": "تغيير الحالة",
-        "webhook_received": "تم استلام الويب هوك",
-        "admin_action": "إجراء المشرف",
-        "reconciliation": "تسوية",
-        "refund_initiated": "تم بدء الاسترداد",
-        "refund_completed": "اكتمل الاسترداد",
-        "refund_failed": "فشل الاسترداد",
-        "refund_indeterminate": "استرداد غير مؤكد — راجع مزوّد الدفع",
-        "refund_reconciled": "تمت تسوية الاسترداد من التاجر",
-        "webhook_confirmed": "تم تأكيد الإشعار مع مزوّد الدفع",
-        "webhook_corrected": "تم تصحيح الإشعار — طُبّق سجل مزوّد الدفع",
-        "retry": "محاولة إعادة",
-        "expired": "انتهت صلاحية الدفعة",
-        "cancelled": "تم إلغاء الدفعة",
-        "completed": "اكتملت الدفعة",
-        "failed": "فشلت الدفعة",
-        "refund_reconcile_review": "استرداد محتاج مراجعة"
-      },
       "walletTrimmed": "رجوع فلوس المحفظة كان {planned} واتقلّل لـ {credited}، لأن الاستردادات على الطلب ده وصلت للي العميل دفعه. اتفق مع العميل على الـ {short} الباقيين بنفسك."
     },
     "colorField": {

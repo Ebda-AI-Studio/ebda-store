@@ -508,6 +508,38 @@ describe('timelines of a Durable Object store', () => {
       expect((await s.q(`SELECT id FROM shipments WHERE order_id = ?`, s.orderId)).length).toBe(1);
     });
 
+    it('a press while a booking is already in progress books nothing and writes no "booked" row', async () => {
+      const s = await processingShop();
+      expect((await ship(s)).status).toBe(201);
+      // put the booking back to "being made right now" (a claim only 1 s old: the service re-books after 5 minutes)
+      await s.q(
+        `DELETE FROM audit_logs WHERE resource_id = ? AND action = 'shipment.booked'`,
+        s.orderId
+      );
+      await s.q(
+        `UPDATE shipments SET status = 'creating', updated_at = ? WHERE order_id = ?`,
+        Date.now() - 1_000,
+        s.orderId
+      );
+      const r = await ship(s);
+      expect(r.status, r.text).toBe(201);
+      expect(r.json.data.shipment.status).toBe('creating');
+      expect(await bookedRows(s)).toHaveLength(0);
+      expect((await s.q(`SELECT id FROM shipments WHERE order_id = ?`, s.orderId)).length).toBe(1);
+      // the timeline credits nobody with "Order shipped" and has no booking line
+      const rows = rowsOf(await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner));
+      expect(rows.filter(x => x.kind === 'shipment.booked')).toHaveLength(0);
+    });
+
+    it('two presses at once book once and write one row', async () => {
+      const s = await processingShop();
+      const [a, b] = await Promise.all([ship(s), ship(s)]);
+      expect([a.status, b.status].filter(c => c === 201).length).toBeGreaterThanOrEqual(1);
+      for (const r of [a, b]) expect([201, 409], r.text).toContain(r.status);
+      expect(await bookedRows(s)).toHaveLength(1);
+      expect((await s.q(`SELECT id FROM shipments WHERE order_id = ?`, s.orderId)).length).toBe(1);
+    });
+
     it('an audit write that fails never fails or undoes the booking (the courier is already booked)', async () => {
       const s = await processingShop();
       await s.q(`DROP TABLE audit_logs`);
