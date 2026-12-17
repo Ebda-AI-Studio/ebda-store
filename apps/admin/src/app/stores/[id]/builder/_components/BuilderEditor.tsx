@@ -81,6 +81,7 @@ import { AddSectionDialog } from './AddSectionDialog';
 import { ThemeSettingsPanel } from './ThemeSettingsPanel';
 import { docWithThemePatch } from './theme-panel-model';
 import { flushThenPublish, useCoalescedSave } from '../_lib/useCoalescedSave';
+import { useSingleFlight } from '../_lib/useSingleFlight';
 import { RevisionsPanel } from './RevisionsPanel';
 import { AiPatchPane, type AiPatchProposal } from './AiPatchPane';
 import { PageSwitcher, type PreviewProduct } from './PageSwitcher';
@@ -532,6 +533,8 @@ export function BuilderEditor({
       if (b.doc?.chrome || b.doc?.typography) void b.reload();
     } else if (r === 'failed') toastError(t('publishFailed'));
   };
+  // disabled from the CLICK (the flush before the publish can be slow), so a second click cannot queue a second publish
+  const publishFlight = useSingleFlight(publish);
 
   /** Save this page's pending edits so the server previews and applies from the same draft. */
   const settleDraft = async (): Promise<boolean> => {
@@ -1103,8 +1106,8 @@ export function BuilderEditor({
         <Button
           size="md"
           type="button"
-          onClick={() => void publish()}
-          disabled={b.publishing || b.saveState === 'conflict'}
+          onClick={() => void publishFlight.run()}
+          disabled={b.publishing || publishFlight.busy || b.saveState === 'conflict'}
           className="font-semibold"
           data-testid="publish"
         >
