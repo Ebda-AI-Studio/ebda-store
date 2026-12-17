@@ -73,3 +73,30 @@ export function statusTimelineRows(
   }
   return rows;
 }
+
+/**
+ * An audit row `order.<status>` (a merchant tool or the assistant cancelling, shipping ...) records the SAME change as the
+ * `OrderEvent` that `OrderService.updateStatus` appended: the timeline shows the event, so the audit row is dropped, one row per
+ * event. Two genuine events of one kind (two partial refunds are not statuses, so they are never touched; two cancels of two
+ * orders never meet here) keep their own rows. Matching is one-to-one within ACTOR_MATCH_MS, oldest first.
+ */
+export function dropAuditCoveredByEvents<A extends { action: string; createdAt: Date }>(
+  audits: A[],
+  events: StatusEventInput[]
+): A[] {
+  const free = events.filter(e => REAL_STATUSES.has(e.toStatus));
+  const covered = new Set<A>();
+  for (const a of [...audits].sort((x, y) => x.createdAt.getTime() - y.createdAt.getTime())) {
+    const status = a.action.startsWith('order.') ? a.action.slice('order.'.length) : '';
+    if (!REAL_STATUSES.has(status)) continue;
+    const i = free.findIndex(
+      e =>
+        e.toStatus === status &&
+        Math.abs(e.createdAt.getTime() - a.createdAt.getTime()) <= ACTOR_MATCH_MS
+    );
+    if (i < 0) continue;
+    free.splice(i, 1);
+    covered.add(a);
+  }
+  return audits.filter(a => !covered.has(a));
+}

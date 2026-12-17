@@ -15,6 +15,21 @@ import { d1All } from '../services/platform/billing-d1';
 export type AuditActor = { firstName: string; lastName: string; role: string };
 export type AuditRowWithActor = AuditLog & { user: AuditActor | null };
 
+/**
+ * Merchant tools and the assistant write several rows under ONE action name: `details.phase` is `intent` (asked, maybe waiting for
+ * approval), then `completed` or `failed`. Only `completed` is an event that happened; an intent or failed row would tell a shopper
+ * "cancelled" or "refunded" for an order that is neither, and shows twice beside the real one. They are left out of every timeline
+ * (the smaller honest option: a "requested" / "failed" row would need its own AR + EN label on each screen). A row with no phase
+ * (a plain route write) is an event.
+ */
+function completedOnly<T extends { details: unknown }>(rows: T[]): T[] {
+  return rows.filter(r => {
+    const d = r.details;
+    const phase = d && typeof d === 'object' ? (d as { phase?: unknown }).phase : undefined;
+    return phase === undefined || phase === 'completed';
+  });
+}
+
 export async function listAuditWithActors(
   storeId: string,
   where: { resourceType: string; resourceId: string },
@@ -25,13 +40,15 @@ export async function listAuditWithActors(
   const db = await storeDb(storeId);
   const base = { where: { storeId, ...where }, orderBy: { createdAt: 'desc' as const }, take };
   if (!(await storeMoney(storeId))) {
-    return (await db.auditLog.findMany({
-      ...base,
-      include: { user: { select: { firstName: true, lastName: true, role: true } } },
-    })) as unknown as AuditRowWithActor[];
+    return completedOnly(
+      (await db.auditLog.findMany({
+        ...base,
+        include: { user: { select: { firstName: true, lastName: true, role: true } } },
+      })) as unknown as AuditRowWithActor[]
+    );
   }
   const own = (await db.auditLog.findMany(base)) as AuditLog[];
-  const rows = await withStoreLessRows(own, where, take, since);
+  const rows = completedOnly(await withStoreLessRows(own, where, take, since));
   const ids = [...new Set(rows.map(r => r.userId).filter((x): x is string => !!x))];
   // The names are display-only: an identity call that fails shows the rows without actors, never an empty timeline.
   const briefs = new Map(

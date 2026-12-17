@@ -80,7 +80,11 @@ import {
   receiptPendingList,
 } from '../lib/order-receipt-state';
 import { listAuditWithActors } from '../lib/audit-actors';
-import { STATUS_AUDIT_ACTION, statusTimelineRows } from '../lib/order-timeline';
+import {
+  STATUS_AUDIT_ACTION,
+  dropAuditCoveredByEvents,
+  statusTimelineRows,
+} from '../lib/order-timeline';
 import { InstapayService } from '../services/payment-providers/instapay.service';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
 import multer from 'multer';
@@ -2709,7 +2713,8 @@ router.get(
       }
 
       const auditKinds = new Set<string>();
-      for (const a of audits) {
+      // An `order.<status>` audit row is the same change as its OrderEvent: one row per event, never both.
+      for (const a of dropAuditCoveredByEvents(audits, statusEvents)) {
         // The status route's audit row is shown through its OrderEvent (same change, with from/to).
         if (a.action === STATUS_AUDIT_ACTION && statusEvents.length > 0) continue;
         // A customer sees only the named events (CUSTOMER_VISIBLE_AUDIT_ACTIONS): the merchant's override records (#1370, BE:S-26)

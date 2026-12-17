@@ -69,6 +69,7 @@ import orderRoutes from '../src/routes/order.routes';
 import returnRoutes from '../src/routes/return.routes';
 import { auditLog } from '../src/middleware/security';
 import { orderNoNews } from '../src/lib/order-news';
+import { writeMerchantAudit } from '../src/mcp/run-as-merchant';
 
 const e = env as unknown as {
   PLATFORM_DB: D1Database;
@@ -232,6 +233,101 @@ describe('timelines of a Durable Object store', () => {
     // another shopper of the same store sees nothing of this order
     const other = await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, 'cust-2', 'customer');
     expect(other.status).toBe(404);
+  });
+
+  // The assistant / MCP writer (`writeMerchantAudit`, real): several rows under one action name, the outcome in `details.phase`.
+  const assistant = (
+    s: { id: string },
+    resourceType: string,
+    resourceId: string,
+    action: string,
+    phase: 'intent' | 'completed' | 'failed',
+    extra?: Record<string, unknown>
+  ) =>
+    writeMerchantAudit(
+      {
+        storeId: s.id,
+        userId: 'staff-1',
+        tool: 'test_tool',
+        actor: 'assistant',
+        audit: { action, resourceType, resourceId },
+        details: {},
+      } as never,
+      phase,
+      extra
+    );
+  const kindsOf = (r: { json: any }) =>
+    (r.json.data.timeline as Array<{ kind: string }>).map(x => x.kind);
+
+  it('only a COMPLETED action is an event: a pending cancel (later declined) and a failed refund are never shown, to the customer or the merchant', async () => {
+    const s = await shop();
+    await s.q(`UPDATE orders SET customer_id = 'cust-1' WHERE id = ?`, s.orderId);
+    // a cancel asked for and waiting for approval, which the merchant then declines: only the request was ever written
+    await assistant(s, 'order', s.orderId, 'order.cancelled', 'intent', {
+      outcome: 'pending_approval',
+    });
+    // a refund the provider refused
+    await assistant(s, 'order', s.orderId, 'order.refund_via_provider', 'intent');
+    await assistant(s, 'order', s.orderId, 'order.refund_via_provider', 'failed', {
+      error: 'provider refused',
+    });
+    for (const [who, role] of [
+      [s.owner, 'store_admin'],
+      ['cust-1', 'customer'],
+    ] as const) {
+      const r = await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, who, role);
+      expect(r.status, r.text).toBe(200);
+      expect(kindsOf(r)).not.toContain('order.cancelled');
+      expect(kindsOf(r)).not.toContain('order.refund_via_provider');
+    }
+  });
+
+  it('a completed refund shows once (its intent row is not a second event); two partial refunds show twice', async () => {
+    const s = await shop();
+    await s.q(`UPDATE orders SET customer_id = 'cust-1' WHERE id = ?`, s.orderId);
+    await assistant(s, 'order', s.orderId, 'order.refund_via_provider', 'intent');
+    await assistant(s, 'order', s.orderId, 'order.refund_via_provider', 'completed');
+    for (let i = 0; i < 2; i++) {
+      await assistant(s, 'order', s.orderId, 'order.partial_refund', 'intent');
+      await assistant(s, 'order', s.orderId, 'order.partial_refund', 'completed');
+    }
+    for (const [who, role] of [
+      [s.owner, 'store_admin'],
+      ['cust-1', 'customer'],
+    ] as const) {
+      const r = await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, who, role);
+      expect(kindsOf(r).filter(k => k === 'order.refund_via_provider')).toHaveLength(1);
+      expect(kindsOf(r).filter(k => k === 'order.partial_refund')).toHaveLength(2);
+    }
+  });
+
+  it('a cancel that is also an OrderEvent shows once, not as an audit row and an event', async () => {
+    const s = await shop();
+    const now = Date.now();
+    await s.q(
+      `INSERT INTO order_events (id, store_id, order_id, from_status, to_status, created_at) VALUES (?, ?, ?, 'pending', 'cancelled', ?)`,
+      crypto.randomUUID(),
+      s.id,
+      s.orderId,
+      now
+    );
+    await assistant(s, 'order', s.orderId, 'order.cancelled', 'intent');
+    await assistant(s, 'order', s.orderId, 'order.cancelled', 'completed');
+    const r = await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner);
+    expect(kindsOf(r).filter(k => k === 'order.cancelled')).toHaveLength(1);
+  });
+
+  it('the return timeline: a failed assistant approval is not an event; a completed one shows once', async () => {
+    const s = await shop();
+    await assistant(s, 'return', s.returnId, 'return.rejected', 'intent');
+    await assistant(s, 'return', s.returnId, 'return.rejected', 'failed', { error: 'no' });
+    await assistant(s, 'return', s.returnId, 'return.approved', 'intent');
+    await assistant(s, 'return', s.returnId, 'return.approved', 'completed');
+    const r = await http(`/stores/${s.id}/returns/admin/${s.returnId}/timeline`, s.owner);
+    expect(r.status, r.text).toBe(200);
+    expect(r.json.data.timeline.map((x: { action: string }) => x.action)).toEqual([
+      'return.approved',
+    ]);
   });
 
   it('a typed-in order is still recognised by the real reader (new-order and first-order mails stay quiet)', async () => {
