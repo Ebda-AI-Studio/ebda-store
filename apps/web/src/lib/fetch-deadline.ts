@@ -35,7 +35,7 @@ export class FetchDeadlineError extends Error {
   }
 }
 
-export type DeadlineInit = RequestInit & {
+type DeadlineInit = RequestInit & {
   /** Override the default deadline for this call, in milliseconds. */
   deadlineMs?: number;
 };
