@@ -4,6 +4,8 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import ExcelJS from 'exceljs';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const h = vi.hoisted(() => ({ total: 0, taken: 0, searchHits: 0 }));
 vi.mock('../../apps/api/src/services/product-search.service', async importOriginal => ({
@@ -41,7 +43,7 @@ vi.mock('../../apps/api/src/lib/logger', () => ({
 }));
 
 import { PRODUCT_SEARCH_MAX_LIMIT } from '../../apps/api/src/services/product-search.service';
-import { BulkService } from '../../apps/api/src/services/bulk.service';
+import { BulkService, exportSearchIds } from '../../apps/api/src/services/bulk.service';
 import {
   xlsxBufferToImportCsv,
   XLSX_IMPORT_MAX_ROWS,
@@ -94,6 +96,21 @@ describe('product CSV export', () => {
     const onTruncated = vi.fn();
     await BulkService.exportProducts('s1', { search: 'lamp', onTruncated });
     expect(onTruncated).toHaveBeenCalledWith(PRODUCT_SEARCH_MAX_LIMIT);
+  });
+  it('the xlsx route and the csv export share ONE search-ids helper that flags a capped search', async () => {
+    h.searchHits = PRODUCT_SEARCH_MAX_LIMIT;
+    expect(await exportSearchIds('s1', 'lamp', false)).toMatchObject({ capped: true });
+    h.searchHits = 3;
+    const small = await exportSearchIds('s1', 'lamp', false);
+    expect(small).toMatchObject({ capped: false });
+    expect(small.ids).toHaveLength(3);
+    // nothing else may call the search with the export ceiling and present the result as complete
+    const read = (p: string) => readFileSync(join(__dirname, '../../apps/api/src', p), 'utf8');
+    const route = read('routes/bulk.routes.ts');
+    expect(route).toContain('exportSearchIds(');
+    expect(route).not.toContain('searchProductIds(');
+    expect(route).toMatch(/capped \|\| isTruncated\(/);
+    expect(read('services/bulk.service.ts')).toContain('exportSearchIds(');
   });
   it('a search with fewer hits than its ceiling says nothing', async () => {
     h.total = 20;

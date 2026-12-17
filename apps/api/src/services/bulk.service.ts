@@ -440,6 +440,24 @@ interface ExportOptions {
   onTruncated?: (cap: number) => void;
 }
 
+/**
+ * The product ids an export filtered by search covers (Arabic-normalised names/terms/descriptions + SKU, product-search.service). The search returns at
+ * most its own ceiling of ids, so the export's "one row past the cap" check can never see a bigger result: `capped` says the list may be partial.
+ * Every export that takes a search goes through here (CSV and XLSX), so none can present a capped search as complete.
+ */
+export async function exportSearchIds(
+  storeId: string,
+  search: string,
+  includeDeleted: boolean
+): Promise<{ ids: string[]; capped: boolean }> {
+  const ids = await searchProductIds(storeId, search, {
+    scope: 'admin',
+    includeDeleted,
+    limit: PRODUCT_SEARCH_MAX_LIMIT,
+  });
+  return { ids, capped: ids.length >= PRODUCT_SEARCH_MAX_LIMIT };
+}
+
 export class BulkService {
   /**
    * Export products to CSV format
@@ -459,15 +477,9 @@ export class BulkService {
 
     let searchCapped = false;
     if (options?.search) {
-      // Arabic-normalised names/terms/descriptions + SKU (product-search.service).
-      const ids = await searchProductIds(storeId, options.search, {
-        scope: 'admin',
-        includeDeleted: !!options.includeDeleted,
-        limit: PRODUCT_SEARCH_MAX_LIMIT,
-      });
-      // The search itself returns at most its ceiling of ids, so the "one row past the cap" check below can never see a bigger result: a full list is partial.
-      searchCapped = ids.length >= PRODUCT_SEARCH_MAX_LIMIT;
-      where.id = { in: ids };
+      const found = await exportSearchIds(storeId, options.search, !!options.includeDeleted);
+      searchCapped = found.capped;
+      where.id = { in: found.ids };
     }
 
     // Hard ceiling to prevent OOM on very large stores.
