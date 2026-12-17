@@ -19,6 +19,9 @@ const CODE = '482913';
 const LINKS = [
   `https://shop.ebda.app/en/auth/reset-password#token=${TOKEN}`,
   `https://shop.ebda.app/ar/auth/verify-email#token=${TOKEN}`,
+  // links mailed before the token moved to the fragment keep working, and stay protected until they expire
+  `https://shop.ebda.app/en/auth/verify-email?token=${TOKEN}`,
+  `https://shop.ebda.app/ar/auth/reset-password?token=${TOKEN}`,
   `https://store.ebda.app/accept-invite#token=${TOKEN}`,
   `https://store.ebda.app/reset-password?email=owner%40shop.test#code=${CODE}`,
   `https://store.ebda.app/verify-email?email=owner%40shop.test#code=${CODE}`,
