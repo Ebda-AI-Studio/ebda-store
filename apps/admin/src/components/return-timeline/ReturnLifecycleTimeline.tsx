@@ -3,8 +3,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { apiGet } from '../../lib/api';
 import { useT } from '@/i18n/useT';
-import { intlLocaleForUi } from '@/lib/format';
-import { returnEventLabel } from '@ebda/shared';
+import { intlLocaleForUi, relativeAgo } from '@/lib/format';
+import { actorRoleWord, returnEventLabel } from '@ebda/shared';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -134,16 +134,8 @@ function TimelineIcon({ variant }: { variant: IconVariant }) {
 // Time helpers
 // ---------------------------------------------------------------------------
 
-function relativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const s = Math.round(diff / 1000);
-  if (s < 60) return `${s}s ago`;
-  const m = Math.round(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h}h ago`;
-  const d = Math.round(h / 24);
-  return `${d}d ago`;
+function wordsLocale(): 'en' | 'ar' {
+  return intlLocaleForUi().startsWith('ar') ? 'ar' : 'en';
 }
 
 function absoluteTime(iso: string): string {
@@ -264,9 +256,10 @@ export function ReturnLifecycleTimeline({ storeId, returnId }: ReturnLifecycleTi
                       {row.actorName && (
                         <p className="mt-0.5 text-xs text-muted-foreground">
                           {t('by')} {row.actorName}
-                          {row.actorRole && (
+                          {row.actorRole && actorRoleWord(row.actorRole, wordsLocale()) && (
                             <span className="ms-1 opacity-60">
-                              ({row.actorRole.replace('_', ' ')})
+                              {' '}
+                              ({actorRoleWord(row.actorRole, wordsLocale())})
                             </span>
                           )}
                         </p>
@@ -298,7 +291,7 @@ export function ReturnLifecycleTimeline({ storeId, returnId }: ReturnLifecycleTi
                         className="mt-1 block text-xs text-muted-foreground cursor-default"
                         title={absoluteTime(row.at)}
                       >
-                        {relativeTime(row.at)}
+                        {relativeAgo(row.at)}
                       </time>
                     </div>
                   </li>
