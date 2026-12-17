@@ -41,6 +41,7 @@ import { DEMO_HOSTS } from './src/lib/demo-hosts';
 import { noteDefinitiveMiss } from './resolve-miss-memo';
 import { renewNonce } from './csp-nonce-renew';
 import { carryCompleteness, renderWasComplete } from './render-completeness';
+import { withEdgeDeadline } from './edge-deadline';
 import { buildScopedKey } from './edge-build-id';
 import {
   acceptsHtmlDocument,
@@ -146,9 +147,14 @@ export async function isDemoStoreHost(
   if (known && known.until > now) return known.demo;
   let demo = false;
   try {
-    const res = await fetcher(`${apiUrl}/public/store/resolve`, {
-      headers: { 'x-store-domain': host },
-    });
+    // A lookup that never answers is "could not ask" (the catch below): the demo page is never held by it.
+    const res = await withEdgeDeadline(
+      Promise.resolve(
+        fetcher(`${apiUrl}/public/store/resolve`, {
+          headers: { 'x-store-domain': host },
+        })
+      )
+    );
     // Ruling RESOLVE-BULLETPROOF-1: a 429/5xx is "could not ask", not "not a demo": keep the last verdict.
     if (known && !res.ok && res.status !== 404 && now - known.at < DEMO_VERDICT_STALE_MAX_MS) {
       demoVerdict.set(host, { demo: known.demo, until: now + 60_000, at: known.at });
@@ -161,7 +167,9 @@ export async function isDemoStoreHost(
     if (res.status === 404) noteDefinitiveMiss(host, now); // QA-90 (never for 429/5xx)
     if (res.ok) {
       const store = (
-        (await res.json()) as { data?: { store?: { isDemo?: unknown; status?: unknown } } }
+        (await withEdgeDeadline(res.json())) as {
+          data?: { store?: { isDemo?: unknown; status?: unknown } };
+        }
       )?.data?.store;
       demo = store?.isDemo === true && store?.status === 'active';
     }
@@ -243,7 +251,10 @@ export async function serveDemoEdge(
   const store = async (res: Response, rendered: Response) => {
     // The body is read to its end first: only then is it known whether the render took a fallback (Ruling RENDER-COMPLETE-1).
     const body = await res.arrayBuffer();
-    if (!renderWasComplete(rendered)) return;
+    if (!renderWasComplete(rendered)) {
+      console.warn('demo edge: page not stored (incomplete render)'); // masked: no host, no path
+      return;
+    }
     const copy = new Response(body, res);
     copy.headers.delete('set-cookie');
     copy.headers.set('Cache-Control', `public, max-age=${DEMO_EDGE_STALE_S}`);
@@ -260,7 +271,7 @@ export async function serveDemoEdge(
       if (age < DEMO_EDGE_STALE_S) {
         ctx.waitUntil(
           origin(new Request(request))
-            .then(r => (isStorable(r, path) ? store(r.clone(), r) : undefined))
+            .then(r => (isStorable(r, path) ? store(r, r) : undefined))
             .catch(() => {})
         );
         return withEdgeHeaders(hit, 'STALE', request);

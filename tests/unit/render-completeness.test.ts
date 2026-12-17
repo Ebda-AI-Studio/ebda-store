@@ -107,3 +107,89 @@ describe('an API read that fails hard marks the render', () => {
     expect(await run(async () => new Response('{}', { status: 200 }))).toBe(true);
   });
 });
+
+describe('the read that fails is told apart from the read that recovers (review of #1529, findings 3 and 4)', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    __resetForTests();
+  });
+  const U = 'https://api.example.test/v1/x';
+  const render = async (answers: Array<() => Response | Promise<Response>>, read = true) => {
+    const queue = [...answers];
+    globalThis.fetch = vi.fn(async () => queue.shift()!()) as unknown as typeof fetch;
+    installApiFetchForwarding('https://api.example.test');
+    const res = await trackRender(async () => {
+      for (let i = 0; i < answers.length; i++) {
+        try {
+          const r = await globalThis.fetch(U);
+          if (read) await r.json();
+        } catch {
+          // the page falls back or retries, as the real callers do
+        }
+      }
+      return page();
+    });
+    return renderWasComplete(res);
+  };
+  const json = () =>
+    new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } });
+
+  it('a 503 that the same read then recovers from leaves the page complete', async () => {
+    expect(await render([() => new Response('', { status: 503 }), json])).toBe(true);
+  });
+  it('a 503 followed by another 503 does not', async () => {
+    expect(
+      await render([
+        () => new Response('', { status: 503 }),
+        () => new Response('', { status: 503 }),
+      ])
+    ).toBe(false);
+  });
+  it('a 503 of one read is not cleared by the success of another read', async () => {
+    const queue = [() => new Response('', { status: 503 }), json];
+    globalThis.fetch = vi.fn(async () => queue.shift()!()) as unknown as typeof fetch;
+    installApiFetchForwarding('https://api.example.test');
+    const res = await trackRender(async () => {
+      await globalThis.fetch(`${U}/a`).catch(() => {});
+      await (await globalThis.fetch(`${U}/b`)).json();
+      return page();
+    });
+    expect(renderWasComplete(res)).toBe(false);
+  });
+  it('a 200 whose body does not parse marks it (the callers fall back on the parse error)', async () => {
+    expect(
+      await render([
+        () => new Response('<html>oops', { headers: { 'content-type': 'application/json' } }),
+      ])
+    ).toBe(false);
+  });
+  it('a 200 whose body breaks half way marks it', async () => {
+    expect(
+      await render([
+        () =>
+          new Response(
+            new ReadableStream({
+              start(c) {
+                c.enqueue(new TextEncoder().encode('{"a":'));
+                c.error(new Error('connection reset'));
+              },
+            }),
+            { headers: { 'content-type': 'application/json' } }
+          ),
+      ])
+    ).toBe(false);
+  });
+  it('a good 200 and a 404 stay complete, and a non-JSON answer is passed on untouched', async () => {
+    expect(await render([json])).toBe(true);
+    __resetForTests();
+    expect(await render([() => new Response('{}', { status: 404 })])).toBe(true);
+    __resetForTests();
+    globalThis.fetch = vi.fn(
+      async () => new Response('plain text', { headers: { 'content-type': 'text/plain' } })
+    ) as unknown as typeof fetch;
+    installApiFetchForwarding('https://api.example.test');
+    const r = await globalThis.fetch(U);
+    expect(await r.text()).toBe('plain text');
+  });
+});

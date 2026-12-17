@@ -31,10 +31,29 @@ const ALLOW: Record<string, string> = {
     'WRITE: GET /public/qr/scan counts the scan; a cut-off would leave it counted or not',
   'apps/web/src/lib/api.ts':
     'browser client (writes, cart, auth refresh) with its own 45 s abort; has no use-client directive because the server never calls it',
-  'apps/web/sentry-worker-entry.ts': 'Sentry loading is the next group, not this one',
+  'apps/web/sentry-worker-entry.ts':
+    'the one bare fetch is the company-site proxy (a pass-through of the visitor request, its own timing); the whole file is listed, so a new fetch here needs a reason of its own: see ALLOW_COUNT',
   'apps/company/src/contact.js':
     'browser script of the contact form (POST); the visitor sees the form state',
 };
+
+/** Files whose bare fetch count is fixed: a second one in the file needs its own review, not the file's exemption. */
+const ALLOW_COUNT: Record<string, number> = { 'apps/web/sentry-worker-entry.ts': 1 };
+
+/**
+ * `fetch` that is not called here but handed on: a `typeof fetch` parameter, a `= fetch` default or assignment, or `fetch`
+ * passed as an argument. The call then happens under another name (`fetcher(`, `ask(`) that BARE_FETCH cannot see.
+ */
+const ALIAS_FETCH =
+  /:\s*typeof\s+fetch\b|=\s*(?:globalThis\.)?fetch\s*[;,)]|[(,]\s*(?:globalThis\.)?fetch\s*[,)]/;
+/** A file that hands fetch on must itself run those calls under the deadline helper. */
+const HAS_DEADLINE_HELPER = /\b(?:withEdgeDeadline|fetchWithDeadline)\(/;
+/** file -> why handing fetch on is correct there without a deadline helper in the file. */
+const ALIAS_OK: Record<string, string> = {
+  'apps/web/ssr-client-address.ts':
+    'the API-forwarding wrapper keeps the platform fetch it replaces (`const inner = globalThis.fetch`); every server read reaches it through fetchWithDeadline or the edge lookups above',
+};
+export const aliasesFetch = (src: string): boolean => ALIAS_FETCH.test(codeOnly(src));
 
 /** Index of the `)` that closes the call opened right before `from`. */
 function closeOf(src: string, from: number): number {
@@ -270,6 +289,27 @@ describe('every server-side fetch in the Next apps has a deadline', () => {
       offenders,
       'use fetchWithDeadline (apps/web/src/lib/fetch-deadline.ts), or add the file to ALLOW with the reason'
     ).toEqual([]);
+    // fetch handed on under another name (a `fetcher: typeof fetch = fetch` parameter, `ask(`): the file must use the helper
+    const aliasOffenders = files
+      .filter(f => !(f in ALIAS_OK) && !browserOnly(f))
+      .filter(f => {
+        const src = readFileSync(path.join(ROOT, f), 'utf8');
+        return aliasesFetch(src) && !HAS_DEADLINE_HELPER.test(codeOnly(src));
+      });
+    expect(
+      aliasOffenders,
+      'this file hands fetch on (parameter, default or argument) but runs no call under fetchWithDeadline / withEdgeDeadline'
+    ).toEqual([]);
+  });
+
+  it('the alias scan sees fetch handed on under another name (self-test)', () => {
+    expect(aliasesFetch('async function f(fetcher: typeof fetch = fetch) {}')).toBe(true);
+    expect(aliasesFetch('function g(ask: typeof fetch) {}')).toBe(true);
+    expect(aliasesFetch('const inner = globalThis.fetch;')).toBe(true);
+    expect(aliasesFetch('run(fetch, 3)')).toBe(true);
+    expect(aliasesFetch('const x = { fetch: fetch };')).toBe(false); // a method named fetch, not a hand-over
+    expect(aliasesFetch('await fetchWithDeadline(u); // = fetch;')).toBe(false);
+    expect(aliasesFetch('const h = wrapped as typeof fetch;')).toBe(false);
   });
 
   it('the server deadline helper is never in the browser bundle (a timeout there would be cached or shown as "nothing")', () => {
@@ -317,9 +357,16 @@ describe('every server-side fetch in the Next apps has a deadline', () => {
   it('every allow-list entry still exists and still has a bare fetch (no rotting exemptions)', () => {
     for (const f of Object.keys(ALLOW)) {
       const src = readFileSync(path.join(ROOT, f), 'utf8');
-      expect(untimedFetches(f, src).length, `${f} no longer needs its exemption`).toBeGreaterThan(
-        0
-      );
+      const n = untimedFetches(f, src).length;
+      expect(n, `${f} no longer needs its exemption`).toBeGreaterThan(0);
+      if (f in ALLOW_COUNT)
+        expect(n, `${f}: a new bare fetch needs its own review`).toBe(ALLOW_COUNT[f]);
+    }
+    for (const f of Object.keys(ALIAS_OK)) {
+      expect(
+        aliasesFetch(readFileSync(path.join(ROOT, f), 'utf8')),
+        `${f} no longer hands fetch on`
+      ).toBe(true);
     }
   });
 });

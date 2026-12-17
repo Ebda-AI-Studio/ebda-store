@@ -1,0 +1,165 @@
+// The Worker's own store lookup (storeVerdict, isDemoStoreHost) has a deadline: a lookup that never answers must release the
+// finished page, the "/" language redirect and the demo path, not hold them for ever (review of #1529, finding 1).
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  parseAllowlist,
+  resetEpochMemo,
+  resetStoreVerdicts,
+  serveStoreEdge,
+  storeVerdict,
+  type CacheLike,
+  type R2Like,
+  type StoreEdgeDeps,
+} from '../../apps/web/store-edge-cache';
+import { isDemoStoreHost, resetDemoVerdicts, serveDemoEdge } from '../../apps/web/demo-edge-cache';
+import { edgeLocaleRedirect } from '../../apps/web/locale-redirect-edge';
+
+const HOST = 'shop-a.ebda.app';
+const BUILD = 'aaaaaaaa-1111-4111-8111-111111111111';
+const hangs = (() => new Promise<Response>(() => {})) as unknown as typeof fetch;
+
+class MapCache implements CacheLike {
+  readonly m = new Map<string, Response>();
+  async match(k: string) {
+    return this.m.get(k)?.clone();
+  }
+  async put(k: string, r: Response) {
+    this.m.set(k, r);
+  }
+}
+const r2: R2Like = { get: async () => null, put: async () => {} };
+const page = () =>
+  new Response('<html>page</html>', { headers: { 'content-type': 'text/html; charset=utf-8' } });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  resetStoreVerdicts();
+  resetDemoVerdicts();
+  resetEpochMemo();
+});
+afterEach(() => vi.useRealTimers());
+
+/** Resolves to the value, or to 'held' when it is still waiting after `ms` of fake time. */
+async function within<T>(work: Promise<T>, ms: number): Promise<T | 'held'> {
+  let out: T | 'held' = 'held';
+  void work.then(v => (out = v));
+  await vi.advanceTimersByTimeAsync(ms);
+  return out;
+}
+
+describe('a store lookup that never answers', () => {
+  it('releases the finished page through the real serveStoreEdge (fail closed: served, not stored)', async () => {
+    const cache = new MapCache();
+    const deps: StoreEdgeDeps = {
+      allow: parseAllowlist(HOST),
+      r2,
+      cache,
+      build: BUILD,
+      verdict: host => storeVerdict(host, 'https://api.test', hangs),
+      now: Date.now,
+    };
+    const waits: Promise<unknown>[] = [];
+    const res = await within(
+      serveStoreEdge(
+        new Request(`https://${HOST}/`, { headers: { accept: 'text/html' } }),
+        { waitUntil: p => void waits.push(p) },
+        async () => page(),
+        deps
+      ),
+      4_000
+    );
+    expect(res).not.toBe('held');
+    expect(await (res as Response).text()).toContain('page');
+    await Promise.all(waits);
+    expect(cache.m.size).toBe(0);
+  });
+
+  it('releases the "/" language redirect (edgeLocaleRedirect), which waits for the verdict before any render', async () => {
+    const env = { STOREFRONT_LOCALE_PATHS: 'true', STOREFRONT_LOCALE_PATHS_STORES: 'all' };
+    const out = await within(
+      edgeLocaleRedirect(
+        new Request(`https://${HOST}/`, { headers: { accept: 'text/html' } }),
+        env,
+        async host => {
+          const v = await storeVerdict(host, 'https://api.test', hangs);
+          return v.ok ? (v.defaultLanguage ?? null) : null;
+        }
+      ),
+      4_000
+    );
+    expect(out).not.toBe('held');
+  });
+
+  it('releases the demo path (isDemoStoreHost, then the page), failing closed', async () => {
+    expect(await within(isDemoStoreHost('demo.ebda.app', 'https://api.test', hangs), 4_000)).toBe(
+      false
+    );
+    const cache = {
+      m: new Map<string, Response>(),
+      match: async () => undefined,
+      put: async () => {},
+    };
+    const res = await within(
+      serveDemoEdge(
+        new Request('https://storedemo.ebda.app/', { headers: { accept: 'text/html' } }),
+        { waitUntil: () => {} },
+        async () => page(),
+        host => isDemoStoreHost(host, 'https://api.test', hangs),
+        BUILD,
+        cache as never
+      ),
+      4_000
+    );
+    expect(res).not.toBe('held');
+  });
+
+  it('keeps the last verdict when the lookup stalls after one answer (no flip to "not a store")', async () => {
+    const answers = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ data: { store: { id: 'store-1', status: 'active' } } })
+      )
+      .mockImplementation(() => new Promise<Response>(() => {}));
+    expect((await storeVerdict(HOST, 'https://api.test', answers as never, 0)).ok).toBe(true);
+    const later = await within(
+      storeVerdict(HOST, 'https://api.test', answers as never, 61_000),
+      4_000
+    );
+    expect(later).not.toBe('held');
+    expect((later as { ok: boolean }).ok).toBe(true);
+  });
+});
+
+describe('a page that goes unstored is counted, masked', () => {
+  it('counts UNSTORED / incomplete-render with no host or path, and stores nothing', async () => {
+    const { markIncomplete, trackRender } = await import('../../apps/web/render-completeness');
+    const cache = new MapCache();
+    const counted: Array<[string, string]> = [];
+    const verdictOk = async () => ({ ok: true as const, id: 'store-1' });
+    const deps = {
+      allow: parseAllowlist(HOST),
+      r2,
+      cache,
+      build: BUILD,
+      verdict: verdictOk,
+      now: Date.now,
+      count: (s: string, r: string) => void counted.push([s, r]),
+    } as unknown as StoreEdgeDeps;
+    const waits: Promise<unknown>[] = [];
+    const res = await serveStoreEdge(
+      new Request(`https://${HOST}/`, { headers: { accept: 'text/html' } }),
+      { waitUntil: p => void waits.push(p) },
+      () =>
+        trackRender(async () => {
+          markIncomplete();
+          return page();
+        }),
+      deps
+    );
+    await res.text();
+    await Promise.all(waits);
+    expect(cache.m.size).toBe(0);
+    expect(counted).toContainEqual(['UNSTORED', 'incomplete-render']);
+    expect(JSON.stringify(counted)).not.toContain(HOST);
+  });
+});

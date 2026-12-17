@@ -3,6 +3,7 @@ import { canonicalEdgeCookie, edgeCookieClass } from './src/lib/cookie-names';
 import { noteDefinitiveMiss } from './resolve-miss-memo';
 import { renewNonce } from './csp-nonce-renew';
 import { carryCompleteness, renderWasComplete } from './render-completeness';
+import { withEdgeDeadline } from './edge-deadline';
 import { buildScopedKey } from './edge-build-id';
 import {
   acceptsHtmlDocument,
@@ -507,17 +508,21 @@ async function storeIfComplete(
   cache: Pick<Cache, 'put'>,
   key: string,
   copy: Response,
-  rendered: Response
+  rendered: Response,
+  onSkipped?: () => void
 ): Promise<void> {
   const body = await copy.arrayBuffer();
-  if (!renderWasComplete(rendered)) return;
+  if (!renderWasComplete(rendered)) {
+    onSkipped?.(); // a masked counter (no host, no path): how often a page goes unstored
+    return;
+  }
   await cache.put(
     key,
     new Response(body, { status: copy.status, statusText: copy.statusText, headers: copy.headers })
   );
 }
 
-/** Per-isolate single flight:the stored template a running fill will produce (null = not storable). */
+/** Per-isolate single flight: the stored template a running fill will produce (null = not storable). */
 const inFlight = new Map<string, Promise<Response | null>>();
 
 async function fill(
@@ -578,7 +583,11 @@ async function fill(
     settle(template);
     // Ruling RENDER-COMPLETE-1: the page streams, so whether it fell back anywhere is known only once its body has been read to
     // the end. Store after that, and only a complete render; an incomplete one leaves any stored copy exactly as it was.
-    ctx.waitUntil(storeIfComplete(deps.cache, key, stored, res).catch(() => {}));
+    ctx.waitUntil(
+      storeIfComplete(deps.cache, key, stored, res, () =>
+        note(deps, 'UNSTORED', 'incomplete-render')
+      ).catch(() => {})
+    );
     return carryCompleteness(res, clientCopy(res, 'MISS', request, urlLocale));
   } catch (err) {
     settle(null);
@@ -660,9 +669,14 @@ export async function storeVerdict(
   if (known && known.until > now) return known.v;
   let v: StoreVerdict = { ok: false };
   try {
-    const res = await fetcher(`${apiUrl}/public/store/resolve`, {
-      headers: { 'x-store-domain': host },
-    });
+    // A lookup that never answers is "could not ask" (the catch below), never an unbounded wait for the page or the redirect.
+    const res = await withEdgeDeadline(
+      Promise.resolve(
+        fetcher(`${apiUrl}/public/store/resolve`, {
+          headers: { 'x-store-domain': host },
+        })
+      )
+    );
     // Ruling RESOLVE-BULLETPROOF-1: a 429/5xx is "could not ask", not "not a store": keep the last verdict.
     if (known && !res.ok && res.status !== 404 && now - known.at < VERDICT_STALE_MAX_MS) {
       verdicts.set(host, { v: known.v, until: now + 60_000, at: known.at });
@@ -675,7 +689,7 @@ export async function storeVerdict(
     if (res.status === 404) noteDefinitiveMiss(host, now); // QA-90: the render path reuses this (never for 429/5xx)
     if (res.ok) {
       const store = (
-        (await res.json()) as {
+        (await withEdgeDeadline(res.json())) as {
           data?: {
             store?: {
               id?: unknown;
