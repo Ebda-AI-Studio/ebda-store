@@ -55,7 +55,7 @@ vi.mock('@api/services/platform-mailer', () => ({
   sendMerchantVerificationEmail: h.send,
 }));
 vi.mock('@api/services/email.service', () => ({
-  EmailService: { sendVerificationEmail: h.send, sendPasswordReset: vi.fn() },
+  EmailService: { sendEmailVerification: h.send, sendPasswordReset: vi.fn() },
 }));
 vi.mock('@api/services/redis.service', () => ({ redis: {} }));
 vi.mock('@api/lib/logger', () => ({
@@ -99,5 +99,13 @@ describe('a no-store account is never mailed a token link from the API', () => {
     expect(h.tokenFindFirst).not.toHaveBeenCalled();
     expect(h.tokenCreate).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('the control: an account WITH a store is mailed through the mailer the assertions watch', () => {
+  it('sendVerificationEmail for a store writes a token and calls EmailService.sendEmailVerification once', async () => {
+    await AuthService.sendVerificationEmail('u1', 'm@example.com', 'M', 'store-1');
+    expect(h.tokenCreate).toHaveBeenCalledTimes(1);
+    expect(h.send).toHaveBeenCalledTimes(1); // red if the mock below has a method name the service never calls
   });
 });
