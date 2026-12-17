@@ -9,6 +9,7 @@ import {
   minSample,
   relativeEstimate,
   relativeProblems,
+  samplesVerdict,
   verdict,
 } from '../../scripts/ci/worker-startup-budget.mjs';
 import budget from '../../scripts/ci/worker-startup-budget.json';
@@ -130,15 +131,56 @@ describe('verdict judges the relative comparison on the estimator it is given', 
     expect(verdict({ measured, budget, gate, baselineMs: 100, prMs: 101 })).toEqual([]);
     expect(verdict({ measured, budget, gate, baselineMs: 100, prMs: 110 })).toHaveLength(1);
   });
-  it('without prMs it still compares measured.startupCpuMs (existing behaviour)', () => {
-    expect(verdict({ measured, budget, gate, baselineMs: 100 })).toEqual([]);
-    expect(
-      verdict({ measured: { ...measured, startupCpuMs: 110 }, budget, gate, baselineMs: 100 })
-    ).toHaveLength(1);
+  it('relative mode without a PR estimate throws: it never falls back to comparing the PR minimum with the baseline median', () => {
+    expect(() => verdict({ measured, budget, gate, baselineMs: 100 })).toThrow(/prMs/);
   });
   it('the size ceilings stay blocking whatever the CPU says', () => {
     const big = { ...measured, bundleBytes: budget.bundleBytes + 1 };
     expect(verdict({ measured: big, budget, gate, baselineMs: 100, prMs: 100 })).toHaveLength(1);
+  });
+});
+
+describe('samplesVerdict: the one place samples become a verdict (main() calls only this)', () => {
+  const sizes = { bundleBytes: 7_000_000, bundleGzipBytes: 2_000_000 };
+  const relGate = { mode: 'relative', skipAbsoluteCpu: true, reason: 'relative-vs-baseline' };
+  const run = (samples: number[], baseSamples?: number[], gate = relGate) =>
+    samplesVerdict({ samples, baseSamples, sizes, budget, gate });
+  it('relative: the recorded #1526 samples pass, with the MEDIANS as the comparison inputs', () => {
+    const r = run(PR1526.pr, PR1526.base);
+    expect(r.problems).toEqual([]);
+    expect(r.relativeComparison).toEqual({
+      estimator: 'median',
+      pairs: 5,
+      prMs: relativeEstimate(PR1526.pr),
+      baseMs: relativeEstimate(PR1526.base),
+    });
+    // the absolute-arm value stays the minimum
+    expect(r.measured.startupCpuMs).toBe(206.6);
+  });
+  it('relative: the same samples with the PR 10 ms slower fail', () => {
+    expect(
+      run(
+        PR1526.pr.map(x => x + 10),
+        PR1526.base
+      ).problems
+    ).toHaveLength(1);
+  });
+  it('relative: a PR whose MINIMUM is fine but whose median is 10 ms over main fails (the minimum is not what is compared)', () => {
+    const base = [100, 100, 100, 100, 100];
+    const pr = [100, 112, 112, 112, 112];
+    expect(minFails(pr, base)).toBe(false);
+    expect(run(pr, base).problems).toHaveLength(1);
+  });
+  it('relative: a PR whose median is fine but whose minimum is over main fails nothing the minimum alone would have caught wrongly', () => {
+    const base = [100, 100, 100, 100, 100];
+    const pr = [90, 100, 100, 100, 100];
+    expect(run(pr, base).problems).toEqual([]);
+  });
+  it('absolute arm (no baseline): the minimum against the 125 ms ceiling', () => {
+    const abs = { mode: 'absolute', skipAbsoluteCpu: false, reason: 'no baseline requested' };
+    expect(run([130, 124, 140, 150, 127], undefined, abs).problems).toEqual([]);
+    expect(run([130, 126, 140, 150, 127], undefined, abs).problems).toHaveLength(1);
+    expect(run([130, 126, 140, 150, 127], undefined, abs).relativeComparison).toBeUndefined();
   });
 });
 

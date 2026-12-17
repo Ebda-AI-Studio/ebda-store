@@ -62,7 +62,8 @@ export function activeMs(profile) {
 }
 
 /**
- * The stable estimate of a set of startup-CPU samples: the MIN of the real ones. A sample of 0 (or less, or NaN) is a
+ * The estimate the ABSOLUTE ceiling (main, nightly, no baseline) judges: the MIN of the real ones. The PR-vs-main comparison
+ * uses relativeEstimate (the median) instead. A sample of 0 (or less, or NaN) is a
  * profile that recorded nothing, not a fast start; taking it as the minimum made the base read "not measured (base 0)"
  * and failed an unrelated PR (#260, 2026-10-27: samples 127.8, 128.6, 0, 147.2, 124.9). 0 when no sample is real.
  */
@@ -74,11 +75,11 @@ export function minSample(xs) {
 /**
  * The estimate the PR-vs-main COMPARISON judges: the MEDIAN of the real samples (same filter as minSample: a profile that recorded
  * nothing is not a sample; 0 when none is real). The minimum of 5 is a poor estimator here: on 12 recorded CI runs the 5 samples of
- * ONE bundle span 5-10 percent, and the minimum is the single luckiest of them, so two identical bundles routinely differ by more
- * than the 1 percent + 2 ms the gate allows (#1526: PR 206.6 vs main 201.9 ms, main alone 201.9 to 215.8; 4 of the last 14 runs
- * failed on four branches). The median of 15 interleaved pairs has a false-failure rate under 3 percent in the simulation of
+ * ONE bundle span 1 to 15 percent (median 6), and the minimum is the single luckiest of them, so two identical bundles can differ
+ * by more than the 1 percent + 2 ms the gate allows (#1526: PR 206.6 vs main 201.9 ms, main alone 201.9 to 215.8; 4 of the last 14
+ * runs failed on four branches). The median of 15 interleaved pairs has a false-failure rate under 3 percent in the simulation of
  * docs/design/startup-budget-relative-estimator.md and detects a real +10 ms at 95+ percent. Thresholds are untouched.
- * The ABSOLUTE ceiling (main, nightly) keeps minSample.
+ * The ABSOLUTE arm (no baseline) keeps minSample, but nothing runs it for the API Worker today (see the design note).
  */
 export function relativeEstimate(xs) {
   const real = xs.filter(x => Number.isFinite(x) && x > 0);
@@ -150,13 +151,44 @@ export function verdict({ measured, budget, banned = [], gate, baselineMs, prMs 
     throw new Error(
       `startup CPU gate skipped without a named reason and a baseline measurement (mode ${gate.mode}, baseline ${baselineMs}): refusing to pass with every CPU gate off`
     );
+  // relative mode compares the PR ESTIMATE with the baseline estimate: both are given, never a silent fall back to the PR minimum
+  if (gate.mode === 'relative' && prMs === undefined)
+    throw new Error(
+      'relative startup CPU comparison without a PR estimate (prMs): refusing to compare the PR minimum with the baseline median'
+    );
   return [
     ...budgetProblems(measured, budget, { skipCpu: skip }),
     ...banned,
-    ...(gate.mode === 'relative'
-      ? relativeProblems(prMs ?? measured.startupCpuMs, baselineMs, budget.relative)
-      : []),
+    ...(gate.mode === 'relative' ? relativeProblems(prMs, baselineMs, budget.relative) : []),
   ];
+}
+
+/**
+ * Samples to verdict, the one place the estimators are wired (main() calls only this): the absolute ceiling reads the MIN of the PR
+ * samples, the relative comparison reads the MEDIAN of the PR samples against the MEDIAN of the baseline samples. A test pins both,
+ * so a refactor that feeds the comparison the minimum (or drops the baseline median) turns it red.
+ * @param {{ samples: number[], baseSamples?: number[], sizes: { bundleBytes: number, bundleGzipBytes: number }, budget: object, banned?: string[], gate: object }} a
+ * @returns {{ problems: string[], measured: object, relativeComparison?: { estimator: string, pairs: number, prMs: number, baseMs: number } }}
+ */
+export function samplesVerdict({ samples, baseSamples, sizes, budget, banned = [], gate }) {
+  const measured = { startupCpuMs: minSample(samples), ...sizes };
+  const relativeComparison = baseSamples
+    ? {
+        estimator: 'median',
+        pairs: samples.length,
+        prMs: relativeEstimate(samples),
+        baseMs: relativeEstimate(baseSamples),
+      }
+    : undefined;
+  const problems = verdict({
+    measured,
+    budget,
+    banned,
+    gate,
+    baselineMs: relativeComparison?.baseMs,
+    prMs: relativeComparison?.prMs,
+  });
+  return { problems, measured, ...(relativeComparison ? { relativeComparison } : {}) };
 }
 
 /**
@@ -462,13 +494,17 @@ async function main() {
         rmSync(base.outdir, { recursive: true, force: true });
       }
     }
-    const measured = {
-      // MIN of the runs: scheduler noise only ever adds CPU time, so the minimum is the stable estimate.
-      startupCpuMs: minSample(samples),
-      bundleBytes: bytes,
-      bundleGzipBytes: gzip,
-    };
     const gate = cpuGate({ baselineRequested: !!baselineRef, baseBuilt: !!base });
+    // measured.startupCpuMs is the MIN of the runs and feeds the ABSOLUTE ceiling only (scheduler noise only adds CPU time; no baseline
+    // to pair with). The PR-vs-main comparison judges the medians (relativeComparison): both come out of samplesVerdict.
+    const { problems, measured, relativeComparison } = samplesVerdict({
+      samples,
+      baseSamples: base ? baseSamples : undefined,
+      sizes: { bundleBytes: bytes, bundleGzipBytes: gzip },
+      budget,
+      banned,
+      gate,
+    });
     console.log(`startup CPU gate: ${gate.mode} (${gate.reason})`);
     const record = {
       measured,
@@ -487,12 +523,7 @@ async function main() {
               samplesMs: baseSamples.map(s => Math.round(s * 10) / 10),
             },
             // what the comparison judged: the median of every interleaved pair on each side (see relativeEstimate)
-            relativeComparison: {
-              estimator: 'median',
-              pairs: samples.length,
-              prMs: relativeEstimate(samples),
-              baseMs: relativeEstimate(baseSamples),
-            },
+            relativeComparison,
           }
         : {}),
       budget: {
@@ -511,14 +542,6 @@ async function main() {
         { flag: 'a' }
       );
     }
-    const problems = verdict({
-      measured,
-      budget,
-      banned,
-      gate,
-      baselineMs: base ? record.relativeComparison.baseMs : undefined,
-      prMs: base ? record.relativeComparison.prMs : undefined,
-    });
     const { blocking, reported } = partitionCpuProblems(
       problems,
       process.argv.includes('--cpu-report-only')

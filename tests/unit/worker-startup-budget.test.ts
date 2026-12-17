@@ -228,8 +228,12 @@ describe('the startup CPU gate can never be silently off (Ruling WORKER-CPU-GATE
     const gate = cpuGate({ baselineRequested: true, baseBuilt: true });
     expect(gate.skipAbsoluteCpu).toBe(true);
     expect(gate.reason).toBeTruthy();
-    expect(verdict({ measured: m(120), budget: webBudget, gate, baselineMs: 100 })).toEqual([]);
-    expect(verdict({ measured: m(200), budget: webBudget, gate, baselineMs: 100 })).toHaveLength(1);
+    expect(
+      verdict({ measured: m(120), budget: webBudget, gate, baselineMs: 100, prMs: 120 })
+    ).toEqual([]);
+    expect(
+      verdict({ measured: m(200), budget: webBudget, gate, baselineMs: 100, prMs: 200 })
+    ).toHaveLength(1);
   });
   it('no baseline requested (main, nightly) is the absolute ceiling', () => {
     const gate = cpuGate({});
