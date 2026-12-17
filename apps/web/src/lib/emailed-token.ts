@@ -135,7 +135,7 @@ function adoptAddress(url: string): boolean {
  * BEFORE the router installs its `replaceState` patch. Without the patch the entry is kept and the router adopts the address
  * as soon as the patch is there, so no later `router.refresh()` writes the old address (with its token) back into the bar.
  */
-export function replaceAddressBar(url: string): void {
+function replaceAddressBar(url: string): void {
   if (adoptAddress(url)) return;
   let tries = 0;
   const retry = () => {
