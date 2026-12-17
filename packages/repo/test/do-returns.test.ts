@@ -468,3 +468,122 @@ describe('journalPartialReturn', () => {
     ).toBe('invalid-amount');
   });
 });
+
+describe('returnCancel (RETURN-CANCEL-1216)', () => {
+  it('cancels an approved return with a reason and an order event, moves no money or stock, frees the units, and a repeat is a no-op', () => {
+    const f = fixture();
+    const a = f.create([line('i1', 'p1', 2)]);
+    f.op('returnStatus', { returnId: a, status: 'approved', userId: 'u1' });
+    const stock = f.one(`SELECT inventory FROM products WHERE id = 'p1'`).inventory;
+    const entries = f.all('SELECT id FROM journal_entries').length;
+    expect(
+      f.op('returnCancel', { returnId: a, userId: 'u1', reason: 'approved by mistake' })
+    ).toMatchObject({
+      status: 'cancelled',
+      changed: true,
+    });
+    expect(f.ret(a)).toMatchObject({ status: 'cancelled', admin_notes: 'approved by mistake' });
+    expect(f.one(`SELECT inventory FROM products WHERE id = 'p1'`).inventory).toBe(stock);
+    expect(f.all('SELECT id FROM journal_entries').length).toBe(entries);
+    expect(f.all(`SELECT id FROM order_events WHERE to_status = 'return_cancelled'`).length).toBe(
+      1
+    );
+    expect(f.op('returnCancel', { returnId: a, userId: 'u1', reason: 'again' }).changed).toBe(
+      false
+    );
+    expect(f.all(`SELECT id FROM order_events WHERE to_status = 'return_cancelled'`).length).toBe(
+      1
+    );
+    // the cancelled units are free: a new return may claim them
+    expect(() => f.create([line('i1', 'p1', 2)])).not.toThrow();
+  });
+
+  it('refuses a pending, a rejected and a completed return, and a missing reason', () => {
+    const f = fixture();
+    const a = f.create([line('i1', 'p1', 1)]);
+    expect(
+      refusal(() => f.op('returnCancel', { returnId: a, userId: 'u1', reason: 'x' })).code
+    ).toBe('RETURN_NOT_CANCELLABLE');
+    f.op('returnStatus', { returnId: a, status: 'approved', userId: 'u1' });
+    expect(
+      refusal(() => f.op('returnCancel', { returnId: a, userId: 'u1', reason: '  ' })).code
+    ).toBe('BAD_ARGS');
+    const b = f.create([line('i2', 'p2', 1)]);
+    f.op('returnStatus', { returnId: b, status: 'rejected', userId: 'u1', notes: 'no' });
+    expect(
+      refusal(() => f.op('returnCancel', { returnId: b, userId: 'u1', reason: 'x' })).code
+    ).toBe('RETURN_NOT_CANCELLABLE');
+  });
+
+  it('refuses once the refund started (a claim in flight, or a refunded return) and leaves the return untouched', () => {
+    const f = fixture();
+    const a = f.create([line('i1', 'p1', 1)]);
+    f.toReceived(a);
+    f.op('returnClaim', { returnId: a, refundMethod: 'manual' });
+    expect(
+      refusal(() => f.op('returnCancel', { returnId: a, userId: 'u1', reason: 'x' })).code
+    ).toBe('RETURN_REFUND_STARTED');
+    expect(f.ret(a).status).toBe('received');
+    f.op('returnRelease', { returnId: a });
+    f.x(`UPDATE returns SET refunded_at = ?1 WHERE id = ?2`, Date.now(), a);
+    expect(
+      refusal(() => f.op('returnCancel', { returnId: a, userId: 'u1', reason: 'x' })).code
+    ).toBe('RETURN_REFUND_STARTED');
+    expect(f.ret(a).status).toBe('received');
+  });
+
+  it('returnStatus no longer cancels (the guarded op is the only way)', () => {
+    const f = fixture();
+    const a = f.create([line('i1', 'p1', 1)]);
+    f.op('returnStatus', { returnId: a, status: 'approved', userId: 'u1' });
+    expect(
+      refusal(() => f.op('returnStatus', { returnId: a, status: 'cancelled', userId: 'u1' })).code
+    ).toBe('BAD_STATUS');
+  });
+});
+
+describe('returnCancel: tenant scope (rule 17)', () => {
+  it("another store cannot cancel this store's return: 404, and the return is untouched", () => {
+    const f = fixture();
+    const a = f.create([line('i1', 'p1', 1)]);
+    f.op('returnStatus', { returnId: a, status: 'approved', userId: 'u1' });
+    const err = refusal(() =>
+      runMoneyOp(f.db, 's2', 'returnCancel', { returnId: a, userId: 'u9', reason: 'x' })
+    );
+    expect(err.code).toBe('NOT_FOUND');
+    expect(err.status).toBe(404);
+    expect(f.ret(a).status).toBe('approved');
+    expect(f.all(`SELECT id FROM order_events WHERE to_status = 'return_cancelled'`).length).toBe(
+      0
+    );
+    // the owner store still can
+    expect(f.op('returnCancel', { returnId: a, userId: 'u1', reason: 'x' }).changed).toBe(true);
+  });
+});
+
+describe('delivery fee on a return (RETURN-FEE-PRESELECT-1216)', () => {
+  it('a card refund refuses deliveryFee=kept (400, never ignored) and accepts returned or no choice; other methods accept kept', () => {
+    const f = fixture();
+    const a = f.create([line('i1', 'p1', 2), line('i2', 'p2', 1)]);
+    f.toReceived(a);
+    const err = refusal(() =>
+      f.op('returnClaim', { returnId: a, refundMethod: 'original', deliveryFee: 'kept' })
+    );
+    expect(err.code).toBe('DELIVERY_FEE_RETURNED_FOR_CARD');
+    expect(err.status).toBe(400);
+    expect(f.ret(a).refunded_at ?? null).toBeNull(); // nothing was claimed
+    expect(() =>
+      f.op('returnClaim', { returnId: a, refundMethod: 'cash', deliveryFee: 'kept' })
+    ).not.toThrow();
+  });
+
+  it('the figure for a card method stays full whatever choice is asked (the preview never shows a card refund that keeps the fee)', () => {
+    const f = fixture();
+    const a = f.create([line('i1', 'p1', 2), line('i2', 'p2', 1)]);
+    f.toReceived(a);
+    const kept = f.op('analyticsReturnFigures', { returnId: a, deliveryFee: 'kept' });
+    const returned = f.op('analyticsReturnFigures', { returnId: a, deliveryFee: 'returned' });
+    expect(kept.original).not.toBeNull();
+    expect(kept.original).toEqual(returned.original);
+  });
+});

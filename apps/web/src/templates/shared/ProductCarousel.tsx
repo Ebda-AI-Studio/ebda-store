@@ -46,7 +46,14 @@ import { cn } from '@ebda/ui';
 import type { ProductCarouselProps } from '../types';
 import { DahabProductCarousel } from '../dahab/ProductCarousel';
 import { responsiveFontSize, guardedCtaColor } from './section-typography';
-import { getDiscountBadgeText, isOnSale, variantSellPrices } from '../../lib/product-pricing';
+import {
+  getDiscountBadgeText,
+  isOnSale,
+  variantSellPrices,
+  withBuyerPrice,
+} from '../../lib/product-pricing';
+import { useBuyerCardPrices } from '../../lib/buyer-card-prices';
+import { BuyerPriceLabel } from '../../components/pricing/BuyerPriceLabel';
 import { getDiscountBadgeColor } from './discount-badge';
 import { getCustomBadgeColor, getCustomBadgeTextColor, resolveCardBadges } from './custom-badge';
 import { SwatchDots } from '../../components/commerce/SwatchDots';
@@ -209,6 +216,8 @@ function SharedProductCarousel({
   // client fact), so the server markup and the first client render agree.
   const [focusPaused, setFocusPaused] = useState(false);
   const [userPaused, setUserPaused] = useState(false);
+  // A signed-in wholesale buyer's own prices, painted after mount (the cached page stays retail).
+  const buyerPrices = useBuyerCardPrices(products);
   const [canAutoplay, setCanAutoplay] = useState(false);
   useEffect(() => {
     const reduced =
@@ -709,7 +718,7 @@ function SharedProductCarousel({
                         (nameVisible || priceVisible) &&
                         (() => {
                           // Variant-aware pricing for carousel cards.
-                          const carouselPricing = (() => {
+                          const retailPricing = (() => {
                             const variants = product.variants ?? [];
                             const prices = variantSellPrices(variants, product.price);
                             const minVariantPrice = prices.length > 0 ? Math.min(...prices) : null;
@@ -730,6 +739,8 @@ function SharedProductCarousel({
                                 : (null as number | null),
                             };
                           })();
+                          const buyerPrice = buyerPrices.get(product.id);
+                          const carouselPricing = withBuyerPrice(retailPricing, buyerPrice);
                           return (
                             <div
                               className={`flex flex-1 flex-col ${textSizes.pad} gap-2 ${styles.productCardBody ?? ''}`}
@@ -782,6 +793,9 @@ function SharedProductCarousel({
                                   )}
                                 </div>
                               )}
+                              {priceVisible &&
+                                buyerPrice !== undefined &&
+                                carouselPricing.displayPrice === buyerPrice && <BuyerPriceLabel />}
                               <SwatchDots
                                 product={product}
                                 max={5}

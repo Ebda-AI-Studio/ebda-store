@@ -25,6 +25,17 @@ Measured: ~11 approved PRs queued behind two heavy Mac runners. Changes (all in 
   packages/database changed = the whole suite) the same job keeps 3 shards (`Unit shard i/3 (affected)`). The total comes from
   `changes.outputs.all` (`UNIT_SHARDS`), never a literal. Main/nightly keep the 3 coverage shards (`test-unit-shard`). Check name
   `Unit Tests (affected)` unchanged.
+- **UNIT-SHARDS-1: the shard count follows the selection.** `pr-unit-select.mjs` prints `unit_shards`: a `full` run is always 3 shards
+  (401 or 939 referencing tests run the same paths); a related run counts the referencing tests plus the repo-wide guards and uses 1 shard
+  under 600, 2 from 600, 3 from 800 (`vitest related` also follows the import graph, so a run can be larger than the count; the failure
+  mode of an undercount is a slow red job, never a false green). Measured on one runner: 337 files 526 s (85 referencing + 53 repo-wide),
+  638 to 939 referencing tests 1801 to 2638 s (job limit 45 min); three shards of the full suite 12 to 17 min. The unit job name, matrix
+  and `UNIT_SHARDS` and the `unit-gate` roll-up read the same expression; the roll-up counts passed `Unit shard i/N` jobs (4 tries) and
+  fails if one is missing.
+- **REPO-WIDE-GUARDS-2: every repo-scanning unit test is listed** in `tests/repo-wide-guards.txt` or `tests/repo-wide-slow.txt`
+  (`repo-scanning-guards-listed.test.ts` fails otherwise). A code PR runs all of them (about 65 s of test time on the Mac, 2 workers; the
+  unit step of the PR that added them took 287 s on a hosted runner). **A docs-only PR runs only the core entries** (above the marker line
+  in the list: the set main ran before, with the narrow scanners, about 53 files) in the `Repo guards` job, not the 350.
 - **Lint and Type Check run on the light runner** (`EBDA_LIGHT_RUNS_ON`, GitHub Linux): no workerd or macOS need.
 - **`API Worker boots on workerd` (merge-gate REQUIRED) is a fast pass only when it provably cannot matter.** The job keeps no `if`
   (derived required list unchanged). Its first step runs `scripts/ci/api-smoke-scope.mjs` (node builtins only; checkout depth 2 = the merge commit's two parents): the boot is SKIPPED only when EVERY changed file is on a short allowlist (docs/**, \*.md, apps/{web,admin,marketing,help,

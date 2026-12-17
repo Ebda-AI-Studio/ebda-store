@@ -255,3 +255,16 @@ export function getProductPricing(
     hasVariantDiscount,
   };
 }
+
+/**
+ * A card's pricing with the signed-in buyer's own price on it: the buyer's price becomes the price and the retail price the struck-
+ * through one. `displayPrice` is the cheapest size's price on a "from" / range headline, and so is the buyer's price (askFor in
+ * buyer-card-prices.ts), so the mode stays. Only when it is below retail; anything else is returned as it came.
+ */
+export function withBuyerPrice<T extends { mode: string; displayPrice: number }>(
+  pricing: T,
+  buyerPrice: number | undefined
+): T & { displayCompare?: number | null } {
+  if (buyerPrice === undefined || buyerPrice >= pricing.displayPrice) return pricing;
+  return { ...pricing, displayCompare: pricing.displayPrice, displayPrice: buyerPrice };
+}

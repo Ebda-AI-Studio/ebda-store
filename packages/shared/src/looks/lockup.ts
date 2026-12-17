@@ -63,6 +63,17 @@ export const LOCKUPS: Record<string, Lockup> = {
     color: 'primary',
     latinColor: 'muted',
   }),
+  'qamar.drop': L({
+    layout: 'stack',
+    size: 26,
+    weight: 400,
+    latinSize: 14,
+    latinWeight: 400,
+    latinTracking: 0.2,
+    latinFace: 'latin',
+    color: 'ink',
+    latinColor: 'primary',
+  }),
   'souq.catalogue': L({
     layout: 'inline',
     size: 30,

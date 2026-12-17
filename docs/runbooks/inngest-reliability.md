@@ -275,4 +275,4 @@ itself needs raising.
 - **Inngest dashboard**: https://app.inngest.com — function execution history + retry audit
 - **Auto-reaper source**: `apps/api/src/lib/inngest/functions/queue-depth-watch.ts`
 - **mark-running-first source**: `apps/api/src/lib/inngest/functions/bulk-ai-recommendations.ts`
-- **Transient retry memory**: `~/.claude/projects/-Users-ahmadsharaf-Desktop-projects-ebda-store/memory/feedback-ebda-bulk-ai-transient-retry-per-product.md`
+- **Transient retry memory**: `~/.claude/projects/<home-slug>-Desktop-projects-ebda-store/memory/feedback-ebda-bulk-ai-transient-retry-per-product.md`

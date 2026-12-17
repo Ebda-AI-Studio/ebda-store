@@ -105,7 +105,12 @@ describe('dashboard order (B3.1)', () => {
 
 type Row = [key: string, title: string, line: string, button: string];
 const AR_ROWS: Row[] = [
-  ['add_product', 'ضيف أول منتج', 'بصورة وسعر.', 'ضيف منتج'],
+  [
+    'add_product',
+    'ضيف أول منتج',
+    'بصورة وسعر. جاي من شوبيفاي؟ استورد ملف المنتجات CSV من صفحة المنتجات؛ الصور بتفضل مربوطة بمتجرك القديم، فسيبه شغال لحد ما تضيفها هنا.',
+    'ضيف منتج',
+  ],
   ['brand', 'حط اللوجو واختار ألوانك', 'عشان متجرك يبان بتاعك.', 'افتح الشكل'],
   ['shipping', 'حدد أسعار التوصيل', 'لكل محافظة سعرها.', 'حدد الأسعار'],
   ['payment', 'اختار طرق الدفع', 'الدفع عند الاستلام شغّال. ضيف طرق الدفع التانية.', 'اختار'],
@@ -114,7 +119,12 @@ const AR_ROWS: Row[] = [
   ['share', 'ابعت لينك متجرك', 'على واتساب أو إنستجرام.', 'انسخ اللينك'],
 ];
 const EN_ROWS: Row[] = [
-  ['add_product', 'Add your first product', 'With a photo and a price.', 'Add product'],
+  [
+    'add_product',
+    'Add your first product',
+    'With a photo and a price. Moving from Shopify? Import its products CSV on the Products page; photos stay linked to your old shop, so keep it online until you add them here.',
+    'Add product',
+  ],
   ['brand', 'Add your logo and pick your colours', 'So the store looks like yours.', 'Open look'],
   ['shipping', 'Set delivery prices', 'Each governorate has its price.', 'Set prices'],
   [

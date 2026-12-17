@@ -39,6 +39,9 @@ vi.mock('../../../../i18n/useT', () => {
 });
 vi.mock('@ebda/ui', () => ({
   Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+  SignedNumber: ({ value, format }: { value: number; format?: (abs: number) => string }) => (
+    <span>{`${value < 0 ? '-' : ''}${format ? format(Math.abs(value)) : Math.abs(value)}`}</span>
+  ),
   Button: (p: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...p} />,
   Select: ({ label }: { label: string }) => <select aria-label={label} />,
   Input: ({
@@ -588,6 +591,17 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(screen.queryByLabelText('pay.payerRef')).toBeNull();
   });
 
+  it('a rejected claim whose stored note is "rejected by owner" shows the team decision, as the notice does', async () => {
+    mockApi(
+      billing({ subscription: trialing, billing: instapayChosen }),
+      [],
+      [{ ...instapayClaim, status: 'rejected', reviewNote: 'rejected by owner' }]
+    );
+    render(<StoreBillingPage />);
+    expect(await screen.findByText('The Ebda Store team rejected it after review')).toBeTruthy();
+    expect(screen.queryByText('rejected by owner')).toBeNull();
+  });
+
   it('a rejected claim shows its reason and an "upload the right receipt" action', async () => {
     mockApi(
       billing({ subscription: trialing, billing: instapayChosen }),
@@ -598,6 +612,96 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(await screen.findByText('Wrong amount')).toBeTruthy();
     const link = screen.getByText('claims.uploadRight');
     expect(link.getAttribute('href')).toBe('#instapay-upload');
+  });
+
+  // Row 364. The rejection is read from the newest PLAN claim the page loads, never from receiptReview (which the server leaves null
+  // for a store with no period end, and which on a due date turns the whole trial section into a notice).
+  it('the chosen plan keeps its name and says its receipt was rejected when the newest plan claim is a rejected one for that exact plan and interval', async () => {
+    mockApi(
+      billing({
+        subscription: trialing,
+        availablePlans: [{ ...plans[0], code: 'growth' }],
+        billing: { ...instapayChosen, pendingPlanCode: 'growth', billingInterval: 'yearly' },
+      }),
+      [],
+      [{ ...instapayClaim, status: 'rejected', reviewNote: 'Wrong amount' }] // growth + yearly
+    );
+    render(<StoreBillingPage />);
+    expect(await screen.findByTestId('chosen-plan-rejected')).toBeTruthy();
+    expect(screen.getByTestId('chosen-plan-rejected').textContent).toBe('trial.chosenPlanRejected');
+    // the plan name is still next to it (the notice does not replace it)
+    expect(screen.getByText('trial.chosenPlan').parentElement?.textContent).toContain('Growth');
+  });
+
+  it('an ACTIVE store on Basic monthly that picked Growth yearly: the rejected yearly receipt shows the label and no "Switching to" line; a rejected monthly one does not', async () => {
+    const active = {
+      subscription: { ...trialing, status: 'active' },
+      availablePlans: [{ ...plans[0], code: 'growth' }],
+      plan: { code: 'basic', nameEn: 'Basic', nameAr: 'أساسي', subscribedPlanCode: 'basic' },
+      billing: {
+        ...instapayChosen,
+        billingInterval: 'monthly' as const, // the RUNNING interval
+        pendingPlanCode: 'growth',
+        pendingBillingInterval: 'yearly' as const, // what the merchant chose
+      },
+    };
+    mockApi(
+      billing(active),
+      [],
+      [{ ...instapayClaim, status: 'rejected', reviewNote: 'Wrong amount' }] // growth + yearly
+    );
+    render(<StoreBillingPage />);
+    expect(await screen.findByTestId('chosen-plan-rejected')).toBeTruthy();
+    expect(screen.queryByText(/pendingPlan/)).toBeNull();
+    cleanup();
+    mockApi(
+      billing(active),
+      [],
+      [{ ...instapayClaim, billingInterval: 'monthly', status: 'rejected' }] // growth + monthly, then yearly was picked
+    );
+    render(<StoreBillingPage />);
+    await screen.findByText('trial.chosenPlan');
+    expect(screen.queryByTestId('chosen-plan-rejected')).toBeNull();
+  });
+
+  it('a rejection of ANOTHER plan, of another interval, or of an older claim says nothing about the plan just chosen', async () => {
+    const rejected = { ...instapayClaim, status: 'rejected' as const, reviewNote: 'Wrong amount' };
+    for (const [pending, interval, claims] of [
+      ['basic', 'yearly', [rejected]], // chose Basic after a rejected Growth receipt
+      ['growth', 'monthly', [rejected]], // same plan, other interval
+      ['growth', 'yearly', [{ ...instapayClaim, id: 'newer' }, rejected]], // a newer claim is pending
+    ] as const) {
+      cleanup();
+      mockApi(
+        billing({
+          subscription: trialing,
+          availablePlans: [
+            { ...plans[0], code: 'growth' },
+            { ...plans[0], code: 'basic' },
+          ],
+          billing: { ...instapayChosen, pendingPlanCode: pending, billingInterval: interval },
+        }),
+        [],
+        [...claims]
+      );
+      render(<StoreBillingPage />);
+      await screen.findByText('trial.chosenPlan');
+      expect(screen.queryByTestId('chosen-plan-rejected'), `${pending} ${interval}`).toBeNull();
+    }
+  });
+
+  it('a pending plan switch with NO date is not announced (a blank date is never shown)', async () => {
+    mockApi(
+      billing({
+        subscription: { ...trialing, status: 'active', currentPeriodEnd: null as never },
+        availablePlans: [{ ...plans[0], code: 'growth' }],
+        plan: { code: 'basic', nameEn: 'Basic', nameAr: 'أساسي', subscribedPlanCode: 'basic' },
+        billing: { ...instapayChosen, pendingPlanCode: 'growth' },
+      })
+    );
+    render(<StoreBillingPage />);
+    await screen.findByText('trial.chosenPlan');
+    expect(screen.queryByText(/pendingPlan/)).toBeNull();
   });
 
   it('card billing off with a saved card: no "Switch to" button (the API would refuse it); on, it is offered', async () => {

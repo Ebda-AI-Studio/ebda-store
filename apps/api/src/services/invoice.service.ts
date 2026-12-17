@@ -8,6 +8,7 @@ import {
   orderTaxPlacement,
   REGION,
   taxInvoiceInfo,
+  localizeVariantTitle,
 } from '@ebda/shared';
 import { emailMoney } from './email-templates/_util';
 import { orderBarcodeBlock } from './order-barcode';
@@ -152,11 +153,12 @@ const INVOICE_LABELS = {
 type InvoiceLocale = keyof typeof INVOICE_LABELS;
 
 /** RC1: the variant as the document's language shows it (the Arabic title the order saved, else the canonical one). */
-function variantLabel(
+export function variantLabel(
   item: { variantName?: string | null; variantNameAr?: string | null },
   ar: boolean
 ): string {
-  return (ar && item.variantNameAr) || item.variantName || '';
+  // An order line that only saved the English title still reads «مقاس 7», not «Size 7», on the Arabic document.
+  return localizeVariantTitle(item.variantName, item.variantNameAr, ar) ?? '';
 }
 
 function isArabic(locale: string): locale is 'ar' {

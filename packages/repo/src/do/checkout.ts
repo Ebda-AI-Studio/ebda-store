@@ -8,6 +8,7 @@ import {
 import { MoneyError, type SyncSql } from './sync-sql';
 import { freshOrderNumber } from './order-number';
 import { decrementProduct, decrementVariant, forceDecrementVariant, recordMovement } from './stock';
+import { applyRoute, planRoute, recordAllocations, type Allocation } from './warehouse-route';
 import { issueSaleDocument } from './fiscal';
 import { recordDiscountSplit } from './order-discount';
 import { assertMoqSatisfied, resolveCartPrices, type Buyer } from './pricing';
@@ -23,7 +24,12 @@ import { calculateShipping } from './shipping';
 import { computeOrderTaxFields } from './tax';
 import { codFeeForCheckout } from './cod-fee';
 import { assertGoldLinesPriceable, type GoldGateLine } from './gold';
-import { quoteRedemption, redeemPoints } from './loyalty';
+import {
+  quoteRedemption,
+  redeemPoints,
+  whyRedemptionRefused,
+  type RedemptionRefusal,
+} from './loyalty';
 import { indexEntity } from './payments';
 
 export interface CheckoutLine {
@@ -103,6 +109,11 @@ export interface OrderQuoteResult {
   tax: number;
   total: number;
   taxIncludedInPrice: boolean;
+  /**
+   * What became of the points the shopper asked to spend (present only when points were requested): the discount they gave, or why
+   * none was given. The checkout shows it, so a discount the server will not give is never promised.
+   */
+  loyalty?: { requested: number; applied: number; discount: number; reason?: RedemptionRefusal };
   /** one entry per loose line, in the order of `lines` of the input (bundle components are not quoted, as on Postgres) */
   lines: Array<{
     index: number;
@@ -460,6 +471,8 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
       qty: number;
       stockTaken: number;
     }[] = [];
+    // WAREHOUSE-ROUTE-1: where each fully-taken line came from (multi-warehouse stores only; empty otherwise)
+    const allocations: Allocation[] = [];
     const take = (productId: string, variantId: string | null, qty: number, lineIndex: number) => {
       if (input.dryRun) return; // a quote reserves nothing
       const p = db.all(
@@ -472,7 +485,12 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
           'SELECT allow_backorder FROM product_variants WHERE id = ? AND product_id = ?',
           [variantId, productId]
         )[0];
+        const route = planRoute(db, input.storeId, productId, variantId, qty);
         const r = decrementVariant(db, variantId, qty);
+        if (r.ok && route)
+          allocations.push(
+            ...applyRoute(db, input.storeId, route, productId, variantId, qty, { lineIndex })
+          );
         if (r.ok)
           return void recordMovement(db, {
             storeId: input.storeId,
@@ -512,7 +530,12 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
           available: r.newStock,
         });
       }
+      const route = planRoute(db, input.storeId, productId, null, qty);
       let r = decrementProduct(db, productId, qty);
+      if (r.ok && route)
+        allocations.push(
+          ...applyRoute(db, input.storeId, route, productId, null, qty, { lineIndex })
+        );
       if (!r.ok) {
         // backorder on a product WITHOUT variants: both the store feature and the product flag; the stock goes negative
         // (a real backorder debt, unlike a variant row which floors at 0) and the whole quantity counts as taken
@@ -683,7 +706,7 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
       }
       throw err;
     }
-    if (!quote.matched && quote.storeHasAreaRates)
+    if (!quote.matched && (quote.storeHasAreaRates || quote.storeHasZones))
       throw new MoneyError(
         'AREA_NOT_DELIVERABLE',
         'Delivery is not available for the selected area',
@@ -810,6 +833,7 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
     // ---- 6. loyalty redemption quote (the debit is written after the order row exists) ---------------------------------
     let loyaltyPoints = 0;
     let loyaltyDiscount = 0;
+    let loyaltyOutcome: OrderQuoteResult['loyalty'];
     if (input.customerId && typeof input.pointsToRedeem === 'number' && input.pointsToRedeem > 0) {
       const redeemable = Math.max(
         0,
@@ -825,6 +849,23 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
       if (q.applied) {
         loyaltyPoints = q.pointsToRedeem;
         loyaltyDiscount = q.discountFils;
+        loyaltyOutcome = {
+          requested: input.pointsToRedeem,
+          applied: q.pointsToRedeem,
+          discount: q.discountFils,
+        };
+      } else {
+        loyaltyOutcome = {
+          requested: input.pointsToRedeem,
+          applied: 0,
+          discount: 0,
+          reason: whyRedemptionRefused(db, {
+            storeId: input.storeId,
+            customerId: input.customerId,
+            subtotal: redeemable,
+            featureEnabled: input.loyaltyFeatureEnabled === true,
+          }),
+        };
       }
     }
 
@@ -853,6 +894,7 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         tax: taxFields.tax,
         total,
         taxIncludedInPrice: taxFields.taxIncludedInPrice === 1,
+        ...(loyaltyOutcome ? { loyalty: loyaltyOutcome } : {}),
         lines: priced.lines.map((l, index) => ({
           index,
           productId: l.productId,
@@ -997,6 +1039,7 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         ]
       );
     }
+    recordAllocations(db, input.storeId, orderId, allocations, now, itemIds);
     recordDiscountSplit(db, {
       storeId: input.storeId,
       orderId,

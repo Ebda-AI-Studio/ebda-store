@@ -119,6 +119,31 @@ describe('no Meta pixel on a URL that carries a token, a term, an email or a pho
     }
   );
 
+  // The emailed one-time links carry the credential in the #fragment, which the query check never sees. Neither the Meta pixel
+  // nor PostHog may load (or be fed an event) on those pages, on either storefront host class (the path is the same on both).
+  it.each([
+    '/auth/reset-password#token=abc123',
+    '/en/auth/verify-email#token=abc123',
+    '/ar/auth/reset-password#token=abc123',
+    '/en/auth/verify-email', // the page itself, whatever the address bar holds at that moment
+    '/verify-email?email=a%40b.com#code=482913',
+    '/en/products/x#token=abc123',
+  ])('consented on %s: no Meta, no PostHog, no event', path => {
+    window.history.replaceState(null, '', path);
+    const t = createTracker(CFG, window);
+    t.pageView();
+    t.setConsent({ analytics: true, marketing: true });
+    t.track('registration_completed', { eventId: 'reg_1' });
+    expect(scripts()).toEqual([]);
+    expect((window as unknown as { fbq?: unknown }).fbq).toBeUndefined();
+  });
+
+  it('a harmless fragment does not block the pixels', () => {
+    window.history.replaceState(null, '', '/en/products/x#reviews');
+    createTracker(CFG, window).setConsent({ analytics: true, marketing: true });
+    expect(scripts()).toHaveLength(2);
+  });
+
   it('an already-loaded pixel is not fed an event on a blocked URL, and is again on a clean one', () => {
     const t = createTracker(CFG, window);
     t.setConsent({ analytics: false, marketing: true });
@@ -538,5 +563,20 @@ describe('pixel URL gate precision (#739 review)', () => {
     const { pixelQuerySensitive } = await import('../../packages/shared/src/tracking/browser');
     expect(pixelQuerySensitive('?ref=01001234567')).toBe(true);
     expect(pixelQuerySensitive('?utm_content=a%40b.co')).toBe(true);
+  });
+});
+
+describe('a payment return keeps the pixels and analytics on (gateway parameters are scrubbed, not a block)', () => {
+  it.each([
+    '/checkout/success?orderId=o1&merchantOrderId=m1&paymentStatus=SUCCESS&signature=9f2c1ab&cardDataToken=ct_1',
+    '/checkout/success?id=1&success=true&hmac=ab12',
+    '/checkout/success?orderId=o1&merchantRefNumber=m1&statusCode=200&messageSignature=ms_1',
+  ])('consented on %s: Meta and PostHog both load', path => {
+    window.history.replaceState(null, '', path);
+    createTracker(CFG, window).setConsent({ analytics: true, marketing: true });
+    expect(scripts()).toEqual([
+      'https://connect.facebook.net/en_US/fbevents.js',
+      'https://eu-assets.i.posthog.com/static/array.js',
+    ]);
   });
 });

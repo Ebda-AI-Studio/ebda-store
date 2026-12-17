@@ -72,7 +72,11 @@ import {
   personalisationPayload,
   type PersonalisationForm,
 } from './_components/PersonalisationCard';
-import { applyAiLanguagePair, applyAiSeoSuggestion } from '../../../seo/language-guard';
+import {
+  aeoAnswerIsEmpty,
+  applyAiLanguagePair,
+  applyAiSeoSuggestion,
+} from '../../../seo/language-guard';
 import { queueFlashToast } from '@/lib/flash-toast';
 
 interface Product {
@@ -635,6 +639,8 @@ export default function EditProductPage() {
         failures.push(
           tSeo('failureAeo', { message: aeoResult.error?.message || tSeo('genericFailed') })
         );
+      } else if (aeoAnswerIsEmpty(aeoResult.data.aeo)) {
+        failures.push(tSeo('failureAeo', { message: tSeo('emptyAnswer') }));
       } else {
         const aeo = aeoResult.data.aeo;
         setFormData(prev => {
@@ -1154,12 +1160,21 @@ export default function EditProductPage() {
             className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-success-ink/30 bg-success/10 p-4 text-sm text-success-ink"
           >
             <span>{t('createdBanner')}</span>
-            <Link
-              href={`/stores/${storeId}/products/${product.id}/variants`}
-              className={buttonVariants({ variant: 'outline', size: 'sm' })}
-            >
-              {t('addVariants')}
-            </Link>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href={`/stores/${storeId}/products/new`}
+                className={buttonVariants({ variant: 'default', size: 'sm' })}
+                data-testid="created-add-another"
+              >
+                {t('addAnother')}
+              </Link>
+              <Link
+                href={`/stores/${storeId}/products/${product.id}/variants`}
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                {t('addVariants')}
+              </Link>
+            </div>
           </div>
         )}
         {error && (

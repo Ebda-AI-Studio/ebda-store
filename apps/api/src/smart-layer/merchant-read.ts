@@ -9,7 +9,6 @@ import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import { storeDb } from '../lib/repo-factory';
 import { hasPermission, type Permission, type Role } from '../middleware/rbac';
-import { buildMerchantMcpServer } from '../mcp/merchant-mcp-server';
 import { MERCHANT_SCOPES } from '../mcp/merchant-auth';
 import type { McpStore } from '../mcp/resolve-store';
 import { formatMoneyFields } from './money';
@@ -87,6 +86,8 @@ export async function callMerchantRead(
     role: ctx.role,
     storeId: ctx.storeId,
   };
+  // loaded on the first assistant read, not at Worker startup (the MCP server module and its tool schemas cost startup CPU, Cloudflare startup limit)
+  const { buildMerchantMcpServer } = await import('../mcp/merchant-mcp-server.js');
   const server = buildMerchantMcpServer(store, { amountsAsText: true });
   // A one-request transport: the SDK's Client (ajv + schema validators, ~200 KB of bundle) is not needed to ask a server for one tool call.
   let reply!: (m: JSONRPCMessage) => void;

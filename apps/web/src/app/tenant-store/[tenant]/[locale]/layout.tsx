@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getStoreByTenantParam } from '@/lib/store-resolver';
 import { buildStorefrontMetadata } from '@/lib/storefront-metadata';
+import { withLocaleOgUrl } from '@/lib/seo/locale-alternates';
 import { buildThemeStyleTag } from '@/lib/theme-css';
 import { emitZoneCss } from '@/lib/emit-zone-css';
 import { organizationJsonLd } from '@/lib/structured-data';
@@ -76,7 +77,10 @@ export async function generateMetadata({
   // both, so the prefix check is a complete, unambiguous signal.
   const isOnCustomDomain = !tenant.startsWith('slug:');
 
-  return buildStorefrontMetadata(store, isOnCustomDomain, localeFromRouteParam(locale));
+  return withLocaleOgUrl(
+    buildStorefrontMetadata(store, isOnCustomDomain, localeFromRouteParam(locale)),
+    store
+  );
 }
 
 /**

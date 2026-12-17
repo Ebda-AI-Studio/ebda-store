@@ -9,8 +9,15 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { useStoreUrl } from '../../../contexts/StoreContext';
 import { saveErrorText } from '../save-error';
+import { optionalPhoneError } from '../../checkout/_lib/phoneField';
+import { TapCheckbox } from '../../../components/TapCheckbox';
 
-import { REGION, areasForGovernorate, orderAddressLines } from '@ebda/shared';
+import {
+  REGION,
+  areasForGovernorate,
+  isUnchangedLegacyPhone,
+  orderAddressLines,
+} from '@ebda/shared';
 interface Address {
   id: string;
   firstName: string;
@@ -97,6 +104,16 @@ export default function AddressesClient() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // Same shopper sentence as checkout, before anything is sent (register 732).
+    // Editing: an old stored number that fails today's rule, sent back unchanged, is not a change (the API accepts it too).
+    const storedPhone = editingId ? addresses.find(a => a.id === editingId)?.phone : undefined;
+    const phoneProblem = isUnchangedLegacyPhone(formData.phone, storedPhone)
+      ? undefined
+      : optionalPhoneError(formData.phone, t);
+    if (phoneProblem) {
+      toastError(t('Error', 'خطأ'), phoneProblem);
+      return;
+    }
     setIsSaving(true);
 
     try {
@@ -386,11 +403,10 @@ export default function AddressesClient() {
             />
 
             <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
+              <TapCheckbox
                 checked={formData.isDefault}
                 onChange={e => setFormData({ ...formData, isDefault: e.target.checked })}
-                className="h-6 w-6 rounded border-input text-primary focus:ring-primary"
+                className="-ms-2.5"
               />
               <span className="text-sm text-foreground">
                 {t('Set as default address', 'تعيين كعنوان افتراضي')}

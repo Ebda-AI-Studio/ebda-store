@@ -1,3 +1,5 @@
+import { PASSWORD_MAX_LENGTH, passwordUnmetSentence } from '@ebda/shared';
+
 /**
  * Client-side registration validation.
  *
@@ -21,29 +23,22 @@ export function validateRegistration(
 }
 
 /**
- * The API's password policy (auth.routes registerSchema, reset-password's passwordSchema: 8-128 characters with an
- * uppercase letter, a lowercase letter, a number and a symbol), checked before the request. The form used to check the
- * length only, so a shopper typing "abcd1234" got the API's 400 "Invalid request data" in English (2026-11-18, live).
+ * Every rule of the shared password policy (the API enforces the same five), named in the shopper's language, checked
+ * before the request. The register and reset pages use this one function, so the form and the server cannot drift.
  */
 export function passwordPolicyError(
   password: string,
   t: (en: string, ar: string) => string
 ): string | null {
-  if (password.length < 8) {
-    return t('Password must be at least 8 characters', 'كلمة المرور لازم تكون 8 حروف على الأقل');
-  }
-  if (
-    password.length > 128 ||
-    !/[A-Z]/.test(password) ||
-    !/[a-z]/.test(password) ||
-    !/[0-9]/.test(password) ||
-    !/[^A-Za-z0-9]/.test(password)
-  ) {
+  const en = passwordUnmetSentence(password, 'en');
+  const ar = passwordUnmetSentence(password, 'ar');
+  if (en && ar) return t(en, ar);
+  // The ceiling is a message, not a checklist row (the policy stays five rules).
+  if (password.length > PASSWORD_MAX_LENGTH)
     return t(
-      'Use at least 8 characters with an uppercase letter, a lowercase letter, a number and a symbol (like ! or @).',
-      'كلمة المرور لازم يكون فيها حرف إنجليزي كبير وحرف صغير ورقم ورمز زي ! أو @، و8 حروف على الأقل.'
+      `Your password can be at most ${PASSWORD_MAX_LENGTH} characters.`,
+      `كلمة المرور لازم تبقى ${PASSWORD_MAX_LENGTH} حرف أو أقل.`
     );
-  }
   return null;
 }
 
@@ -54,7 +49,7 @@ export function registrationRefusalText(
 ): string | null {
   if (error?.code !== 'VALIDATION_ERROR') return null;
   return t(
-    'Please check what you entered: a valid email, and a password of at least 8 characters with an uppercase letter, a lowercase letter, a number and a symbol.',
-    'راجع البيانات اللي كتبتها: الإيميل لازم يكون صحيح، وكلمة المرور 8 حروف على الأقل وفيها حرف إنجليزي كبير وحرف صغير ورقم ورمز.'
+    'Please check what you entered: a valid email, and a password that meets every requirement in the checklist under it.',
+    'راجع البيانات اللي كتبتها: الإيميل لازم يكون صحيح، وكلمة المرور لازم تحقق كل الشروط اللي في القايمة اللي تحتها.'
   );
 }

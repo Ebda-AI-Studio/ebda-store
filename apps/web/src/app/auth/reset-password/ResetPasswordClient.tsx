@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, Suspense } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuthFormSubmit } from '../../../hooks/useAuthFormSubmit';
-import { useSearchParams } from 'next/navigation';
+import { forgetEmailedToken, takeEmailedToken } from '../../../lib/emailed-token';
 import Link from '../../../components/StoreLink';
 import { Button, Input } from '@ebda/ui';
 import { ReadyForm } from '@ebda/ui/ready-form';
@@ -11,27 +11,63 @@ import { MinimalChrome } from '../../../components';
 import { passwordPolicyError } from '../register/validate-registration';
 import { useStoreUrl } from '../../../contexts/StoreContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
+import { authRefusalText } from '../../../lib/auth-refusal';
+import { PasswordChecklist } from '../../../components/PasswordChecklist';
+import { isPasswordPolicyMet } from '@ebda/shared';
+
+/** Separates the English and Arabic sentence of an error kept as a pair. */
+const PAIR_SEP = '\u0001';
 
 function ResetPasswordForm() {
   const { isLoading, error, setError, submit } = useAuthFormSubmit();
-  const searchParams = useSearchParams();
-  const token = searchParams?.get('token') || '';
+  // The mailed link carries the token in the #fragment (a link mailed before that change has `?token=`). It is read ONCE
+  // after mount, taken out of the address bar at once and kept in memory (lib/emailed-token), so the page, a remount and a
+  // language switch all still hold it. `undefined` = not read yet, so the "no token" notice does not flash before the read.
+  const [token, setToken] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    setToken(takeEmailedToken());
+  }, []);
   const storeUrl = useStoreUrl();
   const { t } = useLanguage();
+  // An error is kept as BOTH sentences and picked when it is rendered, so a language switch changes it in place (the hook keeps
+  // a plain string, so the pair rides in it behind a separator no sentence contains; a server message has no separator).
+  const pair = (en: string, ar: string) => `${en}${PAIR_SEP}${ar}`;
+  const shown = (e: string) =>
+    e.includes(PAIR_SEP) ? t(...(e.split(PAIR_SEP) as [string, string])) : e;
 
+  // Counts the links taken: an answer for a link that is no longer the newest is dropped (it must not show on the new link,
+  // turn the page to "reset successfully", or clear the new link's token).
+  const link = useRef(0);
   const [success, setSuccess] = useState(false);
   const [formData, setFormData] = useState({
     newPassword: '',
     confirmPassword: '',
   });
 
+  // A new link opened in THIS tab (same page, only the fragment differs: no page load, so the mount effect does not run again):
+  // take its token, drop any error about the old one, and clean the bar.
+  useEffect(() => {
+    const onHashChange = () => {
+      if (!new URLSearchParams(window.location.hash.replace(/^#/, '')).get('token')) return;
+      link.current += 1;
+      setToken(takeEmailedToken());
+      setSuccess(false);
+      setFormData({ newPassword: '', confirmPassword: '' });
+      setError('');
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [setError]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
-    if (!token) {
+    // The page may be submitted before its first effect ran (the server HTML is usable): read the address bar now.
+    const activeToken = token ?? takeEmailedToken();
+    if (!activeToken) {
       setError(
-        t(
+        pair(
           'Invalid or missing reset token. Please request a new password reset link.',
           'رمز تغيير كلمة المرور مش صالح أو مش موجود. اطلب رابط جديد.'
         )
@@ -40,46 +76,69 @@ function ResetPasswordForm() {
     }
 
     if (formData.newPassword !== formData.confirmPassword) {
-      setError(t('Passwords do not match.', 'كلمة المرور وتأكيدها مش زي بعض.'));
+      setError(pair('Passwords do not match.', 'كلمة المرور وتأكيدها مش زي بعض.'));
       return;
     }
 
-    // The API's full policy, not just the length (a weak password got the server's English 400).
-    const weak = passwordPolicyError(formData.newPassword, t);
+    // The shared policy, not just the length (a weak password got the server's English 400).
+    const weak = passwordPolicyError(formData.newPassword, pair);
     if (weak) {
       setError(weak);
       return;
     }
 
+    const mine = link.current;
+    let stale = false; // an older link's REFUSAL arrived after a newer link was taken: dropped
+    let late = false; // an older link's SUCCESS arrived after a newer link was taken: shown, the password has changed
     const ok = await submit(
       async () => {
         // The API's reset-password endpoint accepts { token, password }
-        const result = await api.resetPassword(token, formData.newPassword);
+        let result;
+        try {
+          result = await api.resetPassword(activeToken, formData.newPassword);
+        } catch (err) {
+          if (mine !== link.current) {
+            stale = true; // the answer is for a link that is no longer the newest: not shown
+            return;
+          }
+          throw err;
+        }
+        if (mine !== link.current && result.success) {
+          late = true; // the password changed, so the newer link is dead by now: the shopper must hear it
+        } else if (mine !== link.current) {
+          stale = true;
+          return;
+        }
 
         if (!result.success) {
           // A throttle is "wait and try again", not a failure of the link —
           // and the server's rate-limit message is English-only (#2162's
           // sibling surface).
-          if (result.error?.code === 'RATE_LIMITED') {
+          if (result.error?.code === 'TOKEN_INVALID') {
             throw new Error(
-              t(
-                'Too many attempts. Please wait a few minutes, then try again.',
-                'محاولات كتير. استنى كام دقيقة وجرّب تاني.'
+              pair(
+                'This reset link has expired or was already used. Request a new one.',
+                'رابط تغيير كلمة المرور ده انتهى أو اتستخدم. اطلب رابط جديد.'
               )
             );
           }
+          const refusal = authRefusalText(result.error, pair);
+          if (refusal) throw new Error(refusal);
           throw new Error(
-            result.error?.message || t('Failed to reset password', 'تغيير كلمة المرور منفعش')
+            result.error?.message || pair('Failed to reset password', 'تغيير كلمة المرور منفعش')
           );
         }
       },
-      t('Failed to reset password. Please try again.', 'تغيير كلمة المرور منفعش. جرّب تاني.')
+      pair('Failed to reset password. Please try again.', 'تغيير كلمة المرور منفعش. جرّب تاني.')
     );
-    if (ok) setSuccess(true);
+    if (ok && !stale && (late || mine === link.current)) {
+      forgetEmailedToken();
+      setSuccess(true);
+    }
   };
 
   return (
-    <MinimalChrome>
+    <MinimalChrome languageSwitch>
       <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-background px-4 py-12 sm:px-6 lg:px-8">
         <div className="w-full max-w-md space-y-8">
           {/* Header — logo lives in MinimalChrome; keep only the page heading. */}
@@ -131,15 +190,15 @@ function ResetPasswordForm() {
               <>
                 {error && (
                   <div className="mb-4 rounded-lg bg-destructive/10 p-3 text-sm text-destructive-ink">
-                    {error}
+                    {shown(error)}
                   </div>
                 )}
 
-                {!token && (
+                {token === null && (
                   <div className="mb-4 rounded-lg bg-warning/10 p-3 text-sm text-warning-ink">
                     {t(
-                      'No reset token found. Please use the link from your password reset email.',
-                      'ملقيناش رمز تغيير كلمة المرور. استخدم الرابط اللي في بريد تغيير كلمة المرور.'
+                      'No reset token found. Open the link from your password reset email again.',
+                      'ملقيناش رمز تغيير كلمة المرور. افتح الرابط من إيميل تغيير كلمة المرور تاني.'
                     )}
                   </div>
                 )}
@@ -152,8 +211,10 @@ function ResetPasswordForm() {
                     value={formData.newPassword}
                     onChange={e => setFormData({ ...formData, newPassword: e.target.value })}
                     required
-                    disabled={!token}
+                    disabled={token === null}
+                    aria-describedby="reset-password-rules"
                   />
+                  <PasswordChecklist id="reset-password-rules" value={formData.newPassword} />
 
                   <Input
                     label={t('Confirm New Password', 'تأكيد كلمة المرور الجديدة')}
@@ -162,7 +223,7 @@ function ResetPasswordForm() {
                     value={formData.confirmPassword}
                     onChange={e => setFormData({ ...formData, confirmPassword: e.target.value })}
                     required
-                    disabled={!token}
+                    disabled={token === null}
                   />
 
                   <Button
@@ -170,7 +231,7 @@ function ResetPasswordForm() {
                     className="w-full"
                     size="lg"
                     isLoading={isLoading}
-                    disabled={!token}
+                    disabled={token === null || !isPasswordPolicyMet(formData.newPassword)}
                   >
                     {t('Reset Password', 'إعادة تعيين كلمة المرور')}
                   </Button>
@@ -204,17 +265,5 @@ function ResetPasswordForm() {
 }
 
 export default function ResetPasswordClient() {
-  return (
-    <Suspense
-      fallback={
-        <MinimalChrome>
-          <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-background">
-            <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          </div>
-        </MinimalChrome>
-      }
-    >
-      <ResetPasswordForm />
-    </Suspense>
-  );
+  return <ResetPasswordForm />;
 }

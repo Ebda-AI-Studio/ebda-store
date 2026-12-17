@@ -1,8 +1,9 @@
 /**
  * #633 / Ruling STOCK-SYMMETRY-1, Postgres side (the DO side is `packages/repo/src/do/admin-order.ts` + `refund.ts`).
- * A manual (phone) order takes NO stock at placement, so it records this order event listing every line:
- * `{ items: [{ orderItemId, quantity }] }`. A cancel / refund / partial-return restock reads it and puts back none of
- * those units (it used to add the whole order back: phantom inventory, then an oversell).
+ * A manual (phone) order takes stock for its lines and is refused (422) when short. Only when the merchant OVERRIDES a
+ * shortage does it record this order event listing the units it did NOT take: `{ items: [{ orderItemId, quantity }] }`.
+ * A cancel / refund / partial-return restock reads it and puts back only what was taken (it used to add the whole order
+ * back: phantom inventory, then an oversell). Not the sign of an admin order: `admin_order_placed` (lib/ci/activation.ts) is.
  */
 export const STOCK_NOT_TAKEN_EVENT = 'stock_not_taken';
 

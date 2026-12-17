@@ -24,7 +24,7 @@ vi.mock('../../apps/api/src/lib/ai/gemini-keys', () => ({
   },
 }));
 vi.mock('../../apps/api/src/lib/ai-quota', () => ({
-  assertAiQuota: vi.fn(),
+  assertAiQuota: vi.fn(async () => ({ release: async () => undefined })),
   storeAiCapFactor: async () => 1,
 }));
 vi.mock('../../apps/api/src/lib/logger', () => ({

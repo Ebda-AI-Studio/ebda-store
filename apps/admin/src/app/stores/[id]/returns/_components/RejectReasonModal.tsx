@@ -11,6 +11,8 @@ interface RejectReasonModalProps {
   onConfirm: (reason: string) => void;
   onClose: () => void;
   isLoading?: boolean;
+  /** `cancel` = RETURN-CANCEL-1216 wording (nothing is refunded, no stock moves) */
+  kind?: 'reject' | 'cancel';
 }
 
 /**
@@ -23,6 +25,7 @@ export function RejectReasonModal({
   onConfirm,
   onClose,
   isLoading = false,
+  kind = 'reject',
 }: RejectReasonModalProps) {
   const t = useT('returns.modal');
   const [reason, setReason] = useState('');
@@ -42,14 +45,15 @@ export function RejectReasonModal({
   };
 
   return (
-    <Modal isOpen={open} onClose={onClose} title={t('rejectTitle')} size="md">
+    <Modal isOpen={open} onClose={onClose} title={t(`${kind}Title`)} size="md">
       <div className="space-y-4">
+        {kind === 'cancel' && <p className="text-sm text-muted-foreground">{t('cancelHint')}</p>}
         <label className="block text-sm font-medium text-foreground">
-          {t('rejectLabel')}
+          {t(`${kind}Label`)}
           <textarea
             value={reason}
             onChange={e => setReason(e.target.value)}
-            placeholder={t('rejectPlaceholder')}
+            placeholder={t(`${kind}Placeholder`)}
             rows={4}
             className={`${TEXTAREA_CLASSES} mt-1`}
             autoFocus
@@ -66,7 +70,7 @@ export function RejectReasonModal({
           disabled={isLoading || !reason.trim()}
           isLoading={isLoading}
         >
-          {t('rejectConfirm')}
+          {t(`${kind}Confirm`)}
         </Button>
       </div>
     </Modal>

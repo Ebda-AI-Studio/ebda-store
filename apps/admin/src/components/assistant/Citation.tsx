@@ -17,9 +17,20 @@ export function Segments({
   onNavigate: () => void;
 }) {
   const t = useT('assistant');
+  // A text piece that is only punctuation right after a chip (the model's closing ".") renders as a stray line under it
+  // (register 3513): left out.
+  const shown = segments.filter(
+    (s, i) =>
+      !(
+        s.kind === 'text' &&
+        i > 0 &&
+        segments[i - 1]!.kind !== 'text' &&
+        /^[\s.,;:!?·…،؛؟]*$/.test(plainText(s.text))
+      )
+  );
   return (
     <>
-      {segments.map((s, i) => {
+      {shown.map((s, i) => {
         if (s.kind === 'text')
           return (
             <span key={i} dir="auto">

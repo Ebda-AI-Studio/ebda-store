@@ -106,7 +106,7 @@ export const BASE_UNIT_PATHS = ['tests/unit'];
  */
 const WORKER_ENTRY = {
   'apps/web':
-    /^apps\/web\/((sentry-worker-entry|host-security-headers|demo-edge-cache|store-edge-cache|edge-build-id|edge-html-lang|csp-nonce-renew|locale-redirect-edge|localized-404-edge|company-host-route|ssr-client-address|resolve-unavailable-edge|resolve-miss-memo|suspended-store-edge)\.ts|src\/lib\/(cookie-names|demo-hosts|locale-paths)\.ts)$|^scripts\/ci\/(worker-startup-budget\.mjs|worker-startup-budget-web\.json)$/,
+    /^apps\/web\/((sentry-worker-entry|host-security-headers|demo-edge-cache|store-edge-cache|edge-stats|edge-build-id|edge-html-lang|csp-nonce-renew|locale-redirect-edge|localized-404-edge|company-host-route|ssr-client-address|request-timing|resolve-unavailable-edge|resolve-miss-memo|suspended-store-edge|render-completeness|edge-deadline)\.ts|src\/lib\/(cookie-names|demo-hosts|locale-paths)\.ts)$|^scripts\/ci\/(worker-startup-budget\.mjs|worker-startup-budget-web\.json)$/,
   'apps/status': /^apps\/status\/src\//,
   'apps/accounts': /^apps\/accounts\/src\//,
   // help content + capabilities are inputs of the git-ignored help corpus / registry the API bundle is built with (docs/plans/2026-11-24-help-corpus-build-time.md)
@@ -184,6 +184,34 @@ export const TAP_TARGETS_PATHS = [
 /** @returns {boolean} true when any changed file is on the tap-targets path list */
 export function tapTargetsNeeded(files) {
   return files.some(f => TAP_TARGETS_PATHS.some(re => re.test(f)));
+}
+
+/**
+ * ROUTER-PROOF-1 (2026-12-17): the emailed one-time links against Next's REAL app router (playwright.router-proof.config.ts, tests/router-proof/):
+ * address bar, history entry, Back and refresh. jsdom cannot show those, so a proof that is never run would be no guard. It runs inside the
+ * Builder E2E job (Chromium and the shared build are already there), shard 1 only, ONLY on a pull request that changes what it proves: the
+ * emailed-link modules and pages, the Next version (the root and the two app package files, the lockfile), the suite or its config. Added time:
+ * about 2 to 3 minutes on shard 1 (two `next dev` starts and four tests, 7 s of tests); a PR that matches only these paths and not the builder
+ * paths also pays the job's set-up (about 5 minutes) and skips the builder suite itself.
+ */
+export const ROUTER_PROOF_PATHS = [
+  /^apps\/web\/src\/lib\/emailed-token(\.test)?\.ts$/,
+  /^apps\/web\/src\/app\/auth\/(reset-password|verify-email)\//,
+  /^apps\/web\/src\/(components\/(MinimalChrome|LanguageSwitcher)|contexts\/LanguageContext)[.\w]*\.tsx?$/,
+  /^apps\/admin\/src\/(lib\/emailed-link|components\/AdminLanguageSwitcher|app\/(reset-password|verify-email))/,
+  /^packages\/shared\/src\/utils\/(router-address|sentry-url-scrub)\.ts$/,
+  /^(package\.json|package-lock\.json)$/,
+  /^apps\/(web|admin)\/package\.json$/,
+  /^tests\/router-proof\//,
+  /^playwright\.router-proof\.config\.ts$/,
+  /^scripts\/ci\/install-chromium\.sh$/,
+  /^scripts\/ci-affected\.mjs$/,
+  /^\.github\/workflows\/ci\.yml$/,
+];
+
+/** @returns {boolean} true when any changed file is on the router-proof path list */
+export function routerProofNeeded(files) {
+  return files.some(f => ROUTER_PROOF_PATHS.some(re => re.test(f)));
 }
 
 /**
@@ -424,6 +452,7 @@ function formatOutputs(r, integration = { integration: false, paths: [] }, files
     integration_paths: integration.paths === 'all' ? 'all' : integration.paths.join(' '),
     builder_e2e: String(builderE2eNeeded(files)),
     tap_targets: String(tapTargetsNeeded(files)),
+    router_proof: String(routerProofNeeded(files)),
     api_node_load: String(apiNodeLoadNeeded(files)),
   };
   return Object.entries(lines).map(([k, v]) => `${k}=${v}`);

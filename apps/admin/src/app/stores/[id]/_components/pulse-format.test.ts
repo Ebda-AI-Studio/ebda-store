@@ -67,6 +67,23 @@ describe('sparkBars', () => {
   });
 });
 
+describe('toDelta: -100% with an unknown base (register 2026-12-15)', () => {
+  it('shows no percentage when the previous order count is unknown', () => {
+    expect(toDelta(-100, { previous: undefined, current: 0, currentCount: 0 })).toBeNull();
+  });
+  it('a known small base still reads in words, and a known large base still shows -100%', () => {
+    expect(toDelta(-100, { previous: 4, current: 0, previousCount: 4, currentCount: 0 })).toEqual({
+      tone: 'small',
+      percent: 0,
+      previousCount: 4,
+      currentCount: 0,
+    });
+    expect(toDelta(-100, { previous: 40, current: 0, previousCount: 40, currentCount: 0 })).toEqual(
+      { tone: 'down', percent: 100 }
+    );
+  });
+});
+
 describe('previousOrdersOf', () => {
   it('uses the API count when present', () => {
     expect(previousOrdersOf({ previousOrders: 5, totalOrders: 15, ordersChange: 200 })).toBe(5);

@@ -145,6 +145,21 @@ describe('ActionFooter — money-safety button visibility (renders the real DOM 
     expect(screen.queryByTestId('refund-button')).toBeNull();
   });
 
+  it.each([true, false])(
+    'a delivered order, nothing left to refund = %s: "Mark as refunded" only while something is left',
+    nothingLeftToRefund => {
+      renderFooter(
+        baseOrder({
+          status: 'delivered',
+          paymentStatus: 'paid',
+          payments: [payment({ status: 'completed' })],
+          nothingLeftToRefund,
+        })
+      );
+      expect(screen.queryAllByText('refunded').length).toBe(nothingLeftToRefund ? 0 : 1);
+    }
+  );
+
   it.each(['cancelled', 'refunded'] as const)(
     'a %s unpaid order shows neither "Mark Paid" nor the payment link',
     status => {
@@ -460,5 +475,16 @@ describe('ActionFooter - cancel placement (UX:O-3)', () => {
     const items = screen.getAllByRole('menuitem');
     expect(items[items.length - 1].textContent).toBe('cancel');
     expect(screen.getByRole('separator')).toBeTruthy();
+  });
+
+  it('hides the workflow buttons (next status, cancel) from a super admin: the API refuses them', () => {
+    const order = baseOrder({ status: 'confirmed', paymentStatus: 'unpaid' });
+    const onStatus = vi.fn();
+    renderFooter(order, onStatus, true, 'super_admin');
+    expect(screen.queryByText('cancel')).toBeNull();
+    expect(screen.queryByText('processing')).toBeNull();
+    cleanup();
+    renderFooter(order, onStatus, true, 'store_admin');
+    expect(screen.getByText('cancel')).toBeTruthy();
   });
 });

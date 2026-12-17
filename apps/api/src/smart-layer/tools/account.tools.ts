@@ -9,6 +9,8 @@
 import { z } from 'zod/v3';
 import type { ToolSpec } from '@ebda/shared/smart-layer';
 import { AuthService } from '../../services/auth.service';
+import { profilePhoneNeedsStepUp } from '../../lib/step-up';
+import { assertRecentLogin } from '../step-up';
 import { change, diffRows, f, pair, pick, shape } from './kit';
 
 type Rec = Record<string, unknown>;
@@ -48,7 +50,10 @@ const profileUpdate = change<ProfileArgs>({
       updatedAt: String((u as Rec).updatedAt ?? ''),
     };
   },
-  describe: (_ctx, a, st) => {
+  describe: (ctx, a, st) => {
+    // Same rule as the route: setting, changing or clearing the phone needs a recent sign-in (a name-only edit stays free).
+    if (profilePhoneNeedsStepUp(a.phone, (st as Rec).phone as string | null | undefined))
+      assertRecentLogin(ctx);
     const keys = KEYS.filter(k => a[k] !== undefined);
     return {
       summary: pair('تعديل بياناتك الشخصية', 'Update your own profile'),
@@ -57,7 +62,17 @@ const profileUpdate = change<ProfileArgs>({
       restore: pick(st as Rec, keys),
     };
   },
-  run: (ctx, a) => AuthService.updateProfile(ctx.userId, a, { storeId: null }),
+  run: async (ctx, a) => {
+    // Defence in depth (and the undo path): the stored phone is read again, so a stale sign-in never reaches the service.
+    if (a.phone !== undefined) {
+      const stored = (await AuthService.getProfile(ctx.userId, {
+        storeId: null,
+      })) as unknown as Rec;
+      if (profilePhoneNeedsStepUp(a.phone, stored.phone as string | null | undefined))
+        assertRecentLogin(ctx);
+    }
+    return AuthService.updateProfile(ctx.userId, a, { storeId: null });
+  },
   inverse: (_a, restore) => {
     const r = restore as Rec | null;
     if (!r) return null;

@@ -107,7 +107,7 @@ export interface LookTokens {
 export interface LookDefinition {
   id: LookId;
   template: LookTemplate;
-  letter: 'A' | 'B' | 'C';
+  letter: 'A' | 'B' | 'C' | 'D';
   name: { ar: string; en: string };
   forWhom: { ar: string; en: string };
   idea: { ar: string; en: string };

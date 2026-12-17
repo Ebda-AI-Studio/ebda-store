@@ -5,6 +5,8 @@ import { customerRow, customerRows, isLiveCustomer } from '../lib/customer-direc
 import { z } from 'zod/v3';
 import { storeDb, storeRepo } from '../lib/repo-factory';
 import { authenticate, authorize, rejectImpersonated } from '../middleware/auth';
+import { ORDER_WORKFLOW_ROLES } from '../middleware/order-workflow-roles';
+import { requirePermission } from '../middleware/rbac';
 import { requireStoreAccess, checkStoreAccess } from '../middleware/store-access';
 import { shippingCarrierRouteContext } from '../middleware/tenant-context';
 import { requireFeature } from '../middleware/feature-gate';
@@ -27,6 +29,8 @@ import { adminReadLimiter, auditLog } from '../middleware/security';
 import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { AppError } from '../middleware/error-handler';
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
+import { shopperShipmentHistory } from '../lib/customer-shipment';
+import logger from '../lib/logger';
 
 const router = Router();
 
@@ -169,6 +173,18 @@ const adminMiddleware = [
   authenticate,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
+  requireFeature('shipping_carriers'),
+];
+
+// The order-workflow routes (book / cancel a shipment, request or cancel a pickup, move a manual
+// shipment) run the store's own order workflow: the SAME roles and permission as
+// PUT /orders/:id/status (ORDER_WORKFLOW_ROLES), so a role that can confirm an order can ship it
+// and the reverse. Carrier setup and reads stay on adminMiddleware.
+const orderWorkflowMiddleware = [
+  authenticate,
+  authorize(...ORDER_WORKFLOW_ROLES),
+  requireStoreAccess,
+  requirePermission('orders:manage'),
   requireFeature('shipping_carriers'),
 ];
 
@@ -475,18 +491,51 @@ router.post(
 
 router.post(
   '/:storeId/orders/:orderId/ship',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, orderId } = req.params;
       const { carrier, manual, place, expectedCod } = shipOrderSchema.parse(req.body);
 
+      // The service reports whether THIS call made the booking. A repeat press, a booking another call is still making
+      // (`creating`, re-booked only after the claim goes stale) and two presses at once all get the existing row back and book
+      // nothing, so only the call that booked writes the row below.
+      const outcome = { booked: false };
       const shipment = await shippingCarrierService.createShipmentForOrder(
         storeId,
         orderId,
         carrier,
-        { manual, expectedCod, place: place && carrier ? { carrier, ...place } : undefined }
+        {
+          manual,
+          expectedCod,
+          place: place && carrier ? { carrier, ...place } : undefined,
+          outcome,
+        }
       );
+
+      // Who pressed Ship: the booking moves the order to shipped as a system event with no actor, so without this row the
+      // timeline cannot name the person (the PUT status route writes one for confirmed / processing). `toStatus` lets the
+      // timeline pair it with that event; rows stored before this carry no status and are never given a name.
+      // The courier is already booked here: writing this row must never fail the request or undo the booking.
+      if (outcome.booked)
+        try {
+          await auditLog({
+            action: 'shipment.booked',
+            storeId,
+            userId: req.user?.userId,
+            resourceType: 'order',
+            resourceId: orderId,
+            details: {
+              toStatus: 'shipped',
+              // the carrier the booking really used (the default one when the request named none)
+              carrier: shipment.carrier ?? carrier ?? (manual ? 'manual' : null),
+            },
+            ip: req.ip,
+            userAgent: req.headers['user-agent'],
+          });
+        } catch (err) {
+          logger.error({ err, orderId, storeId }, '[ship] booking audit row not written');
+        }
 
       res.status(201).json({ success: true, data: { shipment } });
     } catch (error) {
@@ -502,7 +551,7 @@ router.post(
 
 router.post(
   '/:storeId/orders/:orderId/ship/cancel',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, orderId } = req.params;
@@ -539,7 +588,7 @@ router.post(
 
 router.get(
   '/:storeId/orders/:orderId/shipment',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, orderId } = req.params;
@@ -564,7 +613,7 @@ const placesQuerySchema = z.object({
 router.get(
   '/:storeId/orders/:orderId/shipment/places',
   adminReadLimiter,
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, orderId } = req.params;
@@ -589,7 +638,7 @@ router.get(
 
 router.get(
   '/:storeId/shipments/:id/label',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;
@@ -622,7 +671,7 @@ router.get(
 
 router.get(
   '/:storeId/shipments/:id/pickup',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = await getPickupState(req.params.storeId, req.params.id);
@@ -635,7 +684,7 @@ router.get(
 
 router.get(
   '/:storeId/shipments/:id/pickup/windows',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const windows = await listPickupWindows(req.params.storeId, req.params.id);
@@ -648,7 +697,7 @@ router.get(
 
 router.post(
   '/:storeId/shipments/:id/pickup',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const input = requestPickupSchema.parse(req.body ?? {});
@@ -666,7 +715,7 @@ router.post(
 
 router.post(
   '/:storeId/shipments/:id/pickup/:pickupId/cancel',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const pickup = await cancelPickup(req.params.storeId, req.params.id, req.params.pickupId, {
@@ -688,7 +737,7 @@ router.post(
 
 router.post(
   '/:storeId/shipments/:id/status',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;
@@ -918,7 +967,7 @@ router.get(
 
 router.post(
   '/:storeId/shipments/:id/track',
-  ...adminMiddleware,
+  ...orderWorkflowMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;
@@ -1031,7 +1080,11 @@ router.get(
         success: true,
         data: {
           orderNumber: order.orderNumber,
-          shipment: shipment ?? null,
+          // a shopper reads the status and the time of each step, never the carrier's / merchant's free text
+          shipment:
+            shipment && user?.role === 'customer'
+              ? { ...shipment, statusHistory: shopperShipmentHistory(shipment.statusHistory) }
+              : (shipment ?? null),
         },
       });
     } catch (error) {

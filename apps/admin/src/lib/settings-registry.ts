@@ -81,6 +81,7 @@ const setting = (
  * is a redirect, so a stub that grows content must be registered instead.
  */
 export const REDIRECT_ROUTES: Record<string, string> = {
+  '/dashboard': '/',
   '/hero': '/builder',
   '/insights': '/insights/dashboard',
   '/inventory': '/stock/inventory',
@@ -413,8 +414,8 @@ export const PAGES: PageEntry[] = [
   page('/seo', 'seo.page.title', 'owner', {
     feature: 'seo',
     syn: {
-      en: 'google search engine meta title description keywords',
-      ar: 'سيو جوجل محركات البحث عنوان وصف',
+      en: 'seo google search engine optimization meta title description keywords',
+      ar: 'سيو جوجل محركات البحث تحسين محركات البحث عنوان وصف',
     },
   }),
   page('/seo/redirects', 'seo.page.redirectsTitle', 'owner', {
@@ -484,6 +485,13 @@ export const PAGES: PageEntry[] = [
     syn: {
       en: 'api key mcp token manage store with ai',
       ar: 'مفتاح api رمز ادارة المتجر بالذكاء الاصطناعي',
+    },
+  }),
+  page('/agent-activity', 'agentActivity.page.title', 'owner', {
+    feature: 'merchant_mcp',
+    syn: {
+      en: 'assistant ai approve approval undo changes waiting pending limits mcp',
+      ar: 'مساعد ذكاء اصطناعي موافقة تراجع تغييرات مستني حدود',
     },
   }),
   page('/billing', 'billing.title', 'owner', {
@@ -773,8 +781,8 @@ export const SETTINGS: SettingEntry[] = [
     'seo.page.metaTitle',
     'owner',
     {
-      en: 'page title google title browser tab title',
-      ar: 'عنوان الصفحة عنوان جوجل عنوان الميتا',
+      en: 'seo page title google title browser tab title',
+      ar: 'سيو عنوان الصفحة عنوان جوجل عنوان الميتا',
     },
     { feature: 'seo' }
   ),
@@ -784,8 +792,8 @@ export const SETTINGS: SettingEntry[] = [
     'seo.page.hideFromSearchTitle',
     'owner',
     {
-      en: 'hide store from google search engines noindex private draft not live launch',
-      ar: 'اخفاء المتجر من جوجل محركات البحث مخفي قبل الاطلاق',
+      en: 'seo hide store from google search engines noindex private draft not live launch',
+      ar: 'سيو اخفاء المتجر من جوجل محركات البحث مخفي قبل الاطلاق',
     },
     { feature: 'seo' }
   ),
@@ -795,8 +803,8 @@ export const SETTINGS: SettingEntry[] = [
     'seo.page.aeoTitle',
     'owner',
     {
-      en: 'ai search chatgpt answer engine optimization description',
-      ar: 'محركات الذكاء الاصطناعي تحسين الاجابة وصف',
+      en: 'seo aeo ai search chatgpt answer engine optimization description',
+      ar: 'سيو محركات الذكاء الاصطناعي تحسين الاجابة وصف',
     },
     { feature: 'seo' }
   ),

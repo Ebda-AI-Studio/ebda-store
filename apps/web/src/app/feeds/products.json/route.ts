@@ -8,6 +8,7 @@ import {
 } from '../../../lib/locale-paths';
 import { headers } from 'next/headers';
 import { API_URL } from '../../../lib/api';
+import { fetchWithDeadline, isDeadlineError } from '../../../lib/fetch-deadline';
 
 /**
  * Public AI product feed passthrough (agent_feed; all paid plans).
@@ -30,10 +31,10 @@ async function resolveStoreFromDomain(domain: string): Promise<{
   slug: string | null;
   domain: string | null;
   defaultLanguage: string | undefined;
-}> {
+} | null> {
   const none = { id: null, slug: null, domain: null, defaultLanguage: undefined };
   try {
-    const res = await fetch(`${API_URL}/public/store/resolve`, {
+    const res = await fetchWithDeadline(`${API_URL}/public/store/resolve`, {
       next: {
         revalidate: 600,
         tags: [`store-domain:${domain.toLowerCase().replace(/^www\./, '')}`],
@@ -52,7 +53,10 @@ async function resolveStoreFromDomain(domain: string): Promise<{
       domain: (store?.domain as string | undefined) ?? null,
       defaultLanguage: store?.settings?.defaultLanguage as string | undefined,
     };
-  } catch {
+  } catch (error) {
+    // The resolve sets the feed's links, language and cache tag: a feed built without it would be wrong, not just
+    // plain. A missed deadline is "temporarily unavailable" (null, answered with a 503 below).
+    if (isDeadlineError(error)) return null;
     return none;
   }
 }
@@ -97,15 +101,31 @@ export async function GET() {
   // The cache tag has to key on the store ID because that is what the API
   // purges with, so resolve one for the host.
   const resolved = await resolveStoreFromDomain(domain);
+  if (!resolved) {
+    return new Response('Product feed temporarily unavailable', {
+      status: 503,
+      headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' },
+    });
+  }
   const storeId = resolved.id;
 
-  const upstream = await fetch(`${API_URL}/public/feed/products.json`, {
+  const upstream = await fetchWithDeadline(`${API_URL}/public/feed/products.json`, {
     headers: feedHeaders,
     // 10-minute TTL was the only freshness control here; the tag lets a
     // product save purge the feed immediately (agentic-commerce consumers
     // read this).
     next: storeId ? { revalidate: 600, tags: [`products:${storeId}`] } : { revalidate: 600 },
+  }).catch(error => {
+    // A feed that never answers is "temporarily unavailable" (below), never an empty feed.
+    if (isDeadlineError(error)) return null;
+    throw error;
   });
+  if (!upstream) {
+    return new Response('Product feed temporarily unavailable', {
+      status: 503,
+      headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' },
+    });
+  }
   // Only the API's definitive 404 is "no feed here". Any other failure (429,
   // 5xx) means the API could not be asked (#2224's class): answering 404 would
   // tell a feed consumer the store has no feed, and `.json` is on Cloudflare's

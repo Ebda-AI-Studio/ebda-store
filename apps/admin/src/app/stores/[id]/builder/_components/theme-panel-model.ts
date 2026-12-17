@@ -12,8 +12,8 @@ import { hexToHsl, hslToHex, type StoreTheme } from '@ebda/shared';
 
 export const QUICK_COLOR_IDS = ['primaryColor', 'backgroundColor', 'foregroundColor'] as const;
 
-export type Tier2Id = 'header' | 'cards' | 'images' | 'colors';
-export const TIER2_ORDER: readonly Tier2Id[] = ['header', 'cards', 'images', 'colors'];
+export type Tier2Id = 'header' | 'cards' | 'images' | 'effects' | 'colors';
+export const TIER2_ORDER: readonly Tier2Id[] = ['header', 'cards', 'images', 'effects', 'colors'];
 
 /** Setting id -> tier 2 group. Not listed (and not in tier 1) = Advanced. */
 export const TIER2_OF: Record<string, Tier2Id> = {
@@ -31,6 +31,10 @@ export const TIER2_OF: Record<string, Tier2Id> = {
   // Price colour (accent or text colour): a card setting, so it sits with the cards, not in Advanced.
   priceColour: 'cards',
   heroRatio: 'images',
+  // Seasonal effects (SNOW-EFFECT-1216): the switch must be easy to find, not buried in Advanced.
+  snowEnabled: 'effects',
+  snowDensity: 'effects',
+  snowOnPhones: 'effects',
   secondaryColor: 'colors',
   accentColor: 'colors',
   mutedColor: 'colors',
@@ -157,4 +161,17 @@ export function matchesQuery(
     s.labelEn.toLowerCase().includes(q) ||
     String(s.id).toLowerCase().includes(q)
   );
+}
+
+/**
+ * The document with a one-click theme patch applied, or `null` when the patch is empty. An empty patch is only a RETRY of a
+ * failed draft save (Save after a failed choice): it must not write a second, identical history step, or one Undo would
+ * appear to do nothing. BuilderEditor and the history test both call this, so removing the condition turns a test red.
+ */
+export function docWithThemePatch<D extends { theme?: object | null }>(
+  doc: D,
+  patch: Record<string, unknown>
+): D | null {
+  if (Object.keys(patch).length === 0) return null;
+  return { ...doc, theme: { ...doc.theme, ...patch } };
 }

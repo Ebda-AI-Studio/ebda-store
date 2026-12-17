@@ -53,6 +53,7 @@ import { edgeLocaleRedirect, type RedirectCache } from './locale-redirect-edge';
 import { withLocalized404 } from './localized-404-edge';
 import { DEMO_EDGE_API_URL, isDemoStoreHost, serveDemoEdge } from './demo-edge-cache';
 import { edgeBuildId } from './edge-build-id';
+import { edgeStatsCounter, type EdgeStatsDataset } from './edge-stats';
 import {
   bumpEpochs,
   edgeAllowlistFromEnv,
@@ -63,6 +64,8 @@ import {
 } from './store-edge-cache';
 import { withHostSecurityHeaders } from './host-security-headers';
 import { installApiFetchForwarding, withClientAddress } from './ssr-client-address';
+import { shouldWatchReads, trackRender } from './render-completeness';
+import { runTimed, timePhase, timedR2, withServerTiming } from './request-timing';
 
 // Ruling RL-SSR-IP-6: server-side fetches to the API carry the shopper's signed address (ssr-client-address.ts).
 installApiFetchForwarding(new URL(DEMO_EDGE_API_URL).origin);
@@ -89,6 +92,8 @@ interface WorkerEnv {
   /** The Worker version (wrangler `version_metadata`): `/health` reports its id, and both HTML edge caches key by it
    * so a copy rendered by one build is never served by another (Ruling EDGE-BUILD-1). */
   CF_VERSION_METADATA?: { id?: unknown } | null;
+  /** Analytics Engine dataset for the edge-cache hit-ratio counters (COST-LIMITS-1216); unbound = no counting. */
+  EDGE_STATS?: EdgeStatsDataset;
   [key: string]: unknown;
 }
 
@@ -125,9 +130,12 @@ const baseHandler = {
   fetch(request: Request, env: WorkerEnv, ctx: unknown): Promise<Response> {
     // Ruling HSTS-HOST-CLASS-1: the LAST layer on every response this Worker returns (pages, redirects, route handlers,
     // 404s, health, the company proxy), so the HSTS value is the host-class one and appears once.
-    return withClientAddress(request, env.REVALIDATE_SECRET, () =>
-      handleRequest(request, env, ctx)
-    ).then(res => withHostSecurityHeaders(res, request.url));
+    // Ruling WEB-TTFB-TIMING-1: the phases this request waited for, in the Server-Timing header of an HTML response.
+    return runTimed(() =>
+      withClientAddress(request, env.REVALIDATE_SECRET, () =>
+        handleRequest(request, env, ctx)
+      ).then(res => withServerTiming(withHostSecurityHeaders(res, request.url)))
+    );
   },
 };
 
@@ -174,7 +182,8 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
     });
   }
   // The edge checks of a shop read the lookup the pages remember before they ask the API (Ruling RESOLVE-SWR-2).
-  const lookup = rememberedResolve(env.NEXT_INC_CACHE_R2_BUCKET);
+  const r2 = timedR2(env.NEXT_INC_CACHE_R2_BUCKET);
+  const lookup = rememberedResolve(r2);
   // An old unprefixed URL of a locale-path store: an empty-body redirect here, never a render (Ruling
   // LOCALE-REDIRECT-EDGE-1). Null = undecidable, Next handles it exactly as before.
   const cacheApi = (globalThis as unknown as { caches?: { default?: RedirectCache } }).caches
@@ -198,16 +207,22 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
   // routed to the Next storefront exactly as before this carve-out.
   // Demo showroom hosts only (Ruling DEMO-EDGE-1): served from the edge cache when eligible.
   const waitCtx = ctx as { waitUntil(p: Promise<unknown>): void };
-  const rawOrigin = (r: Request) => nextHandler.fetch(r, env, ctx);
+  const rawOrigin = (r: Request) =>
+    timePhase<Response>('origin', () => nextHandler.fetch(r, env, ctx));
   // Ruling LOCALIZED-404-EDGE-1: a notFound() thrown from a page comes back as Next's bare error shell; answer the
   // localized not-found instead. Wrapped here so the edge caches below see the fixed 404.
-  const origin = async (r: Request): Promise<Response> =>
-    withLocalized404(r, await rawOrigin(r), rawOrigin);
+  // Ruling RENDER-COMPLETE-1: each render runs in its own scope; the edge caches ask it, after the body is read, whether any
+  // fallback was taken, and keep nothing of a page that fell back.
+  const origin = (r: Request): Promise<Response> =>
+    trackRender(
+      async () => withLocalized404(r, await rawOrigin(r), rawOrigin),
+      shouldWatchReads(r) // only a page render has its API reads watched; the relay's writes pass through untouched
+    );
   const allow = edgeAllowlistFromEnv(env);
   // A storefront purge from the API: after Next accepts it, record the per-store epoch (Ruling STORE-EDGE-1)
   // so every data centre stops serving pages rendered before it. ALWAYS, even while the layer is off (Ruling
   // STORE-EDGE-2): turning it back on must never serve a copy rendered before a purge that happened meanwhile.
-  if (env.NEXT_INC_CACHE_R2_BUCKET && request.method === 'POST' && pathname === '/api/revalidate') {
+  if (r2 && request.method === 'POST' && pathname === '/api/revalidate') {
     let tags: string[] = [];
     try {
       const body = (await request.clone().json()) as { tags?: unknown };
@@ -217,7 +232,7 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
       // not a purge we understand: Next answers it (400); nothing to record
     }
     const res = await origin(request);
-    if (res.ok && tags.length > 0) await bumpEpochs(env.NEXT_INC_CACHE_R2_BUCKET, tags, Date.now());
+    if (res.ok && tags.length > 0) await bumpEpochs(r2, tags, Date.now());
     return res;
   }
   const edgeCache = (
@@ -236,11 +251,12 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
       if (allow.size === 0 || !edgeCache) return origin(r);
       return serveStoreEdge(r, waitCtx, origin, {
         allow,
-        r2: env.NEXT_INC_CACHE_R2_BUCKET,
+        r2,
         cache: edgeCache,
         build,
         verdict: host => storeVerdict(host, DEMO_EDGE_API_URL, lookup),
         now: Date.now,
+        count: edgeStatsCounter(env.EDGE_STATS),
       });
     },
     host => isDemoStoreHost(host, DEMO_EDGE_API_URL, lookup),

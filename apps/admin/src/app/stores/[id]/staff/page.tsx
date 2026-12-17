@@ -15,6 +15,7 @@ import { useT } from '@/i18n/useT';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { intlLocaleForUi } from '@/lib/format';
+import { inviteFormErrors } from '@/lib/invite-form-errors';
 
 interface StaffMember {
   membershipId: string;
@@ -117,7 +118,13 @@ export default function StoreStaffPage() {
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
     setInviteError(null);
-    setInviteFieldErrors({});
+    // The form is noValidate so an empty field shows OUR message in the page language, not the browser's English bubble.
+    const missing = inviteFormErrors(inviteForm, {
+      required: t('addModal.fieldRequired'),
+      emailInvalid: t('addModal.emailInvalid'),
+    });
+    setInviteFieldErrors(missing);
+    if (Object.keys(missing).length > 0) return;
     setInviting(true);
     try {
       const { data: added, error: apiError } = await apiPost<{ status?: string }>(
@@ -228,7 +235,11 @@ export default function StoreStaffPage() {
                 : 'secondary'
           }
         >
-          {member.status}
+          {member.status === 'active'
+            ? t('table.statusActive')
+            : member.status === 'suspended'
+              ? t('table.statusSuspended')
+              : t('table.statusInactive')}
         </Badge>
       ),
     },
@@ -367,7 +378,7 @@ export default function StoreStaffPage() {
         title={t('addModal.title')}
         size="md"
       >
-        <form onSubmit={handleInvite}>
+        <form onSubmit={handleInvite} noValidate>
           <ModalBody className="space-y-4">
             <p className="text-sm text-muted-foreground">{t('addModal.description')}</p>
             <div>

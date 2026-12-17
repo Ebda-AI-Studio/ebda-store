@@ -3,7 +3,7 @@
 import { VariantText } from '@ebda/ui';
 import { MINUS, SignedAmount } from '@/lib/bidi';
 import { Sheet } from '@/components/ui/Sheet';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useLocalePrice } from '../../../../hooks/useLocalePrice';
 import { useNumerals } from '../../../../hooks/useNumerals';
 import Link from '../../../../components/StoreLink';
@@ -32,6 +32,8 @@ import {
   paymentProviderLabel,
   paymentMethodLabel,
 } from '@/lib/order-labels';
+import { shopperStatusChange } from '@/lib/shopper-order-status';
+import { useOrderTimeline } from './useOrderTimeline';
 import { WaMeOrderQuestionButton } from '../../../../templates/shared/WaMeButtons';
 import { CartLineNote } from '../../../../components/commerce/CartLineNote';
 import { goldSnapshotLine } from '@/lib/gold-display';
@@ -191,20 +193,13 @@ export default function OrderDetailClient() {
   const [cancelError, setCancelError] = useState<string | null>(null);
 
   // Order timeline (collapsible, lazy-loaded)
-  const [timelineExpanded, setTimelineExpanded] = useState(false);
-  const [timelineRows, setTimelineRows] = useState<
-    Array<{
-      at: string;
-      source: string;
-      kind: string;
-      fromStatus?: string;
-      toStatus?: string;
-      details?: string;
-      location?: string;
-    }>
-  >([]);
-  const [timelineLoading, setTimelineLoading] = useState(false);
-  const [timelineFetched, setTimelineFetched] = useState(false);
+  const {
+    expanded: timelineExpanded,
+    rows: timelineRows,
+    loading: timelineLoading,
+    failed: timelineFailed,
+    toggle: handleTimelineToggle,
+  } = useOrderTimeline(order, language);
 
   useEffect(() => {
     if (orderId) {
@@ -256,29 +251,6 @@ export default function OrderDetailClient() {
       setCancelling(false);
     }
   }
-
-  const fetchTimeline = useCallback(async () => {
-    if (timelineFetched || !order) return;
-    setTimelineLoading(true);
-    try {
-      const result = await api.getOrderTimeline(order.storeId, order.id);
-      if (result.success && result.data) {
-        setTimelineRows(result.data.timeline ?? []);
-      }
-    } catch {
-      // non-blocking — timeline is supplementary info
-    } finally {
-      setTimelineLoading(false);
-      setTimelineFetched(true);
-    }
-  }, [order, timelineFetched]);
-
-  const handleTimelineToggle = useCallback(() => {
-    setTimelineExpanded(v => {
-      if (!v) fetchTimeline();
-      return !v;
-    });
-  }, [fetchTimeline]);
 
   // Per-tenant wrappers — render in the store's timezone using the
   // visitor's chosen language. The bare-date version uses the long preset
@@ -989,14 +961,9 @@ export default function OrderDetailClient() {
               // surface the html in a new tab via blob URL — gives the
               // customer the same printable invoice without the 401.
               try {
-                const headers: Record<string, string> = {};
-                if (typeof window !== 'undefined') {
-                  const token = localStorage.getItem('accessToken');
-                  if (token) headers.Authorization = `Bearer ${token}`;
-                }
+                // The session cookie rides along (same-origin relay); no token is read from localStorage (row 765).
                 const res = await fetch(`${API_URL}/public/orders/${order.id}/invoice`, {
                   credentials: 'include',
-                  headers,
                 });
                 if (!res.ok) {
                   alert(
@@ -1065,7 +1032,15 @@ export default function OrderDetailClient() {
                 <div className="h-5 w-5 animate-spin rounded-full border-b-2 border-primary" />
               </div>
             )}
-            {!timelineLoading && timelineRows.length === 0 && (
+            {!timelineLoading && timelineFailed && (
+              <p role="alert" className="py-4 text-center text-sm text-destructive-ink">
+                {t(
+                  'Could not load the timeline. Close it and open it again to retry',
+                  'معرفناش نحمّل المسار. اقفله وافتحه تاني وجرّب'
+                )}
+              </p>
+            )}
+            {!timelineLoading && !timelineFailed && timelineRows.length === 0 && (
               <p className="py-4 text-center text-sm text-muted-foreground">
                 {t('No timeline events yet', 'مفيش أحداث لسه')}
               </p>
@@ -1097,12 +1072,10 @@ export default function OrderDetailClient() {
                       </svg>
                     </span>
                     <div className="flex-1 min-w-0 pt-1">
-                      <p className="text-sm font-medium text-foreground">
-                        {row.kind.replace(/[._]/g, ' ')}
-                      </p>
+                      <p className="text-sm font-medium text-foreground">{row.label}</p>
                       {row.fromStatus && row.toStatus && (
                         <p className="text-xs text-muted-foreground">
-                          {row.fromStatus} → {row.toStatus}
+                          {shopperStatusChange(row.fromStatus, row.toStatus, language === 'ar')}
                         </p>
                       )}
                       {row.details && (

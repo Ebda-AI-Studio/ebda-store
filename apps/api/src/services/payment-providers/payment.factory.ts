@@ -78,6 +78,7 @@ import {
 
 import { REGION } from '@ebda/shared';
 import { paymentWebhookUrl } from './webhook-url';
+import { orderContact } from '../../lib/order-contact';
 import {
   storeDb,
   storeMoney,
@@ -2536,12 +2537,8 @@ export class PaymentService {
     // Idempotency lives upstream in the webhook route (checkIdempotency), so a
     // duplicate webhook never reaches this code path twice.
     const order = payment.order;
-    const shipping = (order.shippingAddress ?? {}) as Record<string, string | undefined>;
-    const customerName =
-      `${order.customer?.firstName ?? shipping.firstName ?? ''} ${order.customer?.lastName ?? shipping.lastName ?? ''}`.trim() ||
-      order.customer?.email ||
-      shipping.email ||
-      'Customer';
+    // the order's own contact (typed at checkout), not the signed-in profile
+    const customerName = orderContact(order).name;
 
     if (webhookData.status === 'completed' && orderClaim === 'claimed') {
       // PROVIDERS-3: a settled live payment is evidence for the provider (same call as the pull-side confirm).
@@ -2810,17 +2807,31 @@ export class PaymentService {
     if (!money)
       throw new AppError(500, 'NOT_A_DO_STORE', 'store is not served by its Durable Object');
     const captured = status === 'completed';
+    // #625: the gateway's answer stated no amount (or no currency), so `amount` is ours: the payment is marked unverified
+    // until a signed webhook states it (a short one then raises the P1 amount_mismatch)
+    const amountUnverified =
+      captured &&
+      (typeof providerStatus.paidAmount !== 'number' ||
+        !(providerStatus.paidCurrency ?? providerStatus.currency));
+    // The event id says WHAT WAS STATED: identical answers stay ONE event (a replay), a new statement is examined. (An id
+    // without the amount made every later answer a replay once one answer had been filed, so a full payment stated after a
+    // no-amount answer could never release a hold.) Ids stored before this form (`status-poll:<ref>:completed`) are never
+    // produced again; the engine ignores a poll that tells an already captured payment nothing new.
+    const stated = !captured
+      ? status
+      : amountUnverified
+        ? `${status}:unstated`
+        : `${status}:${providerStatus.paidAmount}:${providerStatus.paidCurrency ?? providerStatus.currency}`;
     const result = await money.paymentWebhook({
       input: {
         provider: payment.provider,
-        eventId: `status-poll:${payment.transactionId}:${status}`,
+        eventId: `status-poll:${payment.transactionId}:${stated}`,
         providerRef: payment.transactionId,
         kind: 'payment',
         status,
         amount: captured ? (providerStatus.paidAmount ?? payment.amount) : null,
-        // #625: the gateway's answer stated no amount, so `amount` is ours: the payment is marked unverified until a signed
-        // webhook states it (a short one then raises the P1 amount_mismatch)
-        amountUnverified: captured && typeof providerStatus.paidAmount !== 'number',
+        // (no stated currency is the same: our own currency below is a fallback, not the gateway's word)
+        amountUnverified,
         currency: captured
           ? (providerStatus.paidCurrency ?? providerStatus.currency ?? payment.currency ?? null)
           : null,

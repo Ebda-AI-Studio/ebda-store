@@ -30,6 +30,7 @@ import {
 import { withSavepoint } from '../lib/savepoint';
 import { storeResolveIsNative } from './store-resolve-native';
 import { insertAuditLog } from '../lib/definer';
+import { presentedBodyToken } from '../lib/relay-migration';
 import { currentImpersonator } from '../lib/impersonation-context';
 
 import { JWT_AUDIENCES_ACCEPTED, JWT_ISSUERS_ACCEPTED } from '@ebda/shared';
@@ -886,6 +887,14 @@ export function makeRateLimitStore(
   return new RedisOrMemoryStore(resolve, prefix);
 }
 
+/**
+ * express-rate-limit's `creationStack` check builds an Error (a stack capture) for EVERY limiter at module load to detect a limiter created
+ * inside a request handler: about 8 ms of Worker startup CPU for the ~40 limiters (profile 2026-12-16, Cloudflare rejected a deploy at the
+ * startup limit). Every limiter here is created at module load, never in a handler, so the diagnostic is switched off; every other
+ * validation stays on.
+ */
+export const NO_CREATION_STACK = { creationStack: false } as const;
+
 type PlannedRateLimitOptions = Omit<
   Partial<Options>,
   'store' | 'keyGenerator' | 'skip' | 'windowMs'
@@ -906,8 +915,16 @@ type PlannedRateLimitOptions = Omit<
  * limiter keeps express-rate-limit's default (client IP, IPv6 /56) and the plan uses the same `ipKeyGenerator(ip, 56)`.
  */
 export function plannedRateLimit(name: string, opts: PlannedRateLimitOptions): RequestHandler {
-  const { keyReadsBody, ...options } = opts;
-  const limiter = rateLimit({ ...options, store: makeRateLimitStore(rateLimitRedisClient, name) });
+  const { keyReadsBody, validate, ...rest } = opts;
+  const options = {
+    ...rest,
+    store: makeRateLimitStore(rateLimitRedisClient, name),
+    validate:
+      validate === false
+        ? false
+        : { ...(typeof validate === 'object' ? validate : {}), ...NO_CREATION_STACK },
+  };
+  const limiter = rateLimit({ ...options });
   // The plan is attached as a side effect and the express-rate-limit instance itself is returned: CodeQL's
   // js/missing-rate-limiting model follows a limiter through imports and `return <the rateLimit() value>` only, so
   // `return withLimitPlan(limiter, ...)` (a call that wraps its argument) made every planned limiter invisible to it.
@@ -1221,6 +1238,7 @@ export function createPasskeyStepUpLimiter(opts?: { skip?: (req: Request) => boo
   return withoutLimitPlan(
     rateLimit({
       store: makeRateLimitStore(rateLimitRedisClient, 'passkey-stepup'),
+      validate: NO_CREATION_STACK,
       windowMs: 15 * 60 * 1000,
       max: 10,
       message: {
@@ -1566,8 +1584,13 @@ const MAX_REFRESH_TOKEN_CHARS = 4096;
  * `anon` bucket per IP, which is what a brute-force attempt looks like anyway.
  */
 export function refreshLimiterKey(req: Request): string {
+  // The same reading as POST /auth/refresh (presentedBodyToken): an old bundle's literal "undefined" is NO body token, so that
+  // shopper is keyed by their own cookie exactly as an empty-body refresh is, not by the shared per-IP `anon` bucket. It buys
+  // nothing to send it: the key is the same one an empty body gets, and an unverifiable value still lands in `anon`.
   const presented =
-    (typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : undefined) ??
+    (typeof req.body?.refreshToken === 'string'
+      ? presentedBodyToken(req.body.refreshToken)
+      : undefined) ??
     (typeof req.cookies?.refresh_token === 'string' ? req.cookies.refresh_token : undefined);
 
   let subject = 'anon';
@@ -1691,6 +1714,21 @@ export const writeLimiter = plannedRateLimit('write', {
   skip: skipForLoadTest,
 });
 
+// COST-LIMITS-1216: the limiter of checkout (`POST /orders`). Same ceiling as `writeLimiter` (30 a minute), its own counter, so that the
+// degraded-mode allowance (cf/rate-limit-store.ts RL_COST_BEARING_PREFIXES) covers checkout only and merchant admin writes keep the plain `write` behaviour.
+export const checkoutWriteLimiter = plannedRateLimit('checkout-write', {
+  windowMs: 60 * 1000,
+  max: 30,
+  message: {
+    success: false,
+    error: { code: 'RATE_LIMITED', message: 'Too many requests, please slow down.' },
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  passOnStoreError: true,
+  skip: skipForLoadTest,
+});
+
 // Admin ⌘K record lookup (GET /stores/:storeId/search). GETs skip the global limiter, and each
 // request runs three store-scoped lookups, so it needs its own: per USER (a store's staff share one
 // office IP), generous for typing (the palette debounces to ~5/s at most) and a hard stop for a
@@ -1699,6 +1737,7 @@ export const ADMIN_SEARCH_LIMIT_PER_MINUTE = 120;
 export const adminSearchLimiter = withoutLimitPlan(
   rateLimit({
     store: makeRateLimitStore(rateLimitRedisClient, 'admin-search'),
+    validate: NO_CREATION_STACK,
     windowMs: 60 * 1000,
     max: ADMIN_SEARCH_LIMIT_PER_MINUTE,
     message: {
@@ -1721,6 +1760,7 @@ const RECEIPT_READ_LIMIT_PER_MINUTE = 60;
 export const receiptReadLimiter = withoutLimitPlan(
   rateLimit({
     store: makeRateLimitStore(rateLimitRedisClient, 'receipt-read'),
+    validate: NO_CREATION_STACK,
     windowMs: 60 * 1000,
     max: RECEIPT_READ_LIMIT_PER_MINUTE,
     message: {
@@ -1742,6 +1782,7 @@ const ADMIN_READ_LIMIT_PER_MINUTE = 120;
 export const adminReadLimiter = withoutLimitPlan(
   rateLimit({
     store: makeRateLimitStore(rateLimitRedisClient, 'admin-read'),
+    validate: NO_CREATION_STACK,
     windowMs: 60 * 1000,
     max: ADMIN_READ_LIMIT_PER_MINUTE,
     message: {
@@ -1763,6 +1804,7 @@ const ASSISTANT_ACTION_LIMIT_PER_MINUTE = 30;
 export const assistantActionLimiter = withoutLimitPlan(
   rateLimit({
     store: makeRateLimitStore(rateLimitRedisClient, 'assistant-action'),
+    validate: NO_CREATION_STACK,
     windowMs: 60 * 1000,
     max: ASSISTANT_ACTION_LIMIT_PER_MINUTE,
     message: {
@@ -1800,9 +1842,30 @@ export const exportLimiter = withoutLimitPlan(
     passOnStoreError: true,
     skip: skipForLoadTest,
     keyGenerator: exportLimiterKey,
-    validate: { keyGeneratorIpFallback: false },
+    validate: { keyGeneratorIpFallback: false, creationStack: false },
   }),
   'keyed on req.user and the route store (set by authenticate / the router, after the request-level prefetch)'
+);
+
+// The brain's HMAC-signed server-to-server calls (internal-instapay.routes.ts): no user, so keyed on the caller's address. The route
+// keeps its own per-isolate flood guard (per IP + global); this is the shared-store limiter CodeQL's missing-rate-limiting rule reads.
+const INTERNAL_BRIDGE_LIMIT_PER_MINUTE = 60;
+export const internalBridgeLimiter = withoutLimitPlan(
+  rateLimit({
+    store: makeRateLimitStore(rateLimitRedisClient, 'internal-bridge'),
+    windowMs: 60 * 1000,
+    max: INTERNAL_BRIDGE_LIMIT_PER_MINUTE,
+    message: {
+      success: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many requests' },
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+    passOnStoreError: true,
+    skip: skipForLoadTest,
+    keyGenerator: req => `internal-bridge-${ipKeyGenerator(req.ip ?? '')}`,
+  }),
+  'keyed on the caller address: an HMAC-signed server-to-server call carries no req.user'
 );
 
 // Stricter limiter for payment operations
@@ -1851,6 +1914,7 @@ export const instapayReadLimiter = createInstapayReadLimiter();
 export const uploadLimiter = withoutLimitPlan(
   rateLimit({
     store: makeRateLimitStore(rateLimitRedisClient, 'upload'),
+    validate: NO_CREATION_STACK,
     windowMs: 60 * 1000, // 1 minute
     max: 20, // 20 uploads per minute
     message: {
@@ -1915,6 +1979,7 @@ export const shopifyImportStoreLimiter = plannedRateLimit('shopify-import-store'
 export const dailyUploadLimiter = withoutLimitPlan(
   rateLimit({
     store: makeRateLimitStore(rateLimitRedisClient, 'upload-daily'),
+    validate: NO_CREATION_STACK,
     windowMs: 24 * 60 * 60 * 1000, // 24 hours
     max: 500, // 500 uploads per day per user
     message: {
@@ -2047,6 +2112,7 @@ export const newsletterLimiter = plannedRateLimit('newsletter', {
 export const whatsappConsentUserLimiter = withoutLimitPlan(
   rateLimit({
     store: makeRateLimitStore(rateLimitRedisClient, 'wa-consent-user'),
+    validate: NO_CREATION_STACK,
     windowMs: 60 * 1000,
     max: 30,
     message: {
@@ -2067,6 +2133,7 @@ export const whatsappConsentUserLimiter = withoutLimitPlan(
 export const whatsappConsentStoreLimiter = withoutLimitPlan(
   rateLimit({
     store: makeRateLimitStore(rateLimitRedisClient, 'wa-consent-store'),
+    validate: NO_CREATION_STACK,
     windowMs: 60 * 1000,
     max: Number(process.env.WA_CONSENT_STORE_RATE_LIMIT_PER_MIN) || 120,
     message: {

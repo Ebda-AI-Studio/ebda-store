@@ -118,6 +118,14 @@ describe('PlanStep', () => {
     expect(growth.textContent).not.toMatch(/popular|الأكتر اختيارًا/);
   });
 
+  it('PLAN-CAPS-1216: the Basic card names its product cap from the plan limits, never "Unlimited products"', () => {
+    setup();
+    const basic = card('basic').textContent ?? '';
+    expect(basic).toContain('onboarding.flow.plan.feat.products:{"n":"500"}');
+    for (const code of ['basic', 'growth', 'business'])
+      expect(card(code).textContent).not.toContain('productsUnlimited');
+  });
+
   it('selecting a card saves at once with the existing trial-plan call and remembers it', async () => {
     const { onPlanSaved } = setup();
     fireEvent.click(plan(/Business/));

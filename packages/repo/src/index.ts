@@ -83,6 +83,12 @@ export {
   ABANDON_ATTEMPTS,
 } from './platform/entity-index';
 export type { DeadLetterReport, DeadLetterRow } from './platform/entity-index';
+export {
+  updatePendingClaim,
+  takeSettingsLease,
+  releaseSettingsLease,
+  revertAutoConfirmation,
+} from './platform/billing-cas';
 export { scrubReceiptsForOrders } from './do/instapay-receipts';
 export { purgeErasureLedger } from './do/erase-shopper';
 export {
@@ -93,7 +99,12 @@ export {
   SMART_LAYER_TABLES,
   RETENTION_MS as SMART_LAYER_RETENTION_MS,
 } from './do/smart-layer';
-export type { SmartLayerAnswer, SmartLayerOp } from './do/smart-layer';
+export type {
+  AssistantPriceAnswer,
+  AssistantPriceCall,
+  SmartLayerAnswer,
+  SmartLayerOp,
+} from './do/smart-layer';
 export { scrubUserFromStoreDo } from './platform-erasure';
 export type { ReceiptRow as InstapayReceiptRow } from './do/instapay-receipts';
 export type { VectorWork, VectorizeLike, EmbeddingProviderLike } from './do/search-vectors';

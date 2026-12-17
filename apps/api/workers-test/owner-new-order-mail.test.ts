@@ -333,17 +333,20 @@ describe('the owner gets one mail for every new order', () => {
   it('a provider that stays down: the order is taken, the mail waits on the list an operator can send again', async () => {
     const shop = await newShop('dead');
     const o = await buy(shop, 'cod');
+    // the new-order mail only: this shop's first order also starts the first-order mail (a workflow now), parked the same way.
+    // Wait for THIS mail: the queue retry delays are jittered, so the two mails park in either order.
+    const newOrderMail = (parked: string[]) =>
+      parked
+        .map(x => JSON.parse(x))
+        .filter(x => x.options.subject.includes(o.orderNumber) && x.options.html.includes(o.id));
     let parked: string[] = [];
-    for (let i = 0; i < 150 && !parked.some(x => x.includes(o.id)); i++) {
+    for (let i = 0; i < 150 && newOrderMail(parked).length === 0; i++) {
       await sleep(200);
       parked = (
         await authState('email:failed', [['lrange', 'email:failed', 0, -1]])
       )[0] as string[];
     }
-    // the new-order mail only: this shop's first order also starts the first-order mail (a workflow now), parked the same way
-    const mine = parked
-      .map(x => JSON.parse(x))
-      .filter(x => x.options.subject.includes(o.orderNumber) && x.options.html.includes(o.id));
+    const mine = newOrderMail(parked);
     expect(mine).toHaveLength(1);
     expect(mine[0].options.to).toBe(shop.to);
   }, 90_000);

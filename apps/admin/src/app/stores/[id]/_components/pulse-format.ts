@@ -35,6 +35,11 @@ export function toDelta(
   if (change === null || change === undefined || !Number.isFinite(change)) return null;
   const pct = Math.round(Math.abs(change));
   const prevCount = basis?.previousCount;
+  // A -100% (everything gone) names no previous base: previousOrdersOf cannot derive one from it. When the caller
+  // asked for the small-base gate (it passed the current count) and the base is unknown, a percentage is not shown
+  // (register FOUND 2026-12-15: «Down 100%» on a base under 10 orders).
+  if (typeof basis?.currentCount === 'number' && typeof prevCount !== 'number' && change <= -100)
+    return null;
   const smallBase = typeof prevCount === 'number' && prevCount > 0 && prevCount < CHANGE_MIN_BASE;
   if (smallBase || pct > CHANGE_MAX_PERCENT) {
     if (typeof prevCount === 'number' && typeof basis?.currentCount === 'number') {

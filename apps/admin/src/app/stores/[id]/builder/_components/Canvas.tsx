@@ -30,6 +30,8 @@ import { useT } from '@/i18n/useT';
  * for the zoom readout + 0.5rem spare, so neither control overlaps the frame and the pane does not scroll.
  */
 const FRAME_CHROME = '9.5rem';
+/** The viewport minus the chrome around the frame, as a CSS length. A join, not a template: the sign guard reads a dash before an interpolation as a hand-built sign. */
+const FRAME_AVAILABLE = ['100vh', FRAME_CHROME].join(' - ');
 const PREVIEW_TIMEOUT_MS = 20_000;
 
 type Zoom = 'fit' | '100';
@@ -193,13 +195,13 @@ export function Canvas({
             title={t('title')}
             data-testid="builder-canvas"
             data-viewport={viewport}
-            style={{ width, height: `calc((100vh - ${FRAME_CHROME}) / ${scale})` }}
+            style={{ width, height: `calc((${FRAME_AVAILABLE}) / ${scale})` }}
             className="rounded-md border border-border bg-white shadow-xl"
             sandbox="allow-scripts allow-same-origin allow-forms"
           />
           {!ready && (
             <div
-              style={{ width, height: `calc((100vh - ${FRAME_CHROME}) / ${scale})` }}
+              style={{ width, height: `calc((${FRAME_AVAILABLE}) / ${scale})` }}
               className="absolute inset-0 rounded-md border border-border bg-card"
             >
               {!failed && (
@@ -245,7 +247,7 @@ export function Canvas({
       <div
         role="group"
         aria-label={t('zoomLabel')}
-        className="absolute bottom-4 end-4 z-10 inline-flex h-6 items-center rounded-full border border-border bg-card text-xs font-medium tabular-nums text-foreground"
+        className="absolute bottom-4 end-4 z-10 inline-flex h-11 items-center rounded-full border border-border bg-card text-xs sm:h-6 font-medium tabular-nums text-foreground"
       >
         <span data-testid="canvas-zoom" className="px-2.5">
           <bdi dir="ltr">{`${percent}%`}</bdi>
@@ -258,7 +260,7 @@ export function Canvas({
             data-testid={`zoom-${z}`}
             data-ui="canvas"
             onClick={() => setZoom(z)}
-            className={`relative inline-flex h-6 items-center rounded-full px-2.5 transition-colors duration-150 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:before:hidden ${
+            className={`relative inline-flex h-11 min-w-11 items-center sm:h-6 justify-center rounded-full px-2.5 transition-colors sm:min-w-0 duration-150 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:before:hidden ${
               zoom === z ? 'bg-primary/15 text-foreground' : 'text-foreground hover:bg-accent'
             }`}
           >

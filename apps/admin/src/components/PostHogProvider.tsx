@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import * as Sentry from '@sentry/nextjs';
-import { scrubPostHogCapture } from '@ebda/shared';
+import { pageCarriesSigninCredential, scrubPostHogCapture } from '@ebda/shared';
+import { usePathname } from 'next/navigation';
 import { EBDA_CONSENT_EVENT, analyticsConsentedFromCookies } from '@ebda/shared/tracking';
 
 // posthog-js is lazy-loaded (kept out of the first-load bundle); this holds the
@@ -38,6 +39,8 @@ export function PostHogProvider({ children }: Props) {
   const apiKey = process.env.NEXT_PUBLIC_POSTHOG_KEY;
   const apiHost = process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://eu.i.posthog.com';
   const [consented, setConsented] = useState(false);
+  // Re-tried on every route change: a blocked sign-in page is left by navigating in the app, not by a reload.
+  const pathname = usePathname();
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -63,6 +66,8 @@ export function PostHogProvider({ children }: Props) {
       if (cancelled) return;
       posthogInstance = posthog;
       if (posthog.__loaded) return;
+      // Analytics reads the page address: stay off the emailed reset / verify / invite pages and any address with a credential.
+      if (pageCarriesSigninCredential(window.location)) return;
       posthog.init(apiKey, {
         api_host: apiHost,
         ip: false,
@@ -76,7 +81,8 @@ export function PostHogProvider({ children }: Props) {
         capture_exceptions: true,
         // Free-text query values (?q=, ?search=, ?email=, ?phone=) never leave in a capture:
         // the storefront search page is /search?q=<term> (@ebda/shared sentry-url-scrub).
-        before_send: scrubPostHogCapture,
+        before_send: capture =>
+          pageCarriesSigninCredential(window.location) ? null : scrubPostHogCapture(capture),
       });
       // Session-replay is off, so link PostHog ↔ Sentry by distinct_id: a Sentry
       // error carries the id to look up that operator's PostHog events without
@@ -97,7 +103,7 @@ export function PostHogProvider({ children }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [apiKey, apiHost, consented]);
+  }, [apiKey, apiHost, consented, pathname]);
 
   return <>{children}</>;
 }

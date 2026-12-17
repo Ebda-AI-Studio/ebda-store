@@ -499,28 +499,43 @@ function SearchContent() {
             </>
           )}
 
-          {/* No results */}
-          {!isLoading && !error && committedQuery && products.length === 0 && (
+          {/* One letter: the server refuses it on purpose (abuse guard), so say what to do (SEARCH-MIN-2-1) */}
+          {!isLoading && !error && committedQuery.trim().length === 1 && (
             <EmptyStateKit
-              title={t('No results for "{q}".', translations['No results for "{q}".']).replace(
-                '{q}',
-                committedQuery
-              )}
+              title={t('Type at least 2 letters to search.', 'اكتب حرفين على الأقل عشان نبحث.')}
               body={t(
-                'Try another word or browse the categories.',
-                translations['Try another word or browse the categories.']
+                'One letter matches too many things. Add one more.',
+                'حرف واحد بيجيب حاجات كتير. زوّد حرف.'
               )}
-            >
-              {categoryFilter && (
-                <button
-                  onClick={() => handleCategoryChange('')}
-                  className="inline-flex h-12 items-center rounded-[var(--radius)] border border-input px-6 text-base"
-                >
-                  {t('Clear category filter', 'مسح فلتر الفئة')}
-                </button>
-              )}
-            </EmptyStateKit>
+            />
           )}
+
+          {/* No results */}
+          {!isLoading &&
+            !error &&
+            committedQuery &&
+            committedQuery.trim().length !== 1 &&
+            products.length === 0 && (
+              <EmptyStateKit
+                title={t('No results for "{q}".', translations['No results for "{q}".']).replace(
+                  '{q}',
+                  committedQuery
+                )}
+                body={t(
+                  'Try another word or browse the categories.',
+                  translations['Try another word or browse the categories.']
+                )}
+              >
+                {categoryFilter && (
+                  <button
+                    onClick={() => handleCategoryChange('')}
+                    className="inline-flex h-12 items-center rounded-[var(--radius)] border border-input px-6 text-base"
+                  >
+                    {t('Clear category filter', 'مسح فلتر الفئة')}
+                  </button>
+                )}
+              </EmptyStateKit>
+            )}
 
           {/* Empty state when no query entered yet */}
           {!isLoading && !error && !committedQuery && (

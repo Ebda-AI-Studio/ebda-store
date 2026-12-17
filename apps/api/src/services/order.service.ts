@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { orderPhoneSearchVariants } from '@ebda/shared';
 import { customerRow, customerRows, isLiveCustomer, pickSelected } from '../lib/customer-directory';
 import { orderSearchIds, ORDER_SEARCH_CUSTOMER_ID_CAP } from '../lib/order-search-ids';
 import { matchingCustomers, type CustomerMatches } from './admin-search.service';
@@ -46,6 +47,7 @@ import { assertGoldLinesPriceable, assertSameRates } from './gold-rate/gate';
 import { assertGoldPaymentAllowed } from './gold-rate/payment-policy';
 import { redactOrderForCustomer } from './gold-rate/public';
 import { ANONYMOUS_BUYER, type BuyerIdentity } from '../lib/buyer-identity';
+import { checkoutContactOver, orderContact } from '../lib/order-contact';
 import { canSeeWholesaleOnly } from '../lib/audience';
 import {
   assertMoqSatisfied,
@@ -68,6 +70,7 @@ import {
   COUPON_OVERRIDE_ROLES,
 } from '../lib/coupon-override';
 import { STOCK_NOT_TAKEN_EVENT } from '../lib/stock-not-taken';
+import { ADMIN_ORDER_PLACED_EVENT } from '../lib/ci/activation';
 import { resolveCustomerContext, resolveBestPromotion } from './promotion-resolver';
 import { socketService } from './socket.service';
 import { featureService } from './feature.service';
@@ -75,6 +78,7 @@ import {
   decrementProductInventory,
   decrementVariantInventory,
   forceDecrementVariantInventory,
+  takeUpToInventory,
 } from './inventory-decrement';
 import { inngest } from '../lib/inngest/client';
 import { handleOrderStatusChanged } from '../lib/inngest/functions/order-status-changed';
@@ -242,6 +246,13 @@ export interface OrderQuote {
   /** The amount the server will put on the order (piastres). `expectedTotal` is compared with this. */
   total: number;
   taxIncludedInPrice: boolean;
+  /** The points the shopper asked to spend: the discount they gave, or why none was given. Absent when none were asked. */
+  loyalty?: {
+    requested: number;
+    applied: number;
+    discount: number;
+    reason?: 'program_off' | 'no_points' | 'no_eligible_goods' | 'below_minimum';
+  };
   lines: Array<{
     itemId: string;
     productId: string;
@@ -411,8 +422,21 @@ async function orderSearchArmsOnDo(
   if (r.numberIds.length) arms.push({ id: { in: r.numberIds } });
   if (r.userIds.length) arms.push({ customerId: { in: r.userIds } });
   if (r.guestOrderIds.length) arms.push({ id: { in: r.guestOrderIds } });
+  if (r.phoneOrderIds?.length) arms.push({ id: { in: r.phoneOrderIds } });
   if (arms.length === 0) arms.push({ id: { in: [] } });
   return arms;
+}
+
+/**
+ * The arm that finds an order by the phone it holds itself (`shipping_address.phone`), for a typed COMPLETE number in any form
+ * (+20 / 010 / 0020 / spaces / Arabic digits): every stored spelling of it, the same variants the open-order limit counts by.
+ * The customer lookup reads the profile phone and the GUEST snapshot only, so a registered shopper whose profile holds no phone,
+ * or another one, was not found by the number on their order. Empty for anything that is not one complete number.
+ */
+function orderPhoneArms(search: string): Prisma.OrderWhereInput[] {
+  const variants = orderPhoneSearchVariants(search);
+  if (variants.length === 0) return [];
+  return [{ OR: variants.map(v => ({ shippingAddress: { path: ['phone'], equals: v } })) }];
 }
 
 export async function orderSearchWhere(
@@ -454,6 +478,7 @@ export async function orderSearchWhere(
     { orderNumber: contains },
     { customer: { is: { OR: customerMatch } } },
     guestJsonMatch,
+    ...orderPhoneArms(search),
   ];
   // A customer searching THEIR OWN orders (`indexed: false`) never calls the store-wide id lookup:
   // the lookup answers for the whole store, and only a store viewer may ask the store a question.
@@ -498,6 +523,8 @@ export async function orderSearchWhere(
   } else if (guestOrderIds.length > 0) {
     arms.push({ id: { in: guestOrderIds } });
   }
+  // The phone the order holds itself (any buyer): see `orderPhoneArms`.
+  arms.push(...orderPhoneArms(search));
   // Nothing matched anywhere: an explicit match-nothing arm (an empty OR is easy to misread).
   if (arms.length === 0) arms.push({ id: { in: [] } });
   return arms;
@@ -524,10 +551,34 @@ async function attachCustomers<T extends { customerId: string | null }>(
         })
       : [];
   const byId = new Map(users.map(u => [u.id, u]));
+  // The order shows the contact typed at checkout (name, e-mail) over the signed-in shopper's profile: the customer id and the
+  // rest of the account stay, so the order still links to the account (checkoutContactOver; blank typed fields fall back).
   return rows.map(r => ({
     ...r,
-    customer: r.customerId ? (byId.get(r.customerId) ?? null) : null,
+    customer: r.customerId
+      ? (checkoutContactOver(
+          byId.get(r.customerId) as { email?: string | null } | undefined,
+          (r as { shippingAddress?: unknown }).shippingAddress
+        ) ?? null)
+      : null,
   }));
+}
+/** The same checkout-contact override on the Postgres read (where the customer is a relation): both backends show the same order (repo-factory contract). */
+function withCheckoutContact<T extends { customer?: { email?: string | null } | null }>(
+  rows: T[]
+): T[] {
+  return rows.map(r => {
+    if (!r.customer) return r;
+    const shown = checkoutContactOver(
+      r.customer,
+      (r as { shippingAddress?: unknown }).shippingAddress
+    );
+    // the SAME row object when nothing differs: callers (getById) attach fields to the row they were handed
+    const same = Object.keys(shown ?? {}).every(
+      k => (shown as Record<string, unknown>)[k] === (r.customer as Record<string, unknown>)[k]
+    );
+    return same ? r : { ...r, customer: shown };
+  });
 }
 /** The include of an order read: on a DO store without the `customer` relation (see `attachCustomers`). */
 function forBackend<const I extends { customer?: unknown }>(onDo: boolean, include: I): I {
@@ -665,7 +716,7 @@ export class OrderService {
           lastName: true,
           phone: true,
         })
-      : found;
+      : withCheckoutContact(found);
 
     const pageRows = cursor && ordersRaw.length > limit ? ordersRaw.slice(0, limit) : ordersRaw;
     // QA-D1: the list rows carried only `payments[]`, so a consumer reading `paymentMethod` got null. The
@@ -697,7 +748,7 @@ export class OrderService {
   static async getById(
     storeId: string,
     orderId: string,
-    opts: { withReceiptState?: boolean } = {}
+    opts: { withReceiptState?: boolean; withWarehouseAllocations?: boolean } = {}
   ) {
     const repo = await storeRepo(storeId);
     const onDo = repo.backend === 'do';
@@ -737,15 +788,30 @@ export class OrderService {
             lastName: true,
           })
         )[0]
-      : found;
+      : withCheckoutContact([found])[0];
 
     // InstaPay (SP6a): what the merchant needs to match the transfer against their
     // InstaPay app: the reference the customer entered and the hold deadline. A
     // derived summary, never the raw payment metadata. Only present on an InstaPay
     // order, so every other order keeps exactly the shape it always had.
+    // WAREHOUSE-ROUTE-1: where each line's stock came from (multi-warehouse stores; [] otherwise), for the admin order page.
+    // Store viewers only: warehouse ids, codes and per-warehouse quantities are never shown to a shopper.
+    const warehouseAllocations = opts.withWarehouseAllocations
+      ? (
+          await repo.db.orderEvent.findMany({
+            where: { storeId, orderId, toStatus: 'warehouse_allocated' },
+            select: { metadata: true },
+            orderBy: { createdAt: 'asc' },
+          })
+        ).flatMap(e => {
+          const a = (e.metadata as { allocations?: unknown } | null)?.allocations;
+          return Array.isArray(a) ? (a as Array<Record<string, unknown>>) : [];
+        })
+      : [];
     // "Refunded X" on the payment card: payments + merchant-booked partial refunds (refundedTotal's header says why).
     // Only an order whose money was captured can have been refunded, so the extra reads are skipped otherwise.
     let refundedTotalMinor: number | null = null;
+    let nothingLeftToRefund = false;
     if (
       ['paid', 'refunded', 'disputed'].includes(order.paymentStatus) ||
       order.status === 'refunded'
@@ -768,7 +834,13 @@ export class OrderService {
           repo.db.return.findMany({
             // an EXCHANGE moves no money (its refundAmount is only the create-time estimate): never a refund
             where: { storeId, orderId, status: 'completed', type: { not: 'exchange' } },
-            select: { id: true, refundMethod: true, refundAmount: true, type: true },
+            select: {
+              id: true,
+              refundMethod: true,
+              refundAmount: true,
+              type: true,
+              items: { select: { orderItemId: true, quantity: true } },
+            },
           }),
           repo.db.walletTransaction.findMany({
             where: { storeId, orderId, type: { in: [...WALLET_REFUND_TYPES] } },
@@ -781,13 +853,23 @@ export class OrderService {
           doneReturns,
           walletRows
         );
+        // the rule the money engine refuses on (refundOrder, `refuseIfNothingLeft`): every unit back AND no money left
+        const back = new Map<string, number>();
+        for (const i of doneReturns.flatMap(r => r.items ?? []))
+          back.set(i.orderItemId, (back.get(i.orderItemId) ?? 0) + i.quantity);
+        nothingLeftToRefund =
+          refundedTotalMinor >= order.total &&
+          order.items.length > 0 &&
+          order.items.every(i => (back.get(i.id) ?? 0) >= i.quantity);
       } catch (err) {
         // Display-only figure: the order must still load. The card falls back to summing its payment rows.
         logger.warn({ err, storeId, orderId }, '[order.getById] refunded total unavailable');
       }
     }
     const result: typeof order & {
+      warehouseAllocations?: Array<Record<string, unknown>>;
       refundedTotal?: number | null;
+      nothingLeftToRefund?: boolean;
       instapay?: {
         customerReference: string | null;
         customerReferenceAt: string | null;
@@ -795,6 +877,7 @@ export class OrderService {
         expiresAt: string | null;
       };
     } = order;
+    if (warehouseAllocations.length > 0) result.warehouseAllocations = warehouseAllocations;
     if (order.payments?.some(p => p.provider === 'instapay')) {
       const ip = await repo.db.payment.findFirst({
         where: { orderId, provider: 'instapay' },
@@ -812,6 +895,7 @@ export class OrderService {
     }
 
     result.refundedTotal = refundedTotalMinor;
+    result.nothingLeftToRefund = nothingLeftToRefund;
     if (opts.withReceiptState) {
       const [withState] = await withReceiptPending(storeId, [result]);
       return withState as typeof result & { receiptPending?: boolean };
@@ -845,7 +929,8 @@ export class OrderService {
         customer: { select: { id: true, email: true, firstName: true, lastName: true } },
       }),
     });
-    if (!found || !onDo) return found;
+    if (!found) return found;
+    if (!onDo) return withCheckoutContact([found])[0];
     return (
       await attachCustomers(storeId, [found], { email: true, firstName: true, lastName: true })
     )[0];
@@ -889,7 +974,7 @@ export class OrderService {
       ? (
           await attachCustomers(storeId, [found], { email: true, firstName: true, lastName: true })
         )[0]
-      : found;
+      : withCheckoutContact([found])[0];
     if (opts.withReceiptState) {
       const [withState] = await withReceiptPending(storeId, [order]);
       return withState as typeof order & { receiptPending?: boolean };
@@ -1492,7 +1577,7 @@ export class OrderService {
       // matches none of them, refuse the order rather than silently ship at
       // 0 (the storefront hides unpriced areas, but a direct API POST could
       // submit one — this prevents an undercharge).
-      if (!result.matched && result.storeHasAreaRates) {
+      if (!result.matched && (result.storeHasAreaRates || result.storeHasZones)) {
         throw new AppError(
           400,
           'AREA_NOT_DELIVERABLE',
@@ -2565,10 +2650,8 @@ export class OrderService {
           orderId: order.id,
           orderNumber: order.orderNumber,
           total: order.total,
-          customerName:
-            `${order.customer?.firstName || ''} ${order.customer?.lastName || ''}`.trim() ||
-            order.customer?.email ||
-            'Customer',
+          // the order's own contact (typed at checkout), not the signed-in profile
+          customerName: orderContact(order).name,
         });
       } catch (notifyError) {
         logger.error({ err: notifyError }, 'Failed to send order notification');
@@ -2730,6 +2813,7 @@ export class OrderService {
         tax: q.tax,
         total: q.total,
         taxIncludedInPrice: q.taxIncludedInPrice,
+        ...(q.loyalty ? { loyalty: q.loyalty } : {}),
         lines: q.lines.map(({ index, ...priced }) => ({
           itemId: c.cart.items[index].id,
           ...priced,
@@ -3157,11 +3241,20 @@ export class OrderService {
     opts: {
       restoreInventory?: boolean;
       unpaidOnly?: boolean;
+      /** The nightly sweep: do not cancel an order switched to cash since the sweep read it (found-money 3393). */
+      unlessCod?: boolean;
       /** The shopper's own cancel: every payment row COD and none captured, decided in the DO's section (T01-CANCEL-1). */
       codOnly?: boolean;
       /** Cancel only from these states, decided atomically on a DO store (Fixes #614); see MoneyClient.cancel. */
       onlyFrom?: string[];
       exceptionNote?: string;
+      /**
+       * An internal step of a bigger action (booking a parcel confirms a Pending order first): the transition is recorded as ever,
+       * but its customer fan-out is marked done and never sent, so the shopper gets ONE message for the whole action.
+       */
+      silentFanout?: boolean;
+      /** `refunded` only: the caller has just recorded the last of the money (InstaPay), so "nothing left" is expected here. */
+      moneyJustRecorded?: boolean;
     } = {}
   ) {
     // Cancel on a store's Durable Object (Ruling CF-ORDERS-1): the status flip AND the whole reversal (stock, coupon, loyalty,
@@ -3200,12 +3293,14 @@ export class OrderService {
     {
       const money = await storeMoney(storeId);
       if (money) {
-        if (status === 'refunded') return OrderService.refundOnDo(money, storeId, orderId);
+        if (status === 'refunded')
+          return OrderService.refundOnDo(money, storeId, orderId, opts.moneyJustRecorded === true);
         return OrderService.advanceOnDo(
           money,
           storeId,
           orderId,
-          status as Exclude<typeof status, 'cancelled'>
+          status as Exclude<typeof status, 'cancelled'>,
+          opts.silentFanout === true
         );
       }
     }
@@ -3250,11 +3345,11 @@ export class OrderService {
       // order-status-fanout-stuck-sweep re-sends it if no fanout ever claims
       // it (an accepted-but-undelivered event, #619).
       statusFanoutRequestedAt: new Date(),
-      statusFanoutClaimedAt: null,
+      statusFanoutClaimedAt: opts.silentFanout ? new Date() : null,
       // WHICH transition (issue 2070): the stuck sweep re-sends this, not
       // whatever status a later direct writer left the row at.
       statusFanoutRequestedStatus: status,
-      statusFanoutCompletedAt: null,
+      statusFanoutCompletedAt: opts.silentFanout ? new Date() : null,
     };
     if (status === 'delivered' && order.status !== 'delivered') {
       statusData.deliveredAt = new Date();
@@ -3425,40 +3520,41 @@ export class OrderService {
           logger.error({ err, orderId }, 'Failed to enqueue order/delivered event')
         );
     }
-    inngest
-      .send({
-        name: 'order/status-changed',
-        data: {
-          orderId,
-          storeId,
-          status,
-          hadCapturedPayment,
-          // When THIS transition was requested (ordering key for downstream consumers).
-          requestedAt: (statusData.statusFanoutRequestedAt as Date).toISOString(),
-        },
-      })
-      .catch((err: unknown) => {
-        // A REJECTED enqueue (Inngest outage / mid-deploy) runs the fanout
-        // in-process right away (same pattern as the payment-webhook inline
-        // fallback) rather than waiting for order-status-fanout-stuck-sweep,
-        // which covers the accepted-but-never-delivered case. Both go through
-        // the fanout's claim, so the two can never both send. `handleOrderStatusChanged` is imported statically at
-        // the top of this file — an earlier revision used a dynamic import to
-        // dodge a load-time cycle and the note outlived the code.
-        // Best-effort + non-blocking.
-        logger.error(
-          { err, orderId, status },
-          'Failed to enqueue order/status-changed — running fanout inline as fallback'
-        );
-        handleOrderStatusChanged(orderId, storeId, status, hadCapturedPayment, {
-          run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn(),
-        }).catch((e: unknown) =>
+    if (!opts.silentFanout)
+      inngest
+        .send({
+          name: 'order/status-changed',
+          data: {
+            orderId,
+            storeId,
+            status,
+            hadCapturedPayment,
+            // When THIS transition was requested (ordering key for downstream consumers).
+            requestedAt: (statusData.statusFanoutRequestedAt as Date).toISOString(),
+          },
+        })
+        .catch((err: unknown) => {
+          // A REJECTED enqueue (Inngest outage / mid-deploy) runs the fanout
+          // in-process right away (same pattern as the payment-webhook inline
+          // fallback) rather than waiting for order-status-fanout-stuck-sweep,
+          // which covers the accepted-but-never-delivered case. Both go through
+          // the fanout's claim, so the two can never both send. `handleOrderStatusChanged` is imported statically at
+          // the top of this file — an earlier revision used a dynamic import to
+          // dodge a load-time cycle and the note outlived the code.
+          // Best-effort + non-blocking.
           logger.error(
-            { err: e, orderId, status },
-            'order/status-changed inline fallback also failed'
-          )
-        );
-      });
+            { err, orderId, status },
+            'Failed to enqueue order/status-changed — running fanout inline as fallback'
+          );
+          handleOrderStatusChanged(orderId, storeId, status, hadCapturedPayment, {
+            run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn(),
+          }).catch((e: unknown) =>
+            logger.error(
+              { err: e, orderId, status },
+              'order/status-changed inline fallback also failed'
+            )
+          );
+        });
 
     // Send real-time notification to customer
     try {
@@ -3495,7 +3591,12 @@ export class OrderService {
     }
   }
 
-  private static async refundOnDo(money: MoneyClient, storeId: string, orderId: string) {
+  private static async refundOnDo(
+    money: MoneyClient,
+    storeId: string,
+    orderId: string,
+    moneyJustRecorded = false
+  ) {
     const db = await storeDb(storeId);
     const before = await db.order.findFirst({
       where: { id: orderId, storeId },
@@ -3519,7 +3620,17 @@ export class OrderService {
         'This order has no captured payment, so it cannot be marked refunded'
       );
     const requestedAt = new Date();
-    const r = await money.refundBook({ orderId, keepPaymentStatus: true });
+    const r = await money
+      .refundBook({ orderId, keepPaymentStatus: true, refuseIfNothingLeft: !moneyJustRecorded })
+      .catch((err: unknown) => {
+        if (!(err instanceof AppError && err.code === 'ALREADY_REFUNDED')) throw err;
+        const messageEn = 'This order has already been fully refunded. Nothing was changed.';
+        const messageAr = 'الطلب ده اتسترد بالكامل قبل كده. مفيش حاجة اتغيّرت.';
+        throw new AppError(409, 'ALREADY_REFUNDED', `${messageEn} / ${messageAr}`, {
+          messageEn,
+          messageAr,
+        });
+      });
     if (!r.replayed) {
       const hadCapturedPayment = hasCapturedPayment(before);
       await OrderService.applyRefundEffects(storeId, orderId, {
@@ -3554,7 +3665,8 @@ export class OrderService {
     money: MoneyClient,
     storeId: string,
     orderId: string,
-    status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered'
+    status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered',
+    silentFanout = false
   ) {
     const db = await storeDb(storeId);
     const before = await db.order.findFirst({
@@ -3567,7 +3679,9 @@ export class OrderService {
     });
     if (!before) throw new AppError(404, 'NOT_FOUND', 'Order not found');
     const hadCapturedPayment = hasCapturedPayment(before);
-    const r = await OrderService.translateDoStatus(() => money.orderStatus({ orderId, status }));
+    const r = await OrderService.translateDoStatus(() =>
+      money.orderStatus({ orderId, status, ...(silentFanout ? { silentFanout: true } : {}) })
+    );
     void deferAfterTenantCommit('order.updateStatus.invalidateCustomersCache', () =>
       invalidateCustomersCache(storeId)
     ).catch(err =>
@@ -3589,31 +3703,32 @@ export class OrderService {
           logger.error({ err, orderId }, 'Failed to enqueue order/delivered event')
         );
     }
-    inngest
-      .send({
-        name: 'order/status-changed',
-        data: {
-          orderId,
-          storeId,
-          status,
-          hadCapturedPayment,
-          requestedAt: new Date(r.requestedAt).toISOString(),
-        },
-      })
-      .catch((err: unknown) => {
-        logger.error(
-          { err, orderId, status },
-          'Failed to enqueue order/status-changed - running fanout inline as fallback'
-        );
-        handleOrderStatusChanged(orderId, storeId, status, hadCapturedPayment, {
-          run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn(),
-        }).catch((e: unknown) =>
+    if (!silentFanout)
+      inngest
+        .send({
+          name: 'order/status-changed',
+          data: {
+            orderId,
+            storeId,
+            status,
+            hadCapturedPayment,
+            requestedAt: new Date(r.requestedAt).toISOString(),
+          },
+        })
+        .catch((err: unknown) => {
           logger.error(
-            { err: e, orderId, status },
-            'order/status-changed inline fallback also failed'
-          )
-        );
-      });
+            { err, orderId, status },
+            'Failed to enqueue order/status-changed - running fanout inline as fallback'
+          );
+          handleOrderStatusChanged(orderId, storeId, status, hadCapturedPayment, {
+            run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn(),
+          }).catch((e: unknown) =>
+            logger.error(
+              { err: e, orderId, status },
+              'order/status-changed inline fallback also failed'
+            )
+          );
+        });
     try {
       if (r.customerId)
         socketService.orderStatusNotification(r.customerId, {
@@ -3670,6 +3785,7 @@ export class OrderService {
     opts: {
       restoreInventory?: boolean;
       unpaidOnly?: boolean;
+      unlessCod?: boolean;
       codOnly?: boolean;
       onlyFrom?: string[];
       exceptionNote?: string;
@@ -3695,6 +3811,7 @@ export class OrderService {
       restoreInventory: opts.restoreInventory !== false,
       // the auto-cancel sweep: the DO refuses (ORDER_ALREADY_PAID) when a payment landed first, in the same section
       ...(opts.unpaidOnly ? { unpaidOnly: true } : {}),
+      ...(opts.unlessCod ? { unlessCod: true } : {}),
       ...(opts.codOnly ? { codOnly: true } : {}),
       ...(opts.onlyFrom ? { onlyFrom: opts.onlyFrom, exceptionNote: opts.exceptionNote } : {}),
     });
@@ -4075,11 +4192,32 @@ export class OrderService {
     });
   }
 
+  /** Who may place an admin order over a stock shortage, and with what reason (owner decision 2026-11-11). */
+  private static assertStockOverrideAllowed(
+    data: { overrideStock?: boolean; stockOverrideReason?: string },
+    actor: { role?: string }
+  ): void {
+    if (data.overrideStock !== true) return;
+    if (!actor.role || !COUPON_OVERRIDE_ROLES.includes(actor.role))
+      throw new AppError(
+        403,
+        'STOCK_OVERRIDE_FORBIDDEN',
+        'Only a store admin can place an order over a stock shortage'
+      );
+    if (!data.stockOverrideReason?.trim())
+      throw new AppError(
+        400,
+        'STOCK_OVERRIDE_REASON_REQUIRED',
+        'A reason is required to place an order over a stock shortage'
+      );
+  }
+
   /**
    * `createAdminOrder` for a store on its Durable Object (Ruling CF-R4-2). The permission rules for the two overrides (coupon
    * rules, minimum order quantity) are decided HERE from the verified session, in the Postgres order's wording; the engine
    * (`do/admin-order.ts`) then prices the lines from the DO's own rows and writes the order, its items, the override events
-   * and the fiscal sale document in one section, with no stock reserved (as on Postgres). The audit rows and the monthly cap
+   * and the fiscal sale document in one section; it takes stock for the lines (422 INSUFFICIENT_STOCK when short, unless the
+   * stock override applies; Ruling STOCK-SYMMETRY-1). The audit rows and the monthly cap
    * note follow the commit.
    */
   private static async createAdminOrderOnDo(
@@ -4105,6 +4243,7 @@ export class OrderService {
           'A reason is required to override the minimum order quantity'
         );
     }
+    OrderService.assertStockOverrideAllowed(data, actor);
     const overrideCoupon = !!data.couponCode && data.overrideCouponRules === true;
     const overrideReason = data.couponOverrideReason?.trim() ?? '';
     if (overrideCoupon) {
@@ -4140,6 +4279,8 @@ export class OrderService {
       couponOverrideReason: overrideReason,
       overrideMoq: moqOverride,
       moqOverrideReason: data.moqOverrideReason?.trim(),
+      overrideStock: data.overrideStock === true,
+      stockOverrideReason: data.stockOverrideReason?.trim(),
       shippingOverride: data.shippingOverride,
       actorId: adminUserId,
       actorRole: actor.role ?? null,
@@ -4192,6 +4333,19 @@ export class OrderService {
           description: data.moqOverrideReason?.trim() ?? '',
         },
       });
+    if (placed.stockOverridden)
+      await auditLog({
+        action: 'order.stock_override',
+        userId: adminUserId,
+        storeId,
+        resourceType: 'order',
+        resourceId: placed.orderId,
+        details: {
+          orderNumber: placed.orderNumber,
+          description: data.stockOverrideReason?.trim() ?? '',
+        },
+      });
+    await bustProductCaches(storeId);
     void deferAfterTenantCommit('plan.noteOrderCreated', () => noteOrderCreated(storeId));
     return order;
   }
@@ -4417,6 +4571,14 @@ export class OrderService {
        */
       overrideMoq?: boolean;
       moqOverrideReason?: string;
+      /**
+       * Place the order although stock is short (owner decision 2026-11-11, Ruling STOCK-SYMMETRY-1 superseded). An admin
+       * order reserves stock like checkout and is refused 422 INSUFFICIENT_STOCK by default; honoured only for
+       * COUPON_OVERRIDE_ROLES and only with a reason. The order then takes what is on hand; the short units are recorded as a
+       * `stock_not_taken` marker and a `stock_override` event.
+       */
+      overrideStock?: boolean;
+      stockOverrideReason?: string;
     },
     actor: { role?: string } = {},
     /** Who the order is priced for (Ruling B2B-2d): the Customer the merchant selected; absent = retail. */
@@ -4641,6 +4803,7 @@ export class OrderService {
     } else {
       assertMoqSatisfied(moqLines);
     }
+    OrderService.assertStockOverrideAllowed(data, actor);
     const adminGroupPriceApplied = resolved.some(r => r.pricing.groupApplied);
 
     const subtotal = resolved.reduce((sum, r) => sum + r.lineTotal, 0);
@@ -4821,10 +4984,10 @@ export class OrderService {
     });
     const orderNumber = generateOrderNumber();
 
-    // Create the order + items in one transaction. Inventory is NOT
-    // decremented for admin orders by default — the merchant
-    // confirms physical availability before placing. The mark-paid
-    // path elsewhere decrements as needed when payment lands.
+    // Create the order + items in one transaction. Stock IS taken here, in the same transaction (owner decision 2026-11-11,
+    // Ruling STOCK-SYMMETRY-1 superseded): a short line refuses 422 INSUFFICIENT_STOCK unless a store admin overrode with a
+    // reason. Nothing else decrements an admin order's stock later (mark-paid does not), so a second decrement would be a bug.
+    let stockOverridden = false;
     const order = await withMoneyTx(prisma, async (tx: Prisma.TransactionClient) => {
       // Ruling B5-17: the gold rates the lines were priced from must still be the current ones.
       await assertSameRates(tx, storeId, adminGoldGate);
@@ -4959,6 +5122,87 @@ export class OrderService {
         },
       });
 
+      // Stock (owner decision 2026-11-11, Ruling STOCK-SYMMETRY-1 superseded): a phone order RESERVES stock like checkout, one
+      // conditional UPDATE per line (a concurrent order can never oversell), in this same transaction. A short line is
+      // collected and the order refused 422 (the transaction rolls back) unless a store admin overrode with a reason: then it
+      // takes what is on hand and the short units go into the `stock_not_taken` marker. Mirror: packages/repo/src/do/admin-order.ts.
+      const trackedProducts = new Set(
+        (
+          await tx.product.findMany({
+            where: {
+              id: { in: created.items.map(it => it.productId) },
+              storeId,
+              trackInventory: true,
+            },
+            select: { id: true },
+          })
+        ).map(p => p.id)
+      );
+      const notTaken: Array<{ orderItemId: string; quantity: number }> = [];
+      const shortages: Array<{
+        productId: string;
+        variantId: string | null;
+        requested: number;
+        available: number;
+      }> = [];
+      const stockOverride = data.overrideStock === true;
+      for (const it of created.items) {
+        if (!trackedProducts.has(it.productId)) continue; // an untracked line has no stock to take or give back
+        const move = (n: number) =>
+          it.variantId
+            ? decrementVariantInventory(tx, it.variantId, n)
+            : decrementProductInventory(tx, it.productId, n);
+        const ledger = (
+          n: number,
+          res: { previousStock: number; newStock: number },
+          reason: string
+        ) =>
+          tx.inventoryHistory.create({
+            data: {
+              productId: it.productId,
+              storeId,
+              type: 'sale',
+              quantity: -n,
+              previousStock: res.previousStock,
+              newStock: res.newStock,
+              reason,
+              reference: created.id,
+            },
+          });
+        const full = await move(it.quantity);
+        if (full.ok) {
+          await ledger(it.quantity, full, 'Sold via phone order');
+          continue;
+        }
+        if (!stockOverride) {
+          shortages.push({
+            productId: it.productId,
+            variantId: it.variantId ?? null,
+            requested: it.quantity,
+            available: Math.max(0, full.newStock),
+          });
+          continue; // refused below; nothing partial is kept
+        }
+        // override: take what is ACTUALLY on hand in one atomic clamped statement; ledger and marker use the units taken
+        const part = await takeUpToInventory(tx, it, it.quantity);
+        const taken = part.previousStock - part.newStock;
+        if (taken > 0) await ledger(taken, part, 'Sold via phone order (stock override)');
+        if (taken < it.quantity) {
+          shortages.push({
+            productId: it.productId,
+            variantId: it.variantId ?? null,
+            requested: it.quantity,
+            available: taken,
+          });
+          notTaken.push({ orderItemId: it.id, quantity: it.quantity - taken });
+        }
+      }
+      stockOverridden = shortages.length > 0 && stockOverride;
+      if (shortages.length > 0 && !stockOverride)
+        throw new AppError(422, 'INSUFFICIENT_STOCK', 'Not enough stock for this order', {
+          shortages,
+        });
+
       // The durable record of a coupon override — in the order transaction,
       // so an overridden order can never exist without it. The audit-log row
       // below is best-effort (auditLog swallows its own failures).
@@ -4981,20 +5225,48 @@ export class OrderService {
           },
         });
       }
-      // #633 (Ruling STOCK-SYMMETRY-1): this order took NO stock; the cancel / refund restock reads this marker and
-      // puts back only what was taken. Same event as the DO's placeAdminOrder (repo-factory-orders-contract parity).
+      // Ruling ACT-1: the actor-bearing sign that this order was placed from the admin, on EVERY admin order (a fully stocked
+      // phone order writes no stock_not_taken). Same event as the DO's placeAdminOrder.
       await tx.orderEvent.create({
         data: {
           storeId,
           orderId: created.id,
           fromStatus: null,
-          toStatus: STOCK_NOT_TAKEN_EVENT,
+          toStatus: ADMIN_ORDER_PLACED_EVENT,
           actorId: adminUserId,
-          metadata: {
-            items: created.items.map(it => ({ orderItemId: it.id, quantity: it.quantity })),
-          },
+          metadata: {},
         },
       });
+      // #633: the units this order did not take (only an overridden shortage); cancel / refund restock puts back only what
+      // was taken. Same events as the DO's placeAdminOrder (repo-factory-orders-contract parity).
+      if (notTaken.length > 0) {
+        await tx.orderEvent.create({
+          data: {
+            storeId,
+            orderId: created.id,
+            fromStatus: null,
+            toStatus: STOCK_NOT_TAKEN_EVENT,
+            actorId: adminUserId,
+            metadata: { items: notTaken },
+          },
+        });
+      }
+      if (shortages.length > 0 && stockOverride) {
+        await tx.orderEvent.create({
+          data: {
+            storeId,
+            orderId: created.id,
+            fromStatus: null,
+            toStatus: 'stock_override',
+            actorId: adminUserId,
+            metadata: {
+              reason: data.stockOverrideReason?.trim() ?? '',
+              actorRole: actor.role ?? null,
+              shortages,
+            },
+          },
+        });
+      }
       // The durable record of a MOQ override, in the order transaction (the audit row below is best-effort).
       if (moqOverride && belowMoqProducts.length > 0) {
         await tx.orderEvent.create({
@@ -5028,6 +5300,20 @@ export class OrderService {
           orderNumber: order.orderNumber,
           description: data.moqOverrideReason?.trim() ?? '',
           productIds: [...new Set(belowMoqProducts)],
+        },
+      });
+    }
+
+    if (stockOverridden) {
+      await auditLog({
+        action: 'order.stock_override',
+        userId: adminUserId,
+        storeId,
+        resourceType: 'order',
+        resourceId: order.id,
+        details: {
+          orderNumber: order.orderNumber,
+          description: data.stockOverrideReason?.trim() ?? '',
         },
       });
     }
@@ -5074,6 +5360,7 @@ export class OrderService {
     );
 
     // Same soft monthly-cap policy as storefront checkout (SP5).
+    await bustProductCaches(storeId);
     void deferAfterTenantCommit('plan.noteOrderCreated', () => noteOrderCreated(storeId));
 
     return order;

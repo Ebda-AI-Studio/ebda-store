@@ -187,7 +187,7 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
     },
     builder: {
       t: 'Templates, ready-made looks and a page builder',
-      d: 'Pick from five templates with three ready-made looks each, then change colours, photos and the order of sections in a page builder where you see every change as you make it. No developer needed.',
+      d: 'Pick from five templates and 16 ready-made looks, then change colours, photos and the order of sections in a page builder where you see every change as you make it. No developer needed.',
     },
     domain: {
       t: 'A free address and your own domain',
@@ -353,7 +353,7 @@ const FAQ_ITEMS: Record<Locale, FeaturesFaqItem[]> = {
   en: [
     {
       q: 'Does Ebda Store have templates and ready-made designs?',
-      a: 'Yes. There are five templates with three ready-made looks each, and you can change colours, photos and sections in the page builder.',
+      a: 'Yes. There are five templates and 16 ready-made looks, and you can change colours, photos and sections in the page builder.',
     },
     {
       q: 'Can I connect my own domain?',

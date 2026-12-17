@@ -308,6 +308,33 @@ describe('ShipmentCard', () => {
       );
     });
   });
+
+  it('says only the store team can ship this order when the shipment read is refused (403)', async () => {
+    api.apiGet.mockImplementation(async () => ({
+      data: null,
+      error: { message: 'Forbidden', status: 403 },
+    }));
+    render(
+      <ToastProvider>
+        <ShipmentCard storeId="s1" orderId="o1" onChanged={() => undefined} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('teamOnly')).toBeTruthy();
+    expect(screen.queryByText('loadFailed')).toBeNull();
+  });
+
+  it('says it could not load (not nothing) on any other failed read', async () => {
+    api.apiGet.mockImplementation(async () => ({
+      data: null,
+      error: { message: 'boom', status: 500 },
+    }));
+    render(
+      <ToastProvider>
+        <ShipmentCard storeId="s1" orderId="o1" onChanged={() => undefined} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('loadFailed')).toBeTruthy();
+  });
 });
 
 export type { ReactNode };

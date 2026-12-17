@@ -59,7 +59,7 @@ const content = (n: SectionNode) => ({
 describe('look section mix', () => {
   it('every Qamar look renders on the qamar skin', () => {
     const qamar = LOOKS.filter(l => l.template === 'qamar');
-    expect(qamar).toHaveLength(3);
+    expect(qamar).toHaveLength(4);
     for (const l of qamar) expect(l.skin).toBe('qamar');
   });
 

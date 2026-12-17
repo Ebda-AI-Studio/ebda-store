@@ -311,6 +311,32 @@ describe('daily reconcile: completed refund returns with no refund journal (MISS
   });
 });
 
+describe('missing refund journals: the same set the repair books (any method once every unit is back)', () => {
+  const unbook = (f: ReturnType<typeof fixture>) => {
+    f.x(
+      `DELETE FROM journal_lines WHERE entry_id IN (SELECT id FROM journal_entries WHERE source_id LIKE 'o1:partial:%')`
+    );
+    f.x(`DELETE FROM journal_entries WHERE source_id LIKE 'o1:partial:%'`);
+  };
+  it('a store-credit return of an order with every unit back is counted; the same return on a partly-returned order is not', () => {
+    const f = fixture('cod');
+    const returnId = f.refundOnlyLine('cash');
+    f.op('journalRefund', { orderId: 'o1' });
+    unbook(f);
+    f.x(`UPDATE returns SET refund_method = 'store_credit' WHERE id = ?`, returnId);
+    expect(countRefundJournalMissing(f.db, 's1', 0)).toEqual({
+      returns: 1,
+      sample: [`o1:partial:${returnId}`],
+    });
+    // a unit of the order is still out: the repair has no item-level entry for a store-credit return, so it is not counted
+    f.x(`UPDATE order_items SET quantity = 2 WHERE id = 'i1'`);
+    expect(countRefundJournalMissing(f.db, 's1', 0).returns).toBe(0);
+    // a manual method is counted either way
+    f.x(`UPDATE returns SET refund_method = 'cash' WHERE id = ?`, returnId);
+    expect(countRefundJournalMissing(f.db, 's1', 0).returns).toBe(1);
+  });
+});
+
 describe('daily reconcile: refunds whose loyalty clawback never ran', () => {
   it('counts an order that earned points and kept them after a cash refund; clear once revoked', () => {
     const f = fixture('cod');

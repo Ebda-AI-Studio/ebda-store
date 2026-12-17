@@ -141,6 +141,24 @@ describe('StoreDO.moneyOp job operations', () => {
     expect(await num(stub, `SELECT inventory AS n FROM products WHERE id = 'p1'`)).toBe(before);
   });
 
+  it('found-money 3393: an order switched to cash since the sweep read it is not auto-cancelled', async () => {
+    const { stub, o } = await seed('job-cash');
+    await runInDurableObject(stub, (_i, s) => {
+      s.storage.sql.exec(
+        `INSERT INTO payments (id, order_id, provider, method, status, amount, currency, created_at, updated_at)
+         VALUES ('cod1', ?, 'cod', 'cod', 'pending', 3000, 'EGP', 1, 1)`,
+        o.orderId
+      );
+    });
+    const a = await op(stub, 'job-cash', 'cancel', {
+      orderId: o.orderId,
+      unpaidOnly: true,
+      unlessCod: true,
+    });
+    expect(a.ok ? 'ok' : a.code).toBe('ORDER_SWITCHED_TO_CASH');
+    expect(await num(stub, `SELECT count(*) AS n FROM orders WHERE status = 'cancelled'`)).toBe(0);
+  });
+
   it('the trial balance after a sale balances, and a refused op writes nothing', async () => {
     const { stub, o } = await seed('job-tb');
     await op(stub, 'job-tb', 'paymentWebhook', hook('evt-1'));

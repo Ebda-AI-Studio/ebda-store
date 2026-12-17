@@ -4,10 +4,16 @@ import { useCallback, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../components/AdminLayout';
-import { RefundMethodModal, type RefundOverrides } from './_components/RefundMethodModal';
+import {
+  RefundMethodModal,
+  type DeliveryFeeChoice,
+  type RefundOverrides,
+} from './_components/RefundMethodModal';
 
-/** The method alone, or (B2B Task 8b) the method plus the merchant's per-item refund overrides. */
-type RefundChoice = string | { refundMethod: string; refundOverrides: RefundOverrides };
+/** The method alone, or the method plus the merchant's per-item refund overrides (B2B 8b) and/or delivery fee choice (D8). */
+type RefundChoice =
+  | string
+  | { refundMethod: string; refundOverrides?: RefundOverrides; deliveryFee?: DeliveryFeeChoice };
 import { RejectReasonModal } from './_components/RejectReasonModal';
 import { NewReturnModal } from './_components/NewReturnModal';
 import { ReturnDetailsDrawer } from './_components/ReturnDetailsDrawer';
@@ -37,6 +43,7 @@ export default function ReturnsPage() {
   const [selectedReturn, setSelectedReturn] = useState<ReturnRecord | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
+  const [reasonKind, setReasonKind] = useState<'reject' | 'cancel'>('reject');
   const [refundOpen, setRefundOpen] = useState(false);
   const [newReturnOpen, setNewReturnOpen] = useState(false);
   const [refundReturnId, setRefundReturnId] = useState<string | null>(null);
@@ -47,7 +54,8 @@ export default function ReturnsPage() {
   const rejectResolverRef = useRef<StringResolver | null>(null);
   const refundResolverRef = useRef<((choice: RefundChoice | null) => void) | null>(null);
 
-  const requestRejectReason = useCallback(() => {
+  const requestRejectReason = useCallback((kind: 'reject' | 'cancel' = 'reject') => {
+    setReasonKind(kind);
     setRejectOpen(true);
     return new Promise<string | null>(resolve => {
       rejectResolverRef.current = resolve;
@@ -74,10 +82,20 @@ export default function ReturnsPage() {
     rejectResolverRef.current = null;
   };
 
-  const handleRefundConfirm = (method: string, refundOverrides?: RefundOverrides) => {
+  const handleRefundConfirm = (
+    method: string,
+    refundOverrides?: RefundOverrides,
+    deliveryFee?: DeliveryFeeChoice
+  ) => {
     setRefundOpen(false);
     refundResolverRef.current?.(
-      refundOverrides ? { refundMethod: method, refundOverrides } : method
+      refundOverrides || deliveryFee
+        ? {
+            refundMethod: method,
+            ...(refundOverrides ? { refundOverrides } : {}),
+            ...(deliveryFee ? { deliveryFee } : {}),
+          }
+        : method
     );
     refundResolverRef.current = null;
   };
@@ -96,6 +114,7 @@ export default function ReturnsPage() {
     meta,
     approve,
     reject,
+    cancel,
     markReceived,
     complete,
     changeFilter,
@@ -116,6 +135,11 @@ export default function ReturnsPage() {
 
   const handleReject = async (id: string) => {
     const ok = await reject(id);
+    if (ok) closeDetails();
+  };
+
+  const handleCancel = async (id: string) => {
+    const ok = await cancel(id);
     if (ok) closeDetails();
   };
 
@@ -165,6 +189,7 @@ export default function ReturnsPage() {
         onClose={closeDetails}
         onApprove={handleApprove}
         onReject={handleReject}
+        onCancel={handleCancel}
         onMarkReceived={handleMarkReceived}
         onComplete={handleComplete}
       />
@@ -178,6 +203,7 @@ export default function ReturnsPage() {
 
       <RejectReasonModal
         open={rejectOpen}
+        kind={reasonKind}
         onConfirm={handleRejectConfirm}
         onClose={handleRejectCancel}
       />
@@ -190,6 +216,7 @@ export default function ReturnsPage() {
         onClose={handleRefundCancel}
         walletEnabled={walletEnabled}
         guestReturn={returns.find(r => r.id === refundReturnId)?.customer?.isGuest === true}
+        returnReason={returns.find(r => r.id === refundReturnId)?.reason}
       />
     </AdminLayout>
   );

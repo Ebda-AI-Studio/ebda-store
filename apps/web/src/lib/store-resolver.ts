@@ -24,6 +24,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 import type { R2Like } from '../../store-edge-cache';
 import { clearResolveMemory, resolveResilient, type ResolveDeps } from './store-resolve-cache';
 import { applyDemoLook, DEMO_LOOK_HEADER } from './demo-look';
+import { fetchWithDeadline } from './fetch-deadline';
 
 // Re-exported so server callers have one import site for the resolver and the
 // failure it can raise. The declaration itself lives in a client-safe module
@@ -494,7 +495,9 @@ async function fetchStoreByDomain(
   builderToken?: string
 ): Promise<StoreBody | null> {
   try {
-    const response = await fetch(`${API_URL}/public/store/resolve`, {
+    // A missed deadline lands in the catch below like a dropped connection: StoreTemporarilyUnavailableError,
+    // which resolveResilient answers from the stale copy (stale-if-error) or lets the shopper retry. Never a 404.
+    const response = await fetchWithDeadline(`${API_URL}/public/store/resolve`, {
       // Builder canvas (token present): never cached by Next's data cache, so a
       // not-yet-active store can never be replayed to a public request.
       // Otherwise tagged so the API can purge THIS store's cached resolve on
@@ -577,7 +580,7 @@ export async function resolveStoreByDomain(
  */
 async function fetchStoreBySlug(slug: string): Promise<StoreBody | null> {
   try {
-    const response = await fetch(`${API_URL}/public/stores/${slug}`, {
+    const response = await fetchWithDeadline(`${API_URL}/public/stores/${slug}`, {
       cache: 'no-store' as const, // see fetchStoreByDomain (Ruling RESOLVE-BULLETPROOF-1)
       headers: { 'Content-Type': 'application/json' },
     });
@@ -818,7 +821,7 @@ export async function getStoreByTenantParam(rawTenant: string): Promise<Resolved
  */
 export async function getStoreById(storeId: string): Promise<ResolvedStore | null> {
   try {
-    const response = await fetch(`${API_URL}/stores/${storeId}`, {
+    const response = await fetchWithDeadline(`${API_URL}/stores/${storeId}`, {
       next: { revalidate: 60 },
       headers: {
         'Content-Type': 'application/json',

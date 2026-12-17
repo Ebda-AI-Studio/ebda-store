@@ -12,7 +12,8 @@
 import { withStore } from '@ebda/database';
 import type { AttentionResponse } from '@ebda/shared';
 import { countActionItems } from '@ebda/shared';
-import { storeDb } from '../lib/repo-factory';
+import { storeDb, storeMoney } from '../lib/repo-factory';
+import logger from '../lib/logger';
 import { AppError } from '../middleware/error-handler';
 import { receiptHolds, receiptReview } from './billing/receipt-hold';
 import { featureService } from './feature.service';
@@ -29,6 +30,33 @@ function currentMonthStartUtc(): Date {
   return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), 1));
 }
 
+/** Open requests from the merchant's assistant (best effort: an unavailable journal is no signal, never an error on the dashboard). */
+async function countPendingAgentRequests(storeId: string): Promise<number> {
+  try {
+    // Loaded on first use, not at Worker startup (store#1434 startup budget).
+    const { PENDING_TTL_MS, listRequests } = await import('../mcp/agent-change/journal.js');
+    return (await listRequests(storeId, Date.now() - PENDING_TTL_MS, 'open', 100)).length;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Money given back and paid, but not in the books yet (BOOKS 759), asked of the store's own Durable Object. Only when the store
+ * keeps books (accounting on). A failed read must not take the whole list down: it is logged and counts as 0; the daily
+ * reconcile and the hourly repair still alert the team.
+ */
+async function countRefundsNotBooked(storeId: string): Promise<number> {
+  try {
+    const money = await storeMoney(storeId);
+    if (!money) return 0;
+    return (await money.booksRefundNotBooked()).returns;
+  } catch (err) {
+    logger.warn({ err, storeId }, '[attention] refund-bookkeeping count unavailable');
+    return 0;
+  }
+}
+
 export class AttentionService {
   static async get(storeId: string): Promise<AttentionResponse> {
     const db = await storeDb(storeId);
@@ -40,6 +68,7 @@ export class AttentionService {
         emailDomainId: true,
         emailDomainVerifiedAt: true,
         taxEnabled: true,
+        accountingEnabled: true,
       },
     });
     if (!store) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
@@ -135,6 +164,14 @@ export class AttentionService {
       pendingStaffInvites: invites,
       awaitingInstapayOrders,
       failedPaymentOrders,
+      pendingAgentRequests: await countPendingAgentRequests(storeId),
+      // Asked only when the store keeps books AND its plan has them: on a plan without `accounting.basic` the refund job and the
+      // repair both refuse (feature_disabled / plan_gate), so the flag could never resolve.
+      refundsNotBooked:
+        store.accountingEnabled &&
+        (await featureService.isFeatureEnabled(storeId, 'accounting.basic'))
+          ? await countRefundsNotBooked(storeId)
+          : 0,
     });
 
     return { items, actionCount: countActionItems(items) };

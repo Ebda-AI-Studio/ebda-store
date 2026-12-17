@@ -21,9 +21,10 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
-import { Badge, Select, useToast } from '@ebda/ui';
+import { Badge, Select, useToast, SignedNumber } from '@ebda/ui';
 import { OrderStatusBadge } from '@/components/OrderStatusBadge';
 import { limitLevel, limitPct } from '@/lib/plan-limits';
+import { planOptionName } from '@/lib/plan-option-label';
 import { billingDisplayStatus, showPeriodEnd, trialDaysLeft } from '@/lib/billing-state';
 import { Button } from '@/components/ui/Button';
 import {
@@ -41,6 +42,7 @@ import { useConfirm } from '@/hooks/useConfirm';
 import { DataTable } from '@/components/mobile/DataTable';
 import { ProviderLogo } from '@/components/ProviderLogo';
 import { InstapayPanel } from '../../../../components/billing/InstapayPanel';
+import { AutoConfirmStatus } from '../../../../components/billing/AutoConfirmStatus';
 import { SupportLink } from '../../../../components/billing/SupportLink';
 import { InstapayReceiptForm } from '../../../../components/instapay/InstapayReceiptForm';
 import {
@@ -49,8 +51,10 @@ import {
   planLabel,
   trialEndMethod,
 } from '../../../../components/billing/format';
+import { localizedReason } from '../../../../components/billing/reason-text';
 import { EbdaBillingReceipt } from '../../../../components/billing/EbdaBillingReceipt';
 import { pickReceiptCharge } from '../../../../components/billing/receipt-charge';
+import { chosenInterval, rejectedChoice } from '../../../../components/billing/rejected-choice';
 import {
   billingNotice,
   isReceiptNotice,
@@ -590,6 +594,8 @@ export default function StoreBillingPage() {
   // RECEIPT-KEEPS-SHOP-OPEN-1: the notice on top says it all, so the renewal section (a past due date, "pay to keep") is not
   // shown beside it. While we check a receipt nothing asks for money again; after a rejection the transfer details come back.
   const review = info?.receiptReview;
+  // row 364: the receipt of the plan just chosen was rejected (from the newest plan claim, not from the renewal review)
+  const choiceRejected = rejectedChoice(claims, info);
   const receiptAnswer = isReceiptNotice(notice);
   const receiptWaiting = receiptAnswer && (!!review?.keepsOpen || !!review?.opensAgain);
   const checkingReceipt = receiptAnswer && !!review?.waiting;
@@ -899,24 +905,29 @@ export default function StoreBillingPage() {
                     <dd>{fmtDate(data.subscription.currentPeriodEnd)}</dd>
                   </div>
                 )}
-              {data.billing?.pendingPlanCode && !receiptAnswer && (
-                <div className="flex justify-between gap-2 sm:col-span-2">
-                  <dt className="text-muted-foreground">
-                    {t('pendingPlan', {
-                      plan:
-                        data.availablePlans.find(p => p.code === data.billing?.pendingPlanCode) !==
-                        undefined
-                          ? planName(
-                              data.availablePlans.find(
-                                p => p.code === data.billing?.pendingPlanCode
-                              )!
-                            )
-                          : data.billing.pendingPlanCode,
-                      date: fmtDate(data.subscription.currentPeriodEnd) ?? '',
-                    })}
-                  </dt>
-                </div>
-              )}
+              {/* A switch with no date is not a switch to announce, and a rejected receipt cancels the announcement (row 364). */}
+              {data.billing?.pendingPlanCode &&
+                !receiptAnswer &&
+                !choiceRejected &&
+                !!fmtDate(data.subscription.currentPeriodEnd) && (
+                  <div className="flex justify-between gap-2 sm:col-span-2">
+                    <dt className="text-muted-foreground">
+                      {t('pendingPlan', {
+                        plan:
+                          data.availablePlans.find(
+                            p => p.code === data.billing?.pendingPlanCode
+                          ) !== undefined
+                            ? planName(
+                                data.availablePlans.find(
+                                  p => p.code === data.billing?.pendingPlanCode
+                                )!
+                              )
+                            : data.billing.pendingPlanCode,
+                        date: fmtDate(data.subscription.currentPeriodEnd) ?? '',
+                      })}
+                    </dt>
+                  </div>
+                )}
               <div className="flex justify-between gap-2">
                 <dt className="text-muted-foreground">{t('platformFee')}</dt>
                 <dd className="tabular-nums">
@@ -969,7 +980,15 @@ export default function StoreBillingPage() {
                     <dt className="text-muted-foreground">{t('trial.chosenPlan')}</dt>
                     <dd>
                       {planLabel(chosenPlan, info.pendingPlanCode, locale)} ·{' '}
-                      {t(info.billingInterval === 'yearly' ? 'intervalYearly' : 'intervalMonthly')}
+                      {t(chosenInterval(info) === 'yearly' ? 'intervalYearly' : 'intervalMonthly')}
+                      {choiceRejected && (
+                        <span
+                          className="block text-destructive-ink"
+                          data-testid="chosen-plan-rejected"
+                        >
+                          {t('trial.chosenPlanRejected')}
+                        </span>
+                      )}
                     </dd>
                   </div>
                 )}
@@ -1197,7 +1216,20 @@ export default function StoreBillingPage() {
                           {formatMoney(c.amountMinor, locale, { fixedDecimals: true })} ·{' '}
                           {fmtBillingDate(c.createdAt, locale)}
                         </p>
-                        {c.reviewNote && <p className="mt-1">{c.reviewNote}</p>}
+                        <AutoConfirmStatus
+                          claim={c}
+                          onPayByCard={
+                            info?.cardBilling === false
+                              ? undefined
+                              : () => void subscribe(c.planCode)
+                          }
+                          onUpload={() =>
+                            document.getElementById('instapay-upload')?.scrollIntoView()
+                          }
+                        />
+                        {c.reviewNote && (
+                          <p className="mt-1">{localizedReason(c.reviewNote, locale)}</p>
+                        )}
                         {c.status === 'rejected' && instapayChosen && !checkingReceipt && (
                           <a
                             href="#instapay-upload"
@@ -1472,8 +1504,10 @@ export default function StoreBillingPage() {
                     header: t('invoiceCols.amount'),
                     cell: c => (
                       <span className="tabular-nums">
-                        {c.type === 'refund' ? '−' : ''}
-                        {formatMoney(c.amountMinor, locale, { fixedDecimals: true })}
+                        <SignedNumber
+                          value={c.type === 'refund' ? -c.amountMinor : c.amountMinor}
+                          format={abs => formatMoney(abs, locale, { fixedDecimals: true })}
+                        />
                         {c.vat && (c.vatMinor ?? 0) > 0 && (
                           <span className="block text-xs text-muted-foreground">
                             {t('invoiceVat', {
@@ -1541,9 +1575,10 @@ export default function StoreBillingPage() {
                     onChange={e => setSelectedPlan(e.target.value)}
                     options={allPlans.map(p => ({
                       value: p.code,
-                      // the priced plan by name, code and monthly price; hidden compatibility plans are marked (B1-PLAN-SOT-1)
+                      // the priced plan by name and monthly price; hidden compatibility plans are marked (B1-PLAN-SOT-1). The raw plan
+                      // code ("founding_free") is shown only to tell apart two plans that share a name.
                       label: [
-                        `${planName(p)} (${p.code})`,
+                        planOptionName(p, allPlans, planName),
                         p.priceMonthlyMinor !== null
                           ? `${fmtPrice(p.priceMonthlyMinor)} ${t('perMonth')}`
                           : null,

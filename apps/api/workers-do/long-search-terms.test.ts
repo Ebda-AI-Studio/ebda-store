@@ -382,3 +382,53 @@ describe('half an order number', () => {
     expect(await find('hn-b', NUM)).toEqual(['ob']);
   });
 });
+
+// The orders search by phone: the order holds +20…, the merchant types 010… (the open-order limit matches them through
+// phoneVariants; the search read only the customer profile and the guest snapshot). The real store query on a real StoreDO.
+describe('order search by the phone the order holds', () => {
+  const addOrder = (store: string, id: string, customer: string | null, phone: string) =>
+    exec(
+      stubFor(store),
+      "INSERT INTO orders (id, store_id, customer_id, order_number, subtotal, total, shipping_address, billing_address, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1, ?, '{}', 1, 1)",
+      id,
+      store,
+      customer,
+      `N-${id}`,
+      JSON.stringify({ firstName: 'Mona', phone })
+    );
+  const find = async (store: string, q: string) => {
+    const arms = await orderSearchWhere(store, q);
+    const db = (await storeDb(store)) as any;
+    return (
+      (await db.order.findMany({
+        where: { storeId: store, OR: arms },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      })) as Array<{ id: string }>
+    ).map(r => r.id);
+  };
+  it('010…, spaces, +20…, 0020… and Arabic digits all find the order, registered buyer or guest; another store never', async () => {
+    setCfBindings(e as unknown as CfBindings);
+    await registerStore('ph-a');
+    await registerStore('ph-b');
+    await exec(
+      stubFor('ph-a'),
+      "INSERT INTO customers (id, store_id, first_name, last_name, phone, email, created_at, updated_at) VALUES ('c1', 'ph-a', 'Mona', 'Said', NULL, '', 1, 1)"
+    );
+    await addOrder('ph-a', 'reg', 'c1', '+201099998888'); // a registered shopper whose profile has no phone
+    await addOrder('ph-a', 'guest', null, '+201099998888');
+    await addOrder('ph-a', 'other', null, '+201111111111');
+    await addOrder('ph-b', 'foreign', null, '+201099998888');
+    for (const q of [
+      '01099998888',
+      '010 9999 8888',
+      '+201099998888',
+      '00201099998888',
+      '٠١٠٩٩٩٩٨٨٨٨',
+      '+٢٠ ١٠ ٩٩٩٩ ٨٨٨٨',
+    ]) {
+      expect(await find('ph-a', q), q).toEqual(['guest', 'reg']);
+    }
+    expect(await find('ph-b', '01099998888')).toEqual(['foreign']);
+  });
+});

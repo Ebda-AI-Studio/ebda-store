@@ -234,6 +234,7 @@ export const JOBS_MAP: Readonly<Record<string, JobMapEntry>> = {
   'legal-notice-send': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'lifecycle-emails': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'lifecycle-first-order': { group: '6-comms', kind: 'workflow', trigger: 'event' },
+  'weekly-summary-cron': { group: '6-comms', kind: 'workflow', trigger: 'cron' },
   'order-created-fanout': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'affiliate-link-retry': { group: '7-money', kind: 'queue', trigger: 'event' },
   'owner-new-order-mail': { group: '6-comms', kind: 'workflow', trigger: 'event' },
@@ -249,6 +250,8 @@ export const JOBS_MAP: Readonly<Record<string, JobMapEntry>> = {
     alarm: true,
   },
   'instapay-receipt-extract': { group: '7-money', kind: 'queue', trigger: 'event' },
+  'instapay-auto-confirm': { group: '7-money', kind: 'queue', trigger: 'event' },
+  'instapay-auto-digest': { group: '7-money', kind: 'workflow', trigger: 'cron' },
   'order-auto-cancel-unpaid': {
     group: '7-money',
     kind: 'workflow',

@@ -49,7 +49,13 @@ const logoUrlSchema = z
   });
 
 export const MAX_NAV_ITEMS = 12;
-export const MAX_FOOTER_LINKS_PER_COLUMN = 12;
+/** Links the storefront adds to the menu by itself (Locations, Bundles): the footer of a store with no saved columns shows them too. */
+const AUTO_NAV_ENTRIES = 2;
+/**
+ * A footer column holds a full menu plus the entries the storefront adds (12 + Locations + Bundles): the editor seeds a store's
+ * unsaved footer from exactly that, so the first edit must commit a document the schema accepts.
+ */
+export const MAX_FOOTER_LINKS_PER_COLUMN = MAX_NAV_ITEMS + AUTO_NAV_ENTRIES;
 export const MAX_UTILITY_LINKS = 8;
 
 const navItemSchema = z
@@ -111,27 +117,52 @@ export function normalizeStoredBottomBar(raw: unknown): unknown {
 }
 export type FooterBottomBarSettings = z.infer<typeof footerBottomBarSchema>;
 
+/**
+ * The bottom bar as a DRAFT / SNAPSHOT carries it: the same keys, and `null` = "not set" (applying the patch removes the key).
+ * `''` is a real value and stays `''`. The settings routes keep the strict non-null `footerBottomBarSchema`.
+ */
+const draftBottomBarSchema = z.object({
+  enabled: z.boolean().nullable().optional(),
+  copyrightOverride: z.string().max(COPYRIGHT_OVERRIDE_MAX).nullable().optional(),
+  copyrightOverrideAr: z.string().max(COPYRIGHT_OVERRIDE_MAX).nullable().optional(),
+  privacyEnabled: z.boolean().nullable().optional(),
+  termsEnabled: z.boolean().nullable().optional(),
+  shippingEnabled: z.boolean().nullable().optional(),
+  returnsEnabled: z.boolean().nullable().optional(),
+});
+/** Every bottom-bar key a full snapshot records explicitly. */
+const BOTTOM_BAR_BOOLEAN_KEYS = [
+  'enabled',
+  'privacyEnabled',
+  'termsEnabled',
+  'shippingEnabled',
+  'returnsEnabled',
+] as const;
+const BOTTOM_BAR_TEXT_KEYS = ['copyrightOverride', 'copyrightOverrideAr'] as const;
+
 export const draftChromeSchema = z
   .object({
     logo: logoUrlSchema.optional(),
     logoAr: logoUrlSchema.optional(),
-    navMenu: z.array(navItemSchema).max(MAX_NAV_ITEMS).optional(),
+    // `null` = "not set" at EVERY level below: applying the patch removes the key again (a restore of a version that had it unset).
+    navMenu: z.array(navItemSchema).max(MAX_NAV_ITEMS).nullable().optional(),
     footerLinks: z
       .object({
-        shop: z.array(footerLinkSchema).max(MAX_FOOTER_LINKS_PER_COLUMN).optional(),
-        support: z.array(footerLinkSchema).max(MAX_FOOTER_LINKS_PER_COLUMN).optional(),
-        company: z.array(footerLinkSchema).max(MAX_FOOTER_LINKS_PER_COLUMN).optional(),
-        newsletterEnabled: z.boolean().optional(),
-        bottomBar: footerBottomBarSchema.optional(),
+        shop: z.array(footerLinkSchema).max(MAX_FOOTER_LINKS_PER_COLUMN).nullable().optional(),
+        support: z.array(footerLinkSchema).max(MAX_FOOTER_LINKS_PER_COLUMN).nullable().optional(),
+        company: z.array(footerLinkSchema).max(MAX_FOOTER_LINKS_PER_COLUMN).nullable().optional(),
+        newsletterEnabled: z.boolean().nullable().optional(),
+        bottomBar: draftBottomBarSchema.optional(),
       })
       .strict()
       .optional(),
     utilityBar: z
       .object({
-        enabled: z.boolean().optional(),
-        links: z.array(utilityLinkSchema).max(MAX_UTILITY_LINKS).optional(),
+        enabled: z.boolean().nullable().optional(),
+        links: z.array(utilityLinkSchema).max(MAX_UTILITY_LINKS).nullable().optional(),
       })
       .strict()
+      .nullable()
       .optional(),
   })
   .strict();
@@ -196,7 +227,8 @@ export function applyChromePatch(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...asObject(live) };
   if (!patch) return out;
-  if (patch.navMenu) {
+  if (patch.navMenu === null) delete out.navMenu;
+  else if (patch.navMenu) {
     const nav = cleanNav(patch.navMenu);
     if (nav.length > 0) out.navMenu = nav;
   }
@@ -204,22 +236,200 @@ export function applyChromePatch(
     const next: Record<string, unknown> = { ...asObject(out.footerLinks) };
     for (const col of FOOTER_COLUMNS) {
       const links = patch.footerLinks[col];
-      if (links) next[col] = cleanFooter(links);
+      if (links === null) delete next[col];
+      else if (links) next[col] = cleanFooter(links);
     }
-    if (patch.footerLinks.newsletterEnabled !== undefined)
-      next.newsletterEnabled = patch.footerLinks.newsletterEnabled;
-    // Merged key by key: a patch that only flips one toggle never drops the rest.
-    if (patch.footerLinks.bottomBar)
-      next.bottomBar = { ...asObject(next.bottomBar), ...patch.footerLinks.bottomBar };
-    out.footerLinks = next;
+    const newsletter = patch.footerLinks.newsletterEnabled;
+    if (newsletter === null) delete next.newsletterEnabled;
+    else if (newsletter !== undefined) next.newsletterEnabled = newsletter;
+    // Merged key by key: a patch that only flips one toggle never drops the rest. A `null` key is removed.
+    if (patch.footerLinks.bottomBar) {
+      const bar: Record<string, unknown> = { ...asObject(next.bottomBar) };
+      for (const [key, value] of Object.entries(patch.footerLinks.bottomBar)) {
+        if (value === null) delete bar[key];
+        else if (value !== undefined) bar[key] = value;
+      }
+      if (Object.keys(bar).length > 0) next.bottomBar = bar;
+      else delete next.bottomBar;
+    }
+    if (Object.keys(next).length > 0) out.footerLinks = next;
+    else delete out.footerLinks;
   }
-  if (patch.utilityBar) {
+  if (patch.utilityBar === null) delete out.utilityBar;
+  else if (patch.utilityBar) {
     const next: Record<string, unknown> = { ...asObject(out.utilityBar) };
-    if (patch.utilityBar.enabled !== undefined) next.enabled = patch.utilityBar.enabled;
-    if (patch.utilityBar.links) next.links = cleanUtility(patch.utilityBar.links);
-    out.utilityBar = next;
+    const { enabled, links } = patch.utilityBar;
+    if (enabled === null) delete next.enabled;
+    else if (enabled !== undefined) next.enabled = enabled;
+    if (links === null) delete next.links;
+    else if (links) next.links = cleanUtility(links);
+    if (Object.keys(next).length > 0) out.utilityBar = next;
+    else delete out.utilityBar;
   }
   return out;
+}
+
+/** A stored link list as the strict draft shape (what rolling back to a snapshot re-applies); unusable rows are dropped. */
+function snapshotLinks<K extends 'name' | 'label'>(
+  raw: unknown,
+  key: K,
+  withEnabled = true
+): Array<Record<string, string | boolean>> {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap(item => {
+    const o = asObject(item);
+    const label = typeof o[key] === 'string' ? (o[key] as string).trim() : '';
+    const href = typeof o.href === 'string' ? o.href.trim() : '';
+    if (!label || label.length > 80 || !href || href.length > 500 || !isSafeUrl(href)) return [];
+    const labelAr = typeof o[`${key}Ar`] === 'string' ? (o[`${key}Ar`] as string).trim() : '';
+    return [
+      {
+        [key]: label,
+        ...(labelAr && labelAr.length <= 80 ? { [`${key}Ar`]: labelAr } : {}),
+        href,
+        // the header menu has no per-link switch (its draft schema is strict)
+        ...(withEnabled ? { enabled: typeof o.enabled === 'boolean' ? o.enabled : true } : {}),
+      },
+    ];
+  });
+}
+
+/**
+ * Full snapshot of the editor-managed header / footer content after applying `patch` over the live settings: what a
+ * published revision records so a later rollback restores exactly this content (a bare patch only restores the keys that
+ * revision changed, and a revision with no chrome edit restored nothing: found 2026-12-16).
+ *
+ * ABSENT is recorded as an explicit `null` (applying the snapshot removes the key again, so a value a later version set does not
+ * survive a restore); `''` is a real value and stays `''`; a list that is set is recorded as the list; an empty menu is `null`.
+ * Every bottom-bar key and both utility-bar keys are recorded explicitly. A part that cannot be written down losslessly (a list
+ * over the draft caps, a link the draft refuses, a logo outside the media library) is LEFT OUT, so a restore keeps the live value
+ * and `isFullChromeSnapshot` says so. Logos are only ever recorded as media-library URLs and a restore never clears one (removal
+ * belongs to the Branding tab). Always passes `draftChromeSchema`.
+ */
+export function snapshotChrome(
+  live: unknown,
+  patch: DraftChrome | undefined,
+  liveLogos: { logo?: string | null; logoAr?: string | null } = {},
+  /**
+   * Whether a logo URL would still be ACCEPTED when a restore writes it back (the API only takes a media-library URL, or the one
+   * that is live already). A logo it refuses is left out: recording it would make every later restore of this revision fail
+   * validation. Default: any URL the draft schema holds.
+   */
+  canRestoreLogo: (url: string) => boolean = () => true
+): DraftChrome {
+  const merged = applyChromePatch(live, patch);
+  const footer = asObject(merged.footerLinks);
+  // Every field the draft shape can hold is recorded (see the field table above); one that cannot be written down losslessly is
+  // left out. Logos: only a media-library URL is recorded (a restore never clears a logo, so "no logo" is simply not recorded).
+  const logos: { logo?: string; logoAr?: string } = {};
+  const patched = chromeLogoColumns(patch);
+  for (const key of ['logo', 'logoAr'] as const) {
+    const stored = typeof liveLogos[key] === 'string' ? (liveLogos[key] as string).trim() : '';
+    const value = patched[key] ?? stored;
+    if (value !== '' && logoUrlSchema.safeParse(value).success && canRestoreLogo(value))
+      logos[key] = value;
+  }
+  const rawBar = asObject(normalizeStoredBottomBar(footer.bottomBar));
+  const bar: Record<string, boolean | string | null> = {};
+  for (const key of BOTTOM_BAR_BOOLEAN_KEYS)
+    bar[key] = typeof rawBar[key] === 'boolean' ? (rawBar[key] as boolean) : null;
+  for (const key of BOTTOM_BAR_TEXT_KEYS)
+    bar[key] =
+      typeof rawBar[key] === 'string'
+        ? (rawBar[key] as string).slice(0, COPYRIGHT_OVERRIDE_MAX)
+        : null;
+  const utility = asObject(merged.utilityBar);
+  const nav = fittingLinks(merged.navMenu, 'label', MAX_NAV_ITEMS, false);
+  const columns: Record<string, Array<Record<string, string | boolean>> | null | undefined> = {
+    shop: fittingColumn(footer.shop, 'name', MAX_FOOTER_LINKS_PER_COLUMN),
+    support: fittingColumn(footer.support, 'name', MAX_FOOTER_LINKS_PER_COLUMN),
+    company: fittingColumn(footer.company, 'name', MAX_FOOTER_LINKS_PER_COLUMN),
+  };
+  const utilityLinks = fittingColumn(utility.links, 'label', MAX_UTILITY_LINKS);
+  const out: DraftChrome = {
+    ...logos,
+    footerLinks: {
+      // A column that does not fit the draft shape LOSSLESSLY is left out (never cut): a restore then leaves the live column
+      // alone and `isFullChromeSnapshot` says the content was not fully restored.
+      ...(columns.shop !== undefined ? { shop: columns.shop } : {}),
+      ...(columns.support !== undefined ? { support: columns.support } : {}),
+      ...(columns.company !== undefined ? { company: columns.company } : {}),
+      // absent -> null (the key is removed again); the storefront reads an absent switch as "on"
+      newsletterEnabled:
+        typeof footer.newsletterEnabled === 'boolean' ? footer.newsletterEnabled : null,
+      // every bottom-bar key is explicit: null removes a key a later version set, '' stays ''
+      bottomBar: bar,
+    } as NonNullable<DraftChrome['footerLinks']>,
+  };
+  // absent (or an empty menu) -> null, so a restore removes a menu a later version added
+  if (nav) out.navMenu = nav.length > 0 ? (nav as unknown as DraftNavItem[]) : null;
+  out.utilityBar = {
+    enabled: typeof utility.enabled === 'boolean' ? utility.enabled : null,
+    // left out when the list does not fit (then the snapshot is not full)
+    ...(utilityLinks !== undefined ? { links: utilityLinks as DraftUtilityLink[] | null } : {}),
+  };
+  return out;
+}
+
+/** A footer column / utility list: `null` = absent, `[]` stays `[]`, `undefined` = does not fit the draft shape losslessly. */
+function fittingColumn<K extends 'name' | 'label'>(
+  raw: unknown,
+  key: K,
+  max: number
+): Array<Record<string, string | boolean>> | null | undefined {
+  if (raw === undefined || raw === null) return null;
+  return fittingLinks(raw, key, max);
+}
+
+/**
+ * A stored link list as the draft shape, but ONLY when that loses nothing: every row valid and the list within `max`.
+ * `undefined` = it does not fit (more rows than the draft allows, a label or link the draft refuses), so the caller leaves the
+ * part out of the snapshot instead of recording a shortened copy that a restore would write back as if it were whole.
+ */
+function fittingLinks<K extends 'name' | 'label'>(
+  raw: unknown,
+  key: K,
+  max: number,
+  withEnabled = true
+): Array<Record<string, string | boolean>> | undefined {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) return undefined;
+  const kept = snapshotLinks(raw, key, withEnabled);
+  return kept.length === raw.length && kept.length <= max ? kept : undefined;
+}
+
+/**
+ * True for a snapshot taken by `snapshotChrome` that holds EVERY part (header menu, the three footer columns, the newsletter
+ * switch, all seven bottom-bar keys, both utility-bar keys): restoring it puts back everything. A part that did not fit the draft
+ * shape is missing from it, and so is a revision from before snapshots recorded absent values (no nulls: "not recorded").
+ *
+ * Logos: a restore never clears one. So a logo the snapshot does not hold only keeps the snapshot full when the store has no such
+ * logo to leave behind (`liveLogos` = the store's logo columns at restore time).
+ */
+export function isFullChromeSnapshot(
+  chrome: DraftChrome | undefined,
+  liveLogos: { logo?: string | null; logoAr?: string | null }
+): boolean {
+  const f = chrome?.footerLinks;
+  if (!chrome || !f) return false;
+  for (const key of ['logo', 'logoAr'] as const) {
+    const held = typeof chrome[key] === 'string' && chrome[key] !== '';
+    const live = typeof liveLogos[key] === 'string' && liveLogos[key]!.trim() !== '';
+    if (!held && live) return false;
+  }
+  const bar = f.bottomBar;
+  const u = chrome.utilityBar;
+  return (
+    f.shop !== undefined &&
+    f.support !== undefined &&
+    f.company !== undefined &&
+    f.newsletterEnabled !== undefined &&
+    !!bar &&
+    [...BOTTOM_BAR_BOOLEAN_KEYS, ...BOTTOM_BAR_TEXT_KEYS].every(k => bar[k] !== undefined) &&
+    chrome.navMenu !== undefined &&
+    u !== undefined &&
+    (u === null || (u.enabled !== undefined && u.links !== undefined))
+  );
 }
 
 /**

@@ -35,7 +35,13 @@ const record = (status: string, refund: ReturnRecord['refund']) =>
     items: [],
   }) as unknown as ReturnRecord;
 const noop = vi.fn();
-const actions = { onApprove: noop, onReject: noop, onMarkReceived: noop, onComplete: noop };
+const actions = {
+  onApprove: noop,
+  onReject: noop,
+  onCancel: noop,
+  onMarkReceived: noop,
+  onComplete: noop,
+};
 
 const show = (r: ReturnRecord) => {
   const list = render(

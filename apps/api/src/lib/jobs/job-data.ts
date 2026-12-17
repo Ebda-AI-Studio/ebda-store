@@ -24,6 +24,8 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
   // storefront cache purge by store id over the service binding: no store table is read (#663)
   'storefront-order-purge',
   'billing-renewal-daily',
+  // INSTAPAY-AUTO-1: reads/stamps the platform auto-confirmation rows only and talks to the brain; no store data to move
+  'instapay-auto-digest',
   // platform billing rows only (the paid add-on terms in the ledger); no store table is opened
   'addon-overlap-reconcile',
   // reads the webhook inbox (a platform table) and re-sends events; it never opens a store table (Ruling CF-JOBS-4)
@@ -80,6 +82,7 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   'order-auto-cancel-unpaid',
   'instapay-expiry',
   'instapay-receipt-extract',
+  'instapay-auto-confirm',
   'accounting-post-order-journal',
   'accounting-post-refund-journal',
   'accounting-daily-close',
@@ -95,6 +98,8 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   'order-capi-conversion',
   'lifecycle-emails',
   'lifecycle-first-order',
+  // weekly summary mail (register row 3263): the numbers are the dashboard's own services (storeDb), the claim row is platform D1
+  'weekly-summary-cron',
   // Ruling CF-JOBS-4B (gold rate): alarm per DO store
   'gold-rate-feed-fetch',
   'gold-rate-staleness-watch',
@@ -208,6 +213,9 @@ export const ALL_STORES_JOBS: ReadonlySet<string> = new Set([
   // analytics through its own backend, one failing store never stops the rest
   'gsc-ingest-cron',
   'search-log-purge-daily',
+  // the weekly summary mail lists every store itself (`allStoresDirectory`) and reads each one through its own backend; one failing
+  // store never stops the rest. Without this the run hides the DO stores and visits none in production.
+  'weekly-summary-cron',
 ]);
 
 export const MONEY_JOBS: ReadonlySet<string> = new Set([]);

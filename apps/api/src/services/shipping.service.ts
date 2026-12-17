@@ -3,6 +3,8 @@ import { storeDb, storeWriter } from '../lib/repo-factory';
 import { AppError } from '../middleware/error-handler';
 import {
   EGYPT_GOVERNORATES,
+  isAddedArea,
+  isCatchAllZone,
   matchAreaPrice,
   ONE_DELIVERY_PRICE_MAX,
   reachesFreeOver,
@@ -169,6 +171,9 @@ interface AreaRateInput {
   position?: number;
 }
 
+/** Most operations one StoreDO write batch may hold (packages/repo/src/rpc/writes.ts `checkMutation`). */
+const DO_BATCH_MAX = 200;
+
 const ALL_AREAS = EGYPT_GOVERNORATES.flatMap(g =>
   g.areas.map(a => ({ governorate: g.en, governorateAr: g.ar, area: a.en, areaAr: a.ar }))
 );
@@ -189,9 +194,15 @@ export class ShippingService {
     if (zones === 0 && rates.length === 0) return { mode: 'none' };
     const known = new Set(ALL_AREAS.map(a => `${a.governorate}|${a.area}`));
     const fee = rates[0]?.deliveryFee;
+    // Every area the list had when the store was priced must be there; an area added to the list since (EGYPT-CITIES-1)
+    // may be missing, so a store that was one price stays one price after the list grows.
+    const priced = new Set(rates.map(r => `${r.governorate}|${r.area}`));
+    const baselineCovered = ALL_AREAS.every(
+      a => isAddedArea(a.governorate, a.area) || priced.has(`${a.governorate}|${a.area}`)
+    );
     const onePrice =
       zones === 0 &&
-      rates.length === ALL_AREAS.length &&
+      baselineCovered &&
       rates.every(
         r =>
           r.deliveryFee === fee &&
@@ -269,25 +280,28 @@ export class ShippingService {
   static async saveAreaRates(storeId: string, rates: AreaRateInput[]): Promise<void> {
     for (const rate of rates) checkFreeOver(rate.freeShippingThreshold);
     const w = await storeWriter(storeId);
-    await w.$transaction(
-      rates.map(rate => {
-        const { country, governorate, area } = rate;
-        const values = {
-          countryAr: rate.countryAr,
-          governorateAr: rate.governorateAr,
-          areaAr: rate.areaAr,
-          deliveryFee: rate.deliveryFee,
-          freeShippingThreshold: rate.freeShippingThreshold ?? null,
-          isActive: rate.isActive ?? true,
-          position: rate.position ?? 0,
-        };
-        return w.shippingAreaRate.upsert({
-          where: { storeId_country_governorate_area: { storeId, country, governorate, area } },
-          create: { storeId, country, governorate, area, ...values },
-          update: values,
-        });
-      })
-    );
+    const ops = rates.map(rate => {
+      const { country, governorate, area } = rate;
+      const values = {
+        countryAr: rate.countryAr,
+        governorateAr: rate.governorateAr,
+        areaAr: rate.areaAr,
+        deliveryFee: rate.deliveryFee,
+        freeShippingThreshold: rate.freeShippingThreshold ?? null,
+        isActive: rate.isActive ?? true,
+        position: rate.position ?? 0,
+      };
+      return w.shippingAreaRate.upsert({
+        where: { storeId_country_governorate_area: { storeId, country, governorate, area } },
+        create: { storeId, country, governorate, area, ...values },
+        update: values,
+      });
+    });
+    // The StoreDO refuses a batch of more than 200 operations (`checkMutation`, packages/repo/src/rpc/writes.ts), and the list
+    // of areas is now ~370 (EGYPT-CITIES-1): "save all" and "one price for all of Egypt" go in transactions of at most 200.
+    // Every statement is an upsert on the unique key, so a retry after a failed chunk writes the same rows again.
+    for (let i = 0; i < ops.length; i += DO_BATCH_MAX)
+      await w.$transaction(ops.slice(i, i + DO_BATCH_MAX));
   }
 
   /**
@@ -391,8 +405,34 @@ export class ShippingService {
     return zone;
   }
 
+  /** ZONE-REST-OF-EGYPT-1: a store has at most ONE zone with no areas (the "rest of Egypt" price). */
+  private static async assertOneAreaLessZone(
+    storeId: string,
+    areas: string[] | undefined,
+    areasAr: string[] | undefined,
+    exceptId?: string
+  ) {
+    if ((areas ?? []).length > 0 || (areasAr ?? []).length > 0) return;
+    const db = await storeDb(storeId);
+    const zones = await db.shippingZone.findMany({ where: { storeId } });
+    if (
+      zones.some(
+        z =>
+          z.id !== exceptId &&
+          ((z.areas as string[] | null) ?? []).length === 0 &&
+          ((z.areasAr as string[] | null) ?? []).length === 0
+      )
+    )
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'A store can have only one zone without areas (the rest-of-Egypt price)'
+      );
+  }
+
   static async create(storeId: string, data: CreateShippingZoneData) {
     checkFreeOver(data.freeShippingThreshold);
+    await this.assertOneAreaLessZone(storeId, data.areas, data.areasAr);
     const db = await storeDb(storeId);
     const w = await storeWriter(storeId);
     // Get the highest position for this store
@@ -424,7 +464,14 @@ export class ShippingService {
   static async update(storeId: string, zoneId: string, data: UpdateShippingZoneData) {
     checkFreeOver(data.freeShippingThreshold);
     const w = await storeWriter(storeId);
-    await this.getById(storeId, zoneId);
+    const current = await this.getById(storeId, zoneId);
+    if (data.areas !== undefined || data.areasAr !== undefined)
+      await this.assertOneAreaLessZone(
+        storeId,
+        data.areas ?? (current.areas as string[] | null) ?? [],
+        data.areasAr ?? (current.areasAr as string[] | null) ?? [],
+        zoneId
+      );
 
     const zone = await w.shippingZone.update({
       where: { id: zoneId, storeId },
@@ -570,8 +617,13 @@ export class ShippingService {
     // No area rates exist and no zone matched the area — apply the legacy
     // fallback-to-first-zone behaviour ONLY when no area rates are configured
     // (preserves existing behaviour for stores with zones only).
-    if (areaRates.length === 0 && zones.length > 0) {
-      const fallbackZone = zones[0];
+    // Found-money 3361: only a zone that lists NO areas (the owner's "everywhere" zone) may take an address nothing
+    // matched. A shop whose zones all name areas used to charge the FIRST zone's price to any other address.
+    const catchAllZone = zones.find(z =>
+      isCatchAllZone({ areas: z.areas as string[] | null, areasAr: z.areasAr as string[] | null })
+    );
+    if (areaRates.length === 0 && catchAllZone) {
+      const fallbackZone = catchAllZone;
       const freeShipping = reachesFreeOver(fallbackZone.freeShippingThreshold, orderTotal);
       return {
         matched: true,
@@ -595,6 +647,7 @@ export class ShippingService {
     return {
       matched: false,
       storeHasAreaRates: areaRates.length > 0,
+      storeHasZones: zones.length > 0,
       // C3: the store has no delivery rates at all. Callers must NOT present this as free shipping.
       noRatesConfigured: zones.length === 0 && areaRates.length === 0,
       zone: null,

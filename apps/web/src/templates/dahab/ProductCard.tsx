@@ -32,7 +32,14 @@ import { lookImageAspectClass } from '../shared/card-size';
 import { useImageShapes } from '../shared/image-shapes';
 import { useNumerals } from '../../hooks/useNumerals';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
-import { getProductPricing, getDiscountBadgeText, isOnSale } from '../../lib/product-pricing';
+import {
+  getProductPricing,
+  getDiscountBadgeText,
+  isOnSale,
+  withBuyerPrice,
+} from '../../lib/product-pricing';
+import { useBuyerCardPrice } from '../../lib/buyer-card-prices';
+import { BUYER_PRICE_LABEL } from '../../lib/b2b-tiers';
 import { isProductNew } from '../shared/ProductCardCta';
 import { getCustomBadgeText } from '../shared/custom-badge';
 import { cx, BagIcon } from './ui';
@@ -78,7 +85,9 @@ export default function DahabProductCard({
   const href = `${urlPrefix}/products/${product.slug}`;
   const primary = product.images?.[0];
   const secondary = product.images?.[1];
-  const pricing = getProductPricing(product, undefined, 'card');
+  // A signed-in wholesale buyer's own price, painted after mount (the cached list stays retail; same rule as the product page).
+  const buyerPrice = useBuyerCardPrice(product);
+  const pricing = withBuyerPrice(getProductPricing(product, undefined, 'card'), buyerPrice);
   const inStock = product.inStock !== false;
   const orderable = canBuyNow(product);
   const hasVariants = (product.variants?.length ?? 0) > 0;
@@ -240,6 +249,11 @@ export default function DahabProductCard({
                 {formatPrice(pricing.displayCompare)}
               </span>
             )}
+          </p>
+        )}
+        {priceVisible && buyerPrice !== undefined && pricing.displayPrice === buyerPrice && (
+          <p className="text-xs font-medium text-primary" data-testid="buyer-price-label">
+            {t(BUYER_PRICE_LABEL.en, BUYER_PRICE_LABEL.ar)}
           </p>
         )}
         <SwatchDots product={product} max={5} />

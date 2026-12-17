@@ -58,6 +58,8 @@ export type HubLabels = {
   expenses: string;
   reports: string;
   bankRec: string;
+  fxRates: string;
+  profitAnomalies: string;
   /** Small caption before the ledger tabs (accounts .. bank rec): who they are for. */
   accountantGroup: string;
   // Analytics tabs — Overview is the legacy /analytics dashboard; the rest
@@ -113,7 +115,7 @@ export const HUBS: HubDefinition[] = [
       // Size charts sit with the products they describe (B0 Task 9).
       { label: labels.sizeCharts, href: `/stores/${storeId}/size-charts` },
       // Gold rate pricing sits with the products it prices (B5 Task 13).
-      { label: labels.goldRates, href: `/stores/${storeId}/gold-rates` },
+      { label: labels.goldRates, href: `/stores/${storeId}/gold-rates`, goldOnly: true },
       { label: labels.content, href: `/stores/${storeId}/content` },
       { label: labels.blog, href: `/stores/${storeId}/blog` },
       { label: labels.floatingWidget, href: `/stores/${storeId}/floating-widget` },
@@ -203,6 +205,9 @@ export const HUBS: HubDefinition[] = [
       { label: labels.expenses, href: `/stores/${storeId}/finance/expenses` },
       { label: labels.reports, href: `/stores/${storeId}/finance/reports` },
       { label: labels.bankRec, href: `/stores/${storeId}/finance/bank-reconciliation` },
+      // Every finance page has a tab (register 3325): both were reachable only from a banner / a link.
+      { label: labels.fxRates, href: `/stores/${storeId}/finance/fx-rates` },
+      { label: labels.profitAnomalies, href: `/stores/${storeId}/finance/anomalies` },
     ],
   },
   {
@@ -281,6 +286,7 @@ export const HUBS: HubDefinition[] = [
       '/integrations',
       '/agent-key',
       '/merchant-keys',
+      '/agent-activity',
       '/webhooks',
       '/branding',
       '/seo',
@@ -330,8 +336,15 @@ export function detectHub(pathname: string, storeId: string): HubDefinition | nu
  */
 export function isHubTabVisible(
   tab: HubTab,
-  ctx: { role: string | undefined; featuresLoading: boolean; isEnabled: (key: string) => boolean }
+  ctx: {
+    role: string | undefined;
+    featuresLoading: boolean;
+    isEnabled: (key: string) => boolean;
+    /** True once the store is known to sell gold (see HubTab.goldOnly); unknown or false hides a gold-only tab. */
+    hasGold?: boolean | null;
+  }
 ): boolean {
   if (tab.ownerOnly && ctx.role === 'staff') return false;
+  if (tab.goldOnly && ctx.hasGold !== true) return false;
   return !tab.featureKey || (!ctx.featuresLoading && ctx.isEnabled(tab.featureKey));
 }

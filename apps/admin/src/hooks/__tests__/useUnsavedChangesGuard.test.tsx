@@ -228,6 +228,25 @@ describe('useUnsavedChangesGuard', () => {
       expect(path()).toBe('/prev');
     });
 
+    // #1524 review (finding 1): the parked entry is identified by an id in its own state, not by how long the history is.
+    it('edit, save, list, detail: Back to the list, then Back again, has no dead press', async () => {
+      const { rerender } = render(<Probe dirty />);
+      rerender(<Probe dirty={false} />); // saved
+      window.history.pushState(null, '', '/list'); // router.push lands on top of the parked sentinel
+      await wait(350); // the deferred cleanup decides the sentinel is stranded
+      window.history.pushState(null, '', '/detail'); // one page deeper
+      window.history.back();
+      await wait(60);
+      expect(path()).toBe('/list');
+      window.history.back(); // lands on the parked sentinel: skipped to the real /page entry
+      await wait(80);
+      expect(path()).toBe('/page');
+      expect(isSentinel()).toBe(false);
+      window.history.back();
+      await wait(60);
+      expect(path()).toBe('/prev');
+    });
+
     it('the tidy-up after a save is invisible to the router (it would drop a page switch that is on its way)', async () => {
       const router = vi.fn();
       window.addEventListener('popstate', router);
@@ -327,6 +346,108 @@ describe('useUnsavedChangesGuard', () => {
       await wait(60);
       expect(requestConfirm).toHaveBeenCalledTimes(1);
       expect(path()).toBe('/page');
+    });
+
+    // A reload keeps history.state, so the page comes back ON a sentinel the previous page load parked.
+    // Each test below is a NEW document load: the guard module is loaded again, so its once-per-load state starts fresh.
+    describe('a document load that starts on a sentinel (reload) and the mounts after it', () => {
+      let Fresh: (p: { dirty: boolean }) => React.ReactElement;
+      beforeEach(async () => {
+        vi.resetModules();
+        const { useUnsavedChangesGuard: guard } = await import('../useUnsavedChangesGuard');
+        Fresh = function FreshProbe({ dirty }: { dirty: boolean }) {
+          guard(dirty);
+          return <div />;
+        };
+      });
+
+      const stale = async () => {
+        window.history.pushState({ __unsavedGuard: true }, '', '/page'); // what a reload leaves behind
+        await wait(20);
+      };
+
+      it('first Back from the reloaded, still clean page is not a dead press', async () => {
+        await stale();
+        render(<Fresh dirty={false} />);
+        window.history.back();
+        await wait(80);
+        expect(requestConfirm).not.toHaveBeenCalled();
+        expect(path()).toBe('/prev');
+      });
+
+      it('after a reload an edit is guarded: Stay keeps the page, Leave goes back once', async () => {
+        await stale();
+        requestConfirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+        const { rerender } = render(<Fresh dirty={false} />);
+        rerender(<Fresh dirty />); // the merchant edits after the reload
+        window.history.back();
+        await wait(40);
+        expect(requestConfirm).toHaveBeenCalledTimes(1);
+        expect(path()).toBe('/page'); // Stay
+        window.history.back();
+        await wait(80);
+        expect(requestConfirm).toHaveBeenCalledTimes(2);
+        expect(path()).toBe('/prev'); // Leave
+      });
+
+      it('a reload that restores the unsaved changes: Back asks on the first press', async () => {
+        await stale();
+        requestConfirm.mockResolvedValue(true);
+        render(<Fresh dirty />);
+        window.history.back();
+        await wait(80);
+        expect(requestConfirm).toHaveBeenCalledTimes(1);
+        expect(path()).toBe('/prev');
+      });
+
+      // Review of #1524: the reload check used to run on EVERY clean mount that found a sentinel.
+      it('leave a dirty form, then Back: the form is shown, not the page before it', async () => {
+        const { rerender, unmount } = render(<Fresh dirty />); // first mount of this load: not on a sentinel
+        rerender(<Fresh dirty={false} />); // saved
+        window.history.pushState(null, '', '/other'); // router.push lands on top of the parked sentinel
+        await wait(350); // the stranded sentinel is noticed, the skip is armed
+        unmount(); // the form page is replaced by /other
+        // Back from /other lands on the sentinel; the router re-mounts the form BEFORE the skip's own step arrives
+        const remount = () => {
+          if (
+            path() === '/page' &&
+            !!(window.history.state as { __unsavedGuard?: boolean } | null)?.__unsavedGuard
+          ) {
+            window.removeEventListener('popstate', remount);
+            render(<Fresh dirty={false} />);
+          }
+        };
+        window.addEventListener('popstate', remount);
+        window.history.back();
+        await wait(120);
+        window.removeEventListener('popstate', remount);
+        expect(requestConfirm).not.toHaveBeenCalled();
+        expect(path()).toBe('/page'); // the form, not /prev
+      });
+
+      it('"Undo changes" with a quick refetch: a later Back from the next page still lands on this page', async () => {
+        const { rerender, unmount } = render(<Fresh dirty />);
+        rerender(<Fresh dirty={false} />); // Undo changes: clean again
+        unmount(); // the refetch shows a skeleton: the bar unmounts...
+        await wait(100); // ...and the page is back in under 300 ms, clean, on the still-parked sentinel
+        render(<Fresh dirty={false} />);
+        await wait(400); // the tidy-up drops the sentinel
+        window.history.pushState(null, '', '/other'); // the merchant goes on to another page
+        window.history.back();
+        await wait(120);
+        expect(path()).toBe('/page'); // not skipped to /prev
+      });
+
+      it('the skip is for the parked entry only: after the merchant went to B and came back to the page by a link, Back from C lands on the page (#1524 finding 2)', async () => {
+        await stale();
+        render(<Fresh dirty={false} />); // reload-armed on the leftover sentinel
+        window.history.pushState({ nextRouter: 1 }, '', '/b'); // the merchant goes to page B
+        window.history.pushState({ nextRouter: 2 }, '', '/page'); // and back to the page by a link: a NEW entry, same URL
+        window.history.pushState({ nextRouter: 3 }, '', '/c');
+        window.history.back();
+        await wait(120);
+        expect(path()).toBe('/page'); // not skipped to /b
+      });
     });
   });
 });

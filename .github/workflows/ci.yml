@@ -115,9 +115,11 @@ jobs:
       integration_paths: ${{ steps.affected.outputs.integration_paths }}
       builder_e2e: ${{ steps.affected.outputs.builder_e2e }}
       tap_targets: ${{ steps.affected.outputs.tap_targets }}
+      router_proof: ${{ steps.affected.outputs.router_proof }}
       api_node_load: ${{ steps.affected.outputs.api_node_load }}
       all: ${{ steps.affected.outputs.all }}
       unit_mode: ${{ steps.unit-select.outputs.unit_mode }}
+      unit_shards: ${{ steps.unit-select.outputs.unit_shards }}
       unit_related: ${{ steps.unit-select.outputs.unit_related }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -418,7 +420,7 @@ jobs:
   # <= 3 min. `vitest --shard=i/N` splits by file; fail-fast is off so every shard reports. The roll-up job
   # `Unit Tests (affected)` below keeps the check name stable.
   unit:
-    name: ${{ format('Unit shard {0}/{1} (affected)', matrix.shard, (needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && 3 || 1) }}
+    name: ${{ format('Unit shard {0}/{1} (affected)', matrix.shard, (needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '3' || needs.changes.outputs.unit_shards) }}
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     strategy:
@@ -426,7 +428,10 @@ jobs:
       matrix:
         # PR-CI-CHEAP-1: ONE job when the affected set is narrow (setup paid once, not 3x); the whole suite (root config /
         # packages/shared|database change => `all`) keeps 3 shards so wall time stays bounded.
-        shard: ${{ fromJSON((needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '[1,2,3]' || '[1]') }}
+        # UNIT-SHARDS-1: otherwise 1, 2 or 3 shards by the number of selected tests (scripts/ci/pr-unit-select.mjs `unit_shards`): one runner
+        # took 30 to 44 minutes on a suite-sized selection (job limit 45) while three shards took 12 to 17. The same expression names the
+        # job, sets UNIT_SHARDS and is the count `unit-gate` requires.
+        shard: ${{ fromJSON(((needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '3' || needs.changes.outputs.unit_shards) == '3' && '[1,2,3]' || ((needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '3' || needs.changes.outputs.unit_shards) == '2' && '[1,2]' || '[1]') }}
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     # 35, not 20: on a congested Umbra runner the SETUP (npm ci, builds, chromium) took 16.5 of the 20 minutes and
     # the job was CANCELLED while its 3.7 minutes of tests were still running (#253, #256: cancelled, not failed).
@@ -477,19 +482,19 @@ jobs:
       - name: Run unit tests (affected paths)
         env:
           UNIT_PATHS: ${{ needs.changes.outputs.unit }}
-          UNIT_SHARDS: ${{ (needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && 3 || 1 }}
+          UNIT_SHARDS: ${{ (needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '3' || needs.changes.outputs.unit_shards }}
           UNIT_MODE: ${{ needs.changes.outputs.unit_mode }}
           UNIT_RELATED: ${{ needs.changes.outputs.unit_related }}
           NODE_OPTIONS: --max-old-space-size=4096
         run: |
           if [ "$UNIT_MODE" = related ]; then
-            # CI-LEAN-1: single shard, related tests only (scripts/ci/pr-unit-select.mjs); the merge queue runs the full suite
+            # CI-LEAN-1: related tests only (scripts/ci/pr-unit-select.mjs), split over UNIT_SHARDS runners by --shard (UNIT-SHARDS-1); the merge queue runs the full suite
             # The list is NEWLINE-separated (paths may hold spaces or [brackets]): read it into an array, never word-split it. The PR config is
             # vitest.config.ts narrowed to the roots the full unit job runs, so tests/integration can never be pulled in.
             related=()
             while IFS= read -r f; do [ -n "$f" ] && related+=("$f"); done <<<"$UNIT_RELATED"
-            if [ "${#related[@]}" -eq 0 ]; then echo "no related unit tests to run"; exit 0; fi
-            npx vitest related --run "${related[@]}" --config scripts/ci/vitest.pr-related.config.ts --passWithNoTests --reporter=verbose --retry=0
+            if [ "${#related[@]}" -eq 0 ]; then echo "::notice::the selector chose no unit test for this diff (one shard, nothing to run)"; exit 0; fi
+            npx vitest related --run "${related[@]}" --shard=${{ matrix.shard }}/$UNIT_SHARDS --config scripts/ci/vitest.pr-related.config.ts --passWithNoTests --reporter=verbose --retry=0
           else
             npx vitest run $UNIT_PATHS --shard=${{ matrix.shard }}/$UNIT_SHARDS --reporter=verbose --retry=0
           fi
@@ -525,15 +530,41 @@ jobs:
     if: always() && !cancelled() && github.event_name == 'pull_request'
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read # lists this run's jobs, to count the shards that passed
     steps:
       - name: Require every unit shard to have passed
         env:
           CHANGES: ${{ needs.changes.result }}
           UNIT: ${{ needs.unit.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          # UNIT-SHARDS-1: the shard count the unit job was started with (the same expression as its matrix)
+          EXPECTED_SHARDS: ${{ (needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '3' || needs.changes.outputs.unit_shards }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
         run: |
-          echo "changes=$CHANGES unit=$UNIT"
+          echo "changes=$CHANGES unit=$UNIT code=$CODE expected shards=$EXPECTED_SHARDS"
           [ "$CHANGES" = "success" ] || { echo "::error::could not compute the affected paths ($CHANGES)"; exit 1; }
-          case "$UNIT" in success|skipped) ;; *) echo "::error::a unit shard did not pass ($UNIT)"; exit 1 ;; esac
+          case "$UNIT" in
+            success) ;;
+            # skipped is right only when no code changed (the unit job starts on code); a skipped job on a code change is a missing run
+            skipped) if [ "$CODE" = "true" ]; then echo "::error::the unit job was skipped although code changed"; exit 1; fi ;;
+            *) echo "::error::a unit shard did not pass ($UNIT)"; exit 1 ;;
+          esac
+          if [ "$UNIT" = "success" ]; then
+            # every shard of the expected count must exist and have passed: a shard missing from the matrix cannot turn the roll-up green
+            # a short retry: a brief API error, or a shard whose conclusion is not visible yet, must not turn a green run red
+            passed=0
+            for attempt in 1 2 3 4; do
+              passed=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq "[.jobs[] | select(.name | test(\"^Unit shard [0-9]+/$EXPECTED_SHARDS \\\\(affected\\\\)\$\")) | select(.conclusion == \"success\")] | length" | awk '{ n += $1 } END { print n + 0 }') || passed=0
+              echo "attempt $attempt: passed unit shards: $passed of $EXPECTED_SHARDS"
+              [ "$passed" = "$EXPECTED_SHARDS" ] && break
+              [ "$attempt" -lt 4 ] && sleep "${RETRY_SLEEP:-10}"
+            done
+            [ "$passed" = "$EXPECTED_SHARDS" ] || { echo "::error::expected $EXPECTED_SHARDS passed unit shards, found $passed"; exit 1; }
+          fi
 
   # Visual builder editor E2E (Phase 2): the admin builder in a real Chromium,
   # Arabic (RTL) and English at 390 / 820 / 1280, against the in-memory API
@@ -550,7 +581,7 @@ jobs:
     # BUILDER-E2E-PR-1: also on a PULL REQUEST whose diff is on BUILDER_E2E_PATHS (scripts/ci-affected.mjs, output `builder_e2e` of the `changes` job);
     # otherwise skipped on a PR. `always()` because `changes` only exists on a PR (skipped elsewhere); every other event keeps its old condition.
     needs: [tested-tree, changes]
-    if: always() && !cancelled() && needs.tested-tree.result == 'success' && ((github.event_name == 'pull_request' && needs.changes.outputs.builder_e2e == 'true') || (github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.builder != 'false')))
+    if: always() && !cancelled() && needs.tested-tree.result == 'success' && ((github.event_name == 'pull_request' && (needs.changes.outputs.builder_e2e == 'true' || needs.changes.outputs.router_proof == 'true')) || (github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.builder != 'false')))
     strategy:
       fail-fast: false
       matrix:
@@ -588,7 +619,16 @@ jobs:
         timeout-minutes: 10 # CI-FAILFAST-1: a hung mirror fails fast (install-chromium.sh also bounds each attempt)
         run: bash scripts/ci/install-chromium.sh
       - name: Run builder E2E
+        # on a PR that only matched the router-proof paths the builder suite has nothing to prove
+        if: github.event_name != 'pull_request' || needs.changes.outputs.builder_e2e == 'true'
         run: npx playwright test -c playwright.builder.config.ts --shard=${{ matrix.shard }}/2
+        env:
+          CI: 'true'
+      # ROUTER-PROOF-1: the emailed one-time links against Next's real app router (scripts/ci-affected.mjs ROUTER_PROOF_PATHS). Pull request
+      # only, shard 1 only; about 2 to 3 minutes. It starts `next dev` of apps/admin and of tests/router-proof/fixture; no secrets, no network.
+      - name: Router proof (emailed links under the real Next router)
+        if: matrix.shard == 1 && github.event_name == 'pull_request' && needs.changes.outputs.router_proof == 'true'
+        run: npx playwright test -c playwright.router-proof.config.ts
         env:
           CI: 'true'
       # Only what Playwright recorded of the failed tests (trace, screenshot). The suite talks to its own in-memory API with the made-up
@@ -882,7 +922,7 @@ jobs:
         # alike; the absolute 140 ms ceiling flaked at 189 ms on one). main/nightly: absolute ceiling.
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            node scripts/ci/worker-startup-budget.mjs --runs 5 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget.json"
+            node scripts/ci/worker-startup-budget.mjs --runs 15 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget.json"
           else
             node scripts/ci/worker-startup-budget.mjs --runs 5 --record "$RUNNER_TEMP/worker-startup-budget.json"
           fi

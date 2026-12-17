@@ -45,15 +45,24 @@ import { getAuthUser } from '../utils/store-helpers';
 import { StoreService } from '../services/store.service';
 import { turnText, withMerchantWords } from '../smart-layer/follow-up';
 import { dropStrayPointer, tidyDanglingLeadIn } from '../smart-layer/tidy-segments';
+import { cfWaitUntil } from '../cf/bindings';
 import { storeAdapter, type StoreAdapterDeps } from '../smart-layer/adapter';
 import { withOffChangeNote } from '../smart-layer/off-change-note';
 import { loadStoreRegistry } from '../smart-layer/registry';
+import {
+  capSegments,
+  openTurnMeter,
+  unrecordedOutput,
+  type TurnMeter,
+} from '../smart-layer/token-budget';
+import { recordUsage } from '../services/ai.service';
 import {
   FLAG,
   assistantState,
   readPlatformFlags,
   setPlatformFlag,
   storeControls,
+  storeModeOf,
 } from '../smart-layer/controls';
 
 const turnBody = z
@@ -112,7 +121,8 @@ async function engineFor(
   req: Request,
   locale: 'ar' | 'en',
   conversationId: string,
-  onFallback?: () => void
+  onFallback?: () => void,
+  meter?: TurnMeter
 ): Promise<Engine> {
   const storeId = req.params.storeId!;
   const user = getAuthUser(req);
@@ -120,7 +130,7 @@ async function engineFor(
   await storeSmartLayer(storeId);
   // The registry is its own Worker module (not in worker.js): load it before the sync adapter reads it; a failed load is a 500, never an empty tool list.
   await loadStoreRegistry();
-  const deps = { storeId, locale, onFallback, ...override };
+  const deps = { storeId, locale, onFallback, meter, ...override };
   const adapter = storeAdapter(deps);
   const forUndo = storeAdapter({ ...deps, undoing: true });
   if (!contractChecked) {
@@ -234,6 +244,7 @@ assistantRoutes.post(
   '/turn',
   writeLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
+    let releaseReservation: () => void = () => undefined;
     try {
       const body = turnBody.parse(req.body);
       let failed = false;
@@ -245,14 +256,52 @@ assistantRoutes.post(
         return (await call('loadTurns', [req.params.storeId, conversation, 12])) as never;
       });
       // `forUndo` is main's: the undo journal keeps the tools as the merchant saw them, not the joined text's.
-      const { adapter, forUndo, ctx } = await engineFor(req, turn.locale, conversation, () => {
-        failed = true;
+      // COST-LIMITS-1216: the day's output-token budget, read once; every model call of the turn asks the meter first (ai-guard.ts runInTime).
+      const meter = await openTurnMeter(req.params.storeId!);
+      // The turn's share of the shared reservation is given back when the TURN is over and its usage rows are written (not when the client leaves:
+      // the turn keeps making model calls after a disconnect), on every path out of this handler. A client that goes away stops further model calls.
+      // If the Worker dies first the slice expires with its time bucket (turn-reservation.ts).
+      let released = false;
+      releaseReservation = () => {
+        if (released) return;
+        released = true;
+        cfWaitUntil(meter.release());
+      };
+      res.once('close', () => {
+        if (!res.writableEnded) meter.abort();
       });
+      const { adapter, forUndo, ctx } = await engineFor(
+        req,
+        turn.locale,
+        conversation,
+        () => {
+          failed = true;
+        },
+        meter
+      );
+      if (meter.exhausted) {
+        releaseReservation(); // no model call will be made: nothing to keep reserved
+        // Already at the cap: no model call at all, a friendly message. The storefront and the other AI features are unaffected.
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.json({
+          success: true,
+          data: {
+            status: 'limited',
+            segments: capSegments(ctx.locale, 'tokens'),
+            previews: [],
+            turnId: crypto.randomUUID(),
+            approvals: [],
+            strict: false,
+          },
+        });
+        return;
+      }
       const approvals: ApprovalToken[] = [];
       // Where the time goes: the milliseconds each engine stage took (stage names and numbers only, never a message), one log line per turn.
       const stages: Array<[string, number]> = [];
       let mark = Date.now();
       let current = 'start';
+      let engineUsage: { outputTokens: number; modelCalls: number } | undefined;
       const result = await runTurn(
         turn.text === body.text ? adapter : withMerchantWords(adapter, body.text),
         ctx,
@@ -266,10 +315,30 @@ assistantRoutes.post(
             current = name;
           },
         }
-      );
+      )
+        .then(r => {
+          engineUsage = r.usage;
+          return r;
+        })
+        .finally(async () => {
+          // Calls that threw or timed out were charged a flat amount by the meter and are recorded here (the engine records only answers it got),
+          // so a failing turn still counts toward the day's budget.
+          if (meter.failedTokens > 0)
+            await recordUsage(req.params.storeId!, 'assistant', 0, meter.failedTokens, false, {
+              model: 'failed-call',
+            }).catch(() => undefined);
+          // The scope classifier's tokens (and any billed call the engine did not count) are recorded here too.
+          const missing = unrecordedOutput(meter, engineUsage);
+          if (missing > 0)
+            await recordUsage(req.params.storeId!, 'assistant', 0, missing, false, {
+              model: 'uncounted-call',
+            }).catch(() => undefined);
+          // the usage is in the ledger now: only then does the turn give its reserved slice back
+          releaseReservation();
+        });
       stages.push([current, Date.now() - mark]);
       const on = new Set(adapter.tools().map(t => t.name));
-      const r = withOffChangeNote(
+      const noted = withOffChangeNote(
         result,
         body.text,
         ctx.locale,
@@ -277,6 +346,21 @@ assistantRoutes.post(
         n => on.has(n),
         adapter.registry()
       );
+      // A call was refused mid-turn (the budget ran out, or the turn used its call cap): the merchant sees the friendly sentence for THAT limit (the day, or
+      // the turn's steps), not the engine's generic failure. A finished answer is never replaced; a turn that holds a change card keeps it and gets the sentence after it.
+      const cap =
+        meter.capHit && !meter.hasAnswer
+          ? capSegments(ctx.locale, meter.capKind ?? 'tokens')
+          : null;
+      const r =
+        cap && noted.previews.length
+          ? {
+              ...noted,
+              segments: [...noted.segments, { kind: 'text' as const, text: '\n\n' }, ...cap],
+            }
+          : cap
+            ? { ...noted, status: 'limited' as const, segments: cap }
+            : noted;
       logger.info(
         {
           event: 'assistant_turn_timing',
@@ -302,6 +386,7 @@ assistantRoutes.post(
         },
       });
     } catch (err) {
+      releaseReservation(); // a failure before or after the engine ran (a no-op once already given back)
       next(err);
     }
   }
@@ -735,7 +820,9 @@ assistantAdminRoutes.get(
       const store = await StoreService.getById(storeId);
       if (!store) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
       const raw = ((store.settings ?? {}) as Record<string, unknown>).assistantMode;
-      const mode = modeBody.shape.mode.safeParse(raw).success ? (raw as string) : 'off';
+      // AI-ON-BY-DEFAULT-1: the same reading the runtime uses (controls.ts storeModeOf): never saved or not a mode = act, flagged as the default.
+      const mode = storeModeOf(raw);
+      const isDefault = !modeBody.shape.mode.safeParse(raw).success;
       const last = (await readAuditByResource(storeId, 'store', storeId, 50)).find(
         r => r.action === 'assistant.mode'
       );
@@ -749,6 +836,7 @@ assistantAdminRoutes.get(
         success: true,
         data: {
           mode,
+          isDefault,
           effective: { mode: st.controls.mode, reason: st.reason },
           lastChange: last ? { by: by || null, at: last.createdAt } : null,
         },

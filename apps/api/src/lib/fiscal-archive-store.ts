@@ -348,6 +348,9 @@ interface ArchiveListQuery {
   docType?: string;
   /** Document number, or the number of the document a credit note reverses. */
   q?: string;
+  /** Issue-date range, inclusive both ends: the same meaning as the live list (`gte` / `lte` on issuedAt). */
+  from?: Date;
+  to?: Date;
 }
 
 /** Newest first, keyset on (issuedAt, id): stable while nothing changes, which is the case for an immutable archive. */
@@ -359,6 +362,8 @@ export function pageArchivedDocuments(
   const needle = q.q?.toLowerCase();
   const sorted = docs
     .filter(d => !q.docType || d.docType === q.docType)
+    .filter(d => !q.from || d.issuedAt.getTime() >= q.from.getTime())
+    .filter(d => !q.to || d.issuedAt.getTime() <= q.to.getTime())
     .filter(
       d =>
         !needle ||
@@ -383,4 +388,39 @@ export function pageArchivedDocuments(
     documents,
     nextCursor: more && last ? `${last.issuedAt.getTime()}:${last.id}` : null,
   };
+}
+
+/**
+ * A deleted store's list rows with the ETA status of their receipt, joined from the archived `eta` rows (same order, the latest SALE
+ * receipt). `etaKnown` is true only when the status was read from the archive; a row with no match is "not recorded", never "not
+ * submitted": the archive cannot prove that nothing was sent (a refund document is matched by its refund key, which is not archived).
+ */
+export function withArchivedEta<
+  D extends {
+    orderId: string | null;
+    docType: string;
+    etaStatus: string | null;
+    etaUuid: string | null;
+  },
+>(docs: D[], eta: Row[]): Array<D & { etaKnown: boolean }> {
+  const bestSale = new Map<string, Row>();
+  for (const r of Array.isArray(eta) ? eta : []) {
+    if (!r || typeof r !== 'object') continue;
+    if (r.kind !== 'sale' || typeof r.order_id !== 'string') continue;
+    const cur = bestSale.get(r.order_id);
+    if (!cur || Number(r.seq) > Number(cur.seq)) bestSale.set(r.order_id, r);
+  }
+  return docs.map(d => {
+    if (d.etaStatus) return { ...d, etaKnown: true };
+    const refund = d.docType === 'credit_note' || d.docType === 'refund_receipt';
+    const m = !refund && d.orderId ? bestSale.get(d.orderId) : undefined;
+    return m
+      ? {
+          ...d,
+          etaStatus: String(m.status),
+          etaUuid: (m.uuid as string | null) ?? null,
+          etaKnown: true,
+        }
+      : { ...d, etaKnown: false };
+  });
 }

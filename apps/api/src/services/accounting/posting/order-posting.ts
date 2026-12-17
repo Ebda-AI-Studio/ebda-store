@@ -39,6 +39,7 @@ export const PROVIDER_TO_CASH_CODE: Record<string, string> = {
  *      CR Sales Revenue (net)     subtotal - discount [- tax, if tax-inclusive]
  *      CR Tax Payable             tax (if > 0)
  *      CR Shipping Income         shipping (if > 0)
+ *      CR COD Fee Income (4020)   codFee (if > 0; its VAT is already in Tax Payable)
  *
  *   2. COGS entry  (sourceId = `${orderId}:cogs`)
  *      DR COGS                    sum(item.qty * item.costPrice) for eligible items
@@ -231,6 +232,17 @@ export async function postOrderPaymentJournal(args: {
       debit: 0,
       credit: order.shipping,
       lineMemo: 'Shipping fee',
+      refTable: 'orders',
+      refId: order.id,
+    });
+  // COD-FEE-INCOME-ACCOUNT-1216: the fee is in `total` (its VAT in `tax`, credited above); without this line DR exceeds CR by the
+  // fee and postEntry refuses the whole sale. Self-heals 4020 for a chart seeded before it existed.
+  if (order.codFee > 0)
+    cashLines.push({
+      accountId: await getSystemAccountIdByCode(order.storeId, '4020', client),
+      debit: 0,
+      credit: order.codFee,
+      lineMemo: 'Cash on delivery fee',
       refTable: 'orders',
       refId: order.id,
     });

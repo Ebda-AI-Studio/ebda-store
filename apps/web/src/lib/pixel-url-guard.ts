@@ -1,4 +1,4 @@
-import { urlCarriesSensitiveQuery } from '@ebda/shared';
+import { pageBlockedForThirdParties, urlCarriesSensitiveQuery } from '@ebda/shared';
 
 /**
  * Whether a page URL is unfit to hand to an ad pixel (Ruling PIXEL-CONSENT-1, launch blocker 32).
@@ -8,4 +8,11 @@ import { urlCarriesSensitiveQuery } from '@ebda/shared';
  * page where a pixel is loaded. The key list is `SENSITIVE_QUERY_PARAMS`, the same one Sentry,
  * PostHog and the API's log lines scrub, so the three cannot drift.
  */
+// pq-allow(unused-export): the query-only form, pinned by pixel-url-guard.test.ts; the components use pageBlockedForPixels
 export const urlCarriesPixelBlockedQuery = urlCarriesSensitiveQuery;
+
+/**
+ * The whole page, not only its query: the emailed verify / reset pages themselves, a sensitive query, and a credential in the
+ * #fragment (the emailed one-time links carry it there). Pixels, PostHog and any other third-party script stay off such a page.
+ */
+export const pageBlockedForPixels = pageBlockedForThirdParties;

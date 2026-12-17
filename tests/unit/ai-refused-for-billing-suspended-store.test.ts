@@ -62,7 +62,7 @@ describe('AI is refused for a billing-suspended store (#836)', () => {
   );
 
   it('control: an active store passes', async () => {
-    await expect(assertAiQuota({ storeId: 's1' })).resolves.toBeUndefined();
+    await expect(assertAiQuota({ storeId: 's1' })).resolves.toHaveProperty('release'); // passes, and hands back its slot to release (AI-SLICE-ATOMIC-1)
   });
 
   it("the merchant's switch read is unchanged: a suspended store with AI on still shows the switch on", async () => {

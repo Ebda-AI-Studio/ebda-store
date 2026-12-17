@@ -16,7 +16,9 @@ import { useLocalePrice } from '../../hooks/useLocalePrice';
 import { sectionBgStyle } from '../../templates/shared/section-bg';
 import { sectionSpacingClasses } from '../../templates/shared/section-spacing';
 import { displayedImageKey, imageMarker } from '../render/image-key';
-import { getProductPricing } from '../../lib/product-pricing';
+import { getProductPricing, withBuyerPrice } from '../../lib/product-pricing';
+import { useBuyerCardPrices } from '../../lib/buyer-card-prices';
+import { BuyerPriceLabel } from '../../components/pricing/BuyerPriceLabel';
 import { canBuyNow } from '../../lib/can-buy-now';
 import { isInCompareList, toggleCompare } from '../../lib/compare';
 import { FactChips } from '../../components/commerce/FactChips';
@@ -115,6 +117,7 @@ function SpotlightStage({
   const spacing = sectionSpacingClasses(settings, store.look);
   const [inCompare, setInCompare] = useState(false);
   const [adding, setAdding] = useState(false);
+  const buyerPrices = useBuyerCardPrices(product ? [product] : []);
   useEffect(() => {
     if (product) setInCompare(isInCompareList(product.id));
   }, [product]);
@@ -124,7 +127,8 @@ function SpotlightStage({
   const heading =
     (ar ? settings.headingAr || settings.heading : settings.heading || settings.headingAr) || '';
   const name = (ar && product.nameAr ? product.nameAr : product.name) || '';
-  const pricing = getProductPricing(product, undefined, 'card');
+  const buyerPrice = buyerPrices.get(product.id);
+  const pricing = withBuyerPrice(getProductPricing(product, undefined, 'card'), buyerPrice);
   const hasVariants = (product.variants?.length ?? 0) > 0;
   const buyable = canBuyNow(product);
   const href = storeUrl(`/products/${product.slug}`);
@@ -199,6 +203,9 @@ function SpotlightStage({
                 <s className="text-base font-normal text-muted-foreground">
                   {formatPrice(pricing.displayCompare)}
                 </s>
+              )}
+              {buyerPrice !== undefined && pricing.displayPrice === buyerPrice && (
+                <BuyerPriceLabel className="basis-full text-sm font-medium text-primary" />
               )}
             </p>
           )}
@@ -281,6 +288,7 @@ function SpotlightList({
   const image = pick(settings.image, settings.imageAr);
   const button = pick(settings.buttonText, settings.buttonTextAr);
   const imageFirst = (settings.imagePosition ?? 'start') === 'start';
+  const buyerPrices = useBuyerCardPrices(products);
   if (!image && products.length === 0) return null;
 
   return (
@@ -329,7 +337,8 @@ function SpotlightList({
             <ul className="mt-8 divide-y divide-border border-y border-border">
               {products.map(p => {
                 const name = (ar && p.nameAr ? p.nameAr : p.name) || '';
-                const pricing = getProductPricing(p, undefined, 'card');
+                const buyerPrice = buyerPrices.get(p.id);
+                const pricing = withBuyerPrice(getProductPricing(p, undefined, 'card'), buyerPrice);
                 return (
                   <li key={p.id}>
                     <Link
@@ -350,12 +359,26 @@ function SpotlightList({
                       <span className="min-w-0 flex-1 text-[15px] leading-snug text-foreground transition-colors group-hover/row:text-primary">
                         {name}
                       </span>
-                      {showPrice && (
-                        <span className="shrink-0 text-[15px] tabular-nums text-primary">
-                          {pricing.mode === 'fromMin' ? `${t('From', 'من')} ` : ''}
-                          {formatPrice(pricing.displayPrice)}
-                        </span>
-                      )}
+                      {showPrice &&
+                        (buyerPrice !== undefined && pricing.displayPrice === buyerPrice ? (
+                          <span className="flex shrink-0 flex-col items-end text-[15px] tabular-nums text-primary">
+                            <span>
+                              {pricing.mode === 'fromMin' ? `${t('From', 'من')} ` : ''}
+                              {formatPrice(pricing.displayPrice)}
+                            </span>
+                            {pricing.displayCompare !== null && (
+                              <s className="text-xs font-normal text-muted-foreground">
+                                {formatPrice(pricing.displayCompare)}
+                              </s>
+                            )}
+                            <BuyerPriceLabel className="text-xs font-medium" />
+                          </span>
+                        ) : (
+                          <span className="shrink-0 text-[15px] tabular-nums text-primary">
+                            {pricing.mode === 'fromMin' ? `${t('From', 'من')} ` : ''}
+                            {formatPrice(pricing.displayPrice)}
+                          </span>
+                        ))}
                     </Link>
                   </li>
                 );

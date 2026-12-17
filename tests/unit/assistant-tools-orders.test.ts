@@ -134,6 +134,16 @@ describe('order confirm tools', () => {
         });
       });
 
+      if (c.name !== 'order_mark_paid')
+        it('the audit row names the status it moves the order to (the timeline pairs it with the status event)', async () => {
+          const t = tool(c.name);
+          const args = parse(c.name, c.args);
+          await t.apply!(ctx(), args, await t.preview!(ctx(), args));
+          const expected = c.name === 'order_cancel' ? 'cancelled' : 'confirmed';
+          for (const call of m.insertAuditLog.mock.calls)
+            expect(call[0].details).toMatchObject({ toStatus: expected, via: 'assistant' });
+        });
+
       it('a role the route does not allow never gets a card (refused at PREVIEW)', async () => {
         for (const role of ['customer', 'super_admin'])
           await expect(

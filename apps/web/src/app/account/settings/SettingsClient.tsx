@@ -8,9 +8,14 @@ import { useLanguage, translations } from '../../../contexts/LanguageContext';
 import { useStore, useStoreUrl } from '../../../contexts/StoreContext';
 import { forgetCheckoutOnSignOut } from '../../checkout/_lib/savedCheckout';
 import PasskeysCard from '../../../components/PasskeysCard';
+import { PasswordChecklist } from '../../../components/PasswordChecklist';
+import { authRefusalText } from '../../../lib/auth-refusal';
 import ConfirmPassword from '../../../components/ConfirmPassword';
 import { useLocalePrice } from '../../../hooks/useLocalePrice';
 import { newPasswordProblem, saveErrorText } from '../save-error';
+import { isPasswordPolicyMet, isUnchangedLegacyPhone } from '@ebda/shared';
+import { optionalPhoneError } from '../../checkout/_lib/phoneField';
+import { TapCheckbox } from '../../../components/TapCheckbox';
 
 interface User {
   id: string;
@@ -54,6 +59,7 @@ export default function SettingsClient() {
     email: '',
     phone: '',
   });
+  const [phoneError, setPhoneError] = useState<string | undefined>(undefined);
 
   const [passwordData, setPasswordData] = useState({
     currentPassword: '',
@@ -123,6 +129,17 @@ export default function SettingsClient() {
   async function handleProfileSubmit(e?: React.FormEvent) {
     e?.preventDefault();
     setConfirming(false);
+    // The same shopper sentence as checkout and the address form, under the field, before anything is sent (register 732).
+    // An old stored number that fails today's rule, sent back unchanged, is not a change (the API accepts it too).
+    const phoneProblem = isUnchangedLegacyPhone(profileData.phone, user?.phone)
+      ? undefined
+      : optionalPhoneError(profileData.phone, t);
+    setPhoneError(phoneProblem);
+    if (phoneProblem) {
+      setMessage({ type: 'error', text: phoneProblem });
+      toastError(t('Update failed', 'معرفناش نحدّث'), phoneProblem);
+      return;
+    }
     setIsSaving(true);
     setMessage(null);
     // An older "saved" message must not read as the answer to this save.
@@ -203,7 +220,7 @@ export default function SettingsClient() {
           t('Your password has been changed.', 'كلمة المرور اتغيّرت.')
         );
       } else {
-        const msg = saveErrorText(result.error?.code, t);
+        const msg = authRefusalText(result.error, t) || saveErrorText(result.error?.code, t);
         setMessage({ type: 'error', text: msg });
         toastError(t('Update failed', 'معرفناش نحدّث'), msg);
       }
@@ -417,7 +434,11 @@ export default function SettingsClient() {
             inputMode="tel"
             autoComplete="tel"
             value={profileData.phone}
-            onChange={e => setProfileData({ ...profileData, phone: e.target.value })}
+            error={phoneError}
+            onChange={e => {
+              setPhoneError(undefined);
+              setProfileData({ ...profileData, phone: e.target.value });
+            }}
           />
 
           <div className="pt-4">
@@ -465,8 +486,11 @@ export default function SettingsClient() {
             type="password"
             value={passwordData.newPassword}
             onChange={e => setPasswordData({ ...passwordData, newPassword: e.target.value })}
+            autoComplete="new-password"
+            aria-describedby="settings-password-rules"
             required
           />
+          <PasswordChecklist id="settings-password-rules" value={passwordData.newPassword} />
 
           <Input
             label={t('Confirm New Password', 'تأكيد كلمة المرور الجديدة')}
@@ -477,7 +501,11 @@ export default function SettingsClient() {
           />
 
           <div className="pt-4">
-            <Button type="submit" isLoading={isSaving}>
+            <Button
+              type="submit"
+              isLoading={isSaving}
+              disabled={!isPasswordPolicyMet(passwordData.newPassword)}
+            >
               {t('Update Password', 'تحديث كلمة المرور')}
             </Button>
           </div>
@@ -530,12 +558,11 @@ export default function SettingsClient() {
               </div>
             ) : smsConsent.phone ? (
               <label className="flex cursor-pointer items-start gap-3">
-                <input
-                  type="checkbox"
+                <TapCheckbox
                   checked={false}
                   disabled={isSavingSms}
                   onChange={e => e.target.checked && handleSmsConsentChange(true)}
-                  className="mt-0.5 h-6 w-6 shrink-0 rounded border-input text-primary accent-primary focus:ring-2 focus:ring-primary"
+                  className="-ms-2.5 -mt-2"
                 />
                 <span className="flex flex-col gap-0.5">
                   <span className="text-sm font-medium text-foreground">
@@ -653,12 +680,11 @@ export default function SettingsClient() {
             )}
             {walletBalance > 0 && (
               <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-destructive/40 p-3">
-                <input
-                  type="checkbox"
+                <TapCheckbox
                   checked={forfeitAck}
                   onChange={e => setForfeitAck(e.target.checked)}
                   disabled={isDeleting}
-                  className="mt-0.5 h-6 w-6 shrink-0 rounded border-input accent-primary focus:ring-2 focus:ring-primary"
+                  className="-my-2 -ms-2.5"
                 />
                 <span className="text-sm text-foreground">
                   {t(

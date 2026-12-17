@@ -254,6 +254,7 @@ export default function NewJournalEntryPage() {
                     <Button
                       type="button"
                       onClick={() => removeLine(i)}
+                      aria-label={tc('delete')}
                       disabled={lines.length <= 2}
                       variant="link"
                       size="sm"

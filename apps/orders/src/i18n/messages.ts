@@ -101,6 +101,8 @@ export interface Messages {
   };
   filters: Record<string, string>;
   status: Record<string, string>;
+  /** The word for a status this app has no words for (a future status): never blank, never the stored code. */
+  statusOther: string;
   /** Verb label for the button that moves an order to this status (a status name reads as a state). */
   action: Record<string, string>;
   /** InstaPay: the merchant confirms a manual transfer arrived (one-thumb flow). */
@@ -179,6 +181,7 @@ export interface Messages {
     copied: string;
     timeline: string;
     timelineEmpty: string;
+    timelineLoadFailed: string;
     timelineBy: string;
     openInvoice: string;
     emailInvoice: string;
@@ -414,6 +417,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       refunded: 'Refunded',
       disputed: 'Disputed',
     },
+    statusOther: 'Other status',
     instapay: {
       confirm: 'Confirm the money arrived',
       sheetTitle: 'Did the transfer arrive?',
@@ -487,6 +491,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       copied: 'Copied',
       timeline: 'Order timeline',
       timelineEmpty: 'No timeline events yet.',
+      timelineLoadFailed: 'Could not load the order timeline. Close and open it to try again.',
       timelineBy: 'by {name}',
       openInvoice: 'View invoice',
       emailInvoice: 'Email invoice',
@@ -533,8 +538,8 @@ export const MESSAGES: Record<Locale, Messages> = {
         refreshPayment: 'Refresh payment',
         refreshChecking: 'Checking…',
         refreshFailed: 'Refresh failed',
-        paymentUpdatedTo: 'Payment status updated to {status}',
-        providerStatusNoChange: 'Provider status: {status} (no change)',
+        paymentUpdatedTo: 'Payment status updated',
+        providerStatusNoChange: 'The payment status has not changed',
         refundViaProvider: 'Refund via provider',
         refundChecking: 'Refunding…',
         refundModalTitle: 'Refund order {order}?',
@@ -555,7 +560,7 @@ export const MESSAGES: Record<Locale, Messages> = {
         refundStatusCompleted: 'Refund completed — customer card has been credited',
         refundStatusFailed: 'Refund canceled by provider',
         refundStatusPending: 'Refund still pending finance team review',
-        refundStatusNoChange: 'Refund still {status} (no change)',
+        refundStatusNoChange: 'The refund status has not changed',
         emailInvoiceSent: 'Invoice email queued',
         emailInvoiceNoEmail: 'Order has no customer email on file',
         emailInvoiceFailed: 'Could not queue invoice email',
@@ -734,7 +739,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       delivered: 'تم التوصيل',
       cancelled: 'ملغى',
       refunded: 'مُسترد',
+      disputed: 'فيه نزاع',
     },
+    statusOther: 'حالة أخرى',
     instapay: {
       confirm: 'أكّد إن الفلوس وصلت',
       sheetTitle: 'هل وصل التحويل؟',
@@ -808,6 +815,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       copied: 'اتنسخ',
       timeline: 'مسار الطلب',
       timelineEmpty: 'لا توجد أحداث حتى الآن.',
+      timelineLoadFailed: 'تعذّر تحميل مسار الطلب. أغلقه وافتحه مرة أخرى للمحاولة.',
       timelineBy: 'بواسطة {name}',
       openInvoice: 'عرض الفاتورة',
       emailInvoice: 'إرسال الفاتورة بالبريد',
@@ -854,8 +862,8 @@ export const MESSAGES: Record<Locale, Messages> = {
         refreshPayment: 'تحديث الدفع',
         refreshChecking: 'جارٍ التحقّق…',
         refreshFailed: 'فشل التحديث',
-        paymentUpdatedTo: 'تم تحديث حالة الدفع إلى {status}',
-        providerStatusNoChange: 'حالة المزوّد: {status} (دون تغيير)',
+        paymentUpdatedTo: 'تم تحديث حالة الدفع',
+        providerStatusNoChange: 'حالة الدفع لم تتغيّر',
         refundViaProvider: 'استرداد عبر المزوّد',
         refundChecking: 'جارٍ الاسترداد…',
         refundModalTitle: 'استرداد الطلب {order}؟',
@@ -875,7 +883,7 @@ export const MESSAGES: Record<Locale, Messages> = {
         refundStatusCompleted: 'اكتمل الاسترداد — تم إرجاع المبلغ لبطاقة العميل',
         refundStatusFailed: 'أُلغي الاسترداد من المزوّد',
         refundStatusPending: 'الاسترداد لا يزال قيد مراجعة الفريق المالي',
-        refundStatusNoChange: 'الاسترداد لا يزال {status} (دون تغيير)',
+        refundStatusNoChange: 'حالة الاسترداد لم تتغيّر',
         emailInvoiceSent: 'تمت جدولة إرسال الفاتورة',
         emailInvoiceNoEmail: 'لا يوجد بريد عميل مسجّل للطلب',
         emailInvoiceFailed: 'تعذّرت جدولة إرسال الفاتورة',

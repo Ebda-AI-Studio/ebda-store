@@ -36,8 +36,8 @@ interface PurchaseOrder {
   poNumber: string;
   status: 'draft' | 'sent' | 'partial' | 'received' | 'cancelled';
   expectedDate: string | null;
-  receivedDate: string | null;
-  totalCost: number; // piastres
+  receivedAt: string | null;
+  total: number; // piastres: the API's field is `total`, there is no `totalCost`
   createdAt: string;
   notes: string | null;
   supplier: { id: string; name: string };
@@ -173,7 +173,7 @@ export default function PurchaseOrderDetailPage() {
       header: tDetail('colProduct'),
       primaryOnMobile: true,
       cell: item => (
-        <span className="truncate max-w-[12rem] block">
+        <span className="truncate max-w-48 block">
           {item.product ? productLabel(item.product, isAr ? 'ar' : 'en') : '—'}
           {item.variant && (
             <span className="block text-xs text-muted-foreground truncate">
@@ -293,13 +293,13 @@ export default function PurchaseOrderDetailPage() {
                     {t('expectedDate')}: {formatDate(po.expectedDate)}
                   </span>
                 )}
-                {po.receivedDate && (
+                {po.receivedAt && (
                   <span>
-                    {t('receivedDate')}: {formatDate(po.receivedDate)}
+                    {t('receivedDate')}: {formatDate(po.receivedAt)}
                   </span>
                 )}
                 <span>
-                  {t('total')}: <strong>{formatPrice(po.totalCost)}</strong>
+                  {t('total')}: <strong>{formatPrice(po.total)}</strong>
                 </span>
               </div>
             </div>
@@ -316,7 +316,7 @@ export default function PurchaseOrderDetailPage() {
               right below the table — visible on both layouts. */}
               <div className="flex items-center justify-between rounded-md border border-border bg-muted/20 px-3 py-2 mt-3 text-sm font-medium">
                 <span>{tDetail('totalLabel')}</span>
-                <span className="font-mono font-semibold">{formatPrice(po.totalCost)}</span>
+                <span className="font-mono font-semibold">{formatPrice(po.total)}</span>
               </div>
             </div>
 

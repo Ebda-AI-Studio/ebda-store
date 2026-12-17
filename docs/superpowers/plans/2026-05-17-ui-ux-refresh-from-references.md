@@ -117,7 +117,7 @@ All three reference sites are Egypt-market storefronts on the same OSOSS platfor
 
 ## What Stitch unlocks
 
-Google Stitch MCP (just installed, 14 tools — see `~/.claude/projects/-Users-ahmadsharaf/memory/reference-stitch-mcp.md` once written) lets us:
+Google Stitch MCP (just installed, 14 tools — see `~/.claude/projects/<home-slug>/memory/reference-stitch-mcp.md` once written) lets us:
 
 1. **Upload a `DESIGN.md` → create a Stitch design system** (already done for fashion-SMEJ; can do another for the Ebda Store platform default)
 2. **Generate full screens from text prompts** that respect the design system — much faster than hand-coding Tailwind for each variant

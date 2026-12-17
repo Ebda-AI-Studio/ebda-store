@@ -823,8 +823,8 @@
     "access": "owner",
     "en": "Search appearance",
     "ar": "ظهور في جوجل",
-    "synEn": "google search engine meta title description keywords",
-    "synAr": "سيو جوجل محركات البحث عنوان وصف",
+    "synEn": "seo google search engine optimization meta title description keywords",
+    "synAr": "سيو جوجل محركات البحث تحسين محركات البحث عنوان وصف",
     "feature": "seo"
   },
   {
@@ -971,6 +971,17 @@
     "ar": "مفاتيح MCP للتاجر",
     "synEn": "api key mcp token manage store with ai",
     "synAr": "مفتاح api رمز ادارة المتجر بالذكاء الاصطناعي",
+    "feature": "merchant_mcp"
+  },
+  {
+    "id": "page:/agent-activity",
+    "kind": "page",
+    "route": "/agent-activity",
+    "access": "owner",
+    "en": "Assistant activity",
+    "ar": "نشاط المساعد",
+    "synEn": "assistant ai approve approval undo changes waiting pending limits mcp",
+    "synAr": "مساعد ذكاء اصطناعي موافقة تراجع تغييرات مستني حدود",
     "feature": "merchant_mcp"
   },
   {
@@ -1411,7 +1422,7 @@
     "route": "/pwa",
     "access": "owner",
     "en": "Short Name (max 12 chars)",
-    "ar": "الاسم المختصر (12 حرفًا كحد أقصى)",
+    "ar": "الاسم المختصر (لحد 12 حرف)",
     "synEn": "short name icon label",
     "synAr": "الاسم المختصر اسم الايقونة",
     "feature": "pwa",
@@ -1449,8 +1460,8 @@
     "access": "owner",
     "en": "Meta Title",
     "ar": "عنوان الميتا",
-    "synEn": "page title google title browser tab title",
-    "synAr": "عنوان الصفحة عنوان جوجل عنوان الميتا",
+    "synEn": "seo page title google title browser tab title",
+    "synAr": "سيو عنوان الصفحة عنوان جوجل عنوان الميتا",
     "feature": "seo",
     "pageEn": "Search appearance",
     "pageAr": "ظهور في جوجل"
@@ -1462,8 +1473,8 @@
     "access": "owner",
     "en": "Hide my store from search engines",
     "ar": "إخفاء متجري من محركات البحث",
-    "synEn": "hide store from google search engines noindex private draft not live launch",
-    "synAr": "اخفاء المتجر من جوجل محركات البحث مخفي قبل الاطلاق",
+    "synEn": "seo hide store from google search engines noindex private draft not live launch",
+    "synAr": "سيو اخفاء المتجر من جوجل محركات البحث مخفي قبل الاطلاق",
     "feature": "seo",
     "pageEn": "Search appearance",
     "pageAr": "ظهور في جوجل"
@@ -1475,8 +1486,8 @@
     "access": "owner",
     "en": "The answers shown in ChatGPT",
     "ar": "الإجابات اللي بتظهر في ChatGPT",
-    "synEn": "ai search chatgpt answer engine optimization description",
-    "synAr": "محركات الذكاء الاصطناعي تحسين الاجابة وصف",
+    "synEn": "seo aeo ai search chatgpt answer engine optimization description",
+    "synAr": "سيو محركات الذكاء الاصطناعي تحسين الاجابة وصف",
     "feature": "seo",
     "pageEn": "Search appearance",
     "pageAr": "ظهور في جوجل"

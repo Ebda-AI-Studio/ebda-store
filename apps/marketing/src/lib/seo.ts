@@ -5,6 +5,7 @@ import {
   ORGANIZATION_ID,
   SOCIAL_SAME_AS,
   WHATSAPP_PACKAGES,
+  legalNameLine,
   officePostalAddress,
   servicesJsonLd,
   type WhatsAppBasePackageId,
@@ -185,7 +186,7 @@ export function jsonLd(
         address: officePostalAddress(),
         ...orgServices(locale),
         brand: { '@id': brand },
-        legalName: locale === 'ar' ? BRAND.company.legalNameAr : BRAND.company.legalNameEn,
+        legalName: legalNameLine(locale),
         foundingDate: BRAND.company.foundedOn,
         email: BRAND.supportEmail,
         sameAs: SOCIAL_SAME_AS,
@@ -280,7 +281,7 @@ export function studioJsonLd(locale: Locale) {
         address: officePostalAddress(),
         ...orgServices(locale),
         brand: [{ '@id': `${SITE_URL}/#store` }, { '@id': `${SITE_URL}/#whatsapp` }],
-        legalName: locale === 'ar' ? BRAND.company.legalNameAr : BRAND.company.legalNameEn,
+        legalName: legalNameLine(locale),
         foundingDate: BRAND.company.foundedOn,
         founder: FOUNDER,
         sameAs: SOCIAL_SAME_AS,
@@ -371,7 +372,7 @@ export function pageJsonLd(
         // A plain page names the Organization by identity only (the home and product graphs describe its offers under the same @id);
         // carrying them on the legal pages pushed their HTML over budget twice over (JSON-LD + its RSC copy), Ruling MKT-LEGAL-HTML-BUDGET-2.
         ...(opts.legalEntity && {
-          legalName: locale === 'ar' ? BRAND.company.legalNameAr : BRAND.company.legalNameEn,
+          legalName: legalNameLine(locale),
         }),
         foundingDate: BRAND.company.foundedOn,
         email: BRAND.supportEmail,
@@ -421,7 +422,7 @@ export function whatsappJsonLd(locale: Locale, faq: readonly { q: string; a: str
         address: officePostalAddress(),
         ...orgServices(locale),
         brand: { '@id': brand },
-        legalName: locale === 'ar' ? BRAND.company.legalNameAr : BRAND.company.legalNameEn,
+        legalName: legalNameLine(locale),
         foundingDate: BRAND.company.foundedOn,
         email: BRAND.supportEmail,
       },

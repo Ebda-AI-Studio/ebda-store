@@ -9,8 +9,11 @@ import { useLanguage } from '../../../contexts/LanguageContext';
 import { useStoreUrl } from '../../../contexts/StoreContext';
 import ConfirmPassword from '../../../components/ConfirmPassword';
 import { newPasswordProblem, saveErrorText } from '../save-error';
+import { optionalPhoneError } from '../../checkout/_lib/phoneField';
 
-import { REGION } from '@ebda/shared';
+import { REGION, isPasswordPolicyMet, isUnchangedLegacyPhone } from '@ebda/shared';
+import { PasswordChecklist } from '../../../components/PasswordChecklist';
+import { authRefusalText } from '../../../lib/auth-refusal';
 export default function ProfileClient() {
   const router = useRouter();
   const { user, isAuthenticated, isLoading: authLoading, refreshUser } = useAuth();
@@ -28,6 +31,7 @@ export default function ProfileClient() {
     email: '',
     phone: '',
   });
+  const [phoneError, setPhoneError] = useState<string | undefined>(undefined);
 
   const [passwords, setPasswords] = useState({
     currentPassword: '',
@@ -61,6 +65,16 @@ export default function ProfileClient() {
   async function handleSaveProfile(e?: React.FormEvent) {
     e?.preventDefault();
     setConfirming(false);
+    // Same shopper sentence as checkout, before anything is sent (register 732).
+    // An old stored number that fails today's rule, sent back unchanged, is not a change (the API accepts it too).
+    const phoneProblem = isUnchangedLegacyPhone(profile.phone, user?.phone)
+      ? undefined
+      : optionalPhoneError(profile.phone, t);
+    setPhoneError(phoneProblem);
+    if (phoneProblem) {
+      toastError(t('Update failed', 'معرفناش نحدّث'), phoneProblem);
+      return;
+    }
     setIsSaving(true);
     // An older "saved" message must not read as the answer to this save.
     toasts.forEach(x => x.type === 'success' && removeToast(x.id));
@@ -120,7 +134,7 @@ export default function ProfileClient() {
         );
         setPasswords({ currentPassword: '', newPassword: '', confirmPassword: '' });
       } else {
-        setPasswordError(saveErrorText(result.error?.code, t));
+        setPasswordError(authRefusalText(result.error, t) || saveErrorText(result.error?.code, t));
       }
     } catch {
       setPasswordError(t('An unexpected error occurred.', 'حصل خطأ مش متوقع.'));
@@ -186,7 +200,11 @@ export default function ProfileClient() {
               inputMode="tel"
               autoComplete="tel"
               value={profile.phone}
-              onChange={e => setProfile({ ...profile, phone: e.target.value })}
+              error={phoneError}
+              onChange={e => {
+                setPhoneError(undefined);
+                setProfile({ ...profile, phone: e.target.value });
+              }}
               placeholder={REGION.phone.placeholderIntl}
             />
 
@@ -233,8 +251,11 @@ export default function ProfileClient() {
               type="password"
               value={passwords.newPassword}
               onChange={e => setPasswords({ ...passwords, newPassword: e.target.value })}
+              autoComplete="new-password"
+              aria-describedby="profile-password-rules"
               required
             />
+            <PasswordChecklist id="profile-password-rules" value={passwords.newPassword} />
             <Input
               label={t('Confirm New Password', 'تأكيد كلمة المرور الجديدة')}
               type="password"
@@ -243,7 +264,12 @@ export default function ProfileClient() {
               required
             />
 
-            <Button type="submit" variant="outline" isLoading={isChangingPassword}>
+            <Button
+              type="submit"
+              variant="outline"
+              isLoading={isChangingPassword}
+              disabled={!isPasswordPolicyMet(passwords.newPassword)}
+            >
               {t('Update Password', 'تحديث كلمة المرور')}
             </Button>
           </form>

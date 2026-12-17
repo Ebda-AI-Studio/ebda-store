@@ -14,6 +14,7 @@ import { useConfirm } from '@/hooks/useConfirm';
 import { apiGet, apiPost } from '@/lib/api';
 import { parseStockAdjustCsv, generateStockAdjustCsvTemplate } from '@ebda/shared';
 import type { StockAdjustParseResult, StockAdjustParsedRow } from '@ebda/shared';
+import { SignedNumber } from '@ebda/ui';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -216,7 +217,7 @@ function CsvUploadTab({ storeId, onSuccess }: CsvUploadTabProps) {
           alignEnd: true,
           cell: row => (
             <span className="font-mono">
-              {row.delta !== null ? (row.delta >= 0 ? `+${row.delta}` : row.delta) : '—'}
+              {row.delta !== null ? <SignedNumber value={row.delta} plus /> : '—'}
             </span>
           ),
         },
@@ -224,7 +225,7 @@ function CsvUploadTab({ storeId, onSuccess }: CsvUploadTabProps) {
           header: tNew('colReason'),
           hideOnMobile: true,
           cell: row => (
-            <span className="truncate max-w-[120px] block" title={row.reason ?? undefined}>
+            <span className="truncate max-w-32 block" title={row.reason ?? undefined}>
               {row.reason ?? '—'}
             </span>
           ),
@@ -489,6 +490,7 @@ export default function NewStockAdjustmentPage() {
   const locale = useLocale();
   const t = useT('stock.adjustments');
   const tNew = useT('stock.adjustments.new');
+  const tCommon = useT('common');
   const askConfirm = useConfirm();
 
   // Pre-fill from query params (linked from inventory page)
@@ -670,6 +672,7 @@ export default function NewStockAdjustmentPage() {
         <Button
           type="button"
           onClick={() => removeItem(i)}
+          aria-label={tCommon('delete')}
           disabled={items.length <= 1}
           variant="link"
           size="sm"

@@ -15,6 +15,7 @@ import { isPlatformFromHeader } from '../lib/platform-host';
 import { API_URL } from '../lib/api';
 import { getSiteUrl, organizationJsonLd } from '../lib/structured-data';
 import { buildStorefrontMetadata } from '../lib/storefront-metadata';
+import { withLocaleOgUrl } from '../lib/seo/locale-alternates';
 import { MarketingPixelsProvider } from '../components/MarketingPixels';
 import { PostHogProvider } from '../components/PostHogProvider';
 import { ServiceWorkerRegistration } from '../components/ServiceWorkerRegistration';
@@ -22,6 +23,7 @@ import { SkipLink } from '../components/SkipLink';
 import { ScrollToTop } from '../components/ScrollToTop';
 import { PushNotificationPrompt } from '../components/PushNotificationPrompt';
 import { TypographyProbe } from '../components/TypographyProbe';
+import { SnowMount } from '../components/SnowMount';
 import { AffiliateTracker } from '../components/AffiliateTracker';
 import { StoreMaintenance } from '../components/StoreMaintenance';
 import { resolveStorefrontLocale } from '../lib/seo/resolve-locale';
@@ -58,6 +60,7 @@ import {
   readEitherCookie,
 } from '../lib/cookie-names';
 import { RenderClockProvider } from '../contexts/RenderClockContext';
+import { fetchWithDeadline, OPTIONAL_READ_DEADLINE_MS } from '../lib/fetch-deadline';
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -149,7 +152,10 @@ export async function generateMetadata(): Promise<Metadata> {
     (store.settings as Record<string, unknown> | undefined)?.defaultLanguage as string | undefined
   );
 
-  return { ...buildStorefrontMetadata(store, isOnCustomDomain, locale), manifest };
+  return {
+    ...(await withLocaleOgUrl(buildStorefrontMetadata(store, isOnCustomDomain, locale), store)),
+    manifest,
+  };
 }
 
 /**
@@ -171,9 +177,10 @@ async function fetchDraftBundleForCurrentRequest(
 ): Promise<{ typography: unknown; theme: unknown } | null> {
   if (!storeId || !draftToken) return null;
   try {
-    const res = await fetch(
+    // The admin's unsaved-changes preview only: a slow read shows the saved look, never holds the shell.
+    const res = await fetchWithDeadline(
       `${apiUrl}/public/stores/${storeId}/layout?_layoutDraft=${encodeURIComponent(draftToken)}`,
-      { cache: 'no-store' }
+      { cache: 'no-store', deadlineMs: OPTIONAL_READ_DEADLINE_MS }
     );
     if (!res.ok) return null;
     const json = await res.json();
@@ -695,6 +702,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                               {store.isDemo && <DemoLookBar activeLook={store.look} />}
                               <div id="main-content">{children}</div>
                               <PushNotificationPrompt />
+                              {/* Seasonal snow (SNOW-EFFECT-1216): renders nothing unless the merchant turned it on and
+                              every gate holds; the layer is a separate chunk loaded after idle. */}
+                              <SnowMount />
                               {/* Activates ONLY when ?probe=typography is on
                           the URL and the page is in a trusted-admin
                           iframe. Measures real getComputedStyle()

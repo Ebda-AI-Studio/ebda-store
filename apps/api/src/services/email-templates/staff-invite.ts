@@ -12,6 +12,10 @@ export interface StaffInviteData {
   expiresInMinutes: number;
 }
 
+/** A link life in words: whole hours from an hour up (72 hours, never «4320 minutes»), minutes below. */
+const lifetimeEn = (m: number) => (m >= 60 ? `${Math.round(m / 60)} hours` : `${m} minutes`);
+const lifetimeAr = (m: number) => (m >= 60 ? `${Math.round(m / 60)} ساعة` : `${m} دقيقة`);
+
 export const staffInviteTemplate = {
   subject: {
     en: (d: StaffInviteData, _storeName: string) => `You've been added as staff for ${d.storeName}`,
@@ -37,7 +41,7 @@ export const staffInviteTemplate = {
     <p style="text-align: center; margin: 24px 0;">
       <a href="${escapeHtml(d.setPasswordUrl)}" class="button">Set Your Password</a>
     </p>
-    <p>This link expires in ${d.expiresInMinutes} minutes. After that, use "Forgot password" on the sign-in page with this email address.</p>
+    <p>This link expires in ${lifetimeEn(d.expiresInMinutes)}. After that, use "Forgot password" on the sign-in page with this email address.</p>
     `
           : `
     <p style="text-align: center; margin: 24px 0;">
@@ -69,7 +73,7 @@ export const staffInviteTemplate = {
     <p style="text-align: center; margin: 24px 0;">
       <a href="${escapeHtml(d.setPasswordUrl)}" class="button">اضبط كلمة المرور</a>
     </p>
-    <p>الرابط ينتهي خلال ${d.expiresInMinutes} دقيقة. بعدها استخدم «نسيت كلمة المرور» في صفحة تسجيل الدخول بنفس البريد الإلكتروني.</p>
+    <p>الرابط ينتهي خلال ${lifetimeAr(d.expiresInMinutes)}. بعدها استخدم «نسيت كلمة المرور» في صفحة تسجيل الدخول بنفس البريد الإلكتروني.</p>
     `
           : `
     <p style="text-align: center; margin: 24px 0;">

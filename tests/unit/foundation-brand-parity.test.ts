@@ -10,7 +10,13 @@ describe('Store BRAND equals the foundation EBDA', () => {
   it('names, company, products, colours and domains', () => {
     expect(BRAND.name).toBe(EBDA.name);
     expect(BRAND.nameAr).toBe(EBDA.nameAr);
-    expect(BRAND.company).toEqual(EBDA.company);
+    // Every company field equals the foundation's EXCEPT `foundedOn`: the foundation states the legal founding (the founding-contract date,
+    // 2026-12-01, LEGAL-MATCH-CONTRACT-1) while the Store prints the date Ahmad gave for the company site on 2026-11-03 (2026-09-11).
+    // Which one the public pages show is an open question for Ahmad; until he answers, the Store keeps its own.
+    const { foundedOn: storeFounded, ...storeCompany } = BRAND.company;
+    const { foundedOn: _legalFounded, ...foundationCompany } = EBDA.company;
+    expect(storeCompany).toEqual(foundationCompany);
+    expect(storeFounded).toBe('2026-09-11');
     expect(BRAND.product).toEqual({
       nameEn: EBDA.products.store.nameEn,
       nameAr: EBDA.products.store.nameAr,

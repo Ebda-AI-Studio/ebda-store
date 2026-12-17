@@ -29,6 +29,7 @@ import {
   priceChangedCopy,
   type HeldQuote,
 } from '../../lib/checkout-quote';
+import { TapCheckbox } from '../../components/TapCheckbox';
 import { CheckoutErrorAlert } from './CheckoutErrorAlert';
 import {
   orderLocale,
@@ -100,7 +101,7 @@ import {
   priceChangedLines,
 } from '@/lib/gold-display';
 import { couponErrorCopy } from '../../lib/coupon-errors';
-import { estimateLoyaltyRedemption } from './_lib/loyaltyEstimate';
+import { estimateLoyaltyRedemption, pointsForOrder } from './_lib/loyaltyEstimate';
 import { repriceAfterCouponRemoval, isShippingSettled } from './_lib/repriceAfterCouponRemoval';
 import { useLastListing } from '../../hooks/useLastListing';
 import { useWallet } from '../../hooks/useWallet';
@@ -555,6 +556,9 @@ export default function CheckoutClient() {
     goldPrepaidOnly &&
     paymentProviders.length > 0 &&
     shownPaymentProviders.length === 0;
+  // The shopper is told why cash on delivery is missing (it is the store's rule for gold, not a fault).
+  const goldHidesDeferred =
+    cartHasGold && goldPrepaidOnly && shownPaymentProviders.length < paymentProviders.length;
   useEffect(() => {
     if (
       shownPaymentProviders.length > 0 &&
@@ -902,6 +906,7 @@ export default function CheckoutClient() {
         freeShipping: boolean;
         matched?: boolean;
         storeHasAreaRates?: boolean;
+        storeHasZones?: boolean;
         noRatesConfigured?: boolean;
       }>(`/stores/public/${store.id}/shipping/calculate`, {
         area: selectedArea,
@@ -917,7 +922,7 @@ export default function CheckoutClient() {
         // per-area rates but this specific area isn't covered. A store with no
         // shipping config at all (storeHasAreaRates === false) falls back to
         // the resolved cost (typically 0 = free) and must never block checkout.
-        if (hasAreaRates && result.data.matched === false) {
+        if ((hasAreaRates || result.data.storeHasZones === true) && result.data.matched === false) {
           setShippingUnavailable(true);
           setShippingCost(0);
           setFreeShipping(false);
@@ -1283,12 +1288,19 @@ export default function CheckoutClient() {
   // Loyalty discount estimate — the server's computeRedemption, mirrored in
   // estimateLoyaltyRedemption so the summary matches what the API will apply:
   // clamp to balance, gate at the minimum, cap at maxRedeemPercentage% of the
-  // goods value remaining after the primary (coupon-or-promotion) discount.
+  // goods value remaining after the primary (coupon-or-promotion) discount,
+  // items at a wholesale or quantity price left out (Ruling B2B-M3).
   // The server re-validates; this is display-only.
-  const redeemableAfterCoupon = Math.max(0, subtotal - primaryDiscount);
+  const loyaltyOffer = loyalty
+    ? pointsForOrder(
+        loyalty,
+        { subtotal, items: cartContextItems, primaryDiscount },
+        loyalty.points
+      )
+    : null;
   const { loyaltyDiscount, pointsToSend } =
-    redeemEnabled && loyalty
-      ? estimateLoyaltyRedemption(loyalty, pointsToRedeem, redeemableAfterCoupon, loyalty.points)
+    redeemEnabled && loyalty && loyaltyOffer
+      ? estimateLoyaltyRedemption(loyalty, pointsToRedeem, loyaltyOffer.redeemable, loyalty.points)
       : { loyaltyDiscount: 0, pointsToSend: 0 };
 
   const discount = primaryDiscount + loyaltyDiscount;
@@ -1341,6 +1353,12 @@ export default function CheckoutClient() {
   const serverQuote = freshQuote(heldQuote, currentQuoteKey);
   const tax = serverQuote ? serverQuote.tax : localTax;
   const total = serverQuote ? serverQuote.total : localTotal;
+  // The server priced the order without the points the buyer asked to spend (loyalty off in the store, no balance on the server...):
+  // the summary says so and drops the discount line, so the lines add up to the total shown.
+  const loyaltyNotApplied =
+    !!serverQuote?.loyalty &&
+    serverQuote.loyalty.requested > 0 &&
+    serverQuote.loyalty.applied === 0;
   const shownSubtotal = serverQuote ? serverQuote.subtotal : subtotal;
   const shownDiscount = serverQuote ? serverQuote.discount : discount;
   const shownShipping = serverQuote ? serverQuote.shipping : shipping;
@@ -2505,14 +2523,13 @@ export default function CheckoutClient() {
                             data-whatsapp-marketing-optin
                             className="mt-2 flex min-h-11 cursor-pointer items-start gap-2"
                           >
-                            <input
-                              type="checkbox"
+                            <TapCheckbox
                               checked={whatsAppOptIn}
                               onChange={e => {
                                 setWhatsAppUnproven(false);
                                 setWhatsAppOptIn(e.target.checked);
                               }}
-                              className="mt-0.5 h-4 w-4 shrink-0 rounded border-input text-primary accent-primary focus:ring-2 focus:ring-primary"
+                              className="-ms-2.5 -mt-2"
                             />
                             <span className="flex flex-col gap-0.5">
                               <span className="text-sm text-foreground">
@@ -2537,11 +2554,10 @@ export default function CheckoutClient() {
                             data-sms-marketing-optin
                             className="mt-2 flex min-h-11 cursor-pointer items-start gap-2"
                           >
-                            <input
-                              type="checkbox"
+                            <TapCheckbox
                               checked={smsOptIn}
                               onChange={e => setSmsOptIn(e.target.checked)}
-                              className="mt-0.5 h-6 w-6 shrink-0 rounded border-input text-primary accent-primary focus:ring-2 focus:ring-primary"
+                              className="-ms-2.5 -mt-2"
                             />
                             <span className="flex flex-col gap-0.5">
                               <span className="text-sm text-foreground">
@@ -2579,11 +2595,10 @@ export default function CheckoutClient() {
                             data-cart-email-optin
                             className="mt-2 flex min-h-11 cursor-pointer items-start gap-2"
                           >
-                            <input
-                              type="checkbox"
+                            <TapCheckbox
                               checked={cartEmailOptIn}
                               onChange={e => setCartEmailOptIn(e.target.checked)}
-                              className="mt-0.5 h-6 w-6 shrink-0 rounded border-input text-primary accent-primary focus:ring-2 focus:ring-primary"
+                              className="-ms-2.5 -mt-2"
                             />
                             <span className="flex flex-col gap-0.5">
                               <span className="text-sm text-foreground">
@@ -2777,11 +2792,10 @@ export default function CheckoutClient() {
                         NO payment data stored. Store-scoped key. */}
                     <div className="pt-3 border-t border-border">
                       <label className="flex min-h-11 items-start gap-3 cursor-pointer group">
-                        <input
-                          type="checkbox"
+                        <TapCheckbox
                           checked={saveInfo}
                           onChange={e => setSaveInfo(e.target.checked)}
-                          className="mt-0.5 h-6 w-6 shrink-0 rounded border-input text-primary accent-primary focus:ring-2 focus:ring-primary"
+                          className="-ms-2.5 -mt-2"
                         />
                         <span className="flex flex-col gap-0.5">
                           <span className="text-sm font-medium text-foreground group-hover:text-primary transition-colors">
@@ -2877,6 +2891,7 @@ export default function CheckoutClient() {
                     onEditShipping={() => setStep(1)}
                     paymentProviders={shownPaymentProviders}
                     goldNeedsOnlinePayment={goldNeedsOnlinePayment}
+                    goldHidesDeferred={goldHidesDeferred}
                     paymentConfigError={paymentConfigError}
                     onRetryPaymentConfig={() => setCheckoutReloadKey(k => k + 1)}
                     selectedProvider={selectedProvider}
@@ -2945,16 +2960,22 @@ export default function CheckoutClient() {
               onRemoveCoupon={removeCoupon}
               couponError={couponError}
               loyalty={
-                loyalty
+                loyalty && loyaltyOffer
                   ? {
                       points: loyalty.points,
+                      maxPoints: loyaltyOffer.maxPoints,
+                      block: loyaltyOffer.block,
+                      partlyExcluded: loyaltyOffer.partlyExcluded,
                       pointsValue: loyalty.pointsValue,
                       minRedeemPoints: loyalty.minRedeemPoints,
-                      enabled: redeemEnabled,
+                      enabled: redeemEnabled && !loyaltyOffer.block,
                       onToggle: setRedeemEnabled,
                       pointsToRedeem,
                       onPointsChange: setPointsToRedeem,
-                      loyaltyDiscount,
+                      // the server's answer wins: a discount it did not give is never shown (live bug ORD-TQ4PC1-Z30B8)
+                      loyaltyDiscount: serverQuote?.loyalty?.discount ?? loyaltyDiscount,
+                      notApplied: loyaltyNotApplied,
+                      notAppliedReason: serverQuote?.loyalty?.reason,
                     }
                   : undefined
               }

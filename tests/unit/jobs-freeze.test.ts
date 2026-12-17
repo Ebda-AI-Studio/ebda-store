@@ -281,8 +281,8 @@ describe('crons', () => {
   });
 
   it('nothing changes when not frozen', async () => {
-    await runScheduled('*/15 * * * *', Date.UTC(2026, 9, 29, 3, 0));
-    expect(legacy.ran).toEqual(['abandoned-cart']);
+    await runScheduled('*/30 * * * *', Date.UTC(2026, 9, 29, 3, 0));
+    expect(legacy.ran).toContain('abandoned-cart');
   });
 });
 

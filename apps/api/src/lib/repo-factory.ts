@@ -437,7 +437,10 @@ export interface StockClient {
     /** orders the statement marked paid (S3-O7) */
     settled: Array<{ orderId: string; paymentId: string }>;
     /** delivered COD orders whose statement amount did not match: left unpaid, flagged on the order timeline */
-    flagged: Array<{ orderId: string; reason: 'amount_mismatch' | 'suspected_duplicate' }>;
+    flagged: Array<{
+      orderId: string;
+      reason: 'amount_mismatch' | 'suspected_duplicate' | 'order_closed' | 'order_refunded';
+    }>;
     /** the ONE balanced journal entry the import posted (plan shape B); `skipped` says why none was */
     journal: {
       posted: boolean;
@@ -775,6 +778,8 @@ export interface MoneyClient {
       restoreInventory?: boolean;
       note?: string;
       unpaidOnly?: boolean;
+      /** The nightly sweep: refused (ORDER_SWITCHED_TO_CASH) when a cash payment row exists, decided in the DO's section. */
+      unlessCod?: boolean;
       /** The shopper's own cancel: only while every payment row is COD and none is captured, decided in the DO's section. */
       codOnly?: boolean;
       /** Cancel only while the order is in one of these states (checked in the DO's section, Fixes #614); otherwise the
@@ -884,6 +889,7 @@ export interface MoneyClient {
       walletCredit?: number;
       external?: boolean;
       keepPaymentStatus?: boolean;
+      refuseIfNothingLeft?: boolean;
     },
     key?: string
   ): Promise<CancelResult & { walletCredited: number; review?: string }>;
@@ -905,6 +911,40 @@ export interface MoneyClient {
     /** the sale posted but the parked courier receipt could not be applied (stays on 2170) */
     applyFailed?: Array<{ orderId: string; orderNumber: string; error: string }>;
   }>;
+  /**
+   * Restore a sale a part refund reversed whole (`<orderId>:correction` re-posts it) and book each recorded refund through its
+   * ordinary path, one transaction per order. Dry run by default; a real run needs the digests its dry run returned.
+   */
+  journalCorrectExcess(a: {
+    dryRun?: boolean;
+    orderId?: string;
+    graceMs?: number;
+    expect?: Record<string, string>;
+  }): Promise<{
+    corrections: Array<{
+      orderId: string;
+      excess: number;
+      lines: Array<{ code: string; debit: number; credit: number }>;
+      rebooked: Array<{
+        sourceId: string;
+        lines: Array<{ code: string; debit: number; credit: number }>;
+      }>;
+      digest: string;
+      posted: boolean;
+      entryNumber?: string;
+      skipped?:
+        | 'sale_not_reversed'
+        | 'no_sale_lines'
+        | 'wallet_paid_sale'
+        | 'return_in_grace_window'
+        | 'refunds_do_not_add_up'
+        | 'vat_differs_from_document'
+        | 'changed_since_dry_run'
+        | 'not_in_dry_run';
+      wholeCreditNote: boolean;
+      cogsReversed: boolean;
+    }>;
+  }>;
   /** Paid orders with no sale entry, older than the repair window (JOURNAL-RECONCILE-1); keyed per UTC day. */
   journalStaleCount(
     a: { day: string; maxAgeHours: number },
@@ -915,6 +955,8 @@ export interface MoneyClient {
     refundExcess?: { orders: number; sample: string[] };
     /** completed cash/bank/manual refund returns with no refund journal entry (daily reconcile) */
     refundMissing?: { returns: number; sample: string[] };
+    /** store credit given on standing orders with no refund journal entry; alert only, the repair tool does not book these */
+    storeCreditMissing?: { refunds: number; sample: string[] };
     /** completed refunds of orders that earned points with no loyalty clawback row (daily reconcile) */
     refundLoyaltyMissing?: { orders: number; sample: string[] };
     /** counters that threw (the others still answered); a failed counter is not "0 found" */
@@ -953,6 +995,8 @@ export interface MoneyClient {
     numberIds: string[];
     userIds: string[];
     guestOrderIds: string[];
+    /** Orders that hold the typed complete phone number themselves (a DO older than this field leaves it out). */
+    phoneOrderIds?: string[];
     truncated: boolean;
   }>;
   /** The store-owned half of a shopper's account erasure, one section (Ruling CF-R6A-3). */
@@ -1015,6 +1059,8 @@ export interface MoneyClient {
     shipping: number;
     tax: number;
     total: number;
+    /** placed over a stock shortage by a store admin's override */
+    stockOverridden?: boolean;
   }>;
   /** The step-3 abandoned-cart recovery coupon, created or re-activated and linked to the cart in one section (Ruling CF-R4-5). */
   recoveryCoupon(
@@ -1131,11 +1177,15 @@ export interface MoneyClient {
     items?: Array<{ orderItemId: string; quantity: number }>;
     walletFeature?: boolean;
   }): Promise<import('@ebda-src/repo').OrderRefundQuote>;
+  /** BOOKS 759: completed refunds with no journal entry yet (older than the 1 h grace). A read. */
+  booksRefundNotBooked(): Promise<{ returns: number; sample: string[] }>;
   /** What completing this return pays back per way of paying back, and how much of it goes to the customer wallet. A read. */
   analyticsReturnFigures(a: {
     returnId: string;
     refundOverrides?: Record<string, { amountMinor: number; reason: string }>;
     walletFeature?: boolean;
+    /** D8: the delivery fee goes back ('returned') or stays with the shop ('kept'); absent = each method's default. */
+    deliveryFee?: 'returned' | 'kept';
   }): Promise<import('@ebda-src/repo').RefundFigures>;
   /** What these returns (or an order's completed ones) gave or will give back, and how much of it to the customer wallet. A read. */
   analyticsReturnMoney(a: { returnIds?: string[]; orderId?: string }): Promise<{
@@ -1461,6 +1511,8 @@ export interface MoneyClient {
     a: {
       orderId: string;
       status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered';
+      /** An internal step of a bigger action: its fan-out is marked claimed + done at once and never sent (see OrderService.updateStatus). */
+      silentFanout?: boolean;
     },
     key?: string
   ): Promise<OrderStatusResult>;
@@ -1496,6 +1548,11 @@ export interface MoneyClient {
     a: { returnId: string; status: string; userId: string; notes?: string },
     key?: string
   ): Promise<{ returnId: string; status: string }>;
+  /** RETURN-CANCEL-1216: cancel an approved return until its refund starts; moves no money and no stock. */
+  returnCancel(
+    a: { returnId: string; userId: string; reason: string },
+    key?: string
+  ): Promise<{ returnId: string; status: 'cancelled'; changed: boolean }>;
   returnTracking(
     a: { returnId: string; trackingNumber: string },
     key?: string
@@ -1538,6 +1595,8 @@ export interface ReturnCompleteArgs {
   refundMethod: string;
   refundOverrides?: Record<string, { amountMinor: number; reason: string }>;
   walletFeature?: boolean;
+  /** D8: 'returned' | 'kept' for a refund of every line paid outside the provider; absent = the method's default. */
+  deliveryFee?: 'returned' | 'kept';
 }
 export interface DoReturnPlan {
   returnId: string;
@@ -1571,6 +1630,13 @@ export interface OrderQuoteAnswer {
   tax: number;
   total: number;
   taxIncludedInPrice: boolean;
+  /** The points the shopper asked to spend: the discount they gave, or why none was given. Absent when none were asked. */
+  loyalty?: {
+    requested: number;
+    applied: number;
+    discount: number;
+    reason?: 'program_off' | 'no_points' | 'no_eligible_goods' | 'below_minimum';
+  };
   lines: Array<{
     index: number;
     productId: string;
@@ -1784,6 +1850,39 @@ interface QueryStub {
     | { ok: true; json: string }
     | { ok: false; code: string; status: number; message: string; meta?: Record<string, unknown> }
   >;
+  /** Batch twins of `stockOp` / `mutate` (COST-LIMITS-1216); absent on a test double, then calls go singly. */
+  stockOps?(
+    storeId: string,
+    items: Array<{ op: string; argsJson: string; key?: string }>
+  ): Promise<
+    Array<
+      | {
+          answer:
+            | { ok: true; json: string }
+            | {
+                ok: false;
+                code: string;
+                status: number;
+                message: string;
+                meta?: Record<string, unknown>;
+              };
+        }
+      | { threw: string; code?: string; status?: number }
+    >
+  >;
+  mutateMany?(
+    storeId: string,
+    ms: Array<Parameters<QueryStub['mutate']>[1]>
+  ): Promise<
+    Array<
+      | {
+          answer:
+            | { ok: true; json: string }
+            | { ok: false; code: string; message: string; json?: string };
+        }
+      | { threw: string; code?: string; status?: number }
+    >
+  >;
   moneyOp(
     storeId: string,
     op: string,
@@ -1913,6 +2012,7 @@ export function makeMoneyClient(
     goldCreateVariant: (a, key) => call('goldCreateVariant', a, key),
     fanoutDisarm: (a, key) => call('fanoutDisarm', a, key),
     journalRepairSales: a => call('journalRepairSales', a),
+    journalCorrectExcess: a => call('journalCorrectExcess', a),
     journalStaleCount: (a, key) => call('journalStaleCount', a, key),
     paymentEventRecord: a => call('paymentEventRecord', a),
     abandonStamp: a => call('abandonStamp', a),
@@ -1938,6 +2038,7 @@ export function makeMoneyClient(
     analyticsPeriod: a => call('analyticsPeriod', a),
     analyticsNetRevenue: a => call('analyticsNetRevenue', a),
     analyticsRefundQuote: a => call('analyticsRefundQuote', a),
+    booksRefundNotBooked: () => call('booksRefundNotBooked', {}),
     analyticsReturnFigures: a => call('analyticsReturnFigures', a),
     analyticsReturnMoney: a => call('analyticsReturnMoney', a),
     analyticsNetRevenueDays: a => call('analyticsNetRevenueDays', a),
@@ -2002,6 +2103,7 @@ export function makeMoneyClient(
     barcodeEnsure: a => call('barcodeEnsure', a),
     returnCreate: (a, key) => call('returnCreate', a, key),
     returnStatus: (a, key) => call('returnStatus', a, key),
+    returnCancel: (a, key) => call('returnCancel', a, key),
     returnTracking: (a, key) => call('returnTracking', a, key),
     returnClaim: (a, key) => call('returnClaim', a, key),
     returnFinish: (a, key) => call('returnFinish', a, key),
@@ -2196,6 +2298,67 @@ export function coalesceReads(
         });
       }
       queue.push({ queries, resolve, reject });
+    });
+}
+
+/**
+ * COST-LIMITS-1216: independent WRITE / STOCK RPCs started in the same microtask (a `Promise.all` over independent calls) go to
+ * the StoreDO as ONE batch RPC. Each item keeps its own section, key and answer on the DO side (`stockOps` / `mutateMany` run
+ * them one by one in call order, exactly like separate calls arriving back to back), so atomicity and idempotency are unchanged;
+ * only the round trips are. A single call in a microtask is sent as it always was.
+ *
+ * Never used for money operations (`moneyOp`: a money section is its own transaction boundary and keeps its own call) and never
+ * across an `await`: only calls issued before the microtask checkpoint are folded, so a call that depends on another's result
+ * (it awaited it first) is always a later batch. When the batch RPC itself fails the failure goes to every caller: it is NOT
+ * retried item by item (an op that already ran must not run twice).
+ *
+ * TWO-RELEASE ROLLOUT: release 1 ships this helper and the StoreDO `stockOps` / `mutateMany` methods but does NOT call it from
+ * `doClients` (writes still go one by one). Release 2 wires it in, once release 1 is live everywhere, so no batch RPC can reach a
+ * StoreDO that does not have the methods yet.
+ */
+// pq-allow(unused-export): imported by tests/unit/store-do-write-coalesce.test.ts
+export function coalesceCalls<A, R>(
+  sendOne: (a: A) => Promise<R>,
+  sendMany: (
+    as: A[]
+  ) => Promise<Array<{ answer: R } | { threw: string; code?: string; status?: number }>>
+): (a: A) => Promise<R> {
+  type Item = { a: A; resolve: (r: R) => void; reject: (e: unknown) => void };
+  let queue: Item[] | null = null;
+  const flush = async (items: Item[]) => {
+    // a synchronous throw from sendOne / sendMany (before any promise exists) must reject the callers, never leave them waiting
+    try {
+      if (items.length === 1) {
+        items[0].resolve(await sendOne(items[0].a));
+        return;
+      }
+      const out = await sendMany(items.map(i => i.a));
+      items.forEach((it, i) => {
+        const r = out[i];
+        if (r && 'answer' in r) it.resolve(r.answer);
+        else if (r && 'threw' in r) {
+          // keep the code a single call would have carried (an item that threw with a code and status is an AppError)
+          it.reject(
+            r.code && r.status
+              ? new AppError(r.status, r.code, r.threw)
+              : Object.assign(new Error(r.threw), r.code ? { code: r.code } : {})
+          );
+        } else it.reject(new Error('batched call returned no answer'));
+      });
+    } catch (e) {
+      items.forEach(it => it.reject(e));
+    }
+  };
+  return a =>
+    new Promise<R>((resolve, reject) => {
+      if (!queue) {
+        const items: Item[] = (queue = []);
+        queueMicrotask(() => {
+          queue = null;
+          void flush(items);
+        });
+      }
+      queue.push({ a, resolve, reject });
     });
 }
 

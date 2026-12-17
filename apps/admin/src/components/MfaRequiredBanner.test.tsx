@@ -48,11 +48,14 @@ describe('MfaRequiredBanner', () => {
     expect(screen.getByText('cta').getAttribute('href')).toBe('/account/security');
   });
 
-  it('tells an owner that staff are blocked', async () => {
+  it('tells an owner in one compact line, not the full card, with 44 px targets', async () => {
     h.role = 'store_admin';
     render(<MfaRequiredBanner />);
     await screen.findByText('bodyOwner');
     expect(screen.queryByText('bodyStaff')).toBeNull();
+    expect(screen.queryByText('title')).toBeNull();
+    expect(screen.getByTestId('mfa-required-banner').getAttribute('data-compact')).toBe('true');
+    expect(screen.getByText('cta').className).toContain('min-h-11');
   });
 
   it('does not show for an enrolled user (authenticator app)', async () => {

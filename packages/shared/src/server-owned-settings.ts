@@ -19,6 +19,10 @@
  * `mcpWriteEnabled` (BE:S-8, Ruling FP-1) is the merchant's MCP write switch: it is written only by
  * `PUT /stores/:id/integrations/merchant-mcp/write-switch` (audit row; one atomic `jsonb_set` statement on a Postgres store, a write-time read-merge on a Durable Object store, Ruling FP-5), never the generic route.
  *
+ * `agentApproval` (AGENT-MERCHANT-RULE-1) holds the merchant's limits for what their assistant may change without asking (price drop %, coupon
+ * size, products per hour). It is written only by `PUT /stores/:id/integrations/agent-activity/settings` (clamped to fixed bounds, merchant session
+ * only), never the generic route: a stale or hostile whole-settings copy must not widen what an assistant may do unasked.
+ *
  * `deletionRequest` (Ruling STORE-LIFECYCLE-1) is the owner's scheduled store deletion (id, 14-day `executeAfter`, state): written only by the
  * owner-only `/stores/:storeId/deletion` routes behind a confirm token + typed slug, so a stale whole-settings copy can neither plant nor
  * revert a cancel.
@@ -40,6 +44,7 @@ export const SERVER_OWNED_SETTINGS_KEYS = [
   'ebdaWhatsApp',
   'goldAllowDeferredPayment',
   'mcpWriteEnabled',
+  'agentApproval',
   'accountingLock',
   'assistantMode',
   'autoRecommendationsEnabled',
@@ -56,6 +61,7 @@ export const SERVER_OWNED_SETTINGS_KEYS = [
 export const ECHOED_SERVER_OWNED_KEYS: readonly string[] = [
   'goldAllowDeferredPayment',
   'mcpWriteEnabled',
+  'agentApproval',
   'accountingLock',
   'assistantMode',
   'autoRecommendationsEnabled',

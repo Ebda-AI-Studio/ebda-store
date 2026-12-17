@@ -165,6 +165,24 @@ describe('settings writers merge against the live row (BE:F-2)', () => {
     });
   });
 
+  it('a generic settings save cannot change the assistant approval limits; only the guarded setter can', async () => {
+    const safe = { priceDropPercent: 20, couponPercent: 40 };
+    db.row.settings = { agentApproval: safe, theme: 'a' };
+    await StoreService.update(ID, {
+      settings: { agentApproval: { priceDropPercent: 50, couponPercent: 100 }, theme: 'b' },
+    } as never);
+    expect(db.row.settings).toEqual({ agentApproval: safe, theme: 'b' });
+    await StoreService.update(ID, { settings: { agentApproval: null } } as never);
+    expect(db.row.settings.agentApproval).toEqual(safe); // cannot be erased either
+    db.row.settings = { theme: 'a' };
+    await StoreService.update(ID, {
+      settings: { agentApproval: { priceDropPercent: 50 } },
+    } as never);
+    expect(db.row.settings).toEqual({ theme: 'a' }); // cannot be planted
+    await StoreService.setAgentApprovalSettings(ID, { priceDropPercent: 10 });
+    expect(db.row.settings.agentApproval).toEqual({ priceDropPercent: 10 });
+  });
+
   it('an echoed server-owned flag from a stale whole copy is dropped, not refused', async () => {
     db.row.settings = { mcpWriteEnabled: false };
     await StoreService.update(ID, { settings: { mcpWriteEnabled: true } } as never);

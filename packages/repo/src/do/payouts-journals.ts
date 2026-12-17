@@ -1,5 +1,11 @@
 import { MoneyError, type SyncSql } from './sync-sql';
-import { healableAccountId, postEntry, PROVIDER_TO_CASH_CODE, type JournalLine } from './ledger';
+import {
+  healableAccountId,
+  postEntry,
+  PROVIDER_TO_CASH_CODE,
+  standingSale,
+  type JournalLine,
+} from './ledger';
 
 /**
  * Courier COD remittance postings on the StoreDO (plan docs/plans/2026-11-14-gateway-payout-postings.md, journal shape B).
@@ -252,10 +258,11 @@ function openCodReceivable(
   // The sale entry is posted by the post-payment fan-out AFTER the payment (an order this very statement just paid has none
   // yet): until it exists the receivable the sale WILL debit to 1020 is `total - wallet_amount`; once it exists the ledger
   // is the truth (partial returns and refunds already credited it).
-  const saleExists = db.all(
-    "SELECT 1 FROM journal_entries WHERE store_id = ? AND source = 'order' AND source_id = ? AND status = 'posted'",
-    [storeId, o.id]
-  )[0];
+  // the sale that stands: the sale itself, or its correction when a part refund reversed it whole (`standingSale`)
+  const standing = standingSale(db, storeId, o.id as string);
+  const saleExists =
+    standing &&
+    db.all("SELECT 1 FROM journal_entries WHERE id = ? AND status = 'posted'", [standing.id])[0];
   // With no sale entry the receivable is assumed ONLY for an order THIS import just settled (the statement paid it now with
   // accounting on, so the fan-out will post its sale and debit 1020); any other order without a posted sale (paid while
   // accounting was off, or before the ledger) gets its cash credited to 2170, never to a 1020 that was never debited.
@@ -446,7 +453,7 @@ export function repostCodRemittances(
   const maxRid = a.beforeRowid ?? Number.MAX_SAFE_INTEGER;
   // a line whose order has a posted sale entry is postable at any age (the ledger-based 1020 cap is exact for it)
   const hasSale = `EXISTS (SELECT 1 FROM shipments sh JOIN journal_entries je ON je.store_id = ?1 AND je.source = 'order' AND je.status = 'posted'
-                           AND je.source_id = sh.order_id WHERE sh.id = r.shipment_id AND sh.store_id = ?1)`;
+                           AND je.source_id IN (sh.order_id, sh.order_id || ':correction') WHERE sh.id = r.shipment_id AND sh.store_id = ?1)`;
   const unposted = `r.store_id = ?1 AND (r.gross_amount > 0 OR r.fee_amount > 0) AND r.source NOT LIKE '%:undone'
         AND NOT EXISTS (SELECT 1 FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id AND e.store_id = ?1
                          WHERE l.ref_table = 'cod_remittances' AND l.ref_id = r.id)`;

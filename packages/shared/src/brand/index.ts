@@ -99,7 +99,17 @@ export const BRAND = {
   /** The company behind Ebda (single source for every operator mention; ruling OPERATOR-1). */
   company: {
     legalNameAr: 'ابدأ ستوديو لتكنولوجيا المعلومات',
-    legalNameEn: 'Ebda Studio',
+    /** LEGALNAME-ARABIC-1: the legal name is the Arabic one ONLY until the papers give an official English form; English text prints it as is, followed by "trading as {shortNameEn}". */
+    legalNameEn: 'ابدأ ستوديو لتكنولوجيا المعلومات',
+    /** The legal form exactly as the founding contract spells it (LEGAL-MATCH-CONTRACT-1): a one-person limited liability company. */
+    legalFormAr: 'شركة شخص واحد محدودة المسئولية',
+    legalFormEn: 'One-Person Limited Liability Company',
+    /** The name where a legal identity is stated: name + form. */
+    legalFullNameAr: 'ابدأ ستوديو لتكنولوجيا المعلومات شركة شخص واحد محدودة المسئولية',
+    legalFullNameEn: 'ابدأ ستوديو لتكنولوجيا المعلومات, One-Person Limited Liability Company',
+    /** The seat (COMPANY-LEGAL-1215). The commercial register and the tax card are NOT issued yet: no registration number is stated anywhere. */
+    seatCityAr: 'القاهرة',
+    seatCityEn: 'Cairo',
     shortNameAr: 'ابدأ ستوديو للذكاء الاصطناعي',
     shortNameEn: 'Ebda AI Studio',
     /** Founding date (Ahmad, 2026-11-03): ISO, rendered with formatLegalDate, and `foundingDate` in the Organization JSON-LD. */
@@ -295,6 +305,17 @@ export type Brand = typeof BRAND;
 /** Brand name for a locale (`ar*` → Arabic wordmark, everything else Latin). */
 export function brandName(locale?: string | null): string {
   return locale && locale.toLowerCase().startsWith('ar') ? BRAND.nameAr : BRAND.name;
+}
+
+/**
+ * The company's legal name as a surface prints it (LEGALNAME-ARABIC-1): Arabic text prints the Arabic legal name alone; English text prints
+ * the same Arabic legal name followed by "trading as Ebda AI Studio", because no official English legal name exists yet. Never a register or
+ * tax number (none is issued).
+ */
+export function legalNameLine(locale?: string | null): string {
+  return locale && locale.toLowerCase().startsWith('ar')
+    ? BRAND.company.legalNameAr
+    : `${BRAND.company.legalNameEn}, trading as ${BRAND.company.shortNameEn}`;
 }
 
 /** Tagline for a locale (`ar*` gets the Arabic line), so an Arabic page never carries the English meta description. */

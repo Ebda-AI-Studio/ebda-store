@@ -506,6 +506,25 @@ describe('C: a parcel returned to the shop', () => {
     expect(await orderStatus(A, id)).toBe('cancelled');
   });
 
+  it('delivered by the courier webhook: the order is delivered and `order/delivered` {storeId, orderId} is sent (it starts the first-delivered mail)', async () => {
+    const { id, shipmentId } = await onTheWay(A, 'DLV-1');
+    const sent = inngest.send as unknown as {
+      mock: { calls: Array<[unknown]> };
+      mockClear: () => void;
+    };
+    sent.mockClear();
+    const done = webhook('DLV-1', 45, T0 + 60_000, 'SEND');
+    expect(done?.status).toBe('delivered');
+    expect((await apply(A, shipmentId, done!)).applied).toBe(true);
+    expect(await orderStatus(A, id)).toBe('delivered');
+    const events = sent.mock.calls.map(c => c[0] as { name?: string; data?: unknown });
+    const mine = (e: { data?: unknown }) =>
+      (e.data as { orderId?: string } | undefined)?.orderId === id;
+    expect(events.filter(e => e.name === 'order/delivered' && mine(e))).toEqual([
+      { name: 'order/delivered', data: { orderId: id, storeId: A } },
+    ]);
+  });
+
   it('an unknown state changes nothing (the adapter answers null, the service ignores it)', async () => {
     const { shipmentId, id } = await onTheWay(A, 'RTO-2');
     expect(webhook('RTO-2', 999, T0)).toBeNull();
@@ -581,5 +600,108 @@ describe('C: a parcel returned to the shop', () => {
     expect(await orderStatus(A, a.id)).toBe('cancelled');
     expect(await orderStatus(B, b.id)).toBe('shipped');
     expect(await inStock(B)).toBe(stockB);
+  });
+});
+
+describe('D: booking a never-confirmed order confirms it in the same step (first live order, 2026-12-14)', () => {
+  const statuses = async (id: string) =>
+    (
+      (await (
+        await realRepo.storeWriter(A)
+      ).orderEvent.findMany({ where: { orderId: id }, orderBy: { createdAt: 'asc' } })) as Array<{
+        fromStatus: string | null;
+        toStatus: string;
+      }>
+    ).map(e => `${e.fromStatus}>${e.toStatus}`);
+
+  it('a pending order is booked, confirmed and shipped, and BOTH changes are on record', async () => {
+    const id = await order(A, { total: 125000, cod: 125000, status: 'pending' });
+    await book(A, id, { expectedCod: 125000 });
+    const o = (await (await realRepo.storeWriter(A)).order.findFirst({ where: { id } })) as {
+      status: string;
+    };
+    expect(o.status).toBe('shipped');
+    expect(await statuses(id)).toEqual(['pending>confirmed', 'confirmed>shipped']);
+  });
+
+  it('an already confirmed order records only the shipping', async () => {
+    const id = await order(A, { total: 125000, cod: 125000, status: 'confirmed' });
+    await book(A, id, { expectedCod: 125000 });
+    expect(await statuses(id)).toEqual(['confirmed>shipped']);
+  });
+
+  const sent = () =>
+    (
+      inngest.send as unknown as {
+        mock: { calls: Array<[{ name: string; data: { status?: string } }]> };
+      }
+    ).mock.calls
+      .map(c => c[0])
+      .filter(e => e?.name === 'order/status-changed')
+      .map(e => e.data.status);
+
+  it('failure order 1: the confirm fails -> NO courier call, the order stays Pending, nothing booked', async () => {
+    const id = await order(A, { total: 125000, cod: 125000, status: 'pending' });
+    const spy = vi
+      .spyOn(OrderService, 'updateStatus')
+      .mockRejectedValueOnce(new Error('db blip') as never);
+    await expect(book(A, id, { expectedCod: 125000 })).rejects.toBeTruthy();
+    spy.mockRestore();
+    expect(h.adapter.createShipment).not.toHaveBeenCalled();
+    expect(await shipmentOf(A, id)).toBeNull();
+    const o = (await (await realRepo.storeWriter(A)).order.findFirst({ where: { id } })) as {
+      status: string;
+    };
+    expect(o.status).toBe('pending');
+    expect(await statuses(id)).toEqual([]);
+  });
+
+  it('failure order 2: the booking fails after the confirm -> a Confirmed order (never a parcel on a Pending one); the retry ships it', async () => {
+    h.adapter.createShipment.mockRejectedValueOnce(new Error('carrier down'));
+    const id = await order(A, { total: 125000, cod: 125000, status: 'pending' });
+    await expect(book(A, id, { expectedCod: 125000 })).rejects.toBeTruthy();
+    const read = async () =>
+      (
+        (await (await realRepo.storeWriter(A)).order.findFirst({ where: { id } })) as {
+          status: string;
+        }
+      ).status;
+    expect(await read()).toBe('confirmed');
+    expect(await statuses(id)).toEqual(['pending>confirmed']);
+    await book(A, id, { expectedCod: 125000 });
+    expect(await read()).toBe('shipped');
+    expect(await statuses(id)).toEqual(['pending>confirmed', 'confirmed>shipped']);
+  });
+
+  it('ONE customer message: the internal confirm sends no fan-out (no "confirmed" mail, no second auto-ship); only "shipped" does', async () => {
+    (inngest.send as unknown as { mockClear: () => void }).mockClear();
+    const id = await order(A, { total: 125000, cod: 125000, status: 'pending' });
+    await book(A, id, { expectedCod: 125000 });
+    expect(sent()).toEqual(['shipped']);
+  });
+});
+
+describe('E: the order timeline reads answer on a Durable Object store', () => {
+  it('status events of a booked order, the shipment history and the audit-free order row all read', async () => {
+    const id = await order(A, { total: 125000, cod: 125000, status: 'pending' });
+    await book(A, id, { expectedCod: 125000 });
+    const db = await realRepo.storeDb(A);
+    const events = (await db.orderEvent.findMany({
+      where: { storeId: A, orderId: id },
+      orderBy: { createdAt: 'asc' },
+      take: 200,
+      select: { fromStatus: true, toStatus: true, createdAt: true },
+    })) as Array<{ toStatus: string }>;
+    expect(events.map(e => e.toStatus)).toEqual(['confirmed', 'shipped']);
+    const shipment = await db.shipment.findFirst({
+      where: { orderId: id, storeId: A },
+      select: { statusHistory: true },
+    });
+    expect(shipment).not.toBeNull();
+    const row = await db.order.findFirst({
+      where: { id, storeId: A },
+      select: { id: true, customerId: true, shippedAt: true, deliveredAt: true, createdAt: true },
+    });
+    expect(row?.id).toBe(id);
   });
 });

@@ -12,6 +12,7 @@ import { useT } from '@/i18n/useT';
 import { localDayRange, reportRangeParams, withNumerals } from '@ebda/shared';
 import { intlLocaleForUi } from '@/lib/format';
 import { Button } from '@/components/ui/Button';
+import { SignedNumber } from '@ebda/ui';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 interface LoyaltyTransaction {
@@ -75,8 +76,18 @@ function TypeBadge({ type, label }: { type: string; label: string }) {
 }
 
 function PointsCell({ points }: { points: number }) {
-  if (points > 0) return <span className="font-semibold text-success-ink">+{points}</span>;
-  if (points < 0) return <span className="font-semibold text-destructive-ink">{points}</span>;
+  if (points > 0)
+    return (
+      <span className="font-semibold text-success-ink">
+        <SignedNumber value={points} plus />
+      </span>
+    );
+  if (points < 0)
+    return (
+      <span className="font-semibold text-destructive-ink">
+        <SignedNumber value={points} />
+      </span>
+    );
   return <span className="text-muted-foreground">0</span>;
 }
 
@@ -337,7 +348,7 @@ export default function LoyaltyTransactionsPage() {
               {t('pageOf', {
                 page: meta.page,
                 totalPages: meta.totalPages,
-                total: meta.total.toLocaleString(undefined, withNumerals()),
+                total: meta.total.toLocaleString(intlLocaleForUi(), withNumerals()),
               })}
             </p>
             <div className="flex gap-2">

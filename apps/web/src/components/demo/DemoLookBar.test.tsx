@@ -89,6 +89,7 @@ describe('DemoLookBar: template, then look', () => {
       'qamar.atelier',
       'qamar.lookbook',
       'qamar.vitrine',
+      'qamar.drop',
     ]);
   });
 
@@ -99,6 +100,7 @@ describe('DemoLookBar: template, then look', () => {
       'qamar.atelier',
       'qamar.lookbook',
       'qamar.vitrine',
+      'qamar.drop',
     ]);
   });
 

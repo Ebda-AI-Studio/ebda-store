@@ -36,6 +36,8 @@ vi.mock('@/i18n/useT', () => {
   return { useT };
 });
 
+vi.mock('@/components/EnableOrderAlertsButton', () => ({ EnableOrderAlertsButton: () => null }));
+
 import { OnboardingFlow } from './OnboardingFlow';
 import { billingFixture } from '../../../components/billing/fixtures';
 

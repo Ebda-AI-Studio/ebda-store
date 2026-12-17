@@ -39,6 +39,10 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [RULINGS.md](RULINGS.md) - Rulings ledger (moved)
 - [SCALING.md](SCALING.md) - Horizontal Scaling Guide — Ebda Store API
 
+## agent - Agent instruction detail (on demand)
+
+- [agent/store-detail.md](agent/store-detail.md) - The long form of the repo-root CLAUDE.md (kept out of the always-loaded file by its 16 KB cap)
+
 ## admin - Admin app standards
 
 - [admin/ACTION-PLACEMENT-STANDARD.md](admin/ACTION-PLACEMENT-STANDARD.md) - Admin action-placement standard
@@ -140,6 +144,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [design/api-bundle-prisma-engine-out.md](design/api-bundle-prisma-engine-out.md) - Design note: the Postgres engine and driver leave the API worker.js (gzip headroom)
 - [design/api-bundle-registry-lazy-module.md](design/api-bundle-registry-lazy-module.md) - Design note: the assistant capability registry leaves the API worker.js as a lazy Worker module (raw-size headroom)
 - [design/api-bundle-barcode-masks-lazy-module.md](design/api-bundle-barcode-masks-lazy-module.md) - Design note: barcode shape masks leave the API worker.js as a lazy Worker module (gzip headroom)
+- [design/startup-budget-relative-estimator.md](design/startup-budget-relative-estimator.md) - Design note: the PR-vs-main startup CPU comparison judges the median of 15 pairs, not the minimum of 5 (thresholds unchanged)
 - [design/api-bundle-prisma-meta-lazy-module.md](design/api-bundle-prisma-meta-lazy-module.md) - Design note: the prisma-lite model metadata leaves the API worker.js as its own Worker module (gzip headroom)
 
 ## decisions - Decision logs

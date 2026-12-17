@@ -2,7 +2,7 @@ import type { Request } from 'express';
 import { generationNamesFor } from './public-cache';
 import { redis } from '../services/redis.service';
 import { storeLookupForHost } from './store-host';
-import { memoisedGens } from './edge-gens-memo';
+import { EDGE_STATUS_GEN_MEMO_MS, memoisedGens } from './edge-gens-memo';
 
 /**
  * Edge-cache validity stamp (SEO-3 / P14).
@@ -55,7 +55,7 @@ export function edgeDepNames(storeId: string, host: string): string[] {
  */
 export const EDGE_STAMP_EPOCH = 'v3:';
 
-/** The status generation of a store host: NEVER-stale (Ruling NZ-D1), so it is read fresh on every hit and never memoised. */
+/** The status generation of a store host (Ruling NZ-D1): memoised for 1 s only, per isolate (COST-LIMITS-1216), the others for 2 s. */
 const isStatusGeneration = (name: string): boolean => /^public:store:resolve:.+/.test(name);
 
 /** Raw values of `names` (null = unverifiable). */
@@ -77,15 +77,17 @@ export async function readEdgeGens(names: string[]): Promise<string | null> {
 
 /**
  * Hit validation (Ruling NZ-D3): every generation EXCEPT the store status generation is memoised per isolate for 2 s
- * (lib/edge-gens-memo.ts); the status generation (`public:store:resolve:<host>`, on its own per-host shard) is read fresh every
- * time. Never used for a fill.
+ * (lib/edge-gens-memo.ts); the status generation (`public:store:resolve:<host>`, on its own per-host shard) for 1 s
+ * (COST-LIMITS-1216; it was read fresh every time under NZ-D1). Never used for a fill.
  */
 export async function readEdgeGensForHit(names: string[]): Promise<string | null> {
   const fresh = names.filter(isStatusGeneration);
   const memoed = names.filter(n => !isStatusGeneration(n));
   const [m, f] = await Promise.all([
     memoed.length ? memoisedGens(memoed, readEdgeGenValues) : Promise.resolve([] as string[]),
-    fresh.length ? readEdgeGenValues(fresh) : Promise.resolve([] as string[]),
+    fresh.length
+      ? memoisedGens(fresh, readEdgeGenValues, Date.now(), EDGE_STATUS_GEN_MEMO_MS)
+      : Promise.resolve([] as string[]),
   ]);
   if (m === null || f === null) return null;
   const byName = new Map<string, string>();

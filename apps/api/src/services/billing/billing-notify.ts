@@ -18,9 +18,15 @@ import { reconcileStoreAccess } from './account.service';
 import { instapayDetails } from './account.service';
 import { supportContact } from './manual-config';
 import { emitEbdaConversion } from '../ebda-ads-emit';
-import { purchaseEventId, billingPaymentNumber, EBDA_BILLING_BARCODE_SHAPE } from '@ebda/shared';
+import {
+  purchaseEventId,
+  billingPaymentNumber,
+  EBDA_BILLING_BARCODE_SHAPE,
+  localizedReviewNote,
+} from '@ebda/shared';
 import { ensureEmailBarcode } from '../barcode-image.service';
 import type { EmailBarcode } from '../email-templates/_barcode';
+import { notReceivedText } from '../email-templates/subscription-billing';
 
 export type BillingEffect =
   | { kind: 'plan_changed'; storeId: string }
@@ -89,6 +95,8 @@ export type BillingEffect =
       last?: boolean;
       planEnds?: 'now' | Date;
     }
+  /** INSTAPAY-AUTO-1: an automatically confirmed payment was marked "not received"; the store has a 48 h grace. */
+  | { kind: 'instapay_not_received'; storeId: string; graceUntil: Date; billingEventId?: string }
   /** A billing suspension was lifted: the store is back. */
   | { kind: 'store_restored'; storeId: string; reason: 'unpaid' | 'over_store_limit' }
   | {
@@ -306,6 +314,35 @@ async function runOne(effect: BillingEffect): Promise<void> {
   );
   const planName = planRow ? (lang === 'ar' ? planRow.nameAr : planRow.nameEn) : '';
 
+  if (effect.kind === 'instapay_not_received') {
+    const graceOn = effect.graceUntil.toISOString().slice(0, 16).replace('T', ' ');
+    socketService.notifyStore(effect.storeId, {
+      type: 'billing_instapay_not_received',
+      title: lang === 'ar' ? 'الدفع ما وصلش' : 'Your payment did not arrive',
+      message: notReceivedText(graceOn, lang),
+      data: { storeId: effect.storeId, url, graceUntil: effect.graceUntil.toISOString() },
+      createdAt: new Date(),
+    });
+    if (store.owner?.email) {
+      await EmailService.sendSubscriptionBillingNotice(
+        effect.storeId,
+        {
+          kind: 'instapay_not_received',
+          to: store.owner.email,
+          storeName: store.name,
+          planName,
+          amountMinor: 0,
+          billingUrl: `${config.adminUrl ?? ''}${url}`,
+          graceUntil: graceOn,
+          whatsappUrl: supportContact(store.name).whatsappUrl,
+          supportEmail: supportContact(store.name).email,
+        },
+        lang
+      );
+    }
+    return;
+  }
+
   if (
     effect.kind === 'payment_confirmed' ||
     effect.kind === 'payment_rejected' ||
@@ -362,8 +399,8 @@ async function runOne(effect: BillingEffect): Promise<void> {
                   : 'We could not accept your transfer receipt',
               message:
                 lang === 'ar'
-                  ? `السبب: ${effect.note}. افتح صفحة الاشتراك وارفع الإيصال الصحيح.${openUntil}`
-                  : `Reason: ${effect.note}. Open billing and upload the right receipt.${openUntil}`,
+                  ? `السبب: ${localizedReviewNote(effect.note, lang)}. افتح صفحة الاشتراك وارفع الإيصال الصحيح.${openUntil}`
+                  : `Reason: ${localizedReviewNote(effect.note, lang)}. Open billing and upload the right receipt.${openUntil}`,
             }
           : {
               type: 'billing_store_restored',
@@ -406,7 +443,7 @@ async function runOne(effect: BillingEffect): Promise<void> {
           afterPaid: afterPaid || undefined,
           reason:
             effect.kind === 'payment_rejected'
-              ? `${effect.note}${openUntil && `.${openUntil}`}`
+              ? `${localizedReviewNote(effect.note, lang)}${openUntil && `.${openUntil}`}`
               : undefined,
           barcode,
           paymentNumber,

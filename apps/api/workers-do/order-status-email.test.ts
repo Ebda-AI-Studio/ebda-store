@@ -257,7 +257,7 @@ describe('registered customer on a DO store (PAID-MAIL-1)', () => {
       () => undefined
     );
     await setup();
-    const { stub, orderId } = await guestOrder(S, 'ar', 'cod', undefined, 'u-real');
+    const { stub, orderId } = await guestOrder(S, 'ar', 'cod', '', 'u-real');
     const confirmed = (await OrderService.updateStatus(S, orderId, 'confirmed')) as {
       status: string;
       customer: { email: string } | null;
@@ -273,7 +273,7 @@ describe('registered customer on a DO store (PAID-MAIL-1)', () => {
   });
 
   it('paid: Confirmed sends the payment notice to the customer address', async () => {
-    const { stub, orderId } = await guestOrder(S, 'en', 'card', undefined, 'u-real');
+    const { stub, orderId } = await guestOrder(S, 'en', 'card', '', 'u-real');
     await runInDurableObject(
       stub,
       (_i, st) =>
@@ -286,10 +286,25 @@ describe('registered customer on a DO store (PAID-MAIL-1)', () => {
     expect(sent.mails.map(m => m.to)).toEqual(['real@example.com']);
   });
 
+  // QA 2026-12-14: a signed-in shopper who TYPES another address at checkout means that person: the mail goes to the typed address, not the profile.
+  it('a registered customer who typed an address at checkout: the notice goes to the typed address, not the account', async () => {
+    const { stub, orderId } = await guestOrder(S, 'en', 'card', 'typed@example.com', 'u-real');
+    await runInDurableObject(
+      stub,
+      (_i, st) =>
+        void st.storage.sql.exec(`UPDATE orders SET payment_status = 'paid' WHERE id = ?`, orderId)
+    );
+    await move(stub, S, orderId, 'confirmed');
+    sent.mails.length = 0;
+    const r = await handleOrderStatusChanged(orderId, S, 'confirmed', true, passThrough);
+    expect(r.ran).toContain('email-payment-success');
+    expect(sent.mails.map(m => m.to)).toEqual(['typed@example.com']);
+  });
+
   // Every way to pay, a guest and a registered customer side by side: the same order state gives both the same answer.
   const who = [
-    { name: 'guest', customerId: undefined, to: 'guest@example.com' },
-    { name: 'registered', customerId: 'u-real', to: 'real@example.com' },
+    { name: 'guest', customerId: undefined, email: 'guest@example.com', to: 'guest@example.com' },
+    { name: 'registered', customerId: 'u-real', email: '', to: 'real@example.com' },
   ] as const;
   const confirmedMails = async (orderId: string) => {
     sent.mails.length = 0;
@@ -310,14 +325,14 @@ describe('registered customer on a DO store (PAID-MAIL-1)', () => {
   for (const w of who) {
     for (const method of ['cod', 'card'] as const) {
       it(`${w.name}, ${method} not paid, confirmed by hand by the merchant: no payment notice`, async () => {
-        const { orderId } = await guestOrder(S, 'ar', method, undefined, w.customerId);
+        const { orderId } = await guestOrder(S, 'ar', method, w.email, w.customerId);
         await OrderService.updateStatus(S, orderId, 'confirmed');
         expect(await confirmedMails(orderId)).toEqual([]);
       });
     }
 
     it(`${w.name}, card paid: one notice, and a repeated event sends no second one`, async () => {
-      const { stub, orderId } = await guestOrder(S, 'ar', 'card', undefined, w.customerId);
+      const { stub, orderId } = await guestOrder(S, 'ar', 'card', w.email, w.customerId);
       await setPaymentStatus(stub, orderId, 'paid');
       await move(stub, S, orderId, 'confirmed');
       expect(await confirmedMails(orderId)).toEqual([w.to]);
@@ -325,14 +340,14 @@ describe('registered customer on a DO store (PAID-MAIL-1)', () => {
     });
 
     it(`${w.name}, card failed: no payment notice`, async () => {
-      const { stub, orderId } = await guestOrder(S, 'ar', 'card', undefined, w.customerId);
+      const { stub, orderId } = await guestOrder(S, 'ar', 'card', w.email, w.customerId);
       await setPaymentStatus(stub, orderId, 'failed');
       await move(stub, S, orderId, 'confirmed');
       expect(await confirmedMails(orderId)).toEqual([]);
     });
 
     it(`${w.name}, InstaPay waiting for the merchant: not confirmable by hand, a stray event says nothing`, async () => {
-      const { stub, orderId } = await guestOrder(S, 'ar', 'instapay', undefined, w.customerId);
+      const { stub, orderId } = await guestOrder(S, 'ar', 'instapay', w.email, w.customerId);
       const a = (await stub.moneyOp(
         S,
         'instapayInitiate',
@@ -360,10 +375,10 @@ describe('registered customer on a DO store (PAID-MAIL-1)', () => {
         S
       );
     });
-    const part = await guestOrder(S, 'ar', 'cod', undefined, 'u-real', 400);
+    const part = await guestOrder(S, 'ar', 'cod', '', 'u-real', 400);
     await move(part.stub, S, part.orderId, 'confirmed');
     expect(await confirmedMails(part.orderId)).toEqual([]);
-    const full = await guestOrder(S, 'ar', 'wallet', undefined, 'u-real', 900_000);
+    const full = await guestOrder(S, 'ar', 'wallet', '', 'u-real', 900_000);
     await move(full.stub, S, full.orderId, 'confirmed');
     expect(await confirmedMails(full.orderId)).toEqual(['real@example.com']);
   });

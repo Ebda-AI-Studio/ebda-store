@@ -48,7 +48,9 @@ function planLines(t: Translate, locale: 'ar' | 'en', l: PlanLimits): string[] {
       ? t('feat.stores', { n: n(l.maxStores ?? 0) })
       : l.abandonedCartAutomation
         ? t('feat.cart')
-        : t('feat.productsUnlimited');
+        : l.maxProducts === null
+          ? t('feat.productsUnlimited')
+          : t('feat.products', { n: n(l.maxProducts) });
   const fourth =
     l.supportTier === 'priority'
       ? t('feat.supportPriority')

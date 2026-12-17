@@ -76,6 +76,8 @@ export function serverTiming(req: Request, res: Response, next: NextFunction): v
     io: showsIoCounts(req.originalUrl?.split('?')[0] ?? req.path) ? io : undefined,
   };
   (req as unknown as Record<symbol, Timings>)[TIMINGS] = t;
+  // read back by lib/request-budget.ts when the response finishes (per-route call counts to Analytics Engine; never a header)
+  res.locals.ioTally = io;
   const writeHead = res.writeHead;
   res.writeHead = function (this: Response, ...args: Parameters<Response['writeHead']>) {
     if (!res.headersSent) {

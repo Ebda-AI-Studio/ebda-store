@@ -56,14 +56,14 @@ afterEach(() => {
 });
 
 describe('SearchAutocomplete as an ARIA combobox', () => {
-  it('searches from ONE Arabic letter and turns the input into a combobox', async () => {
+  it('searches from TWO Arabic letters and turns the input into a combobox', async () => {
     vi.useFakeTimers();
     const { getByLabelText, getAllByRole } = render(<Header />);
     const input = getByLabelText('بحث');
-    fireEvent.change(input, { target: { value: 'ح' } });
+    fireEvent.change(input, { target: { value: 'حذ' } });
     await tick(150);
-    expect(searchSuggest).toHaveBeenCalledWith('ح', expect.any(AbortSignal));
-    await act(async () => pending['ح'].resolve(ok(product('a', 'حذاء'), product('b', 'حقيبة'))));
+    expect(searchSuggest).toHaveBeenCalledWith('حذ', expect.any(AbortSignal));
+    await act(async () => pending['حذ'].resolve(ok(product('a', 'حذاء'), product('b', 'حقيبة'))));
     expect(input.getAttribute('role')).toBe('combobox');
     expect(input.getAttribute('aria-expanded')).toBe('true');
     expect(input.getAttribute('aria-controls')).toBe(getAllByRole('listbox')[0].id);
@@ -73,20 +73,30 @@ describe('SearchAutocomplete as an ARIA combobox', () => {
     expect(input.getAttribute('aria-activedescendant')).toBe(opts[0].id);
     expect(opts[0].getAttribute('aria-selected')).toBe('true');
     // the matched letter is marked, as a text node (no HTML injection)
-    expect(opts[0].querySelector('mark')?.textContent).toBe('ح');
+    expect(opts[0].querySelector('mark')?.textContent).toBe('حذ');
+  });
+
+  it('ONE letter asks nothing and opens nothing (SEARCH-MIN-2-1: same 2-letter floor as the results page)', async () => {
+    vi.useFakeTimers();
+    const { getByLabelText, queryAllByRole } = render(<Header />);
+    const input = getByLabelText('بحث');
+    fireEvent.change(input, { target: { value: 'ح' } });
+    await tick(300);
+    expect(searchSuggest).not.toHaveBeenCalled();
+    expect(queryAllByRole('option')).toHaveLength(0);
   });
 
   it('never shows the older query results when they arrive late', async () => {
     vi.useFakeTimers();
     const { getByLabelText, queryAllByRole } = render(<Header />);
     const input = getByLabelText('بحث');
-    fireEvent.change(input, { target: { value: 'ح' } });
+    fireEvent.change(input, { target: { value: 'حق' } });
     await tick(150);
     fireEvent.change(input, { target: { value: 'حذ' } });
     await tick(150);
-    expect(pending['ح'].signal?.aborted).toBe(true);
+    expect(pending['حق'].signal?.aborted).toBe(true);
     await act(async () => pending['حذ'].resolve(ok(product('b', 'حذاء'))));
-    await act(async () => pending['ح'].resolve(ok(product('x', 'حقيبة قديمة'))));
+    await act(async () => pending['حق'].resolve(ok(product('x', 'حقيبة قديمة'))));
     const names = queryAllByRole('option').map(o => o.textContent);
     expect(names).toEqual(['حذاء10']);
   });

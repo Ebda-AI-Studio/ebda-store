@@ -72,7 +72,12 @@ const setStatus = change<{ orderId: string; status: string }>({
   undo: 'irreversible',
   messagesCustomers: true,
   gate: { roles: ORDER_ROLES, permission: 'orders:manage' },
-  audit: { action: 'order.status_updated', resourceType: 'order', resourceId: a => a.orderId },
+  audit: {
+    action: 'order.status_updated',
+    resourceType: 'order',
+    resourceId: a => a.orderId,
+    details: a => ({ toStatus: a.status }),
+  },
   refs: orderRefs,
   state: (ctx, a) => readOrder(ctx, a.orderId),
   describe: (_ctx, a, st) => {
@@ -107,7 +112,12 @@ const cancel = change<{ orderId: string }>({
   undo: 'irreversible',
   messagesCustomers: true,
   gate: { roles: ORDER_ROLES, permission: 'orders:manage' },
-  audit: { action: 'order.cancelled', resourceType: 'order', resourceId: a => a.orderId },
+  audit: {
+    action: 'order.cancelled',
+    resourceType: 'order',
+    resourceId: a => a.orderId,
+    details: () => ({ toStatus: 'cancelled' }),
+  },
   refs: orderRefs,
   state: async (ctx, a) => ({
     ...(await readOrder(ctx, a.orderId)),

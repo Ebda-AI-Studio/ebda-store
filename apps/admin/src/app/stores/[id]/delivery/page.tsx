@@ -259,7 +259,7 @@ export default function CheckoutDeliveryPage() {
               </h2>
               <p className="mt-0.5 text-xs text-muted-foreground">{t('noteSectionHint')}</p>
             </div>
-            <label className="flex shrink-0 items-center gap-2 cursor-pointer">
+            <label className="flex min-h-11 shrink-0 items-center gap-2 cursor-pointer">
               <span className="text-xs font-medium text-muted-foreground">{t('noteEnable')}</span>
               <input
                 type="checkbox"
@@ -304,7 +304,7 @@ export default function CheckoutDeliveryPage() {
               </h2>
               <p className="mt-0.5 text-xs text-muted-foreground">{t('windowsSectionHint')}</p>
             </div>
-            <label className="flex shrink-0 items-center gap-2 cursor-pointer">
+            <label className="flex min-h-11 shrink-0 items-center gap-2 cursor-pointer">
               <span className="text-xs font-medium text-muted-foreground">
                 {t('windowsEnable')}
               </span>
@@ -444,7 +444,7 @@ export default function CheckoutDeliveryPage() {
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">{t('minOrderSectionHint')}</p>
           </div>
-          <label className="flex max-w-[200px] flex-col gap-1">
+          <label className="flex max-w-48 flex-col gap-1">
             <span className="text-xs font-medium text-muted-foreground">{t('minOrderLabel')}</span>
             <input
               type="number"
@@ -540,7 +540,7 @@ export default function CheckoutDeliveryPage() {
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">{t('invoiceEmailSectionHint')}</p>
           </div>
-          <label className="flex max-w-[320px] flex-col gap-1">
+          <label className="flex max-w-80 flex-col gap-1">
             <span className="text-xs font-medium text-muted-foreground">
               {t('invoiceEmailLabel')}
             </span>

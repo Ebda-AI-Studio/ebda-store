@@ -13,7 +13,8 @@ interface UseReturnsArgs {
    * Called when the user invokes Reject. Should resolve with the rejection
    * reason entered in a styled modal, or null if the user cancelled.
    */
-  requestRejectReason: () => Promise<string | null>;
+  /** `kind` only picks the wording of the reason dialog (reject or cancel) */
+  requestRejectReason: (kind?: 'reject' | 'cancel') => Promise<string | null>;
   /**
    * Called when the user invokes Complete. Should resolve with the chosen
    * refund method, or null if the user cancelled. Receives the return so the
@@ -23,7 +24,9 @@ interface UseReturnsArgs {
     | string
     | {
         refundMethod: string;
-        refundOverrides: Record<string, { amountMinor: number; reason: string }>;
+        refundOverrides?: Record<string, { amountMinor: number; reason: string }>;
+        /** D8: the delivery fee goes back ('returned') or stays with the shop ('kept'). */
+        deliveryFee?: 'returned' | 'kept';
       }
     | null
   >;
@@ -200,6 +203,30 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
     [storeId, toast, tMessages, refreshAll, requestRejectReason]
   );
 
+  const cancel = useCallback(
+    async (returnId: string) => {
+      const reason = await requestRejectReason('cancel');
+      if (!reason) return false;
+      try {
+        const { error } = await apiPost(
+          `/api/v1/stores/${storeId}/returns/admin/${returnId}/cancel`,
+          { reason }
+        );
+        if (error) {
+          toast.error(tMessages('cancelErrorTitle'), tMessages('cancelErrorBody'));
+          return false;
+        }
+        toast.success(tMessages('cancelSuccessTitle'), tMessages('cancelSuccessBody'));
+        refreshAll();
+        return true;
+      } catch {
+        toast.error(tMessages('cancelErrorTitle'), tMessages('cancelErrorBody'));
+        return false;
+      }
+    },
+    [storeId, toast, tMessages, refreshAll, requestRejectReason]
+  );
+
   const markReceived = useCallback(
     async (returnId: string) => {
       try {
@@ -228,10 +255,15 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
       if (!choice) return false;
       const refundMethod = typeof choice === 'string' ? choice : choice.refundMethod;
       const refundOverrides = typeof choice === 'string' ? undefined : choice.refundOverrides;
+      const deliveryFee = typeof choice === 'string' ? undefined : choice.deliveryFee;
       try {
         const { error } = await apiPost(
           `/api/v1/stores/${storeId}/returns/admin/${returnId}/complete`,
-          refundOverrides ? { refundMethod, refundOverrides } : { refundMethod }
+          {
+            refundMethod,
+            ...(refundOverrides ? { refundOverrides } : {}),
+            ...(deliveryFee ? { deliveryFee } : {}),
+          }
         );
         if (error) {
           // Say WHY. One generic toast for every failure turned "the refund
@@ -283,6 +315,7 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
     meta,
     approve,
     reject,
+    cancel,
     markReceived,
     complete,
     changeFilter,

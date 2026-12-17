@@ -1,6 +1,6 @@
 import type { Request } from 'express';
 import rateLimit from 'express-rate-limit';
-import { makeRateLimitStore, rateLimitRedisClient } from './security';
+import { NO_CREATION_STACK, makeRateLimitStore, rateLimitRedisClient } from './security';
 import { withoutLimitPlan } from './limit-plan';
 
 /**
@@ -17,6 +17,7 @@ export function createProviderActivationLimiter(opts?: {
   return withoutLimitPlan(
     rateLimit({
       store: makeRateLimitStore(rateLimitRedisClient, 'provider-activation-preview'),
+      validate: NO_CREATION_STACK,
       windowMs: 10 * 60 * 1000,
       max: opts?.max ?? 10,
       message: {

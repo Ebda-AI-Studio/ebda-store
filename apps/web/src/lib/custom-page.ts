@@ -1,5 +1,6 @@
 import { PROTECTED_PAGE_SLUGS } from '@ebda/shared';
 import { API_URL } from './api';
+import { fetchWithDeadline } from './fetch-deadline';
 
 export interface PublicCustomPage {
   slug: string;
@@ -24,10 +25,13 @@ export async function fetchCustomPage(
   const s = slug.trim().toLowerCase();
   // Standard pages have their own storefront routes: never served by /pages/<slug> (one list, @ebda/shared).
   if (!s || PROTECTED_PAGE_SLUGS.includes(s)) return null;
-  const res = await fetch(`${API_URL}/public/${storeId}/pages/${encodeURIComponent(s)}`, {
-    headers: { 'X-Store-ID': storeId },
-    next: { revalidate: 60, tags: [`pages:${storeId}`] },
-  });
+  const res = await fetchWithDeadline(
+    `${API_URL}/public/${storeId}/pages/${encodeURIComponent(s)}`,
+    {
+      headers: { 'X-Store-ID': storeId },
+      next: { revalidate: 60, tags: [`pages:${storeId}`] },
+    }
+  );
   // 404/410: gone or switched off. 400: not a valid page address (a crawler's garbage): also "no such page", never a 500.
   if (res.status === 404 || res.status === 410 || res.status === 400) return null;
   if (!res.ok) throw new Error(`custom page fetch failed: ${res.status}`);

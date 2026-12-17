@@ -11,6 +11,7 @@ Webhooks are included in the **Growth** and **Business** plans. Manage endpoints
 
 ## Endpoint rules
 
+- A store can have up to **5 endpoints** on Growth and **10** on Business. A store that already has more keeps the ones it has and cannot add another until it is under the limit.
 - HTTPS on port 443 only. No credentials in the URL, no IP addresses, no `localhost`, `.local` or `.internal` names.
 - The name is resolved when you save it **and again before every delivery**. If any address it resolves to is private, loopback, link-local (including the cloud metadata address), carrier-grade NAT or otherwise non-public, the delivery is not sent.
 - Redirects are **not followed**. A `3xx` answer counts as a failed delivery, so register the final URL.
@@ -118,7 +119,7 @@ The secret is shown **once**, when you create the endpoint or make a new one. Ma
 
 ## Retries and automatic switch-off
 
-A delivery that does not get a `2xx` is tried up to **6 times**: immediately, then after 1 minute, 10 minutes, 1 hour, 6 hours and 17 hours (about 24 hours in all). After the last try it is marked failed.
+A delivery that does not get a `2xx` is tried up to **4 times**: immediately, then after 5 minutes, 1 hour and 6 hours (about 7 hours in all). After the last try it is marked failed.
 
 When **10 deliveries in a row** end up failed, the endpoint is switched off and the store owner is told by email and in the dashboard. Turn it back on from the dashboard once your server answers.
 

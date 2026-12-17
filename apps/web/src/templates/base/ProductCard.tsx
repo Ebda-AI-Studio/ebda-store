@@ -40,7 +40,9 @@ import { CompareButton, RemoveFromWishlistButton, cardLinkLabel } from '../share
 import { Price } from '@ebda/ui';
 import { TaxInclusiveLabel } from '../shared/tax-inclusive-label';
 import { productCardPropsEqual } from '../shared/product-card-memo';
-import { getProductPricing, getDiscountBadgeText } from '../../lib/product-pricing';
+import { getProductPricing, getDiscountBadgeText, withBuyerPrice } from '../../lib/product-pricing';
+import { useBuyerCardPrice } from '../../lib/buyer-card-prices';
+import { BuyerPriceLabel } from '../../components/pricing/BuyerPriceLabel';
 import {
   OosImageDim,
   OutOfStockRibbon,
@@ -133,8 +135,11 @@ function MinimalProductCard({
   const normalizeImages = store.theme?.normalizeProductImages === true;
 
   // Variant-aware pricing — see lib/product-pricing.ts.
-  const pricing = getProductPricing(product, undefined, 'card');
-  const hasSale = !!pricing.displayCompare || pricing.hasVariantDiscount;
+  const retailPricing = getProductPricing(product, undefined, 'card');
+  // A signed-in wholesale buyer's own price, painted after mount (the cached list stays retail; same rule as the product page).
+  const buyerPrice = useBuyerCardPrice(product);
+  const pricing = withBuyerPrice(retailPricing, buyerPrice);
+  const hasSale = !!retailPricing.displayCompare || retailPricing.hasVariantDiscount;
   // BUG 1 fix: use helper for correct EGP/pct text.
   const discountBadgeText = getDiscountBadgeText(product, isRtl, undefined, undefined, numerals);
   // Task 13: backorder-aware orderable signal. OOS + backorder allowed → orderable.
@@ -449,7 +454,7 @@ function MinimalProductCard({
             {/* schema meta always rendered for SEO */}
             <span itemProp="offers" itemScope itemType="https://schema.org/Offer">
               <meta itemProp="priceCurrency" content={currency} />
-              <meta itemProp="price" content={String(fromMinor(pricing.displayPrice))} />
+              <meta itemProp="price" content={String(fromMinor(retailPricing.displayPrice))} />
             </span>
             {priceVisible && (
               <Price
@@ -463,6 +468,9 @@ function MinimalProductCard({
                 showDiscount={false}
                 className={`${textSizes.price} tracking-wide font-light text-muted-foreground tabular-nums`}
               />
+            )}
+            {priceVisible && buyerPrice !== undefined && pricing.displayPrice === buyerPrice && (
+              <BuyerPriceLabel />
             )}
             {/* Discount indicator — minimal pack stays chrome-free, so use a
               short label inline (no corner overlay; the position field of

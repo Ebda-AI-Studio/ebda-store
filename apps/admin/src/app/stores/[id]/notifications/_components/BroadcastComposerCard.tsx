@@ -12,6 +12,7 @@
  *  3. Send: 409 = the store's push switch is off (friendly toast); success = toast + reset form.
  */
 
+import { intlLocaleForUi } from '@/lib/format';
 import { useCallback, useEffect, useState } from 'react';
 import { useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
@@ -309,7 +310,7 @@ export function BroadcastComposerCard({ storeId }: { storeId: string }) {
             {recent.map(b => {
               const heading = b.title || t('untitled');
               const when = b.sentAt
-                ? new Date(b.sentAt).toLocaleString(undefined, withNumerals())
+                ? new Date(b.sentAt).toLocaleString(intlLocaleForUi(), withNumerals())
                 : '';
               return (
                 <li

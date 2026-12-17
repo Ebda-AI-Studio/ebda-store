@@ -44,6 +44,7 @@ import { accountingPostExpenseJournal } from './accounting-post-expense-journal'
 import { stockReorderScanCron, stockReorderScanOnDemand } from './stock-reorder-scan';
 import { stockDeadstockScanCron, stockDeadstockScanOnDemand } from './stock-deadstock-scan';
 import { wholesalePendingNudgeCron } from './wholesale-pending-nudge';
+import { weeklySummaryCron } from './weekly-summary';
 import { lifecycleEmails, lifecycleFirstOrder } from './lifecycle-emails';
 import { stockLowStockAlertCron, stockLowStockAlertOnDemand } from './stock-low-stock-alert';
 import { goldRateFeedFetchCron } from './gold-rate-feed-fetch';
@@ -51,6 +52,8 @@ import { goldRateStalenessWatchCron } from './gold-rate-staleness-watch';
 import { accountingProfitAnomalyCron } from './accounting-profit-anomaly';
 import { accountingExpenseOcrProcess } from './accounting-expense-ocr-process';
 import { instapayReceiptExtract } from './instapay-receipt-extract';
+import { instapayAutoConfirm } from './instapay-auto-confirm';
+import { instapayAutoDigest } from './instapay-auto-digest';
 import { analyticsDailyRollupCron, analyticsRollupOnDemand } from './analytics-daily-rollup';
 import { analyticsFunnelBackfill } from './analytics-funnel-backfill';
 import { analyticsRefundCorrection } from './analytics-refund-correction';
@@ -166,12 +169,15 @@ const allInngestFunctions: JobDef[] = [
   stockDeadstockScanOnDemand,
   stockLowStockAlertCron,
   wholesalePendingNudgeCron,
+  weeklySummaryCron,
   lifecycleEmails,
   lifecycleFirstOrder,
   stockLowStockAlertOnDemand,
   accountingProfitAnomalyCron,
   accountingExpenseOcrProcess,
   instapayReceiptExtract,
+  instapayAutoConfirm,
+  instapayAutoDigest,
   analyticsDailyRollupCron,
   analyticsRefundCorrection,
   analyticsFunnelBackfill,

@@ -86,6 +86,8 @@ export interface Order {
   paymentStatus: string;
   /** Piastres handed back across every recorded channel (API-computed; includes merchant-booked partial refunds). */
   refundedTotal?: number | null;
+  /** Completed returns gave back every unit and all the money: there is no refund left to offer. */
+  nothingLeftToRefund?: boolean;
   createdAt: string;
   /** InstaPay hold deadline (ISO) while the order awaits the merchant's confirmation. */
   paymentConfirmationExpiresAt?: string | null;

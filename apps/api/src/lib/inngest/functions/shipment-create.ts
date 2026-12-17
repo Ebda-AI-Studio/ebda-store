@@ -21,7 +21,7 @@ import { OneSignalService } from '../../../services/onesignal.service';
  *    our reference, so a retry after a lost response books no second parcel.
  *  - A refusal retrying cannot fix (bad address, bad credentials, COD not supported) is not
  *    retried: the merchant is told at once and the shipment row says why.
- *  - Booking by itself happens ONLY for a default courier switched on for it (`settings.autoBook === true`, off by default).
+ *  - Booking by itself happens for the enabled DEFAULT courier unless its settings say `autoBook: false` (AUTO-BOOK-DEFAULT-1; absent = on).
  *  - An order that must not ship yet (InstaPay awaiting confirmation, an order the state
  *    machine will not ship) is skipped quietly: that is not a failure.
  *  - When the retries run out the merchant is pushed; the order page shows the failed booking
@@ -73,8 +73,8 @@ export async function bookShipment(data: Data) {
   return runInStoreCtx(data.storeId, async () => {
     const enabled = await featureService.isFeatureEnabled(data.storeId, 'shipping_carriers');
     if (!enabled) return { skipped: 'feature_off' as const };
-    // COURIER-BOOK-BY-HAND-1: no parcel without a press. Only a default courier whose settings say `autoBook: true`
-    // (read fresh, off by default) is booked here; the courier is that one, never another and never a fallback.
+    // AUTO-BOOK-DEFAULT-1: the enabled default courier books on confirm unless the merchant switched `autoBook` off
+    // (read fresh); the courier is that one, never another and never a fallback.
     const auto = await shippingCarrierService.autoBookCarrier(data.storeId);
     if (!auto) return { skipped: 'auto_book_off' as const };
     if (data.carrier && data.carrier !== auto)

@@ -22,12 +22,14 @@ import {
 import { customerAuthRoute } from '../lib/customer-auth';
 import { isPlatformOrigin } from '../lib/cors-cache';
 import {
+  AccountsKeysUnavailableError,
   isAccountsToken,
   sessionRevoked,
   verifyAccountsToken,
   type AccountsClaims,
 } from '../lib/accounts-token';
 
+import { consentGiven, isGatedRequest, ownerConsentGateEnabled } from '../lib/owner-consent';
 import { JWT_AUDIENCES_ACCEPTED, JWT_ISSUERS_ACCEPTED } from '@ebda/shared';
 export interface AuthPayload {
   userId: string;
@@ -215,7 +217,18 @@ export async function authenticateAccounts(
   let claims: AccountsClaims;
   try {
     claims = await verifyAccountsToken(token);
-  } catch {
+  } catch (err) {
+    // The keys could not be fetched: the token was never judged. An outage (503), not a bad credential (401 signs people out).
+    if (err instanceof AccountsKeysUnavailableError) {
+      logger.error({ errName: err.name }, '[auth] identity key fetch failed');
+      throw new AppError(
+        503,
+        'IDENTITY_UNAVAILABLE',
+        'Sign-in service unavailable, try again',
+        undefined,
+        { cause: identityFailureCause('key fetch', err.cause) }
+      );
+    }
     throw new AppError(401, 'TOKEN_INVALID', 'Invalid or expired token');
   }
   // A platform admin's power needs a FRESH login (Ruling ID-15): at most 12 h since the interactive login that created the
@@ -340,6 +353,34 @@ export async function assertImpersonatorLive(p: {
     throw new AppError(401, 'TOKEN_REVOKED', 'Session has been revoked');
 }
 
+/**
+ * Ruling CONSENT-ADMIN-1: a store owner who never accepted the Terms and Privacy policy may read but not
+ * write. Server-side so the UI modal is not the only guard. Support impersonation is exempt (not the owner's
+ * own consent to give, and not theirs to block).
+ */
+// pq-allow(unused-export): imported by tests/unit/owner-consent-gate.test.ts
+export async function enforceOwnerConsent(
+  req: Request,
+  user: { userId: string; role: string; impersonatedBy?: string }
+): Promise<void> {
+  if (user.role !== 'store_admin' || user.impersonatedBy) return;
+  if (!ownerConsentGateEnabled() || !isGatedRequest(req.method, req.originalUrl)) return;
+  let given: boolean;
+  try {
+    given = await consentGiven(user.userId);
+  } catch (err) {
+    // The consent read failing is not a bad token: fail closed on the write, but never as a 401 that logs the owner out.
+    logger.error({ err: (err as Error).message }, '[auth] owner consent check failed');
+    throw new AppError(503, 'CONSENT_UNAVAILABLE', 'Could not check your agreement, try again');
+  }
+  if (given) return;
+  throw new AppError(
+    403,
+    'CONSENT_REQUIRED',
+    'Accept the Terms and Privacy policy to continue making changes'
+  );
+}
+
 export async function authenticate(
   req: Request,
   _res: Response,
@@ -372,6 +413,7 @@ export async function authenticate(
       (req as any).accountsSid = claims.sid;
       (req as Request & { accountsAuthTime?: number }).accountsAuthTime = claims.authTime;
       (req as any).accountsStores = claims.stores;
+      await enforceOwnerConsent(req, user);
       return next();
     } catch (err) {
       return next(
@@ -411,8 +453,9 @@ export async function authenticate(
     const decoded = jwt.decode(token) as { jti?: string } | null;
     // --- Revocation check 2: per-user token-version (bulk revocation) ---
     // Read tv from Redis cache; fall back to DB + repopulate cache on miss.
-    // PERF-LATENCY: the two checks are independent reads on different AuthState shards, so they run in PARALLEL (one round
-    // trip, not two). Both still decide: a denied jti, an old tv or a blocked user refuses; either read failing refuses (catch).
+    // PERF-LATENCY: the two checks are independent reads, so they run in PARALLEL (one wave, not two). For a jti of the form
+    // `<userId>.<uuid>` both keys live on the same AuthState shard and CfRedis folds them into ONE call; a plain-uuid jti hashes on
+    // its own shard, so those two reads are two calls in one wave (COST-LIMITS-1216, cf/auth-state-client.ts shardKey). Both still decide: a denied jti, an old tv or a blocked user refuses; either read failing refuses (catch).
     const [jtiDenied, { tokenVersion: currentTv, blocked }] = await Promise.all([
       decoded?.jti ? redis.isJtiDenied(decoded.jti) : Promise.resolve(false),
       resolveTokenVersionAndStatus(
@@ -451,6 +494,7 @@ export async function authenticate(
     await assertImpersonatorLive(payload);
 
     req.user = payload;
+    await enforceOwnerConsent(req, payload);
     // Expose the jti on the request so downstream middleware (e.g. logout)
     // can denylist this specific token without re-decoding.
     (req as any).tokenJti = decoded?.jti;
@@ -595,7 +639,7 @@ export async function optionalAuthenticate(
 }
 
 export function authorize(...roles: string[]) {
-  return (req: Request, _res: Response, next: NextFunction): void => {
+  const guard = (req: Request, _res: Response, next: NextFunction): void => {
     if (!req.user) {
       throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');
     }
@@ -606,6 +650,8 @@ export function authorize(...roles: string[]) {
 
     next();
   };
+  // The allowed list rides on the guard so a test can read the real router (routes/__tests__/order-workflow-roles.test.ts).
+  return Object.assign(guard, { allowedRoles: [...roles] });
 }
 
 /**

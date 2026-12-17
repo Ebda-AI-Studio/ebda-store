@@ -96,6 +96,13 @@
       "require": "./dist/foundation/change.js",
       "default": "./src/foundation/change.ts"
     },
+    "./snowfall": {
+      "types": "./src/foundation/snowfall.ts",
+      "import": "./dist/foundation/snowfall.js",
+      "require": "./dist/foundation/snowfall.js",
+      "default": "./src/foundation/snowfall.ts"
+    },
+    "./snow.css": "./src/foundation/snow.css",
     "./request-guard": {
       "types": "./src/foundation/request-guard.ts",
       "import": "./dist/foundation/request-guard.js",

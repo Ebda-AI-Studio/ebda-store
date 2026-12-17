@@ -8,7 +8,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const recordUsage = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
-const assertAiQuota = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+const assertAiQuota = vi.hoisted(() => vi.fn(async () => ({ release: async () => undefined })));
 vi.mock('@api/lib/ai-quota', () => ({ assertAiQuota }));
 vi.mock('@api/services/ai.service', () => ({ recordUsage }));
 
@@ -402,11 +402,10 @@ describe('VISION-CACHE-1: the same image costs one read', () => {
     });
     setCfBindings({ AI: { run }, KV_CACHE: kv() } as never);
 
-    const first = await readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' });
-    const second = await readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' });
-
-    expect(first.amountMinor).toBeNull();
+    // Row P1 1216: a read that found nothing is a FAILED read (AI_EMPTY), not a finished one with empty fields; and it is never cached.
+    const read = () => readInstapayReceipt({ storeId: 's1', image: img, mimeType: 'image/png' });
+    await expect(read()).rejects.toMatchObject({ code: 'AI_EMPTY' });
+    await expect(read()).rejects.toMatchObject({ code: 'AI_EMPTY' });
     expect(run).toHaveBeenCalledTimes(2);
-    expect(second).toEqual(first);
   });
 });

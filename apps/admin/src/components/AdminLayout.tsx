@@ -10,6 +10,7 @@ import { useAuth } from '../lib/auth';
 import { useStore } from '../contexts/StoreContext';
 import { useCurrentStore } from '../hooks/useCurrentStore';
 import { useFeatures } from '../hooks/useFeatures';
+import { useStoreHasGold } from '../hooks/useStoreHasGold';
 import { useLocale } from 'next-intl';
 import { Search } from 'lucide-react';
 import { useT } from '@/i18n/useT';
@@ -43,6 +44,7 @@ import { SettingsRail } from './admin-layout/SettingsRail';
 import { DocumentTitle } from './DocumentTitle';
 import { FocusTopBar } from './admin-layout/FocusTopBar';
 import { MobileBottomNav } from './mobile/MobileBottomNav';
+import { storeIdFromPath } from '@/lib/store-path';
 import { ConfirmHost } from '../hooks/useConfirm';
 import { useFocusMode } from '../contexts/FocusModeContext';
 
@@ -92,6 +94,7 @@ export function AdminLayout({
       role: user?.role,
       featuresLoading,
       isEnabled: isFeatureEnabled,
+      hasGold: hasGoldKnown,
     });
   const { isFocused, focusStoreId, enterFocusMode } = useFocusMode();
 
@@ -105,9 +108,7 @@ export function AdminLayout({
   // The match deliberately excludes `/stores` (the list), `/stores/new`
   // (creation flow), and the literal `/stores/[id]` dynamic-route token
   // that Next.js normalises in some edge cases.
-  const storeScopeMatch = pathname.match(/^\/stores\/([^/]+)/);
-  const isStoreScopedPath =
-    !!storeScopeMatch && storeScopeMatch[1] !== 'new' && storeScopeMatch[1] !== '[id]';
+  const isStoreScopedPath = storeIdFromPath(pathname) !== null;
 
   // Derive the mode from the authenticated user's role unless the page
   // explicitly opts out. A store_admin can never see super_admin chrome
@@ -190,6 +191,8 @@ export function AdminLayout({
     expenses: t('hubTabs.expenses'),
     reports: t('hubTabs.reports'),
     bankRec: t('hubTabs.bankRec'),
+    fxRates: t('hubTabs.fxRates'),
+    profitAnomalies: t('hubTabs.profitAnomalies'),
     accountantGroup: t('hubTabs.accountantGroup'),
     // Analytics tabs (Overview = legacy /analytics; rest = ex-/insights)
     analyticsOverview: t('hubTabs.analyticsOverview'),
@@ -232,8 +235,10 @@ export function AdminLayout({
   // Extract store ID from prop, URL path, or global store selector
   const currentStoreId = useMemo(() => {
     if (storeId) return storeId;
-    const match = pathname.match(/\/stores\/([^/]+)/);
-    if (match?.[1]) return match[1];
+    const pathStoreId = storeIdFromPath(pathname);
+    if (pathStoreId) return pathStoreId;
+    // Creating a store: no store exists yet, so nothing to link into (3351).
+    if (/^\/stores\/new(\/|$)/.test(pathname)) return null;
     // Fall back to global store selector (if a specific store is selected)
     if (globalStoreId && globalStoreId !== 'all') return globalStoreId;
     return null;
@@ -317,6 +322,11 @@ export function AdminLayout({
   // Fall back to the resolved currentStoreId so a store_admin lands on
   // sensible nav links even on pages that don't pass `storeId` explicitly.
   const navStoreId = storeId ?? currentStoreId ?? '';
+  // «Gold rates» is a Catalog tab for gold shops only: read whether this store sells gold once the Catalog strip is
+  // on screen. On the gold-rates page itself the tab stays (you are on it).
+  const onCatalogHub = detectHub(pathname ?? '', navStoreId)?.key === 'catalog';
+  const storeHasGold = useStoreHasGold(navStoreId || undefined, onCatalogHub);
+  const hasGoldKnown = storeHasGold === true || (pathname ?? '').includes('/gold-rates') || null;
   // One shared "needs attention" feed: the sidebar dot here, the section badges and the Settings list elsewhere.
   const attention = useAttention(mode === 'store_admin' ? navStoreId : null);
   const allNavItems =
@@ -324,6 +334,8 @@ export function AdminLayout({
       ? buildSuperAdminNav(navLabels)
       : buildStoreAdminNav(navStoreId, navLabels);
   const navItems = allNavItems.filter(item => {
+    // A store-admin menu with no store to point at (the creation flow) would only hold `/stores//...` links.
+    if (mode === 'store_admin' && !navStoreId) return false;
     if (item.featureKey && !isFeatureEnabled(item.featureKey)) return false;
     if (item.superAdminOnly && user?.role !== 'super_admin') return false;
     // Staff users cannot access store settings (billing, branding, payment config, etc.)
@@ -392,7 +404,7 @@ export function AdminLayout({
     // `featuresLoading` + `isFeatureEnabled` re-run it once the feature map lands,
     // so a feature-keyed tab appears then (see isHubTabVisible).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, navStoreId, pathname, featuresLoading, isFeatureEnabled]);
+  }, [mode, navStoreId, pathname, featuresLoading, isFeatureEnabled, hasGoldKnown]);
 
   // Auto-derive store branding for the sidebar header when the page didn't
   // pass it explicitly. The shared useCurrentStore hook already fetched the

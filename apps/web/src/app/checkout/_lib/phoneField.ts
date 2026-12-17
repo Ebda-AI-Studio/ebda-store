@@ -19,6 +19,11 @@ export function checkoutPhoneError(value: string, t: T): string | undefined {
   return isPlausiblePhone(value) ? undefined : INVALID(t);
 }
 
+/** A phone box that may stay empty (the profile): only a typed number is checked, with the same shopper sentence. */
+export function optionalPhoneError(value: string, t: T): string | undefined {
+  return isBlankPhone(value) ? undefined : isPlausiblePhone(value) ? undefined : INVALID(t);
+}
+
 /** The API's field error for `shippingAddress.phone` (a Zod message) as shopper copy, never the raw English text. */
 export function serverPhoneError(rawMsg: string, t: T): string {
   return /required/i.test(rawMsg) ? REQUIRED(t) : INVALID(t);

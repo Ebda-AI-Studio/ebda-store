@@ -207,9 +207,11 @@ describe('passkey routes', () => {
     expect(fin.status).toBe(200);
     expect(fin.body.data).toMatchObject({
       user: { id: 'user-1' },
-      refreshToken: 'refresh',
       csrfToken: 'csrf-token',
     });
+    // The request carries a browser Origin: the session is the cookies, the pair is not in the body (storefront-session-answers-mfa-passkey.test.ts).
+    expect(fin.body.data).not.toHaveProperty('refreshToken');
+    expect(fin.body.data).not.toHaveProperty('accessToken');
     expect(h.audit.map(a => a.action)).toEqual([
       'passkey.stepup',
       'passkey.added',

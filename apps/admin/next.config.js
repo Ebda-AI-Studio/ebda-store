@@ -44,7 +44,16 @@ function securityHeaders() {
   ];
 }
 
+// A hash of the two text catalogues, inlined as NEXT_PUBLIC_I18N_VERSION: the URL of a text slice
+// (/api/i18n?...&v=<hash>) changes exactly when the texts do, so it can be cached for good (src/app/api/i18n/route.ts).
+const i18nHash = require('crypto').createHash('sha256');
+for (const l of ['ar', 'en']) {
+  i18nHash.update(require('fs').readFileSync(path.join(__dirname, `src/i18n/messages/${l}.json`)));
+}
+const i18nVersion = i18nHash.digest('hex').slice(0, 12);
+
 const nextConfig = {
+  env: { NEXT_PUBLIC_I18N_VERSION: i18nVersion },
   reactStrictMode: true,
   // ZAP 10037: don't advertise the framework (x-powered-by: Next.js).
   poweredByHeader: false,

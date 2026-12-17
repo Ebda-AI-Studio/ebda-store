@@ -195,11 +195,11 @@ export async function bootstrapMerchant(
       token,
       body: { method: 'instapay' },
     });
-    // a store opens only with a delivery price (store-opening.ts): one free zone, so addresses without an area still check out
+    // a store opens only with a delivery price (store-opening.ts): one free rest-of-Egypt zone (no areas): a zone that names places no longer prices a place it does not name (found-money 3361)
     await call(`/stores/${storeId}/shipping`, {
       method: 'POST',
       token,
-      body: { name: 'Egypt', areas: ['Egypt'], deliveryFee: 0 },
+      body: { name: 'Egypt', areas: [], deliveryFee: 0 },
     });
     const live = await call(`/onboarding/stores/${storeId}/go-live`, { method: 'POST', token });
     if (live.status >= 400)

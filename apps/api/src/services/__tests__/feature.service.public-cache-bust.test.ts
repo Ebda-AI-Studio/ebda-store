@@ -74,6 +74,7 @@ vi.mock('@ebda/database', () => ({
       storeFeature: {
         findMany: mockStoreFeatureFindMany,
         upsert: mockStoreFeatureUpsert,
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
         delete: mockStoreFeatureDelete,
         deleteMany: mockStoreFeatureDeleteMany,
       },
@@ -99,7 +100,11 @@ describe('FeatureService — public cache bust (audit-followup #1668)', () => {
     mockStoreFeatureFindMany.mockResolvedValue([]);
     mockWithMoneyTx.mockImplementation(async (_client: unknown, fn: (tx: unknown) => unknown) =>
       fn({
-        storeFeature: { upsert: mockStoreFeatureUpsert, findMany: mockStoreFeatureFindMany },
+        storeFeature: {
+          upsert: mockStoreFeatureUpsert,
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+          findMany: mockStoreFeatureFindMany,
+        },
         store: { findUnique: mockStoreFindUnique },
         billingEvent: { findMany: async () => [] }, // running add-ons (none here)
         // plans engine (SP5): no subscription row -> the plan resolves from the legacy enum

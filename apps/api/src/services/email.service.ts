@@ -71,6 +71,7 @@ import {
 } from './email-templates/plan-limit-reached';
 import { oneClickUnsubscribeHeaders } from '../lib/lifecycle-unsubscribe-token';
 import { lifecycleTemplate, type LifecycleEmailData } from './email-templates/lifecycle';
+import { weeklySummaryTemplate, type WeeklySummaryData } from './email-templates/weekly-summary';
 import { ownerNewOrderTemplate, type OwnerNewOrderData } from './email-templates/owner-new-order';
 import {
   subscriptionBillingTemplate,
@@ -143,6 +144,8 @@ export interface EmailStoreContext {
    * for the account emails read like an internal summary. Friendly copy only, never the recipient's address.
    */
   preheader?: string;
+  /** Mail to the store's own owner: leave out the "Questions? Email us at <the owner's own address>" line. */
+  omitContact?: boolean;
 }
 
 /** The en / ar variant by an explicit branch, never a computed member call on a caller-supplied key. */
@@ -235,13 +238,14 @@ export function renderBrandedShell(content: string, store: EmailStoreContext): s
   }
   // Contact line — replaces the per-template "please reply to this email"
   // sentence so every branded email has a canonical reachable contact.
-  const contactBlock = store.email
-    ? `<p class="contact-cta" style="margin:0 auto 14px;padding:12px 16px;max-width:460px;background-color:${c.bg};border:1px solid ${c.lineSoft};border-radius:10px;color:${c.inkSoft};font-size:13px;line-height:1.5;">${
-        isArabic ? 'عندك سؤال؟ ابعتلنا على' : 'Questions? Email us at'
-      } <a href="mailto:${escapeHtml(store.email)}" style="color:${brand};text-decoration:none;font-weight:600;">${escapeHtml(
-        store.email
-      )}</a></p>`
-    : '';
+  const contactBlock =
+    store.email && !store.omitContact
+      ? `<p class="contact-cta" style="margin:0 auto 14px;padding:12px 16px;max-width:460px;background-color:${c.bg};border:1px solid ${c.lineSoft};border-radius:10px;color:${c.inkSoft};font-size:13px;line-height:1.5;">${
+          isArabic ? 'عندك سؤال؟ ابعتلنا على' : 'Questions? Email us at'
+        } <a href="mailto:${escapeHtml(store.email)}" style="color:${brand};text-decoration:none;font-weight:600;">${escapeHtml(
+          store.email
+        )}</a></p>`
+      : '';
   const footerP = `margin:4px 0;font-size:12px;color:${c.inkMute};`;
 
   return `<!DOCTYPE html>
@@ -374,6 +378,13 @@ export interface OrderRefundEmailData {
   walletAmount?: number;
   /** true: the part outside the wallet was paid by the shop itself (cash, bank transfer, credit), not through the provider. */
   paidByShop?: boolean;
+  /**
+   * How the money was (or will be) given back, from the refund's OWN method, never from what the order was paid with: `provider` = through
+   * the payment provider (5–10 business days), `cash` = the store or courier hands the cash back, `bank` = bank transfer / InstaPay by the
+   * store, `store_credit` = wallet, `unknown` = a cash-on-delivery order whose refund method is not known (the shop will say). Unset = the
+   * provider wording of before.
+   */
+  refundHow?: 'provider' | 'cash' | 'bank' | 'store_credit' | 'unknown';
   /** Optional admin-supplied reason shown to the customer. */
   reason?: string;
   /** The order's currency; money renders in it (issue 1705). Default EGP. */
@@ -405,6 +416,8 @@ export class EmailService {
       replyTo?: string;
       /** Inbox preview line (see EmailStoreContext.preheader). */
       preheader?: string;
+      /** Mail to the store's own owner (see EmailStoreContext.omitContact). */
+      ownerMail?: boolean;
     },
     // `queue: true` routes the rendered email through the durable Redis retry
     // queue (email-queue.service) instead of calling Resend inline — used by the
@@ -451,6 +464,7 @@ export class EmailService {
       defaultLanguage: language,
       hidePoweredBy: await storeHidesPoweredBy(storeId),
       preheader: args.preheader,
+      ...(args.ownerMail ? { omitContact: true } : {}),
     });
     if (opts?.queue) {
       await emailQueue.enqueue(storeId, {
@@ -875,7 +889,7 @@ export class EmailService {
     data: {
       email: string;
       name: string;
-      /** Storefront path + query (`/auth/reset-password?token=...`); the origin and language prefix are added here. */
+      /** Storefront path with the token in the #fragment (`emailedTokenPath`); the origin and language prefix are added here. */
       resetPath: string;
       expiresInMinutes: number;
     },
@@ -964,7 +978,7 @@ export class EmailService {
     data: {
       email: string;
       name: string;
-      /** Storefront path + query (`/auth/verify-email?token=...`); the origin and language prefix are added here. */
+      /** Storefront path with the token in the #fragment (`emailedTokenPath`); the origin and language prefix are added here. */
       verificationPath: string;
       expiresInHours: number;
     },
@@ -1238,7 +1252,13 @@ export class EmailService {
     };
     const subject = lowStockAlertTemplate.subject[lang](alertData);
     const content = lowStockAlertTemplate[lang](alertData);
-    await this.sendMerchantNotice(storeId, { to: data.to, subject, content, language: lang });
+    await this.sendMerchantNotice(storeId, {
+      to: data.to,
+      subject,
+      content,
+      language: lang,
+      ownerMail: true,
+    });
   }
 
   /**
@@ -1363,6 +1383,28 @@ export class EmailService {
         to: data.to,
         subject: lifecycleTemplate.subject(data, language),
         content: lifecycleTemplate.content(data, language),
+        language,
+        replyTo: BRAND.supportEmail,
+        headers: oneClickUnsubscribeHeaders(data.unsubscribeUrl),
+      },
+      { queue: true }
+    );
+  }
+
+  /**
+   * The weekly summary to the store owner (platform sender, durable queue). Like the lifecycle mails it refuses to send without the
+   * one-click unsubscribe link, and carries the RFC 8058 headers.
+   */
+  static async sendWeeklySummary(
+    data: WeeklySummaryData & { to: string },
+    language: 'en' | 'ar' = 'ar'
+  ): Promise<void> {
+    if (!data.unsubscribeUrl) throw new Error('WEEKLY_SUMMARY_NEEDS_UNSUBSCRIBE_URL');
+    await this.sendPlatform(
+      {
+        to: data.to,
+        subject: weeklySummaryTemplate.subject(data, language),
+        content: weeklySummaryTemplate.content(data, language),
         language,
         replyTo: BRAND.supportEmail,
         headers: oneClickUnsubscribeHeaders(data.unsubscribeUrl),

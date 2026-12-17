@@ -54,6 +54,18 @@ import {
   rejectClaim,
   suggestManualPeriod,
 } from '../services/billing/account.service';
+import {
+  backfillDedupeFromHistory,
+  listAutoConfirmationsForAdmin,
+  revertAutoConfirmed,
+} from '../services/billing/instapay-auto-confirm.service';
+import {
+  getAutoMode,
+  listDisabledStores,
+  setAutoMode,
+  setStoreAuto,
+} from '../services/billing/instapay-auto-settings';
+import { instapayAutoReady } from '../lib/instapay-dedupe';
 import multer from 'multer';
 import { omitUnchangedLegacyPhones } from '../lib/legacy-phone';
 import {
@@ -63,6 +75,7 @@ import {
   REGION,
   phoneClearableSchema,
   zonedLocalToUtc,
+  addPasswordPolicyIssues,
 } from '@ebda/shared';
 import { approveAddonClaim } from '../services/billing/addon-instapay';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
@@ -106,6 +119,7 @@ import { eraseHubUserData } from '../services/platform/hub-user-data';
 import { revokeUserMerchantKeysD1 } from '../services/platform/platform-d1';
 import { ownedStoreIds, pageAcrossStores } from '../lib/cross-store';
 import { isDemoStore, platformKpiOrderWhere } from '../lib/demo-store';
+import { auditTargetStoreId, firstRealStoreIds } from '../lib/platform-lists';
 import { planService } from '../services/plan.service';
 import { guardStatusChange } from '../services/store-opening';
 import { referralSignupCounts } from '../services/lifecycle-emails.service';
@@ -307,7 +321,7 @@ const provisionStoreSchema = z.object({
   plan: z.enum(['free', 'starter', 'professional', 'enterprise']).optional(),
   ownerEmail: z.string().email(),
   ownerName: z.string().min(1),
-  ownerPassword: z.string().min(8).optional(),
+  ownerPassword: z.string().max(200).superRefine(addPasswordPolicyIssues).optional(),
   settings: z
     .object({
       theme: z.string().optional(),
@@ -600,6 +614,7 @@ router.patch(
 router.get(
   '/billing/events',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const q = z
@@ -624,6 +639,7 @@ router.get(
 router.get(
   '/billing/grants',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const q = z
@@ -640,6 +656,7 @@ router.get(
 router.get(
   '/billing/subscriptions',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const q = z
@@ -663,6 +680,7 @@ router.get(
 router.get(
   '/billing/held-webhooks',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const q = z
@@ -721,12 +739,116 @@ router.post(
 router.get(
   '/billing/claims',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { status } = z
         .object({ status: z.enum(['pending', 'confirmed', 'rejected']).default('pending') })
         .parse(req.query);
       res.json({ success: true, data: { claims: await listClaimsForAdmin(status) } });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * InstaPay auto-confirm controls (Ruling INSTAPAY-AUTO-1, super_admin only). Each write needs a reason and takes effect on the very next
+ * decision (no cache, no deploy). valid reason: platform kill switch / money dispute (operator-only).
+ */
+router.get(
+  '/billing/auto-confirmations',
+  adminReadLimiter,
+  requireRole('super_admin'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { state } = z
+        .object({
+          state: z
+            .enum(['pending_decision', 'auto_confirmed', 'needs_human', 'reverted', 'failed'])
+            .optional(),
+        })
+        .parse(req.query);
+      const [confirmations, mode, disabledStores] = await Promise.all([
+        listAutoConfirmationsForAdmin(state),
+        getAutoMode(),
+        listDisabledStores(),
+      ]);
+      res.json({
+        success: true,
+        data: { confirmations, mode, disabledStores, readiness: instapayAutoReady() },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.post(
+  '/billing/auto-confirmations/:id/revert',
+  requireRole('super_admin'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = z.string().uuid().parse(req.params.id);
+      const { reason } = z.object({ reason: z.string().trim().min(3).max(300) }).parse(req.body);
+      const out = await revertAutoConfirmed({ id, actor: req.user!.userId, reason });
+      res.json({ success: true, data: out });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/** Burn every person-approved receipt in the global InstaPay index (R1 backfill). Idempotent; `dryRun` only counts. */
+router.post(
+  '/billing/auto-confirm/backfill',
+  requireRole('super_admin'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { dryRun, cursor } = z
+        .object({ dryRun: z.boolean().default(true), cursor: z.string().max(64).nullish() })
+        .parse(req.body ?? {});
+      res.json({ success: true, data: await backfillDedupeFromHistory({ dryRun, cursor }) });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.put(
+  '/billing/auto-confirm/mode',
+  requireRole('super_admin'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { mode, reason } = z
+        .object({
+          mode: z.enum(['off', 'shadow', 'live']),
+          reason: z.string().trim().min(5).max(300),
+        })
+        .parse(req.body);
+      res.json({
+        success: true,
+        data: { mode: await setAutoMode(mode, req.user!.userId, reason) },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.put(
+  '/stores/:id/auto-confirm',
+  requireRole('super_admin'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = z.string().uuid().parse(req.params.id);
+      const { enabled, reason } = z
+        .object({ enabled: z.boolean(), reason: z.string().trim().min(5).max(300) })
+        .parse(req.body);
+      res.json({
+        success: true,
+        data: { enabled: await setStoreAuto(storeId, enabled, req.user!.userId, reason) },
+      });
     } catch (error) {
       next(error);
     }
@@ -741,6 +863,7 @@ router.get(
 router.get(
   '/billing/claims/:id/receipt',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = z.object({ storeId: z.string().uuid() }).parse(req.query);
@@ -1529,7 +1652,7 @@ router.put(
         // never by this endpoint); it is refused below when it would be a change.
         role: z.enum(['super_admin', 'store_admin', 'customer', 'staff']).optional(),
         status: z.enum(['active', 'inactive', 'suspended']).optional(),
-        password: z.string().min(8).max(255).optional(),
+        password: z.string().max(255).superRefine(addPasswordPolicyIssues).optional(),
         // N-9: names the store of a customer that exists only in its StoreDO (no Postgres row to find)
         storeId: z.string().uuid().optional(),
       });
@@ -2154,8 +2277,10 @@ router.get(
             },
             { storeIds: dashboardStoreIds, abortOnError: true }
           ),
-          onHub
-            ? hubStorePage({ ownerId: ownerScope, skip: 0, take: 5 }).then(async r => {
+          // "Recent stores" lists real trading stores only (Ruling STOREQA-2, same as the KPIs above): showroom (is_demo) stores are
+          // dropped, so a few more than five are read first.
+          (onHub
+            ? hubStorePage({ ownerId: ownerScope, skip: 0, take: 15 }).then(async r => {
                 const owners = await hubOwners(r.rows.map(s => s.ownerId));
                 return r.rows.map(s => ({
                   ...s,
@@ -2164,12 +2289,20 @@ router.get(
               })
             : prisma.store.findMany({
                 where: storeFilter,
-                take: 5,
+                take: 15,
                 orderBy: { createdAt: 'desc' },
                 include: {
                   owner: { select: { email: true } },
                 },
-              }),
+              })
+          ).then(async rows => {
+            const keep = await firstRealStoreIds(
+              rows.map(s => s.id),
+              5,
+              isDemoStore
+            );
+            return rows.filter(s => keep.has(s.id));
+          }),
           pageAcrossStores({
             storeIds: dashboardStoreIds,
             skip: 0,
@@ -2550,7 +2683,9 @@ router.get(
       });
 
       // STORE-QA-17: name the target store (the viewer links `log.store`, which the list never carried).
-      const logStoreIds = new Set(logs.map(l => l.storeId).filter((v): v is string => !!v));
+      // A platform-level row ("Changed something in a store (ID: 080fffa8)") carries no storeId: the store it changed is its resourceId.
+      const targetStoreId = auditTargetStoreId;
+      const logStoreIds = new Set(logs.map(targetStoreId).filter((v): v is string => !!v));
       const storeNames = new Map<string, string>();
       if (logStoreIds.size > 0) {
         for (const s of await storeDirectory(d => logStoreIds.has(d.id)))
@@ -2560,13 +2695,14 @@ router.get(
       res.json({
         success: true,
         data: {
-          logs: logs.map(l => ({
-            ...l,
-            store:
-              l.storeId && storeNames.has(l.storeId)
-                ? { id: l.storeId, name: storeNames.get(l.storeId)! }
-                : undefined,
-          })),
+          logs: logs.map(l => {
+            const sid = targetStoreId(l);
+            return {
+              ...l,
+              store:
+                sid && storeNames.has(sid) ? { id: sid, name: storeNames.get(sid)! } : undefined,
+            };
+          }),
           meta: {
             page,
             limit,
@@ -2582,6 +2718,46 @@ router.get(
 );
 
 // =====================================================================
+// PLAN-CAPS-1216: read-only report of every store over a new plan cap (products in the store's Durable Object, storage from R2).
+// GET /admin/super-admin/plan-caps-report -> { caps, scanned, uncapped, over: [{ storeId, slug, name, plan, products, productsCap,
+// storageMb, storageCapMb, overProducts, overStorage }], unreadable: [storeId] }. Writes nothing. The services are imported on first use so
+// the API Worker's startup does not pay for them. Truncated to SUPER_ADMIN_FANOUT_CAP stores like every fan-out (`truncated` says so).
+router.get(
+  '/super-admin/plan-caps-report',
+  requireRole('super_admin'),
+  adminReadLimiter,
+  async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { planCapsReport } = await import('../services/plan-caps-report.js');
+      const ids = await boundedFanoutStoreIds();
+      const report = await planCapsReport(ids);
+      const meta = report.over.length
+        ? (await hubOnD1())
+          ? await hubStoresById(report.over.map(r => r.storeId))
+          : await prisma.store.findMany({
+              where: { id: { in: report.over.map(r => r.storeId) } },
+              select: { id: true, slug: true, name: true },
+            })
+        : [];
+      const byId = new Map(meta.map(s => [s.id, s]));
+      res.json({
+        success: true,
+        data: {
+          ...report,
+          truncated: ids.length >= SUPER_ADMIN_FANOUT_CAP,
+          over: report.over.map(r => ({
+            ...r,
+            slug: byId.get(r.storeId)?.slug ?? null,
+            name: byId.get(r.storeId)?.name ?? null,
+          })),
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 // Super-admin platform-wide AI usage summary.
 // Uses withRlsBypass so the query can aggregate across all stores
 // without being filtered by the tenant RLS policy.
@@ -3457,6 +3633,7 @@ router.post(
 router.get(
   '/webhook-events',
   requireRole(['super_admin']),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { page: pageStr, limit: limitStr, status, provider } = req.query;

@@ -4,6 +4,7 @@ import request from 'supertest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { requestBudget, storeShard } from '../../lib/request-budget';
+import { newIoTally } from '../../lib/io-tally';
 import { breaches, runRequestBudgetAlert } from '../../lib/request-budget-alert';
 
 type AlertedStore = NonNullable<Parameters<typeof runRequestBudgetAlert>[3]>;
@@ -34,6 +35,34 @@ describe('requestBudget (FOLD-COUNTERS)', () => {
     expect((points[0]!.blobs as string[])[0]).toBe(storeShard('store-secret-123'));
     expect(points[0]!.blobs).toEqual([storeShard('store-secret-123'), 'GET', '2xx']);
   });
+  it('carries the per-request call counts (store-do, auth-state, d1, kv) as doubles 4..7, zeros without a tally (COST-LIMITS-1216 step 0)', async () => {
+    const points: Array<Record<string, unknown>> = [];
+    const app = express();
+    app.use(
+      requestBudget(
+        () => ({ writeDataPoint: p => void points.push(p) }),
+        () => 0
+      )
+    );
+    app.use((_q, res, next) => {
+      const io = newIoTally();
+      io.n['store-do'] = 3;
+      io.n['auth-state'] = 2;
+      io.n.d1 = 5;
+      io.n.kv = 1;
+      if (_q.path === '/with') res.locals.ioTally = io;
+      next();
+    });
+    app.get('/with', (_q, s) => void s.json({}));
+    app.get('/without', (_q, s) => void s.json({}));
+    await request(app).get('/with');
+    await request(app).get('/without');
+    await settle();
+    expect((points[0]!.doubles as number[]).slice(3)).toEqual([3, 2, 5, 1]);
+    expect((points[1]!.doubles as number[]).slice(3)).toEqual([0, 0, 0, 0]);
+    expect(JSON.stringify(points)).not.toMatch(/store-do:|ops/); // counts only, no op labels
+  });
+
   it('samples 1 in 20 for healthy fast requests but always keeps non-2xx', async () => {
     const points: Array<Record<string, unknown>> = [];
     const app = appWith(points, () => 0.9);

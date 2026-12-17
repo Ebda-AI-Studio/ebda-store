@@ -31,7 +31,10 @@ type FirstOrderChannel = (typeof FIRST_ORDER_CHANNELS)[number];
 type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 
 const ADVANCED = new Set(['confirmed', 'processing', 'shipped', 'delivered']);
+/** Legacy marker: older phone orders wrote an actor-bearing `stock_not_taken` row (and only those that took no stock). */
 const STOCK_NOT_TAKEN_ROW = 'stock_not_taken';
+/** Ruling ACT-1: every admin-placed order (both backends) writes this actor-bearing event, whatever its stock did. */
+export const ADMIN_ORDER_PLACED_EVENT = 'admin_order_placed';
 /** Peers read per decision. More than this many earlier real orders means this one is not the first anyway. */
 export const ACTIVATION_PEER_LIMIT = 10;
 /** Help only counts while the store is this young: older stores are established, not onboarding. */
@@ -52,7 +55,9 @@ export function activationOf(o: ActivationInputs): CiActivationOrder {
   const paid = o.payments.find(p => p.status === 'completed' || p.paidAt);
   const advanced = o.transitions.find(t => ADVANCED.has(t.to));
   const delivered = o.transitions.find(t => t.to === 'delivered');
-  const marker = o.transitions.find(t => t.to === STOCK_NOT_TAKEN_ROW && t.actorId);
+  const marker = o.transitions.find(
+    t => (t.to === ADMIN_ORDER_PLACED_EVENT || t.to === STOCK_NOT_TAKEN_ROW) && t.actorId
+  );
   return {
     id: o.id,
     source: o.source || 'web',

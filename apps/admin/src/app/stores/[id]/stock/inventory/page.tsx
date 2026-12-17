@@ -449,7 +449,7 @@ export default function StockInventoryPage() {
                     const hasDead = deadSet.has(p.id);
                     return (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate max-w-[10rem]">{productLabel(p, locale)}</span>
+                        <span className="truncate max-w-40">{productLabel(p, locale)}</span>
                         {hasReorder && (
                           <span className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs font-medium bg-destructive/10 text-destructive-ink shrink-0">
                             {t('badgeReorder')}

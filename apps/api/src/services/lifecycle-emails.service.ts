@@ -24,6 +24,7 @@ import { customersById, runInStoreCtx } from '../lib/jobs/store-db';
 import {
   LIFECYCLE_EMAIL_KINDS,
   LIFECYCLE_OPTOUT_KIND,
+  isLifecycleKind,
   REFERRAL_UTM,
   cairoDaysUntil,
   referralUrl,
@@ -112,6 +113,7 @@ export function skipReason(kind: LifecycleEmailKind, f: LifecycleFacts): string 
     case 'trial_recap':
       return f.trialing ? null : 'not_trialing';
     case 'first_order':
+    case 'first_delivered':
       return f.hasOrder ? null : 'no_order';
   }
 }
@@ -122,6 +124,9 @@ async function record(
   status: LifecycleStatus,
   reason: string | null
 ): Promise<boolean> {
+  // The kinds are validated HERE, not by a CHECK on the table (migration 0025 removed it, so a new kind never needs a rebuild).
+  if (kind !== LIFECYCLE_OPTOUT_KIND && !isLifecycleKind(kind))
+    throw new Error(`unknown lifecycle email kind: ${kind}`);
   const { count } = await withStore(storeId, tx =>
     tx.storeLifecycleEmail.createMany({
       data: [{ storeId, kind, status, reason }],
@@ -185,6 +190,7 @@ export async function processLifecycleEmail(
         status: true,
         settings: true,
         ownerId: true,
+        createdAt: true,
       },
     });
     if (!store) return null;
@@ -286,11 +292,50 @@ export async function processLifecycleEmail(
     facts.hasOrder = true;
   }
 
+  if (kind === 'first_delivered') {
+    // The ask to recommend Ebda comes once the shop has seen an order reach a customer (register row 3244), never for the
+    // owner's own test order, and only for the first delivered order of the shop.
+    if (!opts.orderId) return { status: 'ignored', reason: 'no_order_id' };
+    const db = await storeDb(storeId);
+    const order = await db.order.findUnique({
+      where: { id: opts.orderId, storeId },
+      select: { status: true, shippingAddress: true, customerId: true },
+    });
+    if (!order || order.status !== 'delivered')
+      return { status: 'ignored', reason: 'order_not_delivered' };
+    // "First" must be true: this order is the shop's ONLY delivered order of a real buyer. A shop that delivered before this
+    // mail existed has no row for it, so the row alone would send the referral ask on its next delivery (store#1489 review);
+    // the owner's own test orders do not count, and neither does a shop with a long delivery history.
+    const others = await db.order.findMany({
+      where: { storeId, status: 'delivered', id: { not: opts.orderId } },
+      select: { shippingAddress: true, customerId: true },
+      take: EARLIER_ORDERS + 1,
+    });
+    const customers = await customersById(
+      storeId,
+      [order, ...others].map(o => o.customerId)
+    );
+    const ownerEmail = owner.email.toLowerCase();
+    const byOwner = (o: { shippingAddress: unknown; customerId: string | null }) => {
+      const shipEmail = (o.shippingAddress as { email?: unknown } | null)?.email;
+      const buyer =
+        customers.get(o.customerId ?? '')?.email ||
+        (typeof shipEmail === 'string' ? shipEmail : '');
+      return buyer.toLowerCase() === ownerEmail;
+    };
+    if (byOwner(order)) return { status: 'ignored', reason: 'owner_test_order' };
+    if (others.length > EARLIER_ORDERS || others.some(o => !byOwner(o)))
+      return { status: 'ignored', reason: 'not_first_delivered' };
+    // The one row per shop and kind (`record` below) keeps it once; an owner's test order, ignored above, leaves no row.
+    facts.hasOrder = true;
+  }
+
   const why = skipReason(kind, facts);
   if (why) return skip(why);
 
   // Every read comes before the row: one that fails after it would leave a mail recorded as sent that never went out.
   let recoveredCarts: number | undefined;
+  let trialFigures: { orders: number; delivered: number } | undefined;
   if (kind === 'trial_recap') {
     // While we check a receipt, this mail may neither ask for the payment nor say that nothing is due (a cancelled plan waits for
     // our answer too, RECEIPT-THEN-CANCEL-1). No row, like the payment reminder.
@@ -299,6 +344,20 @@ export async function processLifecycleEmail(
     recoveredCarts = await (
       await storeDb(storeId)
     ).abandonedCart.count({ where: { storeId, recoveredAt: { not: null } } });
+    // What the shop did in the trial, from the dashboard's own figures (register row 3248). Read before the row; a read that fails
+    // leaves the figures out and the mail says nothing about orders rather than a wrong zero.
+    if (!store.status || store.status === 'active') {
+      try {
+        // loaded here, not at the top: the analytics services are only needed for this one mail
+        const { merchantNumbers } = await import('./merchant-summary-numbers.js');
+        const n = await runInStoreCtx(storeId, () =>
+          merchantNumbers(storeId, { startDate: store.createdAt, endDate: now })
+        );
+        trialFigures = { orders: n.orders, delivered: n.delivered };
+      } catch (err) {
+        logger.warn({ err, storeId }, '[lifecycle-email] trial figures unreadable, left out');
+      }
+    }
   }
 
   // "Try an order" and "share your link" are wrong for a shop whose plan ended: it stays open but refuses every order.
@@ -339,10 +398,11 @@ export async function processLifecycleEmail(
         },
         unsubscribeUrl: lifecycleUnsubscribeUrl(storeId),
         recoveredCarts,
+        trialFigures,
         closed,
         daysLeft: sub?.trialEndsAt ? cairoDaysUntil(sub.trialEndsAt, now) : undefined,
         trialEnd: kind === 'trial_recap' ? trialEndOf(sub) : undefined,
-        referralUrl: kind === 'first_order' ? referralUrl('email', store.slug) : undefined,
+        referralUrl: kind === 'first_delivered' ? referralUrl('email', store.slug) : undefined,
         orderUrl:
           kind === 'first_order' && opts.orderId ? `${admin}/orders/${opts.orderId}` : undefined,
       },
@@ -436,7 +496,7 @@ export async function sendLifecycleTestEmail(
           kind === 'trial_recap' && !(await receiptWaits(storeId, trialEndsAt))
             ? trialEndOf(sub)
             : undefined,
-        referralUrl: kind === 'first_order' ? referralUrl('email', store.slug) : undefined,
+        referralUrl: kind === 'first_delivered' ? referralUrl('email', store.slug) : undefined,
       },
       lang
     );

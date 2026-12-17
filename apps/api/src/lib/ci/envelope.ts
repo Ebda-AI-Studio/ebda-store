@@ -67,6 +67,11 @@ const dataByType = {
     minutesToConfirm: z.number().int().nonnegative().nullable(),
     areaKey: z.string().max(64).nullable().optional(),
   }),
+  /** The order reached `delivered` on its own status (a merchant who marks it by hand, or a pickup/digital order): no carrier tracking row exists then, so no `shipment.delivered` either. */
+  'order.delivered': z.strictObject({
+    byActor: z.enum(['customer', 'merchant', 'system', 'unknown']),
+    totalMinor: money,
+  }),
   'order.cancelled': z.strictObject({
     reason: short,
     byActor: z.enum(['customer', 'merchant', 'system', 'unknown']),
@@ -240,6 +245,10 @@ export async function deterministicEventId(seed: string): Promise<string> {
 
 const PHONE_SHAPE = /(?:\+|00)?\d[\d\s().-]{6,}\d/;
 const EMAIL_SHAPE = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+// A whole-string UUID or ULID is an internal id, never a phone: '1bb14d0e-4123-8567-…' would otherwise match PHONE_SHAPE on its
+// digit-only groups and the whole outcome event was refused (alert #716, 2026-12-15, data.orderId).
+const ID_SHAPE =
+  /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9A-HJKMNP-TV-Z]{26})$/i;
 
 /**
  * Defence in depth behind the strict schema: no string anywhere in `data` may look like a phone or an
@@ -248,6 +257,7 @@ const EMAIL_SHAPE = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 export function assertNoPiiShapes(data: unknown, path = 'data'): void {
   if (typeof data === 'string') {
     const t = asciiDigits(data);
+    if (ID_SHAPE.test(t)) return;
     if (PHONE_SHAPE.test(t) || EMAIL_SHAPE.test(t)) {
       throw new Error(`CI envelope refused: ${path} looks like a phone number or email`);
     }
