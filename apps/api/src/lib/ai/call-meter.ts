@@ -1,7 +1,5 @@
-import { prisma } from '@ebda/database';
 import { cfBindings, cfWaitUntil } from '../../cf/bindings';
 import logger from '../logger';
-import { withSavepoint } from '../savepoint';
 import { NEURON_RATES, RATE_VERSION, neuronsMilli } from './neuron-rates';
 
 /**
@@ -142,7 +140,16 @@ export function recordAiCall(e: AiCallEntry): void {
             )
             .run();
         })()
-      : withSavepoint(() => prisma.aiCallMeter.create({ data }));
+      : (async () => {
+          // Loaded on demand, never at module load: this module is imported by workers-safe callers (the embedding provider,
+          // the receipt and tax readers), and a top-level `@ebda/database` import drags pg into every workerd bundle that
+          // meters a call (workers-test/embedding-provider.test.ts fails on it) and pays for it at Worker startup.
+          const [{ prisma }, { withSavepoint }] = await Promise.all([
+            import('@ebda/database'),
+            import('../savepoint'),
+          ]);
+          return withSavepoint(() => prisma.aiCallMeter.create({ data }));
+        })();
     cfWaitUntil(
       write.catch(err => {
         logger.warn(

@@ -156,8 +156,11 @@ describe('the shape is logged, the values are not', () => {
       { storeId: 's1' }
     );
     expect(out).toBeNull();
-    expect(warn).toHaveBeenCalledTimes(1);
-    const [fields] = warn.mock.calls[0]!;
+    // The reader's own warning, found by its code rather than by position: the call is metered now, and the meter's write
+    // warns too when it cannot reach its store (no binding here), so counting the calls would assert the meter, not the reader.
+    const fields = warn.mock.calls
+      .map(c => c[0] as { code?: string } | undefined)
+      .find(f => f?.code === 'AI_EMPTY');
     expect(fields).toMatchObject({
       storeId: 's1',
       code: 'AI_EMPTY',

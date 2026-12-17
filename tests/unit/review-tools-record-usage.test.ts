@@ -100,6 +100,8 @@ describe('fix-the-class: every file that calls a paid model also writes its usag
       x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
     /** file -> why it calls a model without writing ai_usage itself. */
     const INFRA: Record<string, string> = {
+      'lib/ai/call-meter.ts':
+        'the meter itself: it writes ai_call_meter rows for the call it wraps, not ai_usage rows',
       'lib/ai/gemini-keys.ts': 'the failover client itself',
       'lib/ai/eval/judge.ts': 'offline evaluation harness, never serves a merchant',
       'lib/search/embedding-provider.ts':
