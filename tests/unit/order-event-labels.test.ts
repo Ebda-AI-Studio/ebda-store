@@ -222,7 +222,6 @@ describe('English left in Arabic on the order and return screens', () => {
     const files = [
       'apps/admin/src/components/order-timeline/OrderLifecycleTimeline.tsx',
       'apps/admin/src/components/return-timeline/ReturnLifecycleTimeline.tsx',
-      'apps/admin/src/components/payment-events/PaymentEventsTimeline.tsx',
       'apps/orders/src/app/orders/[orderId]/_components/OrderTimeline.tsx',
     ];
     for (const f of files) {

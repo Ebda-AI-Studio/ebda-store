@@ -5,15 +5,8 @@ import { useState, useCallback, useEffect } from 'react';
 import { Modal } from '@ebda/ui';
 import { apiGet } from '@/lib/api';
 import { useT } from '@/i18n/useT';
-import { intlLocaleForUi, relativeAgo } from '@/lib/format';
-import {
-  minorToDecimalString,
-  paymentDetailsText,
-  paymentEventLabel,
-  paymentTechnicalLine,
-  paymentProviderName,
-  paymentStatusWord,
-} from '@ebda/shared';
+import { intlLocaleForUi } from '@/lib/format';
+import { minorToDecimalString } from '@ebda/shared';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -44,9 +37,13 @@ interface PaymentEventPayload extends PaymentEvent {
 // version of the raw event type for anything not in the translated set.
 // ---------------------------------------------------------------------------
 
-/** The page's language for the shared payment words (tests/unit/payment-event-labels.test.ts guards every event type and reason). */
-function wordsLocale(): 'en' | 'ar' {
-  return intlLocaleForUi().startsWith('ar') ? 'ar' : 'en';
+function getLabel(
+  t: (key: string) => string,
+  hasKey: (key: string) => boolean,
+  eventType: string
+): string {
+  const key = `eventTypes.${eventType}`;
+  return hasKey(key) ? t(key) : eventType.replace(/_/g, ' ');
 }
 
 // `details` may be a string OR a JSON object (payment-confirm writes
@@ -63,8 +60,23 @@ function walletTrimOf(
   return { planned: n(d.planned), credited: n(d.credited), short: n(d.short) };
 }
 
-function formatDetails(details: unknown, eventType: string): string | null {
-  return paymentDetailsText(details, wordsLocale(), eventType);
+function formatDetails(details: unknown): string | null {
+  if (details == null) return null;
+  if (typeof details === 'string') return details.trim() || null;
+  if (typeof details === 'object') {
+    const d = details as Record<string, unknown>;
+    const parts: string[] = [];
+    if (typeof d.reason === 'string') parts.push(d.reason.replace(/_/g, ' '));
+    if (typeof d.providerStatus === 'string') parts.push(`(${d.providerStatus})`);
+    if (typeof d.source === 'string') parts.push(`· ${d.source}`);
+    if (parts.length) return parts.join(' ');
+    try {
+      return JSON.stringify(d);
+    } catch {
+      return null;
+    }
+  }
+  return String(details);
 }
 
 // ---------------------------------------------------------------------------
@@ -154,8 +166,20 @@ function EventIcon({ variant }: { variant: IconVariant }) {
 }
 
 // ---------------------------------------------------------------------------
-// Relative time: relativeAgo (@/lib/format), in the UI language
+// Relative time formatter (no external dep)
 // ---------------------------------------------------------------------------
+
+function relativeTime(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const s = Math.round(diff / 1000);
+  if (s < 60) return `${s}s ago`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.round(h / 24);
+  return `${d}d ago`;
+}
 
 function absoluteTime(iso: string): string {
   return new Date(iso).toLocaleString(intlLocaleForUi('en-GB'), {
@@ -171,7 +195,7 @@ function absoluteTime(iso: string): string {
 function StatusChip({ from, to }: { from: string; to: string }) {
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-      <span>{paymentStatusWord(from, wordsLocale())}</span>
+      <span>{from}</span>
       <svg
         className="h-3 w-3 shrink-0"
         fill="none"
@@ -181,7 +205,7 @@ function StatusChip({ from, to }: { from: string; to: string }) {
       >
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
       </svg>
-      <span>{paymentStatusWord(to, wordsLocale())}</span>
+      <span>{to}</span>
     </span>
   );
 }
@@ -190,8 +214,17 @@ function StatusChip({ from, to }: { from: string; to: string }) {
 // Provider badge
 // ---------------------------------------------------------------------------
 
+const PROVIDER_LABELS: Record<string, string> = {
+  paymob: 'Paymob',
+  kashier: 'Kashier',
+  fawry: 'Fawry',
+  geidea: 'Geidea',
+  instapay: 'InstaPay',
+  cod: 'COD',
+};
+
 function ProviderBadge({ provider }: { provider: string }) {
-  const label = paymentProviderName(provider, wordsLocale());
+  const label = PROVIDER_LABELS[provider.toLowerCase()] ?? provider;
   return (
     <span className="inline-flex items-center rounded-md border border-border bg-background px-1.5 py-0.5 text-xs font-medium text-foreground">
       {label}
@@ -274,7 +307,11 @@ interface EventRowProps {
 function EventRow({ event, isLast, isSuperAdmin }: EventRowProps) {
   const t = useT('components.paymentEventsTimeline');
   const [showPayload, setShowPayload] = useState(false);
-  const label = paymentEventLabel(event.eventType, wordsLocale());
+  const label = getLabel(
+    key => t(key as Parameters<typeof t>[0]),
+    key => t.has(key as Parameters<typeof t.has>[0]),
+    event.eventType
+  );
   const iconVariant = getIconVariant(event.eventType);
   const trim = walletTrimOf(event.details);
   const detailsText = trim
@@ -283,9 +320,7 @@ function EventRow({ event, isLast, isSuperAdmin }: EventRowProps) {
         credited: minorToDecimalString(trim.credited),
         short: minorToDecimalString(trim.short),
       })
-    : formatDetails(event.details, event.eventType);
-  // the wallet sentence above words reason + planned / credited / short; whatever else was stored still goes to the staff line
-  const technical = paymentTechnicalLine(event.eventType, event.details, wordsLocale());
+    : formatDetails(event.details);
 
   return (
     <li className="relative flex gap-3">
@@ -312,21 +347,12 @@ function EventRow({ event, isLast, isSuperAdmin }: EventRowProps) {
             className="text-xs text-muted-foreground cursor-default"
             title={absoluteTime(event.occurredAt)}
           >
-            {relativeAgo(event.occurredAt)}
+            {relativeTime(event.occurredAt)}
           </span>
         </div>
 
         {/* details note if present */}
-        {(detailsText || technical) && (
-          <p className="mt-1 text-xs text-muted-foreground">
-            {detailsText}
-            {technical && (
-              <span className="block break-words opacity-70" dir="ltr">
-                {technical}
-              </span>
-            )}
-          </p>
-        )}
+        {detailsText && <p className="mt-1 text-xs text-muted-foreground">{detailsText}</p>}
 
         {/* Super-admin raw payload button */}
         {isSuperAdmin && (
