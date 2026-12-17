@@ -65,6 +65,67 @@ describe('shipping rates first run', () => {
     expect(body.rates.every(r => r.freeShippingThreshold === 100000)).toBe(true);
   });
 
+  // Register 3413 (finding 39): the delivery time was only in Settings > Delivery times, so a new shop opened with no dates
+  // on its products. It is asked for next to the price, optional, and written as the store-wide estimate.
+  describe('delivery time in the same first step', () => {
+    const fill = (fee: string) =>
+      fireEvent.change(screen.getByPlaceholderText('firstRunFeePlaceholder'), {
+        target: { value: fee },
+      });
+
+    it('days typed: the price saves, then the store-wide delivery estimate is written on its own key only', async () => {
+      apiGet.mockResolvedValue({ data: { rates: [] }, error: null });
+      apiPut.mockResolvedValue({ data: {}, error: null });
+      render(<AreaRateEditor storeId="s1" />);
+      await screen.findByText('firstRunSave');
+      fill('50');
+      fireEvent.change(screen.getByLabelText('firstRunDaysMin'), { target: { value: '2' } });
+      fireEvent.change(screen.getByLabelText('firstRunDaysMax'), { target: { value: '3' } });
+      fireEvent.click(screen.getByText('firstRunSave'));
+      await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(2));
+      expect(apiPut.mock.calls[0]![0]).toBe('/api/v1/stores/s1/shipping/area-rates/bulk');
+      expect(apiPut.mock.calls[1]).toEqual([
+        '/api/v1/stores/s1',
+        { settings: { deliveryDays: { min: 2, max: 3 } } },
+      ]);
+    });
+
+    it('days left empty: nothing is written for them (a stored estimate is never overwritten)', async () => {
+      apiGet.mockResolvedValue({ data: { rates: [] }, error: null });
+      apiPut.mockResolvedValue({ data: {}, error: null });
+      render(<AreaRateEditor storeId="s1" />);
+      await screen.findByText('firstRunSave');
+      fill('50');
+      fireEvent.click(screen.getByText('firstRunSave'));
+      await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+      expect(apiPut.mock.calls[0]![0]).toContain('/area-rates/bulk');
+    });
+
+    it('only one of the two days: nothing is saved yet and the card says why', async () => {
+      apiGet.mockResolvedValue({ data: { rates: [] }, error: null });
+      render(<AreaRateEditor storeId="s1" />);
+      await screen.findByText('firstRunSave');
+      fill('50');
+      fireEvent.change(screen.getByLabelText('firstRunDaysMin'), { target: { value: '2' } });
+      fireEvent.click(screen.getByText('firstRunSave'));
+      expect(await screen.findByRole('alert')).toBeTruthy();
+      expect(apiPut).not.toHaveBeenCalled();
+    });
+
+    it('the first-run boxes keep their own width (w-full would stack them)', () => {
+      apiGet.mockResolvedValue({ data: { rates: [] }, error: null });
+      render(<AreaRateEditor storeId="s1" />);
+      return screen.findByText('firstRunSave').then(() => {
+        for (const label of ['firstRunDaysMin', 'firstRunDaysMax']) {
+          expect(screen.getByLabelText(label).className).not.toContain('w-full');
+        }
+        expect(screen.getByPlaceholderText('firstRunFeePlaceholder').className).not.toContain(
+          'w-full'
+        );
+      });
+    });
+  });
+
   it('hides the card once any area already has a price', async () => {
     const first = EGYPT_GOVERNORATES[0];
     apiGet.mockResolvedValue({

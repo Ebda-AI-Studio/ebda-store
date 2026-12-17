@@ -4,6 +4,17 @@
       "saving": "Saving, this can take a few seconds"
     }
   },
+  "shipping": {
+    "areaRates": {
+      "firstRunDays": "Delivery time in business days (optional)",
+      "firstRunDaysMin": "From",
+      "firstRunDaysMax": "To",
+      "firstRunDaysTo": "to",
+      "firstRunDaysUnit": "days",
+      "firstRunDaysInvalid": "Enter both numbers as whole days from 0 to 30, with From no larger than To, or leave both empty.",
+      "firstRunDaysFailed": "The price was saved, but the delivery time was not. Set it in Delivery times."
+    }
+  },
   "sizeCharts": {
     "page": {
       "link": "Link"

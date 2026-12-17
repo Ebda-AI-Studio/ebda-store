@@ -43,7 +43,6 @@ const mount = (extra: Record<string, unknown> = {}) => {
   );
   return onSave;
 };
-const save = () => fireEvent.click(screen.getByRole('button', { name: 'save' }));
 
 describe('placement map', () => {
   it('puts every schema setting in exactly one place, and never drops one', () => {

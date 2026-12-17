@@ -4,6 +4,17 @@
       "saving": "بنحفظ، ممكن ياخد كام ثانية"
     }
   },
+  "shipping": {
+    "areaRates": {
+      "firstRunDays": "مدة التوصيل بأيام العمل (اختياري)",
+      "firstRunDaysMin": "من",
+      "firstRunDaysMax": "إلى",
+      "firstRunDaysTo": "لحد",
+      "firstRunDaysUnit": "يوم",
+      "firstRunDaysInvalid": "اكتب الرقمين كأيام صحيحة من 0 لـ 30، و«من» مش أكبر من «إلى»، أو سيب الاتنين فاضيين.",
+      "firstRunDaysFailed": "السعر اتحفظ، بس مدة التوصيل ما اتحفظتش. حطها من «مواعيد التوصيل»."
+    }
+  },
   "sizeCharts": {
     "page": {
       "link": "اربط"

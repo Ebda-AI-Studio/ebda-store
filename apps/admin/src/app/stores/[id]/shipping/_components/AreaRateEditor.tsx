@@ -14,6 +14,7 @@ import { EGYPT_GOVERNORATES, inheritingGovernorates, isAddedArea, REGION } from 
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPut, apiDelete, apiFetch } from '../../../../../lib/api';
+import { parseDeliveryDaysInput } from '../../../../../lib/checkout-delivery-payload';
 import { RowActions } from '../../../../../components/RowActions';
 import {
   feeFieldOf,
@@ -36,6 +37,8 @@ import { FIELD_CLASSES } from '@/components/ui/tokens';
  * `w-24` in the generated CSS, so the «apply fee to all areas» boxes stacked at full width; swap the width instead.
  */
 export const NARROW_FIELD_CLASSES = FIELD_CLASSES.replace('w-full', 'w-24');
+const NARROW_FIELD_CLASSES_28 = FIELD_CLASSES.replace('w-full', 'w-28');
+const NARROW_FIELD_CLASSES_20 = FIELD_CLASSES.replace('w-full', 'w-20');
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 interface AreaRate {
@@ -232,6 +235,9 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
   // First-run card ("one price for all of Egypt"): fee + free-over, saved in one click.
   const [oneFee, setOneFee] = useState('');
   const [oneThreshold, setOneThreshold] = useState('');
+  const [oneDaysMin, setOneDaysMin] = useState('');
+  const [oneDaysMax, setOneDaysMax] = useState('');
+  const [oneDaysInvalid, setOneDaysInvalid] = useState(false);
 
   // Custom (non-static) rows — country/province/area added by the merchant
   const [customRows, setCustomRows] = useState<CustomRow[]>([]);
@@ -644,6 +650,13 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
     const feeMajor = oneFee.trim();
     if (feeMajor === '') return;
     const thresholdMajor = oneThreshold.trim();
+    // Delivery time (business days) is optional; both or neither. Checked BEFORE anything is saved.
+    const days = parseDeliveryDaysInput(oneDaysMin, oneDaysMax);
+    if (!days.ok) {
+      setOneDaysInvalid(true);
+      return;
+    }
+    setOneDaysInvalid(false);
     const next: AreaStateMap = { ...areaState };
     for (const gov of EGYPT_GOVERNORATES) {
       for (const area of gov.areas) {
@@ -657,7 +670,14 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
       }
     }
     // Saved: the grid is loaded again from the store. Refused: the card stays, with what was typed.
-    await handleSave({ areaState: next, customRows });
+    const saved = await handleSave({ areaState: next, customRows });
+    // The store-wide estimate rides its own settings key only (the server merges settings shallowly). Empty = untouched.
+    if (saved && days.value) {
+      const { error } = await apiPut(`/api/v1/stores/${storeId}`, {
+        settings: { deliveryDays: days.value },
+      });
+      if (error) toastError(t('errorTitle'), t('firstRunDaysFailed'));
+    }
   }
 
   const currentSnapshot = useMemo(
@@ -964,7 +984,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   placeholder={t('firstRunFeePlaceholder')}
                   value={oneFee}
                   onChange={e => setOneFee(e.target.value)}
-                  className={`${FIELD_CLASSES} w-28`}
+                  className={NARROW_FIELD_CLASSES_28}
                 />
                 <span>{t('currency')}</span>
               </span>
@@ -980,11 +1000,43 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   placeholder={t('firstRunFreeOverPlaceholder')}
                   value={oneThreshold}
                   onChange={e => setOneThreshold(e.target.value)}
-                  className={`${FIELD_CLASSES} w-28`}
+                  className={NARROW_FIELD_CLASSES_28}
                 />
                 <span>{t('currency')}</span>
               </span>
             </label>
+            {/* Delivery time next to the price: without it a new shop opens with no dates on its products. */}
+            <fieldset className="flex flex-col gap-1 text-sm text-muted-foreground">
+              <legend className="mb-1">{t('firstRunDays')}</legend>
+              <span className="flex items-center gap-1">
+                <input
+                  type="number"
+                  min="0"
+                  max="30"
+                  step="1"
+                  inputMode="numeric"
+                  value={oneDaysMin}
+                  onChange={e => setOneDaysMin(e.target.value)}
+                  aria-label={t('firstRunDaysMin')}
+                  placeholder={t('firstRunDaysMin')}
+                  className={NARROW_FIELD_CLASSES_20}
+                />
+                <span>{t('firstRunDaysTo')}</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="30"
+                  step="1"
+                  inputMode="numeric"
+                  value={oneDaysMax}
+                  onChange={e => setOneDaysMax(e.target.value)}
+                  aria-label={t('firstRunDaysMax')}
+                  placeholder={t('firstRunDaysMax')}
+                  className={NARROW_FIELD_CLASSES_20}
+                />
+                <span>{t('firstRunDaysUnit')}</span>
+              </span>
+            </fieldset>
             <Button
               type="button"
               onClick={saveOnePrice}
@@ -994,6 +1046,11 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
               {saving ? t('saving') : t('firstRunSave')}
             </Button>
           </div>
+          {oneDaysInvalid && (
+            <p role="alert" className="text-sm text-destructive-ink">
+              {t('firstRunDaysInvalid')}
+            </p>
+          )}
         </section>
       )}
 

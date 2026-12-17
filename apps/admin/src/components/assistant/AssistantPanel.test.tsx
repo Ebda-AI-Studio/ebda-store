@@ -473,7 +473,7 @@ describe('AssistantDock', () => {
       </>
     );
     const launcher = await screen.findByRole('button', { name: 'title' });
-    const field = screen.getByTestId('page-field');
+    const field = screen.getByTestId('page-field') as HTMLInputElement;
     field.focus();
     fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
     expect(await screen.findByTestId('assistant-panel')).toBeTruthy();
