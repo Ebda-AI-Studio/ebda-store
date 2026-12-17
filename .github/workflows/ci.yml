@@ -882,7 +882,7 @@ jobs:
         # alike; the absolute 140 ms ceiling flaked at 189 ms on one). main/nightly: absolute ceiling.
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            node scripts/ci/worker-startup-budget.mjs --runs 5 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget.json"
+            node scripts/ci/worker-startup-budget.mjs --runs 15 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget.json"
           else
             node scripts/ci/worker-startup-budget.mjs --runs 5 --record "$RUNNER_TEMP/worker-startup-budget.json"
           fi
