@@ -6,7 +6,12 @@ import { MinimalChrome } from '../../../components';
 import { useStoreUrl } from '../../../contexts/StoreContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { API_URL } from '../../../lib/api';
-import { forgetEmailedToken, takeEmailedToken } from '../../../lib/emailed-token';
+import {
+  forgetEmailedToken,
+  markVerifiedOnThisPage,
+  takeEmailedToken,
+  verifiedOnThisPage,
+} from '../../../lib/emailed-token';
 
 /**
  * `retry` is a TRANSIENT failure — the verification endpoint throttled us
@@ -17,17 +22,6 @@ import { forgetEmailedToken, takeEmailedToken } from '../../../lib/emailed-token
  */
 type VerifyState = 'loading' | 'success' | 'error' | 'retry';
 
-// "Already verified" lives in this history entry's state: it survives a refresh of this very page, it is not a cookie or a
-// storage write (so nothing to list in the cookie notice), and a new visit (a new entry) never inherits it.
-const VERIFIED_STATE_KEY = 'ebdaEmailVerified';
-function verifiedInThisTab(): boolean {
-  const state = window.history.state as Record<string, unknown> | null;
-  return state?.[VERIFIED_STATE_KEY] === true;
-}
-function rememberVerifiedInThisTab(): void {
-  const state = (window.history.state ?? {}) as Record<string, unknown>;
-  window.history.replaceState({ ...state, [VERIFIED_STATE_KEY]: true }, '');
-}
 type RetryReason = 'throttled' | 'network';
 
 export default function VerifyEmailClient() {
@@ -53,7 +47,7 @@ export default function VerifyEmailClient() {
     if (!token) {
       // A refresh (or a language switch that loads the page again) after a SUCCESSFUL verification has no token left: the
       // shopper is verified, so say so instead of "Invalid Link". The flag is not a credential, and it lives for this tab only.
-      if (verifiedInThisTab()) {
+      if (verifiedOnThisPage()) {
         setState('success');
         return;
       }
@@ -78,7 +72,7 @@ export default function VerifyEmailClient() {
 
       if (res.ok && json?.success) {
         forgetEmailedToken();
-        rememberVerifiedInThisTab();
+        markVerifiedOnThisPage();
         setState('success');
       } else if (res.status === 429 || json?.error?.code === 'RATE_LIMITED') {
         setRetryReason('throttled');

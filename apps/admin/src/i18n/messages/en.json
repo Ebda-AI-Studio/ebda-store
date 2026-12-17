@@ -588,6 +588,7 @@
         "ownerNameRequired": "Owner name is required",
         "passwordRequired": "Password is required",
         "passwordWeak": "That password does not meet every requirement below",
+        "passwordTooLong": "The password can be at most 128 characters",
         "createFailed": "Failed to create store",
         "generic": "Something went wrong"
       }
@@ -6875,6 +6876,7 @@
     "lastName": "Last name",
     "password": "Password",
     "passwordWeak": "That password does not meet every requirement below",
+    "passwordTooLong": "The password can be at most 128 characters",
     "searchPlaceholder": "Search by name or email…",
     "filterRoleLabel": "Filter by role",
     "allRoles": "All Roles",
@@ -6966,6 +6968,7 @@
       },
       "passwordMismatch": "Passwords do not match",
       "passwordWeak": "That password does not meet every requirement below",
+      "passwordTooLong": "The password can be at most 128 characters",
       "deleteFailed": "Delete failed",
       "deleteNetworkError": "Network error",
       "userDeleted": "User deleted",

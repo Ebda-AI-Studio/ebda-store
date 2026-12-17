@@ -55,7 +55,7 @@ jobs:
           EBDA_STORE_ZONE_ENABLED: ${{ vars.EBDA_STORE_ZONE_ENABLED }}
           LEGACY_STORE_HOST_REDIRECT: ${{ vars.LEGACY_STORE_HOST_REDIRECT }}
           STOREFRONT_HTML_EDGE_HOSTS: ${{ vars.STOREFRONT_HTML_EDGE_HOSTS }}
-        run: npx playwright test -c playwright.safari.config.ts 2>&1 | sed -uE 's/\?[^[:space:]]*=[^[:space:]]*/?…/g'
+        run: npx playwright test -c playwright.safari.config.ts 2>&1 | sed -uE -e 's/\?[^[:space:]]*=[^[:space:]]*/?…/g' -e 's/#[^[:space:]]*=[^[:space:]]*/#…/g'
 
   notify-scheduled:
     name: Notify on scheduled failure

@@ -210,3 +210,30 @@ describe('every consumer uses the shared policy (no private copy)', () => {
     );
   });
 });
+
+describe('admin refusal sentence for an unacceptable password', () => {
+  it('over 128 characters is a length sentence, a missing row is the requirements sentence', async () => {
+    const { passwordRefusalKey } = await import('../../apps/admin/src/lib/onboarding-validation');
+    expect(passwordRefusalKey('Aa1!' + 'x'.repeat(125))).toBe('passwordTooLong');
+    expect(passwordRefusalKey('short')).toBe('passwordWeak');
+    expect(passwordRefusalKey('Aa1!' + 'x'.repeat(124))).toBe('passwordWeak'); // exactly 128: acceptable, never refused
+  });
+
+  it('every admin form that refuses a password has the length sentence in English and Arabic', () => {
+    for (const locale of ['en', 'ar']) {
+      const raw = readFileSync(
+        join(__dirname, `../../apps/admin/src/i18n/messages/${locale}.json`),
+        'utf8'
+      );
+      const json = JSON.parse(raw) as Record<string, Record<string, unknown>>;
+      const tooLong = (o: unknown): number =>
+        o && typeof o === 'object'
+          ? Object.entries(o as Record<string, unknown>).reduce(
+              (n, [k, v]) => n + (k === 'passwordTooLong' ? 1 : 0) + tooLong(v),
+              0
+            )
+          : 0;
+      expect(tooLong(json), locale).toBe(3); // users, users.detail, stores.new.errors
+    }
+  });
+});

@@ -8,6 +8,8 @@
  * "Request" here = a rendered pixel <script> (the only way a provider library or its first
  * PageView is loaded), a call into a provider global, a fetch, a beacon or an <img> ping.
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
@@ -201,5 +203,54 @@ describe('emailed sign-in links keep the credential in the #fragment: the pixels
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     expect(container.querySelector('script#meta-pixel')).toBeNull();
+  });
+});
+
+/**
+ * A paid order returns the shopper to /checkout/success with the gateway's own signed parameters (a `signature`, an `hmac`, a
+ * `cardDataToken`). Those are the gateway's, scrubbed from Sentry and PostHog, and they must NOT switch the pixels off: the
+ * browser Purchase event and the Google Ads conversion fire on exactly this page. Each address below is built from what the
+ * provider adapter sends as its success return (`returnUrls.success`) and what the gateway appends to it.
+ */
+const GATEWAY_RETURNS: Record<string, string> = {
+  kashier:
+    '?orderId=ord_1&merchantOrderId=m_1&paymentStatus=SUCCESS&signature=9f2c1ab&cardDataToken=ct_123&mode=live&currency=EGP',
+  paymob:
+    '?id=555&success=true&pending=false&amount_cents=34500&order=777&hmac=ab12cd34&orderId=ord_1',
+  geidea: '?orderId=ord_1&merchantReferenceId=m_1&signature=sig_1&responseCode=000',
+  fawry:
+    '?orderId=ord_1&type=ChargeResponse&referenceNumber=987&merchantRefNumber=m_1&statusCode=200&messageSignature=ms_1',
+  'redirect after a webhook confirm': '?transaction=tx_1',
+  instapay: '?orderId=ord_1&instapay=1',
+  cod: '?orderId=ord_1&cod=1',
+};
+
+describe('payment returns keep the pixels on and fire Purchase once', () => {
+  beforeEach(() => {
+    consentValue = { marketing: true };
+    urlPath = '/checkout/success';
+  });
+
+  it.each(Object.entries(GATEWAY_RETURNS))('%s return address', (_name, search) => {
+    urlSearch = search;
+    window.history.replaceState(null, '', `/checkout/success${search}`);
+    const ids = mount();
+    expect(ids).toContain('meta-pixel');
+    expect(trackPurchase({ orderId: 'ord_1', contentIds: ['p'], numItems: 1, value: 345 })).toBe(
+      true
+    );
+    const purchases = spies.fbq.mock.calls.filter(c => c[0] === 'track' && c[1] === 'Purchase');
+    expect(purchases).toHaveLength(1);
+  });
+
+  it('every provider adapter that returns the shopper to the success URL has an address above', () => {
+    const dir = path.resolve(__dirname, '../../../../api/src/services/payment-providers');
+    const redirecting = fs
+      .readdirSync(dir)
+      .filter(f => f.endsWith('.provider.ts'))
+      .filter(f => fs.readFileSync(path.join(dir, f), 'utf8').includes('returnUrls.success'))
+      .map(f => f.replace('.provider.ts', ''));
+    expect(redirecting.length).toBeGreaterThan(0);
+    for (const name of redirecting) expect(Object.keys(GATEWAY_RETURNS), name).toContain(name);
   });
 });

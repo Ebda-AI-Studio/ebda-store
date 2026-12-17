@@ -565,3 +565,18 @@ describe('pixel URL gate precision (#739 review)', () => {
     expect(pixelQuerySensitive('?utm_content=a%40b.co')).toBe(true);
   });
 });
+
+describe('a payment return keeps the pixels and analytics on (gateway parameters are scrubbed, not a block)', () => {
+  it.each([
+    '/checkout/success?orderId=o1&merchantOrderId=m1&paymentStatus=SUCCESS&signature=9f2c1ab&cardDataToken=ct_1',
+    '/checkout/success?id=1&success=true&hmac=ab12',
+    '/checkout/success?orderId=o1&merchantRefNumber=m1&statusCode=200&messageSignature=ms_1',
+  ])('consented on %s: Meta and PostHog both load', path => {
+    window.history.replaceState(null, '', path);
+    createTracker(CFG, window).setConsent({ analytics: true, marketing: true });
+    expect(scripts()).toEqual([
+      'https://connect.facebook.net/en_US/fbevents.js',
+      'https://eu-assets.i.posthog.com/static/array.js',
+    ]);
+  });
+});

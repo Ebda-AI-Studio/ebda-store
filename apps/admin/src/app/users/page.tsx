@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../components/AdminLayout';
 import { ErrorState } from '../../components/ErrorState';
 import { PasswordRules } from '@/components/auth/PasswordRules';
-import { isStrongPassword } from '../../lib/onboarding-validation';
+import { isStrongPassword, passwordRefusalKey } from '../../lib/onboarding-validation';
 import { apiGet, apiPost, fieldErrorsFrom } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
@@ -168,7 +168,7 @@ export default function UsersPage() {
     // the field turn red once this has been refused.
     if (!isStrongPassword(inviteForm.password)) {
       setInviteTried(true);
-      setInviteError(t('passwordWeak'));
+      setInviteError(t(passwordRefusalKey(inviteForm.password)));
       return;
     }
     setInviting(true);

@@ -5,7 +5,7 @@ import { BRAND } from '@ebda/shared';
 
 import { resolveDefaultLanguage } from '@ebda/shared';
 import { LANG_COOKIE, LEGACY_LANG_COOKIE } from '../lib/cookie-names';
-import { hasEmailedToken } from '../lib/emailed-token';
+import { hasEmailedToken, replaceAddressInPlace } from '../lib/emailed-token';
 import { LocalePathProvider, useLocalePath } from './LocalePathContext';
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
@@ -108,7 +108,8 @@ export function LanguageProvider({ children, defaultLanguage }: LanguageProvider
       // address bar's language prefix is swapped (no token, no navigation). Register row 3518.
       if (hasEmailedToken()) {
         if (target) {
-          window.history.replaceState(window.history.state, '', target + window.location.search);
+          // not the page's own history.state: handing it back would make Next's router skip its URL sync (lib/emailed-token)
+          replaceAddressInPlace(target + window.location.search);
           setSwitchedLocale(lang);
         }
         return;

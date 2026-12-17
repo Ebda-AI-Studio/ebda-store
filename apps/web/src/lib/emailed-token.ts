@@ -87,3 +87,29 @@ export function resetEmailedTokenState(): void {
   captured = null;
   settled = null;
 }
+
+// "Already verified" lives in the history entry's state: it survives a refresh of this very page, it is not a cookie or a
+// storage write (so nothing to list in the cookie notice), and a new visit (a new entry) never inherits it.
+const VERIFIED_STATE_KEY = 'ebdaEmailVerified';
+
+/** True when this history entry already shows a successful verification. */
+export function verifiedOnThisPage(): boolean {
+  const state = window.history.state as Record<string, unknown> | null;
+  return state?.[VERIFIED_STATE_KEY] === true;
+}
+
+/** Remember, in this history entry, that the verification succeeded (no URL change, so the router needs no update). */
+export function markVerifiedOnThisPage(): void {
+  const state = (window.history.state ?? {}) as Record<string, unknown>;
+  window.history.replaceState({ ...state, [VERIFIED_STATE_KEY]: true }, '');
+}
+
+/**
+ * Swap the address bar for the language switch WITHOUT navigating, and tell Next's router. Next patches `replaceState` and
+ * syncs `usePathname` only when the state it is handed is NOT its own (`__NA` / `_N`): passing the existing `history.state`
+ * back would skip that sync and leave `usePathname` on the old language prefix. So a fresh object goes in (Next copies its
+ * internals into it), carrying only our own "verified" marker.
+ */
+export function replaceAddressInPlace(url: string): void {
+  window.history.replaceState(verifiedOnThisPage() ? { [VERIFIED_STATE_KEY]: true } : {}, '', url);
+}

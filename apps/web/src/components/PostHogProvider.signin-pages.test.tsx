@@ -105,9 +105,13 @@ describe('PostHogProvider: only sign-in and token pages are blocked, and a clean
     }
   );
 
-  it('still blocks a secret-looking query key', () => {
-    open('https://ameliaaurum.com', '/en/unsubscribe?token=abc');
+  it.each([
+    '/checkout/success?orderId=o1&merchantOrderId=m1&paymentStatus=SUCCESS&signature=9f2c1ab&cardDataToken=ct_1',
+    '/checkout/success?id=1&success=true&hmac=ab12',
+    '/en/unsubscribe?token=abc',
+  ])('a query is never a block here (values stay scrubbed): %s', path => {
+    open('https://ameliaaurum.com', path);
     render(<PostHogProvider>x</PostHogProvider>);
-    expect(init).not.toHaveBeenCalled();
+    expect(init).toHaveBeenCalledTimes(1);
   });
 });

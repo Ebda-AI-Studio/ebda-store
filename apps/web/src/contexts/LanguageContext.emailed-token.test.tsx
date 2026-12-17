@@ -12,7 +12,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { LanguageProvider, useLanguage } from './LanguageContext';
 import { LocalePathProvider, useLocalePath } from './LocalePathContext';
-import { forgetEmailedToken, resetEmailedTokenState, takeEmailedToken } from '../lib/emailed-token';
+import {
+  forgetEmailedToken,
+  markVerifiedOnThisPage,
+  resetEmailedTokenState,
+  takeEmailedToken,
+  verifiedOnThisPage,
+} from '../lib/emailed-token';
 
 const TOKEN = 's1~' + 'ef'.repeat(32);
 
@@ -156,6 +162,44 @@ describe('storefront language switch with an emailed link', () => {
     );
     await clickSwitch();
     expect(screen.getByTestId('locale').textContent).toBe('none');
+  });
+
+  it("the swap goes through Next's patched replaceState in a form the router syncs from, and keeps the verified marker", async () => {
+    // Next patches history.replaceState (app-router.js): a call whose state is its own (`__NA` / `_N`) is passed straight
+    // through and the router's usePathname is NOT updated; any other state is given Next's internals and the URL is synced.
+    // This stand-in has that contract. A live look at a deployed page is still listed under "Not verified".
+    const real = window.history.replaceState.bind(window.history);
+    const synced: string[] = [];
+    window.history.replaceState = function (
+      data: unknown,
+      unused: string,
+      url?: string | URL | null
+    ) {
+      const own = data as { __NA?: boolean; _N?: boolean } | null;
+      if (!own?.__NA && !own?._N && url) synced.push(String(url));
+      return real(data, unused, url);
+    };
+    try {
+      window.history.replaceState(
+        { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: ['t'] },
+        '',
+        `/en/auth/verify-email#token=${TOKEN}`
+      );
+      expect(takeEmailedToken()).toBe(TOKEN);
+      forgetEmailedToken();
+      markVerifiedOnThisPage();
+      synced.length = 0;
+      render(
+        <LanguageProvider defaultLanguage="en">
+          <Switch />
+        </LanguageProvider>
+      );
+      await clickSwitch();
+      expect(synced).toEqual(['/ar/auth/verify-email']);
+      expect(verifiedOnThisPage()).toBe(true);
+    } finally {
+      window.history.replaceState = real;
+    }
   });
 
   it('a token still in the address bar (the switch ran before the page read it) is kept too', async () => {

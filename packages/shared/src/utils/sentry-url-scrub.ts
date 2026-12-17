@@ -77,7 +77,7 @@ const EMAILED_SIGNIN_PAGE_RE =
 /**
  * Whether a page is unfit for ANY third-party script that reads the page address (ad pixels, analytics, session capture): the
  * emailed verify / reset pages themselves (whatever the address bar holds at that moment, the one-time token is taken out of it
- * on load but a script may read it first), a sensitive key in the QUERY, or a credential in the #FRAGMENT (`#token=`, `#code=`,
+ * on load but a script may read it first), a key of main's sensitive-query list in the QUERY, or a credential in the #FRAGMENT (`#token=`, `#code=`,
  * `#otp=`, and the usual sensitive keys). A harmless fragment such as `#reviews` is fine.
  */
 export function pageBlockedForThirdParties(loc: PageLocation): boolean {
@@ -91,14 +91,14 @@ interface PageLocation {
 }
 
 /**
- * The narrower question analytics and session capture ask: is this an emailed sign-in page, or does its address carry a
- * CREDENTIAL (a secret-looking key in the query such as `token`, or anything sensitive in the #fragment)? A typed search term or
- * a cart-restore link does not qualify: those stay scrubbed and analytics keeps running (the pixels use the wider check above).
+ * The narrower question analytics and session capture ask: is this an emailed sign-in page, or does its #FRAGMENT carry a
+ * credential? The QUERY is not looked at: a payment gateway returns the shopper to the success page with its own signed
+ * parameters (`signature`, `hmac`, a card-data token), a typed search term or a cart-restore link is equally a query; those
+ * values stay scrubbed from Sentry and PostHog and the page keeps its analytics and Purchase event. The pixels use the wider
+ * check above, which adds only main's own query key list.
  */
 export function pageCarriesSigninCredential(loc: PageLocation): boolean {
   if (EMAILED_SIGNIN_PAGE_RE.test(loc.pathname)) return true;
-  for (const key of new URLSearchParams(loc.search).keys())
-    if (SECRET_PARAM_RE.test(key)) return true;
   const fragment = new URLSearchParams(loc.hash.replace(/^#/, ''));
   if (urlCarriesSensitiveQuery(fragment)) return true;
   for (const key of fragment.keys())

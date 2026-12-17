@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../../components/AdminLayout';
 import { Toggle } from '../../../components/Toggle';
 import { PasswordRules } from '@/components/auth/PasswordRules';
-import { isStrongPassword } from '../../../lib/onboarding-validation';
+import { isStrongPassword, passwordRefusalKey } from '../../../lib/onboarding-validation';
 import { apiGet, apiPut, apiDelete } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
 import { OrderStatusBadge } from '@/components/OrderStatusBadge';
@@ -127,7 +127,7 @@ export default function UserDetailPage() {
     // The shared password policy, checked before the request; the rows turn red once this has refused a save.
     if (editPassword && !isStrongPassword(editPassword)) {
       setPasswordTried(true);
-      setSaveMessage({ type: 'error', text: t('passwordWeak') });
+      setSaveMessage({ type: 'error', text: t(passwordRefusalKey(editPassword)) });
       return;
     }
     setIsSaving(true);
@@ -167,6 +167,8 @@ export default function UserDetailPage() {
         // pre-filled.
         setEditPassword('');
         setConfirmPassword('');
+        // the next password typed starts neutral again (rows turn red only after a refused save)
+        setPasswordTried(false);
         setSaveMessage({ type: 'success', text: t('updateSuccess') });
       } else if (apiError) {
         setSaveMessage({

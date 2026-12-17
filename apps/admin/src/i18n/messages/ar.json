@@ -588,6 +588,7 @@
         "ownerNameRequired": "اسم المالك مطلوب",
         "passwordRequired": "كلمة المرور مطلوبة",
         "passwordWeak": "كلمة المرور لازم تحقق كل الشروط اللي تحتها",
+        "passwordTooLong": "كلمة المرور لازم تبقى 128 حرف أو أقل",
         "createFailed": "معرفناش نعمل المتجر",
         "generic": "حصلت مشكلة"
       }
@@ -6875,6 +6876,7 @@
     "lastName": "اسم العائلة",
     "password": "كلمة المرور",
     "passwordWeak": "كلمة المرور لازم تحقق كل الشروط اللي تحتها",
+    "passwordTooLong": "كلمة المرور لازم تبقى 128 حرف أو أقل",
     "searchPlaceholder": "البحث بالاسم أو البريد الإلكتروني…",
     "filterRoleLabel": "تصفية حسب الدور",
     "allRoles": "جميع الأدوار",
@@ -6966,6 +6968,7 @@
       },
       "passwordMismatch": "كلمتا المرور غير متطابقتين",
       "passwordWeak": "كلمة المرور لازم تحقق كل الشروط اللي تحتها",
+      "passwordTooLong": "كلمة المرور لازم تبقى 128 حرف أو أقل",
       "deleteFailed": "فشل الحذف",
       "deleteNetworkError": "خطأ في الشبكة",
       "userDeleted": "تم حذف المستخدم",

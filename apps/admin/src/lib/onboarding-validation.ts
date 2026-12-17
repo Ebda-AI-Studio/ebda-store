@@ -1,11 +1,24 @@
 // Client-side mirrors of the signup rules the API enforces
 // (apps/api/src/services/merchant-signup.service.ts), so the form can answer
 // instantly. The API stays the authority; these only avoid a round trip.
-import { isPasswordAcceptable, isValidEgyptianMobile, isValidEmail } from '@ebda/shared';
+import {
+  isPasswordAcceptable,
+  isValidEgyptianMobile,
+  isValidEmail,
+  PASSWORD_MAX_LENGTH,
+} from '@ebda/shared';
 
 /** The shared policy (@ebda/shared password-policy) plus its 128-character ceiling. */
 export function isStrongPassword(password: string): boolean {
   return isPasswordAcceptable(password);
+}
+
+/**
+ * Which refusal an unacceptable password gets: a password over the ceiling meets every checklist row, so "does not meet every
+ * requirement" would be false; it gets its own length sentence instead (the same split the storefront makes).
+ */
+export function passwordRefusalKey(password: string): 'passwordTooLong' | 'passwordWeak' {
+  return password.length > PASSWORD_MAX_LENGTH ? 'passwordTooLong' : 'passwordWeak';
 }
 
 export interface SignupFields {
