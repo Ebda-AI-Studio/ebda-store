@@ -221,6 +221,9 @@ export default function SizeChartsPage() {
                     <SizeChartLinks
                       storeId={storeId}
                       chartId={c.id}
+                      chartNames={Object.fromEntries(
+                        charts.map(x => [x.id, sizeChartName(x, lang)])
+                      )}
                       onLinked={() => void fetchCharts()}
                     />
                   </div>

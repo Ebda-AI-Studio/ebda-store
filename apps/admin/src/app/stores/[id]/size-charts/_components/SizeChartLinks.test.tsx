@@ -14,14 +14,25 @@ vi.mock('@/i18n/useT', () => ({
     p ? `${key} ${Object.values(p).join(' ')}` : key,
 }));
 
+const { confirm } = vi.hoisted(() => ({ confirm: vi.fn() }));
+vi.mock('@/hooks/useConfirm', () => ({ useConfirm: () => confirm }));
+
 import { SizeChartLinks } from './SizeChartLinks';
 
-const categories = [
+const NAMES = { 'chart-1': 'Ring sizes', 'chart-2': 'Abaya sizes' };
+const categories: Array<{
+  id: string;
+  name: string;
+  nameAr: string;
+  sizeChartId?: string | null;
+}> = [
   { id: 'c1', name: 'Rings', nameAr: 'خواتم' },
   { id: 'c2', name: 'Bracelets', nameAr: 'اساور' },
 ];
 
 beforeEach(() => {
+  confirm.mockReset().mockResolvedValue(true);
+  categories.forEach(c => delete c.sizeChartId);
   apiGet.mockReset().mockImplementation(async (url: string) =>
     url.includes('/categories')
       ? { data: { categories }, error: null }
@@ -37,7 +48,9 @@ afterEach(cleanup);
 describe('SizeChartLinks', () => {
   it('lists the store categories and links the ticked ones to this chart', async () => {
     const onLinked = vi.fn();
-    render(<SizeChartLinks storeId="s1" chartId="chart-1" onLinked={onLinked} />);
+    render(
+      <SizeChartLinks storeId="s1" chartId="chart-1" chartNames={NAMES} onLinked={onLinked} />
+    );
     fireEvent.click(await screen.findByLabelText('Rings'));
     fireEvent.click(screen.getByRole('button', { name: /linkButton/ }));
     await waitFor(() => expect(onLinked).toHaveBeenCalled());
@@ -48,7 +61,9 @@ describe('SizeChartLinks', () => {
   });
 
   it('finds a product by name and links it, sending only sizeChartId', async () => {
-    render(<SizeChartLinks storeId="s1" chartId="chart-1" onLinked={() => {}} />);
+    render(
+      <SizeChartLinks storeId="s1" chartId="chart-1" chartNames={NAMES} onLinked={() => {}} />
+    );
     await screen.findByLabelText('Rings');
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'signet' } });
     fireEvent.click(screen.getByRole('button', { name: 'searchButton' }));
@@ -62,7 +77,9 @@ describe('SizeChartLinks', () => {
   });
 
   it('nothing ticked: the link button is off and nothing is written', async () => {
-    render(<SizeChartLinks storeId="s1" chartId="chart-1" onLinked={() => {}} />);
+    render(
+      <SizeChartLinks storeId="s1" chartId="chart-1" chartNames={NAMES} onLinked={() => {}} />
+    );
     await screen.findByLabelText('Rings');
     expect((screen.getByRole('button', { name: /linkButton/ }) as HTMLButtonElement).disabled).toBe(
       true
@@ -75,7 +92,9 @@ describe('SizeChartLinks', () => {
       .mockResolvedValueOnce({ data: null, error: { message: 'no' } })
       .mockResolvedValueOnce({ data: {}, error: null });
     const onLinked = vi.fn();
-    render(<SizeChartLinks storeId="s1" chartId="chart-1" onLinked={onLinked} />);
+    render(
+      <SizeChartLinks storeId="s1" chartId="chart-1" chartNames={NAMES} onLinked={onLinked} />
+    );
     fireEvent.click(await screen.findByLabelText('Rings'));
     fireEvent.click(screen.getByLabelText('Bracelets'));
     fireEvent.click(screen.getByRole('button', { name: /linkButton/ }));
@@ -86,8 +105,71 @@ describe('SizeChartLinks', () => {
     expect(onLinked).toHaveBeenCalled();
   });
 
+  it('shows the chart a category already has, and asks before replacing it', async () => {
+    categories[0]!.sizeChartId = 'chart-2';
+    confirm.mockResolvedValueOnce(false);
+    render(
+      <SizeChartLinks storeId="s1" chartId="chart-1" chartNames={NAMES} onLinked={() => {}} />
+    );
+    expect(await screen.findByText(/currentChart Abaya sizes/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Rings'));
+    fireEvent.click(screen.getByRole('button', { name: /linkButton/ }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(apiPut).not.toHaveBeenCalled(); // declined: nothing is replaced
+    fireEvent.click(screen.getByRole('button', { name: /linkButton/ }));
+    await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1)); // accepted the second time
+  });
+
+  it('a row without another chart is not asked about, and a linked row says so', async () => {
+    categories[1]!.sizeChartId = 'chart-1';
+    render(
+      <SizeChartLinks storeId="s1" chartId="chart-1" chartNames={NAMES} onLinked={() => {}} />
+    );
+    expect(await screen.findByText('alreadyThis')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Rings'));
+    fireEvent.click(screen.getByRole('button', { name: /linkButton/ }));
+    await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('a failed product search says it failed, not "No product found"', async () => {
+    apiGet.mockImplementation(async (url: string) =>
+      url.includes('/categories')
+        ? { data: { categories }, error: null }
+        : { data: null, error: { message: 'boom' } }
+    );
+    render(
+      <SizeChartLinks storeId="s1" chartId="chart-1" chartNames={NAMES} onLinked={() => {}} />
+    );
+    await screen.findByLabelText('Rings');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ring' } });
+    fireEvent.click(screen.getByRole('button', { name: 'searchButton' }));
+    expect(await screen.findByText('searchFailed')).toBeTruthy();
+    expect(screen.queryByText('noProducts')).toBeNull();
+  });
+
+  it('the ticks are locked while the writes run', async () => {
+    let release!: (v: unknown) => void;
+    apiPut.mockImplementation(() => new Promise(r => (release = r)));
+    render(
+      <SizeChartLinks storeId="s1" chartId="chart-1" chartNames={NAMES} onLinked={() => {}} />
+    );
+    fireEvent.click(await screen.findByLabelText('Rings'));
+    fireEvent.click(screen.getByRole('button', { name: /linkButton/ }));
+    await waitFor(() =>
+      expect((screen.getByLabelText('Bracelets') as HTMLInputElement).disabled).toBe(true)
+    );
+    expect((screen.getByLabelText('Rings') as HTMLInputElement).disabled).toBe(true);
+    release({ data: {}, error: null });
+    await waitFor(() =>
+      expect((screen.getByLabelText('Bracelets') as HTMLInputElement).disabled).toBe(false)
+    );
+  });
+
   it('every row is a 44 px tap target', async () => {
-    render(<SizeChartLinks storeId="s1" chartId="chart-1" onLinked={() => {}} />);
+    render(
+      <SizeChartLinks storeId="s1" chartId="chart-1" chartNames={NAMES} onLinked={() => {}} />
+    );
     const box = await screen.findByLabelText('Rings');
     expect(box.closest('label')!.className).toContain('min-h-11');
   });

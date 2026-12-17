@@ -13112,7 +13112,14 @@
       "loadFailed": "الأقسام ما اتحمّلتش.",
       "linkButton": "اربط {count} مختار",
       "linked": "اتربط {count}",
-      "someFailed": "{count} ما اتربطوش، فاضلين متعلّم عليهم عشان تحاول تاني"
+      "someFailed": "{count} ما اتربطوش، فاضلين متعلّم عليهم عشان تحاول تاني",
+      "searchFailed": "البحث ما اشتغلش. جرّب تاني.",
+      "alreadyThis": "بيستخدم الجدول ده فعلاً",
+      "currentChart": "بيستخدم دلوقتي: {name}",
+      "anotherChart": "جدول تاني",
+      "replaceObject": "{count} من اللي اخترتهم بيستخدموا جدول مقاسات تاني",
+      "replaceConsequence": "الجدول الحالي هيتبدّل بالجدول ده، وهيظهر للعملاء في الصفحات دي.",
+      "replaceLabel": "بدّل الجدول"
     }
   },
   "policyUpdates": {

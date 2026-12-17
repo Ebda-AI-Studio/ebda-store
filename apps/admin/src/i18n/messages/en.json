@@ -13112,7 +13112,14 @@
       "loadFailed": "Couldn't load the categories.",
       "linkButton": "Link {count} selected",
       "linked": "Linked {count}",
-      "someFailed": "{count} could not be linked, they stay ticked so you can try again"
+      "someFailed": "{count} could not be linked, they stay ticked so you can try again",
+      "searchFailed": "The search did not work. Try again.",
+      "alreadyThis": "already uses this chart",
+      "currentChart": "now uses: {name}",
+      "anotherChart": "another chart",
+      "replaceObject": "{count} selected already use another size chart",
+      "replaceConsequence": "Their current chart is replaced by this one. Shoppers see this chart on those pages.",
+      "replaceLabel": "Replace the chart"
     }
   },
   "policyUpdates": {

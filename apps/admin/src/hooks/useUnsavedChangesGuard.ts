@@ -32,6 +32,8 @@ let pendingPop: ReturnType<typeof setTimeout> | null = null;
  * from that page lands on the sentinel (same URL as the page before): skip it once so Back is not a dead press.
  */
 let parkedHref: string | null = null;
+/** The reload check has run for this document load (module state lives exactly as long as the document). */
+let documentChecked = false;
 let skipperInstalled = false;
 function installSkipper() {
   if (skipperInstalled) return;
@@ -54,14 +56,18 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
     confirmLabel: t('confirmLabel'),
   };
 
-  // A reload keeps `history.state`, so a page load can start ON a sentinel the previous load parked, while the module
-  // state above is gone. If the form is clean at that moment, the first Back would land on the same-URL entry below it
-  // and do nothing: skip it once, like a stranded sentinel after a save. (A dirty start is guarded normally.)
+  // A reload keeps `history.state`, so a DOCUMENT can start ON a sentinel the previous load parked, while the module
+  // state above is gone. If the very first guard of this document mounts clean on it, the first Back would land on the
+  // same-URL entry below it and do nothing: skip it once. Only the first mount of the document counts: a later mount
+  // (leave a dirty form and come back, "Undo changes" refetching) sees a sentinel of THIS load, which the normal
+  // paths below already handle; arming for it would skip the merchant's own page. A dirty start is guarded normally.
   useEffect(() => {
+    if (documentChecked) return;
+    documentChecked = true;
     if (dirty || hasUnsavedChanges() || !isSentinel(window.history.state)) return;
     parkedHref = window.location.href;
     installSkipper();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only: the page load, not every dirty toggle
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only
   }, []);
 
   useEffect(() => {
@@ -179,6 +185,8 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
           // No window any more (a test environment torn down inside the 300 ms): nothing left to pop. The timer itself must
           // survive the unmount, so it is guarded here rather than cleared in the cleanup.
           if (typeof window === 'undefined') return;
+          // The sentinel is being dropped (or judged below): a skip armed for it earlier must not outlive it.
+          parkedHref = null;
           const skipStranded = () => {
             // A router.push landed on top of the sentinel: skip it when Back comes down to it.
             if (window.location.href === armedHref || window.history.length <= lengthAfterArm)

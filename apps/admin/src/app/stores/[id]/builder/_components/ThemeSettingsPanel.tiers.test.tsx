@@ -117,6 +117,41 @@ describe('first screen', () => {
     });
   });
 
+  it('a failed save does not discard what the merchant changed while it ran', async () => {
+    let finish!: (ok: boolean) => void;
+    const onSave = vi.fn(
+      (_patch: Record<string, unknown>) => new Promise<boolean>(r => (finish = r))
+    );
+    mount({ onSave });
+    fireEvent.click(screen.getByTestId('preset-night-gold'));
+    const select = document.querySelector(
+      '[data-setting-id="builder.header-logo"] select'
+    ) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'centre' } }); // newer, pending
+    finish(false);
+    expect(await screen.findByText('error')).toBeTruthy();
+    // Save now carries BOTH: the older preset (to retry) and the newer select
+    fireEvent.click(screen.getByRole('button', { name: 'save' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    expect(onSave.mock.calls[1]![0]).toEqual({
+      ...presetPatch(THEME_PRESETS[0]),
+      headerLogoPlacement: 'centre',
+    });
+  });
+
+  it('an older failed save does not bring its choice back over a newer one', async () => {
+    const finishers: Array<(ok: boolean) => void> = [];
+    const onSave = vi.fn(() => new Promise<boolean>(r => finishers.push(r)));
+    mount({ onSave });
+    fireEvent.click(screen.getByTestId(`preset-${THEME_PRESETS[0]!.id}`));
+    fireEvent.click(screen.getByTestId(`preset-${THEME_PRESETS[1]!.id}`)); // same keys, newer
+    finishers[1]!(true);
+    finishers[0]!(false); // the OLDER one fails afterwards
+    await waitFor(() => expect(screen.getByText('error')).toBeTruthy());
+    // nothing is pending: the older preset must not come back
+    expect((screen.getByRole('button', { name: 'save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('a failed save keeps the choice for a retry with Save', async () => {
     const onSave = mount({ onSave: vi.fn(async () => false) });
     void onSave;

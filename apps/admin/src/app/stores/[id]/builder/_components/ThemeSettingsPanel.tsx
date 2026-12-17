@@ -12,7 +12,7 @@
  * Theme colours are stored as HSL triplets; the colour field speaks hex.
  */
 import { Button } from '@/components/ui/Button';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
 import {
   DEFAULT_THEME,
@@ -89,6 +89,8 @@ export function ThemeSettingsPanel({
   const t = useT('builder.theme');
   const locale = useLocale();
   const [patch, setPatch] = useState<Partial<StoreTheme>>({});
+  const applySeq = useRef(0);
+  const lastApply = useRef<Record<string, number>>({});
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const current = { ...(theme ?? DEFAULT_THEME), ...patch } as Record<string, unknown>;
   const [resetting, setResetting] = useState<string | null>(null);
@@ -139,11 +141,19 @@ export function ThemeSettingsPanel({
    */
   const applyNow = async (edit: Partial<StoreTheme>) => {
     const merged = { ...patch, ...edit };
+    // Which call last wrote each key: a failure may only bring back keys no later call (or edit) has taken over.
+    const call = ++applySeq.current;
+    for (const k of Object.keys(merged)) lastApply.current[k] = call;
     setPatch({});
     setState('saving');
     const ok = await onSave(merged);
+    if (call !== applySeq.current && ok) return; // a newer choice is still on its way: it reports the state
     if (!ok) {
-      setPatch(merged);
+      const back = Object.fromEntries(
+        Object.entries(merged).filter(([k]) => lastApply.current[k] === call)
+      ) as Partial<StoreTheme>;
+      // what the merchant changed since wins over the old choice
+      setPatch(p => ({ ...back, ...p }));
       return setState('error');
     }
     setState('saved');
