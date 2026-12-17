@@ -4,6 +4,7 @@
 //                   background loops, graceful shutdown.
 //   - `worker.ts` : the Cloudflare Worker (`httpServerHandler`), R-EBDA-001.
 import { requestShapeGuard } from './middleware/request-shape-guard';
+import { rateLimitClientIp } from './middleware/rate-limit-client-ip';
 import { installWaWriteObservers } from './lib/wa/observers';
 import express, { Request, Response } from 'express';
 import cookieParser from 'cookie-parser';
@@ -482,6 +483,7 @@ app.use(
 // The global limiter runs here, directly after the prefetch handler (which no longer calls it): same place in the chain, same
 // counts. Mounted with `app.use` so CodeQL's js/missing-rate-limiting sees an express-rate-limit instance guarding every
 // route installed after it (a limiter called from inside another middleware is invisible to it).
+app.use(rateLimitClientIp); // the client address for the degraded allowance of the cost-bearing limiters (cf/rate-limit-store.ts)
 app.use(globalLimiter);
 
 // Subscription-billing webhooks (SP5 task 3): raw body for HMAC, mounted BEFORE

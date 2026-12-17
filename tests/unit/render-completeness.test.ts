@@ -88,7 +88,7 @@ describe('an API read that fails hard marks the render', () => {
     const res = await trackRender(async () => {
       await globalThis.fetch('https://api.example.test/v1/x').catch(() => {});
       return page();
-    });
+    }, true);
     return renderWasComplete(res);
   };
   it('503, 429 and a network error mark it; a 404 and a 200 do not', async () => {
@@ -129,7 +129,7 @@ describe('the read that fails is told apart from the read that recovers (review 
         }
       }
       return page();
-    });
+    }, true);
     return renderWasComplete(res);
   };
   const json = () =>
@@ -154,7 +154,7 @@ describe('the read that fails is told apart from the read that recovers (review 
       await globalThis.fetch(`${U}/a`).catch(() => {});
       await (await globalThis.fetch(`${U}/b`)).json();
       return page();
-    });
+    }, true);
     expect(renderWasComplete(res)).toBe(false);
   });
   it('a 200 whose body does not parse marks it (the callers fall back on the parse error)', async () => {

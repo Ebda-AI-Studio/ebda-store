@@ -163,3 +163,24 @@ describe('a page that goes unstored is counted, masked', () => {
     expect(JSON.stringify(counted)).not.toContain(HOST);
   });
 });
+
+describe('a late lookup answer is cancelled, not left holding its connection', () => {
+  it('cancels the body of an answer that arrives after the deadline', async () => {
+    const { withEdgeDeadline } = await import('../../apps/web/edge-deadline');
+    const cancel = vi.fn();
+    const late = new Response(new ReadableStream({ cancel }));
+    const work = new Promise<Response>(resolve => setTimeout(() => resolve(late), 5_000));
+    const raced = withEdgeDeadline(work).catch(e => e as Error);
+    await vi.advanceTimersByTimeAsync(3_100);
+    expect(((await raced) as Error).message).toContain('deadline');
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+  it('does not touch an answer that arrived in time', async () => {
+    const { withEdgeDeadline } = await import('../../apps/web/edge-deadline');
+    const cancel = vi.fn();
+    const ok = new Response(new ReadableStream({ cancel }));
+    await expect(withEdgeDeadline(Promise.resolve(ok))).resolves.toBe(ok);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+});

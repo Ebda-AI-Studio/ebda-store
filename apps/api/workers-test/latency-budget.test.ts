@@ -112,6 +112,12 @@ const ops: Record<string, string[]> = {};
  * 37 ceiling was stale: 19 measured before this change).
  * Merge of PERF-ORDER-PURGE-1 onto PERF-BATCH-1: order create is 31 calls / 18 waves (measured on workerd, 2026-11-19): the purge touch
  * is one serial wave after the batched limiter prefetch brought the order path to 17. Cost if wrong: one serial DO hop (~1 wave) on order create.
+ * COST-LIMITS-1216 (DO batching), RELEASE 1 (the reader release): the budgets below are UNCHANGED from main, because release 1 alone
+ * barely moves these routes. Measured on workerd 2026-12-17, remote calls / waves, main then release 1 (two runs each): product list 3/2 then
+ * 3/2, pdp 3/3 then 3/3, order create 29/15-16 then 27-28/15, customer /auth/me 4/3 then 4/3, merchant order list 5/4 then 5/4. Release 1
+ * still mints plain-uuid jtis and sends writes one by one; the savings (jti + token version in ONE call, batched stock/write RPCs) come
+ * from release 2 (feat/do-calls-per-request-2), which tightens the budgets. A failed run prints the measured table.
+ * The merchant token below carries a plain-uuid jti, like a real login of this release; revocation of BOTH formats is asserted at the end.
  * The NEON-SCALE-1 targets (public reads 0 D1 / 0 DO; a cart or order write ONE batched DO call) are NOT met yet: the order and
  * cart paths still make 10 StoreDO calls each (see the PR's follow-ups). Lower a ceiling whenever a change lowers the count.
  */
@@ -176,6 +182,7 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
     expect(created.status).toBe(200);
     storeId = ((await created.json()) as { id: string }).id;
     await authState(`user:tv:${owner}`, [['set', `user:tv:${owner}`, '0', {}]]);
+    // release 1 still mints plain-uuid jtis (COST-LIMITS-1216 two-release rollout), so the merchant token carries one, like a real login
     ownerTok = await accessToken({ userId: owner, jti: 'j-budget-owner', role: 'store_admin' });
 
     productId = crypto.randomUUID();
@@ -311,6 +318,10 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
       })
     );
 
+    // one line per route so a re-measure is a read, not a guess: `name: remote calls / serial waves`
+    const summary = Object.entries(measured)
+      .map(([name, t]) => `${name}: ${remote(t)} / ${t['io-waves']}`)
+      .join('\n');
     const over = Object.entries(BUDGET).flatMap(([name, b]) => {
       const t = measured[name];
       if (!t) return [`${name}: not measured`];
@@ -322,6 +333,38 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
           : []),
       ];
     });
-    expect(over, `${over.join('\n')}\nops:\n${JSON.stringify(ops, null, 1)}`).toEqual([]);
+    expect(
+      over,
+      `${over.join('\n')}\nmeasured (remote calls / serial waves):\n${summary}\nops:\n${JSON.stringify(ops, null, 1)}`
+    ).toEqual([]);
   }, 120_000);
+
+  // COST-LIMITS-1216: release 1 READS both jti formats; the check is exact (no memo) for each
+  it('a denied jti and a bumped token version answer 401 on the very next request (both jti formats)', async () => {
+    const owner = 'owner-budget';
+    const list = (t: string) =>
+      api(`/stores/${storeId}/orders?limit=1`, { headers: { authorization: `Bearer ${t}` } });
+    const jti = `${owner}.${crypto.randomUUID()}`;
+    const tok = await accessToken({ userId: owner, jti, role: 'store_admin' });
+    expect((await list(tok)).status).toBe(200);
+    await authState(`jti:deny:${jti}`, [['set', `jti:deny:${jti}`, '1', { ttlMs: 60_000 }]]);
+    expect((await list(tok)).status).toBe(401);
+
+    const tok2 = await accessToken({
+      userId: owner,
+      jti: `${owner}.${crypto.randomUUID()}`,
+      role: 'store_admin',
+    });
+    expect((await list(tok2)).status).toBe(200);
+    await authState(`user:tv:${owner}`, [['set', `user:tv:${owner}`, '1', {}]]);
+    expect((await list(tok2)).status).toBe(401);
+    await authState(`user:tv:${owner}`, [['set', `user:tv:${owner}`, '0', {}]]);
+
+    // the plain-uuid jti (what release 1 mints) is denied just the same
+    const oldJti = crypto.randomUUID();
+    const old = await accessToken({ userId: owner, jti: oldJti, role: 'store_admin' });
+    expect((await list(old)).status).toBe(200);
+    await authState(`jti:deny:${oldJti}`, [['set', `jti:deny:${oldJti}`, '1', { ttlMs: 60_000 }]]);
+    expect((await list(old)).status).toBe(401);
+  }, 60_000);
 });

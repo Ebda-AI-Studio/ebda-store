@@ -12,6 +12,7 @@
  */
 import type { Segment } from '@ebda/shared/smart-layer';
 import { aiTokensToday } from '../services/ai.service';
+import { reserveTurn } from './turn-reservation';
 import { config } from '../config';
 import logger from '../lib/logger';
 
@@ -26,7 +27,15 @@ export class AssistantCapReached extends Error {
   }
 }
 
+/** Output tokens one turn may still spend when the day's usage cannot be read. */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
+export const LEDGER_READ_FAILED_ALLOWANCE_TOKENS = 3_000;
+
 export type TurnMeter = {
+  /** Give back this turn's shared reservation (idempotent, never throws); a no-op for a meter built without one. */
+  release(): Promise<void>;
+  /** The client went away: no further model call is made this turn (not a cap refusal, nothing is shown for it). */
+  abort(): void;
   /** Called before every model call; throws AssistantCapReached when the day's tokens or the turn's calls are used up. */
   before(): void;
   /** The output tokens a finished call reported. */
@@ -42,6 +51,8 @@ export type TurnMeter = {
   readonly hasAnswer: boolean;
   /** Tokens charged for failed calls this turn (the route records them in the ledger). */
   readonly failedTokens: number;
+  /** Output tokens billed by calls that came back (every call of the turn, the scope classifier included). */
+  readonly billedTokens: number;
   /** True when the day's budget is already used before the turn starts. */
   readonly exhausted: boolean;
 };
@@ -53,17 +64,25 @@ export const dailyOutputCap = (): number => config.aiDailyTokenBudgetPerStore;
 export function newTurnMeter(
   usedToday: number,
   cap: number = dailyOutputCap(),
-  maxCalls: number = MAX_MODEL_CALLS_PER_TURN
+  maxCalls: number = MAX_MODEL_CALLS_PER_TURN,
+  release: () => Promise<void> = async () => undefined
 ): TurnMeter {
   let spent = 0;
   let calls = 0;
   let failedTokens = 0;
+  let billed = 0;
   let capHit = false;
   let capKind: 'tokens' | 'calls' | null = null;
   let hasAnswer = false;
+  let aborted = false;
   const over = (): boolean => usedToday + spent >= cap;
   return {
+    release,
+    abort() {
+      aborted = true;
+    },
     before() {
+      if (aborted) throw new AssistantCapReached('calls');
       if (over()) {
         capHit = true;
         capKind ??= 'tokens';
@@ -77,7 +96,9 @@ export function newTurnMeter(
       calls++;
     },
     add(n) {
-      spent += Number.isFinite(n) && n > 0 ? n : 0;
+      const t = Number.isFinite(n) && n > 0 ? n : 0;
+      spent += t;
+      billed += t;
     },
     failed() {
       spent += FAILED_CALL_TOKENS;
@@ -98,6 +119,9 @@ export function newTurnMeter(
     get failedTokens() {
       return failedTokens;
     },
+    get billedTokens() {
+      return billed;
+    },
     get exhausted() {
       return over();
     },
@@ -111,12 +135,40 @@ export async function assistantOutputToday(storeId: string): Promise<number> {
     return (await aiTokensToday(storeId, 'assistant')).output;
   } catch (err) {
     logger.warn({ err: (err as Error).message }, 'assistant_token_budget_read_failed');
-    return 0;
+    // An unreadable ledger is NOT "nothing used": the turn gets a small fixed allowance (the per-turn call cap still applies).
+    return Math.max(0, dailyOutputCap() - LEDGER_READ_FAILED_ALLOWANCE_TOKENS);
   }
 }
 
-export async function openTurnMeter(storeId: string): Promise<TurnMeter> {
-  return newTurnMeter(await assistantOutputToday(storeId));
+/**
+ * Output tokens the turn was billed that the engine did not put in the ledger. The engine adds the scope classifier's tokens to its usage but does not
+ * count the call, and it writes the ledger only when it counted a call: so a turn refused as off-topic (classifier only), or one that throws before the
+ * engine records, would otherwise cost tokens the daily budget never sees. On an ordinary answered turn the engine's figure already holds everything: 0.
+ */
+export function unrecordedOutput(
+  meter: Pick<TurnMeter, 'billedTokens'>,
+  engine: { outputTokens: number; modelCalls: number } | undefined
+): number {
+  const recorded = engine && engine.modelCalls > 0 ? engine.outputTokens : 0;
+  return Math.max(0, meter.billedTokens - recorded);
+}
+
+/**
+ * The meter of one turn: the day's usage from the ledger PLUS what the store's other turns in flight have reserved (turn-reservation.ts), so parallel
+ * turns at the edge of the cap cannot each pass it. `release()` gives this turn's reservation back (call it when the turn ends, whatever the outcome).
+ */
+export async function openTurnMeter(storeId: string, now: number = Date.now()): Promise<TurnMeter> {
+  // In ORDER, not in parallel: reserve first, then read the ledger. A turn that finishes between the two is then counted twice at worst (its slice
+  // and its recorded usage), never missed. Cost: one extra round trip of latency per turn. The ledger read is a primary read (the code uses no D1
+  // read sessions or replicas), and a finishing turn records its usage BEFORE it releases its slice (assistant.routes.ts).
+  const reservation = await reserveTurn(storeId, now);
+  const used = await assistantOutputToday(storeId);
+  return newTurnMeter(
+    used + reservation.othersTokens,
+    dailyOutputCap(),
+    MAX_MODEL_CALLS_PER_TURN,
+    reservation.release
+  );
 }
 
 // pq-allow(unused-export): asserted by the cost-ceiling unit tests

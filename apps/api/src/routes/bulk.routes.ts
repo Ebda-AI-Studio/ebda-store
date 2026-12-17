@@ -3,8 +3,7 @@ import { z } from 'zod/v3';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
-import { BulkService } from '../services/bulk.service';
-import { PRODUCT_SEARCH_MAX_LIMIT, searchProductIds } from '../services/product-search.service';
+import { BulkService, exportSearchIds } from '../services/bulk.service';
 import { xlsxBufferToImportCsv } from '../services/xlsx-import';
 import {
   EXPORT_PRODUCTS_MAX_ROWS,
@@ -133,14 +132,11 @@ router.get(
       const where: Record<string, unknown> = { storeId };
       if (status) where.status = status as ProductStatus;
       if (includeDeleted !== 'true') where.deletedAt = null;
+      let capped = false;
       if (search) {
-        where.id = {
-          in: await searchProductIds(storeId, search as string, {
-            scope: 'admin',
-            includeDeleted: includeDeleted === 'true',
-            limit: PRODUCT_SEARCH_MAX_LIMIT,
-          }),
-        };
+        const found = await exportSearchIds(storeId, search as string, includeDeleted === 'true');
+        capped = found.capped;
+        where.id = { in: found.ids };
       }
 
       const fetched = await (
@@ -156,7 +152,7 @@ router.get(
         take: EXPORT_PRODUCTS_MAX_ROWS + 1,
       });
       // COST-LIMITS-1216: a partial file says so (file name + headers); see lib/exports/truncation.ts
-      const truncated = isTruncated(fetched.length, EXPORT_PRODUCTS_MAX_ROWS);
+      const truncated = capped || isTruncated(fetched.length, EXPORT_PRODUCTS_MAX_ROWS);
       const products = fetched.slice(0, EXPORT_PRODUCTS_MAX_ROWS);
       if (truncated) markExportTruncated(res, EXPORT_PRODUCTS_MAX_ROWS);
 

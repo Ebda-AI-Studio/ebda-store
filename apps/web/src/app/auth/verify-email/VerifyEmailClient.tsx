@@ -6,6 +6,12 @@ import { MinimalChrome } from '../../../components';
 import { useStoreUrl } from '../../../contexts/StoreContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { API_URL } from '../../../lib/api';
+import {
+  forgetEmailedToken,
+  markVerifiedOnThisPage,
+  takeEmailedToken,
+  verifiedOnThisPage,
+} from '../../../lib/emailed-token';
 
 /**
  * `retry` is a TRANSIENT failure — the verification endpoint throttled us
@@ -15,6 +21,7 @@ import { API_URL } from '../../../lib/api';
  * Login is a dead end for an address that is still unverified.
  */
 type VerifyState = 'loading' | 'success' | 'error' | 'retry';
+
 type RetryReason = 'throttled' | 'network';
 
 export default function VerifyEmailClient() {
@@ -33,11 +40,17 @@ export default function VerifyEmailClient() {
 
   async function verify() {
     setState('loading');
-    // Read the token from the URL search params
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get('token');
+    // The token rides in the #fragment (a link mailed before that change has `?token=`). Read once, taken out of the
+    // address bar at once and kept in memory, so "Try again" below posts the SAME token.
+    const token = takeEmailedToken();
 
     if (!token) {
+      // A refresh (or a language switch that loads the page again) after a SUCCESSFUL verification has no token left: the
+      // shopper is verified, so say so instead of "Invalid Link". The flag is not a credential, and it lives for this tab only.
+      if (verifiedOnThisPage()) {
+        setState('success');
+        return;
+      }
       setErrorMessage(
         t(
           'No verification token was provided. Please check the link in your email.',
@@ -58,6 +71,8 @@ export default function VerifyEmailClient() {
       const json = await res.json().catch(() => null);
 
       if (res.ok && json?.success) {
+        forgetEmailedToken();
+        markVerifiedOnThisPage();
         setState('success');
       } else if (res.status === 429 || json?.error?.code === 'RATE_LIMITED') {
         setRetryReason('throttled');
@@ -68,6 +83,8 @@ export default function VerifyEmailClient() {
         setRetryReason('network');
         setState('retry');
       } else {
+        // A refused link (expired, used, invalid) is never retried with the same token.
+        forgetEmailedToken();
         // The server's message is English-only; the shopper sees localized
         // copy keyed on the error code instead.
         setErrorMessage(

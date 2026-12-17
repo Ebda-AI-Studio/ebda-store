@@ -169,6 +169,7 @@ router.post(
       await auditLog({
         action: 'return.created',
         userId: customerId,
+        storeId,
         resourceType: 'return',
         resourceId: returnRequest.id,
         details: { returnNumber: returnRequest.returnNumber, type: data.type },
@@ -337,6 +338,7 @@ router.post(
       await auditLog({
         action: 'return.created_by_merchant',
         userId: req.user!.userId,
+        storeId,
         resourceType: 'return',
         resourceId: returnRequest.id,
         details: {
@@ -374,6 +376,7 @@ router.post(
       await auditLog({
         action: 'return.approved',
         userId: req.user!.userId,
+        storeId,
         resourceType: 'return',
         resourceId: id,
         details: { returnNumber: returnRequest.returnNumber },
@@ -420,6 +423,7 @@ router.post(
       await auditLog({
         action: 'return.rejected',
         userId: req.user!.userId,
+        storeId,
         resourceType: 'return',
         resourceId: id,
         details: { returnNumber: returnRequest.returnNumber, reason },
@@ -454,6 +458,7 @@ router.post(
       await auditLog({
         action: 'return.cancelled',
         userId: req.user!.userId,
+        storeId,
         resourceType: 'return',
         resourceId: id,
         details: { returnNumber: returnRequest.returnNumber, reason },
@@ -485,6 +490,7 @@ router.post(
       await auditLog({
         action: 'return.received',
         userId: req.user!.userId,
+        storeId,
         resourceType: 'return',
         resourceId: id,
         details: { returnNumber: returnRequest.returnNumber },
@@ -656,6 +662,7 @@ router.post(
       await auditLog({
         action: 'return.completed',
         userId: req.user!.userId,
+        storeId,
         resourceType: 'return',
         resourceId: id,
         details: {
@@ -759,7 +766,8 @@ router.get(
       const auditRows = await listAuditWithActors(
         storeId,
         { resourceType: 'return', resourceId: returnId },
-        200
+        200,
+        returnRecord.createdAt
       );
 
       const timeline = auditRows.map(row => {

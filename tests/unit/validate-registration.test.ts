@@ -46,6 +46,8 @@ describe('validateRegistration', () => {
   it("the register API's 400 is shown in the shopper's language, other refusals are left alone", () => {
     const ar = (_en: string, arText: string) => arText;
     expect(registrationRefusalText({ code: 'VALIDATION_ERROR' }, ar)).toContain('راجع البيانات');
+    // the rules live in the checklist (one list); the sentence never restates them
+    expect(registrationRefusalText({ code: 'VALIDATION_ERROR' }, t)).not.toMatch(/8 characters/);
     expect(registrationRefusalText({ code: 'RATE_LIMITED' }, ar)).toBeNull();
     expect(registrationRefusalText(null, ar)).toBeNull();
   });

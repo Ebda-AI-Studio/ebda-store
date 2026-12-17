@@ -28,6 +28,7 @@ vi.mock('next/link', () => ({
 }));
 
 import VerifyEmailClient from './VerifyEmailClient';
+import { resetEmailedTokenState } from '../../../lib/emailed-token';
 
 function jsonRes(status: number, body: unknown) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as Response;
@@ -40,6 +41,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  resetEmailedTokenState();
   globalThis.fetch = ORIGINAL_FETCH;
 });
 
@@ -48,6 +50,31 @@ async function mount() {
     render(<VerifyEmailClient />);
   });
 }
+
+describe('VerifyEmailClient after a successful verification', () => {
+  it('a refresh or a language switch that loads the page again shows "Email Verified!", not "Invalid Link"', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(jsonRes(200, { success: true, data: {} })) as never;
+    await mount();
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+    cleanup();
+    // the page loads again: a clean address bar, no token, a fresh module state (a real reload)
+    resetEmailedTokenState();
+    window.history.replaceState(window.history.state, '', '/auth/verify-email'); // a real refresh keeps this entry's state
+    globalThis.fetch = vi.fn() as never;
+    await mount();
+    expect(screen.queryByText('Invalid Link')).toBeNull();
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('a visit with no token and no earlier success still says the link is missing', async () => {
+    window.history.replaceState({}, '', '/auth/verify-email');
+    await mount();
+    expect(screen.getByText('Invalid Link')).toBeTruthy();
+  });
+});
 
 describe('VerifyEmailClient', () => {
   it('rate-limited: no "Invalid Link", and Try again re-posts the same token', async () => {
@@ -94,6 +121,51 @@ describe('VerifyEmailClient', () => {
 
     expect(screen.queryByText('Invalid Link')).toBeNull();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('the mailed link carries the token in the #fragment: it verifies and the address bar is clean at once', async () => {
+    window.history.replaceState({}, '', '/en/auth/verify-email#token=frag456');
+    const fetchMock = vi.fn().mockResolvedValue(jsonRes(200, { success: true, data: {} }));
+    globalThis.fetch = fetchMock as never;
+
+    await mount();
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ token: 'frag456' });
+    expect(window.location.href).not.toContain('frag456');
+    expect(window.location.hash).toBe('');
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+  });
+
+  it('a link mailed BEFORE the move (?token=) still verifies until it expires, and leaves the address bar at once', async () => {
+    window.history.replaceState({}, '', '/en/auth/verify-email?token=old789');
+    const fetchMock = vi.fn().mockResolvedValue(jsonRes(200, { success: true, data: {} }));
+    globalThis.fetch = fetchMock as never;
+
+    await mount();
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ token: 'old789' });
+    expect(window.location.search).toBe('');
+    expect(window.location.href).not.toContain('old789');
+  });
+
+  it('Try again after a throttle posts the same token although the address bar is already clean', async () => {
+    window.history.replaceState({}, '', '/en/auth/verify-email#token=again1');
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonRes(429, { success: false, error: { code: 'RATE_LIMITED', message: 'x' } })
+      )
+      .mockResolvedValueOnce(jsonRes(200, { success: true, data: {} }));
+    globalThis.fetch = fetchMock as never;
+
+    await mount();
+    expect(window.location.href).not.toContain('again1');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    });
+
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ token: 'again1' });
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
   });
 
   it('a genuinely invalid token still says Invalid Link, with no retry', async () => {

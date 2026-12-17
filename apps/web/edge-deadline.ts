@@ -8,14 +8,17 @@ const EDGE_LOOKUP_DEADLINE_MS = 3_000;
 
 export function withEdgeDeadline<T>(work: Promise<T>, ms = EDGE_LOOKUP_DEADLINE_MS): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error('edge store lookup exceeded its deadline')),
-      ms
-    );
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      reject(new Error('edge store lookup exceeded its deadline'));
+    }, ms);
     work.then(
       value => {
         clearTimeout(timer);
-        resolve(value);
+        // An answer that comes after the deadline is nobody's: cancel its body so it does not hold the connection.
+        if (late && value instanceof Response) void value.body?.cancel().catch(() => {});
+        else resolve(value);
       },
       error => {
         clearTimeout(timer);

@@ -64,7 +64,7 @@ import {
 } from './store-edge-cache';
 import { withHostSecurityHeaders } from './host-security-headers';
 import { installApiFetchForwarding, withClientAddress } from './ssr-client-address';
-import { trackRender } from './render-completeness';
+import { shouldWatchReads, trackRender } from './render-completeness';
 import { runTimed, timePhase, timedR2, withServerTiming } from './request-timing';
 
 // Ruling RL-SSR-IP-6: server-side fetches to the API carry the shopper's signed address (ssr-client-address.ts).
@@ -214,7 +214,10 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
   // Ruling RENDER-COMPLETE-1: each render runs in its own scope; the edge caches ask it, after the body is read, whether any
   // fallback was taken, and keep nothing of a page that fell back.
   const origin = (r: Request): Promise<Response> =>
-    trackRender(async () => withLocalized404(r, await rawOrigin(r), rawOrigin));
+    trackRender(
+      async () => withLocalized404(r, await rawOrigin(r), rawOrigin),
+      shouldWatchReads(r) // only a page render has its API reads watched; the relay's writes pass through untouched
+    );
   const allow = edgeAllowlistFromEnv(env);
   // A storefront purge from the API: after Next accepts it, record the per-store epoch (Ruling STORE-EDGE-1)
   // so every data centre stops serving pages rendered before it. ALWAYS, even while the layer is off (Ruling

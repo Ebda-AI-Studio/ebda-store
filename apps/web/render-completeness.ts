@@ -20,6 +20,24 @@ interface Scope {
   incomplete: boolean;
   /** Reads that failed and have not been answered since (a retry of the same read that succeeds clears its entry). */
   failedReads: Set<string>;
+  /** True for a page render: only then are its GET reads watched (status, body). Everything else passes through untouched. */
+  watchReads: boolean;
+}
+
+/**
+ * Is a page being rendered right now? Only a page render (a GET that accepts HTML, outside /api, /_next and /q) has its API
+ * reads watched and buffered. The relay in app/api/v1 carries shopper WRITES (cart, orders, payments, sign-in) and relayed
+ * reads: those must reach the browser exactly as the API sent them, so they are never watched.
+ */
+export function shouldWatchReads(request: Request): boolean {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return false;
+  if (/^\/(?:api|_next|q)(?:\/|$)/.test(new URL(request.url).pathname)) return false;
+  return /\btext\/html\b/i.test(request.headers.get('accept') ?? '');
+}
+
+/** True inside a page render (see {@link shouldWatchReads}). */
+export function watchingReads(): boolean {
+  return als.getStore()?.watchReads === true;
 }
 
 const als = new AsyncLocalStorage<Scope>();
@@ -58,8 +76,11 @@ function boundMarker(): (() => void) | undefined {
 (globalThis as Record<symbol, unknown>)[INCOMPLETE_HOOK] = boundMarker;
 
 /** Run one origin render in its own scope and register the response against it. */
-export async function trackRender(render: () => Promise<Response>): Promise<Response> {
-  const scope: Scope = { incomplete: false, failedReads: new Set() };
+export async function trackRender(
+  render: () => Promise<Response>,
+  watchReads = false
+): Promise<Response> {
+  const scope: Scope = { incomplete: false, failedReads: new Set(), watchReads };
   const res = await als.run(scope, render);
   byResponse.set(res, scope);
   return res;

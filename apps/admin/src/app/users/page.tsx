@@ -7,6 +7,8 @@ import { Badge, Modal, ModalBody, ModalFooter, Input, Label } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../components/AdminLayout';
 import { ErrorState } from '../../components/ErrorState';
+import { PasswordRules } from '@/components/auth/PasswordRules';
+import { isStrongPassword, passwordRefusalKey } from '../../lib/onboarding-validation';
 import { apiGet, apiPost, fieldErrorsFrom } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
@@ -82,6 +84,8 @@ export default function UsersPage() {
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteFieldErrors, setInviteFieldErrors] = useState<Record<string, string>>({});
+  // The password rows turn red only after a refused submit, never while typing.
+  const [inviteTried, setInviteTried] = useState(false);
   const [inviteForm, setInviteForm] = useState({
     email: '',
     firstName: '',
@@ -92,6 +96,7 @@ export default function UsersPage() {
   useInlineFormGuard(inviteOpen, inviteForm);
 
   function resetInviteForm() {
+    setInviteTried(false);
     setInviteForm({
       email: '',
       firstName: '',
@@ -159,6 +164,13 @@ export default function UsersPage() {
     e.preventDefault();
     setInviteError(null);
     setInviteFieldErrors({});
+    // The shared password policy (the same five rules the server enforces), checked before the request; the rows below
+    // the field turn red once this has been refused.
+    if (!isStrongPassword(inviteForm.password)) {
+      setInviteTried(true);
+      setInviteError(t(passwordRefusalKey(inviteForm.password)));
+      return;
+    }
     setInviting(true);
     try {
       const { error: apiError } = await apiPost<{ user: User }>('/api/v1/admin/users', inviteForm);
@@ -469,10 +481,15 @@ export default function UsersPage() {
                 id="invite-password"
                 type="password"
                 required
-                minLength={8}
                 autoComplete="new-password"
                 value={inviteForm.password}
                 onChange={e => setInviteForm({ ...inviteForm, password: e.target.value })}
+                aria-describedby="invite-password-rules"
+              />
+              <PasswordRules
+                id="invite-password-rules"
+                password={inviteForm.password}
+                submitted={inviteTried}
               />
             </div>
             <div>

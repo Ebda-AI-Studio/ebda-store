@@ -190,23 +190,49 @@ export const RL_COST_BEARING_PREFIXES: readonly string[] = [
 ];
 // pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const LOCAL_ALLOWANCE = 10;
-const LOCAL_ALLOWANCE_MAX_KEYS = 2_000;
-const localAllowance = new Map<string, { windowStart: number; count: number }>();
+/**
+ * The allowance is keyed on the limiter prefix and the client address, NOT on the limiter's own key: the cart key can be a header the caller
+ * chooses, so keying on it would hand out a fresh allowance per value. Per address per isolate per window: 30, the same figure as the cart
+ * limiter's normal ceiling, because shoppers behind one mobile-carrier address share it (a single phone stays far below it). With no address
+ * in scope the prefix has ONE shared bucket of {@link LOCAL_ALLOWANCE}.
+ */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
+export const LOCAL_ALLOWANCE_PER_IP = 30;
+/** One bounded map per prefix; a full map drops only expired entries, then refuses unseen keys (it is never cleared). */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
+export const LOCAL_ALLOWANCE_MAX_KEYS_PER_PREFIX = 500;
+const NO_ADDRESS = 'noaddr';
+type AllowanceEntry = { windowStart: number; count: number };
+const localAllowance = new Map<string, Map<string, AllowanceEntry>>();
+const clientAddress = new AsyncLocalStorage<string>();
+/** Run `fn` with the request's client address in scope, for the degraded allowance below. */
+export function runWithClientIp<T>(ip: string, fn: () => T): T {
+  return clientAddress.run(ip, fn);
+}
 // pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export function isCostBearing(redisKey: string): boolean {
   return RL_COST_BEARING_PREFIXES.some(p => redisKey.startsWith(p));
 }
-/** Count one request against this isolate's allowance for the key; true while it is still inside it. */
+/** Count one request against this isolate's allowance for the prefix + client address; true while it is still inside it. */
 // pq-allow(unused-export): asserted by tests/unit/cost-limiter-fail-closed.test.ts
 export function takeLocalAllowance(redisKey: string, windowMs: number, now = Date.now()): boolean {
-  if (localAllowance.size > LOCAL_ALLOWANCE_MAX_KEYS) localAllowance.clear();
-  const e = localAllowance.get(redisKey);
-  if (!e || now - e.windowStart >= windowMs) {
-    localAllowance.set(redisKey, { windowStart: now, count: 1 });
-    return true;
+  const prefix = RL_COST_BEARING_PREFIXES.find(p => redisKey.startsWith(p)) ?? redisKey;
+  const address = clientAddress.getStore();
+  const who = address ?? NO_ADDRESS;
+  let bucket = localAllowance.get(prefix);
+  if (!bucket) localAllowance.set(prefix, (bucket = new Map()));
+  const e = bucket.get(who);
+  if (e && now - e.windowStart < windowMs) {
+    e.count += 1;
+    return e.count <= (address ? LOCAL_ALLOWANCE_PER_IP : LOCAL_ALLOWANCE);
   }
-  e.count += 1;
-  return e.count <= LOCAL_ALLOWANCE;
+  if (!e && bucket.size >= LOCAL_ALLOWANCE_MAX_KEYS_PER_PREFIX) {
+    for (const [k, v] of bucket) if (now - v.windowStart >= windowMs) bucket.delete(k);
+    // still full of live entries: an unseen address is refused, nothing already counted is forgotten
+    if (bucket.size >= LOCAL_ALLOWANCE_MAX_KEYS_PER_PREFIX) return false;
+  }
+  bucket.set(who, { windowStart: now, count: 1 });
+  return true;
 }
 // pq-allow(unused-export): test reset
 export const resetLocalAllowance = (): void => localAllowance.clear();

@@ -33,7 +33,6 @@
     "stock.scan.helpCamera",
     "stock.warehouseStock.invalidQty",
     "stores.new.dnsPropagation",
-    "stores.new.errors.passwordTooShort",
     "stores.new.errors.storeUrlLength",
     "tax.rates.empty.enabled",
     "users.detail.dangerZoneDescription",

@@ -38,7 +38,14 @@ const RETRY_AFTER_SECONDS = '30';
 /** One P1 per alert window for any throttled payment delivery (sendAlert de-duplicates by title). The title is a constant; the path carries no customer data. */
 // pq-allow(unused-export): asserted by tests/unit/webhook-native-limit.test.ts
 export const PAYMENT_THROTTLED_ALERT_TITLE = 'Payment webhook deliveries are being throttled';
+/** Per isolate: a flood alerts once per window, so a rejected request costs no Durable Object call (sendAlert's own de-duplication takes a lock there). */
+// Longer than the shared alert lock (5 min in alerts.service), which is taken a moment after this stamp: a local window equal to it could lapse while the lock is still held and skip a whole window.
+const ALERT_WINDOW_MS = 5 * 60_000 + 30_000;
+let lastAlertAt = 0;
 function alertPaymentThrottled(path: string): void {
+  const now = Date.now();
+  if (now - lastAlertAt < ALERT_WINDOW_MS) return;
+  lastAlertAt = now;
   void sendAlert({
     level: 'p1',
     source: 'webhook.payment.throttled',

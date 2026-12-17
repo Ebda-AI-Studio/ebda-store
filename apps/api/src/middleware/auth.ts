@@ -453,8 +453,9 @@ export async function authenticate(
     const decoded = jwt.decode(token) as { jti?: string } | null;
     // --- Revocation check 2: per-user token-version (bulk revocation) ---
     // Read tv from Redis cache; fall back to DB + repopulate cache on miss.
-    // PERF-LATENCY: the two checks are independent reads on different AuthState shards, so they run in PARALLEL (one round
-    // trip, not two). Both still decide: a denied jti, an old tv or a blocked user refuses; either read failing refuses (catch).
+    // PERF-LATENCY: the two checks are independent reads, so they run in PARALLEL (one wave, not two). For a jti of the form
+    // `<userId>.<uuid>` both keys live on the same AuthState shard and CfRedis folds them into ONE call; a plain-uuid jti hashes on
+    // its own shard, so those two reads are two calls in one wave (COST-LIMITS-1216, cf/auth-state-client.ts shardKey). Both still decide: a denied jti, an old tv or a blocked user refuses; either read failing refuses (catch).
     const [jtiDenied, { tokenVersion: currentTv, blocked }] = await Promise.all([
       decoded?.jti ? redis.isJtiDenied(decoded.jti) : Promise.resolve(false),
       resolveTokenVersionAndStatus(

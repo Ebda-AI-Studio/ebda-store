@@ -27,6 +27,20 @@ export function takeEmailedLink(): Link | null {
   return hit ? { email: hit.email, code: hit.code } : null;
 }
 
+/**
+ * True while a one-time link is live on THIS page: already captured in memory, or still in the address bar waiting for the page to
+ * take it (the language switcher's effect runs before the page's own). Anything that would RELOAD the page (the language
+ * switch) must check this first: a reload throws the in-memory code away, and the code may never go back into the URL, storage or a
+ * cookie, so the merchant's valid one-time link would be dead (register row 3518).
+ */
+export function hasEmailedLink(): boolean {
+  const page = window.location.pathname;
+  if (captured.has(page)) return true;
+  if (page !== '/reset-password' && page !== '/verify-email') return false;
+  const code = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('code') ?? '';
+  return CODE_SHAPE.test(code);
+}
+
 export function forgetEmailedLink(page = window.location.pathname): void {
   captured.delete(page);
 }

@@ -45,3 +45,23 @@ it.each([
     expect(line.textContent).not.toContain(method);
   }
 );
+
+it.each([
+  ['en', en, 'Could not load the return timeline'],
+  ['ar', ar, 'مقدرناش نحمّل مسار الإرجاع'],
+] as const)(
+  'a failed load says so, never "no events yet" (%s)',
+  async (locale, messages, words) => {
+    // what the real client resolves for a failed request (it never rejects); the real client itself is run in
+    // ReturnLifecycleTimeline.load.test.tsx
+    apiGet.mockResolvedValue({ data: null, error: { code: 'SERVER_ERROR', status: 500 } });
+    render(
+      <NextIntlClientProvider locale={locale} messages={messages} timeZone="Africa/Cairo">
+        <ReturnLifecycleTimeline storeId="s1" returnId="r1" />
+      </NextIntlClientProvider>
+    );
+    fireEvent.click(screen.getByRole('button'));
+    expect((await screen.findByRole('alert')).textContent).toContain(words);
+    expect(screen.queryByText(/No timeline events yet|لسه مفيش أحداث في المسار/)).toBeNull();
+  }
+);

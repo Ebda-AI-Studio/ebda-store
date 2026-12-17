@@ -54,6 +54,37 @@ const ALIAS_OK: Record<string, string> = {
     'the API-forwarding wrapper keeps the platform fetch it replaces (`const inner = globalThis.fetch`); every server read reaches it through fetchWithDeadline or the edge lookups above',
 };
 export const aliasesFetch = (src: string): boolean => ALIAS_FETCH.test(codeOnly(src));
+/** Names that hold `fetch` in a file: `fetcher: typeof fetch`, `const inner = globalThis.fetch;`. */
+export function aliasNames(src: string): string[] {
+  const code = codeOnly(src);
+  const names = new Set<string>();
+  for (const m of code.matchAll(/\b([A-Za-z_$][\w$]*)\s*\??:\s*typeof\s+fetch\b/g))
+    names.add(m[1]!);
+  for (const m of code.matchAll(/\b([A-Za-z_$][\w$]*)\s*=\s*(?:globalThis\.)?fetch\s*[;,)]/g))
+    names.add(m[1]!);
+  return [...names];
+}
+/** Lines (1-based) of calls through an alias name that are not inside a withEdgeDeadline( / fetchWithDeadline( call. */
+export function uncoveredAliasCalls(src: string, skip: string[] = []): number[] {
+  const code = codeOnly(src);
+  const names = aliasNames(src).filter(n => !skip.includes(n));
+  const covered: Array<[number, number]> = [];
+  for (const m of code.matchAll(/\b(?:withEdgeDeadline|fetchWithDeadline)\(/g))
+    covered.push([m.index!, closeOf(code, m.index! + m[0].length)]);
+  const out: number[] = [];
+  for (const n of names) {
+    for (const m of code.matchAll(new RegExp(`(?<![.\\w$])${n.replace(/\$/g, '\\$')}\\(`, 'g'))) {
+      if (!covered.some(([a, b]) => m.index! > a && m.index! < b))
+        out.push(code.slice(0, m.index!).split('\n').length);
+    }
+  }
+  return out;
+}
+/** file -> alias names whose calls need no deadline helper in the file, with the reason in the comment. */
+const ALIAS_CALL_OK: Record<string, string[]> = {
+  // rememberedResolve's `ask` is the inner fetch of the two lookups; both are run under withEdgeDeadline( by their callers.
+  'apps/web/store-edge-cache.ts': ['ask'],
+};
 
 /** Index of the `)` that closes the call opened right before `from`. */
 function closeOf(src: string, from: number): number {
@@ -290,16 +321,36 @@ describe('every server-side fetch in the Next apps has a deadline', () => {
       'use fetchWithDeadline (apps/web/src/lib/fetch-deadline.ts), or add the file to ALLOW with the reason'
     ).toEqual([]);
     // fetch handed on under another name (a `fetcher: typeof fetch = fetch` parameter, `ask(`): the file must use the helper
+    // Per CALL: every call through such a name must sit inside a withEdgeDeadline( / fetchWithDeadline( call.
     const aliasOffenders = files
       .filter(f => !(f in ALIAS_OK) && !browserOnly(f))
-      .filter(f => {
+      .flatMap(f => {
         const src = readFileSync(path.join(ROOT, f), 'utf8');
-        return aliasesFetch(src) && !HAS_DEADLINE_HELPER.test(codeOnly(src));
+        if (!aliasesFetch(src)) return [];
+        if (aliasNames(src).length === 0)
+          return HAS_DEADLINE_HELPER.test(codeOnly(src)) ? [] : [`${f} (no deadline helper)`];
+        return uncoveredAliasCalls(src, ALIAS_CALL_OK[f] ?? []).map(l => `${f}:${l}`);
       });
     expect(
       aliasOffenders,
-      'this file hands fetch on (parameter, default or argument) but runs no call under fetchWithDeadline / withEdgeDeadline'
+      'a call through a handed-on fetch (parameter, default, argument) is not inside withEdgeDeadline( / fetchWithDeadline('
     ).toEqual([]);
+  });
+
+  it('the alias scan is per call: one deadline in a file does not cover a second, bare call (self-test)', () => {
+    const ok =
+      'async function f(fetcher: typeof fetch = fetch) {\n  await withEdgeDeadline(fetcher(u));\n}';
+    expect(uncoveredAliasCalls(ok)).toEqual([]);
+    expect(uncoveredAliasCalls(`${ok}\nasync function g() {\n  return fetcher(v);\n}`)).toEqual([
+      5,
+    ]);
+    expect(uncoveredAliasCalls('function h(ask: typeof fetch) {\n  return ask(u);\n}')).toEqual([
+      2,
+    ]);
+    expect(
+      uncoveredAliasCalls('function h(ask: typeof fetch) {\n  return ask(u);\n}', ['ask'])
+    ).toEqual([]);
+    expect(uncoveredAliasCalls('const x = obj.fetcher(u);')).toEqual([]);
   });
 
   it('the alias scan sees fetch handed on under another name (self-test)', () => {

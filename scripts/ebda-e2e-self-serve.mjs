@@ -80,7 +80,7 @@ async function linkAfter(fromByte) {
       .subarray(fromByte)
       .toString('utf8')
       .replace(/\x1b\[[0-9;]*m/g, '');
-    const all = [...text.matchAll(/verify-email\?token=([0-9a-f]+)/g)];
+    const all = [...text.matchAll(/verify-email[?#]token=([0-9a-f]+)/g)];
     if (all.length) return all[all.length - 1][1];
     await new Promise(r => setTimeout(r, 100));
   }

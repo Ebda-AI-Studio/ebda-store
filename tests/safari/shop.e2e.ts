@@ -217,7 +217,8 @@ test('a shopper opens an account, signs in, stays signed in, and sets a new pass
   /** Opens the link of the newest mail since `since`, as the shopper taps it. */
   const openMailed = async (path: string, since: number) => {
     const { html = '' } = await mailTo(`the ${path} mail`, email, since);
-    const link = new RegExp(`href="(https://[^"]+/auth/${path}\\?[^"]+)"`).exec(html)?.[1];
+    // The token rides in the query (a link mailed before the move) or in the #fragment (the new form): both must open.
+    const link = new RegExp(`href="(https://[^"]+/auth/${path}[?#][^"]+)"`).exec(html)?.[1];
     expect(link, `the mail carries the link to ${path}`).toBeTruthy();
     expect(new URL(link!).origin, 'the link leads to this shop').toBe(SHOP.origin);
     expect(new URL(link!).pathname, 'the mailed link keeps the Arabic page').not.toMatch(/^\/en\//);

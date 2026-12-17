@@ -14,7 +14,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { timeApiFetch } from './request-timing';
-import { markReadFailed, markReadOk } from './render-completeness';
+import { markReadFailed, markReadOk, watchingReads } from './render-completeness';
 
 /**
  * Ruling RENDER-COMPLETE-1: an API read that throws or answers 429/5xx may be turned into a fallback by the page that asked, so the
@@ -26,9 +26,13 @@ async function watchApiRead(
   init: RequestInit | undefined,
   call: () => Promise<Response>
 ): Promise<Response> {
-  if (!isApi) return call();
+  // Only a GET/HEAD read made by a PAGE render is watched and buffered. Every other call (the relay's shopper writes: cart, orders,
+  // payments, sign-in; relayed reads; anything outside a render) passes through exactly as it was: a write whose answer breaks
+  // after its headers must reach the browser as the API sent it, never as a failure of the call (the add may have landed).
+  const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+  if (!isApi || (method !== 'GET' && method !== 'HEAD') || !watchingReads()) return call();
   // The read is identified by method + address, so a retry of the same read that then succeeds clears its own failure.
-  const key = `${init?.method ?? (input instanceof Request ? input.method : 'GET')} ${
+  const key = `${method} ${
     typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   }`;
   try {

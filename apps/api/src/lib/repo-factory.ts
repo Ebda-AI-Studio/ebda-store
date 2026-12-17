@@ -1845,6 +1845,39 @@ interface QueryStub {
     | { ok: true; json: string }
     | { ok: false; code: string; status: number; message: string; meta?: Record<string, unknown> }
   >;
+  /** Batch twins of `stockOp` / `mutate` (COST-LIMITS-1216); absent on a test double, then calls go singly. */
+  stockOps?(
+    storeId: string,
+    items: Array<{ op: string; argsJson: string; key?: string }>
+  ): Promise<
+    Array<
+      | {
+          answer:
+            | { ok: true; json: string }
+            | {
+                ok: false;
+                code: string;
+                status: number;
+                message: string;
+                meta?: Record<string, unknown>;
+              };
+        }
+      | { threw: string; code?: string; status?: number }
+    >
+  >;
+  mutateMany?(
+    storeId: string,
+    ms: Array<Parameters<QueryStub['mutate']>[1]>
+  ): Promise<
+    Array<
+      | {
+          answer:
+            | { ok: true; json: string }
+            | { ok: false; code: string; message: string; json?: string };
+        }
+      | { threw: string; code?: string; status?: number }
+    >
+  >;
   moneyOp(
     storeId: string,
     op: string,
@@ -2260,6 +2293,67 @@ export function coalesceReads(
         });
       }
       queue.push({ queries, resolve, reject });
+    });
+}
+
+/**
+ * COST-LIMITS-1216: independent WRITE / STOCK RPCs started in the same microtask (a `Promise.all` over independent calls) go to
+ * the StoreDO as ONE batch RPC. Each item keeps its own section, key and answer on the DO side (`stockOps` / `mutateMany` run
+ * them one by one in call order, exactly like separate calls arriving back to back), so atomicity and idempotency are unchanged;
+ * only the round trips are. A single call in a microtask is sent as it always was.
+ *
+ * Never used for money operations (`moneyOp`: a money section is its own transaction boundary and keeps its own call) and never
+ * across an `await`: only calls issued before the microtask checkpoint are folded, so a call that depends on another's result
+ * (it awaited it first) is always a later batch. When the batch RPC itself fails the failure goes to every caller: it is NOT
+ * retried item by item (an op that already ran must not run twice).
+ *
+ * TWO-RELEASE ROLLOUT: release 1 ships this helper and the StoreDO `stockOps` / `mutateMany` methods but does NOT call it from
+ * `doClients` (writes still go one by one). Release 2 wires it in, once release 1 is live everywhere, so no batch RPC can reach a
+ * StoreDO that does not have the methods yet.
+ */
+// pq-allow(unused-export): imported by tests/unit/store-do-write-coalesce.test.ts
+export function coalesceCalls<A, R>(
+  sendOne: (a: A) => Promise<R>,
+  sendMany: (
+    as: A[]
+  ) => Promise<Array<{ answer: R } | { threw: string; code?: string; status?: number }>>
+): (a: A) => Promise<R> {
+  type Item = { a: A; resolve: (r: R) => void; reject: (e: unknown) => void };
+  let queue: Item[] | null = null;
+  const flush = async (items: Item[]) => {
+    // a synchronous throw from sendOne / sendMany (before any promise exists) must reject the callers, never leave them waiting
+    try {
+      if (items.length === 1) {
+        items[0].resolve(await sendOne(items[0].a));
+        return;
+      }
+      const out = await sendMany(items.map(i => i.a));
+      items.forEach((it, i) => {
+        const r = out[i];
+        if (r && 'answer' in r) it.resolve(r.answer);
+        else if (r && 'threw' in r) {
+          // keep the code a single call would have carried (an item that threw with a code and status is an AppError)
+          it.reject(
+            r.code && r.status
+              ? new AppError(r.status, r.code, r.threw)
+              : Object.assign(new Error(r.threw), r.code ? { code: r.code } : {})
+          );
+        } else it.reject(new Error('batched call returned no answer'));
+      });
+    } catch (e) {
+      items.forEach(it => it.reject(e));
+    }
+  };
+  return a =>
+    new Promise<R>((resolve, reject) => {
+      if (!queue) {
+        const items: Item[] = (queue = []);
+        queueMicrotask(() => {
+          queue = null;
+          void flush(items);
+        });
+      }
+      queue.push({ a, resolve, reject });
     });
 }
 
