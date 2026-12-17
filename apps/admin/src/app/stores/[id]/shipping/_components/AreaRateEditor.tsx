@@ -230,6 +230,8 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
   const [oneDaysMin, setOneDaysMin] = useState('');
   const [oneDaysMax, setOneDaysMax] = useState('');
   const [oneDaysInvalid, setOneDaysInvalid] = useState(false);
+  // The estimate the store held when this page loaded (null = none): only a difference from it is written.
+  const loadedDays = useRef<{ min: number; max: number } | null>(null);
 
   // Custom (non-static) rows — country/province/area added by the merchant
   const [customRows, setCustomRows] = useState<CustomRow[]>([]);
@@ -354,6 +356,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
     }>(`/api/v1/stores/${storeId}`).then(({ data }) => {
       const dd = data?.store?.settings?.deliveryDays;
       if (!live || typeof dd?.min !== 'number' || typeof dd?.max !== 'number') return;
+      loadedDays.current = { min: dd.min, max: dd.max };
       setOneDaysMin(prev => (prev === '' ? String(dd.min) : prev));
       setOneDaysMax(prev => (prev === '' ? String(dd.max) : prev));
     });
@@ -681,11 +684,21 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
     // Saved: the grid is loaded again from the store. Refused: the card stays, with what was typed.
     const saved = await handleSave({ areaState: next, customRows });
     // The store-wide estimate rides its own settings key only (the server merges settings shallowly). Empty = untouched.
-    if (saved && days.value) {
+    // Only a difference from what was loaded is written (another tab may have changed it since). Both boxes emptied
+    // on purpose, with an estimate stored, removes it, and says so.
+    const was = loadedDays.current;
+    const changed = days.value
+      ? !was || was.min !== days.value.min || was.max !== days.value.max
+      : was !== null;
+    if (saved && changed) {
       const { error } = await apiPut(`/api/v1/stores/${storeId}`, {
         settings: { deliveryDays: days.value },
       });
       if (error) toastError(t('errorTitle'), t('firstRunDaysFailed'));
+      else {
+        loadedDays.current = days.value;
+        if (!days.value) toastSuccess(t('savedTitle'), t('firstRunDaysCleared'));
+      }
     }
   }
 

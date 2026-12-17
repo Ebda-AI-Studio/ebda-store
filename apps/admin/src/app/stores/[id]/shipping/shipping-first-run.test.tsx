@@ -12,7 +12,7 @@ const { apiGet, apiPut, t, toast } = vi.hoisted(() => ({
   apiGet: vi.fn(),
   apiPut: vi.fn(),
   t: (k: string) => k,
-  toast: { success: () => undefined, error: () => undefined },
+  toast: { success: vi.fn(), error: vi.fn() },
 }));
 
 vi.mock('@/i18n/useT', () => ({ useT: () => t }));
@@ -114,6 +114,65 @@ describe('shipping rates first run', () => {
         expect((screen.getByLabelText('firstRunDaysMin') as HTMLInputElement).value).toBe('3')
       );
       expect((screen.getByLabelText('firstRunDaysMax') as HTMLInputElement).value).toBe('5');
+    });
+
+    // #1524 review (finding 5): days go out only when they differ from what was loaded, and a clear is deliberate.
+    const withStored = (days: { min: number; max: number } | null) =>
+      apiGet.mockImplementation(async (url: string) =>
+        url.endsWith('/area-rates')
+          ? { data: { rates: [] }, error: null }
+          : { data: { store: { settings: { deliveryDays: days } } }, error: null }
+      );
+    const loadedBoxes = async () => {
+      render(<AreaRateEditor storeId="s1" />);
+      await screen.findByText('firstRunSave');
+      await waitFor(() =>
+        expect((screen.getByLabelText('firstRunDaysMin') as HTMLInputElement).value).toBe('3')
+      );
+    };
+
+    it('the loaded estimate left alone is not written back (another tab may have changed it)', async () => {
+      withStored({ min: 3, max: 5 });
+      apiPut.mockResolvedValue({ data: {}, error: null });
+      await loadedBoxes();
+      fill('50');
+      fireEvent.click(screen.getByText('firstRunSave'));
+      await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+      await act(async () => {});
+      expect(apiPut).toHaveBeenCalledTimes(1); // the prices only
+      expect(apiPut.mock.calls[0]![0]).toContain('/area-rates/bulk');
+    });
+
+    it('a changed estimate is written', async () => {
+      withStored({ min: 3, max: 5 });
+      apiPut.mockResolvedValue({ data: {}, error: null });
+      await loadedBoxes();
+      fill('50');
+      fireEvent.change(screen.getByLabelText('firstRunDaysMax'), { target: { value: '6' } });
+      fireEvent.click(screen.getByText('firstRunSave'));
+      await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(2));
+      expect(apiPut.mock.calls[1]).toEqual([
+        '/api/v1/stores/s1',
+        { settings: { deliveryDays: { min: 3, max: 6 } } },
+      ]);
+    });
+
+    it('both boxes cleared on purpose: the stored estimate is removed, and the merchant is told so', async () => {
+      withStored({ min: 3, max: 5 });
+      apiPut.mockResolvedValue({ data: {}, error: null });
+      await loadedBoxes();
+      fill('50');
+      fireEvent.change(screen.getByLabelText('firstRunDaysMin'), { target: { value: '' } });
+      fireEvent.change(screen.getByLabelText('firstRunDaysMax'), { target: { value: '' } });
+      fireEvent.click(screen.getByText('firstRunSave'));
+      await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(2));
+      expect(apiPut.mock.calls[1]).toEqual([
+        '/api/v1/stores/s1',
+        { settings: { deliveryDays: null } },
+      ]);
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith('savedTitle', 'firstRunDaysCleared')
+      );
     });
 
     it('what the merchant already typed is not overwritten when the stored estimate arrives late', async () => {
