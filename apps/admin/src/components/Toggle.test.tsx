@@ -17,6 +17,12 @@ describe('Toggle (register 750 / 3352: switches under 44 px)', () => {
     expect(track?.className).toContain('h-6');
   });
 
+  it('takes its full 44 px of row height: no negative margin, so stacked switches never share a hit area', () => {
+    render(<Toggle checked={false} onChange={() => {}} label="Allow" />);
+    const sw = screen.getByRole('switch', { name: 'Allow' });
+    expect(sw.className).not.toMatch(/(^|\s)-m[a-z]?-/);
+  });
+
   it('still toggles, reports state, and ignores a click while disabled', () => {
     const onChange = vi.fn();
     const { rerender } = render(<Toggle checked={false} onChange={onChange} label="Allow" />);

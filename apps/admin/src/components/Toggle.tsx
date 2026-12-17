@@ -35,9 +35,9 @@ export function Toggle({
       aria-describedby={ariaDescribedby}
       onClick={() => !disabled && onChange(!checked)}
       disabled={disabled}
-      // The button is the 44 x 44 px tap target (on every width); the 24 px track is drawn inside it. The negative
-      // vertical margin keeps the row height the 24 px switch had, so no layout moves.
-      className="group -my-2.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+      // The button is the 44 x 44 px tap target (on every width); the 24 px track is drawn inside it. It takes its full
+      // 44 px of row height (no negative margin): a negative margin made stacked rows share hit area (#1524 review, finding 3).
+      className="group inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
     >
       <span
         data-switch-track
