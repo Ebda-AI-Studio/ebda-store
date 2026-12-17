@@ -370,8 +370,7 @@ describe('VerifyEmailClient: overlapping answers (review of #1538)', () => {
     expect(screen.getByText('Email Verified!')).toBeTruthy();
   });
 
-  // Both links are taken to belong to the same account (a resend gives the same address a new link).
-  it('the old link succeeds late, after the new link was refused: the success is SHOWN (the address is verified)', async () => {
+  it('keeps the newer link refusal when a previous link succeeds late', async () => {
     const a = pending();
     const b = pending();
     globalThis.fetch = vi
@@ -385,11 +384,11 @@ describe('VerifyEmailClient: overlapping answers (review of #1538)', () => {
     );
     expect(screen.getByText('Invalid Link')).toBeTruthy();
     await act(async () => a.resolve(jsonRes(200, { success: true, data: {} })));
-    expect(screen.getByText('Email Verified!')).toBeTruthy();
-    expect(screen.queryByText('Invalid Link')).toBeNull();
+    expect(screen.queryByText('Email Verified!')).toBeNull();
+    expect(screen.getByText('Invalid Link')).toBeTruthy();
   });
 
-  it('the old link succeeds late while the new one is still awaited: Email Verified! shows at once', async () => {
+  it('does not show a previous success while waiting for a newer link', async () => {
     const a = pending();
     const b = pending();
     globalThis.fetch = vi
@@ -399,7 +398,7 @@ describe('VerifyEmailClient: overlapping answers (review of #1538)', () => {
     await mount();
     await pasteLink('linkB');
     await act(async () => a.resolve(jsonRes(200, { success: true, data: {} })));
-    expect(screen.getByText('Email Verified!')).toBeTruthy();
+    expect(screen.queryByText('Email Verified!')).toBeNull();
   });
 
   it.each([
@@ -418,24 +417,25 @@ describe('VerifyEmailClient: overlapping answers (review of #1538)', () => {
       () => jsonRes(503, { success: false, error: { code: 'UNAVAILABLE' } }),
       "We couldn't verify right now",
     ],
-  ])('a late success stays when the new link is then %s', async (_l, answer, wrong) => {
-    const a = pending();
-    const b = pending();
-    globalThis.fetch = vi
-      .fn()
-      .mockReturnValueOnce(a.promise)
-      .mockReturnValueOnce(b.promise) as never;
-    await mount();
-    await pasteLink('linkB');
-    await act(async () => a.resolve(jsonRes(200, { success: true, data: {} })));
-    expect(screen.getByText('Email Verified!')).toBeTruthy();
-    await act(async () => b.resolve(answer()));
-    expect(screen.getByText('Email Verified!')).toBeTruthy();
-    expect(screen.queryByText(wrong)).toBeNull();
-    expect(screen.queryByText('Try again')).toBeNull();
-  });
+  ])(
+    'shows the newer link result when it returns %s after an old success',
+    async (_l, answer, message) => {
+      const a = pending();
+      const b = pending();
+      globalThis.fetch = vi
+        .fn()
+        .mockReturnValueOnce(a.promise)
+        .mockReturnValueOnce(b.promise) as never;
+      await mount();
+      await pasteLink('linkB');
+      await act(async () => a.resolve(jsonRes(200, { success: true, data: {} })));
+      await act(async () => b.resolve(answer()));
+      expect(screen.queryByText('Email Verified!')).toBeNull();
+      expect(screen.getByText(message)).toBeTruthy();
+    }
+  );
 
-  it('a late success stays when the new link then fails on the network', async () => {
+  it('offers retry when the newer link fails on the network after an old success', async () => {
     const a = pending();
     const b = pending();
     globalThis.fetch = vi
@@ -446,11 +446,11 @@ describe('VerifyEmailClient: overlapping answers (review of #1538)', () => {
     await pasteLink('linkB');
     await act(async () => a.resolve(jsonRes(200, { success: true, data: {} })));
     await act(async () => b.reject(new TypeError('Failed to fetch')));
-    expect(screen.getByText('Email Verified!')).toBeTruthy();
-    expect(screen.queryByText('Try again')).toBeNull();
+    expect(screen.queryByText('Email Verified!')).toBeNull();
+    expect(screen.getByText('Try again')).toBeTruthy();
   });
 
-  it('an old link REFUSED late stays dropped (only a success is shown late)', async () => {
+  it('ignores a late refusal from an older link', async () => {
     const a = pending();
     const b = pending();
     globalThis.fetch = vi
@@ -553,32 +553,60 @@ describe('a missing, invalid or expired link offers "Send a new link"', () => {
   });
 });
 
-describe('VerifyEmailClient: a success stays final after a reload (review of #1549)', () => {
-  it('verified, reloaded, then a new link is throttled: "Email Verified!" stays', async () => {
-    globalThis.fetch = vi
+describe('VerifyEmailClient: verification results belong to the submitted link', () => {
+  it('keeps the newer retry token after an older request resolves across a remount', async () => {
+    const previous = Promise.withResolvers<Response>();
+    const fetchMock = vi
       .fn()
-      .mockResolvedValue(jsonRes(200, { success: true, data: {} })) as never;
+      .mockReturnValueOnce(previous.promise)
+      .mockResolvedValueOnce(jsonRes(429, { success: false, error: { code: 'RATE_LIMITED' } }))
+      .mockResolvedValueOnce(jsonRes(200, { success: true, data: {} }));
+    globalThis.fetch = fetchMock as never;
     await mount();
-    expect(screen.getByText('Email Verified!')).toBeTruthy();
     cleanup();
-    // a real reload: fresh module state, the history entry keeps its state
-    resetEmailedTokenState();
-    window.history.replaceState(window.history.state, '', '/auth/verify-email');
-    globalThis.fetch = vi
-      .fn()
-      .mockResolvedValue(
-        jsonRes(429, { success: false, error: { code: 'RATE_LIMITED' } })
-      ) as never;
-    await mount();
-    expect(screen.getByText('Email Verified!')).toBeTruthy();
-    // a resent link pasted into the same tab is a new history entry with no state of its own
     window.history.replaceState({}, '', '/auth/verify-email#token=linkB');
     await act(async () => {
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      render(<VerifyEmailClient />);
     });
-    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Try again')).toBeTruthy();
+    await act(async () => previous.resolve(jsonRes(200, { success: true, data: {} })));
+    await act(async () => fireEvent.click(screen.getByText('Try again')));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ token: 'linkB' });
     expect(screen.getByText('Email Verified!')).toBeTruthy();
-    expect(screen.queryByText('Too many attempts')).toBeNull();
-    expect(screen.queryByText('Try again')).toBeNull();
   });
+  it.each([false, true])(
+    'shows the new link retry after a verified reload (reuse history state: %s)',
+    async reuseState => {
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValue(jsonRes(200, { success: true, data: {} })) as never;
+      await mount();
+      expect(screen.getByText('Email Verified!')).toBeTruthy();
+      cleanup();
+      // a real reload: fresh module state, the history entry keeps its state
+      resetEmailedTokenState();
+      window.history.replaceState(window.history.state, '', '/auth/verify-email');
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValue(
+          jsonRes(429, { success: false, error: { code: 'RATE_LIMITED' } })
+        ) as never;
+      await mount();
+      expect(screen.getByText('Email Verified!')).toBeTruthy();
+      window.history.replaceState(
+        reuseState ? window.history.state : {},
+        '',
+        '/auth/verify-email#token=linkB'
+      );
+      await act(async () => {
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Email Verified!')).toBeNull();
+      expect(screen.getByText('Too many attempts')).toBeTruthy();
+      expect(screen.getByText('Try again')).toBeTruthy();
+      expect(window.history.state?.ebdaEmailVerified).not.toBe(true);
+    }
+  );
 });

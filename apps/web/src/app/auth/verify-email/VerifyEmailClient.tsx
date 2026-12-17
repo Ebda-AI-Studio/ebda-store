@@ -39,9 +39,7 @@ export default function VerifyEmailClient() {
   // Each verify() is numbered: a link pasted while an earlier one is still being answered starts a newer attempt, and an
   // answer that is not the newest one's is dropped (it must not replace the newer result, nor clear the newer token).
   const attempt = useRef(0);
-  // Set once ANY attempt on this page succeeded. A success is final: the address is verified, so a later answer from a newer
-  // link (a throttle, a 5xx, a refusal of a second link) must never replace "Email Verified!" with a retry or an error.
-  const verified = useRef(false);
+  const mounted = useRef(false);
 
   const errorMessage =
     errorReason === 'no-token'
@@ -58,9 +56,7 @@ export default function VerifyEmailClient() {
 
   async function verify() {
     const mine = ++attempt.current;
-    const latest = () => mine === attempt.current;
-    // A reload keeps the tab's "verified" flag but not this ref, so the success stays final after a reload too.
-    if (verifiedOnThisPage()) verified.current = true;
+    const latest = () => mounted.current && mine === attempt.current;
     setState('loading');
     // The token rides in the #fragment (a link mailed before that change has `?token=`). Read once, taken out of the
     // address bar at once and kept in memory, so "Try again" below posts the SAME token.
@@ -86,28 +82,11 @@ export default function VerifyEmailClient() {
       });
 
       const json = await res.json().catch(() => null);
-      if (!latest()) {
-        // An older link's SUCCESS that arrives after a newer link was taken is still shown: the address IS verified now. (This
-        // takes the two links to belong to the same account, which is what a resend produces; a link of another account that
-        // succeeds says "verified" for that address, which is true.) An older link's refusal or throttle stays dropped.
-        if (res.ok && json?.success) {
-          verified.current = true;
-          forgetEmailedToken();
-          markVerifiedOnThisPage();
-          setState('success');
-        }
-        return;
-      }
+      if (!latest()) return;
 
       if (res.ok && json?.success) {
-        verified.current = true;
         forgetEmailedToken();
         markVerifiedOnThisPage();
-        setState('success');
-      } else if (verified.current) {
-        // An earlier link already verified this page: the newest link's refusal or throttle changes nothing the shopper needs.
-        // The success view offers no "Try again", so the newest token is dropped whatever the answer was.
-        forgetEmailedToken();
         setState('success');
       } else if (res.status === 429 || json?.error?.code === 'RATE_LIMITED') {
         setRetryReason('throttled');
@@ -127,20 +106,22 @@ export default function VerifyEmailClient() {
       }
     } catch {
       if (!latest()) return;
-      if (verified.current) {
-        forgetEmailedToken();
-        setState('success');
-        return;
-      }
       setRetryReason('network');
       setState('retry');
     }
   }
 
   useEffect(() => {
-    if (called.current) return;
-    called.current = true;
-    verify();
+    mounted.current = true;
+    if (!called.current) {
+      called.current = true;
+      void verify();
+    }
+    // An unmounted request must not touch the shared token or the current history entry.
+    // Strict Mode's effect replay reactivates the same instance without re-submitting the link.
+    return () => {
+      mounted.current = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
