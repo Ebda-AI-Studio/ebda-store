@@ -120,34 +120,63 @@ export function SizeChartLinks({
       });
       if (!ok) return;
     }
+    await write(keys, chartId);
+  };
+
+  /** The ticked rows that use THIS chart: the ones Unlink can act on (another chart's rows are never touched here). */
+  const unlinkable = [...picked].filter(k => itemOf(k)?.sizeChartId === chartId);
+  const unlink = () => write(unlinkable, null);
+
+  /** Writes `sizeChartId` (this chart, or null to unlink) to each key in turn; a refused row stays ticked. */
+  const write = async (keys: string[], value: string | null) => {
     setBusy(true);
     setMessage(null);
     const failed: string[] = [];
-    const linked = new Set<string>();
+    const done = new Set<string>();
     for (const key of keys) {
       const [kind, id] = [key[0], key.slice(2)];
       const url = `/api/v1/stores/${storeId}/${kind === 'c' ? 'categories' : 'products'}/${id}`;
-      const r = await apiPut(url, { sizeChartId: chartId });
+      const r = await apiPut(url, { sizeChartId: value });
       if (r.error) failed.push(key);
-      else linked.add(key);
+      else done.add(key);
     }
     setBusy(false);
-    setPicked(new Set(failed));
+    // ticks of rows this run did not touch stay as they were; the ones that went through are cleared
+    setPicked(prev => new Set([...prev].filter(k => !done.has(k))));
     // what the rows say they have now
     const mark = (x: Named, prefix: 'c' | 'p') =>
-      linked.has(`${prefix}:${x.id}`) ? { ...x, sizeChartId: chartId } : x;
+      done.has(`${prefix}:${x.id}`) ? { ...x, sizeChartId: value } : x;
     setCategories(cs => cs.map(c => mark(c, 'c')));
     setFound(fs => (fs ? fs.map(p => mark(p, 'p')) : fs));
     setKnown(
       k => Object.fromEntries(Object.entries(k).map(([key, x]) => [key, mark(x, 'p')])) as typeof k
     );
-    if (linked.size > 0) onLinked();
+    if (done.size > 0) onLinked();
     setMessage(
       failed.length > 0
-        ? { kind: 'error', text: t('someFailed', { count: failed.length }) }
-        : { kind: 'ok', text: t('linked', { count: linked.size }) }
+        ? {
+            kind: 'error',
+            text: t(value ? 'someFailed' : 'someFailedUnlink', { count: failed.length }),
+          }
+        : { kind: 'ok', text: t(value ? 'linked' : 'unlinked', { count: done.size }) }
     );
   };
+
+  /** Tick every row of a list, or clear them all when they are all ticked already. */
+  const toggleAll = (keys: string[], items: Record<string, Named>) => {
+    const allOn = keys.length > 0 && keys.every(k => picked.has(k));
+    setPicked(prev => {
+      const next = new Set(prev);
+      for (const k of keys) {
+        if (allOn) next.delete(k);
+        else next.add(k);
+      }
+      return next;
+    });
+    if (!allOn) setKnown(k => ({ ...k, ...items }));
+  };
+  const categoryKeys = categories.map(c => `c:${c.id}`);
+  const productItems = Object.fromEntries((found ?? []).map(p => [`p:${p.id}`, p]));
 
   const row = (key: string, x: Named, checked: boolean, onChange: () => void, name: string) => {
     const note = noteOf(x);
@@ -181,6 +210,18 @@ export function SizeChartLinks({
           <p role="alert" className="text-sm text-destructive-ink">
             {t('loadFailed')}
           </p>
+        )}
+        {categories.length > 1 && (
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            data-testid="select-all-categories"
+            disabled={busy}
+            onClick={() => toggleAll(categoryKeys, {})}
+          >
+            {categoryKeys.every(k => picked.has(k)) ? t('clearAll') : t('selectAll')}
+          </Button>
         )}
         {categories.map(c =>
           row(`c:${c.id}`, c, picked.has(`c:${c.id}`), () => toggle(`c:${c.id}`), label(c))
@@ -216,6 +257,18 @@ export function SizeChartLinks({
         {found && found.length === 0 && (
           <p className="text-sm text-muted-foreground">{t('noProducts')}</p>
         )}
+        {(found ?? []).length > 1 && (
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            data-testid="select-all-products"
+            disabled={busy}
+            onClick={() => toggleAll(Object.keys(productItems), productItems)}
+          >
+            {Object.keys(productItems).every(k => picked.has(k)) ? t('clearAll') : t('selectAll')}
+          </Button>
+        )}
         {(found ?? []).map(p =>
           row(
             `p:${p.id}`,
@@ -242,14 +295,24 @@ export function SizeChartLinks({
           {message.text}
         </p>
       )}
-      <Button
-        type="button"
-        onClick={() => void link()}
-        disabled={picked.size === 0 || busy}
-        isLoading={busy}
-      >
-        {t('linkButton', { count: picked.size })}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          onClick={() => void link()}
+          disabled={picked.size === 0 || busy}
+          isLoading={busy}
+        >
+          {t('linkButton', { count: picked.size })}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void unlink()}
+          disabled={unlinkable.length === 0 || busy}
+        >
+          {t('removeLinkButton', { count: unlinkable.length })}
+        </Button>
+      </div>
     </div>
   );
 }

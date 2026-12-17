@@ -36,7 +36,12 @@
       "loadFailed": "Couldn't load the categories.",
       "linkButton": "Link {count} selected",
       "linked": "Linked {count}",
-      "someFailed": "{count} could not be linked, they stay ticked so you can try again"
+      "someFailed": "{count} could not be linked, they stay ticked so you can try again",
+      "selectAll": "Select all",
+      "clearAll": "Clear all",
+      "removeLinkButton": "Unlink {count} selected",
+      "unlinked": "Unlinked {count}",
+      "someFailedUnlink": "{count} could not be unlinked, they stay ticked so you can try again"
     }
   }
 }

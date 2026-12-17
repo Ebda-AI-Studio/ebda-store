@@ -13121,7 +13121,12 @@
       "anotherChart": "جدول تاني",
       "replaceObject": "{count} من اللي اخترتهم بيستخدموا جدول مقاسات تاني",
       "replaceConsequence": "الجدول الحالي هيتبدّل بالجدول ده، وهيظهر للعملاء في الصفحات دي.",
-      "replaceLabel": "بدّل الجدول"
+      "replaceLabel": "بدّل الجدول",
+      "selectAll": "اختار الكل",
+      "clearAll": "شيل الاختيار",
+      "removeLinkButton": "افصل {count} مختار",
+      "unlinked": "اتفصل {count}",
+      "someFailedUnlink": "{count} ما اتفصلوش، فاضلين متعلّم عليهم عشان تحاول تاني"
     }
   },
   "policyUpdates": {

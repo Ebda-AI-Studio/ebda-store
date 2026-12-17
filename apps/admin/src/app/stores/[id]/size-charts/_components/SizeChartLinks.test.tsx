@@ -132,6 +132,98 @@ describe('SizeChartLinks', () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
+  describe('unlink, and link or unlink in bulk (#1524 follow-up)', () => {
+    const open = async (onLinked = () => {}) => {
+      render(
+        <SizeChartLinks storeId="s1" chartId="chart-1" chartNames={NAMES} onLinked={onLinked} />
+      );
+      await screen.findByLabelText('Rings');
+    };
+
+    it('unlinks a category that uses this chart: sends null, the row stops saying it uses it', async () => {
+      categories[0]!.sizeChartId = 'chart-1';
+      const onLinked = vi.fn();
+      await open(onLinked);
+      expect(screen.getByText('alreadyThis')).toBeTruthy();
+      fireEvent.click(screen.getByLabelText('Rings'));
+      fireEvent.click(screen.getByRole('button', { name: /removeLinkButton/ }));
+      await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+      expect(apiPut).toHaveBeenCalledWith('/api/v1/stores/s1/categories/c1', {
+        sizeChartId: null,
+      });
+      expect(confirm).not.toHaveBeenCalled(); // it only removes this chart's own link
+      await waitFor(() => expect(screen.queryByText('alreadyThis')).toBeNull());
+      expect(onLinked).toHaveBeenCalled();
+    });
+
+    it('the unlink button counts only ticked rows that use THIS chart, and never touches another chart', async () => {
+      categories[0]!.sizeChartId = 'chart-1';
+      categories[1]!.sizeChartId = 'chart-2';
+      await open();
+      const unlink = () => screen.getByRole('button', { name: /removeLinkButton/ });
+      expect((unlink() as HTMLButtonElement).disabled).toBe(true); // nothing ticked
+      fireEvent.click(screen.getByLabelText('Bracelets')); // uses another chart
+      expect((unlink() as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(screen.getByLabelText('Rings'));
+      expect(unlink().textContent).toContain('1');
+      fireEvent.click(unlink());
+      await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+      expect(apiPut.mock.calls[0]![0]).toBe('/api/v1/stores/s1/categories/c1'); // the other chart's row is left alone
+    });
+
+    it('select all ticks every category, so one click links them all', async () => {
+      await open();
+      fireEvent.click(screen.getByTestId('select-all-categories'));
+      expect((screen.getByLabelText('Rings') as HTMLInputElement).checked).toBe(true);
+      expect((screen.getByLabelText('Bracelets') as HTMLInputElement).checked).toBe(true);
+      fireEvent.click(screen.getByRole('button', { name: /linkButton/ }));
+      await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(2));
+      expect(apiPut.mock.calls.map(c => c[1])).toEqual([
+        { sizeChartId: 'chart-1' },
+        { sizeChartId: 'chart-1' },
+      ]);
+    });
+
+    it('select all, then unlink: every category on this chart is unlinked in one go', async () => {
+      categories[0]!.sizeChartId = 'chart-1';
+      categories[1]!.sizeChartId = 'chart-1';
+      await open();
+      fireEvent.click(screen.getByTestId('select-all-categories'));
+      fireEvent.click(screen.getByRole('button', { name: /removeLinkButton/ }));
+      await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(2));
+      expect(apiPut.mock.calls.map(c => c[1])).toEqual([
+        { sizeChartId: null },
+        { sizeChartId: null },
+      ]);
+    });
+
+    it('select all again clears the ticks, and product results can be ticked all at once too', async () => {
+      await open();
+      const all = screen.getByTestId('select-all-categories');
+      fireEvent.click(all);
+      fireEvent.click(all);
+      expect((screen.getByLabelText('Rings') as HTMLInputElement).checked).toBe(false);
+      apiGet.mockImplementation(async (url: string) =>
+        url.includes('/categories')
+          ? { data: { categories }, error: null }
+          : {
+              data: {
+                products: [
+                  { id: 'p1', name: 'Signet Ring', nameAr: null, sku: 'SR-1' },
+                  { id: 'p2', name: 'Band Ring', nameAr: null, sku: 'BR-2' },
+                ],
+              },
+              error: null,
+            }
+      );
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ring' } });
+      fireEvent.click(screen.getByRole('button', { name: 'searchButton' }));
+      fireEvent.click(await screen.findByTestId('select-all-products'));
+      expect((screen.getByLabelText('Signet Ring (SR-1)') as HTMLInputElement).checked).toBe(true);
+      expect((screen.getByLabelText('Band Ring (BR-2)') as HTMLInputElement).checked).toBe(true);
+    });
+  });
+
   it('a failed product search says it failed, not "No product found"', async () => {
     apiGet.mockImplementation(async (url: string) =>
       url.includes('/categories')

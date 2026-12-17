@@ -36,7 +36,12 @@
       "loadFailed": "الأقسام ما اتحمّلتش.",
       "linkButton": "اربط {count} مختار",
       "linked": "اتربط {count}",
-      "someFailed": "{count} ما اتربطوش، فاضلين متعلّم عليهم عشان تحاول تاني"
+      "someFailed": "{count} ما اتربطوش، فاضلين متعلّم عليهم عشان تحاول تاني",
+      "selectAll": "اختار الكل",
+      "clearAll": "شيل الاختيار",
+      "removeLinkButton": "افصل {count} مختار",
+      "unlinked": "اتفصل {count}",
+      "someFailedUnlink": "{count} ما اتفصلوش، فاضلين متعلّم عليهم عشان تحاول تاني"
     }
   }
 }

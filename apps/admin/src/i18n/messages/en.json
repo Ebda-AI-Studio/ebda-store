@@ -13121,7 +13121,12 @@
       "anotherChart": "another chart",
       "replaceObject": "{count} selected already use another size chart",
       "replaceConsequence": "Their current chart is replaced by this one. Shoppers see this chart on those pages.",
-      "replaceLabel": "Replace the chart"
+      "replaceLabel": "Replace the chart",
+      "selectAll": "Select all",
+      "clearAll": "Clear all",
+      "removeLinkButton": "Unlink {count} selected",
+      "unlinked": "Unlinked {count}",
+      "someFailedUnlink": "{count} could not be unlinked, they stay ticked so you can try again"
     }
   },
   "policyUpdates": {
