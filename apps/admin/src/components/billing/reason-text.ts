@@ -13,7 +13,7 @@ import { BRAND } from '@ebda/shared';
  * `about` is the noun the sentence refers to, so the Arabic agrees with it: a receipt (الإيصال, masculine) in the notice, a
  * payment (الدفعة, feminine) in the charge list.
  */
-export type ReasonAbout = 'receipt' | 'payment';
+type ReasonAbout = 'receipt' | 'payment';
 
 const TEAM_EN = `The ${BRAND.product.nameEn} team rejected it after review`;
 const teamAr = (about: ReasonAbout) =>

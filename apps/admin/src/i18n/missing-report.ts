@@ -16,7 +16,7 @@ const namespaceOf = (message: string): string => {
 };
 
 /** Drop what could name the page or the merchant's navigation; the namespace in the message is all this event needs. */
-export function stripPageData<E extends { request?: unknown; breadcrumbs?: unknown }>(event: E): E {
+function stripPageData<E extends { request?: unknown; breadcrumbs?: unknown }>(event: E): E {
   delete event.request;
   delete event.breadcrumbs;
   return event;
