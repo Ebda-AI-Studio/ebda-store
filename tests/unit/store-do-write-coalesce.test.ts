@@ -10,6 +10,7 @@ vi.mock('@ebda/database', () => ({
   withStore: () => undefined,
 }));
 import { coalesceCalls } from '../../apps/api/src/lib/repo-factory';
+import { threwOf } from '../../apps/api/src/cf/store-do/batch-threw';
 
 describe('coalesceCalls', () => {
   const setup = () => {
@@ -54,6 +55,41 @@ describe('coalesceCalls', () => {
       reason: expect.objectContaining({ message: 'boom' }),
     });
     expect(out[2]).toEqual({ status: 'fulfilled', value: 'ok-c' });
+  });
+
+  it('an item that threw keeps its error code and status across the batch (an AppError, not a bare message)', async () => {
+    const many = vi.fn(async () => [
+      { answer: 'ok' },
+      { threw: 'no stock', code: 'INSUFFICIENT_STOCK', status: 409 },
+      { threw: 'odd', code: 'SOME_CODE' },
+    ]);
+    const send = coalesceCalls<string, string>(vi.fn(), many);
+    const out = await Promise.allSettled([send('a'), send('b'), send('c')]);
+    expect(out[1]).toMatchObject({
+      status: 'rejected',
+      reason: expect.objectContaining({
+        statusCode: 409,
+        code: 'INSUFFICIENT_STOCK',
+        message: 'no stock',
+      }),
+    });
+    expect(out[2]).toMatchObject({
+      status: 'rejected',
+      reason: expect.objectContaining({ code: 'SOME_CODE', message: 'odd' }),
+    });
+  });
+
+  it('threwOf keeps a string code and a numeric status and drops anything else', () => {
+    expect(threwOf(Object.assign(new Error('x'), { code: 'C1', status: 410 }))).toEqual({
+      threw: 'x',
+      code: 'C1',
+      status: 410,
+    });
+    expect(threwOf(Object.assign(new Error('y'), { code: 5, status: '4' }))).toEqual({
+      threw: 'y',
+    });
+    expect(threwOf('plain')).toEqual({ threw: 'plain' });
+    expect(threwOf(null)).toEqual({ threw: 'null' });
   });
 
   it('a synchronous throw in sendOne rejects the caller (never a promise that never settles)', async () => {

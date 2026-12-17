@@ -24,6 +24,7 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 import { wipeClosedStoreStorage } from './closed-store-wipe';
+import { threwOf, type Threw } from './batch-threw';
 import { publishIndexHealth } from './index-health';
 import { handleStoreAdmin } from '../../../../../packages/cf-migrate/src/store-admin.mjs';
 import {
@@ -381,12 +382,12 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
   stockOps(
     storeId: string,
     items: Array<{ op: string; argsJson: string; key?: string }>
-  ): Array<{ answer: StockAnswer } | { threw: string }> {
+  ): Array<{ answer: StockAnswer } | Threw> {
     return items.map(it => {
       try {
         return { answer: this.stockOp(storeId, it.op, it.argsJson, it.key) };
       } catch (e) {
-        return { threw: e instanceof Error ? e.message : String(e) };
+        return threwOf(e);
       }
     });
   }
@@ -395,13 +396,13 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
   async mutateMany(
     storeId: string,
     ms: DoMutation[]
-  ): Promise<Array<{ answer: DoQueryResult } | { threw: string }>> {
-    const out: Array<{ answer: DoQueryResult } | { threw: string }> = [];
+  ): Promise<Array<{ answer: DoQueryResult } | Threw>> {
+    const out: Array<{ answer: DoQueryResult } | Threw> = [];
     for (const m of ms) {
       try {
         out.push({ answer: await this.mutate(storeId, m) });
       } catch (e) {
-        out.push({ threw: e instanceof Error ? e.message : String(e) });
+        out.push(threwOf(e));
       }
     }
     return out;
