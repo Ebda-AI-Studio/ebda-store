@@ -10,6 +10,7 @@
     "lint": "eslint src --ext .ts,.tsx --pass-on-unpruned-suppressions",
     "lint:fix": "eslint src --ext .ts,.tsx --fix",
     "gen:settings-search": "tsx scripts/gen-settings-search-index.ts",
+    "gen:i18n-routes": "tsx scripts/gen-i18n-route-namespaces.ts",
     "clean": "rm -rf .next node_modules"
   },
   "dependencies": {

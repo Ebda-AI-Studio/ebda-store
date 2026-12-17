@@ -7,3 +7,4 @@ tests/unit/brand-name-never-bare.test.ts
 tests/unit/no-force-branding.test.ts
 tests/unit/foundation-parity.test.ts
 tests/unit/legal-followups-1130.test.tsx
+tests/unit/admin-i18n-route-namespaces.test.ts
