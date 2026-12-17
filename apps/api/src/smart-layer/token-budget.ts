@@ -28,6 +28,7 @@ export class AssistantCapReached extends Error {
 }
 
 /** Output tokens one turn may still spend when the day's usage cannot be read. */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const LEDGER_READ_FAILED_ALLOWANCE_TOKENS = 3_000;
 
 export type TurnMeter = {

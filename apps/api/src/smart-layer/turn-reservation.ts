@@ -14,14 +14,18 @@ import logger from '../lib/logger';
  * The shim has INCR/DECR but no INCRBY, hence blocks. A counter that cannot be reached means no reservation: the turn runs on the ledger alone
  * (an optional protection must not take the assistant down), so a store's parallel turns can then overshoot by their own slices as before.
  */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const RESERVE_UNIT_TOKENS = 1_000;
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const RESERVE_UNITS_PER_TURN = 12;
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const RESERVE_BUCKET_MS = 10 * 60_000;
 const KEY_TTL_SECONDS = (2 * RESERVE_BUCKET_MS) / 1000 + 60;
 
 const bucketKey = (storeId: string, bucket: number): string =>
   `assistant:inflight:${storeId}:${bucket}`;
 
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export type TurnReservation = {
   /** Tokens reserved by OTHER turns of this store that are in flight. */
   readonly othersTokens: number;

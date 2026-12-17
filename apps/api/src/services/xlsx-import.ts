@@ -7,7 +7,9 @@ import { parsePriceCell } from './price-cell';
 // pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const XLSX_IMPORT_MAX_ROWS = 10_000;
 /** Highest row number and widest header an import sheet may have: five times the product ceiling, and far wider than any product sheet. */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const XLSX_IMPORT_MAX_ROW_SPAN = 50_000;
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const XLSX_IMPORT_MAX_COLUMNS = 200;
 /**
  * Convert an XLSX buffer into the platform's CSV import format.
