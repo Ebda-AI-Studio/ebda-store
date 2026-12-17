@@ -32,6 +32,17 @@ describe('INSTAPAY_DEDUPE_DB binding', () => {
     ).toThrow();
     expect(() => withDedupeBinding(WRANGLER, PLATFORM, PLATFORM)).toThrow(/platform/);
   });
+  it('rejects the platform D1 id even when its hex digits differ in case', () => {
+    const platform = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    expect(() => withDedupeBinding(WRANGLER, platform.toUpperCase(), platform)).toThrow(
+      /must not be the platform D1/
+    );
+  });
+  it('rejects the zero UUID before it can be replaced by the platform D1 id', () => {
+    expect(() =>
+      withDedupeBinding(WRANGLER, '00000000-0000-0000-0000-000000000000', PLATFORM)
+    ).toThrow(/provisioned D1 ebda-instapay-dedupe/);
+  });
   it('the dedupe migration is byte-for-byte the vendored foundation schema', () => {
     const sql = readFileSync(
       new URL('../../packages/cf-schema/migrations/instapay-dedupe/0001_init.sql', import.meta.url),
