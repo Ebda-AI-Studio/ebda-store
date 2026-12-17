@@ -41,15 +41,22 @@ import {
   storefrontOrigin,
   phoneOrBlankSchema,
 } from '@ebda/shared';
-import { COUPON_OVERRIDE_AUDIT_ACTION } from '../lib/coupon-override';
 
 const ORDER_SHIPPING_OVERRIDE_AUDIT_ACTION = 'order.shipping_override';
-/** Audit actions that exist for the merchant only; the customer timeline skips them (BE:S-26). */
-const CUSTOMER_HIDDEN_AUDIT_ACTIONS = new Set<string>([
-  COUPON_OVERRIDE_AUDIT_ACTION,
-  'order.moq_override',
-  'order.stock_override',
-  ORDER_SHIPPING_OVERRIDE_AUDIT_ACTION,
+/**
+ * The audit actions a CUSTOMER's order timeline may show (BE:S-26, widened to an explicit list because store-less rows of an order,
+ * many of them the merchant's own bookkeeping, now reach this read). Anything not named here is the merchant's: the coupon / MOQ /
+ * stock / shipping-fee overrides, payment refresh and invoice-queue records, a typed-in order's mark. The customer gets no notes or
+ * descriptions from these rows and no staff names.
+ */
+const CUSTOMER_VISIBLE_AUDIT_ACTIONS = new Set<string>([
+  'order.created',
+  'order.shipped',
+  'order.delivered',
+  'order.cancelled',
+  'order.status.updated',
+  'order.partial_refund',
+  'order.refund_via_provider',
 ]);
 import { InvoiceService } from '../services/invoice.service';
 import { hasPermission, requirePermission, type Role } from '../middleware/rbac';
@@ -2688,7 +2695,8 @@ router.get(
       const audits = await listAuditWithActors(
         storeId,
         { resourceType: 'order', resourceId: orderId },
-        200
+        200,
+        order.createdAt
       );
 
       // 1b. Every status change (confirm / ship / cancel ...), whoever made it: see lib/order-timeline.ts.
@@ -2704,10 +2712,9 @@ router.get(
       for (const a of audits) {
         // The status route's audit row is shown through its OrderEvent (same change, with from/to).
         if (a.action === STATUS_AUDIT_ACTION && statusEvents.length > 0) continue;
-        // A coupon-rule override (#1370) is the merchant's internal record —
-        // who waived which rule and why — never shown to the customer.
-        // BE:S-26: the merchant's internal override records (coupon waiver, MOQ waiver, custom shipping fee) are never shown to the customer.
-        if (!isStoreViewer && CUSTOMER_HIDDEN_AUDIT_ACTIONS.has(a.action)) continue;
+        // A customer sees only the named events (CUSTOMER_VISIBLE_AUDIT_ACTIONS): the merchant's override records (#1370, BE:S-26)
+        // and every other bookkeeping row stay hidden, whatever store they were filed under.
+        if (!isStoreViewer && !CUSTOMER_VISIBLE_AUDIT_ACTIONS.has(a.action)) continue;
         auditKinds.add(a.action);
         const d = a.details as Record<string, any>;
         rows.push({
@@ -2716,7 +2723,7 @@ router.get(
           kind: a.action,
           fromStatus: d?.fromStatus ?? d?.from ?? d?.previousStatus,
           toStatus: d?.toStatus ?? d?.to ?? d?.newStatus,
-          details: d?.notes ?? d?.description,
+          details: isStoreViewer ? (d?.notes ?? d?.description) : undefined,
           actorName:
             isStoreViewer && a.user
               ? `${a.user.firstName ?? ''} ${a.user.lastName ?? ''}`.trim()

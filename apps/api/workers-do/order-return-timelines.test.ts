@@ -20,6 +20,7 @@ vi.mock('../src/middleware/auth', async orig => ({
     req.user = {
       userId: String(req.headers['x-test-user']),
       role: String(req.headers['x-test-role'] ?? 'store_admin'),
+      storeId: req.params.storeId, // a customer's token names the store it was issued for
     } as Request['user'];
     next();
   },
@@ -67,6 +68,7 @@ import '../src/lib/store-scope-resolver';
 import orderRoutes from '../src/routes/order.routes';
 import returnRoutes from '../src/routes/return.routes';
 import { auditLog } from '../src/middleware/security';
+import { orderNoNews } from '../src/lib/order-news';
 
 const e = env as unknown as {
   PLATFORM_DB: D1Database;
@@ -179,25 +181,98 @@ async function shop() {
 }
 
 describe('timelines of a Durable Object store', () => {
-  it('order timeline: rows written through the real audit write path come back (and the route does not 500)', async () => {
+  // the order routes write most of their audit rows with no store named, inside the store's request scope
+  const writeLikeTheOrderRoutes = (
+    s: { id: string; orderId: string },
+    action: string,
+    details: object
+  ) =>
+    runInStoreScope(s.id, () =>
+      auditLog({
+        action,
+        userId: 'staff-1',
+        resourceType: 'order',
+        resourceId: s.orderId,
+        details,
+      })
+    );
+
+  it('order timeline: rows written the way the order routes write them come back, and the route does not 500', async () => {
     const s = await shop();
-    await auditLog({
-      action: 'order.note_added',
-      userId: 'staff-1',
-      storeId: s.id,
-      resourceType: 'order',
-      resourceId: s.orderId,
-      details: { notes: 'called the customer' },
-    });
+    await writeLikeTheOrderRoutes(s, 'order.payment_refreshed', { notes: 'checked' });
     const r = await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner);
     expect(r.status, r.text).toBe(200);
     const kinds = r.json.data.timeline.map((x: { kind: string }) => x.kind);
-    expect(kinds).toContain('order.note_added');
+    expect(kinds).toContain('order.payment_refreshed');
+  });
+
+  it('customer view: the named events only, no notes, no staff names, no internal actions', async () => {
+    const s = await shop();
+    await s.q(`UPDATE orders SET customer_id = 'cust-1' WHERE id = ?`, s.orderId);
+    await writeLikeTheOrderRoutes(s, 'order.admin_created', { notes: 'typed in by staff' });
+    await writeLikeTheOrderRoutes(s, 'order.payment_refreshed', { notes: 'internal' });
+    await writeLikeTheOrderRoutes(s, 'order.moq_override', { notes: 'waived' });
+    await writeLikeTheOrderRoutes(s, 'order.partial_refund', { notes: 'staff note on refund' });
+    const merchant = await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner);
+    const staffNames = merchant.json.data.timeline.map((x: { actorName?: string }) => x.actorName);
+    expect(staffNames).toContain('Staff Member'); // the merchant sees who acted
+    const c = await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, 'cust-1', 'customer');
+    expect(c.status, c.text).toBe(200);
+    const rows = c.json.data.timeline as Array<{
+      kind: string;
+      actorName?: string;
+      details?: string;
+    }>;
+    const kinds = rows.map(x => x.kind);
+    expect(kinds).toContain('order.partial_refund');
+    for (const hidden of ['order.admin_created', 'order.payment_refreshed', 'order.moq_override'])
+      expect(kinds).not.toContain(hidden);
+    expect(rows.every(x => !x.actorName && !x.details)).toBe(true);
+    expect(c.text).not.toContain('staff note on refund');
+    // another shopper of the same store sees nothing of this order
+    const other = await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, 'cust-2', 'customer');
+    expect(other.status).toBe(404);
+  });
+
+  it('a typed-in order is still recognised by the real reader (new-order and first-order mails stay quiet)', async () => {
+    const s = await shop();
+    await writeLikeTheOrderRoutes(s, 'order.admin_created', {});
+    expect(await orderNoNews({ id: s.orderId, createdAt: new Date() }, 86_400_000)).toBe(
+      'typed_in'
+    );
+    const plain = await shop();
+    expect(await orderNoNews({ id: plain.orderId, createdAt: new Date() }, 86_400_000)).toBeNull();
+  });
+
+  it('a super admin deleting a store: STORE_DELETED reaches the platform log even though the store is closed', async () => {
+    const s = await shop();
+    await s.q(
+      `INSERT INTO do_flags (name, value) VALUES ('closed', 1) ON CONFLICT (name) DO UPDATE SET value = 1`
+    );
+    // the delete route's own audit call: no store named, inside that store's scope
+    await runInStoreScope(s.id, () =>
+      auditLog({
+        action: 'STORE_DELETED',
+        userId: 'super-1',
+        resourceType: 'store',
+        resourceId: s.id,
+        details: { storeName: 'Shop' },
+      })
+    );
+    const rows = (
+      await e.PLATFORM_DB.prepare(
+        `SELECT store_id FROM platform_audit_log WHERE action = 'STORE_DELETED' AND target_id = ?1`
+      )
+        .bind(s.id)
+        .all<{ store_id: string | null }>()
+    ).results;
+    expect(rows).toHaveLength(1);
+    expect(rows[0].store_id).toBeNull();
   });
 
   it('return timeline: rows written through the real audit write path come back', async () => {
     const s = await shop();
-    // the real write: the cancel route's own audit call (no storeId in it, exactly as shipped)
+    // the real write: the cancel route's own audit call (it names the store)
     const c = await http(
       `/stores/${s.id}/returns/admin/${s.returnId}/cancel`,
       s.owner,
@@ -213,22 +288,6 @@ describe('timelines of a Durable Object store', () => {
     // it lives in the store's own audit table, not the platform log
     expect(
       (await s.q(`SELECT action FROM audit_logs WHERE resource_id = ?`, s.returnId)).length
-    ).toBe(1);
-  });
-
-  it('a row written inside a store request that names no store is filed with that store', async () => {
-    const s = await shop();
-    await runInStoreScope(s.id, async () => {
-      await auditLog({
-        action: 'order.note_added',
-        userId: 'staff-1',
-        resourceType: 'order',
-        resourceId: s.orderId,
-        details: { notes: 'x' },
-      });
-    });
-    expect(
-      (await s.q(`SELECT action FROM audit_logs WHERE resource_id = ?`, s.orderId)).length
     ).toBe(1);
   });
 

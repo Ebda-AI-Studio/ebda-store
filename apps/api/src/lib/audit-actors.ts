@@ -9,6 +9,7 @@
 import type { AuditLog } from '@ebda/database';
 import { storeDb, storeMoney } from './repo-factory';
 import { getAccountsBrief } from './identity-client';
+import logger from './logger';
 import { d1All } from '../services/platform/billing-d1';
 
 export type AuditActor = { firstName: string; lastName: string; role: string };
@@ -17,7 +18,9 @@ export type AuditRowWithActor = AuditLog & { user: AuditActor | null };
 export async function listAuditWithActors(
   storeId: string,
   where: { resourceType: string; resourceId: string },
-  take: number
+  take: number,
+  /** When the resource was created: no row of it is older, so the store-less read starts there (the `created_at` index). */
+  since?: Date
 ): Promise<AuditRowWithActor[]> {
   const db = await storeDb(storeId);
   const base = { where: { storeId, ...where }, orderBy: { createdAt: 'desc' as const }, take };
@@ -28,7 +31,7 @@ export async function listAuditWithActors(
     })) as unknown as AuditRowWithActor[];
   }
   const own = (await db.auditLog.findMany(base)) as AuditLog[];
-  const rows = await withStoreLessRows(own, where, take);
+  const rows = await withStoreLessRows(own, where, take, since);
   const ids = [...new Set(rows.map(r => r.userId).filter((x): x is string => !!x))];
   // The names are display-only: an identity call that fails shows the rows without actors, never an empty timeline.
   const briefs = new Map(
@@ -47,12 +50,16 @@ export async function listAuditWithActors(
  * Rows written before the writer named the store (a route that passed no `storeId`) were filed store-less in the platform log, not in
  * the store's own audit table: the timeline read only the latter and showed nothing. The resource id is a UUID of a resource the
  * caller was already shown to own (the route checked it against the store), so a store-less row of that resource is this store's.
- * A platform log that cannot be read leaves the store's own rows as they are.
+ * A platform log that cannot be read leaves the store's own rows as they are, and is logged (missing history must not look like
+ * no history). Cost: `platform_audit_log` has no index on (target_type, target_id); `since` bounds the scan to the rows newer
+ * than the resource through the `created_at` index, and LIMIT bounds the result. A (target_type, target_id, created_at) index
+ * would make it a point read; it is a migration, proposed in the PR and not added here.
  */
 async function withStoreLessRows(
   own: AuditLog[],
   where: { resourceType: string; resourceId: string },
-  take: number
+  take: number,
+  since?: Date
 ): Promise<AuditLog[]> {
   let legacy: AuditLog[] = [];
   try {
@@ -64,10 +71,11 @@ async function withStoreLessRows(
       created_at: number;
     }>(
       `SELECT id, actor_id, action, meta, created_at FROM platform_audit_log
-       WHERE target_type = ?1 AND target_id = ?2 AND store_id IS NULL ORDER BY created_at DESC LIMIT ?3`,
+       WHERE created_at >= ?4 AND target_type = ?1 AND target_id = ?2 AND store_id IS NULL ORDER BY created_at DESC LIMIT ?3`,
       where.resourceType,
       where.resourceId,
-      take
+      take,
+      since ? since.getTime() - 60_000 : 0 // a minute of clock slack between the writer and the row
     );
     legacy = found.map(r => {
       let meta: { details?: unknown; ipAddress?: string | null; userAgent?: string | null } = {};
@@ -89,7 +97,11 @@ async function withStoreLessRows(
         createdAt: new Date(r.created_at),
       } as AuditLog;
     });
-  } catch {
+  } catch (err) {
+    logger.warn(
+      { err, resourceType: where.resourceType, resourceId: where.resourceId },
+      '[audit-actors] store-less audit rows unreadable; showing the store rows only'
+    );
     return own;
   }
   const seen = new Set(own.map(r => r.id));

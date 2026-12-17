@@ -766,7 +766,8 @@ router.get(
       const auditRows = await listAuditWithActors(
         storeId,
         { resourceType: 'return', resourceId: returnId },
-        200
+        200,
+        returnRecord.createdAt
       );
 
       const timeline = auditRows.map(row => {
