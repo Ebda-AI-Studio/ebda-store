@@ -1201,6 +1201,40 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
   // currency is an external money fact: recorded in full on the payment (never rejected, never lost), the order NOT marked
   // paid, a P1 raised for a human.
   const amountGiven = typeof input.amount === 'number' && Number.isFinite(input.amount);
+  // A payment already HELD for its amount stays held through a status answer that stated none (`amountUnverified`): that
+  // answer's `amount` is our own expected figure, so it proves nothing. Only a message that states a real amount and currency
+  // matching what is due clears it (below). Recorded and alerted ONCE: the poll's event id is fixed per payment, so the
+  // next polls are replays and write nothing.
+  if (
+    status === 'completed' &&
+    input.amountUnverified === true &&
+    meta.amountMismatch === true &&
+    p.status !== 'completed'
+  ) {
+    addPaymentEvent(db, {
+      storeId: input.storeId,
+      paymentId: p.id,
+      orderId: p.order_id,
+      eventType: 'reconciliation',
+      from: p.status,
+      provider: input.provider,
+      payload: input.rawPayload,
+      details: {
+        reason: 'held_stays_held',
+        expectedFils: p.amount,
+        source: 'status_answer_without_amount',
+      },
+      now,
+    });
+    alerts.push({
+      kind: 'amount_mismatch',
+      paymentId: p.id,
+      orderId: p.order_id,
+      body: `Order ${o.order_number}: the ${input.provider} payment is still held for its amount. A status check that states no amount does not change that. NOT marked paid: check the amount at the provider before fulfilling.`,
+      context: { expected: p.amount, expectedCurrency: p.currency, reason: 'held_stays_held' },
+    });
+    return finish('held', 'held_stays_held');
+  }
   const mismatch: null | 'paid_amount_missing' | 'paid_currency_mismatch' | 'paid_amount_mismatch' =
     status !== 'completed'
       ? null
@@ -1306,6 +1340,11 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
     nextMeta.amountUnverified = false;
     nextMeta.amountSource = 'signed_webhook';
     nextMeta.amountVerifiedAt = new Date(now).toISOString();
+  }
+  // a message that states a real amount and currency matching what is due (it passed the check above) clears an earlier hold
+  if (status === 'completed' && !input.amountUnverified && meta.amountMismatch === true) {
+    nextMeta.amountMismatch = false;
+    nextMeta.amountMismatchClearedAt = new Date(now).toISOString();
   }
   db.run('UPDATE payments SET status = ?, paid_at = ?, metadata = ?, updated_at = ? WHERE id = ?', [
     status,

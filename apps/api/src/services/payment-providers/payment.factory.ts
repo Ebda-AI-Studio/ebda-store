@@ -2312,13 +2312,23 @@ export class PaymentService {
     // do NOT flip payment/order status in that case; we just log +
     // record + alert and acknowledge the webhook so the provider doesn't
     // retry forever.
-    const isAmountUnderpaid =
-      webhookData.status === 'completed' &&
+    // A payment already HELD for its amount (an earlier short message, or a status answer) is released only by a message that
+    // states the amount due, in the payment's currency: another currency, an over amount or no amount keeps it held.
+    const heldBefore =
+      (payment.metadata as { amountMismatch?: unknown } | null)?.amountMismatch === true;
+    const statesDue =
       typeof webhookData.amount === 'number' &&
       Number.isFinite(webhookData.amount) &&
       webhookData.currency === payment.currency &&
-      Math.abs(payment.amount - webhookData.amount) > AMOUNT_TOLERANCE_FILS &&
-      webhookData.amount < payment.amount;
+      Math.abs(payment.amount - webhookData.amount) <= AMOUNT_TOLERANCE_FILS;
+    const isAmountUnderpaid =
+      webhookData.status === 'completed' &&
+      ((typeof webhookData.amount === 'number' &&
+        Number.isFinite(webhookData.amount) &&
+        webhookData.currency === payment.currency &&
+        Math.abs(payment.amount - webhookData.amount) > AMOUNT_TOLERANCE_FILS &&
+        webhookData.amount < payment.amount) ||
+        (heldBefore && !statesDue));
 
     if (isAmountUnderpaid) {
       logger.error(
@@ -2479,6 +2489,10 @@ export class PaymentService {
         paidAt: webhookData.paidAt,
         metadata: {
           ...((payment.metadata as object) || {}),
+          // a message that states the amount due (it passed the hold above) clears an earlier hold
+          ...(heldBefore && webhookData.status === 'completed'
+            ? { amountMismatch: false, heldStatusNoted: false }
+            : {}),
           webhookEvent: webhookData.event,
           paymentMethod: webhookData.paymentMethod,
           paidCurrency: webhookData.currency,
@@ -2817,7 +2831,11 @@ export class PaymentService {
         amount: captured ? (providerStatus.paidAmount ?? payment.amount) : null,
         // #625: the gateway's answer stated no amount, so `amount` is ours: the payment is marked unverified until a signed
         // webhook states it (a short one then raises the P1 amount_mismatch)
-        amountUnverified: captured && typeof providerStatus.paidAmount !== 'number',
+        // (no stated currency is the same: our own currency below is a fallback, not the gateway's word)
+        amountUnverified:
+          captured &&
+          (typeof providerStatus.paidAmount !== 'number' ||
+            !(providerStatus.paidCurrency ?? providerStatus.currency)),
         currency: captured
           ? (providerStatus.paidCurrency ?? providerStatus.currency ?? payment.currency ?? null)
           : null,

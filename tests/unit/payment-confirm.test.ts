@@ -414,3 +414,24 @@ describe('confirmPaymentFromProviderStatus', () => {
     });
   });
 });
+
+describe('a payment held by a SHORT signed webhook stays held through a status answer that states no amount', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    claims.paid = 'claimed';
+  });
+
+  it('the webhook left metadata.amountMismatch; a completed answer without an amount must not mark the order paid', async () => {
+    const result = await confirmPaymentFromProviderStatus({
+      payment: { ...basePayment, metadata: { amountMismatch: true, paidAmount: 4000 } },
+      order: { id: 'ord_1', storeId: 'store_1', paymentStatus: 'unpaid', locale: null },
+      providerStatus: statusResponse('completed'), // no paidAmount: the gateway stated none
+      source: 'admin_refresh',
+    });
+
+    expect(result.paymentStatus).toBe('unpaid');
+    expect(result.statusChanged).toBe(false);
+    expect(txn).not.toHaveBeenCalled(); // no order write
+    expect(sendAlertMock).toHaveBeenCalledWith(expect.objectContaining({ level: 'p0' }));
+  });
+});

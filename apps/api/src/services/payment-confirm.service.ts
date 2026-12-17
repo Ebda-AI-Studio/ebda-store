@@ -115,6 +115,36 @@ export interface ConfirmPaymentResult {
   statusChanged: boolean;
 }
 
+function metaFlag(metadata: unknown, key: string): boolean {
+  let m = metadata;
+  if (typeof m === 'string') {
+    try {
+      m = JSON.parse(m);
+    } catch {
+      return false;
+    }
+  }
+  return !!m && typeof m === 'object' && (m as Record<string, unknown>)[key] === true;
+}
+/** The payment was held for its amount (a webhook or an earlier status answer stated less than is due). */
+const isHeldForAmount = (metadata: unknown) => metaFlag(metadata, 'amountMismatch');
+const isHeldNoted = (metadata: unknown) => metaFlag(metadata, 'heldStatusNoted');
+
+/** The status answer STATES the amount due, in the payment's currency (a stated currency, not our own as a fallback). */
+function statesAmountDue(
+  s: { paidAmount?: number; paidCurrency?: string; currency?: string },
+  payment: { amount: number; currency?: string }
+): boolean {
+  const currency = s.paidCurrency ?? s.currency;
+  return (
+    typeof s.paidAmount === 'number' &&
+    Number.isFinite(s.paidAmount) &&
+    !!currency &&
+    currency === (payment.currency ?? 'EGP') &&
+    Math.abs(payment.amount - s.paidAmount) <= AMOUNT_TOLERANCE_FILS
+  );
+}
+
 /**
  * Reconcile an order against a freshly-fetched provider payment status.
  *
@@ -161,6 +191,42 @@ export async function confirmPaymentFromProviderStatus(
     if (!statusChanged) {
       // Already paid — nothing to do. Never re-fire the fanout.
       return { paymentStatus: 'paid', providerStatus: status, statusChanged: false };
+    }
+
+    // A payment already HELD for its amount (a signed webhook, or an earlier status answer, stated less than is due) stays held
+    // until a message states a real amount and currency matching what is due. A status answer that states none proves
+    // nothing: it must never clear the hold. Recorded and alerted ONCE per hold (`heldStatusNoted`), never aborting.
+    const heldBefore = isHeldForAmount(payment.metadata);
+    if (heldBefore && !statesAmountDue(providerStatus, payment)) {
+      if (!isHeldNoted(payment.metadata)) {
+        await prisma.payment.update({
+          where: { id: payment.id },
+          data: {
+            metadata: { ...((payment.metadata as object) || {}), heldStatusNoted: true },
+          },
+        });
+        await recordPaymentEvent({
+          paymentId: payment.id,
+          storeId: order.storeId,
+          orderId: order.id,
+          eventType: 'reconciliation',
+          fromStatus: payment.status as PaymentStatus,
+          toStatus: null,
+          provider: payment.provider,
+          triggeredByUserId,
+          details: { source, reason: 'held_stays_held', expectedFils: payment.amount },
+        });
+        void sendAlert({
+          level: 'p0',
+          scope: 'store',
+          store: { id: order.storeId, name: order.storeId },
+          source: 'payment.confirm.amount_mismatch',
+          title: 'payment.confirm.amount_mismatch',
+          body: `Order ${order.id}: the ${payment.provider} payment is still held for its amount; a status check that states no matching amount does not change that. NOT marked paid: check the amount at the provider before fulfilling.`,
+          context: { orderId: order.id, paymentId: payment.id, provider: payment.provider, source },
+        }).catch(() => undefined);
+      }
+      return { paymentStatus: 'unpaid', providerStatus: status, statusChanged: false };
     }
 
     // Paid-amount reconciliation (money-integrity audit F3, 2026-07-02).
@@ -233,6 +299,19 @@ export async function confirmPaymentFromProviderStatus(
         },
       }).catch(() => undefined);
 
+      // The hold is remembered on the payment (as a held webhook does), so a later status answer that states no amount
+      // cannot clear it, and the next polls are not recorded again.
+      await prisma.payment.update({
+        where: { id: payment.id },
+        data: {
+          metadata: {
+            ...((payment.metadata as object) || {}),
+            amountMismatch: true,
+            heldStatusNoted: true,
+          },
+        },
+      });
+
       // Leave the order/payment exactly as they are — do NOT transition to
       // paid/confirmed, do NOT run the post-payment fanout.
       return {
@@ -287,6 +366,8 @@ export async function confirmPaymentFromProviderStatus(
         paidAt: providerStatus.paidAt ?? new Date(),
         metadata: {
           ...((payment.metadata as object) || {}),
+          // a message that states the amount due cleared an earlier hold
+          ...(heldBefore ? { amountMismatch: false, heldStatusNoted: false } : {}),
           confirmedVia: source,
           ...(triggeredByUserId ? { confirmedBy: triggeredByUserId } : {}),
           confirmedAt: new Date().toISOString(),
@@ -598,7 +679,15 @@ async function confirmOnDo(input: ConfirmPaymentInput): Promise<ConfirmPaymentRe
   );
   const applied = r.outcome === 'applied';
   return {
-    paymentStatus: status === 'completed' ? 'paid' : applied ? 'failed' : 'unpaid',
+    // the PAYMENT's own state after the engine ran: a payment held for its amount answers unpaid, never "paid"
+    paymentStatus:
+      status === 'completed'
+        ? r.paymentStatus === 'completed'
+          ? 'paid'
+          : 'unpaid'
+        : applied
+          ? 'failed'
+          : 'unpaid',
     providerStatus: status,
     statusChanged: applied,
   };
