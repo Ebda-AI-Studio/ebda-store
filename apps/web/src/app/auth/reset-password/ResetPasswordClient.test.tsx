@@ -205,19 +205,57 @@ describe('storefront reset password: a second link in the same tab (review of #1
     await waitFor(() => expect(h.resetPassword).toHaveBeenLastCalledWith(NEXT, STRONG));
   });
 
-  it('a late success of link A does not turn the page for link B into "reset successfully"', async () => {
+  it('a late SUCCESS of link A is shown: the password has changed and link B is dead by then', async () => {
     let accept!: () => void;
-    h.resetPassword.mockImplementationOnce(
-      () => new Promise(r => (accept = () => r({ success: true, data: { message: 'ok' } })))
+    // the server as it really answers: A succeeds, and any later use of B is refused
+    h.resetPassword.mockImplementation((token: string) =>
+      token === TOKEN
+        ? new Promise(r => (accept = () => r({ success: true, data: { message: 'ok' } })))
+        : Promise.resolve({ success: false, error: { code: 'TOKEN_INVALID', message: 'Invalid' } })
+    );
+    window.history.replaceState(null, '', `/en/auth/reset-password#token=${TOKEN}`);
+    render(<ResetPasswordClient />);
+    await submitNewPassword(); // A is in flight
+    await pasteLink(NEXT);
+    accept();
+    expect(await screen.findByText('Password reset successfully')).toBeTruthy();
+    expect(h.resetPassword).toHaveBeenCalledTimes(1); // B was never posted: nothing for the shopper to retry
+  });
+
+  it('link B refused after A succeeded does not replace "reset successfully"', async () => {
+    let accept!: () => void;
+    h.resetPassword.mockImplementation((token: string) =>
+      token === TOKEN
+        ? new Promise(r => (accept = () => r({ success: true, data: { message: 'ok' } })))
+        : Promise.resolve({ success: false, error: { code: 'TOKEN_INVALID', message: 'Invalid' } })
     );
     window.history.replaceState(null, '', `/en/auth/reset-password#token=${TOKEN}`);
     render(<ResetPasswordClient />);
     await submitNewPassword();
     await pasteLink(NEXT);
     accept();
-    await new Promise(r => setTimeout(r, 20));
-    expect(screen.queryByText('Password reset successfully')).toBeNull();
+    expect(await screen.findByText('Password reset successfully')).toBeTruthy();
+    expect(screen.queryByText(/invalid|expired/i)).toBeNull();
+  });
+});
+
+describe("an expired or used reset link (TOKEN_INVALID) speaks the shopper's language", () => {
+  it('shows an English sentence, not the server text, and follows the language switch in place', async () => {
+    h.resetPassword.mockResolvedValue({
+      success: false,
+      error: { code: 'TOKEN_INVALID', message: 'Invalid or expired reset token' },
+    });
+    window.history.replaceState(null, '', `/en/auth/reset-password#token=${TOKEN}`);
+    const view = render(<ResetPasswordClient />);
     await submitNewPassword();
-    await waitFor(() => expect(h.resetPassword).toHaveBeenLastCalledWith(NEXT, STRONG));
+    expect(
+      await screen.findByText('This reset link has expired or was already used. Request a new one.')
+    ).toBeTruthy();
+    expect(screen.queryByText('Invalid or expired reset token')).toBeNull();
+    h.lang = 'ar';
+    view.rerender(<ResetPasswordClient />);
+    expect(
+      screen.getByText('رابط تغيير كلمة المرور ده انتهى أو اتستخدم. اطلب رابط جديد.')
+    ).toBeTruthy();
   });
 });

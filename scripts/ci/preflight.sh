@@ -23,6 +23,20 @@ while [ $# -gt 0 ]; do
 done
 
 fail=0
+related_skipped=0
+
+# vitest can exit 0 and still report "Unhandled Errors" (a timer firing after teardown, a rejected promise): that is a failure here too.
+run_vitest() {
+  local out rc unhandled
+  out="$(mktemp)"
+  "$@" >"$out" 2>&1
+  rc=$?
+  tail -6 "$out"
+  unhandled="$(grep -c 'Unhandled Errors' "$out")"
+  rm -f "$out"
+  if [ "${unhandled:-0}" -gt 0 ]; then echo "preflight: vitest reported Unhandled Errors"; return 1; fi
+  return "$rc"
+}
 sha="$(git merge-base "$base" HEAD 2>/dev/null)" || { echo "preflight: no merge base with $base (git fetch origin first)" >&2; exit 2; }
 changed="$(git diff --name-only --no-renames "$sha" HEAD)"
 echo "preflight: $(printf '%s\n' "$changed" | grep -c .) changed file(s) against $base"
@@ -34,15 +48,16 @@ related=()
 while IFS= read -r f; do [ -n "$f" ] && related+=("$f"); done < <(printf '%s\n' "$sel" | sed -n '/^unit_related<</,/^UNIT_RELATED_EOF$/p' | sed '1d;$d')
 if [ "$mode" = related ] && [ "${#related[@]}" -gt 0 ]; then
   echo "== 1. related unit tests (${#related[@]} file(s))"
-  if npx vitest related --run "${related[@]}" --config scripts/ci/vitest.pr-related.config.ts --passWithNoTests --retry=0 2>&1 | tail -6; [ "${PIPESTATUS[0]}" -eq 0 ]; then echo "preflight 1 related: PASS"; else echo "preflight 1 related: FAIL"; fail=1; fi
+  if run_vitest npx vitest related --run "${related[@]}" --config scripts/ci/vitest.pr-related.config.ts --passWithNoTests --retry=0; then echo "preflight 1 related: PASS"; else echo "preflight 1 related: FAIL"; fail=1; fi
 else
+  related_skipped=1
   echo "preflight 1 related: SKIP (mode=${mode:-unknown}: the diff touches shared config or is too wide for a related run; CI runs the full unit suite)"
 fi
 
 # 2. the repo-wide guards, always
 mapfile -t guards < <(sed 's/#.*//' tests/repo-wide-guards.txt | sed 's/[[:space:]]*$//' | grep -v '^$')
 echo "== 2. repo-wide guards (${#guards[@]}), always"
-if npx vitest run "${guards[@]}" --retry=0 2>&1 | tail -6; [ "${PIPESTATUS[0]}" -eq 0 ]; then echo "preflight 2 guards: PASS (${#guards[@]} files)"; else echo "preflight 2 guards: FAIL"; fail=1; fi
+if run_vitest npx vitest run "${guards[@]}" --retry=0; then echo "preflight 2 guards: PASS (${#guards[@]} files)"; else echo "preflight 2 guards: FAIL"; fail=1; fi
 
 # 3. the PR body check
 body=""
@@ -65,4 +80,11 @@ fi
 # 4. the reminder
 echo "== 4. not run here, by rule (HEAVY-ON-CI-1216): workers-test, workers-do, builds, startup budget, full unit. Push as a DRAFT PR; GitHub runs them."
 echo "   Put the lines above under \"## Preflight\" in the PR body (the body check warns when it is missing)."
+if [ "$fail" -ne 0 ]; then
+  echo "PREFLIGHT FAILED: a step above failed."
+elif [ "$related_skipped" -eq 1 ]; then
+  echo "PREFLIGHT INCOMPLETE: the related unit run was SKIPPED (the diff is full), so only the guards ran. This is NOT green for the unit suite: run the changed areas' tests yourself (vitest related on the changed source files) before the push."
+else
+  echo "PREFLIGHT OK: every step that ran passed."
+fi
 exit "$fail"

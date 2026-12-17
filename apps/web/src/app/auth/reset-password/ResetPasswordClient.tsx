@@ -88,7 +88,8 @@ function ResetPasswordForm() {
     }
 
     const mine = link.current;
-    let stale = false;
+    let stale = false; // an older link's REFUSAL arrived after a newer link was taken: dropped
+    let late = false; // an older link's SUCCESS arrived after a newer link was taken: shown, the password has changed
     const ok = await submit(
       async () => {
         // The API's reset-password endpoint accepts { token, password }
@@ -102,7 +103,9 @@ function ResetPasswordForm() {
           }
           throw err;
         }
-        if (mine !== link.current) {
+        if (mine !== link.current && result.success) {
+          late = true; // the password changed, so the newer link is dead by now: the shopper must hear it
+        } else if (mine !== link.current) {
           stale = true;
           return;
         }
@@ -111,6 +114,14 @@ function ResetPasswordForm() {
           // A throttle is "wait and try again", not a failure of the link —
           // and the server's rate-limit message is English-only (#2162's
           // sibling surface).
+          if (result.error?.code === 'TOKEN_INVALID') {
+            throw new Error(
+              pair(
+                'This reset link has expired or was already used. Request a new one.',
+                'رابط تغيير كلمة المرور ده انتهى أو اتستخدم. اطلب رابط جديد.'
+              )
+            );
+          }
           const refusal = authRefusalText(result.error, pair);
           if (refusal) throw new Error(refusal);
           throw new Error(
@@ -120,7 +131,7 @@ function ResetPasswordForm() {
       },
       pair('Failed to reset password. Please try again.', 'تغيير كلمة المرور منفعش. جرّب تاني.')
     );
-    if (ok && !stale && mine === link.current) {
+    if (ok && !stale && (late || mine === link.current)) {
       forgetEmailedToken();
       setSuccess(true);
     }
