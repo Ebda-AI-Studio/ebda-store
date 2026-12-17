@@ -407,11 +407,21 @@ describe('partial refund', () => {
     ret('a', 2);
     ret('b', 2);
     expect(f.stock('products', 'sku-s1')).toBe(9);
-    const c = ret('c', 4); // only 1 unit is left to restore
+    // REFUND-AFTER-DISCARD-1217: only 1 unit is left, so a request for 4 is refused and nothing moves
+    expect(() => ret('c', 4)).toThrow(/left to give back/);
+    expect(f.stock('products', 'sku-s1')).toBe(9);
+    // a refund that already happened is never rejected: recorded for the 1 unit left and flagged for a person
+    const c = refundOrder(f.db, {
+      storeId: 's1',
+      orderId: o.orderId,
+      refundKey: 'c',
+      lines: [{ orderItemId: o.item, quantity: 4 }],
+      external: true,
+    });
     expect(c.restocked[0].quantity).toBe(1);
+    expect(c.review).toBe('quantity_already_returned');
     expect(f.stock('products', 'sku-s1')).toBe(10);
-    const d = ret('d', 3); // nothing left
-    expect(d.restocked).toEqual([]);
+    expect(() => ret('d', 3)).toThrow(/left to give back/); // nothing left
     expect(f.stock('products', 'sku-s1')).toBe(10);
     // full cancel after the partials: restores 0 more
     f.x(`UPDATE orders SET status = 'confirmed' WHERE id = ?`, o.orderId);
@@ -659,12 +669,15 @@ describe('wallet entries', () => {
         lines: [{ orderItemId: item, quantity: 5 }],
       });
       expect(f.stock('product_variants', 'v2')).toBe(2); // 3 units were never in stock
-      refundOrder(f.db, {
-        storeId: 's1',
-        orderId: o.orderId,
-        refundKey: 'b2',
-        lines: [{ orderItemId: item, quantity: 5 }],
-      });
+      // REFUND-AFTER-DISCARD-1217: every unit was given back, so a second line refund is refused
+      expect(() =>
+        refundOrder(f.db, {
+          storeId: 's1',
+          orderId: o.orderId,
+          refundKey: 'b2',
+          lines: [{ orderItemId: item, quantity: 5 }],
+        })
+      ).toThrow(/left to give back/);
       expect(f.stock('product_variants', 'v2')).toBe(2); // and a second return adds nothing
     });
   });

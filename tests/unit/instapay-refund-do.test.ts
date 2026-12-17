@@ -76,7 +76,10 @@ describe('InstapayService.recordRefund on a DO store', () => {
     expect(h.money.instapayRefundRecord).toHaveBeenCalledWith(
       expect.objectContaining({ orderId: 'o1', referenceKey: '11112222', amountMinor: 9000 })
     );
-    expect(h.updateStatus).toHaveBeenCalledWith('s1', 'o1', 'refunded');
+    // the money was recorded one step earlier, so the "nothing left to refund" refusal must not stop this call
+    expect(h.updateStatus).toHaveBeenCalledWith('s1', 'o1', 'refunded', {
+      moneyJustRecorded: true,
+    });
     expect(h.deletePrivate).not.toHaveBeenCalled();
   });
 
@@ -91,7 +94,9 @@ describe('InstapayService.recordRefund on a DO store', () => {
     h.money.instapayRefundRecord.mockResolvedValueOnce(answer({ duplicate: true }));
     await expect(call()).resolves.toMatchObject({ duplicate: true });
     expect(h.deletePrivate).toHaveBeenCalledWith('instapay-refunds/shot.png');
-    expect(h.updateStatus).toHaveBeenCalledWith('s1', 'o1', 'refunded');
+    expect(h.updateStatus).toHaveBeenCalledWith('s1', 'o1', 'refunded', {
+      moneyJustRecorded: true,
+    });
   });
 
   it('a replay on an order already refunded flips nothing', async () => {
