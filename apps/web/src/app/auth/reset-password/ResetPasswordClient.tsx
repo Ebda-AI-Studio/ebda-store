@@ -146,9 +146,12 @@ function ResetPasswordForm() {
             <h2 className="text-3xl font-bold tracking-tight text-foreground">
               {t('Reset your password', 'إعادة تعيين كلمة المرور')}
             </h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('Enter your new password below.', 'اكتب كلمة المرور الجديدة تحت.')}
-            </p>
+            {/* The no-token view has no form, so it does not say "below". */}
+            {token !== null && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {t('Enter your new password below.', 'اكتب كلمة المرور الجديدة تحت.')}
+              </p>
+            )}
           </div>
 
           {/* Form */}
