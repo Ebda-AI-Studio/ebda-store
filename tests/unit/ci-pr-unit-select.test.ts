@@ -223,7 +223,7 @@ describe('workflow wiring', () => {
     // never an unquoted word-split of the list
     expect(step.run).not.toMatch(/vitest related --run \$UNIT_RELATED/);
     expect(step.env.UNIT_MODE).toContain('needs.changes.outputs.unit_mode');
-    // related mode is ONE shard: the matrix, the name and UNIT_SHARDS all drop to 1
+    // the whole-suite count (3) applies only outside related mode; related mode takes the selector's own count (tests/unit/ci-unit-shards.test.ts)
     for (const v of [ci.jobs.unit.strategy.matrix.shard, ci.jobs.unit.name, step.env.UNIT_SHARDS])
       expect(String(v)).toContain("needs.changes.outputs.unit_mode != 'related'");
   });
