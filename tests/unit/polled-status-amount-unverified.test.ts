@@ -34,8 +34,17 @@ describe('applyPolledStatusOnDo amountUnverified (#625)', () => {
   });
 
   it('a stated paidAmount is passed as the gateway said it, not flagged', async () => {
-    await PaymentService.applyPolledStatusOnDo('s1', pay, 'completed', { paidAmount: 40000 });
+    await PaymentService.applyPolledStatusOnDo('s1', pay, 'completed', {
+      paidAmount: 40000,
+      paidCurrency: 'EGP',
+    });
     const input = (h.paymentWebhook.mock.calls[0] as any)[0].input;
     expect(input).toMatchObject({ amount: 40000, amountUnverified: false });
+  });
+
+  it("a stated amount with NO stated currency is flagged too: our own currency is a fallback, not the gateway's word", async () => {
+    await PaymentService.applyPolledStatusOnDo('s1', pay, 'completed', { paidAmount: 40000 });
+    const input = (h.paymentWebhook.mock.calls[0] as any)[0].input;
+    expect(input).toMatchObject({ amountUnverified: true });
   });
 });

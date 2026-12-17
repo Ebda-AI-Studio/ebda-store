@@ -1532,7 +1532,7 @@ router.post(
       // guest verify-on-return endpoint uses, so manual refresh + webhook +
       // verify-on-return all transition state identically and only fan out
       // once. (single source of truth — `payment-confirm.service.ts`)
-      const { statusChanged } = await confirmPaymentFromProviderStatus({
+      const confirmed = await confirmPaymentFromProviderStatus({
         payment: {
           id: payment.id,
           status: payment.status,
@@ -1552,6 +1552,8 @@ router.post(
         source: 'admin_refresh',
         triggeredByUserId: user.userId,
       });
+
+      const { statusChanged } = confirmed;
 
       await auditLog({
         action: 'order.payment_refreshed',
@@ -1582,7 +1584,7 @@ router.post(
         success: true,
         data: {
           providerStatus: status.status,
-          paymentStatus: status.status === 'completed' ? 'paid' : status.status,
+          paymentStatus: confirmed.paymentStatus,
           statusChanged,
         },
       });
