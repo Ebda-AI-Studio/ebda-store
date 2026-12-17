@@ -230,7 +230,6 @@ export function paymentStatusWord(status: string, locale: Locale): string {
   return (PAYMENT_STATUS_WORDS[status] ?? w('Other status', 'حالة أخرى'))[locale];
 }
 // pq-allow(unused-export): the input type of the exported words functions
-
 export interface PaymentEventInput {
   eventType: string;
   fromStatus?: string | null;
@@ -445,6 +444,7 @@ export const PAYMENT_DETAILS_HIDDEN: Record<string, string> = {
 
 const PERSON_REASON_ROWS = new Set(['refund_requested', 'refund_recorded']);
 
+// pq-allow(unused-export): the return type of explainPaymentEvent
 export interface ExplainedPaymentEvent {
   row: string;
   headline: string;
