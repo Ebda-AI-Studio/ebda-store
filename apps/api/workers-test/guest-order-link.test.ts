@@ -34,8 +34,8 @@ describe('a guest order answers its status link to the holder of its view token 
   let n = 0;
   // the free store suffix of this test environment (its `myebda.com` zone flag is off: store-zone-myebda.test.ts covers that host)
   async function guestOrder(host = `${m.slug}.ebda.app`) {
+    // no x-store-id: it would win over the host, and the host is what this test is about
     const headers = {
-      'x-store-id': m.storeId,
       'x-store-domain': host,
       'x-session-id': `sess-guest-link-${++n}`,
     };

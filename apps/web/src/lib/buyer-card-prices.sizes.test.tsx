@@ -80,7 +80,12 @@ import DahabCard from '../templates/dahab/ProductCard';
 import { StorefrontProductCard } from '../templates/shared/StorefrontProductCard';
 import { ProductCarousel } from '../templates/shared/ProductCarousel';
 import { ProductListItem } from '../app/products/ProductListItem';
+import { ProductSpotlightSection } from '../builder/sections/ProductSpotlightSection';
+import { ShopTheLookSection } from '../builder/sections/ShopTheLookSection';
+import { StepsSection } from '../builder/sections/StepsSection';
 import type { Product } from './api';
+
+type BlockNode = React.ComponentProps<typeof StepsSection>['blocks'][number];
 
 const S = 'size-small';
 const L = 'size-large';
@@ -138,7 +143,46 @@ const flush = () =>
   });
 
 const tp = toTemplateProduct(product);
+const withPhoto = { ...product, images: [{ id: 'i1', url: '/ring.jpg' }] } as unknown as Product;
+const block = (type: string, settings: object) =>
+  ({ id: `${type}-1`, type, settings }) as unknown as BlockNode;
 const surfaces: Array<[string, () => React.ReactElement]> = [
+  [
+    'spotlight list row',
+    () => <ProductSpotlightSection settings={{}} products={[toTemplateProduct(withPhoto)]} />,
+  ],
+  [
+    'spotlight stage',
+    () => (
+      <ProductSpotlightSection
+        settings={{ layout: 'stage' }}
+        products={[toTemplateProduct(withPhoto)]}
+      />
+    ),
+  ],
+  [
+    'look row',
+    () => (
+      <ShopTheLookSection
+        settings={{}}
+        blocks={[block('look', { title: 'Look', productIds: ['p-sizes'] })]}
+        products={[withPhoto]}
+      />
+    ),
+  ],
+  [
+    'routine row',
+    () => (
+      <StepsSection
+        settings={{}}
+        blocks={[1, 2, 3].map(i => ({
+          ...block('step', { title: `Step ${i}`, productIds: ['p-sizes'] }),
+          id: `step-${i}`,
+        }))}
+        products={[withPhoto]}
+      />
+    ),
+  ],
   ['base card', () => <BaseCard product={tp} />],
   ['dahab card', () => <DahabCard product={tp} />],
   ['shared card', () => <StorefrontProductCard product={tp} />],

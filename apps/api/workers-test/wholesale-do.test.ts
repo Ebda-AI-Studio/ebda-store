@@ -157,6 +157,12 @@ describe.skipIf(e.E2E_DB === '1')('wholesale approve / revoke on a DO store, Pos
 
     // FOUND 2026-12-17: list cards of a product with sizes showed retail. What a card does: read the public list (the sizes with their
     // ids, retail, the same for everyone), then ask for its cheapest size. Only the approved buyer gets the lower price.
+    interface Made {
+      id: string;
+      product?: { id: string };
+      option?: { values: Array<{ id: string; value: string }> };
+      values?: Array<{ id: string; value: string }>;
+    }
     const merchant = async (path: string, body: object) => {
       const r = await e.API.fetch(`${BASE}/stores/${storeId}/products${path}`, {
         method: 'POST',
@@ -164,15 +170,15 @@ describe.skipIf(e.E2E_DB === '1')('wholesale approve / revoke on a DO store, Pos
         body: JSON.stringify(body),
       });
       expect(r.status, await r.clone().text()).toBe(201);
-      return ((await r.json()) as { data: Record<string, any> }).data;
+      return ((await r.json()) as { data: Made }).data;
     };
     const made = await merchant('', { name: 'Sized ring', price: 485_000, status: 'active' });
-    const productId: string = (made.product ?? made).id;
+    const productId = (made.product ?? made).id;
     const optionData = await merchant(`/${productId}/options`, {
       name: 'Size',
       values: [{ value: 'S' }, { value: 'L' }],
     });
-    const values = (optionData.option ?? optionData).values as Array<{ id: string; value: string }>;
+    const values = (optionData.option ?? optionData).values ?? [];
     const valueId = (v: string) => values.find(x => x.value === v)!.id;
     for (const [v, price] of [
       ['L', 520_000],
