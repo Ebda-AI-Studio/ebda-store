@@ -94,7 +94,11 @@ async function newShopper(storeId: string, email: string, password: string, c: s
   expect(verified.status, verified.text).toBe(200);
   const login = await signIn(storeId, email, password);
   expect(login.status, login.text).toBe(200);
-  return { id, token: login.json.data.accessToken as string };
+  // `call` sends a browser Origin, so the session is the HttpOnly `token` cookie and the body carries no token (sessionAnswerData).
+  expect(login.json.data).not.toHaveProperty('accessToken');
+  const cookie = login.headers.getSetCookie().find(c => c.startsWith('token='));
+  expect(cookie, 'the login set the token cookie').toBeTruthy();
+  return { id, token: cookie!.slice('token='.length).split(';')[0]! };
 }
 
 async function resetPassword(storeId: string, email: string, password: string, c: string) {
