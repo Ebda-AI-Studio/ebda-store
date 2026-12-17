@@ -6,7 +6,7 @@
   "versionDate": "2026-11-14",
   "titleAr": "احصائيات المتجر",
   "titleEn": "Store analytics: sales, top products, orders by status, low stock, performance",
-  "screens": ["/stores/[id]/analytics", "/stores/[id] dashboard"],
+  "screens": ["/stores/[id]/analytics", "/stores/[id] dashboard", "/stores/[id]/dashboard"],
   "api": [
     "GET .../analytics/dashboard|sales|top-products|top-categories|orders-by-status|customers|recent-orders|low-stock|payment-status|price-source|performance|cashflow|stock-snapshot"
   ],
