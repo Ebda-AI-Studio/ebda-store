@@ -82,6 +82,7 @@ let pageshowArmed = false;
  * How long the flag below lives. A page load that the merchant cancels ("Stay" on the unsaved-changes prompt) never leaves the
  * page, so the flag must not outlive the attempt: links would suspend for ever on a promise nobody resolves.
  */
+// pq-allow(unused-export): test seam, imported by the message-store and provider tests
 export const FULL_LOAD_RESET_MS = 3_000;
 const clearFullLoad = () => {
   fullLoad = false;
