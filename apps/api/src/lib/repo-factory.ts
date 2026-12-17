@@ -992,6 +992,8 @@ export interface MoneyClient {
     numberIds: string[];
     userIds: string[];
     guestOrderIds: string[];
+    /** Orders that hold the typed complete phone number themselves (a DO older than this field leaves it out). */
+    phoneOrderIds?: string[];
     truncated: boolean;
   }>;
   /** The store-owned half of a shopper's account erasure, one section (Ruling CF-R6A-3). */

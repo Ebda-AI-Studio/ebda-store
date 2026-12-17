@@ -79,6 +79,9 @@ import { SectionTree, type Selection } from './SectionTree';
 import { SettingsPanel } from './SettingsPanel';
 import { AddSectionDialog } from './AddSectionDialog';
 import { ThemeSettingsPanel } from './ThemeSettingsPanel';
+import { docWithThemePatch } from './theme-panel-model';
+import { flushThenPublish, useCoalescedSave } from '../_lib/useCoalescedSave';
+import { useSingleFlight } from '../_lib/useSingleFlight';
 import { RevisionsPanel } from './RevisionsPanel';
 import { AiPatchPane, type AiPatchProposal } from './AiPatchPane';
 import { PageSwitcher, type PreviewProduct } from './PageSwitcher';
@@ -134,6 +137,8 @@ export function BuilderEditor({
   const locale = useLocale();
   const { success: toastSuccess, error: toastError, addToast } = useToast();
   const b = useBuilderDocument(storeId, pageKey);
+  // One-click theme choices: one draft write after the last one (the document takes each at once).
+  const theme = useCoalescedSave(b.saveDraftNow, 400);
   const isHome = pageKey === 'home';
   const [store, setStore] = useState<StoreInfo | null>(null);
   // The LIVE typography (fonts + zones); the draft's patch is applied over it for the theme pane.
@@ -517,7 +522,8 @@ export function BuilderEditor({
   );
 
   const publish = async () => {
-    const r = await b.publish();
+    // a one-click theme choice still waiting for its write goes out before the publish
+    const r = await flushThenPublish(theme, b.publish);
     if (r === 'ok') {
       toastSuccess(t(publishedMessageKey(store?.status)));
       void refreshStore();
@@ -527,6 +533,8 @@ export function BuilderEditor({
       if (b.doc?.chrome || b.doc?.typography) void b.reload();
     } else if (r === 'failed') toastError(t('publishFailed'));
   };
+  // disabled from the CLICK (the flush before the publish can be slow), so a second click cannot queue a second publish
+  const publishFlight = useSingleFlight(publish);
 
   /** Save this page's pending edits so the server previews and applies from the same draft. */
   const settleDraft = async (): Promise<boolean> => {
@@ -815,13 +823,11 @@ export function BuilderEditor({
               // Draft only: the edit rides the document (autosave API), the
               // canvas reloads from the draft once it is saved, and the live
               // theme changes only when Publish promotes it.
-              // An empty patch is only a retry of a failed draft save: no second history step.
-              if (Object.keys(patch).length > 0)
-                b.replaceDocument({
-                  ...b.doc!,
-                  theme: { ...b.doc!.theme, ...patch } as DraftTheme,
-                });
-              return b.saveDraftNow();
+              // An empty patch is only a retry of a failed draft save: no second history step. Quick choices share one
+              // draft write (the last one wins); each is still its own Undo step.
+              const next = docWithThemePatch(b.doc!, patch);
+              if (next) b.replaceDocument(next as PageDefinition);
+              return theme.save();
             }}
             typography={{
               fonts: effectiveTypo.fonts as FontEntry[],
@@ -1100,8 +1106,8 @@ export function BuilderEditor({
         <Button
           size="md"
           type="button"
-          onClick={() => void publish()}
-          disabled={b.publishing || b.saveState === 'conflict'}
+          onClick={() => void publishFlight.run()}
+          disabled={b.publishing || publishFlight.busy || b.saveState === 'conflict'}
           className="font-semibold"
           data-testid="publish"
         >

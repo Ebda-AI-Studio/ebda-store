@@ -228,6 +228,25 @@ describe('useUnsavedChangesGuard', () => {
       expect(path()).toBe('/prev');
     });
 
+    // #1524 review (finding 1): the parked entry is identified by an id in its own state, not by how long the history is.
+    it('edit, save, list, detail: Back to the list, then Back again, has no dead press', async () => {
+      const { rerender } = render(<Probe dirty />);
+      rerender(<Probe dirty={false} />); // saved
+      window.history.pushState(null, '', '/list'); // router.push lands on top of the parked sentinel
+      await wait(350); // the deferred cleanup decides the sentinel is stranded
+      window.history.pushState(null, '', '/detail'); // one page deeper
+      window.history.back();
+      await wait(60);
+      expect(path()).toBe('/list');
+      window.history.back(); // lands on the parked sentinel: skipped to the real /page entry
+      await wait(80);
+      expect(path()).toBe('/page');
+      expect(isSentinel()).toBe(false);
+      window.history.back();
+      await wait(60);
+      expect(path()).toBe('/prev');
+    });
+
     it('the tidy-up after a save is invisible to the router (it would drop a page switch that is on its way)', async () => {
       const router = vi.fn();
       window.addEventListener('popstate', router);
