@@ -8,11 +8,7 @@ import {
 } from '../../../lib/locale-paths';
 import { headers } from 'next/headers';
 import { API_URL } from '../../../lib/api';
-import {
-  fetchWithDeadline,
-  isDeadlineError,
-  OPTIONAL_READ_DEADLINE_MS,
-} from '../../../lib/fetch-deadline';
+import { fetchWithDeadline, isDeadlineError } from '../../../lib/fetch-deadline';
 
 /**
  * Public AI product feed passthrough (agent_feed; all paid plans).
@@ -35,11 +31,10 @@ async function resolveStoreFromDomain(domain: string): Promise<{
   slug: string | null;
   domain: string | null;
   defaultLanguage: string | undefined;
-}> {
+} | null> {
   const none = { id: null, slug: null, domain: null, defaultLanguage: undefined };
   try {
     const res = await fetchWithDeadline(`${API_URL}/public/store/resolve`, {
-      deadlineMs: OPTIONAL_READ_DEADLINE_MS, // only picks the cache tag and link prefixes: `none` is the existing fallback
       next: {
         revalidate: 600,
         tags: [`store-domain:${domain.toLowerCase().replace(/^www\./, '')}`],
@@ -58,7 +53,10 @@ async function resolveStoreFromDomain(domain: string): Promise<{
       domain: (store?.domain as string | undefined) ?? null,
       defaultLanguage: store?.settings?.defaultLanguage as string | undefined,
     };
-  } catch {
+  } catch (error) {
+    // The resolve sets the feed's links, language and cache tag: a feed built without it would be wrong, not just
+    // plain. A missed deadline is "temporarily unavailable" (null, answered with a 503 below).
+    if (isDeadlineError(error)) return null;
     return none;
   }
 }
@@ -103,6 +101,12 @@ export async function GET() {
   // The cache tag has to key on the store ID because that is what the API
   // purges with, so resolve one for the host.
   const resolved = await resolveStoreFromDomain(domain);
+  if (!resolved) {
+    return new Response('Product feed temporarily unavailable', {
+      status: 503,
+      headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' },
+    });
+  }
   const storeId = resolved.id;
 
   const upstream = await fetchWithDeadline(`${API_URL}/public/feed/products.json`, {

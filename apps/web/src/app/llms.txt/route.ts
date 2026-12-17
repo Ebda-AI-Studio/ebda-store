@@ -9,7 +9,7 @@ import { headers } from 'next/headers';
 import { API_URL } from '../../lib/api';
 import { hidesFromSearch } from '../../lib/hide-from-search';
 import { resolvedViaCookie } from '../../lib/agent-store-resolver';
-import { fetchWithDeadline } from '../../lib/fetch-deadline';
+import { fetchWithDeadline, rethrowDeadline } from '../../lib/fetch-deadline';
 import { canonicalStoreSuffix, storeOrigin, BRAND, resolveDefaultLanguage } from '@ebda/shared';
 
 import { minorToDecimalString, REGION } from '@ebda/shared';
@@ -126,7 +126,9 @@ async function fetchStore(slug: string): Promise<PublicStore | null> {
       ? json.data.enabledFeatures
       : undefined;
     return { ...store, enabledFeatures };
-  } catch {
+  } catch (error) {
+    // "no such store" is an answer; a read that never came back must not become it (the route answers 5xx instead).
+    rethrowDeadline(error);
     return null;
   }
 }
@@ -153,7 +155,9 @@ async function fetchStoreByHost(host: string): Promise<PublicStore | null> {
       ? json.data.enabledFeatures
       : undefined;
     return { ...store, enabledFeatures };
-  } catch {
+  } catch (error) {
+    // Otherwise a custom domain would be served the generic platform index while the API is slow.
+    rethrowDeadline(error);
     return null;
   }
 }

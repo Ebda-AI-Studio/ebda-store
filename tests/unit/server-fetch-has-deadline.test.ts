@@ -23,6 +23,8 @@ const BARE_FETCH = /(?<![.\w$])(?:globalThis\.)?fetch\(/g;
  * a deadline would cut it off with the outcome unknown (never retried, never abandoned).
  */
 const ALLOW: Record<string, string> = {
+  'apps/web/src/lib/fetch-deadline.ts':
+    'the helper itself: its fetch( sits inside the timer race that is the deadline',
   'apps/web/src/app/api/v1/[...path]/route.ts':
     'WRITE/MONEY: the shopper-session proxy relays POST/PUT/DELETE (cart, checkout, payments); cutting one off leaves the order or the charge unknown',
   'apps/web/src/app/q/[[...parts]]/route.ts':

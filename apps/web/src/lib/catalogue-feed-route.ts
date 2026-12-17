@@ -1,7 +1,7 @@
 import { resolveDefaultLanguage, storeOrigin } from '@ebda/shared';
 import { headers } from 'next/headers';
 import { API_URL } from './api';
-import { fetchWithDeadline, isDeadlineError, OPTIONAL_READ_DEADLINE_MS } from './fetch-deadline';
+import { fetchWithDeadline, isDeadlineError } from './fetch-deadline';
 import {
   LOCALE_PATH_HEADER,
   localePathsOn,
@@ -32,7 +32,6 @@ async function resolveStore(domain: string) {
   };
   try {
     const res = await fetchWithDeadline(`${API_URL}/public/store/resolve`, {
-      deadlineMs: OPTIONAL_READ_DEADLINE_MS, // only picks the cache tag and link prefixes: `none` is the existing fallback
       next: {
         revalidate: 600,
         tags: [`store-domain:${domain.toLowerCase().replace(/^www\./, '')}`],
@@ -47,7 +46,10 @@ async function resolveStore(domain: string) {
       domain: (store?.domain as string | undefined) ?? null,
       defaultLanguage: store?.settings?.defaultLanguage as string | undefined,
     };
-  } catch {
+  } catch (error) {
+    // The resolve sets the feed's links, language and cache tag: a feed built without it would be wrong, not just
+    // plain. A missed deadline is "temporarily unavailable" (null, answered with a 503 below); other failures keep `none`.
+    if (isDeadlineError(error)) return null;
     return none;
   }
 }
@@ -73,6 +75,12 @@ export async function serveCatalogueFeed(kind: FeedKind, request: Request): Prom
     });
   }
   const resolved = await resolveStore(domain);
+  if (!resolved) {
+    return new Response('Product feed temporarily unavailable', {
+      status: 503,
+      headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' },
+    });
+  }
   // `/en/feeds/google.xml`: the URL's language wins over the default (an explicit `?lang=` still wins over both).
   const lang =
     (langParam as 'ar' | 'en' | null) ?? machineFileLocale(h.get(LOCALE_PATH_HEADER)) ?? 'ar';
