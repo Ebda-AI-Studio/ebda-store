@@ -277,6 +277,24 @@ describe('webhook-deliver on a DO store', () => {
     expect(h.posts).toHaveLength(1);
   });
 
+  it('a run resumed past the last attempt (memoised "retry" steps from the old six-attempt code) ends the delivery as failed, never stuck on retrying', async () => {
+    h.deliveries[0].status = 'retrying';
+    h.deliveries[0].attempts = 4;
+    const replayed = {
+      ...step,
+      run: async (id: string, fn: () => Promise<unknown>) => {
+        if (!id.startsWith('attempt-')) return step.run(id, fn);
+        return { decision: 'retry', endpointDisabled: false, endpointId: null };
+      },
+    };
+    const out = await (webhookDeliver as unknown as Handler).handler({
+      event: { name: 'webhook/delivery.requested', data: { storeId: DO_STORE, deliveryId: 'dl1' } },
+      step: replayed,
+    });
+    expect(out).toMatchObject({ decision: 'failed' });
+    expect(h.deliveries[0].status).toBe('failed');
+  });
+
   it('after the last failed attempt the endpoint counts one failure and trips off at the limit', async () => {
     h.postOk = false;
     h.endpoints[0].consecutiveFailures = 9;

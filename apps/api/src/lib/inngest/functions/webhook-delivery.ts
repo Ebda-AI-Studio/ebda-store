@@ -31,7 +31,7 @@ import {
 /**
  * Merchant outgoing webhooks (docs/plans/done/2026-10-21-merchant-webhooks.md).
  *   webhook-fanout         source event -> one delivery row per subscribed endpoint -> dispatch events
- *   webhook-deliver        up to WEBHOOK_MAX_ATTEMPTS tries with the step.sleep schedule (~24h)
+ *   webhook-deliver        up to WEBHOOK_MAX_ATTEMPTS tries with the step.sleep schedule (about 7 h)
  *   webhook-delivery-purge daily: rows older than WEBHOOK_LOG_RETENTION_DAYS
  * NOT every source event is sent after the producer's COMMIT: `order/created` (COD/wallet) and
  * `order/status-changed` are sent from inside the request transaction (review I1, Ruling WH-8). The
@@ -211,6 +211,10 @@ export const webhookDeliver: JobDef = inngest.createFunction(
       }
       return out;
     }
+    // A run that resumes past the last attempt (its earlier steps were stored under a higher attempt count) must not leave the row on "retrying".
+    await step.run('attempts-exhausted', () =>
+      markDeliveryFailed(storeId, deliveryId, 'attempts_exhausted')
+    );
     return { decision: 'failed' };
   }
 );

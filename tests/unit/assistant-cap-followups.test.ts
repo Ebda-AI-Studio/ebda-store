@@ -116,6 +116,31 @@ describe('a refused follow-up call keeps the answer and its billed tokens', () =
     expect(meter.capKind).toBe('calls');
     expect(meter.hasAnswer).toBe(true);
   });
+  it('a scope-classifier reply is NOT an answer: a refused next call still shows the cap sentence', async () => {
+    const run = vi.fn(async () => reply('{"inScope":true,"confidence":0.9}', 20));
+    const meter = newTurnMeter(0, 1e9, 1);
+    const ai = guardAssistantAi({ run } as never, undefined, undefined, 'en', undefined, meter);
+    await ai.run('m', {
+      messages: [
+        { role: 'system', content: 'Classify. Reply with JSON only.' },
+        { role: 'user', content: 'how many orders today' },
+      ],
+      max_tokens: 60,
+    } as never);
+    await ai.run('m', ASK as never); // the answer call: refused, step limit
+    expect(meter.capHit).toBe(true);
+    expect(meter.hasAnswer).toBe(false);
+  });
+  it('a wrong-language first answer whose regenerate is refused is not an answer either', async () => {
+    const run = vi.fn(async () =>
+      reply('Hello there, this is an English answer for the store.', 50)
+    );
+    const meter = newTurnMeter(0, 1e9, 1);
+    const ai = guardAssistantAi({ run } as never, undefined, undefined, 'ar', undefined, meter);
+    await ai.run('m', ASK as never);
+    expect(meter.capHit).toBe(true);
+    expect(meter.hasAnswer).toBe(false);
+  });
   it('the day limit and the step limit are told apart', () => {
     const day = newTurnMeter(10, 10, 8);
     expect(() => day.before()).toThrow();
@@ -137,3 +162,31 @@ describe('route wiring', () => {
     expect(src).toContain('meter.capKind');
   });
 });
+
+describe('tokens the engine did not record still reach the daily budget', () => {
+  it('a classifier-only turn (the engine made no counted call) records what the classifier was billed', async () => {
+    const { unrecordedOutput } = await import('@api/smart-layer/token-budget');
+    const meter = newTurnMeter(0);
+    meter.before();
+    meter.add(37);
+    expect(unrecordedOutput(meter, { inputTokens: 0, outputTokens: 0, modelCalls: 0 })).toBe(37);
+  });
+  it('an answered turn: the engine adds the classifier`s tokens to its own figure, so nothing is counted twice', async () => {
+    const { unrecordedOutput } = await import('@api/smart-layer/token-budget');
+    const meter = newTurnMeter(0);
+    meter.before();
+    meter.add(20); // classifier
+    meter.before();
+    meter.add(100); // answer
+    // the engine's usage already holds both (classifier tokens are added without counting a call)
+    expect(unrecordedOutput(meter, { inputTokens: 5, outputTokens: 120, modelCalls: 1 })).toBe(0);
+  });
+  it('a figure the engine missed is added: its usage short of what the meter billed', async () => {
+    const { unrecordedOutput } = await import('@api/smart-layer/token-budget');
+    const meter = newTurnMeter(0);
+    meter.before();
+    meter.add(120);
+    expect(unrecordedOutput(meter, { inputTokens: 5, outputTokens: 100, modelCalls: 1 })).toBe(20);
+  });
+});
+// The route wiring (also when the turn throws) is tested in assistant-route.test.ts against the ledger.
