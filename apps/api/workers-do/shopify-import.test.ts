@@ -1219,16 +1219,43 @@ describe('review fixes on workerd', () => {
     expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(0);
   });
 
-  it('at most 500 products per import, with a clear job message', async () => {
+  // The cap counts every NEW source product the job looks at (see importOneProduct), including ones the mapper skips. So the real
+  // boundary is reached with cheap rows: `FILLER` products whose price the mapper cannot read (one item row each, no product, no
+  // image) and then a few real ones on either side of the 500th. This used to write 500 full products and timed out at 120 s on a
+  // loaded runner (queue run 50009107844); the full 500-product write path is covered by the N3/N4 tests above and below.
+  const FILLER = (n: number, from: number) =>
+    Array.from({ length: n }, (_, i) =>
+      flat(from + i, {
+        images: [],
+        variants: [{ id: from + i, option1: 'Default Title', price: 'abc', available: true }],
+      })
+    );
+  const inPages = (all: ReturnType<typeof flat>[]) => ({
+    1: all.slice(0, 250),
+    2: all.slice(250, 500),
+    3: all.slice(500),
+  });
+
+  it('the 500th product of an import is accepted: no cap message', async () => {
     const S = U(4);
     await liveStore(S);
-    const many = Array.from({ length: 520 }, (_, i) => flat(1000 + i, { images: [] }));
-    shop = newShop({
-      pages: { 1: many.slice(0, 250), 2: many.slice(250, 500), 3: many.slice(500) },
-    });
+    const real = [flat(9001, { images: [] }), flat(9002, { images: [] })];
+    shop = newShop({ pages: inPages([...FILLER(498, 1000), ...real]) }); // looked at: 498 + 2 = 500
     const jobId = await start(S);
     await runAll(S, jobId, 400);
-    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(500);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(2); // both real ones: #499 and #500
+    const job = await inStore(S, () => getJob(S, jobId));
+    expect(job.errorCode ?? null).not.toBe('PRODUCT_CAP');
+  }, 120_000);
+
+  it('the 501st product is refused: at most 500 per import, with a clear job message', async () => {
+    const S = U(99);
+    await liveStore(S);
+    const real = [flat(9001, { images: [] }), flat(9002, { images: [] })];
+    shop = newShop({ pages: inPages([...FILLER(499, 1000), ...real]) }); // #500 is real 9001, #501 is real 9002
+    const jobId = await start(S);
+    await runAll(S, jobId, 400);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(1); // 9001 was the 500th: accepted; 9002 was the 501st: not
     expect(await inStore(S, () => getJob(S, jobId))).toMatchObject({
       status: 'review',
       errorCode: 'PRODUCT_CAP',
