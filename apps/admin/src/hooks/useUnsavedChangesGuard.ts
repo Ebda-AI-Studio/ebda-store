@@ -21,8 +21,14 @@ import { useT } from '@/i18n/useT';
  */
 
 /** History entry we park below the current page so the first Back lands on a same-URL entry we can intercept. */
-const SENTINEL = { __unsavedGuard: true };
+/** Each parked entry carries its own id, so a skip can name THE entry it is for (a reload starts a new document: the id is random). */
+const newSentinel = () => ({
+  __unsavedGuard: true,
+  id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`,
+});
 const isSentinel = (s: unknown) => !!(s as { __unsavedGuard?: boolean } | null)?.__unsavedGuard;
+const sentinelId = (s: unknown): string | null =>
+  isSentinel(s) ? ((s as { id?: string }).id ?? 'legacy') : null;
 
 /** The pending "drop the sentinel" timer; a guard that re-arms (autosave toggles `dirty` often) cancels it and reuses the entry. */
 let pendingPop: ReturnType<typeof setTimeout> | null = null;
@@ -32,24 +38,39 @@ let pendingPop: ReturnType<typeof setTimeout> | null = null;
  * from that page lands on the sentinel (same URL as the page before): skip it once so Back is not a dead press.
  */
 let parkedHref: string | null = null;
-/** `history.length` when the skip was armed: a longer history means the merchant navigated on, so the skip is stale. */
-let parkedLength = 0;
+/** The id of the parked sentinel entry the skip is for: the skip names ONE entry, whatever the length of the history. */
+let parkedId: string | null = null;
+/**
+ * 'land': the sentinel is stranded under pages the app pushed (save, then router.push): skip it when Back LANDS on it.
+ * 'leave': the document started ON the sentinel (reload): skip the entry below it when Back LEAVES it.
+ */
+let parkedMode: 'land' | 'leave' = 'land';
+/** The sentinel id of the entry the merchant is on now (null on any other entry); kept by popstate and by history pushes. */
+let currentId: string | null = null;
 /** The reload check has run for this document load (module state lives exactly as long as the document). */
 let documentChecked = false;
 let skipperInstalled = false;
 function installSkipper() {
   if (skipperInstalled) return;
   skipperInstalled = true;
+  // A push or replace puts the merchant on an entry that is not the parked one (pushState fires no popstate).
+  for (const method of ['pushState', 'replaceState'] as const) {
+    const original = window.history[method].bind(window.history);
+    window.history[method] = (state: unknown, unused: string, url?: string | URL | null) => {
+      original(state, unused, url);
+      currentId = sentinelId(state);
+    };
+  }
   window.addEventListener('popstate', () => {
-    if (!parkedHref || hasUnsavedChanges()) return;
+    const left = currentId;
+    currentId = sentinelId(window.history.state);
+    if (!parkedHref || parkedId === null || hasUnsavedChanges()) return;
     if (window.location.href !== parkedHref) return;
-    // One entry only: anything the merchant pushed since the skip was armed (went elsewhere, came back by a link to the same
-    // URL) lengthens the history, so the skip is dropped: that later entry is a page to show, not the parked one.
-    if (window.history.length !== parkedLength) {
-      parkedHref = null;
-      return;
-    }
+    const hit =
+      parkedMode === 'land' ? currentId === parkedId : left === parkedId && currentId === null; // Back left the parked sentinel for the entry below it
+    if (!hit) return;
     parkedHref = null;
+    parkedId = null;
     window.history.back();
   });
 }
@@ -74,7 +95,9 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
     documentChecked = true;
     if (dirty || hasUnsavedChanges() || !isSentinel(window.history.state)) return;
     parkedHref = window.location.href;
-    parkedLength = window.history.length;
+    parkedId = sentinelId(window.history.state);
+    parkedMode = 'leave';
+    currentId = parkedId;
     installSkipper();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only
   }, []);
@@ -135,16 +158,22 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
       pendingPop = null;
     }
     parkedHref = null;
-    if (!isSentinel(window.history.state)) {
-      window.history.pushState(SENTINEL, '', window.location.href);
-    }
+    parkedId = null;
+    // The id of the sentinel this guard parked (or found parked): what a later skip names.
+    let mySentinel = sentinelId(window.history.state);
+    const pushSentinel = () => {
+      const s = newSentinel();
+      mySentinel = s.id;
+      window.history.pushState(s, '', window.location.href);
+    };
+    if (!isSentinel(window.history.state)) pushSentinel();
     let sentinelActive = true;
     const lengthAfterArm = window.history.length;
 
     const park = () => {
       // Still on the same page after a confirmed Back: park a fresh sentinel so Back is guarded again.
       if (window.location.href === armedHref && !isSentinel(window.history.state)) {
-        window.history.pushState(SENTINEL, '', window.location.href);
+        pushSentinel();
         sentinelActive = true;
       }
     };
@@ -171,7 +200,7 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
             leaving = false;
           }, 1000);
         } else {
-          window.history.pushState(SENTINEL, '', window.location.href);
+          pushSentinel();
           sentinelActive = true;
         }
       });
@@ -200,8 +229,11 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
             // A router.push landed on top of the sentinel: skip it when Back comes down to it.
             if (window.location.href === armedHref || window.history.length <= lengthAfterArm)
               return;
+            if (mySentinel === null) return;
             parkedHref = armedHref;
-            parkedLength = window.history.length;
+            parkedId = mySentinel;
+            parkedMode = 'land';
+            currentId = sentinelId(window.history.state);
             installSkipper();
           };
           if (window.location.href !== armedHref || !isSentinel(window.history.state))
@@ -211,7 +243,7 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
             if (!hasUnsavedChanges()) return skipStranded();
             // an edit in the instant before the step arrived found the sentinel still there: park it again
             if (window.location.href === armedHref && !isSentinel(window.history.state))
-              window.history.pushState(SENTINEL, '', window.location.href);
+              pushSentinel();
           });
         }, 300);
       }
