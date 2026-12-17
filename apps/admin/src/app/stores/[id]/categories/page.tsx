@@ -529,15 +529,21 @@ export default function StoreCategoriesPage() {
       )}
 
       {/* Categories List: first, so it is on screen when the page opens; the two settings cards follow it. */}
-      {orderStatus === 'failed' || orderStatus === 'failedStale' ? (
-        <p role="alert" className="mb-2 text-sm text-destructive-ink">
-          {t(orderStatus === 'failed' ? 'reorderFailed' : 'reorderFailedStale')}
-        </p>
-      ) : orderStatus !== 'idle' ? (
-        <p role="status" className="mb-2 text-sm text-muted-foreground">
-          {orderStatus === 'saving' ? t('reorderSaving') : t('reorderSaved')}
-        </p>
-      ) : null}
+      {/* The live regions exist from the first render, empty, so a screen reader hears the text when it is filled in. */}
+      <p role="status" className="mb-2 min-h-5 text-sm text-muted-foreground">
+        {orderStatus === 'saving'
+          ? t('reorderSaving')
+          : orderStatus === 'saved'
+            ? t('reorderSaved')
+            : ''}
+      </p>
+      <p role="alert" className="mb-2 empty:hidden text-sm text-destructive-ink">
+        {orderStatus === 'failed'
+          ? t('reorderFailed')
+          : orderStatus === 'failedStale'
+            ? t('reorderFailedStale')
+            : ''}
+      </p>
       <div className="mb-4 rounded-md border bg-card shadow-sm overflow-hidden">
         <CategoryTable
           categories={filteredCategories}

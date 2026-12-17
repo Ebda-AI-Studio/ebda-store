@@ -264,6 +264,10 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
           const errs = (res.error.details as { errors?: BuilderIssue[] } | undefined)?.errors ?? [];
           if (errs.length > 0) setErrors(errs);
           setSaveState('error');
+          // as after a failed draft write: what the server holds is not known to this tab any more, so the next Publish
+          // writes the present document again with the revision check and SENDS the publish (it never stays "failed"
+          // without sending anything)
+          savedRef.current = null;
           return false;
         }
         setPublishedRev(res.data!.rev);
