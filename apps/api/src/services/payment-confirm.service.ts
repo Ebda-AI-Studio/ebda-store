@@ -506,8 +506,7 @@ async function confirmOnDo(input: ConfirmPaymentInput): Promise<ConfirmPaymentRe
     return { paymentStatus: 'paid', providerStatus: status, statusChanged: false };
   if (failure && order.paymentStatus !== 'unpaid')
     return {
-      // the order's REAL state, as the Postgres branch reports it: an already failed order reads failed
-      paymentStatus: order.paymentStatus === 'failed' ? 'failed' : 'paid',
+      paymentStatus: order.paymentStatus === 'paid' ? 'paid' : 'unpaid',
       providerStatus: status,
       statusChanged: false,
     };

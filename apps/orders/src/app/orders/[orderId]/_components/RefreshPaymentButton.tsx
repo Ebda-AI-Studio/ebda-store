@@ -34,31 +34,18 @@ export function RefreshPaymentButton({
       const { data, error } = await apiPost<{
         providerStatus: string;
         paymentStatus: string;
-        /** The ORDER's own state after reconciliation (an older API does not send it). */
-        orderPaymentStatus?: string;
-        /** The provider says paid but less than is due arrived: the order is held unpaid. */
-        paymentHeld?: boolean;
         statusChanged: boolean;
       }>(`/api/v1/stores/${storeId}/orders/${orderId}/refresh-payment-status`, {});
       if (error || !data) {
         notify(error?.message || ta.refreshFailed, 'error');
         return;
       }
-      // the order's own state, never the provider's word for it (an older API answers only the provider's)
-      const orderStatus = data.orderPaymentStatus ?? data.paymentStatus;
       if (data.statusChanged) {
         // no stored code in the sentence (the order page shows the new state)
         notify(ta.paymentUpdatedTo, 'success');
         onRefreshed?.();
-      } else if (data.paymentHeld) {
-        notify(ta.paymentNoChange.underpaid, 'error');
-      } else if (orderStatus === 'paid') {
-        notify(ta.paymentNoChange.paid, 'info');
-      } else if (orderStatus === 'failed') {
-        const ended = data.providerStatus === 'expired' || data.providerStatus === 'cancelled';
-        notify(ended ? ta.paymentNoChange.ended : ta.paymentNoChange.failed, 'info');
       } else {
-        notify(ta.paymentNoChange.pending, 'info');
+        notify(ta.providerStatusNoChange, 'info');
       }
     } catch (e) {
       notify(e instanceof Error ? e.message : ta.refreshFailed, 'error');

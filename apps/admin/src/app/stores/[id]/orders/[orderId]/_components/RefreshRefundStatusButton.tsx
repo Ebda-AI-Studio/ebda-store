@@ -61,15 +61,7 @@ export function RefreshRefundStatusButton({
         toastSuccess(t('toastStatusChanged', { label }));
         onRefreshed?.();
       } else {
-        toastSuccess(
-          t(
-            data.refundStatus === 'completed'
-              ? 'toastNoChangeCompleted'
-              : data.refundStatus === 'failed'
-                ? 'toastNoChangeFailed'
-                : 'toastNoChangePending'
-          )
-        );
+        toastSuccess(t('toastNoChange', { status: data.refundStatus }));
       }
     } catch (e) {
       toastError(

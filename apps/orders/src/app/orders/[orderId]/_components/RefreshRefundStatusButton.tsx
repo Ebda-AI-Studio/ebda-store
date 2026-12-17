@@ -52,7 +52,7 @@ export function RefreshRefundStatusButton({
         notify(label, 'success');
         onRefreshed?.();
       } else {
-        notify(ta.refundNoChange[data.refundStatus], 'info');
+        notify(ta.refundStatusNoChange, 'info');
       }
     } catch (e) {
       notify(e instanceof Error ? e.message : ta.refreshRefundFailed, 'error');

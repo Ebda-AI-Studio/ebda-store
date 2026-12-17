@@ -1825,12 +1825,7 @@
         "buttonTooltip": "Re-check payment status with the provider (use when webhook didn't fire)",
         "toastFailedTitle": "Refresh failed",
         "toastUpdated": "Payment status updated to {status}",
-        "toastNoChangePaid": "Nothing changed: the payment is already paid",
-        "toastNoChangeFailed": "Nothing changed: the payment failed at the provider",
-        "toastNoChangePending": "Nothing changed: the provider has not confirmed the payment yet",
-        "toastNoChangeEnded": "Nothing changed: the payment expired or was cancelled, so the order stays failed",
-        "toastUnderpaidTitle": "Do not ship this order",
-        "toastNoChangeUnderpaid": "Less money arrived than the order total. The order stays unpaid until you check the payment."
+        "toastNoChange": "Provider status: {status} (no change)"
       },
       "refreshRefundStatus": {
         "button": "Refresh refund status",
@@ -1841,9 +1836,7 @@
         "statusCanceled": "canceled by provider",
         "statusPending": "still pending finance team review",
         "toastStatusChanged": "Refund status: {label}",
-        "toastNoChangeCompleted": "Nothing changed: the refund is completed",
-        "toastNoChangeFailed": "Nothing changed: the provider canceled the refund",
-        "toastNoChangePending": "Nothing changed: the refund is still pending review"
+        "toastNoChange": "Refund still {status} (no change)"
       },
       "paidFromWallet": "Paid from wallet",
       "amountDue": "Amount due",

@@ -222,14 +222,7 @@ export interface Messages {
       refreshChecking: string;
       refreshFailed: string;
       paymentUpdatedTo: string;
-      /** Nothing changed: where the payment stands now, in words. */
-      paymentNoChange: {
-        paid: string;
-        failed: string;
-        pending: string;
-        underpaid: string;
-        ended: string;
-      };
+      providerStatusNoChange: string;
       refundViaProvider: string;
       refundChecking: string;
       refundModalTitle: string;
@@ -247,8 +240,7 @@ export interface Messages {
       refundStatusCompleted: string;
       refundStatusFailed: string;
       refundStatusPending: string;
-      /** Nothing changed: where the refund stands now, in words. */
-      refundNoChange: { completed: string; failed: string; pending: string };
+      refundStatusNoChange: string;
       emailInvoiceSent: string;
       emailInvoiceNoEmail: string;
       emailInvoiceFailed: string;
@@ -547,14 +539,7 @@ export const MESSAGES: Record<Locale, Messages> = {
         refreshChecking: 'Checking…',
         refreshFailed: 'Refresh failed',
         paymentUpdatedTo: 'Payment status updated',
-        paymentNoChange: {
-          paid: 'Nothing changed: the payment is already paid',
-          failed: 'Nothing changed: the payment failed at the provider',
-          pending: 'Nothing changed: the provider has not confirmed the payment yet',
-          underpaid:
-            'Do not ship: less money arrived than the order total. The order stays unpaid until you check the payment.',
-          ended: 'Nothing changed: the payment expired or was cancelled, so the order stays failed',
-        },
+        providerStatusNoChange: 'The payment status has not changed',
         refundViaProvider: 'Refund via provider',
         refundChecking: 'Refunding…',
         refundModalTitle: 'Refund order {order}?',
@@ -575,11 +560,7 @@ export const MESSAGES: Record<Locale, Messages> = {
         refundStatusCompleted: 'Refund completed — customer card has been credited',
         refundStatusFailed: 'Refund canceled by provider',
         refundStatusPending: 'Refund still pending finance team review',
-        refundNoChange: {
-          completed: 'Nothing changed: the refund is completed',
-          failed: 'Nothing changed: the provider canceled the refund',
-          pending: 'Nothing changed: the refund is still pending review',
-        },
+        refundStatusNoChange: 'The refund status has not changed',
         emailInvoiceSent: 'Invoice email queued',
         emailInvoiceNoEmail: 'Order has no customer email on file',
         emailInvoiceFailed: 'Could not queue invoice email',
@@ -882,14 +863,7 @@ export const MESSAGES: Record<Locale, Messages> = {
         refreshChecking: 'جارٍ التحقّق…',
         refreshFailed: 'فشل التحديث',
         paymentUpdatedTo: 'تم تحديث حالة الدفع',
-        paymentNoChange: {
-          paid: 'مفيش تغيير: الدفع اتأكد خلاص',
-          failed: 'مفيش تغيير: الدفع فشل عند مزوّد الدفع',
-          pending: 'مفيش تغيير: مزوّد الدفع لسه مأكدش الدفع',
-          underpaid:
-            'متشحنش الطلب: اللي اتدفع أقل من إجمالي الطلب. الطلب هيفضل غير مدفوع لحد ما تراجع الدفع.',
-          ended: 'مفيش تغيير: الدفع انتهت مدته أو اتلغى، فالطلب فاضل فاشل',
-        },
+        providerStatusNoChange: 'حالة الدفع لم تتغيّر',
         refundViaProvider: 'استرداد عبر المزوّد',
         refundChecking: 'جارٍ الاسترداد…',
         refundModalTitle: 'استرداد الطلب {order}؟',
@@ -909,11 +883,7 @@ export const MESSAGES: Record<Locale, Messages> = {
         refundStatusCompleted: 'اكتمل الاسترداد — تم إرجاع المبلغ لبطاقة العميل',
         refundStatusFailed: 'أُلغي الاسترداد من المزوّد',
         refundStatusPending: 'الاسترداد لا يزال قيد مراجعة الفريق المالي',
-        refundNoChange: {
-          completed: 'مفيش تغيير: الاسترداد اكتمل',
-          failed: 'مفيش تغيير: مزوّد الدفع لغى الاسترداد',
-          pending: 'مفيش تغيير: الاسترداد لسه قيد المراجعة',
-        },
+        refundStatusNoChange: 'حالة الاسترداد لم تتغيّر',
         emailInvoiceSent: 'تمت جدولة إرسال الفاتورة',
         emailInvoiceNoEmail: 'لا يوجد بريد عميل مسجّل للطلب',
         emailInvoiceFailed: 'تعذّرت جدولة إرسال الفاتورة',
