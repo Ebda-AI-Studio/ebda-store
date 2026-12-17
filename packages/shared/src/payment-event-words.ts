@@ -44,6 +44,18 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
     'Not confirmed: the message is in another currency. Check the order before shipping',
     'مش متأكد: الرسالة بعملة تانية. راجع الطلب قبل الشحن'
   ),
+  held_stays_held: w(
+    'Still not confirmed: a status check that stated no amount does not change that. Check the amount at the provider before shipping',
+    'لسه مش متأكد: فحص الحالة ما ذكرش مبلغ، فده ما غيّرش حاجة. راجع المبلغ عند المزوّد قبل الشحن'
+  ),
+  held_failed_check: w(
+    'Still not confirmed: a status check now says this payment attempt did not go through, but the amount in the earlier message is kept. Check the payment at the provider before cancelling or shipping',
+    'لسه مش متأكد: فحص الحالة بيقول إن محاولة الدفع دي ماتمّتش، بس المبلغ في الرسالة اللي قبلها متسجّل. راجع الدفع عند المزوّد قبل الإلغاء أو الشحن'
+  ),
+  received_status_stated: w(
+    'Payment recorded: a status check stated the amount and it matches the order',
+    'الدفعة اتسجّلت: فحص الحالة ذكر المبلغ وهو مطابق للطلب'
+  ),
   late_capture_held: w(
     'A payment came in through an old link after the order moved to cash. The order was not marked paid again. Check whether it was already refunded before you refund the customer or cancel the cash collection',
     'وصلت دفعة من لينك قديم بعد ما الطلب اتحوّل للدفع عند الاستلام. الطلب ما اتعلّمش مدفوع تاني. شوف لو اترجّعت قبل كده قبل ما ترجّعها للعميل أو تلغي التحصيل'
@@ -264,6 +276,12 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 function reasonRow(e: PaymentEventInput, reason: string, d: Record<string, unknown>): string {
   const to = e.toStatus ?? '';
   switch (reason) {
+    case 'held_stays_held':
+      return 'held_stays_held';
+    case 'failed_answer_on_held_payment':
+      return 'held_failed_check';
+    case 'amount_verified_by_status_poll':
+      return to === 'completed' ? 'received_status_stated' : 'unknown';
     case 'paid_amount_mismatch':
       return 'held_amount';
     case 'paid_amount_missing':
@@ -316,12 +334,21 @@ function webhookRow(e: PaymentEventInput, d: Record<string, unknown>): string {
     if (d.absorbedClaimId) return 'refund_notice_matched';
     return 'unknown';
   }
-  if (reason && reason !== 'confirmed_by_status_only' && reason !== 'amount_verified_by_webhook')
+  if (
+    reason &&
+    reason !== 'confirmed_by_status_only' &&
+    reason !== 'amount_verified_by_webhook' &&
+    reason !== 'amount_verified_by_status_poll'
+  )
     return reasonRow(e, reason, d);
   if (!to) return 'unknown';
   if (to === from) return 'message_no_change';
   if (to === 'completed')
-    return reason === 'confirmed_by_status_only' ? 'received_status_only' : 'received';
+    return reason === 'confirmed_by_status_only'
+      ? 'received_status_only'
+      : reason === 'amount_verified_by_status_poll'
+        ? 'received_status_stated'
+        : 'received';
   if (DEAD.has(to)) return 'attempt_failed';
   return 'status_moved';
 }
@@ -358,6 +385,10 @@ const AMOUNT_KINDS: Array<{ key: string; label: Words; currencyKey?: string }> =
     key: 'expectedFils',
     label: w('Expected amount', 'المبلغ المتوقع'),
     currencyKey: 'expectedCurrency',
+  },
+  {
+    key: 'recordedPaidFils',
+    label: w('Amount in the earlier message', 'المبلغ في الرسالة اللي قبلها'),
   },
   {
     key: 'paidAmountFils',
@@ -514,5 +545,8 @@ const ROW_REASONS = new Set([
   'manual_refund_recorded',
   'confirmed_by_status_only',
   'amount_verified_by_webhook',
+  'amount_verified_by_status_poll',
+  'held_stays_held',
+  'failed_answer_on_held_payment',
   ...COD_REASONS,
 ]);

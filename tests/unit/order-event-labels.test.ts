@@ -214,7 +214,8 @@ describe('shipment remarks (the free text the booking writes into a shipment his
       'apps/orders/src/app/orders/[orderId]/_components/OrderTimeline.tsx',
       'apps/admin/src/app/stores/[id]/orders/[orderId]/_components/ShipmentCard.tsx',
     ])
-      expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).toContain('shipmentRemarkLabel');
+      // a CALL, not only an import: an unused import must not pass
+      expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).toMatch(/shipmentRemarkLabel\(/);
   });
 });
 

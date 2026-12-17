@@ -245,7 +245,16 @@ describe('every event the writers produce has a row', () => {
                 row({ ...e, details: { flavour: 'refund', refundStatus: rs, ...extra } })
               );
         }
-    expect(Object.keys(PAYMENT_EVENT_ROWS).filter(k => !reached.has(k))).toEqual([]);
+    // rows for writers that land in #1539 and its follow-up: exempt only while their reason is not written on this branch
+    const waiting: Record<string, string> = {
+      held_stays_held: 'held_stays_held',
+      held_failed_check: 'failed_answer_on_held_payment',
+      received_status_stated: 'amount_verified_by_status_poll',
+    };
+    const unreached = Object.keys(PAYMENT_EVENT_ROWS).filter(
+      k => !reached.has(k) && !(k in waiting && !writtenReasons().has(waiting[k]))
+    );
+    expect(unreached).toEqual([]);
   });
 });
 
@@ -515,5 +524,77 @@ describe('nothing recorded disappears', () => {
       expect(hasArabic(paymentStatusWord(s, 'ar')), s).toBe(true);
     }
     expect(paymentStatusWord('mystery', 'en')).toBe('Other status');
+  });
+});
+
+describe('held payments (#1539 and its follow-up): a hold never reads "Paid"', () => {
+  const held = [
+    {
+      eventType: 'reconciliation',
+      fromStatus: 'pending',
+      toStatus: null,
+      details: {
+        source: 'status_answer_without_amount',
+        reason: 'held_stays_held',
+        expectedFils: 10000,
+      },
+    },
+    {
+      eventType: 'reconciliation',
+      fromStatus: 'pending',
+      toStatus: null,
+      details: {
+        reason: 'failed_answer_on_held_payment',
+        gatewayStatus: 'failed',
+        expectedFils: 10000,
+        recordedPaidFils: 5000,
+      },
+    },
+    {
+      eventType: 'webhook',
+      fromStatus: 'pending',
+      toStatus: null,
+      details: {
+        reason: 'paid_amount_mismatch',
+        expectedFils: 10000,
+        expectedCurrency: 'EGP',
+        paidAmountFils: 5000,
+        paidCurrency: 'EGP',
+      },
+    },
+  ];
+  it('each held event says not confirmed, in EN and AR, and never uses a paid word', () => {
+    for (const e of held)
+      for (const l of ['en', 'ar'] as const) {
+        const x = explainPaymentEvent(e, l);
+        const s = [x.headline, ...x.notes].join(' | ');
+        expect(x.row, s).not.toBe('unknown');
+        expect(s, s).not.toMatch(/\bPaid\b|Payment received|تم الدفع|وصلت واتسجّلت/);
+        expect(s, s).toMatch(l === 'ar' ? /مش متأكد/ : /not confirmed/i);
+      }
+  });
+  it('a short amount is held with what arrived and what is due, only because the event stores both', () => {
+    const s = explainPaymentEvent(held[2], 'en').notes.join(' ');
+    expect(s).toContain('Expected amount: 100.00 EGP');
+    expect(s).toContain('Amount in the message: 50.00 EGP');
+    const t = explainPaymentEvent(held[1], 'en').notes.join(' ');
+    expect(t).toContain('Expected amount: 100.00');
+    expect(t).toContain('Amount in the earlier message: 50.00');
+    // an event that stores no amount shows none
+    expect(
+      explainPaymentEvent(
+        { eventType: 'reconciliation', toStatus: null, details: { reason: 'held_stays_held' } },
+        'en'
+      ).notes
+    ).toEqual([]);
+  });
+  it('a status check that stated the matching amount is "recorded", with the checked-from-status words', () => {
+    const e = {
+      eventType: 'webhook',
+      fromStatus: 'pending',
+      toStatus: 'completed',
+      details: { reason: 'amount_verified_by_status_poll' },
+    };
+    expect(explainPaymentEvent(e, 'en').row).toBe('received_status_stated');
   });
 });
