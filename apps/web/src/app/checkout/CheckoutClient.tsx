@@ -2968,7 +2968,7 @@ export default function CheckoutClient() {
                       partlyExcluded: loyaltyOffer.partlyExcluded,
                       pointsValue: loyalty.pointsValue,
                       minRedeemPoints: loyalty.minRedeemPoints,
-                      enabled: redeemEnabled,
+                      enabled: redeemEnabled && !loyaltyOffer.block,
                       onToggle: setRedeemEnabled,
                       pointsToRedeem,
                       onPointsChange: setPointsToRedeem,

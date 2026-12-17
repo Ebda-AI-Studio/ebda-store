@@ -33,7 +33,7 @@ export interface LoyaltyRedeemControl {
   block: PointsBlock | null;
   /** Some items are at a wholesale or quantity price and take no points: said before the shopper picks. */
   partlyExcluded: boolean;
-  /** Whether redemption is toggled on for this order. */
+  /** Whether redemption is toggled on for this order (always false while `block` is set). */
   enabled: boolean;
   onToggle: (enabled: boolean) => void;
   /** Points the customer chose to redeem. */
@@ -375,7 +375,7 @@ export function OrderSummary({
             <label className="flex min-h-11 items-start gap-3 cursor-pointer">
               <TapCheckbox
                 className="-ms-2.5 -mt-2.5"
-                checked={loyalty.enabled && !loyalty.block}
+                checked={loyalty.enabled}
                 disabled={!!loyalty.block}
                 aria-describedby={loyaltyNote ? loyaltyNoteId : undefined}
                 onChange={e => {
@@ -408,7 +408,7 @@ export function OrderSummary({
               </p>
             )}
 
-            {loyalty.enabled && !loyalty.block && (
+            {loyalty.enabled && (
               <div className="mt-3 ps-7">
                 <div className="flex items-center gap-2">
                   <Input
