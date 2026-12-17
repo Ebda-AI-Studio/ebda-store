@@ -52,6 +52,51 @@ export function refreshAnswerData(input: {
   return { csrfToken, refreshed: true, ...(staleBodyToken ? { staleRefreshToken: true } : {}) };
 }
 
+/**
+ * P1 (after #1499): the body of a login-type answer (POST /auth/login, /auth/mfa/verify, /auth/passkeys/authenticate/finish).
+ * The session is the HttpOnly cookies those routes set; the pair must not ALSO sit in JSON that page script can read.
+ *
+ * The signal is the `Origin` header and nothing else: a browser page cannot omit it (every fetch/form POST carries one, `null` included)
+ * and the storefront relay (`/api/v1`) always sets one (the browser's own, else the page host). So ANY Origin, a store host
+ * (custom domain, `<slug>.ebda.app`, `<slug>.myebda.com`), the platform web origin or `null`, gets no tokens; only a request with no
+ * Origin at all (a non-browser client, which no page script can impersonate) keeps the pair. A client-set opt-in header would NOT
+ * be a guard on its own (script can set any header), and next to "no Origin" it adds nothing against script.
+ * Only the two token keys are dropped; the user and the csrfToken stay. `csrfToken` is added only when the route minted one.
+ */
+export function sessionAnswerData<T extends { accessToken?: string; refreshToken?: string }>(
+  result: T,
+  input: { origin: string | undefined; csrfToken?: string }
+): Record<string, unknown> {
+  const { origin, csrfToken } = input;
+  const extra = csrfToken === undefined ? {} : { csrfToken };
+  if (origin === undefined) return { ...result, ...extra };
+  const safe: Record<string, unknown> = { ...result };
+  delete safe.accessToken;
+  delete safe.refreshToken;
+  return { ...safe, ...extra };
+}
+
+/**
+ * OLD-BUNDLE SKEW. TODO(2027-01-15): remove (end of #1499's 30-day legacy window), tracked in the program register; no test fails on
+ * that date. On a refresh that read one of these literals the answer carries `staleRefreshToken: true`, which both the pre-#1499 and the
+ * current bundle use to drop the stored copy, so the rule ends by itself as tabs refresh.
+ * A storefront bundle from before #1499 runs, on iOS WebKit, `localStorage.setItem('refreshToken', result.data.refreshToken)` after a
+ * sign-in with no guard. Without the pair in the answer that stores the literal string "undefined" and posts it as the body token on
+ * every refresh and logout; a body token that does not verify never rotates the cookie session (#1962), so that tab would be signed
+ * out once its 30-minute access cookie expired. Reading those literals as "no body token" puts that tab on the plain cookie
+ * lane (`{ refreshed, csrfToken }`, no token): exactly what a cookie-only refresh from any store origin already gets. It hands out
+ * no token, so unlike returning the pair on an old-bundle guess it leaves nothing for current pages to read.
+ */
+export function presentedBodyToken(value: unknown): string | undefined {
+  if (isStoredSentinel(value)) return undefined;
+  return value as string | undefined;
+}
+
+/** True for the literal strings an old bundle stored in place of a token (see {@link presentedBodyToken}). */
+export function isStoredSentinel(value: unknown): boolean {
+  return value === 'undefined' || value === 'null';
+}
+
 export function relayMayInstallCookies(input: {
   verifiedHost: string | undefined;
   origin: string | undefined;

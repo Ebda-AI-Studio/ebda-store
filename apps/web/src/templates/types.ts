@@ -75,7 +75,7 @@ export interface TemplateProduct {
    * detect a per-variant discount; the full ProductVariant shape
    * lives behind the detail page.
    */
-  variants?: Array<{ price?: number | null; compareAtPrice?: number | null }>;
+  variants?: Array<{ id?: string; price?: number | null; compareAtPrice?: number | null }>;
   /**
    * Swatch-bearing option values only (the API listing select ships just those).
    * Feeds `<SwatchDots>` on every card; absent/empty renders nothing.

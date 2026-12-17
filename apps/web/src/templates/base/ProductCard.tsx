@@ -137,7 +137,7 @@ function MinimalProductCard({
   // Variant-aware pricing — see lib/product-pricing.ts.
   const retailPricing = getProductPricing(product, undefined, 'card');
   // A signed-in wholesale buyer's own price, painted after mount (the cached list stays retail; same rule as the product page).
-  const buyerPrice = useBuyerCardPrice(product.id, (product.variants?.length ?? 0) === 0);
+  const buyerPrice = useBuyerCardPrice(product);
   const pricing = withBuyerPrice(retailPricing, buyerPrice);
   const hasSale = !!retailPricing.displayCompare || retailPricing.hasVariantDiscount;
   // BUG 1 fix: use helper for correct EGP/pct text.

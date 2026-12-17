@@ -18,9 +18,9 @@ const CODES = ['basic', 'growth', 'business'] as const;
 describe('the numbers', () => {
   it('are the ones Ahmad set', () => {
     expect(PLAN_CAPS).toEqual({
-      basic: { maxProducts: 500, maxStorageMb: 2048 },
-      growth: { maxProducts: 5000, maxStorageMb: 20480 },
-      business: { maxProducts: 50000, maxStorageMb: 102400 },
+      basic: { maxProducts: 500, maxStorageMb: 2048, maxWebhookEndpoints: 5 },
+      growth: { maxProducts: 5000, maxStorageMb: 20480, maxWebhookEndpoints: 5 },
+      business: { maxProducts: 50000, maxStorageMb: 102400, maxWebhookEndpoints: 10 },
     });
   });
   it('the seeds carry them on the three public plans and leave the hidden rows alone', () => {

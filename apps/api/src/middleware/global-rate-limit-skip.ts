@@ -1,4 +1,45 @@
 import type { Request } from 'express';
+import { cfBindings, type CfBindings } from '../cf/bindings';
+
+/**
+ * Webhooks use their own limiter (middleware/webhook-native-limit.ts, mounted in app.ts BEFORE the body parsers), so the global per-IP mutation
+ * counter does not also count them. Each entry names the EXACT webhook route shapes of one mount and the limiter binding that mount carries; a
+ * request skips the global counter only while that binding exists, so nothing becomes unlimited if the limiter is not configured.
+ * tests/unit/global-rate-limit-skip.test.ts pins that every mount listed here carries its limiter in app.ts. A new webhook route is listed here AND
+ * mounted behind the limiter, or it stays counted.
+ */
+// pq-allow(unused-export): asserted by tests/unit/global-rate-limit-skip.test.ts
+export const WEBHOOK_LIMITED_ROUTES: ReadonlyArray<{
+  mount: string;
+  binding: keyof CfBindings;
+  routes: readonly RegExp[];
+}> = [
+  {
+    // payment providers and the courier status webhook (both mounted under /webhooks)
+    mount: '/api/v1/webhooks',
+    binding: 'WEBHOOK_PAYMENT_LIMITER',
+    routes: [
+      /^\/api\/v1\/webhooks\/payment\/?$/,
+      /^\/api\/v1\/webhooks\/payment\/[^/]+(?:\/s\/[^/]+)?\/?$/,
+      /^\/api\/v1\/webhooks\/shipping\/bosta\/[^/]+\/[^/]+\/?$/,
+    ],
+  },
+  {
+    mount: '/api/v1/webhooks/billing',
+    binding: 'WEBHOOK_BILLING_LIMITER',
+    routes: [/^\/api\/v1\/webhooks\/billing\/[^/]+\/?$/],
+  },
+  {
+    mount: '/api/v1/alerts/webhooks',
+    binding: 'WEBHOOK_ALERT_LIMITER',
+    routes: [/^\/api\/v1\/alerts\/webhooks\/(?:sentry|axiom|posthog|railway|generic)\/?$/],
+  },
+];
+
+function carriesWebhookLimiter(path: string): boolean {
+  const b = cfBindings();
+  return WEBHOOK_LIMITED_ROUTES.some(w => !!b?.[w.binding] && w.routes.some(r => r.test(path)));
+}
 
 /**
  * The merchant-admin MCP route's shape (`router.post('/:storeSlug', ...)` in
@@ -63,6 +104,9 @@ export function skipGlobalRateLimit(req: Request): boolean {
   if (method === 'POST' && req.path.toLowerCase().replace(/\/$/, '') === '/api/v1/auth/refresh') {
     return true;
   }
+  // Bypass 4b: webhook routes that carry their own flood limiter (see WEBHOOK_LIMITED_ROUTES): exact route shapes, POST only, and only while
+  // that limiter's binding is configured.
+  if (method === 'POST' && carriesWebhookLimiter(req.path)) return true;
   // (Bypass 4, the Inngest step-callback skip, was removed with Inngest.)
   // Bypass 5: the merchant-admin MCP surface (`POST /api/v1/mcp/admin/:storeSlug`).
   //

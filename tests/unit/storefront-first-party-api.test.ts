@@ -59,6 +59,8 @@ describe('upstream request building', () => {
       'cf-connecting-ip': '1.2.3.4',
       'x-session-id': 's1',
       'x-csrf-token': 'c1',
+      'x-order-view-token': 'v1',
+      'x-order-status-link': 'l1',
       origin: 'https://evil.example',
     });
     const up = buildUpstreamHeaders(h, 'https://ameliaaurum.com');
@@ -66,6 +68,9 @@ describe('upstream request building', () => {
     expect(up.get('origin')).toBe('https://evil.example');
     expect(up.get('x-session-id')).toBe('s1');
     expect(up.get('x-csrf-token')).toBe('c1');
+    // a guest's proof for their own order: dropped here, the thank-you page has no order link and a masked address
+    expect(up.get('x-order-view-token')).toBe('v1');
+    expect(up.get('x-order-status-link')).toBe('l1');
     expect(up.has('x-forwarded-for')).toBe(false);
     expect(up.has('cf-connecting-ip')).toBe(false);
     expect(up.get('x-ebda-proxy-hop')).toBe('1');

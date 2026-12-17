@@ -68,6 +68,13 @@ export function parseSetArgs(args: unknown[]): SetOptions {
   return o;
 }
 
+interface PendingRead {
+  op: Op;
+  key: string;
+  resolve: (v: unknown) => void;
+  reject: (e: unknown) => void;
+}
+
 export class CfRedis {
   status: 'wait' | 'ready' | 'end' = 'wait';
   private readonly handlers = new Map<string, Handler[]>();
@@ -126,8 +133,41 @@ export class CfRedis {
     return full.startsWith(this.prefix + KV_PREFIX);
   }
 
+  /**
+   * COST-LIMITS-1216: single-key READS (`get`, `exists`) started in the same microtask and owned by the SAME shard are ONE
+   * AuthState call (each caller keeps its own answer, in order). The two revocation reads of one request (`exists jti:deny:<jti>`
+   * and `get user:tv:<userId>`, started together by `Promise.all`) share a shard for a current token (auth-state-client
+   * `shardKey`), so they cost one call, with the middleware unchanged and nothing memoised: every read still goes to the
+   * Durable Object. Reads of different shards stay separate calls in the same wave. Writes are never folded.
+   */
+  private pending = new Map<number, PendingRead[]>();
+
   private async one(full: string, op: Op): Promise<unknown> {
-    return (await applyOn(full, [op]))[0];
+    if (op[0] !== 'get' && op[0] !== 'exists') return (await applyOn(full, [op]))[0];
+    return new Promise<unknown>((resolve, reject) => {
+      const shard = shardOf(full);
+      let list = this.pending.get(shard);
+      if (!list) {
+        const items: PendingRead[] = (list = []);
+        this.pending.set(shard, items);
+        queueMicrotask(() => {
+          this.pending.delete(shard);
+          // `applyOn` can throw before it returns a promise (no AUTH_STATE binding): every caller must still be answered
+          void Promise.resolve()
+            .then(() =>
+              applyOn(
+                items[0].key,
+                items.map(i => i.op)
+              )
+            )
+            .then(
+              out => items.forEach((it, i) => it.resolve(out[i])),
+              err => items.forEach(it => it.reject(err))
+            );
+        });
+      }
+      list.push({ op, key: full, resolve, reject });
+    });
   }
 
   // ---------------------------------------------------------------- strings

@@ -181,10 +181,19 @@ export interface PlanSeed {
  * (tests/unit/plan-caps.test.ts pins every copy). Hidden compatibility rows (free / pro / comped / founding_free) keep their own limits.
  */
 export const PLAN_CAPS = {
-  basic: { maxProducts: 500, maxStorageMb: 2048 },
-  growth: { maxProducts: 5000, maxStorageMb: 20480 },
-  business: { maxProducts: 50000, maxStorageMb: 102400 },
+  // COST-LIMITS-1216: `maxWebhookEndpoints` rides this same table. It is a code-level ceiling (no plans.limits key, no migration): outgoing
+  // webhooks are a Growth + Business feature (`planIncludesWebhooks`), so `basic` is only the answer for a store that cannot use them anyway.
+  basic: { maxProducts: 500, maxStorageMb: 2048, maxWebhookEndpoints: 5 },
+  growth: { maxProducts: 5000, maxStorageMb: 20480, maxWebhookEndpoints: 5 },
+  business: { maxProducts: 50000, maxStorageMb: 102400, maxWebhookEndpoints: 10 },
 } as const;
+
+/** Webhook endpoints a store may hold by plan code; any plan outside the table gets the lower plans' 5. A store above it keeps what it has. */
+export function webhookEndpointCap(planCode: string | null | undefined): number {
+  return planCode && Object.prototype.hasOwnProperty.call(PLAN_CAPS, planCode)
+    ? PLAN_CAPS[planCode as keyof typeof PLAN_CAPS].maxWebhookEndpoints
+    : PLAN_CAPS.growth.maxWebhookEndpoints;
+}
 
 export const DEFAULT_PLAN_SEEDS: readonly PlanSeed[] = [
   {

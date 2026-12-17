@@ -16,6 +16,7 @@ const h = vi.hoisted(() => {
   const match = (r: Row, w: Row) => Object.entries(w).every(([k, v]) => r[k] === v);
   return {
     match,
+    plan: { value: 'growth' },
     endpoints: [] as Row[],
     deliveries: [] as Row[],
     dispatch: vi.fn(),
@@ -115,7 +116,7 @@ vi.mock('@api/middleware/security', () => ({
   writeLimiter: (_req: any, _res: any, next: any) => next(),
 }));
 vi.mock('@api/services/plan-entitlements', () => ({
-  getEntitlements: async () => ({ planCode: 'growth' }),
+  getEntitlements: async () => ({ planCode: h.plan.value }),
 }));
 vi.mock('@api/services/encryption.service', () => ({
   encryption: { encrypt: (s: string) => `enc(${s})`, decrypt: (s: string) => s },
@@ -194,6 +195,44 @@ describe('merchant webhook routes on a DO store', () => {
       .send({ url: 'https://hooks.example.com/new', events: ['order.created'] });
     expect(res.status).toBe(409);
     expect(res.body.code ?? res.body.error?.code).toBe('WEBHOOK_LIMIT');
+  });
+});
+
+describe('endpoint cap by plan (COST-LIMITS-1216, PLAN_CAPS)', () => {
+  const create = () =>
+    request(app)
+      .post(BASE)
+      .send({ url: 'https://hooks.example.com/new', events: ['order.created'] });
+  const fill = (n: number) => {
+    h.endpoints.length = 0;
+    for (let i = 0; i < n; i++) h.endpoints.push({ id: `x${i}`, storeId: S1 });
+  };
+  beforeEach(() => {
+    h.plan.value = 'growth';
+  });
+
+  it('Growth holds 5: the 6th create is 409 WEBHOOK_LIMIT with limit 5', async () => {
+    fill(5);
+    const res = await create();
+    expect(res.status).toBe(409);
+    expect(res.body.error?.details?.limit ?? res.body.details?.limit).toBe(5);
+  });
+  it('Growth can still create up to 5', async () => {
+    fill(4);
+    expect((await create()).status).toBe(201);
+  });
+  it('Business holds 10', async () => {
+    h.plan.value = 'business';
+    fill(9);
+    expect((await create()).status).toBe(201);
+    fill(10);
+    expect((await create()).status).toBe(409);
+  });
+  it('a store already above its cap keeps every endpoint (nothing is removed or hidden) and cannot add more', async () => {
+    fill(8);
+    expect((await request(app).get(BASE)).body.data.endpoints).toHaveLength(8);
+    expect((await create()).status).toBe(409);
+    expect(h.endpoints).toHaveLength(8);
   });
 });
 

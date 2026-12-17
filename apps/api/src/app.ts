@@ -34,6 +34,7 @@ import billingWebhookRoutes from './routes/billing-webhook.routes';
 import internalInstapayRoutes from './routes/internal-instapay.routes';
 import { assertBillingConfigAtBoot, billingProviderUnsetWarning } from './services/billing';
 import alertWebhookRoutes from './routes/alert-webhooks.routes';
+import { webhookNativeLimit } from './middleware/webhook-native-limit';
 import { setupSwagger } from './docs/swagger';
 import { prisma, setCommitHookErrorReporter, setDbHopObserver } from '@ebda/database';
 import { lookupStore } from './lib/definer';
@@ -485,6 +486,9 @@ app.use(globalLimiter);
 
 // Subscription-billing webhooks (SP5 task 3): raw body for HMAC, mounted BEFORE
 // the generic payment webhooks and the JSON parser.
+// COST-LIMITS-1216: flood limiters on the three webhook mounts, before any body is read (a throttled delivery is a retryable 429, see the module).
+app.use('/api/v1/webhooks/billing', webhookNativeLimit('WEBHOOK_BILLING_LIMITER', 'billing'));
+app.use('/api/v1/alerts/webhooks', webhookNativeLimit('WEBHOOK_ALERT_LIMITER', 'alerts'));
 app.use(
   '/api/v1/webhooks/billing',
   express.raw({ type: () => true, limit: '1mb' }),
@@ -499,6 +503,7 @@ app.use(
 );
 
 // Webhook routes need raw body parsing (must be before json middleware)
+app.use('/api/v1/webhooks', webhookNativeLimit('WEBHOOK_PAYMENT_LIMITER', 'payment'));
 app.use('/api/v1/webhooks', express.raw({ type: 'application/json' }), webhookRoutes);
 
 // Body parsing

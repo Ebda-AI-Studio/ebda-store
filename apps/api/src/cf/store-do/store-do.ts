@@ -24,6 +24,7 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 import { wipeClosedStoreStorage } from './closed-store-wipe';
+import { threwOf, type Threw } from './batch-threw';
 import { publishIndexHealth } from './index-health';
 import { handleStoreAdmin } from '../../../../../packages/cf-migrate/src/store-admin.mjs';
 import {
@@ -369,6 +370,42 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     });
     if (closed) return closed;
     return answerStockOp(this.sync, storeId, op, argsJson, key);
+  }
+
+  /**
+   * COST-LIMITS-1216: several INDEPENDENT stock operations the API issued in the same microtask, in ONE RPC. Each runs through
+   * `stockOp` exactly as a single call would (its own `transactionSync` section, its own key, its own answer, a refusal is an
+   * answer), in the order given, so nothing about atomicity or idempotency changes: only the number of round trips. A throw in
+   * one item is that item's answer (`threw`), never the others'. Money operations are NOT batched (a money section is its own
+   * boundary and keeps its own call).
+   */
+  stockOps(
+    storeId: string,
+    items: Array<{ op: string; argsJson: string; key?: string }>
+  ): Array<{ answer: StockAnswer } | Threw> {
+    return items.map(it => {
+      try {
+        return { answer: this.stockOp(storeId, it.op, it.argsJson, it.key) };
+      } catch (e) {
+        return threwOf(e);
+      }
+    });
+  }
+
+  /** The `mutate` twin of {@link stockOps}: independent catalogue/content writes of one microtask in one RPC, each its own section. */
+  async mutateMany(
+    storeId: string,
+    ms: DoMutation[]
+  ): Promise<Array<{ answer: DoQueryResult } | Threw>> {
+    const out: Array<{ answer: DoQueryResult } | Threw> = [];
+    for (const m of ms) {
+      try {
+        out.push({ answer: await this.mutate(storeId, m) });
+      } catch (e) {
+        out.push(threwOf(e));
+      }
+    }
+    return out;
   }
 
   /**

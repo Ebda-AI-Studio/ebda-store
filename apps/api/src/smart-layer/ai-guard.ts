@@ -25,6 +25,7 @@ import {
 } from '@ebda/shared/smart-layer';
 import logger from '../lib/logger';
 import { isHowTo, type Finished } from './answer-finish';
+import { AssistantCapReached, FAILED_CALL_TOKENS, type TurnMeter } from './token-budget';
 
 const GLM_REASONING_EFFORT = 'low';
 /** An empty model reply is retried at most this many times per turn (latency: a model that stays empty is not asked a third time) (each retry changes the request, see `callModel`). */
@@ -666,7 +667,9 @@ export function guardAssistantAi(
   /** The turn's language, decided once from the merchant's question by the route (`questionLocale`); when absent it is read from the last user message. */
   turnLocale?: 'ar' | 'en',
   /** Where the screens of a guide / a tool come from (the adapter's registry and help corpus). Without it a screen chip is left as the model wrote it. */
-  links?: GuardLinks
+  links?: GuardLinks,
+  /** COST-LIMITS-1216: the day's output-token budget and the per-turn call cap, checked before EVERY model call (token-budget.ts). */
+  meter?: TurnMeter
 ): AiBinding {
   // storeAdapter() is built per request, so this guard lives for ONE turn: at most ONE retry per turn, however many model calls it makes.
   // Worst case per turn = 7 model calls x 1200 (first attempts) + 1 retry x 4000 = 12,400 output tokens (before the fix: 7 x 700 = 4,900).
@@ -679,14 +682,34 @@ export function guardAssistantAi(
   const runInTime = async (model: string, inputs: Inputs): Promise<unknown> => {
     const left = TURN_LIMIT_MS - spent();
     if (left <= 0) throw new TurnTimeout();
+    // the single choke point of every model call of the turn (first attempts, empty retries, regenerates, the classifier): refuse past the cap
+    meter?.before();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await Promise.race([
+      const out = await Promise.race([
         ai.run(model, inputs),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new TurnTimeout()), left);
         }),
       ]);
+      if (meter) {
+        let tokens = 0;
+        try {
+          const r = readChatResult(out);
+          tokens = r.usage.outputTokens;
+          // a finished answer (text, no tool call): a refused LATER call must not replace it with the cap message
+          if (r.text && !r.toolCalls?.length) meter.answered();
+        } catch {
+          // an unreadable reply was still billed: charge the flat amount
+          tokens = FAILED_CALL_TOKENS;
+        }
+        meter.add(tokens);
+      }
+      return out;
+    } catch (err) {
+      // a call that threw or timed out may have been billed: charged a flat amount and recorded by the route
+      meter?.failed();
+      throw err;
     } finally {
       clearTimeout(timer);
     }
@@ -736,7 +759,7 @@ export function guardAssistantAi(
     try {
       raw2 = await runInTime(model, retry);
     } catch (err) {
-      if (err instanceof TurnTimeout) return raw; // the first (empty, billed) reply: the caller answers with the fallback
+      if (err instanceof TurnTimeout || err instanceof AssistantCapReached) return raw; // the first (empty, billed) reply: the caller answers with the fallback
       throw err;
     }
     const verdict2 = isEmptyReply(raw2);
@@ -750,7 +773,7 @@ export function guardAssistantAi(
       });
     return addUsage(raw2, raw);
   };
-  return {
+  const guarded: AiBinding = {
     async run(model, inputs) {
       if (isStructuredCall(inputs)) return callModel(model, inputs);
       const locale = turnLocale ?? localeOf(inputs);
@@ -776,7 +799,7 @@ export function guardAssistantAi(
         try {
           return await callModel(model, withLanguage(withLanguage(inputs, rules), LANG_RULE.style));
         } catch (err) {
-          if (err instanceof TurnTimeout) return null;
+          if (err instanceof TurnTimeout || err instanceof AssistantCapReached) return null;
           throw err;
         }
       };
@@ -827,6 +850,19 @@ export function guardAssistantAi(
         return settleFor1(second);
       }
       return addUsage(withAnswerText(second, done2.text), first);
+    },
+  };
+  // A refused call (the day's budget or the turn's call cap) is an EMPTY reply: the engine ends the turn with its failure message and the route
+  // replaces it with the friendly cap message + the upgrade chip (`meter.capHit`). A model call is never made past the cap.
+  if (!meter) return guarded;
+  return {
+    async run(model, inputs) {
+      try {
+        return await guarded.run(model, inputs);
+      } catch (err) {
+        if (err instanceof AssistantCapReached) return failureReply();
+        throw err;
+      }
     },
   };
 }

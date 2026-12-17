@@ -123,6 +123,23 @@ export class PriceResolver {
   }
 
   /**
+   * Price separate quotes (a page of list cards, the rows of a tier table): each line in isolation, as `priceLine`, but with ONE
+   * tier query for all their products instead of one per product.
+   */
+  async priceEach(
+    lines: ReadonlyArray<{
+      product: PriceProduct;
+      variant: PriceVariant | null | undefined;
+      qty: number;
+    }>
+  ): Promise<Resolved[]> {
+    await this.loadTiers([...new Set(lines.map(l => l.product.id))]);
+    const out: Resolved[] = [];
+    for (const l of lines) out.push(await this.priceLine(l.product, l.variant, l.qty));
+    return out;
+  }
+
+  /**
    * Price a whole cart / order in one pass: ONE tier query for every product id, quantities summed per product and per
    * variant across lines (Ruling B2B-4), then one pure call per line.
    */

@@ -26,6 +26,7 @@ import { guardAssistantAi, hasEmptySlot, isFranco, plainAnswer, questionPart } f
 import { evidenceOf, finishAnswer, guideSteps } from './answer-finish';
 import { storeControls } from './controls';
 import { storeHandoff } from './handoff';
+import type { TurnMeter } from './token-budget';
 import {
   helpCorpus,
   helpDeps,
@@ -81,6 +82,8 @@ export type StoreAdapterDeps = {
   checkRef?: (storeId: string, r: RefCheck) => Promise<boolean>;
   /** The guard gave the plain "could not answer" sentence this turn (the route records the turn as failed). */
   onFallback?: () => void;
+  /** The turn's output-token meter (token-budget.ts): checked before every model call. */
+  meter?: TurnMeter;
 };
 
 const egp = (minor: number | null): string => String(Math.round(minor ?? 0) / 100);
@@ -246,7 +249,8 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
           return out.damaged ? null : out.text;
         },
         onFallback: d.onFallback,
-      }
+      },
+      d.meter
     ),
     models: resolveModels(),
     storage,

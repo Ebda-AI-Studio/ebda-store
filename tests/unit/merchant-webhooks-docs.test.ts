@@ -31,3 +31,18 @@ describe('merchant webhooks docs match reality', () => {
     expect(wh6).toMatch(/Node/);
   });
 });
+
+describe('retries and endpoint limits in the docs come from the code', () => {
+  it('the number of tries and the windows are the schema constants', async () => {
+    const { WEBHOOK_MAX_ATTEMPTS, WEBHOOK_RETRY_DELAYS_SEC, PLAN_CAPS } =
+      await import('@ebda/shared');
+    expect(page).toContain('up to **' + WEBHOOK_MAX_ATTEMPTS + ' times**');
+    const hours = Math.round(
+      WEBHOOK_RETRY_DELAYS_SEC.reduce((a: number, b: number) => a + b, 0) / 3600
+    );
+    expect(page).toContain('about ' + hours + ' hours in all');
+    expect(page).toContain('**' + PLAN_CAPS.growth.maxWebhookEndpoints + ' endpoints** on Growth');
+    expect(page).toContain('**' + PLAN_CAPS.business.maxWebhookEndpoints + '** on Business');
+    expect(page).not.toMatch(/6 times|about 24 hours/);
+  });
+});

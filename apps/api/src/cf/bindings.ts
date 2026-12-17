@@ -214,6 +214,10 @@ export interface CfBindings {
   STORE_RESOLVE_LIMITER?: RateLimitBindingLike;
   /** `GET /public/store/resolve` only: unknown-store answers per shopper IP, 20 / 60 s per location, counted on the 404 path. */
   STORE_MISS_LIMITER?: RateLimitBindingLike;
+  /** Inbound webhook floods (middleware/webhook-native-limit.ts, COST-LIMITS-1216): per source IP per location. Payment gateways 600 / 60 s, billing 300, alert bridge 120. */
+  WEBHOOK_PAYMENT_LIMITER?: RateLimitBindingLike;
+  WEBHOOK_BILLING_LIMITER?: RateLimitBindingLike;
+  WEBHOOK_ALERT_LIMITER?: RateLimitBindingLike;
   CF_VERSION_METADATA?: { id?: string; tag?: string };
   /** Service Binding to the storefront Worker (ebda-web): cache purge without a public host. */
   STOREFRONT?: ServiceBindingLike;
