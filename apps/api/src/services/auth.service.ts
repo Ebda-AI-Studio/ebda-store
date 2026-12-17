@@ -43,6 +43,7 @@ import {
 import { config } from '../config';
 import { AppError } from '../middleware/error-handler';
 import { EmailService } from './email.service';
+import { emailedTokenPath } from '../lib/storefront-auth-link';
 import { loginGate } from './login-gate';
 import { redactOrderForCustomer } from './gold-rate/public';
 import { announcePasskeyPurge } from './passkey-purge';
@@ -624,7 +625,7 @@ export class AuthService {
         {
           email,
           name,
-          verificationPath: `/auth/verify-email?token=${token}`,
+          verificationPath: emailedTokenPath('/auth/verify-email', token),
           expiresInHours: EMAIL_VERIFICATION_EXPIRY_HOURS,
         },
         language
@@ -638,7 +639,7 @@ export class AuthService {
         {
           email,
           name,
-          verificationUrl: `${config.adminUrl}/verify-email?token=${token}`,
+          verificationUrl: `${config.adminUrl}${emailedTokenPath('/verify-email', token)}`,
           expiresInHours: EMAIL_VERIFICATION_EXPIRY_HOURS,
         },
         language
@@ -2119,7 +2120,7 @@ export class AuthService {
           {
             email: user.email,
             name,
-            resetPath: `/auth/reset-password?token=${resetToken}`,
+            resetPath: emailedTokenPath('/auth/reset-password', resetToken),
             expiresInMinutes: RESET_TOKEN_TTL_MINUTES,
           },
           language

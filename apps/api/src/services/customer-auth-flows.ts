@@ -19,6 +19,7 @@ import { EmailService } from './email.service';
 import { loginGate } from './login-gate';
 import { signAccessToken, signRefreshToken, REFRESH_ROW_DAYS } from './session-tokens';
 import { storeDb } from '../lib/repo-factory';
+import { emailedTokenPath } from '../lib/storefront-auth-link';
 
 const SALT_ROUNDS = 12;
 /** bcrypt of 32 random bytes whose plaintext was discarded: compared when the account is unknown (same constant as auth.service). */
@@ -87,7 +88,7 @@ async function sendVerification(
     {
       email: u.email,
       name: `${u.firstName} ${u.lastName}`.trim() || u.email,
-      verificationPath: `/auth/verify-email?token=${token}`,
+      verificationPath: emailedTokenPath('/auth/verify-email', token),
       expiresInHours: EMAIL_VERIFICATION_EXPIRY_HOURS,
     },
     lang(u.language)
@@ -416,7 +417,7 @@ export const CustomerAuthFlows = {
           {
             email: u.email,
             name: `${u.firstName} ${u.lastName}`.trim() || u.email,
-            resetPath: `/auth/reset-password?token=${t.token}`,
+            resetPath: emailedTokenPath('/auth/reset-password', t.token),
             expiresInMinutes: PASSWORD_RESET_TTL_MINUTES,
           },
           // this mail only, never stored (see `resend`)
