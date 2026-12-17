@@ -3,6 +3,7 @@
  * (api lib/exports/truncation.ts); the admin keeps the server's file name and tells the merchant the file is not complete, so a capped export is
  * never mistaken for the full list (COST-LIMITS-1216).
  */
+// pq-allow(unused-export): the return type of saveExportResponse
 export type DownloadedExport = {
   /** The server's file name, or the fallback when the response names none. */
   filename: string;
@@ -10,6 +11,7 @@ export type DownloadedExport = {
   truncatedAt: number | null;
 };
 
+// pq-allow(unused-export): asserted by tests/unit/admin-export-truncation.test.tsx
 export function exportFilenameOf(res: Pick<Response, 'headers'>, fallback: string): string {
   const cd = res.headers.get('content-disposition') ?? '';
   const match = cd.match(/filename="?([^";]+)"?/i);
