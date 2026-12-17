@@ -240,6 +240,14 @@ export const BANNED_BUNDLE_INPUTS = [
     why: 'the Prisma Postgres engine (schema, data model, query compiler; about 52 KB gzip) in worker.js; `npm run db:generate` takes it out (scripts/ci/slim-prisma-client.mjs, design note docs/design/api-bundle-prisma-engine-out.md)',
   },
   {
+    re: /node_modules\/(ajv|ajv-formats)\//,
+    why: 'ajv in worker.js (about 36 KB gzip, built again for every MCP request); the alias block maps ajv and ajv-formats to apps/api/src/cf/stubs/ajv.ts and ajv-formats.ts, which are checked by tests/unit/ops/api-bundle-ajv-stub.test.ts (plan docs/plans/2026-12-17-api-bundle-headroom.md)',
+  },
+  {
+    re: /node_modules\/semver\//,
+    why: 'semver in worker.js (47 files, about 15 KB gzip) for three Node-version checks in jsonwebtoken; the alias block maps it to apps/api/src/cf/stubs/semver.ts, checked by tests/unit/ops/api-bundle-semver-stub.test.ts (plan docs/plans/2026-12-17-api-bundle-headroom.md)',
+  },
+  {
     re: /node_modules\/(pg|pg-pool|pg-protocol|@prisma\/adapter-pg)\//,
     why: 'the Postgres driver in worker.js, which has no Postgres; the alias block maps it to apps/api/src/cf/stubs/pg.ts (design note docs/design/api-bundle-prisma-engine-out.md)',
   },

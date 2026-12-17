@@ -329,6 +329,51 @@ describe.skipIf(e.E2E_DB === '1')(
       expect(reachReport(await pgReaches(true))).toBe('');
     }, 60_000);
 
+    // Ruling API-BUNDLE-HEADROOM-1217: the Worker is built with `ajv`/`ajv-formats` stubbed (the MCP SDK only needs them for
+    // elicitation). The tool list and the input checks (zod, in the SDK's tool handler) must be exactly what they were. No tool
+    // here declares an outputSchema (asserted below), so there is no output-schema path to cover.
+    it('the tool list and the input checks work on the built Worker (no ajv in it): a bad input is refused, a good one answers', async () => {
+      await pgReaches(true);
+      const list = await api('/mcp/admin/mcp-do-shop', {
+        method: 'POST',
+        headers: {
+          accept: 'application/json, text/event-stream',
+          host: 'api.ebda.app',
+          'x-merchant-key': plaintext,
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/list', params: {} }),
+      });
+      const listText = await list.text();
+      const listFrame = listText.startsWith('{')
+        ? listText
+        : (listText.split('\n').find(l => l.startsWith('data:')) ?? 'data: {}').slice(5);
+      const tools = (
+        JSON.parse(listFrame) as {
+          result?: { tools?: Array<{ name: string; outputSchema?: unknown }> };
+        }
+      ).result?.tools;
+      expect(
+        tools?.map(t => t.name),
+        listText
+      ).toContain('admin_list_orders');
+      expect(
+        tools?.filter(t => t.outputSchema),
+        'a tool with an outputSchema needs its own validation test'
+      ).toEqual([]);
+      for (const bad of [{ limit: 1000 }, { limit: 'many' }, { page: 0 }]) {
+        const r = await mcp('admin_list_orders', bad);
+        expect(r.status, r.text).toBeLessThan(500);
+        const refused = r.body.error !== undefined || r.body.result?.isError === true;
+        expect(refused, `${JSON.stringify(bad)} ${r.text}`).toBe(true);
+        expect(r.text, 'the refusal names the input, not a validator crash').not.toMatch(
+          /ajv|is not a function|not available on the Worker/i
+        );
+      }
+      const ok = await mcp('admin_list_orders', { limit: 2 });
+      expect(ok.body.result?.isError, ok.text).not.toBe(true);
+      expect(reachReport(await pgReaches(true))).toBe('');
+    }, 60_000);
+
     it('read tools: orders, customers and marketing answer from the DO', async () => {
       await pgReaches(true);
       const calls: Array<[string, Record<string, unknown>]> = [
