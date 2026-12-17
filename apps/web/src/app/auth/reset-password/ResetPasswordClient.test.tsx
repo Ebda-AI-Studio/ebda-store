@@ -129,3 +129,95 @@ describe('a page reloaded without its link', () => {
     }
   );
 });
+
+describe('storefront reset password: review points 1 and 2 of #1532', () => {
+  it('an error shown in English changes to Arabic when the language is switched, in place', async () => {
+    window.history.replaceState(null, '', `/en/auth/reset-password#token=${TOKEN}`);
+    const view = render(<ResetPasswordClient />);
+    const [pw, confirm] = await waitFor(() => {
+      const inputs = screen.getAllByLabelText(/password/i, { selector: 'input' });
+      expect((inputs[0] as HTMLInputElement).disabled).toBe(false);
+      return inputs;
+    });
+    fireEvent.change(pw, { target: { value: STRONG } });
+    fireEvent.change(confirm, { target: { value: `${STRONG}x` } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Password' }));
+    expect(await screen.findByText('Passwords do not match.')).toBeTruthy();
+    h.lang = 'ar';
+    view.rerender(<ResetPasswordClient />);
+    expect(screen.getByText('كلمة المرور وتأكيدها مش زي بعض.')).toBeTruthy();
+    expect(screen.queryByText('Passwords do not match.')).toBeNull();
+  });
+
+  it('a new link opened in the same tab replaces the token (hashchange) and the bar is cleaned', async () => {
+    window.history.replaceState(null, '', `/en/auth/reset-password#token=${TOKEN}`);
+    render(<ResetPasswordClient />);
+    await waitFor(() => expect(window.location.hash).toBe(''));
+    const NEXT = 's1~' + 'ef'.repeat(32);
+    window.history.replaceState(null, '', `/en/auth/reset-password#token=${NEXT}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(window.location.hash).toBe(''));
+    await submitNewPassword();
+    await waitFor(() => expect(h.resetPassword).toHaveBeenCalledWith(NEXT, STRONG));
+    expect(window.location.href).not.toContain(NEXT);
+  });
+});
+
+describe('storefront reset password: a second link in the same tab (review of #1538)', () => {
+  const NEXT = 's1~' + 'ef'.repeat(32);
+  async function pasteLink(token: string) {
+    window.history.replaceState(null, '', `/en/auth/reset-password#token=${token}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(window.location.hash).toBe(''));
+  }
+  const fields = () =>
+    screen.getAllByLabelText(/password/i, { selector: 'input' }) as HTMLInputElement[];
+
+  it('a new link after a successful reset shows the form again, with empty password fields', async () => {
+    window.history.replaceState(null, '', `/en/auth/reset-password#token=${TOKEN}`);
+    render(<ResetPasswordClient />);
+    await submitNewPassword();
+    expect(await screen.findByText('Password reset successfully')).toBeTruthy();
+    await pasteLink(NEXT);
+    await waitFor(() => expect(screen.queryByText('Password reset successfully')).toBeNull());
+    expect(fields().map(i => i.value)).toEqual(['', '']);
+    await submitNewPassword();
+    await waitFor(() => expect(h.resetPassword).toHaveBeenLastCalledWith(NEXT, STRONG));
+  });
+
+  it('a late refusal of link A does not show on link B, and B stays usable', async () => {
+    let refuse!: () => void;
+    h.resetPassword.mockImplementationOnce(
+      () => new Promise(r => (refuse = () => r({ success: false, error: { message: 'old link' } })))
+    );
+    window.history.replaceState(null, '', `/en/auth/reset-password#token=${TOKEN}`);
+    render(<ResetPasswordClient />);
+    await submitNewPassword(); // A is in flight
+    await pasteLink(NEXT);
+    refuse();
+    await new Promise(r => setTimeout(r, 20));
+    expect(screen.queryByText('old link')).toBeNull();
+    expect(screen.queryByText('Failed to reset password')).toBeNull();
+    await waitFor(() => expect((fields()[0] as HTMLInputElement).disabled).toBe(false));
+    fireEvent.change(fields()[0], { target: { value: STRONG } });
+    fireEvent.change(fields()[1], { target: { value: STRONG } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Password' }));
+    await waitFor(() => expect(h.resetPassword).toHaveBeenLastCalledWith(NEXT, STRONG));
+  });
+
+  it('a late success of link A does not turn the page for link B into "reset successfully"', async () => {
+    let accept!: () => void;
+    h.resetPassword.mockImplementationOnce(
+      () => new Promise(r => (accept = () => r({ success: true, data: { message: 'ok' } })))
+    );
+    window.history.replaceState(null, '', `/en/auth/reset-password#token=${TOKEN}`);
+    render(<ResetPasswordClient />);
+    await submitNewPassword();
+    await pasteLink(NEXT);
+    accept();
+    await new Promise(r => setTimeout(r, 20));
+    expect(screen.queryByText('Password reset successfully')).toBeNull();
+    await submitNewPassword();
+    await waitFor(() => expect(h.resetPassword).toHaveBeenLastCalledWith(NEXT, STRONG));
+  });
+});

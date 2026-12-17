@@ -106,4 +106,26 @@ describe('order timeline status rows', () => {
     expect(rows[0].actorName).toBeUndefined();
     expect(covered.size).toBe(0);
   });
+
+  // The merchant's Ship button books a shipment, and the booking moves the order to shipped as a system event (no actor).
+  // The route's own row now names who pressed it and the status; it lends the name and stays on the timeline as the booking.
+  it('a shipment booking row that names shipped lends its person to the shipped event and stays as its own row', () => {
+    const events = [{ fromStatus: 'processing', toStatus: 'shipped', createdAt: at('10:00:00') }];
+    const booking = {
+      action: 'shipment.booked',
+      createdAt: at('10:00:02'),
+      details: { toStatus: 'shipped', carrier: 'manual' },
+      actorName: 'Omar Owner',
+    };
+    const { rows, covered } = buildStatusTimeline(events, [booking], true);
+    expect(rows[0].actorName).toBe('Omar Owner');
+    expect(covered.has(booking)).toBe(false);
+    expect(buildStatusTimeline(events, [booking], false).rows[0].actorName).toBeUndefined();
+  });
+
+  it('a stored booking row that names no status never lends a name (old rows are not guessed)', () => {
+    const events = [{ fromStatus: 'processing', toStatus: 'shipped', createdAt: at('10:00:00') }];
+    const old = named('shipment.booked', '10:00:02', 'Omar Owner');
+    expect(buildStatusTimeline(events, [old], true).rows[0].actorName).toBeUndefined();
+  });
 });

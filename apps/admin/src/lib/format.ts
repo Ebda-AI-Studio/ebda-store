@@ -30,6 +30,20 @@ export function intlLocaleForUi(english: 'en-US' | 'en-GB' = 'en-US'): string {
   return uiLocale() === 'ar' ? intlLocale('ar') : english;
 }
 
+/** "4 hours ago" / «قبل 4 ساعات»: the age of a moment in the UI language (Latin digits, like every admin number). */
+export function relativeAgo(iso: string): string {
+  const rtf = new Intl.RelativeTimeFormat(`${uiLocale() === 'ar' ? 'ar' : 'en'}-u-nu-latn`, {
+    numeric: 'always',
+  });
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (s < 60) return rtf.format(-s, 'second');
+  const m = Math.round(s / 60);
+  if (m < 60) return rtf.format(-m, 'minute');
+  const h = Math.round(m / 60);
+  if (h < 24) return rtf.format(-h, 'hour');
+  return rtf.format(-Math.round(h / 24), 'day');
+}
+
 /**
  * The admin renders Latin digits in both locales (issue 1971, Ruling
  * NUMERALS-1) — the same policy as its ICU messages (`i18n/formats.ts`). An

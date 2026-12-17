@@ -157,3 +157,87 @@ describe('order status words', () => {
       expect(orderStatusWord(s, 'ar'), s).toBeTruthy();
   });
 });
+
+describe('Arabic words carry no English', () => {
+  const latin = (s: string) => /[A-Za-z]/.test(s);
+  it('every Arabic label, status word and shipment kind on the order and return timelines is Arabic only', async () => {
+    const { orderStatusWord } = await import('../../packages/shared/src/order-event-labels');
+    const statusWords = Object.keys(VALID_ORDER_TRANSITIONS).map(s => orderStatusWord(s, 'ar'));
+    const bad = [
+      ...Object.entries(ORDER_EVENT_LABELS).map(([k, v]) => [k, v.ar] as const),
+      ...Object.entries(RETURN_EVENT_LABELS).map(([k, v]) => [k, v.ar] as const),
+      ...statusWords.map(w => ['status', w] as const),
+    ].filter(([, ar]) => latin(ar));
+    expect(bad).toEqual([]);
+  });
+});
+
+describe('shipment remarks (the free text the booking writes into a shipment history)', () => {
+  it('"Shipment created via manual" has words of its own, in both languages, and names a carrier as the store shows it', async () => {
+    const { shipmentRemarkLabel } = await import('../../packages/shared/src/order-event-labels');
+    const raw = 'Shipment created via manual';
+    expect(shipmentRemarkLabel(raw, 'en')).toBe('The store ships this order itself');
+    expect(shipmentRemarkLabel(raw, 'ar')).toBe('المتجر هو اللي بيشحن الطلب بنفسه');
+    expect(shipmentRemarkLabel('Shipment created via bosta', 'en')).toBe(
+      'Shipment created with Bosta'
+    );
+    expect(shipmentRemarkLabel('Shipment created via bosta', 'ar')).toBe(
+      'تم إنشاء الشحنة مع بوسطة'
+    );
+  });
+
+  it("every remark the API writes has Arabic words; a carrier's own text is left as it is", async () => {
+    const { shipmentRemarkLabel } = await import('../../packages/shared/src/order-event-labels');
+    const src = fs.readFileSync(
+      path.join(ROOT, 'apps/api/src/services/shipping-carrier.service.ts'),
+      'utf8'
+    );
+    const written = [
+      'Shipment created via manual',
+      ...[...src.matchAll(/carrierNote\s*=\s*'([^']+)'/g)].map(m => m[1]),
+      ...[...src.matchAll(/let carrierNote = '([^']+)'/g)].map(m => m[1]),
+      ...[...src.matchAll(/description: '([^']+)'/g)].map(m => m[1]),
+    ];
+    expect(written.length).toBeGreaterThan(3);
+    for (const w of written) {
+      expect(hasArabic(shipmentRemarkLabel(w, 'ar')), w).toBe(true);
+      expect(/[A-Za-z]{4}/.test(shipmentRemarkLabel(w, 'ar')), w).toBe(false);
+    }
+    expect(shipmentRemarkLabel('Parcel left the Nasr City hub', 'ar')).toBe(
+      'Parcel left the Nasr City hub'
+    );
+  });
+
+  it('both order timeline pages word the remark through the shared function', () => {
+    for (const f of [
+      'apps/admin/src/components/order-timeline/OrderLifecycleTimeline.tsx',
+      'apps/orders/src/app/orders/[orderId]/_components/OrderTimeline.tsx',
+    ])
+      expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).toContain('shipmentRemarkLabel');
+  });
+});
+
+describe('English left in Arabic on the order and return screens', () => {
+  it('no order or return timeline screen builds its own English "ago" or prints a stored role code', () => {
+    const files = [
+      'apps/admin/src/components/order-timeline/OrderLifecycleTimeline.tsx',
+      'apps/admin/src/components/return-timeline/ReturnLifecycleTimeline.tsx',
+      'apps/orders/src/app/orders/[orderId]/_components/OrderTimeline.tsx',
+    ];
+    for (const f of files) {
+      const text = fs.readFileSync(path.join(ROOT, f), 'utf8');
+      expect(text, `${f}: a hand-built English age`).not.toMatch(/\}[smhd] ago`/);
+      expect(text, `${f}: a role code printed as text`).not.toMatch(/actorRole\.replace\(/);
+    }
+  });
+
+  it('the actor role is worded in Arabic and English, and an unknown role has no words', async () => {
+    const { actorRoleWord } = await import('../../packages/shared/src/order-event-labels');
+    for (const r of ['store_admin', 'staff', 'super_admin']) {
+      expect(hasArabic(actorRoleWord(r, 'ar')!), r).toBe(true);
+      expect(/[A-Za-z]/.test(actorRoleWord(r, 'ar')!), r).toBe(false);
+      expect(actorRoleWord(r, 'en')).toBeTruthy();
+    }
+    expect(actorRoleWord('mystery', 'ar')).toBeUndefined();
+  });
+});
