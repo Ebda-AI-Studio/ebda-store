@@ -104,7 +104,9 @@ export default function VerifyEmailClient() {
         setState('success');
       } else if (verified.current) {
         // An earlier link already verified this page: the newest link's refusal or throttle changes nothing the shopper needs.
-        if (res.status !== 429 && json?.error?.code !== 'RATE_LIMITED' && res.status < 500 && json) forgetEmailedToken();
+        const transient =
+          res.status === 429 || json?.error?.code === 'RATE_LIMITED' || res.status >= 500 || !json;
+        if (!transient) forgetEmailedToken();
         setState('success');
       } else if (res.status === 429 || json?.error?.code === 'RATE_LIMITED') {
         setRetryReason('throttled');

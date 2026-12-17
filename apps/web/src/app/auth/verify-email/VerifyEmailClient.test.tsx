@@ -403,30 +403,39 @@ describe('VerifyEmailClient: overlapping answers (review of #1538)', () => {
   });
 
   it.each([
-    ['throttled', () => jsonRes(429, { success: false, error: { code: 'RATE_LIMITED' } }), 'Too many attempts'],
-    ['refused', () => jsonRes(400, { success: false, error: { code: 'TOKEN_INVALID' } }), 'Invalid Link'],
-    ['a 5xx', () => jsonRes(503, { success: false, error: { code: 'UNAVAILABLE' } }), "We couldn't verify right now"],
-  ])(
-    'the old link succeeds late, THEN the new link is %s: Email Verified! stays (a success is final)',
-    async (_label, answer, wrongHeading) => {
-      const a = pending();
-      const b = pending();
-      globalThis.fetch = vi
-        .fn()
-        .mockReturnValueOnce(a.promise)
-        .mockReturnValueOnce(b.promise) as never;
-      await mount();
-      await pasteLink('linkB');
-      await act(async () => a.resolve(jsonRes(200, { success: true, data: {} })));
-      expect(screen.getByText('Email Verified!')).toBeTruthy();
-      await act(async () => b.resolve(answer()));
-      expect(screen.getByText('Email Verified!')).toBeTruthy();
-      expect(screen.queryByText(wrongHeading)).toBeNull();
-      expect(screen.queryByText('Try again')).toBeNull();
-    }
-  );
+    [
+      'throttled',
+      () => jsonRes(429, { success: false, error: { code: 'RATE_LIMITED' } }),
+      'Too many attempts',
+    ],
+    [
+      'refused',
+      () => jsonRes(400, { success: false, error: { code: 'TOKEN_INVALID' } }),
+      'Invalid Link',
+    ],
+    [
+      'a 5xx',
+      () => jsonRes(503, { success: false, error: { code: 'UNAVAILABLE' } }),
+      "We couldn't verify right now",
+    ],
+  ])('a late success stays when the new link is then %s', async (_l, answer, wrong) => {
+    const a = pending();
+    const b = pending();
+    globalThis.fetch = vi
+      .fn()
+      .mockReturnValueOnce(a.promise)
+      .mockReturnValueOnce(b.promise) as never;
+    await mount();
+    await pasteLink('linkB');
+    await act(async () => a.resolve(jsonRes(200, { success: true, data: {} })));
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+    await act(async () => b.resolve(answer()));
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+    expect(screen.queryByText(wrong)).toBeNull();
+    expect(screen.queryByText('Try again')).toBeNull();
+  });
 
-  it('the old link succeeds late, THEN the new link hits a network failure: Email Verified! stays', async () => {
+  it('a late success stays when the new link then fails on the network', async () => {
     const a = pending();
     const b = pending();
     globalThis.fetch = vi
