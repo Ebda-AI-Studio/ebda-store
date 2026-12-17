@@ -146,10 +146,10 @@ it('English: a declined attempt is not "paid", an executed refund is not "Paid",
   expect(text).toContain('This payment attempt did not go through');
   expect(text).toContain('Payment received and recorded'); // only the event whose own record says completed
   expect(text.match(/Payment received and recorded/g)).toHaveLength(1);
-  expect(text).toContain('Amount in the message: EGP 100.00');
+  expect(text).toContain('Amount reported: EGP 100.00');
   expect(text).toContain('The provider accepted the refund request');
   expect(text).toContain('Expected amount: EGP 100.00');
-  expect(text).toContain('Amount in the message: USD 50.00');
+  expect(text).toContain('Amount reported: USD 50.00');
   expect(text).toContain('Amount requested: EGP 75.00');
   expect(text).toContain('customer changed their mind');
   expect(text).toContain('Not confirmed. Check the order status');
@@ -197,7 +197,7 @@ it('Arabic: the same page, one register, no English sentence of ours', async () 
   const page = await open('ar');
   const text = page.textContent ?? '';
   expect(text).toContain('محاولة الدفع دي ماتمّتش');
-  expect(text).toContain('المبلغ في الرسالة: 100.00 ج.م');
+  expect(text).toContain('المبلغ المبلّغ عنه: 100.00 ج.م');
   expect(text).toContain('شركة الدفع قبلت طلب الاسترداد');
   expect(text).toContain('المبلغ المتوقع: 100.00 ج.م');
   expect(text).toContain('الدفعة لسه مش مؤكدة. راجع حالة الطلب');

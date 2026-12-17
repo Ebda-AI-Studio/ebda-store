@@ -9,9 +9,11 @@ import { describe, expect, it } from 'vitest';
 import {
   PAYMENT_DETAILS_HIDDEN,
   PAYMENT_EVENT_ROWS,
+  PAYMENT_EVENT_ROW_PROOF,
   PAYMENT_STATUS_WORDS,
   classifyPaymentEvent,
   explainPaymentEvent,
+  paymentEventTone,
   paymentStatusWord,
 } from '../../packages/shared/src/payment-event-words';
 
@@ -244,30 +246,31 @@ describe('every event the writers produce has a row (the exact row is asserted i
     expect(Object.keys(PAYMENT_EVENT_ROWS)).toContain('unknown');
   });
 
-  it('no dead sentence: every row is the expected row of a stored event in the workerd test, or of an old shape below', () => {
+  it('every row is marked driven (names its scenario) or careful (names why), and the table has no row the words lack', () => {
+    expect(Object.keys(PAYMENT_EVENT_ROW_PROOF).sort()).toEqual(
+      Object.keys(PAYMENT_EVENT_ROWS).sort()
+    );
     const workerd = read('apps/api/workers-do/payment-event-words-1217.test.ts');
-    const reached = new Set([...workerd.matchAll(/'[a-z_]+:([a-z_]+)'/g)].map(m => m[1]));
-    // rows for writers that land in #1539 and its follow-up, and old shapes the writers no longer store
-    const hand = new Set([
-      ...OLD.map(o => o.row),
-      'held_stays_held',
-      'held_failed_check',
-      'received_status_stated',
-      'refund_notice_recorded',
-      'refund_notice_held_source',
-      'refund_over',
-      'refund_review',
-      'refund_checked',
-      'checked_paid',
-      'checked_failed',
-      'paid_on_closed_order',
-      'ignored_cash_switch',
-      'ignored_late_refund',
-      'refund_requested',
-      'unknown',
-    ]);
-    const dead = Object.keys(PAYMENT_EVENT_ROWS).filter(k => !reached.has(k) && !hand.has(k));
-    expect(dead).toEqual([]);
+    for (const [row, p] of Object.entries(PAYMENT_EVENT_ROW_PROOF)) {
+      if (p.mode === 'driven') expect(workerd, `${row}: no such scenario`).toContain(p.test);
+      else expect(p.why.length, `${row} needs a reason`).toBeGreaterThan(10);
+    }
+  });
+
+  // a careful row repeats only what the event stores: no who, where, match, full or partial claim, no success
+  const CLAIMS_EN =
+    /\b(paid|refunded|refunds? (is|are) |matches|matched|full|fully|partly|partial|outside|by hand|accepted|store recorded|the store recorded|the store (checked|confirmed|rejected))\b/i;
+  const CLAIMS_AR =
+    /بالكامل|جزئي|جزء من|اترجّع|اترجّعت|مرجّع|برّه|بإيدك|مدفوع|اتدفع|مطابق|طابق|بيطابق|قبلت|المتجر (راجع|أكّد|رفض)/;
+  it('careful rows: neutral or warning tone, no chip, and none of the claim words in English or Arabic', () => {
+    for (const [row, p] of Object.entries(PAYMENT_EVENT_ROW_PROOF)) {
+      if (p.mode !== 'careful') continue;
+      expect(paymentEventTone(row), `${row} tone`).not.toBe('success');
+      for (const l of ['en', 'ar'] as const) {
+        const text = PAYMENT_EVENT_ROWS[row][l];
+        expect(text, `${row} ${l}`).not.toMatch(l === 'en' ? CLAIMS_EN : CLAIMS_AR);
+      }
+    }
   });
 });
 
@@ -764,7 +767,7 @@ describe('what the sentence says is true of what the event stored', () => {
       },
     });
     expect(s).toContain('Expected amount: EGP 100.00');
-    expect(s).toContain('Amount in the message: USD 50.00');
+    expect(s).toContain('Amount reported: USD 50.00');
     expect(
       say({ eventType: 'refund_initiated', details: { isFullRefund: false, amount: 7500 } })
     ).toContain('Amount requested: EGP 75.00');
@@ -798,6 +801,78 @@ describe('what the sentence says is true of what the event stored', () => {
     };
     expect(say(none, 'en')).not.toMatch(/Refund amount in this notice|EGP 0\.00/);
     expect(say(none, 'ar')).not.toMatch(/مبلغ الاسترداد في الإشعار|(^|[^0-9])0\.00/);
+  });
+
+  it('second review: a settled request, store credit, Kashier checks, status answers and amount labels', () => {
+    // a card refund request settled another way (the stored shape of a return completed as store credit)
+    const settled = {
+      eventType: 'refund_reconciled',
+      details: {
+        reason: 'reconciled_by_merchant',
+        claimId: 'c1',
+        amount: 1000,
+        refundKey: 'return:r1',
+        refundMethod: 'store_credit',
+        reconciledBy: 'u1',
+      },
+    };
+    expect(classifyPaymentEvent(settled)).toBe('refund_request_settled');
+    expect(paymentEventTone('refund_request_settled')).toBe('neutral');
+    expect(say(settled, 'en')).toContain('An open refund request was settled another way');
+    expect(say(settled, 'en')).toContain('Method: Store credit');
+    expect(say(settled, 'en')).toContain('Amount of the request: EGP 10.00');
+    expect(say(settled, 'ar')).toContain('الطريقة: رصيد في المتجر');
+    expect(say(settled, 'en')).not.toMatch(/outside|Amount recorded/);
+    // a manual refund follows its stored method: store credit is never "outside the platform"
+    const manual = {
+      eventType: 'status_change',
+      fromStatus: 'completed',
+      toStatus: 'refunded',
+      details: { reason: 'manual_refund_recorded', method: 'store_credit', amountMinor: 500 },
+    };
+    expect(say(manual, 'en')).toContain('Method: Store credit');
+    expect(say(manual, 'en')).not.toMatch(/outside/);
+    // Kashier checks: one sentence, no "matches", no "message said X but the record says X"
+    const same = {
+      eventType: 'webhook_corrected',
+      details: {
+        claimed: { kind: 'payment', status: 'processing' },
+        confirmed: { kind: 'payment', status: 'PENDING' },
+      },
+    };
+    expect(say(same, 'en')).toBe(
+      "Checked with the payment company's own record, which gives: payment, pending"
+    );
+    const diff = {
+      eventType: 'webhook_corrected',
+      details: {
+        claimed: { kind: 'payment', status: 'completed' },
+        confirmed: { kind: 'payment', status: 'FAILURE' },
+      },
+    };
+    expect(say(diff, 'en')).toContain('which gives: payment, failed. The notice said: completed');
+    // a status check is never a "message" anywhere
+    for (const [row, w] of Object.entries(PAYMENT_EVENT_ROWS))
+      expect(`${w.en} ${w.ar}`, row).not.toMatch(/\bmessage\b|رسالة|الرسالة/i);
+    // amount labels follow what the event stores
+    expect(
+      say(
+        {
+          eventType: 'reconciliation',
+          details: { reason: 'provider_paid_on_terminal_order', amount: 3000 },
+        },
+        'en'
+      )
+    ).toContain('Expected amount: EGP 30.00');
+    expect(
+      say(
+        {
+          eventType: 'refund_over_reconciled',
+          details: { refundedMinor: 4000, chargedMinor: 3000, overMinor: 1000 },
+        },
+        'en'
+      )
+    ).toContain('Total refunded: EGP 40.00');
   });
 
   it('an unknown event is neutral, with its technical details open', () => {

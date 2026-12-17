@@ -4,12 +4,12 @@
  * Truth rules (apps/api/workers-do/payment-event-words-1217.test.ts drives the real writers on a real StoreDO and asserts every stored
  * event against ONE row; tests/unit/payment-event-words.test.ts keeps hand-made events only for old shapes):
  *  - An event is worded from what it STORED (its own event type, from / to status, `details` markers), never from the payment row as it
- *    is today and never from the provider's status or a paid amount in the message.
+ *    is today and never from the provider's status or a paid amount reported.
  *  - RULE ORDER: markers and reasons first (held, unaccounted, absorbed, ignored, known reason codes), then the status movement, equality
  *    last. A from / to pair alone never proves that something was booked. When two rules could match, the more careful sentence wins.
  *  - "Paid" and "Refunded" appear only in a row the event's own record proves; a held, declined, pending or unmatched event is never
  *    "success" (tone `warning` or `neutral`).
- *  - An amount names its kind in the sentence ("Expected amount", "Amount in the message", "Amount requested").
+ *  - An amount names its kind in the sentence ("Expected amount", "Amount reported", "Amount requested").
  *  - A combination no row covers is "Not confirmed. Check the order status.", its details open.
  */
 import { getProviderEntry } from './providers/catalog';
@@ -31,37 +31,37 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
     'الدفعة اتسجّلت من حالة شركة الدفع. المبلغ ما اتذكرش'
   ),
   received_status_stated: w(
-    'Payment recorded: a status check stated the amount and it matches the order',
-    'الدفعة اتسجّلت: فحص الحالة ذكر المبلغ وهو مطابق للطلب'
+    "Payment recorded from the provider's status answer, which stated the amount",
+    'الدفعة اتسجّلت من رد حالة شركة الدفع، وفيه المبلغ'
   ),
   amount_verified: w(
-    'The amount is now confirmed: a message stated the amount and it matches the order. Nothing else changed',
-    'المبلغ اتأكّد: رسالة ذكرت المبلغ وهو مطابق للطلب. ومفيش حاجة تانية اتغيّرت'
+    'The amount is now confirmed: a signed notice stated the amount and it matches the order. Nothing else changed',
+    'المبلغ اتأكّد: إشعار موقّع ذكر المبلغ وهو مطابق للطلب. ومفيش حاجة تانية اتغيّرت'
   ),
   attempt_failed: w('This payment attempt did not go through', 'محاولة الدفع دي ماتمّتش'),
   message_no_change: w(
-    'Message received from the provider. Nothing changed',
-    'وصلت رسالة من شركة الدفع. ومفيش تغيير'
+    'Report received from the provider. Nothing changed',
+    'وصل بلاغ من شركة الدفع. ومفيش تغيير'
   ),
   held_amount: w(
-    'Not confirmed: the amount in the message differs from the order. Check the order before shipping',
-    'الدفعة لسه مش مؤكدة: المبلغ في الرسالة مختلف عن الطلب. راجع الطلب قبل الشحن'
+    'Not confirmed: the amount reported differs from the order. Check the order before shipping',
+    'الدفعة لسه مش مؤكدة: المبلغ المبلّغ عنه مختلف عن الطلب. راجع الطلب قبل الشحن'
   ),
   held_amount_missing: w(
-    'Not confirmed: the message did not state an amount. Check the order before shipping',
-    'الدفعة لسه مش مؤكدة: الرسالة ما ذكرتش مبلغ. راجع الطلب قبل الشحن'
+    'Not confirmed: the report did not state an amount. Check the order before shipping',
+    'الدفعة لسه مش مؤكدة: البلاغ ما ذكرش مبلغ. راجع الطلب قبل الشحن'
   ),
   held_currency: w(
-    'Not confirmed: the message is in another currency. Check the order before shipping',
-    'الدفعة لسه مش مؤكدة: الرسالة بعملة تانية. راجع الطلب قبل الشحن'
+    'Not confirmed: the report is in another currency. Check the order before shipping',
+    'الدفعة لسه مش مؤكدة: البلاغ بعملة تانية. راجع الطلب قبل الشحن'
   ),
   held_stays_held: w(
     'Still not confirmed: a status check that stated no amount does not change that. Check the amount at the provider before shipping',
     'الدفعة لسه مش مؤكدة: فحص الحالة ما ذكرش مبلغ، فده ما غيّرش حاجة. راجع المبلغ عند شركة الدفع قبل الشحن'
   ),
   held_failed_check: w(
-    'Still not confirmed: a status check now says this payment attempt did not go through, but the amount in the earlier message is kept. Check the payment at the provider before cancelling or shipping',
-    'الدفعة لسه مش مؤكدة: فحص الحالة بيقول إن محاولة الدفع دي ماتمّتش، بس المبلغ في الرسالة اللي قبلها متسجّل. راجع الدفع عند شركة الدفع قبل الإلغاء أو الشحن'
+    'Still not confirmed: a status check now says this payment attempt did not go through, but the amount reported earlier is kept. Check the payment at the provider before cancelling or shipping',
+    'الدفعة لسه مش مؤكدة: فحص الحالة بيقول إن محاولة الدفع دي ماتمّتش، بس المبلغ المبلّغ عنه قبل كده متسجّل. راجع الدفع عند شركة الدفع قبل الإلغاء أو الشحن'
   ),
   late_capture_held: w(
     'A payment came in through an old link after the order moved to cash. The order was not marked paid again. Check whether it was already refunded before you refund the customer or cancel the cash collection',
@@ -84,20 +84,20 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
     'ما اتطبّقش: شركة الدفع بتقول إن فيه دفعة على طلب ملغي أو مقفول. راجع الطلب'
   ),
   ignored_downgrade: w(
-    'Message received. Nothing changed: it would have moved a paid payment back to an earlier status',
-    'وصلت رسالة. ومفيش تغيير: كانت هترجّع دفعة مدفوعة لحالة أقدم'
+    'Report received. Nothing changed: it would have moved a paid payment back to an earlier status',
+    'وصل بلاغ. ومفيش تغيير: كانت هترجّع دفعة مدفوعة لحالة أقدم'
   ),
   ignored_late_held: w(
-    'Message received. Nothing changed: a late payment is already recorded',
-    'وصلت رسالة. ومفيش تغيير: الدفعة المتأخرة متسجّلة قبل كده'
+    'Report received. Nothing changed: a late payment is already recorded',
+    'وصل بلاغ. ومفيش تغيير: الدفعة المتأخرة متسجّلة قبل كده'
   ),
   ignored_cash_switch: w(
-    'Message received. Nothing changed: the online payment was closed when the order moved to cash',
-    'وصلت رسالة. ومفيش تغيير: الدفعة الأونلاين اتقفلت لما الطلب اتحوّل للدفع عند الاستلام'
+    'Report received. Nothing changed: the online payment was closed when the order moved to cash',
+    'وصل بلاغ. ومفيش تغيير: الدفعة الأونلاين اتقفلت لما الطلب اتحوّل للدفع عند الاستلام'
   ),
   ignored_late_refund: w(
-    "Message received. Nothing changed: it is about the late payment's refund",
-    'وصلت رسالة. ومفيش تغيير: بخصوص استرداد الدفعة المتأخرة'
+    "Report received. Nothing changed: it is about the late payment's refund",
+    'وصل بلاغ. ومفيش تغيير: بخصوص استرداد الدفعة المتأخرة'
   ),
   refund_notice_full: w(
     'The provider reports a refund and it was recorded: the payment is now fully refunded',
@@ -108,8 +108,8 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
     'شركة الدفع بلّغت عن استرداد واتسجّل: جزء من الدفعة اترجّع'
   ),
   refund_notice_recorded: w(
-    'The provider reports a completed refund. Recorded; the payment was already fully refunded',
-    'شركة الدفع بلّغت عن استرداد مكتمل. اتسجّل، والدفعة كانت مرجّعة بالكامل قبل كده'
+    "The provider reports a completed refund. The payment's status did not change",
+    'شركة الدفع بلّغت عن استرداد مكتمل. وحالة الدفعة ما اتغيّرتش'
   ),
   refund_notice_matched: w(
     'The provider reports a refund that matches a refund request already made. It is not counted twice',
@@ -135,29 +135,26 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
     'The provider reports the refund is still pending',
     'شركة الدفع بتقول إن الاسترداد لسه معلّق'
   ),
-  refund_checked: w(
-    'The store checked the refund with the provider',
-    'المتجر راجع الاسترداد مع شركة الدفع'
-  ),
+  refund_checked: w('Refund status check with the provider', 'فحص حالة الاسترداد مع شركة الدفع'),
   checked_paid: w(
-    "The provider's record shows the payment went through. Recorded",
-    'سجل شركة الدفع بيقول إن الدفع تمّ. اتسجّل'
+    "Status check: the provider's record says the payment went through",
+    'فحص الحالة: سجل شركة الدفع بيقول إن الدفع تمّ'
   ),
   checked_failed: w(
-    "The provider's record shows this payment attempt did not go through",
-    'سجل شركة الدفع بيقول إن محاولة الدفع دي ماتمّتش'
+    "Status check: the provider's record says this payment attempt did not go through",
+    'فحص الحالة: سجل شركة الدفع بيقول إن محاولة الدفع دي ماتمّتش'
   ),
   confirmed_match: w(
-    "Message checked against the provider's own record. It matches",
-    'الرسالة اتراجعت على سجل شركة الدفع نفسه. ومطابقة له'
+    "Checked with the payment company's own record",
+    'اتراجع على سجل شركة الدفع نفسه'
   ),
   corrected_status: w(
-    "The message differed from the provider's own record. The provider's record was used",
-    'الرسالة اختلفت عن سجل شركة الدفع نفسه. واعتمدنا سجل شركة الدفع'
+    "Checked with the payment company's own record",
+    'اتراجع على سجل شركة الدفع نفسه'
   ),
   corrected_kind: w(
-    "The message and the provider's own record disagree on what this is. Nothing was applied. Check it",
-    'الرسالة وسجل شركة الدفع نفسه مختلفين في نوع الحاجة دي. ومفيش حاجة اتطبّقت. راجعها'
+    "Checked with the payment company's own record, which gives a different kind of event. Check it",
+    'اتراجع على سجل شركة الدفع نفسه، وفيه نوع حدث مختلف. راجعها'
   ),
   store_confirmed_transfer: w(
     'The store confirmed the InstaPay transfer',
@@ -169,10 +166,7 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
     'العميل بعت إيصال التحويل. لسه ما اتراجعش'
   ),
   receipt_rejected: w('The store rejected the transfer receipt', 'المتجر رفض إيصال التحويل'),
-  cod_recorded: w(
-    'The store recorded the cash on delivery as collected',
-    'المتجر سجّل تحصيل الدفع عند الاستلام'
-  ),
+  cod_recorded: w('Cash on delivery recorded as collected', 'تحصيل الدفع عند الاستلام اتسجّل'),
   switched_to_cash: w(
     'The order moved to cash on delivery. The online payment was closed',
     'الطلب اتحوّل للدفع عند الاستلام. والدفعة الأونلاين اتقفلت'
@@ -190,14 +184,8 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
     'اتطلب استرداد. وشركة الدفع لسه ما أكّدتش'
   ),
   refund_accepted: w('The provider accepted the refund request', 'شركة الدفع قبلت طلب الاسترداد'),
-  refund_recorded_full: w(
-    'Full refund recorded through the provider',
-    'الاسترداد الكامل اتسجّل عن طريق شركة الدفع'
-  ),
-  refund_recorded_partial: w(
-    'Partial refund recorded through the provider',
-    'الاسترداد الجزئي اتسجّل عن طريق شركة الدفع'
-  ),
+  refund_recorded_full: w('A refund of this payment was recorded', 'اتسجّل استرداد للدفعة دي'),
+  refund_recorded_partial: w('A refund of this payment was recorded', 'اتسجّل استرداد للدفعة دي'),
   instapay_refund_full: w(
     'The store recorded a refund it sent by InstaPay: the payment is now fully refunded',
     'المتجر سجّل استرداد بعته بإنستاباي: الدفعة بقت مرجّعة بالكامل'
@@ -206,9 +194,10 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
     'The store recorded a refund it sent by InstaPay: the payment is partly refunded',
     'المتجر سجّل استرداد بعته بإنستاباي: جزء من الدفعة اترجّع'
   ),
-  refund_store_recorded: w(
-    'The store recorded a refund made outside the platform',
-    'المتجر سجّل استرداد اتعمل برّه المنصة'
+  refund_store_recorded: w('The store recorded a refund', 'المتجر سجّل استرداد'),
+  refund_request_settled: w(
+    'An open refund request was settled another way',
+    'طلب استرداد كان مفتوح اتسوّى بطريقة تانية'
   ),
   refund_failed: w(
     'Warning: nothing was refunded by this request',
@@ -224,8 +213,8 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
     'إشعار الاسترداد من شركة الدفع طابق طلب اتعمل قبل كده'
   ),
   refund_over: w(
-    'Warning: the refunds are above what was charged',
-    'تحذير: الاستردادات أكتر من المبلغ المدفوع'
+    'Warning: the refund total is above the amount charged',
+    'تحذير: إجمالي الاسترداد أكبر من المبلغ المحصّل'
   ),
   unknown: w('Not confirmed. Check the order status', 'الدفعة لسه مش مؤكدة. راجع حالة الطلب'),
 };
@@ -318,7 +307,7 @@ const TYPE_ROWS: Record<string, string> = {
   refund_completed: 'refund_accepted',
   refund_failed: 'refund_failed',
   refund_indeterminate: 'refund_unknown',
-  refund_reconciled: 'refund_store_recorded',
+  refund_reconciled: 'refund_request_settled',
   refund_webhook_absorbed: 'refund_absorbed',
   refund_reconcile_review: 'refund_review',
   refund_exceeds_charge: 'refund_over',
@@ -511,12 +500,8 @@ export function paymentEventTone(row: string): 'success' | 'warning' | 'neutral'
     [
       'received',
       'received_status_only',
-      'received_status_stated',
-      'checked_paid',
       'cod_recorded',
       'store_confirmed_transfer',
-      'refund_recorded_full',
-      'refund_recorded_partial',
       'refund_notice_full',
       'refund_notice_partial',
       'instapay_refund_full',
@@ -551,17 +536,12 @@ export function paymentEventTone(row: string): 'success' | 'warning' | 'neutral'
 const CHIP_ROWS = new Set([
   'received',
   'received_status_only',
-  'received_status_stated',
   'attempt_failed',
   'status_moved',
-  'checked_paid',
-  'checked_failed',
   'cod_recorded',
   'store_confirmed_transfer',
   'instapay_expired',
   'switched_to_cash',
-  'refund_recorded_full',
-  'refund_recorded_partial',
   'refund_notice_full',
   'refund_notice_partial',
   'instapay_refund_full',
@@ -578,27 +558,27 @@ const AMOUNT_KINDS: Array<{ key: string; label: Words; currencyKey?: string }> =
   },
   {
     key: 'recordedPaidFils',
-    label: w('Amount in the earlier message', 'المبلغ في الرسالة اللي قبلها'),
+    label: w('Amount reported earlier', 'المبلغ المبلّغ عنه قبل كده'),
   },
   {
     key: 'paidAmountFils',
-    label: w('Amount in the message', 'المبلغ في الرسالة'),
+    label: w('Amount reported', 'المبلغ المبلّغ عنه'),
     currencyKey: 'paidCurrency',
   },
   {
     key: 'paidAmount',
-    label: w('Amount in the message', 'المبلغ في الرسالة'),
+    label: w('Amount reported', 'المبلغ المبلّغ عنه'),
     currencyKey: 'paidCurrency',
   },
-  { key: 'reportedAmount', label: w('Amount in the message', 'المبلغ في الرسالة') },
-  { key: 'eventMinor', label: w('Amount in the message', 'المبلغ في الرسالة') },
+  { key: 'reportedAmount', label: w('Amount reported', 'المبلغ المبلّغ عنه') },
+  { key: 'eventMinor', label: w('Amount reported', 'المبلغ المبلّغ عنه') },
   {
     key: 'lateCaptureMinor',
     label: w('Late payment amount', 'مبلغ الدفعة المتأخرة'),
   },
   {
     key: 'settledMinor',
-    label: w('Refunds reported in the message', 'الاستردادات المبلّغ بيها في الرسالة'),
+    label: w('Refunds reported', 'الاستردادات المبلّغ عنها'),
   },
   { key: 'chargedMinor', label: w('Amount charged', 'المبلغ المدفوع') },
   {
@@ -621,9 +601,11 @@ function bareAmountLabel(row: string): Words {
     return w('Expected amount', 'المبلغ المتوقع');
   if (row.startsWith('instapay_refund')) return w('Amount sent', 'المبلغ اللي اتبعت');
   if (row === 'refund_store_recorded') return w('Amount recorded', 'المبلغ المسجّل');
+  if (row === 'refund_request_settled') return w('Amount of the request', 'مبلغ الطلب');
+  if (row === 'paid_on_closed_order') return w('Expected amount', 'المبلغ المتوقع');
   if (row === 'refund_notice_matched' || row === 'refund_absorbed')
-    return w('Amount in the message', 'المبلغ في الرسالة');
-  if (row.startsWith('refund_recorded')) return w('Amount refunded', 'المبلغ المسترد');
+    return w('Amount reported', 'المبلغ المبلّغ عنه');
+  if (row.startsWith('refund_recorded')) return w('Refund amount', 'مبلغ الاسترداد');
   return w('Amount requested', 'المبلغ المطلوب');
 }
 
@@ -666,6 +648,16 @@ const shown = (v: unknown): string =>
       ? String(v)
       : JSON.stringify(v);
 
+/** The refund methods the store offers (`REFUND_METHODS`), as a merchant says them. */
+const METHOD_WORDS: Record<string, Words> = {
+  store_credit: w('Store credit', 'رصيد في المتجر'),
+  cash: w('Cash', 'كاش'),
+  bank_transfer: w('Bank transfer', 'تحويل بنكي'),
+  manual: w('Manual', 'يدوي'),
+  original: w('Original payment', 'وسيلة الدفع الأصلية'),
+  original_payment: w('Original payment', 'وسيلة الدفع الأصلية'),
+  gateway: w('Original payment', 'وسيلة الدفع الأصلية'),
+};
 const KIND_WORDS: Record<string, Words> = {
   payment: w('payment', 'دفعة'),
   refund: w('refund', 'استرداد'),
@@ -692,19 +684,23 @@ export function explainPaymentEvent(e: PaymentEventInput, locale: Locale): Expla
   const used = new Set<string>();
   let headline = PAYMENT_EVENT_ROWS[row][locale];
 
-  // the gateway's record against the delivery: the stored kinds and statuses make the sentence true
-  if (row === 'corrected_kind' || row === 'corrected_status') {
+  // the payment company's own record: only what it gives is said; the notice's own words are added only when they differ
+  if (row === 'corrected_kind' || row === 'corrected_status' || row === 'confirmed_match') {
     const c = obj(d.claimed);
     const g = obj(d.confirmed);
     used.add('claimed').add('confirmed').add('source');
-    headline =
+    const gives = `${kindWord(g.kind, locale)}, ${gatewayWord(g.status, locale)}`;
+    const differs =
       row === 'corrected_kind'
-        ? locale === 'ar'
-          ? `سجل شركة الدفع نفسه بيقول إن ده ${kindWord(g.kind, 'ar')}، والرسالة قالت ${kindWord(c.kind, 'ar')}. ومفيش حاجة اتطبّقت. راجعه`
-          : `The provider's own record says this is a ${kindWord(g.kind, 'en')}, but the message said ${kindWord(c.kind, 'en')}. Nothing was applied. Check it`
-        : locale === 'ar'
-          ? `الرسالة قالت إن ${kindWord(c.kind, 'ar')} ${gatewayWord(c.status, 'ar')}، وسجل شركة الدفع بيقول: ${gatewayWord(g.status, 'ar')}. واعتمدنا سجل شركة الدفع`
-          : `The message said the ${kindWord(c.kind, 'en')} ${gatewayWord(c.status, 'en')}, but the provider's own record says ${gatewayWord(g.status, 'en')}. The provider's record was used`;
+        ? `${kindWord(c.kind, locale)}, ${gatewayWord(c.status, locale)}`
+        : row === 'corrected_status' &&
+            gatewayWord(c.status, locale) !== gatewayWord(g.status, locale)
+          ? gatewayWord(c.status, locale)
+          : null;
+    headline =
+      locale === 'ar'
+        ? `اتراجع على سجل شركة الدفع نفسه، وهو بيقول: ${gives}${differs ? `. والإشعار قال: ${differs}` : ''}${row === 'corrected_kind' ? '. راجعها' : ''}`
+        : `Checked with the payment company's own record, which gives: ${gives}${differs ? `. The notice said: ${differs}` : ''}${row === 'corrected_kind' ? '. Check it' : ''}`;
   }
 
   // a reason: our own code gets its note (never shown as typed), a person's text is shown as typed on refund requests only
@@ -719,6 +715,17 @@ export function explainPaymentEvent(e: PaymentEventInput, locale: Locale): Expla
       else if (!ROW_REASONS.has(r) && !row.startsWith('refund_notice_held'))
         technical.push(['reason', r]);
     } else if (r !== null && r !== undefined && r !== '') technical.push(['reason', shown(r)]);
+  }
+  // how the refund was given back, from the method the event stores (a known method in words, any other as stored)
+  if (row === 'refund_store_recorded' || row === 'refund_request_settled') {
+    const k = row === 'refund_store_recorded' ? 'method' : 'refundMethod';
+    const m = d[k];
+    if (typeof m === 'string' && m) {
+      used.add(k);
+      const word = METHOD_WORDS[m];
+      if (word) notes.push(`${locale === 'ar' ? 'الطريقة' : 'Method'}: ${word[locale]}`);
+      else technical.push([k, m]);
+    }
   }
   // what the provider said about a refund check: the provider's words, labelled as the provider's
   if (row === 'refund_checked' && typeof d.providerStatus === 'string') {
@@ -755,10 +762,13 @@ export function explainPaymentEvent(e: PaymentEventInput, locale: Locale): Expla
       used.add(a.key);
       continue;
     }
+    // the refund-over check stores the TOTAL refunded (no notice arrived)
     const label =
       statusOnly && (a.key === 'paidAmount' || a.key === 'paidAmountFils')
         ? w('Amount due', 'المبلغ المطلوب')
-        : a.label;
+        : row === 'refund_over' && a.key === 'refundedMinor'
+          ? w('Total refunded', 'إجمالي المسترد')
+          : a.label;
     addAmount(label, d[a.key], a.currencyKey ? d[a.currencyKey] : undefined);
     used.add(a.key);
     if (a.currencyKey && typeof d[a.currencyKey] === 'string') used.add(a.currencyKey);
@@ -811,6 +821,7 @@ const ROW_REASONS = new Set([
   'switched_to_cash',
   'merchant_recorded_instapay_refund',
   'manual_refund_recorded',
+  'reconciled_by_merchant',
   'confirmed_by_status_only',
   'amount_verified_by_webhook',
   'amount_verified_by_status_poll',
@@ -818,3 +829,108 @@ const ROW_REASONS = new Set([
   'failed_answer_on_held_payment',
   ...COD_REASONS,
 ]);
+
+/**
+ * How each row earned its sentence. A specific sentence (who did it, where, that something matches, outside the platform, full or
+ * partial) is allowed only on a row a test reached through its REAL entry point (the webhook service, a status check, the DO
+ * operation of the route, a return completion): `driven` names a scenario of `apps/api/workers-do/payment-event-words-1217.test.ts`.
+ * Every other row is `careful`: neutral or warning, and it repeats only what the event stores (a unit test bans the claim words).
+ */
+// pq-allow(unused-export): the proof table the workerd test and the unit test check row by row
+export const PAYMENT_EVENT_ROW_PROOF: Record<
+  string,
+  { mode: 'driven'; test: string } | { mode: 'careful'; why: string }
+> = {
+  created: { mode: 'driven', test: 'webhook completed at the full amount' },
+  status_moved: { mode: 'driven', test: 'processing, then processing again' },
+  received: { mode: 'driven', test: 'webhook completed at the full amount' },
+  received_status_only: { mode: 'driven', test: 'status poll without an amount' },
+  received_status_stated: {
+    mode: 'careful',
+    why: 'its writer (amountSource status_poll_stated) exists only in #1539 follow-up',
+  },
+  amount_verified: { mode: 'driven', test: 'status poll without an amount' },
+  attempt_failed: { mode: 'driven', test: 'a DECLINED payment' },
+  message_no_change: { mode: 'driven', test: 'processing, then processing again' },
+  held_amount: { mode: 'driven', test: 'webhook completed SHORT' },
+  held_amount_missing: {
+    mode: 'careful',
+    why: 'no real adapter delivers a payment without an amount',
+  },
+  held_currency: { mode: 'careful', why: 'the v2 adapters only deliver EGP' },
+  held_stays_held: { mode: 'careful', why: 'writer exists only in #1539' },
+  held_failed_check: { mode: 'careful', why: 'writer exists only in #1539' },
+  late_capture_held: { mode: 'driven', test: 'a late payment after the order moved to cash' },
+  late_refund_full: { mode: 'driven', test: 'a late payment after the order moved to cash' },
+  late_refund_partial: { mode: 'driven', test: 'a late payment after the order moved to cash' },
+  late_refund_no_amount: { mode: 'driven', test: 'a late payment after the order moved to cash' },
+  paid_on_closed_order: {
+    mode: 'careful',
+    why: 'written by the auto-cancel job after a live provider call',
+  },
+  ignored_downgrade: { mode: 'driven', test: 'a failed notice after the payment was captured' },
+  ignored_late_held: { mode: 'driven', test: 'a late payment after the order moved to cash' },
+  ignored_cash_switch: { mode: 'driven', test: 'a closed-by-cash-switch notice' },
+  ignored_late_refund: { mode: 'driven', test: 'a closed-by-cash-switch notice' },
+  refund_notice_full: { mode: 'driven', test: 'provider refund notice that brings' },
+  refund_notice_partial: { mode: 'driven', test: 'provider refund notice, partial' },
+  refund_notice_recorded: { mode: 'driven', test: 'already refunded' },
+  refund_notice_matched: { mode: 'driven', test: 'refund notice that matches a refund we sent' },
+  refund_notice_held_open_claim: {
+    mode: 'driven',
+    test: 'Kashier: notice under an id we do not know',
+  },
+  refund_notice_held_amount: { mode: 'driven', test: 'refund notice whose amount is more' },
+  refund_notice_held_source: {
+    mode: 'careful',
+    why: 'no scenario drives a notice of unknown provenance',
+  },
+  refund_notice_failed: { mode: 'driven', test: 'refund notices that are failed, then pending' },
+  refund_notice_pending: { mode: 'driven', test: 'refund notices that are failed, then pending' },
+  refund_checked: { mode: 'careful', why: 'written by the order route after a live provider call' },
+  checked_paid: {
+    mode: 'careful',
+    why: 'written by the status check service after a live provider call',
+  },
+  checked_failed: {
+    mode: 'careful',
+    why: 'written by the status check service after a live provider call',
+  },
+  confirmed_match: { mode: 'driven', test: 'Kashier A' },
+  corrected_status: { mode: 'driven', test: 'Kashier B' },
+  corrected_kind: {
+    mode: 'careful',
+    why: 'the webhook service applies the gateway payload, so the kinds always agree',
+  },
+  store_confirmed_transfer: { mode: 'driven', test: 'the store confirms an InstaPay transfer' },
+  instapay_expired: { mode: 'driven', test: 'an InstaPay hold expires' },
+  receipt_submitted: { mode: 'driven', test: 'an InstaPay receipt is submitted' },
+  receipt_rejected: { mode: 'driven', test: 'an InstaPay receipt is submitted' },
+  cod_recorded: { mode: 'driven', test: 'cash collected on delivery' },
+  switched_to_cash: { mode: 'driven', test: 'a late payment after the order moved to cash' },
+  refund_requested_full: { mode: 'driven', test: 'refund requested in full' },
+  refund_requested_partial: { mode: 'driven', test: 'partial refund requested, refused' },
+  refund_requested: {
+    mode: 'careful',
+    why: 'an old shape: the writer always stores the full / partial marker',
+  },
+  refund_accepted: { mode: 'driven', test: 'refund requested in full' },
+  refund_recorded_full: {
+    mode: 'careful',
+    why: 'written by the refund route; the route is not run here',
+  },
+  refund_recorded_partial: {
+    mode: 'careful',
+    why: 'written by the refund route; the route is not run here',
+  },
+  instapay_refund_full: { mode: 'driven', test: 'the merchant records an InstaPay refund' },
+  instapay_refund_partial: { mode: 'driven', test: 'the merchant records an InstaPay refund' },
+  refund_store_recorded: { mode: 'driven', test: 'the merchant records a refund as store credit' },
+  refund_request_settled: { mode: 'driven', test: 'a card refund times out' },
+  refund_failed: { mode: 'driven', test: 'partial refund requested, refused' },
+  refund_unknown: { mode: 'driven', test: 'partial refund requested, refused' },
+  refund_review: { mode: 'careful', why: 'no scenario drives the review events' },
+  refund_absorbed: { mode: 'driven', test: 'refund notice that matches a refund we sent' },
+  refund_over: { mode: 'careful', why: 'no scenario drives the over-refund events' },
+  unknown: { mode: 'careful', why: 'by design nothing writes it' },
+};

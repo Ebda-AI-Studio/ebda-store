@@ -1,8 +1,13 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { env, runInDurableObject } from 'cloudflare:test';
 import { decodeRpc, encodeRpc } from '@ebda-src/repo';
+import { PAYMENT_EVENT_ROW_PROOF } from '../../../packages/shared/src/payment-event-words';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 import { ensurePlatformIndex } from './platform-index';
+import { PaymentService } from '../src/services/payment-providers/payment.factory';
+import { V2ProviderBridge, toWebhookPayload } from '../src/services/payment-providers/v2-bridge';
+import { createKashierProvider } from '../src/services/payment-providers/kashier.provider';
+import type { WebhookPayload } from '../src/services/payment-providers/types';
 import {
   classifyPaymentEvent,
   explainPaymentEvent,
@@ -14,7 +19,17 @@ import {
  * table in tests/unit/payment-event-words.test.ts stays only for old event shapes. The list "event as stored -> sentence" is printed.
  */
 const e = env as unknown as { STORE_DO: DurableObjectNamespace<StoreDO> };
-beforeAll(ensurePlatformIndex);
+// `storeMoney` (the Worker's lookup of a store's money client) answers with the DO client of the test store; everything else is real
+const moneyOf = vi.hoisted(() => new Map<string, unknown>());
+vi.mock('../src/lib/repo-factory', async orig => ({
+  ...(await orig<Record<string, unknown>>()),
+  storeMoney: async (id: string) => moneyOf.get(id) ?? null,
+}));
+beforeAll(async () => {
+  await ensurePlatformIndex();
+  // the fan-out after a paid order (mails, queues) is not under test; the money section is
+  vi.spyOn(PaymentService as any, 'afterWebhookOnDo').mockResolvedValue(undefined);
+});
 type Stub = ReturnType<typeof stubFor>;
 const stubFor = (name: string) => e.STORE_DO.get(e.STORE_DO.idFromName(name));
 type Answer = { ok: true; json: string } | { ok: false; code: string; status: number };
@@ -41,16 +56,21 @@ interface Ctx {
   paymentId: string;
   total: number;
   do: (name: string, args: object) => Promise<any>;
-  /** a signed payment delivery; `over` replaces fields of the input */
-  pay: (eventId: string, over?: Record<string, unknown>, confirmed?: object) => Promise<any>;
-  /** a refund delivery */
-  refundNotice: (
-    id: string,
-    amount: number | null,
-    status?: string,
-    confirmed?: object,
-    provider?: string
+  /** a verified payment delivery, through the webhook service (`PaymentService.handleWebhookOnDo`) */
+  pay: (eventId: string, over?: { status?: string; amount?: number }) => Promise<any>;
+  /** a verified refund delivery, through the webhook service (no amount = the gateway did not say how much) */
+  refundNotice: (id: string, amount: number | null, status?: string) => Promise<any>;
+  /** a status check, through `PaymentService.applyPolledStatusOnDo`; `paidAmount` set = the gateway stated the amount */
+  poll: (status: 'completed' | 'failed', paidAmount?: number) => Promise<any>;
+  /** Kashier: a delivery and what Kashier's own record says (the gateway call is the only thing faked) */
+  kashier: (
+    delivery:
+      | { kind: 'payment'; status: string; eventId: string }
+      | { kind: 'refund'; status: string; refundRef: string; amount: number },
+    record: { operation: string; status: string }
   ) => Promise<any>;
+  /** NOT through the service: a delivery no real adapter produces (the rows it reaches are not claimed as driven) */
+  synthetic: (eventId: string, over: Record<string, unknown>) => Promise<any>;
 }
 async function seed(store: string, provider = 'paymob'): Promise<Ctx> {
   const stub = stubFor(store);
@@ -115,7 +135,70 @@ async function seed(store: string, provider = 'paymob'): Promise<Ctx> {
           'refundId' in args ? { ...args, refundId: `${(args as any).refundId}-${store}` } : args
         )
       ),
-    pay: (eventId, over = {}, confirmed) =>
+    pay: (eventId, over = {}) =>
+      handle(
+        {},
+        toWebhookPayload(provider as any, {
+          kind: 'payment',
+          eventId,
+          providerRef: ref,
+          status: (over.status ?? 'completed') as any,
+          amountMinor: over.amount ?? o.total,
+          currency: 'EGP',
+          rawPayload: {},
+        })
+      ),
+    refundNotice: (id, amount, status = 'completed') =>
+      handle(
+        provider === 'kashier' ? kashierBridge : {},
+        toWebhookPayload(provider as any, {
+          kind: 'refund',
+          eventId: `rw-${id}-${status}`,
+          providerRef: ref,
+          refundRef: `${id}-${store}`,
+          status: status as any,
+          amountMinor: amount ?? 0,
+          currency: 'EGP',
+          rawPayload: {},
+        })
+      ),
+    poll: (status, paidAmount) =>
+      PaymentService.applyPolledStatusOnDo(
+        store,
+        { provider, transactionId: ref, amount: o.total, currency: 'EGP' },
+        status,
+        paidAmount === undefined ? {} : { paidAmount, paidCurrency: 'EGP' }
+      ),
+    kashier: (delivery, record) => {
+      gateway = {
+        ...record,
+        transactionId: delivery.kind === 'refund' ? delivery.refundRef : `K-${ref}`,
+      };
+      const ev =
+        delivery.kind === 'refund'
+          ? ({
+              kind: 'refund',
+              eventId: `k-${delivery.refundRef}`,
+              providerRef: ref,
+              refundRef: delivery.refundRef,
+              status: delivery.status,
+              amountMinor: delivery.amount,
+              currency: 'EGP',
+              rawPayload: {},
+            } as const)
+          : ({
+              kind: 'payment',
+              eventId: delivery.eventId,
+              providerRef: ref,
+              status: delivery.status,
+              amountMinor: o.total,
+              currency: 'EGP',
+              transactionRef: `K-${ref}`,
+              rawPayload: {},
+            } as const);
+      return handle(kashierBridge, toWebhookPayload('kashier', ev as any));
+    },
+    synthetic: (eventId, over) =>
       c.do('paymentWebhook', {
         input: {
           provider,
@@ -127,20 +210,34 @@ async function seed(store: string, provider = 'paymob'): Promise<Ctx> {
           currency: 'EGP',
           ...over,
         },
-        confirmed,
-      }),
-    refundNotice: (id, amount, status = 'completed', confirmed, prov = provider) =>
-      c.do('paymentWebhook', {
-        input: {
-          provider: prov,
-          eventId: `rw-${id}-${status}`,
-          providerRef: ref,
-          kind: 'refund',
-          refund: { refundId: `${id}-${store}`, status, amount },
-        },
-        confirmed,
       }),
   };
+  // the DO side of the webhook service: the same section a routed delivery reaches
+  const money = {
+    paymentWebhook: async (a: object) => val(await op(stub, store, 'paymentWebhook', a)),
+  };
+  moneyOf.set(store, money);
+  const handle = (p: unknown, delivered: WebhookPayload) =>
+    (PaymentService as any).handleWebhookOnDo(money, p, provider, delivered, store);
+  // Kashier's real adapter and bridge; only the HTTP answer of its transaction-details API is faked
+  let gateway: { operation: string; status: string; transactionId: string } | null = null;
+  const kashierBridge = new V2ProviderBridge(
+    createKashierProvider({
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify({
+            body: {
+              transactionId: gateway!.transactionId,
+              merchantOrderId: ref,
+              trxType: gateway!.operation,
+              status: gateway!.status,
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )) as any,
+    }),
+    { mode: 'test', secretKey: 's', apiKey: 'a', merchantId: 'm' }
+  );
   return c;
 }
 interface Stored {
@@ -170,6 +267,8 @@ const scenarios: Array<{
   name: string;
   money: string;
   provider?: string;
+  /** the scenario feeds an event no real entry point produces: its rows are not claimed as driven */
+  synthetic?: boolean;
   run: (c: Ctx) => Promise<void>;
   want: string[];
   says?: Array<[number, string]>; // [event index, a fragment its English sentence must contain]
@@ -198,25 +297,32 @@ const scenarios: Array<{
   },
   {
     name: 'webhook completed in ANOTHER currency',
+    synthetic: true,
     money: 'held: order NOT paid',
-    run: async c => void (await c.pay('w1', { currency: 'USD' })),
+    run: async c => void (await c.synthetic('w1', { currency: 'USD' })),
     want: ['created:created', 'reconciliation:held_currency'],
   },
   {
     name: 'webhook completed WITHOUT an amount',
+    synthetic: true,
     money: 'held: order NOT paid',
-    run: async c => void (await c.pay('w1', { amount: null })),
+    run: async c => void (await c.synthetic('w1', { amount: null })),
     want: ['created:created', 'reconciliation:held_amount_missing'],
   },
   {
     name: 'status poll without an amount, then the signed webhook with the matching amount (finding 3)',
     money: 'poll: order paid but amount unverified; webhook: nothing moves, the amount is verified',
     run: async c => {
-      await c.pay('status-poll:1', { amountUnverified: true });
+      await c.poll('completed');
       await c.pay('w2');
     },
-    want: ['created:created', 'webhook:received_status_only', 'webhook:amount_verified'],
-    never: [[2, /Nothing changed/i]],
+    want: [
+      'created:created',
+      'webhook_confirmed:confirmed_match',
+      'webhook:received_status_only',
+      'webhook:amount_verified',
+    ],
+    never: [[3, /Nothing changed/i]],
   },
   {
     name: 'a DECLINED payment whose message carries a paid amount',
@@ -335,17 +441,23 @@ const scenarios: Array<{
       'webhook:refund_notice_held_amount',
     ],
     never: [[4, /\bRefund recorded\b|\bRefunded\b|اترجّع|الاسترداد اتسجّل/]],
-    says: [[4, 'Amount in the message: EGP 30.00']],
+    says: [[4, 'Amount reported: EGP 30.00']],
   },
   {
     name: 'Kashier: notice under an id we do not know while our own refund is open (finding 1: HELD)',
     money: 'NOT booked: the refunded total does not move',
     provider: 'kashier',
     run: async c => {
-      await c.pay('w1', {}, { kind: 'payment', status: 'SUCCESS' });
+      await c.kashier(
+        { kind: 'payment', status: 'completed', eventId: 'k1' },
+        { operation: 'pay', status: 'SUCCESS' }
+      );
       const b = await c.do('refundBegin', { paymentId: c.paymentId, amount: 1000 });
       await c.do('refundComplete', { claimId: b.claimId, refundId: 'API-ID' });
-      await c.refundNotice('WEBHOOK-ID', 1000, 'completed', { kind: 'refund', status: 'SUCCESS' });
+      await c.kashier(
+        { kind: 'refund', status: 'completed', refundRef: 'WEBHOOK-ID', amount: 1000 },
+        { operation: 'refund', status: 'SUCCESS' }
+      );
     },
     want: [
       'created:created',
@@ -507,21 +619,138 @@ const scenarios: Array<{
     ],
   },
   {
-    name: 'Kashier: the delivery says completed, the gateway says failed',
-    money: 'the gateway record is applied: payment failed',
+    name: 'Kashier A: the delivery says completed, Kashier own record says failed (through the webhook service)',
+    money: 'the service applies only the gateway record: the payment failed',
     provider: 'kashier',
-    run: async c => void (await c.pay('w1', {}, { kind: 'payment', status: 'FAILURE' })),
-    want: ['created:created', 'webhook_corrected:corrected_status', 'webhook:attempt_failed'],
-    says: [[1, 'record was used']],
+    run: async c =>
+      void (await c.kashier(
+        { kind: 'payment', status: 'completed', eventId: 'k1' },
+        { operation: 'pay', status: 'FAILURE' }
+      )),
+    want: ['created:created', 'webhook_confirmed:confirmed_match', 'webhook:attempt_failed'],
+    says: [[1, "Checked with the payment company's own record, which gives: payment, failed"]],
+    never: [[1, /matches|It matches|مطابق|\bpaid\b/i]],
   },
   {
-    name: 'Kashier: the delivery says payment, the gateway says refund (finding 6)',
-    money: 'NOTHING applied (held for a human)',
+    name: 'Kashier B: an authorize that Kashier reports as success (through the webhook service)',
+    money: 'the delivery is processing (funds held, not captured); the record folds to pending',
     provider: 'kashier',
-    run: async c => void (await c.pay('w1', {}, { kind: 'refund', status: 'SUCCESS' })),
-    want: ['created:created', 'webhook_corrected:corrected_kind'],
-    never: [[1, /record was used|تم الدفع/]],
-    says: [[1, 'Nothing was applied']],
+    run: async c =>
+      void (await c.kashier(
+        { kind: 'payment', status: 'processing', eventId: 'k1' },
+        { operation: 'authorize', status: 'SUCCESS' }
+      )),
+    want: ['created:created', 'webhook_corrected:corrected_status', 'webhook:message_no_change'],
+    says: [[1, 'which gives: payment, pending']],
+    never: [[1, /The notice said|record was used|مطابق/]],
+  },
+  {
+    name: 'the merchant records a refund as store credit',
+    money: 'the payment is marked refunded; the method is stored',
+    run: async c => {
+      await c.pay('w1');
+      await c.do('manualRefundRecord', {
+        orderId: c.orderId,
+        method: 'store_credit',
+        actorUserId: 'staff-1',
+      });
+    },
+    want: ['created:created', 'webhook:received', 'status_change:refund_store_recorded'],
+    says: [[2, 'Method: Store credit']],
+    never: [[2, /outside|برّه/]],
+  },
+  {
+    name: 'a card refund times out, then the return is completed as store credit (return completion)',
+    money: 'the open refund request is settled another way; the card refund outcome stays unknown',
+    run: async c => {
+      await c.pay('w1');
+      for (const status of ['confirmed', 'shipped', 'delivered'])
+        await c.do('orderStatus', { orderId: c.orderId, status });
+      const items = await runInDurableObject(c.stub, (_i, s) =>
+        s.storage.sql
+          .exec(
+            'SELECT id, product_id, product_name FROM order_items WHERE order_id = ?',
+            c.orderId
+          )
+          .toArray()
+      );
+      await runInDurableObject(c.stub, (_i, s) =>
+        s.storage.sql.exec("UPDATE orders SET customer_id = 'cust' WHERE id = ?", c.orderId)
+      );
+      const { returnId } = await c.do('returnCreate', {
+        customerId: 'cust',
+        orderId: c.orderId,
+        type: 'refund',
+        reason: 'damaged in transit',
+        byMerchant: true,
+        items: [
+          {
+            orderItemId: items[0].id,
+            productId: items[0].product_id,
+            productName: items[0].product_name,
+            quantity: 1,
+          },
+        ],
+      });
+      await c.do('returnStatus', { returnId, status: 'approved', userId: 'u' });
+      await c.do('returnStatus', { returnId, status: 'received', userId: 'u' });
+      const b = await c.do('refundBegin', {
+        paymentId: c.paymentId,
+        amount: 1000,
+        refundKey: `return:${returnId}`,
+      });
+      await c.do('refundIndeterminate', { claimId: b.claimId, error: 'timeout' });
+      await c.do('returnClaim', { returnId, refundMethod: 'store_credit' });
+      await c.do('returnFinish', { returnId, refundMethod: 'store_credit', userId: 'u' });
+    },
+    want: [
+      'created:created',
+      'webhook:received',
+      'refund_initiated:refund_requested_partial',
+      'refund_indeterminate:refund_unknown',
+      'refund_reconciled:refund_request_settled',
+    ],
+    says: [
+      [4, 'An open refund request was settled another way'],
+      [4, 'Method: Store credit'],
+      [4, 'Amount of the request: EGP 10.00'],
+    ],
+    never: [[4, /outside|Amount recorded|برّه/]],
+  },
+  {
+    name: 'a closed-by-cash-switch notice, then a pending refund of a late capture',
+    money: 'recorded in the payment events only; nothing moves',
+    run: async c => {
+      await c.pay('w1', { status: 'failed' });
+      await c.do('paymentCreate', { orderId: c.orderId, provider: 'cod', amount: c.total });
+      await c.pay('w2', { status: 'failed' }); // a decline notice after the switch
+      await c.pay('w3'); // the late capture, held
+      await c.refundNotice('L9', 1000, 'pending'); // its refund is not completed
+    },
+    want: [
+      'created:created',
+      'webhook:attempt_failed',
+      'status_change:switched_to_cash',
+      'created:created',
+      'webhook:ignored_cash_switch',
+      'reconciliation:late_capture_held',
+      'webhook:ignored_late_refund',
+    ],
+  },
+  {
+    name: 'a completed refund notice for a payment that is already refunded',
+    money: 'recorded without a status movement',
+    run: async c => {
+      await c.pay('w1');
+      await c.do('manualRefundRecord', { orderId: c.orderId, method: 'cash', actorUserId: 's' });
+      await c.refundNotice('N1', 1000);
+    },
+    want: [
+      'created:created',
+      'webhook:received',
+      'status_change:refund_store_recorded',
+      'webhook:refund_notice_recorded',
+    ],
   },
   {
     name: 'a short message held, then the FULL amount stated by a later signed message',
@@ -538,7 +767,7 @@ const scenarios: Array<{
     money: 'held at first (order not paid); the check states the full amount and the order is paid',
     run: async c => {
       await c.pay('w1', { amount: 2000 });
-      await c.pay(`status-poll:${c.ref}:completed`, {}, { kind: 'payment', status: 'SUCCESS' });
+      await c.poll('completed', c.total);
     },
     want: [
       'created:created',
@@ -550,23 +779,14 @@ const scenarios: Array<{
   {
     name: 'a status check that STATES the amount (no earlier message)',
     money: 'payment completed at the amount the check stated, order paid',
-    run: async c =>
-      void (await c.pay(
-        `status-poll:${c.ref}:completed`,
-        {},
-        { kind: 'payment', status: 'SUCCESS' }
-      )),
+    run: async c => void (await c.poll('completed', c.total)),
     want: ['created:created', 'webhook_confirmed:confirmed_match', 'webhook:received'],
   },
   {
     name: 'a status check with no amount, then a SHORT signed message',
     money: 'order paid on our amount (unverified); the short message is then held, nothing moves',
     run: async c => {
-      await c.pay(
-        `status-poll:${c.ref}:completed`,
-        { amountUnverified: true },
-        { kind: 'payment', status: 'SUCCESS' }
-      );
+      await c.poll('completed');
       await c.pay('w2', { amount: 2000 });
     },
     want: [
@@ -578,6 +798,7 @@ const scenarios: Array<{
   },
   {
     name: 'a refund through the provider with a person reason, recorded as the route records it',
+    synthetic: true,
     money:
       'the refund is sent and the payment is raised to refunded; the event keeps the typed reason',
     run: async c => {
@@ -613,6 +834,7 @@ const scenarios: Array<{
   },
   {
     name: 'a partial refund through the provider with a person reason',
+    synthetic: true,
     money: 'the payment is raised to partly refunded',
     run: async c => {
       await c.pay('w1');
@@ -712,6 +934,8 @@ const scenarios: Array<{
 
 describe('PAYMENT-WORDS-1217 the events the real writers store, each against one exact row', () => {
   let n = 0;
+  // row -> the scenarios that reached it through a real entry point
+  const REACHED = new Map<string, string[]>();
   for (const sc of scenarios)
     it(`${sc.name}: ${sc.money}`, async () => {
       const c = await seed(`pew-${++n}`, sc.provider ?? 'paymob');
@@ -730,6 +954,11 @@ describe('PAYMENT-WORDS-1217 the events the real writers store, each against one
         );
       });
       expect(got).toEqual(sc.want);
+      if (!sc.synthetic)
+        for (const g of got) {
+          const row = g.split(':')[1];
+          REACHED.set(row, [...(REACHED.get(row) ?? []), sc.name]);
+        }
       // an amount is labelled "in the message" only when the message stated it: a status check that stated no amount stores OUR
       // amount, and an amount-less refund notice stores 0: neither is ever shown as something a message said
       for (const r of rows) {
@@ -765,6 +994,15 @@ describe('PAYMENT-WORDS-1217 the events the real writers store, each against one
     });
   // flip SHOW to true to print the list "event as stored -> sentence" (pasted into docs/plans/2026-12-17-payment-event-words.md)
   const SHOW = false as boolean;
+  it('each row is marked driven (a scenario above reached it) or careful', () => {
+    for (const [row, p] of Object.entries(PAYMENT_EVENT_ROW_PROOF))
+      if (p.mode === 'driven')
+        expect(
+          (REACHED.get(row) ?? []).some(name => name.includes(p.test)),
+          `${row} is marked driven by '${p.test}'`
+        ).toBe(true);
+    expect(Object.keys(PAYMENT_EVENT_ROW_PROOF).length).toBeGreaterThan(50);
+  });
   it('the list: event as stored to sentence', () => {
     if (SHOW) throw new Error(`PEWLIST\n${LIST.join('\n')}`);
   });
