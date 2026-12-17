@@ -45,6 +45,7 @@ import { getAuthUser } from '../utils/store-helpers';
 import { StoreService } from '../services/store.service';
 import { turnText, withMerchantWords } from '../smart-layer/follow-up';
 import { dropStrayPointer, tidyDanglingLeadIn } from '../smart-layer/tidy-segments';
+import { cfWaitUntil } from '../cf/bindings';
 import { storeAdapter, type StoreAdapterDeps } from '../smart-layer/adapter';
 import { withOffChangeNote } from '../smart-layer/off-change-note';
 import { loadStoreRegistry } from '../smart-layer/registry';
@@ -256,6 +257,16 @@ assistantRoutes.post(
       // `forUndo` is main's: the undo journal keeps the tools as the merchant saw them, not the joined text's.
       // COST-LIMITS-1216: the day's output-token budget, read once; every model call of the turn asks the meter first (ai-guard.ts runInTime).
       const meter = await openTurnMeter(req.params.storeId!);
+      // The turn's share of the shared reservation is given back however the request ends (answered, refused, thrown, client gone); if the Worker dies
+      // first it expires with its time bucket (turn-reservation.ts).
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        cfWaitUntil(meter.release());
+      };
+      res.once('finish', release);
+      res.once('close', release);
       const { adapter, forUndo, ctx } = await engineFor(
         req,
         turn.locale,

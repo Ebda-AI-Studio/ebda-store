@@ -12,6 +12,7 @@
  */
 import type { Segment } from '@ebda/shared/smart-layer';
 import { aiTokensToday } from '../services/ai.service';
+import { reserveTurn } from './turn-reservation';
 import { config } from '../config';
 import logger from '../lib/logger';
 
@@ -26,7 +27,12 @@ export class AssistantCapReached extends Error {
   }
 }
 
+/** Output tokens one turn may still spend when the day's usage cannot be read. */
+export const LEDGER_READ_FAILED_ALLOWANCE_TOKENS = 3_000;
+
 export type TurnMeter = {
+  /** Give back this turn's shared reservation (idempotent, never throws); a no-op for a meter built without one. */
+  release(): Promise<void>;
   /** Called before every model call; throws AssistantCapReached when the day's tokens or the turn's calls are used up. */
   before(): void;
   /** The output tokens a finished call reported. */
@@ -55,7 +61,8 @@ export const dailyOutputCap = (): number => config.aiDailyTokenBudgetPerStore;
 export function newTurnMeter(
   usedToday: number,
   cap: number = dailyOutputCap(),
-  maxCalls: number = MAX_MODEL_CALLS_PER_TURN
+  maxCalls: number = MAX_MODEL_CALLS_PER_TURN,
+  release: () => Promise<void> = async () => undefined
 ): TurnMeter {
   let spent = 0;
   let calls = 0;
@@ -66,6 +73,7 @@ export function newTurnMeter(
   let hasAnswer = false;
   const over = (): boolean => usedToday + spent >= cap;
   return {
+    release,
     before() {
       if (over()) {
         capHit = true;
@@ -119,7 +127,8 @@ export async function assistantOutputToday(storeId: string): Promise<number> {
     return (await aiTokensToday(storeId, 'assistant')).output;
   } catch (err) {
     logger.warn({ err: (err as Error).message }, 'assistant_token_budget_read_failed');
-    return 0;
+    // An unreadable ledger is NOT "nothing used": the turn gets a small fixed allowance (the per-turn call cap still applies).
+    return Math.max(0, dailyOutputCap() - LEDGER_READ_FAILED_ALLOWANCE_TOKENS);
   }
 }
 
@@ -136,8 +145,21 @@ export function unrecordedOutput(
   return Math.max(0, meter.billedTokens - recorded);
 }
 
-export async function openTurnMeter(storeId: string): Promise<TurnMeter> {
-  return newTurnMeter(await assistantOutputToday(storeId));
+/**
+ * The meter of one turn: the day's usage from the ledger PLUS what the store's other turns in flight have reserved (turn-reservation.ts), so parallel
+ * turns at the edge of the cap cannot each pass it. `release()` gives this turn's reservation back (call it when the turn ends, whatever the outcome).
+ */
+export async function openTurnMeter(storeId: string, now: number = Date.now()): Promise<TurnMeter> {
+  const [used, reservation] = await Promise.all([
+    assistantOutputToday(storeId),
+    reserveTurn(storeId, now),
+  ]);
+  return newTurnMeter(
+    used + reservation.othersTokens,
+    dailyOutputCap(),
+    MAX_MODEL_CALLS_PER_TURN,
+    reservation.release
+  );
 }
 
 // pq-allow(unused-export): asserted by the cost-ceiling unit tests

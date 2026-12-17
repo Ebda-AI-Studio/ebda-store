@@ -19,6 +19,8 @@ vi.mock('@ebda/database', () => ({
 
 import {
   assistantOutputToday,
+  dailyOutputCap,
+  LEDGER_READ_FAILED_ALLOWANCE_TOKENS,
   capSegments,
   CAP_TEXT,
   STEPS_TEXT,
@@ -109,11 +111,13 @@ describe('model guard with the meter', () => {
 });
 
 describe('day usage and the cap message', () => {
-  it('reads the assistant output tokens of today; a read error counts as 0', async () => {
+  it('reads the assistant output tokens of today; a read error leaves only a small fixed allowance, never zero usage', async () => {
     h.used = 123;
     expect(await assistantOutputToday('s1')).toBe(123);
     h.throws = true;
-    expect(await assistantOutputToday('s1')).toBe(0);
+    expect(await assistantOutputToday('s1')).toBe(
+      dailyOutputCap() - LEDGER_READ_FAILED_ALLOWANCE_TOKENS
+    );
     h.throws = false;
   });
   it('the message is friendly in both languages and promises no upgrade (no plan raises this cap today)', () => {

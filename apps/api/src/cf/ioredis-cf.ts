@@ -458,6 +458,9 @@ export class CfPipeline {
   incr(k: string) {
     return this.add('incr', [k]);
   }
+  decr(k: string) {
+    return this.add('decr', [k]);
+  }
   expire(k: string, s: number) {
     return this.add('expire', [k, s]);
   }
